@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "services": [
+    {
+      "id": "production-db-api",
+      "cwd": "src/agent",
+      "command": "node scripts/project-production.mjs backend",
+      "dependsOn": [],
+      "ready": {
+        "url": "http://127.0.0.1:3104/ready",
+        "timeoutMs": 120000
+      }
+    },
+    {
+      "id": "production-db-web",
+      "cwd": "src/agent",
+      "command": "node scripts/project-production.mjs web",
+      "dependsOn": [
+        "production-db-api"
+      ],
+      "ready": {
+        "url": "http://127.0.0.1:5194/app",
+        "timeoutMs": 120000
+      }
+    }
+  ],
+  "profiles": [
+    {
+      "id": "production-db",
+      "name": "Desarrollo local · BD producción",
+      "services": [
+        "production-db-web"
+      ],
+      "url": "http://127.0.0.1:5194/app"
+    }
+  ]
+}

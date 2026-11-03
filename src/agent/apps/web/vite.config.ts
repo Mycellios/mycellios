@@ -613,6 +613,9 @@ export default defineConfig(async ({ command, mode }) => {
     server: {
       host: process.env.RAKAZO_DEV_HOST ?? rootEnv.RAKAZO_DEV_HOST ?? "127.0.0.1",
       port: webPort,
+      ...(projectLocal && process.env.MYCELLIOS_PRODUCTION_HMR === "1"
+        ? { hmr: { path: "/__vite_hmr", clientPort: 5194 } }
+        : {}),
       strictPort: true,
       allowedHosts,
       proxy: apiProxy,

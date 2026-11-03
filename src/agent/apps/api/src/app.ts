@@ -205,6 +205,8 @@ export function createApp(overrides: CreateAppOverrides = {}): Promise<AppHandle
 }
 
 type CreateAppOverrides = Partial<AppEnv> & {
+  /** Local production-DB composition: no startup writes, pollers or reconcilers. */
+  passiveStartup?: boolean;
   prisma?: PrismaClient;
   realtime?: RealtimeFanout;
   sandbox?: SandboxProvider;
@@ -225,6 +227,7 @@ type CreateAppOverrides = Partial<AppEnv> & {
 
 async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const {
+    passiveStartup = false,
     prisma: prismaOverride,
     realtime: realtimeOverride,
     sandbox: sandboxOverride,
@@ -290,7 +293,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const boardEvents = createBoardEvents(realtime);
   const environmentSignupPolicy = signupPolicyFromEnv(env);
   // Mirror the env policy for the previous release during a rolling deploy.
-  await prisma.deploymentSettings.upsert({
+  if (!passiveStartup) await prisma.deploymentSettings.upsert({
     where: { id: "default" },
     create: {
       id: "default",
@@ -305,7 +308,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     },
   });
 
-  const jobKind = env.wakeupDriver;
+  const jobKind = passiveStartup ? "graphile" : env.wakeupDriver;
   const inMemoryJobs = jobKind === "memory" ? new InMemoryJobQueue() : undefined;
   // prismaOverride skips createDb, so there is no shared pool. The previous
   // GraphileJobPublisher(databaseUrl) path opened its own connections; keep a
@@ -402,7 +405,9 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     })
       ? new ChatSdkMessagingSurface(messagingPlatforms)
       : undefined);
-  const { messaging, installations: messagingInstallations } = messagingOverride
+  const { messaging, installations: messagingInstallations } = passiveStartup
+    ? { messaging: undefined, installations: undefined }
+    : messagingOverride
     ? { messaging: messagingOverride, installations: undefined }
     : installedMessaging(prisma, secrets, env, legacyMessaging, jobs);
   const configuredEmail = emailOverride ?? configuredEmailProvider(env);
@@ -430,7 +435,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       })
     : undefined;
   const modelCreditsEnabled = billing?.modelCreditsEnabled ?? false;
-  await prisma.deploymentSettings.upsert({
+  if (!passiveStartup) await prisma.deploymentSettings.upsert({
     where: { id: "default" },
     create: {
       id: "default",

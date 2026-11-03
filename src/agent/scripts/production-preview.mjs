@@ -36,7 +36,24 @@ export function isPreviewUiPath(path, development=false) {
   return /^\/(?:$|\?|app(?:\/|\?|$)|sign-in(?:\?|$)|sign-up(?:\?|$)|onboarding(?:\/|\?|$)|assets\/|mycellios\/|favicon|manifest|sw\.js|registerSW|workbox-)/.test(path) ||
     (development && /^\/(?:@vite\/|@react-refresh(?:\?|$)|@id\/|@fs\/|src\/|node_modules\/|theme\.js(?:\?|$)|html-viewer\.html(?:\?|$)|preview-bridge\.js(?:\?|$))/.test(path));
 }
-export function createPreview({port=5191, hostname='localhost', preview='http://127.0.0.1:5187', development=false}={}) {
+export function isAccountPath(value) {
+  return /^\/(?:api\/auth(?:[/?]|$)|auth\/v1(?:[/?]|$)|oauth\/consent(?:[/?]|$)|oauth\/consent-assets\/|public\/v1\/auth-config(?:[?]|$))/.test(value);
+}
+export function localSessionCookies(value) {
+  if (!value) return value;
+  const cookies=new Map();
+  for (const part of value.split(';')) {
+    const [key,...rest]=part.trim().split('=');
+    const name=key.replace(/^__Secure-(?=better-auth\.(?:session_token|session_data|dont_remember)(?:$|\.))/,'');
+    const token=rest.join('=');
+    if(cookies.has(name)&&cookies.get(name)!==token)throw new Error('Conflicting session cookies');
+    cookies.set(name,token);
+  }
+  return [...cookies].map(([name,token])=>name+'='+token).join('; ');
+}
+export function createPreview({port=5191, hostname='localhost', preview='http://127.0.0.1:5187', development=false, applicationApi, hmrPath='/__vite_hmr'}={}) {
+  if(!['127.0.0.1','localhost'].includes(hostname))throw new Error('Preview host must be loopback');
+  if(applicationApi && (!development || !/^http:\/\/(?:127\.0\.0\.1|localhost):\d+\/$/.test(new URL(applicationApi).href)))throw new Error('Application API must be local development');
   if (development && !/^http:\/\/(?:127\.0\.0\.1|localhost):\d+\/$/.test(new URL(preview).href)) throw new Error('Development UI must be loopback-only');
   const origin = `http://${hostname}:${port}`;
   const server = http.createServer(async (req,res) => {
@@ -48,18 +65,23 @@ export function createPreview({port=5191, hostname='localhost', preview='http://
       res.writeHead(403); res.end('Local preview origin required'); return;
     }
     if (!req.url?.startsWith('/') || req.url.startsWith('//')) {res.writeHead(400);res.end();return;}
-    if(await localSignIn(req,res,origin))return;
+    const requestPath=req.url.split('?',1)[0];
+    if(requestPath!==new URL(req.url,origin).pathname || /\\|%2f|%5c|%2e/i.test(requestPath)){res.writeHead(400);res.end('Invalid route');return;}
+    if(await localSignIn(req,res,origin,{localBackend:Boolean(applicationApi)}))return;
     if (req.url === '/__preview/status') {
       res.setHeader('content-type','application/json');
-      res.end(JSON.stringify({api:production+'/agent',databaseConnection:false,workers:false,realAccountData:true,hotReload:development}));return;
+      res.end(JSON.stringify({api:applicationApi??production+'/agent',centralizedAccountAuth:Boolean(applicationApi),databaseConnection:false,localBackend:Boolean(applicationApi),workers:false,realAccountData:true,hotReload:development}));return;
     }
     const ui = isPreviewUiPath(req.url,development);
     if(development && ui && !['GET','HEAD'].includes(req.method)){res.writeHead(405);res.end('Development assets are read-only');return;}
-    const target = new URL(ui ? preview : production);
+    const local=Boolean(applicationApi && !ui && !isAccountPath(req.url));
+    const target = new URL(ui ? preview : local ? applicationApi : production);
     const headers = {...req.headers,host:target.host,'accept-encoding':'identity'};
     delete headers.connection; delete headers['content-length'];
     delete headers['x-forwarded-host']; delete headers['x-forwarded-for']; delete headers['x-forwarded-proto'];
-    if (!ui) {
+    if (local) {
+      try { if(headers.cookie)headers.cookie=localSessionCookies(headers.cookie); } catch {res.writeHead(400);res.end('Conflicting session cookies');return;}
+    } else if (!ui) {
       if (headers.origin) headers.origin=production;
       if (headers.referer?.startsWith(origin+'/')) headers.referer=production+'/agent/';
     } else {delete headers.cookie; delete headers.authorization;}
@@ -69,29 +91,29 @@ export function createPreview({port=5191, hostname='localhost', preview='http://
         const chunks=[];let size=0;
         for await (const chunk of req) {size+=chunk.length;if(size>16*1024*1024)throw new Error('body limit');chunks.push(chunk);}
         body=Buffer.concat(chunks);
-        if (!ui && headers['content-type']?.includes('application/json')) {
+        if (!ui && !local && headers['content-type']?.includes('application/json')) {
           body=Buffer.from(JSON.stringify(rewriteJson(JSON.parse(body.toString()),v=>v.startsWith(origin+'/')?production+'/agent'+v.slice(origin.length):v)));
         }
         headers['content-length']=String(body.length);
       }
     } catch {res.writeHead(400);res.end('Invalid or oversized request');return;}
-    const upstream=(ui?http:https).request({hostname:target.hostname,port:target.port||undefined,path:ui?req.url:upstreamPath(req.url),method:req.method,headers},incoming=>{
+    const upstream=(target.protocol==='http:'?http:https).request({hostname:target.hostname,port:target.port||undefined,path:(ui||local)?req.url:upstreamPath(req.url),method:req.method,headers},incoming=>{
       const responseHeaders={...incoming.headers};
-      if(!ui && /^\/(?:agent\/)?auth\/v1\/oauth\/authorize(?:\?|$)/.test(req.url) && typeof responseHeaders.location==='string')registerAuthorization(responseHeaders.location);
+      if(!ui && !local && /^\/(?:agent\/)?auth\/v1\/oauth\/authorize(?:\?|$)/.test(req.url) && typeof responseHeaders.location==='string')registerAuthorization(responseHeaders.location);
       delete responseHeaders['transfer-encoding'];delete responseHeaders.connection;
       if (ui) {delete responseHeaders['set-cookie'];}
-      else {
+      else if (!local) {
         if(responseHeaders['set-cookie']) responseHeaders['set-cookie']=responseHeaders['set-cookie'].map(cookieForLocal);
         if(responseHeaders.location) responseHeaders.location=localUrl(responseHeaders.location,origin).replace(/^\/agent(?=\/|$)/,'');
       }
       responseHeaders['cache-control']='no-store';
-      if(!ui && req.url.startsWith('/api/auth/callback/')) {
+      if(!ui && !local && req.url.startsWith('/api/auth/callback/')) {
         let destination;
         try{const u=new URL(responseHeaders.location,origin);destination={path:u.pathname,error:u.searchParams.get('error')};}catch{}
         console.log('OAuth callback transport',JSON.stringify({status:incoming.statusCode,destination,cookies:(responseHeaders['set-cookie']||[]).map(c=>({name:c.split('=',1)[0],path:c.match(/;\s*Path=([^;]*)/i)?.[1],secure:/;\s*Secure(?:;|$)/i.test(c)}))}));
       }
       // SSE and file downloads remain streamed. Only small JSON auth/config responses need URL translation.
-      const translate=!ui && translateResponse(incoming.statusCode,incoming.headers['content-type'],req.url);
+      const translate=!ui && !local && translateResponse(incoming.statusCode,incoming.headers['content-type'],req.url);
       if(translate){
         const chunks=[];let size=0;
         incoming.on('data',c=>{size+=c.length;if(size>8*1024*1024)incoming.destroy();else chunks.push(c);});
@@ -105,7 +127,24 @@ export function createPreview({port=5191, hostname='localhost', preview='http://
     upstream.end(body);
   });
   // Never forward arbitrary WebSocket targets or enable the development screen secret.
-  server.on('upgrade',(_req,socket)=>socket.end('HTTP/1.1 501 Not Implemented\r\n\r\n'));
+  server.on('upgrade',(req,socket,head)=>{
+    if(!development || !applicationApi || req.headers.host!==`${hostname}:${port}` || req.headers.origin!==origin ||
+       new URL(req.url,origin).pathname!==hmrPath || req.headers['sec-websocket-protocol']!=='vite-hmr'){
+      socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');return;
+    }
+    const target=new URL(preview), headers={...req.headers,host:target.host};
+    delete headers.cookie;delete headers.authorization;delete headers['x-forwarded-host'];delete headers['x-forwarded-for'];delete headers['x-forwarded-proto'];
+    const upstream=http.request({hostname:target.hostname,port:target.port,path:req.url,method:'GET',headers});
+    upstream.on('upgrade',(response,remote,remoteHead)=>{
+      socket.write('HTTP/1.1 101 Switching Protocols\r\n'+Object.entries(response.headers).map(([key,value])=>key+': '+value).join('\r\n')+'\r\n\r\n');
+      if(remoteHead.length)socket.write(remoteHead);if(head.length)remote.write(head);
+      remote.on('error',()=>socket.destroy());socket.on('error',()=>remote.destroy());
+      socket.on('close',()=>remote.destroy());remote.on('close',()=>socket.destroy());
+      remote.pipe(socket);socket.pipe(remote);
+    });
+    upstream.on('response',()=>{socket.end('HTTP/1.1 502 Bad Gateway\r\n\r\n');upstream.destroy();});
+    upstream.on('error',()=>socket.destroy());socket.on('close',()=>upstream.destroy());upstream.end();
+  });
   return server;
 }
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {

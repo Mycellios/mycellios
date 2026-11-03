@@ -58,7 +58,7 @@ async function publicSettings() {
   return {config,clients,stylesheet:html.match(/href="(\/oauth\/consent-assets\/login-[\w-]+\.css)"/)?.[1]};
 }
 const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-export async function localSignIn(req,res,origin) {
+export async function localSignIn(req,res,origin,{localBackend=false}={}) {
   const parsed=new URL(req.url,origin);
   if(parsed.pathname!=='/oauth/consent')return false;
   const id=parsed.searchParams.get('authorization_id');
@@ -104,7 +104,7 @@ export async function localSignIn(req,res,origin) {
       }catch(e){console.warn('Preview sign-in failed',JSON.stringify({stage,status:e.status,code:e.code||'unexpected'}));if(stage==='authorization'&&[400,404].includes(e.status)){pending.delete(id);freshAuthorizations.delete(id);res.writeHead(303,{location:'/sign-in'});res.end();return true;}error=stage==='identity'?'Mycellios could not authenticate this sign-in. Please use your normal account credentials.':'Your identity was verified, but the connection could not finish. Retry sign-in below.';}
     } else if(req.method!=='GET'){res.writeHead(405);res.end();return true;}
     res.setHeader('content-type','text/html; charset=utf-8');
-    res.end(`<!doctype html><html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mycellios — local preview</title>${stylesheet?`<link rel="stylesheet" href="${escape(stylesheet)}">`:''}</head><body><main class="oauth-consent"><section><a class="login-brand" href="/">Mycellios</a><h1>Sign in</h1><p>Local preview · your real Mycellios account and agents.</p>${error?`<p role="alert">${escape(error)}</p>`:''}<form method="post">${pending.has(id)?'':`<label>Email<input name="email" type="email" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label>`}<button class="login-button" type="submit">${pending.has(id)?'Retry sign-in':'Continue with Mycellios'}</button></form><p>Changes made here affect your real account. No development workers or database connection are started.</p></section></main></body></html>`);
+    res.end(`<!doctype html><html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mycellios — local preview</title>${stylesheet?`<link rel="stylesheet" href="${escape(stylesheet)}">`:''}</head><body><main class="oauth-consent"><section><a class="login-brand" href="/">Mycellios</a><h1>Sign in</h1><p>Local preview · your real Mycellios account and agents.</p>${error?`<p role="alert">${escape(error)}</p>`:''}<form method="post">${pending.has(id)?'':`<label>Email<input name="email" type="email" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label>`}<button class="login-button" type="submit">${pending.has(id)?'Retry sign-in':'Continue with Mycellios'}</button></form><p>Changes made here affect your real account. ${localBackend?'Application requests use your local backend. Account sign-in uses Mycellios. No development workers are started.':'No development workers or database connection are started.'}</p></section></main></body></html>`);
   }catch {res.writeHead(502);res.end('Mycellios sign-in is temporarily unavailable. Open local sign-in again.');}
   return true;
 }

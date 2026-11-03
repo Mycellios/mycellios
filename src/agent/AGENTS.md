@@ -207,6 +207,12 @@
   Development previews opt in to local Vite asset routing for hot reload; keep
   credential headers stripped from UI requests and HMR bound to loopback. Never
   proxy arbitrary screen/computer WebSockets or start local production workers.
+  The explicit production-DB development profile instead sends application RPC to
+  its local passive API and only account lifecycle routes to central sign-in.
+  Keep the pinned OAuth callback, signed session checks, cookie flags, exact
+  loopback Origin and route boundaries. Never reuse native session cookies.
+  The sole development WebSocket is the fixed Vite HMR path without credentials;
+  other targets remain refused. Check scripts/production-development.test.mjs.
 
 - Execution logs are owned, space-scoped metadata with bounded keyset pagination.
   Keep prompts, checkpoints, tool payloads and raw provider errors out of this API;
