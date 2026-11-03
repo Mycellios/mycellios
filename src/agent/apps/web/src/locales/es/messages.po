@@ -7543,3 +7543,42 @@ msgstr "Una herramienta espera tu respuesta"
 
 msgid "Tool finished · waiting for an update"
 msgstr "Herramienta finalizada · esperando novedades"
+
+msgid "Working · last action finished"
+msgstr "Trabajando · última acción terminada"
+
+msgid "Total"
+msgstr "Total"
+
+msgid "Command time"
+msgstr "Tiempo del comando"
+
+msgid "Tool call"
+msgstr "Llamada de herramienta"
+
+msgid "Working directory"
+msgstr "Carpeta de trabajo"
+
+msgid "Exit code"
+msgstr "Código de salida"
+
+msgid "No output yet."
+msgstr "Todavía no hay salida."
+
+msgid "The command produced no text output."
+msgstr "El comando no produjo salida de texto."
+
+msgid "Only tool-call metadata is available; the command result has not been received."
+msgstr "Solo hay datos de la llamada; todavía no se ha recibido el resultado del comando."
+
+msgid "Total time also includes the time between actions."
+msgstr "El tiempo total también incluye las esperas entre acciones."
+
+msgid "Tool returned"
+msgstr "Llamada finalizada"
+
+msgid "Command duration unavailable: its start was not observed."
+msgstr "Duración del comando no disponible: no se registró su inicio."
+
+msgid "Showing the last 12000 characters of output."
+msgstr "Se muestran los últimos 12000 caracteres de la salida."

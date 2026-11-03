@@ -273,6 +273,7 @@ export function isThreadSnapshotEvent(event: ProductEvent): boolean {
     event.type === "thread.cloud_agent" ||
     event.type === "agent.tool.called" ||
     event.type === "agent.tool.completed" ||
+    event.type === "computer.command" ||
     event.type === "thread.message.created" ||
     event.type === "thread.message.updated" ||
     event.type === "thread.message.reaction" ||
@@ -509,8 +510,9 @@ export function reduceThreadSnapshot(
     };
     return { ...prev, cursor: event.seq, messages: [...remaining, next] };
   }
-  if (event.type === "agent.tool.completed") {
-    if (typeof event.payload.executionId !== "string" || !event.payload.executionId || typeof event.payload.name !== "string") return { ...prev, cursor: event.seq };
+  if (event.type === "agent.tool.completed" || event.type === "computer.command") {
+    if (typeof event.payload.executionId !== "string" || !event.payload.executionId) return { ...prev, cursor: event.seq };
+    if (event.type === "computer.command" && (!event.runId || ![prev.run, ...(prev.activeRuns ?? [])].some(run => run !== null && run.id === event.runId && !["completed", "failed", "cancelled"].includes(run.status)))) return { ...prev, cursor: event.seq };
     const liveId = progressMessageId(event);
     const { previous, remaining } = takeLiveMessage(prev.messages, liveId);
     const blocks = observeToolEvent(previous?.blocks ?? [], event);

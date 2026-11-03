@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Run } from "@rakazo/contracts";
+vi.mock("../lib/rpc", () => ({ selectedSpaceId: () => "space", createSpaceRpc: () => ({computer:{commands: vi.fn(async () => [])}}) }));
 vi.mock("@lingui/react/macro", () => ({
   useLingui: () => ({ t: (s: TemplateStringsArray, ...values: unknown[]) => s.reduce((text, part, index) => text + part + (values[index] ?? ""), ""), i18n: { locale: "en" } }),
 }));
@@ -220,6 +221,27 @@ it("shows explicit tool errors and raw commands only inside folded tool details"
   expect(toolDetails.open).toBe(false);
   expect(toolDetails.querySelector('summary')?.textContent).not.toContain('npm test');
   expect(toolDetails.textContent).toContain('exit code 1');
+});
+
+it("shows actual command results with a distinct observed command time and total time", () => {
+  const message = {id:'progress:run',runId:'run',threadId:'thread',seq:1,role:'bot',createdAt:at(0),blocks:[{kind:'steps',steps:[],tools:[{id:'cmd',name:'shell',outcome:'succeeded',durationMs:1500,command:'git status --short',cwd:'C:/project',commandStatus:'done',commandStartedAt:at(-2),commandFinishedAt:at(-1),exitCode:0,output:' M app.ts'}]}]} as import('@rakazo/contracts').ThreadMessage;
+  mount({...run,startedAt:at(-3)},false,[message]);
+  const summary = node.querySelector('ol summary')!;
+  expect(summary.textContent).toContain('Command time: 1m 00s');
+  expect(summary.textContent).not.toContain('1.5s');
+  expect(summary.textContent).not.toContain('git status');
+  expect(node.textContent).toContain('Total 3 min');
+  expect(node.textContent).toContain('Exit code: 0');
+  expect(node.textContent).toContain(' M app.ts');
+  expect(node.querySelector('ol details')?.getAttribute('open')).toBeNull();
+  expect(node.textContent).not.toContain('not been received');
+});
+
+it("distinguishes no text output from missing command results", () => {
+  const message = {id:'progress:run',runId:'run',threadId:'thread',seq:1,role:'bot',createdAt:at(0),blocks:[{kind:'steps',steps:[],tools:[{id:'cmd',name:'shell',outcome:'succeeded',command:'echo',commandStatus:'done',exitCode:0,output:''}]}]} as import('@rakazo/contracts').ThreadMessage;
+  mount({...run,startedAt:at(-1)},false,[message]);
+  expect(node.textContent).toContain('The command produced no text output.');
+  expect(node.textContent).not.toContain('Tool call:');
 });
 
 it("keeps commands folded and refreshes missing run metadata without overlapping requests", async () => {

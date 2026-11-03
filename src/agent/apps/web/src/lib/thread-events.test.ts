@@ -1906,6 +1906,18 @@ describe("screen read ownership", () => {
   });
 });
 
+it("joins computer output to the active run and drops late commands after stop", () => {
+  const initial = {...snapshot([]),run:threadRun("run-1")};
+  const command = event({type:"computer.command",seq:4,runId:"run-1",payload:{executionId:"cmd",kind:"shell",command:"git status",cwd:"C:/project",status:"running",exitCode:null,output:"real output"}});
+  expect(isThreadSnapshotEvent(command)).toBe(true);
+  const next=reduceThreadSnapshot(initial,command)!;
+  const step=next.messages[0]!.blocks.find(block=>block.kind==="steps");
+  expect(step?.kind==="steps" && step.tools?.[0]?.output).toBe("real output");
+  const stopped=reduceThreadSnapshot(next,event({type:"run.cancelled",seq:5,runId:"run-1"}))!;
+  expect(reduceThreadSnapshot(stopped,{...command,seq:6})?.messages).toEqual([]);
+  expect(reduceThreadSnapshot(initial,{...command,runId:"other-run"})?.messages).toEqual([]);
+});
+
 it("preserves explicit tool completion observations across an older-server snapshot refresh", () => {
   let current=reduceThreadSnapshot(snapshot([]),event({type:'agent.tool.called',seq:4,runId:'run-1',payload:{name:'shell',executionId:'cmd'}}))!;
   current=reduceThreadSnapshot(current,event({type:'agent.tool.completed',seq:5,runId:'run-1',payload:{name:'shell',executionId:'cmd',outcome:'error',durationMs:20,error:'failed'}}))!;

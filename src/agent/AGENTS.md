@@ -586,3 +586,10 @@
   provider choices, bounded PNG transfer, nonce/thread/turn validation and
   cancellation; never transfer account credentials or retry uncertain generations.
   Verify native-image-generation.test.ts and codex-image-worker.test.ts.
+
+- Chat command activity joins the redacted computer.command stream by execution ID.
+  Keep tool-call duration separate from the observed command interval and total
+  task time. Returning from a tool never finishes a still-running shell. Older
+  servers may hydrate exact current-run IDs from authorized command history;
+  never infer missing starts, output or success. Verify tool-observations,
+  thread-events, use-command-activity and RunActivityStatus tests.

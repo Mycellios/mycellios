@@ -5,7 +5,7 @@ export function activityKind(value: string) {
   if (/\b(vitest|pytest|jest|run tests|npm (?:run )?test|node --test|dotnet test)\b/.test(text)) return "tests";
   if (/\b(git (?:status|diff|log)|review changes)\b/.test(text)) return "changes";
   if (/\b(apply[_ -]?patch|write[_ -]?file|edit[_ -]?file|set-content|editing)\b/.test(text)) return "editing";
-  if (/\b(get-content|get-location|test-path|read[_ -]?file|list[_ -]?files|read files|list files|search files)\b/.test(text)) return "files";
+  if (/\b(rg|findstr|get-childitem|get-content|get-location|test-path|read[_ -]?file|list[_ -]?files|read files|list files|search files)\b/.test(text)) return "files";
   if (/\b(web[_ -]?search|searching the web|browse|fetch url)\b/.test(text)) return "web";
   if (/\b(ssh|server)\b/.test(text)) return "server";
   if (/\b(generate[_ -]?image|image[_ -]?generate|imagegen)\b/.test(text)) return "image";

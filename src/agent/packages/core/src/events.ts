@@ -18,6 +18,7 @@ export function projectMessages(
   runs?: readonly { id: string; status: string }[],
 ): ThreadMessage[] {
   const messages: ThreadMessage[] = [];
+  const endedRuns = new Set<string>();
   type LiveProjection = {
     blocks: MessageBlock[];
     meta: {
@@ -124,14 +125,16 @@ export function projectMessages(
       };
       continue;
     }
-    if (event.type === "agent.tool.completed") {
-      if (typeof payload.executionId !== "string" || !payload.executionId || typeof payload.name !== "string") continue;
+    if (event.type === "agent.tool.completed" || event.type === "computer.command") {
+      if (typeof payload.executionId !== "string" || !payload.executionId) continue;
+      if (event.type === "computer.command" && (!event.runId || endedRuns.has(event.runId))) continue;
       const live = liveProjection(event, createdAt);
       live.blocks = observeToolEvent(live.blocks, { type: event.type, payload, createdAt });
       live.meta = { ...live.meta, seq: event.seq, botId: event.botId ?? undefined, createdAt };
       continue;
     }
     if (event.type === "thread.cleared") {
+      for (const live of liveById.values()) if (live.meta.runId) endedRuns.add(live.meta.runId);
       messages.length = 0;
       liveById.clear();
       liveSubagents.clear();
@@ -158,6 +161,7 @@ export function projectMessages(
       event.type === "run.failed" ||
       event.type === "run.cancelled"
     ) {
+      if (event.runId) endedRuns.add(event.runId);
       clearLive(event);
     }
   }

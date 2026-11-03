@@ -1,4 +1,4 @@
-import type { MessageBlock } from "@rakazo/contracts";
+import { ComputerCommandSchema, type MessageBlock } from "@rakazo/contracts";
 export type ToolObservation = NonNullable<Extract<MessageBlock, { kind: "steps" }>["tools"]>[number];
 export function observedTools(blocks: readonly MessageBlock[]): ToolObservation[] {
   const tools = new Map<string, ToolObservation>();
@@ -16,10 +16,27 @@ export function withObservedTools(blocks: readonly MessageBlock[], tools: ToolOb
   else next[index] = { ...next[index] as Extract<MessageBlock, { kind: "steps" }>, tools: tools.slice(-16) };
   return next;
 }
-/** Consume existing redacted audit metadata, never tool result bodies or credentials. */
+/** Consume redacted audit metadata and the existing redacted computer-command stream. */
 export function observeToolEvent(blocks: readonly MessageBlock[], event: { type: string; payload: Record<string, unknown>; createdAt: string }): MessageBlock[] {
   const payload = event.payload, tools = observedTools(blocks);
-  if (event.type === "thread.progress") {
+  if (event.type === "computer.command") {
+    const parsed = ComputerCommandSchema.safeParse(payload);
+    if (!parsed.success) return [...blocks];
+    const command = parsed.data, id = command.executionId.slice(0,256);
+    const index = tools.findIndex(tool => tool.id === id), previous = tools[index];
+    if (previous?.commandStatus === "done" && command.status === "running") return [...blocks];
+    if (previous?.commandStatus === command.status && Date.parse(previous.updatedAt ?? "") > Date.parse(event.createdAt)) return [...blocks];
+    const item: ToolObservation = {
+      ...previous, id, name: previous?.name ?? command.kind,
+      outcome: command.status === "running" ? "running" : command.exitCode === null ? "succeeded" : command.exitCode === 0 ? "succeeded" : "error",
+      updatedAt: event.createdAt, command: command.command.slice(0,2000), cwd: command.cwd.slice(0,1000),
+      output: command.output.slice(-12000), exitCode: command.exitCode, commandStatus: command.status,
+      ...(command.output.length > 12000 ? { outputTruncated: true } : {}),
+      ...(previous?.commandStartedAt ? {} : command.status === "running" ? { commandStartedAt: event.createdAt } : {}),
+      ...(command.status === "done" ? { commandFinishedAt: event.createdAt } : {}),
+    };
+    if (index < 0) tools.push(item); else tools[index] = item;
+  } else if (event.type === "thread.progress") {
     const index = tools.findLastIndex(tool => tool.outcome === "running");
     if (payload.activity !== true || typeof payload.text !== "string" || index < 0) return [...blocks];
     const running = tools[index];
@@ -29,7 +46,10 @@ export function observeToolEvent(blocks: readonly MessageBlock[], event: { type:
     if (typeof payload.executionId !== "string" || !payload.executionId || typeof payload.name !== "string") return [...blocks];
     const id = payload.executionId.slice(0,256), index = tools.findIndex(tool => tool.id === id);
     const previous = index < 0 ? undefined : tools[index];
-    const outcome = event.type === "agent.tool.called" ? "running" : payload.outcome;
+    // Returning a tool result may only yield control while its shell continues.
+    const outcome = previous?.commandStatus
+      ? previous.outcome
+      : event.type === "agent.tool.called" ? "running" : payload.outcome;
     if (!["running", "succeeded", "error", "paused"].includes(String(outcome))) return [...blocks];
     // A repeated call notification must not turn an already finished tool back into running.
     if (outcome === "running" && previous && previous.outcome !== "running") return [...blocks];

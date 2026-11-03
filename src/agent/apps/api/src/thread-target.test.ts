@@ -693,6 +693,7 @@ describe("threadSnapshot", () => {
                 "computer.takeover.requested",
                 "agent.tool.called",
                 "agent.tool.completed",
+                "computer.command",
               ],
             },
           }),
