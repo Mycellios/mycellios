@@ -600,3 +600,11 @@
   existing ingress configs with scripts/agent-proxy-upload-limit.mjs and verify
   its node tests plus request-body-limit.test.ts. Before an authorized reload,
   compare the active config hash, retain a backup and validate nginx syntax.
+
+- Interactive Pi/Codex/Claude/ACP runs share update_work_plan and bounded
+  continuation in their existing session. Never infer task completion from a
+  provider turn ending. Preserve Stop, human pauses, usage observers and effect
+  idempotency. Await actual background-shell results without rerunning commands;
+  fail exhausted/no-progress runs explicitly. Silent delegated/routine runs retain
+  their separate lifecycle. Verify work-continuation, native-agent-runtime, Pi
+  dispatch, shell-command-stream and executor repeated-call regression tests.
