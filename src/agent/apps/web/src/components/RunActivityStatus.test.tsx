@@ -81,7 +81,9 @@ it("explains a preflight block instead of a working animation", () => {
 it("keeps a long, silent run active and distinguishes worker contact from output", () => {
   mount(run);
   expect(node.querySelector("details")?.open).toBe(false);
-  expect(node.querySelector("[role=status]")?.textContent).toBe("Working…");
+  expect(node.querySelector('[data-testid="run-execution-details"]')?.closest("details")).toBe(node.querySelector("details"));
+  expect(node.querySelector("[role=status]")?.textContent).toBe("Waiting for an activity update…");
+  expect(node.textContent).toContain("This does not confirm a failure");
   expect(node.textContent).toContain("Worker connected · no recent output");
   expect(node.textContent).toContain("A long task is not stopped");
   expect(node.textContent).not.toContain("Last worker signal");
@@ -169,7 +171,7 @@ it("keeps commands and paths inside details and preserves the disclosure choice 
   expect(details.textContent).toContain(activity);
   const outside = node.cloneNode(true) as HTMLElement;
   outside.querySelector("details > div")!.remove();
-  expect(outside.textContent).toContain("Reviewing changes");
+  expect(outside.textContent).toContain("Waiting for an activity update");
   expect(outside.textContent).not.toContain("ssh");
   expect(outside.textContent).not.toContain("/srv/");
   details.open = true;
@@ -205,4 +207,16 @@ it("shows ordered bounded tool activity for the current run without invented com
   expect(list.textContent).toContain('Reviewing files…');expect(list.textContent).toContain('Searching the web…');expect(list.textContent).toContain('Editing files…');
   expect(list.querySelector('[aria-current=step]')?.textContent).toContain('Editing files…');
   expect(node.querySelector('[role=status]')?.textContent).toBe('Editing files…');
+});
+
+it("shows explicit tool errors and raw commands only inside folded tool details", () => {
+  const message = {id:'progress:run',runId:'run',threadId:'thread',seq:1,role:'bot',createdAt:at(0),blocks:[{kind:'steps',steps:[],tools:[{id:'cmd',name:'shell',outcome:'error',durationMs:1000,error:'exit code 1',detail:'Running: npm test'}]}]} as import('@rakazo/contracts').ThreadMessage;
+  mount({...run,startedAt:at(-1)},false,[message]);
+  const list=node.querySelector('ol')!;
+  expect(list.textContent).toContain('Running tests…');
+  expect(list.textContent).toContain('Reported an error');
+  const toolDetails=list.querySelector('details')!;
+  expect(toolDetails.open).toBe(false);
+  expect(toolDetails.querySelector('summary')?.textContent).not.toContain('npm test');
+  expect(toolDetails.textContent).toContain('exit code 1');
 });

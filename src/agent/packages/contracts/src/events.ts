@@ -203,6 +203,12 @@ export const MessageBlock = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("steps"),
     steps: z.array(z.object({ label: z.string(), count: z.number().int().positive() })),
+    tools: z.array(z.object({
+      id: z.string().max(256), name: z.string().max(200),
+      outcome: z.enum(["running", "succeeded", "error", "paused"]),
+      updatedAt: z.string().optional(), durationMs: z.number().nonnegative().optional(),
+      error: z.string().max(500).optional(), detail: z.string().max(2000).optional(),
+    })).max(16).optional(),
     durationMs: z.number().int().nonnegative().optional(),
   }),
   z.object({

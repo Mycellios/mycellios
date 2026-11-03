@@ -7477,3 +7477,45 @@ msgstr "Todavía no se han comunicado pasos."
 
 msgid "Running a command…"
 msgstr "Ejecutando un comando…"
+
+msgid "Execution model"
+msgstr "Modelo de la ejecución"
+
+msgid "Model provider"
+msgstr "Proveedor del modelo"
+
+msgid "Not reported yet"
+msgstr "Todavía no comunicado"
+
+msgid "Previous models observed in this view"
+msgstr "Modelos anteriores observados en esta vista"
+
+msgid "Execution details"
+msgstr "Detalles de la ejecución"
+
+msgid "Duration"
+msgstr "Duración"
+
+msgid "Searching conversation history…"
+msgstr "Buscando en el historial de conversaciones…"
+
+msgid "Waiting for an activity update…"
+msgstr "Esperando novedades de la ejecución…"
+
+msgid "Waiting for result"
+msgstr "Esperando resultado"
+
+msgid "Reported an error"
+msgstr "Ha informado de un error"
+
+msgid "Waiting for input"
+msgstr "Esperando respuesta"
+
+msgid "Command output was not provided by the executor."
+msgstr "El ejecutor no ha comunicado la salida del comando."
+
+msgid "Only tool summaries are available for earlier activity; individual results were not reported to this view."
+msgstr "De la actividad anterior solo hay resúmenes; esta vista no recibió sus resultados individuales."
+
+msgid "No new activity for {0}. This does not confirm a failure; the executor has not reported a new step."
+msgstr "Sin actividad nueva desde hace {0}. Esto no confirma un fallo; el ejecutor no ha comunicado otro paso."

@@ -32,6 +32,7 @@ import {
 } from "react";
 import { ActiveBotGlyph } from "../../components/ai/CollaborationMarker";
 import { RunActivityStatus } from "../../components/RunActivityStatus";
+import { RunExecutionDetails } from "../../components/RunExecutionDetails";
 import { VoiceChatCard } from "../../components/call/VoiceChatCard";
 import { AuthMushroom } from "../../components/AuthMushroom";
 import type { ArtifactTarget } from "../../lib/artifact-open";
@@ -67,6 +68,7 @@ export const Transcript = memo(function Transcript({
   running,
   workingBots,
   activeRun,
+  lastRun,
   missingComputer,
   userBubble,
   onCallBack,
@@ -107,6 +109,7 @@ export const Transcript = memo(function Transcript({
   running: boolean;
   workingBots: GroupAvatarMember[];
   activeRun?: Run;
+  lastRun?: Run | null;
   missingComputer?: boolean;
   /** Your bubbles take the bot's color in its own chat. */
   userBubble?: { background: string; foreground: string };
@@ -576,6 +579,13 @@ export const Transcript = memo(function Transcript({
                       onMarkUnread={onMarkUnread}
                       onReact={onReact}
                     />
+                    {lastRun?.completedAt && message.runId === lastRun.id &&
+                    costMessageIds.get(lastRun.id) === message.id ? (
+                      <details className="mt-2 max-w-prose text-xs text-muted-foreground">
+                        <summary className="w-fit cursor-pointer rounded-sm py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">{t`Execution details`}</summary>
+                        <div className="mt-2"><RunExecutionDetails run={lastRun} cost={taskCosts.get(lastRun.id)} /></div>
+                      </details>
+                    ) : null}
                     {showResponseCost &&
                     message.runId &&
                     costMessageIds.get(message.runId) === message.id &&
@@ -618,6 +628,7 @@ export const Transcript = memo(function Transcript({
               messages={messages}
               bots={workingBots}
               activity={liveActivityLine(messages) ?? undefined}
+              cost={taskCosts.get(activeRun.id)}
               missingComputer={missingComputer}
               onRefresh={onRefresh}
               onOpenComputer={() => onOpenComputer(activeRun.botId)}

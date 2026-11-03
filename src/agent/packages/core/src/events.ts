@@ -1,6 +1,7 @@
 import type { MessageBlock, ThreadMessage } from "@rakazo/contracts";
 import { cloudAgentBlockFromPayload } from "./cloud-agent.js";
 import { preserveIdentitySource } from "./identity-source.js";
+import { observeToolEvent } from "./tool-observations.js";
 import { modelFallbackFailure, parseModelFallbackFailure } from "./run-error.js";
 
 export function projectMessages(
@@ -99,6 +100,7 @@ export function projectMessages(
     if (event.type === "thread.progress") {
       const live = liveProjection(event, createdAt);
       live.blocks = reduceLiveMessageBlocks(live.blocks, { type: "progress", payload });
+      live.blocks = observeToolEvent(live.blocks, { type: event.type, payload, createdAt });
       live.meta = {
         ...live.meta,
         seq: event.seq,
@@ -113,12 +115,20 @@ export function projectMessages(
         type: "tool",
         name: String(payload.name ?? ""),
       });
+      live.blocks = observeToolEvent(live.blocks, { type: event.type, payload, createdAt });
       live.meta = {
         ...live.meta,
         seq: event.seq,
         botId: event.botId ?? undefined,
         createdAt,
       };
+      continue;
+    }
+    if (event.type === "agent.tool.completed") {
+      if (typeof payload.executionId !== "string" || !payload.executionId || typeof payload.name !== "string") continue;
+      const live = liveProjection(event, createdAt);
+      live.blocks = observeToolEvent(live.blocks, { type: event.type, payload, createdAt });
+      live.meta = { ...live.meta, seq: event.seq, botId: event.botId ?? undefined, createdAt };
       continue;
     }
     if (event.type === "thread.cleared") {
@@ -423,7 +433,7 @@ export function appendToolCallSegment(
   const priorSteps = last?.kind === "steps" ? last.steps : [];
   const steps = appendToolStep(priorSteps, toolName);
   if (last?.kind === "steps") {
-    return [...segments.slice(0, -1), { kind: "steps", steps }];
+    return [...segments.slice(0, -1), { ...last, steps }];
   }
   return [...segments, { kind: "steps", steps }];
 }

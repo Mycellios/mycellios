@@ -3865,6 +3865,7 @@ function SpaceShell() {
               running={transcriptRunning}
               workingBots={workingBots}
               activeRun={workingRuns.find((run) => Boolean(run.startedAt)) ?? workingRuns[0]}
+              lastRun={activeSnapshot?.run}
               missingComputer={
                 !inGroup &&
                 Boolean(activeSnapshot?.computer && activeSnapshot.computer.homeRevision === null)

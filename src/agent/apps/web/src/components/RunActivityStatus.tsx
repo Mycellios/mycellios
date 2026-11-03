@@ -1,11 +1,14 @@
 import { useLingui } from "@lingui/react/macro";
-import type { Run, ThreadMessage } from "@rakazo/contracts";
+import type { Run, TaskCost, ThreadMessage } from "@rakazo/contracts";
 import { lastRunOutput, runHealth } from "@rakazo/core/run-health";
+import { observedTools } from "@rakazo/core";
 import { Button, GroupAvatar } from "@rakazo/ui-web";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { activityKind } from "../lib/activity-kind";
+import { RunExecutionDetails } from "./RunExecutionDetails";
+import { formatToolActivityDuration } from "../lib/tool-activity-view";
 
 /** This observer only reads state. It never stops, retries or restarts a run. */
 export function RunActivityStatus({
@@ -13,6 +16,7 @@ export function RunActivityStatus({
   messages,
   bots,
   activity,
+  cost,
   missingComputer,
   onRefresh,
   onOpenComputer,
@@ -21,6 +25,7 @@ export function RunActivityStatus({
   messages: ThreadMessage[];
   bots: GroupAvatarMember[];
   activity?: string;
+  cost?: TaskCost;
   missingComputer?: boolean;
   onRefresh: () => Promise<void>;
   onOpenComputer?: () => void;
@@ -104,6 +109,7 @@ export function RunActivityStatus({
   };
   const describe = (value: string) => {
     switch (activityKind(value)) {
+      case "history": return t`Searching conversation history…`;
       case "tests": return t`Running tests…`;
       case "changes": return t`Reviewing changes…`;
       case "editing": return t`Editing files…`;
@@ -120,8 +126,10 @@ export function RunActivityStatus({
   };
   const toolSteps = latestSteps?.kind === "steps" ? latestSteps.steps : [];
   const recentSteps = toolSteps.slice(-8);
-  const primaryLabel = showActivity && ["running", "quiet"].includes(health.state)
+  const toolEvents = liveMessage ? observedTools(liveMessage.blocks) : [];
+  const primaryLabel = health.state === "quiet" ? t`Waiting for an activity update…` : showActivity && health.state === "running"
     ? describe(latestActivity ?? "") : labels[health.state];
+  const toolState = { running: t`Waiting for result`, succeeded: t`Finished`, error: t`Reported an error`, paused: t`Waiting for input` };
   return (
     <div className="flex min-w-0 items-start gap-2.5 px-1 py-2" data-testid="run-activity-status">
       <GroupAvatar members={bots} size={28} />
@@ -133,23 +141,43 @@ export function RunActivityStatus({
             <ChevronDown aria-hidden="true" size={14} className="shrink-0 self-center transition-transform group-open/activity:rotate-180 motion-reduce:transition-none" />
           </summary>
           <div className="mt-2 max-w-prose space-y-3 text-xs">
-            {recentSteps.length ? <ol aria-label={t`Task activity`} className="max-h-52 space-y-2 overflow-y-auto py-1">
+            <RunExecutionDetails run={run} cost={cost} />
+            {toolEvents.length ? <ol aria-label={t`Task activity`} className="max-h-72 space-y-3 overflow-y-auto py-1">
+              {toolEvents.map(tool => <li key={tool.id}>
+                <details>
+                  <summary className="cursor-pointer rounded-sm py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
+                    <span className="text-foreground">{activityKind(tool.detail ?? tool.name) === "tool" ? tool.name.replaceAll("_", " ") : describe(tool.detail ?? tool.name)}</span>
+                    <span className={tool.outcome === "error" ? "ml-2 text-destructive" : "ml-2 text-muted-foreground"}>{toolState[tool.outcome]}</span>
+                    {tool.durationMs !== undefined ? <span className="ml-2 tabular-nums">{formatToolActivityDuration(tool.durationMs)}</span> : null}
+                  </summary>
+                  <div className="mt-1 space-y-1 pl-3 text-muted-foreground">
+                    <p>{tool.name}</p>
+                    {tool.detail ? <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words">{tool.detail}</pre> : null}
+                    {tool.error ? <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words text-destructive">{tool.error}</pre> : null}
+                    {!tool.detail && !tool.error ? <p>{t`Command output was not provided by the executor.`}</p> : null}
+                  </div>
+                </details>
+              </li>)}
+            </ol> : recentSteps.length ? <ol aria-label={t`Task activity`} className="max-h-52 space-y-2 overflow-y-auto py-1">
               {recentSteps.map((step, index) => <li key={`${index}:${step.label}`} className="flex items-baseline gap-2" aria-current={index === recentSteps.length - 1 ? "step" : undefined}>
                 <span aria-hidden="true" className="text-muted-foreground">·</span>
                 <span className={index === recentSteps.length - 1 ? "text-foreground" : "text-muted-foreground"}>{describe(step.label)}</span>
                 {step.count > 1 ? <span className="text-muted-foreground tabular-nums">×{step.count}</span> : null}
               </li>)}
             </ol> : <p>{showActivity ? describe(latestActivity ?? "") : t`No steps reported yet.`}</p>}
+            {!toolEvents.length ? <p>{t`Only tool summaries are available for earlier activity; individual results were not reported to this view.`}</p> : null}
             {health.state === "blocked" ? <p>{t`No model has started. Configure a virtual computer to continue.`}</p> : null}
             {health.state === "unknown" ? <p>{t`Worker status is not available for this task.`}</p> : null}
             <details className="text-muted-foreground">
               <summary className="w-fit cursor-pointer rounded-sm py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">{t`Technical details`}</summary>
               {showActivity ? <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words" data-testid="latest-run-activity">{latestActivity}</pre> : null}
+              {recentSteps.length ? <ol className="mt-2 space-y-2">{recentSteps.map((step,index) => <li key={index}><code className="whitespace-pre-wrap break-words">{step.label}</code>{step.count > 1 ? ` ×${step.count}` : ""}</li>)}</ol> : null}
               {health.state === "quiet" ? <p className="mt-2">{t`Worker connected · no recent output`}</p> : null}
               {health.state === "quiet" || health.state === "unknown" || health.state === "recovering" ? <p className="mt-2">{t`A long task is not stopped just because it has not produced new output.`}</p> : null}
             </details>
           </div>
         </details>
+        {health.state === "quiet" ? <p role="status" className="max-w-prose text-xs">{t`No new activity for ${duration(health.outputAgeMs ?? health.elapsedMs)}. This does not confirm a failure; the executor has not reported a new step.`}</p> : null}
         {health.state === "blocked" && onOpenComputer ? (
           <Button variant="ghost" size="sm" onClick={onOpenComputer}>{t`View computer`}</Button>
         ) : null}

@@ -7324,3 +7324,45 @@ msgstr "Technical details"
 
 msgid "Running a command…"
 msgstr "Running a command…"
+
+msgid "Execution model"
+msgstr "Execution model"
+
+msgid "Model provider"
+msgstr "Model provider"
+
+msgid "Not reported yet"
+msgstr "Not reported yet"
+
+msgid "Previous models observed in this view"
+msgstr "Previous models observed in this view"
+
+msgid "Execution details"
+msgstr "Execution details"
+
+msgid "Duration"
+msgstr "Duration"
+
+msgid "Searching conversation history…"
+msgstr "Searching conversation history…"
+
+msgid "Waiting for an activity update…"
+msgstr "Waiting for an activity update…"
+
+msgid "Waiting for result"
+msgstr "Waiting for result"
+
+msgid "Reported an error"
+msgstr "Reported an error"
+
+msgid "Waiting for input"
+msgstr "Waiting for input"
+
+msgid "Command output was not provided by the executor."
+msgstr "Command output was not provided by the executor."
+
+msgid "Only tool summaries are available for earlier activity; individual results were not reported to this view."
+msgstr "Only tool summaries are available for earlier activity; individual results were not reported to this view."
+
+msgid "No new activity for {0}. This does not confirm a failure; the executor has not reported a new step."
+msgstr "No new activity for {0}. This does not confirm a failure; the executor has not reported a new step."

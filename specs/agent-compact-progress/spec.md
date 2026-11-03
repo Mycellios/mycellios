@@ -13,6 +13,25 @@ Preserve disclosure choices within a run, keyboard focus, wrapping and reduced
 motion. Only the current run supplies its activity. During that run, its single
 indicator owns live tool steps; retain historical tool cards and public narration.
 
+The expanded view shows the run's executor-reported model/provider, never the
+bot's present configuration. Missing metadata remains explicitly unreported.
+Reflect fallback updates and retain at most eight observed model transitions,
+labelled as observations in this view rather than a complete execution history.
+Keep the last completed run's metadata folded under its own final message,
+with valid duration and the existing cost states when available. Do not infer
+execution location or token counts from commands or computer configuration.
+
+Consume existing called/completed audit events rather than discarding their
+outcomes. Keep at most sixteen per-call observations keyed by execution ID;
+never infer success from a later command, a heartbeat or a summary count.
+Expose reported tool status and duration, with raw activity and sanitized errors
+folded per tool. Preserve observed metadata across same-run snapshots from older
+servers, without reviving removed runs or mixing threads. Older summaries must
+explain that individual results were not received. Quiet runs show the age of
+the last reported activity outside the disclosure, without claiming failure or
+silently cancelling/retrying. Public narration stays in the conversation; no
+private reasoning or unreported command output is invented or exposed.
+
 Observer polling, execution ownership, permissions, retries and cancellation do
 not change. Qualify with focused presentation tests, scoped incremental typing,
 a real local chat and a clearly labelled local UI fixture without starting a
