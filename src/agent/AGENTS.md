@@ -593,3 +593,10 @@
   servers may hydrate exact current-run IDs from authorized command history;
   never infer missing starts, output or success. Verify tool-observations,
   thread-events, use-command-activity and RunActivityStatus tests.
+
+- Public Agent ingress and the inner proxy must admit a 16-MiB JSON body for
+  the 10-MiB attachment contract plus base64 overhead. Keep this limit scoped
+  to /agent/; retain the API's own authentication and per-file limits. Prepare
+  existing ingress configs with scripts/agent-proxy-upload-limit.mjs and verify
+  its node tests plus request-body-limit.test.ts. Before an authorized reload,
+  compare the active config hash, retain a backup and validate nginx syntax.
