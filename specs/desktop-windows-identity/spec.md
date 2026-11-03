@@ -17,7 +17,7 @@ matching service's configured bound and preserve Stop, failure and session fence
 Qualification covers legacy migration, idempotency, foreign/custom shortcuts,
 packaging continuity and delayed preview/cancellation/process failures. Installed
 Windows taskbar acceptance is separate from unit tests and source qualification.
-Current scope is a local commit only: no push, production deployment or installed
-archive replacement. The user is viewing the local UI against the existing
-production API through the established loopback preview, without a local worker
-or direct database connection to production.
+Local installation repair is authorized; preserve unrelated packaged modules,
+frontend files and userData, retain a recoverable archive and verify the actual
+taskbar after restart. No push or production deployment. Set the shared identity
+on every native window, with a real icon file outside ASAR for shell APIs.

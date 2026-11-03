@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { tmpdir } from "node:os";
-import { applyWindowsIdentity, repairWindowsShortcuts, WINDOWS_APP_ID, windowsAppId, windowsIcon } from "./windows-identity.js";
+import { applyWindowsIdentity, applyWindowsWindowIdentity, repairWindowsShortcuts, WINDOWS_APP_ID, windowsAppId, windowsIcon } from "./windows-identity.js";
 import metadata from "../package.json" with { type: "json" };
 let root: string;
 beforeEach(async () => { root = await mkdtemp(path.join(tmpdir(), "mycellios-windows-identity-")); });
@@ -34,6 +34,38 @@ describe("Windows application identity", () => {
     expect(windowsIcon(root, "win32")).toBe(path.join(root, "assets", "icon.ico"));
     expect(windowsIcon(root, "darwin")).toBeUndefined();
     expect(windowsIcon(path.join(root, "missing"), "win32")).toBeUndefined();
+  });
+  it("materializes the shell icon outside ASAR and refreshes it on an update", async () => {
+    const appPath = path.join(root, "app.asar"), userData = path.join(root, "profile");
+    await mkdir(path.join(appPath, "assets"), { recursive: true });
+    await writeFile(path.join(appPath, "assets", "icon.ico"), "first icon");
+    const icon = windowsIcon(appPath, "win32", userData)!;
+    expect(icon.startsWith(userData)).toBe(true);
+    expect(await readFile(icon, "utf8")).toBe("first icon");
+    expect(windowsIcon(appPath, "win32", userData)).toBe(icon);
+    await writeFile(path.join(appPath, "assets", "icon.ico"), "updated icon");
+    expect(windowsIcon(appPath, "win32", userData)).toBe(icon);
+    expect(await readFile(icon, "utf8")).toBe("updated icon");
+  });
+  it("sets the same identity on each native window, with a real relaunch icon", () => {
+    const win = { setAppDetails: vi.fn(), setIcon: vi.fn() };
+    const options = { packaged: true, executable: "C:\\My App\\Mycellios.exe", icon: "C:\\Profile\\icon.ico" };
+    applyWindowsWindowIdentity(win, options, "win32");
+    expect(win.setAppDetails).toHaveBeenCalledWith({ appId: WINDOWS_APP_ID, appIconPath: options.icon,
+      relaunchCommand: '"C:\\My App\\Mycellios.exe"', relaunchDisplayName: "Mycellios Desktop" });
+    expect(win.setIcon).toHaveBeenCalledWith(options.icon);
+    win.setAppDetails.mockClear(); win.setIcon.mockClear();
+    applyWindowsWindowIdentity(win, options, "linux");
+    expect(win.setAppDetails).not.toHaveBeenCalled(); expect(win.setIcon).not.toHaveBeenCalled();
+    applyWindowsWindowIdentity(win, { ...options, packaged: false }, "win32");
+    expect(win.setAppDetails).toHaveBeenCalledWith({ appId: `${WINDOWS_APP_ID}.Development`, appIconPath: options.icon });
+  });
+  it("uses the real icon in owned pinned links and keeps the repair idempotent", async () => {
+    const f = await fixture();
+    const options = { ...f.options, icon: path.join(root, "profile", "icon.ico") };
+    expect(repairWindowsShortcuts(options)).toMatchObject({ repaired: 1, failed: 0 });
+    expect(f.link.icon).toBe(options.icon);
+    expect(repairWindowsShortcuts(options)).toMatchObject({ repaired: 0, unchanged: 1 });
   });
   it("repairs the existing pin in place, backs it up and stays unchanged on later launches", async () => {
     const f = await fixture();
