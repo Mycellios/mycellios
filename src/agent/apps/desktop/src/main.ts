@@ -1,3 +1,4 @@
+import { applyWindowsIdentity, repairWindowsShortcuts, windowsIcon } from "./windows-identity.js";
 import { installAccountComputerBackground } from "./account-computer-background.js";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -82,6 +83,7 @@ import {
   warmWindowTtlMs,
 } from "./window-options.js";
 
+applyWindowsIdentity(app);
 process.setSourceMapsEnabled(true);
 installDesktopEarlyErrorReporting();
 
@@ -186,6 +188,8 @@ function fromMainWindow(event: Electron.IpcMainInvokeEvent) {
 
 /** Dock/taskbar icon for unpackaged launches; packaged builds get theirs from electron-builder. */
 function developmentIcon() {
+  const winIcon = windowsIcon(app.getAppPath());
+  if (winIcon) return winIcon;
   if (app.isPackaged) return undefined;
   const icon = path.join(app.getAppPath(), "assets", developmentIconFile(process.platform));
   return existsSync(icon) ? icon : undefined;
@@ -1127,6 +1131,9 @@ if (!hasSingleInstanceLock) {
 
 app.whenReady().then(async () => {
   if (!hasSingleInstanceLock) return;
+  repairWindowsShortcuts({ platform: process.platform, packaged: app.isPackaged,
+    executable: process.execPath, appData: app.getPath("appData"), desktop: app.getPath("desktop"),
+    backupDirectory: path.join(app.getPath("userData"), "shortcut-migrations"), shell });
   installSessionPermissions(session.defaultSession, permissionTarget);
   const userDataDir = app.getPath("userData");
   contributionRuntime = new ContributionRuntime({

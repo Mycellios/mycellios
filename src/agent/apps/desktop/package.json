@@ -47,7 +47,9 @@
     },
     "files": [
       "dist/**/*",
-      "package.json"
+      "package.json",
+      "assets/icon.ico",
+      "assets/icon.png"
     ],
     "extraResources": [
       {

@@ -1,0 +1,9 @@
+{
+  "appId": "com.mycellios.agent.desktop",
+  "productName": "Mycellios Desktop",
+  "legacyAppIds": [
+    "electron.app.Mycellios Desktop",
+    "electron.app.Mycellios Agent"
+  ],
+  "iconFile": "icon.ico"
+}

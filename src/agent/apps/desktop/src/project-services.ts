@@ -162,8 +162,22 @@ export class ProjectServices {
         item.phase = "running";
       }
       const profile = project.config.profiles.find((profile) => profile.id === profileId)!;
-      if (profile.url && !(await this.probe(profile.url)))
-        throw new Error("The project preview did not become ready");
+      if (profile.url) {
+        const origin = new URL(profile.url).origin;
+        const service = [...services].reverse().find(
+          (service) => service.ready && new URL(service.ready.url).origin === origin,
+        );
+        const deadline = Date.now() + (service?.ready?.timeoutMs ?? 30000);
+        let waiting = false;
+        while (!(await this.probe(profile.url))) {
+          signal.throwIfAborted();
+          if (Date.now() >= deadline)
+            throw new Error("The project preview did not become ready");
+          if (!waiting) this.log("[preview] Preparing the local page…\n");
+          waiting = true;
+          await new Promise((resolve) => setTimeout(resolve, 150));
+        }
+      }
       await validate();
       signal.throwIfAborted();
       this.state.phase = "running";

@@ -1,3 +1,4 @@
+import identity from "../windows-identity.json" with { type: "json" };
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { lstat, mkdir, writeFile } from 'node:fs/promises';
@@ -18,11 +19,11 @@ export async function prepareWindowsInstaller({ desktopRoot, runtimeMsi, runtime
   const repository = path.resolve(agentRoot, '../..');
   return {
     beforePack: path.join(desktopRoot, 'scripts/verify-release.cjs'),
-    appId: 'com.mycellios.agent.desktop',
-    productName: 'Mycellios Desktop',
+    appId: identity.appId,
+    productName: identity.productName,
     artifactName: 'Mycellios-Desktop-' + version + '-windows-x64-pilot.${ext}',
     directories: { output: path.resolve(output), buildResources: path.join(desktopRoot, 'assets') },
-    files: ['dist/**/*', '!dist/**/*.map', 'package.json'],
+    files: ['dist/**/*', '!dist/**/*.map', 'assets/icon.ico', 'assets/icon.png', 'package.json'],
     extraMetadata: { name: 'mycellios-desktop', version, main: 'dist/main.js' },
     extraResources: [
       { from: path.join(desktopRoot, 'local-server'), to: 'local-server', filter: ['**/*', '!node_modules{,/**/*}'] },

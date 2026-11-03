@@ -14,6 +14,8 @@ test('bundles the verified runtime without accounts or shared-node uninstall act
     const runtimeSha256 = createHash('sha256').update(bytes).digest('hex');
     const config = await prepareWindowsInstaller({ desktopRoot: root, runtimeMsi, runtimeSha256, output: path.join(root, 'out'), version: '0.3.5', development: {source: path.join(root,'source'),npm: path.join(root,'npm')} });
     assert.equal(config.appId, 'com.mycellios.agent.desktop');
+    assert.ok(config.files.includes('assets/icon.ico'));
+    assert.ok(config.files.includes('assets/icon.png'));
     assert.equal(config.nsis.deleteAppDataOnUninstall, false);
     assert.equal(config.beforePack, path.join(root,'scripts/verify-release.cjs'));
     assert.equal(config.extraResources.some(x=>x.to==='local-server'),true);

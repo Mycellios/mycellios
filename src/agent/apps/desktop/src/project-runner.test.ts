@@ -141,3 +141,43 @@ it("can prepare a repaired configuration after a failed service run", async () =
   expect((await runner.play("owner", root, undefined, undefined, undefined, async () => {})).phase).toBe("preparing");
   expect((await runner.state("owner", root)).phase).toBe("preparing");
 });
+
+for (const outcome of ["ready", "timeout", "stop", "exit"] as const) {
+  it(`waits for a cold preview while preserving ${outcome} handling`, async () => {
+    const project = await fixture();
+    project.config.services[0]!.ready!.timeoutMs = 100;
+    project.config.profiles[0]!.url = `${project.config.services[0]!.ready!.url}app`;
+    const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter() });
+    let readinessProbes = 0, previewProbes = 0, killed = 0;
+    const manager = new ProjectServices({
+      probe: async (url) => {
+        if (!url.endsWith("/app")) return ++readinessProbes > 1;
+        previewProbes++;
+        if (outcome === "stop") manager.stop();
+        if (outcome === "exit") child.emit("exit", 7);
+        return outcome === "ready" && previewProbes > 1;
+      },
+      launch: () => ({ child: child as never, tree: {
+        alive: () => true,
+        kill() { killed++; child.emit("exit", 130); },
+        close() {},
+      } }),
+    });
+    managers.push(manager);
+    manager.start(project, "all", async () => {});
+    const state = await manager.settled();
+    if (outcome === "ready") {
+      expect(state.phase).toBe("running");
+      expect(previewProbes).toBe(2);
+      expect(killed).toBe(0);
+      expect(state.urls[0]?.url).toBe(project.config.profiles[0]!.url);
+    } else {
+      expect(state.phase).toBe(outcome === "stop" ? "stopped" : "error");
+      expect(killed).toBe(1);
+      if (outcome === "timeout") expect(state.error).toBe("The project preview did not become ready");
+      if (outcome === "exit") expect(state.error).toBe("Service service0 exited (7)");
+      if (outcome === "stop") { expect(state.error).toBeUndefined(); expect(previewProbes).toBe(1); }
+      expect(state.urls).toEqual([]);
+    }
+  });
+}
