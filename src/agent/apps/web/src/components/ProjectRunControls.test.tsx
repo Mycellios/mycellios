@@ -49,6 +49,7 @@ it("waits for native connection without letting a disconnected state poll cancel
   await render(); await click("Run project");
   await act(async () => { await vi.advanceTimersByTimeAsync(1800); });
   expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(host.querySelector('[aria-label="Run project"]')?.textContent).toContain("Starting");
   await act(async () => { finishConnection(); });
   expect(mocks.play).toHaveBeenCalledExactlyOnceWith({ botId: "bot", profile: undefined });
   expect(mocks.prepare).toHaveBeenCalledExactlyOnceWith("prepare", "request");

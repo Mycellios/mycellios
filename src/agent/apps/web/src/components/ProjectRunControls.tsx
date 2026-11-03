@@ -234,7 +234,7 @@ export function ProjectRunControls({
           onClick={() => void play()}
         >
           <Play size={14} />
-          {preparing ? t`Preparing…` : state?.phase === "starting" ? t`Starting…` : t`Run`}
+          {preparing ? t`Preparing…` : submitting.current || state?.phase === "starting" ? t`Starting…` : t`Run`}
         </Button>
         <Button
           size="icon-sm"
