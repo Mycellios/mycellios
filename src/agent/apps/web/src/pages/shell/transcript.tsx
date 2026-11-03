@@ -492,7 +492,10 @@ export const Transcript = memo(function Transcript({
             );
           }
           const message = item.message;
-          if (!messageHasVisibleBlocks(message.blocks, showToolActivity)) return null;
+          const messageToolActivity = showToolActivity && !(running && activeRun &&
+            message.id.startsWith("progress:") &&
+            (message.id === `progress:${activeRun.id}` || message.runId === activeRun.id));
+          if (!messageHasVisibleBlocks(message.blocks, messageToolActivity)) return null;
           const peerReceipt = isPeerReceiptBlocks(message.blocks);
           const messageReactions = reactionView.reactions.get(message.id);
           return (
@@ -568,7 +571,7 @@ export const Transcript = memo(function Transcript({
                       onOpenComputer={onOpenComputer}
                       onOpenImportSetup={onOpenImportSetup}
                       onOpenImport={onOpenImport}
-                      showToolActivity={showToolActivity}
+                      showToolActivity={messageToolActivity}
                       onReply={onReply}
                       onMarkUnread={onMarkUnread}
                       onReact={onReact}

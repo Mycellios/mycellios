@@ -7276,3 +7276,51 @@ msgstr "Version history"
 msgid "Version saved for this agent"
 msgstr "Version saved for this agent"
 
+
+msgid "Running tests…"
+msgstr "Running tests…"
+
+msgid "Reviewing changes…"
+msgstr "Reviewing changes…"
+
+msgid "Editing files…"
+msgstr "Editing files…"
+
+msgid "Reviewing files…"
+msgstr "Reviewing files…"
+
+msgid "Searching the web…"
+msgstr "Searching the web…"
+
+msgid "Working on the server…"
+msgstr "Working on the server…"
+
+msgid "Preparing an image…"
+msgstr "Preparing an image…"
+
+msgid "Managing a routine…"
+msgstr "Managing a routine…"
+
+msgid "Coordinating with another agent…"
+msgstr "Coordinating with another agent…"
+
+msgid "Building the project…"
+msgstr "Building the project…"
+
+msgid "Using a tool…"
+msgstr "Using a tool…"
+
+msgid "Show task activity"
+msgstr "Show task activity"
+
+msgid "Task activity"
+msgstr "Task activity"
+
+msgid "No steps reported yet."
+msgstr "No steps reported yet."
+
+msgid "Technical details"
+msgstr "Technical details"
+
+msgid "Running a command…"
+msgstr "Running a command…"

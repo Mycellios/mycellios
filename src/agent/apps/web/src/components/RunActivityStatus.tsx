@@ -4,6 +4,8 @@ import { lastRunOutput, runHealth } from "@rakazo/core/run-health";
 import { Button, GroupAvatar } from "@rakazo/ui-web";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
 import { useEffect, useRef, useState } from "react";
+import { ChevronDown } from "lucide-react";
+import { activityKind } from "../lib/activity-kind";
 
 /** This observer only reads state. It never stops, retries or restarts a run. */
 export function RunActivityStatus({
@@ -72,7 +74,10 @@ export function RunActivityStatus({
   );
   const latestSteps = liveMessage?.blocks.findLast((block) => block.kind === "steps");
   const latestTool = latestSteps?.kind === "steps" ? latestSteps.steps.at(-1)?.label : undefined;
-  const latestActivity = activity || latestTool;
+  const tail = liveMessage?.blocks.at(-1);
+  const scopedActivity = tail?.kind === "progress" && tail.activity ? tail.text : undefined;
+  const legacyActivity = messages.some(message => message.id.startsWith("progress:")) ? undefined : activity;
+  const latestActivity = scopedActivity || latestTool || legacyActivity;
   const showActivity = latestActivity && ["running", "quiet", "unknown", "recovering"].includes(health.state);
   const labels = {
     idle: t`Finished`,
@@ -97,46 +102,53 @@ export function RunActivityStatus({
       ? `${unit(Math.floor(minutes / 60), "hour")} ${unit(minutes % 60, "minute")}`
       : minutes > 0 ? unit(minutes, "minute") : unit(Math.floor(ms / 1000), "second");
   };
-  const timestamp = (value?: string | null) =>
-    value && Number.isFinite(Date.parse(value))
-      ? new Intl.DateTimeFormat(i18n.locale || "en", {
-          dateStyle: "medium",
-          timeStyle: "medium",
-        }).format(new Date(value))
-      : t`Not available`;
+  const describe = (value: string) => {
+    switch (activityKind(value)) {
+      case "tests": return t`Running tests…`;
+      case "changes": return t`Reviewing changes…`;
+      case "editing": return t`Editing files…`;
+      case "files": return t`Reviewing files…`;
+      case "web": return t`Searching the web…`;
+      case "server": return t`Working on the server…`;
+      case "image": return t`Preparing an image…`;
+      case "schedule": return t`Managing a routine…`;
+      case "message": return t`Coordinating with another agent…`;
+      case "build": return t`Building the project…`;
+      case "command": return t`Running a command…`;
+      default: return t`Using a tool…`;
+    }
+  };
+  const toolSteps = latestSteps?.kind === "steps" ? latestSteps.steps : [];
+  const recentSteps = toolSteps.slice(-8);
+  const primaryLabel = showActivity && ["running", "quiet"].includes(health.state)
+    ? describe(latestActivity ?? "") : labels[health.state];
   return (
     <div className="flex min-w-0 items-start gap-2.5 px-1 py-2" data-testid="run-activity-status">
       <GroupAvatar members={bots} size={28} />
       <div className="min-w-0 max-w-full space-y-1 text-sm text-muted-foreground">
-        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-          <p role="status" className="break-words text-foreground">{labels[health.state]}</p>
-          {health.elapsedMs >= 5000 ? <span aria-live="off" aria-label={run.startedAt ? t`Elapsed` : t`Waiting`} className="text-xs tabular-nums">
-            · {duration(health.elapsedMs)}
-          </span> : null}
-        </div>
-        {health.state === "blocked" ? (
-          <p>{t`No model has started. Configure a virtual computer to continue.`}</p>
-        ) : null}
-        <details key={run.id} className="text-xs">
-          <summary className="w-fit cursor-pointer rounded-sm py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">{t`Execution details`}</summary>
-          {showActivity ? (
-            <p className="max-w-prose break-words text-sm" data-testid="latest-run-activity" aria-live="polite">
-              {t`Latest activity: ${latestActivity}`}
-            </p>
-          ) : null}
-          {health.state === "quiet" ? <p className="mt-2">{t`Worker connected · no recent output`}</p> : null}
-          {health.state === "unknown" ? <p className="mt-2">{t`Worker status is not available for this task.`}</p> : null}
-          {health.state === "quiet" || health.state === "unknown" || health.state === "recovering" ? (
-            <p className="mt-2 max-w-prose">{t`A long task is not stopped just because it has not produced new output.`}</p>
-          ) : null}
-          <dl className="mt-3 grid gap-x-4 gap-y-1 break-words sm:grid-cols-[auto_minmax(0,1fr)] [&_dt]:text-muted-foreground [&_dd]:text-foreground">
-            <dt>{t`Last worker signal`}</dt>
-            <dd>{timestamp(health.lastSignalAt)}</dd>
-            <dt>{t`Last output`}</dt>
-            <dd>{timestamp(health.lastOutputAt)}</dd>
-            <dt>{t`Worker lease valid until`}</dt>
-            <dd>{timestamp(run.leaseExpiresAt)}</dd>
-          </dl>
+        <details key={run.id} className="group/activity">
+          <summary className="flex w-fit max-w-full cursor-pointer list-none items-baseline gap-2 rounded-sm py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden" aria-label={t`Show task activity`}>
+            <span role="status" className="break-words text-foreground" aria-live="polite">{primaryLabel}</span>
+            {health.elapsedMs >= 5000 ? <span aria-live="off" aria-label={run.startedAt ? t`Elapsed` : t`Waiting`} className="shrink-0 text-xs tabular-nums">{duration(health.elapsedMs)}</span> : null}
+            <ChevronDown aria-hidden="true" size={14} className="shrink-0 self-center transition-transform group-open/activity:rotate-180 motion-reduce:transition-none" />
+          </summary>
+          <div className="mt-2 max-w-prose space-y-3 text-xs">
+            {recentSteps.length ? <ol aria-label={t`Task activity`} className="max-h-52 space-y-2 overflow-y-auto py-1">
+              {recentSteps.map((step, index) => <li key={`${index}:${step.label}`} className="flex items-baseline gap-2" aria-current={index === recentSteps.length - 1 ? "step" : undefined}>
+                <span aria-hidden="true" className="text-muted-foreground">·</span>
+                <span className={index === recentSteps.length - 1 ? "text-foreground" : "text-muted-foreground"}>{describe(step.label)}</span>
+                {step.count > 1 ? <span className="text-muted-foreground tabular-nums">×{step.count}</span> : null}
+              </li>)}
+            </ol> : <p>{showActivity ? describe(latestActivity ?? "") : t`No steps reported yet.`}</p>}
+            {health.state === "blocked" ? <p>{t`No model has started. Configure a virtual computer to continue.`}</p> : null}
+            {health.state === "unknown" ? <p>{t`Worker status is not available for this task.`}</p> : null}
+            <details className="text-muted-foreground">
+              <summary className="w-fit cursor-pointer rounded-sm py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">{t`Technical details`}</summary>
+              {showActivity ? <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words" data-testid="latest-run-activity">{latestActivity}</pre> : null}
+              {health.state === "quiet" ? <p className="mt-2">{t`Worker connected · no recent output`}</p> : null}
+              {health.state === "quiet" || health.state === "unknown" || health.state === "recovering" ? <p className="mt-2">{t`A long task is not stopped just because it has not produced new output.`}</p> : null}
+            </details>
+          </div>
         </details>
         {health.state === "blocked" && onOpenComputer ? (
           <Button variant="ghost" size="sm" onClick={onOpenComputer}>{t`View computer`}</Button>

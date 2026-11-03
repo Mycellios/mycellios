@@ -84,8 +84,8 @@ it("keeps a long, silent run active and distinguishes worker contact from output
   expect(node.querySelector("[role=status]")?.textContent).toBe("Working…");
   expect(node.textContent).toContain("Worker connected · no recent output");
   expect(node.textContent).toContain("A long task is not stopped");
-  expect(node.textContent).toContain("Last worker signal");
-  expect(node.textContent).toContain("Last output");
+  expect(node.textContent).not.toContain("Last worker signal");
+  expect(node.textContent).not.toContain("Worker lease valid until");
   expect(node.textContent).not.toContain("Cannot start");
 });
 it("polls without overlap, pauses while hidden and disposes on unmount", async () => {
@@ -146,7 +146,7 @@ it("shows real tool activity without claiming the worker is connected or opening
     role: "bot", createdAt: at(-1), blocks: [{ kind: "steps", steps: [{ label: "List files", count: 1 }] }],
   } as import("@rakazo/contracts").ThreadMessage;
   mount({ ...run, leaseExpiresAt: undefined, observedAt: undefined }, false, [message]);
-  expect(node.querySelector("[data-testid=latest-run-activity]")?.textContent).toBe("Latest activity: List files");
+  expect(node.querySelector("[data-testid=latest-run-activity]")?.textContent).toBe("List files");
   expect(node.querySelector("[role=status]")?.textContent).toBe("Status not confirmed");
   expect(node.querySelector("details")?.open).toBe(false);
   expect(node.querySelector("details")?.contains(node.querySelector("[data-testid=latest-run-activity]"))).toBe(true);
@@ -168,8 +168,8 @@ it("keeps commands and paths inside details and preserves the disclosure choice 
   expect(details.open).toBe(false);
   expect(details.textContent).toContain(activity);
   const outside = node.cloneNode(true) as HTMLElement;
-  outside.querySelector("details")!.remove();
-  expect(outside.textContent).toContain("Working");
+  outside.querySelector("details > div")!.remove();
+  expect(outside.textContent).toContain("Reviewing changes");
   expect(outside.textContent).not.toContain("ssh");
   expect(outside.textContent).not.toContain("/srv/");
   details.open = true;
@@ -181,4 +181,28 @@ it("shows seconds instead of zero minutes and omits the initial timer noise", ()
   expect(node.querySelector('[aria-label="Elapsed"]')).toBeNull();
   act(() => root!.render(<RunActivityStatus run={{...run, startedAt: new Date(now - 12000).toISOString()}} messages={[]} bots={[]} onRefresh={async () => undefined} />));
   expect(node.querySelector('[aria-label="Elapsed"]')?.textContent).toContain("12 sec");
+});
+
+it("updates the compact line from real activity and keeps commands out of the step list", () => {
+  mount({...run, startedAt: at(-1)});
+  const render = (activity: string) => root!.render(<RunActivityStatus run={{...run, startedAt: at(-1)}} messages={[]} bots={[]} activity={activity} onRefresh={async () => undefined} />);
+  act(() => render('Running: Get-Content C:\\private\\PROJECT.md'));
+  expect(node.querySelector('[role=status]')?.textContent).toBe('Reviewing files…');
+  const details = node.querySelector('details')!;
+  expect(details.open).toBe(false);
+  const visible = node.cloneNode(true) as HTMLElement; visible.querySelector('details > div')?.remove();
+  expect(visible.textContent).not.toContain('private');
+  details.open = true;
+  act(() => render('Running: npm test -- --run'));
+  expect(node.querySelector('[role=status]')?.textContent).toBe('Running tests…');
+  expect(node.querySelector('details')!.open).toBe(true);
+  expect(node.querySelector('details details')!.open).toBe(false);
+});
+it("shows ordered bounded tool activity for the current run without invented completion marks", () => {
+  const message = { id: 'progress:run', runId: 'run', threadId:'thread', seq:1, role:'bot', createdAt:at(-1), blocks:[{kind:'steps',steps:[{label:'Read file',count:2},{label:'Web search',count:1},{label:'Edit file',count:1}]}]} as import('@rakazo/contracts').ThreadMessage;
+  mount({...run, startedAt:at(-1)},false,[message]);
+  const list=node.querySelector('ol')!;
+  expect(list.textContent).toContain('Reviewing files…');expect(list.textContent).toContain('Searching the web…');expect(list.textContent).toContain('Editing files…');
+  expect(list.querySelector('[aria-current=step]')?.textContent).toContain('Editing files…');
+  expect(node.querySelector('[role=status]')?.textContent).toBe('Editing files…');
 });
