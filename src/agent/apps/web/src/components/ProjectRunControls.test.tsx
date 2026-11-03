@@ -4,19 +4,19 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   state: vi.fn(), play: vi.fn(), stop: vi.fn(), add: vi.fn(), prepare: vi.fn(), inspect: vi.fn(), cancel: vi.fn(),
-  requestAccess: vi.fn(), connect: vi.fn(),
+  requestAccess: vi.fn(), connect: vi.fn(), settle: vi.fn(), launch: null as {id:number;botId:string} | null,
   t: (parts: TemplateStringsArray) => parts.join(""),
 }));
 vi.mock("@lingui/react/macro", () => ({ useLingui: () => ({ t: mocks.t }) }));
 vi.mock("../lib/desktop", () => ({ desktopBridge: () => ({ projectRunner: runner, computer }) }));
-vi.mock("../lib/review-workspace", () => ({ useReviewWorkspace: () => ({ add: mocks.add }) }));
+vi.mock("../lib/review-workspace", () => ({ useReviewWorkspace: () => ({ add: mocks.add, launch: mocks.launch, settleLaunch: mocks.settle }) }));
 import { ProjectRunControls } from "./ProjectRunControls";
 const runner = { state: mocks.state, play: mocks.play, stop: mocks.stop };
 const computer = { requestAccess: mocks.requestAccess, connect: mocks.connect };
 const idle = { phase: "idle", services: [], profiles: [], urls: [], logs: "" };
 let host: HTMLDivElement, root: ReturnType<typeof createRoot>;
 beforeEach(() => {
-  vi.clearAllMocks(); vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); vi.useFakeTimers();
+  mocks.launch = null; vi.clearAllMocks(); vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); vi.useFakeTimers();
   mocks.state.mockResolvedValue(idle); mocks.requestAccess.mockResolvedValue(true); mocks.connect.mockResolvedValue(undefined); mocks.prepare.mockResolvedValue(undefined);
   mocks.inspect.mockResolvedValue({ status: "running", detail: "" }); mocks.cancel.mockResolvedValue({ ok: true });
   host = document.createElement("div"); document.body.append(host); root = createRoot(host);
@@ -152,4 +152,31 @@ it("starts a configuration written while the auxiliary status request was in fli
   await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
   expect(mocks.play).toHaveBeenLastCalledWith({ botId: "bot", profile: undefined, preparationId: "request" });
   expect(mocks.stop).not.toHaveBeenCalled();
+});
+
+it("accepts a chat launch through the same native runner and does not repeat it on render", async () => {
+  mocks.launch = {id:1,botId:"bot"};
+  mocks.play.mockResolvedValue({...idle,phase:"running",urls:[{name:"Web",url:"http://localhost:5194/app"}]});
+  await render(); await render();
+  expect(mocks.connect).toHaveBeenCalledExactlyOnceWith("bot");
+  expect(mocks.play).toHaveBeenCalledExactlyOnceWith({botId:"bot",profile:undefined});
+  expect(mocks.settle).toHaveBeenCalledExactlyOnceWith(1,true);
+  expect(mocks.prepare).not.toHaveBeenCalled();
+  expect(mocks.add).toHaveBeenCalledWith(expect.objectContaining({url:"http://localhost:5194/app"}));
+});
+it("keeps a failed chat launch unaccepted and exposes the original native error", async () => {
+  mocks.launch = {id:2,botId:"bot"};
+  mocks.play.mockRejectedValue(new Error("SSH tunnel refused"));
+  await render();
+  expect(mocks.settle).toHaveBeenCalledExactlyOnceWith(2,false);
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe("SSH tunnel refused");
+});
+it("does not route a launch for another chat", async () => {
+  mocks.launch = {id:3,botId:"other"}; await render();
+  expect(mocks.play).not.toHaveBeenCalled(); expect(mocks.settle).not.toHaveBeenCalled();
+});
+it("preserves consent refusal for a chat launch", async () => {
+  mocks.launch = {id:4,botId:"bot"}; mocks.requestAccess.mockResolvedValue(false); await render();
+  expect(mocks.settle).toHaveBeenCalledExactlyOnceWith(4,false);
+  expect(mocks.play).not.toHaveBeenCalled();
 });

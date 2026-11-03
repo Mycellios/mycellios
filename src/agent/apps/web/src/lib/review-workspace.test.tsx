@@ -132,3 +132,28 @@ it("caps tabs, keeps a comment as a draft and clears browser files on chat switc
   expect(review!.open).toBe(false);
   await act(async () => root.unmount());
 });
+
+it("acknowledges local starts once and cancels pending intent on a chat change", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host=document.createElement("div"), root=createRoot(host);
+  let review: ReturnType<typeof useReviewWorkspace>;
+  function Probe(){review=useReviewWorkspace();return null;}
+  const render=(scope:string)=>root.render(<ReviewWorkspaceProvider scope={scope}><Probe/></ReviewWorkspaceProvider>);
+  await act(async()=>render("a"));
+  let first!:Promise<boolean>;
+  await act(async()=>{first=review!.requestLaunch("a");});
+  expect(review!.open).toBe(true);
+  expect(await review!.requestLaunch("a")).toBe(false);
+  await act(async()=>{review!.settleLaunch(review!.launch!.id,true);});
+  expect(await first).toBe(true);
+  let cancelled!:Promise<boolean>;
+  await act(async()=>{cancelled=review!.requestLaunch("a");});
+  const stale=review!.launch!.id;
+  await act(async()=>render("b"));
+  expect(await cancelled).toBe(false); expect(review!.launch).toBeNull();
+  let next!:Promise<boolean>;
+  await act(async()=>{next=review!.requestLaunch("b"); review!.settleLaunch(stale,true);});
+  expect(review!.launch?.botId).toBe("b");
+  await act(async()=>review!.hide()); expect(await next).toBe(false);
+  await act(async()=>root.unmount());
+});

@@ -38,7 +38,10 @@
   be addressed with the shell's cwd/native paths under the existing access policy.
   The optional picker changes the project file-tool mount; it is not onboarding.
   Browser Play/Stop uses the native project runner and portable `.mycellios/run.json`
-  service profiles. Only first-time/invalid configuration is prepared by the chat's
+  service profiles. Complete current-project commands such as "abre en local" in
+  Desktop use this same native lifecycle; preserve contextual/attached messages
+  for the agent, refuse stale chat intents, and retain drafts on native refusal.
+  Only first-time/invalid configuration is prepared by the chat's
   agent through an idempotent auxiliary `project_prepare` run, never a synthetic
   user message or a normal `threads.send`. Keep its narration out of transcript,
   live events, sidebar activity and later conversational steering. Status and

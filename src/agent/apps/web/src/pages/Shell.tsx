@@ -114,6 +114,7 @@ import { appPath } from "../lib/app-path";
 import type { ArtifactTarget } from "../lib/artifact-open";
 import { localProjectLink, ReviewWorkspaceProvider, useReviewWorkspace } from "../lib/review-workspace";
 import { desktopBridge } from "../lib/desktop";
+import { isLocalLaunchCommand } from "../lib/local-launch";
 import { ReviewWorkspacePanel } from "../components/ReviewWorkspacePanel";
 import { PanelRightOpen } from "lucide-react";
 import { authClient } from "../lib/auth";
@@ -2516,8 +2517,11 @@ function SpaceShell() {
       );
       const groupTarget = plan.rerouteGroupId ?? initialGroupTarget;
       const botTarget = reroutedToGroup ? undefined : initialBotTarget;
+      const nativeLocalLaunch = Boolean(botTarget && reviewWorkspace && desktopBridge()?.projectRunner &&
+        isLocalLaunchCommand({ text, group: Boolean(groupTarget), attachments: attachments.length > 0,
+          mentions: mentions.length > 0, reply: Boolean(activeReplyTarget) }));
       if (
-        plan.shouldSend &&
+        !nativeLocalLaunch && plan.shouldSend &&
         (groupTarget || botsRef.current.find((bot) => bot.id === botTarget)?.notifyOnFinish)
       ) {
         const permissionRequest = requestBrowserNotificationPermission();
@@ -2537,6 +2541,12 @@ function SpaceShell() {
       // Keep the draft cleared once any part of the submission is confirmed accepted.
       let accepted = false;
       try {
+        if (nativeLocalLaunch && botTarget && reviewWorkspace) {
+          // Native lifecycle owner, same path as Execute; no duplicate model task.
+          accepted = await reviewWorkspace.requestLaunch(botTarget);
+          if (accepted) dropDelayedSetup();
+          return accepted;
+        }
         if (plan.shouldRunRoutines) {
           // Settle every run first so one that was accepted is never repeated.
           const runs = await Promise.allSettled(
@@ -2658,6 +2668,7 @@ function SpaceShell() {
       flushPendingBrowserNotifications,
       navigate,
       pendingAttachments,
+      reviewWorkspace,
       sending,
       t,
     ],

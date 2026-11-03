@@ -198,7 +198,7 @@ it("updates the compact line from real activity and keeps commands out of the st
   act(() => render('Running: npm test -- --run'));
   expect(node.querySelector('[role=status]')?.textContent).toBe('Running tests…');
   expect(node.querySelector('details')!.open).toBe(true);
-  expect(node.querySelector('details details')!.open).toBe(false);
+  expect(node.querySelector<HTMLDetailsElement>('details details')!.open).toBe(false);
 });
 it("shows ordered bounded tool activity for the current run without invented completion marks", () => {
   const message = { id: 'progress:run', runId: 'run', threadId:'thread', seq:1, role:'bot', createdAt:at(-1), blocks:[{kind:'steps',steps:[{label:'Read file',count:2},{label:'Web search',count:1},{label:'Edit file',count:1}]}]} as import('@rakazo/contracts').ThreadMessage;

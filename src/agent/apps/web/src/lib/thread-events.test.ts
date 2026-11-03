@@ -1911,11 +1911,11 @@ it("preserves explicit tool completion observations across an older-server snaps
   current=reduceThreadSnapshot(current,event({type:'agent.tool.completed',seq:5,runId:'run-1',payload:{name:'shell',executionId:'cmd',outcome:'error',durationMs:20,error:'failed'}}))!;
   const rows=current.messages.filter(row=>row.id==='progress:run-1');
   expect(rows).toHaveLength(1);
-  const step=rows[0].blocks.find(block=>block.kind==='steps');
-  expect(step?.kind==='steps' && step.tools?.[0].outcome).toBe('error');
+  const step=rows[0]!.blocks.find(block=>block.kind==='steps');
+  expect(step?.kind==='steps' && step.tools?.[0]?.outcome).toBe('error');
   const refreshed={...current,messages:rows.map(row=>({...row,blocks:row.blocks.map(block=>block.kind==='steps'?{kind:'steps' as const,steps:block.steps}:block)}))};
   const merged=mergeThreadSnapshot(current,refreshed);
-  const preserved=merged.messages[0].blocks.find(block=>block.kind==='steps');
-  expect(preserved?.kind==='steps' && preserved.tools?.[0].error).toBe('failed');
+  const preserved=merged.messages[0]!.blocks.find(block=>block.kind==='steps');
+  expect(preserved?.kind==='steps' && preserved.tools?.[0]?.error).toBe('failed');
   expect(mergeThreadSnapshot(current,{...refreshed,messages:[]}).messages).toEqual([]);
 });
