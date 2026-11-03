@@ -40,11 +40,11 @@ async function probe(env){
 }
 async function main(){
   if(!['backend','web','verify','verify-api'].includes(mode))throw new Error('Use project-production.mjs backend|web|verify|verify-api');
-  const env={...projectLocalEnvironment(),RAKAZO_PROJECT_LOCAL:'1',RAKAZO_PROJECT_PRODUCTION_DB:'1',WEB_PORT:'5194',WEB_ORIGIN:'http://127.0.0.1:5194',BETTER_AUTH_URL:'http://127.0.0.1:5194',API_PORT:'3104',API_URL:'http://127.0.0.1:3104',API_PROXY_TARGET:'http://127.0.0.1:3104',DATA_DIR:path.join(root,'data','project-production-preview'),DB_POOL_MAX:'2'};
+  const env={...projectLocalEnvironment(),RAKAZO_PROJECT_LOCAL:'1',RAKAZO_PROJECT_PRODUCTION_DB:'1',WEB_PORT:'5191',WEB_ORIGIN:'http://localhost:5191',BETTER_AUTH_URL:'http://localhost:5191',API_PORT:'3104',API_URL:'http://127.0.0.1:3104',API_PROXY_TARGET:'http://127.0.0.1:3104',DATA_DIR:path.join(root,'data','project-production-preview'),DB_POOL_MAX:'2'};
   if(mode==='web'){
     Object.assign(env,{WEB_PORT:'5195',MYCELLIOS_PRODUCTION_HMR:'1'});
-    gateway=createPreview({port:5194,hostname:'127.0.0.1',preview:'http://127.0.0.1:5195',development:true,applicationApi:'http://127.0.0.1:3104'});
-    gateway.on('error',()=>stop(1));gateway.listen(5194,'127.0.0.1');
+    gateway=createPreview({port:5191,hostname:'localhost',preview:'http://127.0.0.1:5195',development:true,applicationApi:'http://127.0.0.1:3104'});
+    gateway.on('error',()=>stop(1));gateway.listen(5191,'127.0.0.1');
     const cli=path.join(path.dirname(require.resolve('vite/package.json')),'bin/vite.js');
     const p=child(process.execPath,[cli,'--host','127.0.0.1','--port','5195','--strictPort'],{cwd:path.join(root,'apps/web'),env,stdio:['ignore','inherit','inherit']});p.on('error',()=>stop(1));p.on('exit',code=>stop(code??1));return;
   }
@@ -55,7 +55,7 @@ async function main(){
   Object.assign(env,config.env);
   const url=new URL(env.DATABASE_URL);url.hostname='127.0.0.1';url.port=String(tunnelPort);url.searchParams.set('application_name','mycellios-development');env.DATABASE_URL=url.href;env.REALTIME_DATABASE_URL=url.href;delete env.DATABASE_MIGRATION_URL;
   if(mode==='verify-api'){url.searchParams.set('options','-c default_transaction_read_only=on -c statement_timeout=15000');env.DATABASE_URL=url.href;env.REALTIME_DATABASE_URL=url.href;env.MYCELLIOS_PRODUCTION_PREFLIGHT='1';}
-  Object.assign(env,{WEB_ORIGIN:'http://127.0.0.1:5194',BETTER_AUTH_URL:'http://127.0.0.1:5194',API_URL:'http://127.0.0.1:3104',SECRET_STORE:'encrypted',WAKEUP_DRIVER:'graphile',TICKET_BOARD_ENABLED:'false',PHONE_CALLS_ENABLED:'false',MYCELLIOS_DESKTOP_RELAY_ENABLED:'false'});
+  Object.assign(env,{WEB_ORIGIN:'http://localhost:5191',BETTER_AUTH_URL:'http://localhost:5191',API_URL:'http://127.0.0.1:3104',SECRET_STORE:'encrypted',WAKEUP_DRIVER:'graphile',TICKET_BOARD_ENABLED:'false',PHONE_CALLS_ENABLED:'false',MYCELLIOS_DESKTOP_RELAY_ENABLED:'false'});
   for(const key of Object.keys(config.env))delete config.env[key];
   const tunnel=child('ssh',[...sshArgs,'-n','-N','-o','ExitOnForwardFailure=yes','-L',`127.0.0.1:${tunnelPort}:${config.ip}:5432`,host],{stdio:'ignore'});
   let tunnelFailed=false;tunnel.on('error',()=>{tunnelFailed=true;stop(1);});tunnel.on('exit',()=>{tunnelFailed=true;if(!stopping)stop(1);});

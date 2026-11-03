@@ -14,7 +14,7 @@ names are adapted only for the local API, preserving signed values and response
 cookie flags; conflicting aliases fail closed. Native browser sessions remain
 isolated. Application responses are never rewritten as production API data.
 
-Vite runs privately on 5195, with the visible profile URL remaining 5194. Only the
+Vite runs privately on 5195, with the visible profile URL remaining localhost:5191. Only the
 fixed token-validated Vite HMR socket may upgrade, with exact local Origin and
 without cookies or bearer credentials. Other WebSockets are refused.
 

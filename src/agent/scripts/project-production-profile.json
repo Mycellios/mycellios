@@ -19,7 +19,7 @@
         "production-db-api"
       ],
       "ready": {
-        "url": "http://127.0.0.1:5194/app",
+        "url": "http://localhost:5191/app",
         "timeoutMs": 120000
       }
     }
@@ -31,7 +31,7 @@
       "services": [
         "production-db-web"
       ],
-      "url": "http://127.0.0.1:5194/app"
+      "url": "http://localhost:5191/app"
     }
   ]
 }
