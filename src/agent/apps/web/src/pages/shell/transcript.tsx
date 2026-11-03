@@ -30,8 +30,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { ActiveBotGlyph } from "../../components/ai/CollaborationMarker";
-import { RunActivityStatus } from "../../components/RunActivityStatus";
+import { PendingRunActivity, RunActivityStatus } from "../../components/RunActivityStatus";
 import { RunExecutionDetails } from "../../components/RunExecutionDetails";
 import { VoiceChatCard } from "../../components/call/VoiceChatCard";
 import { AuthMushroom } from "../../components/AuthMushroom";
@@ -199,7 +198,6 @@ export const Transcript = memo(function Transcript({
   const taskCosts = useTaskCosts(shownMessages, running);
   const costMessageIds = taskCostMessageId(shownMessages);
   const unreadDividerId = unreadDividerMessageId(shownMessages, unreadAfterSeq, olderCursor);
-  const workingLabel = liveActivityLine(messages) ?? t`Working…`;
   const [quoteDraft, setQuoteDraft] = useState<{
     message: ThreadMessage;
     text: string;
@@ -634,7 +632,7 @@ export const Transcript = memo(function Transcript({
               onOpenComputer={() => onOpenComputer(activeRun.botId)}
             />
           ) : (
-            <ActiveBotGlyph bots={workingBots} label={workingLabel} />
+            <PendingRunActivity bots={workingBots} messages={messages} onRefresh={onRefresh} />
           )
         ) : null}
       </div>

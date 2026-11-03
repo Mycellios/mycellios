@@ -10,6 +10,38 @@ import { activityKind } from "../lib/activity-kind";
 import { RunExecutionDetails } from "./RunExecutionDetails";
 import { formatToolActivityDuration } from "../lib/tool-activity-view";
 
+/** The event stream can precede run metadata. Keep activity folded and request that metadata. */
+export function PendingRunActivity({ messages, bots, onRefresh }: {
+  messages: ThreadMessage[]; bots: GroupAvatarMember[]; onRefresh: () => Promise<void>;
+}) {
+  const { t } = useLingui();
+  const refresh = useRef(onRefresh); refresh.current = onRefresh;
+  useEffect(() => {
+    let disposed = false, pending = false;
+    const update = async () => {
+      if (disposed || pending || document.hidden) return;
+      pending = true;
+      try { await refresh.current(); } catch { /* Keep unknown status; never retry the task. */ }
+      finally { pending = false; }
+    };
+    void update();
+    const timer = window.setInterval(() => void update(), 30_000);
+    return () => { disposed = true; window.clearInterval(timer); };
+  }, []);
+  const live = messages.findLast(message => message.id.startsWith("progress:"));
+  const activity = live?.blocks.filter(block => block.kind === "steps" || (block.kind === "progress" && block.activity));
+  return <div className="flex min-w-0 items-start gap-2.5 px-1 py-2">
+    <GroupAvatar members={bots} size={28} />
+    <details className="min-w-0 max-w-prose text-sm text-muted-foreground">
+      <summary className="w-fit cursor-pointer rounded-sm py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">{t`Receiving activity · task status not confirmed`}</summary>
+      <p className="mt-2 text-xs">{t`Waiting for execution metadata. Reported activity does not confirm success or failure.`}</p>
+      <details className="mt-2 text-xs"><summary className="w-fit cursor-pointer py-1">{t`Technical details`}</summary>
+        {activity?.map((block,index) => <pre key={index} className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words">{block.kind === "steps" ? block.steps.map(step => `${step.label} ×${step.count}`).join("\n") : block.kind === "progress" ? block.text : ""}</pre>)}
+      </details>
+    </details>
+  </div>;
+}
+
 /** This observer only reads state. It never stops, retries or restarts a run. */
 export function RunActivityStatus({
   run,
@@ -125,9 +157,24 @@ export function RunActivityStatus({
     }
   };
   const toolSteps = latestSteps?.kind === "steps" ? latestSteps.steps : [];
+  const describeTool = (name: string, detail?: string) => {
+    const reported = detail && activityKind(detail) !== "tool" ? detail : name;
+    switch (activityKind(reported)) {
+      case "history": return t`Conversation history search`;
+      case "tests": return t`Tests`;
+      case "files": return t`Files`;
+      case "command": return t`Command`;
+      case "tool": return name.replaceAll("_", " ");
+      default: return describe(reported);
+    }
+  };
   const recentSteps = toolSteps.slice(-8);
   const toolEvents = liveMessage ? observedTools(liveMessage.blocks) : [];
-  const primaryLabel = health.state === "quiet" ? t`Waiting for an activity update…` : showActivity && health.state === "running"
+  const settledTool = !toolEvents.some(tool => tool.outcome === "running") ? toolEvents.at(-1) : undefined;
+  const primaryLabel = health.state === "quiet" ? t`Waiting for an activity update…`
+    : health.state === "running" && settledTool ? settledTool.outcome === "error" ? t`A tool reported an error`
+      : settledTool.outcome === "paused" ? t`A tool is waiting for input` : t`Tool finished · waiting for an update`
+    : showActivity && health.state === "running"
     ? describe(latestActivity ?? "") : labels[health.state];
   const toolState = { running: t`Waiting for result`, succeeded: t`Finished`, error: t`Reported an error`, paused: t`Waiting for input` };
   return (
@@ -136,7 +183,7 @@ export function RunActivityStatus({
       <div className="min-w-0 max-w-full space-y-1 text-sm text-muted-foreground">
         <details key={run.id} className="group/activity">
           <summary className="flex w-fit max-w-full cursor-pointer list-none items-baseline gap-2 rounded-sm py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden" aria-label={t`Show task activity`}>
-            <span role="status" className="break-words text-foreground" aria-live="polite">{primaryLabel}</span>
+            <span role="status" className={settledTool?.outcome === "error" && health.state === "running" ? "break-words text-destructive" : "break-words text-foreground"} aria-live="polite">{primaryLabel}</span>
             {health.elapsedMs >= 5000 ? <span aria-live="off" aria-label={run.startedAt ? t`Elapsed` : t`Waiting`} className="shrink-0 text-xs tabular-nums">{duration(health.elapsedMs)}</span> : null}
             <ChevronDown aria-hidden="true" size={14} className="shrink-0 self-center transition-transform group-open/activity:rotate-180 motion-reduce:transition-none" />
           </summary>
@@ -146,7 +193,7 @@ export function RunActivityStatus({
               {toolEvents.map(tool => <li key={tool.id}>
                 <details>
                   <summary className="cursor-pointer rounded-sm py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
-                    <span className="text-foreground">{activityKind(tool.detail ?? tool.name) === "tool" ? tool.name.replaceAll("_", " ") : describe(tool.detail ?? tool.name)}</span>
+                    <span className="text-foreground">{describeTool(tool.name, tool.detail)}</span>
                     <span className={tool.outcome === "error" ? "ml-2 text-destructive" : "ml-2 text-muted-foreground"}>{toolState[tool.outcome]}</span>
                     {tool.durationMs !== undefined ? <span className="ml-2 tabular-nums">{formatToolActivityDuration(tool.durationMs)}</span> : null}
                   </summary>

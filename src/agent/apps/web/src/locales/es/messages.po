@@ -7519,3 +7519,27 @@ msgstr "De la actividad anterior solo hay resúmenes; esta vista no recibió sus
 
 msgid "No new activity for {0}. This does not confirm a failure; the executor has not reported a new step."
 msgstr "Sin actividad nueva desde hace {0}. Esto no confirma un fallo; el ejecutor no ha comunicado otro paso."
+
+msgid "Receiving activity · task status not confirmed"
+msgstr "Recibiendo actividad · estado de la tarea sin confirmar"
+
+msgid "Waiting for execution metadata. Reported activity does not confirm success or failure."
+msgstr "Esperando los datos de la ejecución. La actividad recibida no confirma éxito ni fallo."
+
+msgid "Conversation history search"
+msgstr "Búsqueda en el historial de conversaciones"
+
+msgid "Tests"
+msgstr "Pruebas"
+
+msgid "Files"
+msgstr "Archivos"
+
+msgid "A tool reported an error"
+msgstr "Una herramienta ha informado de un error"
+
+msgid "A tool is waiting for input"
+msgstr "Una herramienta espera tu respuesta"
+
+msgid "Tool finished · waiting for an update"
+msgstr "Herramienta finalizada · esperando novedades"

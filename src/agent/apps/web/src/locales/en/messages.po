@@ -7366,3 +7366,27 @@ msgstr "Only tool summaries are available for earlier activity; individual resul
 
 msgid "No new activity for {0}. This does not confirm a failure; the executor has not reported a new step."
 msgstr "No new activity for {0}. This does not confirm a failure; the executor has not reported a new step."
+
+msgid "Receiving activity · task status not confirmed"
+msgstr "Receiving activity · task status not confirmed"
+
+msgid "Waiting for execution metadata. Reported activity does not confirm success or failure."
+msgstr "Waiting for execution metadata. Reported activity does not confirm success or failure."
+
+msgid "Conversation history search"
+msgstr "Conversation history search"
+
+msgid "Tests"
+msgstr "Tests"
+
+msgid "Files"
+msgstr "Files"
+
+msgid "A tool reported an error"
+msgstr "A tool reported an error"
+
+msgid "A tool is waiting for input"
+msgstr "A tool is waiting for input"
+
+msgid "Tool finished · waiting for an update"
+msgstr "Tool finished · waiting for an update"

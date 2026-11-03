@@ -14,7 +14,7 @@ vi.mock("@rakazo/ui-web", () => ({
     </button>
   ),
 }));
-import { RunActivityStatus } from "./RunActivityStatus";
+import { PendingRunActivity, RunActivityStatus } from "./RunActivityStatus";
 const now = Date.parse("2026-01-01T12:00:00Z");
 const at = (minutes: number) => new Date(now + minutes * 60000).toISOString();
 const run = {
@@ -213,10 +213,24 @@ it("shows explicit tool errors and raw commands only inside folded tool details"
   const message = {id:'progress:run',runId:'run',threadId:'thread',seq:1,role:'bot',createdAt:at(0),blocks:[{kind:'steps',steps:[],tools:[{id:'cmd',name:'shell',outcome:'error',durationMs:1000,error:'exit code 1',detail:'Running: npm test'}]}]} as import('@rakazo/contracts').ThreadMessage;
   mount({...run,startedAt:at(-1)},false,[message]);
   const list=node.querySelector('ol')!;
-  expect(list.textContent).toContain('Running tests…');
+  expect(list.textContent).toContain('Tests');
   expect(list.textContent).toContain('Reported an error');
+  expect(node.querySelector('[role=status]')?.textContent).toBe('A tool reported an error');
   const toolDetails=list.querySelector('details')!;
   expect(toolDetails.open).toBe(false);
   expect(toolDetails.querySelector('summary')?.textContent).not.toContain('npm test');
   expect(toolDetails.textContent).toContain('exit code 1');
+});
+
+it("keeps commands folded and refreshes missing run metadata without overlapping requests", async () => {
+  mount({...run,startedAt:at(-1)});
+  const refresh=vi.fn(()=>new Promise<void>(()=>{}));
+  const messages=[{id:'progress:pending',runId:'pending',threadId:'thread',seq:1,role:'bot',createdAt:at(0),blocks:[{kind:'progress',activity:true,text:'Running: ssh server /private/path'}]}] as import('@rakazo/contracts').ThreadMessage[];
+  act(()=>root!.render(<PendingRunActivity bots={[]} messages={messages} onRefresh={refresh} />));
+  expect(node.querySelector('details')?.open).toBe(false);
+  expect(node.querySelector('summary')?.textContent).toContain('task status not confirmed');
+  expect(node.querySelector('summary')?.textContent).not.toContain('ssh');
+  expect(node.querySelector('pre')?.textContent).toContain('/private/path');
+  await act(async()=>{await vi.advanceTimersByTimeAsync(90000)});
+  expect(refresh).toHaveBeenCalledOnce();
 });
