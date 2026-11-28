@@ -1,5 +1,5 @@
 {
-  "description": "Where the coordinator's database schema (DDL) may live. Nucleus skips the pre-deploy database copy only when a release changes none of these paths (its coordinator migrationPaths), so this list and that policy must stay equal: add a path here and tell Nucleus in the same change. Agent's schema lives in Prisma migrations under src/agent and has its own checks.",
+  "description": "Where the coordinator's database schema (DDL) may live. config/coordinator-schema.lock.json fingerprints the schema SQL in these paths; Nucleus copies the coordinator database before a release only when that lock changes. Agent's schema lives in Prisma migrations under src/agent and has its own checks.",
   "schemaPaths": [
     "deploy/",
     "src/coordinator/node-auto-update.ts",
