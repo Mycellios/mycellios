@@ -143,6 +143,7 @@ export const HostedWebProfilesInput = z
 export const HostedWebProfiles = z.object({
   profiles: z.array(z.object({ id: HostedWebPersonId, name: z.string() })),
 });
+export type HostedWebProfiles = z.infer<typeof HostedWebProfiles>;
 export const HOSTED_WEB_COVER_FILES = {"image/png":"mycellios-cover.png","image/jpeg":"mycellios-cover.jpg","image/webp":"mycellios-cover.webp"} as const;
 export const HostedWebCard = z.object({
   id: z.string(),

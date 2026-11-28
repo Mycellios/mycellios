@@ -56,7 +56,8 @@ export function hostedWebAccessRole(
     case "people":
       return listed ? { role: listed, identified: true } : null;
     case "space":
-      return sameSpace ? { role: hostedWebMaxRole(listed, site.spaceRole), identified: true } : null;
+      if (!sameSpace) return null;
+      return { role: listed ? hostedWebMaxRole(listed, site.spaceRole) : site.spaceRole, identified: true };
     case "public":
       return listed ? { role: listed, identified: true } : { role: "view", identified: false };
   }

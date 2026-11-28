@@ -153,11 +153,13 @@ export function HostedWebShareDialog({
                 {people.length === 0 ? (
                   <p className="text-sm">{t`Nobody else is in this Space yet.`}</p>
                 ) : (
-                  people.map((person) => (
+                  people.map((person) => {
+                    const name = person.name || t`Member`;
+                    return (
                     <label key={person.userId} className="flex items-center justify-between gap-2 text-sm">
-                      <span>{person.name || t`Member`}</span>
+                      <span>{name}</span>
                       <NativeSelect
-                        aria-label={t`Role for ${person.name || t`Member`}`}
+                        aria-label={t`Role for ${name}`}
                         value={roles[person.userId] ?? ""}
                         onChange={(event) =>
                           setRoles((current) => ({
@@ -174,7 +176,8 @@ export function HostedWebShareDialog({
                         ))}
                       </NativeSelect>
                     </label>
-                  ))
+                    );
+                  })
                 )}
               </fieldset>
             ) : null}
