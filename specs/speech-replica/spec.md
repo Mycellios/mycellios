@@ -148,9 +148,38 @@ advertising.
    - The node's pinned `transcription_engine.py` (`b5b4cc02…`) is the
      repository file with CRLF line endings, so both expose the same
      constructor and evidence; deploy the node's own copy to keep its hash.
-   Pending: install and qualify it on a real node (replacing the two per-model
-   launchers there), then the `speech` adapter kind for the unified API.
    Physical CUDA checks of this step have not run in CI.
+0e. Done (28/11/2026): installed on MRPUCCHI (RTX 2060) as the WinSW service
+   `MycelliosSpeech` (`C:\ProgramData\Mycellios\Speech`). It replaces the
+   `MycelliosKokoro` and `MycelliosTranscription` services, which are disabled
+   but left in place for rollback. Both models load in one process, about 2.6 GiB
+   of VRAM in total. A local synthesis takes about 235 ms of GPU time. Both workers
+   reconnected under their existing worker ids and passed native requalification.
+   Deployment facts:
+   - Fixes found on the node:
+     - #816: a worker can name its own config file.
+     - #817: a worker that exits is restarted alone, with backoff.
+     - #819: each loader binds its own reservation keeper. Before this, Whisper
+       reported Kokoro's lease.
+   - The node's CUDA Kokoro worker (a hand-deployed release, not in this
+     repository) hashes `<gpuRoot>/kokoro-gpu-service.py` against
+     `wrapperSourceSha256` in `gpu-reservation.json`. It also requires the same
+     value in `/health` execution evidence and folds it into its `buildSourceId`.
+     - The install therefore uses a dedicated `gpuRoot`
+       (`Speech\kokoro-gpu`). It holds `speech_service.py` under the legacy
+       wrapper file name, the guard, the qualified core, and a
+       `gpu-reservation.json` whose `wrapperSourceSha256` is the service's real
+       hash.
+     - The worker gets that path through `MYCELLIOS_SPEECH_GPU_CONFIG`.
+   - Kokoro's `buildSourceId` therefore changes with every `speech_service.py`
+     hash. The operator adds the new value as a target in the native-qualification
+     allowlist, next to the previous one, before switching.
+   - A node is paused locally by its resource governor
+     (`node_disk_limit_exceeded` and similar) without any coordinator command. The
+     speech service then unloads its models and waits.
+   Pending: a repository-built CUDA Kokoro worker (so the wrapper hash stops
+   being part of its build identity), then the `speech` adapter kind for the
+   unified API.
 1. Measure sherpa-onnx against `faster-whisper` with `large-v3-turbo` on the
    same NVIDIA GPU (speed, Spanish/English word error rate) and record it.
 2. Ship the speech environment and replica with Whisper (current
