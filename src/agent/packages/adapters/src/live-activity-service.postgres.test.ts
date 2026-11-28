@@ -60,7 +60,7 @@ suite("Live Activities on isolated PostgreSQL", () => {
         "createdAt" timestamp(3) NOT NULL DEFAULT (now() AT TIME ZONE 'UTC'), blocks jsonb);
     `);
     await q(await migration("20261108010000_web_push"));
-    await q(await migration("20261128120000_live_activity_tokens"));
+    await q(await migration("20261128130000_live_activity_tokens"));
     const password = `fixture${Math.random().toString(36).slice(2)}`;
     await q(`DROP ROLE IF EXISTS live_activity_runtime; CREATE ROLE live_activity_runtime LOGIN PASSWORD '${password}' NOSUPERUSER NOBYPASSRLS;
       ALTER ROLE live_activity_runtime SET timezone = 'Europe/Paris';

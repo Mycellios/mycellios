@@ -18,7 +18,7 @@ The iOS app is the Expo app in `src/agent/apps/mobile` (CNG, no checked-in `ios/
 | JS | `apps/mobile/lib/live-activity.ts`, `lib/watch-bridge.ts`, wired in `app/thread.tsx` | One activity per conversation, started when a turn begins while the app is open, updated with the status line, ended with the turn; watch context and request handling |
 | Watch app | `apps/mobile/targets/watch` | Lists pending asks of the open conversation, answers with one of their actions, sends a short reply |
 | Server payloads | `packages/adapters/src/live-activity-push.ts` | Content state, `start`/`update`/`end` APNs payloads and headers, ES256 provider token, HTTP/2 sender; off unless `MYCELLIOS_LIVE_ACTIVITY_PUSH=1` with an APNs key |
-| Server tokens and outbox | `packages/adapters/src/live-activity-service.ts`, migration `20261128120000_live_activity_tokens` | `notifications/registerLiveActivity` / `unregisterLiveActivity`, the run lifecycle hook, the durable outbox and its sweep |
+| Server tokens and outbox | `packages/adapters/src/live-activity-service.ts`, migration `20261128130000_live_activity_tokens` | `notifications/registerLiveActivity` / `unregisterLiveActivity`, the run lifecycle hook, the durable outbox and its sweep |
 | Phone token sync | `apps/mobile/lib/live-activity-sync.ts`, wired in `app/index.tsx` and `app/thread.tsx` | Registers activity and push-to-start tokens (also ones reported before JavaScript listened); reads the owner's `previews` setting |
 
 `TurnActivityAttributes` (and the `AnswerTurnQuestionIntent` in `TurnActivityIntent.swift`) are
@@ -100,7 +100,7 @@ missing or invalid key logs which setting is wrong (never its value) and leaves 
 
 1. Build with the flag on EAS (Xcode 27 image) and fix any compile issue; sign both extra targets;
    add the watch app icon set before App Store submission.
-2. Apply `20261128120000_live_activity_tokens` with the migration owner, configure the APNs key on
+2. Apply `20261128130000_live_activity_tokens` with the migration owner, configure the APNs key on
    API and worker, and confirm on a device that updates, ends and push-to-start arrive (sandbox
    first). The code paths ran only against a fake sender.
 3. Measure on a device whether iOS wakes the app to report the token of an activity it started by

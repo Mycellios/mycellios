@@ -35,7 +35,7 @@ try {
     await sql.query(await readFile("packages/db/prisma/migrations/20261108010000_web_push/migration.sql", "utf8"));
     await sql.query(await readFile("packages/db/prisma/migrations/20261122230000_notification_requests/migration.sql", "utf8"));
     // The Live Activity tables apply on the real schema (their foreign keys reach "user").
-    await sql.query(await readFile("packages/db/prisma/migrations/20261128120000_live_activity_tokens/migration.sql", "utf8"));
+    await sql.query(await readFile("packages/db/prisma/migrations/20261128130000_live_activity_tokens/migration.sql", "utf8"));
     // A separate, synthetic database for the Live Activity outbox suite, which owns its schema.
     await sql.query("CREATE DATABASE live_activities");
     await sql.query(`CREATE ROLE push_device_test LOGIN PASSWORD '${password}' NOSUPERUSER NOBYPASSRLS; ALTER ROLE push_device_test SET timezone='Europe/Paris'; GRANT USAGE ON SCHEMA public TO push_device_test; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO push_device_test`);
