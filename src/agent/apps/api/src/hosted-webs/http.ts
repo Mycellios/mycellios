@@ -1,6 +1,13 @@
 import { createHmac } from "node:crypto";
 import { HostedWebSlug } from "@mycellios/contracts";
-import { listHostedWebs, type PrismaClient, publishedHostedWeb, runAsSystem } from "@mycellios/db";
+import { hostedWebRoleAtLeast } from "@mycellios/contracts";
+import {
+  listHostedWebs,
+  type PrismaClient,
+  publishedHostedWeb,
+  resolveHostedWebAccess,
+  runAsSystem,
+} from "@mycellios/db";
 import { type Context, Hono } from "hono";
 import {
   admitStaticBundle,
@@ -13,6 +20,7 @@ import {
 } from "./bundle.js";
 import { readWebPreview } from "./preview.js";
 import { withPreviewLocator } from "./preview-locator.js";
+import { readHostedWebView } from "./view-token.js";
 
 /** The host runtime is reachable beside any page of a site, relative to the page. */
 const isRuntime = (path: string) =>
@@ -129,28 +137,20 @@ export function hostedWebHttp(
     const preview = readWebPreview(c.req.param("token"));
     if (!preview)
       return staticResponse("Preview expired. Refresh it in the editor.", "text/plain", 404);
-    const admitted = await runAsSystem(
-      "hosted webs: revalidate a short-lived owner preview capability, never session authority",
-      async () => {
-        const owner = await db.spaceMember.findUnique({
-          where: {
-            spaceId_userId: { spaceId: preview.actor.spaceId, userId: preview.actor.userId },
-          },
-        });
-        if (!owner) return false;
-        return Boolean(
-          await db.hostedWeb.findFirst({
-            where: {
-              id: preview.id,
-              spaceId: preview.actor.spaceId,
-              userId: preview.actor.userId,
-              version: preview.version,
-            },
-            select: { id: true },
-          }),
-        );
-      },
-    );
+    // The owner or a person who may edit, still, and the same draft version.
+    const access = await resolveHostedWebAccess(db, preview.actor, preview.id);
+    const admitted =
+      hostedWebRoleAtLeast(access?.access?.role, "edit") &&
+      (await runAsSystem(
+        "hosted webs: revalidate a short-lived owner preview capability, never session authority",
+        async () =>
+          Boolean(
+            await db.hostedWeb.findFirst({
+              where: { id: preview.id, version: preview.version },
+              select: { id: true },
+            }),
+          ),
+      ));
     if (!admitted)
       return staticResponse("Preview expired. Refresh it in the editor.", "text/plain", 404);
     const path = c.req.path.split(`/web-preview/${c.req.param("token")}/`)[1] || "index.html";
@@ -171,7 +171,44 @@ export function hostedWebHttp(
       bundleCapabilities(preview.bundle),
     );
   });
+  // Apps that are not public: a signed, short-lived address names one viewer and revision, and
+  // that viewer's access is read again for every file. No cookie or session is involved.
+  app.on(["GET", "HEAD"], "/api/web-view/:token/*", async (c) => {
+    const token = c.req.param("token");
+    const claim = readHostedWebView(secret, token);
+    if (!claim) return staticResponse("This link expired. Open the app again.", "text/plain", 404);
+    const resolved = await resolveHostedWebAccess(
+      db,
+      { userId: claim.userId, spaceId: claim.spaceId },
+      claim.siteId,
+    );
+    if (!resolved?.access || !resolved.site.publishedRevisionId)
+      return staticResponse("Not found", "text/plain", 404);
+    const revision = await runAsSystem(
+      "hosted webs: read one retained revision of a published app for an admitted viewer",
+      () =>
+        db.hostedWebRevision.findFirst({
+          where: { id: claim.revisionId, siteId: claim.siteId },
+          select: { bundle: true },
+        }),
+    );
+    if (!revision) return staticResponse("Not found", "text/plain", 404);
+    const requested = c.req.path.split(`/web-view/${token}/`)[1] ?? "";
+    if (isRuntime(requested)) return runtimeResponse(c.req.method);
+    const path = !requested || requested.endsWith("/") ? `${requested}index.html` : requested;
+    if (!staticFilePath(path)) return staticResponse("Not found", "text/plain", 404);
+    const frozen = admitStaticBundle(revision.bundle).bundle;
+    const file = frozen.files.find((entry) => entry.path === path);
+    if (!file) return staticResponse("Not found", "text/plain", 404);
+    return staticResponse(
+      c.req.method === "HEAD" ? null : Buffer.from(file.base64, "base64"),
+      staticFileType(file.path)!,
+      200,
+      bundleCapabilities(frozen),
+    );
+  });
   app.all("/api/published-webs/*", () => staticResponse("Not found", "text/plain", 404));
+  app.all("/api/web-view/*", () => staticResponse("Not found", "text/plain", 404));
   app.all("/api/web-preview/*", () => staticResponse("Not found", "text/plain", 404));
   return app;
 }
