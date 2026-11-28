@@ -15,7 +15,7 @@
   "Anyone with the link" in Share. Apps that were already published stay public, and apps
   that were not stay private.
 
-### Upgrade notes
+### Self-host upgrade notes
 
 - Apply the `20261128120000_hosted_web_sharing` migration before the new release. It adds
   the sharing columns and table and keeps every existing app's visibility. Rolling back to
