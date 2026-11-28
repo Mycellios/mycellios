@@ -20,14 +20,19 @@ Mico tool permissions are granted to a published website.
 - Drafts, pins and all mutations require current account/Space membership and
   ownership, with RLS as a second fence. Publication is an explicit CAS operation
   on the reviewed draft version. Draft source uses existing Space encryption.
-- Only frozen published files and public metadata are readable without login.
+- Who may open an app is its visibility (`private` by default, `space`, `people` with a
+  role each, or `public`; specs/hosted-web-platform/spec.md, phase 2), separate from
+  publication. Only `public` apps are served on the public URL and in the public
+  directory; shared apps load through a signed, short-lived viewer address checked on
+  every file. Apps published before sharing stay `public`.
+- Only frozen published files and public metadata of `public` apps are readable without login.
   Stable document URLs redirect to a revision path so relative assets cannot mix
   releases during publication. Withdrawal revokes every retained version URL.
   Public DTOs omit account IDs, Space IDs, author identity and draft content.
 - Count successful public document GETs, deduplicated per site/day and a rotating
   HMAC of trusted client address/browser. No raw addresses, cookies or visitor IDs
   are stored. Trends use those actual visits, never seeded popularity.
-- Clones copy a published revision into an independent owned draft. Editing or
+- Clones copy a published public revision (or the owner's own app) into an independent owned draft. Editing or
   unpublishing a clone cannot mutate the source. Owners can unpublish their site.
 - An owner may grant one optional capability, `downloads`, stored in the bundle
   JSON and frozen into the published revision digest. Only that revision's
@@ -56,7 +61,9 @@ Mico tool permissions are granted to a published website.
   also refuses raw messages. Raw `mycellios.storage` messages without the runtime
   keep working. Owner previews ask nothing. `/app/run/:siteId` renders only the
   published revision and the bridge through the same component as the Store, behind
-  sign-in and the Space membership check of `webs.card`.
+  sign-in and the visibility and role check of `webs.card`. Bridge calls need at least
+  `view`; preview namespaces need `edit`. `user` answers who is viewing (never to
+  public-only visitors).
 - Every saved draft version (owner save, Mico `app_write`, restore) is recorded
   in `hosted_web_snapshots`: Space-encrypted, immutable, owner-only (forced
   RLS), skipped when unchanged, pruned to the newest 50 within 64 MiB per app and
