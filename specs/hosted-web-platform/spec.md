@@ -1,6 +1,6 @@
 # Hosted web platform
 
-Status: phases 1 (Bridge v2) and 5 (Desktop apps) implemented; the other phases are a draft plan, open for revision.
+Status: phases 1 (Bridge v2), 1b (Mico skill) and 5 (Desktop apps) implemented; the other phases are a draft plan, open for revision.
 
 ## Goal
 
@@ -121,7 +121,7 @@ every paid capability. Withdrawal and role removal take effect on the next call.
    nothing), the shared `HostedAppFrame` and `HostedAppRun` (`webs.card`: one
    published app with the Store's projection and Space membership check). `use()`
    waits 5 s for the handshake, extended while the host reports `state: "asking"`.
-1b. **Mico skill for hosted webs.** A skill under `src/agent/skills` (beside
+1b. **Mico skill for hosted webs.** *Implemented.* A skill under `src/agent/skills` (beside
    `create-mycellios-app`) that teaches Micos to build working, multi-screen
    hosted webs: real interactions (navigation, forms, drag and drop, empty and
    error states), no decorative "AI look" (flat fills, no gradients, Agent
@@ -131,6 +131,12 @@ every paid capability. Withdrawal and role removal take effect on the next call.
    `connect-src https:` only for public CORS APIs, no secrets in source). Our
    own text and starter; no third-party skill content is copied. Wire it into
    the hosted-app Mico flow the same way existing skills are loaded.
+   As built: `skills/build-hosted-web` (SKILL.md and a three-file Notes starter with two
+   screens, a form saved with `storage`, empty/error states and the `null` fallback), copied
+   by `scripts/build-hosted-web-skill.mjs` into `packages/adapters/src/hosted-web-skill.json`
+   and registered as the read-only built-in skill "Build hosted web" (starter inline), so
+   every Mico reaches it with `skill_read`; `app_write` points to it.
+   `hosted-web-skill.test.ts` checks the copy, registration and starter admission.
 2. **Private sharing and `user`.** Visibility and roles on `HostedWeb`, share
    dialog modelled on `MicoShare`, access checks on every host route and bridge
    call, `user` capability.
