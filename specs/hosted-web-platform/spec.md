@@ -1,6 +1,7 @@
 # Hosted web platform
 
-Status: phases 1 (Bridge v2), 1b (Mico skill) and 5 (Desktop apps) implemented; the other phases are a draft plan, open for revision.
+Status: phases 1 (Bridge v2), 1b (Mico skill), 2 (private sharing and `user`) and 5 (Desktop
+apps) implemented; the other phases are a draft plan, open for revision.
 
 ## Goal
 
@@ -26,7 +27,7 @@ a Mico to change the page or the data.
   `src/agent/packages/db/prisma/schema.prisma`.
 - Micos edit drafts with `app_read` / `app_write`
   (`src/agent/packages/adapters/src/hosted-app-tools.ts`); the owner publishes a
-  frozen revision explicitly. Published revisions are public.
+  frozen revision explicitly. Who may open it is a separate choice (phase 2).
 - Capabilities `downloads`, `storage`, `files`
   (`src/agent/packages/contracts/src/hosted-webs.ts`), frozen into the revision
   digest. `storage` is per user; `files` is off by default.
@@ -84,7 +85,7 @@ every paid capability. Withdrawal and role removal take effect on the next call.
 | `storage` | Existing per-user key/value | exists |
 | `downloads` | Save a generated file | exists |
 | `files` | Large per-user files (deployment opt-in) | exists |
-| `user` | `isOwner()`, `role()`, opaque per-app `id()`, display names of people on screen | 2 |
+| `user` | `isOwner()`, `role()`, opaque per-app `id()`, `profiles(ids)` display names of people with access | exists |
 | `db` | Documents and collections, shared and per person, declared rules, live updates | 3 |
 | `self` | Save a new version of the page itself (page as the record) | 4 |
 | `desktop` | Install as app (window, icon, OS shortcut) | 5 |
@@ -137,9 +138,46 @@ every paid capability. Withdrawal and role removal take effect on the next call.
    and registered as the read-only built-in skill "Build hosted web" (starter inline), so
    every Mico reaches it with `skill_read`; `app_write` points to it.
    `hosted-web-skill.test.ts` checks the copy, registration and starter admission.
-2. **Private sharing and `user`.** Visibility and roles on `HostedWeb`, share
-   dialog modelled on `MicoShare`, access checks on every host route and bridge
+2. **Private sharing and `user`.** *Implemented.* Visibility and roles on `HostedWeb`,
+   share dialog modelled on `MicoShare`, access checks on every host route and bridge
    call, `user` capability.
+   As built: `hosted_webs.visibility`/`spaceRole` and `hosted_web_members` (migration
+   `20261128120000_hosted_web_sharing`: published apps backfilled to `public`, others
+   `private`; forced RLS: the owner manages rows, a person reads only their own; rows
+   cascade with the app and with Space membership, and must name the app's own Space).
+   Image rollback: the previous release serves, lists and lets anyone clone every app with
+   `publishedRevisionId`, so that column holds the live revision of public apps only; every
+   other app keeps it in `sharedRevisionId` (same migration, additive). A visibility change
+   moves the revision between them in the sharing transaction, publication writes the column
+   for the current visibility and withdrawal clears both. The rule is also read the other way:
+   an app with `publishedRevisionId` is public whatever `visibility` says
+   (`hostedWebVisibilitySql`), so an app the previous release publishes on the migrated schema
+   (deploy window, rollback) stays public, as that release promised; the owner can then make
+   it private. `verify-hosted-webs-db.ts` runs the previous release's query after every change.
+   `packages/db/src/hosted-web-access.ts` resolves the viewer's role as system on every
+   call (`hostedWebAccessRole` is the pure rule; `listHostedWebs` applies the same rule in
+   SQL). The owner is implicit; `space` gives every Space member `spaceRole` (a listed role
+   can raise it); `people` only listed members; `public` anyone at `view`, anonymous unless
+   listed. If the owner left the Space nobody else may open it. Publication never changes
+   the visibility. The public document route serves only `public` apps; every other app
+   loads from `/api/web-view/<token>/`, a 30-minute HMAC-signed address naming one viewer
+   and revision (`webs.open`), whose access is read again for every file; it never carries
+   a session. The frame renews it two minutes before expiry without reloading; a page loaded
+   with an expired address reports itself to the parent, which reopens the same relative page
+   under the fresh address (one retry for an address refused before expiry). Store cards list a draft title, `visibility` and edit actions only for the
+   owner and editors, and covers only for public apps. `webs.draft/save/revision/preview/
+   publish` admit `edit` and run on the owner's rows; creating, sharing (`webs.sharing`),
+   withdrawal, history, Mico assignment and clones of non-public apps stay with the owner, and
+   so do the address (slug) and the browser permissions: an editor's save must keep both.
+   People in a Space someone else owns reach only the `webs` procedures listed in
+   `SHARED_SPACE_WEB_PROCEDURES` (`apps/api/src/routes/context.ts`). Bridge data and file
+   ops require at least `view` (each person keeps their own per-user rows, as before);
+   preview namespaces require `edit`. `user` (`webs.viewer`, `webs.profiles`) answers
+   `isOwner`, `role`, an opaque id (HMAC of app and person, never the account id; its key is
+   derived with HKDF from `ENCRYPTION_KEY`, which never rotates, so ids survive a
+   `SCREEN_PROXY_SECRET` rotation, which only ends open view addresses) and
+   display names of people who currently have access; public-only visitors get `null`
+   and it asks no consent. The share dialog is `HostedWebShareDialog.tsx` (Lingui en/es).
 3. **`db`.** Tables, rules, bridge ops, live updates, Mico tools. Exit: two people
    with access see each other's writes according to the declared rules; a person
    without access sees nothing; RLS denial verified on PostgreSQL.
