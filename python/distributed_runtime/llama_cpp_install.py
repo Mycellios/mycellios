@@ -25,6 +25,7 @@ from pathlib import Path
 import platform
 import shutil
 import sys
+import sysconfig
 import tempfile
 from typing import Callable, Sequence
 import urllib.error
@@ -45,11 +46,27 @@ Downloader = Callable[[str, Path, int], None]
 """Write at most ``size`` bytes from ``url`` to ``path``."""
 
 
+def _interpreter_machine() -> str:
+    """The CPU architecture this Python build runs on.
+
+    On Windows ``platform.machine()`` reads ``PROCESSOR_ARCHITECTURE``, which a
+    node's isolated stage process does not inherit, so it returns ``""``. The
+    interpreter's own platform tag names the architecture the pinned DLLs must
+    match anyway.
+    """
+
+    machine = platform.machine()
+    if machine:
+        return machine
+    tag = sysconfig.get_platform().lower()
+    return {"win-amd64": "amd64", "win-arm64": "arm64", "win32": "x86"}.get(tag, "")
+
+
 def select_build(system: str | None = None, machine: str | None = None) -> str:
     """The pinned build key for this node, or an error naming why there is none."""
 
     system = (system or platform.system()).lower()
-    machine = (machine or platform.machine()).lower()
+    machine = (machine or _interpreter_machine()).lower()
     if system == "windows" and machine in {"amd64", "x86_64"}:
         # One archive covers every x64 CPU (per-generation CPU backends) and
         # any Vulkan GPU; without a GPU, llama.cpp keeps every block on the CPU.

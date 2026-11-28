@@ -106,6 +106,16 @@ class InstallTests(unittest.TestCase):
             select_build("Linux", "aarch64")
         self.assertTrue(gpu_offload(PINNED_BUILDS["llama.cpp-b12613-win-vulkan-x64"]))
 
+    def test_select_build_survives_a_stripped_windows_environment(self) -> None:
+        # Isolated stage processes lack PROCESSOR_ARCHITECTURE, so platform.machine() is "".
+        with mock.patch.object(llama_cpp_install.platform, "machine", return_value=""), \
+                mock.patch.object(llama_cpp_install.sysconfig, "get_platform", return_value="win-amd64"):
+            self.assertEqual(select_build("Windows"), "llama.cpp-b12613-win-vulkan-x64")
+        with mock.patch.object(llama_cpp_install.platform, "machine", return_value=""), \
+                mock.patch.object(llama_cpp_install.sysconfig, "get_platform", return_value="win-arm64"), \
+                self.assertRaisesRegex(LlamaCppRuntimeError, "unavailable_for_platform:windows-arm64"):
+            select_build("Windows")
+
     def test_download_requires_https(self) -> None:
         with self.assertRaisesRegex(ValueError, "HTTPS"):
             https_download("http://example.invalid/llama.zip", self.root / "a.zip", 1)
