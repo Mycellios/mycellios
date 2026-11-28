@@ -93,7 +93,8 @@ it("creates and removes a Linux .desktop entry and makes none on macOS", async (
   expect(name).toBe(`mycellios-app-${iconFileStem(app)}.desktop`);
   const entry = String(files.get(path.join("/home", ".local", "share", "applications", name!)));
   expect(entry).toContain(`Exec=/opt/Mycellios/mycellios --open-hosted-app=owner:space-a:${SITE}`);
-  expect(entry).toContain(`Icon=${path.join("/data", "hosted-app-icons", `${iconFileStem(app)}.png`)}`);
+  // Desktop Entry values escape backslashes (only Windows test paths have them).
+  expect(entry).toContain(`Icon=${path.join("/data", "hosted-app-icons", `${iconFileStem(app)}.png`).replaceAll("\\", "\\\\")}`);
   expect(entry).toContain("Name=Radar \"$HOME\"");
   await removeShortcut(shortcut, { ...app, shortcut: name });
   expect(files.size).toBe(0);

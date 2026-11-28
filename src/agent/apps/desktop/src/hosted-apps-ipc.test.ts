@@ -29,7 +29,7 @@ function fixture(options: { allowed?: boolean; account?: string; space?: string 
     mainUrl: () => "https://mycellios.example/agent/app/mico",
     coverIcon, report: vi.fn(),
   });
-  const call = (channel: string, ...args: unknown[]) => Promise.resolve(handlers.get(channel)!({}, ...args));
+  const call = (channel: string, ...args: unknown[]) => new Promise(resolve => resolve(handlers.get(channel)!({}, ...args)));
   return { call, windows, store, shortcuts, coverIcon };
 }
 

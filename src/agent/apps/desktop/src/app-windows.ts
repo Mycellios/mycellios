@@ -35,7 +35,7 @@ export function openHostedAppArgument(target: HostedAppTarget): string {
 export function parseOpenHostedAppArgument(argv: readonly string[]): HostedAppTarget | null {
   const values = argv.filter(arg => typeof arg === "string" && arg.startsWith(OPEN_HOSTED_APP_FLAG));
   if (values.length !== 1) return null;
-  const parts = values[0].slice(OPEN_HOSTED_APP_FLAG.length).split(":");
+  const parts = values[0]!.slice(OPEN_HOSTED_APP_FLAG.length).split(":");
   if (parts.length !== 3) return null;
   try {
     return hostedAppTarget({ account: parts[0], space: parts[1], siteId: parts[2] });
@@ -87,10 +87,10 @@ export function restoredBounds(saved: HostedAppBounds | null | undefined, displa
   return visible ? { ...size, x, y } : size;
 }
 
-type Record = { win: BrowserWindow; target: HostedAppTarget };
+type AppWindowRecord = { win: BrowserWindow; target: HostedAppTarget };
 
 export class HostedAppWindows {
-  private readonly windows = new Map<string, Record>();
+  private readonly windows = new Map<string, AppWindowRecord>();
   private userId = "";
   private pending: { target: HostedAppTarget; until: number } | null = null;
   constructor(private options: {
