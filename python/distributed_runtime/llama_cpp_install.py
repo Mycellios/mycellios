@@ -45,11 +45,54 @@ Downloader = Callable[[str, Path, int], None]
 """Write at most ``size`` bytes from ``url`` to ``path``."""
 
 
+_WINDOWS_PROCESSOR_ARCHITECTURES = {0: "x86", 5: "arm", 9: "amd64", 12: "arm64"}
+
+
+def _windows_native_machine() -> str:
+    """The OS architecture from the kernel, without reading the environment.
+
+    ``platform.machine()`` on Windows reads ``PROCESSOR_ARCHITECTURE``, which
+    the node's filtered executor environment does not carry, so a stage child
+    of the service would otherwise see an empty machine.
+    """
+
+    import ctypes
+
+    class _SystemInfo(ctypes.Structure):
+        _fields_ = [
+            ("wProcessorArchitecture", ctypes.c_ushort),
+            ("wReserved", ctypes.c_ushort),
+            ("dwPageSize", ctypes.c_uint32),
+            ("lpMinimumApplicationAddress", ctypes.c_void_p),
+            ("lpMaximumApplicationAddress", ctypes.c_void_p),
+            ("dwActiveProcessorMask", ctypes.c_size_t),
+            ("dwNumberOfProcessors", ctypes.c_uint32),
+            ("dwProcessorType", ctypes.c_uint32),
+            ("dwAllocationGranularity", ctypes.c_uint32),
+            ("wProcessorLevel", ctypes.c_ushort),
+            ("wProcessorRevision", ctypes.c_ushort),
+        ]
+
+    info = _SystemInfo()
+    ctypes.windll.kernel32.GetNativeSystemInfo(ctypes.byref(info))  # type: ignore[attr-defined]
+    return _WINDOWS_PROCESSOR_ARCHITECTURES.get(info.wProcessorArchitecture, "")
+
+
+def _current_machine(system: str) -> str:
+    machine = platform.machine()
+    if not machine and system == "windows":
+        try:
+            machine = _windows_native_machine()
+        except (AttributeError, OSError):
+            machine = ""
+    return machine
+
+
 def select_build(system: str | None = None, machine: str | None = None) -> str:
     """The pinned build key for this node, or an error naming why there is none."""
 
     system = (system or platform.system()).lower()
-    machine = (machine or platform.machine()).lower()
+    machine = (machine or _current_machine(system)).lower()
     if system == "windows" and machine in {"amd64", "x86_64"}:
         # One archive covers every x64 CPU (per-generation CPU backends) and
         # any Vulkan GPU; without a GPU, llama.cpp keeps every block on the CPU.
