@@ -750,27 +750,29 @@ def build_slots(config, budget=None):
     """Prepares every configured model; GPU models load later, under a confirmed reservation."""
     budget = budget or CudaAllocatorBudget()
     slots = []
+    # Each loader binds its own keeper as a default argument: a closure over one
+    # shared name would hand Whisper the Kokoro lease once both are configured.
     whisper = config["models"].get(WhisperSlot.model)
     if whisper is not None:
-        keeper = reservation_keeper(whisper["gpuConfig"])
+        whisper_keeper = reservation_keeper(whisper["gpuConfig"])
         manifest = json.loads(Path(whisper["artifacts"]).read_text())
 
-        def load_whisper():
+        def load_whisper(keeper=whisper_keeper, entry=whisper, manifest=manifest):
             import torch
             from transcription_engine import TranscriptionEngine
             with budget.loading(WhisperSlot.model, keeper.config["memoryMiB"], torch):
-                return TranscriptionEngine(Path(whisper["modelPath"]), manifest, keeper)
+                return TranscriptionEngine(Path(entry["modelPath"]), manifest, keeper)
 
-        slots.append(WhisperSlot(loader=load_whisper, keeper=keeper, budget=budget))
+        slots.append(WhisperSlot(loader=load_whisper, keeper=whisper_keeper, budget=budget))
     kokoro = config["models"].get(KokoroSlot.model)
     if kokoro is not None and "gpuConfig" in kokoro:
-        keeper = reservation_keeper(kokoro["gpuConfig"])
+        kokoro_keeper = reservation_keeper(kokoro["gpuConfig"])
 
-        def load_kokoro_cuda():
+        def load_kokoro_cuda(keeper=kokoro_keeper, entry=kokoro):
             import torch
-            return KokoroCudaEngine(Path(kokoro["core"]), keeper, budget, torch)
+            return KokoroCudaEngine(Path(entry["core"]), keeper, budget, torch)
 
-        slots.append(KokoroCudaSlot(loader=load_kokoro_cuda, keeper=keeper, budget=budget))
+        slots.append(KokoroCudaSlot(loader=load_kokoro_cuda, keeper=kokoro_keeper, budget=budget))
     elif kokoro is not None:
         def load_kokoro_cpu():
             from kokoro_engine import SpeechEngine

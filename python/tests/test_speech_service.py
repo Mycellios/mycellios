@@ -613,6 +613,39 @@ class ConfigTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 service.load_config(json.dumps(raw))
 
+    def test_each_gpu_model_loads_under_its_own_reservation_keeper(self):
+        # Regression: on MRPUCCHI the Whisper engine reported the Kokoro lease once
+        # both models were configured, because its loader closed over a reused name.
+        keepers = {}
+
+        def fake_keeper(path):
+            keepers[path] = types.SimpleNamespace(config={"memoryMiB": 2048}, path=path)
+            return keepers[path]
+
+        class FakeBudget:
+            def loading(self, *_args):
+                return mock.MagicMock()
+
+        built = {}
+        fake_engine_module = types.ModuleType("transcription_engine")
+        fake_engine_module.TranscriptionEngine = lambda root, manifest, keeper: built.setdefault("whisper", keeper)
+        with tempfile.TemporaryDirectory() as tmp:
+            artifacts = pathlib.Path(tmp, "artifacts.json")
+            artifacts.write_text("{}")
+            config = {"models": {
+                "mycellios-whisper-small": {"gpuConfig": "whisper-gpu.json", "artifacts": str(artifacts), "modelPath": tmp},
+                "mycellios-kokoro-es": {"gpuConfig": "kokoro-gpu.json", "core": "core.py"}}}
+            with mock.patch.object(service, "reservation_keeper", fake_keeper), \
+                 mock.patch.object(service, "KokoroCudaEngine", lambda core, keeper, budget, torch: built.setdefault("kokoro", keeper)), \
+                 mock.patch.dict(sys.modules, {"torch": types.ModuleType("torch"), "transcription_engine": fake_engine_module}):
+                slots = {slot.model: slot for slot in service.build_slots(config, budget=FakeBudget())}
+                slots["mycellios-whisper-small"].loader()
+                slots["mycellios-kokoro-es"].loader()
+        self.assertIs(built["whisper"], keepers["whisper-gpu.json"])
+        self.assertIs(built["kokoro"], keepers["kokoro-gpu.json"])
+        self.assertIs(slots["mycellios-whisper-small"].keeper, keepers["whisper-gpu.json"])
+        self.assertIs(slots["mycellios-kokoro-es"].keeper, keepers["kokoro-gpu.json"])
+
     def test_binds_only_loopback(self):
         with self.assertRaises(ValueError):
             service.start_server(service.legacy_handler(service.KokoroSlot(FakeKokoro())), 0, host="0.0.0.0")
