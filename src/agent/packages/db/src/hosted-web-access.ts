@@ -7,6 +7,7 @@ import {
   HostedWebVisibility as VisibilitySchema,
 } from "@mycellios/contracts";
 import type { PrismaClient } from "./generated/prisma/client.js";
+import { Prisma } from "./generated/prisma/client.js";
 import { runAsSystem } from "./row-security.js";
 
 /**
@@ -20,7 +21,11 @@ export type HostedWebAccessSite = {
   spaceId: string;
   visibility: HostedWebVisibility;
   spaceRole: HostedWebMemberRole;
-  publishedRevisionId: string | null;
+  /**
+   * The revision viewers open: publishedRevisionId for a public app, sharedRevisionId otherwise.
+   * Null while the app is not published.
+   */
+  liveRevisionId: string | null;
 };
 export type HostedWebAccessFacts = {
   /** The viewer is still a member of the app's Space (and is in that Space now). */
@@ -63,6 +68,13 @@ export function hostedWebAccessRole(
   }
 }
 
+/**
+ * The effective visibility of hosted_webs `w`. publishedRevisionId is reserved for public apps
+ * (the previous release serves every app that has it publicly), so an app it publishes is public
+ * whatever the column says; the new release never sets it on an app that is not public.
+ */
+export const hostedWebVisibilitySql = Prisma.sql`(CASE WHEN w."publishedRevisionId" IS NOT NULL THEN 'public' ELSE w.visibility END) AS visibility`;
+
 const visibility = (value: string): HostedWebVisibility =>
   VisibilitySchema.safeParse(value).data ?? "private";
 const memberRole = (value: string | null): HostedWebMemberRole | null =>
@@ -87,13 +99,14 @@ export async function resolveHostedWebAccess(
           spaceId: string;
           visibility: string;
           spaceRole: string;
-          publishedRevisionId: string | null;
+          liveRevisionId: string | null;
           viewerInSpace: boolean;
           ownerInSpace: boolean;
           memberRole: string | null;
         }>
       >`
-      SELECT w.id, w.slug, w."userId", w."spaceId", w.visibility, w."spaceRole", w."publishedRevisionId",
+      SELECT w.id, w.slug, w."userId", w."spaceId", ${hostedWebVisibilitySql}, w."spaceRole",
+        COALESCE(w."publishedRevisionId", w."sharedRevisionId") AS "liveRevisionId",
         (w."spaceId"=${space} AND EXISTS(SELECT 1 FROM space_members m WHERE m."spaceId"=w."spaceId" AND m."userId"=${user})) AS "viewerInSpace",
         EXISTS(SELECT 1 FROM space_members m WHERE m."spaceId"=w."spaceId" AND m."userId"=w."userId") AS "ownerInSpace",
         (SELECT p.role FROM hosted_web_members p WHERE p."siteId"=w.id AND p."spaceId"=w."spaceId" AND p."userId"=${user}) AS "memberRole"
@@ -107,7 +120,7 @@ export async function resolveHostedWebAccess(
     spaceId: row.spaceId,
     visibility: visibility(row.visibility),
     spaceRole: memberRole(row.spaceRole) ?? "view",
-    publishedRevisionId: row.publishedRevisionId,
+    liveRevisionId: row.liveRevisionId,
   };
   return {
     site,

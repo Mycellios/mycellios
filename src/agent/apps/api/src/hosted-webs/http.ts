@@ -35,6 +35,18 @@ const escapeHtml = (value: string) =>
     /[&<>"']/g,
     (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!,
   );
+/**
+ * What an expired viewer address answers for a page: a notice that tells the parent frame which
+ * page was asked for (its own path, which the parent validates), so the host renews the address
+ * and opens the same page again (HostedAppFrame). It carries no data and stays sandboxed.
+ */
+export const HOSTED_WEB_VIEW_EXPIRED_HTML =
+  '<!doctype html><html lang="es"><meta charset="utf-8"><title>Mycellios</title>' +
+  "<p>This link expired. Open the app again.</p>" +
+  '<script>(function(){var m=/\\/web-view\\/[^/]+\\/(.*)$/.exec(location.pathname);' +
+  'parent.postMessage({type:"mycellios:view-expired",path:(m?m[1]:"")+location.search},"*")})()</script></html>';
+const isPage = (path: string) => !path || path.endsWith("/") || /\.html?$/i.test(path);
+
 export function hostedWebHttp(
   db: PrismaClient,
   secret: string,
@@ -176,13 +188,22 @@ export function hostedWebHttp(
   app.on(["GET", "HEAD"], "/api/web-view/:token/*", async (c) => {
     const token = c.req.param("token");
     const claim = readHostedWebView(secret, token);
-    if (!claim) return staticResponse("This link expired. Open the app again.", "text/plain", 404);
+    if (!claim) {
+      const requested = c.req.path.split(`/web-view/${token}/`)[1] ?? "";
+      return isPage(requested)
+        ? staticResponse(
+            c.req.method === "HEAD" ? null : HOSTED_WEB_VIEW_EXPIRED_HTML,
+            "text/html; charset=utf-8",
+            404,
+          )
+        : staticResponse("This link expired. Open the app again.", "text/plain", 404);
+    }
     const resolved = await resolveHostedWebAccess(
       db,
       { userId: claim.userId, spaceId: claim.spaceId },
       claim.siteId,
     );
-    if (!resolved?.access || !resolved.site.publishedRevisionId)
+    if (!resolved?.access || !resolved.site.liveRevisionId)
       return staticResponse("Not found", "text/plain", 404);
     const revision = await runAsSystem(
       "hosted webs: read one retained revision of a published app for an admitted viewer",

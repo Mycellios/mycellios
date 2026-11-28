@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { hostedWebPersonId, readHostedWebView, signHostedWebView } from "./view-token.js";
+import {
+  hostedWebPersonId,
+  hostedWebPersonKey,
+  readHostedWebView,
+  signHostedWebView,
+} from "./view-token.js";
 
 const claim = {
   siteId: "00000000-0000-4000-8000-000000000001",
@@ -30,5 +35,19 @@ describe("hosted web view tokens", () => {
     expect(hostedWebPersonId("secret", "site-2", "user-a")).not.toBe(a);
     expect(hostedWebPersonId("secret", "site-1", "user-b")).not.toBe(a);
     expect(a).not.toContain("user-a");
+  });
+});
+
+describe("hosted web person secret", () => {
+  it("derives a stable secret from the encryption key, never the key itself or the view secret", () => {
+    const key = hostedWebPersonKey("encryption-key-material");
+    expect(key).toMatch(/^[0-9a-f]{64}$/);
+    expect(hostedWebPersonKey("encryption-key-material")).toBe(key);
+    expect(hostedWebPersonKey("other-key")).not.toBe(key);
+    expect(key).not.toContain("encryption-key-material");
+    // Person ids and view signatures use separate purpose labels.
+    expect(hostedWebPersonId(key, "site-1", "user-a")).not.toBe(
+      hostedWebPersonId("encryption-key-material", "site-1", "user-a"),
+    );
   });
 });

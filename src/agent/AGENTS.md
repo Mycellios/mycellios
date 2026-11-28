@@ -83,8 +83,11 @@
 - Hosted web sharing follows specs/hosted-web-platform/spec.md phase 2: visibility
   (private by default, space, people, public) is separate from publication and resolved as
   system on every call (hosted-web-access.ts); only public apps use the public URL, others
-  load from the signed /api/web-view viewer address, never with cookies. Editors work on
-  the owner's rows; sharing, withdrawal, history and Mico stay owner-only. The user
+  load from the signed /api/web-view viewer address, never with cookies. Only public apps
+  carry publishedRevisionId (the previous release serves every app with it); others keep
+  their live revision in sharedRevisionId, moved with the visibility. Editors work on the
+  owner's rows but never change the slug or capabilities; sharing, withdrawal, history and
+  Mico stay owner-only. The user
   capability never reveals account ids and answers null to public-only visitors. Verify
   hosted-web-access, view-token, capabilities and bridge tests and
   scripts/verify-hosted-webs-db.ts.

@@ -12,7 +12,7 @@ const accessRow = (over: Record<string, unknown> = {}) => ({
   spaceId: "space",
   visibility: "private",
   spaceRole: "view",
-  publishedRevisionId: REVISION,
+  liveRevisionId: REVISION,
   viewerInSpace: true,
   ownerInSpace: true,
   memberRole: null,
@@ -152,7 +152,7 @@ describe("viewer-bound document route", () => {
     for (const row of [
       { visibility: "people", memberRole: null },
       { visibility: "private", memberRole: "edit" },
-      { visibility: "people", memberRole: "view", publishedRevisionId: null },
+      { visibility: "people", memberRole: "view", liveRevisionId: null },
       null,
     ])
       expect((await server(row).request(path)).status).toBe(404);
@@ -168,6 +168,32 @@ describe("viewer-bound document route", () => {
         (await server(admitted).request(`http://localhost/api/web-view/${value}/index.html`)).status,
       ).toBe(404);
   });
+  it("answers a page under an expired address with a sandboxed notice the host renews from", async () => {
+    const expired = token("view-secret", { expiresAt: Date.now() - 1 });
+    const page = await server({ visibility: "space" }).request(
+      `http://localhost/api/web-view/${expired}/notes/list.html?tab=2`,
+    );
+    expect(page.status).toBe(404);
+    expect(page.headers.get("content-type")).toContain("text/html");
+    expect(page.headers.get("content-security-policy")).toBe(STATIC_WEB_CSP);
+    expect(page.headers.get("set-cookie")).toBeNull();
+    const body = await page.text();
+    expect(body).toContain("mycellios:view-expired");
+    expect(body).not.toContain(expired);
+    // The notice script recovers the requested page from its own address.
+    const script = body.match(/<script>([\s\S]*)<\/script>/)![1]!;
+    const posted: unknown[] = [];
+    new Function("location", "parent", script)(
+      { pathname: `/agent/api/web-view/${expired}/notes/list.html`, search: "?tab=2" },
+      { postMessage: (message: unknown) => posted.push(message) },
+    );
+    expect(posted).toEqual([{ type: "mycellios:view-expired", path: "notes/list.html?tab=2" }]);
+    const asset = await server({ visibility: "space" }).request(
+      `http://localhost/api/web-view/${expired}/app.js`,
+    );
+    expect(asset.status).toBe(404);
+    expect(asset.headers.get("content-type")).toContain("text/plain");
+  });
 });
 
 describe("public document route", () => {
@@ -181,6 +207,8 @@ describe("public document route", () => {
     };
     const response = await hostedWebHttp(db as never, "s", () => undefined).request(versioned);
     expect(response.status).toBe(404);
-    expect(sql).toContain("w.visibility='public'");
+    // Only public apps have publishedRevisionId; shared ones keep theirs in sharedRevisionId.
+    expect(sql).toContain('w."publishedRevisionId" IS NOT NULL');
+    expect(sql).not.toContain("w.visibility");
   });
 });

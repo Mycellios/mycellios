@@ -547,7 +547,8 @@ export function WebEditor({
                     value={draft.slug}
                     minLength={3}
                     maxLength={60}
-                    disabled={draft.published}
+                    // The address and the browser rights stay with the owner (the server refuses both).
+                    disabled={draft.published || !owner}
                     pattern="[a-z0-9][a-z0-9-]{1,58}[a-z0-9]"
                     onChange={(event) => change({ slug: event.target.value })}
                   />
@@ -570,7 +571,7 @@ export function WebEditor({
                       <Switch
                         id={`${editorId}-cap-${name}`}
                         checked={granted.includes(name)}
-                        disabled={unavailable}
+                        disabled={unavailable || !owner}
                         onCheckedChange={(on) => grant(name, on)}
                       />
                       {CAPABILITY_LABELS[name]}
@@ -579,8 +580,9 @@ export function WebEditor({
                   );
                 })}
                 <small>
-                  Solo para esta app. Se aplican al publicar y quien la abra los
-                  verá en la ficha.
+                  {owner
+                    ? "Solo para esta app. Se aplican al publicar y quien la abra los verá en la ficha."
+                    : "Solo quien creó la app puede cambiar sus permisos y su dirección."}
                 </small>
               </fieldset>
               <div className="hw-files-bar">

@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
 
 /**
  * Viewer-bound document addresses for apps that are not public
@@ -17,8 +17,20 @@ export type HostedWebViewClaim = {
   expiresAt: number;
 };
 
+/** One key per purpose, so a view signature and a person id never share key material. */
 const key = (secret: string, purpose: string) =>
-  createHmac("sha256", secret).update(`mycellios:${purpose}`).digest();
+  Buffer.from(hkdfSync("sha256", Buffer.from(secret, "utf8"), Buffer.from("mycellios"), `mycellios/${purpose}`, 32));
+
+/**
+ * The secret behind person ids. Apps store these ids, so they must outlive every credential
+ * rotation: derived (HKDF, own purpose label) from ENCRYPTION_KEY, which a deployment can never
+ * change without losing its encrypted content, never from SCREEN_PROXY_SECRET. View addresses
+ * keep SCREEN_PROXY_SECRET: rotating it only ends open 30-minute addresses, which the frame
+ * renews.
+ */
+export function hostedWebPersonKey(encryptionKey: string): string {
+  return key(encryptionKey, "hosted-web-person-secret/v1").toString("hex");
+}
 const base64url = (value: Buffer | string) => Buffer.from(value).toString("base64url");
 
 export function signHostedWebView(secret: string, claim: HostedWebViewClaim): string {

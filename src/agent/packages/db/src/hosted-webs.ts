@@ -14,7 +14,9 @@ import { runAsSystem } from "./row-security.js";
  * The Store projection: published apps the viewer may open, plus the owner's (and editors')
  * drafts for `mine`/`pinned`. It excludes draft source and all account/Space identity; a draft
  * title is shown only to people who may edit it. The role follows `hostedWebAccessRole`.
- * Covers are listed only for public apps, whose public URL serves them.
+ * Covers are listed only for public apps, whose public URL serves them. The live revision is
+ * publishedRevisionId for a public app and sharedRevisionId otherwise; an app that has
+ * publishedRevisionId is public (see hostedWebVisibilitySql).
  */
 export async function listHostedWebs(
   db: PrismaClient,
@@ -50,25 +52,26 @@ export async function listHostedWebs(
         }>
       >(Prisma.sql`
     WITH facts AS (
-      SELECT w.*, r.id AS "revisionId", r.title AS "revisionTitle", r.summary AS "revisionSummary",
+      SELECT w.*, CASE WHEN w."publishedRevisionId" IS NOT NULL THEN 'public' ELSE w.visibility END AS "liveVisibility",
+        r.id AS "revisionId", r.title AS "revisionTitle", r.summary AS "revisionSummary",
         r.number AS "revisionNumber", r."createdAt" AS "revisionAt", r.bundle AS "revisionBundle",
         m.role AS "memberRole",
         (w."spaceId"=${space} AND EXISTS(SELECT 1 FROM space_members v WHERE v."spaceId"=w."spaceId" AND v."userId"=${user})) AS "viewerInSpace",
         EXISTS(SELECT 1 FROM space_members o WHERE o."spaceId"=w."spaceId" AND o."userId"=w."userId") AS "ownerInSpace"
       FROM hosted_webs w
-      LEFT JOIN hosted_web_revisions r ON r.id=w."publishedRevisionId" AND r."siteId"=w.id
+      LEFT JOIN hosted_web_revisions r ON r.id=COALESCE(w."publishedRevisionId",w."sharedRevisionId") AND r."siteId"=w.id
       LEFT JOIN hosted_web_members m ON m."siteId"=w.id AND m."spaceId"=w."spaceId" AND m."userId"=${user}
       WHERE (${siteId}::text IS NULL OR w.id=${siteId})
     ), access AS (
       SELECT f.*, CASE
         WHEN f."viewerInSpace" AND f."userId"=${user} THEN 'owner'
-        WHEN NOT f."ownerInSpace" OR f.visibility='private' THEN NULL
-        WHEN f.visibility='space' AND f."viewerInSpace" THEN
+        WHEN NOT f."ownerInSpace" OR f."liveVisibility"='private' THEN NULL
+        WHEN f."liveVisibility"='space' AND f."viewerInSpace" THEN
           CASE WHEN array_position(ARRAY['view','interact','edit'], COALESCE(f."memberRole",'view'))
                   > array_position(ARRAY['view','interact','edit'], f."spaceRole")
             THEN f."memberRole" ELSE f."spaceRole" END
-        WHEN f.visibility IN ('people','public') AND f."viewerInSpace" AND f."memberRole" IS NOT NULL THEN f."memberRole"
-        WHEN f.visibility='public' THEN 'view'
+        WHEN f."liveVisibility" IN ('people','public') AND f."viewerInSpace" AND f."memberRole" IS NOT NULL THEN f."memberRole"
+        WHEN f."liveVisibility"='public' THEN 'view'
         ELSE NULL
       END AS role
       FROM facts f
@@ -82,10 +85,10 @@ export async function listHostedWebs(
       EXISTS(SELECT 1 FROM hosted_web_pins p WHERE p."siteId"=a.id AND p."userId"=${user} AND p."spaceId"=${space}) AS pinned,
       (a.role='owner') AS owned,
       COALESCE(a."revisionAt",a."updatedAt") AS "updatedAt", a."forkedFrom",
-      CASE WHEN a.visibility='public' THEN (SELECT f->>'path' FROM jsonb_array_elements(a."revisionBundle"->'files') f WHERE f->>'path' IN ('mycellios-cover.png','mycellios-cover.jpg','mycellios-cover.webp') ORDER BY f->>'path' LIMIT 1) END AS "coverPath",
-      CASE WHEN a.visibility='public' THEN a."revisionId" END AS "coverRevisionId",
+      CASE WHEN a."liveVisibility"='public' THEN (SELECT f->>'path' FROM jsonb_array_elements(a."revisionBundle"->'files') f WHERE f->>'path' IN ('mycellios-cover.png','mycellios-cover.jpg','mycellios-cover.webp') ORDER BY f->>'path' LIMIT 1) END AS "coverPath",
+      CASE WHEN a."liveVisibility"='public' THEN a."revisionId" END AS "coverRevisionId",
       COALESCE(a."revisionBundle"->'capabilities','[]'::jsonb) AS capabilities,
-      a.role, a.visibility
+      a.role, a."liveVisibility" AS visibility
     FROM access a
     WHERE a.role IS NOT NULL
       AND (a."revisionId" IS NOT NULL OR (${filter} IN ('mine','pinned') AND a.role IN ('owner','edit')))
@@ -110,8 +113,9 @@ export async function listHostedWebs(
 }
 
 /**
- * The revision the public document route serves: only apps whose visibility is `public`.
- * Shared apps are reached through the viewer-bound document route instead.
+ * The revision the public document route serves: only public apps, which are exactly the apps
+ * with publishedRevisionId (shared apps keep theirs in sharedRevisionId and are reached through
+ * the viewer-bound document route instead).
  */
 export async function publishedHostedWeb(
   db: PrismaClient,
@@ -135,8 +139,10 @@ export async function publishedHostedWeb(
         }>
       >`
       SELECT r."siteId",r.id,r.bundle,r.title,r.summary,r.number FROM hosted_webs w
-      JOIN hosted_web_revisions r ON r."siteId"=w.id AND r.id=COALESCE(${revisionId ?? null},w."publishedRevisionId")
-      WHERE w.slug=${slug} AND w."publishedRevisionId" IS NOT NULL AND (${anyVisibility} OR w.visibility='public') LIMIT 1`;
+      JOIN hosted_web_revisions r ON r."siteId"=w.id AND r.id=COALESCE(${revisionId ?? null},
+        CASE WHEN ${anyVisibility} THEN COALESCE(w."publishedRevisionId",w."sharedRevisionId") ELSE w."publishedRevisionId" END)
+      WHERE w.slug=${slug} AND (w."publishedRevisionId" IS NOT NULL
+        OR (${anyVisibility} AND w."sharedRevisionId" IS NOT NULL)) LIMIT 1`;
       return row ?? null;
     },
   );

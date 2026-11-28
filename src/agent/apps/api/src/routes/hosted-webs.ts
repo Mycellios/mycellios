@@ -20,6 +20,7 @@ export function hostedWebRoutes({ deps, authed }: RouterContext) {
   const service = hostedWebService(deps.prisma, {
     filesAvailable: filesConfig.available,
     secret: deps.env?.screenProxySecret,
+    personSecret: deps.env?.hostedWebPersonSecret,
   });
   const data = hostedWebDataService(deps.prisma);
   return {

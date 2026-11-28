@@ -145,6 +145,15 @@ every paid capability. Withdrawal and role removal take effect on the next call.
    `20261128120000_hosted_web_sharing`: published apps backfilled to `public`, others
    `private`; forced RLS: the owner manages rows, a person reads only their own; rows
    cascade with the app and with Space membership, and must name the app's own Space).
+   Image rollback: the previous release serves, lists and lets anyone clone every app with
+   `publishedRevisionId`, so that column holds the live revision of public apps only; every
+   other app keeps it in `sharedRevisionId` (same migration, additive). A visibility change
+   moves the revision between them in the sharing transaction, publication writes the column
+   for the current visibility and withdrawal clears both. The rule is also read the other way:
+   an app with `publishedRevisionId` is public whatever `visibility` says
+   (`hostedWebVisibilitySql`), so an app the previous release publishes on the migrated schema
+   (deploy window, rollback) stays public, as that release promised; the owner can then make
+   it private. `verify-hosted-webs-db.ts` runs the previous release's query after every change.
    `packages/db/src/hosted-web-access.ts` resolves the viewer's role as system on every
    call (`hostedWebAccessRole` is the pure rule; `listHostedWebs` applies the same rule in
    SQL). The owner is implicit; `space` gives every Space member `spaceRole` (a listed role
@@ -153,15 +162,20 @@ every paid capability. Withdrawal and role removal take effect on the next call.
    the visibility. The public document route serves only `public` apps; every other app
    loads from `/api/web-view/<token>/`, a 30-minute HMAC-signed address naming one viewer
    and revision (`webs.open`), whose access is read again for every file; it never carries
-   a session. Store cards list a draft title, `visibility` and edit actions only for the
+   a session. The frame renews it two minutes before expiry without reloading; a page loaded
+   with an expired address reports itself to the parent, which reopens the same relative page
+   under the fresh address (one retry for an address refused before expiry). Store cards list a draft title, `visibility` and edit actions only for the
    owner and editors, and covers only for public apps. `webs.draft/save/revision/preview/
    publish` admit `edit` and run on the owner's rows; creating, sharing (`webs.sharing`),
-   withdrawal, history, Mico assignment and clones of non-public apps stay with the owner.
+   withdrawal, history, Mico assignment and clones of non-public apps stay with the owner, and
+   so do the address (slug) and the browser permissions: an editor's save must keep both.
    People in a Space someone else owns reach only the `webs` procedures listed in
    `SHARED_SPACE_WEB_PROCEDURES` (`apps/api/src/routes/context.ts`). Bridge data and file
    ops require at least `view` (each person keeps their own per-user rows, as before);
    preview namespaces require `edit`. `user` (`webs.viewer`, `webs.profiles`) answers
-   `isOwner`, `role`, an opaque id (HMAC of app and person, never the account id) and
+   `isOwner`, `role`, an opaque id (HMAC of app and person, never the account id; its key is
+   derived with HKDF from `ENCRYPTION_KEY`, which never rotates, so ids survive a
+   `SCREEN_PROXY_SECRET` rotation, which only ends open view addresses) and
    display names of people who currently have access; public-only visitors get `null`
    and it asks no consent. The share dialog is `HostedWebShareDialog.tsx` (Lingui en/es).
 3. **`db`.** Tables, rules, bridge ops, live updates, Mico tools. Exit: two people

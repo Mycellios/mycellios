@@ -40,7 +40,7 @@ export async function requireAppAccess(
   const resolved = await resolveHostedWebAccess(db, actor, target.id);
   const access = resolved?.access;
   if (!resolved || !access) throw new ORPCError("NOT_FOUND");
-  if (target.preview ? !hostedWebRoleAtLeast(access.role, "edit") : !resolved.site.publishedRevisionId)
+  if (target.preview ? !hostedWebRoleAtLeast(access.role, "edit") : !resolved.site.liveRevisionId)
     throw new ORPCError("NOT_FOUND");
   if (!hostedWebRoleAtLeast(access.role, minimum)) throw new ORPCError("FORBIDDEN");
   return { site: resolved.site, access };
@@ -70,7 +70,7 @@ export async function requireAppCapability(
       }
       const [row] = await db.$queryRaw<Array<{ bundle: unknown }>>`
         SELECT r.bundle FROM hosted_webs w
-        JOIN hosted_web_revisions r ON r.id=w."publishedRevisionId" AND r."siteId"=w.id
+        JOIN hosted_web_revisions r ON r.id=COALESCE(w."publishedRevisionId",w."sharedRevisionId") AND r."siteId"=w.id
         WHERE w.id=${target.id} LIMIT 1`;
       return row ? bundleCapabilities(row.bundle) : null;
     },

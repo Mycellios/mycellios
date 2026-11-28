@@ -36,17 +36,39 @@ import { requireAppCapability } from "./data.js";
 import { HOSTED_WEB_VIEW_TTL_MS, hostedWebPersonId, signHostedWebView } from "./view-token.js";
 
 type Save = z.infer<typeof HostedWebSave>;
+type RevisionColumns = { publishedRevisionId: string | null; sharedRevisionId: string | null };
+/**
+ * The revision viewers open. publishedRevisionId is reserved for public apps: the previous release
+ * serves, lists and clones every app that has it, so a shared app keeps its revision in
+ * sharedRevisionId and survives an image rollback unexposed.
+ */
+const liveRevision = (row: RevisionColumns) => row.publishedRevisionId ?? row.sharedRevisionId;
+/** An app with publishedRevisionId is public, also when the previous release published it. */
+const liveVisibility = (row: { publishedRevisionId: string | null; visibility: string }) =>
+  row.publishedRevisionId
+    ? ("public" as const)
+    : (HostedWebVisibility.safeParse(row.visibility).data ?? "private");
+/** The columns that make `revisionId` live for an app of this visibility. */
+const liveColumns = (visibility: string, revisionId: string | null) =>
+  visibility === "public"
+    ? { visibility: "public", publishedRevisionId: revisionId, sharedRevisionId: null }
+    : { publishedRevisionId: null, sharedRevisionId: revisionId };
+const sameCapabilities = (a: readonly string[] | undefined, b: readonly string[] | undefined) =>
+  [...new Set(a ?? [])].sort().join(",") === [...new Set(b ?? [])].sort().join(",");
 const TEAM_ROOT_LIMIT = 50;
 const TEAM_RUN_LIMIT = 100;
 export function hostedWebService(
   db: PrismaClient,
   options: {
     filesAvailable?: boolean;
-    /** Signs viewer-bound document addresses and derives opaque per-app person ids. */
+    /** Signs viewer-bound document addresses (SCREEN_PROXY_SECRET; rotation ends open ones). */
     secret?: string;
+    /** Derives opaque per-app person ids; must be stable (`hostedWebPersonKey`). */
+    personSecret?: string;
   } = {},
 ) {
   const secret = options.secret ?? "";
+  const personSecret = options.personSecret ?? "";
   /**
    * The app's owner, as the actor its draft, revisions and snapshots belong to. A person with
    * `edit` changes and publishes the draft through the owner's rows, after their own role was
@@ -105,15 +127,21 @@ export function hostedWebService(
       summary: row.summary,
       bundle: HostedWebBundle.parse(row.draftBundle),
       version: row.version,
-      published: row.publishedRevisionId !== null,
+      published: liveRevision(row) !== null,
       role,
-      visibility: HostedWebVisibility.safeParse(row.visibility).data ?? "private",
+      visibility: liveVisibility(row),
     };
   };
   const sharing = async (actor: Actor, id: string): Promise<HostedWebSharing> => {
     const site = await db.hostedWeb.findFirst({
       where: where(actor, id),
-      select: { id: true, visibility: true, spaceRole: true, space: { select: { isDefault: true } } },
+      select: {
+        id: true,
+        visibility: true,
+        spaceRole: true,
+        publishedRevisionId: true,
+        space: { select: { isDefault: true } },
+      },
     });
     if (!site) throw new ORPCError("NOT_FOUND");
     const [people, members] = site.space.isDefault
@@ -136,7 +164,7 @@ export function hostedWebService(
     const roles = new Map(members.map((row) => [row.userId, HostedWebMemberRole.safeParse(row.role).data ?? null]));
     return {
       id: site.id,
-      visibility: HostedWebVisibility.safeParse(site.visibility).data ?? "private",
+      visibility: liveVisibility(site),
       spaceRole: HostedWebMemberRole.safeParse(site.spaceRole).data ?? "view",
       spaceShared: !site.space.isDefault,
       // Everyone else in the Space; the app's owner is implicit.
@@ -397,7 +425,23 @@ export function hostedWebService(
                 bytes,
               });
             } else {
-              if (previous.publishedRevisionId && previous.slug !== input.slug)
+              // Editors change source, title and summary; the address and the browser rights
+              // the app is granted stay the owner's decisions.
+              if (role !== "owner" && previous.slug !== input.slug)
+                throw new ORPCError("FORBIDDEN", {
+                  message: "Only the owner can change the app address.",
+                });
+              if (
+                role !== "owner" &&
+                !sameCapabilities(
+                  bundle.capabilities,
+                  HostedWebBundle.parse(previous.draftBundle).capabilities,
+                )
+              )
+                throw new ORPCError("FORBIDDEN", {
+                  message: "Only the owner can change the app permissions.",
+                });
+              if (liveRevision(previous) && previous.slug !== input.slug)
                 throw new ORPCError("BAD_REQUEST", {
                   message: "Unpublish before changing the website address.",
                 });
@@ -475,10 +519,11 @@ export function hostedWebService(
             where: { siteId: id },
             orderBy: { number: "desc" },
           });
+          // The revision goes live in the column for the app's current visibility.
           if (previous?.digest === digest) {
             await tx.hostedWeb.update({
               where: { id },
-              data: { publishedRevisionId: previous.id },
+              data: liveColumns(liveVisibility(row), previous.id),
             });
             return;
           }
@@ -501,7 +546,7 @@ export function hostedWebService(
           });
           await tx.hostedWeb.update({
             where: { id },
-            data: { publishedRevisionId: revision.id },
+            data: liveColumns(liveVisibility(row), revision.id),
           });
         }));
         const result = (await listHostedWebs(db, actor, "mine")).find(
@@ -560,7 +605,7 @@ export function hostedWebService(
       scoped(actor, async () => {
         const result = await db.hostedWeb.updateMany({
           where: where(actor, id),
-          data: { publishedRevisionId: null },
+          data: { publishedRevisionId: null, sharedRevisionId: null },
         });
         if (result.count !== 1) throw new ORPCError("NOT_FOUND");
         return { ok: true as const };
@@ -570,7 +615,7 @@ export function hostedWebService(
         // Only an app the viewer may open (published), or one they may edit.
         const resolved = await resolveHostedWebAccess(db, actor, id);
         const role = resolved?.access?.role;
-        if (!role || !(resolved.site.publishedRevisionId || hostedWebRoleAtLeast(role, "edit")))
+        if (!role || !(resolved.site.liveRevisionId || hostedWebRoleAtLeast(role, "edit")))
           throw new ORPCError("NOT_FOUND");
         const key = {
           siteId: id,
@@ -591,7 +636,7 @@ export function hostedWebService(
         // A public app anyone may copy; a shared one only its owner.
         const resolved = await resolveHostedWebAccess(db, actor, id);
         const role = resolved?.access?.role;
-        if (!resolved || !role || !resolved.site.publishedRevisionId) throw new ORPCError("NOT_FOUND");
+        if (!resolved || !role || !resolved.site.liveRevisionId) throw new ORPCError("NOT_FOUND");
         if (resolved.site.visibility !== "public" && role !== "owner") throw new ORPCError("NOT_FOUND");
         const slug = resolved.site.slug;
         const source = await publishedHostedWeb(db, slug, undefined, { anyVisibility: true });
@@ -622,9 +667,9 @@ export function hostedWebService(
     setSharing: (actor: Actor, input: HostedWebSharingSet): Promise<HostedWebSharing> =>
       scoped(actor, async () => {
         await db.$transaction(async (tx) => {
-          const locked = await tx.$queryRaw<Array<{ id: string }>>`
-            SELECT id FROM hosted_webs WHERE id=${input.id} AND "userId"=${actor.userId} AND "spaceId"=${actor.spaceId} FOR UPDATE`;
-          if (!locked.length) throw new ORPCError("NOT_FOUND");
+          const [locked] = await tx.$queryRaw<Array<RevisionColumns>>`
+            SELECT "publishedRevisionId", "sharedRevisionId" FROM hosted_webs WHERE id=${input.id} AND "userId"=${actor.userId} AND "spaceId"=${actor.spaceId} FOR UPDATE`;
+          if (!locked) throw new ORPCError("NOT_FOUND");
           const space = await tx.space.findUnique({
             where: { id: actor.spaceId },
             select: { isDefault: true },
@@ -649,7 +694,13 @@ export function hostedWebService(
               });
           await tx.hostedWeb.updateMany({
             where: where(actor, input.id),
-            data: { visibility: input.visibility, spaceRole: input.spaceRole },
+            // The live revision moves with the visibility, so only public apps ever have
+            // publishedRevisionId (what the previous release serves to everyone).
+            data: {
+              visibility: input.visibility,
+              spaceRole: input.spaceRole,
+              ...liveColumns(input.visibility, liveRevision(locked)),
+            },
           });
           await tx.hostedWebMember.deleteMany({
             where: {
@@ -679,7 +730,7 @@ export function hostedWebService(
     open: (actor: Actor, id: string) =>
       scoped(actor, async () => {
         const resolved = await resolveHostedWebAccess(db, actor, id);
-        const revisionId = resolved?.site.publishedRevisionId;
+        const revisionId = resolved?.site.liveRevisionId;
         if (!resolved?.access || !revisionId || !secret) throw new ORPCError("NOT_FOUND");
         const expiresAt = Date.now() + HOSTED_WEB_VIEW_TTL_MS;
         const token = signHostedWebView(secret, {
@@ -698,11 +749,11 @@ export function hostedWebService(
     viewer: (actor: Actor, target: { id: string; preview: boolean }): Promise<HostedWebViewer | null> =>
       scoped(actor, async () => {
         const { access } = await requireAppCapability(db, actor, target, "user");
-        if (!access.identified || !secret) return null;
+        if (!access.identified || !personSecret) return null;
         return {
           isOwner: access.role === "owner",
           role: access.role,
-          id: hostedWebPersonId(secret, target.id, actor.userId),
+          id: hostedWebPersonId(personSecret, target.id, actor.userId),
         };
       }),
     /** Display names for opaque ids of people who may currently open the app, for `user`. */
@@ -712,11 +763,11 @@ export function hostedWebService(
     ): Promise<HostedWebProfiles> =>
       scoped(actor, async () => {
         const { site, access } = await requireAppCapability(db, actor, target, "user");
-        if (!access.identified || !secret || !target.ids.length) return { profiles: [] };
+        if (!access.identified || !personSecret || !target.ids.length) return { profiles: [] };
         const wanted = new Set(target.ids);
         const profiles = [];
         for (const person of await hostedWebPeople(db, site)) {
-          const id = hostedWebPersonId(secret, site.id, person.userId);
+          const id = hostedWebPersonId(personSecret, site.id, person.userId);
           if (wanted.has(id)) profiles.push({ id, name: person.name });
         }
         return { profiles };
