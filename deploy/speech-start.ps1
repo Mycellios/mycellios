@@ -98,13 +98,29 @@ try {
   }
   if(-not $listening){throw 'Speech service did not bind its loopback API'}
 
-  $started=@{}
+  # A worker that exits (for example when the coordinator is briefly unreachable
+  # while it checks its runtime) is restarted on its own with backoff; only the
+  # speech service exiting restarts the whole replica, so loaded models stay on
+  # the GPU instead of being reloaded.
+  $workers=@{};$notBefore=@{};$backoff=@{};$startedAt=@{}
+  $launcherLog=Join-Path $root 'Logs\launcher.log'
   while($true){
-    foreach($child in $children){if($child.HasExited){throw 'A speech process stopped; service recovery will restart the replica'}}
+    if($service.HasExited){throw ('Speech service exited: '+$service.ExitCode)}
+    foreach($name in @($workers.Keys)){
+      $process=$workers[$name]
+      if(-not $process.HasExited){continue}
+      $workers.Remove($name)
+      $children=@($children|Where-Object{$_.Id -ne $process.Id})
+      $ran=([DateTime]::UtcNow-$startedAt[$name]).TotalSeconds
+      $delay=if($ran -ge 600 -or -not $backoff[$name]){15}else{[Math]::Min(300,$backoff[$name]*2)}
+      $backoff[$name]=$delay;$notBefore[$name]=[DateTime]::UtcNow.AddSeconds($delay)
+      Add-Content -LiteralPath $launcherLog -Value ('{0:s} worker_exited name={1} code={2} ranSeconds={3:N0} restartInSeconds={4}' -f [DateTime]::UtcNow,$name,$process.ExitCode,$ran,$delay)
+    }
     $total=0;foreach($child in $children){$child.Refresh();$total+=$child.WorkingSet64}
     if($total -gt $ceiling){throw 'Speech processes exceeded their memory ceiling'}
     foreach($worker in @($cfg.workers)){
-      if($started[$worker.name]){continue}
+      if($workers.ContainsKey($worker.name)){continue}
+      if($notBefore[$worker.name] -and [DateTime]::UtcNow -lt $notBefore[$worker.name]){continue}
       $ready=$false
       try{
         $health=Invoke-RestMethod ('http://127.0.0.1:'+$cfg.service.port+'/models/'+$worker.model+'/health') -TimeoutSec 10
@@ -122,9 +138,10 @@ try {
       }finally{
         foreach($name in $names){Remove-Item -LiteralPath ('Env:'+$name) -ErrorAction SilentlyContinue}
       }
+      $null=$process.Handle  # Keeps the handle so ExitCode is readable after exit.
       $process.PriorityClass='Normal'
       $children+=$process
-      $started[$worker.name]=$true
+      $workers[$worker.name]=$process;$startedAt[$worker.name]=[DateTime]::UtcNow
     }
     Start-Sleep -Seconds 5
   }
