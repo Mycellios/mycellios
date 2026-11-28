@@ -107,9 +107,13 @@ describe("long-form transcription dispatch", () => {
     expect(isPreDispatchRefusal({ status: 429, body: { error: { code: "concurrency_limit_exceeded" } } })).toBe(true);
     expect(isPreDispatchRefusal({ status: 429, body: { error: { code: "rate_limit_exceeded" } } })).toBe(true);
     expect(isPreDispatchRefusal({ status: 503, body: { error: { code: "no_capacity" } } })).toBe(true);
+    // A busy replica rejected the lease before running the piece.
+    expect(isPreDispatchRefusal({ status: 502, body: { error: { code: "worker_capacity_exhausted" } } })).toBe(true);
     for (const response of [
       { status: 503, body: { error: { code: "dispersion_exhausted" } } },
       { status: 502, body: { error: { code: "settlement_evidence_unavailable" } } },
+      { status: 502, body: { error: { code: "adapter_error" } } },
+      { status: 503, body: { error: { code: "worker_capacity_exhausted" } } },
       { status: 504, body: null },
       { status: 402, body: { error: { code: "insufficient_credits" } } },
     ]) expect(isPreDispatchRefusal(response)).toBe(false);
@@ -170,6 +174,20 @@ describe("long-form transcription dispatch", () => {
     };
     await expect(runLongTranscription({ samples, pieces: [twoPieces[0]!], language: "es", parallel: 1,
       dispersionGroup: null, deadlineMs: 60_000, submit, sleep: noSleep })).rejects.toMatchObject({ code: "transcription_piece_invalid" });
+  });
+
+  it("waits for a busy replica that rejected the lease, then completes", async () => {
+    let calls = 0;
+    const submit: SubmitPiece = async (body) => {
+      calls += 1;
+      return calls === 1
+        ? { status: 502, body: { error: { code: "worker_capacity_exhausted" } } }
+        : transcriptReply(body, "hola");
+    };
+    const done = await runLongTranscription({ samples, pieces: [twoPieces[0]!], language: "es", parallel: 1,
+      dispersionGroup: null, deadlineMs: 60_000, submit, sleep: noSleep });
+    expect(calls).toBe(2);
+    expect(done.map((piece) => piece.text)).toEqual(["hola"]);
   });
 
   it("gives up retrying at the job deadline", async () => {
