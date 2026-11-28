@@ -178,9 +178,10 @@ export async function executeHostedAppTool(
         path: write.path,
         base64: Buffer.from(write.content, "utf8").toString("base64"),
       };
-      // A Mico edits files only; owner-granted capabilities stay as they were.
+      // A Mico edits files only; owner-granted capabilities and db rules stay as they were.
       const { bundle: admitted, digest, bytes } = admitStaticBundle({
         ...(bundle.capabilities ? { capabilities: bundle.capabilities } : {}),
+        ...(bundle.dbRules ? { dbRules: bundle.dbRules } : {}),
         files: [...bundle.files.filter((f) => f.path !== file.path), file],
       });
       if (context.signal?.aborted) throw new Error("App edit cancelled.");
@@ -261,7 +262,7 @@ type Tx = Parameters<Parameters<PrismaClient["$transaction"]>[0]>[0];
  * The app bound to this run's own conversation or, for delegated work, the app bound
  * to the conversation of the request that delegated it. Never from a model-supplied id.
  */
-async function resolveBinding(
+export async function resolveBinding(
   tx: Tx,
   run: { id: string; threadId: string; taskId: string },
   context: AppContext,
