@@ -30,6 +30,12 @@
 #                  "workingDirectory": "app", "enrollment": true, "config": "<optional, default worker.json>",
 #                  "environment": { "MYCELLIOS_TRANSCRIPTION_GPU_CONFIG": "<only names starting MYCELLIOS_>" } } ]
 # }
+# Worker entries come from a release folder staged by
+# scripts/stage-speech-worker-runtime.mjs (dist, ws/zod, package.json, REVISION,
+# build provenance): "dist\\worker\\transcription-main.js" for Whisper and
+# "dist\\worker\\kokoro-gpu-main.js" for CUDA Kokoro, whose environment is
+# { "MYCELLIOS_KOKORO_GPU_CONFIG": "<the model's gpuConfig>" }. Their workingDirectory
+# is that release folder; root and config keep the worker's existing State\admission.json.
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $root=$PSScriptRoot

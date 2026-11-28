@@ -177,8 +177,44 @@ advertising.
    - A node is paused locally by its resource governor
      (`node_disk_limit_exceeded` and similar) without any coordinator command. The
      speech service then unloads its models and waits.
-   Pending: a repository-built CUDA Kokoro worker (so the wrapper hash stops
-   being part of its build identity), then the `speech` adapter kind for the
+0f. Done in the repository, not yet installed on MRPUCCHI: a repository-built
+   CUDA Kokoro worker, `src/worker/kokoro-gpu-main.ts` (checks in
+   `kokoro-gpu-replica.ts`), so the service's hash leaves Kokoro's build identity.
+   - It reads the model's `gpu-reservation.json` through
+     `MYCELLIOS_KOKORO_GPU_CONFIG`. The file is schema-checked and its unknown
+     keys, including the former `wrapperSourceSha256`, are ignored. It needs no
+     wrapper file on disk.
+   - It keeps every check of the hand-deployed worker on the 8890 `/health`:
+     ready, the pinned artifact and `mycellios-kokoro/2` runtime, CUDA fp32 with
+     TF32 off, the exact device, the core and guard hashes, a passed `ef_dora`
+     native canary and a reservation for this node, consumer and 2048 MiB that
+     expires more than 20 s from now. It also keeps the owner work policy on
+     every admission and the optional enrollment bootstrap.
+   - The worker does not hash the core and guard files itself. The service
+     verifies the core it loads against the same reservation file and reports
+     the guard module it imported. The launcher pins both files and
+     `speech_service.py`.
+   - `wrapperSourceSha256` must be a well-formed hash. It is compared only with
+     an optional `serviceSourceSha256` pin in that file and never enters the
+     identity. Tying admission to it again would make every service fix a
+     requalification.
+   - The identity is `buildSourceId = "sha256:" + sha256(JSON.stringify({ base,
+     worker, core, guard, model }))`:
+     - `base` is the sealed release identity `{ schema, version, sourceId }`.
+     - `worker` is the SHA-256 of the compiled entry.
+     - `core`, `guard` and `model` are the configured core hash, guard hash and
+       model digest.
+     - `node dist\worker\kokoro-gpu-main.js --print-build-identity` prints the
+       value, with the same environment, without contacting the service or the
+       coordinator.
+   - `scripts/stage-speech-worker-runtime.mjs` stages the release folder both
+     speech workers start from: `dist`, `ws`/`zod`, `package.json`, `REVISION`
+     and the provenance. It runs from a clean checkout at its `HEAD`, after
+     `tsc -p tsconfig.build.json`, and prints each entry's `entrySha256`.
+   - Switching changes Kokoro's `buildSourceId` once. The operator approves the
+     new value in the allowlist before switching. After that, service changes no
+     longer change it.
+   Pending: installing 0f on MRPUCCHI, then the `speech` adapter kind for the
    unified API.
 1. Measure sherpa-onnx against `faster-whisper` with `large-v3-turbo` on the
    same NVIDIA GPU (speed, Spanish/English word error rate) and record it.
