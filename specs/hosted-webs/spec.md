@@ -45,6 +45,18 @@ Mico tool permissions are granted to a published website.
   (owner preview, separate namespace). Replies use target `*` because the frame
   origin is opaque; an app that navigates its own frame only exposes its own
   data. Verify with `scripts/verify-hosted-webs-db.ts` and the bridge tests.
+- Pages reach these capabilities through the host runtime
+  (`specs/hosted-web-platform/spec.md`, Page API): `_mycellios/runtime.js`, served
+  by the host beside every published or preview file (bundles cannot ship that
+  folder), exposes `mycellios.use(name)`, which resolves to a frozen namespace or
+  `null`. The host answers the `mycellios.use` handshake from the exact iframe it
+  rendered with the revision's declared and deployment-available grants. On the
+  first `storage`/`files` use the Store asks the viewer; an acceptance is
+  remembered per (app, user) on that device, a refusal lasts for the page load and
+  also refuses raw messages. Raw `mycellios.storage` messages without the runtime
+  keep working. Owner previews ask nothing. `/app/run/:siteId` renders only the
+  published revision and the bridge through the same component as the Store, behind
+  sign-in and the Space membership check of `webs.card`.
 - Every saved draft version (owner save, Mico `app_write`, restore) is recorded
   in `hosted_web_snapshots`: Space-encrypted, immutable, owner-only (forced
   RLS), skipped when unchanged, pruned to the newest 50 within 64 MiB per app and
