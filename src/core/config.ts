@@ -106,6 +106,14 @@ export interface CoordinatorConfig {
   } | undefined;
   economicReceiptSigningKeyId?: string | undefined;
   economicReceiptSigningPrivateKey?: string | undefined;
+  /** Informational name of this process slot; defaults to the host (container) name. */
+  coordinatorInstanceId?: string | undefined;
+  /** A coordinator boot without a heartbeat for this long loses its jobs to orphan recovery. */
+  coordinatorInstanceStaleMs?: number | undefined;
+  /** Cap on how long a release drain waits for in-flight work. */
+  coordinatorDrainTimeoutMs?: number | undefined;
+  /** Optional private listener for the drain command (see coordinator-control.ts). */
+  coordinatorControl?: { host: string; port: number; token: string } | undefined;
 }
 
 export function isCoordinatorLoopbackHost(host: string): boolean {
@@ -328,6 +336,14 @@ export function loadCoordinatorConfig(
     environment.MYCELLIOS_ECONOMIC_RECEIPT_SIGNING_PRIVATE_KEY,
     environment.MYCELLIOS_ECONOMIC_RECEIPT_SIGNING_PRIVATE_KEY_FILE,
   );
+  const coordinatorControlToken = loadSecret(
+    environment.MYCELLIOS_COORDINATOR_CONTROL_TOKEN,
+    environment.MYCELLIOS_COORDINATOR_CONTROL_TOKEN_FILE,
+  );
+  const coordinatorControlPort = environment.MYCELLIOS_COORDINATOR_CONTROL_PORT?.trim();
+  if (coordinatorControlPort && (!coordinatorControlToken || coordinatorControlToken.length < 32)) {
+    throw new Error("MYCELLIOS_COORDINATOR_CONTROL_PORT requires MYCELLIOS_COORDINATOR_CONTROL_TOKEN(_FILE) of at least 32 characters.");
+  }
   if (Boolean(economicReceiptSigningKeyId) !== Boolean(economicReceiptSigningPrivateKey)) {
     throw new Error("MYCELLIOS_ECONOMIC_RECEIPT_SIGNING_KEY_ID and MYCELLIOS_ECONOMIC_RECEIPT_SIGNING_PRIVATE_KEY(_FILE) must be configured together.");
   }
@@ -409,6 +425,18 @@ export function loadCoordinatorConfig(
     ...(stripeConnectPayout ? { stripeConnectPayout } : {}),
     ...(economicReceiptSigningKeyId && economicReceiptSigningPrivateKey
       ? { economicReceiptSigningKeyId, economicReceiptSigningPrivateKey }
+      : {}),
+    ...(environment.MYCELLIOS_COORDINATOR_INSTANCE_ID?.trim()
+      ? { coordinatorInstanceId: environment.MYCELLIOS_COORDINATOR_INSTANCE_ID.trim() }
+      : {}),
+    coordinatorInstanceStaleMs: parseInteger(environment.MYCELLIOS_COORDINATOR_INSTANCE_STALE_MS, 30_000),
+    coordinatorDrainTimeoutMs: parseInteger(environment.MYCELLIOS_COORDINATOR_DRAIN_TIMEOUT_MS, 120_000),
+    ...(coordinatorControlPort && coordinatorControlToken
+      ? { coordinatorControl: {
+          host: environment.MYCELLIOS_COORDINATOR_CONTROL_HOST?.trim() || "127.0.0.1",
+          port: parseInteger(coordinatorControlPort, 0),
+          token: coordinatorControlToken,
+        } }
       : {}),
   };
   assertCoordinatorNetworkSecurity(config);

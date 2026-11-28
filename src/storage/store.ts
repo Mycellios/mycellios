@@ -182,7 +182,17 @@ interface RequestedModelRow {
 }
 
 export class MeshStore {
+  private jobOwner: { instanceId: string; bootId: string } | null = null;
+
   constructor(readonly database: MeshDatabase) {}
+
+  /**
+   * Tags every job this process admits with its coordinator boot (coordinator-instances.ts).
+   * Set only after the migration owner added the owner columns; null keeps the legacy insert.
+   */
+  setJobOwner(owner: { instanceId: string; bootId: string } | null): void {
+    this.jobOwner = owner;
+  }
 
   async saveRuntimeLinkSample(
     sample: StoredRuntimeLinkSample,
@@ -687,11 +697,13 @@ export class MeshStore {
   }): Promise<StoredJob> {
     return (await this.database.transaction(async () => {
       const now = Date.now();
+      const owner = this.jobOwner;
       (await this.database.raw
         .prepare(
           `INSERT INTO jobs(
              id, session_id, model, workload_class, status, deadline_at, created_at, updated_at
-           ) VALUES (?, ?, ?, ?, 'queued', ?, ?, ?)`,
+             ${owner ? ", owner_instance_id, owner_boot_id" : ""}
+           ) VALUES (?, ?, ?, ?, 'queued', ?, ?, ?${owner ? ", ?, ?" : ""})`,
         )
         .run(
           input.id,
@@ -701,6 +713,7 @@ export class MeshStore {
           input.deadlineAt,
           now,
           now,
+          ...(owner ? [owner.instanceId, owner.bootId] : []),
         ));
       (await this.queueJob(input.id));
       return (await this.getJob(input.id))!;
@@ -850,6 +863,41 @@ export class MeshStore {
       )
       .all(workerId)) as unknown as JobRow[];
     return rows.map((row) => this.mapJob(row));
+  }
+
+  /**
+   * Fenced orphan recovery (PostgreSQL with the coordinator-instances schema): fails, in
+   * one statement, the non-terminal jobs whose owning boot is not live, never `bootId`'s
+   * own jobs. Unowned rows are included only when `includeUnowned` or past the deadline.
+   * Uses the same failure code as the single-instance restart recovery.
+   */
+  async failOrphanedJobs(input: {
+    bootId: string;
+    liveOwnerSql: string;
+    liveOwnerValues: readonly (string | number)[];
+    includeUnowned: boolean;
+    unownedDeadlineBefore: number;
+  }): Promise<string[]> {
+    return this.database.transaction(async () => {
+      const rows = (await this.database.raw.prepare(
+        `UPDATE jobs SET status = 'failed', failure_code = 'coordinator_restarted', updated_at = ?
+         WHERE status IN ('queued', 'leasing', 'running', 'streaming')
+           AND (owner_boot_id IS NULL OR owner_boot_id <> ?)
+           AND (
+             (owner_boot_id IS NULL AND (? = 1 OR deadline_at < ?))
+             OR (owner_boot_id IS NOT NULL AND owner_boot_id NOT IN (${input.liveOwnerSql}))
+           )
+         RETURNING id`,
+      ).all(
+        Date.now(),
+        input.bootId,
+        input.includeUnowned ? 1 : 0,
+        input.unownedDeadlineBefore,
+        ...input.liveOwnerValues,
+      )) as unknown as Array<{ id: string }>;
+      for (const row of rows) (await this.queueJob(row.id));
+      return rows.map((row) => row.id);
+    });
   }
 
   async listNonterminalJobs(): Promise<StoredJob[]> {

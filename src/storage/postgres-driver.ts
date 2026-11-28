@@ -6,6 +6,71 @@ type Connection = postgres.Sql | postgres.TransactionSql;
 const LOCK_NAMESPACE = 1297695564;
 const LOCK_KEY = 1;
 
+/**
+ * A session-level advisory lock held on its own connection for as long as the lock is
+ * held. Closing that connection (or the process) releases it in PostgreSQL itself.
+ */
+export interface AdvisorySessionLock {
+  tryAcquire(): Promise<boolean>;
+  /** True only while the acquiring session is still connected and holds the lock. */
+  held(): Promise<boolean>;
+  release(): Promise<void>;
+}
+
+class PostgresSessionLock implements AdvisorySessionLock {
+  private session: postgres.Sql | null = null;
+
+  constructor(private readonly url: string, private readonly namespace: number, private readonly key: number) {}
+
+  async tryAcquire(): Promise<boolean> {
+    await this.release();
+    // Never recycled by idle or lifetime timers: a replaced connection would drop the lock.
+    const session = postgres(this.url, {
+      max: 1,
+      prepare: false,
+      connect_timeout: 10,
+      max_lifetime: null,
+      connection: { application_name: "mycellios-coordinator-leader", statement_timeout: 5000 },
+      onnotice: () => undefined,
+    });
+    try {
+      const [row] = await session`SELECT pg_try_advisory_lock(${this.namespace}, ${this.key}) AS acquired`;
+      if (row?.acquired === true) {
+        this.session = session;
+        return true;
+      }
+    } catch {
+      // Unreachable database: stay a follower and retry.
+    }
+    await session.end({ timeout: 1 }).catch(() => undefined);
+    return false;
+  }
+
+  async held(): Promise<boolean> {
+    const session = this.session;
+    if (!session) return false;
+    try {
+      // A transparent reconnect would be a new backend without the lock; pid binds the check.
+      const [row] = await session`SELECT EXISTS (
+        SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND granted AND pid = pg_backend_pid()
+          AND classid = CAST(CAST(${this.namespace} AS BIGINT) AS oid)
+          AND objid = CAST(CAST(${this.key} AS BIGINT) AS oid) AND objsubid = 2
+      ) AS held`;
+      return row?.held === true;
+    } catch {
+      return false;
+    }
+  }
+
+  async release(): Promise<void> {
+    const session = this.session;
+    this.session = null;
+    if (!session) return;
+    await session`SELECT pg_advisory_unlock(${this.namespace}, ${this.key})`.catch(() => undefined);
+    await session.end({ timeout: 2 }).catch(() => undefined);
+  }
+}
+
 function exactInteger(value: string): number {
   const integer = BigInt(value);
   if (integer > BigInt(Number.MAX_SAFE_INTEGER) || integer < BigInt(Number.MIN_SAFE_INTEGER)) {
@@ -21,7 +86,7 @@ export class PostgresDriver implements SqlDriver {
   private readonly sql: postgres.Sql;
   private closed = false;
 
-  constructor(url: string, readonly schema = "mycellios") {
+  constructor(private readonly url: string, readonly schema = "mycellios") {
     if (!/^[a-z_][a-z_0-9]*$/.test(schema)) throw new Error("Invalid application database schema");
     let parsed: URL;
     try { parsed = new URL(url); }
@@ -103,6 +168,15 @@ export class PostgresDriver implements SqlDriver {
       return await this.context.run(transaction, operation);
     });
     return result as T;
+  }
+
+  /** A dedicated session lock; `namespace` must differ from the transaction lock's. */
+  sessionAdvisoryLock(namespace: number, key: number): AdvisorySessionLock {
+    if (namespace === LOCK_NAMESPACE) throw new Error("Session lock namespace collides with the transaction lock");
+    if (![namespace, key].every((value) => Number.isSafeInteger(value) && value >= 0 && value <= 0x7fffffff)) {
+      throw new Error("Invalid advisory lock key");
+    }
+    return new PostgresSessionLock(this.url, namespace, key);
   }
 
   async close(): Promise<void> {

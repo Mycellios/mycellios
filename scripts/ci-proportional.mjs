@@ -149,6 +149,9 @@ export function planChecks(files, availableAgentTests) {
     if (files.some(f => /^(src\/economy\/(guest-chat|managed-purchases)|src\/coordinator\/(guest-chat|managed-gateway|managed-free-offers|managed-antseed-)|src\/core\/guest-chat-config|tests\/(guest-chat|fixtures\/guest-chat))/.test(f))) {
       add('.', 'node', ['scripts/test-referrals-postgres.mjs', 'tests/guest-chat.postgres.test.ts'], 'isolated guest chat PostgreSQL limits');
     }
+    if (files.some(f => /^(src\/coordinator\/(coordinator-|mesh-service|server|main|worker-hub|mobile-compute-hub|native-replica-placement)|src\/storage\/|tests\/(coordinator-overlap|fixtures\/coordinator-postgres))/.test(f))) {
+      add('.', 'node', ['scripts/test-referrals-postgres.mjs', 'tests/coordinator-overlap.postgres.test.ts'], 'isolated PostgreSQL overlapping coordinators');
+    }
     if (files.some(f => /^(src\/economy\/(browser-inference|contribution-credit-wallet)|src\/coordinator\/browser-inference|tests\/browser-inference)/.test(f))) {
       add('.', 'node', ['scripts/test-referrals-postgres.mjs', 'tests/browser-inference.postgres.test.ts'], 'isolated browser inference PostgreSQL settlement');
     }
