@@ -98,18 +98,22 @@ export class NodeCommandApplicator {
       }
       case "set-limits": {
         const { version: _version, ...limits } = command.payload;
+        // Build on the persisted configuration, not the one this process started with:
+        // an earlier change awaiting its restart (policy, limits) must not be lost.
+        const current = await this.persistedConfiguration();
         const next = await this.configurationStore.save({
-          ...this.configuration,
-          revision: this.configuration.revision + 1,
+          ...current,
+          revision: current.revision + 1,
           limits,
         });
         this.restartAfterAck = command.id;
         return { operationKey, configRevision: next.revision, restartRequired: true };
       }
       case "set-policy": {
+        const current = await this.persistedConfiguration();
         const next = await this.configurationStore.save({
-          ...this.configuration,
-          revision: this.configuration.revision + 1,
+          ...current,
+          revision: current.revision + 1,
           policy: command.payload.policy,
         });
         this.restartAfterAck = command.id;
@@ -198,6 +202,16 @@ export class NodeCommandApplicator {
     }
     if (result.state === "applied" || channelChanged) this.restartAfterAck = command.id;
     return { operationKey, ...result, configRevision, restartRequired: result.state === "applied" || channelChanged };
+  }
+
+  /** The persisted configuration; the start-up copy only when it cannot be read. */
+  private async persistedConfiguration(): Promise<NodeConfiguration> {
+    try {
+      const { config } = await this.configurationStore.load();
+      return config.nodeId === this.configuration.nodeId ? config : this.configuration;
+    } catch {
+      return this.configuration;
+    }
   }
 
   takeRestartAfterAck(commandId: string): boolean {

@@ -384,6 +384,39 @@ export const builtinAgentTools: ConnectorTool[] = [
     readOnly: false,
   },
   {
+    name: "password_search",
+    description:
+      "Find items in the password manager on the owner's PC (1Password or Bitwarden) by title. Returns item ids, titles, vaults and field labels only, never a value. Use it before password_use.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", minLength: 1, maxLength: 128, description: "Words from the item's title, such as the site or service name." },
+        manager: { type: "string", enum: ["1password", "bitwarden"], description: "Only this password manager." },
+      },
+      required: ["query"],
+      additionalProperties: false,
+    },
+    readOnly: true,
+  },
+  {
+    name: "password_use",
+    description:
+      "Ask the owner, in a prompt on their PC, to let your next shell commands in this turn use one field of a password_search item. On approval the value is set as the environment variable you name for those commands only, and their output hides it; you never see the value. Reference the variable in the command (for example $env:SITE_PASSWORD in PowerShell, $SITE_PASSWORD in sh) and never print, save or send it anywhere the owner did not ask for. A refusal is final for this request.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        manager: { type: "string", enum: ["1password", "bitwarden"] },
+        item_id: { type: "string", maxLength: 64, description: "item_id from password_search in this turn." },
+        field: { type: "string", maxLength: 64, description: "One of the item's field labels, such as password or username." },
+        purpose: { type: "string", minLength: 1, maxLength: 500, description: "What the command will do with it, shown to the owner." },
+        env: { type: "string", pattern: "^[A-Z][A-Z0-9_]{2,63}$", description: "Environment variable name for the value, such as SITE_PASSWORD." },
+      },
+      required: ["manager", "item_id", "field", "purpose", "env"],
+      additionalProperties: false,
+    },
+    readOnly: false,
+  },
+  {
     name: "computer_observe",
     description:
       "Capture the current screen of this bot's computer. Returns frame metadata and an image. Observe before coordinate-based actions and whenever another actor may have changed the desktop.",

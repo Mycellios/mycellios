@@ -517,6 +517,12 @@ export function OAuthConsent() {
                   {text("Continue with", "Continuar con")} {p === "google" ? "Google" : "X"}
                 </button>
               ))}
+            {/* Desktop opens this page in its own window, with no browser Back button. */}
+            <p className="login-switcher">
+              <a className="login-switch" href="/agent/">
+                {text("Back", "Volver")}
+              </a>
+            </p>
           </>
         ) : details && !error ? (
           <>

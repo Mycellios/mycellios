@@ -14,7 +14,7 @@ describe("mobile backend state", () => {
 
     await expect(requestMobileGpuAdapter({ requestAdapter })).resolves.toBe(adapter);
     expect(requestAdapter).toHaveBeenCalledTimes(1);
-    expect(requestAdapter).toHaveBeenCalledWith({ featureLevel: "compatibility" });
+    expect(requestAdapter).toHaveBeenCalledWith({ featureLevel: "compatibility", powerPreference: "high-performance" });
   });
 
   it("falls back to a high-performance probe when compatibility is rejected", async () => {

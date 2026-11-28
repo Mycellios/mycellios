@@ -45,7 +45,9 @@ half of the problem and is tracked with the Nucleus relay handoff (`/internal/de
 ## Invariants that every phase keeps
 
 - No replay of uncertain work: a claimed `agentRun` that loses its transport stays
-  `DESKTOP_RUN_INTERRUPTED_ERROR`; recovery uses the existing checkpoint segment rules.
+  `DESKTOP_RUN_INTERRUPTED_ERROR`; recovery uses the existing checkpoint segment rules. A run
+  negotiated as resumable first waits a bounded grace and continues by sequence, never re-run
+  (specs/desktop-relay-resume/spec.md).
 - Segment fencing (`desktopAgentSegmentId`, broker `runs`, Desktop receipts) is unchanged.
 - A failed checkpoint save still fails the run.
 - Credentials, provider endpoints and billing stay on the worker; the PC never reports usage.

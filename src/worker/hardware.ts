@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { readdir, readFile } from "node:fs/promises";
 import { hostname, platform, totalmem } from "node:os";
 import { promisify } from "node:util";
 import type { GpuCapability } from "../contracts/types.js";
@@ -79,7 +80,9 @@ export async function probeHardware(): Promise<HardwareProbe> {
   const nvidia = await probeNvidia();
   const windows = platform() === "win32" ? await probeWindowsGpu(base.ramMb) : [];
   const mac = platform() === "darwin" ? await probeMacGpu(base.ramMb) : [];
-  const linux = platform() === "linux" ? await probeLinuxGpu(base.ramMb) : [];
+  const linux = platform() === "linux"
+    ? withoutDuplicateLinuxNvidia(withLinuxAmdMemory(await probeLinuxGpu(base.ramMb), await linuxAmdVramMiB()), nvidia)
+    : [];
   const native = windows.length > 0 ? windows : mac.length > 0 ? mac : linux;
   const gpus = mergeHardwareGpuProbes(native, nvidia);
   if (gpus.length > 0) return { ...base, gpus };
@@ -144,6 +147,49 @@ async function probeMacGpu(systemRamMb: number): Promise<HardwareProbe["gpus"]> 
           : {}),
       };
     });
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * lspci names NVIDIA adapters by chip ("GA106 [GeForce RTX 3060]"), so they never merge
+ * with nvidia-smi's names. When nvidia-smi reports the same number of adapters, its
+ * entries (with memory and the runtime ordinal) replace the lspci ones.
+ */
+export function withoutDuplicateLinuxNvidia(
+  lspci: readonly HardwareProbe["gpus"][number][],
+  nvidia: readonly HardwareProbe["gpus"][number][],
+): HardwareProbe["gpus"] {
+  const listed = lspci.filter((gpu) => gpu.vendor === "nvidia").length;
+  return nvidia.length > 0 && listed === nvidia.length ? lspci.filter((gpu) => gpu.vendor !== "nvidia") : [...lspci];
+}
+
+/**
+ * amdgpu publishes the dedicated VRAM size in sysfs; lspci has no memory figure. It is
+ * assigned only when exactly one AMD adapter and one amdgpu VRAM figure exist.
+ */
+export function withLinuxAmdMemory(
+  gpus: readonly HardwareProbe["gpus"][number][],
+  vramMiB: readonly number[],
+): HardwareProbe["gpus"] {
+  const amd = gpus.filter((gpu) => gpu.vendor === "amd");
+  const total = vramMiB.length === 1 ? vramMiB[0]! : 0;
+  if (amd.length !== 1 || !Number.isInteger(total) || total <= 0) return [...gpus];
+  return gpus.map((gpu) => gpu === amd[0] ? { ...gpu, physicalVramMb: total } : gpu);
+}
+
+async function linuxAmdVramMiB(root = "/sys/class/drm"): Promise<number[]> {
+  try {
+    const cards = (await readdir(root)).filter((name) => /^card\d+$/.test(name));
+    const values: number[] = [];
+    for (const card of cards) {
+      const vendor = await readFile(`${root}/${card}/device/vendor`, "utf8").catch(() => "");
+      if (vendor.trim().toLowerCase() !== "0x1002") continue;
+      const bytes = Number((await readFile(`${root}/${card}/device/mem_info_vram_total`, "utf8").catch(() => "")).trim());
+      if (Number.isSafeInteger(bytes) && bytes > 0) values.push(Math.floor(bytes / 1024 / 1024));
+    }
+    return values;
   } catch {
     return [];
   }

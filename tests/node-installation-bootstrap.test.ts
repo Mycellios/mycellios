@@ -18,6 +18,8 @@ describe("native installation bootstrap", () => {
     const worker = JSON.parse(await readFile(result.workerConfigPath, "utf8"));
     expect(node).toMatchObject({ nodeId: result.nodeId, coordinator: { url: bundle().coordinatorUrl },
       isolation: { mode: "linux-cgroup-v2" }, uninstall: { manifestPath: join(manifest.statePath, "installation.json") } });
+    // A new node starts at the Medium power level; GPU memory stays "all detected" until the owner picks a level.
+    expect(node.limits).toMatchObject({ maxCpuPercent: 60, maxConcurrency: 1, maxVramMiB: 0 });
     expect(worker).toMatchObject({ instanceId: result.nodeId, adapter: { kind: "mycellios-native" } });
     expect(`${JSON.stringify(node)}${JSON.stringify(worker)}`).not.toContain(bundle().enrollmentToken);
     expect(await readFile(result.enrollmentPath, "utf8")).toContain(bundle().enrollmentToken);

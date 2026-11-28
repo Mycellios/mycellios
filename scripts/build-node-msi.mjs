@@ -12,9 +12,24 @@ export async function buildNodeMsi(input) {
   await Promise.all([rm(output, { force: true }), rm(source, { force: true }), rm(object, { force: true })]);
   await writeFile(source, generateWixSource({ stagedRoot: staged, version: input.version, sourceRevision: input.sourceRevision, files: layout.files }), "utf8");
   run("candle.exe", ["-nologo", "-arch", "x64", "-out", object, source], "node_msi_compile_failed");
-  run("light.exe", ["-nologo", "-sval", "-out", output, object], "node_msi_link_failed");
+  run("light.exe", [...NODE_MSI_LINK_ARGUMENTS, "-out", output, object], "node_msi_link_failed");
   await rm(object, { force: true }); return { output, source, layout };
 }
+
+/**
+ * light keeps its default MsiFileHash table (never `-sh`): an incremental upgrade compares each
+ * unversioned file on disk with that hash and leaves an identical one untouched.
+ */
+export const NODE_MSI_LINK_ARGUMENTS = Object.freeze(["-nologo", "-sval"]);
+
+/**
+ * File replacement during an upgrade (Windows Installer REINSTALLMODE): `d` and `e` rewrite a
+ * versioned file whenever the installed one differs from or equals the package's version, so a
+ * rebuilt binary that keeps its version (the .NET job broker defaults to 1.0.0.0) or a rolled-back
+ * dependency is never left stale; unversioned files (most of the ~34,000) are skipped when their
+ * hash matches. `m`, `u` and `s` keep the default registry and shortcut rewrites of "omus".
+ */
+export const NODE_MSI_REINSTALL_MODE = "demus";
 
 export function generateWixSource(input) {
   if (!/^\d+\.\d+\.\d+$/.test(input.version)) throw new Error("node_msi_version_is_invalid");
@@ -40,7 +55,10 @@ export function generateWixSource(input) {
 <Product Id="${guid(`product:${input.version}:${input.sourceRevision}`)}" Name="Mycellios Node" Language="1033" Version="${input.version}" Manufacturer="Mycellios" UpgradeCode="${guid("upgrade:io.mycellios.node")}">
 <Package Id="${guid(`package:${input.version}:${input.sourceRevision}`)}" InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Platform="x64" Description="Native Mycellios contribution node" />
 <!-- package.json versions are not bumped per revision: a same-version build must still replace the installed product. -->
-<MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer Mycellios Node is already installed." />
+<!-- afterInstallExecute: install over the old product first, then remove only the components it no longer has.
+     Each file is its own component with a path-derived GUID and itself as key path, so a kept file keeps its component. -->
+<MajorUpgrade AllowSameVersionUpgrades="yes" Schedule="afterInstallExecute" DowngradeErrorMessage="A newer Mycellios Node is already installed." />
+<Property Id="REINSTALLMODE" Value="${NODE_MSI_REINSTALL_MODE}" />
 <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
 <Property Id="MYCELLIOSSOURCEREVISION" Value="${input.sourceRevision}" />
 <Directory Id="TARGETDIR" Name="SourceDir"><Directory Id="ProgramFiles64Folder">${renderDirectory(root)}</Directory></Directory>

@@ -2,18 +2,9 @@ import { WINDOWS_DIRECTML_PACK, DIRECTML_PROBE_LINES, removeCopiedDirectmlTorch 
 export { WINDOWS_DIRECTML_PACK } from "./directml-runtime-pack.js";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import {
-  cp,
-  mkdir,
-  open,
-  readdir,
-  readFile,
-  rename,
-  rm,
-  stat,
-  statfs,
-  writeFile,
-} from "node:fs/promises";
+import { cp, mkdir, open, readdir, readFile, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
+import { PROBE_TIMING_LINES, probeMatmulMilliseconds } from "./accelerator-probe-timing.js";
+import { LINUX_CUDA_PACK } from "./linux-cuda-runtime-pack.js";
 import { createReadStream, existsSync, readdirSync } from "node:fs";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import {
@@ -194,6 +185,8 @@ export interface AcceleratorProbe {
   totalMemoryBytes: number;
   allocatedBytes: number | null;
   reservedBytes: number | null;
+  /** Mean synchronized 512 x 512 FP16 matmul time; ranks two verified backends only. */
+  matmulMilliseconds?: number | undefined;
 }
 
 export interface AcceleratorRuntimeResult {
@@ -401,6 +394,7 @@ const CERTIFIED_ACCELERATOR_PACKS: readonly AcceleratorPack[] = [
   WINDOWS_ACCELERATOR_PACKS.rocm,
   MACOS_MPS_PACK,
   WINDOWS_DIRECTML_PACK,
+  LINUX_CUDA_PACK,
 ];
 
 /** Select only combinations for which this release has a certified native provider. */
@@ -415,9 +409,9 @@ export function selectAcceleratorPack(
   const cpu = (hardware.cpuModel ?? "").toLowerCase();
   if (preferredBackend === "cpu") return null;
   if (preferredBackend !== "auto") {
-    const selected = CERTIFIED_ACCELERATOR_PACKS.find((pack) =>
-      pack.backend === preferredBackend && pack.platform === platform && pack.arch === arch
-    ) ?? null;
+    // A downloaded pack without pinned artifacts (Linux CUDA today) is never selectable.
+    const selected = CERTIFIED_ACCELERATOR_PACKS.find((pack) => pack.backend === preferredBackend && pack.platform === platform &&
+      pack.arch === arch && (pack.strategy === "bundled" || pack.installGroups.some((group) => group.length > 0))) ?? null;
     if (!selected) return null;
     if (selected.backend === "directml") {
       return ["intel", "nvidia", "amd"].includes(vendor) ? selected : null;
@@ -1154,6 +1148,7 @@ function acceleratorProbeScript(): string {
     "assert c.device.type == device.type and c.dtype == torch.float16",
     "assert math.isfinite(checksum) and checksum != 0.0",
     "payload = {'backend': actual, 'device': str(device), 'device_name': device_name, 'torch_version': str(torch.__version__), 'python_version': '.'.join(map(str, sys.version_info[:3])), 'cuda_version': str(cuda) if cuda else None, 'hip_version': str(hip) if hip else None, 'precision': 'float16', 'operation': 'fp16_matmul', 'checksum': checksum, 'total_memory_bytes': total_memory, 'allocated_bytes': allocated_memory(), 'reserved_bytes': reserved_memory()}",
+    ...PROBE_TIMING_LINES,
     `print('${PROBE_MARKER}' + json.dumps(payload, separators=(',', ':')), flush=True)`,
   ].join("\n");
 }
@@ -1232,6 +1227,7 @@ function validateProbe(
     totalMemoryBytes,
     allocatedBytes,
     reservedBytes: value.reserved_bytes as number | null,
+    matmulMilliseconds: probeMatmulMilliseconds(value.matmul_ms),
   };
 }
 
