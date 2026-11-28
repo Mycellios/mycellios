@@ -5,6 +5,7 @@ import { AgentQuestions } from "./questionnaire.js";
 import { LocationAskOutcome } from "./location-request.js";
 import { MediaApprovalCard } from "./media-approval.js";
 import { Id } from "./ids.js";
+import { LearnedSkillBlockSchema } from "./learned-skills.js";
 import { McpTransportSchema } from "./mcp.js";
 
 export const IMAGE_ASPECT_RATIOS = ["square", "portrait", "landscape"] as const;
@@ -493,6 +494,8 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     /** The source's title when the copy was made; the divider prefers the current one. */
     title: z.string().max(240),
   }),
+  /** A skill the Mico learned from a reviewed conversation, shown in its main chat. */
+  LearnedSkillBlockSchema,
 ]);
 export type MessageBlock = z.infer<typeof MessageBlock>;
 
