@@ -211,13 +211,15 @@ function errorCode(body: unknown): string | null {
 }
 
 /**
- * No replica could take the piece: none had capacity, or a busy replica rejected
- * the lease before running it and no standby remained. Nothing ran or was billed.
+ * No replica could take the piece and no standby remained: none had capacity,
+ * the pre-offer recheck found the planned replica busy or otherwise ineligible,
+ * or a busy replica rejected the lease before running it. The job failed
+ * without a completed transcript, so nothing was billed.
  */
 function isCapacityRefusal(response: PieceResponse): boolean {
   const code = errorCode(response.body);
   return (response.status === 503 && code === "no_capacity")
-    || (response.status === 502 && code === "worker_capacity_exhausted");
+    || (response.status === 502 && (code === "worker_capacity_exhausted" || code === "route_no_longer_eligible"));
 }
 
 /**

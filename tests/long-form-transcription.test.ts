@@ -109,6 +109,8 @@ describe("long-form transcription dispatch", () => {
     expect(isPreDispatchRefusal({ status: 503, body: { error: { code: "no_capacity" } } })).toBe(true);
     // A busy replica rejected the lease before running the piece.
     expect(isPreDispatchRefusal({ status: 502, body: { error: { code: "worker_capacity_exhausted" } } })).toBe(true);
+    // The pre-offer recheck found the planned replica no longer eligible.
+    expect(isPreDispatchRefusal({ status: 502, body: { error: { code: "route_no_longer_eligible" } } })).toBe(true);
     for (const response of [
       { status: 503, body: { error: { code: "dispersion_exhausted" } } },
       { status: 502, body: { error: { code: "settlement_evidence_unavailable" } } },

@@ -50,8 +50,8 @@ receipts, settlement and no-replay rules.
    SRT/VTT from the same data. Later phases add `words[]` and `speaker`.
 
 Failure rules: a piece is retried only after an explicit pre-dispatch refusal
-(account concurrency, no capacity, or a busy replica that rejected the lease
-before running it). An uncertain paid piece is never replayed;
+(account concurrency, no capacity, a pre-offer recheck that found the planned
+replica ineligible, or a busy replica that rejected the lease before running it). An uncertain paid piece is never replayed;
 the job fails and reports which pieces completed. Unexecuted pieces take no hold.
 
 ## Phase 1 implementation
