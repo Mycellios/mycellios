@@ -98,6 +98,13 @@ then sanitizes the result with DOMPurify (Apache-2.0, chosen from MPL-2.0 OR
 Apache-2.0). Their license texts ship inside the installed npm packages and are
 reported by the release SBOM.
 
+## Interface sounds
+
+The web Agent synthesizes its task, action and attention sounds with cuelume
+(MIT), which generates them live through the Web Audio API without audio files.
+Its license text ships inside the installed npm package and is reported by the
+release SBOM.
+
 ## Platform brand icons
 
 `landing/src/rebrand/PlatformLogo.tsx` includes the Apple, Windows, Linux and
