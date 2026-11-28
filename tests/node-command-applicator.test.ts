@@ -38,6 +38,33 @@ describe("NodeCommandApplicator", () => {
     await restarted.reconcileContribution(false, false);
     expect(fixture.agent.setContributionEnabled).toHaveBeenLastCalledWith(false);
   });
+  it("keeps a resource hold in memory and never persists it as an owner pause", async () => {
+    let held = true;
+    const fixture = await setup(undefined, undefined, () => held);
+    await fixture.applicator.reconcileContribution(true, false);
+    expect(fixture.agent.setContributionEnabled).toHaveBeenLastCalledWith(false);
+    expect(await fixture.control.load()).toMatchObject({ contributionEnabled: true, revision: 0 });
+    // An owner resume during the hold persists the preference; work resumes with the hold.
+    await fixture.applicator.apply(application(command("resume", { version: 1 })));
+    expect(fixture.agent.setContributionEnabled).toHaveBeenLastCalledWith(false);
+    expect(await fixture.control.load()).toMatchObject({ contributionEnabled: true });
+    held = false;
+    await fixture.applicator.restoreContributionAfterResourceHold();
+    expect(fixture.agent.setContributionEnabled).toHaveBeenLastCalledWith(true);
+  });
+
+  it("restores an owner pause, not contribution, when a resource hold ends", async () => {
+    let held = true;
+    const fixture = await setup(undefined, undefined, () => held);
+    await fixture.applicator.apply(application(command("pause", { version: 1 })));
+    held = false;
+    await fixture.applicator.restoreContributionAfterResourceHold();
+    expect(fixture.agent.setContributionEnabled).toHaveBeenLastCalledWith(false);
+    expect(await fixture.control.load()).toMatchObject({ contributionEnabled: false });
+    await fixture.applicator.reconcileContribution(true, false);
+    expect(fixture.agent.setContributionEnabled).toHaveBeenLastCalledWith(false);
+  });
+
   it("persists pause, drain and resume while keeping drain idempotent", async () => {
     const fixture = await setup();
     await fixture.applicator.apply(application(command("pause", { version: 1 })));
@@ -186,7 +213,7 @@ describe("NodeCommandApplicator", () => {
   });
 });
 
-async function setup(lifecycle?: NodeComponentLifecycleApi, uninstall?: NodeUninstallLifecycleApi) {
+async function setup(lifecycle?: NodeComponentLifecycleApi, uninstall?: NodeUninstallLifecycleApi, resourceHold?: () => boolean) {
   const directory = await mkdtemp(join(tmpdir(), "mycellios-command-applicator-"));
   cleanup.push(directory);
   const configStore = new NodeConfigurationStore(join(directory, "node.json"));
@@ -208,7 +235,7 @@ async function setup(lifecycle?: NodeComponentLifecycleApi, uninstall?: NodeUnin
     beginRuntimeUpdateDrain: vi.fn(async () => release),
     waitForIdle: vi.fn(async () => undefined),
   };
-  return { configStore, control, agent, release, applicator: new NodeCommandApplicator(agent, control, configStore, config, lifecycle, uninstall) };
+  return { configStore, control, agent, release, applicator: new NodeCommandApplicator(agent, control, configStore, config, lifecycle, uninstall, resourceHold) };
 }
 
 function command(type: string, payload: unknown): NodeCommand {

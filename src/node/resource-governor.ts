@@ -33,10 +33,51 @@ export type NodeResourceLimitCode =
   | "node_temperature_limit_exceeded"
   | "node_resource_probe_failed";
 
+export const NODE_RESOURCE_LIMIT_CODES: readonly NodeResourceLimitCode[] = [
+  "node_cpu_limit_exceeded",
+  "node_ram_limit_exceeded",
+  "node_disk_limit_exceeded",
+  "node_temperature_limit_exceeded",
+  "node_resource_probe_failed",
+];
+
+export function isNodeResourceLimitCode(value: unknown): value is NodeResourceLimitCode {
+  return typeof value === "string" && (NODE_RESOURCE_LIMIT_CODES as readonly string[]).includes(value);
+}
+
+export interface NodeResourceIncident {
+  code: NodeResourceLimitCode;
+  since: string;
+}
+
+export interface NodeResourceGovernorOptions {
+  /** Called once when an incident ends after the recovery margin held. */
+  onRecover?: (
+    incident: NodeResourceIncident,
+    observation: NodeResourceObservation,
+  ) => Promise<void> | void;
+  /** Every successful observation, before classification (cache eviction hook). */
+  onObservation?: (observation: NodeResourceObservation) => Promise<void> | void;
+  /** Consecutive observations inside the recovery margin that end an incident. */
+  recoveryObservations?: number;
+  now?: () => Date;
+}
+
+/**
+ * Observes the owner's resource limits and holds the node while one is
+ * exceeded. A resource incident is protective and self-clearing: it never
+ * changes the owner's persisted contribution preference, and it ends on its
+ * own once usage stays inside the recovery margin (hysteresis) for
+ * `recoveryObservations` consecutive observations.
+ */
 export class NodeResourceGovernor {
   private timer: NodeJS.Timeout | null = null;
   private evaluating = false;
   private stopped = false;
+  private incident: NodeResourceIncident | null = null;
+  private healthyObservations = 0;
+  private readonly recoveryObservations: number;
+  private readonly now: () => Date;
 
   constructor(
     private readonly limits: NodeConfiguration["limits"],
@@ -46,10 +87,21 @@ export class NodeResourceGovernor {
       observation: NodeResourceObservation | null,
     ) => Promise<void> | void,
     private readonly intervalMs = 5_000,
+    private readonly options: NodeResourceGovernorOptions = {},
   ) {
     if (!Number.isSafeInteger(intervalMs) || intervalMs < 100) {
       throw new Error("node_resource_governor_interval_is_invalid");
     }
+    this.recoveryObservations = options.recoveryObservations ?? 2;
+    if (!Number.isSafeInteger(this.recoveryObservations) || this.recoveryObservations < 1) {
+      throw new Error("node_resource_governor_recovery_is_invalid");
+    }
+    this.now = options.now ?? (() => new Date());
+  }
+
+  /** The current protective hold, or null while every limit is respected. */
+  get activeIncident(): NodeResourceIncident | null {
+    return this.incident;
   }
 
   start(): void {
@@ -60,10 +112,33 @@ export class NodeResourceGovernor {
   }
 
   async evaluate(): Promise<NodeResourceLimitCode | null> {
-    const observation = await this.observe();
+    let observation: NodeResourceObservation;
+    try {
+      observation = await this.observe();
+    } catch (error) {
+      await this.enter("node_resource_probe_failed", null);
+      throw error;
+    }
+    await this.options.onObservation?.(observation);
     const code = breachedLimit(this.limits, observation);
-    if (code) await this.onBreach(code, observation);
-    return code;
+    if (code) {
+      await this.enter(code, observation);
+      return code;
+    }
+    if (this.incident) {
+      if (!withinRecoveryMargin(this.limits, observation)) {
+        this.healthyObservations = 0;
+        return null;
+      }
+      this.healthyObservations += 1;
+      if (this.healthyObservations >= this.recoveryObservations) {
+        const ended = this.incident;
+        this.incident = null;
+        this.healthyObservations = 0;
+        await this.options.onRecover?.(ended, observation);
+      }
+    }
+    return null;
   }
 
   stop(): void {
@@ -72,19 +147,49 @@ export class NodeResourceGovernor {
     this.timer = null;
   }
 
+  private async enter(code: NodeResourceLimitCode, observation: NodeResourceObservation | null): Promise<void> {
+    this.healthyObservations = 0;
+    if (this.incident?.code === code) return;
+    this.incident = { code, since: this.incident?.since ?? this.now().toISOString() };
+    await this.onBreach(code, observation);
+  }
+
   private async tick(): Promise<void> {
     if (this.evaluating || this.stopped) return;
     this.evaluating = true;
     try {
-      const code = await this.evaluate();
-      if (code) this.stop();
+      await this.evaluate();
     } catch {
-      await this.onBreach("node_resource_probe_failed", null);
-      this.stop();
+      // The probe incident is recorded; the next tick observes again.
     } finally {
       this.evaluating = false;
     }
   }
+}
+
+/** Usage must fall clearly below a limit before held work resumes. */
+export const NODE_RESOURCE_RECOVERY_RATIO = 0.9;
+export const NODE_TEMPERATURE_RECOVERY_MARGIN_C = 5;
+
+export function withinRecoveryMargin(
+  limits: NodeConfiguration["limits"],
+  observation: NodeResourceObservation,
+): boolean {
+  if (observation.temperatureC !== null
+    && observation.temperatureC > limits.maxTemperatureC - NODE_TEMPERATURE_RECOVERY_MARGIN_C) return false;
+  if (observation.ramMiB > limits.maxRamMiB * NODE_RESOURCE_RECOVERY_RATIO) return false;
+  if (observation.diskMiB > limits.maxDiskMiB * NODE_RESOURCE_RECOVERY_RATIO) return false;
+  if (observation.cpuPercent > limits.maxCpuPercent * NODE_RESOURCE_RECOVERY_RATIO) return false;
+  return true;
+}
+
+/**
+ * A disk incident leaves running work alone: running stages do not grow the
+ * cache and admission (including new artifact preparation) is closed. Thermal,
+ * memory, CPU and probe incidents also interrupt active work.
+ */
+export function resourceIncidentInterruptsWork(code: NodeResourceLimitCode): boolean {
+  return code !== "node_disk_limit_exceeded";
 }
 
 export function breachedLimit(

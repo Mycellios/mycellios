@@ -733,6 +733,12 @@ These rules apply to the complete repository.
   owner pause. Resume requires a fresh explicit control command; component activation
   must also read the current persisted state. Verify node-command-applicator and
   node-command-client tests, including pause persistence across restart.
+- Resource limits are self-clearing holds (`specs/node-cache-eviction/spec.md`):
+  close admission, never persist `contributionEnabled` or stop the node, and resume
+  after the hysteresis margin. Cache eviction removes only listed regenerable
+  entries, never anything in use, pinned, component, llama.cpp build or unknown;
+  CAS packages only through the Python locked cleanup. Check node-cache-eviction,
+  node-resource-governor, node-resource-incident and node-command-applicator tests.
 - The managed CUDA embedding launcher is `scripts/embedding-gpu-bootstrap.py`.
   It uses normal process priority inside the existing Windows Job; preserve the
   pre-import barrier, owner CPU/memory quotas and kill-on-job-close behavior.

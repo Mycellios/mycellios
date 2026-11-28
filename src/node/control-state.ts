@@ -55,6 +55,19 @@ export class NodeControlStateStore {
     });
   }
 
+  /**
+   * Clears a pause only while the persisted state is still exactly the one that
+   * was inspected; any newer owner change (pause, resume or drain) wins.
+   */
+  resumeIfUnchanged(expectedRevision: number): Promise<NodeControlState | null> {
+    let resumed = false;
+    return this.mutate((current) => {
+      if (current.revision !== expectedRevision || current.contributionEnabled || current.draining) return current;
+      resumed = true;
+      return { ...current, contributionEnabled: true };
+    }).then((state) => resumed ? state : null);
+  }
+
   setDraining(draining: boolean): Promise<NodeControlState> {
     return this.mutate((current) => current.draining === draining ? current : {
       ...current,
