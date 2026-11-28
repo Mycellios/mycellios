@@ -1,0 +1,196 @@
+# Hosted web platform
+
+Status: phase 1 (Bridge v2) implemented; later phases are a draft plan, open for revision.
+
+## Goal
+
+Any web a person or a Mico builds can become a small app: it keeps data, knows who
+is viewing it, is shared privately with chosen people and roles, can be improved
+by talking to a Mico, and can open as a Desktop app with its own window and icon.
+The platform decides what each page may do; the page only asks.
+
+Reference model: hosted artifact platforms where a page is ordinary HTML, declares
+named capabilities, and reaches each one through a host-owned API that may answer
+"unavailable". This spec adapts that model to Mycellios accounts, Spaces, Micos
+and Credits. It extends `specs/hosted-webs/spec.md`; it does not replace Apps v1
+(`specs/apps-standard/spec.md`), which stays a separate declarative format.
+
+Example target: a personal dashboard that reads public data (wallets, prices,
+anything with a public HTTPS API), stores the person's settings and history,
+is shared with one other person who sees the same data, and is extended by asking
+a Mico to change the page or the data.
+
+## What exists today
+
+- `HostedWeb`, revisions, pins, snapshots, per-user data and files in
+  `src/agent/packages/db/prisma/schema.prisma`.
+- Micos edit drafts with `app_read` / `app_write`
+  (`src/agent/packages/adapters/src/hosted-app-tools.ts`); the owner publishes a
+  frozen revision explicitly. Published revisions are public.
+- Capabilities `downloads`, `storage`, `files`
+  (`src/agent/packages/contracts/src/hosted-webs.ts`), frozen into the revision
+  digest. `storage` is per user; `files` is off by default.
+- Bridge: the Hifa Store page answers `mycellios.storage` messages from the exact
+  iframe it rendered (`src/agent/apps/web/src/pages/marketplace/app-storage-bridge.ts`).
+- CSP `sandbox allow-scripts`, no `allow-same-origin`, `connect-src https:`
+  (`src/agent/packages/core/src/node/hosted-web-bundle.ts`). Pages can call public
+  HTTPS APIs that allow any origin; they cannot hold secrets.
+- Precedents: private per-member sharing with a daily Credit allowance
+  (`MicoShare`, `MicoShareMember`); secondary Desktop windows on the server session
+  (`src/agent/apps/desktop/src/floating-chats.ts`); MCP servers and Composio
+  connectors for Micos.
+
+## Boundaries that stay
+
+- Hosted content is untrusted. It keeps the opaque sandbox (no
+  `allow-same-origin`), never receives Desktop/Node APIs, cookies, tokens, account
+  or Space IDs, and never navigates the top window. Every power goes through the
+  host bridge, which checks the exact frame, the revision's declared capabilities,
+  the viewer's role and consent on every call.
+- Rights come only from declared capabilities frozen into the revision being
+  viewed (or the owner's draft preview, in a separate namespace). Unknown names
+  are rejected. Clones start without grants.
+- Data a page or Mico writes is shared, untrusted data, never instructions to a
+  Mico. Values reach the page as data; the page renders them as text.
+- Space encryption, forced RLS and deletion with the app apply to every new table.
+- No server-side proxy for author-supplied URLs. Server-side calls happen only
+  through explicitly connected connectors (phase 6).
+
+## Design
+
+### Page API
+
+A page calls `const db = await mycellios.use("db")` through a small host-served
+script (`/_mycellios/runtime.js`, same origin as the hosted files). It resolves to
+the capability's frozen namespace or `null` when unavailable, not declared, not
+granted or refused. Pages must render without any capability. The runtime only
+wraps `postMessage` to the host; the host remains the authority.
+
+The current `mycellios.storage` message stays supported for existing apps.
+
+### Sharing and roles
+
+An app has visibility `private` (default for new apps), `space` (members of its
+Space), `people` (chosen Space members) or `public` (current publication).
+Roles: `view` < `interact` < `edit` < `owner`. `edit` may change the draft and
+publish; `interact` may write shared data per the rules; `view` reads. Public
+visitors are `view` without identity and get `null` for `user`, `db` writes and
+every paid capability. Withdrawal and role removal take effect on the next call.
+
+### Capabilities
+
+| Name | What the page gets | Phase |
+|---|---|---|
+| `storage` | Existing per-user key/value | exists |
+| `downloads` | Save a generated file | exists |
+| `files` | Large per-user files (deployment opt-in) | exists |
+| `user` | `isOwner()`, `role()`, opaque per-app `id()`, display names of people on screen | 2 |
+| `db` | Documents and collections, shared and per person, declared rules, live updates | 3 |
+| `self` | Save a new version of the page itself (page as the record) | 4 |
+| `desktop` | Install as app (window, icon, OS shortcut) | 5 |
+| `connectors` | Call the viewer's connected MCP/Composio tools server-side | 6 |
+| `model` | Ask a Mycellios model; billed in Credits to the viewer, daily allowance | 6 |
+| `room` | Presence and live messages among current viewers | 7 |
+| `assets` | Upload images/media to the app | 7 |
+
+### `db`
+
+- Paths: even segments are documents, odd are collections (`tasks/t1`).
+  `people/{self}/...` is private to each viewer.
+- Rules declared by the author in the bundle, per path prefix, each a minimum
+  role for read and write, plus `self` (only the row's author). Default: read
+  `view`, write `interact`.
+- Ops: `get`, `set`, `update`, `delete`, `query` (where/orderBy/limit, bounded),
+  `subscribe` (live changes; polling fallback first, push later).
+- Limits (proposal): 1 MiB per document, 10,000 documents and 50 MiB per app.
+- Mico access: tools `app_db_read` / `app_db_write` acting as the Mico's owner,
+  under the same rules, so "add this to my dashboard" changes data, not code.
+
+## Phases
+
+1. **Bridge v2.** *Implemented.* Host runtime script, `mycellios.use`, per-capability consent
+   prompt in the host, existing `storage`/`downloads`/`files` moved behind it with
+   the old message kept. Chrome-free host route (`/app/run/:siteId`) that renders
+   the iframe and the bridge, reused by the store and later by Desktop.
+   As built: `packages/core/src/node/hosted-web-runtime.ts` (served for any
+   `…/_mycellios/runtime.js` path of a published revision or preview; the folder is
+   reserved), message names in `packages/contracts/src/hosted-webs.ts`, the bridge in
+   `apps/web/src/pages/marketplace/app-storage-bridge.ts`, consent in
+   `hosted-app-consent.tsx` (local, per app and user, try/catch; refusal per page
+   load, also for raw messages; `downloads` asks nothing; owner previews ask
+   nothing), the shared `HostedAppFrame` and `HostedAppRun` (`webs.card`: one
+   published app with the Store's projection and Space membership check). `use()`
+   waits 5 s for the handshake, extended while the host reports `state: "asking"`.
+1b. **Mico skill for hosted webs.** A skill under `src/agent/skills` (beside
+   `create-mycellios-app`) that teaches Micos to build working, multi-screen
+   hosted webs: real interactions (navigation, forms, drag and drop, empty and
+   error states), no decorative "AI look" (flat fills, no gradients, Agent
+   paper/stone tokens by default unless the person asks for another look),
+   accessible controls, the `mycellios.use` API with `null` fallbacks, and the
+   hosted limits (static files, 1 MiB per file, 4 MiB total, opaque sandbox,
+   `connect-src https:` only for public CORS APIs, no secrets in source). Our
+   own text and starter; no third-party skill content is copied. Wire it into
+   the hosted-app Mico flow the same way existing skills are loaded.
+2. **Private sharing and `user`.** Visibility and roles on `HostedWeb`, share
+   dialog modelled on `MicoShare`, access checks on every host route and bridge
+   call, `user` capability.
+3. **`db`.** Tables, rules, bridge ops, live updates, Mico tools. Exit: two people
+   with access see each other's writes according to the declared rules; a person
+   without access sees nothing; RLS denial verified on PostgreSQL.
+4. **`self`.** A viewer with `interact` or above saves a regenerated page as a new
+   revision, with conflict detection; read-only viewers get a read-only page.
+5. **Desktop apps.** One window per (account, Space, site) on the host route,
+   modelled on `floating-chats.ts`: `sandbox: true`, no preload, navigation locked,
+   title and cover icon, saved size/position, installed list in local settings.
+   Then OS shortcuts: `--open-hosted-app=<account>:<space>:<siteId>` through
+   `second-instance.ts`, Windows Start menu shortcut, Linux `.desktop` entry;
+   macOS is an open decision. No Desktop-native powers for content.
+6. **`connectors` and `model`.** Server-side calls with the viewer's connections
+   and consent, a declared tool allowlist per revision, rate limits; model calls
+   billed in Credits with a per-person daily allowance like `MicoShare`, never on
+   load without a viewer action, never for public visitors.
+7. **`room`, `assets`** and other additions after usage shows the need.
+
+Each phase ships on its own and keeps existing apps working.
+
+## Out of scope (for now)
+
+- Desktop-native powers for hosted content (notifications, global shortcuts,
+  tray, file system, processes). They need a separate trust model.
+- Wallet signing or browser-extension wallets inside hosted pages. Read-only
+  public data works through `connect-src https:` or connectors.
+- A generic fetch proxy for arbitrary URLs.
+- Mobile app windows.
+
+## Decisions (v1 defaults, revisable)
+
+- The runtime script is the documented API; raw `postMessage` stays accepted
+  (the runtime is only a wrapper, the host is the authority).
+- Existing apps keep their current visibility: published ones stay `public`,
+  unpublished ones become `private`. New apps start `private`.
+- Sharing is limited to members of the app's Space; no email invitations yet.
+- `db` limits as proposed above; live updates poll (bounded interval) first.
+- macOS: no OS shortcuts in v1; Desktop apps open from the Desktop app list.
+  Windows Start menu and Linux `.desktop` shortcuts only.
+- Installed Desktop apps are a local preference; no cross-device sync.
+- `connectors` and `model` are off unless
+  `MYCELLIOS_HOSTED_WEB_CONNECTORS_ENABLED` / `MYCELLIOS_HOSTED_WEB_MODEL_ENABLED`
+  are `true`. Connector tools need an explicit per-revision allowlist; model
+  calls use the default model only, with a per-person daily allowance of
+  1 Credit (1,000,000 microunits) per app, like `MicoShare`.
+- `room` and `assets` are off unless `MYCELLIOS_HOSTED_WEB_ROOM_ENABLED` /
+  `MYCELLIOS_HOSTED_WEB_ASSETS_ENABLED` are `true`.
+
+## Verification
+
+- Contracts: capability names and rules schemas, digest stability for existing
+  bundles.
+- Bridge: frame identity, undeclared capability returns `null`, consent refusal,
+  role checks per op, old `mycellios.storage` messages still answered.
+- Sharing/`db`: `scripts/verify-hosted-webs-db.ts` extended with roles, rules and
+  RLS denial on isolated PostgreSQL; migration applied as a Prisma migration.
+- Desktop: window flags, single instance per app, navigation lock, argument
+  parsing and shortcut create/remove on Windows; macOS reported as not run until
+  checked there.
+- Every PR that changes `src/agent` adds `src/agent/changelog.d/<branch>.md`.
+  Run `npm run verify:structure`, focused tests and `npm run typecheck`.
