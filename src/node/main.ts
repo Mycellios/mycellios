@@ -17,7 +17,15 @@ import {
   WindowsDpapiSecretStore,
   type ProtectedSecretStore,
 } from "./identity-store.js";
-import { breachedLimit, createNodeResourceObserver, NodeResourceGovernor } from "./resource-governor.js";
+import {
+  breachedLimit,
+  createNodeResourceObserver,
+  NodeResourceGovernor,
+  resourceIncidentInterruptsWork,
+} from "./resource-governor.js";
+import { detectLegacyResourcePause, legacyResourcePauseIsRecoverable, readPreviousNodeHealth } from "./resource-incident.js";
+import { NodeCacheEvictor, NodeCacheUsageTracker } from "./cache-eviction.js";
+import { removeStageCachePackage } from "./stage-cache-cleanup.js";
 import { assertNodeOsIsolation } from "./os-isolation.js";
 import { NodeControlStateStore } from "./control-state.js";
 import { NodeCommandExecutor } from "./command-executor.js";
@@ -86,9 +94,13 @@ if (componentLifecycle && !pendingComponentActivation && await componentLifecycl
 }
 const host = new MycelliosNodeServiceHost(join(dirname(configPath), "state"));
 const controlStore = new NodeControlStateStore(join(host.stateDirectory, "control.json"));
+// Read before acquire() replaces it: a legacy resource stop left its code here.
+const previousHealth = await readPreviousNodeHealth(host.healthPath);
 await host.acquire(config.revision);
 await assertNodeOsIsolation(config);
 const controlState = await controlStore.load();
+let legacyResourcePause = detectLegacyResourcePause(previousHealth, controlState);
+if (legacyResourcePause) console.warn(`node_legacy_resource_pause_detected:${legacyResourcePause.code}`);
 
 let agent: WorkerAgent | null = null;
 let supervisorStopRequested = false;
@@ -103,6 +115,21 @@ process.on("message", (message: unknown) => {
 });
 process.once("disconnect", stopForSupervisor);
 let governor: NodeResourceGovernor | null = null;
+let cacheEvictor: NodeCacheEvictor | null = null;
+let holdApplicator: NodeCommandApplicator | null = null;
+let memoryHoldRestart: NodeJS.Timeout | null = null;
+// Node memory that does not come back after work was interrupted is released
+// by a restart; nothing is persisted, so the node resumes on its own.
+const MEMORY_HOLD_RESTART_MS = 5 * 60_000;
+// A resource incident closes admission (and, except for disk, interrupts work)
+// without touching the owner's persisted contribution preference.
+const resourceAdmissionHold = (): string | null => governor?.activeIncident?.code ?? null;
+const resourceWorkHold = (): boolean => {
+  const incident = governor?.activeIncident;
+  return incident ? resourceIncidentInterruptsWork(incident.code) : false;
+};
+const nodeWorkRejection = (model: string | null, at: Date): string | null =>
+  resourceAdmissionHold() ?? evaluateNodeWorkPolicy(config.policy ?? DEFAULT_NODE_WORK_POLICY, model, at);
 let artifactSeed: NodeArtifactSeed | undefined;
 let commandClientAbort: AbortController | null = null;
 let commandClient: Promise<void> | null = null;
@@ -135,7 +162,23 @@ try {
   if (config.runtime.transport === "relay-only") runtime.executor.directTransport = { enabled: false };
   // Distributed stages have priority: the memory embedding replica yields before one prepares or starts.
   const stageActivity = trackStageActivity(runtime.executor.launchAgent, async () => { await memoryReplica?.yieldToStage(); });
-  runtime.executor.launchAgent = stageActivity.agent;
+  // Cache entries used by preparing and running stages are never evicted.
+  const cacheTracker = new NodeCacheUsageTracker(config.runtime.cachePath, join(host.stateDirectory, "cache-usage.json"));
+  runtime.executor.launchAgent = cacheTracker.wrap(stageActivity.agent);
+  cacheEvictor = new NodeCacheEvictor({
+    cacheRoot: config.runtime.cachePath,
+    maxDiskBytes: () => config.limits.maxDiskMiB * 1024 * 1024,
+    tracker: cacheTracker,
+    // A seed-only node has no Python runtime and keeps its seeded CAS blobs.
+    ...(seedOnly ? {} : { removeStagePackage: (packageId: string) => removeStageCachePackage({
+      pythonExecutable: environment.pythonExecutable,
+      pythonPath: environment.pythonPath,
+      cacheRoot: config.runtime.cachePath,
+      packageId,
+    }) }),
+    logger: { info: (message) => console.log(message), warn: (message) => console.warn(message) },
+  });
+  cacheEvictor.start();
   const device = runtime.verifiedGpuRuntime ? runtime.physicalProbe?.devices[0] : undefined;
   const detectedVramMiB = device
     ? Math.floor(Math.min(device.totalMemoryBytes, device.runtimeTotalMemoryBytes) / (1024 * 1024))
@@ -152,7 +195,7 @@ try {
     accelerator, detectedVramMiB, session: () => agent?.nodeControlSession ?? null,
     config: async () => (await store.load()).config, control: async () => await controlStore.load(),
     contributionEnabled: () => agent?.isContributionEnabled ?? false,
-    policyRejection: (policy, model, at) => evaluateNodeWorkPolicy(policy ?? DEFAULT_NODE_WORK_POLICY, model, at),
+    policyRejection: (policy, model, at) => resourceAdmissionHold() ?? evaluateNodeWorkPolicy(policy ?? DEFAULT_NODE_WORK_POLICY, model, at),
     activeStages: stageActivity.active, cacheBytes: async () => await measureCacheDiskBytes(config.runtime.cachePath),
     artifacts: new MemoryEmbeddingArtifactStore(join(config.runtime.cachePath, "memory-embedding")),
     logger: { info: (message) => console.log(message), warn: (message) => console.warn(message) },
@@ -221,7 +264,7 @@ try {
       initialEnabled: controlState.contributionEnabled && !controlState.draining,
       onRemoteChange: async (enabled) => { await controlStore.setContributionEnabled(enabled); },
     },
-    workAdmissionPolicy: (model, at) => evaluateNodeWorkPolicy(config.policy ?? DEFAULT_NODE_WORK_POLICY, model, at),
+    workAdmissionPolicy: nodeWorkRejection,
   });
   const resourceObserver = createNodeResourceObserver(config.runtime.cachePath);
   const snapshotResourceObserver = createNodeResourceObserver(config.runtime.cachePath);
@@ -229,12 +272,34 @@ try {
     config.limits,
     resourceObserver,
     async (code) => {
-      failure = new Error(code);
+      // Protective hold only: no persisted pause, no stop. Admission closes
+      // through nodeWorkRejection; the hold clears itself with hysteresis.
       lastIncident = { code, occurredAt: new Date().toISOString() };
-      await host.writeHealth("failed", config.revision, code);
-      await controlStore.setContributionEnabled(false);
-      await agent?.setContributionEnabled(false).catch(() => undefined);
-      await agent?.stop();
+      console.warn(`node_resource_hold:${code}`);
+      await host.writeHealth("ready", config.revision, code).catch(() => undefined);
+      if (code === "node_disk_limit_exceeded") void cacheEvictor?.run("limit").catch(() => undefined);
+      if (resourceIncidentInterruptsWork(code)) await agent?.setContributionEnabled(false).catch(() => undefined);
+      if (code === "node_ram_limit_exceeded" && !memoryHoldRestart) {
+        memoryHoldRestart = setTimeout(() => {
+          if (governor?.activeIncident?.code !== "node_ram_limit_exceeded") return;
+          console.warn("node_resource_hold_restart:node_ram_limit_exceeded");
+          void agent?.stop();
+        }, MEMORY_HOLD_RESTART_MS);
+        memoryHoldRestart.unref();
+      }
+    },
+    5_000,
+    {
+      onObservation: (observation) => { cacheEvictor?.observe(observation.diskMiB * 1024 * 1024); },
+      onRecover: async (incident) => {
+        console.log(`node_resource_hold_cleared:${incident.code}`);
+        if (memoryHoldRestart) clearTimeout(memoryHoldRestart);
+        memoryHoldRestart = null;
+        if (resourceIncidentInterruptsWork(incident.code)) {
+          await holdApplicator?.restoreContributionAfterResourceHold().catch(() => undefined);
+        }
+        await host.writeHealth("ready", config.revision).catch(() => undefined);
+      },
     },
   );
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
@@ -247,7 +312,10 @@ try {
   const uninstall = config.uninstall
     ? new NodeUninstallScheduler(config.uninstall.manifestPath, join(host.stateDirectory, "uninstall-requests"))
     : undefined;
-  const commandApplicator = new NodeCommandApplicator(agent, controlStore, store, config, componentLifecycle ?? undefined, uninstall);
+  const commandApplicator = new NodeCommandApplicator(
+    agent, controlStore, store, config, componentLifecycle ?? undefined, uninstall, resourceWorkHold,
+  );
+  holdApplicator = commandApplicator;
   if (controlState.draining) await commandApplicator.restoreDrain();
   await host.writeHealth("ready", config.revision);
   // A seed-only node has no physical runtime probe to describe.
@@ -300,7 +368,9 @@ try {
             snapshotResourceObserver().catch(() => null),
           ]);
           const resourceViolation = resourceObservation ? breachedLimit(currentConfig.config.limits, resourceObservation) : "node_resource_probe_failed";
-          const incident = lastIncident ?? (resourceViolation ? { code: resourceViolation, occurredAt: new Date().toISOString() } : null);
+          const activeIncident = governor?.activeIncident;
+          const incident = activeIncident ? { code: activeIncident.code, occurredAt: activeIncident.since }
+            : lastIncident ?? (resourceViolation ? { code: resourceViolation, occurredAt: new Date().toISOString() } : null);
           return {
             schema: "mycellios-node-snapshot/1",
             nodeId: config.nodeId,
@@ -335,6 +405,16 @@ try {
           if (uninstall && await uninstall.armAcknowledged(new Set(acknowledgedCommandIds)) > 0) {
             await agent?.stop();
             return;
+          }
+          if (legacyResourcePause) {
+            // Once per process: clear a pause the pre-eviction governor persisted,
+            // only while the owner's desired state still enables contribution
+            // and nothing changed the control state since startup.
+            const pause = legacyResourcePause;
+            legacyResourcePause = null;
+            if (legacyResourcePauseIsRecoverable(pause, desiredState) && await controlStore.resumeIfUnchanged(pause.controlRevision)) {
+              console.warn(`node_legacy_resource_pause_cleared:${pause.code}`);
+            }
           }
           const currentControl = await controlStore.load();
           if (desiredState.drain !== currentControl.draining) await commandApplicator.reconcileDrain(desiredState.drain);
@@ -386,6 +466,8 @@ try {
   commandClientAbort?.abort();
   await commandClient?.catch(() => undefined);
   governor?.stop();
+  cacheEvictor?.stop();
+  if (memoryHoldRestart) clearTimeout(memoryHoldRestart);
   await artifactSeed?.stop().catch(() => undefined);
   await memoryReplica?.stop().catch(() => undefined);
   await agent?.stop().catch(() => undefined);

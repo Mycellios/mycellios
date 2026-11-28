@@ -24,6 +24,11 @@ export class NodeCommandApplicator {
     private readonly configuration: NodeConfiguration,
     private readonly components?: NodeComponentLifecycleApi,
     private readonly uninstall?: NodeUninstallLifecycleApi,
+    /**
+     * True while a resource incident interrupts work. It is a protective hold,
+     * never persisted: the owner preference in the control store is unchanged.
+     */
+    private readonly resourceHold: () => boolean = () => false,
   ) {}
 
   async restoreDrain(): Promise<void> {
@@ -47,7 +52,16 @@ export class NodeCommandApplicator {
     // before the next snapshot. This also survives restarts and legacy controls.
     if (!enabled) await this.controlStore.setContributionEnabled(false);
     const current = await this.controlStore.load();
-    await this.agent.setContributionEnabled(current.contributionEnabled && enabled && !draining);
+    await this.agent.setContributionEnabled(current.contributionEnabled && enabled && !draining && !this.resourceHold());
+  }
+
+  /**
+   * Applies the persisted owner preference after a resource hold ends. Only
+   * the in-memory agent state changes; a pause the owner persisted stays.
+   */
+  async restoreContributionAfterResourceHold(): Promise<void> {
+    const current = await this.controlStore.load();
+    await this.agent.setContributionEnabled(current.contributionEnabled && !current.draining && !this.resourceHold());
   }
 
   async reconcileDrain(draining: boolean): Promise<void> {
@@ -73,7 +87,8 @@ export class NodeCommandApplicator {
       case "resume": {
         await this.reconcileDrain(false);
         await this.controlStore.setContributionEnabled(true);
-        await this.agent.setContributionEnabled(true);
+        // The owner preference is persisted; an active resource hold resumes it later.
+        await this.agent.setContributionEnabled(!this.resourceHold());
         return { operationKey, contributionEnabled: true, draining: false };
       }
       case "drain": {

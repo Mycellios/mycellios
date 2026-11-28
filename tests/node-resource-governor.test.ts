@@ -2,7 +2,7 @@ import { mkdtemp, rmdir, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { breachedLimit, createNodeResourceObserver, NodeResourceGovernor, type NodeCpuObservationClock, type NodeResourceObservation, type NodeResourceObserverOptions } from "../src/node/resource-governor.js";
+import { breachedLimit, createNodeResourceObserver, NodeResourceGovernor, resourceIncidentInterruptsWork, withinRecoveryMargin, type NodeCpuObservationClock, type NodeResourceObservation, type NodeResourceObserverOptions } from "../src/node/resource-governor.js";
 import type { HardwareProbe } from "../src/worker/hardware.js";
 
 const limits = {
@@ -50,6 +50,72 @@ describe("NodeResourceGovernor", () => {
     await new Promise((resolve) => setTimeout(resolve, 140));
     expect(breaches).toEqual(["node_resource_probe_failed"]);
     governor.stop();
+  });
+});
+
+describe("NodeResourceGovernor holds", () => {
+  it("holds once per incident and clears only after the recovery margin held twice", async () => {
+    let current = observation({ diskMiB: 40_000 });
+    const breaches: string[] = [];
+    const recoveries: string[] = [];
+    const governor = new NodeResourceGovernor(limits, async () => current, (code) => { breaches.push(code); }, 100, {
+      onRecover: (incident) => { recoveries.push(incident.code); },
+      now: () => new Date("2026-11-28T10:00:00.000Z"),
+    });
+    expect(await governor.evaluate()).toBe("node_disk_limit_exceeded");
+    expect(await governor.evaluate()).toBe("node_disk_limit_exceeded");
+    expect(breaches).toEqual(["node_disk_limit_exceeded"]);
+    expect(governor.activeIncident).toEqual({ code: "node_disk_limit_exceeded", since: "2026-11-28T10:00:00.000Z" });
+    // Just under the limit is not enough: the margin is 90 percent.
+    current = observation({ diskMiB: 32_000 });
+    await governor.evaluate();
+    await governor.evaluate();
+    expect(governor.activeIncident).not.toBeNull();
+    current = observation({ diskMiB: 20_000 });
+    await governor.evaluate();
+    expect(governor.activeIncident).not.toBeNull();
+    current = observation({ diskMiB: 32_000 });
+    await governor.evaluate();
+    current = observation({ diskMiB: 20_000 });
+    await governor.evaluate();
+    expect(recoveries).toEqual([]);
+    await governor.evaluate();
+    expect(recoveries).toEqual(["node_disk_limit_exceeded"]);
+    expect(governor.activeIncident).toBeNull();
+    current = observation({ diskMiB: 40_000 });
+    await governor.evaluate();
+    expect(breaches).toEqual(["node_disk_limit_exceeded", "node_disk_limit_exceeded"]);
+  });
+
+  it("keeps observing after a breach and recovers from a probe failure", async () => {
+    let fail = true;
+    const breaches: string[] = [];
+    const recoveries: string[] = [];
+    const observations: number[] = [];
+    const governor = new NodeResourceGovernor(limits, async () => {
+      if (fail) throw new Error("probe unavailable");
+      return observation();
+    }, (code) => { breaches.push(code); }, 100, {
+      onRecover: (incident) => { recoveries.push(incident.code); },
+      onObservation: (value) => { observations.push(value.diskMiB); },
+      recoveryObservations: 1,
+    });
+    governor.start();
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(breaches).toEqual(["node_resource_probe_failed"]);
+    fail = false;
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    governor.stop();
+    expect(recoveries).toEqual(["node_resource_probe_failed"]);
+    expect(observations.length).toBeGreaterThan(0);
+  });
+
+  it("uses a temperature margin and classifies which incidents interrupt work", () => {
+    expect(withinRecoveryMargin(limits, observation({ temperatureC: 82 }))).toBe(false);
+    expect(withinRecoveryMargin(limits, observation({ temperatureC: 80 }))).toBe(true);
+    expect(resourceIncidentInterruptsWork("node_disk_limit_exceeded")).toBe(false);
+    expect(resourceIncidentInterruptsWork("node_temperature_limit_exceeded")).toBe(true);
+    expect(resourceIncidentInterruptsWork("node_resource_probe_failed")).toBe(true);
   });
 });
 
