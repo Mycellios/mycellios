@@ -63,7 +63,8 @@ export async function* desktopAgentFrames(response: Response, signal: AbortSigna
     if (!done || pending.trim()) throw failure("stream_incomplete", "native_stream");
     getLogger().info("desktop.relay.stream_completed", { "desktop.phase": phase, "desktop.operation.id": operationId, "desktop.elapsed_ms": Date.now() - started });
   } catch (error) {
-    if (signal.aborted || error instanceof ComputerUpdatingError || (error instanceof Error && parseDesktopDiagnostic(error.message))) throw error;
+    if (signal.aborted || error instanceof ComputerUpdatingError || error instanceof DesktopUnreachableError ||
+      (error instanceof Error && parseDesktopDiagnostic(error.message))) throw error;
     throw failure("native_transport_interrupted", "native_stream");
   } finally { signal.removeEventListener("abort", abort); await reader.cancel().catch(() => undefined); reader.releaseLock(); }
 }
