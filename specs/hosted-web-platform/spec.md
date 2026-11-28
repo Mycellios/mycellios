@@ -1,6 +1,6 @@
 # Hosted web platform
 
-Status: phase 1 (Bridge v2) implemented; later phases are a draft plan, open for revision.
+Status: phases 1 (Bridge v2) and 5 (Desktop apps) implemented; the other phases are a draft plan, open for revision.
 
 ## Goal
 
@@ -145,6 +145,24 @@ every paid capability. Withdrawal and role removal take effect on the next call.
    Then OS shortcuts: `--open-hosted-app=<account>:<space>:<siteId>` through
    `second-instance.ts`, Windows Start menu shortcut, Linux `.desktop` entry;
    macOS is an open decision. No Desktop-native powers for content.
+   *Implemented.* As built: `apps/desktop/src/app-windows.ts` (one window per
+   origin/account/Space/site, `sandbox` and `contextIsolation`, no `nodeIntegration`, no
+   preload, the main window's session; only the exact `/app/run/:siteId?space=` URL may load,
+   other server pages show the main window and other sites open in the system browser; popups
+   are denied; bounds are saved per app; windows close on an account change). The run page
+   reads `?space=` so the window does not follow the main window's Space; `webs.card` still
+   checks access. `hosted-app-installs.ts` keeps the installed list and bounds in
+   `hosted-apps.json` (private; a damaged file reads as empty) and writes the Windows
+   `Start Menu/Programs/Mycellios Apps/<title>.lnk` or the Linux
+   `~/.local/share/applications/mycellios-app-<hash>.desktop`, with the cover cropped to a
+   256 px PNG (ICO on Windows) under `hosted-app-icons` in the Desktop profile; uninstall
+   removes both. `hosted-apps-ipc.ts` serves `desktop.hostedApps.list/install/uninstall/open`
+   to the main window's main frame only, takes the account from the signed-in main window,
+   installs only from its current Space and reads the cover from its published path (bounded,
+   image types only). An `--open-hosted-app` launch waits up to 5 minutes for the main window
+   to sign in to that account; another account only shows the main window. The web controls
+   live in `apps/web/src/pages/marketplace/DesktopHostedApps.tsx` and render only with the
+   Desktop bridge.
 6. **`connectors` and `model`.** Server-side calls with the viewer's connections
    and consent, a declared tool allowlist per revision, rate limits; model calls
    billed in Credits with a per-person daily allowance like `MicoShare`, never on
