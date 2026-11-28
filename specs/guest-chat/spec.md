@@ -159,9 +159,9 @@ scoped-cookie pattern. It adds no Agent tenant data.
 | --- | --- |
 | Messages per guest session | 12 |
 | Session lifetime | 24 hours |
-| History sent per turn | last 8 messages, at most 24 KiB of text |
+| History sent per turn | the whole session: at most 24 messages and 96 KiB of text |
 | Single message size | 4,000 characters |
-| Output tokens per answer | 2,048 (room for a small complete app) |
+| Output tokens per answer | 4,096, falling back to 2,048 when the strongest free route cannot give it (reasoning models spend part of it thinking) |
 | New sessions per network prefix (/24 IPv4, /64 IPv6) per hour | 5 |
 | Guest messages per network prefix per UTC day | 40 |
 | Global guest messages per UTC day | 2,000 |
@@ -184,8 +184,12 @@ free allowance of registered users (`DEFAULT_FREE_DAILY_REQUESTS`).
 - **Content exfiltration and tracking through rendered output.** No remote images or
   HTML in guest rendering.
 - **Privacy.** Guest prompts go to third-party free providers and network machines.
-  The notice says so before the first message. The server stores no content, and
-  network prefixes are stored only as keyed digests. The `/privacy` policy needs a
+  The notice says so before the first message. The server keeps no conversation
+  content: requests are stored only as digests, and the free-route purchase row keeps
+  an answer only for `GUEST_ANSWER_KEEP_MS` (10 minutes) so an interrupted turn can be
+  replayed with its key; a sweep every 5 minutes then removes its text
+  (`response_json`, `pending_receipt_json` and the `response` inside `remote_job_json`),
+  keeping the receipt. Network prefixes are stored only as keyed digests. The `/privacy` policy needs a
   guest-mode paragraph before enabling.
 - **Illegal or harmful content attributed to Mycellios.** The server-owned system
   instructions, operator kill switch and per-prefix limits apply. Moderation is out

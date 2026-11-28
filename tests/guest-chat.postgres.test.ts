@@ -9,7 +9,7 @@ import { ManagedPurchases } from "../src/economy/managed-purchases.js";
 import { createGuestChatSchema } from "./fixtures/guest-chat-postgres.js";
 import { ApiAccessManager } from "../src/coordinator/api-access.js";
 import { ManagedGateway } from "../src/coordinator/managed-gateway.js";
-import { GuestChat, leadingZeroBits, GUEST_RETENTION_MS, GUEST_SYSTEM_PROMPT, type GuestChatGateway } from "../src/coordinator/guest-chat.js";
+import { GuestChat, leadingZeroBits, GUEST_ANSWER_KEEP_MS, GUEST_RETENTION_MS, GUEST_SYSTEM_PROMPT, type GuestChatGateway } from "../src/coordinator/guest-chat.js";
 import { mountGuestChat } from "../src/coordinator/guest-chat-routes.js";
 import { guestChatConfigSchema, type GuestChatConfig } from "../src/core/guest-chat-config.js";
 
@@ -41,6 +41,7 @@ describe.skipIf(!url)("registration-free guest chat on isolated PostgreSQL, fict
   };
   const boot = async () => {
     await app?.close();
+    service?.close();
     service = new GuestChat(config(), db, gateway, () => now);
     expect(await service.initialize()).toBe(true);
     logs.length = 0;
@@ -99,7 +100,7 @@ describe.skipIf(!url)("registration-free guest chat on isolated PostgreSQL, fict
     expect(provider.execute).toHaveBeenCalledTimes(1);
     expect(provider.execute.mock.calls[0]![3]).toBeUndefined();
     const quoted = provider.quote.mock.calls[0] as unknown as [{ model: string; max_tokens: number; messages: Array<{ role: string; content: string }> }];
-    expect(quoted[0]).toMatchObject({ model: "mycellios/managed/free", max_tokens: 2048 });
+    expect(quoted[0]).toMatchObject({ model: "mycellios/managed/free", max_tokens: 4096 });
     expect(quoted[0].messages[0]).toEqual({ role: "system", content: GUEST_SYSTEM_PROMPT });
 
     const purchases = await db.raw.prepare("SELECT account_id,maximum_usd,state FROM economic_managed_purchases").all();
@@ -140,6 +141,46 @@ describe.skipIf(!url)("registration-free guest chat on isolated PostgreSQL, fict
         choices: [{ index: 0, message: { role: "assistant", content: "<html><body>" }, finish_reason: "length" }] } }));
     const stream = events((await turn(cookieOf(await enter()))).body);
     expect(stream.at(-1)).toEqual({ type: "result", result: { status: "completed", content: "<html><body>", truncated: true, remaining: 11 } });
+  });
+
+  it("falls back to the smaller output budget when the free route cannot give the full one, and replays it", async () => {
+    const quote = provider.quote.getMockImplementation()! as unknown as (request: unknown) => ReturnType<typeof provider.quote>;
+    provider.quote.mockImplementation(((request: { max_tokens: number }) => {
+      if (request.max_tokens > 2048) throw new Error("managed_request_too_large");
+      return quote(request);
+    }) as never);
+    try {
+      const cookie = cookieOf(await enter()), key = randomUUID();
+      expect(events((await turn(cookie, undefined, key)).body).at(-1)?.result).toMatchObject({ status: "completed", remaining: 11 });
+      // The first quote asks for the full budget; every later one (admission and execution) uses the smaller one.
+      const asked = (provider.quote.mock.calls as unknown as Array<[{ max_tokens: number }]>).map(call => call[0].max_tokens);
+      expect(asked[0]).toBe(4096);
+      expect(asked.slice(1).length).toBeGreaterThan(0);
+      expect(new Set(asked.slice(1))).toEqual(new Set([2048]));
+      // Resuming the same message finds the answer admitted with the smaller budget, without another inference or count.
+      expect(events((await turn(cookie, undefined, key)).body).at(-1)?.result).toMatchObject({ status: "completed", content: "Hola invitado", remaining: 11 });
+      expect(provider.execute).toHaveBeenCalledTimes(1);
+      // The same key with another conversation is still refused.
+      expect((await turn(cookie, [{ role: "user", content: "otra cosa" }], key)).json()).toEqual({ error: { code: "guest_request_invalid" } });
+    } finally { provider.quote.mockImplementation(quote as never); }
+  });
+
+  it("removes the text of guest answers after the replay window and keeps the receipt", async () => {
+    const cookie = cookieOf(await enter()), key = randomUUID();
+    await turn(cookie, undefined, key);
+    const content = "SELECT response_json, pending_receipt_json, remote_job_json, provider_receipt_id, state FROM economic_managed_purchases";
+    const [before] = await db.raw.prepare(content).all();
+    expect(String(before!.response_json)).toContain("Hola invitado");
+    await db.raw.prepare("UPDATE economic_managed_purchases SET remote_job_json=? ").run(JSON.stringify({ kind: "antseed-text-v1",
+      tag: "t", requestId: "r", response: { choices: [{ message: { content: "Hola invitado" } }] } }));
+    expect(await service.forgetAnswers(Date.now())).toBe(0);
+    expect(await service.forgetAnswers(Date.now() + GUEST_ANSWER_KEEP_MS + 1000)).toBe(1);
+    const [after] = await db.raw.prepare(content).all();
+    expect(JSON.stringify(after)).not.toContain("Hola invitado");
+    expect(after).toMatchObject({ response_json: null, pending_receipt_json: null, state: "settled", provider_receipt_id: expect.any(String) });
+    expect(JSON.parse(String(after!.remote_job_json))).toEqual({ kind: "antseed-text-v1", tag: "t", requestId: "r" });
+    // Account rows are never touched.
+    expect(await service.forgetAnswers(Date.now() + 2 * 86_400_000)).toBe(0);
   });
 
   it("requires the exact origin, its own cookie and a text-only body; never accepts ordinary account cookies", async () => {

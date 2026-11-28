@@ -16,6 +16,15 @@ export class GuestChatError extends Error {}
 const HOUR = 3_600_000, DAY = 86_400_000, CHALLENGE_TTL = 5 * 60_000;
 /** Ended sessions and old counters are deleted after this; the privacy policy states it. */
 export const GUEST_RETENTION_MS = 7 * DAY;
+/**
+ * The free-route purchase row keeps a guest answer only so an interrupted turn can still be
+ * delivered with the same key; after this its text is removed and only the receipt stays. The
+ * privacy policy states it.
+ */
+export const GUEST_ANSWER_KEEP_MS = 10 * 60_000;
+const GUEST_CONTENT_SWEEP_MS = 5 * 60_000;
+/** Used when the strongest free route cannot give the configured output budget. */
+export const GUEST_FALLBACK_OUTPUT_TOKENS = 2048;
 const base64url = /^[A-Za-z0-9_-]+$/;
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 const equal = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
@@ -78,7 +87,7 @@ export function guestChatInputSchema(config: GuestChatConfig) {
     key: z.string().uuid(),
     messages: z.array(z.discriminatedUnion("role", [
       z.object({ role: z.literal("user"), content: z.string().trim().min(1).max(config.messageChars) }).strict(),
-      z.object({ role: z.literal("assistant"), content: z.string().trim().min(1).max(16_000) }).strict(),
+      z.object({ role: z.literal("assistant"), content: z.string().trim().min(1).max(32_000) }).strict(),
     ])).min(1).max(config.historyMessages),
   }).strict().refine(value => value.messages.at(-1)?.role === "user", "Last message must be from the user")
     .refine(value => Buffer.byteLength(JSON.stringify(value.messages)) <= config.historyBytes, "History is too large");
@@ -111,8 +120,29 @@ export class GuestChat {
           JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=current_schema() AND c.relname=?`).get(table);
         if (!policy?.protected) return this.ready = false;
       }
+      if (!this.sweep) {
+        this.sweep = setInterval(() => { void this.forgetAnswers(); }, GUEST_CONTENT_SWEEP_MS);
+        this.sweep.unref?.();
+      }
       return this.ready = true;
     } catch { return this.ready = false; }
+  }
+  private sweep: ReturnType<typeof setInterval> | undefined;
+  close() { if (this.sweep) clearInterval(this.sweep); this.sweep = undefined; }
+  /**
+   * Removes the text of guest answers from their free-route purchase rows once they are older than
+   * GUEST_ANSWER_KEEP_MS (unfinished rows after a day, when no receipt can still arrive). The
+   * receipt, counts and job identifiers stay for accounting. Returns how many rows it cleared.
+   */
+  async forgetAnswers(now = this.now()): Promise<number> {
+    try {
+      const result = await this.db.raw.prepare(`UPDATE economic_managed_purchases SET response_json=NULL, pending_receipt_json=NULL,
+          remote_job_json=CASE WHEN remote_job_json IS NULL THEN NULL ELSE (remote_job_json::jsonb - 'response')::text END
+        WHERE account_id LIKE 'guest:%'
+          AND (response_json IS NOT NULL OR pending_receipt_json IS NOT NULL OR (remote_job_json IS NOT NULL AND remote_job_json::jsonb -> 'response' IS NOT NULL))
+          AND ((state IN ('settled','released') AND created_at < ?) OR created_at < ?)`).run(now - GUEST_ANSWER_KEEP_MS, now - DAY);
+      return Number(result.changes ?? 0);
+    } catch { return 0; }
   }
   available() { return this.ready; }
   private requireReady() { if (!this.ready) refuse("guest_chat_unavailable"); }
@@ -229,22 +259,36 @@ export class GuestChat {
     if (!parsed.success) refuse("guest_request_invalid");
     const input = parsed.data!;
     const accountId = "guest:" + session.id, key = "guest-chat:" + input.key;
-    const request = { model: this.config.model, messages: [{ role: "system" as const, content: GUEST_SYSTEM_PROMPT },
-      ...input.messages], max_tokens: this.config.maxOutputTokens, stream: true };
+    // Reasoning models spend part of the output budget thinking, so the turn asks for the full
+    // budget and falls back to the smaller one when the strongest free route cannot give it.
+    const budgets = [...new Set([this.config.maxOutputTokens, Math.min(GUEST_FALLBACK_OUTPUT_TOKENS, this.config.maxOutputTokens)])];
+    const requestFor = (maxTokens: number) => ({ model: this.config.model, messages: [{ role: "system" as const, content: GUEST_SYSTEM_PROMPT },
+      ...input.messages], max_tokens: maxTokens, stream: true });
     const gateway = this.gateway!;
-    const replay = await gateway.replayFor(accountId, key, request).catch(() => refuse("guest_request_invalid"));
-    if (replay) return this.result(replay, session);
+    // A resumed turn replays whichever budget it was admitted with; any other body under the same key is refused.
+    let conflicts = 0;
+    for (const maxTokens of budgets) {
+      const replay = await gateway.replayFor(accountId, key, requestFor(maxTokens)).catch(() => { conflicts += 1; return undefined; });
+      if (replay) return this.result(replay, session);
+      if (replay === null) break;
+    }
+    if (conflicts === budgets.length) refuse("guest_request_invalid");
     if (this.active.has(session.id)) refuse("guest_request_in_progress");
     if (this.active.size >= this.config.concurrentTurns) refuse("guest_busy");
     this.active.add(session.id);
     try {
-      let quote: Awaited<ReturnType<GuestChatGateway["quote"]>>;
-      try { quote = await gateway.quote(accountId, request); }
-      catch (error) {
-        const message = (error as Error).message;
-        return refuse(message === "managed_free_daily_limit_reached" ? "guest_session_limit_reached"
-          : message === "managed_request_too_large" ? "guest_request_invalid" : "guest_busy");
+      let quote: Awaited<ReturnType<GuestChatGateway["quote"]>> | undefined, request = requestFor(budgets[0]!);
+      for (const [index, maxTokens] of budgets.entries()) {
+        request = requestFor(maxTokens);
+        try { quote = await gateway.quote(accountId, request); break; }
+        catch (error) {
+          const message = (error as Error).message;
+          if (message === "managed_request_too_large" && index < budgets.length - 1) continue;
+          return refuse(message === "managed_free_daily_limit_reached" ? "guest_session_limit_reached"
+            : message === "managed_request_too_large" ? "guest_request_invalid" : "guest_busy");
+        }
       }
+      if (!quote) return refuse("guest_busy");
       // Guests are never charged: a priced quote means the free route is gone.
       if (quote.maximumMicrounits !== 0) refuse("guest_busy");
       const day = await this.admit(session);

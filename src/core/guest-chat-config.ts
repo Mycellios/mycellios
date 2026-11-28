@@ -16,8 +16,9 @@ export const guestChatConfigSchema = z.object({
   historyMessages: z.number().int().min(2).max(200).default(24),
   historyBytes: z.number().int().min(4096).max(131_072).default(98_304),
   messageChars: z.number().int().min(200).max(8000).default(4000),
-  // Room for a complete answer, including a small working app; free routes cost nothing per token.
-  maxOutputTokens: z.number().int().min(64).max(2048).default(2048),
+  // Room for a complete answer after a reasoning model thinks; free routes cost nothing per token.
+  // A turn falls back to 2048 when the strongest free route cannot give this budget.
+  maxOutputTokens: z.number().int().min(64).max(8192).default(4096),
   sessionsPerPrefixHour: z.number().int().min(1).max(100).default(5),
   messagesPerPrefixDay: z.number().int().min(1).max(1000).default(40),
   messagesPerDay: z.number().int().min(1).max(100_000).default(2000),
