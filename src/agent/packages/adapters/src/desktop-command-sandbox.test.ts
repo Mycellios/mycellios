@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import type { ProcessEvent } from "@mycellios/adapter-kit";
 import { afterEach, describe, expect, it } from "vitest";
@@ -73,9 +73,11 @@ describe("sandbox preparation", () => {
     // The data root here doubles as the OS home: its own children stay labelable, itself never.
     expect(prepared && "launch" in prepared && prepared.launch.lowIntegrity).toBe(true);
     expect(ensured).toHaveLength(1);
-    expect(ensured[0]).toEqual(expect.arrayContaining([home, project]));
-    expect(ensured[0]).not.toContain(root);
-    expect(ensured[0]!.some((folder) => folder.includes(`command-sandbox${path.sep}tmp`))).toBe(true);
+    // Windows paths even when this runs on another OS (identity on a real Windows path).
+    const win = (folder: string) => path.win32.resolve(folder);
+    expect(ensured[0]).toEqual(expect.arrayContaining([win(home), win(project)]));
+    expect(ensured[0]).not.toContain(win(root));
+    expect(ensured[0]!.some((folder) => folder.includes(path.win32.join("command-sandbox", "tmp")))).toBe(true);
     expect(ensured[0]!.some((folder) => folder.endsWith("missing"))).toBe(false);
   });
 
@@ -166,7 +168,10 @@ describe("low-integrity label store", () => {
 /** A real escape attempt: the command tries to write next to its workspace and in it. */
 async function escapeAttempt(platform: NodeJS.Platform) {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "mycellios-sandbox-escape-")));
-  const outside = path.join(root, "outside");
+  // The system temporary folders stay writable on macOS and Linux by design, so the
+  // forbidden target lives in the OS home instead.
+  const outsideBase = platform === "win32" ? root : realpathSync(mkdtempSync(path.join(homedir(), ".mycellios-sandbox-outside-")));
+  const outside = path.join(outsideBase, "outside");
   mkdirSync(outside);
   const desktop = new DesktopSandboxProvider({
     root: path.join(root, "data"),
@@ -199,6 +204,7 @@ async function escapeAttempt(platform: NodeJS.Platform) {
       await lowIntegrityLabels(path.join(root, "data")).restoreAll();
     }
     rmSync(root, { recursive: true, force: true });
+    if (outsideBase !== root) rmSync(outsideBase, { recursive: true, force: true });
   }
 }
 
