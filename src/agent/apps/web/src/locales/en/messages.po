@@ -16441,3 +16441,31 @@ msgstr "Choose the Mico to bring from this space export."
 #: src/pages/shell/agent-import.tsx
 msgid "Some memory notes or skills did not fit in one import and were left out."
 msgstr "Some memory notes or skills did not fit in one import and were left out."
+
+#: src/pages/shell/share-to-mico.tsx
+msgid "Share to…"
+msgstr "Share to…"
+
+#: src/pages/shell/share-to-mico.tsx
+msgid "It opens as a draft. Nothing is sent until you choose Send."
+msgstr "It opens as a draft. Nothing is sent until you choose Send."
+
+#: src/pages/shell/share-to-mico.tsx
+msgid "{fileCount, plural, one {# file} other {# files}}"
+msgstr "{fileCount, plural, one {# file} other {# files}}"
+
+#: src/pages/shell/share-to-mico.tsx
+msgid "Last used"
+msgstr "Last used"
+
+#: src/pages/shell/share-to-mico.tsx
+msgid "Create a Mico in this Space first, then share again."
+msgstr "Create a Mico in this Space first, then share again."
+
+#: src/pages/shell/use-shared-content.ts
+msgid "Could not open what you shared. Try sharing it again."
+msgstr "Could not open what you shared. Try sharing it again."
+
+#: src/pages/shell/use-shared-content.ts
+msgid "Could not read {names}."
+msgstr "Could not read {names}."

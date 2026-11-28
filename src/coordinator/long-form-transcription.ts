@@ -211,13 +211,23 @@ function errorCode(body: unknown): string | null {
 }
 
 /**
- * Refusals that the coordinator issues before any worker receives the piece.
+ * No replica could take the piece: none had capacity, or a busy replica rejected
+ * the lease before running it and no standby remained. Nothing ran or was billed.
+ */
+function isCapacityRefusal(response: PieceResponse): boolean {
+  const code = errorCode(response.body);
+  return (response.status === 503 && code === "no_capacity")
+    || (response.status === 502 && code === "worker_capacity_exhausted");
+}
+
+/**
+ * Refusals that happen before any worker runs the piece.
  * Anything else may have executed (and been billed) and is never replayed.
  */
 export function isPreDispatchRefusal(response: PieceResponse): boolean {
   const code = errorCode(response.body);
   return (response.status === 429 && (code === "concurrency_limit_exceeded" || code === "rate_limit_exceeded"))
-    || (response.status === 503 && code === "no_capacity");
+    || isCapacityRefusal(response);
 }
 
 export interface RunOptions {
@@ -290,7 +300,7 @@ export async function runLongTranscription(options: RunOptions): Promise<PieceTr
       }
       const delay = Math.min(15_000, Math.max((response.retryAfterSeconds ?? 0) * 1000, 1000 * 2 ** Math.min(attempt, 4)))
         + Math.floor(Math.random() * 250);
-      const waitLimit = response.status === 503 ? Math.min(deadline, capacityDeadline) : deadline;
+      const waitLimit = isCapacityRefusal(response) ? Math.min(deadline, capacityDeadline) : deadline;
       if (!isPreDispatchRefusal(response) || now() + delay > waitLimit) {
         const code = errorCode(response.body) ?? "transcription_piece_failed";
         const message = (response.body as { error?: { message?: unknown } } | null)?.error?.message;
