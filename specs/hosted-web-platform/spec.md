@@ -1,13 +1,8 @@
 # Hosted web platform
 
-<<<<<<< HEAD
-Status: phases 1 (Bridge v2), 1b (Mico skill), 2 (private sharing and `user`), 3 (`db`) and 5
-(Desktop apps) implemented; the other phases are a draft plan, open for revision.
-=======
-Status: phases 1 (Bridge v2), 1b (Mico skill), 2 (private sharing and `user`), 5 (Desktop
-apps) and 6 (`connectors` and `model`) implemented; the other phases are a draft plan, open
-for revision.
->>>>>>> 848c4d9 (Document hosted web connectors and model for pages, Micos and operators)
+Status: phases 1 (Bridge v2), 1b (Mico skill), 2 (private sharing and `user`), 3 (`db`),
+5 (Desktop apps) and 6 (`connectors` and `model`) implemented; the other phases are a draft
+plan, open for revision.
 
 ## Goal
 

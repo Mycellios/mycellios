@@ -287,7 +287,7 @@ export function useAppStorageBridge(
     async function callConsent(
       request: CallRequest,
       asked: () => void,
-    ): Promise<"refused" | "not_connected" | null> {
+    ): Promise<"refused" | "not_connected" | "not_allowed" | null> {
       const decide = latestConsent.current;
       if (!asksConsent || !decide) return null;
       if (request.op === "model.ask")
@@ -296,14 +296,20 @@ export function useAppStorageBridge(
       const current = load;
       if (current.refused.has(key)) return "refused";
       if (current.accepted.has(key) || decide.remembered(key)) return null;
-      const described = current.asking.has(key)
-        ? undefined
-        : await latest.current.connectors.describe({
+      let described: HostedWebConnectorDescription | undefined;
+      if (!current.asking.has(key)) {
+        try {
+          described = await latest.current.connectors.describe({
             id: siteId!,
             preview: preview!,
             server: request.server,
           });
-      if (described && !described.connected) return "not_connected";
+        } catch {
+          // A server outside the frozen allowlist (or no longer offered) is never asked about.
+          return "not_allowed";
+        }
+        if (!described.connected) return "not_connected";
+      }
       return (await decideOnce(decide, key, asked, described)) ? null : "refused";
     }
     async function handle(request: Request): Promise<[Record<string, unknown>, Transferable[]]> {
@@ -393,6 +399,8 @@ export function useAppStorageBridge(
         .then(async (refusal) => {
           if (refusal === "refused")
             return reply({ ok: false, error: "Has rechazado este permiso.", code: "refused" });
+          if (refusal === "not_allowed")
+            return reply({ ok: false, error: "Esta app no puede usar ese servicio.", code: "not_allowed" });
           if (refusal === "not_connected")
             return reply({
               ok: false,
