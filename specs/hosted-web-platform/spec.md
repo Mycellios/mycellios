@@ -1,7 +1,7 @@
 # Hosted web platform
 
-Status: phases 1 (Bridge v2), 1b (Mico skill), 2 (private sharing and `user`) and 5 (Desktop
-apps) implemented; the other phases are a draft plan, open for revision.
+Status: phases 1 (Bridge v2), 1b (Mico skill), 2 (private sharing and `user`), 3 (`db`) and 5
+(Desktop apps) implemented; the other phases are a draft plan, open for revision.
 
 ## Goal
 
@@ -86,7 +86,7 @@ every paid capability. Withdrawal and role removal take effect on the next call.
 | `downloads` | Save a generated file | exists |
 | `files` | Large per-user files (deployment opt-in) | exists |
 | `user` | `isOwner()`, `role()`, opaque per-app `id()`, `profiles(ids)` display names of people with access | exists |
-| `db` | Documents and collections, shared and per person, declared rules, live updates | 3 |
+| `db` | Documents and collections, shared and per person, declared rules, live updates | exists |
 | `self` | Save a new version of the page itself (page as the record) | 4 |
 | `desktop` | Install as app (window, icon, OS shortcut) | 5 |
 | `connectors` | Call the viewer's connected MCP/Composio tools server-side | 6 |
@@ -103,7 +103,8 @@ every paid capability. Withdrawal and role removal take effect on the next call.
   `view`, write `interact`.
 - Ops: `get`, `set`, `update`, `delete`, `query` (where/orderBy/limit, bounded),
   `subscribe` (live changes; polling fallback first, push later).
-- Limits (proposal): 1 MiB per document, 10,000 documents and 50 MiB per app.
+- Limits: 1 MiB per document, 10,000 documents and 50 MiB per app; 1,000 documents and 5 MiB
+  per person under `people/{self}`.
 - Mico access: tools `app_db_read` / `app_db_write` acting as the Mico's owner,
   under the same rules, so "add this to my dashboard" changes data, not code.
 
@@ -178,9 +179,46 @@ every paid capability. Withdrawal and role removal take effect on the next call.
    `SCREEN_PROXY_SECRET` rotation, which only ends open view addresses) and
    display names of people who currently have access; public-only visitors get `null`
    and it asks no consent. The share dialog is `HostedWebShareDialog.tsx` (Lingui en/es).
-3. **`db`.** Tables, rules, bridge ops, live updates, Mico tools. Exit: two people
+3. **`db`.** *Implemented.* Tables, rules, bridge ops, live updates, Mico tools. Exit: two people
    with access see each other's writes according to the declared rules; a person
    without access sees nothing; RLS denial verified on PostgreSQL.
+   As built: rules and paths in `packages/contracts/src/hosted-web-db.ts`. The bundle carries
+   `dbRules` (at most 32 `{ path, read, write, self? }`, only with `db` declared, canonical order,
+   omitted when empty so existing digests stay), frozen with the revision; editors cannot change
+   them (like capabilities) and app_write keeps them. The longest declared prefix wins; declared
+   rules deny every path none covers; without rules shared paths are read `view` / write
+   `interact` and `people/{self}` read/write `view`. `{self}` is only valid as `people/{self}`;
+   `people/<anything else>` and the bare `people` collection are refused. `self: true` lets only a
+   document's author change or delete it (anyone with `write` may still create). Documents are
+   JSON objects in `hosted_web_docs` (migration `20261129100000_hosted_web_docs`, a new table
+   only): keyed by (app, preview, person, path), shared rows in the app's Space with
+   `personUserId` null, private rows with the viewer's id; `value` Space-encrypted and bound to the
+   app; author (SET NULL), version, timestamps; deleted with the app, with the Space and, for
+   private rows, with the person's membership. Forced RLS: the person must be in the row's Space,
+   private rows are only theirs, shared rows need access to the app (`hosted_web_docs_reachable`,
+   which reads `hosted_webs`/`hosted_web_members` in system context for the current user only:
+   owner, editors for the preview namespace, Space/public/listed for the live one). The shared
+   service `packages/db/src/hosted-web-docs.ts` checks the rule on every call and serializes writes
+   per app namespace for the quotas (1 MiB per document, 10,000 documents and 50 MiB per app,
+   1,000 documents and 5 MiB per person under `people/{self}`; private rows are counted as
+   system). `set`/`update`/`delete` take `ifVersion` (0 = must not exist) and fail with
+   `conflict`; queries take up to 5 `where` clauses (`== != < <= > >=` on top-level scalar
+   fields, same-type comparisons only), 2 `orderBy` and `limit` ≤ 200, and read at most 2,000
+   documents of a collection when filtered or sorted. Answers carry an etag of the paths and
+   versions, so an unchanged poll answers `unchanged` without decrypting. `webs.db.*`
+   (`apps/api/src/hosted-webs/db.ts`) reads the viewer's role, the exact revision's grant and its
+   rules as system on every call; known viewers run under their own tenant, public-only visitors
+   read `view` shared paths as system after that check and never write; authors are shown as the
+   `user` capability's opaque ids (null for visitors). The bridge forwards `db.*` storage
+   messages from the exact frame with an error `code`; the runtime gives `doc`, `collection`
+   (`add`, `query`, `get`), `query` and `subscribe`, which polls every 4 s while the page is
+   visible (paused when hidden, at most 20 per page) and calls the handler only on a changed
+   etag. `db` asks no consent: the owner's sharing already decides who may open the app. Micos
+   use `app_db_read`/`app_db_write` (`packages/adapters/src/hosted-app-db-tools.ts`): the app comes
+   from the run's conversation binding exactly as for `app_read`/`app_write`, the Mico acts as the
+   owner under the rules of the live revision (or the draft for `preview: true`), and sees authors
+   only as "owner"/"another person". The editor's "Datos" disclosure shows collections and counts
+   (`webs.db.summary`, owner and editors), never values.
 4. **`self`.** A viewer with `interact` or above saves a regenerated page as a new
    revision, with conflict detection; read-only viewers get a read-only page.
 5. **Desktop apps.** One window per (account, Space, site) on the host route,

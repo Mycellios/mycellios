@@ -64,6 +64,14 @@ Mico tool permissions are granted to a published website.
   sign-in and the visibility and role check of `webs.card`. Bridge calls need at least
   `view`; preview namespaces need `edit`. `user` answers who is viewing (never to
   public-only visitors).
+- `db` (specs/hosted-web-platform/spec.md, phase 3) changes no header either. Documents are
+  shared per app and Space, or private per viewer under `people/{self}`, in
+  `hosted_web_docs` (Space-encrypted, forced RLS, deleted with the app), guarded by the
+  author's `dbRules` frozen with the revision (only the owner changes them). Every bridge
+  call rechecks the viewer's role and the rules; public visitors only read `view` paths.
+  Live updates poll while the page is visible. The assigned Mico reaches the same data with
+  `app_db_read`/`app_db_write` as the owner. Limits: 1 MiB per document, 10,000 documents
+  and 50 MiB per app. Verify with `scripts/verify-hosted-webs-db.ts`.
 - Every saved draft version (owner save, Mico `app_write`, restore) is recorded
   in `hosted_web_snapshots`: Space-encrypted, immutable, owner-only (forced
   RLS), skipped when unchanged, pruned to the newest 50 within 64 MiB per app and
