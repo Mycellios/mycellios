@@ -403,6 +403,16 @@ These rules apply to the complete repository.
   PostgreSQL. Export new tables as owner SQL (like `eventDemoSchemaSql` and
   `nodeAutoUpdateSchemaSql`) and keep the feature unavailable, not crashing, until
   the table exists. Check `tests/node-auto-update.test.ts`.
+- Two coordinators may overlap during a start-first release. Only the leader (session
+  `pg_try_advisory_lock` in `coordinator-leadership.ts`; SQLite always leads) runs
+  singleton work: restart recovery, replica placement, activation and request
+  reconciliation, network telemetry and Supabase flushes. Orphan recovery fails only
+  jobs whose owning boot stopped or missed heartbeats (`coordinatorInstancesSchemaSql`);
+  without that owner SQL every job is failed at startup as before and `/ready` reports
+  `overlapSafe: false`. A drain (`SIGUSR2` or the token-protected control listener)
+  turns `/ready` to 503, refuses new requests, finishes in-flight work within the cap
+  and asks workers and browsers to reconnect; `/health` keeps `revision`. Check
+  `tests/coordinator-handoff.test.ts` and `tests/coordinator-overlap.postgres.test.ts`.
 - Use a spec for medium or large cross-area changes; fold durable outcomes into
   canonical docs when complete.
 - Run `npm run verify:structure`, relevant focused tests and `npm run typecheck`.

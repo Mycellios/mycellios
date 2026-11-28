@@ -1,5 +1,5 @@
 import { runtimeChallengeIdentity } from "./worker-runtime-challenge.js";
-import { connectionIsReady, connectedWorkerIdentifiers, authenticatedConnectionAuthority, workerHeartbeatArrival, workerConnectionIsHeartbeatStale, type AuthorizedWorkerSession, type ConnectionState, type WorkerDisconnectDetails } from "./worker-connection-state.js";
+import { connectionIsReady, connectedWorkerIdentifiers, authenticatedConnectionAuthority, workerHeartbeatArrival, workerConnectionIsHeartbeatStale, releaseConnectionsForHandoff, type AuthorizedWorkerSession, type ConnectionState, type WorkerDisconnectDetails } from "./worker-connection-state.js";
 import { WorkerEventDelivery, WorkerInboundQueue, type WorkerEventConsumer, type WorkerDisconnectObserver } from "./worker-event-delivery.js";
 import { AsyncTaskScope } from "../core/async-task-scope.js";
 export type { AuthorizedWorkerSession, WorkerDisconnectDetails } from "./worker-connection-state.js";
@@ -243,6 +243,8 @@ export class WorkerHub extends EventEmitter<HubEvents> {
     PendingActivationCheckpointRestoreCompletion
   >();
   private sessionIsCurrent: ((session: AuthorizedWorkerSession) => boolean | Promise<boolean>) | undefined;
+  private handoff = false; // Release handoff: refuse new worker sockets (coordinator-drain.ts).
+  private readonly handoffReleased = new WeakSet<ConnectionState>();
 
   static async create(store: MeshStore, options: { activationCheckpointTransfers?: ActivationCheckpointTransferAuthority } = {}): Promise<WorkerHub> {
     return new WorkerHub(store, { ...options, runtimeLinkSamples: await store.listRuntimeLinkSamples() });
@@ -273,6 +275,7 @@ export class WorkerHub extends EventEmitter<HubEvents> {
     this.logger = app.log;
     this.sessionIsCurrent = options.sessionIsCurrent;
     app.get("/internal/v1/workers/connect", { websocket: true }, (socket, request) => {
+      if (this.handoff) return socket.close(1012, "coordinator draining");
       if (this.pendingConnections >= 256) {
         socket.close(4429, "too many pending connections");
         return;
@@ -331,6 +334,8 @@ export class WorkerHub extends EventEmitter<HubEvents> {
   beforeDisconnect(observer: WorkerDisconnectObserver): () => void { return this.workerEvents.beforeDisconnect(observer); }
 
   connectedWorkerIds(): ReadonlySet<string> { return connectedWorkerIdentifiers(this.connections); }
+  beginHandoff(): void { this.handoff = true; }
+  releaseForHandoff(busy: ReadonlySet<string>, all = false): number { return releaseConnectionsForHandoff(this.allConnections, this.runtimeStreams.values(), this.handoffReleased, busy, all); }
   workerNetworkAddress(workerId: string): string | null { return this.connections.get(workerId)?.networkAddress ?? null; }
   workerSealingKey(workerId: string): string | null { return this.connections.get(workerId)?.sealingPublicKey ?? null; }
 
@@ -1068,7 +1073,7 @@ export class WorkerHub extends EventEmitter<HubEvents> {
         && (!this.sessionIsCurrent || await this.sessionIsCurrent(session)));
       if (this.connections.get(disconnectedWorkerId) !== state) return;
       this.connections.delete(state.workerId);
-      (await this.store.setWorkerStatus(state.workerId, "offline"));
+      if (!this.handoffReleased.has(state)) (await this.store.setWorkerStatus(state.workerId, "offline"));
       await this.workerEvents.disconnect(state.workerId, { recoverable });
       for (const stream of [...this.runtimeStreams.values()]) {
         if (

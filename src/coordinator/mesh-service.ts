@@ -115,6 +115,12 @@ export interface MeshServiceOptions {
   modelRequestTimeoutsMs?: Readonly<Record<string, number>> | undefined;
   /** Hold workers that reject an anomalous share of offers after reading them. */
   leaseRejectionHold?: boolean | undefined;
+  /**
+   * Single-instance restart recovery: fail every non-terminal job at construction.
+   * Overlapping PostgreSQL coordinators disable it and use fenced recovery instead
+   * (CoordinatorInstanceRegistry), which never touches a live instance's jobs.
+   */
+  recoverOrphanedJobsOnStart?: boolean | undefined;
 }
 
 interface MeshServiceEvents {
@@ -155,10 +161,24 @@ export class MeshService extends EventEmitter<MeshServiceEvents> {
   private readonly dispersion = new DispersionGroups();
   private readonly recentTransportUsage: TransportUsageInterval[] = [];
 
+  private admissionClosed = false;
+
   static async create(store: MeshStore, scheduler: Scheduler, hub: WorkerHub, requestTimeoutMs: number, options: MeshServiceOptions = {}): Promise<MeshService> {
     const service = new MeshService(store, scheduler, hub, requestTimeoutMs, options);
-    await service.recoverOrphanedJobs();
+    if (options.recoverOrphanedJobsOnStart !== false) await service.recoverOrphanedJobs();
     return service;
+  }
+
+  /** Release handoff: refuse new requests; admitted jobs keep running to completion. */
+  closeAdmission(): void { this.admissionClosed = true; }
+
+  /** Jobs still running in this process and the workers they occupy. */
+  activeWork(): { jobs: number; busyWorkerIds: Set<string> } {
+    const busyWorkerIds = new Set<string>();
+    for (const runtime of this.runtimes.values()) {
+      for (const stage of runtime.route.stages) busyWorkerIds.add(stage.workerId);
+    }
+    return { jobs: Math.max(this.runtimes.size, this.activeSessions.size) + this.splitRuns.size, busyWorkerIds };
   }
 
   private constructor(
@@ -198,6 +218,9 @@ export class MeshService extends EventEmitter<MeshServiceEvents> {
     } = {},
   ): Promise<JobHandle> {
     if (operatorReleaseRevision && !/^[a-f0-9]{40}$/.test(operatorReleaseRevision)) throw new Error("Invalid operator release revision");
+    if (this.admissionClosed) {
+      throw new MeshServiceError("coordinator_draining", "This coordinator is handing over to another instance; retry the request.", 503);
+    }
     const sessionId = requestedSessionId ?? request.session_id ?? newId("ses");
     const activeJobId = this.activeSessions.get(sessionId);
     if (activeJobId) {

@@ -25,6 +25,8 @@ import { createNativeGgufModelResolver } from "./native-gguf-model.js";
 import { NativeDraftStrategyCatalog } from "../distribution/draft-strategy-catalog.js";
 import { readMeasuredActivationCatalog, buildMeasuredActivationCatalogEvidence } from "./measured-activation-catalog.js";
 import { loadNativeReplicaPlacementConfig, NativeReplicaPlacementBroker } from "./native-replica-placement.js";
+import { whileLeader } from "./coordinator-leadership.js";
+import { startCoordinatorControlListener } from "./coordinator-control.js";
 
 const runtimeRoot = resolve(import.meta.dirname, "../..");
 const runtimeMetadata = readNativeRuntimeBuildMetadata(runtimeRoot);
@@ -251,11 +253,23 @@ const replicaPlacement = replicaPlacementPath
   : undefined;
 if (replicaPlacement) {
   runtime.service.on("demand", ({ model, served }) => replicaPlacement.demand.record(model, served));
-  replicaPlacement.start();
+  // Only the elected coordinator grants and renews replica reservations.
+  whileLeader(runtime.handoff.leadership, () => replicaPlacement.start(), () => replicaPlacement.stop());
   runtime.app.log.info(`native replica placement enabled with ${replicaPlacementPath}`);
+}
+const control = config.coordinatorControl
+  ? await startCoordinatorControlListener({ ...config.coordinatorControl, drain: runtime.handoff.drain, readiness: runtime.handoff.readiness })
+  : undefined;
+if (control) runtime.app.log.info(`coordinator control listener on ${control.address}`);
+if (process.platform !== "win32") {
+  // Start-first release: stop admitting, finish in-flight work, hand contributors over.
+  process.on("SIGUSR2", () => { void runtime.handoff.drain.start(); });
 }
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => {
-    void (replicaPlacement?.stop() ?? Promise.resolve()).then(() => runtime.close()).finally(() => process.exit(0));
+    void (replicaPlacement?.stop() ?? Promise.resolve())
+      .then(() => control?.close())
+      .then(() => runtime.close())
+      .finally(() => process.exit(0));
   });
 }

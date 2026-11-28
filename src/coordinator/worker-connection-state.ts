@@ -75,3 +75,34 @@ export function workerHeartbeatArrival(
     if (envelope?.type === "worker.heartbeat" && envelope.workerId === state.workerId) return now;
   } catch { /* Invalid frames never extend an authenticated worker's liveness. */ }
 }
+
+/**
+ * Start-first release handoff: asks connected workers outside `busy` (and outside relayed
+ * runtime streams, unless `all`) to reconnect with close code 1012; the ingress routes them
+ * to the new coordinator. `released` marks them so the hub leaves their row online: the
+ * next heartbeat reaches the new instance and a missed one still ages it out.
+ */
+export function releaseConnectionsForHandoff(
+  connections: Iterable<ConnectionState>,
+  streams: Iterable<{ sourceWorkerId: string | null; destinationWorkerId: string }>,
+  released: WeakSet<ConnectionState>,
+  busy: ReadonlySet<string>,
+  all: boolean,
+): number {
+  const relayed = new Set<string>();
+  if (!all) {
+    for (const stream of streams) {
+      if (stream.sourceWorkerId) relayed.add(stream.sourceWorkerId);
+      relayed.add(stream.destinationWorkerId);
+    }
+  }
+  let count = 0;
+  for (const state of [...connections]) {
+    if (released.has(state)) continue;
+    if (!all && state.workerId && (busy.has(state.workerId) || relayed.has(state.workerId))) continue;
+    released.add(state);
+    count += 1;
+    try { state.socket.close(1012, "coordinator draining"); } catch { /* already closing */ }
+  }
+  return count;
+}

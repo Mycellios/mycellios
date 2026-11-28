@@ -121,6 +121,35 @@ offload uses its `-Remote` route; hosted CI jobs run directly on their runner.
 Avoid repeating the same successful check locally and remotely without a source
 change or a platform-specific reason.
 
+## Overlapping coordinators during a release
+
+A start-first release runs the candidate coordinator beside the old one on the same
+PostgreSQL database for a short overlap: candidate `/ready` returns 200, the ingress
+switches, the old instance drains, then it receives SIGTERM.
+
+- **Owner SQL.** The migration owner applies `coordinatorInstancesSchemaSql` and
+  `coordinatorInstancesAccessSql(<runtime role>)` from
+  `src/storage/coordinator-instances.ts` (additive: a heartbeat table and two job
+  owner columns). Without them the coordinator behaves as a single instance and
+  `/ready` reports `overlapSafe: false`; use a stop-first release in that case.
+- **Leadership.** One process per schema holds a session-level advisory lock and runs
+  singleton work. Followers retry every 3 seconds and take over after the leader
+  exits; the takeover performs the restart recovery the old leader no longer can.
+- **Fenced recovery.** Each boot heartbeats every 5 seconds. The leader fails only
+  jobs of boots that stopped or have not heartbeated for
+  `MYCELLIOS_COORDINATOR_INSTANCE_STALE_MS` (30 s), with the same
+  `coordinator_restarted` code and zero-token usage settlement as a restart.
+- **Drain.** Send `SIGUSR2`, or `POST /drain` (optionally `?wait=1`) to the private
+  listener enabled by `MYCELLIOS_COORDINATOR_CONTROL_PORT` (host
+  `MYCELLIOS_COORDINATOR_CONTROL_HOST`, default loopback) with
+  `Authorization: Bearer` and `MYCELLIOS_COORDINATOR_CONTROL_TOKEN(_FILE)`. `/ready`
+  turns 503 at once and its `drain` field reports the remaining work; new requests get
+  503 `coordinator_draining` with `Connection: close`; in-flight jobs finish within
+  `MYCELLIOS_COORDINATOR_DRAIN_TIMEOUT_MS` (120 s); idle workers and browsers are
+  asked to reconnect (close code 1012) and the rest follow when their work ends or the
+  cap is reached. `/health` keeps answering with `revision`.
+- `MYCELLIOS_COORDINATOR_INSTANCE_ID` names the slot (default: the host name).
+
 ## Private local Apps preview
 
 Apps is a Shell overlay, preserving the selected chat and composer. Video Studio

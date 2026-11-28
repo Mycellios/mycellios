@@ -325,6 +325,8 @@ export interface ExpertExecutionResult {
 export class MobileComputeHub {
   private readonly fundedBusy = new Set<string>();
   private readonly workers = new Map<string, MobileWorkerState>();
+  /** Release handoff: no new sockets or tasks; released browsers reconnect and re-register elsewhere. */
+  private handoff = false;
   private readonly workerByClient = new Map<string, string>();
   private readonly taskTimeoutMs: number;
   private readonly disconnectedRetentionMs: number;
@@ -623,6 +625,10 @@ export class MobileComputeHub {
     });
 
     app.get("/mobile/v1/connect", { websocket: true }, (socket, request) => {
+      if (this.handoff) {
+        socket.close(1012, "coordinator draining");
+        return;
+      }
       const parsed = connectionQuerySchema.safeParse(request.query);
       if (!parsed.success) {
         socket.close(4400, "invalid connection parameters");
@@ -781,6 +787,34 @@ export class MobileComputeHub {
     return expired.length;
   }
 
+  /** Stops admitting browser contributor sockets and new tasks for a release handoff. */
+  beginHandoff(): void { this.handoff = true; }
+
+  /** Connected browsers with an issued task or a funded lease. */
+  busyCount(): number {
+    return [...this.workers.values()].filter((worker) => worker.connected && this.isBusy(worker)).length;
+  }
+
+  /**
+   * Asks connected browsers to reconnect (idle ones unless `all`). Their registration is
+   * process-local, so the new coordinator answers 4401 and the page registers again.
+   */
+  releaseForHandoff(all = false): number {
+    let released = 0;
+    for (const worker of this.workers.values()) {
+      if (!worker.socket || (!all && this.isBusy(worker))) continue;
+      const socket = worker.socket;
+      this.disconnect(worker, socket);
+      released += 1;
+      try { socket.close(1012, "coordinator draining"); } catch { /* already closed */ }
+    }
+    return released;
+  }
+
+  private isBusy(worker: MobileWorkerState): boolean {
+    return Boolean(worker.pendingTask || worker.pendingExpertTask || this.fundedBusy.has(worker.id));
+  }
+
   close(): void {
     this.layerHub.close();
     this.textHub.close();
@@ -873,6 +907,7 @@ export class MobileComputeHub {
   }
 
   private offerWork(worker: MobileWorkerState): void {
+    if (this.handoff) return;
     if (!worker.socket || worker.socket.readyState !== worker.socket.OPEN || !worker.visible) return;
     // Matrix work admits a GPU session. Historical task counts cannot admit a
     // re-registered device or a device that has since fallen back to CPU.

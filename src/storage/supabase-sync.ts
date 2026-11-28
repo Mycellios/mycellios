@@ -40,6 +40,8 @@ export interface SupabasePersistenceOptions {
   required?: boolean;
   flushIntervalMs?: number;
   fetchImpl?: typeof fetch;
+  /** False on a follower coordinator; see setFlushEnabled. */
+  flushEnabled?: boolean;
 }
 
 export interface SupabasePersistenceStatus {
@@ -63,6 +65,7 @@ export class SupabasePersistence {
   private lastSuccessfulSyncAt: string | null = null;
   private lastError: string | null = null;
   private closed = false;
+  private flushEnabled = true;
 
   constructor(
     private readonly store: MeshStore,
@@ -75,6 +78,7 @@ export class SupabasePersistence {
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.required = options.required ?? false;
     this.flushIntervalMs = options.flushIntervalMs ?? 1_000;
+    this.flushEnabled = options.flushEnabled ?? true;
   }
 
   async initialize(): Promise<void> {
@@ -110,8 +114,17 @@ export class SupabasePersistence {
     };
   }
 
+  /**
+   * The outbox is shared by every coordinator on one database; only the leader flushes it
+   * (coordinator-leadership.ts). A follower keeps queuing changes and never sends them.
+   */
+  setFlushEnabled(enabled: boolean): void {
+    this.flushEnabled = enabled;
+    if (enabled && !this.closed) void this.flush().catch(() => undefined);
+  }
+
   flush(): Promise<void> {
-    if (this.closed) return Promise.resolve();
+    if (this.closed || !this.flushEnabled) return Promise.resolve();
     if (this.flushPromise) return this.flushPromise;
     this.flushPromise = this.flushPendingChanges()
       .then(() => this.flushPendingArtifacts())
@@ -127,6 +140,7 @@ export class SupabasePersistence {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     await this.flushPromise?.catch(() => undefined);
+    if (!this.flushEnabled) return;
     await this.flushPendingChanges().catch((error) => {
       if (this.required) throw error;
     });

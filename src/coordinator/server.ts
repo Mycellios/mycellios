@@ -1,4 +1,5 @@
 import { Tripwires } from "./tripwires.js";
+import { CoordinatorHandoff } from "./coordinator-handoff.js";
 import { NodeOwnerPolicy } from "./node-owner-policy.js";
 import { SEALED_LEASES_HEADER } from "../contracts/sealed-lease.js";
 import { rateLimitClientKey, rateLimitKeyGenerator } from "./rate-limit-key.js";
@@ -341,6 +342,7 @@ export interface CoordinatorRuntime {
   physicalContributionEvidence: PhysicalContributionEvidenceAuthority;
   persistence: SupabasePersistence | null;
   deploymentController: DeploymentControlPlane;
+  handoff: CoordinatorHandoff; // Overlapping-coordinator leadership, fenced recovery and drain.
   close(): Promise<void>;
 }
 
@@ -662,6 +664,7 @@ export async function createCoordinator(
   const database = config.storageBackend === "postgres"
     ? await MeshDatabase.openPostgres(config.databaseUrl!, config.databaseSchema)
     : await MeshDatabase.open(config.databasePath);
+  const handoff = await CoordinatorHandoff.start(app, database, config, runtimeRevision, runtimeVersion);
   if (
     !isCoordinatorLoopbackHost(config.host)
     && (!config.economicReceiptSigningKeyId || !config.economicReceiptSigningPrivateKey)
@@ -967,16 +970,17 @@ export async function createCoordinator(
     publicOrigin: "https://www.mycellios.com",
     account: request => { const principal = principalFor(request); return principal.kind === "user" ? principal : null; } });
   const store = new MeshStore(database);
+  await handoff.register(store);
   const persistence = config.supabaseUrl && config.supabaseServiceRoleKey
     ? new SupabasePersistence(store, {
         url: config.supabaseUrl,
         serviceRoleKey: config.supabaseServiceRoleKey,
-        required: config.supabasePersistenceRequired ?? false,
+        required: config.supabasePersistenceRequired ?? false, flushEnabled: handoff.leaderAtStartup,
       })
     : null;
   await persistence?.initialize();
   const deploymentController = new DeploymentControlPlane(store);
-  (await deploymentController.initialize());
+  if (handoff.leaderAtStartup) (await deploymentController.initialize());
   await app.register(websocket, { options: { maxPayload: 10 * 1024 * 1024 } });
   const mobileAssetsPath = resolveMobileAssetsPath(
     config.mobileAssetsPath,
@@ -1582,10 +1586,11 @@ export async function createCoordinator(
     (await queueExistingMobileArtifacts(persistence, config.mobileExpertArtifactsPath));
   }
   const service = (await MeshService.create(store, scheduler, hub, config.requestTimeoutMs, { modelRequestTimeoutsMs: config.modelRequestTimeoutsMs,
-    leaseRejectionHold: process.env.MYCELLIOS_LEASE_REJECTION_HOLD === "1" }));
+    leaseRejectionHold: process.env.MYCELLIOS_LEASE_REJECTION_HOLD === "1", recoverOrphanedJobsOnStart: !handoff.fenced }));
+  await handoff.recoverAtStartup();
   service.on("lease_rejection_anomaly", (anomaly) => app.log.warn({ event: "lease_rejection_anomaly", ...anomaly },
     "A worker rejected an anomalous share of offers after receiving their content"));
-  await apiAccess.reconcileRestartedZeroTokenUsage();
+  if (!handoff.fenced || handoff.leaderAtStartup) await apiAccess.reconcileRestartedZeroTokenUsage();
   const attachExecutionReceipt = async (
     event: Extract<JobStreamEvent, { type: "completed" }>,
     modelId: string,
@@ -1703,7 +1708,7 @@ export async function createCoordinator(
     hub,
     deploymentController,
   });
-  await activationManager?.initialize();
+  if (handoff.leaderAtStartup) await activationManager?.initialize();
   const benchmarkWorkspace = runtimeMetadata.root;
   const benchmarkStorageRoot =
     options.benchmarkStorageRoot?.trim()
@@ -2069,7 +2074,7 @@ export async function createCoordinator(
   };
   let claimingRequestedActivation = false;
   const launchRequestedModel = async (model: StoredRequestedModel): Promise<boolean> => {
-    if (!activationManager || claimingRequestedActivation || activationManager.isManaging(model.id) || activationManager.isBusy()) {
+    if (!handoff.singletonActive() || !activationManager || claimingRequestedActivation || activationManager.isManaging(model.id) || activationManager.isBusy()) {
       return false;
     }
     claimingRequestedActivation = true;
@@ -2153,7 +2158,7 @@ export async function createCoordinator(
   const startInferenceRouteRepair = async (modelId: string, reason: string): Promise<void> => {
     const requested = (await store.getRequestedModel(modelId));
     if (
-      !activationManager ||
+      !handoff.singletonActive() || !activationManager ||
       !requested?.autoActivate ||
       automaticRepairInFlight.has(modelId) ||
       !activationManager.isManaging(modelId)
@@ -2194,6 +2199,7 @@ export async function createCoordinator(
   const inferenceRouteRecovery = new InferenceRouteRecovery(hub, activationManager,
     modelsDependingOnExecutor, startInferenceRouteRepair);
   const reconcileRequestedModels = coalesceAsync(async () => {
+    if (!handoff.singletonActive()) return; // Followers' local views would overwrite the leader's model state.
     const workers = (await store.listWorkers());
     const connectedWorkerIds = hub.connectedWorkerIds();
     const now = Date.now();
@@ -2399,7 +2405,7 @@ export async function createCoordinator(
     (await store.markStaleWorkers());
     (await hub.closeStaleConnections());
     mobileHub.expireDisconnectedWorkers();
-    (await activationManager?.refresh());
+    if (handoff.leadership.isLeader) (await activationManager?.refresh());
     if (options.engineRuntimeProfileReconciliation === true) {
       const activePlans = (await activeEngineRuntimeActivationPlans(
         (await store.listEngineRuntimeActivationPlans()),
@@ -2432,12 +2438,16 @@ export async function createCoordinator(
     ));
     return snapshot;
   };
-  (await captureNetworkTelemetry());
+  if (handoff.singletonActive()) (await captureNetworkTelemetry());
   const networkTelemetryTimer = setInterval(
-    () => background.run("server:2396", async () => (await captureNetworkTelemetry()), "setInterval"),
+    () => background.run("server:2396", async () => { if (handoff.singletonActive()) (await captureNetworkTelemetry()); }, "setInterval"),
     NETWORK_TELEMETRY_INTERVAL_MS,
   );
   networkTelemetryTimer.unref();
+  handoff.attach({ background, service, hub, mobileHub, persistence, apiAccess, takeover: async () => {
+    (await deploymentController.initialize()); await activationManager?.initialize();
+    if (handoff.singletonActive()) { (await captureNetworkTelemetry()); (await reconcileRequestedModels()); }
+  } });
 
   app.get("/health", async () => {
     const workers = (await store.listWorkers());
@@ -2463,6 +2473,7 @@ export async function createCoordinator(
         distributedActivation: activationManager !== undefined,
         apiAccess: apiAccessEnabled,
       },
+      coordinator: handoff.summary(),
       persistence: (await persistence?.status()) ?? {
         configured: false,
         connected: false,
@@ -5262,7 +5273,7 @@ export async function createCoordinator(
     executionReceipts,
     physicalContributionEvidence,
     persistence,
-    deploymentController,
+    deploymentController, handoff,
     async close() {
       const failures: unknown[] = [];
       const attempt = async (action: () => unknown | Promise<unknown>) => { try { await action(); } catch (error) { failures.push(error); } };
@@ -5279,6 +5290,7 @@ export async function createCoordinator(
       await attempt(() => background.close());
       await attempt(() => service.drainEvents());
       await attempt(() => persistence?.close());
+      await attempt(() => handoff.close());
       await attempt(() => database.close());
       if (failures.length) throw new AggregateError(failures, "Coordinator shutdown reported failures");
     },
