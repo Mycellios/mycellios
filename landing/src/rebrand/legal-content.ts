@@ -141,7 +141,7 @@ export const PRIVACY: LegalDocument = {
     ] },
     { id: "guest-chat", heading: "Guest chat without an account", paragraphs: [
       "When guest chat is available, you can talk to a Mico in a browser tab without creating an account. Each message, together with the conversation so far, is sent to the free AI model that answers it. That model is served by third-party providers and by computers on the Mycellios network, so do not share sensitive information in guest chat.",
-      "We do not store the content of guest conversations on our servers. The conversation is kept only in that browser tab and is gone when you close it. To prevent abuse, a cookie keeps your guest session, and we keep message counts and a keyed digest of your network address range (never your full IP address). We delete them 7 days after the session ends.",
+      "We do not keep the content of guest conversations. The conversation is kept only in that browser tab and is gone when you close it. Your messages are not stored on our servers, and each answer stays there for at most 15 minutes, only so it can still reach you if the connection drops; then its text is deleted. To prevent abuse, a cookie keeps your guest session, and we keep message counts and a keyed digest of your network address range (never your full IP address). We delete them 7 days after the session ends.",
     ] },
     { id: "sharing", heading: "Who receives data", paragraphs: ["We share data only as needed to provide Mycellios, with:"], list: [
       "AI model providers that run your agents, including the ones you connect;",
