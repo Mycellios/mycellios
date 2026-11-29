@@ -66,7 +66,10 @@ export function mountTurnstile(
   };
 }
 
-export function captchaPayload(siteKey: string | undefined, token: string | undefined) {
+export function captchaPayload(
+  siteKey: string | undefined,
+  token: string | undefined,
+): Record<string, { captcha_token: string }> {
   if (!siteKey) return {};
   if (!token) throw new Error("Human verification is required.");
   return { gotrue_meta_security: { captcha_token: token } };
