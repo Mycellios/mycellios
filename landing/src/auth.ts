@@ -1,3 +1,5 @@
+import { captchaPayload } from "../../src/contracts/browser-turnstile.mjs";
+
 const SESSION_KEY = "mycellios.auth.session";
 const OAUTH_STATE_KEY = "mycellios.auth.oauth-state";
 const OAUTH_STATE_PARAM = "mycellios_oauth_state";
@@ -9,6 +11,7 @@ export interface PublicAuthConfig {
   enabled: boolean;
   url?: string;
   anonKey?: string;
+  turnstileSiteKey?: string;
   providers?: {
     email: boolean;
     google: boolean;
@@ -186,16 +189,18 @@ export function signIn(
   config: PublicAuthConfig,
   email: string,
   password: string,
+  captchaToken?: string,
 ): Promise<AuthSession> {
-  return authRequest(config, "/auth/v1/token?grant_type=password", { email, password });
+  return authRequest(config, "/auth/v1/token?grant_type=password", { email, password, ...captchaPayload(config.turnstileSiteKey, captchaToken) });
 }
 
 export function signUp(
   config: PublicAuthConfig,
   email: string,
   password: string,
+  captchaToken?: string,
 ): Promise<AuthSession> {
-  return authRequest(config, "/auth/v1/signup", { email, password });
+  return authRequest(config, "/auth/v1/signup", { email, password, ...captchaPayload(config.turnstileSiteKey, captchaToken) });
 }
 
 export function signInWithOAuth(config: PublicAuthConfig, provider: OAuthProvider): void {
@@ -246,7 +251,7 @@ export async function linkOAuthIdentity(
   }
 }
 
-export async function signInWithMetaMask(config: PublicAuthConfig): Promise<AuthSession> {
+export async function signInWithMetaMask(config: PublicAuthConfig, captchaToken?: string): Promise<AuthSession> {
   assertAuthConfig(config);
   const ethereum = (window as Window & {
     ethereum?: { request: (request: { method: string; params?: unknown[] }) => Promise<unknown> };
@@ -274,6 +279,7 @@ export async function signInWithMetaMask(config: PublicAuthConfig): Promise<Auth
   });
   if (typeof signature !== "string") throw new Error("MetaMask did not return a valid signature.");
   return authRequest(config, "/auth/v1/token?grant_type=web3", {
+    ...captchaPayload(config.turnstileSiteKey, captchaToken),
     chain: "ethereum",
     message,
     signature,
@@ -459,7 +465,7 @@ async function consumeOAuthRedirect(config: PublicAuthConfig): Promise<AuthSessi
 async function authRequest(
   config: PublicAuthConfig,
   path: string,
-  body: Record<string, string>,
+  body: Record<string, string | Record<string, string>>,
   expectedRefreshToken?: string,
 ): Promise<AuthSession> {
   assertAuthConfig(config);

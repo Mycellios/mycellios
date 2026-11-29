@@ -1,3 +1,4 @@
+import { mountTurnstile } from "../../src/contracts/browser-turnstile.mjs";
 import { ArrowRight, CheckCircle2, CircleAlert, Eye, EyeOff, LoaderCircle, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { SPORE_WELCOME_REWARD } from "../../src/contracts/spore-rewards";
@@ -59,6 +60,31 @@ export function AccountModal({
   const { t } = usePanelI18n();
   const shownError = (message: string) => Object.hasOwn(KNOWN_ACCOUNT_ERRORS, message) ? t(KNOWN_ACCOUNT_ERRORS[message]!) : message;
   const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const captchaSiteKey = config.turnstileSiteKey;
+  const [captchaElement, setCaptchaElement] = useState<HTMLDivElement | null>(null);
+  const [captchaToken, setCaptchaToken] = useState("");
+  const [captchaFailed, setCaptchaFailed] = useState(false);
+  const [captchaAttempt, setCaptchaAttempt] = useState(0);
+  const captchaReady = !captchaSiteKey || Boolean(captchaToken);
+
+  useEffect(() => {
+    setCaptchaToken("");
+    setCaptchaFailed(false);
+    if (!captchaElement || !captchaSiteKey) return;
+    return mountTurnstile(captchaElement, captchaSiteKey, (token) => {
+      setCaptchaToken(token);
+      setCaptchaFailed(false);
+    }, () => {
+      setCaptchaToken("");
+      setCaptchaFailed(true);
+    });
+  }, [captchaElement, captchaSiteKey, captchaAttempt, mode]);
+
+  function resetCaptcha() {
+    setCaptchaToken("");
+    setCaptchaAttempt((attempt) => attempt + 1);
+  }
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [passwordVisible, setPasswordVisible] = useState(false);
@@ -115,8 +141,16 @@ export function AccountModal({
     };
   }, [onClose]);
 
+  const captchaWidget = captchaSiteKey && (
+    <>
+      <div ref={setCaptchaElement} />
+      {captchaFailed && <UiButton type="button" onClick={resetCaptcha}>{t("account.captcha.retry")}</UiButton>}
+    </>
+  );
+
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (busy || providerBusy !== null || !captchaReady) return;
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -127,8 +161,8 @@ export function AccountModal({
         onConfigLoaded(activeConfig);
       }
       const nextSession = mode === "signin"
-        ? await signIn(activeConfig, email.trim(), password)
-        : await signUp(activeConfig, email.trim(), password);
+        ? await signIn(activeConfig, email.trim(), password, captchaToken)
+        : await signUp(activeConfig, email.trim(), password, captchaToken);
       const nextIdentity = await loadNetworkIdentity(nextSession.accessToken).catch(() => null);
       onAuthenticated(nextSession, nextIdentity);
     } catch (caught) {
@@ -140,6 +174,7 @@ export function AccountModal({
         setError(errorText(caught));
       }
     } finally {
+      if (captchaSiteKey) resetCaptcha();
       setBusy(false);
     }
   }
@@ -182,13 +217,14 @@ export function AccountModal({
     setProviderBusy("metamask");
     setError(null);
     try {
-      const nextSession = await signInWithMetaMask(config);
+      const nextSession = await signInWithMetaMask(config, captchaToken);
       const nextIdentity = await loadNetworkIdentity(nextSession.accessToken).catch(() => null);
       onAuthenticated(nextSession, nextIdentity);
     } catch (caught) {
       setError(errorText(caught));
     } finally {
       setProviderBusy(null);
+      if (captchaSiteKey) resetCaptcha();
     }
   }
 
@@ -212,10 +248,12 @@ export function AccountModal({
           <UiFieldLabel>{t("account.password")}<span className="account-password-field"><UiInput type={passwordVisible ? "text" : "password"} autoComplete={mode === "signin" ? "current-password" : "new-password"} minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} required /><UiButton type="button" aria-label={t(passwordVisible ? "account.password.hide" : "account.password.show")} aria-pressed={passwordVisible} title={t(passwordVisible ? "account.password.hide" : "account.password.show")} onClick={() => setPasswordVisible((visible) => !visible)}>{passwordVisible ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}</UiButton></span></UiFieldLabel>
           {notice && <div className="account-auth-success" role="status"><CheckCircle2 size={16} />{shownError(notice)}</div>}
           {error && <div className="account-auth-error" role="alert"><CircleAlert size={16} />{shownError(error)}</div>}
-          <UiButton className="account-submit" disabled={busy}>{busy ? <LoaderCircle className="spin" /> : null}<span>{t(busy ? "account.submit.busy" : mode === "signin" ? "account.submit.signIn" : "account.submit.create")}</span>{!busy && <ArrowRight aria-hidden="true" />}</UiButton>
+          {captchaWidget}
+          <UiButton className="account-submit" disabled={busy || providerBusy !== null || !captchaReady}>{busy ? <LoaderCircle className="spin" /> : null}<span>{t(busy ? "account.submit.busy" : mode === "signin" ? "account.submit.signIn" : "account.submit.create")}</span>{!busy && <ArrowRight aria-hidden="true" />}</UiButton>
         </UiForm>}
+        {!emailAvailable && walletAvailable && captchaWidget}
         {!emailAvailable && error && <div className="account-auth-error" role="alert"><CircleAlert size={16} />{shownError(error)}</div>}
-        {otherSignInAvailable && <><div className="account-provider-divider"><i />{t(emailAvailable ? "account.providers.orContinue" : "account.providers.continue")}<i /></div>
+        {otherSignInAvailable && (!captchaSiteKey || mode === "signin") && <><div className="account-provider-divider"><i />{t(emailAvailable ? "account.providers.orContinue" : "account.providers.continue")}<i /></div>
         <div className="account-provider-orbs" aria-label={t("account.providers.label")}>
           {googleAvailable && <UiButton type="button" className="account-provider-google" aria-label={t("account.providers.google")} title={t("account.providers.google")} disabled={providerBusy !== null || busy} onClick={continueWithGoogle}>
             {providerBusy === "google" ? <LoaderCircle className="spin" /> : <GoogleProviderIcon />}
@@ -223,7 +261,7 @@ export function AccountModal({
           {xAvailable && <UiButton type="button" className="account-provider-x" aria-label={t("account.providers.x")} title={t("account.providers.x")} disabled={providerBusy !== null || busy} onClick={continueWithX}>
             {providerBusy === "x" ? <LoaderCircle className="spin" /> : <XProviderIcon />}
           </UiButton>}
-          {walletAvailable && <UiButton type="button" className="account-provider-wallet" aria-label={t("account.providers.metamask")} title={t("account.providers.metamask")} disabled={providerBusy !== null || busy} onClick={() => void continueWithMetaMask()}>
+          {walletAvailable && <UiButton type="button" className="account-provider-wallet" aria-label={t("account.providers.metamask")} title={t("account.providers.metamask")} disabled={providerBusy !== null || busy || !captchaReady} onClick={() => void continueWithMetaMask()}>
             {providerBusy === "metamask" ? <LoaderCircle className="spin" /> : <MetaMaskProviderIcon />}
           </UiButton>}
         </div></>}
