@@ -1,5 +1,31 @@
 # Status and evidence
 
+## Hosted web platform phases 3 and 6 - implemented, 2026-11-29
+
+Phase 3 adds the `db` capability: documents shared per app and Space, private
+documents under `people/{self}`, owner-frozen rules, forced row-level security
+and the Mico tools `app_db_read` / `app_db_write`. Phase 6 adds `connectors`
+and `model`, both off unless the operator sets
+`MYCELLIOS_HOSTED_WEB_CONNECTORS_ENABLED` or `MYCELLIOS_HOSTED_WEB_MODEL_ENABLED`.
+Connector calls use the viewer's own MCP server or Composio connection and the
+revision's frozen tool allowlist; model asks use only the deployment default,
+without tools, paid from the viewer's Credits with a per-person UTC-day
+allowance. Neither reaches public-only visitors, and an editor's draft preview
+is owner-only. The owner still cannot change the per-app model allowance from
+the UI; the column keeps its 1-Credit default.
+
+Qualified in the repository: the isolated PostgreSQL verifier
+(`scripts/verify-hosted-webs-db.ts`) with the real migrations, including eight
+`db` cases (cross-person writes, undeclared paths, conflicts, `self`, private
+rows, RLS denials, public visitors, frozen rules, deletion); the additive
+migration compatibility check; the focused contracts, db, API, bridge, runtime,
+Mico-tool and i18n suites; `model-credits.postgres.test.ts` (22/22, including the
+daily allowance and concurrency); and `tsc --noEmit` for the touched workspaces.
+
+NOT qualified: a real browser session between two accounts on a published `db`
+app; real MCP, Composio or default-model calls and a real paid run;
+`row-security.postgres.test.ts`; the Desktop typecheck; the full suites.
+
 ## Two physical computers, generic pipeline — measured, unsigned, 2026-11-24
 
 The first run of `docs/TWO_HOST_QUICKSTART.md` on two physical machines, using
