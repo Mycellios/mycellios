@@ -376,6 +376,6 @@ The operator sets `MYCELLIOS_HOSTED_WEB_ASSETS_ENABLED=true` only after the
 object backend and database migration have been qualified. Configure a dedicated
 bucket with HOSTED_WEB_ASSET_OBJECT_STORAGE_BUCKET, endpoint, region, prefix
 and credentials via the operator secret store. The dedicated bucket settings
-apply only to hosted app media. Existing deployments may reuse their configured
+apply only to hosted app media. For a provider that uses RLS with S3 session credentials, set HOSTED_WEB_ASSET_OBJECT_STORAGE_SESSION_TOKEN with a bucket-scoped token and rotate it before expiration. Existing deployments may reuse their configured
 ArtifactStore when no dedicated bucket is set. Preview uploads,
 unauthenticated viewers, audio and video remain outside this pilot.
