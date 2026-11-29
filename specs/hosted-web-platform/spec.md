@@ -377,5 +377,12 @@ object backend and database migration have been qualified. Configure a dedicated
 bucket with HOSTED_WEB_ASSET_OBJECT_STORAGE_BUCKET, endpoint, region, prefix
 and credentials via the operator secret store. The dedicated bucket settings
 apply only to hosted app media. For a provider that uses RLS with S3 session credentials, set HOSTED_WEB_ASSET_OBJECT_STORAGE_SESSION_TOKEN with a bucket-scoped token and rotate it before expiration. Existing deployments may reuse their configured
-ArtifactStore when no dedicated bucket is set. Preview uploads,
+ArtifactStore when no dedicated bucket is set.
+In Mycellios production, use the private Agent-front listener to reach the
+existing Supabase Storage S3 endpoint. Preserve the signed Host and path
+and restrict the listener to the Agent app network. Give the storage role
+access only to the dedicated bucket and its artifacts prefix. The endpoint
+accepts the SDK default region, so omit the redundant region override to fit
+the Nucleus member environment limit. Verify a scoped put, read, delete and
+an out-of-prefix denial from Agent before promoting the runtime setting. Preview uploads,
 unauthenticated viewers, audio and video remain outside this pilot.
