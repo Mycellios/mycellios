@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily renewal for the Mycellios hosted assets S3 session
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=20min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
