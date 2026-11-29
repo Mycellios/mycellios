@@ -2,6 +2,7 @@ import type { AttachmentMimeType, MessageBlock } from "@mycellios/contracts";
 import {
   ATTACHMENT_DOCX_MIME_TYPE,
   ATTACHMENT_MAX_BYTES,
+  ATTACHMENT_XLSX_MIME_TYPE,
   attachmentSizeLabel,
   isAcceptableAttachmentMimeType,
   isAllowedAttachmentMimeType,
@@ -211,6 +212,7 @@ const EXTENSION_MIME_TYPES: Record<string, AttachmentMimeType> = {
   ".json": "application/json",
   ".zip": "application/zip",
   ".docx": ATTACHMENT_DOCX_MIME_TYPE,
+  ".xlsx": ATTACHMENT_XLSX_MIME_TYPE,
 };
 
 const MIME_TYPE_EXTENSIONS: Record<AttachmentMimeType, string> = {
@@ -231,12 +233,13 @@ const MIME_TYPE_EXTENSIONS: Record<AttachmentMimeType, string> = {
   "application/json": ".json",
   "application/zip": ".zip",
   [ATTACHMENT_DOCX_MIME_TYPE]: ".docx",
+  [ATTACHMENT_XLSX_MIME_TYPE]: ".xlsx",
 };
 
 export function inferAttachmentMimeType(
   name: string,
   reportedType?: string,
-): AttachmentMimeType | null {
+): AttachmentMimeType {
   if (
     reportedType === "application/x-zip-compressed" ||
     reportedType === "application/x-zip" ||
@@ -260,7 +263,10 @@ export function inferAttachmentMimeType(
   if (extensionType === "text/markdown" && (!reportedType || reportedType === "text/plain")) {
     return extensionType;
   }
-  if (reportedType && isAcceptableAttachmentMimeType(reportedType)) return reportedType;
+  if (extensionType === "audio/mp4" && reportedType === "audio/aac") return extensionType;
+  // A new file type is uploadable as opaque bytes. It must not opt into serving
+  // content inline merely by reporting a type accepted by another surface.
+  if (reportedType && isAllowedAttachmentMimeType(reportedType)) return reportedType;
   return extensionType ?? "application/octet-stream";
 }
 

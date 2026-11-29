@@ -61,8 +61,11 @@ export type AttachmentMimeType = string;
 const ATTACHMENT_MIME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*$/;
 
 export function isAcceptableAttachmentMimeType(mimeType: string): boolean {
-  const value = mimeType.trim();
-  return value.length > 0 && value.length <= 255 && ATTACHMENT_MIME_PATTERN.test(value);
+  return (
+    mimeType.length <= 255 &&
+    mimeType === mimeType.trim() &&
+    ATTACHMENT_MIME_PATTERN.test(mimeType)
+  );
 }
 
 export function isAttachmentImageMimeType(mimeType: string): boolean {
@@ -73,7 +76,9 @@ export function isAttachmentAudioMimeType(mimeType: string): boolean {
   return (ATTACHMENT_AUDIO_MIME_TYPES as readonly string[]).includes(mimeType);
 }
 
-export function isAllowedAttachmentMimeType(mimeType: string): mimeType is AttachmentMimeType {
+export function isAllowedAttachmentMimeType(
+  mimeType: string,
+): mimeType is (typeof ATTACHMENT_ALLOWED_MIME_TYPES)[number] {
   return (ATTACHMENT_ALLOWED_MIME_TYPES as readonly string[]).includes(mimeType);
 }
 
