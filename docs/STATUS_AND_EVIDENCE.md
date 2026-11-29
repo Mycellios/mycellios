@@ -1,10 +1,13 @@
 # Status and evidence
 
-## Hosted web platform phases 3 and 6 - implemented, 2026-11-29
+## Hosted web platform phases 3, 4 and 6 - implemented, 2026-11-29
 
 Phase 3 adds the `db` capability: documents shared per app and Space, private
 documents under `people/{self}`, owner-frozen rules, forced row-level security
-and the Mico tools `app_db_read` / `app_db_write`. Phase 6 adds `connectors`
+and the Mico tools `app_db_read` / `app_db_write`. Phase 4 adds `self`: a viewer
+with `interact` or more saves a regenerated page as a new live revision, the
+bridge supplies the revision it rendered (a newer one is a `conflict`), the live
+revision's grants are kept, and read-only viewers get `null`. Phase 6 adds `connectors`
 and `model`, both off unless the operator sets
 `MYCELLIOS_HOSTED_WEB_CONNECTORS_ENABLED` or `MYCELLIOS_HOSTED_WEB_MODEL_ENABLED`.
 Connector calls use the viewer's own MCP server or Composio connection and the
@@ -19,12 +22,16 @@ Qualified in the repository: the isolated PostgreSQL verifier
 `db` cases (cross-person writes, undeclared paths, conflicts, `self`, private
 rows, RLS denials, public visitors, frozen rules, deletion); the additive
 migration compatibility check; the focused contracts, db, API, bridge, runtime,
-Mico-tool and i18n suites; `model-credits.postgres.test.ts` (22/22, including the
+Mico-tool and i18n suites; the `self` service unit tests (interactor save with
+preserved grants, view-only and public refusal, stale-revision conflict, missing
+capability) plus its contracts, bridge and runtime tests;
+`model-credits.postgres.test.ts` (22/22, including the
 daily allowance and concurrency); and `tsc --noEmit` for the touched workspaces.
 
 NOT qualified: a real browser session between two accounts on a published `db`
-app; real MCP, Composio or default-model calls and a real paid run;
-`row-security.postgres.test.ts`; the Desktop typecheck; the full suites.
+app; a real page that regenerates and saves itself; real MCP, Composio or
+default-model calls and a real paid run; `row-security.postgres.test.ts`; the
+Desktop typecheck; the full suites.
 
 ## Two physical computers, generic pipeline — measured, unsigned, 2026-11-24
 
