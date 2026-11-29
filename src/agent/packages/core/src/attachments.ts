@@ -265,7 +265,7 @@ export function inferAttachmentMimeType(
 }
 
 export function attachmentExtensionForMimeType(mimeType: string): string {
-  return isAllowedAttachmentMimeType(mimeType) ? MIME_TYPE_EXTENSIONS[mimeType] : "";
+  return (isAllowedAttachmentMimeType(mimeType) && MIME_TYPE_EXTENSIONS[mimeType]) || "";
 }
 
 export function attachmentsForThread<T extends { threadKey: string }>(
