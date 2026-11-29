@@ -1,7 +1,8 @@
 # Hosted web platform
 
-Status: phases 1 (Bridge v2), 1b (Mico skill), 2 (private sharing and `user`), 3 (`db`) and 5
-(Desktop apps) implemented; the other phases are a draft plan, open for revision.
+Status: phases 1 (Bridge v2), 1b (Mico skill), 2 (private sharing and `user`), 3 (`db`),
+5 (Desktop apps) and 6 (`connectors` and `model`) implemented; the other phases are a draft
+plan, open for revision.
 
 ## Goal
 
@@ -89,8 +90,8 @@ every paid capability. Withdrawal and role removal take effect on the next call.
 | `db` | Documents and collections, shared and per person, declared rules, live updates | exists |
 | `self` | Save a new version of the page itself (page as the record) | 4 |
 | `desktop` | Install as app (window, icon, OS shortcut) | 5 |
-| `connectors` | Call the viewer's connected MCP/Composio tools server-side | 6 |
-| `model` | Ask a Mycellios model; billed in Credits to the viewer, daily allowance | 6 |
+| `connectors` | Call the viewer's connected MCP/Composio tools server-side (deployment opt-in) | exists |
+| `model` | Ask the default Mycellios model; billed in Credits to the viewer, daily allowance (deployment opt-in) | exists |
 | `room` | Presence and live messages among current viewers | 7 |
 | `assets` | Upload images/media to the app | 7 |
 
@@ -249,6 +250,38 @@ every paid capability. Withdrawal and role removal take effect on the next call.
    and consent, a declared tool allowlist per revision, rate limits; model calls
    billed in Credits with a per-person daily allowance like `MicoShare`, never on
    load without a viewer action, never for public visitors.
+   *Implemented.* As built: both names follow `user` in `HOSTED_WEB_CAPABILITIES` (existing
+   digests unchanged). A bundle with `connectors` must carry `connectors: [{ server, tools }]`
+   (`mcp:<slug>` or `composio:<toolkit>`, 1-8 servers, 1-32 tools each); admission
+   (`hosted-web-bundle.ts`) sorts it into the digest after `capabilities`, refuses duplicates,
+   an allowlist without the capability and Composio meta tools (`COMPOSIO_*`, which run other
+   tools). Editors keep it like the capabilities; Micos' `app_write` keeps it; clones drop it.
+   The owner writes it in the editor, one line per server. Server side
+   (`apps/api/src/hosted-webs/connectors.ts`, `model.ts`; `webs.connectors.status/describe/
+   call`, `webs.model.status/ask`): unavailable unless the flag is `true`; the revision must
+   declare it; the viewer must be identified (never public-only visitors) and, in a draft
+   preview, the owner. `connectors` also needs `interact`. The viewer's own connections and
+   wallet live in their "home" Space (`viewer-home.ts`): the current Space when they own it,
+   else their Personal Space, never the app owner's. A connector call checks the frozen
+   allowlist, finds the viewer's enabled `McpServer` with that slug
+   (`McpConnector.callServerTool`/`listServerTools`) or their connected Composio `Connection`
+   (`not_connected` otherwise), allows 64 KiB of input, 256 KiB of output, 30 s, 30 calls a
+   minute and 4 at once per viewer and app, and returns plain JSON or a code
+   (`HOSTED_WEB_CALL_ERRORS`), never upstream errors or tokens. `model` takes text or up to 40
+   messages ending with the user (32,000 characters), answers with up to 2,048 tokens of the
+   deployment's default model (no tools, no fallbacks, one question at a time, 10 a minute)
+   and needs `modelCreditsEnabled` and a Credits wallet. Each hold is `reserveModelCredits` on
+   the viewer's organization with a call id `hweb:<site>:<viewer>:…`, checked under the wallet
+   lock against `hosted_webs.modelDailyAllowanceMicros` (default 1,000,000, additive migration
+   `20261129100000_hosted_web_model_allowance`) for the UTC day; receipts and usage follow the
+   ordinary path. Refusals are `allowance_exhausted` and `insufficient_credits`; Pi makes no
+   hidden retries for metered calls and nothing is replayed. The bridge asks before the first
+   model question (it spends the viewer's Credits) and before the first call to each server
+   (listing its tools and marking those not declared read-only as "May change your data");
+   an unconnected server answers `not_connected` without asking. Owner previews ask nothing.
+   The runtime exposes `connectors.call(server, tool, input)` and `model.ask(input, { onText })`
+   (whole answer, no streaming yet); errors carry `error.code`. The owner cannot change the
+   allowance from the UI yet (the column keeps its default).
 7. **`room`, `assets`** and other additions after usage shows the need.
 
 Each phase ships on its own and keeps existing apps working.
