@@ -483,7 +483,7 @@ export async function createCoordinator(
     path === "/v1/nodes"
     || path.startsWith("/v1/nodes/")
     || path.startsWith("/v1/node-ownership-transfers/");
-  const contentSecurityPolicy = new ContentSecurityPolicyHeader();
+  const contentSecurityPolicy = new ContentSecurityPolicyHeader(Date.now, Boolean(config.turnstileSiteKey));
   app.addHook("onRequest", async (request, reply) => {
     // The public UI and mobile worker must never be embeddable as drive-by
     // compute or run injected scripts. Apply the policy to every response so it
@@ -2497,7 +2497,7 @@ export async function createCoordinator(
       maxActiveKeys: apiAccess.limits.maxActiveKeys,
     },
     ...(config.supabaseUrl && config.supabaseAnonKey
-      ? { url: config.publicSupabaseUrl ?? config.supabaseUrl, anonKey: config.supabaseAnonKey }
+      ? { url: config.publicSupabaseUrl ?? config.supabaseUrl, anonKey: config.supabaseAnonKey, turnstileSiteKey: config.turnstileSiteKey }
       : {}),
   }));
 

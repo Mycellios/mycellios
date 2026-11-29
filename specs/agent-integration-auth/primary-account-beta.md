@@ -1,4 +1,11 @@
-# Invite-only primary account registration
+# Invite-only primary account registration (historical)
+
+## Opening registration with Turnstile
+
+1. Create a managed Turnstile widget for the actual sign-in hostnames. Set the public site key as `MYCELLIOS_TURNSTILE_SITE_KEY` in the coordinator. Keep the secret in the primary identity service's secret store. For self-hosted Supabase Auth, use `GOTRUE_SECURITY_CAPTCHA_ENABLED=true`, `GOTRUE_SECURITY_CAPTCHA_PROVIDER=turnstile` and `GOTRUE_SECURITY_CAPTCHA_SECRET` from the secret store. Add https://challenges.cloudflare.com to the hosted /oauth/consent ingress policy's script-src and frame-src. That policy is separate from the coordinator's configured landing policy.
+2. On an isolated identity environment with the same service version and settings, verify valid, missing, invalid and reused tokens at `/auth/v1/signup`. Verify email confirmation, password sign-in and password recovery with their own fresh tokens. Verify existing social sign-in and that new social OAuth identities cannot bypass the email route. Test both registration entry points in a browser on the configured hostname.
+3. Verify the live identity service rejects missing and invalid tokens before applying `deploy/primary-account-public-signup.sql` as the primary identity database owner. Keep email confirmation enabled, enable registrations and clear any signup allowlist for public Agent. The migration preserves the invitation history and requires email for new identities. Existing social accounts can sign in.
+4. To close the public path again, disable new registrations at the identity service, drop `mycellios_public_admit_signup`, and restore the original invitation trigger and matching application configuration.
 
 Hosted Agent uses the primary Mycellios account before it creates a local workspace. A closed beta therefore needs two admission checks. The primary identity database refuses new accounts without the invitation. Agent still checks the invitation and admits at most its configured number of new workspaces. An existing primary account can sign in as before. Anyone who has never used Agent still needs its invite and a free place.
 
