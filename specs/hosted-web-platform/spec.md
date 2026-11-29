@@ -355,3 +355,27 @@ Each phase ships on its own and keeps existing apps working.
   checked there.
 - Every PR that changes `src/agent` adds `src/agent/changelog.d/<branch>.md`.
   Run `npm run verify:structure`, focused tests and `npm run typecheck`.
+
+### Assets pilot (phase 7)
+
+Declare `assets` in the app bundle. On a published revision,
+`await mycellios.use("assets")` returns the media API when the deployment
+has enabled it and configured object storage. `put(file)` accepts a Blob or
+ArrayBuffer from an editor and returns `{ id, url, expiresAt }`.
+`open(id)` returns a fresh URL for an authorized viewer. Use the URL as an
+image source. The host supplies the app and the revision on upload.
+
+The pilot accepts still JPEG, PNG and WebP, strips metadata by re-encoding to
+WebP and stores sealed bytes in ArtifactStore. PostgreSQL binds metadata to
+the app and the exact revision, with forced RLS. Uploads use the existing file
+size, count and byte quotas. A signed viewer address is checked on every read.
+Publishing a different revision or withdrawing access ends reads. Removing
+a revision or app queues the underlying object for cleanup.
+
+The operator sets `MYCELLIOS_HOSTED_WEB_ASSETS_ENABLED=true` only after the
+object backend and database migration have been qualified. Configure a dedicated
+bucket with HOSTED_WEB_ASSET_OBJECT_STORAGE_BUCKET, endpoint, region, prefix
+and credentials via the operator secret store. The dedicated bucket settings
+apply only to hosted app media. Existing deployments may reuse their configured
+ArtifactStore when no dedicated bucket is set. Preview uploads,
+unauthenticated viewers, audio and video remain outside this pilot.
