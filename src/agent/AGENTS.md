@@ -133,6 +133,9 @@
   `interact` posts, public visitors read without posting, presence expires after 15 s
   and messages after an hour. Verify hosted-web-self, hosted-web-room, bridge,
   runtime and contracts tests.
+  Hosted web media uses the gated assets RPC and signed viewer route. Keep
+  uploads editor-only, reads bound to the current revision, existing object
+  storage quotas and deletion tombstones. Qualify via verify-hosted-webs-db.ts.
 
 - Team app builds follow the reference app's bot-crew preview (behavior reference only, no
   copied code) through specs/mico-team-build/spec.md. Presence is transient: the
@@ -2405,6 +2408,19 @@
   Use the current attempt's output ceiling for local admission. Context rejection
   logs distinguish local admission from provider overflow and contain only model,
   run and sizing metadata.
+- Show URL and key before model selection in compatible provider setup. Keep
+  AntSeed tuning under an optional disclosure. Its settings must reject the
+  first-party gateway before probing or saving a user connection.
+  A new AntSeed connection in the local app may start with the editable
+  local gateway address on port 8379. Set `MYCELLIOS_ANTSEED_GATEWAY_URL` in
+  the Agent API's Nucleus member environment only for an approved HTTPS
+  gateway reachable from Agent and issuing the intended users' AntSeed keys.
+  An unset or rejected value leaves new hosted connections unconfigured.
+  AntSeed discovery uses the authenticated catalog's advertised text-model
+  capabilities for new selections. Keep saved model settings, default missing
+  metadata conservatively, and do not apply image-generation entries as chat.
+  Gateway headers remain optional overrides, with Bearer authentication supplied
+  by the connection. Verify the gateway RPC and ModelSettingsOverlay tests.
 - AntSeed uses provider ID `antseed` with the shared configurable compatible
   transport. Keep its gateway key, enabled models and billing independent from
   Mycellios. Use `isOpenAiCompatibleProvider` for text connection/runtime checks;
@@ -2486,7 +2502,8 @@
   Keep calls and note recording on their configured transcription paths and
   fence capture by composer scope. Inline dictation appends to the editable
   draft. A voice note attaches playable audio through the existing upload
-  path. Both require Send.
+  path. Both require Send. Inline composer capture continues when the window is
+  hidden, subject to the recorder's existing duration and device limits.
   Verify dictation, composer, voice.spec.ts and call-session tests as applicable.
   Composer dictation is independent of the deployment's phone-call capability;
   disabling calls must not hide or disable the microphone in text chats.

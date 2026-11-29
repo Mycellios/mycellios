@@ -44,11 +44,14 @@ const speechServicePython = new Set(['python/distributed_runtime/speech_service.
 const stageSeedPython = new Set(['python/distributed_runtime/stage_artifact_cache.py', 'python/distributed_runtime/stage_seed_source.py',
   'python/tests/test_stage_artifact_cache.py', 'python/tests/test_stage_seed_source.py']);
 const stageSeedTests = ['test_stage_seed_source.py', 'test_stage_artifact_cache.py'];
+const hostedAssetRotationPython = new Set(['deploy/linux/renew-hosted-assets-session.py',
+  'deploy/linux/test_renew_hosted_assets_session.py']);
+const hostedAssetRotationUnit = /^deploy\/systemd\/mycellios-hosted-assets-session\.(?:service|timer)$/;
 const pageBrowserFile = file => /^src\/agent\/infra\/sandboxes\/computer\/(?:[^/]+-page-browser|test_page_browser\.py)$/.test(file);
 // The Agent production image's inputs: its Dockerfile and helpers, contexts' ignore files, lockfiles
 // and the server bundler. Changing one builds the image (never pushed) and boots it.
 export const agentImageInputs = files => files.some(f => /^(?:\.dockerignore|package-lock\.json|src\/agent\/(?:\.dockerignore|package-lock\.json|scripts\/build-server\.mjs|infra\/compose\/(?:Dockerfile|image-manifests\.mjs|check-runtime-externals\.mjs|check-image-boot\.sh|check-image\.sh|check-image-archive\.py)))$/.test(f));
-export const uncoveredNativeFiles = files => files.filter(f => /\.(py|cpp|cc|c|h|hpp|rs)$/.test(f) && !transcriptionPython.has(f) && !installerPython.has(f) && !memoryEmbeddingPython.has(f) && !speculationPython.has(f) && !llamaCppPython.has(f) && !kokoroPython.has(f) && !linkProbePython.has(f) && !speechServicePython.has(f) && !stageSeedPython.has(f) && !pageBrowserFile(f));
+export const uncoveredNativeFiles = files => files.filter(f => /\.(py|cpp|cc|c|h|hpp|rs)$/.test(f) && !transcriptionPython.has(f) && !installerPython.has(f) && !memoryEmbeddingPython.has(f) && !speculationPython.has(f) && !llamaCppPython.has(f) && !kokoroPython.has(f) && !linkProbePython.has(f) && !speechServicePython.has(f) && !stageSeedPython.has(f) && !hostedAssetRotationPython.has(f) && !pageBrowserFile(f));
 
 // Shared barrels must not expand a focused change into the complete Agent suite.
 // Keep executable tests in the source directory, including named regression siblings.
@@ -82,6 +85,10 @@ export function planChecks(files, availableAgentTests) {
   const agentScriptTests = [];
   const add = (cwd, bin, args, label) => commands.push({ cwd, bin, args, label });
   add('.', 'node', ['--test', 'scripts/ci-fast-delivery.test.mjs'], 'CI policy tests');
+  if (files.some(file => hostedAssetRotationPython.has(file) || hostedAssetRotationUnit.test(file))) {
+    add('.', 'python3', ['-I', '-B', 'deploy/linux/test_renew_hosted_assets_session.py'],
+      'hosted assets credential replacement and failed-probe rollback (simulated storage)');
+  }
   // Private names (people, companies, retired products) never return; see the script.
   add('.', 'node', ['scripts/verify-private-terms.mjs'], 'private terms');
   // Nucleus skips the pre-deploy database copy unless these paths change; DDL elsewhere would bypass it.

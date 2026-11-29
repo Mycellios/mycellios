@@ -490,6 +490,22 @@ export const appContract = {
       save: oc.input(HostedWebSelfSave).output(HostedWebSelfSaved),
     },
     /** Phase 7 `room`: presence and short-lived text among the people viewing one app. */
+    assets: {
+      status: oc.output(z.object({ available: z.boolean() })),
+      open: oc.input(z.object({
+        id: z.string().uuid(), assetId: z.string().uuid(),
+      }).strict()).output(z.object({
+        id: z.string().uuid(), path: z.string(), expiresAt: z.string(),
+      })),
+      put: oc.input(z.object({
+        id: z.string().uuid(),
+        revision: z.number().int().positive(),
+        contentBase64: HostedWebFilePut.shape.contentBase64,
+      }).strict()).output(z.object({
+        id: z.string().uuid(), path: z.string(), expiresAt: z.string(),
+      })),
+    },
+    /** Phase 7 `room`: presence and short-lived text among the people viewing one app. */
     room: {
       poll: oc.input(HostedWebRoomPoll).output(HostedWebRoomState),
       post: oc.input(HostedWebRoomPost).output(HostedWebRoomMessage),
@@ -833,7 +849,16 @@ export const appContract = {
           apiKey: z.string().optional(),
         }),
       )
-      .output(z.object({ models: z.array(z.string()) })),
+      .output(z.object({
+        models: z.array(z.string()),
+        capabilities: z.array(z.object({
+          id: z.string(),
+          reasoning: z.boolean().optional(),
+          supportsImages: z.boolean().optional(),
+          contextWindow: z.number().int().positive().optional(),
+          maxTokens: z.number().int().positive().optional(),
+        })).optional(),
+      })),
     probeCatalog: oc
       .input(
         z.object({

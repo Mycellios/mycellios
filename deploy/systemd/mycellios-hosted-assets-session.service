@@ -1,0 +1,16 @@
+[Unit]
+Description=Renew the private Mycellios hosted assets S3 session
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -B /opt/mycellios/renew-hosted-assets-session.py
+User=root
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/srv/data/mycellios/root/srv/nc-prod-data/docker/volumes/mycellios-agent-data-20261024/_data
+TimeoutStartSec=90
