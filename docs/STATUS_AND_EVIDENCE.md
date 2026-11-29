@@ -11,7 +11,7 @@ revision's grants are kept, and read-only viewers get `null`. Phase 7 `room` add
 ephemeral presence and short text among the people viewing one app, off unless
 `MYCELLIOS_HOSTED_WEB_ROOM_ENABLED` is `true`: an opaque host-chosen session, only
 `interact` posts, public visitors read without posting, presence expires after 15 s
-and messages after an hour. `assets` remains a planned capability. Phase 6 adds `connectors`
+and messages after an hour. For hosted production, set the flag on the Agent API member through Nucleus and promote a qualified release. Verify the running API receives the setting, then check presence and messaging with two accounts, including a read-only viewer. `assets` remains a planned capability. Phase 6 adds `connectors`
 and `model`, both off unless the operator sets
 `MYCELLIOS_HOSTED_WEB_CONNECTORS_ENABLED` or `MYCELLIOS_HOSTED_WEB_MODEL_ENABLED`.
 Connector calls use the viewer's own MCP server or Composio connection and the
