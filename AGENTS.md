@@ -739,6 +739,8 @@ These rules apply to the complete repository.
   snapshot reconciliation ordering intact.
 - Pace native GGUF package hashing on Windows without skipping any digest checks.
   Cancellation must interrupt both streaming and pacing waits.
+- Automatic llama.cpp routes reserve active sequence slots before allocating
+  retained sessions. Keep their sum within the four native executor slots.
 - Contribution reconciliation may pause a node but must not resume a persisted
   owner pause. Resume requires a fresh explicit control command; component activation
   must also read the current persisted state. Verify node-command-applicator and

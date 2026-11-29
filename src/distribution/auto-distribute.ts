@@ -479,6 +479,13 @@ export function compileAutoDistribution(
     manifest = buildRuntimePipelineManifest(request);
   }
   assertRootOwnsReturnEndpoint(config, manifest);
+  // Each llama.cpp stage has four sequence slots in the native executor.
+  // Retained KV occupies those same slots, so reserve room for active requests.
+  const activeSequences = Math.max(manifest.plans.prefill.microBatchSize, manifest.plans.decode.microBatchSize);
+  const llamaCppSequenceSlots = 4;
+  if (gguf?.executor === "llama-cpp" && activeSequences > llamaCppSequenceSlots) {
+    throw new Error("automatic_llama_cpp_active_sequences_exceed_capacity");
+  }
   const cwd = process.cwd();
   const snapshotIdentity = BigInt(`0x${profile.source.snapshotIdentityUint64Hex}`).toString(10);
   const launch = compilePythonLaunchDescription(manifest, {
@@ -498,6 +505,7 @@ export function compileAutoDistribution(
     publicModelName: config.model.publicName,
     ...(config.runtime.stagePackageIdentities === undefined ? {} : {stagePackageIdentities: config.runtime.stagePackageIdentities}),
     ...(gguf === undefined ? {} : { nativeGgufSource: structuredClone(gguf) }),
+    ...(gguf?.executor === "llama-cpp" ? { maxRetainedSessions: llamaCppSequenceSlots - activeSequences } : {}),
       pythonExecutable: config.runtime.stagePythonExecutable ?? absoluteFrom(cwd, config.runtime.pythonExecutable),
     threadsPerStage: config.runtime.threadsPerStage,
     ...normalizeTcpWritePolicy(config.runtime),
