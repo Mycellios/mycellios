@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { createReadStream, type Dirent, type Stats } from "node:fs";
 import { lstat, mkdir, readFile, readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { canonicalEvidenceJson } from "../core/json.js";
 import { MODEL_ADAPTER_REGISTRY_ID } from "../contracts/model-adapter-registry.js";
 import {
@@ -26,6 +27,8 @@ const MAX_NATIVE_MANIFEST_BYTES = 16 * 1024 * 1024;
 const NATIVE_STAGE_MANIFEST = "native-stage.json";
 const NATIVE_STAGE_WEIGHTS = "native-stage.gguf";
 const NATIVE_STAGE_CONFIG = "config.json";
+const WINDOWS_VERIFICATION_BATCH_BYTES = 8 * 1024 * 1024;
+const WINDOWS_VERIFICATION_BYTES_PER_MS = (64 * 1024 * 1024) / 1_000;
 const NATIVE_STAGE_ENTRIES = [
   NATIVE_STAGE_MANIFEST,
   NATIVE_STAGE_WEIGHTS,
@@ -537,12 +540,27 @@ async function checkedRegularFile(path: string, name: string): Promise<Stats> {
 async function sha256File(path: string, signal?: AbortSignal): Promise<string> {
   if (signal?.aborted) throw abortError(signal);
   const digest = createHash("sha256");
-  const stream = createReadStream(path);
+  const paceVerification = process.platform === "win32";
+  const stream = createReadStream(path, paceVerification ? { highWaterMark: 1024 * 1024 } : undefined);
+  let batchBytes = 0;
+  let batchStarted = performance.now();
   try {
     for await (const chunk of stream) {
       if (signal?.aborted) throw abortError(signal);
       digest.update(chunk);
+      if (!paceVerification) continue;
+      batchBytes += chunk.length;
+      if (batchBytes < WINDOWS_VERIFICATION_BATCH_BYTES) continue;
+      // Keep a cached GB-scale package from monopolizing the node's CPU
+      // during verification. Every byte still contributes to the digest.
+      const remaining = batchBytes / WINDOWS_VERIFICATION_BYTES_PER_MS - (performance.now() - batchStarted);
+      if (remaining > 0) await delay(Math.ceil(remaining), undefined, { signal });
+      batchBytes = 0;
+      batchStarted = performance.now();
     }
+  } catch (error) {
+    if (signal?.aborted) throw abortError(signal);
+    throw error;
   } finally {
     stream.destroy();
   }
