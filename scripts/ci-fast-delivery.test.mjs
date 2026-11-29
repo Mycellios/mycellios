@@ -362,3 +362,13 @@ test('self-host images come only from main on GitHub-hosted runners and never re
   assert.ok(tagging.includes("needs.publish.result == 'success'") && tagging.includes("needs.self-host-images.result == 'success'"));
   assert.ok(tagging.includes('node scripts/self-host-images.mjs release') && !tagging.includes('secrets.'));
 });
+
+test('hosted asset session changes run focused host credential tests', () => {
+  const source = 'deploy/linux/renew-hosted-assets-session.py';
+  const testFile = 'deploy/linux/test_renew_hosted_assets_session.py';
+  const timer = 'deploy/systemd/mycellios-hosted-assets-session.timer';
+  for (const file of [source, testFile, timer])
+    assert.ok(planChecks([file]).some(c => c.bin === 'python3' && c.args.includes(testFile)));
+  assert.deepEqual(uncoveredNativeFiles([source, testFile, 'deploy/linux/unrelated.py']),
+    ['deploy/linux/unrelated.py']);
+});
