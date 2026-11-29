@@ -1,13 +1,17 @@
 # Status and evidence
 
-## Hosted web platform phases 3, 4 and 6 - implemented, 2026-11-29
+## Hosted web platform phases 3, 4, 6 and 7 (room) - implemented, 2026-11-29
 
 Phase 3 adds the `db` capability: documents shared per app and Space, private
 documents under `people/{self}`, owner-frozen rules, forced row-level security
 and the Mico tools `app_db_read` / `app_db_write`. Phase 4 adds `self`: a viewer
 with `interact` or more saves a regenerated page as a new live revision, the
 bridge supplies the revision it rendered (a newer one is a `conflict`), the live
-revision's grants are kept, and read-only viewers get `null`. Phase 6 adds `connectors`
+revision's grants are kept, and read-only viewers get `null`. Phase 7 `room` adds
+ephemeral presence and short text among the people viewing one app, off unless
+`MYCELLIOS_HOSTED_WEB_ROOM_ENABLED` is `true`: an opaque host-chosen session, only
+`interact` posts, public visitors read without posting, presence expires after 15 s
+and messages after an hour. `assets` remains a planned capability. Phase 6 adds `connectors`
 and `model`, both off unless the operator sets
 `MYCELLIOS_HOSTED_WEB_CONNECTORS_ENABLED` or `MYCELLIOS_HOSTED_WEB_MODEL_ENABLED`.
 Connector calls use the viewer's own MCP server or Composio connection and the
@@ -24,7 +28,9 @@ rows, RLS denials, public visitors, frozen rules, deletion); the additive
 migration compatibility check; the focused contracts, db, API, bridge, runtime,
 Mico-tool and i18n suites; the `self` service unit tests (interactor save with
 preserved grants, view-only and public refusal, stale-revision conflict, missing
-capability) plus its contracts, bridge and runtime tests;
+capability) plus its contracts, bridge and runtime tests; the `room` service tests
+(presence heartbeat, an interactor's post read by another viewer, view-only and
+public refusal, the operator switch) and its contracts, bridge and runtime tests;
 `model-credits.postgres.test.ts` (22/22, including the
 daily allowance and concurrency); and `tsc --noEmit` for the touched workspaces.
 
