@@ -166,6 +166,14 @@ Desktop devices → "Runtime updates" in `landing/src/Contribute.tsx` (shared UI
 kit). Each paired device shows whether it still needs one manual runtime
 update, or which verified runtime it runs.
 
+The Agent sidebar card offers the same owner consent as an "Automatic updates"
+switch, only for a node whose snapshot reports `updates.capable`. The Agent API
+(`contributionAutoUpdate`, `src/agent/apps/api/src/contribution-account.ts`)
+confirms the node is the caller's own and sends `PUT /v1/nodes/auto-update` with
+the user's session; it never queues a command. Such a node no longer shows the
+one-time "Update this computer" package hop, which stays explicit for older
+runtimes (specs/contribution-gpu-autosetup, phase 3 item 5).
+
 ### Publication (`src/update/component-update-publisher.ts`)
 
 One stable manifest carries `python-product` and `node-app`, so a node never

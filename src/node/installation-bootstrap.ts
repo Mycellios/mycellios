@@ -3,6 +3,7 @@ import { lstat, mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
+import { CONTRIBUTION_POWER_PRESETS, DEFAULT_CONTRIBUTION_POWER } from "../contracts/contribution-power.js";
 import { nodeEnrollmentBundleSchema } from "../contracts/node-control.js";
 import { nodeInstallationManifestSchema, type NodeInstallationManifest } from "../contracts/node-uninstall.js";
 import { NodeConfigurationStore } from "./config-store.js";
@@ -63,7 +64,11 @@ export async function bootstrapNodeInstallation(input: {
     coordinator: { url: bundle.coordinatorUrl, identityPath: manifest.identityPath },
     worker: { configPath: workerConfigPath },
     runtime: { pythonExecutable, pythonPath, cachePath: manifest.cachePath, stagePort: 9_850 },
-    limits: { maxConcurrency: 1, maxCpuPercent: 90, maxRamMiB: 8_192, maxVramMiB: 0, maxDiskMiB: 32_768, maxTemperatureC: 85 },
+    // A new node starts at the Medium power level (CPU ceiling 60 %, one task at a time);
+    // install-main offers 60 % of the GPU memory once the physical probe measured it.
+    limits: { maxConcurrency: CONTRIBUTION_POWER_PRESETS[DEFAULT_CONTRIBUTION_POWER].maxConcurrency,
+      maxCpuPercent: CONTRIBUTION_POWER_PRESETS[DEFAULT_CONTRIBUTION_POWER].maxCpuPercent,
+      maxRamMiB: 8_192, maxVramMiB: 0, maxDiskMiB: 32_768, maxTemperatureC: 85 },
     isolation,
     updateChannel: "stable" as const,
     uninstall: { manifestPath: installationManifestPath },

@@ -30,7 +30,8 @@ export async function requestMobileGpuAdapter(
   gpu: Pick<GPU, "requestAdapter">,
 ): Promise<GPUAdapter | null> {
   try {
-    const compatible = await gpu.requestAdapter({ featureLevel: "compatibility" });
+    // Always ask for the most capable GPU: on dual-GPU laptops the default can be the integrated one.
+    const compatible = await gpu.requestAdapter({ featureLevel: "compatibility", powerPreference: "high-performance" });
     if (compatible) return compatible;
   } catch {
     // Older implementations can reject an option they do not yet recognize.

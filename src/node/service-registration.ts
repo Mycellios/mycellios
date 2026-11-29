@@ -37,7 +37,11 @@ export async function registerNativeNodeService(input: {
   if (manifest.platform === "darwin") {
     const definition = macOsLaunchdServiceDefinition({ config, configPath: manifest.configPath,
       nodeExecutable: manifest.nodeExecutable, serviceEntrypoint, label: manifest.serviceName });
-    await writeNewServiceDefinition(manifest.serviceDefinitionPath, definition);
+    // A resume regenerates the retained daemon definition from the validated configuration.
+    if (input.replaceRetainedServiceFiles) {
+      await mkdir(dirname(manifest.serviceDefinitionPath), { recursive: true });
+      await writeFile(manifest.serviceDefinitionPath, definition, { encoding: "utf8", mode: 0o644 });
+    } else await writeNewServiceDefinition(manifest.serviceDefinitionPath, definition);
     await requireSuccess(run, "/usr/bin/chown", ["-R", "root:wheel", dirname(manifest.configPath), dirname(manifest.identityPath), manifest.cachePath, manifest.logsPath, manifest.statePath], "node_service_permissions_failed");
     await requireSuccess(run, "/bin/launchctl", ["bootstrap", "system", manifest.serviceDefinitionPath], "node_service_registration_failed");
     await requireSuccess(run, "/bin/launchctl", ["enable", `system/${manifest.serviceName}`], "node_service_enable_failed");

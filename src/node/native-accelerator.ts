@@ -2,12 +2,8 @@ import { release } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { probeHardware } from "../worker/hardware.js";
 import type { HeadlessWorkerEnvironment } from "../worker/headless-runtime.js";
-import {
-  prepareAcceleratorRuntime,
-  type AcceleratorProgressEvent,
-  type AcceleratorProgressIssue,
-  type AcceleratorRuntimeResult,
-} from "./accelerator-runtime.js";
+import type { AcceleratorProgressEvent, AcceleratorProgressIssue, AcceleratorRuntimeResult } from "./accelerator-runtime.js";
+import { prepareBestAcceleratorRuntime, readAcceleratorRollout } from "./accelerator-selection.js";
 import { selectDesktopHardwareGpu } from "./hardware-selection.js";
 
 /** A supported GPU whose setup failed must retain the installer's retry task. */
@@ -35,12 +31,16 @@ export async function prepareNativeNodeAccelerator(input: {
   onProgress?: (event: AcceleratorProgressEvent) => void;
 }): Promise<AcceleratorRuntimeResult> {
   const hardware = await probeHardware();
+  // Opt-in phase 2 backends (specs/contribution-gpu-autosetup); off without an admin opt-in.
+  const rollout = await readAcceleratorRollout(dirname(input.configPath));
   const selected = selectDesktopHardwareGpu(hardware.gpus, {
     platform: process.platform,
     arch: process.arch,
     osRelease: release(),
+    rollout,
   });
-  return prepareAcceleratorRuntime({
+  return prepareBestAcceleratorRuntime({
+    rollout,
     baseRuntimeRoot: join(input.installRoot, "runtime"),
     pythonProductPath: input.pythonProductPath ?? join(input.installRoot, "python"),
     userDataPath: join(dirname(dirname(input.configPath)), "Runtime"),

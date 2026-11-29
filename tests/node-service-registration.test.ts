@@ -91,6 +91,42 @@ describe("native service registration", () => {
     expect(add).toBeLessThan(calls.findIndex((call) => call[0] === "sc.exe" && call[1] === "start"));
   });
 
+  it("resumes a retained macOS identity whose launchd daemon is gone or still loaded", async () => {
+    for (const loaded of [false, true]) {
+      const root = await temporaryDirectory(); const calls: string[][] = [];
+      const manifest = installation(root, "darwin");
+      await mkdir(join(root, "service"), { recursive: true });
+      // A retained (stale) definition is regenerated from the validated configuration.
+      await writeFile(manifest.serviceDefinitionPath, "stale definition");
+      let present = loaded; const order: string[] = [];
+      const run: ServiceCommandRunner = async (executable, arguments_) => {
+        calls.push([executable, ...arguments_]);
+        if (executable === "/bin/launchctl" && arguments_[0] === "print") {
+          return present ? { code: 0, stdout: `system/io.mycellios.node = {\n\tpath = ${manifest.serviceDefinitionPath}\n}` } : { code: 113, stdout: "" };
+        }
+        if (executable === "/bin/launchctl" && arguments_[0] === "bootout") { present = false; order.push("bootout"); }
+        if (executable === "/bin/launchctl" && arguments_[0] === "bootstrap") order.push("bootstrap");
+        return { code: 0, stdout: "" };
+      };
+      await expect(resumeNodeInstallationService({ manifest, config: configuration(manifest, { mode: "macos-launchd-limits" }), run,
+        pause: async () => undefined, beforeStart: async () => { order.push("renew"); } })).resolves.toEqual({ inboundFirewall: "not-managed" });
+      expect(order).toEqual(loaded ? ["bootout", "renew", "bootstrap"] : ["renew", "bootstrap"]);
+      expect(await readFile(manifest.serviceDefinitionPath, "utf8")).toContain("io.mycellios.node");
+      expect(calls).toContainEqual(["/bin/launchctl", "kickstart", "-k", "system/io.mycellios.node"]);
+    }
+  });
+
+  it("refuses to resume a macOS daemon defined by another installation", async () => {
+    const root = await temporaryDirectory(); const manifest = installation(root, "darwin"); const calls: string[][] = [];
+    const run: ServiceCommandRunner = async (executable, arguments_) => {
+      calls.push([executable, ...arguments_]);
+      return arguments_[0] === "print" ? { code: 0, stdout: "\tpath = /Library/LaunchDaemons/other.plist" } : { code: 0, stdout: "" };
+    };
+    await expect(resumeNodeInstallationService({ manifest, config: configuration(manifest, { mode: "macos-launchd-limits" }), run,
+      beforeStart: async () => undefined })).rejects.toThrow("node_install_resume_service_ownership_mismatch");
+    expect(calls.some((call) => call[1] === "bootout" || call[1] === "bootstrap")).toBe(false);
+  });
+
   it("fails closed when the service manager rejects registration", async () => {
     const root = await temporaryDirectory(); const manifest = installation(root, "linux");
     const run: ServiceCommandRunner = async (executable, arguments_) => ({ code: executable === "/bin/systemctl" && arguments_[0] === "enable" ? 1 : 0, stdout: "" });

@@ -10,15 +10,20 @@ import { prepareInstalledNodeAccelerator } from "./native-accelerator.js";
 import { inspectNodeInstallationResume, renewNodeInstallationEnrollment } from "./installation-resume.js";
 import { resumeNodeInstallationService } from "./installation-service-resume.js";
 import { ensureWindowsCppPrerequisite } from "./windows-cpp-prerequisite.js";
+import { acceleratorSetupStage, createInstallProgressReporter } from "./install-progress.js";
 
 const enrollmentPath = argument("--enrollment");
 const resumeInstalled = process.argv.includes("--resume-installed");
 if (!enrollmentPath && !resumeInstalled) throw new Error("usage: install-main --enrollment <path> [--resume-installed] [--manifest <path>]");
 const manifestPath = argument("--manifest");
+// The content-free stage file of the Desktop that started this setup (optional).
+const progress = createInstallProgressReporter(argument("--progress"));
 const manifest = manifestPath
   ? nodeInstallationManifestSchema.parse(JSON.parse(await readFile(manifestPath, "utf8")) as unknown)
   : defaultNodeInstallationManifest({ platform: supportedPlatform(), installRoot: argument("--install-root") ?? resolve(import.meta.dirname, "../..") });
+if (manifest.platform === "win32") await progress.stage("preparing-system");
 await ensureWindowsCppPrerequisite({ platform: manifest.platform, installRoot: manifest.installRoot });
+await progress.stage("pairing");
 if (resumeInstalled && await hasNodeBootstrapProgress(manifest)) {
   if (!enrollmentPath) throw new Error("node_install_bootstrap_resume_requires_current_pairing");
   await bootstrapNodeInstallation({ manifest, enrollmentSourcePath: enrollmentPath });
@@ -28,6 +33,7 @@ const result = retained?.result ?? await bootstrapNodeInstallation({ manifest, e
 const config = (await new NodeConfigurationStore(result.configPath).load()).config;
 const previousPid = retained ? await readFile(join(dirname(result.configPath), "state", "health.json"), "utf8")
   .then((text) => (JSON.parse(text) as { pid?: number }).pid).catch(() => undefined) : undefined;
+await progress.stage("starting-service");
 const registration = retained
   ? await resumeNodeInstallationService({ manifest, config, beforeStart: async () => {
     if (enrollmentPath) await renewNodeInstallationEnrollment(retained, enrollmentPath);
@@ -44,9 +50,12 @@ const accelerator = await prepareInstalledNodeAccelerator({
   allowProvisioning: true,
   onProgress: (event) => {
     if (event.recordLog) process.stdout.write(`${JSON.stringify({ phase: event.phase, message: event.message })}\n`);
+    const stage = acceleratorSetupStage(event);
+    if (stage) void progress.stage(stage.stage, stage.percent);
   },
 });
 let backend = "cpu";
+await progress.stage("finishing");
 if (accelerator.status === "gpu-ready") {
   if (manifest.platform === "win32") {
     await restartService(manifest.serviceName);

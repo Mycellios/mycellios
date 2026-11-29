@@ -74,6 +74,12 @@ These rules apply to the complete repository.
   never edit artifact hashes by hand. Check `npm run node:runtime:check`, the
   portable-runtime-wheel-lock and accelerator-runtime tests, and affected Python
   HTTP tests on CPython 3.12 before changing those pins.
+- Contribution adapters are ranked by pack, dedicated then shared memory, ignoring
+  virtual displays (`src/node/hardware-selection.ts`). The DirectML fallback, the
+  ROCm/DirectML choice and Linux CUDA stay behind the administrator rollout
+  (`MYCELLIOS_ACCELERATOR_ROLLOUT` or `accelerator-rollout.json`) until physically
+  qualified; Linux CUDA has no pinned artifacts. Every backend still passes the FP16
+  probe. Check `tests/accelerator-selection.test.ts` with the accelerator-runtime tests.
 - Generated output, model caches and runtime state are not source.
 
 ## Documentation

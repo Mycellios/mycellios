@@ -76,11 +76,61 @@ signed HTTPS posts, verified like the other webhooks, with no long-lived socket.
 cost is that people write with `/ask` instead of a plain DM, and server channels are
 not supported yet.
 
-## Phase 2 (not built)
+## Phase 2
 
-- Gateway (or Discord's hosted alternative if it gains message events) for plain
-  DMs and @mentions in server channels, with the existing channel approval flow
-  (invite, approve, leave) before a Mico posts in a shared channel.
+### Built (local)
+
+- Gateway: `DiscordInstalledGateways` (`discord/gateway-runtime.ts`) wraps the
+  messaging surface in the API process only (`discordGateway: true`; the worker keeps
+  sending through the Interactions surface's REST). One connection per installation
+  with intents GUILDS, GUILD_MESSAGES and DIRECT_MESSAGES (no privileged
+  MESSAGE_CONTENT, so only DMs and messages that mention or reply to the bot carry
+  text). Started when a bot is connected (`MessagingInstallations.onChange`) and by a
+  reconcile every minute over `sealedTargets()`, which also sees rotations and removals
+  made by another API process; restarted when the sealed token changes, stopped on
+  removal or when a message arrives for an inactive installation; a failed start
+  retries with backoff (2 s to 5 min); a refused token (401, close 4004) waits for a
+  new one. Heartbeat, zombie detection, resume and replay dedupe by message id come
+  from the shared `discord-gateway.ts`. Several API replicas would each hold a
+  connection, so run one API process with owner bots on (unchanged trade-off).
+- Messages (`gateway-messages.ts`): plain DMs, and server messages that mention or
+  reply to the bot, become `discord:<channel>` events scoped by
+  `scopeMessage` exactly like `/ask` (`discord~<installation>:<channel>`,
+  `<application>:<user>`, `installationBotOnly`). The bot's own posts, other bots,
+  webhooks and system messages are dropped; CDN attachments stay links. Server
+  channels go to the personal channel discovery and approval flow (invite, approve,
+  leave), never TeamChat (`app.ts` sends installationBotOnly rooms to the personal
+  inbound); the "message this line first" intro is skipped because nobody else can
+  link to an owner's bot.
+- Channel names: `GET /channels/{id}` (bounded cache of 256 for 30 minutes, failures
+  retried after a minute) gives the approval prompt `#name`.
+- Commands: `/link code`, `/new` and `/stop` register beside `/ask` (bot DMs only) and
+  arrive through the same signed Interactions endpoint. They reach the inbound handler
+  as `command` events with a private `reply`: `/link` redeems the code for the
+  installation's own Mico, `/new` resets and `/stop` stops that Mico's main
+  conversation (`messaging-thread-control.ts`, same as the New chat and Stop buttons),
+  only for the person linked through this bot. The ephemeral answer is the handler's
+  reply, or a short "working on it" when Discord's window closes first.
+- Expo app: Settings → Messaging has the same section as the web
+  (`components/discord-bot-settings.tsx`, `messaging.discord.*`): Mico, application ID,
+  token in a secure field cleared before the request, the Interactions URL to copy, the
+  invite link, Link DMs (for the bot's own Mico) and Disconnect. It stays hidden when
+  the server has no such procedure. The Android host and PWAs use the web settings.
+- Coexistence with the deployment's own bot (`DISCORD_BOT_TOKEN`,
+  `specs/discord-messaging/spec.md`): both use provider `discord`. Owners' bots own
+  `discord~<installation>:` threads and `<application>:<user>` addresses; the
+  deployment bot keeps `discord:@me:<channel>` / `discord:<guild>:<channel>` threads
+  and plain user ids. `InstalledMessagingSurface` hands unscoped threads and plain
+  addresses to the deployment bot when it is mounted (Slack keeps refusing them), keeps
+  its platform descriptor, and marks the owners-only descriptor `installedOnly` so it is
+  not offered as a line to link to. Connecting the deployment's own token as an owner's
+  bot is refused, and no second gateway is opened for it. Both split replies with
+  `discordOutboundParts`.
+- The `messaging.discord.connect` input now checks the application ID as 17–20 digits
+  (`/^\d{17,20}$/`); phase 1's pattern was missing the backslash and refused real IDs.
+
+### Not built
+
 - Reading connected chats: a bounded read-only tool for the Mico's own routines and
   main chat (last N messages / X days of one connected channel), owner/Space scoped,
   results marked untrusted. Phase 1 stores no third-party channel content: DMs are
@@ -99,6 +149,13 @@ not supported yet.
   and bot-only link gating), plus the existing messaging tests that cover the
   shared paths.
 - Typecheck of contracts, adapters, api, worker and web.
+
+Phase 2: `discord-phase2.test.ts` against `DiscordEmulator` (gateway intents, scoped
+DMs, mention-only server messages with channel names, bot/webhook/own-post filtering,
+replay dedupe, restart on rotation, stop on removal, refused and deployment tokens,
+`/stop` and `/link` through the signed endpoint with private replies, coexistence with
+the deployment bot), `interactions.test.ts`, `messaging-inbound.test.ts` (commands and
+no intro), `messaging-thread-control.test.ts` and the Expo `messaging-screen.test.tsx`.
 
 NOT RUN: real Discord delivery (portal endpoint validation, a real bot DM, command
 registration against Discord), installed Desktop/mobile UI, PostgreSQL suites.

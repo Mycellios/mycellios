@@ -101,9 +101,9 @@ jobs:
           $msi=Join-Path $runtime mycellios-runtime.msi
           # Built by node-build (publish_windows_runtime) from 44d69b88: it carries the signed
           # component-update trust anchor and replaces same-version runtimes (specs/node-runtime-auto-update).
-          curl.exe --fail --silent --show-error --location --retry 2 --output $msi https://github.com/Mycellios/mycellios/releases/download/desktop-runtime-b21b7ec91525c1431a0d563067593115a0120ba213d7466c4a6dd4d750248991/mycellios-runtime.msi
+          curl.exe --fail --silent --show-error --location --retry 2 --output $msi https://github.com/Mycellios/mycellios/releases/download/desktop-runtime-97ccce7e39ed25a82920353217c6fb05b27b218937b46278c95685d2ffbf4fb2/mycellios-runtime.msi
           if($LASTEXITCODE){throw 'Pinned runtime component download failed'}
-          if((Get-FileHash $msi).Hash.ToLowerInvariant() -ne 'b21b7ec91525c1431a0d563067593115a0120ba213d7466c4a6dd4d750248991'){throw 'Runtime hash differs from the approved native release'}
+          if((Get-FileHash $msi).Hash.ToLowerInvariant() -ne '97ccce7e39ed25a82920353217c6fb05b27b218937b46278c95685d2ffbf4fb2'){throw 'Runtime hash differs from the approved native release'}
           "DESKTOP_RUNTIME_MSI=$msi" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
       - name: Qualify unsigned manual update recovery
         working-directory: src/agent
@@ -145,7 +145,7 @@ jobs:
         run: |
           $bundle=@()
           if('${{ github.event_name == 'push' && github.ref_type == 'tag' && vars.MYCELLIOS_LEGACY_WINDOWS_ONLY_RELEASE == 'true' }}' -eq 'true'){$bundle=@('--bundle-runtime')}
-          node apps/desktop/scripts/package-windows.mjs --runtime $env:DESKTOP_RUNTIME_MSI --sha256 b21b7ec91525c1431a0d563067593115a0120ba213d7466c4a6dd4d750248991 --out $env:DESKTOP_RELEASE_OUT @bundle
+          node apps/desktop/scripts/package-windows.mjs --runtime $env:DESKTOP_RUNTIME_MSI --sha256 97ccce7e39ed25a82920353217c6fb05b27b218937b46278c95685d2ffbf4fb2 --out $env:DESKTOP_RELEASE_OUT @bundle
           if($LASTEXITCODE){exit $LASTEXITCODE}
           & 'C:/Program Files/7-Zip/7z.exe' t (Join-Path $env:DESKTOP_RELEASE_OUT 'Mycellios-Desktop-${{ steps.identity.outputs.version }}-windows-x64-pilot.exe')
           exit $LASTEXITCODE

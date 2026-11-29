@@ -14,13 +14,37 @@ export interface DesktopExecutorPoll {
   ownership?: 1;
   /** This server carries agent messages on an agent channel (POST /api/desktop-relay/channel). */
   agentChannel?: 1;
+  /**
+   * This server keeps a resumable agent run through a lost PC connection or a relay restart
+   * (specs/desktop-relay-resume/spec.md). A PC that sees it sends `agentResume: 1` in later
+   * account registrations.
+   */
+  agentResume?: 1;
+  /** The relay process that answered; it changes when the API restarts. */
+  boot?: string;
+}
+/**
+ * The worker reattaches to an agent run it already started, after its stream to the relay broke
+ * (the API restarted, or the internal connection dropped). It never starts anything on the PC:
+ * only a PC that still runs `operationId` can continue it, from `fromSeq`. `cancel` ends it.
+ */
+export interface DesktopAgentResume {
+  botId: string;
+  runId: string;
+  sessionId: string;
+  operationId: string;
+  fromSeq: number;
+  segmentId?: string;
+  projectSessionId?: string;
+  cancel?: true;
 }
 /** The most Mico folder keys one Desktop reports in a registration. */
 export const DESKTOP_WORKSPACE_REPORT_LIMIT = 256;
-export function parseDesktopAccount(value: unknown): {deviceId: string; generation: string; agentExecution?: 1; wait?: boolean; active?: string[]; workspaces?: string[]; identity:{userId:string;spaceId:string;connectionId:string}} {
-  const input = object(value, ["deviceId", "generation", "identity", "agentExecution", "wait", "active", "workspaces"]);
+export function parseDesktopAccount(value: unknown): {deviceId: string; generation: string; agentExecution?: 1; agentResume?: 1; wait?: boolean; active?: string[]; workspaces?: string[]; identity:{userId:string;spaceId:string;connectionId:string}} {
+  const input = object(value, ["deviceId", "generation", "identity", "agentExecution", "agentResume", "wait", "active", "workspaces"]);
   const waiting = parseDesktopWait(input);
   if (input.agentExecution !== undefined && input.agentExecution !== 1) throw Error("Unsupported Desktop execution version");
+  if (input.agentResume !== undefined && input.agentResume !== 1) throw Error("Unsupported Desktop resume version");
   if (!uuid(input.deviceId) || !uuid(input.generation)) throw new Error("Invalid Desktop account grant");
   // SHA-256 keys of the Mico folders that exist on this PC; never paths or names.
   if (input.workspaces !== undefined && (!Array.isArray(input.workspaces) || input.workspaces.length > DESKTOP_WORKSPACE_REPORT_LIMIT ||
@@ -29,6 +53,7 @@ export function parseDesktopAccount(value: unknown): {deviceId: string; generati
   const owner=object(input.identity,["userId","spaceId","connectionId"]);
   if(!id(owner.userId)||!id(owner.spaceId)||!id(owner.connectionId))throw Error("Invalid account identity");
   return {deviceId:input.deviceId,generation:input.generation,...waiting,...(input.agentExecution === 1 ? { agentExecution: 1 as const } : {}),
+    ...(input.agentResume === 1 ? { agentResume: 1 as const } : {}),
     ...(input.workspaces !== undefined ? { workspaces: [...new Set(input.workspaces as string[])] } : {}),
     identity:{userId:owner.userId,spaceId:owner.spaceId,connectionId:owner.connectionId}};
 }
@@ -59,12 +84,30 @@ export function parseDesktopResult(value: unknown): DesktopExecutorResult {
   if (!uuid(input.deviceId) || !uuid(input.id) || typeof input.seq !== "number" || !Number.isSafeInteger(input.seq) || input.seq < 0 || typeof input.data !== "string" || input.data.length > 350_000 || typeof input.done !== "boolean") throw new Error("Invalid Desktop result");
   return { deviceId: input.deviceId, id: input.id, seq: input.seq, data: input.data, done: input.done };
 }
-export function parseDesktopDispatch(value: unknown): { scope: { userId: string; spaceId: string }; nonce: string; request?: unknown; probe?: string; agentExecution?: 1 } {
-  const input = object(value, ["scope", "nonce", "request", "probe", "agentExecution"]);
+export function parseDesktopDispatch(value: unknown): { scope: { userId: string; spaceId: string }; nonce: string; request?: unknown; probe?: string; agentExecution?: 1; resume?: DesktopAgentResume } {
+  // An older API refuses the unknown `resume` field, so a worker can never resume through one.
+  const input = object(value, ["scope", "nonce", "request", "probe", "agentExecution", "resume"]);
   if (input.agentExecution !== undefined && input.agentExecution !== 1) throw Error("Unsupported Desktop execution version");
   const scope = object(input.scope, ["userId", "spaceId"]);
   if (!id(scope.userId) || !id(scope.spaceId) || !uuid(input.nonce) || (input.probe !== undefined && !id(input.probe))) throw new Error("Invalid Desktop dispatch");
+  const resume = input.resume === undefined ? undefined : parseDesktopAgentResume(input.resume);
+  if (resume && (input.request !== undefined || input.probe !== undefined)) throw new Error("Invalid Desktop dispatch");
   return { scope: { userId: scope.userId, spaceId: scope.spaceId }, nonce: input.nonce, request: input.request,
     ...(input.agentExecution === 1 ? {agentExecution: 1 as const} : {}),
+    ...(resume ? { resume } : {}),
     ...(input.probe === undefined ? {} : { probe: input.probe as string }) };
+}
+export function parseDesktopAgentResume(value: unknown): DesktopAgentResume {
+  const input = object(value, ["botId", "runId", "sessionId", "operationId", "fromSeq", "segmentId", "projectSessionId", "cancel"]);
+  if (!id(input.botId) || !id(input.runId) || !uuid(input.sessionId) || !uuid(input.operationId) ||
+      typeof input.fromSeq !== "number" || !Number.isSafeInteger(input.fromSeq) || input.fromSeq < 0 || input.fromSeq > 2 ** 31 ||
+      (input.segmentId !== undefined && (typeof input.segmentId !== "string" || !/^[a-f0-9]{64}$/.test(input.segmentId))) ||
+      (input.projectSessionId !== undefined && !id(input.projectSessionId)) || (input.cancel !== undefined && input.cancel !== true))
+    throw new Error("Invalid Desktop resume");
+  return {
+    botId: input.botId, runId: input.runId, sessionId: input.sessionId, operationId: input.operationId.toLowerCase(), fromSeq: input.fromSeq,
+    ...(input.segmentId !== undefined ? { segmentId: input.segmentId as string } : {}),
+    ...(input.projectSessionId !== undefined ? { projectSessionId: input.projectSessionId as string } : {}),
+    ...(input.cancel ? { cancel: true as const } : {}),
+  };
 }

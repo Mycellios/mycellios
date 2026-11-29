@@ -166,6 +166,72 @@ the store from phase 3.
      phase 1 and lists models through phase 2 when its session does.
    - ACP file-system and terminal client capabilities stay off, as for OpenCode
      today: the agent acts only through the Mico's MCP bridge.
+   - Implemented (5a): Gemini CLI, Cursor and Kimi Code as first-class engines
+     `gemini | cursor | kimi` (`ACP_AGENT_ENGINES`, `AgentEngineSchema` in
+     `packages/contracts/src/domain.ts`). They are engine ids rather than an agent id
+     inside `nativeConfig`: RPC clients do not validate outputs, servers keep only the
+     ids they know from a PC (`known` in `apps/api/src/routes/shared.ts`), and
+     `acp` stays the operator's own absolute command. Each CLI is one entry in
+     `ACP_AGENT_FLAVORS` (`packages/adapters/src/native-acp-agents.ts`), the
+     per-engine adaptation over the shared ACP client:
+     - launch: `gemini --acp`, `cursor-agent acp`, `kimi acp` (Kimi Code; the
+       archived Kimi CLI uses the same name and argument);
+     - discovery: an absolute command in `native-agents.json` under the engine id
+       (used as written), else PATH, `~/.local/bin` and the login shell's PATH; on
+       Windows a global npm install of `@google/gemini-cli` or
+       `@moonshot-ai/kimi-code` runs its package `bin` script with Node, never the
+       `.cmd` shim. Cursor on Windows ships a `.cmd` launcher only, so it needs the
+       absolute command;
+     - sign-in: the first turn of a signed-out CLI fails with ACP "Authentication
+       required", shown as that CLI's own step (run `gemini`, `cursor-agent login`, or
+       `kimi` and `/login` on that computer); 5b adds sign-in from the picker;
+     - tools: a CLI whose `initialize` reports `mcpCapabilities.http: false` is
+       refused instead of running without the Mico's tools;
+     - models: the CLI's own default, one row per CLI ("Model set in {cliName}"),
+       until its session lists models (5b);
+     - concurrency: one turn, like `acp` (`micoRunsLanes` is unchanged).
+   - Implemented (5b), each behind a capability an older Desktop or server omits:
+     - registry installs (`native-acp-registry.ts`): each flavor names its ACP Registry
+       entry (`ACP_AGENT_REGISTRY_IDS`: `gemini`, `cursor`, `kimi-code`). The PC reads the
+       registry itself from its fixed address, so a server never names a download, and
+       installs an entry only when its distribution is verifiable: an exact npm version
+       whose own tarball has a sha512 integrity, needs no `dependencies` (optional ones are
+       skipped) and whose `bin` is a JavaScript file a plain `>=` Node range allows, run with
+       Desktop's own Node; or an archive (`.tar.gz`) or bare program for this target with the
+       SHA-256 the entry publishes (HTTPS redirects only, 1 GiB bound, no `.cmd` launcher on
+       Windows, no environment of its own). `.zip` archives (most Windows builds) unpack only
+       after the hash matched: stored or deflated entries, no encryption, zip64, symbolic link,
+       traversal, duplicate or reserved name, at most 10,000 entries and 4 GiB, a 100:1 ratio
+       above 1 MiB, each entry inflated no further than it declares (CRC checked). The store checks it like a managed CLI (hash
+       before unpacking, per-file SHA-256, `--version`, blocklist) in
+       `provider-runtimes/<engine>/<version>`, and resolution takes the newer of that copy and
+       the person's own CLI. Other entries are reported `blocked` (`unverified`, `platform`,
+       `format`, `runtime`) and the picker says why they cannot be installed automatically;
+       the server's registry listing marks each entry `verified` or `manual`. Today Gemini
+       CLI and Kimi Code install this way; Cursor publishes no hash. `forBot.registry`,
+       `engines.install` with an ACP engine (`NativeStoreEngineSchema`).
+     - sign-in: Desktop starts each installed ACP CLI with `initialize` and a `session/new`
+       in a throwaway folder (no MCP server, no prompt, 10 s, cached a minute,
+       `native-acp-probe.ts`) to read its advertised methods, whether it is signed in and its
+       models. Sign in runs ACP `authenticate` for an `agent` method (the CLI opens its own
+       sign-in on the PC and receives the provider's answer) or its own program with a
+       `terminal` method's arguments in a visible terminal; without either, the flavor's own
+       sign-in command. `env_var` methods are never offered. Only from Desktop; ACP has no
+       sign-out, so none is offered. `forBot.accountEngines`, `forBot.signInMethods`,
+       `engines.account` with `method`.
+     - models: the `models.availableModels` of that `session/new` are listed in the picker;
+       the choice is `Bot.nativeConfig.modelId` (no effort, Fast or settings), bound into the
+       session and set with `session/set_model` on each new session. A model the CLI no
+       longer lists fails the turn clearly; a CLI that lists none keeps its own.
+     - updates: `NativeEngineUpdates` follows the registry for ACP CLIs in the store as it
+       follows npm channels for managed CLIs (read at startup and daily): a newer verifiable
+       version is offered in `forBot.registryUpdates` and the EngineUpdateToasts notice,
+       installs only on the owner's confirmation (`engines.install` with that version) with the
+       same verification, new turns of that engine wait while it is checked, running turns keep
+       their copy, and older copies go once the engine is idle. A withdrawn copy is replaced as
+       for managed CLIs.
+     Remaining: `.tar.bz2`, `.tar.xz` and other archive formats, registry agents without a
+     Mycellios engine, and a real sign-in, install and update on Windows and macOS.
 
 Web, Desktop and the Android app share the picker and these RPCs; the legacy
 Expo preview keeps its current engine list.
@@ -202,7 +268,8 @@ Rejected:
   PC's local-access consent. Install and sign-out also require the PC owner and an
   explicit confirmation. Nothing runs on an offline PC or one bound to another
   account.
-- Downloads come only from the channel named in the lock file and never run
+- Downloads come only from the channel named in the lock file (an ACP CLI: the
+  ACP Registry entry the PC read itself, with the hash it publishes) and never run
   before verification. The store is per user and needs no administrator rights.
 - The CLI keeps its own credential store; Mycellios never reads, copies or
   relays it.
