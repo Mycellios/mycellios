@@ -16,6 +16,8 @@ export interface MediaCostContract {
 }
 export interface MediaOffer { id:string; upstreamId:string; name:string; kind:Exclude<ManagedModality,"text">; maximumUsd:string; expiresAt:number; voices?:string[];durations?:number[]; costContract?:MediaCostContract }
 export interface ManagedModel {
+  /** Previous IDs for the same upstream model. Exact catalog entries take priority. */
+  aliases?: string[];
   id: string;
   name: string;
   modality: ManagedModality;

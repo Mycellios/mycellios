@@ -11,6 +11,12 @@ import { FREE_PROBE_REQUEST, FreeOfferCooldown, FreeOfferProbes, compareFreeRout
   type FreeOfferSignals, type FreeRefusal } from "./managed-free-offers.js";
 
 const TTL = 60_000;
+const ALTERNATE_MODEL_IDS = [
+  ["deepseek-v4.1-flash", "deepseek-v4-1-flash", "deepseek/deepseek-v4.1-flash"],
+  ["deepseek-v4.1-flash-1017", "deepseek-v4-1-flash-1017"],
+  ["gemini-3.1-flash-lite", "gemini-3-1-flash-lite"],
+  ["gemini-3.1-pro", "gemini-3-1-pro"],
+];
 const INPUT_CAP = "0.0000005", OUTPUT_CAP = "0.000001";
 const object = (v: unknown): Record<string, any> => {
   if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("antseed_gateway_response_invalid");
@@ -131,7 +137,10 @@ export class ManagedAntseedGateway {
         if (row.id !== modelId && hasLiteralDeepseek) continue;
         if (typeof row.id !== "string" || !/^[A-Za-z0-9._:/-]{1,180}$/.test(row.id)
           || (!this.allowed.includes("*") && !this.allowed.includes(row.id) && !this.allowed.includes(modelId))) continue;
-        const publicId = MANAGED_MODEL_PREFIX + "antseed/" + modelId;
+        const prefix = MANAGED_MODEL_PREFIX + "antseed/";
+        const publicId = prefix + modelId;
+        const aliases = ALTERNATE_MODEL_IDS.find(ids => ids.includes(modelId))
+          ?.filter(id => id !== modelId).map(id => prefix + id);
         if (seen.has(publicId)) {
           offers.delete(publicId); const prior = discovered.find(r => r.id === publicId);
           if (prior) {prior.available = false; prior.reason = "duplicate_model"; prior.pricing = null;} continue;
@@ -188,7 +197,7 @@ export class ManagedAntseedGateway {
             const quality = typeof score === "number" && Number.isFinite(score) && score >= 0 && score <= 100 ? score : 0;
             candidates.push({quality, free, signals, seller: p.peerId, provider: p.provider, context, output: maxOutput,
               service: p.serviceId, inputCap, outputCap, inputMillion, outputMillion,
-              public: {id: publicId, name: entry.name, owned_by: "mycellios", processing: "external", modality: "text",
+              public: {id: publicId, ...(aliases ? {aliases} : {}), name: entry.name, owned_by: "mycellios", processing: "external", modality: "text",
                 pricing: {currency: "credits", unit: "token", serviceFeeBasisPoints: 400, fundingCostBasisPoints: this.funding,
                   input: markedUpUnitPrice(inputCap, this.funding), output: markedUpUnitPrice(outputCap, this.funding), estimate: "maximum"}}});
           } catch { /* Unpriced or unsupported offers cannot spend platform funds. */ }
