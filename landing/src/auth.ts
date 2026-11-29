@@ -487,6 +487,7 @@ async function authRequest(
     access_token?: unknown;
     refresh_token?: unknown;
     expires_in?: unknown;
+    id?: unknown;
     user?: { id?: unknown; email?: unknown };
     msg?: unknown;
     message?: unknown;
@@ -501,7 +502,7 @@ async function authRequest(
     || typeof payload.refresh_token !== "string"
     || typeof payload.user?.id !== "string"
   ) {
-    if (path === "/auth/v1/signup" && typeof payload?.user?.id === "string") {
+    if (path === "/auth/v1/signup" && (typeof payload?.user?.id === "string" || typeof payload?.id === "string")) {
       throw new EmailConfirmationRequired();
     }
     throw new Error("The account service returned an incomplete session. Try again.");

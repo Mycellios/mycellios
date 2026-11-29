@@ -269,9 +269,12 @@ describe("account service failures", () => {
     expect(sessionSurvivesRefreshFailure(valid, new AuthServiceError("Unavailable", 503), 10_000)).toBe(false);
   });
 
-  it("identifies a successful signup that requires email confirmation", async () => {
+  it.each([
+    { user: { id: "u1", email: "person@example.com" }, session: null },
+    { id: "u1", email: "person@example.com" },
+  ])("identifies a signup that requires email confirmation (%j)", async (payload) => {
     const { setItem } = installWindow();
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ user: { id: "u1", email: "person@example.com" }, session: null })));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(payload)));
     await expect(signUp(config, "person@example.com", "password123"))
       .rejects.toBeInstanceOf(EmailConfirmationRequired);
     expect(setItem).not.toHaveBeenCalled();
