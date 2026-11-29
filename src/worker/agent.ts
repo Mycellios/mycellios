@@ -2241,6 +2241,7 @@ export class WorkerAgent {
     this.authorizedRuntimeProcesses.clear();
     this.preparedRuntimeProcesses.clear();
     this.preparedRuntimeModels.clear();
+    this.preparedRuntimeFormation = null;
     await Promise.all(handles.map((handle) => handle.stop(reason).catch(() => undefined)));
     await this.runtimeTunnel?.reset();
   }

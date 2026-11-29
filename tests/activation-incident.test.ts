@@ -206,6 +206,60 @@ describe("activation incident classification", () => {
     )).toBe(false);
   });
 
+  it("re-prepares a stage whose worker lost its prepared formation", () => {
+    const messages = [
+      "distributed_launch_process_was_not_prepared",
+      "distributed_launch_artifact_was_not_prepared",
+      "distributed_launch_formation_identity_mismatch",
+      "worker_tunnel_preparation_description_mismatch",
+      "distributed_runtime_preparation_did_not_cover_local_plan",
+    ];
+
+    for (const message of messages) {
+      expect(classifyActivationIncident({
+        message,
+        retryCount: 0,
+        nextRetryAt: Date.UTC(2026, 7, 12, 9, 0, 5),
+        maximumAttempts: 5,
+      })).toMatchObject({
+        code: "stage_preparation_lost",
+        scope: "stage",
+        retryable: true,
+        automatic: true,
+        automaticAction: "rebuild_route",
+        repairState: "scheduled",
+        attempt: 1,
+      });
+      expect(activationFailureIsTransient(message)).toBe(true);
+      expect(activationFailureIsTransient(
+        formatExhaustedActivationFailure(5, "1.0.0", message),
+      )).toBe(false);
+    }
+  });
+
+  it("retries a node that paused admission during startup", () => {
+    const message = "contribution_paused";
+
+    expect(classifyActivationIncident({
+      message,
+      retryCount: 0,
+      nextRetryAt: Date.UTC(2026, 7, 12, 9, 0, 5),
+      maximumAttempts: 5,
+    })).toMatchObject({
+      code: "node_contribution_paused",
+      scope: "node",
+      retryable: true,
+      automatic: true,
+      automaticAction: "reconnect_node",
+      repairState: "scheduled",
+      attempt: 1,
+    });
+    expect(activationFailureIsTransient(message)).toBe(true);
+    expect(activationFailureIsTransient(
+      formatExhaustedActivationFailure(5, "1.0.0", message),
+    )).toBe(false);
+  });
+
   it("fails closed for unknown and incompatible failures", () => {
     expect(classifyActivationIncident({
       message: "something entirely new",

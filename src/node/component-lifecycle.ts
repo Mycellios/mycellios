@@ -232,7 +232,7 @@ export async function canaryPythonProduct(pythonExecutable: string, componentRoo
       "import sys; sys.path.insert(0, sys.argv[1]); import distributed_runtime; print('MYCELLIOS_COMPONENT_CANARY_OK')",
       componentRoot,
     ], {
-      timeout: 30_000,
+      timeout: 120_000,
       maxBuffer: 64 * 1024,
       windowsHide: true,
       env: {

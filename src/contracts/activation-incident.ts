@@ -9,6 +9,8 @@ export type ActivationIncidentCode =
   | "network_prepare_timeout"
   | "accelerator_not_ready"
   | "stage_readiness_timeout"
+  | "stage_preparation_lost"
+  | "node_contribution_paused"
   | "native_memory_access"
   | "out_of_memory"
   | "stage_process_exited"
@@ -311,6 +313,37 @@ function incidentDefinition(message: string): IncidentDefinition {
             remedy: "Mycellios terminates the incomplete topology and retries from a fresh placement and process.",
             steps: ROUTE_REBUILD_STEPS,
             automaticAction: "rebuild_route",
+            intrinsicallyRetryable: true,
+        };
+    }
+    // A worker that restarted or drained between runtime.prepare and runtime.start
+    // lost its prepared formation. The coordinator must re-prepare the stage instead
+    // of stopping permanently on a stale or missing preparation.
+    if (normalized.includes("distributed_launch_process_was_not_prepared")
+        || normalized.includes("distributed_launch_artifact_was_not_prepared")
+        || normalized.includes("distributed_launch_formation_identity_mismatch")
+        || normalized.includes("worker_tunnel_preparation_description_mismatch")
+        || normalized.includes("distributed_runtime_preparation_did_not_cover_local_plan")) {
+        return {
+            code: "stage_preparation_lost",
+            scope: "stage",
+            title: "The worker lost its prepared stage before startup",
+            summary: "A worker restarted or drained between preparation and start, so the coordinator could not start the prepared formation it planned.",
+            remedy: "Mycellios re-prepares the stage on current capacity and retries the activation automatically.",
+            steps: ROUTE_REBUILD_STEPS,
+            automaticAction: "rebuild_route",
+            intrinsicallyRetryable: true,
+        };
+    }
+    if (normalized.includes("contribution_paused")) {
+        return {
+            code: "node_contribution_paused",
+            scope: "node",
+            title: "A node paused admission during startup",
+            summary: "A required node paused contribution admission while the stage was starting, so the partial topology was not published.",
+            remedy: "Mycellios waits for a node that is accepting admission, re-prepares the stage and retries automatically.",
+            steps: ROUTE_REBUILD_STEPS,
+            automaticAction: "reconnect_node",
             intrinsicallyRetryable: true,
         };
     }
