@@ -737,6 +737,8 @@ These rules apply to the complete repository.
   five seconds per CPU sample, coalesce overlapping observations and reset the
   startup baseline only when monitoring begins. Keep thermal/RAM/disk checks and
   snapshot reconciliation ordering intact.
+- Pace native GGUF package hashing on Windows without skipping any digest checks.
+  Cancellation must interrupt both streaming and pacing waits.
 - Contribution reconciliation may pause a node but must not resume a persisted
   owner pause. Resume requires a fresh explicit control command; component activation
   must also read the current persisted state. Verify node-command-applicator and
