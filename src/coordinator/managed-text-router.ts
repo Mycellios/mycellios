@@ -51,7 +51,10 @@ export class ManagedTextRouter {
  }
  catalog():ManagedModel[]{return this.entries().map(({route,model})=>({...model,id:route.id,name:route.name??model.name,owned_by:"mycellios",processing:"external"}));}
  quote(request:ManagedTextRequest):RoutedTextQuote {
-  const entry=this.entries().find(e=>e.route.id===request.model);if(!entry)throw new Error("managed_model_unavailable");
+  const entries=this.entries();
+  const aliases=this.routes.length ? [] : entries.filter(e=>e.model.aliases?.includes(request.model));
+  const entry=entries.find(e=>e.route.id===request.model)??(aliases.length===1?aliases[0]:undefined);
+  if(!entry)throw new Error("managed_model_unavailable");
   const inner=entry.backend.quote({...request,model:entry.route.model});
   return {maximumUsd:inner.maximumUsd,maximumMicrounits:inner.maximumMicrounits,expiresAt:inner.expiresAt,
    provider:entry.backend.id,publicModel:request.model,inner,fundingCostBasisPoints:inner.fundingCostBasisPoints??0,

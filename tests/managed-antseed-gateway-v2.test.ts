@@ -1,5 +1,6 @@
 import {describe,expect,it} from 'vitest';
 import {ManagedAntseedGateway} from '../src/coordinator/managed-antseed-gateway.js';
+import {ManagedTextRouter,managedTextBackend} from '../src/coordinator/managed-text-router.js';
 import {antseedGatewayFixture,gatewayKey,gatewaySeller} from './fixtures/managed-antseed-gateway.js';
 function fixture(){
  const f=antseedGatewayFixture();f.contract('token-bounded-v2');
@@ -9,6 +10,19 @@ function fixture(){
  return {f,adapter,input:{model:'mycellios/managed/antseed/generic-agent',messages:[{role:'user',content:'Hello'}],max_tokens:10}};
 }
 describe('generic bounded gateway text',()=>{
+ it('resolves a saved AntSeed spelling to the same qualified model and keeps its cost bounds',async()=>{
+  const {f,adapter,input}=fixture();
+  f.model.id='deepseek-v4.1-flash-1017';
+  const model='mycellios/managed/antseed/deepseek-v4-1-flash-1017';
+  const router=new ManagedTextRouter([managedTextBackend('antseed-gateway',adapter)]);
+  await router.ensureFresh();
+  const quote=router.quote({...input,model});
+  expect(quote.publicModel).toBe(model);
+  expect(quote.body.route.model).toBe('mycellios/managed/antseed/deepseek-v4.1-flash-1017');
+  expect(quote.body.request).toMatchObject({model:gatewaySeller+'@vendor/generic-agent',
+   mycellios_cost_bounds:{version:2,input:'0.1',output:'0.2'}});
+  expect(f.inference()).toHaveLength(0);
+ });
  it('requires an upstream cost contract before advertising any new model',async()=>{const {f,adapter}=fixture();f.contract('old');await expect(adapter.refresh()).rejects.toThrow('cost_contract_unavailable');expect(adapter.catalog()).toEqual([]);expect(f.inference()).toHaveLength(0);});
  it('lists all compatible offers, pins the actual service and keeps account bounds private',async()=>{
   const {f,adapter,input}=fixture();await adapter.refresh();expect(adapter.catalog().map(m=>m.id)).toEqual([input.model]);
