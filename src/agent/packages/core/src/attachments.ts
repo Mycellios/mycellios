@@ -3,6 +3,7 @@ import {
   ATTACHMENT_DOCX_MIME_TYPE,
   ATTACHMENT_MAX_BYTES,
   attachmentSizeLabel,
+  isAcceptableAttachmentMimeType,
   isAllowedAttachmentMimeType,
   isAttachmentImageMimeType,
 } from "@mycellios/contracts";
@@ -82,7 +83,7 @@ export function decodeAttachmentBase64(
 }
 
 export function validateAttachmentMimeType(mimeType: string): void {
-  if (!isAllowedAttachmentMimeType(mimeType)) {
+  if (!isAcceptableAttachmentMimeType(mimeType)) {
     throw new AttachmentValidationError(`Unsupported attachment type: ${mimeType}`);
   }
 }
@@ -259,8 +260,8 @@ export function inferAttachmentMimeType(
   if (extensionType === "text/markdown" && (!reportedType || reportedType === "text/plain")) {
     return extensionType;
   }
-  if (reportedType && isAllowedAttachmentMimeType(reportedType)) return reportedType;
-  return extensionType ?? null;
+  if (reportedType && isAcceptableAttachmentMimeType(reportedType)) return reportedType;
+  return extensionType ?? "application/octet-stream";
 }
 
 export function attachmentExtensionForMimeType(mimeType: string): string {

@@ -55,7 +55,15 @@ export const ATTACHMENT_ALLOWED_MIME_TYPES = [
   ...ATTACHMENT_FILE_MIME_TYPES,
 ] as const;
 
-export type AttachmentMimeType = (typeof ATTACHMENT_ALLOWED_MIME_TYPES)[number];
+/** Attachments accept any well-formed type; these lists only drive previews and warnings. */
+export type AttachmentMimeType = string;
+
+const ATTACHMENT_MIME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*$/;
+
+export function isAcceptableAttachmentMimeType(mimeType: string): boolean {
+  const value = mimeType.trim();
+  return value.length > 0 && value.length <= 255 && ATTACHMENT_MIME_PATTERN.test(value);
+}
 
 export function isAttachmentImageMimeType(mimeType: string): boolean {
   return (ATTACHMENT_IMAGE_MIME_TYPES as readonly string[]).includes(mimeType);
