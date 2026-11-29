@@ -48,7 +48,7 @@ class FakeWorkerHub extends EventEmitter {
 }
 
 describe("worker tunnel execution telemetry", () => {
-  it("does not launch after cancellation while returning from a cached preparation", async () => {
+  it("does not launch after cancellation while re-preparing before a start", async () => {
     const hub = new FakeWorkerHub();
     const agent = new WorkerTunnelLaunchAgent(hub as unknown as WorkerHub, "worker", "node", {} as PythonPipelineLaunchDescription);
     const request = { launchId: "launch", nodeId: "node", process: { processId: "first" } } as LaunchAgentStartRequest;
@@ -60,6 +60,29 @@ describe("worker tunnel execution telemetry", () => {
     try {
       await expect(starting).rejects.toThrow("route_cancelled");
       expect(hub.sent.filter(({ type }) => type === "runtime.start")).toHaveLength(1);
+    } finally {
+      await agent.close();
+    }
+  });
+
+  it("refreshes the worker preparation before each stage start", async () => {
+    const hub = new FakeWorkerHub();
+    const agent = new WorkerTunnelLaunchAgent(hub as unknown as WorkerHub, "worker", "node", {} as PythonPipelineLaunchDescription);
+    const request = { launchId: "launch", nodeId: "node", process: { processId: "first" } } as LaunchAgentStartRequest;
+    const first = await agent.start(request, new AbortController().signal);
+    await first.ready;
+    try {
+      const second = await agent.start(
+        { ...request, process: { ...request.process, processId: "second" } },
+        new AbortController().signal,
+      );
+      await second.ready;
+      expect(hub.sent.map(({ type }) => type)).toEqual([
+        "runtime.prepare",
+        "runtime.start",
+        "runtime.prepare",
+        "runtime.start",
+      ]);
     } finally {
       await agent.close();
     }

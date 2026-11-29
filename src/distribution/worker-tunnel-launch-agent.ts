@@ -78,6 +78,13 @@ export class WorkerTunnelLaunchAgent implements LaunchAgent {
     if (this.closed) throw new Error(`worker_tunnel_closed:${this.workerId}`);
     if (request.nodeId !== this.nodeId) throw new Error("worker_tunnel_launch_node_mismatch");
     const generation = this.connectionGeneration;
+    // A worker can restart or reset its process while another stage is still
+    // loading, which drops its prepared formation even though this agent saw a
+    // successful preparation. Re-preparing is cheap (artifacts are cached) and
+    // idempotent, so refresh it immediately before every start and never rely on
+    // an authorization that may already be stale. prepare() still dedupes an
+    // in-flight request with the same request id.
+    this.prepared = false;
     await this.prepare(signal);
     if (signal.aborted) throw abortError(signal);
     if (this.closed) throw new Error(`worker_tunnel_closed:${this.workerId}`);
