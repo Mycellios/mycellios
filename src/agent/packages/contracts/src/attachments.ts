@@ -32,6 +32,10 @@ export const ATTACHMENT_AUDIO_MIME_TYPES = [
 export const ATTACHMENT_DOCX_MIME_TYPE =
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
+/** Excel workbooks (.xlsx). Attached as a file; previews stay a download, never parsed HTML. */
+export const ATTACHMENT_XLSX_MIME_TYPE =
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
 export const ATTACHMENT_FILE_MIME_TYPES = [
   ...ATTACHMENT_AUDIO_MIME_TYPES,
   "video/mp4",
@@ -43,6 +47,7 @@ export const ATTACHMENT_FILE_MIME_TYPES = [
   "application/json",
   "application/zip",
   ATTACHMENT_DOCX_MIME_TYPE,
+  ATTACHMENT_XLSX_MIME_TYPE,
 ] as const;
 
 export const ATTACHMENT_ALLOWED_MIME_TYPES = [
