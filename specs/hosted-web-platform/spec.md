@@ -376,6 +376,6 @@ The operator sets `MYCELLIOS_HOSTED_WEB_ASSETS_ENABLED=true` only after the
 object backend and database migration have been qualified. Configure a dedicated
 bucket with HOSTED_WEB_ASSET_OBJECT_STORAGE_BUCKET, endpoint, region, prefix
 and credentials via the operator secret store. The dedicated bucket settings
-apply only to hosted app media. For a provider that uses RLS with S3 session credentials, set HOSTED_WEB_ASSET_OBJECT_STORAGE_SESSION_TOKEN with a bucket-scoped token and rotate it before expiration. Existing deployments may reuse their configured
+apply only to hosted app media. For a provider that uses RLS with S3 session credentials, set HOSTED_WEB_ASSET_OBJECT_STORAGE_SESSION_TOKEN with a bucket-scoped token. Production reads a renewable token via HOSTED_WEB_ASSET_OBJECT_STORAGE_SESSION_TOKEN_FILE. The daily mycellios-hosted-assets-session timer probes a new seven-day token before replacing that file. Agent refreshes the token without restarting. During migration, the file takes precedence over the old static token. Existing deployments may reuse their configured
 ArtifactStore when no dedicated bucket is set. Preview uploads,
 unauthenticated viewers, audio and video remain outside this pilot.
