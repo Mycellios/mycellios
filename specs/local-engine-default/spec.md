@@ -101,6 +101,11 @@ it is not, and let programs on the PC use the Mico's AI in both cases.
      saved Pi model or the account a main model; the turn is captured as engine
      `pi` (so a resume stays there) and the chat note names the replaced engine.
      A server with the grant still runs the CLI itself, as before.
+   - Native provider signed out: a fresh owner turn can continue on the first
+     compatible configured backup that resolves under the owner's account.
+     Only a confirmed sign-in refusal before output, tools or a checkpoint
+     qualifies. Record the effective model on the existing turn. For a Desktop
+     run, dispatch a separate segment and keep the turn on Desktop.
    - Business note: subscription users spend fewer Credits on these Micos.
      Server fallback turns, Pi Micos and phase 4 keep Credit metering.
 4. Phase 4 — the Mico's AI for programs on the PC. Desktop opens a loopback
