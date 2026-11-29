@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { rm } from "node:fs/promises";
 import path from "node:path";
+import type { AntseedModelCapabilities } from "../../../packages/adapters/src/pi-openai-compatible-provider.js";
 import { osSecretStoreUsable, type OsSecretStore } from "./local-data-key.js";
 import { probePairedAntseedCatalog } from "./paired-antseed-catalog.js";
 import { readPrivateFile, writePrivateFile } from "./setup-store.js";
@@ -12,11 +13,17 @@ export type PairedAntseedOwner = {
   deviceId: string;
 };
 
+export interface PairedAntseedSecrets {
+  connect(owner: PairedAntseedOwner, reference: string, apiKey: string, signal: AbortSignal): Promise<AntseedModelCapabilities[]>;
+  resolve(owner: PairedAntseedOwner, reference: string): Promise<string>;
+  remove(owner: PairedAntseedOwner, reference: string): Promise<void>;
+}
+
 export function createPairedAntseedSecrets(
   userDataDir: string,
   platform: NodeJS.Platform,
   store: OsSecretStore,
-) {
+): PairedAntseedSecrets {
   const fileFor = (owner: PairedAntseedOwner, reference: string) => {
     if (!/^[a-f0-9-]{36}$/i.test(reference) || !owner.userId || !owner.spaceId || !owner.deviceId)
       throw new Error("Invalid paired AntSeed connection.");

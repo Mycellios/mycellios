@@ -4,7 +4,7 @@ import { setImmediate as deferTurn } from "node:timers/promises";
 import { recordDesktopDiagnostic, desktopExceptionFields } from "./diagnostics.js";
 import type { DesktopFailureCode } from "@mycellios/contracts";
 import type { UpdateResumeBinding } from "./update-resume.js";
-import type { createPairedAntseedSecrets } from "./paired-antseed-secrets.js";
+import type { PairedAntseedSecrets } from "./paired-antseed-secrets.js";
 import type {
   DesktopExecutorOperation,
   DesktopExecutorPoll,
@@ -139,7 +139,7 @@ export class DesktopRelayClient {
       now?: () => number;
       deviceId?:string;
       agentExecution?: 1;
-      pairedAntseed?: ReturnType<typeof createPairedAntseedSecrets>;
+      pairedAntseed?: PairedAntseedSecrets;
       /** Keeps the OS from suspending the app while an operation runs; returns its release. */
       awake?: () => () => void;
       restoreUpdate?: (identity: {userId:string;spaceId:string;connectionId:string}, botId?: string) => Promise<UpdateResumeBinding | undefined>;
