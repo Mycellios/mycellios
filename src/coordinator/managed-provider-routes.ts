@@ -90,8 +90,8 @@ export async function handleManagedChat(request: FastifyRequest, reply: import("
   } catch (error) {
     if (!streaming) return failure(reply, error);
     if (!reply.raw.destroyed && !reply.raw.writableEnded) {
-      const code = error instanceof Error && Object.hasOwn(FREE_LIMIT_MESSAGES, error.message) ? error.message : "managed_request_failed";
-      const message = FREE_LIMIT_MESSAGES[code] ?? "Mycellios could not complete this request.";
+      const code = error instanceof Error && Object.hasOwn(EXPECTED_REFUSALS, error.message) ? error.message : "managed_request_failed";
+      const message = EXPECTED_REFUSALS[code]?.message ?? "Mycellios could not complete this request.";
       reply.raw.write(`data: ${JSON.stringify({ error: { code, message } })}\n\n`); reply.raw.end();
     }
   }
@@ -102,16 +102,26 @@ function parse(body: unknown): ManagedTextRequest {
   if (typeof value.model !== "string" || !Array.isArray(value.messages)) throw new Error("managed_request_invalid");
   return value as ManagedTextRequest;
 }
-/** Free allowances are expected limits, not failures: tell the person what happens next. */
-const FREE_LIMIT_MESSAGES: Record<string, string> = {
-  managed_free_daily_limit_reached: "You have used today's free Mycellios messages. They renew at 00:00 UTC, or choose another model.",
-  managed_free_tier_exhausted: "This free model is busy right now. Try again in a few minutes or choose another model.",
+/** Expected limits and refusals, not failures: tell the person what happened and what to do next. */
+const EXPECTED_REFUSALS: Record<string, { status: 400 | 402 | 409 | 429; message: string }> = {
+  managed_free_daily_limit_reached: { status: 429,
+    message: "You have used today's free Mycellios messages. They renew at 00:00 UTC, or choose another model." },
+  managed_free_tier_exhausted: { status: 429,
+    message: "This free model is busy right now. Try again in a few minutes or choose another model." },
+  insufficient_contribution_credits: { status: 402,
+    message: "You do not have enough Credits for this request. Add Credits or choose the free model." },
+  // A client-chosen ceiling is a bad request, not a missing balance. The header, not the wallet, refused.
+  managed_user_budget_exceeded: { status: 400,
+    message: "This request would cost more Credits than the limit you set for it. Choose another model or raise the limit." },
+  managed_submission_in_progress: { status: 429,
+    message: "Another Mycellios request is still running on this account. Wait for it to finish, then try again." },
 };
 function failure(reply: import("fastify").FastifyReply, error: unknown) {
   const message = error instanceof Error ? error.message : "";
   // Never echo provider responses, SQL errors, credentials or request content.
   const code = /^(managed_[a-z_]+|insufficient_contribution_credits)$/.test(message) ? message : "managed_request_failed";
-  if (Object.hasOwn(FREE_LIMIT_MESSAGES, code)) return reply.code(429).send({ error: { code, message: FREE_LIMIT_MESSAGES[code] } });
-  const status = code === "insufficient_contribution_credits" ? 402 : /conflict|price_changed|expired/.test(code) ? 409 : 400;
+  const expected = EXPECTED_REFUSALS[code];
+  if (expected) return reply.code(expected.status).send({ error: { code, message: expected.message } });
+  const status = /conflict|price_changed|expired/.test(code) ? 409 : 400;
   return reply.code(status).send({ error: { code, message: "Mycellios could not accept this request. No new paid request was retried." } });
 }

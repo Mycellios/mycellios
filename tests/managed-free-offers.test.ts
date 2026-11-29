@@ -399,4 +399,33 @@ describe("free AntSeed offers", () => {
       } finally { await app.close(); }
     }
   });
+
+  it("answers Credits and one-at-a-time refusals in plain words, also inside a stream", async () => {
+    const cases = [
+      [false, "insufficient_contribution_credits", 402, "enough Credits"],
+      [true, "insufficient_contribution_credits", 200, "enough Credits"],
+      [false, "managed_user_budget_exceeded", 400, "raise the limit"],
+      [true, "managed_submission_in_progress", 200, "still running on this account"],
+    ] as const;
+    for (const [stream, code, status, expected] of cases) {
+      const service = {
+        replayFor: async () => null,
+        quote: async () => { if (!stream) throw new Error(code); return { maximumMicrounits: 0, token: "t" }; },
+        execute: async () => { throw new Error(code); },
+      };
+      const app = Fastify();
+      app.post("/v1/chat/completions", (request, reply) => handleManagedChat(request, reply, service as never, { userId: "alice", apiKeyId: null }));
+      try {
+        const response = await app.inject({ method: "POST", url: "/v1/chat/completions", payload: { ...chat("glm-flash"), stream },
+          headers: { "x-mycellios-funding": "contribution-credits", "idempotency-key": "refusal-" + code } });
+        if (stream) {
+          expect(response.body).toContain(code);
+          expect(response.body).toContain(expected);
+        } else {
+          expect(response.statusCode).toBe(status);
+          expect(response.json()).toMatchObject({ error: { code, message: expect.stringContaining(expected) } });
+        }
+      } finally { await app.close(); }
+    }
+  });
 });
