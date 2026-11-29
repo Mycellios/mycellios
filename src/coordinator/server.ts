@@ -2489,7 +2489,6 @@ export async function createCoordinator(
   app.get("/public/v1/auth-config", async () => ({
     enabled: Boolean(config.supabaseUrl && config.supabaseAnonKey),
     apiAccessEnabled,
-    ...(config.turnstileSiteKey ? { turnstileSiteKey: config.turnstileSiteKey } : {}),
     publicApiBaseUrl: config.publicApiBaseUrl ?? "/v1",
     starterTokens: apiAccess.limits.starterTokens,
     limits: {
@@ -2498,7 +2497,7 @@ export async function createCoordinator(
       maxActiveKeys: apiAccess.limits.maxActiveKeys,
     },
     ...(config.supabaseUrl && config.supabaseAnonKey
-      ? { url: config.publicSupabaseUrl ?? config.supabaseUrl, anonKey: config.supabaseAnonKey }
+      ? { url: config.publicSupabaseUrl ?? config.supabaseUrl, anonKey: config.supabaseAnonKey, turnstileSiteKey: config.turnstileSiteKey }
       : {}),
   }));
 
