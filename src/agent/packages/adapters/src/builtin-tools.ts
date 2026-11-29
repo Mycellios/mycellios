@@ -386,7 +386,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "password_search",
     description:
-      "Find items in the password manager on the owner's PC (1Password or Bitwarden) by title. Returns item ids, titles, vaults and field labels only, never a value. Use it before password_use.",
+      "Find owner's PC password-manager items (1Password or Bitwarden) by title. Returns ids, titles, vaults and field labels, never values.",
     inputSchema: {
       type: "object",
       properties: {
@@ -401,13 +401,13 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "password_use",
     description:
-      "Ask the owner, in a prompt on their PC, to let your next shell commands in this turn use one field of a password_search item. On approval the value is set as the environment variable you name for those commands only, and their output hides it; you never see the value. Reference the variable in the command (for example $env:SITE_PASSWORD in PowerShell, $SITE_PASSWORD in sh) and never print, save or send it anywhere the owner did not ask for. A refusal is final for this request.",
+      "Ask the owner on their PC to let this turn's shell commands use one password_search field. If approved, the value becomes the environment variable you name for those commands only, with its output hidden; you never see it. Reference it in the command (e.g. $env:SITE_PASSWORD in PowerShell, $SITE_PASSWORD in sh) and never print, save or send it. A refusal is final.",
     inputSchema: {
       type: "object",
       properties: {
         manager: { type: "string", enum: ["1password", "bitwarden"] },
         item_id: { type: "string", maxLength: 64, description: "item_id from password_search in this turn." },
-        field: { type: "string", maxLength: 64, description: "One of the item's field labels, such as password or username." },
+        field: { type: "string", maxLength: 64, description: "One of the item's field labels." },
         purpose: { type: "string", minLength: 1, maxLength: 500, description: "What the command will do with it, shown to the owner." },
         env: { type: "string", pattern: "^[A-Z][A-Z0-9_]{2,63}$", description: "Environment variable name for the value, such as SITE_PASSWORD." },
       },

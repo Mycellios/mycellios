@@ -2830,6 +2830,18 @@ msgstr "इंपोर्ट करें"
 msgid "Import an agent"
 msgstr "एजेंट इंपोर्ट करें"
 
+#: src/pages/shell/agent-import.tsx
+msgid "This file is not a space export with Micos."
+msgstr "यह फ़ाइल Micos के साथ स्पेस एक्सपोर्ट नहीं है।"
+
+#: src/pages/shell/agent-import.tsx
+msgid "Choose the Mico to bring from this space export."
+msgstr "इस स्पेस एक्सपोर्ट से लाने के लिए Mico चुनें।"
+
+#: src/pages/shell/agent-import.tsx
+msgid "Some memory notes or skills did not fit in one import and were left out."
+msgstr "कुछ मेमोरी नोट्स या स्किल्स एक इम्पोर्ट में नहीं आए और छोड़ दिए गए।"
+
 #: src/pages/PluginsOverlay.tsx
 msgid "Import OpenAPI JSON"
 msgstr "OpenAPI JSON इम्पोर्ट करें"

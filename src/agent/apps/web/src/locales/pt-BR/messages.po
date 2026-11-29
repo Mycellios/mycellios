@@ -2829,6 +2829,18 @@ msgstr "Importar"
 msgid "Import an agent"
 msgstr "Importar um agente"
 
+#: src/pages/shell/agent-import.tsx
+msgid "This file is not a space export with Micos."
+msgstr "Este arquivo não é uma exportação de espaço com Micos."
+
+#: src/pages/shell/agent-import.tsx
+msgid "Choose the Mico to bring from this space export."
+msgstr "Escolha o Mico para trazer desta exportação de espaço."
+
+#: src/pages/shell/agent-import.tsx
+msgid "Some memory notes or skills did not fit in one import and were left out."
+msgstr "Algumas notas de memória ou habilidades não couberam em uma importação e ficaram de fora."
+
 #: src/pages/PluginsOverlay.tsx
 msgid "Import OpenAPI JSON"
 msgstr "Importar OpenAPI JSON"

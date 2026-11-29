@@ -2829,6 +2829,18 @@ msgstr "İçe aktar"
 msgid "Import an agent"
 msgstr "Bir agent içe aktar"
 
+#: src/pages/shell/agent-import.tsx
+msgid "This file is not a space export with Micos."
+msgstr "Bu dosya Micos içeren bir alan dışa aktarımı değil."
+
+#: src/pages/shell/agent-import.tsx
+msgid "Choose the Mico to bring from this space export."
+msgstr "Bu alan dışa aktarımından getirilecek Mico'yu seçin."
+
+#: src/pages/shell/agent-import.tsx
+msgid "Some memory notes or skills did not fit in one import and were left out."
+msgstr "Bazı bellek notları veya beceriler tek bir içe aktarıma sığmadı ve atlandı."
+
 #: src/pages/PluginsOverlay.tsx
 msgid "Import OpenAPI JSON"
 msgstr "OpenAPI JSON içe aktar"

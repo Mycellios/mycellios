@@ -2829,6 +2829,18 @@ msgstr "ייבוא"
 msgid "Import an agent"
 msgstr "ייבוא סוכן"
 
+#: src/pages/shell/agent-import.tsx
+msgid "This file is not a space export with Micos."
+msgstr "הקובץ הזה אינו ייצוא מרחב עם Micos."
+
+#: src/pages/shell/agent-import.tsx
+msgid "Choose the Mico to bring from this space export."
+msgstr "בחרו את ה-Mico להבאה מהייצוא הזה של המרחב."
+
+#: src/pages/shell/agent-import.tsx
+msgid "Some memory notes or skills did not fit in one import and were left out."
+msgstr "חלק מהערות הזיכרון או הכישורים לא נכנסו לייבוא אחד והושמטו."
+
 #: src/pages/PluginsOverlay.tsx
 msgid "Import OpenAPI JSON"
 msgstr "ייבוא OpenAPI JSON"

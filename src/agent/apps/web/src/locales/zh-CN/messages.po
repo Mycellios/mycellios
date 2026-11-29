@@ -2829,6 +2829,18 @@ msgstr "导入"
 msgid "Import an agent"
 msgstr "导入 Agent"
 
+#: src/pages/shell/agent-import.tsx
+msgid "This file is not a space export with Micos."
+msgstr "此文件不是包含 Micos 的空间导出。"
+
+#: src/pages/shell/agent-import.tsx
+msgid "Choose the Mico to bring from this space export."
+msgstr "选择要从此空间导出中带入的 Mico。"
+
+#: src/pages/shell/agent-import.tsx
+msgid "Some memory notes or skills did not fit in one import and were left out."
+msgstr "部分记忆笔记或技能无法放入一次导入，已被略过。"
+
 #: src/pages/PluginsOverlay.tsx
 msgid "Import OpenAPI JSON"
 msgstr "导入 OpenAPI JSON"

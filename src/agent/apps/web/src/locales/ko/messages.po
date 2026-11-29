@@ -2829,6 +2829,18 @@ msgstr "가져오기"
 msgid "Import an agent"
 msgstr "에이전트 가져오기"
 
+#: src/pages/shell/agent-import.tsx
+msgid "This file is not a space export with Micos."
+msgstr "이 파일은 Micos가 포함된 스페이스 내보내기가 아닙니다."
+
+#: src/pages/shell/agent-import.tsx
+msgid "Choose the Mico to bring from this space export."
+msgstr "이 스페이스 내보내기에서 가져올 Mico를 선택하세요."
+
+#: src/pages/shell/agent-import.tsx
+msgid "Some memory notes or skills did not fit in one import and were left out."
+msgstr "일부 메모리 노트나 스킬이 한 번의 가져오기에 들어가지 않아 제외되었습니다."
+
 #: src/pages/PluginsOverlay.tsx
 msgid "Import OpenAPI JSON"
 msgstr "OpenAPI JSON 가져오기"
