@@ -25,7 +25,7 @@ import {
   storedOpenAiCompatibleProbeKey,
   UNAVAILABLE_MODEL_FOR_AUTH_MESSAGE,
 } from "@mycellios/adapters";
-import type { Actor, ThinkingLevel } from "@mycellios/contracts";
+import type { Actor, ModelCatalogEntry, ThinkingLevel } from "@mycellios/contracts";
 import {
   ANTSEED_PROVIDER_ID,
   backupChoiceKey,
@@ -272,7 +272,7 @@ export function modelsRoutes(ctx: RouterContext) {
         removePairedAntseed(deps, context.actor, input.id, context.signal),
       ),
       list: authed.models.list.handler(async ({ context }) => {
-        const catalog = await chatCatalog(context.actor);
+        const catalog: ModelCatalogEntry[] = await chatCatalog(context.actor);
         if (deps.pairedAntseedRequest) catalog.push(...await listPairedAntseedModels(deps.prisma, context.actor));
         const configured = process.env.MYCELLIOS_ANTSEED_GATEWAY_URL?.trim();
         if (!configured) return catalog;

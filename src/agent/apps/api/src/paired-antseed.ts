@@ -62,7 +62,7 @@ export async function removePairedAntseed(
   deps: Pick<RouterDeps, "pairedAntseedRequest" | "prisma">,
   actor: Actor,
   id: string,
-  signal: AbortSignal,
+  signal = AbortSignal.timeout(35_000),
 ) {
   const request = deps.pairedAntseedRequest;
   if (!request) throw new ORPCError("SERVICE_UNAVAILABLE");
@@ -88,7 +88,7 @@ export async function connectPairedAntseed(
   deps: Pick<RouterDeps, "pairedAntseedRequest" | "prisma">,
   actor: Actor,
   input: { deviceKey: string; apiKey: string; replaceConnectionId?: string },
-  signal: AbortSignal,
+  signal = AbortSignal.timeout(35_000),
 ) {
   const request = deps.pairedAntseedRequest;
   if (!request) throw new ORPCError("SERVICE_UNAVAILABLE");
