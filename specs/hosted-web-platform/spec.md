@@ -1,8 +1,8 @@
 # Hosted web platform
 
 Status: phases 1 (Bridge v2), 1b (Mico skill), 2 (private sharing and `user`), 3 (`db`),
-4 (`self`), 5 (Desktop apps) and 6 (`connectors` and `model`) implemented; phase 7 and
-other additions are a draft plan, open for revision.
+4 (`self`), 5 (Desktop apps), 6 (`connectors` and `model`) and 7 (`room`) implemented;
+`assets` and other additions remain a draft plan, open for revision.
 
 ## Goal
 
@@ -123,6 +123,19 @@ every paid capability. Withdrawal and role removal take effect on the next call.
   revisions (the owner must publish again after that) and 12 saves per minute.
 - A published app keeps `publishedRevisionId`; a shared app keeps
   `sharedRevisionId`. Both move to the new revision atomically under the app lock.
+
+### `room`
+
+- Presence and short text among the people viewing one app, off unless
+  `MYCELLIOS_HOSTED_WEB_ROOM_ENABLED=true`. Everyone who can open the app polls and
+  appears as presence; `interact` or more may post. Public visitors read and count
+  as present, never post.
+- The bridge chooses an opaque per-load session, so no identity reaches the app.
+  Presence expires after 15 seconds without a poll; messages expire after an hour and
+  each poll keeps at most the newest 50. Bounds: 500 characters, 12 messages a minute.
+- The API resolves the capability and role first, then runs identified viewers under
+  their tenant and public visitors under an explicit system context. Rows carry only
+  the app, the session and the role, and are deleted with the app or its Space.
 
 ## Phases
 
