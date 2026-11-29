@@ -20,6 +20,8 @@ export interface DesktopExecutorPoll {
    * account registrations.
    */
   agentResume?: 1;
+  /** The relay supports the versioned paired AntSeed control message. */
+  pairedAntseed?: 1;
   /** The relay process that answered; it changes when the API restarts. */
   boot?: string;
 }
@@ -29,6 +31,7 @@ export interface DesktopExecutorPoll {
  * only a PC that still runs `operationId` can continue it, from `fromSeq`. `cancel` ends it.
  */
 export interface DesktopAgentResume {
+  targetDesktopDeviceKey?: string;
   botId: string;
   runId: string;
   sessionId: string;
@@ -40,11 +43,16 @@ export interface DesktopAgentResume {
 }
 /** The most Mico folder keys one Desktop reports in a registration. */
 export const DESKTOP_WORKSPACE_REPORT_LIMIT = 256;
-export function parseDesktopAccount(value: unknown): {deviceId: string; generation: string; agentExecution?: 1; agentResume?: 1; wait?: boolean; active?: string[]; workspaces?: string[]; identity:{userId:string;spaceId:string;connectionId:string}} {
-  const input = object(value, ["deviceId", "generation", "identity", "agentExecution", "agentResume", "wait", "active", "workspaces"]);
+export function parseDesktopAccount(value: unknown): {deviceId: string; generation: string; agentExecution?: 1; agentResume?: 1; pairedAntseed?: 1; pairedAntseedDeviceName?: string; wait?: boolean; active?: string[]; workspaces?: string[]; identity:{userId:string;spaceId:string;connectionId:string}} {
+  const input = object(value, ["deviceId", "generation", "identity", "agentExecution", "agentResume", "pairedAntseed", "pairedAntseedDeviceName", "wait", "active", "workspaces"]);
   const waiting = parseDesktopWait(input);
   if (input.agentExecution !== undefined && input.agentExecution !== 1) throw Error("Unsupported Desktop execution version");
   if (input.agentResume !== undefined && input.agentResume !== 1) throw Error("Unsupported Desktop resume version");
+  if (input.pairedAntseed !== undefined && input.pairedAntseed !== 1) throw Error("Unsupported Desktop AntSeed version");
+  if (input.pairedAntseedDeviceName !== undefined &&
+      (input.pairedAntseed !== 1 || typeof input.pairedAntseedDeviceName !== "string" ||
+        !/^[^\x00-\x1f\x7f]{1,128}$/.test(input.pairedAntseedDeviceName)))
+    throw Error("Invalid Desktop AntSeed device name");
   if (!uuid(input.deviceId) || !uuid(input.generation)) throw new Error("Invalid Desktop account grant");
   // SHA-256 keys of the Mico folders that exist on this PC; never paths or names.
   if (input.workspaces !== undefined && (!Array.isArray(input.workspaces) || input.workspaces.length > DESKTOP_WORKSPACE_REPORT_LIMIT ||
@@ -54,6 +62,8 @@ export function parseDesktopAccount(value: unknown): {deviceId: string; generati
   if(!id(owner.userId)||!id(owner.spaceId)||!id(owner.connectionId))throw Error("Invalid account identity");
   return {deviceId:input.deviceId,generation:input.generation,...waiting,...(input.agentExecution === 1 ? { agentExecution: 1 as const } : {}),
     ...(input.agentResume === 1 ? { agentResume: 1 as const } : {}),
+    ...(input.pairedAntseed === 1 ? { pairedAntseed: 1 as const } : {}),
+    ...(typeof input.pairedAntseedDeviceName === "string" ? { pairedAntseedDeviceName: input.pairedAntseedDeviceName } : {}),
     ...(input.workspaces !== undefined ? { workspaces: [...new Set(input.workspaces as string[])] } : {}),
     identity:{userId:owner.userId,spaceId:owner.spaceId,connectionId:owner.connectionId}};
 }
@@ -84,9 +94,9 @@ export function parseDesktopResult(value: unknown): DesktopExecutorResult {
   if (!uuid(input.deviceId) || !uuid(input.id) || typeof input.seq !== "number" || !Number.isSafeInteger(input.seq) || input.seq < 0 || typeof input.data !== "string" || input.data.length > 350_000 || typeof input.done !== "boolean") throw new Error("Invalid Desktop result");
   return { deviceId: input.deviceId, id: input.id, seq: input.seq, data: input.data, done: input.done };
 }
-export function parseDesktopDispatch(value: unknown): { scope: { userId: string; spaceId: string }; nonce: string; request?: unknown; probe?: string; agentExecution?: 1; resume?: DesktopAgentResume } {
+export function parseDesktopDispatch(value: unknown): { scope: { userId: string; spaceId: string }; nonce: string; request?: unknown; probe?: string; agentExecution?: 1; resume?: DesktopAgentResume; targetDesktopDeviceKey?: string } {
   // An older API refuses the unknown `resume` field, so a worker can never resume through one.
-  const input = object(value, ["scope", "nonce", "request", "probe", "agentExecution", "resume"]);
+  const input = object(value, ["scope", "nonce", "request", "probe", "agentExecution", "resume", "targetDesktopDeviceKey"]);
   if (input.agentExecution !== undefined && input.agentExecution !== 1) throw Error("Unsupported Desktop execution version");
   const scope = object(input.scope, ["userId", "spaceId"]);
   if (!id(scope.userId) || !id(scope.spaceId) || !uuid(input.nonce) || (input.probe !== undefined && !id(input.probe))) throw new Error("Invalid Desktop dispatch");
@@ -95,10 +105,11 @@ export function parseDesktopDispatch(value: unknown): { scope: { userId: string;
   return { scope: { userId: scope.userId, spaceId: scope.spaceId }, nonce: input.nonce, request: input.request,
     ...(input.agentExecution === 1 ? {agentExecution: 1 as const} : {}),
     ...(resume ? { resume } : {}),
+    ...parseTargetDesktopDevice(input),
     ...(input.probe === undefined ? {} : { probe: input.probe as string }) };
 }
 export function parseDesktopAgentResume(value: unknown): DesktopAgentResume {
-  const input = object(value, ["botId", "runId", "sessionId", "operationId", "fromSeq", "segmentId", "projectSessionId", "cancel"]);
+  const input = object(value, ["botId", "runId", "sessionId", "operationId", "fromSeq", "segmentId", "projectSessionId", "cancel", "targetDesktopDeviceKey"]);
   if (!id(input.botId) || !id(input.runId) || !uuid(input.sessionId) || !uuid(input.operationId) ||
       typeof input.fromSeq !== "number" || !Number.isSafeInteger(input.fromSeq) || input.fromSeq < 0 || input.fromSeq > 2 ** 31 ||
       (input.segmentId !== undefined && (typeof input.segmentId !== "string" || !/^[a-f0-9]{64}$/.test(input.segmentId))) ||
@@ -109,5 +120,12 @@ export function parseDesktopAgentResume(value: unknown): DesktopAgentResume {
     ...(input.segmentId !== undefined ? { segmentId: input.segmentId as string } : {}),
     ...(input.projectSessionId !== undefined ? { projectSessionId: input.projectSessionId as string } : {}),
     ...(input.cancel ? { cancel: true as const } : {}),
+    ...parseTargetDesktopDevice(input),
   };
+}
+function parseTargetDesktopDevice(input: Record<string, unknown>): { targetDesktopDeviceKey?: string } {
+  const value = input.targetDesktopDeviceKey;
+  if (value === undefined) return {};
+  if (typeof value !== "string" || !/^[a-f0-9]{64}$/.test(value)) throw new Error("Invalid target Desktop");
+  return { targetDesktopDeviceKey: value };
 }
