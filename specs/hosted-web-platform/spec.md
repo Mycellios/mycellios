@@ -1,8 +1,8 @@
 # Hosted web platform
 
 Status: phases 1 (Bridge v2), 1b (Mico skill), 2 (private sharing and `user`), 3 (`db`),
-5 (Desktop apps) and 6 (`connectors` and `model`) implemented; the other phases are a draft
-plan, open for revision.
+4 (`self`), 5 (Desktop apps) and 6 (`connectors` and `model`) implemented; phase 7 and
+other additions are a draft plan, open for revision.
 
 ## Goal
 
@@ -108,6 +108,21 @@ every paid capability. Withdrawal and role removal take effect on the next call.
   per person under `people/{self}`.
 - Mico access: tools `app_db_read` / `app_db_write` acting as the Mico's owner,
   under the same rules, so "add this to my dashboard" changes data, not code.
+
+### `self`
+
+- A page can replace its own files with `mycellios.use("self").save(files)`, where
+  `files` is `[{ path, content }]` for UTF-8 text or `[{ path, base64 }]` for assets.
+  It resolves to `{ revision }`; viewers without `interact` get `null` and render a
+  read-only page.
+- The request carries the revision the host rendered, not one the page chose. If a
+  newer revision is live, the save is refused with `conflict`; an identical
+  regeneration is not a new revision.
+- The live revision's grants (capabilities, `dbRules`, connector allowlist) are kept.
+  A save never widens them. Limits: 100 files, 1 MiB each, 4 MiB total, at most 100
+  revisions (the owner must publish again after that) and 12 saves per minute.
+- A published app keeps `publishedRevisionId`; a shared app keeps
+  `sharedRevisionId`. Both move to the new revision atomically under the app lock.
 
 ## Phases
 
