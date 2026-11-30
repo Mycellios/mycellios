@@ -4665,6 +4665,11 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
           allowSilentPeerMessage ||
           messagingChannelRun ||
           (runAllowsSilentEmpty(run.trigger) && !personRequestedRoutineRun);
+        const finishCheck = memberRun || thread.groupId || thread.externalConversationId || messagingChannelRun
+          ? undefined
+          : run.trigger === "user" ? "interactive"
+          : run.trigger === "task_return" || (run.trigger === "bot_message" && peerMessage?.repliesToRequest)
+            ? "returned-work" : undefined;
         const emptyResponseText = peerMessage
           ? peerMessage.intent === "result" ||
             peerMessage.intent === "status" ||
@@ -9994,6 +9999,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
               runId,
               routineId: run.routineId,
               workState: task.workPlan,
+              finishCheck,
               saveWorkState: (state) => saveWorkState(deps.prisma, { ...run, leaseOwner: workerId, leaseFence: fence },
                 JSON.parse(redactSecrets(JSON.stringify(state), runSecrets))),
               sourceMessageId: run.sourceMessageId,
