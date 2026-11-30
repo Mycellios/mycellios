@@ -2497,7 +2497,7 @@ export async function createCoordinator(
       maxActiveKeys: apiAccess.limits.maxActiveKeys,
     },
     ...(config.supabaseUrl && config.supabaseAnonKey
-      ? { url: config.publicSupabaseUrl ?? config.supabaseUrl, anonKey: config.supabaseAnonKey, turnstileSiteKey: config.turnstileSiteKey }
+      ? { url: config.publicSupabaseUrl ?? config.supabaseUrl, anonKey: config.supabaseAnonKey, turnstileSiteKey: config.turnstileSiteKey, emailCodeEnabled: config.emailCodeAuthEnabled === true && Boolean(config.turnstileSiteKey) }
       : {}),
   }));
 

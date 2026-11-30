@@ -372,3 +372,10 @@ test('hosted asset session changes run focused host credential tests', () => {
   assert.deepEqual(uncoveredNativeFiles([source, testFile, 'deploy/linux/unrelated.py']),
     ['deploy/linux/unrelated.py']);
 });
+
+test("primary account SQL changes retain the isolated identity migration gate", () => {
+  for (const migration of ["beta", "public-signup", "email-code"]) {
+    const checks = planChecks(["deploy/primary-account-" + migration + ".sql"], []);
+    assert.ok(checks.some((check) => check.args.includes("scripts/verify-signup-invite-db.ts")));
+  }
+});
