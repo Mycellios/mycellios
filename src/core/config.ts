@@ -37,6 +37,7 @@ export interface CoordinatorConfig {
   supabaseServiceRoleKey?: string | undefined;
   supabaseAnonKey?: string | undefined;
   turnstileSiteKey?: string | undefined;
+  emailCodeAuthEnabled?: boolean;
   supabaseTrustedOAuthClientIds?: string[] | undefined;
   supabaseTrustedOAuthIssuer?: string | undefined;
   supabasePersistenceRequired?: boolean | undefined;
@@ -414,6 +415,7 @@ export function loadCoordinatorConfig(
     ...(supabaseServiceRoleKey ? { supabaseServiceRoleKey } : {}),
     ...(supabaseAnonKey ? { supabaseAnonKey } : {}),
     turnstileSiteKey: environment.MYCELLIOS_TURNSTILE_SITE_KEY?.trim() || undefined,
+    emailCodeAuthEnabled: environment.MYCELLIOS_EMAIL_CODE_AUTH === "true",
     ...(publicApiBaseUrl ? { publicApiBaseUrl: publicApiBaseUrl.replace(/\/+$/, "") } : {}),
     ...(stripeWebhookSecrets.length > 0
       ? {

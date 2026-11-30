@@ -75,8 +75,8 @@ export function planChecks(files, availableAgentTests) {
   const visual = f => /\.(md|png|svg|jpg|webp|css|po)$/.test(f);
   const root = files.some(f => !visual(f) && /^(src\/(?!agent\/)|landing\/|mobile\/|tests\/|scripts\/.*\.ts$|tsconfig|vite\.|vitest\.|package(?:-lock)?\.json$)/.test(f))
     || files.some(f => /^scripts\/.*\.test\.[cm]?js$/.test(f) && f !== 'scripts/ci-fast-delivery.test.mjs');
-  const primaryAccountBeta = 'deploy/primary-account-beta.sql';
-  const agent = files.some(f => f === primaryAccountBeta || (f.startsWith('src/agent/') && !visual(f)));
+  const primaryAccountMigration = /^deploy\/primary-account-(?:beta|public-signup|email-code)\.sql$/;
+  const agent = files.some(f => primaryAccountMigration.test(f) || (f.startsWith('src/agent/') && !visual(f)));
   const agentShared = files.some(f => f.startsWith('src/agent/') && (!f.startsWith('src/agent/apps/') || f.startsWith('src/agent/apps/api/')));
   const agentWeb = agent && (agentShared || files.some(f => f.startsWith('src/agent/apps/web/')));
   const desktopDownloadBrowserTest = 'scripts/desktop-macos/download-page.test.mjs';
@@ -198,7 +198,7 @@ export function planChecks(files, availableAgentTests) {
       [/sidebar.fold|bot-folders|20261115130000_sidebar_folders/, 'verify-sidebar-folders-db.ts', 'folder migration, isolation and hierarchy'],
       [/message-pins|20261115160000_message_pins|20261122200000_message_pin_authors/, 'verify-message-pins-db.ts', 'message pin migrations, Mico pins and account/thread isolation'],
       [/conversation-titles|routes\/development\.ts|packages\/db\/src\/messages\.ts/, 'verify-conversation-titles-db.ts', 'atomic conversation titles and ownership'],
-      [/signup-invite|20261122233000_signup_invite|^deploy\/primary-account-beta\.sql$/, 'verify-signup-invite-db.ts', 'invitation link migration and concurrent signup places on isolated PostgreSQL'],
+      [/signup-invite|20261122233000_signup_invite|^deploy\/primary-account-(?:beta|public-signup|email-code)\.sql$/, 'verify-signup-invite-db.ts', 'primary account admission and confirmation migrations on isolated PostgreSQL'],
       [/thread-lifecycle|side-threads|thread-deletion|20261122120000_thread_lifecycle/, 'verify-thread-lifecycle-db.ts', 'conversation lifecycle migration, archive, delete and lock races on isolated PostgreSQL'],
       [/routine-thread|routine-run-markers|verify-routine-isolation|webhook-inbound|20261122180000_routine_run_markers/, 'verify-routine-isolation-db.ts', 'routine conversations, run markers and migration on isolated PostgreSQL'],
       [/routine-events?[-.]|routine-event-filter|webhook-inbound|verify-routine-events|20261125120000_routine_signed_webhooks/, 'verify-routine-events-db.ts', 'signed routine events: signatures, receipts, filters, hourly limit and RLS on isolated PostgreSQL'],
@@ -211,7 +211,7 @@ export function planChecks(files, availableAgentTests) {
       [/migration-history|self-host-images\.ts$/, 'verify-migration-history-db.ts', 'migration check that refuses moving an install to this release, on isolated PostgreSQL'],
       [/mico-script-(credentials|deliveries)|mico-scripts-http/, 'verify-mico-script-credentials-db.ts', 'Mico Scripts credentials, delivery and isolation on PostgreSQL'],
     ]) {
-      if (files.some(file => (file.startsWith('src/agent/') || file === primaryAccountBeta) && pattern.test(file)))
+      if (files.some(file => (file.startsWith('src/agent/') || primaryAccountMigration.test(file)) && pattern.test(file)))
         add('src/agent', 'node', ['node_modules/tsx/dist/cli.mjs', `scripts/${script}`], label);
     }
     // Rollback keeps the migrated schema: new migrations must leave main's release working.
