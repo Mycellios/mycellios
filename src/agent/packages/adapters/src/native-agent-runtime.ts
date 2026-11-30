@@ -1038,7 +1038,8 @@ export class NativeAgentRuntime implements AgentRuntime {
             () => queue.push(BACKGROUND_WAIT_PROGRESS));
           if (signal.aborted || paused) return;
           let note = finishedCommand ? continuity.afterWait(finishedCommand) : continuity.next(answerText);
-          if (!note && continueTurn && request.finishCheck && engine !== "acp" &&
+          if (!note && continueTurn && request.finishCheck &&
+            (engine === "codex" || engine === "claude" || engine === "opencode") &&
             continuity.canCheckFinish(answerText, request.finishCheck === "returned-work") &&
             !await request.steeringPending?.().catch(() => true) && !signal.aborted && await authorized()) {
             const releaseReviewSlot = slots?.tryAcquire();
