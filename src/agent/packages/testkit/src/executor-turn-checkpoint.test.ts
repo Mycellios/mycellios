@@ -386,6 +386,11 @@ describe("executor paused transcript", () => {
           response: { type: "tool", id: "pending", name: "fixture_write", arguments: { content: "approved later" } } },
         { expect: request => { expect(request.model).toBe("original-model"); },
           response: { type: "text", text: "Original turn completed." } },
+        { expect: request => {
+            expect(request.model).toBe("original-model");
+            expect(request.tools ?? []).toEqual([]);
+            expect(request.messages.at(-1)?.content).toEqual(expect.stringContaining("Original turn completed."));
+          }, response: { type: "text", text: '{"verdict":"done"}' } },
         { expect: request => { expect(request.model).toBe("next-model"); },
           response: { type: "text", text: "Next turn completed." } },
       ],
@@ -1095,7 +1100,11 @@ it("refuses a new mutation while a restarted run still has an uncertain command 
     {expect(){},response:{type:"tool",id:"interrupted-read",name:"read_file",arguments:{path:"evidence.txt"}}},
     {expect(){},response:{type:"tool",id:"takeover",name:"request_takeover",arguments:{reason:"Inspect the interrupted command"}}},
     {expect(){},response:{type:"tool",id:"overlap",name:"fixture_write",arguments:{content:"must-not-write"}}},
-    {expect(request){expect(request.messages.find(message=>message.tool_call_id==="overlap")?.content).toContain("Inspect command_status");},response:{type:"text",text:"The interrupted command needs a receipt check before more changes."}}
+    {expect(request){expect(request.messages.find(message=>message.tool_call_id==="overlap")?.content).toContain("Inspect command_status");},response:{type:"text",text:"The interrupted command needs a receipt check before more changes."}},
+    { expect(request) {
+      expect(request.tools ?? []).toEqual([]);
+      expect(request.messages.at(-1)?.content).toEqual(expect.stringContaining("The interrupted command needs a receipt check"));
+    }, response: { type: "text", text: '{"verdict":"blocked"}' } },
   ]});
   try {
     const state=fixture(model.model,false,"fixture_write",false);
