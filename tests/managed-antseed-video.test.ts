@@ -67,7 +67,9 @@ describe("managed AntSeed video", () => {
           status: 200, finishedAt: 1, ...(readyReceipt ? { spent: "0.25" } : { costPending: true, spent: null }),
         };
         const query = new URL(url).searchParams.get("q");
-        const replay = { ...delivery, tag: replayTag, video: { action: "poll", jobId }, spent: null };
+        const replay = {
+          ...delivery, tag: replayTag, video: { action: "delivery", jobId }, spent: null, costPending: true,
+        };
         if (replayPaidDelivery && query === replayTag) return Response.json({ requests: [replay] });
         if (replayPaidDelivery && query === deliveryNonce) return Response.json({ requests: [
           replay, { ...delivery, endUser: "another-job" }, delivery,
@@ -165,7 +167,7 @@ describe("managed AntSeed video", () => {
     expect(paths.filter(path => path === "/fal/v1/video/retrieve")).toHaveLength(1);
   });
 
-  it("reuses the original paid receipt for a cached MP4 with only a gateway tag", async () => {
+  it("reuses the original paid receipt while a cached MP4 download is still cost-pending", async () => {
     const { provider, fetchMock, settle } = setup(true, false, true);
     await provider.ensureFresh();
     const quote = provider.quote({ kind: "video", model: provider.catalog()[0]!.id, duration: 5, prompt: "clouds" });

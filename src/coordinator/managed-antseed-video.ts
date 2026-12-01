@@ -268,10 +268,11 @@ export class ManagedAntseedVideo {
     };
     const row = matches[0]!;
     if (matches.length !== 1 || !matchesJob(row)) throw new Error("antseed_video_receipt_mismatch");
-    if (row.status !== 200 || row.costPending === true || !row.finishedAt) return null;
+    if (row.status !== 200 || !row.finishedAt) return null;
     let receipt = paid(row);
     if (!receipt) {
-      // Cached MP4 downloads do not carry a second charge. Use the original paid delivery.
+      // A cached download can stay cost-pending even after the original delivery settled.
+      // Reuse only a finalized receipt for the same job.
       const history = await this.receiptRows(job.data.nonce, auth.cookie, 30);
       const prior = history.filter(matchesJob).map(paid).filter(candidate => candidate !== null);
       if (prior.length > 1) throw new Error("antseed_video_receipt_mismatch");
