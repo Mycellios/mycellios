@@ -5,12 +5,15 @@ type Turnstile = {
     "response-field": false;
     callback: (token: string) => void;
     "expired-callback": () => void;
-    "error-callback": () => void;
+    "timeout-callback": () => void;
+    "unsupported-callback": () => void;
+    "error-callback": () => true;
   }): string;
   remove(id: string): void;
 };
 
 const scriptUrl = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+const verificationWaitMs = 20_000;
 let loading: Promise<Turnstile> | undefined;
 
 function loadTurnstile(): Promise<Turnstile> {
@@ -48,20 +51,42 @@ export function mountTurnstile(
 ): () => void {
   let active = true;
   let dispose: (() => void) | undefined;
+  let failureShown = false;
+  const verificationTimer = window.setTimeout(reportFailure, verificationWaitMs);
+
+  function reportFailure() {
+    window.clearTimeout(verificationTimer);
+    if (!active || failureShown) return;
+    failureShown = true;
+    onToken("");
+    onError();
+  }
+
   void loadTurnstile().then((turnstile) => {
     if (!active) return;
     const id = turnstile.render(element, {
       sitekey,
       appearance: "interaction-only",
       "response-field": false,
-      callback: (token) => { if (active) onToken(token); },
-      "expired-callback": () => { if (active) onToken(""); },
-      "error-callback": () => { if (active) onError(); },
+      callback: (token) => {
+        if (!active) return;
+        window.clearTimeout(verificationTimer);
+        failureShown = false;
+        onToken(token);
+      },
+      "expired-callback": reportFailure,
+      "timeout-callback": reportFailure,
+      "unsupported-callback": reportFailure,
+      "error-callback": () => {
+        reportFailure();
+        return true;
+      },
     });
     dispose = () => turnstile.remove(id);
-  }).catch(() => { if (active) onError(); });
+  }).catch(reportFailure);
   return () => {
     active = false;
+    window.clearTimeout(verificationTimer);
     dispose?.();
   };
 }
