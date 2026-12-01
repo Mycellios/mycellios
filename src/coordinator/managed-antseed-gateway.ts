@@ -4,7 +4,7 @@ import type { ManagedCatalogDiscovery, ManagedModel } from "../contracts/managed
 import { MANAGED_FREE_TEXT_MAX_REQUEST_BYTES, MANAGED_TEXT_MAX_REQUEST_BYTES, managedTextLimits } from "../contracts/managed-provider.js";
 import { managedCharge, markedUpUnitPrice, tokenCost, usdAtoms } from "../economy/managed-pricing.js";
 import { MANAGED_MODEL_PREFIX, parseManagedProviderJson, type ManagedTextRequest, type ManagedTextResult } from "./managed-openrouter.js";
-import { KOKORO_MODEL, KOKORO_ANTSEED_PRICE_CAP, KOKORO_MAX_CREDIT_MICROUNITS, MAX_SPEECH_RESPONSE_BYTES, resolveSpeechOptions, verifiedSpeechEnvelope } from "../contracts/speech.js";
+import { KOKORO_MODEL, MANAGED_KOKORO_MODEL, KOKORO_ANTSEED_PRICE_CAP, KOKORO_MAX_CREDIT_MICROUNITS, MAX_SPEECH_RESPONSE_BYTES, resolveSpeechOptions, verifiedSpeechEnvelope } from "../contracts/speech.js";
 import { readManagedTextStream } from "./managed-text-stream.js";
 import { FREE_PROBE_REQUEST, FreeOfferCooldown, FreeOfferProbes, compareFreeRoutes, freeAllowanceRefusal, freeOfferLimits,
   freeOfferSignals, freeOfferStakersOnly, freeProbePassed, freeRequestFits, freeTextLimits, freeRouteModel, freeRoutePool,
@@ -12,6 +12,7 @@ import { FREE_PROBE_REQUEST, FreeOfferCooldown, FreeOfferProbes, compareFreeRout
   type FreeOfferSignals, type FreeRefusal } from "./managed-free-offers.js";
 
 const TTL = 60_000;
+const KOKORO_SELLER = "5bebb66821636713c01d59c74b59370f7c9ea1c9";
 const ALTERNATE_MODEL_IDS = [
   ["deepseek-v4.1-flash", "deepseek-v4-1-flash", "deepseek/deepseek-v4.1-flash"],
   ["deepseek-v4.1-flash-1017", "deepseek-v4-1-flash-1017"],
@@ -170,7 +171,7 @@ export class ManagedAntseedGateway {
             // Exact-zero generic offers cannot charge, so missing capabilities get conservative
             // assumptions; staked-only pools and recently exhausted sellers would only refuse.
             if (speech && (p.serviceId !== KOKORO_MODEL || p.provider !== "openai"
-              || p.peerId !== "5bebb66821636713c01d59c74b59370f7c9ea1c9")) continue;
+              || p.peerId !== KOKORO_SELLER)) continue;
             const free = !speech && generic && [p.inputUsdPerMillion, p.cachedInputUsdPerMillion ?? p.inputUsdPerMillion, p.outputUsdPerMillion]
               .every(v => typeof v === "string" && /^[0-9.]+$/.test(v) && usdAtoms(v) === 0n);
             let context: number, maxOutput: number, signals: FreeOfferSignals | null = null;
@@ -230,6 +231,22 @@ export class ManagedAntseedGateway {
           if (offer.free) reserves.set(publicId, candidates.slice(1).filter(c => c.free).slice(0, FREE_RESERVE_SELLERS).map(sized));
         }
       } catch { /* Invalid discovery entries cannot authorize spend. */ }
+    }
+    // Automatic discovery applies the buyer's recommendation floor. The qualified
+    // dedicated Kokoro route is a fixed pin and is still admitted by the buyer's
+    // policy for explicit requests. The gateway enforces both price caps at dispatch.
+    if (!seen.has(MANAGED_KOKORO_MODEL) && kokoroBounded && this.contract === "token-bounded-v2"
+      && this.funding !== null && (this.allowed.includes("*") || this.allowed.includes(KOKORO_MODEL))) {
+      const price = priceBound(KOKORO_ANTSEED_PRICE_CAP);
+      offers.set(MANAGED_KOKORO_MODEL, {
+        seller: KOKORO_SELLER, provider: "openai", service: KOKORO_MODEL, context: 512, output: 1,
+        inputCap: price.token, inputMillion: price.million, outputCap: "0", outputMillion: "0",
+        public: {
+          id: MANAGED_KOKORO_MODEL, name: "Kokoro", modality: "speech", owned_by: "mycellios", processing: "external",
+          pricing: { currency: "credits", unit: "token", serviceFeeBasisPoints: 400, fundingCostBasisPoints: this.funding,
+            input: markedUpUnitPrice(price.token, this.funding), output: "0", estimate: "maximum" },
+        },
+      });
     }
     this.offers = offers; this.reserves = reserves; this.discovered = discovered; this.refreshedAt = Date.now();
     this.qualifyFreeRoutes();
