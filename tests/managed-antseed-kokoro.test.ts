@@ -68,13 +68,15 @@ it("bounds and settles a Spanish voice clip using the pinned seller's attributed
   const { f, router } = fixture();
   await router.ensureFresh();
   expect(router.catalog()).toEqual([]);
-  const quote = router.quote(input);
+  const quote = router.quote({ ...input, store: false });
   expect(quote.maximumMicrounits).toBeGreaterThan(0);
   expect(quote.maximumMicrounits).toBeLessThanOrEqual(4000);
   const result = await router.execute(quote, undefined, async () => {});
   expect(result).toMatchObject({ usd: "0.0000012", inputTokens: 4, outputTokens: 0 });
   expect(f.inference()).toHaveLength(1);
-  expect(JSON.parse(String(f.inference()[0]?.[1]?.body))).toMatchObject({
+  const submitted = JSON.parse(String(f.inference()[0]?.[1]?.body));
+  expect(submitted).not.toHaveProperty("store");
+  expect(submitted).toMatchObject({
     model: seller + "@" + KOKORO_MODEL, language: "es", voice: "ef_dora",
     mycellios_cost_bounds: { version: 2, input: "0.3", output: "0" },
   });
