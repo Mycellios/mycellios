@@ -260,6 +260,19 @@ Stored successful responses are private and support lost-response recovery.
 Retention/deletion, automated reconciliation of submissions with no known
 provider request ID, and a bounded operational review surface remain pending.
 
+### Managed Kokoro for Mico calls
+
+The gateway admits `mycellios/managed/antseed/mycellios-kokoro-es` with a single
+utterance of up to 400 characters, explicit voice/language and one output token
+as a transport limit. The pinned seller advertises token pricing. The reservation
+allows up to 0.30 USD per million input tokens and zero for output tokens, with
+the same gateway receipt and Credit settlement as managed text. Reject audio
+whose language, voice, text, duration or digest fails the speech envelope check.
+The chat catalog omits this route. `MYCELLIOS_ANTSEED_SPEECH_USER_ID` opts one
+account's existing network-voice setting into this route with a maximum of
+4,000 Credit microunits per clip. The unused reserve is released on settlement. Enable the account only after qualifying the
+gateway overlay and confirming a settled voice turn.
+
 ## Qualification and remaining capabilities
 
 Focused tests: `tests/managed-provider.test.ts` and real isolated PostgreSQL via
@@ -288,6 +301,10 @@ The video key belongs to the existing buyer and has its own spending limits.
 The existing text key stays unchanged. The initial offer is one five-second
 480p silent fal text-to-video job with a catalog-derived limit of at most 1 USD
 upstream. Agent uses the existing managed media routes and approval card.
+The optional `MYCELLIOS_MANAGED_ANTSEED_VIDEO_REQUEST_LIMIT_MICROUNITS`
+sets a per-request limit for video only. It defaults to the shared per-request
+limit and cannot exceed either shared budget. The gateway still enforces the
+approved upstream maximum.
 Set `MYCELLIOS_MEDIA_STUDIO_ENABLED=true` on the Agent API and worker after
 the coordinator exposes the qualified offer.
 

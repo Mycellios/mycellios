@@ -62,11 +62,12 @@ export async function initializeManagedProvider(config: CoordinatorConfig, datab
   const media=new ManagedMedia(upstream === "openrouter" ? settings.openRouterKey! : "",[],fetch,settings.fundingCostBasisPoints??null,
     mediaCatalog?()=>mediaCatalog.load():undefined);
   const mediaGateway=new ManagedGateway<MediaRequest,MediaQuote,ReturnType<ManagedMedia["catalog"]>[number]>(database,purchases,api,media,config.managedProvider.requestLimitMicrounits);
-  const video = settings.antseedVideo && upstream === "antseed-gateway"
-    ? new ManagedAntseedVideo(settings.antseedGatewayBaseUrl!, settings.antseedVideo.key, settings.antseedVideo.model,
+  const videoSettings = settings.antseedVideo;
+  const video = videoSettings && upstream === "antseed-gateway"
+    ? new ManagedAntseedVideo(settings.antseedGatewayBaseUrl!, videoSettings.key, videoSettings.model,
       settings.fundingCostBasisPoints!) : null;
-  const videoGateway = video ? new ManagedGateway<MediaRequest, ReturnType<ManagedAntseedVideo["quote"]>,
-    ReturnType<ManagedMedia["catalog"]>[number]>(database, purchases, api, video, settings.requestLimitMicrounits) : null;
+  const videoGateway = video && videoSettings ? new ManagedGateway<MediaRequest, ReturnType<ManagedAntseedVideo["quote"]>,
+    ReturnType<ManagedMedia["catalog"]>[number]>(database, purchases, api, video, videoSettings.requestLimitMicrounits) : null;
   const topups=config.managedProvider.walletTopups ? new WalletTopups(database):null;
   const edit=config.managedProvider.antseedEditControlSecret?new ManagedAntseedEdit(config.managedProvider.antseedEditControlSecret):null;
   const editGateway=edit?new ManagedGateway<ManagedEditRequest,EditQuote,ReturnType<ManagedAntseedEdit["catalog"]>[number]>(database,purchases,api,edit,config.managedProvider.requestLimitMicrounits):null;
