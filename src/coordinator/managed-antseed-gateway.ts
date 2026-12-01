@@ -308,7 +308,10 @@ export class ManagedAntseedGateway {
     }))) throw new Error("managed_server_tools_not_allowed");
     const output = request.max_tokens ?? Math.min(256, offer.output);
     if (!Number.isSafeInteger(output) || output < 1 || output > offer.output) throw new Error("managed_request_too_large");
-    const body = {...request, model: offer.seller + "@" + (offer.service ?? "deepseek-v4-flash"), store: false, max_tokens: output,
+    const {store: _store, ...forwarded} = request;
+    // The Kokoro service uses a strict speech schema behind the chat transport.
+    const body = {...forwarded, model: offer.seller + "@" + (offer.service ?? "deepseek-v4-flash"),
+      ...(speech ? {} : {store: false}), max_tokens: output,
       ...(request.stream ? {stream_options: {include_usage: true}} : {})};
     const bytes = Buffer.byteLength(JSON.stringify(body)), inputBound = bytes + 8192 + request.messages.length * 64;
     const fits = speech || (offer.free ? freeRequestFits(bytes, output, offer.context) : inputBound + output <= offer.context);
