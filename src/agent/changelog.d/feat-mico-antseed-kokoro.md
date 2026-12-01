@@ -1,1 +1,3 @@
-- Añade una ruta opcional de voz Kokoro por Antseed para llamadas de Mico con límite de coste por fragmento.
+### Added
+
+- Use Kokoro as an optional voice for Mico calls in Spanish or English, with a cost limit for each spoken clip.
