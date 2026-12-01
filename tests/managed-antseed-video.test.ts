@@ -15,12 +15,22 @@ describe("managed AntSeed video", () => {
   const bytes = Buffer.from("0000ftyp0000");
   const jobId = "accepted-video";
 
-  function setup(advertiseContract = true, loseQueueResponse = false) {
+  const replayTag = "gw_20000000-0000-4000-8000-000000000000";
+
+  function setup(advertiseContract = true, loseQueueResponse = false, replayPaidDelivery = false) {
     let readyReceipt = false;
     let deliveryNonce: string | null;
     let createNonce: string | null;
     const fetchMock = vi.fn(async (url: string, opts: RequestInit) => {
       const path = new URL(url).pathname;
+      const headers = new Headers(opts.headers);
+      if (path === "/console/api/requests") {
+        if (headers.has("authorization") || headers.get("cookie") !== "session=isolated") {
+          return Response.json({ error: "unauthorized" }, { status: 401 });
+        }
+      } else {
+        expect(headers.get("authorization")).toBe("Bearer antseed_" + "a".repeat(32));
+      }
       if (path === "/v1/models") return Response.json({
         data: [{ id: upstreamModel, peers: [{ peerId: seller, protocol: "fal-video", serviceId: upstreamModel,
           capabilities: { video: { durationsSeconds: [5], resolutions: ["480p"] } },
@@ -42,19 +52,28 @@ describe("managed AntSeed video", () => {
         deliveryNonce = new Headers(opts.headers).get("x-antseed-end-user");
         expect(JSON.parse(String(opts.body)).request_id).toBe(jobId);
         return new Response(bytes, { headers: {
-          "content-type": "video/mp4", "x-antseed-gateway-tag": tag,
-          "x-antseed-request-id": "retrieve-test", "x-antseed-peer-id": seller,
+          "content-type": "video/mp4", "x-antseed-gateway-tag": replayPaidDelivery ? replayTag : tag,
+          ...(replayPaidDelivery ? {} : { "x-antseed-request-id": "retrieve-test", "x-antseed-peer-id": seller }),
         } });
       }
       if (path === "/console/api/requests" && new URL(url).searchParams.get("q") === createNonce) return Response.json({ requests: [{
         keyId, tag, sellerPeerId: seller, endUser: createNonce, model: upstreamModel,
         method: "POST", path: "/fal/v1/video/queue", video: { action: "create", jobId }, status: 200, finishedAt: 1,
       }] });
-      if (path === "/console/api/requests") return Response.json({ requests: [{
-        keyId, tag, sellerPeerId: seller, endUser: deliveryNonce, model: upstreamModel,
-        method: "POST", path: "/fal/v1/video/retrieve", video: { action: "delivery", jobId },
-        status: 200, finishedAt: 1, ...(readyReceipt ? { spent: "0.25" } : { costPending: true, spent: null }),
-      }] });
+      if (path === "/console/api/requests") {
+        const delivery = {
+          keyId, tag, sellerPeerId: seller, endUser: deliveryNonce, model: upstreamModel,
+          method: "POST", path: "/fal/v1/video/retrieve", video: { action: "delivery", jobId },
+          status: 200, finishedAt: 1, ...(readyReceipt ? { spent: "0.25" } : { costPending: true, spent: null }),
+        };
+        const query = new URL(url).searchParams.get("q");
+        const replay = { ...delivery, tag: replayTag, video: { action: "poll", jobId }, spent: null };
+        if (replayPaidDelivery && query === replayTag) return Response.json({ requests: [replay] });
+        if (replayPaidDelivery && query === deliveryNonce) return Response.json({ requests: [
+          replay, { ...delivery, endUser: "another-job" }, delivery,
+        ] });
+        return Response.json({ requests: [delivery] });
+      }
       throw new Error(path);
     });
     const provider = new ManagedAntseedVideo("https://gateway.invalid", "antseed_" + "a".repeat(32), upstreamModel, 0,
@@ -139,6 +158,23 @@ describe("managed AntSeed video", () => {
     const result = await provider.poll(job, save);
     expect(result?.receiptId).toBe("antseed-video:" + keyId + ":" + tag);
     expect(result?.usd).toBe("0.25");
+    expect(await provider.poll(job, save)).toEqual(result);
+    expect(await provider.content(job.id, job)).toEqual(bytes);
+    const paths = fetchMock.mock.calls.map(([url]) => new URL(url).pathname);
+    expect(paths.filter(path => path === "/mycellios/video/fal/queue")).toHaveLength(1);
+    expect(paths.filter(path => path === "/fal/v1/video/retrieve")).toHaveLength(1);
+  });
+
+  it("reuses the original paid receipt for a cached MP4 with only a gateway tag", async () => {
+    const { provider, fetchMock, settle } = setup(true, false, true);
+    await provider.ensureFresh();
+    const quote = provider.quote({ kind: "video", model: provider.catalog()[0]!.id, duration: 5, prompt: "clouds" });
+    let job!: ManagedMediaJob;
+    const save = async (value: ManagedMediaJob) => { job = structuredClone(value); };
+    await expect(provider.execute(quote, undefined, value => save(value as ManagedMediaJob))).rejects.toThrow("antseed_video_pending");
+    settle();
+    const result = await provider.poll(job, save);
+    expect(result).toMatchObject({ receiptId: "antseed-video:" + keyId + ":" + tag, usd: "0.25" });
     expect(await provider.poll(job, save)).toEqual(result);
     expect(await provider.content(job.id, job)).toEqual(bytes);
     const paths = fetchMock.mock.calls.map(([url]) => new URL(url).pathname);

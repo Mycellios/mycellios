@@ -105,7 +105,9 @@ These rules apply to the complete repository.
   and a separate video-scoped gateway key. Only advertise it with the
   `video-bounded-v1` gateway overlay. Keep the submit-only alias, the exact
   approved upstream maximum, the durable intent and MP4, and receipt matching
-  by key, job, seller and delivery tag. The video request cap defaults to
+  by key, job, seller and delivery tag. Read console receipts with the
+  key-scoped session cookie alone, and authenticate media requests with the
+  video bearer key. The video request cap defaults to
   0.30 Credits within the daily and lifetime budgets, independently of the
   text cap.
   Check the managed AntSeed video tests.

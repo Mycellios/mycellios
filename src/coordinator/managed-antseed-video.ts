@@ -42,7 +42,7 @@ const jobSchema = z.object({
     seller: z.string(),
     keyId: identifier,
     nonce: identifier,
-    delivery: z.object({ tag, requestId: identifier, bytes: z.string().max(Math.ceil(MAX_BYTES / 3) * 4) }).optional(),
+    delivery: z.object({ tag, requestId: identifier.optional(), bytes: z.string().max(Math.ceil(MAX_BYTES / 3) * 4) }).optional(),
   }),
 });
 type Job = z.infer<typeof jobSchema>;
@@ -75,7 +75,12 @@ export class ManagedAntseedVideo {
       method: body === undefined ? "GET" : "POST",
       signal: AbortSignal.timeout(60_000),
       redirect: "error",
-      headers: { authorization: "Bearer " + this.key, "content-type": "application/json", ...headers },
+      headers: {
+        // The console rejects mixed bearer and session credentials.
+        ...(headers.cookie === undefined ? { authorization: "Bearer " + this.key } : {}),
+        "content-type": "application/json",
+        ...headers,
+      },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     if (!response.ok) {
@@ -120,9 +125,10 @@ export class ManagedAntseedVideo {
     return this.session = { cookie: cookies[0]!, keyId: auth.me.key.id, until: Date.now() + 120_000 };
   }
 
-  private async receiptRows(query: string, cookie: string) {
-    const result = z.object({ requests: z.array(z.record(z.string(), z.unknown())).max(2) }).parse(await this.json(
-      await this.request("/console/api/requests?q=" + encodeURIComponent(query) + "&limit=2", undefined, { cookie }),
+  private async receiptRows(query: string, cookie: string, limit = 2) {
+    const result = z.object({ requests: z.array(z.record(z.string(), z.unknown())).max(limit) }).parse(await this.json(
+      await this.request("/console/api/requests?q=" + encodeURIComponent(query) + "&limit=" + limit, undefined, { cookie }),
+      524_288,
     ));
     return result.requests;
   }
@@ -230,8 +236,9 @@ export class ManagedAntseedVideo {
         return null;
       }
       const deliveryTag = tag.safeParse(response.headers.get("x-antseed-gateway-tag"));
-      const requestId = identifier.safeParse(response.headers.get("x-antseed-request-id"));
-      if (!deliveryTag.success || !requestId.success || response.headers.get("x-antseed-peer-id") !== job.data.seller) {
+      const requestId = identifier.optional().safeParse(response.headers.get("x-antseed-request-id") ?? undefined);
+      const responseSeller = response.headers.get("x-antseed-peer-id");
+      if (!deliveryTag.success || !requestId.success || (responseSeller !== null && responseSeller !== job.data.seller)) {
         await response.body?.cancel();
         throw new Error("antseed_video_delivery_unattributed");
       }
@@ -243,14 +250,35 @@ export class ManagedAntseedVideo {
     const delivery = job.data.delivery;
     const matches = (await this.receiptRows(delivery.tag, auth.cookie)).filter(row => row.tag === delivery.tag);
     if (!matches.length) return null;
+    const videoReceipt = z.object({ action: z.enum(["delivery", "poll"]), jobId: identifier });
+    const matchesJob = (row: Record<string, unknown>) => {
+      const video = videoReceipt.safeParse(row.video);
+      return row.keyId === auth.keyId && row.sellerPeerId === job.data.seller
+        && row.endUser === job.data.nonce && row.path === RETRIEVE
+        && row.method === "POST" && row.model === job.data.upstreamModel
+        && video.success && video.data.jobId === job.id;
+    };
+    const paidReceipt = z.object({
+      tag, spent: z.string(), video: z.object({ action: z.literal("delivery") }),
+    });
+    const paid = (row: Record<string, unknown>) => {
+      const receipt = paidReceipt.safeParse(row);
+      return row.status === 200 && row.costPending !== true && row.finishedAt
+        && receipt.success && usdAtoms(receipt.data.spent) > 0n ? receipt.data : null;
+    };
     const row = matches[0]!;
-    if (matches.length !== 1 || row.keyId !== auth.keyId || row.sellerPeerId !== job.data.seller
-      || row.endUser !== job.data.nonce || row.path !== RETRIEVE
-      || row.method !== "POST" || row.model !== job.data.upstreamModel) throw new Error("antseed_video_receipt_mismatch");
-    const video = z.object({ action: z.literal("delivery"), jobId: identifier }).safeParse(row.video);
-    if (!video.success || video.data.jobId !== job.id) throw new Error("antseed_video_receipt_mismatch");
-    if (row.status !== 200 || row.costPending === true || !row.finishedAt || typeof row.spent !== "string" || usdAtoms(row.spent) === 0n) return null;
-    return { receiptId: "antseed-video:" + auth.keyId + ":" + delivery.tag, usd: row.spent, inputTokens: 0, outputTokens: 0,
+    if (matches.length !== 1 || !matchesJob(row)) throw new Error("antseed_video_receipt_mismatch");
+    if (row.status !== 200 || row.costPending === true || !row.finishedAt) return null;
+    let receipt = paid(row);
+    if (!receipt) {
+      // Cached MP4 downloads do not carry a second charge. Use the original paid delivery.
+      const history = await this.receiptRows(job.data.nonce, auth.cookie, 30);
+      const prior = history.filter(matchesJob).map(paid).filter(candidate => candidate !== null);
+      if (prior.length > 1) throw new Error("antseed_video_receipt_mismatch");
+      receipt = prior[0] ?? null;
+    }
+    if (!receipt) return null;
+    return { receiptId: "antseed-video:" + auth.keyId + ":" + receipt.tag, usd: receipt.spent, inputTokens: 0, outputTokens: 0,
       response: { model: MODEL_ID, provider: "Mycellios", kind: "video", video: true } };
   }
 
