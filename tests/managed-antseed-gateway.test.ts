@@ -237,7 +237,7 @@ describe("managed AntSeed gateway billing boundary (no paid upstream)", () => {
         MYCELLIOS_MANAGED_ANTSEED_VIDEO_MODEL: "example/text-to-video",
         MYCELLIOS_MANAGED_ANTSEED_VIDEO_KEY_FILE: videoFile,
       };
-      expect(readManagedProviderConfig(videoEnv)?.antseedVideo?.requestLimitMicrounits).toBe(10_000);
+      expect(readManagedProviderConfig(videoEnv)?.antseedVideo?.requestLimitMicrounits).toBe(300_000);
       expect(readManagedProviderConfig({...videoEnv, MYCELLIOS_MANAGED_ANTSEED_VIDEO_REQUEST_LIMIT_MICROUNITS: "120000"}))
         .toMatchObject({ requestLimitMicrounits: 10_000, antseedVideo: { key: videoKey, requestLimitMicrounits: 120_000 } });
       expect(() => readManagedProviderConfig({...videoEnv, MYCELLIOS_MANAGED_ANTSEED_VIDEO_REQUEST_LIMIT_MICROUNITS: "1000001"}))

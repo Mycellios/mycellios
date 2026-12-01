@@ -59,7 +59,8 @@ export function readManagedProviderConfig(env: NodeJS.ProcessEnv): ManagedProvid
   const videoLimit = env.MYCELLIOS_MANAGED_ANTSEED_VIDEO_REQUEST_LIMIT_MICROUNITS;
   let antseedVideo: ManagedProviderConfig["antseedVideo"];
   if (videoModel !== undefined || videoKeyFile !== undefined || videoLimit !== undefined) {
-    const requestLimitMicrounits = videoLimit === undefined ? limit : Number(videoLimit);
+    const requestLimitMicrounits = videoLimit === undefined
+      ? Math.min(300_000, daily, total ?? 0) : Number(videoLimit);
     if (upstream !== "antseed-gateway" || funding === undefined || total === undefined
       || !videoKeyFile || !videoModel || !/^[A-Za-z0-9._:/-]{1,180}$/.test(videoModel)
       || !Number.isSafeInteger(requestLimitMicrounits) || requestLimitMicrounits < 1
