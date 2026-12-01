@@ -20,6 +20,18 @@ export function boundedTextRequest(path, model, input) {
   const inputPrice = supplied?.input ?? '0.5', outputPrice = supplied?.output ?? '1';
   priceMicros(inputPrice);priceMicros(outputPrice);
   const allowed = new Set(['model','messages','max_tokens','max_completion_tokens','stream','stream_options','store','temperature','top_p','stop','tools','tool_choice','parallel_tool_calls','response_format','mycellios_cost_bounds']);
+  const kokoro = /^[a-f0-9]{40}@mycellios-kokoro-es$/.test(model);
+  if (kokoro) {
+    const voices = input.language === 'es' ? ['ef_dora', 'em_alex', 'em_santa']
+      : input.language === 'en' ? ['af_heart', 'am_michael'] : [];
+    if (!voices.includes(input.voice) || !Number.isFinite(input.speed) || input.speed < 0.5 || input.speed > 2
+      || input.stream !== false || input.max_tokens !== 1 || priceMicros(inputPrice) > 300_000n || priceMicros(outputPrice) !== 0n
+      || !Array.isArray(input.messages) || input.messages.length !== 1 || input.messages[0]?.role !== 'user'
+      || typeof input.messages[0].content !== 'string' || input.messages[0].content.length > 400 || !input.messages[0].content.trim())
+      throw new Error('invalid_bounded_speech_request');
+    allowed.clear();
+    for (const key of ['model','messages','max_tokens','stream','store','language','voice','speed','mycellios_cost_bounds']) allowed.add(key);
+  }
   if(Object.keys(input).some(key=>!allowed.has(key)) || input.store !== undefined && input.store !== false)throw new Error('unsupported_text_cost_field');
   if (!Array.isArray(input.messages) || input.messages.length < 1 || input.messages.length > 256 || !input.messages.every(m => record(m) && ['system','developer','user','assistant','tool'].includes(m.role) && (m.content == null || typeof m.content === 'string'))) throw new Error('bounded_text_messages_required');
   if(input.messages.some(m=>Object.keys(m).some(key=>!['role','content','name','tool_calls','tool_call_id'].includes(key))))throw new Error('unsupported_text_message_field');
