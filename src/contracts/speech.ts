@@ -2,6 +2,9 @@ import { createHash } from "node:crypto";
 import type { ModelDeployment } from "./types.js";
 import { z } from "zod";
 export const KOKORO_MODEL = "mycellios-kokoro-es";
+export const MANAGED_KOKORO_MODEL = "mycellios/managed/antseed/mycellios-kokoro-es";
+export const KOKORO_ANTSEED_PRICE_CAP = "0.3";
+export const KOKORO_MAX_CREDIT_MICROUNITS = 4000;
 export const KOKORO_WEIGHT_DIGEST = "sha256:496dba118d1a58f5f3db2efc88dbdc216e0483fc89fe6e47ee1f2c53f18ad1e4";
 export const SPEECH_VOICES = ["af_heart", "am_michael", "ef_dora", "em_alex", "em_santa"] as const;
 export const speechOptionsSchema = z.object({
