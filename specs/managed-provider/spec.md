@@ -268,7 +268,11 @@ as a transport limit. The pinned seller advertises token pricing. The reservatio
 allows up to 0.30 USD per million input tokens and zero for output tokens, with
 the same gateway receipt and Credit settlement as managed text. Reject audio
 whose language, voice, text, duration or digest fails the speech envelope check.
-The chat catalog omits this route. `MYCELLIOS_ANTSEED_SPEECH_USER_ID` opts one
+The chat catalog omits this route. When automatic seller discovery filters out
+Kokoro, the authenticated gateway's `kokoro-v1` contract and model allowlist
+permit the fixed Mycellios seller pin at the same price ceilings. The buyer's
+explicit-request policy still decides admission. Other models use automatic
+discovery. `MYCELLIOS_ANTSEED_SPEECH_USER_ID` opts one
 account's existing network-voice setting into this route with a maximum of
 4,000 Credit microunits per clip. The unused reserve is released on settlement. Enable the account only after qualifying the
 gateway overlay and confirming a settled voice turn.

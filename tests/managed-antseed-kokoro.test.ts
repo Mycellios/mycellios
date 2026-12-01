@@ -13,7 +13,7 @@ const input = {
   language: "es", voice: "ef_dora", speed: 1, max_tokens: 1, stream: false,
 };
 
-function fixture() {
+function fixture({ listed = true, supportsSpeech = true, allowed = [KOKORO_MODEL] } = {}) {
   const f = antseedGatewayFixture();
   f.contract(contract);
   const offer = {
@@ -24,7 +24,7 @@ function fixture() {
       supportedParameters: ["language", "voice", "speed"],
     },
   };
-  f.models.push({ id: KOKORO_MODEL, name: "Kokoro", type: "text", peers: [offer] });
+  if (listed) f.models.push({ id: KOKORO_MODEL, name: "Kokoro", type: "text", peers: [offer] });
   Object.assign(f.row, { model: KOKORO_MODEL, sellerPeerId: seller, outputTokens: 0, spent: "0.0000012" });
   f.omitGatewayTag();
 
@@ -48,7 +48,7 @@ function fixture() {
   };
   const transport: typeof fetch = async (url, init) => {
     const result = await f.transport(url, init);
-    if (String(url).endsWith("/v1/models")) {
+    if (supportsSpeech && String(url).endsWith("/v1/models")) {
       const headers = new Headers(result.headers);
       headers.set("x-mycellios-speech-cost-contract", "kokoro-v1");
       return new Response(result.body, { status: result.status, headers });
@@ -59,7 +59,7 @@ function fixture() {
       usage: { prompt_tokens: 4, completion_tokens: 0 },
     }, { headers: { "x-mycellios-cost-contract": contract, "x-mycellios-speech-cost-contract": "kokoro-v1", "x-antseed-peer-id": seller } });
   };
-  const adapter = new ManagedAntseedGateway(gatewayKey, "http://127.0.0.1:8379", [KOKORO_MODEL], 100, transport, contract);
+  const adapter = new ManagedAntseedGateway(gatewayKey, "http://127.0.0.1:8379", allowed, 100, transport, contract);
   const router = new ManagedTextRouter([managedTextBackend("antseed-gateway", adapter)]);
   return { f, offer, router, speech };
 }
@@ -80,6 +80,27 @@ it("bounds and settles a Spanish voice clip using the pinned seller's attributed
     model: seller + "@" + KOKORO_MODEL, language: "es", voice: "ef_dora",
     mycellios_cost_bounds: { version: 2, input: "0.3", output: "0" },
   });
+});
+
+it("uses the qualified fixed Kokoro route when automatic discovery omits it", async () => {
+  const { f, router } = fixture({ listed: false });
+  await router.ensureFresh();
+  expect(router.catalog()).toEqual([]);
+  const quote = router.quote(input);
+  const result = await router.execute(quote, undefined, async () => {});
+  expect(result).toMatchObject({ usd: "0.0000012", inputTokens: 4, outputTokens: 0 });
+  expect(f.inference()).toHaveLength(1);
+  expect(JSON.parse(String(f.inference()[0]?.[1]?.body))).toMatchObject({
+    model: seller + "@" + KOKORO_MODEL, language: "es", voice: "ef_dora",
+    mycellios_cost_bounds: { version: 2, input: "0.3", output: "0" },
+  });
+});
+
+it.each([{ supportsSpeech: false }, { allowed: ["another-model"] }])("keeps the fixed route disabled without its gateway and allowlist gates: %j", async (options) => {
+  const { f, router } = fixture({ listed: false, ...options });
+  await router.ensureFresh();
+  expect(() => router.quote(input)).toThrow("managed_model_unavailable");
+  expect(f.inference()).toHaveLength(0);
 });
 
 it("rejects a changed price, mismatched voice and audio in another language", async () => {
