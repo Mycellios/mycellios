@@ -1238,6 +1238,11 @@
   owner's model connections and record the switch under the current run lease.
   On Desktop, use a separate segment for the backup so the original native
   operation cannot be replayed.
+  For a confirmed Claude Code usage limit on a private user turn or incoming Mico
+  message, offer a compatible configured backup only before any output or tool
+  execution. The owner must approve the exact model and saved connection. Keep
+  the same turn and Desktop route, and consume the approval when pinning the
+  backup. A duplicate job cannot resume the turn while the question is pending.
 
 - The installed PWA Voice shortcut uses ?dictate=1 and the existing scoped chat
   recorder. Consume each request once; start only in a visible standalone app
@@ -2811,7 +2816,11 @@
   provider turn ending. Preserve Stop, human pauses, usage observers and effect
   idempotency. Await actual background-shell results without rerunning commands;
   fail exhausted/no-progress runs explicitly. Silent delegated/routine runs retain
-  their separate lifecycle. Verify work-continuation, native-agent-runtime, Pi
+  their separate lifecycle. On eligible private turns, Pi and the supported native
+  engines can review completion without tools or the active workspace. Native
+  reviews reuse the approved CLI and an available process slot, with no MCP and
+  a disposable working directory. Generic ACP has no tool-free assurance and
+  skips review. Verify work-continuation, native-agent-runtime, Pi
   dispatch, shell-command-stream and executor repeated-call regression tests.
 
 - Desktop send preparation preserves the saved Team/dedicated assignment; native

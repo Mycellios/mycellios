@@ -24,6 +24,14 @@ active Run owner/fence. Stop and existing permissions remain authoritative. Exac
 unchanged redelegation and bounded request budgets prevent repeated assignments;
 this is not a semantic classifier that guarantees detection of all paraphrased loops.
 
+Private interactive work and requested results can receive a tool-free completion
+review. Keep it inside the run scope and existing continuation budget, with at
+most two checks and a 30-second deadline. Native Codex, Claude Code and OpenCode
+run review in a disposable directory and without the active tool bridge. If a
+process slot is occupied, the provider is unavailable, or the verdict is absent
+or invalid, keep the completed reply. A generic ACP command cannot guarantee a
+tool-free session and skips review. Stop and newer user input take priority.
+
 Tree controls capture owned cancellation coordinates in a durable teardown outbox
 before releasing execution ownership. Native cancellation is exact to the old run;
 lease cleanup matches its fence. Reassignment/resume waits for teardown completion.

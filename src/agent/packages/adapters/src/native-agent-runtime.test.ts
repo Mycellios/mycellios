@@ -16,6 +16,7 @@ import { restoreTurnCheckpoint } from "./turn-checkpoint.js";
 import { CONVERSATION_STYLE } from "./conversation-style.js";
 import { resetNativeModelCatalogCache } from "./native-model-catalog.js";
 import { NativeProcessSlots } from "./native-process-slots.js";
+import { isNativeUsageLimit } from "./native-agent-errors.js";
 
 const roots: string[] = [];
 const runtimes: NativeAgentRuntime[] = [];
@@ -69,6 +70,20 @@ async function setup(engine: NonNullable<AgentRunRequest["agentEngine"]>, extra:
   return { runtime, request, context, executeTool, onCheckpoint, onUsage, dataDir };
 }
 
+it("reviews a partial native Codex answer separately and continues the original session", async () => {
+  const slots = new NativeProcessSlots(2);
+  const test = await setup("codex", ["--fixture-finish-check"], fixture, slots);
+  test.request.finishCheck = "interactive";
+  const events: AgentRuntimeEvent[] = [];
+  for await (const event of test.runtime.run(test.request, test.context)) events.push(event);
+  expect(test.executeTool.mock.calls.map(([, args]) => args.path)).toEqual(["notes.txt", "backup.txt"]);
+  expect(events.filter((event) => event.type === "done")).toHaveLength(1);
+  expect(events.some((event) => event.type === "text" && event.text === "SECOND_SOURCE_FOUND")).toBe(true);
+  expect(JSON.stringify(events)).not.toContain('"verdict"');
+  await test.runtime.releaseIdleNativeProcesses();
+  expect(slots.state.running).toBe(0);
+});
+
 it("recognizes Claude Code authentication when only the assistant frame carries the error", async () => {
   const test = await setup("claude", ["--fixture-claude-auth-envelope"]);
   const events: AgentRuntimeEvent[] = [];
@@ -86,6 +101,26 @@ it("rejects a confirmed Claude sign-out before starting a fresh turn with a back
   await expect(async () => {
     for await (const event of test.runtime.run(test.request, test.context)) events.push(event);
   }).rejects.toThrow("The native agent needs you to sign in again.");
+  expect(events).toEqual([]);
+  expect(test.executeTool).not.toHaveBeenCalled();
+});
+
+it.each([
+  { args: ["--fixture-claude-quota-envelope"], exhausted: true },
+  { args: ["--fixture-claude-limit-event", "rejected"], exhausted: true },
+  { args: ["--fixture-claude-limit-event", "allowed_warning"], exhausted: false },
+])("distinguishes a Claude account refusal from an advisory event ($args)", async ({ args, exhausted }) => {
+  const test = await setup("claude", args);
+  const events: AgentRuntimeEvent[] = [];
+  let refusal: unknown;
+  try {
+    for await (const event of test.runtime.run(test.request, test.context)) events.push(event);
+  } catch (error) {
+    refusal = error;
+  }
+  expect(refusal).toBeInstanceOf(Error);
+  expect(isNativeUsageLimit(refusal)).toBe(exhausted);
+  expect(String(refusal)).not.toContain("fixture private detail");
   expect(events).toEqual([]);
   expect(test.executeTool).not.toHaveBeenCalled();
 });
