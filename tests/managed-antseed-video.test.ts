@@ -15,7 +15,7 @@ describe("managed AntSeed video", () => {
   const bytes = Buffer.from("0000ftyp0000");
   const jobId = "accepted-video";
 
-  function setup(advertiseContract = true, loseQueueResponse = false) {
+  function setup(advertiseContract = true, loseQueueResponse = false, includeBuyerRequestId = true) {
     let readyReceipt = false;
     let deliveryNonce: string | null;
     let createNonce: string | null;
@@ -43,7 +43,8 @@ describe("managed AntSeed video", () => {
         expect(JSON.parse(String(opts.body)).request_id).toBe(jobId);
         return new Response(bytes, { headers: {
           "content-type": "video/mp4", "x-antseed-gateway-tag": tag,
-          "x-antseed-request-id": "retrieve-test", "x-antseed-peer-id": seller,
+          ...(includeBuyerRequestId ? { "x-antseed-request-id": "retrieve-test" } : {}),
+          "x-antseed-peer-id": seller,
         } });
       }
       if (path === "/console/api/requests" && new URL(url).searchParams.get("q") === createNonce) return Response.json({ requests: [{
@@ -124,8 +125,8 @@ describe("managed AntSeed video", () => {
     }
   });
 
-  it("stores the intent and MP4 once and reuses a single receipt on repeat polling", async () => {
-    const { provider, fetchMock, settle } = setup();
+  it.each([true, false])("stores the MP4 and reuses one receipt (buyer request ID present: %s)", async (includeBuyerRequestId) => {
+    const { provider, fetchMock, settle } = setup(true, false, includeBuyerRequestId);
     await provider.ensureFresh();
     const quote = provider.quote({ kind: "video", model: provider.catalog()[0]!.id, duration: 5, prompt: "clouds" });
     expect(quote.maximumMicrounits).toBe(260_000);

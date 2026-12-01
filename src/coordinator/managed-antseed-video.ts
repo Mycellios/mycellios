@@ -42,7 +42,7 @@ const jobSchema = z.object({
     seller: z.string(),
     keyId: identifier,
     nonce: identifier,
-    delivery: z.object({ tag, requestId: identifier, bytes: z.string().max(Math.ceil(MAX_BYTES / 3) * 4) }).optional(),
+    delivery: z.object({ tag, requestId: identifier.optional(), bytes: z.string().max(Math.ceil(MAX_BYTES / 3) * 4) }).optional(),
   }),
 });
 type Job = z.infer<typeof jobSchema>;
@@ -230,7 +230,9 @@ export class ManagedAntseedVideo {
         return null;
       }
       const deliveryTag = tag.safeParse(response.headers.get("x-antseed-gateway-tag"));
-      const requestId = identifier.safeParse(response.headers.get("x-antseed-request-id"));
+      // The buyer's native MP4 stream can omit its telemetry ID. The gateway tag
+      // still binds the bytes to an authenticated receipt and the original job.
+      const requestId = identifier.optional().safeParse(response.headers.get("x-antseed-request-id") ?? undefined);
       if (!deliveryTag.success || !requestId.success || response.headers.get("x-antseed-peer-id") !== job.data.seller) {
         await response.body?.cancel();
         throw new Error("antseed_video_delivery_unattributed");

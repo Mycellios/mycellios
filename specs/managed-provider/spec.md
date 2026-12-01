@@ -324,8 +324,9 @@ A purchase persists its intent before create. Lost responses are reconciled
 using the key-scoped create log and never trigger another create. The existing
 media poll lease serializes retrieval, and the owned purchase stores a bounded
 MP4 before checking the delivery's settled request log. The receipt must match
-the key, seller, delivery tag and original video job. The existing wallet's
-purchase settlement owns the single debit.
+the key, seller, delivery tag and original video job. The buyer's auxiliary
+request ID is optional on the MP4 stream. The existing wallet's purchase
+settlement owns the single debit.
 
 Production qualification requires the actual chat approval, downloadable MP4,
 one accepted upstream job and one debit after repeated status and content reads.
