@@ -131,8 +131,11 @@ a member. Five phases, each shipping alone; phases 2 to 5 need phase 1.
    - The new participant table binds a channel to the owner's thread and every participant to a
      current Space membership. Removal ends API and stream access and stops that person's runs.
      Unsharing the Mico stops the person's AI turns while preserving their channel membership.
-     Even an owner-started channel turn uses the restricted managed-Credits policy. Member
-     turns use the owner's wallet with the existing per-person allowance.
+     Even an owner-started channel turn uses the restricted execution policy. Deployment-managed
+     paid turns use the owner's wallet with the existing per-person allowance. The first-party
+     Mycellios Free route is also admitted for channels because the coordinator only selects
+     exact-zero offers for that model. It rechecks the participant and allowance before each call
+     and leaves accounting to the coordinator.
    - An owner creates a new channel to share with a different audience. Adding someone to an
      existing transcript, multiple Micos per channel and notifications outside the channel list
      remain future work. The initial channel has text and one active Mico turn at a time.
