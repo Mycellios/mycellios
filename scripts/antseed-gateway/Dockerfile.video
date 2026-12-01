@@ -1,0 +1,15 @@
+# The base must already include the qualified token-bounded-v2 overlay.
+ARG ANTSEED_TEXT_IMAGE
+FROM ${ANTSEED_TEXT_IMAGE}
+USER 0:0
+ARG TEXT_PATCHED_SERVER_SHA256
+ARG VIDEO_KEY_ID
+ARG FEATURE_REVISION
+COPY scripts/antseed-gateway/patch-video-gateway.mjs /opt/mycellios-video/patch-video-gateway.mjs
+RUN node -e 'const assert=require("node:assert/strict"); const fs=require("node:fs"); const crypto=require("node:crypto"); const base="/opt/antseed/node_modules/@antseed/cli"; assert.equal(require(base+"/package.json").version,"0.1.268"); const source=fs.readFileSync(base+"/dist/gateway/server.js"); assert.equal(crypto.createHash("sha256").update(source).digest("hex"),process.env.TEXT_PATCHED_SERVER_SHA256); assert.ok(source.includes("token-bounded-v2"));' \
+ && node /opt/mycellios-video/patch-video-gateway.mjs /opt/antseed/node_modules/@antseed/cli/dist/gateway/server.js /tmp/server.video.js "$VIDEO_KEY_ID" \
+ && cp /tmp/server.video.js /opt/antseed/node_modules/@antseed/cli/dist/gateway/server.js \
+ && chmod 0644 /opt/antseed/node_modules/@antseed/cli/dist/gateway/server.js
+USER 1000:1000
+RUN node --input-type=module -e 'const {GatewayServer}=await import("/opt/antseed/node_modules/@antseed/cli/dist/gateway/server.js"); if(typeof GatewayServer!=="function")process.exit(1)'
+LABEL io.mycellios.antseed-video-cost-contract="video-bounded-v1" io.mycellios.antseed-video.revision="${FEATURE_REVISION}"

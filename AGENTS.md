@@ -101,6 +101,12 @@ These rules apply to the complete repository.
 
 ## Changes and verification
 
+- The opt-in AntSeed text-to-video route uses the existing managed media wallet
+  and a separate video-scoped gateway key. Only advertise it with the
+  `video-bounded-v1` gateway overlay. Keep the submit-only alias, the exact
+  approved upstream maximum, the durable intent and MP4, and receipt matching
+  by key, job, seller and delivery tag. Check the managed AntSeed video tests.
+
 - GitHub owner `Mycellios` is a personal account, outside the enterprise
   organization installer. Verify the existing `gh` identity and repository write
   permission for delivery; an `/orgs/Mycellios/installation` 404 is not evidence
