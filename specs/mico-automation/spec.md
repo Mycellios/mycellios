@@ -237,6 +237,23 @@ Rejected:
 - A repeated delivery id, `clientMessageId` or execution nonce never starts a
   second run.
 
+## Email and payment sources
+
+Signed routines support two presets in direct Mico chat: `email_reply` selects
+`email.reply` and `stripe_invoice_paid` selects `invoice.paid`. A preset only
+creates the signed destination. The owner configures a dedicated relay for
+the source before any delivery can arrive. The relay verifies Stripe snapshot
+events or receives mail from an exact Email Routing rule and sends bounded
+metadata. It uses the existing idempotency receipt and unattended tool policy.
+Provider bindings and setup are documented in
+[src/agent/infra/routine-event-relay](../../src/agent/infra/routine-event-relay/README.md).
+
+The read-only routine list reports clock, polling, webhook, GitHub and
+messaging triggers together. An event migration review can use those fields,
+the instructions and the watch configuration to propose candidates. Keep
+the original schedule until the owner has verified delivery and asks to
+pause it.
+
 ## Verification
 
 - Phase 1: the RoutinesAvailability and WorkflowsAvailability tests for opt-out
