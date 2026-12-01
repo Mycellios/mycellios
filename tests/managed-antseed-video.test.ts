@@ -95,8 +95,11 @@ describe("managed AntSeed video", () => {
       expect(readManagedProviderConfig({
         ...env, MYCELLIOS_MANAGED_DAILY_LIMIT_MICROUNITS: "200000",
       })?.antseedVideo?.requestLimitMicrounits).toBe(200_000);
+      expect(readManagedProviderConfig({
+        ...env, MYCELLIOS_MANAGED_TOTAL_LIMIT_MICROUNITS: "200000",
+      })?.antseedVideo?.requestLimitMicrounits).toBe(200_000);
       for (const value of ["", "-1", "0.5", "1000001"]) {
-        expect(() => readManagedProviderConfig({ ...env, [setting]: value })).toThrow("managed_antseed_video_budget_invalid");
+        expect(() => readManagedProviderConfig({ ...env, [setting]: value })).toThrow("managed_antseed_video_configuration_invalid");
       }
       const { provider, fetchMock } = setup();
       const dependencies: Pick<ConstructorParameters<typeof ManagedGateway>, "0" | "1" | "2"> = {
@@ -109,9 +112,9 @@ describe("managed AntSeed video", () => {
       );
       await provider.ensureFresh();
       const request = { kind: "video" as const, model: provider.catalog()[0]!.id, duration: 5, prompt: "a paper boat" };
-      await expect(gateway(strict.antseedVideo!.requestLimitMicrounits!).quote("viewer", request))
+      await expect(gateway(strict.antseedVideo!.requestLimitMicrounits).quote("viewer", request))
         .rejects.toThrow("managed_operator_budget_exceeded");
-      await expect(gateway(configured.antseedVideo!.requestLimitMicrounits!).quote("viewer", request))
+      await expect(gateway(configured.antseedVideo!.requestLimitMicrounits).quote("viewer", request))
         .resolves.toMatchObject({ maximumMicrounits: 260_000 });
       expect(fetchMock.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
         "/v1/models", "/console/api/auth/api-key",

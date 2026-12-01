@@ -106,7 +106,8 @@ These rules apply to the complete repository.
   `video-bounded-v1` gateway overlay. Keep the submit-only alias, the exact
   approved upstream maximum, the durable intent and MP4, and receipt matching
   by key, job, seller and delivery tag. The video request cap defaults to
-  0.30 Credits within the daily envelope, independently of the text cap.
+  0.30 Credits within the daily and lifetime budgets, independently of the
+  text cap.
   Check the managed AntSeed video tests.
 
 - GitHub owner `Mycellios` is a personal account, outside the enterprise

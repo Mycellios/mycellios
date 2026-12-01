@@ -20,7 +20,7 @@ export interface ManagedProviderConfig {
   mediaOffers?: import("../contracts/managed-provider.js").MediaOffer[];
   walletTopups?: boolean;
   antseedEditControlSecret?:string;
-  antseedVideo?: { key: string; model: string; requestLimitMicrounits?: number };
+  antseedVideo?: { key: string; model: string; requestLimitMicrounits: number };
   textRoutes?:import("../contracts/managed-provider.js").ManagedTextRoute[];
 }
 /** Operator-only opt-in. Never infer credentials from a user's BYOK connection. */
@@ -56,23 +56,22 @@ export function readManagedProviderConfig(env: NodeJS.ProcessEnv): ManagedProvid
   if (upstream !== "openrouter" && env.MYCELLIOS_MANAGED_MEDIA_ENABLED === "true") throw new Error("managed_antseed_media_not_qualified");
   const videoModel = env.MYCELLIOS_MANAGED_ANTSEED_VIDEO_MODEL;
   const videoKeyFile = env.MYCELLIOS_MANAGED_ANTSEED_VIDEO_KEY_FILE;
+  const videoLimit = env.MYCELLIOS_MANAGED_ANTSEED_VIDEO_REQUEST_LIMIT_MICROUNITS;
   let antseedVideo: ManagedProviderConfig["antseedVideo"];
-  const videoLimitSetting = env.MYCELLIOS_MANAGED_ANTSEED_VIDEO_REQUEST_LIMIT_MICROUNITS;
-  if (videoModel !== undefined || videoKeyFile !== undefined || videoLimitSetting !== undefined) {
-    const videoLimit = videoLimitSetting === undefined ? Math.min(300_000, daily) : Number(videoLimitSetting);
-    if (videoLimitSetting !== undefined && (!videoLimitSetting.trim() || !Number.isSafeInteger(videoLimit)
-      || videoLimit < 1 || videoLimit > 100_000_000 || videoLimit > daily)) {
-      throw new Error("managed_antseed_video_budget_invalid");
-    }
+  if (videoModel !== undefined || videoKeyFile !== undefined || videoLimit !== undefined) {
+    const requestLimitMicrounits = videoLimit === undefined
+      ? Math.min(300_000, daily, total ?? 0) : Number(videoLimit);
     if (upstream !== "antseed-gateway" || funding === undefined || total === undefined
-      || !videoKeyFile || !videoModel || !/^[A-Za-z0-9._:/-]{1,180}$/.test(videoModel)) {
+      || !videoKeyFile || !videoModel || !/^[A-Za-z0-9._:/-]{1,180}$/.test(videoModel)
+      || !Number.isSafeInteger(requestLimitMicrounits) || requestLimitMicrounits < 1
+      || requestLimitMicrounits > Math.min(daily, total)) {
       throw new Error("managed_antseed_video_configuration_invalid");
     }
     const videoKey = readFileSync(videoKeyFile, "utf8").trim();
     if (videoKey === key || !/^antseed_[A-Za-z0-9_-]{24,200}$/.test(videoKey)) {
       throw new Error("managed_antseed_video_key_required");
     }
-    antseedVideo = { key: videoKey, model: videoModel, requestLimitMicrounits: videoLimit };
+    antseedVideo = { key: videoKey, model: videoModel, requestLimitMicrounits };
   }
   if (upstream === "antseed-gateway" && (!env.MYCELLIOS_MANAGED_ANTSEED_GATEWAY_BASE_URL
     || !["deepseek-bounded-v1", "token-bounded-v2"].includes(env.MYCELLIOS_MANAGED_ANTSEED_GATEWAY_CONTRACT ?? ""))) throw new Error("managed_antseed_gateway_configuration_invalid");
