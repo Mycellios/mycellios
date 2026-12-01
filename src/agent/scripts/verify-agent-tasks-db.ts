@@ -342,7 +342,11 @@ try {
   const stoppedBatch = await openBatch("stopped");
   await end(stoppedBatch.request, answer("Investigating"));
   await claim(stoppedBatch.changes);
-  await stopThreadRuns(prisma, scope, { kind: "bot", botId: other.id, threadId: stoppedBatch.changes.threadId, bot: {} as never });
+  await stopThreadRuns(
+    { prisma, sandbox: {} as never, events: { notify: async () => undefined } as never },
+    { ...scope, email: "owner@example.invalid", isDeploymentOwner: false },
+    { kind: "bot", botId: other.id, threadId: stoppedBatch.changes.threadId, bot: {} as never },
+  );
   assert.equal((await stoppedBatch.summaries()).length, 0);
   await end(stoppedBatch.prices, answer("Verified price"));
   const [partial] = await stoppedBatch.summaries();
