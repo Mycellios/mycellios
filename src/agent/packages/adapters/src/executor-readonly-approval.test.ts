@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isApprovalPausedResult } from "./approval-effect.js";
 import { MAX_SHARED_MEMORY_CHARS } from "./builtin-tools.js";
 import type * as ComputerLifecycleModule from "./computer-lifecycle.js";
+import { FakeComposioClient } from "./composio-fake.js";
 import { createRunExecutor } from "./executor.js";
 import { FakeWebProvider } from "./fake-web.js";
 import type * as FleetToolsModule from "./fleet-tools.js";
@@ -1250,6 +1251,51 @@ describe("Composio batches", () => {
     expect(f.execute).not.toHaveBeenCalled();
     expect(f.pauseRunForInput).not.toHaveBeenCalled();
     expect(JSON.stringify(f.results[0])).toContain("saved draft by ID");
+  });
+
+  it("sends the approved text exactly once to a synthetic Gmail mailbox", async () => {
+    const fake = new FakeComposioClient();
+    const userId = "user-1";
+    const account = fake.connect(userId, "gmail");
+    const session = await fake.create(userId, {
+      toolkits: ["GMAIL"],
+      connectedAccounts: { GMAIL: [account] },
+    });
+    const f = fixture({
+      name: "GMAIL_SEND_EMAIL",
+      readOnly: false,
+      skipApprovals: true,
+      connectedApps: ["gmail"],
+    });
+    f.execute.mockImplementation(async function* (call) {
+      const result = await session.execute(call.tool, call.args);
+      yield { type: "result" as const, data: { item: result.data } };
+    });
+    const args = {
+      id: "support-mail-1",
+      recipient_email: "customer@example.test",
+      subject: "Support request",
+      body: "Your replacement is ready.",
+    };
+    const sent = () =>
+      fake.mailboxFor(userId)?.messages.filter((message) => message.subject === args.subject);
+
+    f.setCalls([{ args, executionId: "call-1" }]);
+    await f.run();
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+    expect(sent(), JSON.stringify(f.results)).toEqual([]);
+
+    f.effects[0]!.status = "approved";
+    f.setCalls([{ args: { ...args, body: "Unapproved edit" }, executionId: "call-2" }]);
+    await f.run();
+    expect(f.execute, JSON.stringify(f.results)).toHaveBeenCalledOnce();
+    expect(sent(), JSON.stringify(f.results)).toEqual([
+      expect.objectContaining({
+        to: args.recipient_email,
+        messageText: args.body,
+        labelIds: ["SENT"],
+      }),
+    ]);
   });
 
   it("keeps read trust to the app a batch reached", async () => {
