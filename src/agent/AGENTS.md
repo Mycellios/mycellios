@@ -550,6 +550,10 @@
   open conversation belongs to another Space. Preserve account model credentials
   and per-Space inheritance for model, voice and approval preferences.
 
+- Shared channels follow specs/space-members/spec.md behind MYCELLIOS_SPACE_MEMBERS_ENABLED.
+  Keep their transcript behind explicit channel membership and every turn on the restricted
+  managed-Credits path, including turns started by the owner. Qualify with
+  `node --import tsx scripts/verify-space-members-db.ts` on disposable PostgreSQL.
 - People in Spaces follow specs/space-members/spec.md behind MYCELLIOS_SPACE_MEMBERS_ENABLED
   (off by default; MYCELLIOS_SPACE_MEMBER_LIMIT people, 20 by default). The owner or an admin
   of a Space other than Personal invites by email or a one-use link valid 7 days; store only
@@ -987,8 +991,8 @@
   Turns run as agent_task through claimMicoRun (concurrency unchanged); message_task queues an
   agent_task steering row that is never claimed mid-turn. close_task stops through the
   work-stop outbox, archives within 15 s and sends no report. finalizeRun, stopThreadRuns and
-  expireStuckRun queue one task_report message and run in the main chat in the same
-  transaction (nonce task-report:<thread>:<run>; no report for silent, person-started without
+  expireStuckRun write one folded task_report message in the main chat in the same
+  transaction (nonce task-report:<thread>:<run>; no card for silent, person-started without
   a waiting teammate, delegation-parked or deleting turns). Report turns are ordinary paid
   turns: normal Credit admission and observers, tainted from the start. A bot_message turn
   that opened tasks replies to its teammate only once they settle (auto-outcome key; the
@@ -996,7 +1000,10 @@
   (isInterruptedRunError) starts again from finalizeRun's own commit: a fresh task_report run
   on the same report message (nonce <report nonce>:recovery:<failed run>, so teammates keep
   waiting), INTERRUPTED_TURN_RECOVERY_DELAYS_MS and the recovery note; never a replay, and only
-  the failure that ends recovery alerts. Verify core/adapters agent-tasks, executor-agent-tasks, bot-messages,
+  the failure that ends recovery alerts. Tasks from a person's main-chat turn keep separate
+  cards and queue one summary under the main thread lock after the originating turn and its
+  tasks settle, including parked work. Standalone and teammate reports retain separate runs.
+  Verify core/adapters agent-tasks, executor-agent-tasks, bot-messages,
   db events/messages, message-view and peer-exchange-groups tests and
   `node --import tsx scripts/verify-agent-tasks-db.ts`; fakes do not qualify a live model.
 
@@ -2114,8 +2121,10 @@
 
 - Answered ordinary questions collapse into the person's own reply bubble, on their
   side of the transcript (AnsweredQuestion, isPersonAnsweredAsk), with the original
-  question available in a disclosure. Keep approval outcomes and saved credentials
-  on their existing explicit status path, never expose secret answers.
+  question available in a disclosure. If the composer reply already appears as
+  its own message, the card renders only the question disclosure. Keep approval
+  outcomes and saved credentials on their existing explicit status path, never
+  expose secret answers.
 - Docker computers state that they run on a server, not the person's device, and
   offer Desktop (This PC) or Chrome tab sharing for work on the person's own PC or
   browser (PERSON_DEVICE_BOUNDARY_INSTRUCTION); never ask for a password in chat.
