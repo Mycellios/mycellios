@@ -219,7 +219,7 @@ const catalogPackage: ManualPackageKind | null =
 const macosSelfUpdate = process.platform === "darwin" && app.isPackaged ? macosSelfUpdateBundle(process.execPath) : null;
 const desktopUpdateBusy = () => Boolean(hostComputer?.hasActiveWork() || cloudComputer?.busy() || accountComputer?.busy() || privateMicos?.isBusy());
 const controlsWindowsNode = process.platform === "win32" && app.isPackaged && !ISOLATED_DEV &&
-  !process.env.RAKAZO_PERFORMANCE_USER_DATA;
+  !PERFORMANCE_USER_DATA;
 let tray: Tray | undefined;
 let hiddenInTray: BrowserWindow | undefined;
 let interactiveShutdown: Promise<void> | undefined;
