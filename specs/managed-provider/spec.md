@@ -280,6 +280,34 @@ Disabling the whole managed factory also unmounts its webhook: retain it for rec
 before any production shutdown. Do not activate paid keys or advertise verified
 live availability based on injected tests.
 
+## AntSeed text-to-video through the gateway
+
+Set both `MYCELLIOS_MANAGED_ANTSEED_VIDEO_MODEL` and
+`MYCELLIOS_MANAGED_ANTSEED_VIDEO_KEY_FILE` for the AntSeed gateway backend.
+The video key belongs to the existing buyer and has its own spending limits.
+The existing text key stays unchanged. The initial offer is one five-second
+480p silent fal text-to-video job with a catalog-derived limit of at most 1 USD
+upstream. Agent uses the existing managed media routes and approval card.
+Set `MYCELLIOS_MEDIA_STUDIO_ENABLED=true` on the Agent API and worker after
+the coordinator exposes the qualified offer.
+
+Build `scripts/antseed-gateway/Dockerfile.video` from the immutable text-patched
+AntSeed 0.1.268 image, its verified server digest and the video key ID.
+The distinct create route rejects a missing or unbounded maximum, rejects any
+other key, and forwards the lower of the approved maximum and remaining budget.
+It requires the buyer's live video-budget capability. The coordinator advertises
+the offer only if the gateway announces `video-bounded-v1`.
+
+A purchase persists its intent before create. Lost responses are reconciled
+using the key-scoped create log and never trigger another create. The existing
+media poll lease serializes retrieval, and the owned purchase stores a bounded
+MP4 before checking the delivery's settled request log. The receipt must match
+the key, seller, delivery tag and original video job. The existing wallet's
+purchase settlement owns the single debit.
+
+Production qualification requires the actual chat approval, downloadable MP4,
+one accepted upstream job and one debit after repeated status and content reads.
+
 ## AntSeed existing-clip editor and shared wallet
 
 The private Desktop `media.video.edit` flow now uses native-owned authenticated
