@@ -1,4 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { readManagedProviderConfig } from "../src/core/managed-provider-config.js";
+import { ManagedGateway } from "../src/coordinator/managed-gateway.js";
 import { ManagedAntseedVideo } from "../src/coordinator/managed-antseed-video.js";
 import type { ManagedMediaJob } from "../src/coordinator/managed-media.js";
 
@@ -62,6 +67,61 @@ describe("managed AntSeed video", () => {
     await provider.ensureFresh();
     expect(provider.catalog()).toEqual([]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("quotes video under its own ceiling without changing the text cap or submitting anything", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "mycellios-video-budget-"));
+    try {
+      const keyFile = join(directory, "video-key");
+      await writeFile(keyFile, "antseed_" + "v".repeat(32));
+      const env = {
+        MYCELLIOS_MANAGED_PROVIDER_ENABLED: "true",
+        MYCELLIOS_MANAGED_UPSTREAM: "antseed-gateway",
+        MYCELLIOS_MANAGED_ANTSEED_GATEWAY_KEY: "antseed_" + "t".repeat(32),
+        MYCELLIOS_MANAGED_ANTSEED_GATEWAY_BASE_URL: "https://gateway.invalid",
+        MYCELLIOS_MANAGED_ANTSEED_GATEWAY_CONTRACT: "token-bounded-v2",
+        MYCELLIOS_MANAGED_FUNDING_COST_BASIS_POINTS: "2",
+        MYCELLIOS_MANAGED_TOTAL_LIMIT_MICROUNITS: "10000000",
+        MYCELLIOS_MANAGED_DAILY_LIMIT_MICROUNITS: "1000000",
+        MYCELLIOS_MANAGED_REQUEST_LIMIT_MICROUNITS: "100000",
+        MYCELLIOS_MANAGED_ANTSEED_VIDEO_MODEL: upstreamModel,
+        MYCELLIOS_MANAGED_ANTSEED_VIDEO_KEY_FILE: keyFile,
+      };
+      const setting = "MYCELLIOS_MANAGED_ANTSEED_VIDEO_REQUEST_LIMIT_MICROUNITS";
+      const strict = readManagedProviderConfig({ ...env, [setting]: "100000" })!;
+      const configured = readManagedProviderConfig(env)!;
+      expect(configured.requestLimitMicrounits).toBe(100_000);
+      expect(configured.antseedVideo?.requestLimitMicrounits).toBe(300_000);
+      expect(readManagedProviderConfig({
+        ...env, MYCELLIOS_MANAGED_DAILY_LIMIT_MICROUNITS: "200000",
+      })?.antseedVideo?.requestLimitMicrounits).toBe(200_000);
+      expect(readManagedProviderConfig({
+        ...env, MYCELLIOS_MANAGED_TOTAL_LIMIT_MICROUNITS: "200000",
+      })?.antseedVideo?.requestLimitMicrounits).toBe(200_000);
+      for (const value of ["", "-1", "0.5", "1000001"]) {
+        expect(() => readManagedProviderConfig({ ...env, [setting]: value })).toThrow("managed_antseed_video_configuration_invalid");
+      }
+      const { provider, fetchMock } = setup();
+      const dependencies: Pick<ConstructorParameters<typeof ManagedGateway>, "0" | "1" | "2"> = {
+        0: {} as ConstructorParameters<typeof ManagedGateway>[0],
+        1: { assertAdmitting: vi.fn() } as unknown as ConstructorParameters<typeof ManagedGateway>[1],
+        2: {} as ConstructorParameters<typeof ManagedGateway>[2],
+      };
+      const gateway = (limit: number) => new ManagedGateway(
+        dependencies[0], dependencies[1], dependencies[2], provider, limit,
+      );
+      await provider.ensureFresh();
+      const request = { kind: "video" as const, model: provider.catalog()[0]!.id, duration: 5, prompt: "a paper boat" };
+      await expect(gateway(strict.antseedVideo!.requestLimitMicrounits).quote("viewer", request))
+        .rejects.toThrow("managed_operator_budget_exceeded");
+      await expect(gateway(configured.antseedVideo!.requestLimitMicrounits).quote("viewer", request))
+        .resolves.toMatchObject({ maximumMicrounits: 260_000 });
+      expect(fetchMock.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
+        "/v1/models", "/console/api/auth/api-key",
+      ]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it("stores the intent and MP4 once and reuses a single receipt on repeat polling", async () => {
