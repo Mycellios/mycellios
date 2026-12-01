@@ -305,6 +305,10 @@ The video key belongs to the existing buyer and has its own spending limits.
 The existing text key stays unchanged. The initial offer is one five-second
 480p silent fal text-to-video job with a catalog-derived limit of at most 1 USD
 upstream. Agent uses the existing managed media routes and approval card.
+The optional `MYCELLIOS_MANAGED_ANTSEED_VIDEO_REQUEST_LIMIT_MICROUNITS`
+sets a per-request limit for video only. It defaults to the shared per-request
+limit and cannot exceed either shared budget. The gateway still enforces the
+approved upstream maximum.
 Set `MYCELLIOS_MEDIA_STUDIO_ENABLED=true` on the Agent API and worker after
 the coordinator exposes the qualified offer.
 
