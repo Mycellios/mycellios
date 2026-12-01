@@ -20,6 +20,7 @@ export interface ManagedProviderConfig {
   mediaOffers?: import("../contracts/managed-provider.js").MediaOffer[];
   walletTopups?: boolean;
   antseedEditControlSecret?:string;
+  antseedVideo?: { key: string; model: string };
   textRoutes?:import("../contracts/managed-provider.js").ManagedTextRoute[];
 }
 /** Operator-only opt-in. Never infer credentials from a user's BYOK connection. */
@@ -53,6 +54,20 @@ export function readManagedProviderConfig(env: NodeJS.ProcessEnv): ManagedProvid
     throw new Error("managed_free_daily_requests_invalid");
   if(textRoutes!==undefined&&(!Array.isArray(textRoutes)||!textRoutes.length||textRoutes.length>100))throw new Error("managed_configuration_invalid");
   if (upstream !== "openrouter" && env.MYCELLIOS_MANAGED_MEDIA_ENABLED === "true") throw new Error("managed_antseed_media_not_qualified");
+  const videoModel = env.MYCELLIOS_MANAGED_ANTSEED_VIDEO_MODEL;
+  const videoKeyFile = env.MYCELLIOS_MANAGED_ANTSEED_VIDEO_KEY_FILE;
+  let antseedVideo: ManagedProviderConfig["antseedVideo"];
+  if (videoModel !== undefined || videoKeyFile !== undefined) {
+    if (upstream !== "antseed-gateway" || funding === undefined || total === undefined
+      || !videoKeyFile || !videoModel || !/^[A-Za-z0-9._:/-]{1,180}$/.test(videoModel)) {
+      throw new Error("managed_antseed_video_configuration_invalid");
+    }
+    const videoKey = readFileSync(videoKeyFile, "utf8").trim();
+    if (videoKey === key || !/^antseed_[A-Za-z0-9_-]{24,200}$/.test(videoKey)) {
+      throw new Error("managed_antseed_video_key_required");
+    }
+    antseedVideo = { key: videoKey, model: videoModel };
+  }
   if (upstream === "antseed-gateway" && (!env.MYCELLIOS_MANAGED_ANTSEED_GATEWAY_BASE_URL
     || !["deepseek-bounded-v1", "token-bounded-v2"].includes(env.MYCELLIOS_MANAGED_ANTSEED_GATEWAY_CONTRACT ?? ""))) throw new Error("managed_antseed_gateway_configuration_invalid");
   return { upstream, ...(upstream === "openrouter" ? {openRouterKey:key} : upstream === "antseed-gateway" ? {
@@ -61,7 +76,7 @@ export function readManagedProviderConfig(env: NodeJS.ProcessEnv): ManagedProvid
     mediaOffers,mediaEnabled:env.MYCELLIOS_MANAGED_MEDIA_ENABLED==="true",walletTopups:env.MYCELLIOS_WALLET_TOPUPS_ENABLED==="true",...(funding===undefined?{}:{fundingCostBasisPoints:funding}),
     ...(total === undefined ? {} : {totalLimitMicrounits: total}),
     ...(free === undefined ? {} : {freeDailyRequests: free}),
-    ...(textRoutes?{textRoutes}:{}),
+    ...(textRoutes?{textRoutes}:{}), ...(antseedVideo ? { antseedVideo } : {}),
     ...(env.MYCELLIOS_MANAGED_ANTSEED_EDIT_ENABLED==="true"?{antseedEditControlSecret:requiredControl(env)}:{}) };
 }
 function requiredControl(env:NodeJS.ProcessEnv){const value=env.MYCELLIOS_MANAGED_ANTSEED_CONTROL_SECRET;if(!value||value.length<24)throw new Error("managed_antseed_control_required");return value;}
