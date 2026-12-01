@@ -1220,17 +1220,36 @@ describe("Composio batches", () => {
     expect(f.pauseRunForInput).toHaveBeenCalledOnce();
   });
 
-  it("names the actions in the batch on the approval card", async () => {
-    const f = batchFixture();
-    f.setCalls([{ args: batch("GMAIL_SEND_EMAIL", undefined), executionId: "call-1" }]);
+  it("requires one-time approval for Gmail sends even in Never ask", async () => {
+    const f = batchFixture({
+      skipApprovals: true,
+      rules: [{ effect: "always_allow", matchKind: "tool", matchValue: "gmail_send_email" }],
+    });
+    const args = batch("GMAIL_SEND_EMAIL");
+    f.setCalls([{ args, executionId: "call-1" }]);
     await f.run();
+    expect(f.execute).not.toHaveBeenCalled();
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
     const card = (
       f.pauseRunForInput.mock.calls as unknown as [{ blocks: Array<Record<string, unknown>> }][]
     )[0]?.[0].blocks[0];
     expect(card).toMatchObject({
-      text: "Review before GMAIL_SEND_EMAIL, …",
-      detail: "GMAIL_SEND_EMAIL\nto: a@example.com\n…",
+      text: "Send Gmail message?",
+      detail: JSON.stringify(args, null, 2),
+      actions: [
+        { id: "allow", label: "Allow once" },
+        { id: "deny", label: "Deny" },
+      ],
     });
+  });
+
+  it("refuses to send a Gmail draft whose contents are only referenced by ID", async () => {
+    const f = batchFixture({ skipApprovals: true });
+    f.setCalls([{ args: batch("GMAIL_SEND_DRAFT"), executionId: "call-1" }]);
+    await f.run();
+    expect(f.execute).not.toHaveBeenCalled();
+    expect(f.pauseRunForInput).not.toHaveBeenCalled();
+    expect(JSON.stringify(f.results[0])).toContain("saved draft by ID");
   });
 
   it("keeps read trust to the app a batch reached", async () => {
