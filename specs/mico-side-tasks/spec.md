@@ -43,10 +43,12 @@ model is told to do the work in this turn.
 ## Reports
 
 When a turn of an agent-started conversation ends, the transaction that ends it
-(`finalizeRun`, `stopThreadRuns`, `expireStuckRun`) queues a report in the Mico's main chat:
-a user-role message with a `task_report` block (plus the charts and images of that turn, at
-most 4) and a queued `task_report` run whose prompt frames the report as data. Message and run
-share the nonce `task-report:<thread>:<run>`, so each turn reports once.
+(`finalizeRun`, `stopThreadRuns`, `expireStuckRun`) adds a folded report in the Mico's main chat:
+a user-role message with a `task_report` block (plus up to four charts and images) and nonce
+`task-report:<thread>:<run>`. Reports for tasks a main-chat request opened share one summary
+turn, queued when the originating turn and its tasks have settled. The main-chat row lock
+serializes simultaneous reports. Standalone reports and teammate requests retain their own
+report turns.
 
 - Reported turns: `agent_task` and `task_return` runs, and any turn while a teammate's request
   depends on the task.
@@ -56,9 +58,8 @@ share the nonce `task-report:<thread>:<run>`, so each turn reports once.
 - Text: the answer cut to 6,000 characters ending in `[…]`, a failure's error (500), or the
   title. Outcomes: completed, failed, stopped (by the person: "do not start it again unless
   they ask") and interrupted (lost, for example a stuck wait).
-- Framing: the outcome, up to 8 other running tasks, `read_history` with the taskId for the
-  rest, `message_task` to continue, `close_task` to stop, leave finished tasks open, and while
-  related tasks run give a partial only when useful and combine at the last report.
+- Framing: the outcome and `read_history` with the taskId for the rest. The summary uses only
+  the results from its request and identifies stopped, failed and unverified work.
 
 The report turn is an ordinary paid main-chat turn: normal Credit admission, spending
 observers and approvals apply; it starts tainted (not owner-started). The `agent_task` turn
