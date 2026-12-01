@@ -260,6 +260,19 @@ Stored successful responses are private and support lost-response recovery.
 Retention/deletion, automated reconciliation of submissions with no known
 provider request ID, and a bounded operational review surface remain pending.
 
+### Managed Kokoro for Mico calls
+
+The gateway admits `mycellios/managed/antseed/mycellios-kokoro-es` with a single
+utterance of up to 400 characters, explicit voice/language and one output token
+as a transport limit. The pinned seller advertises token pricing. The reservation
+allows up to 0.30 USD per million input tokens and zero for output tokens, with
+the same gateway receipt and Credit settlement as managed text. Reject audio
+whose language, voice, text, duration or digest fails the speech envelope check.
+The chat catalog omits this route. `MYCELLIOS_ANTSEED_SPEECH_USER_ID` opts one
+account's existing network-voice setting into this route with a maximum of
+4,000 Credit microunits per clip. The unused reserve is released on settlement. Enable the account only after qualifying the
+gateway overlay and confirming a settled voice turn.
+
 ## Qualification and remaining capabilities
 
 Focused tests: `tests/managed-provider.test.ts` and real isolated PostgreSQL via

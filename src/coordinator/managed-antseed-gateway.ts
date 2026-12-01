@@ -4,6 +4,7 @@ import type { ManagedCatalogDiscovery, ManagedModel } from "../contracts/managed
 import { MANAGED_FREE_TEXT_MAX_REQUEST_BYTES, MANAGED_TEXT_MAX_REQUEST_BYTES, managedTextLimits } from "../contracts/managed-provider.js";
 import { managedCharge, markedUpUnitPrice, tokenCost, usdAtoms } from "../economy/managed-pricing.js";
 import { MANAGED_MODEL_PREFIX, parseManagedProviderJson, type ManagedTextRequest, type ManagedTextResult } from "./managed-openrouter.js";
+import { KOKORO_MODEL, KOKORO_ANTSEED_PRICE_CAP, KOKORO_MAX_CREDIT_MICROUNITS, MAX_SPEECH_RESPONSE_BYTES, resolveSpeechOptions, verifiedSpeechEnvelope } from "../contracts/speech.js";
 import { readManagedTextStream } from "./managed-text-stream.js";
 import { FREE_PROBE_REQUEST, FreeOfferCooldown, FreeOfferProbes, compareFreeRoutes, freeAllowanceRefusal, freeOfferLimits,
   freeOfferSignals, freeOfferStakersOnly, freeProbePassed, freeRequestFits, freeTextLimits, freeRouteModel, freeRoutePool,
@@ -122,6 +123,7 @@ export class ManagedAntseedGateway {
     if (this.contract === "token-bounded-v2" && response.headers.get("x-mycellios-cost-contract") !== this.contract) {
       await response.body?.cancel(); throw new Error("antseed_cost_contract_unavailable");
     }
+    const kokoroBounded = response.headers.get("x-mycellios-speech-cost-contract") === "kokoro-v1";
     const data = await this.json(response, signal);
     if (!Array.isArray(data.data) || data.data.length > 10000) throw new Error("antseed_catalog_invalid");
     const hasLiteralDeepseek = data.data.some(v => v?.id === "deepseek-v4-flash");
@@ -152,6 +154,8 @@ export class ManagedAntseedGateway {
         discovered.push(entry);
         // This deployment enforces these caps ONLY for the exact text DeepSeek route.
         const generic = this.contract === "token-bounded-v2";
+        const speech = modelId === KOKORO_MODEL;
+        if (speech && (!generic || !kokoroBounded)) continue;
         if ((!generic && modelId !== "deepseek-v4-flash") || row.type !== "text" || !Array.isArray(row.peers) || row.peers.length > 1000) continue;
         if (this.funding === null) {entry.reason = "funding_cost_not_configured"; continue;}
         const candidates: (Offer & {quality: number; free: boolean; signals: FreeOfferSignals | null})[] = [];
@@ -165,10 +169,20 @@ export class ManagedAntseedGateway {
               || !Array.isArray(p.protocols) || !p.protocols.includes("openai-chat-completions")) continue;
             // Exact-zero generic offers cannot charge, so missing capabilities get conservative
             // assumptions; staked-only pools and recently exhausted sellers would only refuse.
-            const free = generic && [p.inputUsdPerMillion, p.cachedInputUsdPerMillion ?? p.inputUsdPerMillion, p.outputUsdPerMillion]
+            if (speech && (p.serviceId !== KOKORO_MODEL || p.provider !== "openai"
+              || p.peerId !== "5bebb66821636713c01d59c74b59370f7c9ea1c9")) continue;
+            const free = !speech && generic && [p.inputUsdPerMillion, p.cachedInputUsdPerMillion ?? p.inputUsdPerMillion, p.outputUsdPerMillion]
               .every(v => typeof v === "string" && /^[0-9.]+$/.test(v) && usdAtoms(v) === 0n);
             let context: number, maxOutput: number, signals: FreeOfferSignals | null = null;
-            if (free) {
+            if (speech) {
+              const caps = object(p.capabilities);
+              if (!Array.isArray(caps.inputs) || !caps.inputs.includes("text")
+                || !Array.isArray(caps.outputs) || !caps.outputs.includes("audio")
+                || !Array.isArray(caps.supportedParameters)
+                || !["language", "voice", "speed"].every(key => caps.supportedParameters.includes(key))) continue;
+              context = 512;
+              maxOutput = 1;
+            } else if (free) {
               if (freeOfferStakersOnly(p) || this.cooldown.blocked(p.peerId, p.serviceId)) continue;
               const limits = freeOfferLimits(p); if (!limits) continue;
               ({context, maxOutput} = limits); signals = freeOfferSignals(p, row, context, market);
@@ -186,6 +200,7 @@ export class ManagedAntseedGateway {
             if (generic) {
               const input = priceBound(p.inputUsdPerMillion), cached = priceBound(p.cachedInputUsdPerMillion ?? p.inputUsdPerMillion), output = priceBound(p.outputUsdPerMillion);
               const maximum = usdAtoms(input.million) >= usdAtoms(cached.million) ? input : cached;
+              if (speech && (usdAtoms(maximum.million) > usdAtoms(KOKORO_ANTSEED_PRICE_CAP) || usdAtoms(output.million) !== 0n)) continue;
               inputCap = maximum.token; outputCap = output.token; inputMillion = maximum.million; outputMillion = output.million;
             } else for (const [value, maximum] of [[p.inputUsdPerMillion, "0.5"], [p.cachedInputUsdPerMillion ?? p.inputUsdPerMillion, "0.5"], [p.outputUsdPerMillion, "1"]]) {
               if (typeof value !== "string" || usdAtoms(value) > usdAtoms(maximum)) throw new Error("antseed_price_invalid");
@@ -197,7 +212,7 @@ export class ManagedAntseedGateway {
             const quality = typeof score === "number" && Number.isFinite(score) && score >= 0 && score <= 100 ? score : 0;
             candidates.push({quality, free, signals, seller: p.peerId, provider: p.provider, context, output: maxOutput,
               service: p.serviceId, inputCap, outputCap, inputMillion, outputMillion,
-              public: {id: publicId, ...(aliases ? {aliases} : {}), name: entry.name, owned_by: "mycellios", processing: "external", modality: "text",
+              public: {id: publicId, ...(aliases ? {aliases} : {}), name: entry.name, owned_by: "mycellios", processing: "external", modality: speech ? "speech" : "text",
                 pricing: {currency: "credits", unit: "token", serviceFeeBasisPoints: 400, fundingCostBasisPoints: this.funding,
                   input: markedUpUnitPrice(inputCap, this.funding), output: markedUpUnitPrice(outputCap, this.funding), estimate: "maximum"}}});
           } catch { /* Unpriced or unsupported offers cannot spend platform funds. */ }
@@ -262,6 +277,8 @@ export class ManagedAntseedGateway {
     const offer = this.route(request.model, request);
     if (!offer || this.funding === null) throw new Error("managed_model_unavailable");
     const fields = new Set(["model", "messages", "max_tokens", "stream", "store", "temperature", "top_p", "stop", "tools", "tool_choice", "parallel_tool_calls", "response_format"]);
+    const speech = offer.public.modality === "speech";
+    if (speech) for (const field of ["language", "voice", "speed"]) fields.add(field);
     if (Object.keys(request).some(k => !fields.has(k)) || (request.stream !== undefined && typeof request.stream !== "boolean")
       || (request.store !== undefined && request.store !== false)) throw new Error("managed_request_unsupported");
     if (!Array.isArray(request.messages) || !request.messages.length || request.messages.length > 256) throw new Error("managed_messages_invalid");
@@ -271,6 +288,21 @@ export class ManagedAntseedGateway {
         || (typeof m.content !== "string" && !(m.content === null && Array.isArray(m.tool_calls)))
         || Object.keys(m).some(k => !["role", "content", "name", "tool_calls", "tool_call_id"].includes(k))) throw new Error("managed_text_only");
     }
+    if (speech) {
+      const message = object(request.messages[0]);
+      if (request.messages.length !== 1 || message.role !== "user" || typeof message.content !== "string"
+        || message.content !== message.content.trim() || !message.content || message.content.length > 400
+        || Object.keys(message).length !== 2 || request.stream !== false || request.max_tokens !== 1
+        || Object.keys(request).some(key => !["model", "messages", "stream", "max_tokens", "store", "language", "voice", "speed"].includes(key)))
+        throw new Error("managed_request_unsupported");
+      const options = resolveSpeechOptions({
+        language: typeof request.language === "string" ? request.language : undefined,
+        voice: typeof request.voice === "string" ? request.voice : undefined,
+        speed: typeof request.speed === "number" ? request.speed : undefined,
+      });
+      if (request.language !== options.language || request.voice !== options.voice || request.speed !== options.speed)
+        throw new Error("managed_request_unsupported");
+    }
     if (request.tools !== undefined && (!Array.isArray(request.tools) || request.tools.length > 128 || request.tools.some(raw => {
       const t = object(raw), fn = object(t.function); return t.type !== "function" || typeof fn.name !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(fn.name);
     }))) throw new Error("managed_server_tools_not_allowed");
@@ -279,13 +311,15 @@ export class ManagedAntseedGateway {
     const body = {...request, model: offer.seller + "@" + (offer.service ?? "deepseek-v4-flash"), store: false, max_tokens: output,
       ...(request.stream ? {stream_options: {include_usage: true}} : {})};
     const bytes = Buffer.byteLength(JSON.stringify(body)), inputBound = bytes + 8192 + request.messages.length * 64;
-    const fits = offer.free ? freeRequestFits(bytes, output, offer.context) : inputBound + output <= offer.context;
+    const fits = speech || (offer.free ? freeRequestFits(bytes, output, offer.context) : inputBound + output <= offer.context);
     if (bytes > (offer.free ? MANAGED_FREE_TEXT_MAX_REQUEST_BYTES : MANAGED_TEXT_MAX_REQUEST_BYTES) || !fits) throw new Error("managed_request_too_large");
     // The gateway rounds its own upper bound to USDC micro-units. Cover that ceil as well.
     const rawUsd = tokenCost(offer.inputCap ?? INPUT_CAP, offer.outputCap ?? OUTPUT_CAP, inputBound, output);
     const micro = managedCharge(rawUsd, 0).upstreamMicrounits;
     const maximumUsd = tokenCost("0.000001", "0", micro, 0);
-    return {offer, request, body: this.contract === "token-bounded-v2" ? {...body, mycellios_cost_bounds: {version: 2, input: offer.inputMillion!, output: offer.outputMillion!}} : body, maximumUsd, maximumMicrounits: managedCharge(maximumUsd, this.funding).totalMicrounits,
+    const maximumMicrounits = managedCharge(maximumUsd, this.funding).totalMicrounits;
+    if (speech && maximumMicrounits > KOKORO_MAX_CREDIT_MICROUNITS) throw new Error("managed_user_budget_exceeded");
+    return {offer, request, body: this.contract === "token-bounded-v2" ? {...body, mycellios_cost_bounds: {version: 2, input: offer.inputMillion!, output: offer.outputMillion!}} : body, maximumUsd, maximumMicrounits,
       fundingCostBasisPoints: this.funding, expiresAt: this.refreshedAt + TTL,
       billingContext: {contract: this.contract, seller: offer.seller, provider: offer.provider,
         input: offer.inputCap ?? INPUT_CAP, output: offer.outputCap ?? OUTPUT_CAP, keyId: this.session?.keyId}};
@@ -315,11 +349,25 @@ export class ManagedAntseedGateway {
     // Its authenticated key-scoped ledger still binds our durable unique nonce.
     // Preserve the answer; billing below must resolve exactly one matching tag.
     if (tag !== null) {job.tag = tag; await submitted(job);}
-    const value = object(q.body.stream ? await readManagedTextStream(r, signal, parseManagedProviderJson, q.offer.public.id, chunk, true) : await this.json(r, signal, 4_194_304));
+    const speech = q.offer.public.modality === "speech";
+    if (speech && (r.headers.get("x-mycellios-cost-contract") !== this.contract
+      || r.headers.get("x-mycellios-speech-cost-contract") !== "kokoro-v1")) {
+      await r.body?.cancel();
+      throw new Error("antseed_cost_contract_unavailable");
+    }
+    const value = object(q.body.stream ? await readManagedTextStream(r, signal, parseManagedProviderJson, q.offer.public.id, chunk, true) : await this.json(r, signal, speech ? MAX_SPEECH_RESPONSE_BYTES : 4_194_304));
     const usage = object(value.usage);
     if (typeof value.id !== "string" || !value.id || !Array.isArray(value.choices) || value.choices.length !== 1
       || ![usage.prompt_tokens, usage.completion_tokens].every(n => Number.isSafeInteger(n) && n >= 0)
       || usage.completion_tokens > q.body.max_tokens) throw new Error("antseed_usage_missing");
+    if (speech) {
+      const choice = object(value.choices[0]);
+      const text = object(q.request.messages[0]).content;
+      if (choice.finish_reason !== "stop" || usage.completion_tokens !== 0 || typeof choice.message?.content !== "string")
+        throw new Error("invalid_antseed_speech");
+      const options = resolveSpeechOptions({ language: String(q.body.language), voice: String(q.body.voice), speed: Number(q.body.speed) });
+      verifiedSpeechEnvelope(choice.message.content, text, options);
+    }
     job.response = {id: value.id, object: "chat.completion", created: Math.floor(Date.now() / 1000), model: q.offer.public.id,
       choices: value.choices, usage: {prompt_tokens: usage.prompt_tokens, completion_tokens: usage.completion_tokens,
         total_tokens: usage.prompt_tokens + usage.completion_tokens}};
