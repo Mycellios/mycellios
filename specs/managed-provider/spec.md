@@ -305,6 +305,10 @@ The video key belongs to the existing buyer and has its own spending limits.
 The existing text key stays unchanged. The initial offer is one five-second
 480p silent fal text-to-video job with a catalog-derived limit of at most 1 USD
 upstream. Agent uses the existing managed media routes and approval card.
+`MYCELLIOS_MANAGED_ANTSEED_VIDEO_REQUEST_LIMIT_MICROUNITS` optionally sets a
+separate cap for a video quote and purchase. Its default is 0.30 Credits,
+bounded by the managed daily limit. Text retains its own request cap, and
+the shared daily and lifetime limits still apply.
 Set `MYCELLIOS_MEDIA_STUDIO_ENABLED=true` on the Agent API and worker after
 the coordinator exposes the qualified offer.
 

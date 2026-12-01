@@ -66,7 +66,8 @@ export async function initializeManagedProvider(config: CoordinatorConfig, datab
     ? new ManagedAntseedVideo(settings.antseedGatewayBaseUrl!, settings.antseedVideo.key, settings.antseedVideo.model,
       settings.fundingCostBasisPoints!) : null;
   const videoGateway = video ? new ManagedGateway<MediaRequest, ReturnType<ManagedAntseedVideo["quote"]>,
-    ReturnType<ManagedMedia["catalog"]>[number]>(database, purchases, api, video, settings.requestLimitMicrounits) : null;
+    ReturnType<ManagedMedia["catalog"]>[number]>(database, purchases, api, video,
+      settings.antseedVideo?.requestLimitMicrounits ?? settings.requestLimitMicrounits) : null;
   const topups=config.managedProvider.walletTopups ? new WalletTopups(database):null;
   const edit=config.managedProvider.antseedEditControlSecret?new ManagedAntseedEdit(config.managedProvider.antseedEditControlSecret):null;
   const editGateway=edit?new ManagedGateway<ManagedEditRequest,EditQuote,ReturnType<ManagedAntseedEdit["catalog"]>[number]>(database,purchases,api,edit,config.managedProvider.requestLimitMicrounits):null;
