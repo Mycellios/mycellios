@@ -586,6 +586,9 @@ These rules apply to the complete repository.
 - Its loopback runtime owns model loading; the existing worker owns admission and leases.
 - Speech bytes are bounded independently from max_tokens and never counted as output text tokens.
 - Speech defaults to English/af_heart, with explicit Spanish support, allowlisted voices and speed 0.5..2; include controls in request identity and validate returned controls.
+- The managed Antseed Kokoro route requires the pinned Spanish service, explicit
+  language and voice, a non-streaming bounded request and a matched gateway
+  receipt. Keep it out of text-model discovery and retain account Credit settlement.
 - Input usage is the cl100k_base count of the synthesized text. Set AntSeed speech pricing explicitly; never bill audio bytes as output tokens.
 - Test with tests/kokoro.test.ts and tests/kokoro-network.test.ts; real model tests are opt-in.
 - Standalone replicas redeem account-confirmed bundles through MYCELLIOS_WORKER_ENROLLMENT_PATH.

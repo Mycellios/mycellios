@@ -21,4 +21,22 @@ test('does not trust a cloned or forged request object as a cost contract',()=>a
 for(const extra of [{modalities:['audio']},{audio:{voice:'x'}},{store:true},{tools:[{type:'web_search'}]},{messages:[{role:'user',content:[{type:'image_url',image_url:{url:'secret'}}]}]},{max_tokens:8193}])test('rejects an extra charging path '+JSON.stringify(extra),()=>assert.throws(()=>boundedTextRequest('/v1/chat/completions',model,{...input(),...extra})));
 test('requires a pinned service for a generic quote',()=>assert.throws(()=>boundedTextRequest('/v1/chat/completions','gpt-example',input())));
 test('does not activate paid routes besides text completions',()=>assert.equal(boundedTextRequest('/v1/images/generations',model,input()),null));
+test('admits bounded Kokoro speech with explicit Spanish controls', () => {
+ const voiceModel='a'.repeat(40)+'@mycellios-kokoro-es';
+ const body={model:voiceModel,messages:[{role:'user',content:'Hola, soy Mico.'}],max_tokens:1,
+  stream:false,store:false,language:'es',voice:'ef_dora',speed:1,mycellios_cost_bounds:{version:2,input:'0.3',output:'0'}};
+ const accepted=boundedTextRequest('/v1/chat/completions',voiceModel,body);
+ assert.equal(accepted.voice,'ef_dora');
+ assert.equal(accepted.language,'es');
+ assert.equal(tokenPolicyCaps(accepted).maxOutputUsdPerMillion,0);
+ const bytes=Buffer.from(JSON.stringify(accepted));
+ assert.equal(boundedHoldUsdc(bytes,accepted),Math.ceil((bytes.length+8192+64)*0.3));
+ for (const change of [{voice:'af_heart'},{stream:true},{max_tokens:2},{speed:3},{tools:[]},
+  {messages:[{role:'user',content:'a'.repeat(401)}]},
+  {mycellios_cost_bounds:{version:2,input:'0.300001',output:'0'}},
+  {mycellios_cost_bounds:{version:2,input:'0.3',output:'0.1'}}]) {
+   assert.throws(()=>boundedTextRequest('/v1/chat/completions',voiceModel,{...body,...change}));
+ }
+ assert.throws(()=>boundedTextRequest('/v1/chat/completions',model,{...body,model}));
+});
 test('patching fails closed on upstream drift',()=>assert.throws(()=>patchGatewayServer('changed upstream',['key-owned'])));

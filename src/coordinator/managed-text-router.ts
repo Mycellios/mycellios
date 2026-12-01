@@ -1,4 +1,5 @@
 import type {ManagedModel,ManagedTextRoute} from "../contracts/managed-provider.js";
+import {MANAGED_KOKORO_MODEL} from "../contracts/speech.js";
 import type {GatewayProvider,GatewayQuote} from "./managed-gateway.js";
 import type {ManagedTextRequest,ManagedTextResult} from "./managed-openrouter.js";
 
@@ -41,7 +42,10 @@ export class ManagedTextRouter {
   const result:Array<{route:ManagedTextRoute;backend:ManagedTextBackend;model:ManagedModel}>=[];
   for(const backend of this.backends.values()) {
    if(this.unavailable.has(backend.id))continue;
-   const models=backend.catalog().filter(m=>m.modality==="text");
+   const available=backend.catalog();
+   const speech=available.find(m=>backend.id==="antseed-gateway"&&m.id===MANAGED_KOKORO_MODEL&&m.modality==="speech");
+   if(speech)result.push({route:{id:speech.id,backend:backend.id,model:speech.id},backend,model:speech});
+   const models=available.filter(m=>m.modality==="text");
    const routes=this.routes.length?this.routes.filter(r=>r.backend===backend.id):models.map(m=>({id:m.id,backend:backend.id,model:m.id}));
    for(const route of routes){const model=models.find(m=>m.id===route.model);if(model)result.push({route,backend,model});}
   }
@@ -49,7 +53,7 @@ export class ManagedTextRouter {
   const counts=new Map<string,number>();for(const e of result)counts.set(e.route.id,(counts.get(e.route.id)??0)+1);
   return result.filter(e=>counts.get(e.route.id)===1);
  }
- catalog():ManagedModel[]{return this.entries().map(({route,model})=>({...model,id:route.id,name:route.name??model.name,owned_by:"mycellios",processing:"external"}));}
+ catalog():ManagedModel[]{return this.entries().filter(({model})=>model.modality==="text").map(({route,model})=>({...model,id:route.id,name:route.name??model.name,owned_by:"mycellios",processing:"external"}));}
  quote(request:ManagedTextRequest):RoutedTextQuote {
   const entries=this.entries();
   const aliases=this.routes.length ? [] : entries.filter(e=>e.model.aliases?.includes(request.model));

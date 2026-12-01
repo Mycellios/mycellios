@@ -1,0 +1,1 @@
+- Añade una ruta opcional de voz Kokoro por Antseed para llamadas de Mico con límite de coste por fragmento.
