@@ -94,7 +94,7 @@ export function createDb(
   const adapter = new PrismaPg(pool);
   // Local inference shares the developer machine with the API and worker.
   const projectLocal = process.env.NODE_ENV === "development" &&
-    (process.env.MYCELLIOS_PROJECT_LOCAL === "1" || process.env.RAKAZO_PROJECT_LOCAL === "1");
+    process.env.MYCELLIOS_PROJECT_LOCAL === "1";
   const client = new PrismaClient({
     adapter,
     ...(projectLocal ? { transactionOptions: { timeout: 15_000 } } : {}),
