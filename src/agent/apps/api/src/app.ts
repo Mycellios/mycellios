@@ -1116,6 +1116,9 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       },
     });
     if (matched) {
+      if (c.req.path === "/rpc/computer/nativeScreen") {
+        response.headers.set("cache-control", "private, no-store");
+      }
       if ((response.headers.get("content-type") ?? "").includes("text/event-stream")) {
         response.headers.set("cache-control", "no-cache, no-transform");
         response.headers.set("x-accel-buffering", "no");
