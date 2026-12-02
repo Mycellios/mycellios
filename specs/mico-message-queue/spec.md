@@ -47,6 +47,8 @@ and takes the thread row lock that sends take. A lost race answers CONFLICT with
 (`gone`, `held`, `not_held`, `stale`, `empty`, `not_alone`, or why Steer now does not apply:
 `idle`, `routine`, `own_work`, `waiting`).
 
+Each row offers Steer now when the current turn can take the message and Send now otherwise.
+
 - **Steer now** gives the message to the running conversational turn as the person's own
   steering (origin cleared, so it never counts as outside content). It is refused while a
   routine or the Mico's own work runs, while the turn waits for an answer, or when nothing runs.
