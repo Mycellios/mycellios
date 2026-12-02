@@ -22,6 +22,8 @@ export interface DesktopExecutorPoll {
   agentResume?: 1;
   /** The relay supports the versioned paired AntSeed control message. */
   pairedAntseed?: 1;
+  /** The account relay accepts native screen capability registration. */
+  nativeScreen?: 1;
   /** The relay process that answered; it changes when the API restarts. */
   boot?: string;
 }
@@ -43,12 +45,13 @@ export interface DesktopAgentResume {
 }
 /** The most Mico folder keys one Desktop reports in a registration. */
 export const DESKTOP_WORKSPACE_REPORT_LIMIT = 256;
-export function parseDesktopAccount(value: unknown): {deviceId: string; generation: string; agentExecution?: 1; agentResume?: 1; pairedAntseed?: 1; pairedAntseedDeviceName?: string; wait?: boolean; active?: string[]; workspaces?: string[]; identity:{userId:string;spaceId:string;connectionId:string}} {
-  const input = object(value, ["deviceId", "generation", "identity", "agentExecution", "agentResume", "pairedAntseed", "pairedAntseedDeviceName", "wait", "active", "workspaces"]);
+export function parseDesktopAccount(value: unknown): {deviceId: string; generation: string; agentExecution?: 1; agentResume?: 1; pairedAntseed?: 1; pairedAntseedDeviceName?: string; nativeScreen?: 1; wait?: boolean; active?: string[]; workspaces?: string[]; identity:{userId:string;spaceId:string;connectionId:string}} {
+  const input = object(value, ["deviceId", "generation", "identity", "agentExecution", "agentResume", "pairedAntseed", "pairedAntseedDeviceName", "nativeScreen", "wait", "active", "workspaces"]);
   const waiting = parseDesktopWait(input);
   if (input.agentExecution !== undefined && input.agentExecution !== 1) throw Error("Unsupported Desktop execution version");
   if (input.agentResume !== undefined && input.agentResume !== 1) throw Error("Unsupported Desktop resume version");
   if (input.pairedAntseed !== undefined && input.pairedAntseed !== 1) throw Error("Unsupported Desktop AntSeed version");
+  if (input.nativeScreen !== undefined && input.nativeScreen !== 1) throw Error("Unsupported Desktop screen version");
   if (input.pairedAntseedDeviceName !== undefined &&
       (input.pairedAntseed !== 1 || typeof input.pairedAntseedDeviceName !== "string" ||
         !/^[^\x00-\x1f\x7f]{1,128}$/.test(input.pairedAntseedDeviceName)))
@@ -63,6 +66,7 @@ export function parseDesktopAccount(value: unknown): {deviceId: string; generati
   return {deviceId:input.deviceId,generation:input.generation,...waiting,...(input.agentExecution === 1 ? { agentExecution: 1 as const } : {}),
     ...(input.agentResume === 1 ? { agentResume: 1 as const } : {}),
     ...(input.pairedAntseed === 1 ? { pairedAntseed: 1 as const } : {}),
+    ...(input.nativeScreen === 1 ? { nativeScreen: 1 as const } : {}),
     ...(typeof input.pairedAntseedDeviceName === "string" ? { pairedAntseedDeviceName: input.pairedAntseedDeviceName } : {}),
     ...(input.workspaces !== undefined ? { workspaces: [...new Set(input.workspaces as string[])] } : {}),
     identity:{userId:owner.userId,spaceId:owner.spaceId,connectionId:owner.connectionId}};
