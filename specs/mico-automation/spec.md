@@ -3,7 +3,22 @@
 Status: routines and signed events are implemented. Mico Scripts has an operator gate
 and individual opt-in credentials. Workflow draft transfer, approval, parallel execution,
 revision history, signed triggers, typed steps, and bounded loops are implemented in the
-workflow candidate. Optional callbacks remain proposed.
+workflow candidate. Slack mentions can also start a workflow in an explicitly configured channel.
+Optional callbacks remain proposed.
+
+## Slack workflow mentions
+
+- A Space owner with a linked Slack installation chooses one workspace and channel per active Slack
+  workflow. A schedule and a Slack trigger do not share the activation switch. Only a real mention
+  from that linked owner can start the workflow. Other messages keep their existing routing.
+- The verified inbound installation, channel and Slack message timestamp form a durable unique
+  execution key. One run per workflow can be open. Mentions received while it is busy or at its
+  hourly limit are consumed without starting another run.
+- Explicit Output steps from a completed execution are combined into one bounded reply. The
+  destination comes from the verified inbound thread. Changing or pausing the active revision
+  before completion suppresses the reply. Unsuccessful and manually started executions do not reply.
+- Apply the additive workflow execution migration before new code uses it. Exercise activation,
+  ownership, duplicate delivery, threaded reply and the outbox with `verify-workflow-thread-db.ts`.
 
 This spec builds on `specs/mico-routine-runs/spec.md` (routine conversations,
 main-chat markers, quiet and failed runs) and on the workflow engine and
