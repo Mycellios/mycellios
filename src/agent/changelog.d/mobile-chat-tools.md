@@ -1,0 +1,3 @@
+- Make mobile chat navigation more compact and open Mico settings at full width.
+- Open message search and pinned messages from Chat tools on mobile.
+- Label pending computer handoffs with the action to take control.
