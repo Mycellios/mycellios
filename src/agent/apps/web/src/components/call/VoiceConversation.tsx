@@ -100,7 +100,6 @@ export function VoiceConversation({ hidden = false, rpc, accountId, spaceId, tas
     if (!alive.current || !enabled.current || mute.current) return;
     if (!background) setPhase("listening"); setError(null);
     try { await dictation.listen({ spaceId, botId: bot.id, mode: "endpoint", transcribe, preferServer: transcribe,
-      preferLocalContinuous: antseedReplies, streamNetwork: antseedReplies,
       onSpeechStart: () => { if (!background) return; generation.current++; openingFeed.current?.abort(); speaker.stop(); void output.current?.close().catch(() => {}); output.current = null; void native?.stop().catch(() => {}); setPhase("listening"); },
       onFinal: text => { if (background) { generation.current++; openingFeed.current?.abort(); speaker.stop(); void output.current?.close().catch(() => {}); output.current = null; } void send(text); } }); }
     catch { if (alive.current && enabled.current) stopWithError(t`Could not use the microphone. Check its permission and try again.`); }
