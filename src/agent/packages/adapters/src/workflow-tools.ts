@@ -67,6 +67,8 @@ export async function executeWorkflowTool(
     const args = saveInput.parse(input);
     const triggers = args.graph.nodes.filter((node) => node.kind === "trigger");
     if (!triggers.length) throw new Error("A workflow needs a trigger");
+    if (args.active && triggers.some(node => node.trigger === "slack"))
+      throw new Error("The owner must activate Slack triggers in the Workflows editor.");
     for (const trigger of triggers) workflowPlan(args.graph, trigger.id);
     for (const id of new Set(args.graph.nodes.flatMap((node) => (node.botId ? [node.botId] : []))))
       if (
