@@ -129,6 +129,18 @@ source API, web and worker are stable, the candidate passed CI, and Nucleus can
 boot both revisions on the restored copy. Keep the previous release and its
 rollback evidence available.
 
+For a continuity acceptance release, coordinate the window before merging. The
+push to main starts automatic admission, so verify the handoff setting for the
+Agent target and have the paired Desktop and health probes ready before Nucleus
+can begin promotion. Bind all observations to the same release revision and
+record the broker's drain start and switch times. An ordinary deployment or a
+reconnected Desktop after the switch provides no evidence of stream continuity.
+
+When rehearsing on CI, match the production Agent route's Nginx read timeout
+and response buffering at both the ingress and the front. A shorter proxy
+timeout can end a quiet stream before the broker has drained and invalidate
+the continuity result.
+
 Use an authorized test account and a paired Desktop. Start a harmless Desktop
 operation whose response is still streaming when the handoff begins. Observe
 the operation through completion, then start a second operation after the
