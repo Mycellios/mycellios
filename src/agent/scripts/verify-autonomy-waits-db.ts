@@ -367,6 +367,50 @@ try {
   assert.equal(await prisma.run.count({ where: { taskId: asking.taskId, trigger: 'task_return' } }), 1 + INTERRUPTED_TURN_RECOVERY_DELAYS_MS.length);
   checks.push('a work return cut off by an update or a lost PC connection starts again after growing delays, a bounded number of times, never after a model failure');
 
+  const splitRequest = await source('Verify two independent synthetic checks');
+  const secondSpecialist = await prisma.bot.create({ data: {
+    ...scope, name: 'Second synthetic specialist', color: 'green', thread: { create: { ...scope } },
+  } });
+  const failedCheck = await delegateWork(prisma, splitRequest, {
+    key: 'split-first', botId: other.id, instruction: 'Check the unavailable source',
+    expectedResult: 'The result from the first source', resources: ['none'],
+  });
+  const pendingCheck = await delegateWork(prisma, splitRequest, {
+    key: 'split-second', botId: secondSpecialist.id, instruction: 'Verify the independent numbers',
+    expectedResult: 'The independently verified total', resources: ['none'],
+  });
+  await finish(splitRequest.id);
+  await reconcileWork(prisma);
+  const firstChild = await prisma.task.findUniqueOrThrow({ where: { id: failedCheck.taskId } });
+  const secondChild = await prisma.task.findUniqueOrThrow({ where: { id: pendingCheck.taskId } });
+  assert.ok(firstChild.delegatedRunId && secondChild.delegatedRunId, 'independent checks start in the same work tree');
+  await prisma.run.update({ where: { id: secondChild.delegatedRunId }, data: { status: 'running' } });
+  await finish(firstChild.delegatedRunId, 'failed');
+  await prisma.run.update({ where: { id: firstChild.delegatedRunId }, data: { error: DESKTOP_OWNER_UNRESOLVED_ERROR } });
+  await Promise.all([reconcileWork(prisma), reconcileWork(prisma)]);
+  const firstReturn = await prisma.task.findUniqueOrThrow({ where: { id: splitRequest.taskId } });
+  assert.ok(firstReturn.returnRunId);
+  assert.match(firstReturn.prompt, /Other assignments are still on their way/);
+  assert.ok(firstReturn.prompt.includes(DESKTOP_OWNER_UNRESOLVED_ERROR));
+  assert.equal(await returned(splitRequest.taskId), 1);
+  assert.equal((await prisma.task.findUniqueOrThrow({ where: { id: secondChild.id } })).returnedToParentAt, null);
+  await reconcileWork(prisma);
+  assert.equal(await returned(splitRequest.taskId), 1, 'another sweep must leave the second check running');
+  // The sibling can finish during the first return. Settle both in one sweep.
+  await finish(secondChild.delegatedRunId);
+  await finish(firstReturn.returnRunId);
+  await Promise.all([reconcileWork(prisma), reconcileWork(prisma)]);
+  const finalReturn = await prisma.task.findUniqueOrThrow({ where: { id: splitRequest.taskId } });
+  assert.ok(finalReturn.returnRunId && finalReturn.returnRunId !== firstReturn.returnRunId);
+  const turns = await prisma.run.findMany({ where: { taskId: splitRequest.taskId, trigger: 'task_return' } });
+  assert.equal(turns.length, 2);
+  assert.ok(turns.every(turn => turn.threadId === splitRequest.threadId));
+  await finish(finalReturn.returnRunId);
+  await reconcileWork(prisma);
+  assert.equal((await prisma.task.findUniqueOrThrow({ where: { id: splitRequest.taskId } })).delegationState, 'completed');
+  assert.equal(await returned(splitRequest.taskId), 2, 'each result wakes the request once');
+  checks.push('a failed check wakes its conversation while its sibling works; a result arriving during that return wakes it once more');
+
   const result = { ok: true, isolatedPostgres: true, paidModelCalls: 0, productionAccess: false,
     verification: 'Real PostgreSQL scheduling and recovery; synthetic execution receipts, not live model inference', checks };
   const receipt = path.join(directory, 'result.json');

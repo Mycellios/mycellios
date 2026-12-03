@@ -343,7 +343,7 @@ import {
 import { checkpointRunComputerWorkspace } from "./computer-workspace.js";
 import { nativeWorkProjectSession } from "@mycellios/core";
 import { projectExecutionLeaseKey, PROJECT_SHARED_SCREEN_TOOLS } from "./project-execution.js";
-import { delegateWork, workStatus, workReturnWillRecover, saveWorkState, settleObservedShell, openEventWait, listEventWaits, closeEventWait, isSharedChannelThread, IsolationError, type EventWaitView } from "@mycellios/db";
+import { delegateWork, workStatus, workReturnWillRecover, saveWorkState, settleObservedShell, eventWaitState, openEventWait, listEventWaits, closeEventWait, isSharedChannelThread, IsolationError, type EventWaitView } from "@mycellios/db";
 import type { NativeCommandReceipt } from "./native-command-journal.js";
 import { isNativeSignInRefusal } from "./native-acp-agents.js";
 import { isNativeUsageLimit, nativeQuotaResetAt } from "./native-agent-errors.js";
@@ -720,6 +720,10 @@ const READ_ONLY_AGENT_TOOLS = new Set([
   "browser_snapshot",
   "list_secrets",
   "cloud_agent_status",
+]);
+const WORK_COORDINATION_TOOLS = new Set([
+  "delegate_task", "list_fleet", "list_agents",
+  "search_history", "read_history", "recall_memory", "search_local_memory", "read_local_memory",
 ]);
 /** Added to the turn prompt when the user spoke this message on a live voice call. */
 const VOICE_CALL_BASE_INSTRUCTION =
@@ -5297,6 +5301,14 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
         if (cloudComputer) disabledBuiltinTools.add("request_takeover");
         const workflowToolsAllowed = ownerStartedRun && !thread.groupId && /\b(workflows?|flujos?)\b/i.test(task.prompt);
         if (!workflowToolsAllowed) for (const name of WORKFLOW_TOOL_NAMES) disabledBuiltinTools.add(name);
+        const privateWorkCoordination = !thread.groupId && !isSharedChannelThread(thread) &&
+          !thread.externalConversationId && !restrictedRun && !memberRun && !routineConversation;
+        const outstandingWork = task.delegationState === "waiting" || run.trigger === "task_return"
+          ? await deps.prisma.task.findMany({ where: { parentTaskId: task.id, userId: run.userId, spaceId: run.spaceId,
+            returnedToParentAt: null }, select: { workPlan: true } }) : [];
+        let awaitingEvent = outstandingWork.some(child => eventWaitState(child.workPlan));
+        let awaitingDelegatedWork = outstandingWork.some(child => !eventWaitState(child.workPlan));
+        const parkWithoutReply = () => privateWorkCoordination && awaitingDelegatedWork;
         if (thread.taskBotId) disabledBuiltinTools.add("call_user");
         // Tasks belong to the Mico's own main chat and routine conversations only.
         const agentTasksAllowed = await agentTasksAllowedPromise;
@@ -5583,9 +5595,12 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
         const taskCatalogInstruction = tools.some((tool) => tool.name === "task_catalog")
           ? TASK_CATALOG_GUIDANCE
           : undefined;
-        const eventWaitInstruction = tools.some((tool) => tool.name === "await_event")
-          ? EVENT_WAIT_GUIDANCE
-          : undefined;
+        const eventWaitInstruction = [
+          tools.some(tool => tool.name === "await_event") ? EVENT_WAIT_GUIDANCE : "",
+          privateWorkCoordination && tools.some(tool => tool.name === "delegate_task") && tools.some(tool => tool.name === "list_agents")
+            ? "Own the original objective until it is verified or genuinely blocked. Use list_agents and delegate_task for parts that need another owned Mico. Assign independent parts in the same turn with separate briefs, expected evidence and appropriate resource reservations. After dispatch, finish independent evidence checks. Results and failures wake this chat without a new person message. On return, inspect work_status. Act on useful arrivals even while another Mico works. If one fails or its answer does not meet the requirement, try a different qualified Mico or an independent check in scope. Do not replay an action with an uncertain outcome. While only pending work remains, end quietly with NO_RESPONSE. Give one final result once verified, or ask for the concrete decision you actually need."
+            : "",
+        ].filter(Boolean).join(" ");
         const agentTaskInstruction = agentTaskInstructions({
           offersStartTask: tools.some((tool) => tool.name === "start_task"),
           sideConversation: thread.taskBotId === bot.id,
@@ -5694,7 +5709,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
         const canPublishDurableProgress = () =>
           midTurnProgressBudgetAllows(midTurnProgressCount, Date.now() - turnStartedAtMs);
         const canPublishDurableNarration = () =>
-          runPromotesMidTurnNarration(run.trigger) && canPublishDurableProgress();
+          runPromotesMidTurnNarration(run.trigger) && !parkWithoutReply() && canPublishDurableProgress();
         {
           const priorProgress = await deps.prisma.message.findMany({
             where: { runId: run.id, role: "bot" },
@@ -5917,7 +5932,6 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
           runId,
         };
 
-        let awaitingDelegatedWork = task.delegationState === "waiting";
         const pendingCommands = new Set<string>();
         const restartingTurn = (() => {
           try { return !!turnCheckpoint && restoreTurnCheckpoint(turnCheckpoint, {provider:runModelProvider,id:runModelId}).restartInterrupted === true; }
@@ -5949,8 +5963,9 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
             return { error: "This tool is not available in a conversation shared with you." };
           if (restartingTurn && pendingCommands.size && name !== "command_status" && (!READ_ONLY_AGENT_TOOLS.has(name) || name === "run_subagent"))
             return {error:"Inspect command_status for the interrupted commands before starting another action.",commandIds:[...pendingCommands]};
-          if (awaitingDelegatedWork && name !== "work_status" && name !== "command_status")
-            return { waitingForTasks: true, error: "This turn delegated its pending work. End the turn; child results will wake the parent. No further actions were executed." };
+          if ((awaitingEvent || awaitingDelegatedWork) && name !== "work_status" && name !== "command_status" &&
+              (awaitingEvent || !privateWorkCoordination || !WORK_COORDINATION_TOOLS.has(name)))
+            return { waitingForTasks: true, error: "A dependency is still on its way. Leave dependent actions for the automatic return. No action was executed." };
           if (handedOff) {
             return {
               error: "This stage was handed off. End the turn without more tool calls.",
@@ -9398,7 +9413,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
               resumeAt: typeof args.resume_at === "string" ? args.resume_at : undefined,
               timeoutMinutes: typeof args.timeout_minutes === "number" ? args.timeout_minutes : undefined,
             });
-            awaitingDelegatedWork = wait.waitingForTasks;
+            awaitingEvent = wait.waitingForTasks;
             return finish({...wait,note:wait.waitingForTasks ? "The request is saved. End this turn; the work reconciler will resume it in this conversation. Do not poll, repeat the operation or create another wait for the same event." : "This wait already ended. Inspect its outcome and continue without parking or replaying the external action."});
           }
           if (name === "delegate_task") {
@@ -9411,7 +9426,9 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
               dependencies: Array.isArray(args.dependencies) ? args.dependencies.map(String) : undefined,
             });
             awaitingDelegatedWork = true;
-            return finish({ ...delegated, note: "The child task is durable. End this turn; its result will resume this request automatically. Do not send progress acknowledgements or poll." });
+            return finish({ ...delegated, note: privateWorkCoordination
+              ? "Assigned. Dispatch any other independent assignment and finish independent checks, then end quietly. New results will wake this request. Do not poll."
+              : "Assigned. End the turn; the result will resume the request. Do not poll." });
           }
           if (name === "work_status") return finish(await workStatus(deps.prisma, { ...run, taskId: run.taskId }));
           if (name === workflowAnswerEffect) {
@@ -10132,6 +10149,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
               runId,
               routineId: run.routineId,
               workState: task.workPlan,
+              waitingForTasks: awaitingDelegatedWork || awaitingEvent,
               finishCheck,
               saveWorkState: (state) => saveWorkState(deps.prisma, { ...run, leaseOwner: workerId, leaseFence: fence },
                 JSON.parse(redactSecrets(JSON.stringify(state), runSecrets))),
@@ -10155,6 +10173,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
               history: runtimeHistory,
               currentTurnImages,
               tools,
+              eagerToolNames: privateWorkCoordination ? ["list_agents", "delegate_task", "work_status"] : undefined,
               model: {
                 provider: runModelProvider,
                 id: resolved.pairedAntseed?.modelId ?? runModelId,
@@ -11019,7 +11038,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
             // only progress was posted, result when a final reply exists). Exact
             // NO_RESPONSE finals are treated as empty before this fallback runs.
             completionBlocks = completionMessageSegments(completionBlocks, {
-              allowSilentEmpty: allowSilentEmptyRun || publishedMidTurnUserMessage,
+              allowSilentEmpty: allowSilentEmptyRun || awaitingEvent || parkWithoutReply() || publishedMidTurnUserMessage,
               emptyResponseText,
               // Project setup retains a bounded result for Browser details. The API
               // and history loaders exclude its text from the main conversation.
@@ -11027,7 +11046,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
               skipEmptyFallback: publishedTerminalSubagent || publishedMidTurnUserMessage,
             });
           }
-          const finalBlocks = handedOff
+          const finalBlocks = handedOff || parkWithoutReply()
             ? []
             : finalBlocksAfterMidTurnProgress(
                 redactBlocks(completionBlocks, runSecrets),
@@ -11036,7 +11055,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
               );
           // The turn's task list leads its final message; a silent turn stays silent.
           const blocks = latestPlan && finalBlocks.length > 0 ? [latestPlan, ...finalBlocks] : finalBlocks;
-          const text = handedOff
+          const text = handedOff || parkWithoutReply()
             ? ""
             : redactSecrets(completionNotificationBody(silentReply.assembled, blocks), runSecrets);
           if (containsSecret(text, runSecrets)) {
@@ -11046,7 +11065,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
           // empty notice. That is a missed final answer or a swallowed provider
           // failure, not a successful delegated summary.
           if (
-            !handedOff &&
+            !handedOff && !awaitingEvent && !parkWithoutReply() &&
             !silentReply.assembled.trim() &&
             emptyDelegatedToolTurnShouldFail(completionBlocks)
           ) {
@@ -11493,6 +11512,7 @@ async function runNotice(
   groupId: string | null;
   taskThreadId?: string;
   taskConversation?: boolean;
+  throughSeq?: number;
 }> {
   // A routine carries its own notify setting, which decides on its failures.
   const routine = routineId
@@ -11507,7 +11527,7 @@ async function runNotice(
     },
     select: {
       bot: { select: { notifyOnFinish: true } },
-      thread: { select: { groupId: true, taskBotId: true, taskKey: true, memberUserId: true } },
+      thread: { select: { groupId: true, taskBotId: true, taskKey: true, memberUserId: true, nextMessageSeq: true } },
     },
   });
   // A Space member's conversation is theirs: its turns never notify the Mico's owner.
@@ -11515,6 +11535,7 @@ async function runNotice(
   return {
     enabled: routine ? routine.notify : Boolean(source.thread.groupId || source.bot.notifyOnFinish),
     groupId: source.thread.groupId,
+    throughSeq: source.thread.nextMessageSeq - 1,
     ...(!source.thread.groupId && source.thread.taskBotId === run.botId ? { taskThreadId: run.threadId } : {}),
     // The account's task-replies switch covers these; a routine's own conversation is exempt.
     ...(isTaskConversation(source.thread, run.botId) ? { taskConversation: true } : {}),
@@ -11835,6 +11856,9 @@ async function notifyRun(
         ...(notice.groupId ? { groupId: notice.groupId } : {}),
         ...(notice.taskThreadId ? { taskThreadId: notice.taskThreadId } : {}),
         ...(notice.taskConversation ? { taskConversation: true } : {}),
+        ...(message.kind === "completion" && notice.throughSeq !== undefined
+          ? { throughSeq: notice.throughSeq }
+          : {}),
         ...(badge === undefined ? {} : { badge }),
       },
       {

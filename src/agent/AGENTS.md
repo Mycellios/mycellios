@@ -35,6 +35,13 @@
   coordinator's `context_length`); never guess one, and an unknown window shows no
   warning. It only informs: do not block, hide, reorder or change saved models for it.
   Verify chat-model-picker, mico-context, model-providers and mycellios-model-catalog tests.
+  Refresh a stale Mycellios catalog when the picker opens. An open picker checks
+  for returning network models even while its external catalog still has entries.
+  Keep discovery on the authenticated, shared account catalog.
+
+- Project removal archives owner-and-Space-scoped metadata. Existing conversations
+  and their native workspaces remain addressable. Older APIs omit
+  `ProjectSummary.canRemove` and do not offer the action.
 
 - Cadencia is a trusted first-party Hifa Store app, not a published HTML bundle.
   Keep imported media, DSP workers, auditioning and codecs browser-local. Limit
@@ -58,8 +65,13 @@
   tokens separate. Build with the four MYCELLIOS_FIREBASE_* public client values;
   ANDROID_FCM_SERVICE_ACCOUNT_JSON belongs only to API/worker secrets. Initialize
   Firebase in Application for background process starts. Never return tokens or
-  cookies over the WebView bridge. Preserve account/epoch checks, deduplication,
-  foreground suppression and validated internal notification destinations.
+  cookies over the WebView bridge. Preserve account/epoch checks, deduplication
+  and validated internal notification destinations. Keep recent foreground pushes
+  in a bounded in-memory buffer and flush unseen entries on backgrounding.
+  Confirmed reads carry the actor, Space, chat and message sequence to the
+  Android host. They clear only covered reply notices, while an answered
+  request uses its separate close signal. Group notifications per Space and Mico
+  or group conversation, preserving each child's chat target.
   Keep com.mycellios.android separate from the legacy Expo preview and use a durable
   release signing key, never the preview/debug certificate. Native capabilities use
   WebViewCompat messages with exact HTTPS origin, main-frame and packaged chat-route
@@ -226,7 +238,9 @@
   or a bounded future time; external events use the existing routine ingress.
   Reconcile under the same scoped work lock, fence the source run, and return
   failures/expiry without claiming success. Pause/cancel prevent wakeups; no new
-  scheduler, credentials or model polling is involved. Apply the additive
+  scheduler, credentials or model polling is involved. A return that settles in
+  the same sweep as another child uses the persisted delegation revision for
+  the next return nonce. Apply the additive
   `20261116150000_event_wait_delegation_state` migration before enabling waits;
   it extends the existing delegation-state CHECK without changing older states.
   A wait wakes its request once, in its conversation (reopened if archived), and
@@ -1534,6 +1548,10 @@
 
 
 - Mico Work controls reuse revisioned delegation controls and durable teardown.
+  Private chats can receive one return per newly settled child while independent
+  assignments continue. Keep the original request open, preserve conversation
+  scope and tool admission, and verify partial returns on isolated PostgreSQL
+  with scripts/verify-autonomy-waits-db.ts.
   Keep command/workflow/delegation tools in the canonical built-in registry so
   saved tool blocks remain enforceable. Pi shell parameters retain the declared
   bounded timeout, including its description and validation.
