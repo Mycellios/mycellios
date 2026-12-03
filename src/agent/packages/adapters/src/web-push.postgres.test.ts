@@ -44,7 +44,7 @@ suite("Web Push on isolated PostgreSQL", () => {
     // Fixtures deliberately have no business data or production credentials.
     await db.pool.query(`
       CREATE TABLE IF NOT EXISTS "user" (id text PRIMARY KEY);
-      CREATE TABLE IF NOT EXISTS "session" (id text PRIMARY KEY, "userId" text, "expiresAt" timestamptz);
+      CREATE TABLE IF NOT EXISTS "session" (id text PRIMARY KEY, "userId" text, "expiresAt" timestamp);
       CREATE TABLE IF NOT EXISTS bots (id text PRIMARY KEY, "userId" text, name text, "notifyOnFinish" boolean, "archivedAt" timestamptz);
       ALTER TABLE bots ADD COLUMN IF NOT EXISTS color text NOT NULL DEFAULT '#8654e6';
       CREATE TABLE IF NOT EXISTS chat_groups (id text PRIMARY KEY, name text NOT NULL);
@@ -77,7 +77,9 @@ suite("Web Push on isolated PostgreSQL", () => {
   beforeEach(async () => {
     await db.pool.query(`TRUNCATE notification_requests, web_push_deliveries, web_push_devices, web_push_settings, web_push_presence, "user", "session", bots, spaces, space_members, threads, events, runs CASCADE;
       INSERT INTO "user" VALUES ('alice'), ('bob');
-      INSERT INTO "session" VALUES ('session-a','alice',now()+interval '1 hour'),('session-b','bob',now()+interval '1 hour');
+      INSERT INTO "session" VALUES
+        ('session-a','alice',(now() AT TIME ZONE 'UTC')+interval '1 hour'),
+        ('session-b','bob',(now() AT TIME ZONE 'UTC')+interval '1 hour');
       INSERT INTO bots (id, "userId", name, "notifyOnFinish", "archivedAt") VALUES ('bot','alice','Mico',true,null), ('foreign','bob','Other',true,null);
       INSERT INTO spaces VALUES ('space','org');
       INSERT INTO space_members VALUES ('member','space','org','alice');
@@ -138,7 +140,7 @@ suite("Web Push on isolated PostgreSQL", () => {
       service.register("bob", "session-b", randomUUID(), subscription()),
     ).rejects.toThrow("changing accounts");
     await db.pool.query(
-      "UPDATE \"session\" SET \"expiresAt\"=now()-interval '1 second' WHERE id='session-a'",
+      "UPDATE \"session\" SET \"expiresAt\"=(now() AT TIME ZONE 'UTC')-interval '1 second' WHERE id='session-a'",
     );
     await expect(register()).rejects.toThrow("session ended");
   });
@@ -241,8 +243,9 @@ suite("Web Push on isolated PostgreSQL", () => {
     },
   );
   it("holds while a device is active and drops the hold once the result is read", async () => {
+    await db.pool.query("UPDATE runs SET status='completed'; INSERT INTO events (id,\"runId\",type,seq) VALUES ('event-done','run','run.completed',2)");
     await register();
-    await service.enqueue(message, context);
+    await service.enqueue({ ...message, kind: "completion" }, context);
     await due();
     const [row] = await pending();
     await service.presence("alice", "session-a", clientId, true);
@@ -253,6 +256,48 @@ suite("Web Push on isolated PostgreSQL", () => {
     await service.deliver(row!.id);
     expect(sender).not.toHaveBeenCalled();
   });
+  it("delivers a still-open question after leaving even when the chat was read", async () => {
+    await register();
+    await service.enqueue(message, context);
+    await due();
+    const [row] = await pending();
+    await db.pool.query("UPDATE threads SET unread=false");
+    await service.deliver(row!.id);
+    expect(sender).toHaveBeenCalledOnce();
+  });
+  it("closes a superseded question while the same run waits on a new one", async () => {
+    await register();
+    const first = { ...message, requestId: "event-ask" };
+    await service.enqueue(first, context);
+    await service.recordRequest(first, context);
+    await due();
+    const [row] = await pending();
+    await service.deliver(row!.id);
+    await db.pool.query("INSERT INTO events (id,\"runId\",type,seq) VALUES ('event-new','run','run.waiting_input',2)");
+    expect(await service.requestEvent(first, context)).toBeUndefined();
+    expect(await service.enqueue(first, context)).toBe(0);
+    expect(await service.resolveRequests()).toBe(1);
+    expect(await service.requestEvent(message, context)).toBe("event-new");
+    expect(await pending()).toHaveLength(2);
+  });
+  it("queues a close when the push service accepts the request after it was answered", async () => {
+    await register();
+    const question = { ...message, requestId: "event-ask" };
+    await service.enqueue(question, context);
+    await service.recordRequest(question, context);
+    await due();
+    const [row] = await pending();
+    sender.mockImplementationOnce(async () => {
+      await db.pool.query("UPDATE runs SET status='running'");
+      expect(await service.resolveRequests()).toBe(1);
+      expect(await pending()).toHaveLength(1);
+    });
+    await service.deliver(row!.id);
+    const close = (await pending()).find(item => item.id !== row!.id);
+    expect(close).toBeDefined();
+    await service.deliver(close!.id);
+    expect(JSON.parse(sender.mock.calls.at(-1)![1])).toMatchObject({ type: "dismiss", notice: "event-ask" });
+  });
   it("keeps new avatar artwork out of the field used by older installed workers", async () => {
     await db.pool.query("UPDATE bots SET color=$1 WHERE id='bot'", [micoAvatarValue(1012, "#7D859A")]);
     await service.saveSettings("alice", { level: "all", previews: true, mutedUntil: null, bots: {}, taskReplies: true });
@@ -262,7 +307,8 @@ suite("Web Push on isolated PostgreSQL", () => {
     const [row] = await pending();
     await service.deliver(row!.id);
     const payload = JSON.parse(sender.mock.calls[0]![1] as string);
-    expect(payload.avatarArt).toBe("raven");
+    // Saved raven artwork is migrated to bridge before it is sent to the worker.
+    expect(payload.avatarArt).toBe("bridge");
     expect(payload).not.toHaveProperty("avatar");
   });
   it("turning previews off while queued removes previously enabled content", async () => {
@@ -313,6 +359,7 @@ suite("Web Push on isolated PostgreSQL", () => {
   it("sends a refined failure under a kind older installed workers accept", async () => {
     await db.pool.query("UPDATE runs SET status='failed'; INSERT INTO events (id,\"runId\",type,seq) VALUES ('event-failed','run','run.failed',2)");
     await register();
+    await service.saveSettings("alice", { ...(await service.settings("alice")), level: "needs_me" });
     await service.enqueue({ ...message, kind: "usage_limit", body: "Provider quota exhausted" }, context);
     await due();
     const [row] = await pending();
@@ -320,6 +367,19 @@ suite("Web Push on isolated PostgreSQL", () => {
     const payload = JSON.parse(sender.mock.calls[0]![1] as string);
     expect(payload).toMatchObject({ kind: "failure", detail: "usage_limit", title: "Mycellios" });
     expect(JSON.stringify(payload)).not.toContain("quota exhausted");
+  });
+  it("drops an already queued ordinary failure when the account switches to needs-me", async () => {
+    await db.pool.query("UPDATE runs SET status='failed'; INSERT INTO events (id,\"runId\",type,seq) VALUES ('event-failed','run','run.failed',2)");
+    await register();
+    const failure = { ...message, kind: "failure" as const };
+    expect(await service.enqueue(failure, context)).toBe(1);
+    await service.saveSettings("alice", { ...(await service.settings("alice")), level: "needs_me" });
+    expect(await service.enqueue(failure, context)).toBe(0);
+    await due();
+    const [row] = await pending();
+    await service.deliver(row!.id);
+    expect(sender).not.toHaveBeenCalled();
+    expect((await pending())[0]?.finishedAt).toBeTruthy();
   });
   it("honors the task-replies switch for a Mico's own task conversation but not its routine one", async () => {
     await db.pool.query("UPDATE runs SET status='completed'; UPDATE threads SET \"taskBotId\"='bot'; INSERT INTO events (id,\"runId\",type,seq) VALUES ('event-done','run','run.completed',2)");

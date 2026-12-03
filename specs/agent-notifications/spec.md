@@ -34,6 +34,15 @@ that notice reports the stop. Hidden previews use fixed text for each kind and
 never name the Mico, group or conversation. Older installed workers receive the
 refined kinds as a failure with the same privacy.
 
+The current server saves the account's level and Mico overrides. The settings
+matrix shows each Mico's inherited level and lets the user restore inheritance.
+Turning the server off silences every Mico. The server menu can pause this
+device; the separate account pause applies across devices on that server.
+“If I’m needed” allows questions, approvals, browser takeovers, sign-in and
+usage or credit blockers. Ordinary failures and completions remain in the
+conversation. The live client and the push delivery policy use the same kinds;
+off-screen run activity carries only the actionable failure category.
+
 Turns started by another Mico finish quietly: no notice and no sound, while the
 reply still counts as unread. Their questions, approvals and failures still
 alert. A group notifies once per request, when its last member turn ends and the
@@ -50,5 +59,11 @@ apps through a silent close message and the Android host through a data-only
 message. Apple endpoints are skipped because every push there must show an
 alert. A focused session still holds every new notice; closes are not held.
 Verify the request registry, sweep and closes on disposable PostgreSQL and in
-the worker tests. Physical qualification answers a question on one phone and
-checks that the other device's notice disappears.
+the worker tests. A pending request can still alert after the chat was read.
+A new question on the same run supersedes its previous request. The Web Push
+worker remembers a close across restarts so a delayed alert cannot reopen it.
+A close queued after a late transport acknowledgement is idempotent. FCM
+requests and closes remain separate data messages so a close cannot replace
+another question in the transport queue. Android remembers the closed request
+for the lifetime of its alert. Physical qualification answers a question on one
+device and checks that the other device's notice disappears.
