@@ -68,6 +68,9 @@ These rules apply to the complete repository.
   surfaces consume contracts; contracts must not import a product surface.
 - The Python data plane belongs under `python/distributed_runtime`. TypeScript
   launch/orchestration code belongs under `src/distribution`.
+- Cold Hugging Face checkpoint profiling runs inside the coordinator's memory
+  budget. Use one HTTP download worker with Xet disabled for the profiler.
+  Preserve the pinned revision and exact safetensors header inspection.
 - Distribution Python requirements, portable-runtime policy, accelerator runtime
   probes and the three hashed wheel locks must agree. Regenerate locks from
   reviewed pip reports with `scripts/generate-portable-runtime-wheel-locks.mjs`;
