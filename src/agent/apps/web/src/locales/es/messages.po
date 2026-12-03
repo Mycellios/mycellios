@@ -14643,6 +14643,14 @@ msgid "Waits for a run to finish"
 msgstr "Espera a que termine una ejecución"
 
 #: src/components/OpenWaits.tsx
+msgid "Waits for a workflow to finish"
+msgstr "Espera a que termine el flujo"
+
+#: src/components/OpenWaits.tsx
+msgid "Open execution"
+msgstr "Abrir ejecución"
+
+#: src/components/OpenWaits.tsx
 msgid "Woke"
 msgstr "Despertó"
 
@@ -14689,6 +14697,14 @@ msgstr "Esperando un evento"
 #: src/components/AwaitingReplies.tsx
 msgid "Waiting for replies"
 msgstr "Esperando respuestas"
+
+#: src/components/AwaitingReplies.tsx
+msgid "Requests finished"
+msgstr "Solicitudes terminadas"
+
+#: src/components/AwaitingReplies.tsx
+msgid "{done} answered · {failed} failed"
+msgstr "{done} respondidas · {failed} fallidas"
 
 #: src/components/AwaitingReplies.tsx
 msgid "{done} of {total} replies in"

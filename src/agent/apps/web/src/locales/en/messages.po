@@ -14275,6 +14275,14 @@ msgid "Waits for a run to finish"
 msgstr "Waits for a run to finish"
 
 #: src/components/OpenWaits.tsx
+msgid "Waits for a workflow to finish"
+msgstr "Waits for a workflow to finish"
+
+#: src/components/OpenWaits.tsx
+msgid "Open execution"
+msgstr "Open execution"
+
+#: src/components/OpenWaits.tsx
 msgid "Woke"
 msgstr "Woke"
 
@@ -14321,6 +14329,14 @@ msgstr "Waiting for an event"
 #: src/components/AwaitingReplies.tsx
 msgid "Waiting for replies"
 msgstr "Waiting for replies"
+
+#: src/components/AwaitingReplies.tsx
+msgid "Requests finished"
+msgstr "Requests finished"
+
+#: src/components/AwaitingReplies.tsx
+msgid "{done} answered · {failed} failed"
+msgstr "{done} answered · {failed} failed"
 
 #: src/components/AwaitingReplies.tsx
 msgid "{done} of {total} replies in"
