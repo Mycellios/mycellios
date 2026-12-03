@@ -77,7 +77,7 @@ def compile_model_profile(
     """
 
     options = options or ModelProfileOptions()
-    snapshot = Path(resolve_model_snapshot(model_name, revision))
+    snapshot = Path(resolve_model_snapshot(model_name, revision, download_workers=1))
     config = AutoConfig.from_pretrained(
         snapshot,
         local_files_only=True,
