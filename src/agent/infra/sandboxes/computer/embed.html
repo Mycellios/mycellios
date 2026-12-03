@@ -172,7 +172,8 @@
         }
       });
       rfb.viewOnly = flag("view_only");
-      if (flag("low_bandwidth")) {
+      const viewerOptions = new URLSearchParams(window.location.hash.slice(1));
+      if (viewerOptions.get("low_bandwidth") === "1") {
         rfb.qualityLevel = 3;
         rfb.compressionLevel = 6;
       }
