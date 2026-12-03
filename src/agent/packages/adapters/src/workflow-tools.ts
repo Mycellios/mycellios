@@ -29,24 +29,31 @@ const runInput = z.object({
   expectedVersion: z.number().int().positive(),
   triggerId: z.string().min(1).max(160),
 });
+
+function toolInputSchema(schema: z.ZodType) {
+  // Providers take the parameter schema inline, so it needs no standalone dialect declaration.
+  const { $schema: _dialect, ...parameters } = z.toJSONSchema(schema, { io: "input" });
+  return parameters;
+}
+
 export const workflowTools: ConnectorTool[] = [
   {
     name: "list_workflows",
     description:
-      "List owned Space workflows with graphs and versions.",
+      "List owned workflow graphs and versions.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
     name: "save_workflow",
     description:
-      "Save an owner-requested workflow using existing Micos. Read before updating and pass expectedVersion. Include a trigger, an agent step, and yes/no condition branches. Keep credentials out of graph text. Saving does not run it.",
-    inputSchema: z.toJSONSchema(saveInput, { io: "input" }),
+      "Save on owner request. Include a trigger and an existing Mico. Branch on yes/no. Keep credentials out. Read and pass expectedVersion for edits. Saving never runs it.",
+    inputSchema: toolInputSchema(saveInput),
   },
   {
     name: "run_workflow",
     description:
-      "Run on owner request with the saved version and trigger ID. Mico permissions and billing apply.",
-    inputSchema: z.toJSONSchema(runInput),
+      "Run a saved version and trigger on owner request. Mico permissions and billing apply.",
+    inputSchema: toolInputSchema(runInput),
   },
 ];
 
