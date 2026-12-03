@@ -69,3 +69,17 @@ requests and closes remain separate data messages so a close cannot replace
 another question in the transport queue. Android remembers the closed request
 for the lifetime of its alert. Physical qualification answers a question on one
 device and checks that the other device's notice disappears.
+## Android notification tray
+
+Android holds admitted foreground pushes in memory only, for at most two minutes.
+After a short background grace period it rechecks expiry, account, preferences,
+resolved requests and confirmed reads before displaying each retained push.
+Reading a chat clears only that chat's reply notices covered by the server's
+confirmed message sequence, including delayed pushes. It does not resolve a
+question or approval. Pushes received while the app is already in the background
+continue through the native Firebase receiver. The Web Push outbox is unchanged.
+
+Android groups child notifications by Space and Mico, or by group conversation.
+Each child retains its own tap target. On a physical phone, test a reply during
+the app-to-background transition, read one chat with multiple notices present,
+and check that another conversation's notification remains and opens its own chat.
