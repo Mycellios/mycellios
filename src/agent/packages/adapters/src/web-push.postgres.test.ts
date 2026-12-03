@@ -217,16 +217,26 @@ suite("Web Push on isolated PostgreSQL", () => {
     await service.deliver(row!.id);
     expect((await service.status("alice", "session-a", clientId)).registered).toBe(false);
   });
-  it.each(["answered", "read", "session", "member", "muted"])(
+  async function enqueueCompletion() {
+    await db.pool.query(`
+      UPDATE runs SET status = 'completed';
+      INSERT INTO events (id, "runId", type, seq) VALUES ('event-done', 'run', 'run.completed', 2)
+    `);
+    return service.enqueue({ ...message, kind: "completion" }, context);
+  }
+  it.each(["answered", "result read", "session", "member", "muted"])(
     "drops stale notifications after %s",
     async (condition) => {
       await register();
-      await service.enqueue(message, context);
+      const queued = condition === "result read"
+        ? await enqueueCompletion()
+        : await service.enqueue(message, context);
+      expect(queued).toBe(1);
       await due();
       const [row] = await pending();
       if (condition === "answered")
         await db.pool.query("UPDATE runs SET status='running', \"updatedAt\"=now()");
-      if (condition === "read") await db.pool.query("UPDATE threads SET unread=false");
+      if (condition === "result read") await db.pool.query("UPDATE threads SET unread=false");
       if (condition === "session") await db.pool.query('DELETE FROM "session"');
       if (condition === "member") await db.pool.query("DELETE FROM space_members");
       if (condition === "muted")
@@ -243,9 +253,8 @@ suite("Web Push on isolated PostgreSQL", () => {
     },
   );
   it("holds while a device is active and drops the hold once the result is read", async () => {
-    await db.pool.query("UPDATE runs SET status='completed'; INSERT INTO events (id,\"runId\",type,seq) VALUES ('event-done','run','run.completed',2)");
     await register();
-    await service.enqueue({ ...message, kind: "completion" }, context);
+    expect(await enqueueCompletion()).toBe(1);
     await due();
     const [row] = await pending();
     await service.presence("alice", "session-a", clientId, true);
@@ -255,6 +264,7 @@ suite("Web Push on isolated PostgreSQL", () => {
     await due();
     await service.deliver(row!.id);
     expect(sender).not.toHaveBeenCalled();
+    expect((await pending())[0]?.finishedAt).toBeTruthy();
   });
   it("delivers a still-open question after leaving even when the chat was read", async () => {
     await register();

@@ -8,10 +8,11 @@ installing the PWA on the Home Screen and accepting its notification permission.
 
 The authenticated API binds a subscription to one user, browser installation
 and session. Only supported browser push endpoints are accepted. Subscriptions
-and outbox payloads are encrypted. Access is limited to system operations;
-delivery rechecks session validity, Space membership, unread state and Mico
-preferences. Read or superseded events are discarded. A focused Mycellios tab
-temporarily holds delivery. Native notification preferences are independent.
+and outbox payloads are encrypted. Access is limited to system operations.
+Delivery rechecks session validity, Space membership and Mico preferences.
+It discards results already read and requests that have been resolved or superseded.
+A focused Mycellios tab temporarily holds delivery. Native notification preferences
+are independent.
 
 The API and worker use the same stable VAPID keys. Deploy the additive migration
 before configuring those keys and rolling out the services. The web worker accepts
