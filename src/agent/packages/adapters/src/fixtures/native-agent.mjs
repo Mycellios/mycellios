@@ -51,7 +51,8 @@ const recoveryLog = recoveryIndex < 0 ? undefined : process.argv[recoveryIndex +
 const codexFileTool = "rakazo_0";
 if (engine === "claude") {
   const config = JSON.parse(process.argv[process.argv.indexOf("--mcp-config") + 1]);
-  [claudeBridgeName, bridge] = Object.entries(config.mcpServers)[0];
+  // The model catalog probe starts without MCP servers.
+  [claudeBridgeName, bridge] = Object.entries(config.mcpServers)[0] ?? [];
 }
 lines.on("line", (line) => {
   const message = JSON.parse(line);
