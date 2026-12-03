@@ -10942,6 +10942,14 @@ msgid "Back to Micos"
 msgstr "Back to Micos"
 
 #: src/pages/settings/MicoBehaviorSettings.tsx
+msgid "Switch models automatically"
+msgstr "Switch models automatically"
+
+#: src/pages/settings/MicoBehaviorSettings.tsx
+msgid "Let each Mico use the backups saved in Models when its provider is unavailable."
+msgstr "Let each Mico use the backups saved in Models when its provider is unavailable."
+
+#: src/pages/settings/MicoBehaviorSettings.tsx
 msgid "New Micos and Micos using the default follow this value. Defaults apply to your account; Apply to all affects only your Micos in this space."
 msgstr "New Micos and Micos using the default follow this value. Defaults apply to your account; Apply to all affects only your Micos in this space."
 
@@ -11745,6 +11753,26 @@ msgstr "Restart Mycellios"
 
 msgid "Restart when idle"
 msgstr "Restart when idle"
+
+#: src/pages/settings/UpdatesPanel.tsx
+msgid "Update and restart when idle"
+msgstr "Update and restart when idle"
+
+#: src/pages/settings/UpdatesPanel.tsx
+msgid "Open installer when idle"
+msgstr "Open installer when idle"
+
+#: src/pages/settings/UpdatesPanel.tsx
+msgid "The update will install when Micos are idle, after saving drafts and finishing calls."
+msgstr "The update will install when Micos are idle, after saving drafts and finishing calls."
+
+#: src/pages/settings/UpdatesPanel.tsx
+msgid "The installer will open when Micos are idle, after saving drafts and finishing calls."
+msgstr "The installer will open when Micos are idle, after saving drafts and finishing calls."
+
+#: src/pages/settings/UpdatesPanel.tsx
+msgid "If an update is ready when you click, this can also start the update."
+msgstr "If an update is ready when you click, this can also start the update."
 
 msgid "Cancel restart"
 msgstr "Cancel restart"
@@ -17834,3 +17862,38 @@ msgstr "Reconnect the model provider."
 #: src/lib/browser-notifications.ts
 msgid "A usage limit stopped the task."
 msgstr "A usage limit stopped the task."
+
+msgid "Contribution controls"
+msgstr "Contribution controls"
+
+msgid "Contribution engine"
+msgstr "Contribution engine"
+
+msgid "Updates install when your computers are idle."
+msgstr "Updates install when your computers are idle."
+
+msgid "Could not update this computer. Try again."
+msgstr "Could not update this computer. Try again."
+
+msgid "Required once for verified updates."
+msgstr "Required once for verified updates."
+
+#: src/components/SidebarProjectActions.tsx
+msgid "Project options"
+msgstr "Project options"
+
+#: src/components/SidebarProjectActions.tsx
+msgid "Edit project"
+msgstr "Edit project"
+
+#: src/components/SidebarProjectActions.tsx
+msgid "Delete project"
+msgstr "Delete project"
+
+#: src/components/SidebarProjectActions.tsx
+msgid "The project will disappear from Projects. Its conversations and files will be kept."
+msgstr "The project will disappear from Projects. Its conversations and files will be kept."
+
+#: src/components/SidebarProjectActions.tsx
+msgid "Could not delete the project. Try again."
+msgstr "Could not delete the project. Try again."

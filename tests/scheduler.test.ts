@@ -110,6 +110,25 @@ describe("multi-objective scheduler", () => {
     expect((await scheduler.selectRoute(request, "cell-route"))?.routeClass).toBe("replica");
   });
 
+  it("advertises an output budget a slow internal pipeline can serve before the deadline", async () => {
+    await addWorker(store, {
+      id: "slow-text-pipeline",
+      internalPipeline: { stageCount: 2, boundaries: [0, 14, 28] },
+      tokensPerSecond: 1.637,
+      ttftMs: 990,
+    });
+    const chatRequest = { ...request, deadline_ms: 120_000 };
+    const outputBudget = { requestTimeoutMs: chatRequest.deadline_ms };
+    const [model] = await scheduler.listAvailableModels({}, outputBudget);
+    expect(model).toMatchObject({ id: request.model, maxOutputTokens: 96 });
+    expect(await scheduler.selectRoute({ ...chatRequest, max_tokens: 384 }, "too-long")).toBeNull();
+    expect(await scheduler.selectRoute({ ...chatRequest, max_tokens: model!.maxOutputTokens! }, "fits")).not.toBeNull();
+
+    await addWorker(store, { id: "full-model", tokensPerSecond: 50 });
+    const [withReplica] = await scheduler.listAvailableModels({}, outputBudget);
+    expect(withReplica).not.toHaveProperty("maxOutputTokens");
+  });
+
   it("withdraws an internal pipeline while one of its physical stages is disconnected", async () => {
     const physical = (await addWorker(store, {
       id: "physical-stage",

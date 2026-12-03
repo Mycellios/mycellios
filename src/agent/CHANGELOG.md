@@ -6,6 +6,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.57.1] - 2026-12-03
+
+### Fixed
+
+- Keep small-context chat models usable by paging tool schemas that exceed the space available after the current prompt and response budget.
+- Fold the sidebar contribution controls by default and move contribution engine updates to Settings.
+- Micos can switch to a configured backup model automatically when enabled. Skipping a backup prompt closes the waiting turn.
+- Android keeps unread alerts when you leave the app, clears reply alerts when you read their chat, and groups conversations from the same Mico in your notifications.
+
+## [0.57.0] - 2026-12-03
+
+### Changed
+
+- Mycellios now follows your device’s light or dark appearance by default and keeps your saved theme choice.
+
+### Fixed
+
+- Keep the selected settings section open after reloading the app or reopening its link.
+- Show one list of signed-in devices in Profile, with the current session protected from disconnection.
+- Keep the entire settings panel on screen at larger interface sizes.
+- Desktop settings warn before an idle restart applies a downloaded update or opens the system installer.
+
 ## [0.56.2] - 2026-12-03
 
 ### Fixed

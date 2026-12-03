@@ -10715,6 +10715,26 @@ msgstr "Cancelar reinicio"
 msgid "Restart when idle"
 msgstr "Reiniciar sin actividad"
 
+#: src/pages/settings/UpdatesPanel.tsx
+msgid "Update and restart when idle"
+msgstr "Actualizar y reiniciar"
+
+#: src/pages/settings/UpdatesPanel.tsx
+msgid "Open installer when idle"
+msgstr "Abrir instalador sin actividad"
+
+#: src/pages/settings/UpdatesPanel.tsx
+msgid "The update will install when Micos are idle, after saving drafts and finishing calls."
+msgstr "La actualización se instalará cuando terminen las tareas y las llamadas y se guarden los borradores."
+
+#: src/pages/settings/UpdatesPanel.tsx
+msgid "The installer will open when Micos are idle, after saving drafts and finishing calls."
+msgstr "El instalador se abrirá cuando terminen las tareas y las llamadas y se guarden los borradores."
+
+#: src/pages/settings/UpdatesPanel.tsx
+msgid "If an update is ready when you click, this can also start the update."
+msgstr "Si hay una actualización lista al pulsar, también se puede iniciar la actualización."
+
 msgid "Download updates automatically"
 msgstr "Descargar actualizaciones automáticamente"
 
@@ -11628,6 +11648,14 @@ msgstr "No se ha podido guardar. Las preferencias pueden haber cambiado en otra 
 #: src/pages/settings/MicoBehaviorSettings.tsx
 msgid "Back to Micos"
 msgstr "Volver a Micos"
+
+#: src/pages/settings/MicoBehaviorSettings.tsx
+msgid "Switch models automatically"
+msgstr "Cambiar de modelo automáticamente"
+
+#: src/pages/settings/MicoBehaviorSettings.tsx
+msgid "Let each Mico use the backups saved in Models when its provider is unavailable."
+msgstr "Permite que cada Mico use los modelos de respaldo guardados en Modelos cuando su proveedor no esté disponible."
 
 #: src/pages/settings/MicoBehaviorSettings.tsx
 msgid "New Micos and Micos using the default follow this value. Defaults apply to your account; Apply to all affects only your Micos in this space."
@@ -18210,3 +18238,38 @@ msgstr "Vuelve a conectar el proveedor del modelo."
 #: src/lib/browser-notifications.ts
 msgid "A usage limit stopped the task."
 msgstr "Un límite de uso detuvo la tarea."
+
+msgid "Contribution controls"
+msgstr "Controles de contribución"
+
+msgid "Contribution engine"
+msgstr "Motor de contribución"
+
+msgid "Updates install when your computers are idle."
+msgstr "Se instalan cuando tus equipos están inactivos."
+
+msgid "Could not update this computer. Try again."
+msgstr "No se pudo actualizar este equipo. Inténtalo de nuevo."
+
+msgid "Required once for verified updates."
+msgstr "Paso único para habilitar las actualizaciones verificadas."
+
+#: src/components/SidebarProjectActions.tsx
+msgid "Project options"
+msgstr "Opciones del proyecto"
+
+#: src/components/SidebarProjectActions.tsx
+msgid "Edit project"
+msgstr "Editar proyecto"
+
+#: src/components/SidebarProjectActions.tsx
+msgid "Delete project"
+msgstr "Eliminar proyecto"
+
+#: src/components/SidebarProjectActions.tsx
+msgid "The project will disappear from Projects. Its conversations and files will be kept."
+msgstr "El proyecto desaparecerá de la lista de Proyectos. Sus conversaciones y archivos se conservarán."
+
+#: src/components/SidebarProjectActions.tsx
+msgid "Could not delete the project. Try again."
+msgstr "No se pudo eliminar el proyecto. Inténtalo de nuevo."

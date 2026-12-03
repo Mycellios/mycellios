@@ -446,6 +446,15 @@ These rules apply to the complete repository.
 
 ## Execution route admission
 
+- Long prompts on internal pipelines get a bounded first-token window within the
+  request deadline. Short requests retain the measured startup timeout. Verify
+  both paths in `tests/mesh-failover.test.ts`.
+- For text models served only by internal pipelines, `/v1/models` publishes a
+  client output ceiling based on the route's service claims and request deadline.
+  Reserve half of that deadline for input processing and transport. Verify
+  scheduling and the catalog field in `tests/scheduler.test.ts` and
+  `tests/managed-provider.test.ts`.
+
 - Contributor PCs are untrusted readers (`specs/node-owner-privacy/spec.md`).
   `lease.offer` carries only `WorkerRequestView`: a per-worker session
   pseudonym, no privacy policy, region or participant names. Worker logs and
@@ -477,6 +486,9 @@ These rules apply to the complete repository.
   recovery with fresh verified topology. Preserve exhausted-attempt limits and
   all planner constraints; the error alone does not identify memory or link
   failure and must not authorize looser admission.
+- Automatic planning that enforces a minimum stage count must retain certified
+  node roles and layer ceilings when scoring and splitting routes. Check
+  `tests/auto-distribute.test.ts` for the transition from a whole-model plan.
 
 - A request's `dispersion.group` is coordinator-only and scoped to the caller.
   Pieces of one group never reach the same worker, identity, owner account or
