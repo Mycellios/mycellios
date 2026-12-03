@@ -14643,6 +14643,14 @@ msgid "Waits for a run to finish"
 msgstr "Espera a que termine una ejecución"
 
 #: src/components/OpenWaits.tsx
+msgid "Waits for a workflow to finish"
+msgstr "Espera a que termine el flujo"
+
+#: src/components/OpenWaits.tsx
+msgid "Open execution"
+msgstr "Abrir ejecución"
+
+#: src/components/OpenWaits.tsx
 msgid "Woke"
 msgstr "Despertó"
 
@@ -14689,6 +14697,14 @@ msgstr "Esperando un evento"
 #: src/components/AwaitingReplies.tsx
 msgid "Waiting for replies"
 msgstr "Esperando respuestas"
+
+#: src/components/AwaitingReplies.tsx
+msgid "Requests finished"
+msgstr "Solicitudes terminadas"
+
+#: src/components/AwaitingReplies.tsx
+msgid "{done} answered · {failed} failed"
+msgstr "{done} respondidas · {failed} fallidas"
 
 #: src/components/AwaitingReplies.tsx
 msgid "{done} of {total} replies in"
@@ -18273,6 +18289,50 @@ msgstr "El proyecto desaparecerá de la lista de Proyectos. Sus conversaciones y
 #: src/components/SidebarProjectActions.tsx
 msgid "Could not delete the project. Try again."
 msgstr "No se pudo eliminar el proyecto. Inténtalo de nuevo."
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Every reply, finished task and request for your help."
+msgstr "Cada respuesta, tarea terminada y petición de ayuda."
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Only questions, approvals and other requests for your help."
+msgstr "Solo preguntas, aprobaciones y otras peticiones de ayuda."
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "No alerts from this server. Everything stays in the app."
+msgstr "Ningún aviso de este servidor. Todo te espera en la app."
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Notifications are off"
+msgstr "Notificaciones desactivadas"
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "One more step"
+msgstr "Falta un paso"
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Notifications are on"
+msgstr "Notificaciones activadas"
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Notifications are blocked"
+msgstr "Notificaciones bloqueadas"
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Notifications are not available"
+msgstr "Notificaciones no disponibles"
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Turn them on to get alerts on this device."
+msgstr "Actívalas para recibir avisos en este dispositivo."
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Notifications on this device"
+msgstr "Notificaciones en este dispositivo"
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Applies to every Mico unless you change one below."
+msgstr "Se aplica a todos tus Micos salvo los que cambies abajo."
 
 #: src/pages/Shell.tsx
 msgid "We could not confirm delivery. Check the conversation before sending the message again."
