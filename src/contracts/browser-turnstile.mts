@@ -2,7 +2,10 @@ type Turnstile = {
   render(element: HTMLElement, options: {
     sitekey: string;
     appearance: "interaction-only";
+    size?: TurnstileSize;
     "response-field": false;
+    "before-interactive-callback"?: () => void;
+    "after-interactive-callback"?: () => void;
     callback: (token: string) => void;
     "expired-callback": () => void;
     "timeout-callback": () => void;
@@ -11,6 +14,15 @@ type Turnstile = {
   }): string;
   remove(id: string): void;
 };
+
+/** "flexible" fills its container (at least 300 px), so it lines up with full-width fields. */
+export type TurnstileSize = "normal" | "flexible";
+
+export interface TurnstileDisplay {
+  size?: TurnstileSize;
+  /** True while Cloudflare shows an interactive challenge, false once it is hidden again. */
+  onInteractive?: (visible: boolean) => void;
+}
 
 const scriptUrl = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
 const verificationWaitMs = 20_000;
@@ -48,7 +60,9 @@ export function mountTurnstile(
   sitekey: string,
   onToken: (token: string) => void,
   onError: () => void,
+  display: TurnstileDisplay = {},
 ): () => void {
+  const { size, onInteractive } = display;
   let active = true;
   let dispose: (() => void) | undefined;
   let failureShown = false;
@@ -67,6 +81,11 @@ export function mountTurnstile(
     const id = turnstile.render(element, {
       sitekey,
       appearance: "interaction-only",
+      ...(size ? { size } : {}),
+      ...(onInteractive ? {
+        "before-interactive-callback": () => { if (active) onInteractive(true); },
+        "after-interactive-callback": () => { if (active) onInteractive(false); },
+      } : {}),
       "response-field": false,
       callback: (token) => {
         if (!active) return;
