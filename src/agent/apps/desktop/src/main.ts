@@ -2315,6 +2315,7 @@ app.whenReady().then(async () => {
         return nativeSession.fetch(url, { ...init, headers, bypassCustomProtocolHandlers: true });
       },
       localUrl: hostComputer.connection.url.replace("host.docker.internal", "127.0.0.1"), localToken: hostComputer.connection.token,
+      executorUnavailable: hostComputer.unavailableSignal,
       revoked: () => { cloudComputerOwner = undefined; if(!accountComputer?.online())hostComputer?.activate(false); },
     });
     return cloudComputer;
@@ -2802,6 +2803,10 @@ app.whenReady().then(async () => {
   ipcMain.handle("desktop.update.restartWhenIdle", event => {
     if (!fromUpdateWindow(event)) throw new Error("Restart requires the main app window");
     return updatePreferences!.request(desktopUpdater.state().phase === "ready" ? "update" : "relaunch");
+  });
+  ipcMain.handle("desktop.update.relaunchWhenIdle", event => {
+    if (!fromUpdateWindow(event)) throw new Error("Restart requires the main app window");
+    return updatePreferences!.request("relaunch");
   });
   ipcMain.handle("desktop.update.cancelRestart", event => {
     if (!fromUpdateWindow(event)) throw new Error("Restart requires the main app window");

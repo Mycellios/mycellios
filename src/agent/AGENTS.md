@@ -1683,6 +1683,8 @@
   Disabling automatic downloads checks metadata without fetching the installer.
   Idle restarts require both a fresh renderer acknowledgement and an idle native
   executor check, remain cancellable and never interrupt an update download.
+  Update settings name the installation or system installer before queuing it.
+  Explicit plain restarts keep their intent even if the download becomes ready.
   Development/managed installations must not offer unsupported automatic updates.
   Qualify affected settings/security/model/voice/update tests and the isolated
   `playwright.settings.config.ts` flow. No live OAuth, paid run, payment, password
@@ -2288,8 +2290,11 @@
   browser-tabs-relay and executor-readonly-approval tests and
   `node scripts/verify-browser-extension-real.mjs` (real Chromium, local fixtures); neither
   qualifies a real Mico in a person's signed-in Chrome.
-- Appearance defaults to light when no valid preference is saved. Keep the pre-paint
-  bootstrap and React resolution aligned, and preserve explicit dark or system choices.
+- Appearance follows the system when no valid preference is saved and falls back to
+  light when the system scheme is unavailable. Keep the pre-paint bootstrap, React,
+  hosted sign-in and mobile aligned, and preserve explicit light or dark choices.
+  The Android host selects the native light or night theme through resources so
+  WebView receives the device scheme. Keep both schemes declared in the app HTML.
 - The web fork uses the Mycellios forest/paper palette; this supersedes the
   upstream monochrome appearance rule below. Preserve semantic status colors.
   Marketplace, Tasks, Schedule and Usage inherit the same semantic surfaces
@@ -2384,7 +2389,9 @@
   buffered; do not fabricate incremental timing for them.
   Runtime schema paging preserves the full authorized tool catalog and original
   executors. Keep initial declarations compact and update them before the next
-  turn; changing only `agent.state.tools` leaves old transcript declarations.
+  turn. Page eager schemas when the prompt and output reserve leave too little
+  space, retaining unresolved tools and the requested schema ahead of eager
+  defaults. Changing only `agent.state.tools` leaves old transcript declarations.
   Refresh the executable snapshot before continuing a restored turn: the SDK's
   next-turn hook has not run when checkpointed schema controls are recovered.
   Restored turns must synchronize transcript tool deltas before continue(). Budget
@@ -2738,6 +2745,11 @@
   never require their renderer to bind a bot or receive the host bearer. Preserve
   physical-device, session/generation and offline-expiry fences and never replay
   uncertain commands. Saved Team/dedicated workspace policies remain unchanged.
+  A lost native HTTP listener withdraws relay presence and retries its owned
+  port with bounded backoff. Keep the enrolled account and workspace grants,
+  publish presence again only after the listener is ready, and suppress recovery
+  during intentional shutdown. Verify desktop-executor-recovery.integration.test.ts
+  with real loopback sockets.
   With remembered consent, closing Desktop hides its window and retains drafts;
   packaged Windows login startup restores the connection. On Windows, the
   Mycellios notification-area icon has Open and Quit and appears when background

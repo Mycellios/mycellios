@@ -44,6 +44,8 @@ const speechServicePython = new Set(['python/distributed_runtime/speech_service.
 const stageSeedPython = new Set(['python/distributed_runtime/stage_artifact_cache.py', 'python/distributed_runtime/stage_seed_source.py',
   'python/tests/test_stage_artifact_cache.py', 'python/tests/test_stage_seed_source.py']);
 const stageSeedTests = ['test_stage_seed_source.py', 'test_stage_artifact_cache.py'];
+const modelProfilePython = new Set(['python/distributed_runtime/model.py', 'python/distributed_runtime/profile.py',
+  'python/tests/test_profile.py']);
 const hostedAssetRotationPython = new Set(['deploy/linux/renew-hosted-assets-session.py',
   'deploy/linux/test_renew_hosted_assets_session.py']);
 const hostedAssetRotationUnit = /^deploy\/systemd\/mycellios-hosted-assets-session\.(?:service|timer)$/;
@@ -51,7 +53,7 @@ const pageBrowserFile = file => /^src\/agent\/infra\/sandboxes\/computer\/(?:[^/
 // The Agent production image's inputs: its Dockerfile and helpers, contexts' ignore files, lockfiles
 // and the server bundler. Changing one builds the image (never pushed) and boots it.
 export const agentImageInputs = files => files.some(f => /^(?:\.dockerignore|package-lock\.json|src\/agent\/(?:\.dockerignore|package-lock\.json|scripts\/build-server\.mjs|infra\/compose\/(?:Dockerfile|image-manifests\.mjs|check-runtime-externals\.mjs|check-image-boot\.sh|check-image\.sh|check-image-archive\.py)))$/.test(f));
-export const uncoveredNativeFiles = files => files.filter(f => /\.(py|cpp|cc|c|h|hpp|rs)$/.test(f) && !transcriptionPython.has(f) && !installerPython.has(f) && !memoryEmbeddingPython.has(f) && !speculationPython.has(f) && !llamaCppPython.has(f) && !kokoroPython.has(f) && !linkProbePython.has(f) && !speechServicePython.has(f) && !stageSeedPython.has(f) && !hostedAssetRotationPython.has(f) && !pageBrowserFile(f));
+export const uncoveredNativeFiles = files => files.filter(f => /\.(py|cpp|cc|c|h|hpp|rs)$/.test(f) && !transcriptionPython.has(f) && !installerPython.has(f) && !memoryEmbeddingPython.has(f) && !speculationPython.has(f) && !llamaCppPython.has(f) && !kokoroPython.has(f) && !linkProbePython.has(f) && !speechServicePython.has(f) && !stageSeedPython.has(f) && !modelProfilePython.has(f) && !hostedAssetRotationPython.has(f) && !pageBrowserFile(f));
 
 // Shared barrels must not expand a focused change into the complete Agent suite.
 // Keep executable tests in the source directory, including named regression siblings.
@@ -121,7 +123,8 @@ export function planChecks(files, availableAgentTests) {
   const llamaCppChanged = files.some(f => llamaCppPython.has(f));
   const kokoroChanged = files.some(f => kokoroPython.has(f));
   const stageSeedChanged = files.some(f => stageSeedPython.has(f));
-  if (speculationChanged || llamaCppChanged || kokoroChanged || stageSeedChanged) {
+  const modelProfileChanged = files.some(f => modelProfilePython.has(f));
+  if (speculationChanged || llamaCppChanged || kokoroChanged || stageSeedChanged || modelProfileChanged) {
     const venv = '.ci/speculation-venv';
     add('.', 'python3', ['-c', 'import sys; assert sys.version_info[:2] == (3, 12), sys.version'], 'speculation runtime interpreter is CPython 3.12');
     add('.', 'python3', ['-m', 'venv', venv], 'speculation runtime virtual environment');
@@ -130,6 +133,7 @@ export function planChecks(files, availableAgentTests) {
     if (llamaCppChanged) for (const test of llamaCppTests) add('python', `../${venv}/bin/python`, ['-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', test], `llama.cpp native stage ${test} (no binary, model or GPU)`);
     if (kokoroChanged) add('python', `../${venv}/bin/python`, ['-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', 'test_kokoro_engine.py'], 'Kokoro speech engine (fake pipelines, no model or GPU)');
     if (stageSeedChanged) for (const test of stageSeedTests) add('python', `../${venv}/bin/python`, ['-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', test], `stage artifact cache ${test} (CPU, loopback only)`);
+    if (modelProfileChanged) add('python', `../${venv}/bin/python`, ['-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', 'test_profile.py'], 'checkpoint profiling and bounded download (CPU, no network)');
   }
   for (const file of code.filter(f => /\.[cm]?js$/.test(f))) {
     add('.', 'node', ['--check', file], `syntax: ${file}`);

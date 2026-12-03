@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.57.0] - 2026-12-03
+
+### Changed
+
+- Mycellios now follows your device’s light or dark appearance by default and keeps your saved theme choice.
+
+### Fixed
+
+- Keep the selected settings section open after reloading the app or reopening its link.
+- Show one list of signed-in devices in Profile, with the current session protected from disconnection.
+- Keep the entire settings panel on screen at larger interface sizes.
+- Desktop settings warn before an idle restart applies a downloaded update or opens the system installer.
+
+## [0.56.2] - 2026-12-03
+
+### Fixed
+
+- “If I’m needed” shows questions, approvals and blockers that need your help. The notification settings show which Micos follow the server and let you pause alerts on the current device.
+- Mycellios Desktop reconnects your PC automatically if the local Mico executor stops responding. It waits for the executor to come back before accepting more work.
+
 ## [0.56.1] - 2026-12-03
 
 ### Fixed

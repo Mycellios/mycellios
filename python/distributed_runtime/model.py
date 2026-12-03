@@ -1700,7 +1700,12 @@ _METADATA_PATTERNS: tuple[str, ...] = (
 )
 
 
-def resolve_model_snapshot(model_name: str, revision: str | None = None) -> str:
+def resolve_model_snapshot(
+    model_name: str,
+    revision: str | None = None,
+    *,
+    download_workers: int | None = None,
+) -> str:
     """Resolve one immutable local snapshot before child processes are spawned.
 
     Descarga el checkpoint COMPLETO. Para una etapa que sólo necesita sus capas,
@@ -1717,6 +1722,7 @@ def resolve_model_snapshot(model_name: str, revision: str | None = None) -> str:
             repo_id=model_name,
             revision=revision,
             allow_patterns=["*.safetensors", *_METADATA_PATTERNS],
+            **({"max_workers": download_workers} if download_workers is not None else {}),
         )
     )
 

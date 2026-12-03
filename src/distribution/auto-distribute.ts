@@ -441,6 +441,8 @@ export async function profileCompatibleModelWithRuntime(
     ...(options.environment ?? process.env),
     PYTHONPATH: options.pythonPath,
     HF_HOME: options.hfHome,
+    // Xet reconstruction can exceed the coordinator's memory limit on a cold cache.
+    HF_HUB_DISABLE_XET: "1",
     TOKENIZERS_PARALLELISM: "false",
   });
   return validateCompiledProfile(JSON.parse(stdout) as unknown);
