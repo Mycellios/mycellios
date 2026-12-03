@@ -9,11 +9,16 @@ chats, credentials, balances and computer assignment remain unchanged.
 Projects appear as a compact, collapsible sidebar group. Creating a project and
 starting a conversation use the existing controls and thread routing. The review
 panel and composer remain shared. No new editor or terminal is introduced here.
+Each folder has a visible menu for renaming and removing it. Removal requires
+confirmation and hides the project from the list by archiving its metadata.
+Existing conversations, native workspaces and files remain available.
 
 ## Boundaries
 
 - Persist project names and conversation ownership in the authenticated owner/Space.
   Native repository paths never enter the cloud metadata or renderer requests.
+- An archived project rejects new conversation creation. An exact retry of a
+  creation already committed before removal resolves to the same conversation.
 - Reuse task threads, model selection, scoped drafts, events and run controls.
 - Desktop Micos can open an ordinary local directory for direct file and command
   work. A Git root with an initial commit also offers a branch task. It uses the

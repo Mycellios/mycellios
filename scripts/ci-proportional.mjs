@@ -205,6 +205,7 @@ export function planChecks(files, availableAgentTests) {
       [/sidebar.fold|bot-folders|20261115130000_sidebar_folders/, 'verify-sidebar-folders-db.ts', 'folder migration, isolation and hierarchy'],
       [/message-pins|20261115160000_message_pins|20261122200000_message_pin_authors/, 'verify-message-pins-db.ts', 'message pin migrations, Mico pins and account/thread isolation'],
       [/conversation-titles|routes\/development\.ts|packages\/db\/src\/messages\.ts/, 'verify-conversation-titles-db.ts', 'atomic conversation titles and ownership'],
+      [/verify-projects-db|routes\/projects\.ts|20261203100000_development_project_archive/, 'verify-projects-db.ts', 'project migration, archive and conversation preservation on isolated PostgreSQL'],
       [/signup-invite|20261122233000_signup_invite|^deploy\/primary-account-(?:beta|public-signup|email-code)\.sql$/, 'verify-signup-invite-db.ts', 'primary account admission and confirmation migrations on isolated PostgreSQL'],
       [/thread-lifecycle|side-threads|thread-deletion|20261122120000_thread_lifecycle/, 'verify-thread-lifecycle-db.ts', 'conversation lifecycle migration, archive, delete and lock races on isolated PostgreSQL'],
       [/routine-thread|routine-run-markers|verify-routine-isolation|webhook-inbound|20261122180000_routine_run_markers/, 'verify-routine-isolation-db.ts', 'routine conversations, run markers and migration on isolated PostgreSQL'],
