@@ -90,7 +90,7 @@ export interface DynamicModelActivationManagerOptions {
     modelId: string,
     compilation: import("../distribution/auto-distribute.js").AutoDistributionCompilation,
   ): Promise<MeasuredModelActivationEvidence | null>;
-  snapshot(): DynamicActivationSnapshot | Promise<DynamicActivationSnapshot>;
+  snapshot(model?: StoredRequestedModel): DynamicActivationSnapshot | Promise<DynamicActivationSnapshot>;
   resolveManagedAgent(
     nodeId: string,
     launch: import("../distribution/python-launcher.js").PythonPipelineLaunchDescription,
@@ -98,6 +98,7 @@ export interface DynamicModelActivationManagerOptions {
   /** Resolve only pinned, verified strategy grants; raw catalog data is forbidden. */
   resolveDraftStrategyAuthority?(
     launch: PythonPipelineLaunchDescription,
+    model: StoredRequestedModel,
   ): ResolvedDraftStrategy | null | Promise<ResolvedDraftStrategy | null>;
   cwd?: string;
   environment?: NodeJS.ProcessEnv;
@@ -329,33 +330,6 @@ export class DynamicModelActivationManager implements ModelActivationManager {
     if (this.activePromise) return Promise.reject(new Error(`automatic_activation_busy:${this.activeModelId}`));
     this.progress.set(model.id, []);
     this.appendProgress(model.id, "queued", "Activation accepted by the coordinator.");
-    const base = this.current.config;
-    if (!base || base.nodes.length < model.minimumNodes) {
-      const error = new Error("distributed_activation_requires_two_connected_shard_executors");
-      this.appendProgress(
-        model.id,
-        "failed",
-        "The connected PCs have not finished preparing a verified two-node execution route.",
-        "failed",
-        {
-          details: this.current.readinessDetails ?? [
-            "Two connected shard executors must finish runtime and reciprocal-link verification.",
-          ],
-        },
-      );
-      return Promise.reject(error);
-    }
-    let config = parseAutoDistributionConfig({
-      ...structuredClone(base),
-      model: { source: model.source, revision: model.revision, publicName: model.id },
-      distribution: {
-        ...base.distribution,
-        minimumStages: model.minimumNodes,
-        maximumStages: Math.max(model.minimumNodes, Math.min(base.distribution.maximumStages, base.nodes.length)),
-      },
-      workload: { ...base.workload, contextTokens: model.contextTokens },
-      artifactsDirectory: modelArtifactsDirectory(base, model.id),
-    });
     const controller = new AbortController();
     const recoveryStartedAt = Date.now();
     this.activeModelId = model.id;
@@ -363,6 +337,35 @@ export class DynamicModelActivationManager implements ModelActivationManager {
     const cwd = this.options.cwd ?? process.cwd();
     const environment = this.options.environment ?? process.env;
     const running = (async () => {
+      const initial = await this.options.snapshot(model);
+      const base = initial.config;
+      if (!base || base.nodes.length < model.minimumNodes) {
+        const error = new Error("distributed_activation_requires_two_connected_shard_executors");
+        this.appendProgress(
+          model.id,
+          "failed",
+          "The connected PCs have not finished preparing a verified two-node execution route.",
+          "failed",
+          {
+            details: initial.readinessDetails ?? [
+              "Two connected shard executors must finish runtime and reciprocal-link verification.",
+            ],
+          },
+        );
+        throw error;
+      }
+      let config = parseAutoDistributionConfig({
+        ...structuredClone(base),
+        model: { source: model.source, revision: model.revision, publicName: model.id },
+        distribution: {
+          ...base.distribution,
+          minimumStages: model.minimumNodes,
+          maximumStages: Math.max(model.minimumNodes, Math.min(base.distribution.maximumStages, base.nodes.length)),
+        },
+        workload: { ...base.workload, contextTokens: model.contextTokens },
+        artifactsDirectory: modelArtifactsDirectory(base, model.id),
+      });
+      if (controller.signal.aborted) return;
       this.appendProgress(model.id, "profiling", "Reading the model and preparing its execution profile.");
       const gguf = await this.options.resolveNativeGgufModel?.({ id: model.id, source: model.source, revision: model.revision }) ?? null;
       const profile = gguf?.profile ?? await profileCompatibleModel(config, cwd, environment);
@@ -383,8 +386,8 @@ export class DynamicModelActivationManager implements ModelActivationManager {
       if (controller.signal.aborted) return;
       // Profiling may outlive a resource release, heartbeat or owner disconnect.
       // Rebuild from current coordinator observations while retaining this request.
-      await this.refresh();
-      const fresh = this.current.config;
+      const refreshed = await this.options.snapshot(model);
+      const fresh = refreshed.config;
       if (!fresh || fresh.nodes.length < model.minimumNodes) {
         throw new Error("distributed_activation_requires_two_connected_shard_executors");
       }
@@ -428,7 +431,7 @@ export class DynamicModelActivationManager implements ModelActivationManager {
       const measured = gguf ? null : await this.options.measuredRouteEvidence?.(model.id, compilation);
       if (controller.signal.aborted) return;
       if (measured) compilation = await selectMeasuredModelActivation(compilation, measured, cwd, environment);
-      const reservationStages = routeStagesForReservation(config, compilation, this.current.reservationCapacityMiBByNode);
+      const reservationStages = routeStagesForReservation(config, compilation, refreshed.reservationCapacityMiBByNode);
       const preparedRoute = this.options.onPlanPrepared
         ? await this.options.onPlanPrepared(
             model.id,
@@ -448,6 +451,7 @@ export class DynamicModelActivationManager implements ModelActivationManager {
       if (pythonLaunchRequiresDraftStrategyAuthority(compilation.launch)) {
         const authority = await this.options.resolveDraftStrategyAuthority?.(
           compilation.launch,
+          model,
         );
         if (!authority) {
           throw new Error("distributed_activation_draft_strategy_authority_is_required");

@@ -768,6 +768,10 @@ These rules apply to the complete repository.
   five seconds per CPU sample, coalesce overlapping observations and reset the
   startup baseline only when monitoring begins. Keep thermal/RAM/disk checks and
   snapshot reconciliation ordering intact.
+- Engine activation authority configuration accepts the legacy single document
+  or an array with one sealed authority per model source. Keep model-specific
+  manifests, runtime profiles and draft bindings separate. Qualify each model
+  independently before adding its authority to production.
 - Pace native GGUF package hashing on Windows without skipping any digest checks.
   Cancellation must interrupt both streaming and pacing waits.
 - Automatic llama.cpp routes reserve active sequence slots before allocating

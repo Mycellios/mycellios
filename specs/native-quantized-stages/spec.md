@@ -326,6 +326,15 @@ What remains before selection is automatic, in order:
    `descriptor.model.manifestDigest` is that manifest's id. The worker
    preparer fetches the manifest and builds the package (step 4).
 
+An installation may configure `MYCELLIOS_ENGINE_ACTIVATION_AUTHORITY` with
+one legacy authority document or a JSON array of separate authority documents.
+Each model source occurs at most once. The coordinator selects the manifest and
+activation profiles from the certificate for the requested source, public model
+ID and context window. An unmatched source uses the regular safetensors path.
+When configured, a draft catalog is tied to its single draft-compatible
+authority. This configuration does not change the activation manager's route
+concurrency or the physical qualification required for any model.
+
 ### Planning
 
 The planner rules do not change; their inputs become measured:
