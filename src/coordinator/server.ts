@@ -4673,7 +4673,7 @@ export async function createCoordinator(
   );
 
   app.get("/v1/models", async request => {
-    const models = (await scheduler.listAvailableModels({ connectedWorkerIds: hub.connectedWorkerIds() }));
+    const models = await scheduler.listAvailableModels({ connectedWorkerIds: hub.connectedWorkerIds() }, config);
     const catalog = await mycelliosModelCatalog(models, economicLedger, managedGateway, browserInference);
     const principal = apiAccessEnabled ? principalFor(request) : { kind: "system" as const };
     return principal.kind !== "system" && principal.userId.startsWith("demo:")

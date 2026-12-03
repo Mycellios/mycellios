@@ -449,6 +449,11 @@ These rules apply to the complete repository.
 - Long prompts on internal pipelines get a bounded first-token window within the
   request deadline. Short requests retain the measured startup timeout. Verify
   both paths in `tests/mesh-failover.test.ts`.
+- For text models served only by internal pipelines, `/v1/models` publishes a
+  client output ceiling based on the route's service claims and request deadline.
+  Reserve half of that deadline for input processing and transport. Verify
+  scheduling and the catalog field in `tests/scheduler.test.ts` and
+  `tests/managed-provider.test.ts`.
 
 - Contributor PCs are untrusted readers (`specs/node-owner-privacy/spec.md`).
   `lease.offer` carries only `WorkerRequestView`: a per-worker session
