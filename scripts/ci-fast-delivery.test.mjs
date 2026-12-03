@@ -113,6 +113,12 @@ test('shared Agent contracts check all consumers', () => {
   for (const app of ['web', 'api', 'worker', 'desktop']) assert.ok(plan.some(c => c.label === `Agent ${app} types`));
 });
 
+test('Web Push delivery changes run the database race suite with a real fixture', () => {
+  const plan = planChecks(['src/agent/packages/adapters/src/web-push.ts', 'src/agent/packages/adapters/src/web-push.postgres.test.ts']);
+  assert.ok(plan.some(command => command.args.includes('scripts/verify-web-push-db.mjs')));
+  assert.ok(!plan.some(command => command.args.includes('packages/adapters/src/web-push.postgres.test.ts')));
+});
+
 test('mobile notification migration runs actual isolated database qualification', () => {
   const plan = planChecks(['src/agent/packages/db/prisma/migrations/20261112110000_mobile_push_devices/migration.sql']);
   assert.ok(plan.some(c => c.args.includes('scripts/verify-notification-devices-db.ts')));

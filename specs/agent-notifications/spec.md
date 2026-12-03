@@ -19,7 +19,8 @@ only bounded, current payloads for its bound account. Clicks stay inside the web
 app and route to the intended Space, chat and task where applicable.
 
 Validate registration, ownership, migration and outbox delivery on disposable
-PostgreSQL; test navigation and malformed payloads in the web worker. To qualify
+PostgreSQL with the notification-device and Web Push database verifiers. Test
+navigation and malformed payloads in the web worker. To qualify
 the release, opt in on a physical phone, close the installed PWA, finish a turn
 from another client and tap the system notification. Confirm it opens the exact
 conversation without signing into a different account. Check a private task too.
