@@ -1075,7 +1075,10 @@ export class MeshService extends EventEmitter<MeshServiceEvents> {
     // apply the text decoder's 15-second first-token estimate to its full job.
     if (isDecisionDeployment(deployment)) return Math.max(1_000, Math.min(DECISION_DEADLINE_MS, remainingMs));
     if (isEmbeddingDeployment(deployment) || isMemoryEmbeddingDeployment(deployment)) return Math.max(1_000, Math.min(300_000, remainingMs));
-    if (this.options.modelRequestTimeoutsMs && Object.hasOwn(this.options.modelRequestTimeoutsMs, runtime.request.model)) {
+    // Short qualification prompts do not measure how long an internal pipeline
+    // takes to process a long prompt across its stages.
+    const longPipelinePrefill = deployment?.internalPipeline && runtime.promptCheckpoint.inputTokens >= 4_096;
+    if (longPipelinePrefill || (this.options.modelRequestTimeoutsMs && Object.hasOwn(this.options.modelRequestTimeoutsMs, runtime.request.model))) {
       return Math.max(1_000, Math.min(120_000, remainingMs));
     }
     return Math.max(1_000, Math.min(30_000, adaptiveTimeoutMs, remainingMs));
