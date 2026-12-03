@@ -71,7 +71,7 @@ export interface RuntimeMemberCapabilitiesInput {
   activationCodecs?: RuntimeActivationCodec[];
   features?: string[];
 }
-export interface RuntimeNodeProfile {
+export interface RuntimeNodeProfile extends Pick<ComputeNodeProfile, "maxStageLayers" | "stageRoles"> {
   id: string;
   region: string;
   memoryBytes: number;
