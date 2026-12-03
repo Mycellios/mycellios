@@ -40,7 +40,7 @@ it("keeps ordinary Mico chat targets unchanged", async () => {
   const target = await resolveThreadTarget({} as never, actor, { botId: "mico" });
   expect(target.threadId).toBe("primary");
 });
-const ROUTES = ["open", "rename", "list", "requests", "status", "projects", "saveProject", "projectTask", "primaryRun", "archive", "restore", "remove", "branch"];
+const ROUTES = ["open", "rename", "list", "requests", "status", "projects", "saveProject", "removeProject", "projectTask", "primaryRun", "archive", "restore", "remove", "branch"];
 function routesFor(prisma: object) {
   const handler = { handler: (fn: unknown) => fn };
   const routes = developmentRoutes({
@@ -86,6 +86,25 @@ it("does not reassign an existing task to a different Mico or project", async ()
       input: { botId: "mico", projectKey: "project", taskKey: "task", title: "Change" },
     }),
   ).rejects.toThrow("different Mico");
+});
+
+it("does not create conversations after removing a project and keeps exact retries addressable", async () => {
+  const tx = {
+    $queryRaw: vi.fn().mockResolvedValue([{ archivedAt: new Date() }]),
+    thread: { upsert: vi.fn(), findFirst: vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "existing" }) },
+  };
+  const prisma = { $transaction: async (run: (client: typeof tx) => Promise<unknown>) => run(tx) };
+  const open = routesFor(prisma).open!;
+  const input = { botId: "mico", taskKey: "task", projectKey: "project:app" };
+
+  await expect(open({ context: { actor }, input })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(open({ context: { actor }, input })).resolves.toEqual({ threadId: "existing" });
+  expect(tx.$queryRaw.mock.calls[0]!.slice(1)).toEqual(["app", "owner", "space"]);
+  expect(tx.thread.findFirst).toHaveBeenCalledWith({
+    where: { userId: "owner", spaceId: "space", projectKey: "project:app", taskKey: "task", taskBotId: "mico" },
+    select: { id: true },
+  });
+  expect(tx.thread.upsert).not.toHaveBeenCalled();
 });
 
 it("creates an untitled conversation without inventing a permanent title", async () => {
