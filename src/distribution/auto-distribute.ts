@@ -35,6 +35,7 @@ import {
 } from "./python-launcher.js";
 import {
   buildRuntimePipelineManifest,
+  distributionTopology,
   type RuntimePipelineManifestV2,
   type RuntimePlanRequest,
   type RuntimeTopology,
@@ -1032,6 +1033,7 @@ function distributionWorkload(config: AutoDistributionConfig): DistributionWorkl
 /** Dynamic programming chooses exact contiguous boundaries without pre-split weights. */
 function exactStagePlan(request: RuntimePlanRequest, count: number): DistributionPlan {
   const defaultManifest = buildRuntimePipelineManifest(request);
+  const topology = distributionTopology(request.topology);
   const preferred = defaultManifest.plans.decode.stages.map((stage) => stage.anchor.memberId);
   const remaining = request.topology.nodes
     .filter((node) => !preferred.includes(node.id))
@@ -1083,7 +1085,7 @@ function exactStagePlan(request: RuntimePlanRequest, count: number): Distributio
     };
     const metrics = evaluateDistributionPlan(
       request.model,
-      request.topology,
+      topology,
       request.workload,
       plan,
     );

@@ -1016,7 +1016,7 @@ function macroWaveEvaluationTopology(
   };
 }
 
-function distributionTopology(topology: RuntimeTopology): DistributionTopology {
+export function distributionTopology(topology: RuntimeTopology): DistributionTopology {
   return {
     nodes: topology.nodes.map(
       ({
