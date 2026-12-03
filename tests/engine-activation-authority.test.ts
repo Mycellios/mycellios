@@ -4,6 +4,7 @@ import {
   buildEngineRuntimeActivationPlans,
   recordEngineRuntimeActivationPlans,
   engineActivationAuthoritySchema,
+  parseEngineActivationAuthorities,
 } from "../src/coordinator/engine-activation-authority.js";
 import {
   ENGINE_CERTIFICATION_SCHEMA,
@@ -109,6 +110,26 @@ function worker(id: string, nodeId: string, stageIndex: number): StoredWorker {
 }
 
 describe("engine activation authority", () => {
+  it("loads a legacy authority and indexes multiple certificates by exact model source", () => {
+    const existing = authority();
+    const second = authority();
+    second.descriptor.model.modelId = "Qwen/Qwen3-1.7B";
+    second.certification = sealEngineCertification({
+      ...second.certification,
+      descriptorDigest: sha256CanonicalEvidence(second.descriptor),
+    });
+
+    expect(parseEngineActivationAuthorities(existing).get(existing.descriptor.model.modelId)).toEqual(existing);
+    const authorities = parseEngineActivationAuthorities([existing, second]);
+    expect(authorities.get(existing.descriptor.model.modelId)).toEqual(existing);
+    expect(authorities.get("Qwen/Qwen3-1.7B")).toEqual(second);
+    expect(authorities.get("Qwen/Qwen3-Unknown")).toBeUndefined();
+    expect(() => parseEngineActivationAuthorities([existing, existing])).toThrow(
+      "duplicate_engine_activation_authority_model",
+    );
+    expect(() => parseEngineActivationAuthorities([existing, { ...second, certification: existing.certification }])).toThrow();
+  });
+
   it("pins a GGUF artifact only when the certification binds its tensor manifest", () => {
     const manifestId = "9".repeat(64);
     const certified = authority();
