@@ -139,6 +139,15 @@ describe("automatic compatible-model distribution", () => {
     expect(() => parseAutoDistributionConfig(value)).toThrow("stageRoles must be unique");
   });
 
+  it("finds a two-stage route when the preferred full model cannot precede a head-only node", () => {
+    const value = configFixture();
+    value.nodes[1] = { ...value.nodes[1]!, stageRoles: ["head"], maxStageLayers: 2 };
+    const compiled = compileAutoDistribution(parseAutoDistributionConfig(value), profileFixture());
+    expect(compiled.manifest.plans.decode.stages.map(stage => stage.anchor.memberId))
+      .toEqual(["node-b", "node-a"]);
+    expect(compiled.boundaries).toEqual([0, 2, 8]);
+  });
+
   it("accepts only complete certified bindings on runtime path evidence", () => {
     const value = configFixture();
     const digest = (seed: string) => `sha256:${seed.repeat(64)}`;

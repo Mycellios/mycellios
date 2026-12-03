@@ -486,6 +486,9 @@ These rules apply to the complete repository.
   recovery with fresh verified topology. Preserve exhausted-attempt limits and
   all planner constraints; the error alone does not identify memory or link
   failure and must not authorize looser admission.
+- Automatic planning that enforces a minimum stage count must retain certified
+  node roles and layer ceilings when scoring and splitting routes. Check
+  `tests/auto-distribute.test.ts` for the transition from a whole-model plan.
 
 - A request's `dispersion.group` is coordinator-only and scoped to the caller.
   Pieces of one group never reach the same worker, identity, owner account or
