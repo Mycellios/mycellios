@@ -8,10 +8,11 @@ installing the PWA on the Home Screen and accepting its notification permission.
 
 The authenticated API binds a subscription to one user, browser installation
 and session. Only supported browser push endpoints are accepted. Subscriptions
-and outbox payloads are encrypted. Access is limited to system operations;
-delivery rechecks session validity, Space membership, unread state and Mico
-preferences. Read or superseded events are discarded. A focused Mycellios tab
-temporarily holds delivery. Native notification preferences are independent.
+and outbox payloads are encrypted. Access is limited to system operations.
+Delivery rechecks session validity, Space membership and Mico preferences.
+It discards results already read and requests that have been resolved or superseded.
+A focused Mycellios tab temporarily holds delivery. Native notification preferences
+are independent.
 
 The API and worker use the same stable VAPID keys. Deploy the additive migration
 before configuring those keys and rolling out the services. The web worker accepts
@@ -19,7 +20,8 @@ only bounded, current payloads for its bound account. Clicks stay inside the web
 app and route to the intended Space, chat and task where applicable.
 
 Validate registration, ownership, migration and outbox delivery on disposable
-PostgreSQL; test navigation and malformed payloads in the web worker. To qualify
+PostgreSQL with the notification-device and Web Push database verifiers. Test
+navigation and malformed payloads in the web worker. To qualify
 the release, opt in on a physical phone, close the installed PWA, finish a turn
 from another client and tap the system notification. Confirm it opens the exact
 conversation without signing into a different account. Check a private task too.
@@ -33,6 +35,15 @@ needed. Mycellios stops at a usage limit instead of waiting for it to reset, so
 that notice reports the stop. Hidden previews use fixed text for each kind and
 never name the Mico, group or conversation. Older installed workers receive the
 refined kinds as a failure with the same privacy.
+
+The current server saves the account's level and Mico overrides. The settings
+matrix shows each Mico's inherited level and lets the user restore inheritance.
+Turning the server off silences every Mico. The server menu can pause this
+device; the separate account pause applies across devices on that server.
+“If I’m needed” allows questions, approvals, browser takeovers, sign-in and
+usage or credit blockers. Ordinary failures and completions remain in the
+conversation. The live client and the push delivery policy use the same kinds;
+off-screen run activity carries only the actionable failure category.
 
 Turns started by another Mico finish quietly: no notice and no sound, while the
 reply still counts as unread. Their questions, approvals and failures still
@@ -50,5 +61,11 @@ apps through a silent close message and the Android host through a data-only
 message. Apple endpoints are skipped because every push there must show an
 alert. A focused session still holds every new notice; closes are not held.
 Verify the request registry, sweep and closes on disposable PostgreSQL and in
-the worker tests. Physical qualification answers a question on one phone and
-checks that the other device's notice disappears.
+the worker tests. A pending request can still alert after the chat was read.
+A new question on the same run supersedes its previous request. The Web Push
+worker remembers a close across restarts so a delayed alert cannot reopen it.
+A close queued after a late transport acknowledgement is idempotent. FCM
+requests and closes remain separate data messages so a close cannot replace
+another question in the transport queue. Android remembers the closed request
+for the lifetime of its alert. Physical qualification answers a question on one
+device and checks that the other device's notice disappears.

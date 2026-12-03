@@ -182,11 +182,14 @@ export function planChecks(files, availableAgentTests) {
     for (const app of ['web', 'api', 'worker', 'desktop']) {
       if (shared || files.some(f => f.startsWith(`src/agent/apps/${app}/`))) add('src/agent', 'node', ['node_modules/typescript/bin/tsc', '--noEmit', '--incremental', '--tsBuildInfoFile', `../../.ci/agent-${app}.tsbuildinfo`, '-p', `apps/${app}/tsconfig.json`], `Agent ${app} types`);
     }
-    const tests = code.filter(f => f.startsWith('src/agent/') && /\.test\.[jt]sx?$/.test(f)).map(f => f.slice('src/agent/'.length));
+    const webPushPostgres = 'packages/adapters/src/web-push.postgres.test.ts';
+    if (files.some(file => /^src\/agent\/(?:packages\/adapters\/src\/web-push(?:\.postgres\.test)?\.ts|packages\/contracts\/src\/notification-settings\.ts|scripts\/verify-web-push-db\.mjs)$/.test(file)))
+      add('src/agent', 'node', ['scripts/verify-web-push-db.mjs'], 'durable Web Push and dismissal races on isolated PostgreSQL');
+    const tests = code.filter(f => f.startsWith('src/agent/') && /\.test\.[jt]sx?$/.test(f)).map(f => f.slice('src/agent/'.length)).filter(file => file !== webPushPostgres);
     if (tests.length) add('src/agent', 'node', ['node_modules/vitest/vitest.mjs', 'run', ...tests, '--maxWorkers', '2'], 'Agent changed tests');
     const related = code.filter(f => f.startsWith('src/agent/') && !/\.[cm]?js$/.test(f) && !/\.test\.[jt]sx?$/.test(f) && !f.includes('.config.')).map(f => f.slice('src/agent/'.length));
     const available = availableAgentTests ?? execFileSync('git', ['ls-files', '-z', 'src/agent'], { encoding: 'utf8' }).split('\0').filter(f => /\.test\.[jt]sx?$/.test(f)).map(f => f.slice('src/agent/'.length));
-    const affected = agentAffectedTestFiles(related, available).filter(file => !tests.includes(file));
+    const affected = agentAffectedTestFiles(related, available).filter(file => file !== webPushPostgres && !tests.includes(file));
     if (affected.length) add('src/agent', 'node', ['node_modules/vitest/vitest.mjs', 'run', ...affected, '--maxWorkers', '2'], 'Agent affected tests');
     if (files.some(file => /^src\/agent\/(?:apps\/web\/(?:src\/components\/(?:MicoTaskTabs|ThreadMenu)\.tsx|e2e\/fixtures\/mico-task-preview\.tsx)|scripts\/verify-mico-tasks-ui\.mjs)$/.test(file))) {
       add('src/agent', 'npm', ['exec', '--', 'playwright', 'install', 'chromium'], 'Mobile conversation menu Chromium');
