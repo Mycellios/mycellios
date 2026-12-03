@@ -14,10 +14,12 @@ pause/resume/cancel use revisioned task controls. Resource names are coordinatio
 metadata and grant no native access. The parent releases its model turn while waiting.
 
 Scoped PostgreSQL advisory locks serialize admission and controls. Runs are durable
-outbox records; the normal queued/expired-lease scan repairs a missed enqueue. Results
-return once to the parent. A provider's completed turn remains a technical result,
-not acceptance of a persistent goal. The parent must inspect work_status results and
-verify the requested outcome. Existing goal acceptance policies are preserved.
+outbox records and the normal queued/expired-lease scan repairs a missed enqueue.
+Each child result returns once. A private parent can assign independent checks in
+one turn, inspect results that arrive first, and replace a failed assignment within
+the original authorization. The request stays open until the remaining results
+arrive. The parent reads work_status and verifies the requested outcome before its
+final reply. Existing goal acceptance policies are preserved.
 
 Work plans and bounded continuation counters persist on the Task, fenced by the
 active Run owner/fence. Stop and existing permissions remain authoritative. Exact
@@ -31,6 +33,9 @@ run review in a disposable directory and without the active tool bridge. If a
 process slot is occupied, the provider is unavailable, or the verdict is absent
 or invalid, keep the completed reply. A generic ACP command cannot guarantee a
 tool-free session and skips review. Stop and newer user input take priority.
+A private Pi request for a timed follow-up may enter review before any tool call
+when the run can register the wait. A promise to return requires a saved wait or
+schedule.
 
 Tree controls capture owned cancellation coordinates in a durable teardown outbox
 before releasing execution ownership. Native cancellation is exact to the old run;
