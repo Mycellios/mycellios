@@ -678,6 +678,11 @@
   identity. The idle bridge refuses every call; each turn binds its own executor and
   clears earlier call ids. Failed, stopped or paused turns, a waiting slot, an update,
   sign-in/out or install, and host disable never keep it.
+  Before a reused restricted Claude turn, check the managed MCP bridge and reconnect it
+  in place when failed. Share one two-second deadline and cool down unsuccessful probes.
+  Keep tool calls closed during preflight, recheck turn authorization and never replay a
+  prompt or tool from recovery. Leave user-loaded MCP configurations alone.
+  Verify native-agent-runtime with failed, unresponsive and mismatched bridge fixtures.
   Only the stable part of the instructions binds a Claude Code or Codex session
   (sessionInstructions drops memory, open notes and the teammate list), so a routine
   that updates a note resumes the session with the new instructions instead of
