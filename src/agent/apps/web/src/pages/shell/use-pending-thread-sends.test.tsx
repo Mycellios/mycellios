@@ -16,16 +16,22 @@ it("confirms delivery immediately when the exact durable user message arrives", 
 
   try {
     act(() => root.render(<Harness />));
-    const event = {
+    const event: ProductEvent = {
+      id: "event",
+      spaceId: "space",
+      botId: "mico",
+      seq: 1,
+      createdAt: "2026-12-03T00:00:00Z",
       type: "thread.message.created",
       threadId: "chat",
       payload: { role: "user", clientNonce: "submission" },
-    } as ProductEvent;
+    };
     act(() => {
       const receipt = pending.begin({
         scope: "account/space", threadId: "chat", nonce: "submission", text: "Ready", attachments: [],
       });
       pending.observe({ ...event, threadId: "another-chat" });
+      pending.observe({ ...event, payload: { role: "user", clientNonce: 1 } });
       expect(receipt.confirmed).toBe(false);
       pending.observe(event);
       // A failed HTTP response can inspect the receipt before React commits.

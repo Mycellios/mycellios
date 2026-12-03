@@ -46,11 +46,13 @@ export function usePendingThreadSends(scope: string, snapshot: ThreadSnapshot | 
       );
       return;
     }
-    if (event.type !== "thread.message.created" || !event.payload.clientNonce) return;
-    const receipt = awaitingReceipt.current.get(event.payload.clientNonce);
+    if (event.type !== "thread.message.created") return;
+    const nonce = event.payload.clientNonce;
+    if (typeof nonce !== "string" || !nonce) return;
+    const receipt = awaitingReceipt.current.get(nonce);
     if (receipt && pendingSendMatchesEvent(receipt.send, event)) {
       receipt.confirmed = true;
-      awaitingReceipt.current.delete(event.payload.clientNonce);
+      awaitingReceipt.current.delete(nonce);
     }
     setSends((current) =>
       current.some((send) => pendingSendMatchesEvent(send, event))
