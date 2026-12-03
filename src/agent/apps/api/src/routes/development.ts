@@ -60,9 +60,9 @@ export function developmentRoutes(ctx: RouterContext) {
         await createRepos(deps.prisma).getBot(actor, input.botId);
         const scope = { userId: actor.userId, spaceId: actor.spaceId };
         const openThread = async (db: Pick<typeof deps.prisma, "thread">) => {
-          const row = await db.thread.upsert({
-            where: { spaceId_userId_taskKey: { ...scope, taskKey: input.taskKey } },
-            create: {
+          // A retried open can race the original insert, including inside the project transaction.
+          await db.thread.createMany({
+            data: [{
               ...scope,
               taskBotId: input.botId,
               projectKey: input.projectKey,
@@ -70,8 +70,12 @@ export function developmentRoutes(ctx: RouterContext) {
               title: input.title ?? null,
               titleSource: input.title ? "user" : null,
               startedBy: "user",
-            },
-            update: {},
+            }],
+            skipDuplicates: true,
+          });
+          const row = await db.thread.findUniqueOrThrow({
+            where: { spaceId_userId_taskKey: { ...scope, taskKey: input.taskKey } },
+            select: { id: true, taskBotId: true, projectKey: true },
           });
           if (row.taskBotId !== input.botId || row.projectKey !== input.projectKey)
             throw new ORPCError("CONFLICT", {
