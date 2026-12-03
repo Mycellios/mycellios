@@ -109,7 +109,7 @@ export const SCREEN_FIRST_PICTURE_TIMEOUT_MS = 60_000;
 export type ScreenFrameState = "loading" | "connecting" | "connected" | "failed" | "disconnected";
 
 export interface ScreenFrameMessage {
-  rakazoScreen: ScreenFrameState;
+  state: ScreenFrameState;
   detail?: string;
 }
 
@@ -129,18 +129,18 @@ export function screenFrameMessage(data: unknown): ScreenFrameMessage | null {
   const state = rakazoScreen ?? mycelliosScreen;
   if (typeof state !== "string" || !SCREEN_FRAME_STATES.has(state)) return null;
   const text = typeof detail === "string" ? detail.trim().slice(0, 200) : "";
-  return { rakazoScreen: state as ScreenFrameState, ...(text ? { detail: text } : {}) };
+  return { state: state as ScreenFrameState, ...(text ? { detail: text } : {}) };
 }
 
 /** Whether a report shows the page got past loading; a page stalled there is still silent. */
 export function screenFrameStarted(message: ScreenFrameMessage): boolean {
-  return message.rakazoScreen !== "loading";
+  return message.state !== "loading";
 }
 
 /** The error a frame report means for the screen, or null while it is fine. */
 export function screenFrameError(message: ScreenFrameMessage, fallback: string): string | null {
-  if (message.rakazoScreen !== "failed" && message.rakazoScreen !== "disconnected") return null;
-  return message.rakazoScreen === "disconnected" ? t`The screen connection closed.` : fallback;
+  if (message.state !== "failed" && message.state !== "disconnected") return null;
+  return message.state === "disconnected" ? t`The screen connection closed.` : fallback;
 }
 
 /**
@@ -321,7 +321,7 @@ export function watchScreenFrame(options: {
     const message = screenFrameMessage(event.data);
     if (!message) return;
     if (screenFrameStarted(message)) viewerReported = true;
-    const state = message.rakazoScreen;
+    const { state } = message;
     if (state === "connecting" && !waitingForPicture && !connected) {
       waitingForPicture = true;
       armInitialDeadline();

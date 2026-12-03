@@ -3,6 +3,7 @@ import {
   createScreenReconnect,
   SCREEN_RECONNECT_DELAY_MS,
   SCREEN_RECONNECT_WAIT_MS,
+  screenProbeUrl,
 } from "@mycellios/core/screen-reconnect";
 import {
   bootComputerOnce,
@@ -227,16 +228,16 @@ describe("screen frame reports", () => {
 
   it("accepts only known states and bounds the detail", () => {
     expect(screenFrameMessage({ rakazoScreen: "connected" })).toEqual({
-      rakazoScreen: "connected",
+      state: "connected",
     });
     expect(screenFrameMessage({ rakazoScreen: "failed", detail: "  Failed to connect  " })).toEqual(
-      { rakazoScreen: "failed", detail: "Failed to connect" },
+      { state: "failed", detail: "Failed to connect" },
     );
     expect(
       screenFrameMessage({ rakazoScreen: "failed", detail: "x".repeat(300) })?.detail,
     ).toHaveLength(200);
     expect(screenFrameMessage({ rakazoScreen: "failed", detail: 5 })).toEqual({
-      rakazoScreen: "failed",
+      state: "failed",
     });
     expect(screenFrameMessage({ rakazoScreen: "exploded" })).toBeNull();
     expect(screenFrameMessage("connected")).toBeNull();
@@ -252,21 +253,21 @@ describe("screen frame reports", () => {
   });
 
   it("counts only reports past loading as a started page", () => {
-    expect(screenFrameStarted({ rakazoScreen: "loading" })).toBe(false);
-    expect(screenFrameStarted({ rakazoScreen: "connecting" })).toBe(true);
-    expect(screenFrameStarted({ rakazoScreen: "connected" })).toBe(true);
-    expect(screenFrameStarted({ rakazoScreen: "failed" })).toBe(true);
+    expect(screenFrameStarted({ state: "loading" })).toBe(false);
+    expect(screenFrameStarted({ state: "connecting" })).toBe(true);
+    expect(screenFrameStarted({ state: "connected" })).toBe(true);
+    expect(screenFrameStarted({ state: "failed" })).toBe(true);
   });
 
   it("turns failures into the error to show and keeps progress silent", () => {
-    expect(screenFrameError({ rakazoScreen: "loading" }, "fallback")).toBeNull();
-    expect(screenFrameError({ rakazoScreen: "connecting" }, "fallback")).toBeNull();
-    expect(screenFrameError({ rakazoScreen: "connected" }, "fallback")).toBeNull();
-    expect(screenFrameError({ rakazoScreen: "failed", detail: "Refused" }, "fallback")).toBe(
+    expect(screenFrameError({ state: "loading" }, "fallback")).toBeNull();
+    expect(screenFrameError({ state: "connecting" }, "fallback")).toBeNull();
+    expect(screenFrameError({ state: "connected" }, "fallback")).toBeNull();
+    expect(screenFrameError({ state: "failed", detail: "Refused" }, "fallback")).toBe(
       "fallback",
     );
-    expect(screenFrameError({ rakazoScreen: "failed" }, "fallback")).toBe("fallback");
-    expect(screenFrameError({ rakazoScreen: "disconnected" }, "fallback")).toBe(
+    expect(screenFrameError({ state: "failed" }, "fallback")).toBe("fallback");
+    expect(screenFrameError({ state: "disconnected" }, "fallback")).toBe(
       "The screen connection closed.",
     );
   });
@@ -444,7 +445,7 @@ describe("watchScreenFrame", () => {
     expect(screen.reload).toHaveBeenCalledWith(false);
     expect(screen.onError).not.toHaveBeenCalled();
     expect(screen.fetchPage).toHaveBeenLastCalledWith(
-      `${url}?rakazo_probe=1`, expect.objectContaining({ credentials: "omit" }),
+      screenProbeUrl(url), expect.objectContaining({ credentials: "omit" }),
     );
     close();
 
