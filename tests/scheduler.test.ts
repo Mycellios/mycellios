@@ -118,13 +118,14 @@ describe("multi-objective scheduler", () => {
       ttftMs: 990,
     });
     const chatRequest = { ...request, deadline_ms: 120_000 };
-    const [model] = await scheduler.listAvailableModels({}, () => chatRequest.deadline_ms);
+    const outputBudget = { requestTimeoutMs: chatRequest.deadline_ms };
+    const [model] = await scheduler.listAvailableModels({}, outputBudget);
     expect(model).toMatchObject({ id: request.model, maxOutputTokens: 96 });
     expect(await scheduler.selectRoute({ ...chatRequest, max_tokens: 384 }, "too-long")).toBeNull();
     expect(await scheduler.selectRoute({ ...chatRequest, max_tokens: model!.maxOutputTokens! }, "fits")).not.toBeNull();
 
     await addWorker(store, { id: "full-model", tokensPerSecond: 50 });
-    const [withReplica] = await scheduler.listAvailableModels({}, () => 120_000);
+    const [withReplica] = await scheduler.listAvailableModels({}, outputBudget);
     expect(withReplica).not.toHaveProperty("maxOutputTokens");
   });
 

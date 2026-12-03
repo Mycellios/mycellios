@@ -10,6 +10,7 @@ import type {
   ScheduledRoutePlan,
 } from "../contracts/types.js";
 import { estimateInputTokens } from "../core/request.js";
+import { modelRequestTimeout } from "../core/model-request-deadline.js";
 import { isDecisionDeployment } from "../contracts/decision.js";
 import { safeVramBudget } from "../core/tiers.js";
 import type { MeshStore, StoredWorker } from "../storage/store.js";
@@ -275,7 +276,7 @@ export class Scheduler {
 
   async listAvailableModels(
     options: SchedulerOptions = {},
-    requestDeadlineMs?: (model: string) => number,
+    outputBudget?: { requestTimeoutMs: number; modelRequestTimeoutsMs?: Readonly<Record<string, number>> | undefined },
   ): Promise<AvailableModel[]> {
     const now = options.now ?? Date.now();
     const workers = (await this.store
@@ -297,10 +298,13 @@ export class Scheduler {
         if (deployment.mode === "replica") {
           if (deployment.internalPipeline) {
             entry.internalPipelines += 1;
-            if (requestDeadlineMs && !isDecisionDeployment(deployment)) {
+            if (outputBudget && !isDecisionDeployment(deployment)) {
               // Use the same service claims as route admission. Leave half of
               // the request budget for processing chat input and transport.
-              const generationMs = Math.max(0, requestDeadlineMs(deployment.model) / 2 - deployment.ttftMs);
+              const deadlineMs = modelRequestTimeout(
+                deployment.model, outputBudget.modelRequestTimeoutsMs, outputBudget.requestTimeoutMs,
+              );
+              const generationMs = Math.max(0, deadlineMs / 2 - deployment.ttftMs);
               const outputTokens = Math.floor(generationMs * deployment.tokensPerSecond / 1_000);
               const ceiling = Math.min(outputTokens, deployment.contextLimit - 1, 32_768);
               if (ceiling > 0) entry.maxOutputTokens = Math.min(entry.maxOutputTokens ?? ceiling, ceiling);
