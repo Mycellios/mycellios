@@ -14,6 +14,7 @@ import {
   type WorkflowRow,
 } from "./workflows.js";
 import { nextCronDate } from "@mycellios/core";
+import { resolveWorkflowAttachments, workflowAttachmentIds } from "./workflow-attachments.js";
 
 export const WORKFLOW_TOOL_NAMES = ["list_workflows", "save_workflow", "run_workflow"] as const;
 const saveInput = z.object({
@@ -78,6 +79,7 @@ export async function executeWorkflowTool(
         }))
       )
         throw new Error("The selected Mico is unavailable in this Space");
+    await resolveWorkflowAttachments(prisma, actor, workflowAttachmentIds(args.graph));
     const id =
       args.id ??
       `workflow-${createHash("sha256")

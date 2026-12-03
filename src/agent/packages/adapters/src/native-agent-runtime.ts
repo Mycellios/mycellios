@@ -22,7 +22,8 @@ import type {
 import { finishCheckInput } from "./finish-check.js";
 import { NATIVE_REVIEW_TIMEOUT_MS, reviewNativeCompletion } from "./native-finish-check.js";
 import { toolFailed, WorkContinuation, withWorkContinuation, workContinuationEnabled } from "./work-continuation.js";
-import { nativeAgentProtocolError } from "./native-agent-errors.js";
+import { nativeAgentProtocolError, withNativeQuotaReset } from "./native-agent-errors.js";
+import { explicitQuotaReset } from "./provider-quota-wake.js";
 import { BACKGROUND_WAIT_PROGRESS, deliverFinishedShells } from "./shell-command-stream.js";
 import { steeringToolContent, watchSteeringDuringTool } from "./steering-delivery.js";
 import { isToolPauseResult } from "./approval-effect.js";
@@ -1257,15 +1258,20 @@ export class NativeAgentRuntime implements AgentRuntime {
           ]);
         } else if (engine === "claude") {
           let assistantError: { code: string; details: string[] } | undefined;
-          let quotaRejected = false;
+          const rejectedWindows = new Map<string, number | undefined>();
           const handle = (message: WireMessage) => {
             const raw = message as unknown as Record<string, unknown>;
             if (raw.type === "system" && raw.subtype === "init")
               sessionId = text(raw.session_id) || sessionId;
             if (raw.type === "rate_limit_event") {
               const limit = object(raw.rate_limit_info);
-              quotaRejected = limit.status === "rejected" &&
-                limit.overageStatus !== "allowed" && limit.overageStatus !== "allowed_warning";
+              const window = text(limit.rateLimitType);
+              if (limit.status === "rejected" &&
+                  limit.overageStatus !== "allowed" && limit.overageStatus !== "allowed_warning") {
+                rejectedWindows.set(window, explicitQuotaReset(limit.resetsAt, Date.now()));
+              } else {
+                rejectedWindows.delete(window);
+              }
             }
             if (raw.type === "assistant" && text(raw.error)) {
               const content = object(raw.message).content;
@@ -1292,10 +1298,13 @@ export class NativeAgentRuntime implements AgentRuntime {
                   errors: raw.errors,
                   message: raw.result,
                   status: raw.api_error_status,
-                  ...(quotaRejected && (!assistantError || assistantError.code === "rate_limit")
+                  ...(rejectedWindows.size && (!assistantError || assistantError.code === "rate_limit")
                     ? { code: "insufficient_quota" } : {}),
                 }, "The native Claude turn did not complete");
-                failure(error);
+                const resets = [...rejectedWindows.values()];
+                const resetAt = resets.length > 0 && resets.every((reset) => reset !== undefined)
+                  ? Math.max(...resets) : undefined;
+                failure(withNativeQuotaReset(error, resetAt));
               } else void finish(sessionId).catch(failure);
             }
           };
