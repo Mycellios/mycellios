@@ -99,6 +99,25 @@ describe("automatic model activation manager", () => {
     expect(plannedStageArtifactBytes(model, 0, 4)).toBe(50 + 100 + 101 + 102 + 103);
   });
 
+  it("uses the requested model to build the activation snapshot and reserves the slot during the read", async () => {
+    const seen: Array<StoredRequestedModel | undefined> = [];
+    const requested = { ...requestedModel(), source: "Qwen/Qwen3-1.7B", contextTokens: 16_384 };
+    const manager = new DynamicModelActivationManager({
+      snapshot: async (model) => {
+        seen.push(model);
+        return { capacityNodes: [], config: null };
+      },
+      resolveManagedAgent: () => undefined,
+    });
+    await manager.initialize();
+    const activation = manager.activate(requested);
+    const result = expect(activation).rejects.toThrow("distributed_activation_requires_two_connected_shard_executors");
+    await expect(manager.activate({ ...requested, id: "another-model" })).rejects.toThrow("automatic_activation_busy");
+    await result;
+    expect(seen).toEqual([undefined, requested]);
+    expect(manager.isBusy()).toBe(false);
+  });
+
   it("replaces stale progress when the verified executor topology is not ready", async () => {
     const persisted = [{
       phase: "active",

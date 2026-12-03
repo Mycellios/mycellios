@@ -115,6 +115,20 @@ export type EngineActivationAuthority = z.infer<
   typeof engineActivationAuthoritySchema
 >;
 
+/** Accept a legacy certificate or a collection indexed by exact model source. */
+export function parseEngineActivationAuthorities(value: unknown): ReadonlyMap<string, EngineActivationAuthority> {
+  const entries = Array.isArray(value)
+    ? z.array(engineActivationAuthoritySchema).min(1).max(32).parse(value)
+    : [engineActivationAuthoritySchema.parse(value)];
+  const authorities = new Map<string, EngineActivationAuthority>();
+  for (const authority of entries) {
+    const source = authority.descriptor.model.modelId;
+    if (authorities.has(source)) throw new Error("duplicate_engine_activation_authority_model");
+    authorities.set(source, authority);
+  }
+  return authorities;
+}
+
 export function buildEngineRuntimeActivationPlans(
   authorityValue: unknown,
   modelId: string,
