@@ -169,7 +169,10 @@ it("refreshes a stale picker and keeps checking for the network while free model
   refetch.mockClear();
   fixtures.dataUpdatedAt = Date.now() - 61_000;
   fixtures.credentials.push({ id: "myc", provider: "openai-compatible", label: "Mycellios", baseUrl: "https://www.mycellios.com/v1", modelId: "free", hasKey: true } as ModelCredential);
-  const entry = { provider: "openai-compatible", providerName: "Mycellios", id: "free", label: "Free", mycelliosProcessing: "external" } satisfies ModelCatalogEntry;
+  const entry = {
+    provider: "openai-compatible", providerName: "Mycellios", id: "free", label: "Free",
+    billing: "0 Credits", mycelliosProcessing: "external",
+  } satisfies ModelCatalogEntry;
   try {
     await render("pi");
     expect(refetch).toHaveBeenCalledTimes(3);
