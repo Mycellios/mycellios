@@ -89,6 +89,34 @@ describe("active-route recovery policy", () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it.each([
+    { name: "long", text: "example ".repeat(5_000), runningAfterShortTimeout: true },
+    { name: "short", text: "hello", runningAfterShortTimeout: false },
+  ])("uses the request budget for $name internal-pipeline prefill only when needed", async ({ text, runningAfterShortTimeout }) => {
+    vi.useFakeTimers();
+    try {
+      const worker = await addWorker(store, {
+        id: "distributed-prefill",
+        ttftMs: 1,
+        contextLimit: 16_384,
+        internalPipeline: { stageCount: 2, boundaries: [0, 7, 14] },
+      });
+      hub.connected.add(worker.id);
+      service = await MeshService.create(store, new Scheduler(store, FIXED_CHOICE), hub as unknown as WorkerHub, 60_000);
+      const handle = await service.submit({
+        model: "distributed-small", messages: [{ role: "user", content: text }], max_tokens: 24, deadline_ms: 60_000,
+      });
+      const lease = leaseOffers(hub)[0]!;
+      hub.workerMessage({
+        v: 1, type: "lease.accept", workerId: worker.id, payload: { jobId: handle.jobId, leaseId: lease.payload.leaseId },
+      });
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect((await store.getJob(handle.jobId))!.status).toBe(runningAfterShortTimeout ? "running" : "failed");
+      await vi.advanceTimersByTimeAsync(39_001);
+      expect((await store.getJob(handle.jobId))!.failureCode).toBe("first_token_timeout");
+    } finally { vi.useRealTimers(); }
+  });
+
   it("fails closed when only an anonymous worker can receive a sensitive boundary", async () => {
     const anonymous = (await addWorker(store, { id: "anonymous", trusted: false }));
     hub.connected.add(anonymous.id);

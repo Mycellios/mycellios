@@ -446,6 +446,10 @@ These rules apply to the complete repository.
 
 ## Execution route admission
 
+- Long prompts on internal pipelines get a bounded first-token window within the
+  request deadline. Short requests retain the measured startup timeout. Verify
+  both paths in `tests/mesh-failover.test.ts`.
+
 - Contributor PCs are untrusted readers (`specs/node-owner-privacy/spec.md`).
   `lease.offer` carries only `WorkerRequestView`: a per-worker session
   pseudonym, no privacy policy, region or participant names. Worker logs and
