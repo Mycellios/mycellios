@@ -14275,6 +14275,14 @@ msgid "Waits for a run to finish"
 msgstr "Waits for a run to finish"
 
 #: src/components/OpenWaits.tsx
+msgid "Waits for a workflow to finish"
+msgstr "Waits for a workflow to finish"
+
+#: src/components/OpenWaits.tsx
+msgid "Open execution"
+msgstr "Open execution"
+
+#: src/components/OpenWaits.tsx
 msgid "Woke"
 msgstr "Woke"
 
@@ -14321,6 +14329,14 @@ msgstr "Waiting for an event"
 #: src/components/AwaitingReplies.tsx
 msgid "Waiting for replies"
 msgstr "Waiting for replies"
+
+#: src/components/AwaitingReplies.tsx
+msgid "Requests finished"
+msgstr "Requests finished"
+
+#: src/components/AwaitingReplies.tsx
+msgid "{done} answered · {failed} failed"
+msgstr "{done} answered · {failed} failed"
 
 #: src/components/AwaitingReplies.tsx
 msgid "{done} of {total} replies in"
@@ -17945,3 +17961,15 @@ msgstr "Notifications on this device"
 #: src/pages/settings/NotificationsPanel.tsx
 msgid "Applies to every Mico unless you change one below."
 msgstr "Applies to every Mico unless you change one below."
+
+#: src/pages/Shell.tsx
+msgid "We could not confirm delivery. Check the conversation before sending the message again."
+msgstr "We could not confirm delivery. Check the conversation before sending the message again."
+
+#: src/pages/shell/composer-error.tsx
+msgid "Mycellios could not confirm what your PC completed."
+msgstr "Mycellios could not confirm what your PC completed."
+
+#: src/pages/shell/composer-error.tsx
+msgid "View original message"
+msgstr "View original message"

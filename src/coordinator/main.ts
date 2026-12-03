@@ -18,7 +18,7 @@ import { readNativeRuntimeBuildMetadata } from "../core/native-build-identity.js
 import { configureCoordinatorModelProfileRuntime } from "./model-profile-runtime.js";
 import {
   recordEngineRuntimeActivationPlans,
-  engineActivationAuthoritySchema,
+  parseEngineActivationAuthorities,
 } from "./engine-activation-authority.js";
 import { sha256CanonicalEvidence } from "../core/json.js";
 import { createNativeGgufModelResolver } from "./native-gguf-model.js";
@@ -53,20 +53,25 @@ const baseActivationConfig = storedActivationConfig
       environment: process.env,
     })
   : undefined;
-const engineActivationAuthority = engineAuthorityPath
-  ? engineActivationAuthoritySchema.parse(JSON.parse(await readFile(
+const engineAuthorities = engineAuthorityPath
+  ? parseEngineActivationAuthorities(JSON.parse(await readFile(
       isAbsolute(engineAuthorityPath)
         ? engineAuthorityPath
         : resolve(process.cwd(), engineAuthorityPath),
       "utf8",
     )) as unknown)
   : undefined;
+const ggufResolvers = new Map(Array.from(engineAuthorities ?? []).flatMap(([source, authority]) =>
+  authority.artifact ? [[source, createNativeGgufModelResolver(authority)] as const] : [],
+));
+const draftAuthorities = Array.from(engineAuthorities?.values() ?? []).filter((authority) => authority.draftCompatibility);
+const draftAuthority = draftAuthorities.length === 1 ? draftAuthorities[0] : undefined;
 if (Boolean(draftCatalogPath) !== Boolean(draftKeyringPath)) {
   throw new Error("draft_strategy_catalog_and_keyring_must_be_configured_together");
 }
 if ((draftCatalogPath || draftKeyringPath) && (
-  !engineActivationAuthority
-  || !engineActivationAuthority.draftCompatibility
+  !draftAuthority
+  || !draftAuthority.draftCompatibility
   || !baseActivationConfig
   || !dynamicWorkerActivation
 )) {
@@ -84,8 +89,8 @@ const draftStrategyCatalog = draftCatalogPath && draftKeyringPath
       )) as unknown,
     )
   : undefined;
-const draftCompatibility = engineActivationAuthority?.draftCompatibility;
-if (engineActivationAuthority && (!baseActivationConfig || !dynamicWorkerActivation)) {
+const draftCompatibility = draftAuthority?.draftCompatibility;
+if (engineAuthorities && (!baseActivationConfig || !dynamicWorkerActivation)) {
   throw new Error("engine_activation_authority_requires_dynamic_worker_activation");
 }
 const activationManager = baseActivationConfig && !dynamicWorkerActivation
@@ -98,7 +103,7 @@ const activationManager = baseActivationConfig && !dynamicWorkerActivation
 const runtime = await createCoordinator(config, {
   logger: true,
   runtimeMetadata,
-  engineRuntimeProfileReconciliation: engineActivationAuthority !== undefined,
+  engineRuntimeProfileReconciliation: engineAuthorities !== undefined,
   ...(activationManager ? { activationManager } : {}),
   ...(baseActivationConfig && dynamicWorkerActivation
     ? {
@@ -119,21 +124,25 @@ const runtime = await createCoordinator(config, {
               connectedWorkerIds: hub.connectedWorkerIds(), pythonExecutable: currentConfig.runtime.pythonExecutable,
             }); } } : {}),
           cwd: runtimeRoot,
-          ...(engineActivationAuthority?.artifact
-            ? { resolveNativeGgufModel: createNativeGgufModelResolver(engineActivationAuthority) }
+          ...(ggufResolvers.size > 0
+            ? { resolveNativeGgufModel: async (model) => await ggufResolvers.get(model.source)?.(model) ?? null }
             : {}),
           workerAgentVersion: runtimeMetadata.version,
           ...(runtimeMetadata.buildIdentity
             ? { workerBuildIdentity: runtimeMetadata.buildIdentity }
             : {}),
-          snapshot: async () => buildConnectedExecutorActivationSnapshot(
-            baseActivationConfig,
-            (await store.listWorkers()),
-            hub.connectedWorkerIds(),
-            hub.runtimeLinkObservations(),
-            engineActivationAuthority,
-            await deploymentController.reservedMemoryByNode(),
-          ),
+          snapshot: async (model) => {
+            const config = model ? {
+              ...baseActivationConfig,
+              model: { source: model.source, revision: model.revision, publicName: model.id },
+              distribution: { ...baseActivationConfig.distribution, minimumStages: model.minimumNodes },
+              workload: { ...baseActivationConfig.workload, contextTokens: model.contextTokens },
+            } : baseActivationConfig;
+            return buildConnectedExecutorActivationSnapshot(
+              config, await store.listWorkers(), hub.connectedWorkerIds(), hub.runtimeLinkObservations(),
+              engineAuthorities?.get(config.model.source), await deploymentController.reservedMemoryByNode(),
+            );
+          },
           resolveManagedAgent: async (nodeId, launch) => resolveConnectedExecutorAgent(
             (await store.listWorkers()),
             hub.connectedWorkerIds(),
@@ -141,9 +150,10 @@ const runtime = await createCoordinator(config, {
             nodeId,
             launch,
           ),
-          ...(draftStrategyCatalog && engineActivationAuthority && draftCompatibility
+          ...(draftStrategyCatalog && draftAuthority && draftCompatibility
             ? {
-                resolveDraftStrategyAuthority: async (launch) => {
+                resolveDraftStrategyAuthority: async (launch, model) => {
+                  if (model.source !== draftAuthority.descriptor.model.modelId) return null;
                   const rootNodeId = launch.launchOrder.find(
                     (process) => process.kind === "root-engine",
                   )?.anchor.memberId;
@@ -161,7 +171,7 @@ const runtime = await createCoordinator(config, {
                   );
                   return draftStrategyCatalog.resolveForLaunch(launch, {
                     targetDescriptorDigest: sha256CanonicalEvidence(
-                      engineActivationAuthority.descriptor,
+                      draftAuthority.descriptor,
                     ) as `sha256:${string}`,
                     tokenizerDigest: draftCompatibility.tokenizerDigest as `sha256:${string}`,
                     vocabularyDigest: draftCompatibility.vocabularyDigest as `sha256:${string}`,
@@ -200,9 +210,10 @@ const runtime = await createCoordinator(config, {
                 (await store.removeEngineRuntimeActivationPlans(modelId));
                 throw error;
               }
-              if (engineActivationAuthority) {
+              const authority = engineAuthorities?.get(result.profile.source.model);
+              if (authority) {
                 const record = await recordEngineRuntimeActivationPlans({
-                  authority: engineActivationAuthority, modelId, routeReservationId: reservationId,
+                  authority, modelId, routeReservationId: reservationId,
                   result, workers: await store.listWorkers(), store,
                 });
                 if (record.status === "skipped") {

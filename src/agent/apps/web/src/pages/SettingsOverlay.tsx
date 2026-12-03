@@ -473,7 +473,7 @@ export function SettingsOverlay({
                   aria-label={closeLabel}
                   disabled={panelBusy}
                   className="md:hidden"
-                  render={<Button variant="ghost" size="icon" />}
+                  render={<Button variant="ghost" size="icon" className="size-11" />}
                 >
                   <XIcon />
                 </DialogClose>
@@ -496,12 +496,12 @@ export function SettingsOverlay({
                       leaveSettings(() => changeSection(visibleItems[0]!.id));
                     }
                   }}
-                  className="h-10 rounded-[10px] bg-muted/70 ps-9 pe-9 text-[15px] md:h-8 md:rounded-lg md:bg-muted/50 md:ps-8 md:pe-8 md:text-xs"
+                  className="h-11 rounded-[10px] bg-muted/70 ps-9 pe-12 text-base md:h-8 md:rounded-lg md:bg-muted/50 md:ps-8 md:pe-8 md:text-xs"
                 />
                 {search ? (
                   <button
                     type="button"
-                    className="absolute end-1 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-md focus-visible:ring-2 focus-visible:ring-ring md:size-7"
+                    className="absolute end-1 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-md focus-visible:ring-2 focus-visible:ring-ring md:size-7"
                     aria-label={t`Clear settings search`}
                     onClick={() => setSearch("")}
                   >
@@ -546,7 +546,7 @@ export function SettingsOverlay({
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="shrink-0 md:hidden"
+                  className="size-11 shrink-0 md:hidden"
                   aria-label={t`Back`}
                   disabled={panelBusy}
                   onClick={() => leaveSettings(() => { setMobileMotion("pop"); setMobileList(true); })}
@@ -582,7 +582,7 @@ export function SettingsOverlay({
               <DialogClose
                 aria-label={closeLabel}
                 disabled={panelBusy}
-                render={<Button variant="ghost" size="icon" className="md:size-8" />}
+                render={<Button variant="ghost" size="icon-sm" className="max-md:size-11" />}
               >
                 <XIcon />
               </DialogClose>

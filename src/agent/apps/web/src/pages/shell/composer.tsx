@@ -83,6 +83,7 @@ export const Composer = memo(function Composer({
   onRunErrorPresented,
   onDismissError,
   onRetryError,
+  onReviewRunMessage,
   retrying,
   sending,
   fileInputRef,
@@ -135,6 +136,7 @@ export const Composer = memo(function Composer({
   onRunErrorPresented: (runId: string) => void;
   onDismissError: () => void;
   onRetryError?: () => void;
+  onReviewRunMessage?: () => void;
   retrying?: boolean;
   sending: boolean;
   fileInputRef: RefObject<HTMLInputElement | null>;
@@ -274,7 +276,7 @@ export const Composer = memo(function Composer({
     composerBarRef,
     composerFieldRef,
     expanded,
-  } = useComposerLayout(voiceDraft, selectedSkill !== null || selectedMentions.length > 0 || (mobileVoice && voice.state !== null));
+  } = useComposerLayout(voiceDraft, mobileVoice || selectedSkill !== null || selectedMentions.length > 0);
   const recordingVoice = voice.state?.phase === "recording";
   useLayoutEffect(() => {
     const field = textareaRef.current;
@@ -659,6 +661,7 @@ export const Composer = memo(function Composer({
         onOpenComputerSettings={onOpenComputerSettings}
         onDismissError={onDismissError}
         onRetryError={onRetryError}
+        onReviewRunMessage={onReviewRunMessage}
         retrying={retrying}
         textareaRef={textareaRef}
       />
@@ -1021,7 +1024,7 @@ export const Composer = memo(function Composer({
             autoComplete="off"
             dir="auto"
             rows={1}
-            className="rk-scroll max-h-25 min-h-[24px] min-w-[8rem] flex-1 resize-none overflow-y-auto bg-transparent py-0.5 text-body1 text-foreground outline-none placeholder:text-muted-foreground disabled:opacity-40"
+            className="rk-scroll max-h-25 min-h-[24px] min-w-[8rem] flex-1 resize-none overflow-y-auto bg-transparent py-0.5 text-body1 text-foreground outline-none placeholder:text-muted-foreground disabled:opacity-40 max-md:text-[18px]/[26px]"
           />
         </div>
         {voice.state && mobileVoice ? <div className="col-start-2 row-start-2 min-w-0"><ComposerVoiceStrip voice={voice} /></div> : null}
