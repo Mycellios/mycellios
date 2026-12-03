@@ -4,6 +4,7 @@ import { TRANSCRIPTION_MODEL } from "../contracts/transcription.js";
 import { DECISION_MODEL } from "../contracts/decision.js";
 import type { BrowserInference } from "./browser-inference.js";
 import { markedUpUnitPrice } from "../economy/managed-pricing.js";
+import type { AvailableModel } from "../scheduler/scheduler.js";
 
 function credits(microunits: number): string {
   if (!Number.isSafeInteger(microunits) || microunits < 0) throw new Error("native_catalog_price_invalid");
@@ -25,7 +26,7 @@ export async function nativeCreditMetadata(ledger: EconomicLedger,
     output: credits(Math.max(...priced.map(p => p.outputMicrounitsPerToken))) } };
 }
 
-export async function mycelliosModelCatalog(models: Array<{ id: string; replicas: number; pipelines: number; contextLimit?: number }>,
+export async function mycelliosModelCatalog(models: AvailableModel[],
   ledger: EconomicLedger, managed: { catalog(): Promise<ManagedModel[]>;inventory?():Promise<ManagedCatalogDiscovery[]> } | null,
   browser?: Pick<BrowserInference, "models">) {
   const native = await Promise.all(models.map(async model => ({
@@ -34,6 +35,7 @@ export async function mycelliosModelCatalog(models: Array<{ id: string; replicas
     // The smallest window an eligible route serves, so clients can budget and skip models
     // whose window cannot hold their prompt instead of failing every request.
     ...(model.contextLimit ? { context_length: model.contextLimit } : {}),
+    ...(model.maxOutputTokens ? { max_output_tokens: model.maxOutputTokens } : {}),
     ...(model.id === TRANSCRIPTION_MODEL ? { task: "transcription", max_audio_seconds: 30 } : {}),
     // The decision replica answers one bounded question (tiny window, no tools): it is
     // not chat capacity, so agent clients must not offer it as a conversational model.

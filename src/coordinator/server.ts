@@ -40,6 +40,7 @@ import websocket from "@fastify/websocket";
 import staticFiles from "@fastify/static";
 import rateLimit from "@fastify/rate-limit";
 import { resolveChatIdempotencyKey, parseIdempotencyKey, waitForChatCapacity, parseChatRequest } from "./chat-admission.js";
+import { modelRequestTimeout } from "../core/model-request-deadline.js";
 import { AutomaticBenchmarkPriority, waitForBenchmarkCancellation } from "./automatic-benchmark-priority.js";
 import {
   claimSupportAssistantRequest,
@@ -4673,7 +4674,10 @@ export async function createCoordinator(
   );
 
   app.get("/v1/models", async request => {
-    const models = (await scheduler.listAvailableModels({ connectedWorkerIds: hub.connectedWorkerIds() }));
+    const models = await scheduler.listAvailableModels(
+      { connectedWorkerIds: hub.connectedWorkerIds() },
+      model => modelRequestTimeout(model, config.modelRequestTimeoutsMs, config.requestTimeoutMs),
+    );
     const catalog = await mycelliosModelCatalog(models, economicLedger, managedGateway, browserInference);
     const principal = apiAccessEnabled ? principalFor(request) : { kind: "system" as const };
     return principal.kind !== "system" && principal.userId.startsWith("demo:")
