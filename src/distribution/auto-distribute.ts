@@ -35,13 +35,13 @@ import {
 } from "./python-launcher.js";
 import {
   buildRuntimePipelineManifest,
+  distributionTopology,
   type RuntimePipelineManifestV2,
   type RuntimePlanRequest,
   type RuntimeTopology,
 } from "./runtime-manifest.js";
 import type {
   DirectedLinkProfile,
-  ComputeNodeProfile,
   DistributedModelProfile,
   DistributionPlan,
   DistributionWorkload,
@@ -1033,13 +1033,15 @@ function distributionWorkload(config: AutoDistributionConfig): DistributionWorkl
 /** Dynamic programming chooses exact contiguous boundaries without pre-split weights. */
 function exactStagePlan(request: RuntimePlanRequest, count: number): DistributionPlan {
   const defaultManifest = buildRuntimePipelineManifest(request);
+  const topology = distributionTopology(request.topology);
   const preferred = defaultManifest.plans.decode.stages.map((stage) => stage.anchor.memberId);
   const remaining = request.topology.nodes
     .filter((node) => !preferred.includes(node.id))
     .sort((left, right) => left.decodeScale - right.decodeScale || right.memoryBytes - left.memoryBytes)
     .map((node) => node.id);
+  const preferredOrder = [...preferred, ...remaining].slice(0, count);
   const orders = uniqueOrders([
-    [...preferred, ...remaining].slice(0, count),
+    preferredOrder,
     // Orden por LATENCIA de la cadena. Sin este candidato, los otros cuatro
     // órdenes se derivan solo de `decodeScale` y `memoryBytes`, de modo que con
     // nodos de cómputo parecido todos degeneran en orden de declaración y un
@@ -1058,6 +1060,12 @@ function exactStagePlan(request: RuntimePlanRequest, count: number): Distributio
       .sort((left, right) => right.memoryBytes - right.reserveBytes - (left.memoryBytes - left.reserveBytes))
       .map((node) => node.id)
       .slice(0, count),
+    // The fastest single-node placement can be a valid tail while the next
+    // candidate only certifies head. Also consider its alternates for a pair.
+    ...(count === 2 ? remaining.slice(0, 8).flatMap(node => [
+      [preferredOrder[0]!, node],
+      [node, preferredOrder[0]!],
+    ]) : []),
   ]);
   let best: { plan: DistributionPlan; score: number } | null = null;
   const costModelRejectionReasons = new Set<string>();
@@ -1077,7 +1085,7 @@ function exactStagePlan(request: RuntimePlanRequest, count: number): Distributio
     };
     const metrics = evaluateDistributionPlan(
       request.model,
-      { nodes: planningNodes(request.topology), links: request.topology.links },
+      topology,
       request.workload,
       plan,
     );
@@ -1146,23 +1154,6 @@ function latencyGreedyOrder(
   return ordered.slice(0, count);
 }
 
-function planningNodes(topology: RuntimeTopology): ComputeNodeProfile[] {
-  return topology.nodes.map((node) => ({
-    id: node.id,
-    region: node.region,
-    memoryBytes: node.memoryBytes,
-    reserveBytes: node.reserveBytes,
-    decodeScale: node.decodeScale,
-    prefillScale: node.prefillScale,
-    codecScale: node.codecScale,
-    batchGain: node.batchGain,
-    maxBatchSpeedup: node.maxBatchSpeedup,
-    powerWatts: node.powerWatts,
-    availability: node.availability,
-    ...(node.ramVram ? { ramVram: structuredClone(node.ramVram) } : {}),
-  }));
-}
-
 function balancedExactPlacement(
   request: RuntimePlanRequest,
   order: string[],
@@ -1179,7 +1170,7 @@ function balancedExactPlacement(
     if (!node) return null;
     for (const [start, state] of dp[stageIndex]!) {
       const remainingStages = stages - stageIndex - 1;
-      const maximumEnd = layers - remainingStages;
+      const maximumEnd = Math.min(layers - remainingStages, start + (node.maxStageLayers ?? layers));
       for (let end = start + 1; end <= maximumEnd; end += 1) {
         const placement = { nodeId: node.id, layerStart: start, layerEnd: end };
         const memory = stageMemoryBytes(
