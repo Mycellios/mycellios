@@ -65,6 +65,15 @@ test('Kokoro engine changes run its CPU unit tests', () => {
   assert.deepEqual(uncoveredNativeFiles(files), []);
   assert.ok(planChecks(files).some(c => c.args.includes('test_kokoro_engine.py')));
 });
+test('model snapshot and profile changes run the bounded download regression', () => {
+  const files = ['python/distributed_runtime/model.py', 'python/distributed_runtime/profile.py', 'python/tests/test_profile.py'];
+  assert.deepEqual(uncoveredNativeFiles(files), []);
+  for (const file of files) {
+    const checks = planChecks([file]);
+    assert.ok(checks.some(c => c.args.includes('scripts/wheel-locks/linux-x64-cp312.txt')));
+    assert.ok(checks.some(c => c.args.includes('test_profile.py')));
+  }
+});
 test('the unified speech service runs its loopback test', () => {
   const files = ['python/distributed_runtime/speech_service.py', 'python/tests/test_speech_service.py', 'python/distributed_runtime/kokoro_cuda_core.py'];
   assert.deepEqual(uncoveredNativeFiles(files), []);
