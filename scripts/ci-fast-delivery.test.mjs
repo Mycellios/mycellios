@@ -300,6 +300,15 @@ test('event waits qualify the deployed CHECK upgrade and automatic return on a r
  assert.ok(!planChecks(['src/agent/apps/web/src/pages/tasks/tasks.css'],[]).some(c=>c.args.includes('scripts/verify-autonomy-waits-db.ts')));
 });
 
+test('resilient work qualifies delegation, reconciliation and task controls on a real isolated database',()=>{
+ for (const file of ['src/agent/packages/db/src/work-delegation.ts','src/agent/packages/db/src/work-controls.ts','src/agent/apps/api/src/task-controls.ts','src/agent/apps/api/src/work-controls.ts','src/agent/packages/adapters/src/work-stop-reconciler.ts','src/agent/packages/core/src/work-resources.ts','src/agent/scripts/verify-resilient-work-db.ts','src/agent/packages/db/prisma/migrations/20261104180000_durable_work_delegation/migration.sql']) {
+  const check=planChecks([file],[]).find(c=>c.args.includes('scripts/verify-resilient-work-db.ts'));
+  assert.deepEqual(check?.args,['node_modules/tsx/dist/cli.mjs','scripts/verify-resilient-work-db.ts'], file);
+ }
+ for (const file of ['src/agent/apps/mobile/components/task-controls.tsx','src/agent/packages/adapters/src/work-stop-reconciler.test.ts','src/agent/apps/web/src/pages/tasks/tasks.css'])
+  assert.ok(!planChecks([file],[]).some(c=>c.args.includes('scripts/verify-resilient-work-db.ts')),file);
+});
+
 test('Mico-opened conversations qualify their reports and report recovery on a real isolated database',()=>{
  for (const file of ['src/agent/packages/db/src/agent-tasks.ts','src/agent/packages/core/src/agent-tasks.ts','src/agent/scripts/verify-agent-tasks-db.ts']) {
   const check=planChecks([file],[]).find(c=>c.args.includes('scripts/verify-agent-tasks-db.ts'));
