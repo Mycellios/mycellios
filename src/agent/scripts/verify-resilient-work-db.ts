@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdtemp, writeFile, readFile } from "node:fs/promises";
+import { chmod, mkdtemp, writeFile, readFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -17,9 +17,12 @@ process.env.CONTENT_ENCRYPTION = "off";
 const server = createServer(); await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
 const port = (server.address() as {port:number}).port; await new Promise<void>(resolve => server.close(()=>resolve()));
 const directory = await mkdtemp(path.join(tmpdir(), "mycellios-work-db-"));
+// The temporary cluster's dedicated OS user must be able to traverse its parent.
+if (process.platform !== "win32" && process.getuid?.() === 0) await chmod(directory, 0o755);
 const password = randomBytes(24).toString("hex");
 const database = new EmbeddedPostgres({ databaseDir: path.join(directory, "pg"), port, user: "postgres",
-  password, persistent: true, autoRehydrateSymlinks: true, onLog: ()=>{}, onError: ()=>{} });
+  password, persistent: true, createPostgresUser: process.platform !== "win32" && process.getuid?.() === 0,
+  autoRehydrateSymlinks: true, onLog: ()=>{}, onError: ()=>{} });
 let db: ReturnType<typeof createDb> | undefined;
 const checks: string[] = [];
 try {
