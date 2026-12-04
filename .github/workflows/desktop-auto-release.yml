@@ -1,10 +1,15 @@
 name: Desktop auto release
 
-# Once a day, when release notes wait in src/agent/changelog.d or under Unreleased, choose the
-# next Desktop version (major for any Breaking changes item, patch when every item is Fixed
-# or Security, minor otherwise), land it on main through a pull request and start the
-# version's delivery. Nobody picks the version by hand. docs/DEVELOPMENT.md#desktop-release-notes
+# After changes land on main, publish the waiting notes when the previous version is public.
+# A completed deployment revisits notes that arrived during the release. The daily schedule
+# also covers legacy releases and transient failures. docs/DEVELOPMENT.md#desktop-release-notes
 on:
+  push:
+    branches: [main]
+  workflow_run:
+    workflows: [Deploy through Nucleus]
+    types: [completed]
+    branches: [main]
   schedule:
     - cron: "0 5 * * *"
   workflow_dispatch:
@@ -18,7 +23,14 @@ concurrency:
 jobs:
   release:
     name: Release waiting notes
-    if: github.repository == 'Mycellios/mycellios' && github.ref == 'refs/heads/main'
+    if: >-
+      github.repository == 'Mycellios/mycellios' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+       (vars.MYCELLIOS_UNIFIED_RELEASE == 'enabled' &&
+        (github.event_name == 'push' ||
+         (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' &&
+          github.event.workflow_run.head_repository.full_name == github.repository &&
+          github.event.workflow_run.conclusion == 'success'))))
     runs-on: ubuntu-latest
     timeout-minutes: 75
     permissions:
@@ -41,10 +53,33 @@ jobs:
             https://*) ;;
             *) echo "::error::Configure the HTTPS Nucleus endpoint before enabling coordinated releases."; exit 1 ;;
           esac
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: main
+          persist-credentials: false
+          # The fragments and the commit owning the current version use main's history.
+          fetch-depth: 0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24.22.2
+
+      - name: Wait for the current product version to be public
+        if: vars.MYCELLIOS_UNIFIED_RELEASE == 'enabled'
+        id: admit
+        run: node scripts/product-release.mjs admit-next
+
+      - name: Prepare the version
+        if: vars.MYCELLIOS_UNIFIED_RELEASE != 'enabled' || steps.admit.outputs.ready == 'true'
+        id: prepare
+        working-directory: src/agent
+        run: node apps/desktop/scripts/prepare-release.mjs auto
+
       # Unified releases need a push claim from the registered workflow and
       # protected branch. GITHUB_TOKEN suppresses the push workflow.
       - name: Select the release credential
-        if: vars.MYCELLIOS_UNIFIED_RELEASE == 'enabled'
+        if: vars.MYCELLIOS_UNIFIED_RELEASE == 'enabled' && steps.prepare.outputs.version != ''
         id: release-auth
         env:
           RELEASE_PAT: ${{ secrets.MYCELLIOS_RELEASE_GITHUB_TOKEN }}
@@ -63,22 +98,6 @@ jobs:
           private-key: ${{ secrets.MYCELLIOS_RELEASE_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          ref: main
-          token: ${{ steps.release-app.outputs.token || (steps.release-auth.outputs.method == 'pat' && secrets.MYCELLIOS_RELEASE_GITHUB_TOKEN) || github.token }}
-          # The fragments are ordered by the commit that added each one.
-          fetch-depth: 0
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
-        with:
-          node-version: 24.22.2
-
-      - name: Prepare the version
-        id: prepare
-        working-directory: src/agent
-        run: node apps/desktop/scripts/prepare-release.mjs auto
-
       - name: Merge the version to main
         if: steps.prepare.outputs.version != ''
         shell: bash
@@ -96,7 +115,7 @@ jobs:
           git switch -c "$branch"
           git add -A src/agent/CHANGELOG.md src/agent/changelog.d src/agent/apps/desktop/package.json src/agent/package-lock.json
           git commit -m "Release Desktop $VERSION"
-          git push origin "$branch"
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin "$branch"
           gh pr create --base main --head "$branch" --label no-changelog \
             --title "Release Desktop $VERSION" \
             --body "Automatic $INCREMENT release of the notes waiting in \`src/agent/changelog.d\` and under Unreleased. See docs/DEVELOPMENT.md#desktop-release-notes."

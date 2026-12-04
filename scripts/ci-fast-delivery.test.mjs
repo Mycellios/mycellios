@@ -359,14 +359,27 @@ test('the coordinated release uses the version push for images, installers and p
 
 test('only unified releases use the fine-grained secret or the release App', () => {
   const bot = readFileSync('.github/workflows/desktop-auto-release.yml', 'utf8');
-  assert.match(bot, /if: vars\.MYCELLIOS_UNIFIED_RELEASE == 'enabled'\n\s+id: release-auth/);
+  assert.match(bot, /if: vars\.MYCELLIOS_UNIFIED_RELEASE == 'enabled' && steps\.prepare\.outputs\.version != ''\n\s+id: release-auth/);
   assert.match(bot, /RELEASE_PAT: \$\{\{ secrets\.MYCELLIOS_RELEASE_GITHUB_TOKEN \}\}/);
   assert.match(bot, /github_pat_\?\*\) echo 'method=pat' >> "\$GITHUB_OUTPUT"/);
   assert.match(bot, /if: steps\.release-auth\.outputs\.method == 'app'\n\s+id: release-app/);
   const credential = "${{ steps.release-app.outputs.token || (steps.release-auth.outputs.method == 'pat' && secrets.MYCELLIOS_RELEASE_GITHUB_TOKEN) || github.token }}";
-  assert.ok(bot.includes(`token: ${credential}`));
   assert.ok(bot.includes(`GH_TOKEN: ${credential}`));
+  assert.ok(bot.includes('persist-credentials: false'));
+  assert.ok(bot.includes("credential.helper=!gh auth git-credential' push"));
   assert.ok(bot.includes('GH_TOKEN="$CI_READ_TOKEN" gh pr checks'));
+});
+
+test('main pushes and completed deployments promptly process the waiting notes', () => {
+  const bot = readFileSync('.github/workflows/desktop-auto-release.yml', 'utf8');
+  assert.match(bot, /^on:\n  push:\n    branches: \[main\]\n  workflow_run:\n    workflows: \[Deploy through Nucleus\]\n    types: \[completed\]\n    branches: \[main\]/m);
+  assert.match(bot, /github.event.workflow_run.event == 'push'/);
+  assert.match(bot, /github.event.workflow_run.head_repository.full_name == github.repository/);
+  assert.match(bot, /github.event.workflow_run.conclusion == 'success'/);
+  assert.match(bot, /ref: main\n\s+persist-credentials: false/);
+  assert.match(bot, /cancel-in-progress: false/);
+  assert.match(bot, /run: node scripts\/product-release.mjs admit-next/);
+  assert.match(bot, /if: vars\.MYCELLIOS_UNIFIED_RELEASE != 'enabled' \|\| steps\.admit\.outputs\.ready == 'true'\n\s+id: prepare/);
 });
 
 test('the public status page probes from GitHub-hosted runners and may only read issues and deploy Pages', () => {
