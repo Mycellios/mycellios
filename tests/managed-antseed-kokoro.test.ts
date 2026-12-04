@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { MANAGED_KOKORO_MODEL, KOKORO_MODEL } from "../src/contracts/speech.js";
 import { ManagedAntseedGateway } from "../src/coordinator/managed-antseed-gateway.js";
 import { ManagedTextRouter, managedTextBackend } from "../src/coordinator/managed-text-router.js";
@@ -116,4 +116,46 @@ it("rejects a changed price, mismatched voice and audio in another language", as
   await other.router.ensureFresh();
   expect(() => other.router.quote(input)).toThrow("managed_model_unavailable");
   expect(other.f.inference()).toHaveLength(0);
+});
+
+
+it.each([false, true])("overlaps the scoped receipt read and WAV write and waits for both (ambiguous receipt: %s)", async (ambiguous) => {
+  const { f, router } = fixture();
+  await router.ensureFresh();
+  if (ambiguous) f.duplicates();
+  let persist!: () => void;
+  const stored = new Promise<void>(resolve => { persist = resolve; });
+  const finished = vi.fn();
+  const execution = router.execute(router.quote(input), undefined, async (job) => {
+    if ((job as { job?: { response?: unknown } }).job?.response) await stored;
+  });
+  void execution.then(finished, finished);
+  await vi.waitFor(() => {
+    expect(f.transport.mock.calls.filter(([url]) => {
+      const query = new URL(String(url)).searchParams.get("q");
+      return query?.startsWith("mycellios-") && !query.startsWith("mycellios-preflight-");
+    })).toHaveLength(1);
+  });
+  expect(f.inference()).toHaveLength(1);
+  expect(finished).not.toHaveBeenCalled();
+  persist();
+  if (ambiguous) await expect(execution).rejects.toThrow("antseed_receipts_ambiguous");
+  else await expect(execution).resolves.toMatchObject({ usd: "0.0000012" });
+  expect(f.inference()).toHaveLength(1);
+});
+
+it("waits for the priced receipt without retrying a paid Kokoro POST", async () => {
+  const { f, router } = fixture();
+  await router.ensureFresh();
+  f.pending(true);
+  const execution = router.execute(router.quote(input), undefined, async () => {});
+  await vi.waitFor(() => {
+    expect(f.transport.mock.calls.filter(([url]) => {
+      const query = new URL(String(url)).searchParams.get("q");
+      return query?.startsWith("mycellios-") && !query.startsWith("mycellios-preflight-");
+    }).length).toBeGreaterThanOrEqual(2);
+  });
+  f.pending(false);
+  await expect(execution).resolves.toMatchObject({ usd: "0.0000012" });
+  expect(f.inference()).toHaveLength(1);
 });

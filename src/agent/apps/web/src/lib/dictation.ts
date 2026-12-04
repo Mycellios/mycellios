@@ -1,7 +1,8 @@
 import { desktopBridge } from "./desktop";
 import { authClient } from "./auth";
 import { speaker } from "./tts";
-import { prepareNetworkTranscriptionAudio } from "./transcription-audio";
+import { prepareNetworkTranscriptionAudio, transcriptionWav } from "./transcription-audio";
+import whisperCaptureUrl from "./whisper-capture.worklet.js?url&no-inline";
 import { getGeneralPreferences } from "./general-preferences";
 import { playRecordingLimitStop, playRecordingLimitWarning, RECORDING_WARNING_LEAD_MS, unlockReplySound } from "./reply-sound";
 import { readBoundedResponseBytes, speechLocaleTag } from "@mycellios/core";
@@ -29,9 +30,13 @@ export type DictationSnapshot = {
 /** How often the download progress of the local speech model is read. */
 const LOCAL_MODEL_PROGRESS_MS = 500;
 
-type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
+type SpeechRecognitionCtor = {
+  new (): SpeechRecognitionLike;
+  available?: (options: { langs: string[]; processLocally: true; quality: "dictation" }) => Promise<string>;
+};
 
 interface SpeechRecognitionLike {
+  processLocally?: boolean;
   continuous: boolean;
   interimResults: boolean;
   lang: string;
@@ -182,12 +187,14 @@ function speechRecognitionCtor(): SpeechRecognitionCtor | undefined {
   return host.SpeechRecognition ?? host.webkitSpeechRecognition;
 }
 
-function audioContextCtor(): (new () => AudioContext) | undefined {
+function audioContextCtor(): (new (options?: AudioContextOptions) => AudioContext) | undefined {
   if (typeof AudioContext === "function") return AudioContext;
   if (typeof window === "undefined") return undefined;
   const host = window as Window & { webkitAudioContext?: typeof AudioContext };
   return host.webkitAudioContext;
 }
+
+type NetworkDictationTarget = { accountId: string; botId: string };
 
 export class Dictation {
   private snapshot: DictationSnapshot = IDLE;
@@ -208,7 +215,8 @@ export class Dictation {
   private onRecording: ((audio: Blob) => void) | undefined;
   private skipRecordingTranscription = false;
   private useLocalTranscription = false;
-  private networkTarget: { accountId: string; botId: string } | null = null;
+  private networkTarget: NetworkDictationTarget | null = null;
+  private whisperCapture: (() => void) | null = null;
   private waitForSpeechEnd = false;
   private finishingSpeech = false;
   private reportBufferedTranscript = false;
@@ -253,6 +261,7 @@ export class Dictation {
     this.token += 1;
     this.transcribeAbort?.abort();
     this.transcribeAbort = null;
+    this.whisperCapture?.();
     this.stopVad();
     clearTimeout(this.silenceTimer);
     this.silenceTimer = undefined;
@@ -298,6 +307,8 @@ export class Dictation {
     botId?: string;
     transcribe?: boolean;
     preferServer?: boolean;
+    preferLocalContinuous?: boolean;
+    streamNetwork?: boolean;
     endpointMs?: number;
     onFinal: (text: string) => void;
     onSpeechStart?: () => void;
@@ -330,7 +341,8 @@ export class Dictation {
         return;
       }
       this.networkTarget = { accountId: networkAccount, botId: opts.botId };
-      await this.listenRecorder(mine, opts.mode, opts.endpointMs ?? ENDPOINT_SILENCE_MS, spaceId);
+      await this.listenRecorder(mine, opts.mode, opts.endpointMs ?? ENDPOINT_SILENCE_MS, spaceId,
+        opts.mode === "endpoint" && opts.streamNetwork === true);
       return;
     }
     const engine = getGeneralPreferences().dictationEngine ?? "auto";
@@ -363,6 +375,17 @@ export class Dictation {
     if (engine === "local") { this.failListening(mine, "Download Parakeet in Voice settings before using local dictation."); return; }
     // An unknown capability is not a refusal: a device whose browser cannot hold the
     // microphone open goes to the server even before the voice status has loaded.
+    if (opts.preferLocalContinuous && engine === "auto" && webSpeechAvailable() && !prefersServerDictation()) {
+      const recognizer = speechRecognitionCtor();
+      const language = recognitionLanguage();
+      const tag = language === "es" || language === "en" ? speechLocaleTag(language) : language;
+      const availability = await recognizer?.available?.({ langs: [tag], processLocally: true, quality: "dictation" }).catch(() => null);
+      if (this.token !== mine) return;
+      if (availability === "available") {
+        this.listenWebSpeech(opts.mode, opts.endpointMs ?? ENDPOINT_SILENCE_MS, mine, transcribe, spaceId, true, tag);
+        return;
+      }
+    }
     const liveTranscript = opts.liveTranscript === true && webSpeechAvailable();
     if (!liveTranscript && (opts.preferServer || prefersServerDictation()) && opts.transcribe !== false) {
       await this.listenRecorder(mine, opts.mode, opts.endpointMs ?? ENDPOINT_SILENCE_MS, spaceId);
@@ -407,6 +430,7 @@ export class Dictation {
     transcribe: boolean,
     spaceId: string | null,
     liveTranscript = false,
+    localLanguage?: string,
   ) {
     const Ctor = speechRecognitionCtor();
     if (!Ctor) return;
@@ -414,7 +438,8 @@ export class Dictation {
     let live = true;
     rec.continuous = true;
     rec.interimResults = true;
-    rec.lang = recognitionLanguage();
+    rec.lang = localLanguage ?? recognitionLanguage();
+    if (localLanguage) rec.processLocally = true;
     rec.onspeechstart = () => { if (live && this.token === mine) this.onSpeechStart?.(); };
     // Chrome numbers results per session, so a restart starts over: keep the earlier text.
     let carried = "";
@@ -560,6 +585,7 @@ export class Dictation {
     mode: DictationMode,
     endpointMs: number,
     spaceId: string | null,
+    streamNetwork = false,
   ) {
     if (mode === "hold" && this.reportBufferedTranscript && !this.skipRecordingTranscription) {
       this.set({ ...this.snapshot, transcriptAfterStop: true });
@@ -575,6 +601,12 @@ export class Dictation {
     }
     if (this.token !== mine) {
       for (const track of stream.getTracks()) track.stop();
+      return;
+    }
+    if (streamNetwork && this.networkTarget &&
+        await this.listenStreamingWhisper(stream, mine, endpointMs, spaceId, this.networkTarget)) return;
+    if (this.token !== mine) {
+      stream.getTracks().forEach(track => track.stop());
       return;
     }
     const keptSpeech = this.snapshot.transcript.trim().length > 0;
@@ -652,6 +684,122 @@ export class Dictation {
       this.stopVad();
       this.failListening(mine, errorText(error, "Dictation failed."));
     }
+  }
+
+  private async listenStreamingWhisper(
+    stream: MediaStream,
+    mine: number,
+    endpointMs: number,
+    spaceId: string | null,
+    network: NetworkDictationTarget,
+  ): Promise<boolean> {
+    const Ctor = audioContextCtor();
+    if (!Ctor || typeof AudioWorkletNode !== "function") return false;
+    const abort = new AbortController();
+    this.transcribeAbort = abort;
+    let context: AudioContext | undefined;
+    let node: AudioWorkletNode | undefined;
+    const closeGraph = () => {
+      if (node) {
+        node.port.onmessage = null;
+        node.port.close();
+        node.disconnect();
+      }
+      if (context) void context.close().catch(() => undefined);
+    };
+    const closeCapture = () => {
+      if (this.whisperCapture !== closeCapture) return;
+      this.whisperCapture = null;
+      closeGraph();
+      stream.getTracks().forEach(track => track.stop());
+    };
+    this.whisperCapture = closeCapture;
+    try {
+      context = new Ctor({ sampleRate: 16000 });
+      if (context.sampleRate !== 16000) throw new Error("16 kHz capture is unavailable.");
+      const setupSignal = AbortSignal.any([abort.signal, AbortSignal.timeout(4000)]);
+      await withAbort(context.audioWorklet.addModule(whisperCaptureUrl), setupSignal);
+      node = new AudioWorkletNode(context, "mycellios-whisper-capture", {
+        channelCount: 1, channelCountMode: "explicit", outputChannelCount: [1],
+      });
+      const source = context.createMediaStreamSource(stream);
+      source.connect(node);
+      node.connect(context.destination);
+      if (context.state === "suspended") await withAbort(context.resume(), setupSignal);
+    } catch {
+      // Loss of worklet support can use the regular recorder before any audio has been sent.
+      if (this.token !== mine) return true;
+      this.whisperCapture = null;
+      this.transcribeAbort = null;
+      closeGraph();
+      return false;
+    }
+
+    const language = transcriptionLanguage();
+    let transcript = "";
+    let pending = Promise.resolve();
+    const getSession = () => authClient.getSession({ query: { disableCookieCache: true } });
+    let preflight: { startedAt: number; session: Promise<Awaited<ReturnType<typeof getSession>> | null> } | undefined;
+    const fail = (error: unknown) => {
+      if (this.token !== mine) return;
+      this.stop();
+      this.set({ ...IDLE, error: errorText(error, "Could not transcribe that recording.") });
+    };
+    node.onprocessorerror = () => fail(new Error("Could not record audio."));
+    node.port.onmessage = ({ data }) => {
+      if (this.token !== mine) return;
+      switch (data.type) {
+        case "level":
+          this.set({ ...this.snapshot, level: data.level });
+          break;
+        case "speech":
+          this.onSpeechStart?.();
+          break;
+        case "preflight":
+          preflight = { startedAt: performance.now(), session: getSession().catch(() => null) };
+          break;
+        case "clip": {
+          const clip = data.clip as Float32Array;
+          const check = preflight;
+          preflight = undefined;
+          pending = pending.then(async () => {
+            if (this.token !== mine) return;
+            const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(TRANSCRIPTION_RESPONSE_TIMEOUT_MS)]);
+            const wav = transcriptionWav(clip);
+            const checkedSession = async () => {
+              // A check begun during the quiet gap is usable only when fresh
+              // at dispatch. A queued clip rechecks after the earlier upload.
+              if (check && performance.now() - check.startedAt <= 1000) {
+                const session = await withAbort(check.session, signal);
+                if (session?.data && performance.now() - check.startedAt <= 1000) return session;
+              }
+              return withAbort(getSession(), signal);
+            };
+            const [session, audioBase64] = await Promise.all([checkedSession(), blobToBase64(wav)]);
+            if (session.data?.user.id !== network.accountId) {
+              throw new Error("The account changed. Record again after signing in.");
+            }
+            const text = await postTranscription(wav, spaceId, network, language, signal, audioBase64);
+            if (this.token !== mine) return;
+            transcript = [transcript, normalizedTranscript(text)].filter(Boolean).join(" ");
+            this.set({ ...this.snapshot, transcript });
+          }).catch(fail);
+          break;
+        }
+        case "end":
+          closeCapture();
+          this.set({ status: "transcribing", transcript });
+          void pending.then(() => {
+            if (this.token !== mine) return;
+            this.transcribeAbort = null;
+            if (transcript) this.finish(transcript, mine);
+            else void this.listenRecorder(mine, "endpoint", endpointMs, spaceId, true);
+          });
+          break;
+      }
+    };
+    this.checkReadiness(stream, mine, spaceId);
+    return true;
   }
 
   /**
@@ -817,45 +965,20 @@ export class Dictation {
         } finally { await context.close(); }
       }
       const network = this.networkTarget;
-      const upload = network ? await prepareNetworkTranscriptionAudio(blob) : blob;
-      if (network) {
-        const session = await authClient.getSession({ query: { disableCookieCache: true } });
-        if (this.token !== mine) return;
-        if (session.data?.user.id !== network.accountId) throw new Error("The account changed. Record again after signing in.");
-      }
-      const audioBase64 = await blobToBase64(upload);
+      const [upload, session] = network
+        ? await Promise.all([
+            prepareNetworkTranscriptionAudio(blob),
+            authClient.getSession({ query: { disableCookieCache: true } }),
+          ])
+        : [blob, undefined] as const;
       if (this.token !== mine) return;
-      const res = await withAbort(
-        fetch(appPath("/api/voice/transcribe"), {
-          method: "POST",
-          headers: withSpaceHeaders({ "content-type": "application/json" }, spaceId),
-          credentials: "include",
-          body: JSON.stringify({
-            audioBase64,
-            mimeType: upload.type,
-            ...(network ? { networkAccountId: network.accountId, botId: network.botId } : {}),
-            language: transcriptionLanguage(),
-          }),
-          signal: abort.signal,
-        }),
-        abort.signal,
-      );
-      if (this.token !== mine) {
-        cancelResponse(res);
-        return;
+      if (network && session?.data?.user.id !== network.accountId) {
+        throw new Error("The account changed. Record again after signing in.");
       }
-      const body = await readTranscriptionBody(res, abort.signal);
+      const text = await postTranscription(upload, spaceId, network, transcriptionLanguage(), abort.signal);
       if (this.token !== mine) return;
-      if (!res.ok) {
-        this.failListening(
-          mine,
-          voiceAccountErrorText(body) ?? body.error ?? "Could not transcribe that recording.",
-        );
-        return;
-      }
       // The recorder captures fresh audio, so matching words are intentional repetitions.
       const prefix = normalizedTranscript(this.snapshot.transcript);
-      const text = body.text ?? "";
       if (relisten && !prefix && !text.trim()) {
         this.set({ status: "listening", transcript: "" });
         relisten();
@@ -950,6 +1073,37 @@ export class Dictation {
     if (error) this.set({ ...IDLE, error });
     if (trimmed) onFinal?.(trimmed);
   }
+}
+
+async function postTranscription(
+  audio: Blob,
+  spaceId: string | null,
+  network: NetworkDictationTarget | null,
+  language: string | undefined,
+  signal: AbortSignal,
+  encoded?: string,
+): Promise<string> {
+  const audioBase64 = encoded ?? await blobToBase64(audio);
+  signal.throwIfAborted();
+  const response = await withAbort(fetch(appPath("/api/voice/transcribe"), {
+    method: "POST",
+    headers: withSpaceHeaders({ "content-type": "application/json" }, spaceId),
+    credentials: "include",
+    body: JSON.stringify({
+      audioBase64,
+      mimeType: audio.type,
+      ...(network ? { networkAccountId: network.accountId, botId: network.botId } : {}),
+      language,
+    }),
+    signal,
+  }), signal);
+  if (signal.aborted) {
+    cancelResponse(response);
+    signal.throwIfAborted();
+  }
+  const body = await readTranscriptionBody(response, signal);
+  if (!response.ok) throw new Error(voiceAccountErrorText(body) ?? body.error ?? "Could not transcribe that recording.");
+  return body.text ?? "";
 }
 
 async function blobToBase64(blob: Blob): Promise<string> {

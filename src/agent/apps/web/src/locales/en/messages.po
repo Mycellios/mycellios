@@ -17670,3 +17670,11 @@ msgstr "The Mico could not finish its last reply."
 #: src/pages/SharedChannelsPanel.tsx
 msgid "Ask Mico"
 msgstr "Ask Mico"
+
+#: src/pages/settings/DeviceVoiceSettings.tsx
+msgid "Kokoro via AntSeed · uses credits"
+msgstr "Kokoro via AntSeed · uses credits"
+
+#: src/pages/settings/DeviceVoiceSettings.tsx
+msgid "Reply text is sent to Kokoro through AntSeed in Spanish or English and uses your Mycellios credits."
+msgstr "Reply text is sent to Kokoro through AntSeed in Spanish or English and uses your Mycellios credits."

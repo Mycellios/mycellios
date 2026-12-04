@@ -500,6 +500,32 @@
   account charge and no automatic retry of an unsettled request. An explicit
   managed_model_unavailable quote refusal can use qualified native Kokoro with
   the same contribution-credit funding and configured speech identities.
+  The explicit AntSeed output choice is separate from the existing network
+  choice and is scoped to its signed-in account. Explain that reply text goes
+  through AntSeed and uses Credits. An explicit selection stays on the pinned
+  seller. Keep the first clip unchanged and combine bounded follow-up sentences
+  without starting another paid request before playback succeeds.
+  Individual queued calls can prepare one complete first sentence from the
+  redacted, user-visible text of the matching run. Never play it until the
+  persisted reply confirms that exact sentence. Discard a changed opening
+  and never automatically replay a failed or uncertain purchase. Activity,
+  tool, approval and non-text events must not initiate speech.
+  An owned single-Mico task conversation can request a short direct opening
+  in the caller's language through task instructions. Main chat keeps its normal
+  send contract. Keep the dictated chat text and tool
+  confirmations intact. Wake the snapshot read on the matching persisted
+  reply, and retain the polling fallback.
+  Automatic dictation can use an installed browser language
+  pack with on-device continuous recognition. Explicit transcription
+  choices and Desktop local recognition retain precedence.
+  With network dictation selected, compatible calls submit nonoverlapping
+  PCM clips from natural pauses without ending the turn. Queue at most three
+  clips sequentially through the existing account-scoped, metered API.
+  A session check started during a natural pause can precede clip encoding.
+  Recheck before upload if the result is missing or older than one second.
+  A failed clip stops the turn without sending a partial chat message or
+  retrying paid inference. Fall back to the recorder only before any clip
+  was submitted, and keep the worklet asset same-origin.
 
 - Conversation pending sends are local presentation scoped to account/Space/thread.
   Match durable echoes by client nonce or acknowledged message ID, never by

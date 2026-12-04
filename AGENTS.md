@@ -601,7 +601,9 @@ These rules apply to the complete repository.
   language and voice, a non-streaming bounded request and a matched gateway
   receipt. The gateway capability and model allowlist gate the fixed pin when
   automatic discovery omits it. Keep it out of text-model discovery and retain
-  account Credit settlement.
+  account Credit settlement. Speech can fetch the first scoped receipt while
+  persisting the validated WAV. Require both before settlement, and keep later
+  receipt checks serial and bounded. Never submit the paid request again.
 - Input usage is the cl100k_base count of the synthesized text. Set AntSeed speech pricing explicitly; never bill audio bytes as output tokens.
 - Test with tests/kokoro.test.ts and tests/kokoro-network.test.ts; real model tests are opt-in.
 - Standalone replicas redeem account-confirmed bundles through MYCELLIOS_WORKER_ENROLLMENT_PATH.

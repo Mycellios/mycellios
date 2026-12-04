@@ -391,12 +391,30 @@ export class ManagedAntseedGateway {
     job.response = {id: value.id, object: "chat.completion", created: Math.floor(Date.now() / 1000), model: q.offer.public.id,
       choices: value.choices, usage: {prompt_tokens: usage.prompt_tokens, completion_tokens: usage.completion_tokens,
         total_tokens: usage.prompt_tokens + usage.completion_tokens}};
-    await submitted(job);
-    // The signed spend feed may follow the final token frame. Wait briefly using
-    // receipt GETs only, under the same execution deadline; never repeat the POST.
-    for (const delay of [0, 100, 200, 400, 800, 1600, 3200]) {
-      if (delay) await receiptDelay(delay, undefined, {signal});
-      const result = await this.recover(job, signal); if (result) return result;
+    if (speech) {
+      const receivedAt = performance.now();
+      // This key-scoped GET can overlap the WAV write. Both must finish before
+      // settlement; the intent above always precedes the sole paid POST.
+      const [firstReceipt, saved] = await Promise.allSettled([this.recover(job, signal), submitted(job)]);
+      if (saved.status === "rejected") throw saved.reason;
+      if (firstReceipt.status === "rejected") throw firstReceipt.reason;
+      if (firstReceipt.value) return firstReceipt.value;
+      // Target elapsed times so HTTP round trips do not accumulate into the wait.
+      // Keep checks serial, with a floor for a slow or throttled gateway.
+      for (const offset of [225, 450, 700, 950, 1200, 1500, 1800, 2150, 2500, 3000, 3800, 4900, 6300]) {
+        const wait = Math.max(80, offset - (performance.now() - receivedAt));
+        await receiptDelay(wait, undefined, {signal});
+        const result = await this.recover(job, signal);
+        if (result) return result;
+      }
+    } else {
+      await submitted(job);
+      // The signed spend feed may follow the final token frame. Only repeat GETs.
+      for (const delay of [0, 100, 200, 400, 800, 1600, 3200]) {
+        if (delay) await receiptDelay(delay, undefined, {signal});
+        const result = await this.recover(job, signal);
+        if (result) return result;
+      }
     }
     throw new Error("antseed_receipt_pending");
   }

@@ -1893,3 +1893,41 @@ it("interrupts spoken output but does not capture or upload when the selected lo
   expect(stopSpeech).toHaveBeenCalledOnce();
   expect(capture.state.error).toContain("Download Parakeet"); expect(getUserMedia).not.toHaveBeenCalled(); expect(fetcher).not.toHaveBeenCalled();
 });
+
+
+it("uses installed continuous recognition in an automatic AntSeed call", async () => {
+  vi.useFakeTimers();
+  const fetchMock = vi.fn();
+  stubRecorderFallback(fetchMock);
+  let speech!: Recognition;
+  class Recognition {
+    static available = vi.fn().mockResolvedValue("available");
+    processLocally = false;
+    start = vi.fn();
+    abort = vi.fn();
+    onresult?: ((event: { resultIndex: number; results: { transcript: string }[][] }) => void) | null;
+    constructor() { speech = this; }
+  }
+  vi.stubGlobal("navigator", { language: "es-ES" });
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => key === "mycellios.general.v1"
+      ? JSON.stringify({ dictationEngine: "auto", dictationLanguage: "es" }) : null,
+  });
+  vi.stubGlobal("window", { SpeechRecognition: Recognition });
+  const onFinal = vi.fn();
+  const dictation = new Dictation();
+  await dictation.listen({
+    mode: "endpoint", preferServer: true, preferLocalContinuous: true, transcribe: true, onFinal,
+  });
+  expect(Recognition.available).toHaveBeenCalledExactlyOnceWith({
+    langs: ["es-ES"], processLocally: true, quality: "dictation",
+  });
+  expect(speech.processLocally).toBe(true);
+  expect(speech.start).toHaveBeenCalledOnce();
+  speech.onresult?.({ resultIndex: 0, results: [[{ transcript: "Revisa el presupuesto." }]] });
+  expect(dictation.state.transcript).toBe("Revisa el presupuesto.");
+  expect(onFinal).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1200);
+  expect(onFinal).toHaveBeenCalledExactlyOnceWith("Revisa el presupuesto.");
+  expect(fetchMock).not.toHaveBeenCalled();
+});
