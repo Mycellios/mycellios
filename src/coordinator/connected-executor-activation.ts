@@ -286,6 +286,18 @@ export function buildConnectedExecutorActivationSnapshot(
   // reject any multi-host placement in the distribution cost model.
   const routableNodes = nodes.filter((node) => minimumStages === 1 || reciprocalNodeIds.has(node.id));
   if (routableNodes.length < minimumStages) {
+    const [first, second] = nodes;
+    if (minimumStages === 2 && nodes.length === 2 && first && second) {
+      const measuredDirections = new Set(measuredLinks.map((link) => linkKey(link.from, link.to)));
+      const missingDirections = [[first.id, second.id], [second.id, first.id]] as const;
+      return {
+        capacityNodes,
+        config: null,
+        readinessDetails: missingDirections
+          .filter(([from, to]) => !measuredDirections.has(linkKey(from, to)))
+          .map(([from, to]) => `${from} → ${to}: waiting for a qualifying network link measurement.`),
+      };
+    }
     return {
       capacityNodes,
       config: null,

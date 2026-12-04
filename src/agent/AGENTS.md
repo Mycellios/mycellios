@@ -444,7 +444,10 @@
   (withLivePlan in web and core projections). The Android host and PWA use the web
   transcript; the legacy Expo preview shows plan-card steps on its ask card.
   Unknown run errors show their own text only when short and not technical or vague;
-  WORK_INCOMPLETE has its own sentence. Notifications use notificationLead (whole
+  WORK_INCOMPLETE has its own sentence and kind `incomplete`; the composer shows it as
+  a neutral status whose only action writes an editable follow-up into an idle, empty
+  composer (never sent, details folded). No model picker or failed-run replay there;
+  quota, credit and model errors keep theirs. Notifications use notificationLead (whole
   leading sentences, 200 characters). Verify natural-turn, message-view,
   peer-exchange-groups, PlanCard, plan-card, user-progress, run-error,
   markdown-plain, conversation-style and bot-messages tests.
@@ -547,8 +550,14 @@
   Coalesce only progress presentation to animation frames; reduce all events in
   order and update the authoritative reference immediately. Flush structural,
   terminal, navigation and preference changes without waiting for a frame.
-  New-reply/send/control motion must preserve reduced motion and history scroll
-  ownership. Loading an earlier page belongs to the current conversation visit.
+  Sent bubbles travel from the composer text to their right-aligned destination.
+  Use compositor transforms and remeasure only when the target or geometry changes.
+  The same moving bubble follows the confirmed row with linear motion and the
+  original deadline if it arrives mid-transition.
+  New replies ease into view over 500 ms and keep their progress on confirmation;
+  opening another conversation in the same view shows its history without motion.
+  Preserve reduced motion and history scroll ownership. Loading an earlier page
+  belongs to the current conversation visit.
   Short social messages in a direct person-started chat can receive a Mico
   reaction (react_to_user_message) instead of a reply. Keep two ordinary turns
   between reactions and never use one in place of an answer, plan or tool outcome.
@@ -2811,8 +2820,10 @@
   transcript and side panel frozen behind it (FrozenWhileCovered) so section
   changes do not re-render the hidden app; they catch up on close.
 - The transcript follows geometry changes only while the reader is at the end.
-  Preserve history and explicit reply jumps, and animate only newly appended
-  messages when motion is enabled. Verify chat-progress-messages.spec.ts.
+  Preserve that follow when the tail grows or earlier pages fill a short view.
+  An actual scroll away leaves the reader in history. Preserve explicit reply jumps
+  and animate only newly appended messages when motion is enabled.
+  Verify chat-progress-messages.spec.ts.
 
 - Explicit initial computer assignment may ignore only the automatic
   created/waiting_input introduction on an unoccupied team placeholder or idle
