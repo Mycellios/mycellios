@@ -2,10 +2,13 @@ import { readBoundedJsonResponse,readBoundedResponseBytes } from "@mycellios/cor
 import { createModelPlanLimits } from "../model-plan-limits.js";
 import { discoverLocalModels } from "../local-model-discovery.js";
 import { nativeHostAccess, refreshExpiredModelCredential } from "@mycellios/adapters";
+import type { AntseedModelCapabilities } from "@mycellios/adapters";
 import { ORPCError } from "@orpc/server";
+import { connectPairedAntseed, listPairedAntseedConnections, listPairedAntseedModels, removePairedAntseed } from "../paired-antseed.js";
 import { contributionAccount } from "../contribution-account.js";
 import { SecretStoreUnavailableError } from "@mycellios/adapter-kit";
 import {
+  assertAllowedOpenAiCompatibleUrl,
   listPiCatalog,
   modelCredentialDto,
   oauthCredentialEmail,
@@ -22,7 +25,7 @@ import {
   storedOpenAiCompatibleProbeKey,
   UNAVAILABLE_MODEL_FOR_AUTH_MESSAGE,
 } from "@mycellios/adapters";
-import type { Actor, ThinkingLevel } from "@mycellios/contracts";
+import type { Actor, ModelCatalogEntry, ThinkingLevel } from "@mycellios/contracts";
 import {
   ANTSEED_PROVIDER_ID,
   backupChoiceKey,
@@ -256,7 +259,33 @@ export function modelsRoutes(ctx: RouterContext) {
         }
       }),
 
-      list: authed.models.list.handler(async ({ context }) => chatCatalog(context.actor)),
+      pairedAntseedDevices: authed.models.pairedAntseedDevices.handler(({ context }) =>
+        deps.pairedAntseedDevices?.(context.actor) ?? [],
+      ),
+      connectPairedAntseed: authed.models.connectPairedAntseed.handler(({ context, input }) =>
+        connectPairedAntseed(deps, context.actor, input, context.signal),
+      ),
+      pairedAntseedConnections: authed.models.pairedAntseedConnections.handler(({ context }) =>
+        deps.pairedAntseedRequest ? listPairedAntseedConnections(deps.prisma, context.actor) : [],
+      ),
+      removePairedAntseed: authed.models.removePairedAntseed.handler(({ context, input }) =>
+        removePairedAntseed(deps, context.actor, input.id, context.signal),
+      ),
+      list: authed.models.list.handler(async ({ context }) => {
+        const catalog: ModelCatalogEntry[] = await chatCatalog(context.actor);
+        if (deps.pairedAntseedRequest) catalog.push(...await listPairedAntseedModels(deps.prisma, context.actor));
+        const configured = process.env.MYCELLIOS_ANTSEED_GATEWAY_URL?.trim();
+        if (!configured) return catalog;
+        try {
+          const url = assertAllowedOpenAiCompatibleUrl(configured);
+          if (url.protocol !== "https:" || productBrand.apiHosts.some((host) => host === url.hostname)) return catalog;
+          return catalog.map((entry) => entry.provider === ANTSEED_PROVIDER_ID && entry.placeholder
+            ? { ...entry, gatewayBaseUrl: url.href }
+            : entry);
+        } catch {
+          return catalog;
+        }
+      }),
       credentials: authed.models.credentials.handler(async ({ context }) => {
         const [rows, main] = await Promise.all([
           deps.prisma.userModelCredential.findMany({
@@ -444,6 +473,7 @@ export function modelsRoutes(ctx: RouterContext) {
             });
           }
           try {
+            let capabilities: AntseedModelCapabilities[] = [];
             const models = await probeOpenAiCompatibleModels(
               { ...input, apiKey, headers },
               provider === ANTSEED_PROVIDER_ID ||
@@ -452,9 +482,17 @@ export function modelsRoutes(ctx: RouterContext) {
                 ? deps.modelConnectionFetch
                 : undefined,
               context.signal,
-              { allowPrivate: mayUsePrivateEndpoint(deps) },
+              {
+                allowPrivate: mayUsePrivateEndpoint(deps),
+                ...(provider === ANTSEED_PROVIDER_ID && {
+                  catalogProbe: true,
+                  onAntseedCapabilities: (entries: AntseedModelCapabilities[]) => {
+                    capabilities = entries.filter(({ id, ...settings }) => Object.keys(settings).length > 0);
+                  },
+                }),
+              },
             );
-            return { models };
+            return capabilities.length ? { models, capabilities } : { models };
           } catch (error) {
             throw new ORPCError("BAD_REQUEST", {
               message: error instanceof Error ? error.message : "Could not list models",

@@ -39,6 +39,9 @@ import {
 } from "lucide-react";
 import type { PointerEvent } from "react";
 import { WorkflowAnswerFields } from "./WorkflowAnswerFields";
+import { WorkflowOutputDestination } from "./WorkflowOutputDestination";
+import { WorkflowAttachments } from "./WorkflowAttachments";
+import type { RpcClient } from "../../lib/rpc";
 import { useEffect, useRef, useState } from "react";
 
 type Point = { x: number; y: number };
@@ -47,19 +50,23 @@ type Tool = "select" | "hand" | "drawing";
 const W = 252,
   H = 170;
 export function WorkflowCanvas({
+  client,
   graph,
   onChange,
   bots,
   execution,
   onRestart,
   locked,
+  micoHints,
 }: {
+  client: RpcClient;
   graph: WorkflowGraph;
   onChange: (graph: WorkflowGraph) => void;
   bots: Bot[];
   execution?: WorkflowExecution;
   onRestart?: (stepId: string, mode: WorkflowRestartMode) => void;
   locked: boolean;
+  micoHints?: Record<string, string>;
 }) {
   const { t } = useLingui();
   const root = useRef<HTMLElement>(null),
@@ -594,7 +601,8 @@ export function WorkflowCanvas({
                     : item.kind === "trigger"
                       ? item.trigger === "schedule"
                         ? `${item.cron} · ${item.timezone}`
-                        : item.trigger === "webhook" ? t`Webhook` : t`Manual trigger`
+                        : item.trigger === "slack" ? t`Slack mention`
+                          : item.trigger === "webhook" ? t`Webhook` : t`Manual trigger`
                       : ""}
                   {item.text ? `\n${item.text}` : ""}
                 </p>
@@ -825,14 +833,42 @@ export function WorkflowCanvas({
                         className="rk-workflow-input"
                         value={node.trigger ?? "manual"}
                         onChange={(event) =>
-                          update(node, { trigger: event.target.value as "manual" | "schedule" | "webhook" })
+                          update(node, { trigger: event.target.value as WorkflowNode["trigger"] })
                         }
                       >
                         <NativeSelectOption value="manual">{t`Manual`}</NativeSelectOption>
                         <NativeSelectOption value="schedule">{t`Schedule`}</NativeSelectOption>
                         <NativeSelectOption value="webhook">{t`Webhook`}</NativeSelectOption>
+                        <NativeSelectOption value="slack">{t`Slack mention`}</NativeSelectOption>
                       </NativeSelect>
                     </label>
+                    {node.trigger === "slack" ? (
+                      <>
+                        <label className="grid gap-2">
+                          {t`Slack workspace ID`}
+                          <Input
+                            disabled={locked}
+                            className="rk-workflow-input"
+                            value={node.slackWorkspaceId ?? ""}
+                            maxLength={32}
+                            onChange={(event) => update(node, { slackWorkspaceId: event.target.value.trim() })}
+                          />
+                        </label>
+                        <label className="grid gap-2">
+                          {t`Slack channel ID`}
+                          <Input
+                            disabled={locked}
+                            className="rk-workflow-input"
+                            value={node.slackChannelId ?? ""}
+                            maxLength={32}
+                            onChange={(event) => update(node, { slackChannelId: event.target.value.trim() })}
+                          />
+                        </label>
+                        <p className="text-xs text-muted-foreground">
+                          {t`Mention the connected bot from your linked Slack account. Output steps post a reply in the same thread.`}
+                        </p>
+                      </>
+                    ) : null}
                     {node.trigger === "schedule" ? (
                       <>
                         <label className="grid gap-2">
@@ -877,7 +913,20 @@ export function WorkflowCanvas({
                       ))}
                     </NativeSelect>
                     <span className="text-xs text-muted-foreground">{t`Uses this Mico’s model, tools and permissions.`}</span>
+                    {!node.botId && micoHints && Object.hasOwn(micoHints, node.id) ? (
+                      <span className="text-xs text-muted-foreground">{t`Original Mico: ${micoHints[node.id]}`}</span>
+                    ) : null}
                   </label>
+                ) : null}
+                {node.kind === "prompt" || node.kind === "agent" ? (
+                  <WorkflowAttachments
+                    key={node.id}
+                    client={client}
+                    botId={node.botId || bots[0]?.id}
+                    attachmentIds={node.attachmentIds}
+                    disabled={locked}
+                    onChange={attachmentIds => update(node, { attachmentIds })}
+                  />
                 ) : null}
                 {node.kind === "agent" ? <WorkflowAnswerFields key={node.id} fields={node.answerFields ?? []} disabled={locked} onChange={answerFields => update(node, { answerFields })} /> : null}
                 {node.kind !== "drawing" ? (
@@ -891,6 +940,18 @@ export function WorkflowCanvas({
                       onChange={(event) => update(node, { text: event.target.value })}
                     />
                   </label>
+                ) : null}
+                {node.kind === "output" ? (
+                  <WorkflowOutputDestination
+                    key={node.id}
+                    client={client}
+                    value={node.outputDestination}
+                    needsDestination={node.outputNeedsDestination}
+                    disabled={locked}
+                    onChange={outputDestination => update(node, {
+                      outputDestination, outputNeedsDestination: outputDestination ? undefined : node.outputNeedsDestination,
+                    })}
+                  />
                 ) : null}
                 {node.kind === "condition" ? <>
                   <label className="grid gap-2">{t`Condition`}<NativeSelect aria-label={t`Condition`} value={node.fieldCondition ? "field" : node.condition?.operator ?? "nonempty"} disabled={locked}

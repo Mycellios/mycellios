@@ -50,6 +50,8 @@
     "avoid": []
   },
   "decisions": [
+    "Agent follows the device appearance by default, with light as the fallback when unavailable. Explicit light or dark preferences are preserved.",
+    "Sidebar: Needs you keeps a collapsible count and a visible action per row. Pending questions use up to two lines. Projects keeps a compact folder tree, highlights the active conversation, and reveals each folder's add action on desktop hover or focus and on touch.",
     "Main-chat reply activity uses an initially open, collapsible desktop panel with a bounded list. Narrow views use a single bottom sheet shared with the outgoing message queue, styled with Agent controls.",
     "Hifa Store uses StoreAppCard for every entry: 164px cover, 16px body padding, 32px icon/title row, 40px two-line description, 32px footer action, 10px internal gaps, 20px grid gaps and 14px corners. Secondary community actions use the existing dropdown primitive. Keep original artwork and semantic Agent tokens.",
     "Estudio IA is a regular Hifa Store card using StoreAppCard and its own artwork. The Store toolbar has only Crear app. The studio uses a short introduction, format shortcuts and existing explicit price confirmation; hide recharge when its catalog is unavailable.",

@@ -19,15 +19,18 @@ import type {
   NativeCodingEngine,
   NativeEngineModels,
 } from "@mycellios/adapter-kit";
-import { WorkContinuation, withWorkContinuation, workContinuationEnabled } from "./work-continuation.js";
-import { nativeAgentProtocolError } from "./native-agent-errors.js";
+import { finishCheckInput } from "./finish-check.js";
+import { NATIVE_REVIEW_TIMEOUT_MS, reviewNativeCompletion } from "./native-finish-check.js";
+import { toolFailed, WorkContinuation, withWorkContinuation, workContinuationEnabled } from "./work-continuation.js";
+import { nativeAgentProtocolError, withNativeQuotaReset } from "./native-agent-errors.js";
+import { explicitQuotaReset } from "./provider-quota-wake.js";
 import { BACKGROUND_WAIT_PROGRESS, deliverFinishedShells } from "./shell-command-stream.js";
 import { steeringToolContent, watchSteeringDuringTool } from "./steering-delivery.js";
 import { isToolPauseResult } from "./approval-effect.js";
 import { claudeCodeSandboxArgs, commandSandboxFeatureEnabled } from "./command-sandbox.js";
 import type { NativeCommand, WireMessage } from "./native-agent-process.js";
 import { nativeCommandAvailable, NativeAgentProcess, NativeEventQueue } from "./native-agent-process.js";
-import { nativeSignInState } from "./native-signin.js";
+import { nativeSignInState, probeNativeSignIn } from "./native-signin.js";
 import { nativeModelCatalog } from "./native-model-catalog.js";
 import { type NativeProcessSlots, nativeProcessMemoryWaitText, nativeProcessWaitText } from "./native-process-slots.js";
 import { resolveNativeEngine } from "./native-engine-resolve.js";
@@ -530,6 +533,7 @@ export const NATIVE_IDLE_REUSE_MS = 30 * 60_000;
 const CODEX_IDLE_MS = NATIVE_IDLE_REUSE_MS;
 const CODEX_RETAINED_TURNS = 32;
 type CodexProcess = {
+  model?: string;
   process: NativeAgentProcess;
   notify?: (message: WireMessage) => void;
   fail?: (error: Error) => void;
@@ -549,10 +553,41 @@ type ClaudeProcess = {
   notify?: (message: WireMessage) => void;
   fail?: (error: Error) => void;
   turns: number;
+  mcpRetryAt?: number;
   releaseSlot?: () => void;
 };
 type IdleClaude = { key: string; sessionId: string; child: ClaudeProcess; timer: ReturnType<typeof setTimeout> };
 const CLAUDE_RETAINED_TURNS = 32;
+const CLAUDE_BRIDGE_NAME = "rakazo";
+const CLAUDE_MCP_RECOVERY_MS = 2000;
+const CLAUDE_MCP_RETRY_MS = 60_000;
+
+async function recoverClaudeBridge(child: ClaudeProcess, signal: AbortSignal) {
+  if (signal.aborted || Date.now() < (child.mcpRetryAt ?? 0)) return;
+  const deadline = performance.now() + CLAUDE_MCP_RECOVERY_MS;
+  try {
+    const result = await child.process.requestClaudeMcp<{ mcpServers?: unknown }>(
+      { subtype: "mcp_status" }, CLAUDE_MCP_RECOVERY_MS,
+    );
+    const matches = Array.isArray(result?.mcpServers)
+      ? result.mcpServers.map(object).filter(server => server.name === CLAUDE_BRIDGE_NAME)
+      : [];
+    if (matches.length !== 1 || signal.aborted) return;
+    const [server] = matches;
+    const config = object(server?.config);
+    // The restricted CLI only receives our bridge. Refuse conflicting details if reported.
+    if ((config.url !== undefined && config.url !== child.bridge.url) ||
+        (config.type !== undefined && config.type !== "http")) return;
+    if (server?.status !== "failed" && server?.status !== "needs-auth") return;
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) throw new Error("Claude MCP recovery timed out");
+    await child.process.requestClaudeMcp({ subtype: "mcp_reconnect", serverName: CLAUDE_BRIDGE_NAME }, remaining);
+    child.mcpRetryAt = 0;
+  } catch {
+    // Older CLIs might ignore these commands. Keep accepting turns and bound retries.
+    child.mcpRetryAt = Date.now() + CLAUDE_MCP_RETRY_MS;
+  }
+}
 
 async function stopClaudeProcess(child: ClaudeProcess) {
   try {
@@ -717,6 +752,13 @@ export class NativeAgentRuntime implements AgentRuntime {
       );
     if (!nativeCommandAvailable(command))
       throw new Error("The configured native agent executable is unavailable. Correct its path or remove the override.");
+    if (engine === "claude" && request.fallbackModels?.length &&
+        !request.turnCheckpoint && !request.resumeFromCheckpoint) {
+      context.signal?.throwIfAborted();
+      const signedIn = await probeNativeSignIn("claude", command);
+      context.signal?.throwIfAborted();
+      if (signedIn === false) throw nativeAgentProtocolError({ code: "authentication_failed" });
+    }
     const cwd = nativeConversationFolder(
       this.options.dataDir,
       { spaceId: context.spaceId, userId: context.userId, botId: request.botId, threadId: request.threadId },
@@ -786,6 +828,7 @@ export class NativeAgentRuntime implements AgentRuntime {
     let usageRecorded = false;
     let answerText = "";
     const emitText = (value: string) => { answerText += value; queue.push({ type: "text", text: value }); };
+    let claudeReviewArgs: string[] = [];
     let continueTurn: ((note: string) => Promise<void>) | undefined;
     let finishing = false;
     const pendingShells: Parameters<typeof deliverFinishedShells>[1] = [];
@@ -904,7 +947,7 @@ export class NativeAgentRuntime implements AgentRuntime {
         toolCallId: callId,
         toolName: name,
         content: nativeToolContent(value),
-        isError: false,
+        isError: toolFailed(value),
         timestamp: Date.now(),
       } as Message);
       return value ?? null;
@@ -1026,8 +1069,34 @@ export class NativeAgentRuntime implements AgentRuntime {
           if (continuity.canContinue(answerText)) await deliverFinishedShells(text => { finishedCommand = text; }, pendingShells, { toolResults: [] }, signal,
             () => queue.push(BACKGROUND_WAIT_PROGRESS));
           if (signal.aborted || paused) return;
-          const note = finishedCommand ? continuity.afterWait(finishedCommand) : continuity.next(answerText);
+          let note = finishedCommand ? continuity.afterWait(finishedCommand) : continuity.next(answerText);
+          if (!note && continueTurn && request.finishCheck &&
+            (engine === "codex" || engine === "claude" || engine === "opencode") &&
+            continuity.canCheckFinish(answerText, request.finishCheck === "returned-work") &&
+            !await request.steeringPending?.().catch(() => true) && !signal.aborted && await authorized()) {
+            const releaseReviewSlot = slots?.tryAcquire();
+            if (!slots || releaseReviewSlot) {
+              const reviewSignal = AbortSignal.any([signal, AbortSignal.timeout(NATIVE_REVIEW_TIMEOUT_MS)]);
+              let gap: string | undefined;
+              try {
+                continuity.beginFinishCheck();
+                await continuity.flush();
+                const review = finishCheckInput({
+                  request: request.prompt, answer: answerText, history: request.history, plan: continuity.reviewPlan(),
+                  tools: transcript.flatMap((message) => message.role === "toolResult" ? [{
+                    name: message.toolName, failed: message.isError,
+                    result: message.content.map(part => part.type === "text" ? part.text : "").join(" "),
+                  }] : []),
+                });
+                gap = await reviewNativeCompletion({ engine, command, cwd, review, codexModel: codex?.model,
+                  claudeArgs: claudeReviewArgs, signal: reviewSignal }).catch(() => undefined);
+              } finally { releaseReviewSlot?.(); }
+              if (gap && !reviewSignal.aborted && !await request.steeringPending?.().catch(() => true) && await authorized())
+                note = continuity.afterFinishCheck(answerText, gap);
+            }
+          }
           await continuity.flush();
+          if (signal.aborted || paused) return;
           if (note && continueTurn) {
             answerText = "";
             queue.push({ type: "turn" });
@@ -1177,7 +1246,7 @@ export class NativeAgentRuntime implements AgentRuntime {
             })),
           };
           if (!reusedCodex) {
-            let started: { thread: { id: string } };
+            let started: { thread: { id: string }; model?: string };
             try {
               started = await process.request(sessionId ? "thread/resume" : "thread/start", {
                 ...params,
@@ -1189,6 +1258,7 @@ export class NativeAgentRuntime implements AgentRuntime {
               startPrompt = historicalPrompt();
             }
             sessionId = started.thread.id;
+            codex.model = started.model ?? request.nativeConfig?.modelId ?? undefined;
           }
           const startTurn = async (input: unknown[]) => {
             signal.throwIfAborted();
@@ -1218,10 +1288,33 @@ export class NativeAgentRuntime implements AgentRuntime {
               })),
           ]);
         } else if (engine === "claude") {
+          let assistantError: { code: string; details: string[] } | undefined;
+          const rejectedWindows = new Map<string, number | undefined>();
           const handle = (message: WireMessage) => {
+            if (!startedModelTurn) return;
             const raw = message as unknown as Record<string, unknown>;
             if (raw.type === "system" && raw.subtype === "init")
               sessionId = text(raw.session_id) || sessionId;
+            if (raw.type === "rate_limit_event") {
+              const limit = object(raw.rate_limit_info);
+              const window = text(limit.rateLimitType);
+              if (limit.status === "rejected" &&
+                  limit.overageStatus !== "allowed" && limit.overageStatus !== "allowed_warning") {
+                rejectedWindows.set(window, explicitQuotaReset(limit.resetsAt, Date.now()));
+              } else {
+                rejectedWindows.delete(window);
+              }
+            }
+            if (raw.type === "assistant" && text(raw.error)) {
+              const content = object(raw.message).content;
+              assistantError = {
+                code: text(raw.error),
+                details: Array.isArray(content) ? content.slice(0, 4).flatMap((item) => {
+                  const block = object(item);
+                  return block.type === "text" ? [text(block.text)] : [];
+                }) : [],
+              };
+            }
             const event = object(raw.event);
             const delta = object(event.delta);
             if (
@@ -1231,18 +1324,27 @@ export class NativeAgentRuntime implements AgentRuntime {
             )
               emitText(text(delta.text));
             if (raw.type === "result") {
-              if (raw.is_error || raw.subtype !== "success")
-                failure(nativeAgentProtocolError({ errors: raw.errors, message: raw.result }, "The native Claude turn did not complete"));
-              else void finish(sessionId).catch(failure);
+              if (raw.is_error || raw.subtype !== "success") {
+                const error = nativeAgentProtocolError({
+                  error: assistantError,
+                  errors: raw.errors,
+                  message: raw.result,
+                  status: raw.api_error_status,
+                  ...(rejectedWindows.size && (!assistantError || assistantError.code === "rate_limit")
+                    ? { code: "insufficient_quota" } : {}),
+                }, "The native Claude turn did not complete");
+                const resets = [...rejectedWindows.values()];
+                const resetAt = resets.length > 0 && resets.every((reset) => reset !== undefined)
+                  ? Math.max(...resets) : undefined;
+                failure(withNativeQuotaReset(error, resetAt));
+              } else void finish(sessionId).catch(failure);
             }
           };
-          if (claude) {
-            claude.bridge.bind(orderedCall);
-          } else {
+          if (!claude) {
             bridge = await toolBridge(tools, orderedCall);
             const config = JSON.stringify({
               mcpServers: {
-                rakazo: {
+                [CLAUDE_BRIDGE_NAME]: {
                   type: "http",
                   url: bridge.url,
                   headers: { Authorization: `Bearer ${bridge.token}` },
@@ -1256,6 +1358,7 @@ export class NativeAgentRuntime implements AgentRuntime {
             const modelArgs = choice && (choice.modelId || choice.thinkingLevel || choice.fastMode)
               ? claudeTurnArgs(choice, await nativeModelCatalog("claude", command, { waitMs: 12_000 }))
               : [];
+            claudeReviewArgs = modelArgs;
             const args = [
               // Restricted mode ignores every settings file. With the owner's switch on, only their
               // user configuration loads: never project files the Mico could write in its own folder.
@@ -1278,7 +1381,7 @@ export class NativeAgentRuntime implements AgentRuntime {
               // Behind the command sandbox flag: Claude Code's own sandbox and bypass lock too.
               ...(commandSandboxFeatureEnabled() ? claudeCodeSandboxArgs() : []),
               "--allowedTools",
-              "mcp__rakazo__*",
+              `mcp__${CLAUDE_BRIDGE_NAME}__*`,
               "--system-prompt-file",
               systemPromptFile,
             ];
@@ -1295,10 +1398,18 @@ export class NativeAgentRuntime implements AgentRuntime {
               ),
             });
           }
+          if (reusedClaude && request.nativeConfig?.modelId) claudeReviewArgs = ["--model", request.nativeConfig.modelId];
           claude.notify = handle;
           claude.fail = failure;
-          claude.turns += 1;
           process = claude.process;
+          if (reusedClaude) {
+            if (!claudeUserSettings) await recoverClaudeBridge(claude, signal);
+            signal.throwIfAborted();
+            if (!await authorized()) throw new Error("Native agent access changed before execution.");
+            signal.throwIfAborted();
+            claude.bridge.bind(orderedCall);
+          }
+          claude.turns += 1;
           {
             startedModelTurn = true;
             continueTurn = async (note) => {

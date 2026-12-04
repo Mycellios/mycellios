@@ -4,7 +4,9 @@ import type { DesktopBehaviorSettings } from "@mycellios/contracts";
 import { Label, OptionSelect, Switch } from "@mycellios/ui-web";
 import { useEffect, useId, useState } from "react";
 import { SettingsGroup, SettingsRow } from "../../components/SettingsRows";
+import { MycelliosWordmark } from "../../components/MycelliosBrand";
 import { desktopBridge } from "../../lib/desktop";
+import { AndroidAppLockSettings } from "./AndroidAppLockSettings";
 import { useQueryUserId } from "../../lib/query";
 import { CHAT_COLORS, CODE_FONTS, INTERFACE_FONTS, setGeneralPreferences, useGeneralPreferences, type GeneralPreferences } from "../../lib/general-preferences";
 
@@ -18,7 +20,7 @@ function ColorChoice({ label, value, onChange, swatches = false }: { label: stri
       style={color === "default" ? undefined : { "--swatch-color": color } as React.CSSProperties}>
       <span className={color === "default" ? "rk-settings-swatch-default" : ""} />
     </button>)}
-  </div> : <OptionSelect aria-label={label} value={value} className="w-44 max-w-full"
+  </div> : <OptionSelect aria-label={label} value={value}
     options={[{ value: "default", label: t`Default` }, ...CHAT_COLORS.map((color, i) => ({ value: color, label: names[i]! }))]}
     onValueChange={onChange} />;
 }
@@ -65,13 +67,25 @@ export function AppearanceExtras() {
     <SettingsRow label={t`Chat background`} description={t`Each theme remembers its own background. Text stays readable.`}
       control={<ColorChoice label={t`Chat background`} value={value[backgroundKey]} onChange={color => save({ [backgroundKey]: color })} />} />
     <SettingsRow label={t`Interface font`} description={t`The font used for menus and messages.`}
-      control={<OptionSelect aria-label={t`Interface font`} value={value.interfaceFont} className="w-44 max-w-full"
+      control={<OptionSelect aria-label={t`Interface font`} value={value.interfaceFont}
         options={[...new Set([...INTERFACE_FONTS, ...fonts, value.interfaceFont])].map(font => ({ value: font, label: font === "system-ui" ? t`System default` : font }))}
         onValueChange={interfaceFont => save({ interfaceFont })} />} />
     <SettingsRow label={t`Code font`} description={t`The font used in code blocks and the terminal.`}
-      control={<OptionSelect aria-label={t`Code font`} value={value.codeFont} className="w-44 max-w-full"
+      control={<OptionSelect aria-label={t`Code font`} value={value.codeFont}
         options={[...new Set([...CODE_FONTS, ...fonts, value.codeFont])].map(font => ({ value: font, label: font === "monospace" ? t`System default` : font }))}
         onValueChange={codeFont => save({ codeFont })} />} />
+    <div className="py-3">
+      <figure className="rk-chat-canvas rk-appearance-preview rounded-lg border border-border p-3">
+        <figcaption className="mb-2 flex items-center gap-2 text-sm font-medium">
+          <MycelliosWordmark compact />
+          {t`Preview`}
+        </figcaption>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <code className="rounded-md bg-muted px-2 py-1 font-mono text-sm">console.log("Mycellios")</code>
+          <span className="rk-appearance-preview-bubble rounded-lg px-3 py-1 text-sm">{t`You`}</span>
+        </div>
+      </figure>
+    </div>
     {error && <p role="alert" className="px-4 py-2 text-sm text-destructive">{error}</p>}
   </>;
 }
@@ -98,6 +112,7 @@ export function DevicePrivacySettings() {
   const { t } = useLingui(); const id = useId(); const value = useGeneralPreferences(); const [error, setError] = useState("");
   const accountId=useQueryUserId();
   return <SettingsGroup title={t`Privacy`}>
+    <AndroidAppLockSettings />
     <SettingsRow label={<Label htmlFor={id}>{t`Help improve Mycellios`}</Label>}
       description={t`Share which app screens you use from this device. This optional report contains no messages, prompts or credentials.`}
       control={<Switch id={id} checked={value.productAnalytics} onCheckedChange={productAnalytics => {

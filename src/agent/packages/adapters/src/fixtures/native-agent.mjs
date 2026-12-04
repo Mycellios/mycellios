@@ -2,6 +2,11 @@ import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import readline from "node:readline";
 
 const engine = process.argv[2];
+if (engine === "claude" && process.argv.includes("auth") && process.argv.includes("status")) {
+  const loggedIn = !process.argv.includes("--fixture-claude-signed-out");
+  writeFileSync(1, JSON.stringify({ loggedIn }));
+  process.exit(loggedIn ? 0 : 1);
+}
 // Answers with the tool result it received, so tests can see what reached the engine.
 const loadAcpSession = process.argv.includes("--fixture-load-acp");
 const echoToolResult = process.argv.includes("--fixture-echo-tool-result");
@@ -16,14 +21,39 @@ const pidLog = process.argv.indexOf("--fixture-pid-log");
 if (pidLog >= 0) appendFileSync(process.argv[pidLog + 1], `${process.pid}\n`);
 const send = (value) => process.stdout.write(`${JSON.stringify(value)}\n`);
 const reply = (message, result) => send({ jsonrpc: "2.0", id: message.id, result });
+const finishCheck = process.argv.includes("--fixture-finish-check");
+if (finishCheck && engine === "codex" && process.argv.includes("exec")) {
+  let input = "";
+  process.stdin.on("data", (chunk) => { input += chunk; });
+  process.stdin.on("end", () => {
+    if (!process.argv.includes("--ephemeral") || !process.argv.includes("shell_tool") ||
+        !process.argv.includes("mcp_servers={}") || !input.includes("completion reviewer")) {
+      process.exitCode = 1;
+      return;
+    }
+    const response = input.includes("SECOND_SOURCE_FOUND")
+      ? { verdict: "done" } : { verdict: "continue", gap: "Check the backup source." };
+    send({ type: "item.completed", item: { type: "agent_message", text: JSON.stringify(response) } });
+    send({ type: "turn.completed" });
+  });
+} else {
+
 setInterval(() => {}, 1000);
 const lines = readline.createInterface({ input: process.stdin });
 let bridge;
+let claudeBridgeName;
 let codexTurnNumber = 0;
 let codexTurnId;
+let claudeBridgeLost = false;
+const recoveryIndex = process.argv.indexOf("--fixture-claude-mcp-recovery");
+const recoveryMode = recoveryIndex < 0 ? undefined : process.argv[recoveryIndex + 1];
+const recoveryLog = recoveryIndex < 0 ? undefined : process.argv[recoveryIndex + 2];
 const codexFileTool = "rakazo_0";
-if (engine === "claude")
-  bridge = JSON.parse(process.argv[process.argv.indexOf("--mcp-config") + 1]).mcpServers.rakazo;
+if (engine === "claude") {
+  const config = JSON.parse(process.argv[process.argv.indexOf("--mcp-config") + 1]);
+  // The model catalog probe starts without MCP servers.
+  [claudeBridgeName, bridge] = Object.entries(config.mcpServers)[0] ?? [];
+}
 lines.on("line", (line) => {
   const message = JSON.parse(line);
   const logIndex = process.argv.indexOf("--protocol-log");
@@ -138,9 +168,9 @@ lines.on("line", (line) => {
           params: {
             threadId: "fixture-thread",
             turnId: codexTurnId,
-            callId: "call-1",
+            callId: finishCheck ? codexTurnId : "call-1",
             tool: codexFileTool,
-            arguments: toolArguments,
+            arguments: finishCheck && codexTurnNumber > 1 ? { path: "backup.txt" } : toolArguments,
           },
         });
       } else if (message.id === 900) {
@@ -150,7 +180,8 @@ lines.on("line", (line) => {
           params: {
             threadId: "fixture-thread",
             turnId: codexTurnId,
-            delta: echoToolResult ? JSON.stringify(message.result.contentItems) : "Fixture complete",
+            delta: finishCheck ? (codexTurnNumber > 1 ? "SECOND_SOURCE_FOUND" : "The first source had no result.")
+              : echoToolResult ? JSON.stringify(message.result.contentItems) : "Fixture complete",
           },
         });
         send({
@@ -167,7 +198,48 @@ lines.on("line", (line) => {
           { value: "fixture-plain", displayName: "Fixture Plain" },
         ],
       } } });
+    } else if (engine === "claude" && message.type === "control_request") {
+      const request = message.request;
+      if (recoveryLog) appendFileSync(recoveryLog, request.subtype + "\n");
+      const respond = (response, requestId = message.request_id) => send({
+        type: "control_response", response: { request_id: requestId, ...response },
+      });
+      if (request.subtype === "mcp_status") {
+        respond({ subtype: "success", response: { mcpServers: [{
+          name: claudeBridgeName,
+          status: claudeBridgeLost ? "failed" : "connected",
+          config: { type: "http", url: recoveryMode === "foreign" ? "http://127.0.0.1:1/mcp" : bridge.url },
+        }] } });
+      } else if (request.subtype === "mcp_reconnect") {
+        if (recoveryMode === "timeout") return;
+        if (recoveryMode === "recover" && request.serverName === claudeBridgeName) {
+          respond({ subtype: "error" }, "mycellios-mcp-stale");
+          claudeBridgeLost = false;
+          respond({ subtype: "success", response: {} });
+        } else {
+          respond({ subtype: "error", error: "Fixture server is unavailable" });
+        }
+      }
     } else if (engine === "claude" && message.type === "user") {
+      if (recoveryLog) appendFileSync(recoveryLog, "user\n");
+      if (process.argv.includes("--fixture-claude-auth-envelope")) {
+        send({ type: "assistant", error: "authentication_failed" });
+        send({ type: "result", subtype: "error_during_execution", is_error: true });
+        return;
+      }
+      if (process.argv.includes("--fixture-claude-quota-envelope")) {
+        send({ type: "assistant", error: "rate_limit", message: {
+          content: [{ type: "text", text: "You've hit your limit · resets 5pm (fixture private detail)" }],
+        } });
+        send({ type: "result", subtype: "error_during_execution", is_error: true });
+        return;
+      }
+      const limitEvent = process.argv.indexOf("--fixture-claude-limit-event");
+      if (limitEvent >= 0) {
+        send({ type: "rate_limit_event", rate_limit_info: { status: process.argv[limitEvent + 1] } });
+        send({ type: "result", subtype: "error_during_execution", is_error: true });
+        return;
+      }
       const launchLog = process.argv.indexOf("--claude-launch-log");
       if (launchLog >= 0) appendFileSync(process.argv[launchLog + 1], `${JSON.stringify({ cwd: process.cwd(), args: process.argv.slice(3) })}\n`);
       send({ type: "system", subtype: "init", session_id: "fixture-session" });
@@ -187,7 +259,7 @@ lines.on("line", (line) => {
           throw new Error("Unexpected MCP tool catalog");
         await client.callTool({ name: "tool_0", arguments: toolArguments });
         await client.close();
-      } else {
+      } else if (!claudeBridgeLost) {
         const response = await fetch(bridge.url, {
           method: "POST",
           headers: {
@@ -234,6 +306,7 @@ lines.on("line", (line) => {
           delta: { type: "text_delta", text: "Fixture complete" },
         },
       });
+      if (recoveryMode) claudeBridgeLost = true;
       send({ type: "result", subtype: "success", is_error: false });
     } else if (engine === "acp") {
       // A sign-in that `authenticate` completes: the file stands for the CLI's own credential store.
@@ -331,3 +404,5 @@ lines.on("line", (line) => {
     }
   })().catch(() => process.exit(1));
 });
+
+}

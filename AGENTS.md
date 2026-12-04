@@ -68,6 +68,9 @@ These rules apply to the complete repository.
   surfaces consume contracts; contracts must not import a product surface.
 - The Python data plane belongs under `python/distributed_runtime`. TypeScript
   launch/orchestration code belongs under `src/distribution`.
+- Cold Hugging Face checkpoint profiling runs inside the coordinator's memory
+  budget. Use one HTTP download worker with Xet disabled for the profiler.
+  Preserve the pinned revision and exact safetensors header inspection.
 - Distribution Python requirements, portable-runtime policy, accelerator runtime
   probes and the three hashed wheel locks must agree. Regenerate locks from
   reviewed pip reports with `scripts/generate-portable-runtime-wheel-locks.mjs`;
@@ -100,6 +103,17 @@ These rules apply to the complete repository.
 - Dated investigations, handoffs and completed specs are not active docs.
 
 ## Changes and verification
+
+- The opt-in AntSeed text-to-video route uses the existing managed media wallet
+  and a separate video-scoped gateway key. Only advertise it with the
+  `video-bounded-v1` gateway overlay. Keep the submit-only alias, the exact
+  approved upstream maximum, the durable intent and MP4, and receipt matching
+  by key, job, seller and delivery tag. Read console receipts with the
+  key-scoped session cookie alone, and authenticate media requests with the
+  video bearer key. The video request cap defaults to
+  0.30 Credits within the daily and lifetime budgets, independently of the
+  text cap.
+  Check the managed AntSeed video tests.
 
 - GitHub owner `Mycellios` is a personal account, outside the enterprise
   organization installer. Verify the existing `gh` identity and repository write
@@ -432,6 +446,15 @@ These rules apply to the complete repository.
 
 ## Execution route admission
 
+- Long prompts on internal pipelines get a bounded first-token window within the
+  request deadline. Short requests retain the measured startup timeout. Verify
+  both paths in `tests/mesh-failover.test.ts`.
+- For text models served only by internal pipelines, `/v1/models` publishes a
+  client output ceiling based on the route's service claims and request deadline.
+  Reserve half of that deadline for input processing and transport. Verify
+  scheduling and the catalog field in `tests/scheduler.test.ts` and
+  `tests/managed-provider.test.ts`.
+
 - Contributor PCs are untrusted readers (`specs/node-owner-privacy/spec.md`).
   `lease.offer` carries only `WorkerRequestView`: a per-worker session
   pseudonym, no privacy policy, region or participant names. Worker logs and
@@ -463,6 +486,9 @@ These rules apply to the complete repository.
   recovery with fresh verified topology. Preserve exhausted-attempt limits and
   all planner constraints; the error alone does not identify memory or link
   failure and must not authorize looser admission.
+- Automatic planning that enforces a minimum stage count must retain certified
+  node roles and layer ceilings when scoring and splitting routes. Check
+  `tests/auto-distribute.test.ts` for the transition from a whole-model plan.
 
 - A request's `dispersion.group` is coordinator-only and scoped to the caller.
   Pieces of one group never reach the same worker, identity, owner account or
@@ -586,6 +612,11 @@ These rules apply to the complete repository.
 - Its loopback runtime owns model loading; the existing worker owns admission and leases.
 - Speech bytes are bounded independently from max_tokens and never counted as output text tokens.
 - Speech defaults to English/af_heart, with explicit Spanish support, allowlisted voices and speed 0.5..2; include controls in request identity and validate returned controls.
+- The managed Antseed Kokoro route requires the pinned Spanish service, explicit
+  language and voice, a non-streaming bounded request and a matched gateway
+  receipt. The gateway capability and model allowlist gate the fixed pin when
+  automatic discovery omits it. Keep it out of text-model discovery and retain
+  account Credit settlement.
 - Input usage is the cl100k_base count of the synthesized text. Set AntSeed speech pricing explicitly; never bill audio bytes as output tokens.
 - Test with tests/kokoro.test.ts and tests/kokoro-network.test.ts; real model tests are opt-in.
 - Standalone replicas redeem account-confirmed bundles through MYCELLIOS_WORKER_ENROLLMENT_PATH.
@@ -737,6 +768,14 @@ These rules apply to the complete repository.
   five seconds per CPU sample, coalesce overlapping observations and reset the
   startup baseline only when monitoring begins. Keep thermal/RAM/disk checks and
   snapshot reconciliation ordering intact.
+- Engine activation authority configuration accepts the legacy single document
+  or an array with one sealed authority per model source. Keep model-specific
+  manifests, runtime profiles and draft bindings separate. Qualify each model
+  independently before adding its authority to production.
+- Pace native GGUF package hashing on Windows without skipping any digest checks.
+  Cancellation must interrupt both streaming and pacing waits.
+- Automatic llama.cpp routes reserve active sequence slots before allocating
+  retained sessions. Keep their sum within the four native executor slots.
 - Contribution reconciliation may pause a node but must not resume a persisted
   owner pause. Resume requires a fresh explicit control command; component activation
   must also read the current persisted state. Verify node-command-applicator and

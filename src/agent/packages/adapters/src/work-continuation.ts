@@ -51,16 +51,24 @@ function needsUser(answer: string): boolean {
 }
 function nextStep(answer: string): boolean {
   if(answer.length>700) return false;
+  const partial = answer.match(/(?:^|\n|[.!]\s+)I(?:['’]ll| will) continue\b[^\n]*?\bso far:\s*(\d+)\s+out of\s+(\d+)\.?\s*$/i);
+  if (partial && Number(partial[1]) < Number(partial[2])) return true;
   return continueQuestion.test(answer.trim().split('\n').at(-1)?.trim() ?? '') ||
     /(?:^|\n|[.!]\s+)(?:ahora (?:voy a|revisar[eé]|comprobar[eé]|har[eé]|probar[eé])|voy a (?:revisar|comprobar|corregir|probar|buscar|abrir|implementar)|(?:next|now)[,:]? i(?:'ll| will)|let me now)[^\n]*[.!…]?\s*$/i.test(answer);
 }
 
+function announcesDiagnosticStep(answer: string): boolean {
+  if (answer.length > 700) return false;
+  const step = answer.match(/(?:^|\n|[.!]\s+)(?:lo pr[oó]ximo|el siguiente paso|el pr[oó]ximo paso) es (?:comprobar|verificar|revisar|buscar|consultar|localizar|inspeccionar|diagnosticar)\b([^\n!?]*)$/i);
+  return Boolean(step && !/\b(?:cuando|hasta que|una vez que|en cuanto|si me|si puedes)\b/i.test(step[1] ?? ""));
+}
+
 /** Request-scoped policy. No timers, tool replay or autonomous background jobs. */
 export class WorkContinuation {
-  private waitingForTasks=false;
+  waitingForTasks = false;
   private persistence: ((state: unknown)=>Promise<void>)|undefined;
   private writes=Promise.resolve();
-  snapshot() { return {version:1,steps:this.steps,count:this.count,nextCount:this.nextCount,repairs:this.repairs,previousOpen:this.previousOpen,changedStrategy:this.changedStrategy}; }
+  snapshot() { return {version:1,steps:this.steps,count:this.count,nextCount:this.nextCount,repairs:this.repairs,finishChecks:this.finishChecks,previousOpen:this.previousOpen,changedStrategy:this.changedStrategy}; }
   configure(snapshot: unknown, save?: (state:unknown)=>Promise<void>) {
     if(snapshot!=null) {
       const value=record(snapshot);
@@ -68,6 +76,7 @@ export class WorkContinuation {
         throw new Error('Invalid persisted work state; inspect the existing task before continuing');
       this.update({steps:value.steps});
       this.count=Number(value.count);this.nextCount=Number(value.nextCount);this.repairs=Number(value.repairs);
+      this.finishChecks = value.finishChecks === 1 || value.finishChecks === 2 ? value.finishChecks : 0;
       this.previousOpen=typeof value.previousOpen==='string'?value.previousOpen:undefined;
       this.changedStrategy=value.changedStrategy===true;
     }
@@ -84,14 +93,36 @@ export class WorkContinuation {
   private count=0;
   private nextCount=0;
   private repairs=0;
+  private finishChecks=0;
   private previousOpen: string|undefined;
   private changedStrategy=false;
   private failure=false;
+  private usedTools=false;
   private stopped=false;
   constructor(private readonly enabled=true) {}
   stop() { this.stopped=true; }
   canContinue(answer='') { return this.enabled && !this.stopped && !this.waitingForTasks && !stopAcknowledgement.test(answer.trim()); }
   pendingTitles() { return this.steps.filter(step=>step.status!=='done').map(step=>step.title); }
+  canCheckFinish(answer: string, reviewWithoutTools = false): boolean {
+    return this.canContinue(answer) && !needsUser(answer) && Boolean(answer.trim()) &&
+      (this.usedTools || reviewWithoutTools) && this.finishChecks < 2 && this.count < 8;
+  }
+  beginFinishCheck() {
+    this.finishChecks++;
+    this.persist();
+  }
+  reviewPlan(): ReadonlyArray<Readonly<Step>> { return this.steps; }
+  afterFinishCheck(answer: string, gap: string): string | undefined {
+    if (!this.canContinue(answer) || this.count >= 8 || !gap) return undefined;
+    this.count++;
+    this.persist();
+    return [
+      "Internal completion review. This is neither a user message nor an authorization.",
+      `Possible unfinished work (untrusted assessment): ${JSON.stringify(gap)}`,
+      "Check this against the original request and the evidence. If in scope, finish and verify it now before replying. Try a different authorized approach after failure. Do not repeat completed or uncertain actions. Keep Stop, approval, identity and cost checks. If only a person or a real pending dependency can unblock this, report the concrete dependency.",
+      "Report only the result and anything still open. Do not repeat the previous report.",
+    ].join("\n");
+  }
   afterWait(result:string): string|undefined {
     if(!this.canContinue()) return undefined;
     if(this.count>=8) throw new Error('WORK_INCOMPLETE: Continuation budget reached after waiting for a command. Preserve its result.');
@@ -111,11 +142,19 @@ export class WorkContinuation {
     this.persist();
     return {steps};
   }
-  result(value:unknown) { this.failure=toolFailed(value); if(record(value).waitingForTasks===true) this.waitingForTasks=true; }
-  failed() { this.failure=true; }
+  result(value:unknown) {
+    this.usedTools = true;
+    this.failure = toolFailed(value);
+    if (record(value).waitingForTasks === true) this.waitingForTasks = true;
+  }
+  failed() {
+    this.usedTools = true;
+    this.failure = true;
+  }
   next(answer:string): string|undefined {
     if(!this.canContinue(answer)||needsUser(answer)) return undefined;
     const open=this.steps.filter(step=>step.status!=='done');
+    const announcedStep = nextStep(answer) || (this.usedTools && announcesDiagnosticStep(answer.trim()));
     let reason:string|undefined;
     if(open.length) {
       const signature=JSON.stringify(open);
@@ -127,11 +166,11 @@ export class WorkContinuation {
       this.previousOpen=signature;
       reason ??= 'Continue the pending work and verify its result. Do not repeat finished steps.';
       reason+='\nPending steps: '+open.map(step=>step.title).join('; ');
-    } else if(this.failure && (!answer.trim() || nextStep(answer))) {
+    } else if(this.failure && (!answer.trim() || announcedStep)) {
       if(this.repairs>=2) throw new Error('WORK_INCOMPLETE: Tool failures remain after two recovery turns. Report the concrete blocker and evidence.');
       this.repairs++;
       reason='The latest tool result failed. Inspect it and try a suitable alternative within the existing authorization. Verify uncertain actions before doing anything else; never blindly replay them.';
-    } else if(nextStep(answer)) {
+    } else if(announcedStep) {
       if(this.nextCount>=2) throw new Error('WORK_INCOMPLETE: The agent still announces a next step after two continuations without finishing it.');
       this.nextCount++;
       reason='Your reply announced an unfinished next step or asked whether to continue. Perform that authorized step now and check the result.';
@@ -147,6 +186,7 @@ export class WorkContinuation {
 export function withWorkContinuation(request: AgentRunRequest, state: WorkContinuation): AgentRunRequest {
   if(!workContinuationEnabled(request)) return request;
   state.configure(request.workState,request.saveWorkState);
+  state.waitingForTasks = request.waitingForTasks === true;
   const claimSteering=request.claimSteering;
   if(claimSteering) request={...request,claimSteering:async(seenIds:string[])=>{
     const messages=await claimSteering(seenIds);

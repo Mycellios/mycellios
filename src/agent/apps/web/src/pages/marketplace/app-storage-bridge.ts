@@ -18,9 +18,11 @@ import {
   type HostedWebConnectorDescription,
   HostedWebModelInput,
   HostedWebSelfFile,
+  HOSTED_WEB_ROOM_LIMITS,
 } from "@mycellios/contracts";
 import { type RefObject, useEffect, useRef } from "react";
 import * as z from "zod";
+import { appPath } from "../../lib/app-path";
 import type { createSpaceRpc } from "../../lib/rpc";
 
 /**
@@ -63,6 +65,11 @@ const base = {
   id,
 };
 const Request = z.discriminatedUnion("op", [
+  z.object({ ...base, op: z.literal("assets.open"), assetId: z.string().uuid() }).strict(),
+  z.object({
+    ...base, op: z.literal("assets.put"),
+    data: z.custom<Blob | ArrayBuffer>(isBinary),
+  }).strict(),
   z.object({ ...base, op: z.literal("get"), key: HostedWebDataKey }).strict(),
   z.object({ ...base, op: z.literal("set"), key: HostedWebDataKey, value: z.json() }).strict(),
   z.object({ ...base, op: z.literal("delete"), key: HostedWebDataKey }).strict(),
@@ -98,6 +105,16 @@ const Request = z.discriminatedUnion("op", [
     })
     .strict(),
   z
+    .object({ ...base, op: z.literal("room.poll"), after: z.string().datetime().optional() })
+    .strict(),
+  z
+    .object({
+      ...base,
+      op: z.literal("room.post"),
+      text: z.string().trim().min(1).max(HOSTED_WEB_ROOM_LIMITS.messageChars),
+    })
+    .strict(),
+  z
     .object({
       ...base,
       op: z.literal("user.profiles"),
@@ -125,7 +142,7 @@ const MAX_PENDING_FILES = 2;
 
 type WebsClient = Pick<
   ReturnType<typeof createSpaceRpc>["webs"],
-  "data" | "files" | "viewer" | "profiles" | "db" | "connectors" | "model" | "self"
+  "data" | "files" | "viewer" | "profiles" | "db" | "connectors" | "model" | "self" | "room" | "assets"
 >;
 export type StorageTarget = {
   id: string;
@@ -144,6 +161,9 @@ export type StorageTarget = {
   model?: boolean;
   /** Declared `self`: interactors save the page as a new live revision. */
   self?: boolean;
+  /** Declared `room`: presence and short-lived text among the people viewing the app. */
+  room?: boolean;
+  assets?: boolean;
   /** The live revision the frame rendered; `self.save` is refused once it changes. */
   revision?: number;
 };
@@ -203,6 +223,11 @@ export function useAppStorageBridge(
   const connectors = target?.connectors ?? false;
   const model = target?.model ?? false;
   const selfGranted = target?.self ?? false;
+  const roomGranted = target?.room ?? false;
+  const assetsGranted = !preview && (target?.assets ?? false);
+  // Stable for this page load; the host, not the page, chooses it (never an identity).
+  const roomSession = useRef<string | null>(null);
+  if (!roomSession.current && typeof crypto !== "undefined") roomSession.current = crypto.randomUUID().replace(/-/g, "");
   const revision = target?.revision;
   // RPC proxies and consent callbacks may be recreated per render; keep one listener per target.
   const latest = useRef(client);
@@ -221,6 +246,8 @@ export function useAppStorageBridge(
       connectors,
       model,
       self: selfGranted,
+      room: roomGranted,
+      assets: assetsGranted,
     };
     let pending = 0;
     let pendingFiles = 0;
@@ -252,6 +279,8 @@ export function useAppStorageBridge(
           .status({ id: siteId!, preview: preview! })
           .then((status) => status.available)
           .catch(() => false);
+      if (name === "assets")
+        return latest.current.assets.status().then(({ available }) => available).catch(() => false);
       if (name !== "files") return Promise.resolve(true);
       filesAvailable ??= latest.current.files
         .status()
@@ -388,6 +417,44 @@ export function useAppStorageBridge(
                     : await db.query(input);
           return [{ result }, []];
         }
+        case "assets.open":
+        case "assets.put": {
+          const assets = latest.current.assets;
+          const result = request.op === "assets.open"
+            ? await assets.open({ id: siteId!, assetId: request.assetId })
+            : await (async () => {
+                if (!revision) throw new Error("La app no tiene una versión publicada.");
+                const size = isBlob(request.data) ? request.data.size : request.data.byteLength;
+                if (size > HOSTED_WEB_FILE_DEFAULTS.fileBytes)
+                  throw new Error("La imagen es demasiado grande.");
+                const bytes = isBlob(request.data) ? await request.data.arrayBuffer() : request.data;
+                return assets.put({ id: siteId!, revision, contentBase64: toBase64(new Uint8Array(bytes)) });
+              })();
+          return [{ result: { id: result.id, url: new URL(appPath(result.path), window.location.origin).href,
+            expiresAt: result.expiresAt } }, []];
+        }
+        case "room.poll":
+          return [
+            {
+              result: await latest.current.room.poll({
+                id: siteId!,
+                session: roomSession.current!,
+                ...(request.after ? { after: request.after } : {}),
+              }),
+            },
+            [],
+          ];
+        case "room.post":
+          return [
+            {
+              result: await latest.current.room.post({
+                id: siteId!,
+                session: roomSession.current!,
+                text: request.text,
+              }),
+            },
+            [],
+          ];
         case "self.save":
           if (!revision) throw new Error("The app revision is not available.");
           return [
@@ -465,7 +532,7 @@ export function useAppStorageBridge(
       if (!source || event.source !== source) return;
       const use = UseRequest.safeParse(event.data);
       if (use.success) return onUse(source, use.data);
-      if (!storage && !files && !user && !dbGranted && !connectors && !model && !selfGranted) return;
+      if (!storage && !files && !user && !dbGranted && !connectors && !model && !selfGranted && !roomGranted && !assetsGranted) return;
       const parsed = Request.safeParse(event.data);
       if (!parsed.success) return;
       const request = parsed.data;
@@ -478,17 +545,20 @@ export function useAppStorageBridge(
       if (request.op === "connectors.call" || request.op === "model.ask")
         return onCall(request, reply);
       const isFile = request.op.startsWith("file.");
+      const isAsset = request.op.startsWith("assets.");
+      const isUpload = isFile || request.op === "assets.put";
       const isUser = request.op.startsWith("user.");
       const isDb = request.op.startsWith("db.");
       const isSelf = request.op.startsWith("self.");
-      if (isSelf ? !selfGranted : isDb ? !dbGranted : isUser ? !user : isFile ? !files : !storage)
+      const isRoom = request.op.startsWith("room.");
+      if (isAsset ? !assetsGranted : isRoom ? !roomGranted : isSelf ? !selfGranted : isDb ? !dbGranted : isUser ? !user : isFile ? !files : !storage)
         return reply({ ok: false, error: "Esta app no tiene ese permiso." });
-      if (!isUser && !isDb && load.refused.has(isFile ? "files" : "storage"))
+      if (!isAsset && !isUser && !isDb && load.refused.has(isFile ? "files" : "storage"))
         return reply({ ok: false, error: "Has rechazado este permiso para esta app." });
-      if (pending >= MAX_PENDING || (isFile && pendingFiles >= MAX_PENDING_FILES))
+      if (pending >= MAX_PENDING || (isUpload && pendingFiles >= MAX_PENDING_FILES))
         return reply({ ok: false, error: "Demasiadas peticiones a la vez." });
       pending++;
-      if (isFile) pendingFiles++;
+      if (isUpload) pendingFiles++;
       handle(request)
         .then(([result, transfer]) => reply({ ok: true, ...result }, transfer))
         .catch((error: unknown) =>
@@ -500,7 +570,7 @@ export function useAppStorageBridge(
         )
         .finally(() => {
           pending--;
-          if (isFile) pendingFiles--;
+          if (isUpload) pendingFiles--;
         });
     }
     window.addEventListener("message", onMessage);
@@ -509,5 +579,5 @@ export function useAppStorageBridge(
       element?.removeEventListener("load", onLoad);
       window.removeEventListener("message", onMessage);
     };
-  }, [frame, siteId, preview, revision, storage, files, downloads, user, dbGranted, connectors, model, selfGranted, asksConsent]);
+  }, [frame, siteId, preview, revision, storage, files, downloads, user, dbGranted, connectors, model, selfGranted, roomGranted, assetsGranted, asksConsent]);
 }

@@ -10,6 +10,7 @@ const bridge = vi.hoisted(() => ({
   state: vi.fn(async () => ({ ...fixture.state })),
   check: vi.fn(async () => ({ ...fixture.state })),
   install: vi.fn(async (): Promise<DesktopUpdateState> => (fixture.state = { ...fixture.state, installPending: true })),
+  relaunchWhenIdle: vi.fn(async (): Promise<DesktopUpdateState> => (fixture.state = { ...fixture.state, relaunchPending: true })),
   forceInstall: vi.fn(async () => (fixture.state = { ...fixture.state, installPending: true, restartMode: "now" })),
   cancelInstall: vi.fn(async () => (fixture.state = { ...fixture.state, installPending: false })),
   cancelRestart: vi.fn(async () => (fixture.state = { ...fixture.state, relaunchPending: false, relaunchWaitingFor: undefined, automaticRestartAt: undefined })),
@@ -31,7 +32,7 @@ vi.mock("../lib/desktop-update-work", () => ({
 }));
 vi.mock("@lingui/react/macro", () => ({ useLingui: () => ({ t: (strings: TemplateStringsArray) => strings[0] }), Trans: ({ children }: { children: ReactNode }) => children }));
 vi.mock("@mycellios/ui-web", () => ({ Button: (props: ComponentProps<"button">) => <button {...props} /> }));
-import { DesktopSidebarUpdate, DesktopUpdateSection, DesktopUpdatesProvider, REQUIRED_UPDATE_SNOOZE_MS } from "./DesktopUpdates";
+import { DesktopSidebarUpdate, DesktopUpdateSection, DesktopUpdatesProvider, REQUIRED_UPDATE_SNOOZE_MS, useDesktopUpdateSettings } from "./DesktopUpdates";
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 beforeEach(() => {
@@ -133,6 +134,21 @@ it("keeps audio running until the user requests restart and ends it before hando
   expect(restart.textContent).toBe("End call and restart");
   await act(async () => restart.click()); expect(endCall).toHaveBeenCalledBefore(bridge.install);
 });
+it.each([
+  ["restartWhenIdle", bridge.relaunchWhenIdle, bridge.install],
+  ["installWhenIdle", bridge.install, bridge.relaunchWhenIdle],
+] as const)("queues %s without ending an active call", async (action, expected, other) => {
+  function Request() {
+    const update = useDesktopUpdateSettings();
+    return <button onClick={() => void update?.act(action)}>Queue restart</button>;
+  }
+  fixture.call = true;
+  await act(async () => root.render(<DesktopUpdatesProvider><Request /></DesktopUpdatesProvider>));
+  await act(async () => host.querySelector("button")!.click());
+  expect(expected).toHaveBeenCalledOnce();
+  expect(other).not.toHaveBeenCalled();
+  expect(endCall).not.toHaveBeenCalled();
+});
 it("hands a package-manager update to the system installer instead of announcing a restart", async () => {
   fixture.state.installAction = "system-installer"; fixture.state.supportsForceRestart = false;
   await render();
@@ -170,11 +186,13 @@ it("explains a renderer refusal and a failed native restart instead of staying s
 
 it("uses a single postpone action for unsaved work without forcing a restart", async () => {
   fixture.safe = false;
-  fixture.state = { ...fixture.state, installPending: true, waitingFor: "unsaved_work", supportsForceRestart: true };
+  fixture.state = { ...fixture.state, installPending: true, waitingFor: "unsaved_work", supportsForceRestart: true,
+    message: "Waiting for local tasks and unsaved work…" };
   await render();
   const notice = host.querySelector("aside.myc-update-notice")!;
   expect(notice.querySelectorAll("button")).toHaveLength(1);
   expect(notice.querySelector("a")).toBeNull();
+  expect(notice.hasAttribute("data-failed")).toBe(false);
   expect(notice.textContent).toContain("Save changes or finish the call to restart.");
   await act(async () => notice.querySelector<HTMLButtonElement>("button")!.click());
   expect(bridge.cancelInstall).toHaveBeenCalledOnce();

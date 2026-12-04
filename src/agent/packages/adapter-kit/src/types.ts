@@ -89,6 +89,8 @@ export interface AdapterContext {
   isolatedWorkspace?: boolean;
   /** True for the selected Desktop, false for a server assignment, absent for legacy callers. */
   desktopWorkspace?: boolean;
+  pairedAntseedOwner?: { userId: string; spaceId: string; deviceId: string };
+  targetDesktopDeviceKey?: string;
   /** Opaque fence for releasing a graphical screen without tearing down its replacement. */
   screenLeaseId?: string;
   /** Retain a completed run's screen for reuse by this bot. */
@@ -569,6 +571,7 @@ export interface AgentRunModel {
   id: string;
   /** Opaque id of the stored connection serving it, so a model can fall back to another account. */
   connectionId?: string;
+  pairedAntseed?: { reference: string; deviceKey: string };
   apiKey?: string;
   /** Cloudflare account id stored with a gateway BYOK credential. */
   accountId?: string;
@@ -622,7 +625,11 @@ export interface AgentRunRequest {
   desktopToolModel?: DesktopToolModelTransport;
   /** Request metadata only; never grants new permissions or replays tools. */
   workState?: unknown;
+  /** The original request has a durable dependency and stays open for its result. */
+  waitingForTasks?: boolean;
   saveWorkState?: (state: unknown) => Promise<void>;
+  /** Admit a bounded, tool-free review of an owned request or a returned result. */
+  finishCheck?: "interactive" | "returned-work";
   agentEngine?: AgentEngine;
   nativeConfig?: { modelId?: string | null; thinkingLevel?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | null; fastMode?: boolean; userSettings?: boolean } | null;
   /** Another engine ran this conversation since the saved native session. */
@@ -649,9 +656,13 @@ export interface AgentRunRequest {
   }>;
   currentTurnImages?: AgentInputImage[];
   tools: ConnectorTool[];
+  /** Keep these already-authorized tools visible when the runtime pages the catalog. */
+  eagerToolNames?: readonly string[];
   model: AgentRunModel;
   /** Ordered, user-selected models eligible after provider unavailability. */
   fallbackModels?: Array<Pick<AgentRunModel, "provider" | "id" | "connectionId">>;
+  /** A distinct Desktop segment after a native provider refused the fresh turn at sign-in. */
+  nativeSignInBackup?: true;
   /** Resolve one configured backup lazily so healthy primary turns do no extra auth work. */
   resolveFallbackModel?: (
     provider: string,
@@ -659,7 +670,12 @@ export interface AgentRunRequest {
     connectionId?: string,
   ) => Promise<AgentRunModel>;
   /** Persist the selected backup against the active run lease before requesting it. */
-  onModelChange?: (provider: string, modelId: string) => Promise<void>;
+  onModelChange?: (provider: string, modelId: string, connectionId?: string, checkpoint?: string, primaryQuotaResetAt?: number) => Promise<void>;
+  /** An explicit provider reset with a settled transcript from the current turn. */
+  onQuotaWait?: (resetAt: number, checkpoint: string) => Promise<void>;
+  requireBackupApproval?: boolean;
+  /** Exact target already approved for the persisted turn checkpoint. */
+  approvedBackup?: Pick<AgentRunModel, "provider" | "id" | "connectionId">;
   /** Resolve an explicitly requested helper model within the active user and space scope. */
   resolveModel?: (provider: string, modelId: string) => Promise<AgentRunModel>;
   resumeFromCheckpoint?: string;
@@ -957,6 +973,8 @@ export interface NotificationMessage {
   taskConversation?: boolean;
   /** The waiting event a question or takeover notice is about, so other devices can close it. */
   requestId?: string;
+  /** Latest chat message covered by a reply notice, used to suppress it after a confirmed read. */
+  throughSeq?: number;
   /** Unread chats to show on the app icon, when the sender knows them. */
   badge?: number;
 }

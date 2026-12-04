@@ -7,6 +7,7 @@ import type {
   Model,
   TranscriptContext,
 } from "@earendil-works/pi-ai";
+import { getCurrentTools } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import type { AgentRunRequest, AgentRuntimeEvent, ModelCallObserver } from "@mycellios/adapter-kit";
 import type * as Core from "@mycellios/core";
@@ -215,6 +216,34 @@ beforeEach(() => {
 });
 
 afterEach(() => vi.useRealTimers());
+
+it("checks a partial terminal answer without tools and resumes the same Pi turn once", async () => {
+  const input = request();
+  input.finishCheck = "interactive";
+  const checked = vi.fn(async (args: Record<string, unknown>) => ({ receipt: args.value }));
+  input.executeTool = async (_name, args) => checked(args);
+  const tool = (id: string, value: string) => message(primary, [
+    { type: "toolCall", id, name: "write_effect", arguments: { value } },
+  ], "toolUse");
+  const say = (text: string) => message(primary, [{ type: "text", text }], "stop");
+  for (const response of [
+    tool("first", "first"), say("The first item is complete."),
+    say('{"verdict":"continue","gap":"Finish the second requested item."}'),
+    tool("second", "second"), say("Both items are complete."), say('{"verdict":"done"}'),
+  ]) providerState.stream.mockImplementationOnce(() => stream(primary, response));
+
+  const events = await run(input);
+  expect(checked.mock.calls).toEqual([[{ value: "first" }], [{ value: "second" }]]);
+  expect(providerState.stream).toHaveBeenCalledTimes(6);
+  const review = providerState.stream.mock.calls[2]?.[1] as Context;
+  expect(review.tools).toHaveLength(0);
+  expect(review.messages).toHaveLength(1);
+  expect(JSON.stringify(review.messages)).toContain("The first item is complete.");
+  expect(events.filter((event) => event.type === "done")).toHaveLength(1);
+  expect(JSON.stringify(events)).not.toContain('"verdict"');
+});
+
+
 
 describe("Pi runtime transient model retries", () => {
   it("recovers one empty idle stream after the header retry budget expires", async () => {
@@ -848,6 +877,41 @@ describe("Pi runtime ordered model fallback", () => {
     expect(providerState.delay).not.toHaveBeenCalled();
   });
 
+  it("captures a timed quota refusal after a completed effect and resumes without replaying it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const start = Date.UTC(2030, 0, 1);
+      vi.setSystemTime(start);
+      const codex = { ...primary, provider: "openai-codex", api: "openai-codex-responses" as const };
+      providerState.models.set(`${codex.provider}/${codex.id}`, codex);
+      const input = request();
+      input.model.provider = codex.provider;
+      const onQuotaWait = vi.fn<NonNullable<AgentRunRequest["onQuotaWait"]>>(async () => undefined);
+      input.onQuotaWait = onQuotaWait;
+      providerState.stream
+        .mockImplementationOnce((target) => stream(target, message(target, [{
+          type: "toolCall", id: "finished-effect", name: "write_effect", arguments: { value: "once" },
+        }], "toolUse")))
+        .mockImplementationOnce((target) => stream(target, message(target, [], "error",
+          "You have hit your ChatGPT usage limit. Try again in 5 minutes.")))
+        .mockImplementationOnce((target, context: Context) => {
+          expect(context.messages).toContainEqual(expect.objectContaining({
+            role: "toolResult", toolCallId: "finished-effect",
+          }));
+          return stream(target, message(target, [{ type: "text", text: "Finished after reset." }], "stop"));
+        });
+      await expect(run(input)).rejects.toThrow("usage limit");
+      expect(onQuotaWait).toHaveBeenCalledExactlyOnceWith(start + 300_000, expect.any(String));
+      const [, checkpoint] = onQuotaWait.mock.calls[0]!;
+      vi.setSystemTime(start + 360_000);
+      const events = await run({ ...input, turnCheckpoint: checkpoint, onQuotaWait: undefined });
+      expect(events.at(-1)).toEqual({ type: "done", text: "Finished after reset." });
+      expect(input.executeTool).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("uses the configured backup for an explicit insufficient-balance error", async () => {
     const balanceError =
       '402: {"message":"Insufficient Balance","type":"insufficient_balance_error","code":"invalid_request_error"}';
@@ -1030,7 +1094,7 @@ describe("Pi runtime ordered model fallback", () => {
     expect(events).toContainEqual({ type: "text", text: "terminal answer" });
   });
 
-  it("continues after a long-retry 429 on a smaller backup without replaying a completed tool effect", async () => {
+  it.each([false, true])("continues after a long-retry 429 without replaying completed work (approval pause: %s)", async (pauseForApproval) => {
     const input = request([
       { provider: backupA.provider, id: backupA.id, apiKey: "fake-backup-a" },
     ]);
@@ -1068,7 +1132,26 @@ describe("Pi runtime ordered model fallback", () => {
       },
     );
 
-    const events = await run(input);
+    let resumed = input;
+    if (pauseForApproval) {
+      let checkpoint: string | undefined;
+      input.onModelChange = async (_provider, _id, _connectionId, saved) => {
+        checkpoint = saved;
+        throw new Error("Waiting for backup model approval");
+      };
+      await expect(run(input)).rejects.toThrow();
+      expect(checkpoint).toBeDefined();
+      expect(executeTool).toHaveBeenCalledTimes(1);
+      expect(providerState.stream).toHaveBeenCalledTimes(2);
+      resumed = {
+        ...input,
+        turnCheckpoint: checkpoint,
+        approvedBackup: input.fallbackModels![0],
+        resolveFallbackModel: async () => input.fallbackModels![0] as AgentRunRequest["model"],
+        onModelChange: vi.fn(async () => undefined),
+      };
+    }
+    const events = await run(resumed);
 
     expect(executeTool).toHaveBeenCalledTimes(1);
     expect(primaryCalls).toBe(2);
@@ -1077,7 +1160,10 @@ describe("Pi runtime ordered model fallback", () => {
         ([target]) => (target as Model<"openai-completions">).provider,
       ),
     ).toEqual([primary.provider, primary.provider, backupA.provider]);
-    expect(JSON.stringify(backupContext?.messages)).toContain("write-once");
+    expect(backupContext?.messages).toContainEqual(expect.objectContaining({
+      role: "toolResult",
+      toolCallId: "write-once",
+    }));
     expect(events).toContainEqual(
       expect.objectContaining({ type: "text", text: "Finished safely." }),
     );
@@ -1257,8 +1343,14 @@ describe("Pi runtime ordered model fallback", () => {
 
     const events = await run(input);
 
-    expect(input.onModelChange).toHaveBeenCalledExactlyOnceWith(backupA.provider, backupA.id);
-    expect(events.filter((event) => event.type === "progress")).toEqual([]);
+    expect(input.onModelChange).toHaveBeenCalledExactlyOnceWith(backupA.provider, backupA.id, undefined, expect.any(String));
+    expect(events.filter((event) => event.type === "progress")).toEqual([
+      {
+        type: "progress",
+        activity: true,
+        text: `Continuing with backup model ${backupA.provider}/${backupA.id}.`,
+      },
+    ]);
   });
 
   it("prunes new screenshots using the active backup image limit", async () => {
@@ -1932,7 +2024,7 @@ describe("Pi runtime ordered model fallback", () => {
   });
 
   it.each([...IMAGE_RETURNING_COMPUTER_TOOLS, "write_effect"])(
-    "requires image-capable backups only when %s can return screenshots",
+    "prefers a vision backup for %s when it needs vision",
     async (toolName) => {
       providerState.models.set(`${backupA.provider}/${backupA.id}`, {
         ...backupA,
@@ -1944,9 +2036,12 @@ describe("Pi runtime ordered model fallback", () => {
       ]);
       input.tools = [{ ...input.tools[0]!, name: toolName }];
       providerState.stream.mockImplementation(
-        (target: Model<"openai-completions">, context: Context) => {
+        (target: Model<"openai-completions">, context: TranscriptContext) => {
           expect(countContextImages(context)).toBe(0);
-          return target.provider === primary.provider
+          const primaryAttempt = target.provider === primary.provider;
+          expect(getCurrentTools(context.messages).some((tool) => tool.name === toolName))
+            .toBe(true);
+          return primaryAttempt
             ? stream(target, message(target, [], "error", "429 rate_limit_error"))
             : stream(target, message(target, [{ type: "text", text: "backup answer" }], "stop"));
         },
@@ -1958,10 +2053,7 @@ describe("Pi runtime ordered model fallback", () => {
         providerState.stream.mock.calls.map(
           ([target]) => (target as Model<"openai-completions">).provider,
         ),
-      ).toEqual([
-        primary.provider,
-        IMAGE_RETURNING_COMPUTER_TOOLS.has(toolName) ? backupB.provider : backupA.provider,
-      ]);
+      ).toEqual([primary.provider, IMAGE_RETURNING_COMPUTER_TOOLS.has(toolName) ? backupB.provider : backupA.provider]);
     },
   );
 
@@ -2057,7 +2149,7 @@ describe("Pi runtime ordered model fallback", () => {
     expect(events.at(-1)).toEqual({ type: "done", text: "saw the screen" });
   });
 
-  it("still skips a native text-only backup when screen tools can return images", async () => {
+  it("uses a text-only backup without screen tools after the vision backup fails", async () => {
     providerState.models.set(`${backupA.provider}/${backupA.id}`, {
       ...backupA,
       input: ["text"],
@@ -2069,6 +2161,7 @@ describe("Pi runtime ordered model fallback", () => {
         apiKey: "text-only-key",
         acceptsImages: false,
       },
+      { provider: backupB.provider, id: backupB.id, apiKey: "vision-backup-key" },
     ]);
     input.tools = [
       {
@@ -2078,16 +2171,29 @@ describe("Pi runtime ordered model fallback", () => {
         readOnly: true,
       },
     ];
-    providerState.stream.mockImplementation((target: Model<"openai-completions">) =>
-      stream(target, message(target, [], "error", "429 rate_limit_error")),
+    providerState.stream.mockImplementation(
+      (target: Model<"openai-completions">, context: TranscriptContext) => {
+        if (target.provider !== backupA.provider) {
+          expect(getCurrentTools(context.messages).map((tool) => tool.name)).toContain("computer_observe");
+          return stream(target, message(target, [], "error", "429 rate_limit_error"));
+        }
+        expect(getCurrentTools(context.messages).map((tool) => tool.name)).not.toContain("computer_observe");
+        return stream(target, message(target, [{ type: "text", text: "Text backup finished." }], "stop"));
+      },
     );
 
-    await expect(run(input)).rejects.toThrow(/429 rate_limit_error/);
+    const events = await run(input);
+    expect(events).toContainEqual({ type: "text", text: "Text backup finished." });
+    expect(events).toContainEqual({
+      type: "progress",
+      activity: true,
+      text: `Continuing with backup model ${backupA.provider}/${backupA.id}.`,
+    });
     expect(
       providerState.stream.mock.calls.map(
         ([target]) => (target as Model<"openai-completions">).provider,
       ),
-    ).toEqual([primary.provider, primary.provider, primary.provider, primary.provider]);
+    ).toEqual([primary.provider, backupB.provider, backupA.provider]);
   });
 
   it("skips an OpenAI-compatible backup with acceptsImages false and uses one with true", async () => {
@@ -2117,6 +2223,7 @@ describe("Pi runtime ordered model fallback", () => {
         acceptsImages: true,
       },
     ]);
+    input.currentTurnImages = [{ name: "fixture.png", mimeType: "image/png", data: new Uint8Array([1]) }];
     input.tools = [
       {
         name: "computer_observe",

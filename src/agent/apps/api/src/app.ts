@@ -1,9 +1,10 @@
+import { createHostedWebAssetStore } from "./hosted-webs/asset-store.js";
+import { hostedWebAssetObjects } from "./hosted-webs/asset-objects.js";
 import { eventDemoAgentKey } from "../../../../core/event-demo-agent-ticket.js";
 import { EventDemoAgent, DEMO_AGENT_HEADER } from "./event-demo-agent.js";
 import { hostedWebHttp } from "./hosted-webs/http.js";
 import { hostedWebPersonKey } from "./hosted-webs/view-token.js";
 import { artifactShareHttp } from "./artifact-shares.js";
-import { signupInviteHttp } from "./signup-invite-http.js";
 import { modelsDevCatalog, tailnetServiceFromEnv } from "@mycellios/adapters";
 import { WebPushService, webPushConfig, notificationChannels, liveActivityServiceFromEnv } from "@mycellios/adapters";
 import { ORPCError, onError } from "@orpc/server";
@@ -201,6 +202,7 @@ import { mountRealtimeCallRoutes } from "./voice-realtime.js";
 import { mountWebhookHttpRoutes } from "./webhook.js";
 import { mountMicoScriptsHttp } from "./mico-scripts-http.js";
 import { mountWorkflowWebhooks } from "./workflow-webhooks.js";
+import { receiveSlackWorkflowMention } from "./workflow-slack.js";
 
 /**
  * Default API PostgreSQL pool size when DB_POOL_MAX is unset. Every Desktop relay
@@ -424,6 +426,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const oauthLogins = new PiOAuthLogins(undefined, { prisma, secrets });
   const home = createAgentHomeStore(env.dataDir, prisma);
   const artifacts = createArtifactStore(env.dataDir, prisma);
+  const hostedWebAssetStore = createHostedWebAssetStore(env.dataDir, prisma, process.env);
   const memory = new MarkdownMemoryStore(prisma);
   const mcp = new McpConnector(
     prisma,
@@ -562,7 +565,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     webOrigin: env.webOrigin,
     signupsEnabled: env.signupsEnabled,
     signupAllowlist: env.signupAllowlist,
-    signupInvite: env.signupInvite,
     email,
     logger: {
       level: "error",
@@ -738,6 +740,8 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
 
   // Filled once the desktop relay mounts; the router only needs a live probe.
   let desktopHostProbe: ((scope: { userId: string; spaceId: string }) => boolean) | undefined;
+  let pairedAntseedDevices: ReturnType<typeof mountDesktopRelay>["pairedAntseedDevices"] | undefined;
+  let pairedAntseedRequest: ReturnType<typeof mountDesktopRelay>["pairedAntseedRequest"] | undefined;
 
   const router = createRouter({
     sideQuestions: { runtime, resolveModel: executor.resolveModel },
@@ -752,6 +756,11 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     webPush,
     liveActivities,
     desktopAgentAvailable: (scope) => desktopHostProbe?.(scope) ?? false,
+    pairedAntseedDevices: (scope) => pairedAntseedDevices?.(scope) ?? [],
+    pairedAntseedRequest: (...args) => {
+      if (!pairedAntseedRequest) throw new Error("Desktop relay is unavailable.");
+      return pairedAntseedRequest(...args);
+    },
     events,
     ticketChanges,
     boardEvents,
@@ -774,6 +783,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     modelConnectionFetch,
     // The scripted runtime never calls a provider, so neither does its connect.
     modelConnectionCheck: env.agentRuntime === "pi" ? verifyModelServesAgents : undefined,
+    hostedWebAssetStore,
     artifacts,
     dataDir: env.dataDir,
     billing,
@@ -835,7 +845,12 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const app = new Hono();
   app.use("*", requestLogging(logger));
   app.use("*", clientIpMiddleware(clientIp, env.clientIpHeader));
-  app.route("/", hostedWebHttp(prisma, env.screenProxySecret, requestClientIp));
+  app.route("/", hostedWebHttp(
+    prisma,
+    env.screenProxySecret,
+    requestClientIp,
+    hostedWebAssetObjects(hostedWebAssetStore ?? artifacts, { fileBytes: env.maxUploadSizeBytes }, process.env),
+  ));
   // Owner-shared artifacts: sessionless, sandboxed, before CORS and auth like published webs.
   app.route("/", artifactShareHttp(prisma, artifacts));
   app.use(
@@ -875,7 +890,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       desktopMinimumVersion: env.desktopMinimumVersion ?? null,
     } satisfies AuthCapabilities);
   });
-  app.route("/", signupInviteHttp(env));
   mountAppAssociation(app, env);
   if (localEmailEmulator && env.nodeEnv === "development") {
     app.get(
@@ -1022,6 +1036,8 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       ),
   });
   desktopHostProbe = stopDesktopRelay.hasAgentDevice;
+  pairedAntseedDevices = stopDesktopRelay.pairedAntseedDevices;
+  pairedAntseedRequest = stopDesktopRelay.pairedAntseedRequest;
   // Direct device channel (specs/direct-device-channel): off unless MYCELLIOS_DIRECT_CHANNEL=true
   // and a ticket key are configured; tickets and signaling only, never session content.
   const stopDirectChannel = mountDirectChannel(app, {
@@ -1101,6 +1117,9 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       },
     });
     if (matched) {
+      if (c.req.path === "/rpc/computer/nativeScreen") {
+        response.headers.set("cache-control", "private, no-store");
+      }
       if ((response.headers.get("content-type") ?? "").includes("text/event-stream")) {
         response.headers.set("cache-control", "no-cache, no-transform");
         response.headers.set("x-accel-buffering", "no");
@@ -1435,6 +1454,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
           botId: event.installationBotId,
           workspaceId: event.workspaceId,
         };
+        if (await receiveSlackWorkflowMention(prisma, event)) return;
         await handleTeamChatInbound(await installedBridge(installation), event);
         return;
       }

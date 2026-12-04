@@ -633,7 +633,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "attach_file",
     description:
-      "Attach a workspace file from this bot's home to the chat thread as an image or common file. The file stays in place; users can open it from the message and from the Artifacts tab. For a self-contained HTML page, document, or anything else meant to be opened and viewed on its own (not just downloaded) — give it name and description: a short human-readable title and a one-line summary of what it is. Skip them for an ordinary attachment like a log file or export. To UPDATE something you already made, call this again with the exact same name — it becomes a new version of that same artifact (visible in a version switcher) instead of a separate one; a different name always starts a new artifact.",
+      "Attach a workspace file to this chat without moving it. Users can open it from the message or Artifacts tab. For standalone work such as an HTML page or document, provide a short title (name) and one-line description. Omit both for ordinary attachments. Reuse the exact name to create a version of an existing artifact; use a different name for a new artifact.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1364,12 +1364,13 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "schedule_create",
     description:
-      'Create a reminder or recurring job for this bot. Use for "remind me in 10 minutes" or "every morning send a joke". Repeats: cron or every/unit (min 1 minute), optionally from startAt. One-shot: runAt, delayMinutes, or delaySeconds.',
+      'Create a reminder or recurring job for this bot. Use for recurring connector actions such as refreshing a connected spreadsheet every 15 minutes, or reminders such as "remind me in 10 minutes". When authorized, verify a first connector update and use this tool for repeats the bot can run directly. Confirm creation with schedule_list. Repeats: cron or every/unit (min 1 minute), optionally from startAt. One-shot: runAt, delayMinutes, or delaySeconds.',
     inputSchema: scheduleCreateInputSchema,
   },
   {
     name: "schedule_list",
-    description: "List this bot's active and inactive schedules (routines).",
+    description:
+      "List this Mico's active and inactive routines, their instructions, and their configured triggers. For an event migration review, distinguish timed summaries and reminders, polling watches, and routines already using a webhook, GitHub, or incoming messages. Propose a source when the instructions or watch identify it, state what must be connected, and leave routines unchanged during the review.",
     inputSchema: { type: "object", properties: {} },
   },
   {
@@ -1775,10 +1776,10 @@ export const builtinAgentTools: ConnectorTool[] = [
   },
   {
     name: "delegate_task",
-    description: "Delegate a concrete part of the current authorized request to another owned Mico. Creates a durable child task with an expected result and resource/dependency reservations. Use this for work; message_bot is for information. After delegating, end this turn; verified terminal results wake the parent automatically. Never poll or expand permissions.",
+    description: "Assign one concrete part of the current authorized request to an owned Mico. For independent checks in a private chat, call this separately for each Mico in the same turn. Results and failures wake your original request automatically. Gather any independent evidence before ending the turn. Never poll or expand permissions.",
     inputSchema: { type: "object", properties: {
       bot_id: { type: "string" }, instruction: { type: "string" }, expected_result: { type: "string" },
-      resources: { type: "array", items: { type: "string" }, maxItems: 16, description: "host (safe default), browser, workspace:<absolute path>, or site:<app file> for the files of the app assigned to this conversation (e.g. site:index.html), so teammates can edit different app files at the same time. Coordination only; no permissions granted." },
+      resources: { type: "array", items: { type: "string" }, maxItems: 16, description: "Use ['none'] for work based only on the brief, without shared resources. Otherwise reserve host (default), browser, workspace:<absolute path>, or site:<app file>. These are coordination reservations, not permissions." },
       dependencies: { type: "array", items: { type: "string" }, maxItems: 16 },
     }, required: ["bot_id", "instruction", "expected_result"] },
   },

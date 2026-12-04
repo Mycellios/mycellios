@@ -889,6 +889,46 @@ it("keeps dictation disabled when the composer is unavailable", () => {
   ).toBe(true);
 });
 
+it("gives an empty phone composer a full-width writing row above its controls", () => {
+  const width = window.innerWidth;
+  Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+  try {
+    renderComposer(vi.fn().mockResolvedValue(true));
+    expect(container?.querySelector("[data-expanded]")?.getAttribute("data-expanded")).toBe("true");
+  } finally {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+  }
+});
+
+it("keeps inline dictation recording when the window is hidden until Stop is clicked", async () => {
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  const listen = vi.spyOn(dictation, "listen").mockResolvedValue();
+  const owns = vi.spyOn(dictation, "owns").mockReturnValue(true);
+  const submit = vi.spyOn(dictation, "submitHold").mockImplementation(() => {});
+  const stop = vi.spyOn(dictation, "stop").mockImplementation(() => {});
+  const send = vi.fn();
+  try {
+    renderComposer(send);
+    const button = (label: string) => container!.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+    await act(async () => button("Dictate message").click());
+    visibility.mockReturnValue("hidden");
+    act(() => document.dispatchEvent(new Event("visibilitychange")));
+    expect(submit).not.toHaveBeenCalled();
+    expect(stop).not.toHaveBeenCalled();
+    visibility.mockReturnValue("visible");
+    act(() => document.dispatchEvent(new Event("visibilitychange")));
+    act(() => button("Stop recording").click());
+    expect(submit).toHaveBeenCalledOnce();
+    expect(send).not.toHaveBeenCalled();
+  } finally {
+    visibility.mockRestore();
+    listen.mockRestore();
+    owns.mockRestore();
+    submit.mockRestore();
+    stop.mockRestore();
+  }
+});
+
 it("starts an installed-app voice shortcut hands-free but sends only on the owner's Send action", async () => {
   vi.useFakeTimers();
   const visible = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");

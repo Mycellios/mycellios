@@ -1,3 +1,6 @@
+import { sendEmailCode } from "../../src/contracts/email-code-auth.mjs";
+import { captchaPayload } from "../../src/contracts/browser-turnstile.mjs";
+
 const SESSION_KEY = "mycellios.auth.session";
 const OAUTH_STATE_KEY = "mycellios.auth.oauth-state";
 const OAUTH_STATE_PARAM = "mycellios_oauth_state";
@@ -9,6 +12,8 @@ export interface PublicAuthConfig {
   enabled: boolean;
   url?: string;
   anonKey?: string;
+  turnstileSiteKey?: string;
+  emailCodeEnabled?: boolean;
   providers?: {
     email: boolean;
     google: boolean;
@@ -186,16 +191,33 @@ export function signIn(
   config: PublicAuthConfig,
   email: string,
   password: string,
+  captchaToken?: string,
 ): Promise<AuthSession> {
-  return authRequest(config, "/auth/v1/token?grant_type=password", { email, password });
+  return authRequest(config, "/auth/v1/token?grant_type=password", { email, password, ...captchaPayload(config.turnstileSiteKey, captchaToken) });
+}
+
+export async function requestEmailCode(
+  config: PublicAuthConfig,
+  email: string,
+  captchaToken: string,
+): Promise<void> {
+  assertAuthConfig(config);
+  if (!config.emailCodeEnabled || !config.turnstileSiteKey) throw new Error("Email code sign-in is unavailable.");
+  const response = await sendEmailCode(config, email, captchaToken);
+  if (!response.ok) throw new AuthServiceError("Could not send a sign-in code.", response.status);
+}
+
+export function verifyEmailCode(config: PublicAuthConfig, email: string, code: string): Promise<AuthSession> {
+  return authRequest(config, "/auth/v1/verify", { email, token: code, type: "email" });
 }
 
 export function signUp(
   config: PublicAuthConfig,
   email: string,
   password: string,
+  captchaToken?: string,
 ): Promise<AuthSession> {
-  return authRequest(config, "/auth/v1/signup", { email, password });
+  return authRequest(config, "/auth/v1/signup", { email, password, ...captchaPayload(config.turnstileSiteKey, captchaToken) });
 }
 
 export function signInWithOAuth(config: PublicAuthConfig, provider: OAuthProvider): void {
@@ -246,7 +268,7 @@ export async function linkOAuthIdentity(
   }
 }
 
-export async function signInWithMetaMask(config: PublicAuthConfig): Promise<AuthSession> {
+export async function signInWithMetaMask(config: PublicAuthConfig, captchaToken?: string): Promise<AuthSession> {
   assertAuthConfig(config);
   const ethereum = (window as Window & {
     ethereum?: { request: (request: { method: string; params?: unknown[] }) => Promise<unknown> };
@@ -274,6 +296,7 @@ export async function signInWithMetaMask(config: PublicAuthConfig): Promise<Auth
   });
   if (typeof signature !== "string") throw new Error("MetaMask did not return a valid signature.");
   return authRequest(config, "/auth/v1/token?grant_type=web3", {
+    ...captchaPayload(config.turnstileSiteKey, captchaToken),
     chain: "ethereum",
     message,
     signature,
@@ -459,7 +482,7 @@ async function consumeOAuthRedirect(config: PublicAuthConfig): Promise<AuthSessi
 async function authRequest(
   config: PublicAuthConfig,
   path: string,
-  body: Record<string, string>,
+  body: Record<string, string | Record<string, string>>,
   expectedRefreshToken?: string,
 ): Promise<AuthSession> {
   assertAuthConfig(config);
@@ -481,6 +504,7 @@ async function authRequest(
     access_token?: unknown;
     refresh_token?: unknown;
     expires_in?: unknown;
+    id?: unknown;
     user?: { id?: unknown; email?: unknown };
     msg?: unknown;
     message?: unknown;
@@ -495,7 +519,7 @@ async function authRequest(
     || typeof payload.refresh_token !== "string"
     || typeof payload.user?.id !== "string"
   ) {
-    if (path === "/auth/v1/signup" && typeof payload?.user?.id === "string") {
+    if (path === "/auth/v1/signup" && (typeof payload?.user?.id === "string" || typeof payload?.id === "string")) {
       throw new EmailConfirmationRequired();
     }
     throw new Error("The account service returned an incomplete session. Try again.");

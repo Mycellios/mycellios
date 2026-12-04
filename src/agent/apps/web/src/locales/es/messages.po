@@ -5222,10 +5222,6 @@ msgstr "No se pudo leer esta copia de seguridad."
 msgid "This bot"
 msgstr "Este Mico"
 
-#: src/pages/shell/computer-view.tsx
-msgid "This bot runs on this computer, not a Linux desktop. Shell and files use your home folder."
-msgstr "Este Mico se ejecuta en esta computadora, no en un escritorio Linux. El shell y los archivos usan tu carpeta de inicio."
-
 #: src/lib/agent-import-errors.ts
 msgid "This bot was not imported."
 msgstr "Este Mico no se importó."
@@ -10719,6 +10715,26 @@ msgstr "Cancelar reinicio"
 msgid "Restart when idle"
 msgstr "Reiniciar sin actividad"
 
+#: src/pages/settings/UpdatesPanel.tsx
+msgid "Update and restart when idle"
+msgstr "Actualizar y reiniciar"
+
+#: src/pages/settings/UpdatesPanel.tsx
+msgid "Open installer when idle"
+msgstr "Abrir instalador sin actividad"
+
+#: src/pages/settings/UpdatesPanel.tsx
+msgid "The update will install when Micos are idle, after saving drafts and finishing calls."
+msgstr "La actualización se instalará cuando terminen las tareas y las llamadas y se guarden los borradores."
+
+#: src/pages/settings/UpdatesPanel.tsx
+msgid "The installer will open when Micos are idle, after saving drafts and finishing calls."
+msgstr "El instalador se abrirá cuando terminen las tareas y las llamadas y se guarden los borradores."
+
+#: src/pages/settings/UpdatesPanel.tsx
+msgid "If an update is ready when you click, this can also start the update."
+msgstr "Si hay una actualización lista al pulsar, también se puede iniciar la actualización."
+
 msgid "Download updates automatically"
 msgstr "Descargar actualizaciones automáticamente"
 
@@ -11632,6 +11648,14 @@ msgstr "No se ha podido guardar. Las preferencias pueden haber cambiado en otra 
 #: src/pages/settings/MicoBehaviorSettings.tsx
 msgid "Back to Micos"
 msgstr "Volver a Micos"
+
+#: src/pages/settings/MicoBehaviorSettings.tsx
+msgid "Switch models automatically"
+msgstr "Cambiar de modelo automáticamente"
+
+#: src/pages/settings/MicoBehaviorSettings.tsx
+msgid "Let each Mico use the backups saved in Models when its provider is unavailable."
+msgstr "Permite que cada Mico use los modelos de respaldo guardados en Modelos cuando su proveedor no esté disponible."
 
 #: src/pages/settings/MicoBehaviorSettings.tsx
 msgid "New Micos and Micos using the default follow this value. Defaults apply to your account; Apply to all affects only your Micos in this space."
@@ -13717,6 +13741,10 @@ msgstr "Iniciado (nadie respondió a tiempo)"
 msgid "Start · {left} s"
 msgstr "Empezar · {left} s"
 
+#: src/components/PlanCard.tsx
+msgid "Plan details"
+msgstr "Detalles del plan"
+
 #: src/pages/settings/MicoBehaviorSettings.tsx
 msgid "Before a long task, the Mico shows its plan in a card with Start and Cancel. Without an answer it can start by itself. Simple replies stay direct."
 msgstr "Antes de una tarea larga, el Mico muestra su plan en una tarjeta con Empezar y Cancelar. Si no respondes, puede empezar solo. Las respuestas simples siguen siendo directas."
@@ -14615,6 +14643,14 @@ msgid "Waits for a run to finish"
 msgstr "Espera a que termine una ejecución"
 
 #: src/components/OpenWaits.tsx
+msgid "Waits for a workflow to finish"
+msgstr "Espera a que termine el flujo"
+
+#: src/components/OpenWaits.tsx
+msgid "Open execution"
+msgstr "Abrir ejecución"
+
+#: src/components/OpenWaits.tsx
 msgid "Woke"
 msgstr "Despertó"
 
@@ -14661,6 +14697,14 @@ msgstr "Esperando un evento"
 #: src/components/AwaitingReplies.tsx
 msgid "Waiting for replies"
 msgstr "Esperando respuestas"
+
+#: src/components/AwaitingReplies.tsx
+msgid "Requests finished"
+msgstr "Solicitudes terminadas"
+
+#: src/components/AwaitingReplies.tsx
+msgid "{done} answered · {failed} failed"
+msgstr "{done} respondidas · {failed} fallidas"
 
 #: src/components/AwaitingReplies.tsx
 msgid "{done} of {total} replies in"
@@ -17979,3 +18023,391 @@ msgstr "Solo lee"
 #: src/pages/marketplace/hosted-app-consent.tsx
 msgid "May change your data"
 msgstr "Puede cambiar tus datos"
+
+msgid "Paste the gateway URL from your AntSeed console."
+msgstr "Pega la URL del gateway que aparece en tu consola de AntSeed."
+
+msgid "The model list is too large. Enter the exact model ID in the model picker."
+msgstr "La lista de modelos es demasiado grande. Escribe el ID exacto en el selector de modelos."
+
+msgid "Open AntSeed Desktop on this computer or enter your remote gateway URL."
+msgstr "Abre AntSeed Desktop en este equipo o introduce la URL de tu gateway remoto."
+
+msgid "Using AntSeed on this computer? Open AntSeed Desktop, keep the suggested URL, and paste your API key below."
+msgstr "¿Usas AntSeed en este equipo? Abre AntSeed Desktop, deja la URL sugerida y pega tu clave de API abajo."
+
+msgid "Using a remote gateway? Copy its API URL in AntSeed Desktop under Settings → Gateway, or from the top of its console. Use a key issued by that gateway."
+msgstr "¿Usas un gateway remoto? Copia su URL de API en Ajustes → Gateway de AntSeed Desktop o en la parte superior de su consola. Usa una clave creada en ese gateway."
+
+#: src/pages/SharedChannelsPanel.tsx
+msgid "Shared channels"
+msgstr "Canales compartidos"
+
+#: src/pages/SharedChannelsPanel.tsx
+msgid "New channel"
+msgstr "Nuevo canal"
+
+#: src/pages/SharedChannelsPanel.tsx
+msgid "Loading channels…"
+msgstr "Cargando canales…"
+
+#: src/pages/SharedChannelsPanel.tsx
+msgid "No shared channels yet."
+msgstr "Todavía no hay canales compartidos."
+
+#: src/pages/SharedChannelsPanel.tsx
+msgid "Channel name"
+msgstr "Nombre del canal"
+
+#: src/pages/SharedChannelsPanel.tsx
+msgid "In Members, invite someone and share a Mico with them first."
+msgstr "Desde Miembros, invita a alguien y comparte un Mico con esa persona."
+
+#: src/pages/SharedChannelsPanel.tsx
+msgid "Participants"
+msgstr "Participantes"
+
+#: src/pages/SharedChannelsPanel.tsx
+msgid "Create channel"
+msgstr "Crear canal"
+
+#: src/pages/SharedChannelsPanel.tsx
+msgid "Loading conversation…"
+msgstr "Cargando conversación…"
+
+#: src/pages/SharedChannelsPanel.tsx
+msgid "Leave channel"
+msgstr "Salir del canal"
+
+#: src/pages/SharedChannelsPanel.tsx
+msgid "The Mico is working…"
+msgstr "El Mico está trabajando…"
+
+#: src/pages/SharedChannelsPanel.tsx
+msgid "The Mico could not finish its last reply."
+msgstr "El Mico no pudo terminar su última respuesta."
+
+#: src/pages/SharedChannelsPanel.tsx
+msgid "Ask Mico"
+msgstr "Preguntar al Mico"
+
+#: src/pages/workflows/WorkflowCanvas.tsx
+msgid "Slack mention"
+msgstr "Mención en Slack"
+
+#: src/pages/workflows/WorkflowCanvas.tsx
+msgid "Slack workspace ID"
+msgstr "ID del espacio de Slack"
+
+#: src/pages/workflows/WorkflowCanvas.tsx
+msgid "Slack channel ID"
+msgstr "ID del canal de Slack"
+
+#: src/pages/workflows/WorkflowCanvas.tsx
+msgid "Mention the connected bot from your linked Slack account. Output steps post a reply in the same thread."
+msgstr "Menciona al bot conectado desde tu cuenta vinculada de Slack. Los pasos de salida responden en el mismo hilo."
+
+#: src/pages/workflows/WorkflowWorkspace.tsx
+msgid "Pause Slack trigger"
+msgstr "Pausar el disparador de Slack"
+
+#: src/pages/workflows/WorkflowWorkspace.tsx
+msgid "Activate Slack trigger"
+msgstr "Activar el disparador de Slack"
+
+#: src/pages/shell/computer-view.tsx
+msgid "Local computer"
+msgstr "Computadora local"
+
+#: src/pages/shell/computer-view.tsx
+msgid "This computer has no live preview. Follow the Mico’s activity in the chat."
+msgstr "Esta computadora no tiene vista en directo. Puedes seguir la actividad del Mico en el chat."
+
+#: src/pages/shell/native-computer-screen.tsx
+msgid "PC screen"
+msgstr "Pantalla del PC"
+
+#: src/pages/shell/native-computer-screen.tsx
+msgid "Checking the connection to the PC…"
+msgstr "Comprobando la conexión con el PC…"
+
+#: src/pages/shell/native-computer-screen.tsx
+msgid "Open Mycellios Desktop on the paired PC, then try again."
+msgstr "Abre Mycellios Desktop en el PC emparejado y vuelve a intentarlo."
+
+#: src/pages/shell/native-computer-screen.tsx
+msgid "Approve screen sharing on the PC to see its main display here."
+msgstr "Autoriza compartir la pantalla en el PC para ver aquí su monitor principal."
+
+#: src/pages/shell/native-computer-screen.tsx
+msgid "View screen"
+msgstr "Ver pantalla"
+
+#: src/pages/shell/native-computer-screen.tsx
+msgid "Waiting for approval on the PC…"
+msgstr "Esperando autorización en el PC…"
+
+#: src/pages/shell/native-computer-screen.tsx
+msgid "View only"
+msgstr "Solo vista"
+
+#: src/pages/shell/native-computer-screen.tsx
+msgid "Screen sharing ended."
+msgstr "Se ha dejado de compartir la pantalla."
+
+#: src/pages/shell/native-computer-screen.tsx
+msgid "Screen sharing lost its connection to the PC."
+msgstr "Se ha perdido la conexión con el PC."
+
+#: src/pages/shell/native-computer-screen.tsx
+msgid "The PC is not sending a picture. Check that its screen is on and Windows is unlocked."
+msgstr "El PC no está enviando imagen. Comprueba que la pantalla esté encendida y Windows desbloqueado."
+
+#: src/pages/shell/native-computer-screen.tsx
+msgid "Permission was not granted on the PC."
+msgstr "El PC no ha concedido el permiso."
+
+#: src/pages/shell/native-computer-screen.tsx
+msgid "The PC is busy. Finish other work or close the other viewer."
+msgstr "El PC está ocupado. Termina el trabajo o cierra el otro visor."
+
+#: src/pages/shell/native-computer-screen.tsx
+msgid "Could not reach the PC screen. Check that Mycellios Desktop is open."
+msgstr "No se pudo acceder a la pantalla. Comprueba que Mycellios Desktop esté abierto."
+
+#: src/pages/shell/native-computer-screen.tsx
+msgid "The PC did not accept that input."
+msgstr "El PC no ha aceptado esa acción."
+
+#: src/pages/shell/native-computer-screen.tsx
+msgid "Live PC screen"
+msgstr "Pantalla del PC en directo"
+
+#: src/pages/shell/native-computer-screen.tsx
+msgid "Confirm the request in Mycellios Desktop on the PC."
+msgstr "Confirma la solicitud en Mycellios Desktop en el PC."
+
+#: src/pages/shell/native-computer-screen.tsx
+msgid "Waiting for the PC screen…"
+msgstr "Esperando la pantalla del PC…"
+
+#: src/pages/shell/computer-view.tsx
+msgid "Open the computer to view its screen when the PC supports sharing."
+msgstr "Abre la computadora para ver su pantalla si el PC admite compartirla."
+
+#: src/pages/shell/computer-panel.tsx
+msgid "Open computer"
+msgstr "Abrir computadora"
+
+#: src/pages/settings/DeviceVoiceSettings.tsx
+msgid "Kokoro via AntSeed · uses credits"
+msgstr "Kokoro por AntSeed · usa créditos"
+
+#: src/pages/settings/DeviceVoiceSettings.tsx
+msgid "Reply text is sent to Kokoro through AntSeed in Spanish or English and uses your Mycellios credits."
+msgstr "El texto de las respuestas se envía a Kokoro por AntSeed en español o inglés y usa tus créditos de Mycellios."
+
+#: src/pages/settings/AndroidAppLockSettings.tsx
+msgid "Lock Mycellios"
+msgstr "Bloquear Mycellios"
+
+#: src/pages/settings/AndroidAppLockSettings.tsx
+msgid "Use your Android screen lock to unlock Mycellios after you leave the app. Notification previews are hidden."
+msgstr "Usa el bloqueo de pantalla de Android para abrir Mycellios después de salir de la app. Se ocultan las vistas previas de notificaciones."
+
+#: src/pages/settings/AndroidAppLockSettings.tsx
+msgid "Set a screen lock in Android Settings to use this option."
+msgstr "Configura un bloqueo de pantalla en los ajustes de Android para usar esta opción."
+
+#: src/pages/settings/AndroidAppLockSettings.tsx
+msgid "The lock setting was not changed. Confirm with your device to try again."
+msgstr "El ajuste sigue igual. Confirma con tu dispositivo para volver a intentarlo."
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Server notifications"
+msgstr "Notificaciones del servidor"
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Questions, approvals and other requests for your help can alert in “If I’m needed” mode."
+msgstr "El modo «Si me necesita» avisa de preguntas, aprobaciones y otras peticiones de ayuda."
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Server notifications are off."
+msgstr "Las notificaciones del servidor están desactivadas."
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Uses the server setting."
+msgstr "Usa el ajuste del servidor."
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Use server setting"
+msgstr "Usar el ajuste del servidor"
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Include finishes and failures from a Mico’s own task conversations. Requests for your help still follow the notification level above."
+msgstr "Incluye las tareas que terminan o fallan en conversaciones propias del Mico. Las peticiones de ayuda siguen el nivel de notificación de arriba."
+
+#: src/lib/browser-notifications.ts
+msgid "Reconnect the model provider."
+msgstr "Vuelve a conectar el proveedor del modelo."
+
+#: src/lib/browser-notifications.ts
+msgid "A usage limit stopped the task."
+msgstr "Un límite de uso detuvo la tarea."
+
+msgid "Contribution controls"
+msgstr "Controles de contribución"
+
+msgid "Contribution engine"
+msgstr "Motor de contribución"
+
+msgid "Updates install when your computers are idle."
+msgstr "Se instalan cuando tus equipos están inactivos."
+
+msgid "Could not update this computer. Try again."
+msgstr "No se pudo actualizar este equipo. Inténtalo de nuevo."
+
+msgid "Required once for verified updates."
+msgstr "Paso único para habilitar las actualizaciones verificadas."
+
+#: src/pages/workflows/WorkflowOutputDestination.tsx
+msgid "Send result to"
+msgstr "Enviar resultado a"
+
+#: src/pages/workflows/WorkflowOutputDestination.tsx
+msgid "Workflow default"
+msgstr "Destino predeterminado del flujo"
+
+#: src/pages/workflows/WorkflowOutputDestination.tsx
+msgid "Destination unavailable"
+msgstr "Destino no disponible"
+
+#: src/pages/workflows/WorkflowOutputDestination.tsx
+msgid "Saved destination"
+msgstr "Destino guardado"
+
+#: src/pages/workflows/WorkflowOutputDestination.tsx
+msgid "Direct chat ({chat})"
+msgstr "Chat directo ({chat})"
+
+#: src/pages/workflows/WorkflowOutputDestination.tsx
+msgid "Could not load messaging destinations."
+msgstr "No se pudieron cargar los destinos de mensajería."
+
+#: src/pages/workflows/WorkflowOutputDestination.tsx
+msgid "Loading messaging destinations…"
+msgstr "Cargando destinos de mensajería…"
+
+#: src/pages/workflows/WorkflowOutputDestination.tsx
+msgid "Link a Telegram chat or approve a Slack or Telegram group in this Space."
+msgstr "Vincula un chat de Telegram o aprueba un grupo de Slack o Telegram en este espacio."
+
+#: src/pages/workflows/WorkflowOutputDestination.tsx
+msgid "By default, Slack mentions get a reply in the same thread. Other triggers keep the result in the workflow."
+msgstr "Las menciones de Slack reciben la respuesta en el mismo hilo por defecto. Los demás disparadores guardan el resultado en el flujo."
+msgid "Attached file"
+msgstr "Archivo adjunto"
+
+msgid "Choose from Library"
+msgstr "Elegir de la biblioteca"
+
+msgid "Choose a file"
+msgstr "Elige un archivo"
+
+msgid "Upload to Library"
+msgstr "Subir a la biblioteca"
+
+msgid "Unsupported file type"
+msgstr "Tipo de archivo no compatible"
+
+msgid "Choose a file up to 10 MiB."
+msgstr "Elige un archivo de hasta 10 MiB."
+
+msgid "Workflow imported as a paused draft."
+msgstr "El flujo se importó como borrador pausado."
+
+msgid "Choose a Mico for each unassigned step."
+msgstr "Elige un Mico para cada paso sin asignar."
+
+msgid "Choose a messaging destination"
+msgstr "Elige un destino para el mensaje"
+
+
+msgid "Open each unassigned step and choose a channel connected to this Space."
+msgstr "Abre cada paso sin asignar y elige un canal conectado a este espacio."
+
+#: src/components/SidebarProjectActions.tsx
+msgid "Project options"
+msgstr "Opciones del proyecto"
+
+#: src/components/SidebarProjectActions.tsx
+msgid "Edit project"
+msgstr "Editar proyecto"
+
+#: src/components/SidebarProjectActions.tsx
+msgid "Delete project"
+msgstr "Eliminar proyecto"
+
+#: src/components/SidebarProjectActions.tsx
+msgid "The project will disappear from Projects. Its conversations and files will be kept."
+msgstr "El proyecto desaparecerá de la lista de Proyectos. Sus conversaciones y archivos se conservarán."
+
+#: src/components/SidebarProjectActions.tsx
+msgid "Could not delete the project. Try again."
+msgstr "No se pudo eliminar el proyecto. Inténtalo de nuevo."
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Every reply, finished task and request for your help."
+msgstr "Cada respuesta, tarea terminada y petición de ayuda."
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Only questions, approvals and other requests for your help."
+msgstr "Solo preguntas, aprobaciones y otras peticiones de ayuda."
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "No alerts from this server. Everything stays in the app."
+msgstr "Ningún aviso de este servidor. Todo te espera en la app."
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Notifications are off"
+msgstr "Notificaciones desactivadas"
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "One more step"
+msgstr "Falta un paso"
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Notifications are on"
+msgstr "Notificaciones activadas"
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Notifications are blocked"
+msgstr "Notificaciones bloqueadas"
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Notifications are not available"
+msgstr "Notificaciones no disponibles"
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Turn them on to get alerts on this device."
+msgstr "Actívalas para recibir avisos en este dispositivo."
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Notifications on this device"
+msgstr "Notificaciones en este dispositivo"
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Applies to every Mico unless you change one below."
+msgstr "Se aplica a todos tus Micos salvo los que cambies abajo."
+
+#: src/pages/Shell.tsx
+msgid "We could not confirm delivery. Check the conversation before sending the message again."
+msgstr "No pudimos confirmar el envío. Revisa la conversación antes de volver a enviar el mensaje."
+
+#: src/pages/shell/composer-error.tsx
+msgid "Mycellios could not confirm what your PC completed."
+msgstr "Mycellios no pudo confirmar qué llegó a completar tu PC."
+
+#: src/pages/shell/composer-error.tsx
+msgid "View original message"
+msgstr "Ver mensaje original"

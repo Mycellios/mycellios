@@ -5,7 +5,7 @@ import java.util.Map;
 
 /** No Android framework dependency: test payload admission and navigation as plain Java. */
 public final class NotificationPolicy {
-  private static boolean id(String value) { return value!=null && value.matches("[a-zA-Z0-9_-]{1,160}"); }
+  static boolean id(String value) { return value!=null && value.matches("[a-zA-Z0-9_-]{1,160}"); }
   public static String target(Map<String,String> data,String owner,long now) {
     if(owner==null || owner.isEmpty() || !owner.equals(data.get("accountId")) || !"1".equals(data.get("version")))return null;
     if(data.get("deliveryId")==null || !data.get("deliveryId").matches("[a-f0-9]{64}"))return null;
@@ -16,6 +16,20 @@ public final class NotificationPolicy {
     String path=group!=null?"/agent/app/g/"+group:"/agent/app/"+data.get("botId");
     return "https://www.mycellios.com"+path+"?noticeSpace="+data.get("spaceId")+(group==null && task!=null?"&task="+task:"");
   }
+  static String group(Map<String, String> data) {
+    String group = data.get("groupId");
+    return "mico:" + data.get("spaceId") + (group == null ? ":bot:" + data.get("botId") : ":group:" + group);
+  }
+
+  static int replySeq(Map<String, String> data) {
+    if (!"completion".equals(data.get("kind"))) return -1;
+    try {
+      return Math.max(-1, Integer.parseInt(data.get("throughSeq")));
+    } catch (NumberFormatException e) {
+      return -1;
+    }
+  }
+
   /** A close for a request answered on another device: the thread whose notice to close, or null. */
   public static String dismissal(Map<String,String> data,String owner,long now) {
     if(!"dismiss".equals(data.get("type")) || owner==null || owner.isEmpty() || !owner.equals(data.get("accountId")) || !"1".equals(data.get("version")))return null;
@@ -41,6 +55,20 @@ public final class NotificationPolicy {
       }
       return true;
     }catch(Exception e){return false;}
+  }
+  /** Event-specific system copy contains no Mico name, chat title or message. */
+  public static String hiddenBody(String kind, boolean spanish) {
+    return switch (kind == null ? "" : kind) {
+      case "help" -> spanish ? "Tu Mico espera una respuesta." : "Your Mico is waiting for an answer.";
+      case "takeover" -> spanish ? "Tu Mico necesita tu ayuda para continuar." : "Your Mico needs your help to continue.";
+      case "completion" -> spanish ? "Tu Mico ha terminado." : "Your Mico has finished.";
+      case "usage_limit" -> spanish ? "La tarea se detuvo por un límite de uso." : "A usage limit stopped the task.";
+      case "sign_in" -> spanish ? "Vuelve a conectar el proveedor del modelo." : "Reconnect the model provider.";
+      case "not_started" -> spanish ? "La tarea no pudo empezar." : "The task could not start.";
+      case "helper_failed" -> spanish ? "Una parte de la tarea no se completó." : "Part of the task could not finish.";
+      case "failure" -> spanish ? "La tarea se interrumpió." : "The task was interrupted.";
+      default -> spanish ? "Tu Mico tiene novedades." : "Your Mico has an update.";
+    };
   }
   public static String text(String value,int max) {
     if(value==null)return "";

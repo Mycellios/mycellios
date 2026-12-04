@@ -3,9 +3,11 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import type { RpcClient } from "../../lib/rpc";
+import { setGeneralPreferences } from "../../lib/general-preferences";
+import type { VoiceOpeningConfirmation } from "../../lib/tts";
 
 const audio = vi.hoisted(() => ({ listen: vi.fn(), stop: vi.fn(), speak: vi.fn(), silence: vi.fn() }));
-vi.mock("@lingui/react/macro", () => ({ useLingui: () => ({ t: (parts: TemplateStringsArray, ...values: unknown[]) => parts.reduce((text, part, index) => text + part + (values[index] ?? ""), ""), i18n: { locale: "es" } }) }));
+vi.mock("@lingui/react/macro", () => ({ useLingui: () => ({ t: (parts: TemplateStringsArray, ...values: unknown[]) => parts.reduce((text, part, index) => text + part + (values[index] ?? ""), ""), i18n: { locale: "en" } }) }));
 vi.mock("@mycellios/ui-web", () => ({ BotAvatar: () => <span />, Button: ({ variant: _v, size: _s, ...props }: any) => <button {...props} /> }));
 vi.mock("../../lib/dictation", () => ({ webSpeechAvailable: () => true, dictation: { listen: audio.listen, stop: audio.stop, subscribe: () => () => {} } }));
 vi.mock("../../lib/tts", () => ({ browserSpeechAvailable: () => true, speaker: { speak: audio.speak, stop: audio.silence, subscribe: () => () => {} } }));
@@ -38,9 +40,15 @@ it("ignores a previous failed turn and reads only the new reply in the owned tas
   expect(audio.listen).toHaveBeenCalledOnce();
   expect(audio.listen.mock.calls[0]![0]).toMatchObject({ spaceId: "owned-space" });
   const turn = audio.listen.mock.calls[0]![0] as { onFinal: (text: string) => void };
-  await act(async () => { turn.onFinal("Hola"); });
+  setGeneralPreferences({ busyMessageMode: "steer" });
+  try {
+    await act(async () => { turn.onFinal("Hola"); });
+  } finally {
+    setGeneralPreferences({ busyMessageMode: "queue" });
+  }
   expect(send).toHaveBeenCalledOnce();
-  expect(send.mock.calls[0]![0]).toMatchObject({ botId: "mico", taskThreadId: "private-task", text: "Hola", clientNonce: expect.any(String) });
+  expect(send.mock.calls[0]![0]).toMatchObject({ botId: "mico", taskThreadId: "private-task", text: "Hola", clientNonce: expect.any(String), delivery: "steer" });
+  expect(send.mock.calls[0]![1]).toMatchObject({ context: { responseLocale: undefined } });
   expect(get.mock.calls.every(call => call[0].taskThreadId === "private-task")).toBe(true);
   await act(async () => {
     await vi.waitFor(() => expect(audio.speak).toHaveBeenCalledWith("Listo.", expect.objectContaining({ botId: "mico" })));
@@ -50,6 +58,41 @@ it("ignores a previous failed turn and reads only the new reply in the owned tas
   await act(async () => root!.unmount()); root = undefined;
   expect(audio.stop).toHaveBeenCalledWith("cancel");
   expect(audio.silence).toHaveBeenCalled();
+});
+
+it("steers the same active task from a second voice turn", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const run = { id: "voice-run", taskId: "voice-turn", status: "running" };
+  const get = vi.fn().mockResolvedValue({ cursor: 0, messages: [] });
+  const send = vi.fn()
+    .mockImplementationOnce(async () => {
+      get.mockResolvedValue({ cursor: 1, messages: [], run });
+      return { taskId: run.taskId, runId: run.id, seq: 1 };
+    })
+    .mockImplementationOnce(async () => {
+      get.mockResolvedValue({
+        cursor: 3, run: { ...run, status: "completed" },
+        messages: [{ id: "reply", runId: run.id, role: "bot", blocks: [{ kind: "text", text: "Solo la última semana." }] }],
+      });
+      return { taskId: run.taskId, runId: run.id, seq: 2 };
+    });
+  root = createRoot(document.createElement("div"));
+  await act(async () => root!.render(<VoiceConversation
+    rpc={{ threads: { get, send } } as unknown as RpcClient}
+    spaceId="owned-space" taskThreadId="private-task"
+    bot={{ id: "mico", name: "Mico", color: "#9B5CF6", busyMessageMode: "steer" }}
+    onClose={() => {}} onSettings={() => {}} transcribe
+  />));
+  await act(async () => { audio.listen.mock.calls[0]![0].onFinal("Prepara el informe del mes."); });
+  expect(send).toHaveBeenCalledOnce();
+  expect(audio.speak).not.toHaveBeenCalled();
+  await act(async () => { audio.listen.mock.calls[1]![0].onFinal("Espera, solo la última semana."); });
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(send.mock.calls[1]![0]).toMatchObject({
+    botId: "mico", taskThreadId: "private-task", text: "Espera, solo la última semana.", delivery: "steer",
+  });
+  expect(audio.speak).toHaveBeenCalledOnce();
+  expect(audio.speak).toHaveBeenCalledWith("Solo la última semana.", expect.objectContaining({ botId: "mico" }));
 });
 
 it("talks to a group and reads each member's answer in its own voice as it finishes", async () => {
@@ -119,4 +162,117 @@ it("prepares local models once and never starts the microphone after the panel c
   await act(async()=>complete()); expect(get).not.toHaveBeenCalled(); expect(audio.listen).not.toHaveBeenCalled();
   expect(native.stop).toHaveBeenCalled();
  } finally {delete window.mycelliosDesktop;}
+});
+
+
+it("requests Spanish for an AntSeed call with English menus and reads only new text at completion", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const run = { id: "voice-run", taskId: "voice-turn", status: "running" };
+  const message = (id: string, text: string) => ({
+    id, runId: run.id, role: "bot", blocks: [{ kind: "text", text }],
+  });
+  const early = message("narration", "Voy a comprobar el saldo.");
+  const get = vi.fn().mockResolvedValue({ cursor: 2, messages: [] });
+  const send = vi.fn(async () => {
+    get.mockResolvedValue({
+      cursor: 5, run,
+      messages: [message("progress:voice-run", "Borrador que puede cambiar."), early],
+    });
+    return { taskId: run.taskId, runId: run.id, seq: 3 };
+  });
+  let finishPlayback!: () => void;
+  audio.speak.mockImplementationOnce(() => new Promise<void>(resolve => {
+    finishPlayback = resolve;
+  }));
+  setGeneralPreferences({ networkSpeechAccount: "owner", networkAntseedSpeechAccount: "owner", dictationLanguage: "es" });
+  root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root!.render(<VoiceConversation
+      rpc={{ threads: { get, send } } as unknown as RpcClient}
+      accountId="owner" bot={{ id: "mico", name: "Mico", color: "#3F9F78", busyMessageMode: "queue" }}
+      onClose={() => {}} onSettings={() => {}} transcribe
+    />));
+    await act(async () => { audio.listen.mock.calls[0]![0].onFinal("Comprueba el saldo."); });
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ text: "Comprueba el saldo." }), {
+      signal: expect.any(AbortSignal),
+      context: { responseLocale: "es" },
+    });
+    expect(audio.speak).toHaveBeenCalledExactlyOnceWith("Voy a comprobar el saldo.", expect.objectContaining({
+      networkProvider: "antseed", networkLanguage: "es",
+    }));
+    await act(async () => {
+      get.mockResolvedValue({
+        cursor: 7, run: null, activeRuns: [],
+        messages: [early, message("result", "Quedan cuarenta euros.")],
+      });
+      finishPlayback();
+      await vi.waitFor(() => expect(audio.speak).toHaveBeenCalledTimes(2));
+    });
+    expect(audio.speak.mock.calls.map(([text]) => text)).toEqual([
+      "Voy a comprobar el saldo.", "Quedan cuarenta euros.",
+    ]);
+  } finally {
+    await act(async () => {
+      setGeneralPreferences({ networkSpeechAccount: "", networkAntseedSpeechAccount: "", dictationLanguage: "auto" });
+    });
+  }
+});
+
+
+it.each([
+  { matches: true, mode: "queue" },
+  { matches: false, mode: "queue" },
+  { matches: true, mode: "steer" },
+] as const)("only plays the confirmed AntSeed opening ($mode, match=$matches)", async ({ matches, mode }) => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const first = "Recibí tu solicitud.";
+  const threadRun = { id: "run", taskId: "task", status: "running" };
+  const get = vi.fn().mockResolvedValue({ cursor: 2, messages: [] });
+  const send = vi.fn(async (_input: unknown, _options?: unknown) => {
+    get.mockResolvedValue({ cursor: 4, run: threadRun, messages: [] });
+    return { runId: "run", taskId: "task", seq: 3 };
+  });
+  const subscribe = vi.fn(async function* () {
+    yield { type: "thread.progress", runId: "run", botId: "mico", seq: 4, payload: { streaming: true, text: first } };
+  });
+  const allowed = vi.fn();
+  audio.speak.mockImplementationOnce(async (_text, opts: { confirmOpening: Promise<VoiceOpeningConfirmation> }) => {
+    allowed(await opts.confirmOpening);
+  });
+  setGeneralPreferences({ networkSpeechAccount: "owner", networkAntseedSpeechAccount: "owner", dictationLanguage: "es" });
+  root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root!.render(<VoiceConversation
+      rpc={{ threads: { get, send, subscribe } } as unknown as RpcClient}
+      accountId="owner" taskThreadId={matches ? "owned-task" : undefined}
+      bot={{ id: "mico", name: "Mico", color: "#3F9F78", busyMessageMode: mode }}
+      onClose={() => {}} onSettings={() => {}} transcribe
+    />));
+    await act(async () => { audio.listen.mock.calls[0]![0].onFinal("Confirma mi solicitud."); });
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ text: "Confirma mi solicitud." }), expect.anything());
+    if (mode === "steer") expect(send.mock.calls[0]?.[0]).toMatchObject({ delivery: "steer" });
+    if (matches) expect(send.mock.calls[0]?.[0]).toMatchObject({ taskInstructions: expect.stringContaining("Give the direct answer first") });
+    else expect(send.mock.calls[0]?.[0]).not.toHaveProperty("taskInstructions");
+    expect(subscribe).toHaveBeenCalledExactlyOnceWith({ botId: "mico", taskThreadId: matches ? "owned-task" : undefined, cursor: 2 },
+      { signal: expect.any(AbortSignal) });
+    expect(audio.speak.mock.calls[0]![0]).toBe(first);
+    expect(audio.speak.mock.calls[0]![1]).toMatchObject({ prefetchFollowups: true });
+    expect(allowed).not.toHaveBeenCalled();
+    const rest = "El importe es de 1.240,50 euros.";
+    get.mockResolvedValue({
+      cursor: 6, run: null, messages: [{
+        id: "final", runId: "run", role: "bot", blocks: [
+          { kind: "text", text: matches ? first + " " + rest : rest },
+        ],
+      }],
+    });
+    await act(async () => { await vi.waitFor(() => expect(allowed).toHaveBeenCalledOnce()); });
+    expect(allowed).toHaveBeenCalledWith(matches ? { continuation: rest } : false);
+    expect(audio.speak).toHaveBeenCalledTimes(matches ? 1 : 2);
+    if (!matches) expect(audio.speak.mock.calls[1]![0]).toBe(rest);
+  } finally {
+    await act(async () => {
+      setGeneralPreferences({ networkSpeechAccount: "", networkAntseedSpeechAccount: "", dictationLanguage: "auto" });
+    });
+  }
 });

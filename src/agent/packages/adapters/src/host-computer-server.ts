@@ -6,6 +6,7 @@ import { createServer } from "node:http";
 import { homedir } from "node:os";
 import path from "node:path";
 import type { AdapterContext, AgentRuntime, ComputerRef } from "@mycellios/adapter-kit";
+import type { NativeScreenRequest, NativeScreenResult } from "@mycellios/contracts";
 import { DESKTOP_WORKSPACE_REPORT_LIMIT } from "../../../../contracts/desktop-executor.js";
 import { AppControlRunner } from "./app-control-runner.js";
 import { DesktopAgentHost } from "./desktop-agent-host.js";
@@ -21,6 +22,15 @@ import {
 import { lowIntegrityLabels } from "./desktop-command-sandbox.js";
 import type { DesktopWorkspaceFile } from "./desktop-sandbox.js";
 import { MicoFolders } from "./mico-folders.js";
+import { startHostComputerListener, type HostComputerListenerEvent } from "./host-computer-listener.js";
+import {
+  HostComputerObserver,
+  NATIVE_OBSERVER_ID,
+  NATIVE_OBSERVER_OFFSET,
+  NATIVE_OBSERVER_ROUTE,
+  canObserveNativeOperation,
+  nativeObserverId,
+} from "./host-computer-observer.js";
 import type { PasswordManagerHost } from "./password-manager-host.js";
 import type { HostComputerExportFrame, HostComputerRequest } from "./host-computer-protocol.js";
 import {
@@ -43,10 +53,13 @@ class SharedFolderError extends Error {}
 /** A file that holds a password manager value this Mico was allowed: it is never read back. */
 const PASSWORD_FILE_REFUSAL =
   "This file contains a password the owner allowed for your commands, so it cannot be read back. Remove the password from the file.";
+const MAX_NATIVE_OBSERVERS = 24;
 
 export { appControlBinary } from "./app-control-runner.js";
 
 const isFileWrite = (method: string | undefined) => method === "writeFile" || method === "writeFileChunk";
+const canChangeDesktop = (method: string | undefined) =>
+  method === "agentRun" || method === "execute" || method === "appControl";
 
 /**
  * Workspace export for a caller that reassembles pieces: a file larger than one frame
@@ -96,6 +109,7 @@ export async function startHostComputerServer(options: {
   token: string;
   port?: number;
   hostname?: string;
+  onListenerRecovery?: (event: HostComputerListenerEvent, error?: unknown) => void;
   agentRuntime?: AgentRuntime;
   /** Pinned accessibility runner; offered only while the owner's separate consent is on. */
   appControl?: { binary: string; sha256: string; stateDir: string };
@@ -108,6 +122,11 @@ export async function startHostComputerServer(options: {
    * while the owner's separate opt-in is on and a password manager CLI is installed.
    */
   passwordManager?: PasswordManagerHost;
+  nativeScreen?: {
+    handle(botId: string, request: NativeScreenRequest, signal: AbortSignal, busy: () => boolean): Promise<NativeScreenResult>;
+    controlling(): boolean;
+    stop(): void;
+  };
 }) {
   if (!/^[a-f0-9]{64}$/.test(options.token)) throw new Error("Invalid local computer credential");
   let enabled = false;
@@ -225,6 +244,7 @@ export async function startHostComputerServer(options: {
     return provider;
   }
   const secret = Buffer.from(`Bearer ${options.token}`);
+  const observations = new Map<string, HostComputerObserver>();
   const server = createServer(async (request, response) => {
     const credential = Buffer.from(request.headers.authorization ?? "");
     // Reject browser-origin requests even when they somehow obtain a credential; no CORS.
@@ -240,6 +260,21 @@ export async function startHostComputerServer(options: {
       response.writeHead(503, { "x-mycellios-desktop-error": "desktop_updating" }).end();
       return;
     }
+    const fromLoopback = ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(request.socket.remoteAddress ?? "");
+    const idHeader = request.headers[NATIVE_OBSERVER_ID];
+    const observerId = fromLoopback && nativeObserverId(idHeader) ? idHeader : undefined;
+    if (request.method === "GET" && request.url === NATIVE_OBSERVER_ROUTE) {
+      const offsetHeader = request.headers[NATIVE_OBSERVER_OFFSET];
+      const offset = typeof offsetHeader === "string" && /^\d{1,16}$/.test(offsetHeader) ? Number(offsetHeader) : NaN;
+      const observation = observerId ? observations.get(observerId) : undefined;
+      if (!observation || !Number.isSafeInteger(offset)) {
+        response.writeHead(404).end();
+        return;
+      }
+      const outcome = observation.attach(response, offset);
+      if (outcome !== "attached") response.writeHead(outcome === "busy" ? 409 : 410).end();
+      return;
+    }
     if (request.method !== "POST" || request.url !== "/computer") {
       response.writeHead(404).end();
       return;
@@ -251,13 +286,19 @@ export async function startHostComputerServer(options: {
     }
     const controller = new AbortController();
     active.set(controller, undefined);
-    const destroyResponse = () => response.destroy();
+    let observation: HostComputerObserver | undefined;
+    const destroyResponse = () => {
+      if (observation) observation.close();
+      else response.destroy();
+    };
     controller.signal.addEventListener("abort", destroyResponse, { once: true });
     updateNotices.set(controller, () => {
       // End a complete native frame before aborting work. Destroying the socket
       // here would hide the planned interruption from the embedded worker.
       controller.signal.removeEventListener("abort", destroyResponse);
-      if (!response.destroyed && !response.writableEnded) {
+      if (observation) {
+        observation.finish(JSON.stringify({error:"The PC is updating; pending work will resume after reconnecting.",code:"desktop_updating",dispatched:true}) + "\n");
+      } else if (!response.destroyed && !response.writableEnded) {
         const dispatched = response.headersSent;
         if (!dispatched) response.writeHead(503, {"x-mycellios-desktop-error":"desktop_updating"});
         response.end(dispatched ? JSON.stringify({error:"The PC is updating; pending work will resume after reconnecting.",code:"desktop_updating",dispatched:true}) + "\n" : undefined);
@@ -309,15 +350,40 @@ export async function startHostComputerServer(options: {
         runId: parsed.data.runId,
         method: parsed.data.method,
       });
-      response.writeHead(200, {
-        "content-type": "application/x-ndjson",
-        "cache-control": "no-store",
-      });
-      response.flushHeaders();
+      if (observerId && canObserveNativeOperation(parsed.data)) {
+        // Only the first POST owns the dispatch. A reconnect can only read this
+        // dispatch, and may never turn a missing observer into a new operation.
+        if (observations.has(observerId)) {
+          response.writeHead(409).end();
+          return;
+        }
+        if (observations.size >= MAX_NATIVE_OBSERVERS) {
+          for (const previous of observations.values()) {
+            if (!previous.retirable) continue;
+            previous.close();
+            break;
+          }
+        }
+        if (observations.size < MAX_NATIVE_OBSERVERS) {
+          observation = new HostComputerObserver(abort, () => observations.delete(observerId));
+          observations.set(observerId, observation);
+          response.removeListener("close", abort);
+          observation.attach(response, 0);
+        }
+      }
+      if (!observation) {
+        response.writeHead(200, {
+          "content-type": "application/x-ndjson",
+          "cache-control": "no-store",
+        });
+        response.flushHeaders();
+      }
       // Quiet commands must keep HTTP clients and intermediaries from timing out between frames.
       heartbeat = setInterval(() => {
-        if (!controller.signal.aborted && !response.destroyed)
-          response.write(`${JSON.stringify({ heartbeat: true })}\n`);
+        if (controller.signal.aborted) return;
+        const frame = `${JSON.stringify({ heartbeat: true })}\n`;
+        if (observation) observation.write(frame);
+        else if (!response.destroyed) response.write(frame);
       }, 30_000);
       heartbeat.unref();
       const context: AdapterContext = {
@@ -330,10 +396,19 @@ export async function startHostComputerServer(options: {
       };
       for await (const value of dispatch(parsed.data, context)) {
         if (controller.signal.aborted) break;
-        if (!response.write(`${JSON.stringify({ value })}\n`))
+        const frame = `${JSON.stringify({ value })}\n`;
+        if (observation) {
+          observation.write(frame);
+          const drained = observation.drained();
+          if (drained) await drained;
+        } else if (!response.write(frame))
           await once(response, "drain", { signal: controller.signal });
       }
-      if (!controller.signal.aborted) response.end(`${JSON.stringify({ done: true })}\n`);
+      if (!controller.signal.aborted) {
+        const terminal = `${JSON.stringify({ done: true })}\n`;
+        if (observation) observation.finish(terminal);
+        else response.end(terminal);
+      }
     } catch (error) {
       let message = "Local computer operation failed";
       if (
@@ -354,9 +429,13 @@ export async function startHostComputerServer(options: {
       } else if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
         message = "computer file not found";
       }
-      if (!response.headersSent) response.writeHead(400);
       const missingSession = error instanceof Error && error.message === "Desktop agent session changed";
-      if (!response.destroyed && !response.writableEnded) response.end(`${JSON.stringify({ error: message, ...(missingSession ? { code: "desktop_session_missing" } : {}) })}\n`);
+      const terminal = `${JSON.stringify({ error: message, ...(missingSession ? { code: "desktop_session_missing" } : {}) })}\n`;
+      if (observation && !controller.signal.aborted) observation.finish(terminal);
+      else if (!response.destroyed && !response.writableEnded) {
+        if (!response.headersSent) response.writeHead(400);
+        response.end(terminal);
+      }
     } finally {
       clearTimeout(timer);
       clearInterval(heartbeat);
@@ -368,15 +447,9 @@ export async function startHostComputerServer(options: {
   server.requestTimeout = 30_000;
   server.headersTimeout = 10_000;
   server.maxHeadersCount = 32;
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(options.port ?? 0, options.hostname ?? "0.0.0.0", () => {
-      server.removeListener("error", reject);
-      resolve();
-    });
-  });
-  const address = server.address();
-  if (!address || typeof address === "string") throw new Error("Local computer unavailable");
+  const listener = await startHostComputerListener(
+    server, options.port ?? 0, options.hostname ?? "0.0.0.0", options.onListenerRecovery,
+  );
 
   // Reconstruct only our own workspace path. Never trust a caller's providerRef or filesystem root.
   // An existing home stays where it is; only a new Mico home may get a visible folder.
@@ -393,6 +466,21 @@ export async function startHostComputerServer(options: {
     input: HostComputerRequest,
     context: AdapterContext,
   ): AsyncIterable<unknown> {
+    if (input.method === "nativeScreen") {
+      const screen = options.nativeScreen;
+      if (!screen || input.runId || input.projectSessionId || input.groupId) {
+        yield { state: "unsupported" };
+      } else {
+        yield await screen.handle(input.botId, input.screen, context.signal, () =>
+          [...active.values()].some(work => canChangeDesktop(work?.method)) ||
+          [...providers.values()].some(provider => provider.hasActiveCommands()));
+      }
+      return;
+    }
+    if (options.nativeScreen?.controlling() && canChangeDesktop(input.method)) {
+      throw new Error("Release remote control before running work on this PC.");
+    }
+    if (input.method === "passwordManager") options.nativeScreen?.stop();
     if (input.method === "agentRun" || input.method === "agentMessage") {
       const liveResult = input.method === "agentMessage" && agentHost?.hasSession(input.sessionId, input.botId, input.runId, input.projectSessionId);
       if (!agentHost || context.signal.aborted || (!enabled && !liveResult)) throw Error("Desktop agent executor unavailable");
@@ -421,6 +509,7 @@ export async function startHostComputerServer(options: {
         };
       yield* agentHost.run(input.sessionId, input.request, input.botId, input.runId, {
         ...context,
+        pairedAntseedOwner: input.pairedAntseedOwner,
         projectSessionId: input.projectSessionId,
         resolveOpenCodeProject: resolveProject,
         // The linked project, else this Mico's existing folder; never a newly chosen one.
@@ -814,7 +903,8 @@ export async function startHostComputerServer(options: {
     }
   }
   return {
-    port: address.port,
+    port: listener.port,
+    unavailableSignal: listener.signal,
     async bindTaskProject(
       sessionId: string,
       botId: string,
@@ -1013,6 +1103,7 @@ export async function startHostComputerServer(options: {
     },
     async prepareUpdate() {
       updating = true;
+      options.nativeScreen?.stop();
       for (const [controller, notice] of updateNotices)
         if (!isFileWrite(active.get(controller)?.method)) notice();
       for (const provider of providers.values()) provider.cancelAllCommands();
@@ -1032,6 +1123,8 @@ export async function startHostComputerServer(options: {
     },
     cancelUpdate() { updating = false; },
     clearProjects() {
+      options.nativeScreen?.stop();
+      for (const observation of observations.values()) observation.close();
       for (const provider of providers.values()) provider.cancelAllCommands();
       taskProjects.clear();
       projects.clear();
@@ -1047,23 +1140,27 @@ export async function startHostComputerServer(options: {
       ),
     setEnabled(value: boolean, interrupt = true) {
       enabled = value;
+      if (!value) options.nativeScreen?.stop();
       if (!value) void options.agentRuntime?.releaseIdleNativeProcesses?.();
       if (!value) passwords?.forgetAll();
       if (!value && interrupt) {
         for (const controller of active.keys()) controller.abort();
         for (const provider of providers.values()) provider.cancelAllCommands();
+        for (const observation of observations.values()) observation.close();
       }
     },
     async close() {
+      listener.stopRecovery();
       enabled = false;
+      options.nativeScreen?.stop();
       passwords?.forgetAll();
       await options.agentRuntime?.releaseIdleNativeProcesses?.();
       for (const provider of providers.values()) provider.cancelAllCommands();
       await Promise.all([...providers.values()].map(provider => provider.settleCommands()));
       for (const controller of active.keys()) controller.abort();
+      for (const observation of observations.values()) observation.close();
       for (const provider of providers.values()) provider.cancelAllCommands();
-      server.closeAllConnections();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await listener.close();
     },
   };
 }

@@ -106,7 +106,7 @@ function useDesktopUpdates() {
     };
   }, [bridge]);
 
-  async function act(action: "check" | "download" | "install" | "forceInstall" | "cancelInstall" | "restartWhenIdle" | "cancelRestart") {
+  async function act(action: "check" | "download" | "install" | "forceInstall" | "cancelInstall" | "restartWhenIdle" | "installWhenIdle" | "cancelRestart") {
     if (!bridge || pending.current) return;
     pending.current = true;
     revision.current++;
@@ -116,7 +116,10 @@ function useDesktopUpdates() {
     if (action === "check") setConfirmedCheck(null);
     try {
       if ((action === "install" || action === "forceInstall") && canRestartDesktop()) await playUpdateMycelium(document.activeElement);
-      const method = action === "cancelInstall" && state?.relaunchPending ? "cancelRestart" : action;
+      const method = action === "installWhenIdle" ? "install"
+        : action === "restartWhenIdle" && bridge.relaunchWhenIdle ? "relaunchWhenIdle"
+        : action === "cancelInstall" && state?.relaunchPending ? "cancelRestart"
+        : action;
       const result = await bridge[method]?.();
       if (!result) throw new Error("Update action is unavailable");
       const next = observedUpdateState(result);
@@ -302,10 +305,10 @@ export function DesktopSidebarUpdate() {
   if (!state || !updateRequiresAttention(state)) return null;
   const ready = state.phase === "ready";
   const downloading = state.phase === "downloading" || state.phase === "checking";
-  const failed = state.phase === "error" || Boolean(update.error);
+  const waiting = Boolean(state.installPending || state.automaticRestartAt);
+  const failed = state.phase === "error" || (!waiting && Boolean(update.error));
   const percent = typeof state.percent === "number" && Number.isFinite(state.percent)
     ? Math.max(0, Math.min(100, Math.round(state.percent))) : null;
-  const waiting = Boolean(state.installPending || state.automaticRestartAt);
   const handedOff = state.handoffComplete === true;
   const label = failed && !handedOff ? update.error ?? t`Update needs attention`
     : handedOff ? update.error ?? t`Update ready to install`

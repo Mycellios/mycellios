@@ -1,10 +1,18 @@
 import type { FastifyInstance,FastifyRequest } from "fastify";
-import { ManagedMedia,MediaRequestSchema,type MediaRequest,type MediaQuote } from "./managed-media.js";
-import type { ManagedGateway } from "./managed-gateway.js";
+import { MediaRequestSchema,type ManagedMedia,type ManagedMediaJob,type MediaRequest } from "./managed-media.js";
+import type { GatewayQuote,ManagedGateway } from "./managed-gateway.js";
 import type { ManagedPurchases } from "../economy/managed-purchases.js";
+import type { ManagedTextResult } from "./managed-openrouter.js";
 
-export function mountManagedMediaRoutes(app:FastifyInstance, provider:ManagedMedia,
- gateway:ManagedGateway<MediaRequest,MediaQuote,ReturnType<ManagedMedia["catalog"]>[number]>, purchases:ManagedPurchases,
+type MediaCatalogModel = ReturnType<ManagedMedia["catalog"]>[number];
+type MediaProvider = Pick<ManagedMedia,"ensureFresh"> & {
+ provider:string;
+ poll(job:ManagedMediaJob,save:(job:ManagedMediaJob)=>Promise<void>):Promise<ManagedTextResult|null>;
+ content(id:string,job:ManagedMediaJob):Promise<Buffer>;
+};
+
+export function mountManagedMediaRoutes<Q extends GatewayQuote>(app:FastifyInstance, provider:MediaProvider,
+ gateway:ManagedGateway<MediaRequest,Q,MediaCatalogModel>, purchases:ManagedPurchases,
  account:(req:FastifyRequest)=>{userId:string;apiKeyId:string|null}) {
  app.get("/v1/managed/media/models",async req=>{account(req);await provider.ensureFresh();return {provider:"Mycellios",data:await gateway.catalog()};});
  app.post("/v1/managed/media/quote",{bodyLimit:12_000_000},async(req)=>{
@@ -47,8 +55,8 @@ export function mountManagedMediaRoutes(app:FastifyInstance, provider:ManagedMed
   if(typeof key!=="string" || key.length>200)return reply.code(400).send({error:{code:"managed_request_invalid"}});
   const row=await purchases.find(owner.userId,key);
   if(row?.provider!==provider.provider||!String(row.model).startsWith("mycellios/media/")||row?.state!=="settled" || typeof row.remote_job_json!=="string")return reply.code(404).send({error:{code:"managed_result_unavailable"}});
-  const job=JSON.parse(row.remote_job_json) as {id:string;kind?:string};
+  const job=JSON.parse(row.remote_job_json) as ManagedMediaJob;
   if(job.kind!=="video")return reply.code(404).send({error:{code:"managed_result_unavailable"}});
-  return reply.type("video/mp4").header("cache-control","private, no-store").send(await provider.content(job.id));
+  return reply.type("video/mp4").header("cache-control","private, no-store").send(await provider.content(job.id,job));
  });
 }

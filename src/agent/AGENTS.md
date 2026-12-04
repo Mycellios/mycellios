@@ -1,3 +1,19 @@
+- Gmail support inbox reviews use the connected account and show proposed replies
+  and cases needing attention in chat. Gmail send, reply and forward tools use a
+  one-time approval for the exact request, including in Never ask mode. Reject
+  sending saved drafts by ID and requests the approval card cannot show in full.
+  Verify with the executor-readonly-approval tests.
+
+- For authorized recurring connector updates, Micos use the exposed connector
+  to verify a first update and use a native routine when it can access that
+  connector. Keep resource IDs, duplicate prevention and verification in the
+  routine instructions. Reference approved credentials by name and preserve
+  connector write approvals. Verify the update and the routine separately.
+  When a connector action is unavailable or fails, inspect the resource before
+  using the authorized browser or desktop, and reconcile uncertain writes first.
+  Background routines use their own available tools, never the interactive
+  desktop or the user's Chrome session.
+
 - Model lists follow upstream releases at run time, as the reference app's auto-updated engines
   do (behavior reference only; its code is PolyForm Noncommercial and not copied).
   `models-dev.ts` reads the public models.dev catalog as data only (bounded, cached,
@@ -19,6 +35,13 @@
   coordinator's `context_length`); never guess one, and an unknown window shows no
   warning. It only informs: do not block, hide, reorder or change saved models for it.
   Verify chat-model-picker, mico-context, model-providers and mycellios-model-catalog tests.
+  Refresh a stale Mycellios catalog when the picker opens. An open picker checks
+  for returning network models even while its external catalog still has entries.
+  Keep discovery on the authenticated, shared account catalog.
+
+- Project removal archives owner-and-Space-scoped metadata. Existing conversations
+  and their native workspaces remain addressable. Older APIs omit
+  `ProjectSummary.canRemove` and do not offer the action.
 
 - Cadencia is a trusted first-party Hifa Store app, not a published HTML bundle.
   Keep imported media, DSP workers, auditioning and codecs browser-local. Limit
@@ -42,13 +65,22 @@
   tokens separate. Build with the four MYCELLIOS_FIREBASE_* public client values;
   ANDROID_FCM_SERVICE_ACCOUNT_JSON belongs only to API/worker secrets. Initialize
   Firebase in Application for background process starts. Never return tokens or
-  cookies over the WebView bridge. Preserve account/epoch checks, deduplication,
-  foreground suppression and validated internal notification destinations.
+  cookies over the WebView bridge. Preserve account/epoch checks, deduplication
+  and validated internal notification destinations. Keep recent foreground pushes
+  in a bounded in-memory buffer and flush unseen entries on backgrounding.
+  Confirmed reads carry the actor, Space, chat and message sequence to the
+  Android host. They clear only covered reply notices, while an answered
+  request uses its separate close signal. Group notifications per Space and Mico
+  or group conversation, preserving each child's chat target.
   Keep com.mycellios.android separate from the legacy Expo preview and use a durable
   release signing key, never the preview/debug certificate. Native capabilities use
   WebViewCompat messages with exact HTTPS origin, main-frame and packaged chat-route
   checks; external pages receive no microphone bridge. Preserve shared reviewed voice
   and Send nonces, foreground-only capture, permission denial and Recents replay guards.
+  Android app lock is device-local opt-in. Use Android authentication to change it and unlock.
+  Cold starts and background returns keep the WebView covered and hide it from accessibility.
+  Defer notifications, Quick Tap, share and picker results until unlock. Hide new notification
+  previews while enabled. Verify AppLockGateTest and AndroidAppLockSettings tests.
   Do not register a service worker or use web reload updates over packaged assets.
   Build with scripts/build-android-release.sh and verify scoped web/Java tests, APK
   signature, source seal, manual update continuity and physical Quick Tap separately.
@@ -118,7 +150,14 @@
   live revision: the bridge supplies the rendered revision, a newer one is a `conflict`,
   and the live revision's capabilities, dbRules and connector allowlist are kept so a page
   never widens its grants. Read-only viewers get `null` and render a read-only page.
-  Verify hosted-web-self, bridge, runtime and contracts tests.
+  Phase 7 `room` keeps ephemeral presence and short text per app, off unless
+  MYCELLIOS_HOSTED_WEB_ROOM_ENABLED=true: an opaque host-chosen session, only
+  `interact` posts, public visitors read without posting, presence expires after 15 s
+  and messages after an hour. Verify hosted-web-self, hosted-web-room, bridge,
+  runtime and contracts tests.
+  Hosted web media uses the gated assets RPC and signed viewer route. Keep
+  uploads editor-only, reads bound to the current revision, existing object
+  storage quotas and deletion tombstones. Qualify via verify-hosted-webs-db.ts.
 
 - Team app builds follow the reference app's bot-crew preview (behavior reference only, no
   copied code) through specs/mico-team-build/spec.md. Presence is transient: the
@@ -170,6 +209,13 @@
   host-app-control, executor-readonly-approval and windows-installer tests; unit
   fixtures do not qualify a real installed Desktop session.
 
+- Native PC screen sharing (`specs/native-pc-screen/spec.md`) is a human-only
+  route for an owned Mico. Negotiate it on the existing account Desktop relay.
+  Keep separate native approvals, a single expiring viewer on the PC, an
+  emergency stop and bounded input. Do not expose it as an agent tool or
+  attach PC frames to a conversation. Check the native screen session, relay
+  and computer overlay tests and qualify the installed Windows route.
+
 - read_video follows the reference app's video reading (behavior reference only; its code is
   PolyForm Noncommercial and not copied). `packages/adapters/src/video-reader.ts` runs
   in the worker: a pinned yt-dlp verified by SHA-256 before use, site extractors only
@@ -198,7 +244,10 @@
   or a bounded future time; external events use the existing routine ingress.
   Reconcile under the same scoped work lock, fence the source run, and return
   failures/expiry without claiming success. Pause/cancel prevent wakeups; no new
-  scheduler, credentials or model polling is involved. Apply the additive
+  scheduler, credentials or model polling is involved. A return that settles in
+  the same sweep as another child uses the persisted delegation revision for
+  the next return nonce. Replace the previous return prompt block on each arrival
+  and use work_status to inspect earlier results from the task tree. Apply the additive
   `20261116150000_event_wait_delegation_state` migration before enabling waits;
   it extends the existing delegation-state CHECK without changing older states.
   A wait wakes its request once, in its conversation (reopened if archived), and
@@ -335,6 +384,9 @@
 - On Desktop startup, a bundled official cloud page that never mounts can retry
   once on the original HTTPS protocol in the same native session. Preserve
   explicit local renderers, self-hosted servers and connection-switch behavior.
+  The packaged renderer's scheme handler is suspended while a main window is
+  outside its origin/basePath (`renderer-interception.ts`): proxied sign-in pages
+  fail Cloudflare Turnstile with 600010. Never proxy /oauth/consent or OAuth pages.
 - Cold-start session/bootstrap/navigation reads use startup-fetch with a 15-second
   deadline so a stalled connection reaches existing retry/error handling. Preserve
   caller cancellation and keep auth writes, paid requests and event streams outside
@@ -478,6 +530,11 @@
   inference, and never fall back to legacy CPU replicas or another funding source.
   Qualify real WAV output, the debit, provider transfer and balanced settlement;
   an advertised model or completed job alone is not economic qualification.
+  MYCELLIOS_ANTSEED_SPEECH_USER_ID opts a single account's network voice into
+  managed Kokoro. Keep the existing voice choice, verified WAV envelope, capped
+  account charge and no automatic retry of an unsettled request. An explicit
+  managed_model_unavailable quote refusal can use qualified native Kokoro with
+  the same contribution-credit funding and configured speech identities.
 
 - Conversation pending sends are local presentation scoped to account/Space/thread.
   Match durable echoes by client nonce or acknowledged message ID, never by
@@ -539,6 +596,12 @@
   open conversation belongs to another Space. Preserve account model credentials
   and per-Space inheritance for model, voice and approval preferences.
 
+- Shared channels follow specs/space-members/spec.md behind MYCELLIOS_SPACE_MEMBERS_ENABLED.
+  Keep their transcript behind explicit channel membership and every turn restricted, including
+  departure and share checks before model calls. Paid calls require managed Credits. The exact
+  first-party Mycellios Free route is coordinator-metered and never creates an Agent Credit hold.
+  Qualify with
+  `node --import tsx scripts/verify-space-members-db.ts` on disposable PostgreSQL.
 - People in Spaces follow specs/space-members/spec.md behind MYCELLIOS_SPACE_MEMBERS_ENABLED
   (off by default; MYCELLIOS_SPACE_MEMBER_LIMIT people, 20 by default). The owner or an admin
   of a Space other than Personal invites by email or a one-use link valid 7 days; store only
@@ -625,6 +688,11 @@
   identity. The idle bridge refuses every call; each turn binds its own executor and
   clears earlier call ids. Failed, stopped or paused turns, a waiting slot, an update,
   sign-in/out or install, and host disable never keep it.
+  Before a reused restricted Claude turn, check the managed MCP bridge and reconnect it
+  in place when failed. Share one two-second deadline and cool down unsuccessful probes.
+  Keep tool calls closed during preflight, recheck turn authorization and never replay a
+  prompt or tool from recovery. Leave user-loaded MCP configurations alone.
+  Verify native-agent-runtime with failed, unresponsive and mismatched bridge fixtures.
   Only the stable part of the instructions binds a Claude Code or Codex session
   (sessionInstructions drops memory, open notes and the teammate list), so a routine
   that updates a note resumes the session with the new instructions instead of
@@ -976,8 +1044,8 @@
   Turns run as agent_task through claimMicoRun (concurrency unchanged); message_task queues an
   agent_task steering row that is never claimed mid-turn. close_task stops through the
   work-stop outbox, archives within 15 s and sends no report. finalizeRun, stopThreadRuns and
-  expireStuckRun queue one task_report message and run in the main chat in the same
-  transaction (nonce task-report:<thread>:<run>; no report for silent, person-started without
+  expireStuckRun write one folded task_report message in the main chat in the same
+  transaction (nonce task-report:<thread>:<run>; no card for silent, person-started without
   a waiting teammate, delegation-parked or deleting turns). Report turns are ordinary paid
   turns: normal Credit admission and observers, tainted from the start. A bot_message turn
   that opened tasks replies to its teammate only once they settle (auto-outcome key; the
@@ -985,7 +1053,10 @@
   (isInterruptedRunError) starts again from finalizeRun's own commit: a fresh task_report run
   on the same report message (nonce <report nonce>:recovery:<failed run>, so teammates keep
   waiting), INTERRUPTED_TURN_RECOVERY_DELAYS_MS and the recovery note; never a replay, and only
-  the failure that ends recovery alerts. Verify core/adapters agent-tasks, executor-agent-tasks, bot-messages,
+  the failure that ends recovery alerts. Tasks from a person's main-chat turn keep separate
+  cards and queue one summary under the main thread lock after the originating turn and its
+  tasks settle, including parked work. Standalone and teammate reports retain separate runs.
+  Verify core/adapters agent-tasks, executor-agent-tasks, bot-messages,
   db events/messages, message-view and peer-exchange-groups tests and
   `node --import tsx scripts/verify-agent-tasks-db.ts`; fakes do not qualify a live model.
 
@@ -1220,6 +1291,18 @@
   replaced; with neither model it keeps the PC's offline message
   (specs/local-engine-default/spec.md). Admitted local runs never move. Verify
   relay broker/API/client, mico-folders, offline-cloud-workspace and runtime tests.
+  A native sign-in refusal before a fresh turn produces work can use a configured,
+  compatible backup on the same execution route. Claude Code with a configured
+  backup checks the resolved CLI for explicit sign-out before a fresh turn and
+  reads structured assistant-frame errors. Resolve the backup through the
+  owner's model connections and record the switch under the current run lease.
+  On Desktop, use a separate segment for the backup so the original native
+  operation cannot be replayed.
+  For a confirmed Claude Code usage limit on a private user turn or incoming Mico
+  message, offer a compatible configured backup only before any output or tool
+  execution. The owner must approve the exact model and saved connection. Keep
+  the same turn and Desktop route, and consume the approval when pinning the
+  backup. A duplicate job cannot resume the turn while the question is pending.
 
 - The installed PWA Voice shortcut uses ?dictate=1 and the existing scoped chat
   recorder. Consume each request once; start only in a visible standalone app
@@ -1432,6 +1515,9 @@
 - Account-PC shutdown ignores late status callbacks after quitting. Verify
   account-computer-background tests; repeated stop and pending refresh completion
   must not rewrite Windows startup preferences during shutdown.
+  Disposing desktop companions removes their renderer handlers and bars late
+  publishes, saves and display callbacks from reopening windows. Verify the
+  desktop-companions tests and Electron process exit on Windows.
   Isolated RAKAZO_PERFORMANCE_USER_DATA qualification profiles never write the
   installed application's Windows startup preferences.
 
@@ -1477,6 +1563,10 @@
 
 
 - Mico Work controls reuse revisioned delegation controls and durable teardown.
+  Private chats can receive one return per newly settled child while independent
+  assignments continue. Keep the original request open, preserve conversation
+  scope and tool admission, and verify partial returns on isolated PostgreSQL
+  with scripts/verify-autonomy-waits-db.ts.
   Keep command/workflow/delegation tools in the canonical built-in registry so
   saved tool blocks remain enforceable. Pi shell parameters retain the declared
   bounded timeout, including its description and validation.
@@ -1505,11 +1595,25 @@
   use production accounts, credentials or models in these fixtures.
   Workflow approvals pause admission of new steps. Independent branches join only after their
   inputs settle; stop, rejection and failure preserve exact teardown receipts. Workflow
+  launches from an owner's private chat (run_workflow) pair the execution with an event
+  wait in the same transaction, and only when the owner's original message names that
+  workflow as an instruction (requestedWorkflowRun). A return can launch it from that same
+  message after verifying its conditions. Enforce the saved revision and reuse the exact
+  execution on retry; read_workflow_run lets the returned turn check actual outputs and
+  the wait card links the execution. Verify workflow-tools and event-waits tests. Workflow
   history keeps 50 revisions, and restore writes a paused version. Signed workflow webhooks
   authorize only the revision the owner enabled; secret rotation is immediate and concurrent
   deliveries share an execution bound to the sender's id. Workflow answer receipts bind the
   run lease. A corrective turn offers only the answer tool and does not replay the instruction.
   A bounded loop has one entry and exit, and never resets work outside that region.
+  Slack workflow mentions require an active owner-linked workspace/channel. Deduplicate by
+  installation, channel and message in the workflow execution transaction. Post only completed
+  Output steps through the durable messaging outbox, scoped to the original Slack thread.
+  Portable workflow drafts omit Slack workspace and channel IDs. Verify with verify-workflow-thread-db.
+  Explicit Output destinations follow specs/workflow-output-messaging/spec.md. List only the
+  Space owner's linked chats, verify the binding at enqueue and delivery, and keep one outbox
+  row per execution and Output step. Step tests send nothing. Keep provider credentials in
+  the existing messaging adapters and default Slack replies in the original mention thread.
   Workflow templates create paused, unassigned drafts. Step tests and restarts create a
   new execution from the current saved version and reuse only settled checkpoint data.
   Keep original run IDs and authorization receipts in their source execution. Ask
@@ -1517,6 +1621,10 @@
   Verify the synthetic workflow PostgreSQL and workspace browser fixtures.
   Workflow thread ownership queries project only userId/spaceId from a Run actor;
   preserve execution identity and verify scripts/verify-workflow-thread-db.ts.
+  Portable workflow files follow specs/portable-workflows/spec.md. Import assigns
+  new owner/Space artifact references, saves a paused draft and leaves Micos and
+  channels for local assignment. Recheck ownership at dispatch and bind the
+  attachments to the run's source message for the existing Mico input path.
   Delegation from ordinary Mico tabs uses internal work scope; explicit project
   delegation keeps its independent native project binding and admission.
 
@@ -1545,8 +1653,11 @@
   AntSeed gateways. Its detail reuses endpoint-bound credentials and the model
   catalog editor. Changing gateway models never changes the account main role.
   Account notification levels and per-Mico overrides use notifications.saveSettings
-  and the shared notificationAllowed policy for both live and push delivery. Device
-  enable/preview/sound/pause preferences stay local; task-alert switches save through
+  and the shared notificationAllowed policy for both live and push delivery.
+  “If I’m needed” allows requests and provider sign-in or usage blockers.
+  The matrix shows Mico inheritance and the server menu pauses only this device.
+  Account off and account pause take precedence. Device enable/preview/sound/pause
+  preferences stay local; task-alert switches save through
   the owned Space RPC and remain an additional gate. Hidden previews never reveal
   reply text or names. The service worker persists device preferences beside its
   account binding, applies them after restart and clears them on sign-out. Account
@@ -1619,6 +1730,8 @@
   Disabling automatic downloads checks metadata without fetching the installer.
   Idle restarts require both a fresh renderer acknowledgement and an idle native
   executor check, remain cancellable and never interrupt an update download.
+  Update settings name the installation or system installer before queuing it.
+  Explicit plain restarts keep their intent even if the download becomes ready.
   Development/managed installations must not offer unsupported automatic updates.
   Qualify affected settings/security/model/voice/update tests and the isolated
   `playwright.settings.config.ts` flow. No live OAuth, paid run, payment, password
@@ -1655,6 +1768,15 @@
   it with its history. Verify with verify-routine-isolation-db.ts and the routine tests above.
   `runIn` (thread default/chat; group is kept, never moved) is set by the editor switch and the
   schedule tools; moving back reuses the conversation found by key, never a second one.
+- Email-reply, Gmail (Composio) and paid-Stripe presets are signed routines with fixed event types.
+  Creating one returns a destination and still requires the owner to connect the
+  source. Bind Composio V3 deliveries to the exact configured account, user and
+  Gmail trigger and relay only message and thread identifiers. Check the actual
+  provider delivery mode before reporting webhook delivery. Keep provider
+  credentials in the relay's secret store and Email Routing delivery
+  limited to metadata from the configured recipient. Keep the ordinary routine
+  filtering, deduplication and unattended approval policy. Check the Agent
+  schedule tests and `node --test infra/routine-event-relay/worker.test.mjs`.
 - Signed webhook routines (specs/mico-automation phase 2): `/api/v1/routines/<id>/events` takes
   Standard Webhooks events (`v1,` HMAC-SHA256 of `id.timestamp.body`, `whsec_` secret, ±5 min),
   verified on the raw bytes before parsing; every refusal is the same 401. Secrets stay encrypted
@@ -1923,8 +2045,10 @@
   SidebarContribution and root node-install-progress tests.
   A node whose snapshot carries the signed updater (`updates.capable`) updates through the
   owner's explicit "Automatic updates" consent (`contributionAutoUpdate`, account-wide, no
-  command queued) instead of the package hop; the one-time MSI update stays a manual click
-  for older runtimes. An unreadable consent is unknown, never off. Check contribution-account.
+  command queued) instead of the package hop. Settings → Updates owns this consent and the
+  one-time manual runtime update for older computers. An unreadable consent stays unknown.
+  The sidebar shows the balance initially and folds the contribution controls without
+  unmounting the contributor. Check contribution-account and ContributionUpdates.
 
 - Linux x64 unified packaging uses `apps/desktop/scripts/package-linux.mjs` with a
   pinned headless runtime DEB. Reuse its service and identity; polkit elevation is
@@ -1978,6 +2102,20 @@
   an owned connection. Preserve the backup order and the existing funding checks.
   Pi's implicit reasoning default does not constrain the saved backups. Preserve
   explicit thinking preferences and image requirements, and check pi-runtime-fallback.
+  Automatic backup approval is an owner preference for one Mico. It uses the
+  existing ordered backups and retains the selected model for a resumed turn.
+  A provider-confirmed quota window records the exact route and backup connection
+  on the source run. New owned turns revalidate the Mico preference, settings,
+  payer and capabilities before using it. With no usable backup, server Pi may
+  park the same task once through `wakeAt` with settled tool results and its saved
+  budget. An approved messaging channel must retain the same owned identity.
+  Keep ambiguous effects and dispatched Desktop turns out of timed replay.
+  Verify provider-quota-wake, pi-runtime-fallback and executor-turn-checkpoint.
+  Keep checkpoint and tool safety checks active, and preserve restrictions for
+  shared, group and external conversations. Skipping a pending backup question
+  closes the waiting turn without approving a model.
+  Prefer vision-capable backups when the active model has screen tools.
+  A text backup can continue without images and cannot advertise or execute screen tools.
   Keep the chat picker compact by connection and list all already authorized
   models directly, without a separate quick-list filter or catalog screen.
   Mycellios reads its live account catalog rather than saved enabled IDs; retain
@@ -1987,7 +2125,10 @@
   connection before saving the Mico, preserving shared defaults and limits.
   Order live Mycellios network chat models before AntSeed and label both groups;
   keep the network group visible above AntSeed when it has no compatible chat
-  capacity. Show an empty state only after successful discovery, and omit empty
+  capacity. Zero-priced managed routes (`mycellios/managed/*`) form their own
+  neutral `Free` group, never an `AntSeed` heading: using them through the
+  operator's route must not read as a user-configured AntSeed provider.
+  Show an empty state only after successful discovery, and omit empty
   groups while searching or viewing a different provider.
   speech/transcription services and tool-less demos are not Mico chat capacity.
   A native provider whose connection already grants catalog access can select
@@ -2070,6 +2211,18 @@
   account access flag. Failed reads must not become empty or active paid plans.
 - A running computer does not prove its screen is connected. Offer screen retry and
   confirmed recovery separately, preserving the recovery dialog during background refreshes.
+  Web and Desktop wait for the proxied viewer to confirm the connection. Recheck access
+  before automatically reloading a failed viewer once; keep the current control lease,
+  stop on refusal and cancel the retry when the viewer closes or changes. If the
+  authorized proxy remains unable to reach the computer, renew the screen through
+  the supervisor to restore its route. Keep scoped browser retries on the same waiting run.
+  The managed noVNC viewer and scoped tab confirm their first rendered frame before
+  reporting connected. Give a visible viewer a separate first-picture deadline.
+  If a managed VNC viewer times out waiting for that frame, retry at reduced quality
+  for that Mico. Keep the hint in the URL fragment, outside the proxy request.
+  A static desktop can legitimately go without further frame updates.
+  Desktop-kind sessions retain run stop and handoff release. Without a live
+  preview, offer a way back to chat and omit the screen controls.
 
 - Keep transcript progress live: in classic style stream the reply as it arrives
   unless the user saved streaming off (natural holds the answer until complete), and show the current step with its specific command, path
@@ -2086,8 +2239,10 @@
 
 - Answered ordinary questions collapse into the person's own reply bubble, on their
   side of the transcript (AnsweredQuestion, isPersonAnsweredAsk), with the original
-  question available in a disclosure. Keep approval outcomes and saved credentials
-  on their existing explicit status path, never expose secret answers.
+  question available in a disclosure. If the composer reply already appears as
+  its own message, the card renders only the question disclosure. Keep approval
+  outcomes and saved credentials on their existing explicit status path, never
+  expose secret answers.
 - Docker computers state that they run on a server, not the person's device, and
   offer Desktop (This PC) or Chrome tab sharing for work on the person's own PC or
   browser (PERSON_DEVICE_BOUNDARY_INSTRUCTION); never ask for a password in chat.
@@ -2144,10 +2299,16 @@
   surrounding site. Offer both sign-in and primary-account registration there;
   switching forms must retain the pending OAuth authorization and its PKCE flow.
   Confirmation-required registrations are not authenticated sessions.
-  A hosted closed beta gates primary account creation in the identity database
-  as well as Agent workspace creation. Preserve the email-bound proof from the
-  invite cookie, the transactional primary quota and existing-account sign-in.
-  Qualify both gates with `scripts/verify-signup-invite-db.ts` before activation.
+  Public hosted registration requires Turnstile and email confirmation. Verify
+  the identity service rejects missing, invalid and reused tokens before opening.
+  The shared Turnstile mount exposes a retry for stalled, expired and unsupported
+  challenges. A fresh successful challenge still gates submission. Verify
+  `node --test tests/browser-turnstile.test.mjs` from the repository root.
+  Apply `deploy/primary-account-public-signup.sql` to retire the identity invitation gate.
+  Email-code access is opt-in through the coordinator. It is the sole public sign-in
+  and registration method while enabled, and it uses the same OAuth session.
+  Follow `specs/agent-integration-auth/email-code.md` for identity policy, mail
+  templates and qualification before enabling it.
   Continue automatically only for deployment-
   configured client/callback pairs with openid/email/profile scopes. Unknown clients
   or broader scopes still require consent. Keep live client IDs outside Git and
@@ -2195,8 +2356,11 @@
   browser-tabs-relay and executor-readonly-approval tests and
   `node scripts/verify-browser-extension-real.mjs` (real Chromium, local fixtures); neither
   qualifies a real Mico in a person's signed-in Chrome.
-- Appearance defaults to light when no valid preference is saved. Keep the pre-paint
-  bootstrap and React resolution aligned, and preserve explicit dark or system choices.
+- Appearance follows the system when no valid preference is saved and falls back to
+  light when the system scheme is unavailable. Keep the pre-paint bootstrap, React,
+  hosted sign-in and mobile aligned, and preserve explicit light or dark choices.
+  The Android host selects the native light or night theme through resources so
+  WebView receives the device scheme. Keep both schemes declared in the app HTML.
 - The web fork uses the Mycellios forest/paper palette; this supersedes the
   upstream monochrome appearance rule below. Preserve semantic status colors.
   Marketplace, Tasks, Schedule and Usage inherit the same semantic surfaces
@@ -2278,6 +2442,8 @@
 - General settings retain upstream SettingsGroup/SettingsRow geometry: grouped
   rows with compact controls beside labels, wrapping on narrow screens. Keep
   password editing closed until requested rather than stretching the default form.
+  The Appearance preview shares chat colors, logo and fonts with the app.
+  Light and dark chat backgrounds remain independent.
 - Keep the initial HTML and React startup fallback visible before language and
   session loading finish, using the shared semantic tokens. Measure reload latency
   against the compiled web preview; remote development-module loading is not a
@@ -2289,7 +2455,9 @@
   buffered; do not fabricate incremental timing for them.
   Runtime schema paging preserves the full authorized tool catalog and original
   executors. Keep initial declarations compact and update them before the next
-  turn; changing only `agent.state.tools` leaves old transcript declarations.
+  turn. Page eager schemas when the prompt and output reserve leave too little
+  space, retaining unresolved tools and the requested schema ahead of eager
+  defaults. Changing only `agent.state.tools` leaves old transcript declarations.
   Refresh the executable snapshot before continuing a restored turn: the SDK's
   next-turn hook has not run when checkpointed schema controls are recovered.
   Restored turns must synchronize transcript tool deltas before continue(). Budget
@@ -2392,6 +2560,19 @@
   Use the current attempt's output ceiling for local admission. Context rejection
   logs distinguish local admission from provider overflow and contain only model,
   run and sizing metadata.
+- Show URL and key before model selection in compatible provider setup. Keep
+  AntSeed tuning under an optional disclosure. Its settings must reject the
+  first-party gateway before probing or saving a user connection.
+  A new AntSeed connection in the local app may start with the editable
+  local gateway address on port 8379. Set `MYCELLIOS_ANTSEED_GATEWAY_URL` in
+  the Agent API's Nucleus member environment only for an approved HTTPS
+  gateway reachable from Agent and issuing the intended users' AntSeed keys.
+  An unset or rejected value leaves new hosted connections unconfigured.
+  AntSeed discovery uses the authenticated catalog's advertised text-model
+  capabilities for new selections. Keep saved model settings, default missing
+  metadata conservatively, and do not apply image-generation entries as chat.
+  Gateway headers remain optional overrides, with Bearer authentication supplied
+  by the connection. Verify the gateway RPC and ModelSettingsOverlay tests.
 - AntSeed uses provider ID `antseed` with the shared configurable compatible
   transport. Keep its gateway key, enabled models and billing independent from
   Mycellios. Use `isOpenAiCompatibleProvider` for text connection/runtime checks;
@@ -2399,8 +2580,10 @@
   never the newest arbitrary compatible connection or the current main model.
   voice retains its own provider contract. Gateways are user-configured, not a
   hardcoded public endpoint. Preserve HTTPS, SSRF and endpoint-bound secret guards.
-  The first-party `/agent/` deployment may preset its authenticated same-origin
-  gateway for a new connection; preserve saved gateways and require the user's key.
+  The first-party `/agent/` same-origin gateway belongs to the Mycellios account
+  route only. The AntSeed provider never presets it: its form asks for the user's
+  own gateway URL and key, so an AntSeed key is never sent to Mycellios and a
+  rejected key is never hidden behind a wrong endpoint.
   First-party onboarding starts with the signed-in Mycellios account and owned
   contribution credits; AntSeed remains an explicit alternative requiring the user's
   own key. Never fall back to another payer or provider when native credit access fails.
@@ -2471,7 +2654,8 @@
   Keep calls and note recording on their configured transcription paths and
   fence capture by composer scope. Inline dictation appends to the editable
   draft. A voice note attaches playable audio through the existing upload
-  path. Both require Send.
+  path. Both require Send. Inline composer capture continues when the window is
+  hidden, subject to the recorder's existing duration and device limits.
   Verify dictation, composer, voice.spec.ts and call-session tests as applicable.
   Composer dictation is independent of the deployment's phone-call capability;
   disabling calls must not hide or disable the microphone in text chats.
@@ -2542,18 +2726,25 @@
   or SSH/live destinations and runbooks, never credentials. Projects are optional.
   Verify native-computer-execution.test.ts and native-computer-workspace.test.ts.
 
-- Running-chat status shows the current step and elapsed time. The timeline stays
-  open on desktop and lists the specific command, path or query, with live output
+- Running-chat status shows the current step and elapsed time. The timeline
+  lists the specific command, path or query, with live output
   on that step. Mark errors or waits there. Leave worker timestamps and empty
   metadata out of the chat. On narrow screens, keep a single activity row and open
   the timeline in a sheet on demand. Preserve actionable blocked/waiting states
   and keep observation independent from cancellation/retry. Verify
   RunActivityStatus.test.tsx and the mobile activity sheet case in
   tool-activity.spec.ts.
+- Natural chat replies keep notes, tool steps, plans and associated Mico updates
+  under one Activity control. Current activity goes in the running status; answers,
+  files, approvals and actionable errors stay in the transcript. Keep orphaned
+  progress accessible and preserve search jumps. Check natural-replies.spec.ts at
+  phone widths.
 
 - Narrow chat transcripts keep message actions in a sheet opened by holding a
   message, with a focusable trigger for assistive input. Keep scroll, links and
-  desktop hover actions usable. Verify message-hover-actions.spec.ts.
+  desktop hover actions usable. Narrow Desktop panels show one adjacent menu
+  with the same actions, without reserving a row between bubbles. Verify
+  message-hover-actions.spec.ts at the panel-width boundary.
 - Narrow workspace navigation fills the viewport and keeps search at the bottom.
   Keep account tools behind the overflow and folder expansion scoped to the
   mobile layout. Verify mobile-sidebar-swipe.spec.ts.
@@ -2620,11 +2811,24 @@
   never require their renderer to bind a bot or receive the host bearer. Preserve
   physical-device, session/generation and offline-expiry fences and never replay
   uncertain commands. Saved Team/dedicated workspace policies remain unchanged.
+  A lost native HTTP listener withdraws relay presence and retries its owned
+  port with bounded backoff. Keep the enrolled account and workspace grants,
+  publish presence again only after the listener is ready, and suppress recovery
+  during intentional shutdown. Verify desktop-executor-recovery.integration.test.ts
+  with real loopback sockets.
   With remembered consent, closing Desktop hides its window and retains drafts;
-  packaged Windows login startup restores the connection. Desktop has no tray
-  icon. Launching it again reveals the existing window and File → Quit disconnects.
+  packaged Windows login startup restores the connection. On Windows, the
+  Mycellios notification-area icon has Open and Quit and appears when background
+  running is enabled or a window is hidden to keep work or a remote session alive.
+  Require the icon before hiding the window. Launching again also reveals it.
+  Interactive Quit on installed Windows stops the registered Mycellios Node service
+  with OS approval when needed and verifies its stopped state before exiting.
+  A refused or failed stop leaves Desktop open. Update restarts do not stop the
+  separate service or change its startup configuration. Desktop waits for its
+  owned local-model process to shut down.
   Closing a window that would quit Desktop and choosing Quit from the application
   menu both require explicit confirmation while local or relayed work is active.
+  The Windows close prompt can keep work running in the tray for that session.
   A hidden Mac window keeps its relay alive while work is active. Verify the
   quit-with-active-work tests along with the account computer background tests.
   Revocation disables host access and background login startup.
@@ -2711,6 +2915,13 @@
   only unread frames from its kept window and nothing is dispatched or run again. A run that
   cannot resume in time fails exactly as before. Verify desktop-relay-resume,
   desktop-agent-resume, the Desktop relay-resume tests and apps/api desktop-agent-resume.
+  Desktop's own listener can also briefly drop. The authenticated loopback
+  observer reattaches to the same dispatch at a complete-line byte offset.
+  Bound reattachment headers by the remaining grace period and keep operation
+  cancellation on the recovered stream after the headers arrive.
+  Keep that replay bounded and read-only. It must never start the command
+  again, outlive account revocation, or turn a missing result into success.
+  Verify desktop-executor-recovery.integration.test.ts with the real listener.
   If an active Desktop turn loses the relay without a handoff, only a correlated
   run transport interruption with a captured tool checkpoint starts a recovery
   segment. Mark pending calls uncertain and reuse the command-receipt checks.
@@ -2765,7 +2976,11 @@
   provider turn ending. Preserve Stop, human pauses, usage observers and effect
   idempotency. Await actual background-shell results without rerunning commands;
   fail exhausted/no-progress runs explicitly. Silent delegated/routine runs retain
-  their separate lifecycle. Verify work-continuation, native-agent-runtime, Pi
+  their separate lifecycle. On eligible private turns, Pi and the supported native
+  engines can review completion without tools or the active workspace. Native
+  reviews reuse the approved CLI and an available process slot, with no MCP and
+  a disposable working directory. Generic ACP has no tool-free assurance and
+  skips review. Verify work-continuation, native-agent-runtime, Pi
   dispatch, shell-command-stream and executor repeated-call regression tests.
 
 - Desktop send preparation preserves the saved Team/dedicated assignment; native
@@ -2840,8 +3055,9 @@
   drain until Save/Cancel and never expires; a usage-limit or sign-in failure leaves the
   queue waiting. The running turn must not claim them as steering or release a human
   takeover; only Steer now (refused during routine/own work) turns one into owner
-  steering. Queue controls (specs/mico-message-queue): Steer now, Send now (stops only
-  the current turn), Edit (sealed editDraft, takeover keeps it), Delete only while
+  steering. Each queue row offers Steer now when the turn can accept it and Send now
+  otherwise (stops only the current turn). Queue controls (specs/mico-message-queue)
+  include Edit (sealed editDraft, takeover keeps it), Delete only while
   queued (removes the message, thread.message.deleted), stale-checked reorder and Move
   to a new conversation (one transaction, S1 title, bot targets only). Every action takes
   the thread lock. Verify queue-panel, queued-message, events, steering-delivery and
@@ -2865,6 +3081,9 @@
   without another POST. An uncertain Desktop dispatch cannot be replayed even
   when no effects were recorded. The model picker in the error notice changes
   only the Mico's model settings. Verify web/API retry-thread-run and composer tests.
+  A durable user message event matching the conversation and submission nonce
+  confirms delivery even if the send response fails. A send without confirmation
+  keeps the draft available and warns the user before another attempt.
 
 - The empty routine canvas and schedule show explicitly labelled inert examples. Only Create
   opens a real draft; preview motion must pause when hidden, offscreen, on request
@@ -2892,6 +3111,8 @@
   `src/agent` for the isolated real-window/session qualification on Windows.
 
 - Continuous voice uses a flush 50px header, a scrollable body and fixed controls.
+  An explicit dictation language also sets the response language for the call
+  turn. Automatic dictation keeps the interface locale for replies.
   Local model preparation is single-flight and must never start capture after
   the owning panel closes. Native ASR and TTS share a worker; stop capture before
   local synthesis. Contribution uses the existing verified-account controls and
@@ -2905,6 +3126,12 @@
   Send only reply text to the canonical Mycellios speech model with explicit
   contribution funding. Authorize the Mico and saved account connection and
   verify bounded WAV output. Do not retry or switch providers on a paid failure.
+  The explicit Kokoro via AntSeed option uses the account's bounded managed
+  speech route. For a new direct call turn, prepare at most one complete
+  opening sentence from the public reply stream and play it only after the
+  saved reply confirms the sentence. Scope preparation to that run and Mico.
+  Once a confirmed clip starts playing, the continuous AntSeed call can prepare
+  one following clip. Interruption aborts the pending request and drops its audio.
   Network dictation has a separate account-scoped opt-in. Pin the account, Space
   and Mico before recording and recheck before upload; never inherit audio consent
   across accounts. Existing device/provider dictation remains the default. Convert
@@ -3103,3 +3330,16 @@
   limits. Unreachable means "PC not reachable": never a cloud fallback for private content.
   Verify the direct-channel tests in packages/contracts, api, desktop and web; physical NAT,
   TURN and mobile-data runs are separate.
+# Paired AntSeed Desktop
+
+- Hosted AntSeed Desktop connections follow `specs/agent-paired-antseed/spec.md`.
+  Resolve the selected authenticated relay session by account, Space and device.
+  Keep the gateway at the fixed loopback address and store the key with Desktop's
+  OS secret store. Hosted storage holds only the reference, device and catalog.
+  Keep unknown AntSeed context sizes absent from discovery. The paired runtime
+  uses a 32k initial budget for those entries and honors explicit catalog limits.
+  Refuse a wrong-device dispatch or resume, preserve existing workspace bindings,
+  and verify the scoped API, relay, OS storage and model runtime before release.
+
+- Windows Desktop coding uses the native shell cwd checks for Git Bash aliases and bounded patch input.
+  Preserve shell approval rules when exposing apply_project_patch and keep the original exit status.

@@ -51,6 +51,14 @@ describe("coordinator content security policy", () => {
     expect(policy).not.toContain("connect-src");
   });
 
+  it("allows the Turnstile challenge origin when configured", () => {
+    const challenge = "https://challenges.cloudflare.com";
+    const header = new ContentSecurityPolicyHeader(Date.now, true).header();
+    expect(header.match(/script-src[^;]*/)?.[0]).toContain(challenge);
+    expect(header).toContain("frame-src 'self' " + challenge);
+    expect(contentSecurityPolicy()).not.toContain(challenge);
+  });
+
   it("allows the inline scripts of every served page and refreshes after a release", () => {
     const first = "window.first = 1;";
     const nested = "window.nested = 1;";

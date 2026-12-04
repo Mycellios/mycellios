@@ -10,6 +10,7 @@ import type {
   ScheduledRoutePlan,
 } from "../contracts/types.js";
 import { estimateInputTokens } from "../core/request.js";
+import { modelRequestTimeout } from "../core/model-request-deadline.js";
 import { isDecisionDeployment } from "../contracts/decision.js";
 import { safeVramBudget } from "../core/tiers.js";
 import type { MeshStore, StoredWorker } from "../storage/store.js";
@@ -100,6 +101,8 @@ export interface AvailableModel {
   pipelines: number;
   /** Smallest context window among the eligible deployments: a request that fits it fits any route. */
   contextLimit?: number;
+  /** Suggested output ceiling for chat on an internal pipeline. */
+  maxOutputTokens?: number;
 }
 
 export class Scheduler {
@@ -271,14 +274,17 @@ export class Scheduler {
     return { primary, standbys, decision: decisionRecord(initialDecision, standbys) };
   }
 
-  async listAvailableModels(options: SchedulerOptions = {}): Promise<AvailableModel[]> {
+  async listAvailableModels(
+    options: SchedulerOptions = {},
+    outputBudget?: { requestTimeoutMs: number; modelRequestTimeoutsMs?: Readonly<Record<string, number>> | undefined },
+  ): Promise<AvailableModel[]> {
     const now = options.now ?? Date.now();
     const workers = (await this.store
       .listSchedulableWorkers(now))
       .filter((worker) => !options.connectedWorkerIds || options.connectedWorkerIds.has(worker.id));
     const models = new Map<
       string,
-      { replicas: number; internalPipelines: number; stages: Set<string>; contextLimit?: number }
+      { replicas: number; internalPipelines: number; stages: Set<string>; contextLimit?: number; maxOutputTokens?: number }
     >();
     for (const worker of workers) {
       for (const deployment of worker.capabilities.deployments) {
@@ -290,8 +296,20 @@ export class Scheduler {
           stages: new Set<string>(),
         };
         if (deployment.mode === "replica") {
-          if (deployment.internalPipeline) entry.internalPipelines += 1;
-          else entry.replicas += 1;
+          if (deployment.internalPipeline) {
+            entry.internalPipelines += 1;
+            if (outputBudget && !isDecisionDeployment(deployment)) {
+              // Use the same service claims as route admission. Leave half of
+              // the request budget for processing chat input and transport.
+              const deadlineMs = modelRequestTimeout(
+                deployment.model, outputBudget.modelRequestTimeoutsMs, outputBudget.requestTimeoutMs,
+              );
+              const generationMs = Math.max(0, deadlineMs / 2 - deployment.ttftMs);
+              const outputTokens = Math.floor(generationMs * deployment.tokensPerSecond / 1_000);
+              const ceiling = Math.min(outputTokens, deployment.contextLimit - 1, 32_768);
+              if (ceiling > 0) entry.maxOutputTokens = Math.min(entry.maxOutputTokens ?? ceiling, ceiling);
+            }
+          } else entry.replicas += 1;
         }
         if (deployment.mode === "pipeline" && deployment.stage) {
           entry.stages.add(`${deployment.model}:${deployment.stage.total}:${deployment.stage.index}`);
@@ -306,6 +324,7 @@ export class Scheduler {
       replicas: value.replicas,
       pipelines: value.internalPipelines + this.countCompletePipelines(value.stages),
       ...(value.contextLimit ? { contextLimit: value.contextLimit } : {}),
+      ...(value.replicas === 0 && value.maxOutputTokens ? { maxOutputTokens: value.maxOutputTokens } : {}),
     }));
   }
 

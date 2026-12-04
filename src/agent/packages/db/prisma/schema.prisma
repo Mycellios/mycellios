@@ -45,6 +45,9 @@ model HostedWeb {
   docs HostedWebDoc[]
   snapshots HostedWebSnapshot[]
   files HostedWebFile[]
+  assets HostedWebAsset[]
+  roomMessages HostedWebRoomMessage[] @relation("WebRoomMessages")
+  roomPresence HostedWebRoomPresence[] @relation("WebRoomPresence")
   @@index([spaceId, userId])
   @@unique([id, userId, spaceId])
   @@unique([id, spaceId])
@@ -96,6 +99,7 @@ model HostedWebRevision {
   space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   publishedBy HostedWeb[] @relation("PublishedWeb")
   sharedBy HostedWeb[] @relation("SharedWeb")
+  assets HostedWebAsset[]
   @@unique([siteId, number])
   @@unique([siteId, id])
   @@map("hosted_web_revisions")
@@ -198,6 +202,49 @@ model HostedWebFile {
   @@unique([siteId, userId, spaceId, preview, name])
   @@index([spaceId, userId])
   @@map("hosted_web_files")
+}
+
+/// Sealed app media belonging to a single retained revision.
+model HostedWebAsset {
+  id String @id
+  siteId String
+  revisionId String
+  spaceId String
+  userId String
+  storageKey String @unique
+  bytes Int
+  sha256 String
+  createdAt DateTime @default(now())
+  site HostedWeb @relation(fields: [siteId, userId, spaceId], references: [id, userId, spaceId], onDelete: Cascade, onUpdate: NoAction)
+  revision HostedWebRevision @relation(fields: [siteId, revisionId], references: [siteId, id], onDelete: Cascade, onUpdate: NoAction)
+  @@index([siteId, revisionId])
+  @@map("hosted_web_assets")
+}
+
+/// One short-lived message in an app's room (phase 7); pruned after an hour.
+model HostedWebRoomMessage {
+  id String @id
+  siteId String
+  spaceId String
+  role String
+  body String
+  createdAt DateTime @default(now())
+  site HostedWeb @relation("WebRoomMessages", fields: [siteId, spaceId], references: [id, spaceId], onDelete: Cascade, onUpdate: NoAction)
+  @@index([siteId, createdAt])
+  @@map("hosted_web_room_messages")
+}
+
+/// A viewer present in an app's room (phase 7); a row expires when its heartbeat stops.
+model HostedWebRoomPresence {
+  siteId String
+  session String
+  spaceId String
+  role String
+  lastSeenAt DateTime
+  site HostedWeb @relation("WebRoomPresence", fields: [siteId, spaceId], references: [id, spaceId], onDelete: Cascade, onUpdate: NoAction)
+  @@id([siteId, session])
+  @@index([siteId, lastSeenAt])
+  @@map("hosted_web_room_presence")
 }
 
 /// Sealed objects still to remove after their file rows were deleted.
@@ -619,8 +666,10 @@ model SpaceKey {
 }
 
 model SpaceMember {
+  sharedChannels SharedChannelMember[]
   desktopExecution DesktopExecutionPreference?
   desktopBotDevices DesktopBotDevice[]
+  pairedAntseedConnections PairedAntseedConnection[]
   micoShares       MicoShareMember[]
   hostedWebShares  HostedWebMember[]
   id               String                 @id
@@ -669,6 +718,19 @@ model DesktopBotDevice {
   @@id([spaceId, userId, botId])
   @@index([botId])
   @@map("desktop_bot_devices")
+}
+
+model PairedAntseedConnection {
+  id         String @id
+  spaceId    String
+  userId     String
+  deviceKey  String
+  catalog    Json
+  createdAt  DateTime @default(now())
+  membership SpaceMember @relation(fields: [spaceId, userId], references: [spaceId, userId], onDelete: Cascade)
+
+  @@unique([spaceId, userId, deviceKey])
+  @@map("paired_antseed_connections")
 }
 
 model Invitation {
@@ -919,6 +981,7 @@ model WorkflowExecution {
   graph Json
   triggerId String
   clientNonce String
+  slackReplyThreadId String?
   status String @default("queued")
   steps Json @default("{}")
   error String?
@@ -1182,6 +1245,7 @@ model DevelopmentProject {
   userId String
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   name String
+  archivedAt DateTime?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -1190,6 +1254,7 @@ model DevelopmentProject {
 }
 
 model Thread {
+  channelMembers SharedChannelMember[]
   botMessageRequests BotMessageRequest[] @relation("BotMessageRequestThread")
   taskMemories MemoryDocument[] @relation("TaskMemory")
   localMemoryReviews LocalMemoryReview[] @relation("ReviewThread")
@@ -1263,6 +1328,20 @@ model Thread {
   @@index([spaceId, memberUserId])
   @@unique([id,spaceId,userId],map:"memory_thread_identity_scope_key")
   @@map("threads")
+}
+
+model SharedChannelMember {
+  threadId      String
+  spaceId       String
+  ownerUserId   String
+  userId        String
+  lastReadSeq   Int         @default(-1)
+  thread        Thread      @relation(fields: [threadId, spaceId, ownerUserId], references: [id, spaceId, userId], onDelete: Cascade, map: "shared_channel_members_thread_fkey")
+  membership    SpaceMember @relation(fields: [spaceId, userId], references: [spaceId, userId], onDelete: Cascade, map: "shared_channel_members_membership_fkey")
+
+  @@id([threadId, userId])
+  @@index([spaceId, userId])
+  @@map("shared_channel_members")
 }
 
 model MessagePin {

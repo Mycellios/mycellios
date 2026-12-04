@@ -13,6 +13,24 @@ const definition = (name: string): ConnectorTool => ({
 });
 
 describe("runtime schema catalog", () => {
+  it("keeps authorized work coordination tools available across pages", () => {
+    const delegate = definition("delegate_task");
+    const status = definition("work_status");
+    const other = definition("render_plot");
+    const catalog = new RuntimeToolCatalog([delegate, status, other], {
+      wireName: (tool) => tool.name,
+      pendingTools: () => new Set(),
+      accept: () => undefined,
+      eagerToolNames: ["delegate_task", "work_status", "run_workflow"],
+    });
+    expect(catalog.definitionsForModel()).toContain(delegate);
+    expect(catalog.definitionsForModel()).toContain(status);
+    expect(catalog.definitionsForModel().map((tool) => tool.name)).not.toContain("run_workflow");
+    catalog.load({ id: "render_plot" });
+    expect(catalog.definitionsForModel()).toContain(delegate);
+    expect(catalog.definitionsForModel()).toContain(status);
+  });
+
   it("declares authorized memory and clarification schemas immediately and retains them while paging", () => {
     const memory = definition("remember");
     const clarification = definition("ask_user");
@@ -62,6 +80,27 @@ describe("runtime schema catalog", () => {
     expect(catalog.definitionsForModel()).toEqual([...pageTools, ...catalog.controls]);
     catalog.load({ id: other.name });
     expect(catalog.definitionsForModel()).toEqual([...pageTools, other, ...catalog.controls]);
+  });
+
+  it("leaves room for the prompt and swaps eager tools out when a deferred tool loads", () => {
+    const ask = definition("ask_user");
+    const browser = definition("browser_act");
+    const shell = definition("shell");
+    const pending = definition("read_history");
+    const fits = (tools: ConnectorTool[]) => tools.length <= 4;
+    const catalog = new RuntimeToolCatalog([ask, browser, shell, pending], {
+      wireName: (tool) => tool.name,
+      pendingTools: () => new Set([pending]),
+      fits,
+      accept: (tools) => {
+        if (!fits(tools)) throw new Error("too large");
+      },
+    });
+    expect(catalog.definitionsForModel()).toEqual([ask, pending, ...catalog.controls]);
+    expect(catalog.search({ query: "browser_act" })).toMatchObject({ tools: [{ id: "browser_act" }] });
+    catalog.load({ id: "browser_act" });
+    expect(catalog.definitionsForModel()).toEqual([browser, pending, ...catalog.controls]);
+    expect(() => catalog.load({ id: "unauthorized" })).toThrow();
   });
 
   it("retains in-flight tool definitions and pages out only resolved schemas", () => {

@@ -1,0 +1,200 @@
+import { describe, expect, it, vi } from "vitest";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { readManagedProviderConfig } from "../src/core/managed-provider-config.js";
+import { ManagedGateway } from "../src/coordinator/managed-gateway.js";
+import { ManagedAntseedVideo } from "../src/coordinator/managed-antseed-video.js";
+import type { ManagedMediaJob } from "../src/coordinator/managed-media.js";
+
+describe("managed AntSeed video", () => {
+  const upstreamModel = "example/video/text-to-video";
+  const seller = "a".repeat(40);
+  const keyId = "key_test";
+  const tag = "gw_10000000-0000-4000-8000-000000000000";
+  const bytes = Buffer.from("0000ftyp0000");
+  const jobId = "accepted-video";
+
+  const replayTag = "gw_20000000-0000-4000-8000-000000000000";
+
+  function setup(advertiseContract = true, loseQueueResponse = false, replayPaidDelivery = false) {
+    let readyReceipt = false;
+    let deliveryNonce: string | null;
+    let createNonce: string | null;
+    const fetchMock = vi.fn(async (url: string, opts: RequestInit) => {
+      const path = new URL(url).pathname;
+      const headers = new Headers(opts.headers);
+      if (path === "/console/api/requests") {
+        if (headers.has("authorization") || headers.get("cookie") !== "session=isolated") {
+          return Response.json({ error: "unauthorized" }, { status: 401 });
+        }
+      } else {
+        expect(headers.get("authorization")).toBe("Bearer antseed_" + "a".repeat(32));
+      }
+      if (path === "/v1/models") return Response.json({
+        data: [{ id: upstreamModel, peers: [{ peerId: seller, protocol: "fal-video", serviceId: upstreamModel,
+          capabilities: { video: { durationsSeconds: [5], resolutions: ["480p"] } },
+          unitBillingModels: { "fal-video": { version: 1, components: [
+            { unit: "video_seconds", priceUsd: 0.05, match: { resolution: "480p" } },
+          ] } },
+        }] }],
+      }, { headers: advertiseContract ? { "x-mycellios-video-cost-contract": "video-bounded-v1" } : {} });
+      if (path === "/console/api/auth/api-key") return Response.json(
+        { kind: "key", me: { key: { id: keyId } } }, { headers: { "set-cookie": "session=isolated; HttpOnly" } },
+      );
+      if (path === "/mycellios/video/fal/queue") {
+        expect(new Headers(opts.headers).get("x-mycellios-max-video-usdc")).toBe("250000");
+        createNonce = new Headers(opts.headers).get("x-antseed-end-user");
+        if (loseQueueResponse) throw new Error("lost queue response");
+        return Response.json({ request_id: jobId });
+      }
+      if (path === "/fal/v1/video/retrieve") {
+        deliveryNonce = new Headers(opts.headers).get("x-antseed-end-user");
+        expect(JSON.parse(String(opts.body)).request_id).toBe(jobId);
+        return new Response(bytes, { headers: {
+          "content-type": "video/mp4", "x-antseed-gateway-tag": replayPaidDelivery ? replayTag : tag,
+          ...(replayPaidDelivery ? {} : { "x-antseed-request-id": "retrieve-test", "x-antseed-peer-id": seller }),
+        } });
+      }
+      if (path === "/console/api/requests" && new URL(url).searchParams.get("q") === createNonce) return Response.json({ requests: [{
+        keyId, tag, sellerPeerId: seller, endUser: createNonce, model: upstreamModel,
+        method: "POST", path: "/fal/v1/video/queue", video: { action: "create", jobId }, status: 200, finishedAt: 1,
+      }] });
+      if (path === "/console/api/requests") {
+        const delivery = {
+          keyId, tag, sellerPeerId: seller, endUser: deliveryNonce, model: upstreamModel,
+          method: "POST", path: "/fal/v1/video/retrieve", video: { action: "delivery", jobId },
+          status: 200, finishedAt: 1, ...(readyReceipt ? { spent: "0.25" } : { costPending: true, spent: null }),
+        };
+        const query = new URL(url).searchParams.get("q");
+        const replay = {
+          ...delivery, tag: replayTag, video: { action: "delivery", jobId }, spent: null, costPending: true,
+        };
+        if (replayPaidDelivery && query === replayTag) return Response.json({ requests: [replay] });
+        if (replayPaidDelivery && query === deliveryNonce) return Response.json({ requests: [
+          replay, { ...delivery, endUser: "another-job" }, delivery,
+        ] });
+        return Response.json({ requests: [delivery] });
+      }
+      throw new Error(path);
+    });
+    const provider = new ManagedAntseedVideo("https://gateway.invalid", "antseed_" + "a".repeat(32), upstreamModel, 0,
+      fetchMock as typeof fetch);
+    return { provider, fetchMock, settle: () => { readyReceipt = true; } };
+  }
+
+  it("withholds offers when the gateway does not enforce the approved maximum", async () => {
+    const { provider, fetchMock } = setup(false);
+    await provider.ensureFresh();
+    expect(provider.catalog()).toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("quotes video under its own ceiling without changing the text cap or submitting anything", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "mycellios-video-budget-"));
+    try {
+      const keyFile = join(directory, "video-key");
+      await writeFile(keyFile, "antseed_" + "v".repeat(32));
+      const env = {
+        MYCELLIOS_MANAGED_PROVIDER_ENABLED: "true",
+        MYCELLIOS_MANAGED_UPSTREAM: "antseed-gateway",
+        MYCELLIOS_MANAGED_ANTSEED_GATEWAY_KEY: "antseed_" + "t".repeat(32),
+        MYCELLIOS_MANAGED_ANTSEED_GATEWAY_BASE_URL: "https://gateway.invalid",
+        MYCELLIOS_MANAGED_ANTSEED_GATEWAY_CONTRACT: "token-bounded-v2",
+        MYCELLIOS_MANAGED_FUNDING_COST_BASIS_POINTS: "2",
+        MYCELLIOS_MANAGED_TOTAL_LIMIT_MICROUNITS: "10000000",
+        MYCELLIOS_MANAGED_DAILY_LIMIT_MICROUNITS: "1000000",
+        MYCELLIOS_MANAGED_REQUEST_LIMIT_MICROUNITS: "100000",
+        MYCELLIOS_MANAGED_ANTSEED_VIDEO_MODEL: upstreamModel,
+        MYCELLIOS_MANAGED_ANTSEED_VIDEO_KEY_FILE: keyFile,
+      };
+      const setting = "MYCELLIOS_MANAGED_ANTSEED_VIDEO_REQUEST_LIMIT_MICROUNITS";
+      const strict = readManagedProviderConfig({ ...env, [setting]: "100000" })!;
+      const configured = readManagedProviderConfig(env)!;
+      expect(configured.requestLimitMicrounits).toBe(100_000);
+      expect(configured.antseedVideo?.requestLimitMicrounits).toBe(300_000);
+      expect(readManagedProviderConfig({
+        ...env, MYCELLIOS_MANAGED_DAILY_LIMIT_MICROUNITS: "200000",
+      })?.antseedVideo?.requestLimitMicrounits).toBe(200_000);
+      expect(readManagedProviderConfig({
+        ...env, MYCELLIOS_MANAGED_TOTAL_LIMIT_MICROUNITS: "200000",
+      })?.antseedVideo?.requestLimitMicrounits).toBe(200_000);
+      for (const value of ["", "-1", "0.5", "1000001"]) {
+        expect(() => readManagedProviderConfig({ ...env, [setting]: value })).toThrow("managed_antseed_video_configuration_invalid");
+      }
+      const { provider, fetchMock } = setup();
+      const dependencies: Pick<ConstructorParameters<typeof ManagedGateway>, "0" | "1" | "2"> = {
+        0: {} as ConstructorParameters<typeof ManagedGateway>[0],
+        1: { assertAdmitting: vi.fn() } as unknown as ConstructorParameters<typeof ManagedGateway>[1],
+        2: {} as ConstructorParameters<typeof ManagedGateway>[2],
+      };
+      const gateway = (limit: number) => new ManagedGateway(
+        dependencies[0], dependencies[1], dependencies[2], provider, limit,
+      );
+      await provider.ensureFresh();
+      const request = { kind: "video" as const, model: provider.catalog()[0]!.id, duration: 5, prompt: "a paper boat" };
+      await expect(gateway(strict.antseedVideo!.requestLimitMicrounits).quote("viewer", request))
+        .rejects.toThrow("managed_operator_budget_exceeded");
+      await expect(gateway(configured.antseedVideo!.requestLimitMicrounits).quote("viewer", request))
+        .resolves.toMatchObject({ maximumMicrounits: 260_000 });
+      expect(fetchMock.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
+        "/v1/models", "/console/api/auth/api-key",
+      ]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("stores the intent and MP4 once and reuses a single receipt on repeat polling", async () => {
+    const { provider, fetchMock, settle } = setup();
+    await provider.ensureFresh();
+    const quote = provider.quote({ kind: "video", model: provider.catalog()[0]!.id, duration: 5, prompt: "clouds" });
+    expect(quote.maximumMicrounits).toBe(260_000);
+    let job!: ManagedMediaJob;
+    const save = vi.fn(async (value: ManagedMediaJob) => { job = structuredClone(value); });
+    await expect(provider.execute(quote, undefined, job => save(job as ManagedMediaJob))).rejects.toThrow("antseed_video_pending");
+    expect(save.mock.calls[0]![0].id).toBe("");
+    expect(job.id).toBe(jobId);
+    expect(await provider.poll(job, save)).toBeNull();
+    settle();
+    const result = await provider.poll(job, save);
+    expect(result?.receiptId).toBe("antseed-video:" + keyId + ":" + tag);
+    expect(result?.usd).toBe("0.25");
+    expect(await provider.poll(job, save)).toEqual(result);
+    expect(await provider.content(job.id, job)).toEqual(bytes);
+    const paths = fetchMock.mock.calls.map(([url]) => new URL(url).pathname);
+    expect(paths.filter(path => path === "/mycellios/video/fal/queue")).toHaveLength(1);
+    expect(paths.filter(path => path === "/fal/v1/video/retrieve")).toHaveLength(1);
+  });
+
+  it("reuses the original paid receipt while a cached MP4 download is still cost-pending", async () => {
+    const { provider, fetchMock, settle } = setup(true, false, true);
+    await provider.ensureFresh();
+    const quote = provider.quote({ kind: "video", model: provider.catalog()[0]!.id, duration: 5, prompt: "clouds" });
+    let job!: ManagedMediaJob;
+    const save = async (value: ManagedMediaJob) => { job = structuredClone(value); };
+    await expect(provider.execute(quote, undefined, value => save(value as ManagedMediaJob))).rejects.toThrow("antseed_video_pending");
+    settle();
+    const result = await provider.poll(job, save);
+    expect(result).toMatchObject({ receiptId: "antseed-video:" + keyId + ":" + tag, usd: "0.25" });
+    expect(await provider.poll(job, save)).toEqual(result);
+    expect(await provider.content(job.id, job)).toEqual(bytes);
+    const paths = fetchMock.mock.calls.map(([url]) => new URL(url).pathname);
+    expect(paths.filter(path => path === "/mycellios/video/fal/queue")).toHaveLength(1);
+    expect(paths.filter(path => path === "/fal/v1/video/retrieve")).toHaveLength(1);
+  });
+
+  it("recovers an accepted job when the create response was lost", async () => {
+    const { provider, fetchMock, settle } = setup(true, true);
+    await provider.ensureFresh();
+    const quote = provider.quote({ kind: "video", model: provider.catalog()[0]!.id, duration: 5, prompt: "clouds" });
+    let job!: ManagedMediaJob;
+    const save = async (value: unknown) => { job = structuredClone(value) as ManagedMediaJob; };
+    await expect(provider.execute(quote, undefined, save)).rejects.toThrow("lost queue response");
+    expect(job.id).toBe("");
+    settle();
+    expect((await provider.poll(job, save))?.usd).toBe("0.25");
+    expect(job.id).toBe(jobId);
+    expect(fetchMock.mock.calls.filter(([url]) => new URL(url).pathname === "/mycellios/video/fal/queue")).toHaveLength(1);
+  });
+});

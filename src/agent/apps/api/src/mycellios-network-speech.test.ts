@@ -57,6 +57,57 @@ it("uses the canonical network endpoint, explicit credit funding and verified WA
   expect(JSON.parse(String(init?.body))).not.toHaveProperty("privacy");
 });
 
+it("requests billed Kokoro with the Spanish voice and an account spending limit", async () => {
+  const wav = audio();
+  const fetcher = vi.fn<typeof fetch>(async () => Response.json(speech(wav)));
+  await expect(renderNetworkSpeech("test-key", { text, language: "es", managedKokoro: true }, fetcher))
+    .resolves.toEqual({ bytes: wav, mimeType: "audio/wav" });
+  expect(fetcher).toHaveBeenCalledOnce();
+  const [, init] = fetcher.mock.calls[0]!;
+  const headers = new Headers(init?.headers);
+  expect(headers.get("x-mycellios-funding")).toBe("contribution-credits");
+  expect(headers.get("idempotency-key")).toMatch(/^[a-f0-9-]{36}$/);
+  expect(headers.get("x-mycellios-max-credit-microunits")).toBe("4000");
+  expect(JSON.parse(String(init?.body))).toMatchObject({
+    model: "mycellios/managed/antseed/mycellios-kokoro-es", language: "es", voice: "ef_dora",
+    speed: 1, max_tokens: 1, stream: false,
+  });
+});
+
+it("does not resubmit a paid clip awaiting settlement", async () => {
+  const fetcher = vi.fn<typeof fetch>(async () => Response.json({ status: "pending_reconciliation" }, {status:202}));
+  await expect(renderNetworkSpeech("test-key", { text, language: "es", managedKokoro: true }, fetcher))
+    .rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+  expect(fetcher).toHaveBeenCalledOnce();
+});
+
+it("uses qualified native Kokoro if the managed offer is absent before submission", async () => {
+  const wav = audio();
+  const fetcher = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ error: { code: "managed_model_unavailable" } }, { status: 400 }))
+    .mockResolvedValueOnce(Response.json(speech(wav)));
+  await expect(renderNetworkSpeech("test-key", {
+    text, language: "es", managedKokoro: true, workerIdentityIds: ["qualified-speech-device"],
+  }, fetcher)).resolves.toEqual({ bytes: wav, mimeType: "audio/wav" });
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  const [, native] = fetcher.mock.calls[1]!;
+  expect(JSON.parse(String(native?.body))).toMatchObject({ model: "mycellios-kokoro-es", voice: "ef_dora" });
+  expect(new Headers(native?.headers).get("x-mycellios-funding")).toBe("contribution-credits");
+  expect(new Headers(native?.headers).has("idempotency-key")).toBe(false);
+});
+
+it.each([
+  { code: "managed_model_unavailable", status: 400, identities: [] },
+  { code: "managed_request_failed", status: 400, identities: ["qualified-speech-device"] },
+  { code: "managed_model_unavailable", status: 503, identities: ["qualified-speech-device"] },
+])("does not repeat a managed speech request without a known refusal and native placement: %j", async ({ code, status, identities }) => {
+  const fetcher = vi.fn<typeof fetch>(async () => Response.json({ error: { code } }, { status }));
+  await expect(renderNetworkSpeech("test-key", {
+    text, language: "es", managedKokoro: true, workerIdentityIds: identities,
+  }, fetcher)).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+  expect(fetcher).toHaveBeenCalledOnce();
+});
+
 it.each([{ workerIdentityIds: undefined }, { workerIdentityIds: [] }, { workerIdentityIds: ["unsafe/identity"] }, { workerIdentityIds: [""] }])("refuses unconfigured placement before any inference or credit reservation: %j", async ({ workerIdentityIds }) => {
   const fetcher = vi.fn<typeof fetch>();
   await expect(renderNetworkSpeech("test-key", { text, language: "es", workerIdentityIds }, fetcher))

@@ -146,8 +146,17 @@ describe("GGUF model profiles from a tensor manifest", () => {
     };
     const config = configFixture();
     config.runtime = { ...config.runtime, nativeGgufSource: source };
-    const { launch } = compileAutoDistribution(config, profile);
+    const { launch, manifest: routeManifest } = compileAutoDistribution(config, profile);
     expect(launch.configuration.nativeGgufSource).toEqual(source);
+    const activeSequences = Math.max(
+      routeManifest.plans.prefill.microBatchSize,
+      routeManifest.plans.decode.microBatchSize,
+    );
+    expect(launch.configuration.maxRetainedSessions + activeSequences).toBe(4);
+    const root = launch.launchOrder.find((process) => process.kind === "root-engine")!;
+    const retainedFlag = root.command.args.indexOf("--max-retained-sessions");
+    expect(retainedFlag).toBeGreaterThanOrEqual(0);
+    expect(root.command.args[retainedFlag + 1]).toBe(String(4 - activeSequences));
     expect(launch.runtimeModel).toMatchObject({ source: MODEL, revision: null,
       artifactIdentity: profile.source.artifactIdentity, canonicalSource: `hf://${MODEL}`, canonicalRevision: REVISION });
     expect(launch.launchOrder).toHaveLength(2);

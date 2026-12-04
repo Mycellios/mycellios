@@ -104,6 +104,22 @@ describe("AccountModal", () => {
     expect(markup).not.toContain("Cuenta en Mycellios Agent");
   });
 
+  it("offers only email codes when enabled, even with legacy providers configured", () => {
+    const markup = renderToStaticMarkup(<AccountModal
+      {...signedInProps}
+      config={{
+        ...signedInProps.config,
+        emailCodeEnabled: true,
+        turnstileSiteKey: "fixture-site-key",
+        providers: { email: true, google: true, twitter: true, web3: true },
+      }}
+      session={null}
+    />);
+    expect(markup).toContain("Send code");
+    expect(markup).toContain('autoComplete="username"');
+    expect(markup).not.toMatch(/password|Create account|Google|MetaMask|account-provider-x/i);
+  });
+
   it("waits for session restoration before presenting sign-in controls", () => {
     const markup = renderToStaticMarkup(<AccountModal
       ready={false}

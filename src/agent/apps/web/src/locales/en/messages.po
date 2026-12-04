@@ -5170,10 +5170,6 @@ msgstr "This backup could not be read."
 msgid "This bot"
 msgstr "This Mico"
 
-#: src/pages/shell/computer-view.tsx
-msgid "This bot runs on this computer, not a Linux desktop. Shell and files use your home folder."
-msgstr "This Mico runs on this computer, not a Linux desktop. Shell and files use your home folder."
-
 #: src/lib/agent-import-errors.ts
 msgid "This bot was not imported."
 msgstr "This Mico was not imported."
@@ -6280,6 +6276,21 @@ msgstr "Use password"
 #: src/pages/model-settings/compatible-model-fields.tsx
 msgid "Use the gateway URL from your AntSeed console. AntSeed manages its own balance and limits."
 msgstr "Use the gateway URL from your AntSeed console. AntSeed manages its own balance and limits."
+
+msgid "Paste the gateway URL from your AntSeed console."
+msgstr "Paste the gateway URL from your AntSeed console."
+
+msgid "The model list is too large. Enter the exact model ID in the model picker."
+msgstr "The model list is too large. Enter the exact model ID in the model picker."
+
+msgid "Open AntSeed Desktop on this computer or enter your remote gateway URL."
+msgstr "Open AntSeed Desktop on this computer or enter your remote gateway URL."
+
+msgid "Using AntSeed on this computer? Open AntSeed Desktop, keep the suggested URL, and paste your API key below."
+msgstr "Using AntSeed on this computer? Open AntSeed Desktop, keep the suggested URL, and paste your API key below."
+
+msgid "Using a remote gateway? Copy its API URL in AntSeed Desktop under Settings → Gateway, or from the top of its console. Use a key issued by that gateway."
+msgstr "Using a remote gateway? Copy its API URL in AntSeed Desktop under Settings → Gateway, or from the top of its console. Use a key issued by that gateway."
 
 #: src/pages/model-settings/connection-controls.tsx
 msgid "Use this model"
@@ -10931,6 +10942,14 @@ msgid "Back to Micos"
 msgstr "Back to Micos"
 
 #: src/pages/settings/MicoBehaviorSettings.tsx
+msgid "Switch models automatically"
+msgstr "Switch models automatically"
+
+#: src/pages/settings/MicoBehaviorSettings.tsx
+msgid "Let each Mico use the backups saved in Models when its provider is unavailable."
+msgstr "Let each Mico use the backups saved in Models when its provider is unavailable."
+
+#: src/pages/settings/MicoBehaviorSettings.tsx
 msgid "New Micos and Micos using the default follow this value. Defaults apply to your account; Apply to all affects only your Micos in this space."
 msgstr "New Micos and Micos using the default follow this value. Defaults apply to your account; Apply to all affects only your Micos in this space."
 
@@ -11734,6 +11753,26 @@ msgstr "Restart Mycellios"
 
 msgid "Restart when idle"
 msgstr "Restart when idle"
+
+#: src/pages/settings/UpdatesPanel.tsx
+msgid "Update and restart when idle"
+msgstr "Update and restart when idle"
+
+#: src/pages/settings/UpdatesPanel.tsx
+msgid "Open installer when idle"
+msgstr "Open installer when idle"
+
+#: src/pages/settings/UpdatesPanel.tsx
+msgid "The update will install when Micos are idle, after saving drafts and finishing calls."
+msgstr "The update will install when Micos are idle, after saving drafts and finishing calls."
+
+#: src/pages/settings/UpdatesPanel.tsx
+msgid "The installer will open when Micos are idle, after saving drafts and finishing calls."
+msgstr "The installer will open when Micos are idle, after saving drafts and finishing calls."
+
+#: src/pages/settings/UpdatesPanel.tsx
+msgid "If an update is ready when you click, this can also start the update."
+msgstr "If an update is ready when you click, this can also start the update."
 
 msgid "Cancel restart"
 msgstr "Cancel restart"
@@ -13318,6 +13357,10 @@ msgstr "Started (nobody answered in time)"
 msgid "Start · {left} s"
 msgstr "Start · {left} s"
 
+#: src/components/PlanCard.tsx
+msgid "Plan details"
+msgstr "Plan details"
+
 #: src/pages/settings/MicoBehaviorSettings.tsx
 msgid "Before a long task, the Mico shows its plan in a card with Start and Cancel. Without an answer it can start by itself. Simple replies stay direct."
 msgstr "Before a long task, the Mico shows its plan in a card with Start and Cancel. Without an answer it can start by itself. Simple replies stay direct."
@@ -14232,6 +14275,14 @@ msgid "Waits for a run to finish"
 msgstr "Waits for a run to finish"
 
 #: src/components/OpenWaits.tsx
+msgid "Waits for a workflow to finish"
+msgstr "Waits for a workflow to finish"
+
+#: src/components/OpenWaits.tsx
+msgid "Open execution"
+msgstr "Open execution"
+
+#: src/components/OpenWaits.tsx
 msgid "Woke"
 msgstr "Woke"
 
@@ -14278,6 +14329,14 @@ msgstr "Waiting for an event"
 #: src/components/AwaitingReplies.tsx
 msgid "Waiting for replies"
 msgstr "Waiting for replies"
+
+#: src/components/AwaitingReplies.tsx
+msgid "Requests finished"
+msgstr "Requests finished"
+
+#: src/components/AwaitingReplies.tsx
+msgid "{done} answered · {failed} failed"
+msgstr "{done} answered · {failed} failed"
 
 #: src/components/AwaitingReplies.tsx
 msgid "{done} of {total} replies in"
@@ -17563,3 +17622,398 @@ msgstr "Reads only"
 #: src/pages/marketplace/hosted-app-consent.tsx
 msgid "May change your data"
 msgstr "May change your data"
+
+#: src/pages/model-settings/paired-antseed.tsx:28
+msgid "Could not find your paired computers. Try again."
+msgstr "Could not find your paired computers. Try again."
+
+#: src/pages/model-settings/paired-antseed.tsx:49
+msgid "AntSeed rejected the gateway key."
+msgstr "AntSeed rejected the gateway key."
+
+#: src/pages/model-settings/paired-antseed.tsx:50
+msgid "Could not connect. Check that the selected Desktop and its AntSeed gateway are online."
+msgstr "Could not connect. Check that the selected Desktop and its AntSeed gateway are online."
+
+#: src/pages/model-settings/paired-antseed.tsx:65
+msgid "Could not disconnect. Leave the selected Desktop online and try again."
+msgstr "Could not disconnect. Leave the selected Desktop online and try again."
+
+#: src/pages/model-settings/paired-antseed.tsx:72
+msgid "AntSeed Desktop"
+msgstr "AntSeed Desktop"
+
+#: src/pages/model-settings/paired-antseed.tsx:74
+msgid "Find paired computers"
+msgstr "Find paired computers"
+
+#: src/pages/model-settings/paired-antseed.tsx:77
+msgid "Open the latest Mycellios Desktop on a paired computer, then try again."
+msgstr "Open the latest Mycellios Desktop on a paired computer, then try again."
+
+#: src/pages/model-settings/paired-antseed.tsx:80
+msgid "Choose the computer running AntSeed"
+msgstr "Choose the computer running AntSeed"
+
+#: src/pages/model-settings/paired-antseed.tsx:90
+msgid "Gateway key"
+msgstr "Gateway key"
+
+#: src/pages/model-settings/paired-antseed.tsx:96
+msgid "Connect AntSeed Desktop"
+msgstr "Connect AntSeed Desktop"
+
+#: src/pages/SharedChannelsPanel.tsx
+msgid "Shared channels"
+msgstr "Shared channels"
+
+#: src/pages/SharedChannelsPanel.tsx
+msgid "New channel"
+msgstr "New channel"
+
+#: src/pages/SharedChannelsPanel.tsx
+msgid "Loading channels…"
+msgstr "Loading channels…"
+
+#: src/pages/SharedChannelsPanel.tsx
+msgid "No shared channels yet."
+msgstr "No shared channels yet."
+
+#: src/pages/SharedChannelsPanel.tsx
+msgid "Channel name"
+msgstr "Channel name"
+
+#: src/pages/SharedChannelsPanel.tsx
+msgid "In Members, invite someone and share a Mico with them first."
+msgstr "In Members, invite someone and share a Mico with them first."
+
+#: src/pages/SharedChannelsPanel.tsx
+msgid "Participants"
+msgstr "Participants"
+
+#: src/pages/SharedChannelsPanel.tsx
+msgid "Create channel"
+msgstr "Create channel"
+
+#: src/pages/SharedChannelsPanel.tsx
+msgid "Loading conversation…"
+msgstr "Loading conversation…"
+
+#: src/pages/SharedChannelsPanel.tsx
+msgid "Leave channel"
+msgstr "Leave channel"
+
+#: src/pages/SharedChannelsPanel.tsx
+msgid "The Mico is working…"
+msgstr "The Mico is working…"
+
+#: src/pages/SharedChannelsPanel.tsx
+msgid "The Mico could not finish its last reply."
+msgstr "The Mico could not finish its last reply."
+
+#: src/pages/SharedChannelsPanel.tsx
+msgid "Ask Mico"
+msgstr "Ask Mico"
+
+#: src/pages/workflows/WorkflowCanvas.tsx
+msgid "Slack mention"
+msgstr "Slack mention"
+
+#: src/pages/workflows/WorkflowCanvas.tsx
+msgid "Slack workspace ID"
+msgstr "Slack workspace ID"
+
+#: src/pages/workflows/WorkflowCanvas.tsx
+msgid "Slack channel ID"
+msgstr "Slack channel ID"
+
+#: src/pages/workflows/WorkflowCanvas.tsx
+msgid "Mention the connected bot from your linked Slack account. Output steps post a reply in the same thread."
+msgstr "Mention the connected bot from your linked Slack account. Output steps post a reply in the same thread."
+
+#: src/pages/workflows/WorkflowWorkspace.tsx
+msgid "Pause Slack trigger"
+msgstr "Pause Slack trigger"
+
+#: src/pages/workflows/WorkflowWorkspace.tsx
+msgid "Activate Slack trigger"
+msgstr "Activate Slack trigger"
+
+#: src/pages/shell/computer-view.tsx
+msgid "Local computer"
+msgstr "Local computer"
+
+#: src/pages/shell/computer-view.tsx
+msgid "This computer has no live preview. Follow the Mico’s activity in the chat."
+msgstr "This computer has no live preview. Follow the Mico’s activity in the chat."
+
+#: src/pages/shell/native-computer-screen.tsx
+msgid "PC screen"
+msgstr "PC screen"
+
+#: src/pages/shell/native-computer-screen.tsx
+msgid "Checking the connection to the PC…"
+msgstr "Checking the connection to the PC…"
+
+#: src/pages/shell/native-computer-screen.tsx
+msgid "Open Mycellios Desktop on the paired PC, then try again."
+msgstr "Open Mycellios Desktop on the paired PC, then try again."
+
+#: src/pages/shell/native-computer-screen.tsx
+msgid "Approve screen sharing on the PC to see its main display here."
+msgstr "Approve screen sharing on the PC to see its main display here."
+
+#: src/pages/shell/native-computer-screen.tsx
+msgid "View screen"
+msgstr "View screen"
+
+#: src/pages/shell/native-computer-screen.tsx
+msgid "Waiting for approval on the PC…"
+msgstr "Waiting for approval on the PC…"
+
+#: src/pages/shell/native-computer-screen.tsx
+msgid "View only"
+msgstr "View only"
+
+#: src/pages/shell/native-computer-screen.tsx
+msgid "Screen sharing ended."
+msgstr "Screen sharing ended."
+
+#: src/pages/shell/native-computer-screen.tsx
+msgid "Screen sharing lost its connection to the PC."
+msgstr "Screen sharing lost its connection to the PC."
+
+#: src/pages/shell/native-computer-screen.tsx
+msgid "The PC is not sending a picture. Check that its screen is on and Windows is unlocked."
+msgstr "The PC is not sending a picture. Check that its screen is on and Windows is unlocked."
+
+#: src/pages/shell/native-computer-screen.tsx
+msgid "Permission was not granted on the PC."
+msgstr "Permission was not granted on the PC."
+
+#: src/pages/shell/native-computer-screen.tsx
+msgid "The PC is busy. Finish other work or close the other viewer."
+msgstr "The PC is busy. Finish other work or close the other viewer."
+
+#: src/pages/shell/native-computer-screen.tsx
+msgid "Could not reach the PC screen. Check that Mycellios Desktop is open."
+msgstr "Could not reach the PC screen. Check that Mycellios Desktop is open."
+
+#: src/pages/shell/native-computer-screen.tsx
+msgid "The PC did not accept that input."
+msgstr "The PC did not accept that input."
+
+#: src/pages/shell/native-computer-screen.tsx
+msgid "Live PC screen"
+msgstr "Live PC screen"
+
+#: src/pages/shell/native-computer-screen.tsx
+msgid "Confirm the request in Mycellios Desktop on the PC."
+msgstr "Confirm the request in Mycellios Desktop on the PC."
+
+#: src/pages/shell/native-computer-screen.tsx
+msgid "Waiting for the PC screen…"
+msgstr "Waiting for the PC screen…"
+
+#: src/pages/shell/computer-view.tsx
+msgid "Open the computer to view its screen when the PC supports sharing."
+msgstr "Open the computer to view its screen when the PC supports sharing."
+
+#: src/pages/shell/computer-panel.tsx
+msgid "Open computer"
+msgstr "Open computer"
+
+#: src/pages/settings/DeviceVoiceSettings.tsx
+msgid "Kokoro via AntSeed · uses credits"
+msgstr "Kokoro via AntSeed · uses credits"
+
+#: src/pages/settings/DeviceVoiceSettings.tsx
+msgid "Reply text is sent to Kokoro through AntSeed in Spanish or English and uses your Mycellios credits."
+msgstr "Reply text is sent to Kokoro through AntSeed in Spanish or English and uses your Mycellios credits."
+
+#: src/pages/settings/AndroidAppLockSettings.tsx
+msgid "Lock Mycellios"
+msgstr "Lock Mycellios"
+
+#: src/pages/settings/AndroidAppLockSettings.tsx
+msgid "Use your Android screen lock to unlock Mycellios after you leave the app. Notification previews are hidden."
+msgstr "Use your Android screen lock to unlock Mycellios after you leave the app. Notification previews are hidden."
+
+#: src/pages/settings/AndroidAppLockSettings.tsx
+msgid "Set a screen lock in Android Settings to use this option."
+msgstr "Set a screen lock in Android Settings to use this option."
+
+#: src/pages/settings/AndroidAppLockSettings.tsx
+msgid "The lock setting was not changed. Confirm with your device to try again."
+msgstr "The lock setting was not changed. Confirm with your device to try again."
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Server notifications"
+msgstr "Server notifications"
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Questions, approvals and other requests for your help can alert in “If I’m needed” mode."
+msgstr "Questions, approvals and other requests for your help can alert in “If I’m needed” mode."
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Server notifications are off."
+msgstr "Server notifications are off."
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Uses the server setting."
+msgstr "Uses the server setting."
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Use server setting"
+msgstr "Use server setting"
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Include finishes and failures from a Mico’s own task conversations. Requests for your help still follow the notification level above."
+msgstr "Include finishes and failures from a Mico’s own task conversations. Requests for your help still follow the notification level above."
+
+#: src/lib/browser-notifications.ts
+msgid "Reconnect the model provider."
+msgstr "Reconnect the model provider."
+
+#: src/lib/browser-notifications.ts
+msgid "A usage limit stopped the task."
+msgstr "A usage limit stopped the task."
+
+msgid "Contribution controls"
+msgstr "Contribution controls"
+
+msgid "Contribution engine"
+msgstr "Contribution engine"
+
+msgid "Updates install when your computers are idle."
+msgstr "Updates install when your computers are idle."
+
+msgid "Could not update this computer. Try again."
+msgstr "Could not update this computer. Try again."
+
+msgid "Required once for verified updates."
+msgstr "Required once for verified updates."
+
+#: src/pages/workflows/WorkflowOutputDestination.tsx
+msgid "Send result to"
+msgstr "Send result to"
+
+#: src/pages/workflows/WorkflowOutputDestination.tsx
+msgid "Workflow default"
+msgstr "Workflow default"
+
+#: src/pages/workflows/WorkflowOutputDestination.tsx
+msgid "Destination unavailable"
+msgstr "Destination unavailable"
+
+#: src/pages/workflows/WorkflowOutputDestination.tsx
+msgid "Saved destination"
+msgstr "Saved destination"
+
+#: src/pages/workflows/WorkflowOutputDestination.tsx
+msgid "Direct chat ({chat})"
+msgstr "Direct chat ({chat})"
+
+#: src/pages/workflows/WorkflowOutputDestination.tsx
+msgid "Could not load messaging destinations."
+msgstr "Could not load messaging destinations."
+
+#: src/pages/workflows/WorkflowOutputDestination.tsx
+msgid "Loading messaging destinations…"
+msgstr "Loading messaging destinations…"
+
+#: src/pages/workflows/WorkflowOutputDestination.tsx
+msgid "Link a Telegram chat or approve a Slack or Telegram group in this Space."
+msgstr "Link a Telegram chat or approve a Slack or Telegram group in this Space."
+
+#: src/pages/workflows/WorkflowOutputDestination.tsx
+msgid "By default, Slack mentions get a reply in the same thread. Other triggers keep the result in the workflow."
+msgstr "By default, Slack mentions get a reply in the same thread. Other triggers keep the result in the workflow."
+
+
+msgid "Choose a messaging destination"
+msgstr "Choose a messaging destination"
+
+
+msgid "Open each unassigned step and choose a channel connected to this Space."
+msgstr "Open each unassigned step and choose a channel connected to this Space."
+
+#: src/components/SidebarProjectActions.tsx
+msgid "Project options"
+msgstr "Project options"
+
+#: src/components/SidebarProjectActions.tsx
+msgid "Edit project"
+msgstr "Edit project"
+
+#: src/components/SidebarProjectActions.tsx
+msgid "Delete project"
+msgstr "Delete project"
+
+#: src/components/SidebarProjectActions.tsx
+msgid "The project will disappear from Projects. Its conversations and files will be kept."
+msgstr "The project will disappear from Projects. Its conversations and files will be kept."
+
+#: src/components/SidebarProjectActions.tsx
+msgid "Could not delete the project. Try again."
+msgstr "Could not delete the project. Try again."
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Notifications by Mico"
+msgstr "Notifications by Mico"
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Every reply, finished task and request for your help."
+msgstr "Every reply, finished task and request for your help."
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Only questions, approvals and other requests for your help."
+msgstr "Only questions, approvals and other requests for your help."
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "No alerts from this server. Everything stays in the app."
+msgstr "No alerts from this server. Everything stays in the app."
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Notifications are off"
+msgstr "Notifications are off"
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "One more step"
+msgstr "One more step"
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Notifications are on"
+msgstr "Notifications are on"
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Notifications are blocked"
+msgstr "Notifications are blocked"
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Notifications are not available"
+msgstr "Notifications are not available"
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Turn them on to get alerts on this device."
+msgstr "Turn them on to get alerts on this device."
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Notifications on this device"
+msgstr "Notifications on this device"
+
+#: src/pages/settings/NotificationsPanel.tsx
+msgid "Applies to every Mico unless you change one below."
+msgstr "Applies to every Mico unless you change one below."
+
+#: src/pages/Shell.tsx
+msgid "We could not confirm delivery. Check the conversation before sending the message again."
+msgstr "We could not confirm delivery. Check the conversation before sending the message again."
+
+#: src/pages/shell/composer-error.tsx
+msgid "Mycellios could not confirm what your PC completed."
+msgstr "Mycellios could not confirm what your PC completed."
+
+#: src/pages/shell/composer-error.tsx
+msgid "View original message"
+msgstr "View original message"

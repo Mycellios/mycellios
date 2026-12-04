@@ -121,6 +121,39 @@ offload uses its `-Remote` route; hosted CI jobs run directly on their runner.
 Avoid repeating the same successful check locally and remotely without a source
 change or a platform-specific reason.
 
+## Verify an Agent release with Desktop connected
+
+Use a coordinated Nucleus promotion with Agent handoff enabled. Record the
+serving and candidate revisions and the immutable image digest. Verify that the
+source API, web and worker are stable, the candidate passed CI, and Nucleus can
+boot both revisions on the restored copy. Keep the previous release and its
+rollback evidence available.
+
+For a continuity acceptance release, coordinate the window before merging. The
+push to main starts automatic admission, so verify the handoff setting for the
+Agent target and have the paired Desktop and health probes ready before Nucleus
+can begin promotion. Bind all observations to the same release revision and
+record the broker's drain start and switch times. An ordinary deployment or a
+reconnected Desktop after the switch provides no evidence of stream continuity.
+
+When rehearsing on CI, match the production Agent route's Nginx read timeout
+and response buffering at both the ingress and the front. A shorter proxy
+timeout can end a quiet stream before the broker has drained and invalidate
+the continuity result.
+
+Use an authorized test account and a paired Desktop. Start a harmless Desktop
+operation whose response is still streaming when the handoff begins. Observe
+the operation through completion, then start a second operation after the
+switch. Record the result of each call and the times the relay drained and
+switched. Verify the public `/agent/ready` revision and the final Nucleus
+deployment receipt. Keep request contents and credentials out of the evidence.
+
+A retryable `desktop_updating` during the move can be expected for new work.
+Treat a lost or duplicate result, terminal error, or public health failure as a
+failed acceptance. Use the Nucleus rollback for the release if needed and
+confirm the served revision and health after recovery. If no Desktop operation
+spans the switch, record the deployment and continuity acceptance separately.
+
 ## Overlapping coordinators during a release
 
 A start-first release runs the candidate coordinator beside the old one on the same

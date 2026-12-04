@@ -260,6 +260,23 @@ Stored successful responses are private and support lost-response recovery.
 Retention/deletion, automated reconciliation of submissions with no known
 provider request ID, and a bounded operational review surface remain pending.
 
+### Managed Kokoro for Mico calls
+
+The gateway admits `mycellios/managed/antseed/mycellios-kokoro-es` with a single
+utterance of up to 400 characters, explicit voice/language and one output token
+as a transport limit. The pinned seller advertises token pricing. The reservation
+allows up to 0.30 USD per million input tokens and zero for output tokens, with
+the same gateway receipt and Credit settlement as managed text. Reject audio
+whose language, voice, text, duration or digest fails the speech envelope check.
+The chat catalog omits this route. When automatic seller discovery filters out
+Kokoro, the authenticated gateway's `kokoro-v1` contract and model allowlist
+permit the fixed Mycellios seller pin at the same price ceilings. The buyer's
+explicit-request policy still decides admission. Other models use automatic
+discovery. `MYCELLIOS_ANTSEED_SPEECH_USER_ID` opts one
+account's existing network-voice setting into this route with a maximum of
+4,000 Credit microunits per clip. The unused reserve is released on settlement. Enable the account only after qualifying the
+gateway overlay and confirming a settled voice turn.
+
 ## Qualification and remaining capabilities
 
 Focused tests: `tests/managed-provider.test.ts` and real isolated PostgreSQL via
@@ -279,6 +296,39 @@ jobs; result retention/deletion; production activation and schema application.
 Disabling the whole managed factory also unmounts its webhook: retain it for reconciliation
 before any production shutdown. Do not activate paid keys or advertise verified
 live availability based on injected tests.
+
+## AntSeed text-to-video through the gateway
+
+Set both `MYCELLIOS_MANAGED_ANTSEED_VIDEO_MODEL` and
+`MYCELLIOS_MANAGED_ANTSEED_VIDEO_KEY_FILE` for the AntSeed gateway backend.
+The video key belongs to the existing buyer and has its own spending limits.
+The existing text key stays unchanged. The initial offer is one five-second
+480p silent fal text-to-video job with a catalog-derived limit of at most 1 USD
+upstream. Agent uses the existing managed media routes and approval card.
+The optional `MYCELLIOS_MANAGED_ANTSEED_VIDEO_REQUEST_LIMIT_MICROUNITS`
+sets a per-request limit for video quotes and purchases. It defaults to 0.30
+Credits, clamped by both the shared daily and lifetime budgets. An explicit
+override must fit both budgets. Text retains its own request cap, and the
+gateway still enforces the approved upstream maximum.
+Set `MYCELLIOS_MEDIA_STUDIO_ENABLED=true` on the Agent API and worker after
+the coordinator exposes the qualified offer.
+
+Build `scripts/antseed-gateway/Dockerfile.video` from the immutable text-patched
+AntSeed 0.1.268 image, its verified server digest and the video key ID.
+The distinct create route rejects a missing or unbounded maximum, rejects any
+other key, and forwards the lower of the approved maximum and remaining budget.
+It requires the buyer's live video-budget capability. The coordinator advertises
+the offer only if the gateway announces `video-bounded-v1`.
+
+A purchase persists its intent before create. Lost responses are reconciled
+using the key-scoped create log and never trigger another create. The existing
+media poll lease serializes retrieval, and the owned purchase stores a bounded
+MP4 before checking the delivery's settled request log. The receipt must match
+the key, seller, delivery tag and original video job. The existing wallet's
+purchase settlement owns the single debit.
+
+Production qualification requires the actual chat approval, downloadable MP4,
+one accepted upstream job and one debit after repeated status and content reads.
 
 ## AntSeed existing-clip editor and shared wallet
 

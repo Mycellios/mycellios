@@ -1,5 +1,5 @@
 import type { RealtimeFanout } from "@mycellios/adapter-kit";
-import { BOT_SECRET_VALUE_MAX_LENGTH, encodeLoginSecret } from "@mycellios/contracts";
+import { BOT_SECRET_VALUE_MAX_LENGTH, encodeLoginSecret, QUESTION_SKIPPED } from "@mycellios/contracts";
 import {
   TAKEOVER_COMPUTER_DONE_STATE,
   TAKEOVER_COMPUTER_PENDING_STATE,
@@ -1716,6 +1716,88 @@ describe("answerRunInput", () => {
       where: { runs: { some: { id: "run-1" } } },
       data: { prompt: "Toronto" },
     });
+  });
+
+  it.each([["model_switch", false], ["native_claude_quota", false], ["model_switch", true], ["native_claude_quota", true]] as const)("handles %s approval by the run owner (skip: %s)", async (kind, skip) => {
+    const digest = "a".repeat(64);
+    const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
+      message: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: "message-1",
+          blocks: [
+            {
+              kind: "ask",
+              text: "Continue with backup?",
+              status: "pending",
+              actions: [
+                { id: "allow-backup", label: "Continue with backup" },
+              ],
+            },
+          ],
+        }),
+        findMany: vi.fn(async (): Promise<unknown[]> => [await tx.message.findFirst()]),
+        update: vi.fn().mockResolvedValue({ id: "message-1" }),
+      },
+      run: {
+        findFirst: vi.fn().mockResolvedValue({
+          botId: "bot-2",
+          userId: "user-1",
+          taskId: "task-1",
+          checkpoint: `${kind}_pending:${digest}`,
+        }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findUnique: vi.fn().mockResolvedValue({
+          status: skip ? "cancelled" : "queued",
+          createdAt: new Date("2026-08-16T12:00:00.000Z"),
+          threadId: "thread-1",
+        }),
+      },
+      externalEffect: { deleteMany: vi.fn() },
+      secret: { deleteMany: vi.fn() },
+      attempt: { updateMany: vi.fn() },
+      task: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 11 }) },
+      event: {
+        create: vi.fn(async ({ data }: { data: { seq: number; type: string } }) => ({
+          ...event(data.seq),
+          type: data.type,
+        })),
+        findFirst: vi.fn().mockResolvedValue(null),
+        findFirstOrThrow: vi.fn().mockResolvedValue({ seq: 11 }),
+      },
+    };
+    const prisma = {
+      $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+    } as unknown as PrismaClient;
+    const input = {
+      spaceId: "workspace-1",
+      threadId: "thread-1",
+      runId: "run-1",
+      messageId: "message-1",
+      answeredByUserId: "user-1",
+      answer: skip ? QUESTION_SKIPPED : "allow-backup",
+    };
+    await expect(answerRunInput(prisma, { ...input, answeredByUserId: "another-user" })).resolves.toBe(false);
+    await expect(answerRunInput(prisma, { ...input, answer: "yes" })).resolves.toBe(false);
+    expect(tx.run.updateMany).not.toHaveBeenCalled();
+    await expect(answerRunInput(prisma, input)).resolves.toBe(true);
+    if (skip) {
+      expect(tx.run.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ status: "cancelled", checkpoint: null }),
+      }));
+      expect(tx.event.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ type: "run.cancelled" }),
+      }));
+      expect(tx.message.update).toHaveBeenCalledWith(expect.objectContaining({
+        data: { blocks: [expect.objectContaining({ status: "answered", answer: QUESTION_SKIPPED })] },
+      }));
+      return;
+    }
+    expect(tx.run.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: { status: "queued", checkpoint: `${kind}_approved:${digest}` },
+    }));
+    expect(tx.task.updateMany).not.toHaveBeenCalled();
   });
 
   it.each([undefined, "call:call-1:choice-1"])(

@@ -7,27 +7,33 @@ import {
   completePasswordReset,
   consumeRecoveryRedirect,
   EmailConfirmationRequired,
-  InvitationRequired,
   loadAuthConfig,
+  requestEmailCode,
   requestPasswordReset,
   restoreAuthSession,
   signIn,
   signUp,
   validAuthSession,
+  verifyEmailCode,
 } from "./auth";
 import { OAuthConsent } from "./OAuthConsent";
+import { mountTurnstile } from "../../../../../contracts/browser-turnstile.mjs";
 import { getOAuthAuthorization, OAuthConsentError, restartExpiredAuthorization } from "./oauth-consent";
+
+vi.mock("../../../../../contracts/browser-turnstile.mjs", { spy: true });
 
 vi.mock("./auth", async (original) => ({
   ...(await original<typeof import("./auth")>()),
   loadAuthConfig: vi.fn(),
   consumeRecoveryRedirect: vi.fn(),
+  requestEmailCode: vi.fn(),
   requestPasswordReset: vi.fn(),
   completePasswordReset: vi.fn(),
   restoreAuthSession: vi.fn(),
   signIn: vi.fn(),
   signUp: vi.fn(),
   validAuthSession: vi.fn(),
+  verifyEmailCode: vi.fn(),
 }));
 vi.mock("./first-party", () => ({
   loadFirstPartyClients: vi.fn(async () => []),
@@ -56,6 +62,7 @@ const session = {
 let host: HTMLDivElement, root: ReturnType<typeof createRoot>;
 beforeEach(async () => {
   vi.clearAllMocks();
+  vi.mocked(mountTurnstile).mockReturnValue(() => {});
   localStorage.clear();
   window.history.replaceState(
     {},
@@ -120,7 +127,7 @@ it("uses the primary Mycellios registration and continues the same pending autho
     "new-password",
   );
   await submit();
-  expect(signUp).toHaveBeenCalledWith(config, "new@example.test", "a-strong-fixture-password");
+  expect(signUp).toHaveBeenCalledWith(config, "new@example.test", "a-strong-fixture-password", "");
   expect(signIn).not.toHaveBeenCalled();
   expect(getOAuthAuthorization).toHaveBeenCalledWith(
     expect.objectContaining({ anonKey: config.anonKey }),
@@ -136,7 +143,7 @@ it("preserves existing-account sign-in", async () => {
     "current-password",
   );
   await submit();
-  expect(signIn).toHaveBeenCalledWith(config, "new@example.test", "a-strong-fixture-password");
+  expect(signIn).toHaveBeenCalledWith(config, "new@example.test", "a-strong-fixture-password", "");
   expect(signUp).not.toHaveBeenCalled();
 });
 it("allows returning to login without losing the email or the authorization", async () => {
@@ -181,14 +188,6 @@ it("explains duplicate registration and preserves the email for sign-in", async 
   await click("Sign in");
   expect(host.querySelector<HTMLInputElement>('[name="email"]')!.value).toBe("new@example.test");
   expect(getOAuthAuthorization).not.toHaveBeenCalled();
-});
-it("says sign-up needs an invitation when the beta refuses an account without one", async () => {
-  vi.mocked(signUp).mockRejectedValue(new InvitationRequired());
-  await render();
-  await click("Create account");
-  await submit();
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain("new accounts need an invitation");
-  expect(host.textContent).not.toContain("Could not create your account");
 });
 it("says when the identity service rejects a weak password", async () => {
   vi.mocked(signUp).mockRejectedValue(new AuthServiceError("private detail", 422, "weak_password"));
@@ -351,7 +350,7 @@ it("sends a reset link without revealing whether the account exists", async () =
   expect(host.querySelector("h1")?.textContent).toBe("Reset your password");
   expect(host.querySelector('[name="password"]')).toBeNull();
   await submitField("email", "new@example.test");
-  expect(requestPasswordReset).toHaveBeenCalledWith(config, "new@example.test");
+  expect(requestPasswordReset).toHaveBeenCalledWith(config, "new@example.test", "");
   expect(host.querySelector('[role="status"]')?.textContent).toContain("If an account uses that email");
   expect(signIn).not.toHaveBeenCalled();
   await click("Back to sign in");
@@ -384,4 +383,75 @@ it("offers a new link when the reset link has expired", async () => {
   expect(host.querySelector("h1")?.textContent).toBe("Reset your password");
   expect(host.querySelector('[role="alert"]')?.textContent).toContain("expired or was already used");
   expect(host.querySelector('[name="email"]')).not.toBeNull();
+});
+
+it("waits for Turnstile and discards the token when it expires", async () => {
+  const protectedConfig = { ...config, turnstileSiteKey: "fixture-site-key" };
+  vi.mocked(loadAuthConfig).mockResolvedValue(protectedConfig);
+  await render();
+  await click("Create account");
+
+  const submitButton = host.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+  expect(submitButton.disabled).toBe(true);
+  await submit();
+  expect(signUp).not.toHaveBeenCalled();
+
+  const onToken = vi.mocked(mountTurnstile).mock.lastCall?.[2];
+  expect(onToken).toBeDefined();
+  await act(async () => onToken!("first-token"));
+  expect(submitButton.disabled).toBe(false);
+  await act(async () => onToken!(""));
+  expect(submitButton.disabled).toBe(true);
+  await act(async () => onToken!("fresh-token"));
+  await submit();
+  expect(signUp).toHaveBeenCalledWith(protectedConfig, "new@example.test", "a-strong-fixture-password", "fresh-token");
+});
+
+it("uses one email code field and continues the same OAuth authorization", async () => {
+  const codeConfig = { ...config, emailCodeEnabled: true, turnstileSiteKey: "fixture-site-key" };
+  vi.mocked(loadAuthConfig).mockResolvedValue(codeConfig);
+  vi.mocked(requestEmailCode).mockResolvedValue(undefined);
+  vi.mocked(verifyEmailCode).mockResolvedValue(session);
+  await render();
+  expect(host.querySelector('[name="email"]')?.getAttribute("autocomplete")).toBe("username");
+  expect(host.querySelector('[name="password"]')).toBeNull();
+  await submitField("email", "new@example.test");
+  expect(requestEmailCode).not.toHaveBeenCalled();
+
+  const onToken = vi.mocked(mountTurnstile).mock.lastCall?.[2];
+  expect(onToken).toBeDefined();
+  await act(async () => onToken!("fixture-token"));
+  await submitField("email", "new@example.test");
+  expect(requestEmailCode).toHaveBeenCalledWith(codeConfig, "new@example.test", "fixture-token");
+  const code = host.querySelector('[name="code"]');
+  expect(code?.getAttribute("autocomplete")).toBe("one-time-code");
+  expect(code?.getAttribute("inputmode")).toBe("numeric");
+  expect(host.querySelector('[role="status"]')?.textContent).toContain("new@example.test");
+  await submitField("code", "123");
+  expect(verifyEmailCode).not.toHaveBeenCalled();
+  await submitField("code", "123 456");
+  expect(verifyEmailCode).toHaveBeenCalledWith(codeConfig, "new@example.test", "123456");
+  expect(getOAuthAuthorization).toHaveBeenCalledWith(expect.anything(), session, "fixture-authorization-12345");
+});
+
+it("offers only email codes even when legacy providers are configured or a reset link was opened", async () => {
+  window.history.replaceState({}, "", "/oauth/consent?authorization_id=fixture-authorization-12345#error_code=otp_expired");
+  vi.mocked(consumeRecoveryRedirect).mockResolvedValue("expired");
+  vi.mocked(loadAuthConfig).mockResolvedValue({
+    ...config,
+    emailCodeEnabled: true,
+    turnstileSiteKey: "fixture-site-key",
+    providers: { email: true, google: true, twitter: true },
+  });
+  await render();
+  const emailField = host.querySelector<HTMLInputElement>('input[name="email"]');
+  expect(emailField?.getAttribute("autocomplete")).toBe("username");
+  expect(emailField?.labels?.[0]?.textContent).toBe("Email address");
+  expect(emailField?.labels?.[0]?.querySelector(".login-label")).toBeNull();
+  const hintId = emailField?.getAttribute("aria-describedby");
+  expect(host.querySelector(`#${hintId}`)?.textContent).toBe("We’ll email you a six-digit code.");
+  expect(host.querySelector("h1")?.textContent).toBe("Continue with email");
+  expect(host.querySelector('[name="password"]')).toBeNull();
+  expect(host.textContent).not.toMatch(/password|Create account|Google|Continue with X/i);
+  expect(consumeRecoveryRedirect).not.toHaveBeenCalled();
 });

@@ -8,17 +8,18 @@ import { join, resolve } from "node:path";
  * Scripts may only come from this origin or be one of the inline scripts that
  * ship inside the served HTML files (allowed by hash). Injected inline scripts,
  * inline event handlers, javascript: URLs and third-party script hosts (except
- * the edge analytics beacon below) are
+ * the edge analytics beacon and configured Turnstile) are
  * refused. `unsafe-eval`/`wasm-unsafe-eval` stay allowed because the browser
  * contribution runtime (ONNX Runtime WebGPU/WASM, Emscripten embind) compiles
  * WebAssembly and generates small method wrappers at runtime.
  */
 const BASE_DIRECTIVES = "frame-ancestors 'none'; object-src 'none'; base-uri 'self'";
 // The Cloudflare edge in front of www.mycellios.com injects its Web Analytics beacon
-// into every page; it is the only third-party script host allowed. The beacon reports
+// into every page. The beacon reports
 // to cloudflareinsights.com, which needs no rule while this policy sets no connect-src.
 const EDGE_ANALYTICS_SCRIPT = "https://static.cloudflareinsights.com";
 const SCRIPT_SOURCES = `'self' 'unsafe-eval' 'wasm-unsafe-eval' ${EDGE_ANALYTICS_SCRIPT}`;
+const TURNSTILE_ORIGIN = "https://challenges.cloudflare.com";
 const WORKER_SOURCES = "'self' blob:";
 const MAX_HTML_FILES = 5_000;
 const RECHECK_INTERVAL_MS = 30_000;
@@ -38,9 +39,9 @@ export function inlineScriptHashes(html: string): string[] {
   return hashes;
 }
 
-export function contentSecurityPolicy(scriptHashes: Iterable<string> = []): string {
-  const scripts = [SCRIPT_SOURCES, ...new Set(scriptHashes)].join(" ");
-  return `${BASE_DIRECTIVES}; script-src ${scripts}; worker-src ${WORKER_SOURCES}`;
+export function contentSecurityPolicy(scriptHashes: Iterable<string> = [], turnstile = false): string {
+  const scripts = [SCRIPT_SOURCES, ...(turnstile ? [TURNSTILE_ORIGIN] : []), ...new Set(scriptHashes)].join(" ");
+  return `${BASE_DIRECTIVES}; script-src ${scripts}; worker-src ${WORKER_SOURCES}${turnstile ? `; frame-src 'self' ${TURNSTILE_ORIGIN}` : ""}`;
 }
 
 function collectHtmlHashes(root: string, into: Set<string>, budget: { files: number }): void {
@@ -81,12 +82,15 @@ function rootFingerprint(root: string): string {
 export class ContentSecurityPolicyHeader {
   private readonly roots: string[] = [];
   private fingerprint = "";
-  private value = contentSecurityPolicy();
+  private value: string;
+  private readonly turnstile: boolean;
   private checkedAt = 0;
   private readonly now: () => number;
 
-  constructor(now: () => number = Date.now) {
+  constructor(now: () => number = Date.now, turnstile = false) {
     this.now = now;
+    this.turnstile = turnstile;
+    this.value = contentSecurityPolicy([], turnstile);
   }
 
   addRoot(root: string | null | undefined): void {
@@ -104,7 +108,7 @@ export class ContentSecurityPolicyHeader {
       const hashes = new Set<string>();
       const budget = { files: MAX_HTML_FILES };
       for (const root of this.roots) collectHtmlHashes(root, hashes, budget);
-      this.value = contentSecurityPolicy(hashes);
+      this.value = contentSecurityPolicy(hashes, this.turnstile);
       this.fingerprint = fingerprint;
     }
     return this.value;

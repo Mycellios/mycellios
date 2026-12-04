@@ -25,14 +25,14 @@ it("signs bounded FCM-only OAuth assertions and coalesces authentication", async
     expect(String(url)).toBe("https://fcm.googleapis.com/v1/projects/mycellios-test/messages:send");
     const payload = JSON.parse(String(init?.body)).message;
     expect(payload.notification).toBeUndefined();
-    expect(payload.data).toMatchObject({ accountId: "owner", spaceId: "space", version: "1", groupId: "group" });
+    expect(payload.data).toMatchObject({ accountId: "owner", spaceId: "space", version: "1", groupId: "group", throughSeq: "9" });
     expect(payload.data.taskThreadId).toBeUndefined();
     expect(payload.data.deliveryId).toMatch(/^[a-f0-9]{64}$/);
     expect(init?.redirect).toBe("error");
     return Response.json({ name: "projects/mycellios-test/messages/1" });
   });
   const sender = new AndroidFcm(config, request as typeof fetch);
-  await Promise.all([sender.send("device", { ...message, groupId: "group", taskThreadId: "task" }, context), sender.send("device2", { ...message, groupId: "group" }, context)]);
+  await Promise.all([sender.send("device", { ...message, groupId: "group", taskThreadId: "task", throughSeq: 9 }, context), sender.send("device2", { ...message, groupId: "group", throughSeq: 9 }, context)]);
   expect(request.mock.calls.filter(([url]) => String(url).includes("oauth2"))).toHaveLength(1);
 });
 
@@ -95,4 +95,5 @@ it("tags a request notice and closes it later with a normal-priority data messag
   expect(sent[1]!.data).not.toHaveProperty("title");
   expect(sent[1]!.data).not.toHaveProperty("botId");
   expect(sent[1]!.android.priority).toBe("normal");
+  for (const message of sent) expect(message.android).not.toHaveProperty("collapse_key");
 });

@@ -54,6 +54,7 @@ import { messagingRoutes } from "./routes/messaging.js";
 import { whatsappRoutes } from "./routes/whatsapp.js";
 import { modelsRoutes } from "./routes/models.js";
 import { routinesRoutes } from "./routes/routines.js";
+import { sharedChannelRoutes } from "./routes/shared-channels.js";
 import { sharedMicoRoutes } from "./routes/shared-micos.js";
 import { workflowsRoutes } from "./routes/workflows.js";
 import { spacesRoutes } from "./routes/spaces.js";
@@ -72,6 +73,8 @@ export interface RouterDeps {
   androidPushProjectId?: string;
   /** True when a connected desktop host advertises agent execution for this scope. */
   desktopAgentAvailable?: (scope: { userId: string; spaceId: string }) => boolean;
+  pairedAntseedDevices?: ReturnType<typeof import("./desktop-relay.js").mountDesktopRelay>["pairedAntseedDevices"];
+  pairedAntseedRequest?: ReturnType<typeof import("./desktop-relay.js").mountDesktopRelay>["pairedAntseedRequest"];
   /** The runtime and deployment key behind hosted apps' `model` capability (phase 6). */
   hostedWebModel?: { runtime: AgentRuntime; apiKey?: string };
   sideQuestions?: {
@@ -134,6 +137,7 @@ export interface RouterDeps {
   connectors: ConnectorRegistry;
   remoteConnectors?: RemoteConnectorDependencies;
   artifacts: ArtifactStore;
+  hostedWebAssetStore?: ArtifactStore;
   dataDir: string;
   /** Present when the external messaging surface is enabled. */
   messagingInstallations?: MessagingInstallations;
@@ -201,6 +205,7 @@ export function createRouter(deps: RouterDeps) {
     ...referralRoutes(ctx),
     ...spacesRoutes(ctx),
     ...sharedMicoRoutes(ctx),
+    ...sharedChannelRoutes(ctx),
     ...modelsRoutes(ctx),
     ...botsRoutes(ctx),
     ...micoScriptsRoutes(ctx),

@@ -123,7 +123,23 @@ a member. Five phases, each shipping alone; phases 2 to 5 need phase 1.
      the per-member server home, or stay text-only where the deployment has no
      sandboxes.
 3. Phase 3 — people in group chats.
-   - A group in a shared Space can include people as well as Micos. Every person
+   - Implemented (3a): the Space owner creates a named channel with one shared Mico and chosen
+     existing members from Channels. The invited Space opens its channel list in the switcher.
+     People can comment without starting a run or explicitly ask the Mico. The owner and invited
+     members use the same transcript with author labels, live changes and individual unread
+     positions. A member's comment remains visible after they leave the channel.
+   - The new participant table binds a channel to the owner's thread and every participant to a
+     current Space membership. Removal ends API and stream access and stops that person's runs.
+     Unsharing the Mico stops the person's AI turns while preserving their channel membership.
+     Even an owner-started channel turn uses the restricted execution policy. Deployment-managed
+     paid turns use the owner's wallet with the existing per-person allowance. The first-party
+     Mycellios Free route is also admitted for channels because the coordinator only selects
+     exact-zero offers for that model. It rechecks the participant and allowance before each call
+     and leaves accounting to the coordinator.
+   - An owner creates a new channel to share with a different audience. Adding someone to an
+     existing transcript, multiple Micos per channel and notifications outside the channel list
+     remain future work. The initial channel has text and one active Mico turn at a time.
+   - For the later multi-Mico groups, a group can include people as well as Micos. Every person
      in it reads and writes, messages show their author, and each person has their
      own read position and notifications.
    - Routing stays deterministic (mico-team-messaging: mentions, `@everyone`, an
@@ -197,6 +213,9 @@ Rejected:
   rows; RPC tests for roles (nobody removes the owner); executor tests for the
   member tool policy and the daily allowance; UI tests for invite, accept and the
   switcher. Real email delivery is reported separately.
+- Phase 3a: the same isolated PostgreSQL verifier checks two participating accounts and an
+  excluded third, author and requester attribution, idempotency, event delivery, independent
+  read positions, revocation and cancellation.
 - Phase 2: home-key tests proving member, owner and other-member files stay
   apart, and supervisor tests for the per-member home.
 - Phase 3: routing tests with people as authors, per-person read positions and

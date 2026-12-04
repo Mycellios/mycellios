@@ -12,7 +12,7 @@ export const DEFAULT_GENERAL_PREFERENCES = {
   sidebarChatOrder: "manual" as "manual" | "unread-group" | "unread-first" | "recent",
   speechEngine: "local" as "local" | "provider" | "device",
   dictationEngine: "auto" as "auto" | "local" | "provider" | "device",
-  networkSpeechAccount: "", networkTranscriptionAccount: "",
+  networkSpeechAccount: "", networkAntseedSpeechAccount: "", networkTranscriptionAccount: "",
   dictationLanguage: "auto", speechSpeed: 1, deviceVoice: "default", readReplies: false,
   /** Calls use the realtime voice on the person's OpenAI key when the server offers it. */
   realtimeCalls: false,
@@ -45,6 +45,8 @@ export function parseGeneralPreferences(raw: string | null): GeneralPreferences 
       dictationEngine: ["local", "provider", "device"].includes(value.dictationEngine) ? value.dictationEngine : "auto",
       networkSpeechAccount: typeof value.networkSpeechAccount === "string" && value.networkSpeechAccount.length <= 128
         ? value.networkSpeechAccount : "",
+      networkAntseedSpeechAccount: typeof value.networkAntseedSpeechAccount === "string" && value.networkAntseedSpeechAccount.length <= 128
+        ? value.networkAntseedSpeechAccount : "",
       networkTranscriptionAccount: typeof value.networkTranscriptionAccount === "string" && value.networkTranscriptionAccount.length <= 128 ? value.networkTranscriptionAccount : "",
       deviceVoice: typeof value.deviceVoice === "string" && value.deviceVoice.length <= 200 ? value.deviceVoice : "default",
       readReplies: value.readReplies === true,
@@ -88,8 +90,10 @@ export function colorForeground(hex: string) {
   return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! > 0.179 ? "#111111" : "#ffffff";
 }
 export function applyGeneralPreferences(value = getGeneralPreferences(), root = document.documentElement) {
-  root.style.setProperty("--mycellios-font-family", `"${value.interfaceFont}", system-ui, sans-serif`);
-  root.style.setProperty("--font-mono", `"${value.codeFont}", monospace`);
+  if (value.interfaceFont === "Geist") root.style.removeProperty("--mycellios-font-family");
+  else if (value.interfaceFont === "system-ui") root.style.setProperty("--mycellios-font-family", "system-ui, sans-serif");
+  else root.style.setProperty("--mycellios-font-family", `"${value.interfaceFont}", system-ui, sans-serif`);
+  root.style.setProperty("--font-mono", value.codeFont === "monospace" ? "monospace" : `"${value.codeFont}", monospace`);
   root.dataset.compactMessageActions = String(value.compactMessageActions);
   for (const [key, css] of [["chatColor", "--custom-chat-user"], ["logoColor", "--custom-logo-color"],
     ["chatBackgroundLight", "--custom-chat-background-light"], ["chatBackgroundDark", "--custom-chat-background-dark"]] as const) {

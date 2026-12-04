@@ -7,6 +7,7 @@ import { rpc, selectedSpaceId, withSpaceHeaders } from "./rpc.js";
 import { errorText, voiceAccountErrorText } from "./user-error.js";
 
 export type SpeechStatus = "idle" | "preparing" | "speaking";
+export type VoiceOpeningConfirmation = false | { continuation: string };
 
 export interface SpeechSnapshot {
   status: SpeechStatus;
@@ -28,6 +29,10 @@ interface SpeakOptions {
   botId?: string;
   messageId?: string;
   networkLanguage?: "en" | "es";
+  networkProvider?: "antseed";
+  /** A prefetched sentence and its continuation may play once the chat confirms the reply. */
+  confirmOpening?: Promise<VoiceOpeningConfirmation>;
+  prefetchFollowups?: boolean;
 }
 
 type TtsErrorBody = { error?: string; code?: string };
@@ -36,6 +41,20 @@ const IDLE: SpeechSnapshot = { status: "idle" };
 export const VOICE_RESPONSE_TIMEOUT_MS = 70_000;
 export const MAX_VOICE_AUDIO_BYTES = 16 * 1024 * 1024;
 const MAX_VOICE_ERROR_BYTES = 64 * 1024;
+const ANTSEED_FOLLOWUP_CHARS = 160;
+
+function groupAntseedFollowups(utterances: string[], reservedClips: 0 | 1): string[] {
+  const clips = utterances.slice(0, reservedClips);
+  for (const sentence of utterances.slice(reservedClips)) {
+    const previous = clips.at(-1);
+    if (previous && clips.length > reservedClips && previous.length + 1 + sentence.length <= ANTSEED_FOLLOWUP_CHARS) {
+      clips[clips.length - 1] = previous + " " + sentence;
+    } else {
+      clips.push(sentence);
+    }
+  }
+  return clips;
+}
 
 export function browserSpeechAvailable(): boolean {
   return (
@@ -117,6 +136,7 @@ export class Speaker {
   async speak(text: string, opts: SpeakOptions = {}): Promise<string | undefined> {
     this.stop();
     const network = opts.networkLanguage !== undefined;
+    const prefetchFollowups = network && opts.networkProvider === "antseed" && opts.prefetchFollowups;
     if (!network && (opts.browser || getGeneralPreferences().speechEngine === "device")) return this.speakBrowser(text, opts);
     if (!network && desktopBridge()?.localVoice && getGeneralPreferences().speechEngine === "local") return this.speakLocal(text, opts);
     const mine = this.token;
@@ -137,6 +157,7 @@ export class Speaker {
       if (this.request === controller) this.request = null;
       return failure;
     }
+    if (opts.networkProvider === "antseed") utterances = groupAntseedFollowups(utterances, 1);
     if (!live()) return;
     if (!utterances.length) {
       this.set(IDLE);
@@ -162,6 +183,16 @@ export class Speaker {
         if (this.request === controller) this.request = null;
         return failure;
       }
+      if (i === 0 && opts.confirmOpening) {
+        const confirmation = await withAbort(controller.signal, () => opts.confirmOpening!).catch(() => false as const);
+        if (!live()) return;
+        if (!confirmation) {
+          this.set(IDLE);
+          if (this.request === controller) this.request = null;
+          return;
+        }
+        utterances.push(...groupAntseedFollowups(toUtterances(confirmation.continuation, { maxChars: 320 }), 0));
+      }
       if (!live()) return;
       this.set({
         status: "speaking",
@@ -169,14 +200,19 @@ export class Speaker {
         messageId: opts.messageId,
         caption: utterances[i],
       });
-      const finished = await this.play(rendered.blob, live, opts.speed ?? getGeneralPreferences().speechSpeed);
+      const upcoming = utterances[i + 1];
+      const finished = await this.play(
+        rendered.blob, live, opts.speed ?? getGeneralPreferences().speechSpeed,
+        prefetchFollowups && upcoming ? () => { next = render(upcoming); } : undefined,
+      );
       if (!finished || !live()) {
         if (live()) this.set(IDLE);
+        controller.abort();
         if (this.request === controller) this.request = null;
         return;
       }
-      // Each network clip can use credits. Request the next one only after playback succeeds.
-      if (network && i + 1 < utterances.length) next = render(utterances[i + 1] ?? "");
+      // Other paid voice routes start the next clip only when playback succeeds.
+      if (network && upcoming && !next) next = render(upcoming);
     }
     if (live()) this.set(IDLE);
     if (this.request === controller) this.request = null;
@@ -281,6 +317,7 @@ export class Speaker {
             botId: opts.botId,
             scope: opts.scope,
             networkLanguage: opts.networkLanguage,
+            networkProvider: opts.networkProvider,
           }),
           signal: deadline.signal,
         }),
@@ -298,7 +335,7 @@ export class Speaker {
     }
   }
 
-  private play(blob: Blob, live: () => boolean, speed = 1): Promise<boolean> {
+  private play(blob: Blob, live: () => boolean, speed = 1, onPlaying?: () => void): Promise<boolean> {
     return new Promise((resolve) => {
       if (!live()) return resolve(false);
       this.teardownAudio();
@@ -330,7 +367,7 @@ export class Speaker {
       this.settlePlayback = done;
       audio.onended = () => done(true);
       audio.onerror = () => done(false);
-      audio.play().catch(() => done(false));
+      audio.play().then(() => { if (!settled && live()) onPlaying?.(); }, () => done(false));
     });
   }
 }

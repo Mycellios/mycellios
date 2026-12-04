@@ -115,6 +115,21 @@ is joined as before; only whole numbered lines count as read.
 - A PC that restarted no longer has the run and reports its delivery lost; a run that already
   sent frames then fails at once instead of at its lease.
 
+### Executor listener recovery on Desktop
+
+The local listener may rebind while the Desktop process and the original turn
+are still alive. The native relay gives a journaled command, agent run or
+agent callback a loopback-only observation ID on its original authenticated
+dispatch. A replacement observer reads complete output lines from its last
+byte offset with an authenticated GET. That route cannot start work.
+
+An unattached dispatch stays alive for up to 15 seconds. Reconnection uses a
+bounded window of 512 lines and 4 MiB, with room for one complete line.
+An expired observer or a gap in that window leaves the result uncertain.
+Shutdown, explicit cancellation and account revocation keep their existing
+ownership fences. A Desktop process restart loses the in-memory observer;
+the durable command receipt remains the source for reconciling effects.
+
 ### Agent messages during a cut
 
 Worker → PC messages of a resumable run are sent again while the relay restarts or the PC

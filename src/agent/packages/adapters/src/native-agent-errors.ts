@@ -1,3 +1,24 @@
+import { explicitQuotaReset, providerQuotaReset } from "./provider-quota-wake.js";
+
+const NATIVE_USAGE_LIMIT = "The native agent account has reached its usage limit. Check its plan or wait for the allowance to reset.";
+const RESET_MARKER = " Provider reset at ";
+
+export function isNativeUsageLimit(error: unknown): error is Error {
+  // The Desktop relay preserves the sanitized message across the process boundary.
+  return error instanceof Error && (error.message === NATIVE_USAGE_LIMIT ||
+    error.message.startsWith(NATIVE_USAGE_LIMIT + RESET_MARKER));
+}
+
+export function nativeQuotaResetAt(error: unknown, now: number): number | undefined {
+  if (!isNativeUsageLimit(error)) return;
+  return explicitQuotaReset(error.message.slice((NATIVE_USAGE_LIMIT + RESET_MARKER).length), now);
+}
+
+export function withNativeQuotaReset(error: Error, resetAt: number | undefined): Error {
+  return isNativeUsageLimit(error) && resetAt !== undefined
+    ? new Error(NATIVE_USAGE_LIMIT + RESET_MARKER + new Date(resetAt).toISOString()) : error;
+}
+
 /** Classify structured provider refusals without exposing prompts, paths or credentials. */
 export function nativeAgentProtocolError(value: unknown, fallback = "Native agent rejected the protocol request"): Error {
   const observations: string[] = [];
@@ -20,8 +41,8 @@ export function nativeAgentProtocolError(value: unknown, fallback = "Native agen
   };
   visit(value, 0);
   const details = observations.join("\n").toLowerCase();
-  const message = /insufficient_quota|free-usage-exhausted|quota.{0,30}(exhaust|exceed)|usage limit|subscription.{0,30}limit/.test(details)
-    ? "The native agent account has reached its usage limit. Check its plan or wait for the allowance to reset."
+  const message = /insufficient_quota|free-usage-exhausted|quota.{0,30}(exhaust|exceed)|usage limit|subscription.{0,30}limit|you(?:['’]ve| have) hit your limit\b/.test(details)
+    ? NATIVE_USAGE_LIMIT
     : /rate.?limit|too many requests|\b429\b/.test(details)
       ? "The native agent provider is rate limiting requests. Wait before retrying."
       : /unauthenticated|authentication|invalid.{0,15}(api.?key|token)|not logged in|sign.?in required|\b401\b/.test(details)
@@ -33,5 +54,9 @@ export function nativeAgentProtocolError(value: unknown, fallback = "Native agen
             : /context.{0,25}(window|length|limit)|maximum.{0,15}tokens|input.{0,15}too long/.test(details)
               ? "The native agent request exceeds the model context limit."
               : fallback;
-  return new Error(message);
+  const resetAt = observations.reduce<number | undefined>((latest, observation) => {
+    const reset = providerQuotaReset("openai-codex", observation, Date.now());
+    return reset === undefined ? latest : Math.max(latest ?? 0, reset);
+  }, undefined);
+  return withNativeQuotaReset(new Error(message), resetAt);
 }

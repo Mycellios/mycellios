@@ -11,6 +11,48 @@ const context = () => ({ userId: "user", spaceId: "space", botId: "bot", operati
 let broker: DesktopRelayBroker;
 afterEach(() => broker?.close());
 describe("outbound Desktop relay", () => {
+  it("sends native screen operations only to the bound PC that offered support", async () => {
+    broker = new DesktopRelayBroker();
+    broker.bind(owner, binding);
+    const request = { method: "nativeScreen", botId: binding.botId, screen: { action: "status" } } as const;
+    const legacy = broker.dispatch(request, context());
+    expect(await legacy.text()).toContain('"state":"unsupported"');
+    expect(broker.poll(owner, binding.deviceId).operations).toHaveLength(0);
+
+    broker.register(owner, { deviceId: binding.deviceId, generation: binding.generation, nativeScreen: 1 });
+    const response = broker.dispatch(request, context());
+    expect(broker.poll({ ...owner, sessionId: "foreign" }, binding.deviceId).operations).toHaveLength(0);
+    const [op] = broker.poll(owner, binding.deviceId).operations;
+    expect(op?.request).toEqual(request);
+    broker.result(owner, binding.deviceId, op!.id, 0, Buffer.from('{"value":{"state":"available"}}\n{"done":true}\n').toString("base64"), true);
+    expect(await response.text()).toContain('"state":"available"');
+  });
+  it("sends an AntSeed key only to the selected authenticated device channel", async () => {
+    broker = new DesktopRelayBroker();
+    const signal = new AbortController().signal;
+    for (const deviceId of ["selected", "other"])
+      broker.register(owner, { deviceId, generation: binding.generation, agentExecution: 1, pairedAntseed: 1 });
+    const selected = broker.attachChannel(owner, "selected", signal).getReader();
+    const other = broker.attachChannel(owner, "other", signal).getReader();
+    await selected.read();
+    await other.read();
+    const device = desktopDeviceKey("selected");
+    const request = { action: "connect" as const, reference: "reference", apiKey: "fixture-key" };
+    await expect(broker.pairedAntseedRequest({ ...owner, userId: "other" }, device, request, signal))
+      .rejects.toMatchObject({ code: "desktop_disconnected" });
+    const response = broker.pairedAntseedRequest(owner, device, request, signal);
+    const line = JSON.parse(new TextDecoder().decode((await selected.read()).value));
+    expect(line).toMatchObject({ pairedAntseed: 1, ...request });
+    expect(broker.poll(owner, "selected").operations).toEqual([]);
+    expect(broker.pairedAntseedResult(owner, "other", line.id, { catalog: [] })).toBe(false);
+    expect(broker.pairedAntseedResult({ ...owner, sessionId: "other" }, "selected", line.id, { catalog: [] })).toBe(false);
+    expect(broker.pairedAntseedResult(owner, "selected", line.id, { catalog: [] })).toBe(true);
+    await expect(response).resolves.toEqual({ catalog: [] });
+    await selected.cancel();
+    await expect(broker.pairedAntseedRequest(owner, device, request, signal))
+      .rejects.toMatchObject({ code: "desktop_disconnected" });
+    await other.cancel();
+  });
   it("binds and routes only the exact account, space, session and device", async () => {
     broker = new DesktopRelayBroker(); broker.bind(owner, binding);
     expect(broker.available({ ...owner, spaceId: "other" }, "bot")).toBe(false);

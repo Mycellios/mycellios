@@ -1,3 +1,4 @@
+import { mountTurnstile } from "../../../../../contracts/browser-turnstile.mjs";
 import { useEffect, useState } from "react";
 import mico from "../../public/mycellios/mico.png";
 import wordmark from "../../public/mycellios/mark.png";
@@ -11,15 +12,16 @@ import {
   completePasswordReset,
   consumeRecoveryRedirect,
   EmailConfirmationRequired,
-  InvitationRequired,
   isDefinitiveAuthFailure,
   loadAuthConfig,
+  requestEmailCode,
   requestPasswordReset,
   restoreAuthSession,
   signIn,
   signInWithOAuth,
   signUp,
   validAuthSession,
+  verifyEmailCode,
 } from "./auth";
 import type { FirstPartyClient } from "./first-party";
 import {
@@ -49,6 +51,36 @@ export function OAuthConsent() {
   const [attempt, setAttempt] = useState(0);
   const [resume, setResume] = useState(0);
   const [mode, setMode] = useState<"sign-in" | "sign-up" | "reset-request" | "reset">("sign-in");
+  const [email, setEmail] = useState("");
+  const [codeSent, setCodeSent] = useState(false);
+  const emailCodeMode = config?.emailCodeEnabled === true;
+  const captchaSiteKey = config?.turnstileSiteKey;
+  const [captchaElement, setCaptchaElement] = useState<HTMLDivElement | null>(null);
+  const [captchaToken, setCaptchaToken] = useState("");
+  const [captchaFailed, setCaptchaFailed] = useState(false);
+  const [captchaAttempt, setCaptchaAttempt] = useState(0);
+  const [captchaInteractive, setCaptchaInteractive] = useState(false);
+  const captchaReady = !captchaSiteKey || Boolean(captchaToken);
+
+  useEffect(() => {
+    setCaptchaToken("");
+    setCaptchaFailed(false);
+    setCaptchaInteractive(false);
+    if (!captchaElement || !captchaSiteKey) return;
+    return mountTurnstile(captchaElement, captchaSiteKey, (token) => {
+      setCaptchaToken(token);
+      setCaptchaFailed(false);
+    }, () => {
+      setCaptchaToken("");
+      setCaptchaFailed(true);
+    }, { size: "flexible", onInteractive: setCaptchaInteractive });
+  }, [captchaElement, captchaSiteKey, captchaAttempt, mode, emailCodeMode]);
+
+  function resetCaptcha() {
+    setCaptchaToken("");
+    setCaptchaAttempt((attempt) => attempt + 1);
+  }
+
   const [recovery, setRecovery] = useState<PasswordRecovery | null>(null);
   const [resetSent, setResetSent] = useState(false);
   const [confirmationRequired, setConfirmationRequired] = useState(false);
@@ -60,7 +92,7 @@ export function OAuthConsent() {
       const [c, allowed] = await Promise.all([loadAuthConfig(), loadFirstPartyClients()]);
       if (!c.enabled) throw new Error();
       // A reset link must be read before the ordinary session restore, which drops unknown fragments.
-      const recovered = await consumeRecoveryRedirect(c);
+      const recovered = c.emailCodeEnabled ? null : await consumeRecoveryRedirect(c);
       const s = recovered && recovered !== "expired" ? null : await restoreAuthSession(c);
       if (active) {
         setConfig(c);
@@ -220,6 +252,60 @@ export function OAuthConsent() {
   }
 
   if (!config) return null;
+  const providerButtons = (["google", "twitter"] as const)
+              .filter((p) => (!captchaSiteKey || mode === "sign-in") && config.providers?.[p])
+              .map((p) => (
+                <button
+                  type="button"
+                  className="login-secondary"
+                  key={p}
+                  disabled={busy}
+                  onClick={() => signInWithOAuth(config, p)}
+                >
+                  {text("Continue with", "Continuar con")} {p === "google" ? "Google" : "X"}
+                </button>
+              ));
+
+  // Turnstile only appears when Cloudflare needs an interaction. A failure is explained
+  // in place with a small retry, so the form keeps a single primary action.
+  const captchaWidget = captchaSiteKey ? (
+    <div className="login-captcha" data-visible={captchaInteractive || captchaFailed}>
+      <div ref={setCaptchaElement} />
+      {captchaFailed && (
+        <div className="login-captcha-failed" role="alert">
+          <span>
+            {text(
+              "We couldn’t check that you’re a person. If it happens again, turn off your VPN or content blockers.",
+              "No hemos podido comprobar que eres una persona. Si se repite, desactiva la VPN o los bloqueadores.",
+            )}
+          </span>
+          <button type="button" className="login-inline-action" onClick={resetCaptcha}>
+            {text("Retry", "Reintentar")}
+          </button>
+        </div>
+      )}
+    </div>
+  ) : null;
+  // Silent verification in progress; an interactive challenge waits for the person instead.
+  const waitingForCaptcha = Boolean(captchaSiteKey) && !captchaReady && !captchaFailed && !captchaInteractive;
+
+  async function sendCode(address: string) {
+    if (!config || busy || !captchaReady) return;
+    setBusy(true);
+    setError("");
+    try {
+      await requestEmailCode(config, address, captchaToken);
+      setEmail(address);
+      setCodeSent(true);
+    } catch (error) {
+      setError(error instanceof AuthServiceError && error.status === 429
+        ? text("Wait a minute before requesting another code.", "Espera un minuto antes de pedir otro código.")
+        : text("Could not send the code. Try again.", "No se ha podido enviar el código. Inténtalo de nuevo."));
+    } finally {
+      resetCaptcha();
+      setBusy(false);
+    }
+  }
 
   return (
     <main className="oauth-consent" lang={locale === "es" ? "es" : "en"}>
@@ -242,7 +328,9 @@ export function OAuthConsent() {
         <h1>
           {details
             ? text("Authorize access", "Autorizar acceso")
-            : mode === "sign-up"
+            : emailCodeMode
+              ? codeSent ? text("Check your email", "Revisa tu correo") : text("Continue with email", "Continuar con correo")
+              : mode === "sign-up"
               ? text("Create your account", "Crear tu cuenta")
               : mode === "reset-request"
                 ? text("Reset your password", "Restablecer la contraseña")
@@ -250,6 +338,17 @@ export function OAuthConsent() {
                   ? text("Choose a new password", "Elige una contraseña nueva")
                   : text("Sign in", "Iniciar sesión")}
         </h1>
+        {!details && !session && emailCodeMode ? (
+          codeSent ? (
+            <p role="status" className="login-subtitle">
+              {text("We sent a code to", "Hemos enviado un código a")} <strong>{email}</strong>
+            </p>
+          ) : (
+            <p id="login-email-hint" className="login-subtitle">
+              {text("We’ll email you a six-digit code.", "Te enviaremos un código de seis dígitos.")}
+            </p>
+          )
+        ) : null}
         </header>
         {error ? <p role="alert">{error}</p> : null}
         {error && session ? (
@@ -257,7 +356,7 @@ export function OAuthConsent() {
             {text("Sign in again", "Volver a entrar")}
           </a>
         ) : null}
-        {!session && (mode === "reset-request" || mode === "reset") ? (
+        {!session && !emailCodeMode && (mode === "reset-request" || mode === "reset") ? (
           <>
             {resetSent ? (
               <p role="status">
@@ -270,13 +369,13 @@ export function OAuthConsent() {
               <form
                 onSubmit={async (event) => {
                   event.preventDefault();
-                  if (busy) return;
+                  if (busy || (mode === "reset-request" && !captchaReady)) return;
                   setBusy(true);
                   setError("");
                   const data = new FormData(event.currentTarget);
                   try {
                     if (mode === "reset-request") {
-                      await requestPasswordReset(config, String(data.get("email")));
+                      await requestPasswordReset(config, String(data.get("email")), captchaToken);
                       setResetSent(true);
                     } else if (recovery) {
                       const next = await completePasswordReset(config, recovery, String(data.get("password")));
@@ -307,6 +406,7 @@ export function OAuthConsent() {
                               ),
                     );
                   } finally {
+                    if (mode === "reset-request" && captchaSiteKey) resetCaptcha();
                     setBusy(false);
                   }
                 }}
@@ -336,7 +436,8 @@ export function OAuthConsent() {
                     />
                   </label>
                 )}
-                <button type="submit" disabled={busy}>
+                {mode === "reset-request" && captchaWidget}
+                <button type="submit" disabled={busy || (mode === "reset-request" && !captchaReady)}>
                   {busy
                     ? text("Please wait…", "Un momento…")
                     : mode === "reset-request"
@@ -362,6 +463,94 @@ export function OAuthConsent() {
               </p>
             ) : null}
           </>
+        ) : !session && emailCodeMode ? (
+          <>
+            <form onSubmit={async (event) => {
+              event.preventDefault();
+              const data = new FormData(event.currentTarget);
+              if (!codeSent) {
+                await sendCode(String(data.get("email")).trim());
+                return;
+              }
+              if (busy) return;
+              const code = String(data.get("code")).replace(/\s/g, "");
+              if (!/^\d{6}$/.test(code)) {
+                setError(text("Enter the six-digit code.", "Introduce el código de seis dígitos."));
+                return;
+              }
+              setBusy(true);
+              setError("");
+              try {
+                setSession(await verifyEmailCode(config, email, code));
+              } catch (error) {
+                setError(error instanceof AuthServiceError && error.status === 429
+                  ? text("Too many attempts. Try again in a minute.", "Demasiados intentos. Inténtalo en un minuto.")
+                  : text("That code is invalid or expired. Check it or request a new one.", "El código no es válido o ha caducado. Revísalo o pide otro."));
+              } finally {
+                setBusy(false);
+              }
+            }}>
+              {codeSent ? (
+                <label className="login-code-field">
+                  <span>{text("Six-digit code", "Código de seis dígitos")}</span>
+                  <input
+                    key="email-code"
+                    className="login-otp"
+                    name="code"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={7}
+                    placeholder="000000"
+                    required
+                    autoFocus
+                    disabled={busy}
+                  />
+                </label>
+              ) : (
+                <label className="login-code-field">
+                  <span>{text("Email address", "Correo electrónico")}</span>
+                  <input
+                    key="email-address"
+                    name="email"
+                    type="email"
+                    autoComplete="username"
+                    placeholder={text("you@example.com", "tu@correo.com")}
+                    defaultValue={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                    aria-describedby="login-email-hint"
+                    required
+                    disabled={busy}
+                  />
+                </label>
+              )}
+              {captchaWidget}
+              <button type="submit" disabled={busy || (!codeSent && !captchaReady)}>
+                {busy
+                  ? text("Please wait…", "Un momento…")
+                  : codeSent
+                    ? text("Continue", "Continuar")
+                    : waitingForCaptcha
+                      ? text("Verifying…", "Verificando…")
+                      : text("Send code", "Enviar código")}
+              </button>
+            </form>
+            <p className="login-switcher">
+              {codeSent ? (
+                <>
+                  <button type="button" className="login-switch" disabled={busy || !captchaReady} onClick={() => void sendCode(email)}>
+                    {text("Send another code", "Reenviar código")}
+                  </button>
+                  <span aria-hidden="true">·</span>
+                  <button type="button" className="login-switch" disabled={busy} onClick={() => { setCodeSent(false); setError(""); }}>
+                    {text("Change email", "Cambiar correo")}
+                  </button>
+                </>
+              ) : (
+                <a className="login-switch" href="/agent/">{text("Back", "Volver")}</a>
+              )}
+            </p>
+          </>
         ) : !session ? (
           <>
             {confirmationRequired ? (
@@ -375,7 +564,7 @@ export function OAuthConsent() {
             <form
               onSubmit={async (event) => {
                 event.preventDefault();
-                if (busy) return;
+                if (busy || !captchaReady) return;
                 setBusy(true);
                 setError("");
                 setConfirmationRequired(false);
@@ -386,6 +575,7 @@ export function OAuthConsent() {
                       config,
                       String(data.get("email")),
                       String(data.get("password")),
+                      captchaToken,
                     ),
                   );
                 } catch (error) {
@@ -401,13 +591,6 @@ export function OAuthConsent() {
                       text(
                         "This email already has a Mycellios account. Choose Sign in below to continue.",
                         "Este correo ya tiene una cuenta de Mycellios. Pulsa Iniciar sesión debajo para continuar.",
-                      ),
-                    );
-                  } else if (mode === "sign-up" && error instanceof InvitationRequired) {
-                    setError(
-                      text(
-                        "During the beta, new accounts need an invitation. Open the invitation link you received in this browser, then create your account.",
-                        "Durante la beta, las cuentas nuevas necesitan invitación. Abre en este navegador el enlace de invitación que te han enviado y vuelve a crear la cuenta.",
                       ),
                     );
                   } else if (
@@ -434,6 +617,7 @@ export function OAuthConsent() {
                           ),
                     );
                 } finally {
+                  if (captchaSiteKey) resetCaptcha();
                   setBusy(false);
                 }
               }}
@@ -444,6 +628,7 @@ export function OAuthConsent() {
                   name="email"
                   type="email"
                   autoComplete="username"
+                  defaultValue={email}
                   placeholder={text("you@example.com", "tu@correo.com")}
                   required
                   disabled={busy}
@@ -461,7 +646,8 @@ export function OAuthConsent() {
                   disabled={busy}
                 />
               </label>
-              <button type="submit" disabled={busy}>
+              {captchaWidget}
+              <button type="submit" disabled={busy || !captchaReady}>
                 {busy
                   ? text("Please wait…", "Un momento…")
                   : mode === "sign-up"
@@ -511,19 +697,7 @@ export function OAuthConsent() {
                 {text("Back", "Volver")}
               </a>
             </p>
-            {(["google", "twitter"] as const)
-              .filter((p) => config.providers?.[p])
-              .map((p) => (
-                <button
-                  type="button"
-                  className="login-secondary"
-                  key={p}
-                  disabled={busy}
-                  onClick={() => signInWithOAuth(config, p)}
-                >
-                  {text("Continue with", "Continuar con")} {p === "google" ? "Google" : "X"}
-                </button>
-              ))}
+            {providerButtons}
           </>
         ) : details && !error ? (
           <>

@@ -32,7 +32,8 @@ const buyer=http.createServer((req,res)=>{
   const body=JSON.parse(Buffer.concat(chunks).toString());seen.push({body,headers:req.headers});
   const id='isolated-receipt-'+seen.length,tag=req.headers[SPEND_ATTRIBUTION_HEADER];
   complete=()=>{
-   feed.track(id,tag);feed.record({requestId:id,buyerIdentity:req.headers[BUYER_IDENTITY_HEADER],sellerPeerId:'a'.repeat(40),amountUsdc:'1000',inputTokens:'100',cachedInputTokens:'0',outputTokens:'20',outputImages:'0'});
+   const speech=body.language==='es';
+   feed.track(id,tag);feed.record({requestId:id,buyerIdentity:req.headers[BUYER_IDENTITY_HEADER],sellerPeerId:'a'.repeat(40),amountUsdc:speech?'1':'1000',inputTokens:speech?'4':'100',cachedInputTokens:'0',outputTokens:speech?'0':'20',outputImages:'0'});
    res.writeHead(200,{'content-type':'application/json','x-antseed-request-id':id});res.end(JSON.stringify({id,choices:[{message:{role:'assistant',content:'qualified'}}],usage:{prompt_tokens:100,completion_tokens:20}}));
   };arrived();
  });
@@ -56,5 +57,18 @@ try{
  complete();const result=await first;assert.equal(result.status,200);assert.equal(result.headers.get('x-mycellios-cost-contract'),'token-bounded-v2');await result.text();
  await poller.pollOnce();assert.equal(store.usageStats(key.id).spentUsdc,1000);
  assert.equal(store.getKey(key.id).limits.daily,30000);assert.equal(store.getKey(key.id).limits.total,30000);
- console.log(JSON.stringify({qualified:true,realGateway:true,realAccounting:true,syntheticBuyer:true,paidSellerInference:false,delivered:seen.length,settledUsdc:1000,concurrentBudgetBlocked:true,unboundedBlocked:true,imageBlocked:true,budgetsPreserved:true}));
+ const speechModel='a'.repeat(40)+'@mycellios-kokoro-es';
+ const speech={model:speechModel,messages:[{role:'user',content:'Hola, soy Mico.'}],max_tokens:1,stream:false,
+  language:'es',voice:'ef_dora',speed:1,mycellios_cost_bounds:{version:2,input:'0.3',output:'0'}};
+ const wrongVoice=await post({...speech,voice:'af_heart'});assert.equal(wrongVoice.status,400);assert.equal(seen.length,1);
+ const speechArrival=new Promise(resolve=>arrived=resolve);
+ const speechRequest=post(speech);await speechArrival;
+ assert.equal(seen[1].body.language,'es');assert.equal(seen[1].body.voice,'ef_dora');
+ const speechPolicy=JSON.parse(Buffer.from(seen[1].headers[ROUTING_POLICY_HEADER],'base64url').toString());
+ assert.equal(speechPolicy.maxInputUsdPerMillion,0.3);assert.equal(speechPolicy.maxOutputUsdPerMillion,0);
+ complete();
+ const speechResult=await speechRequest;assert.equal(speechResult.status,200);
+ assert.equal(speechResult.headers.get('x-mycellios-speech-cost-contract'),'kokoro-v1');await speechResult.text();
+ await poller.pollOnce();assert.equal(store.usageStats(key.id).spentUsdc,1001);
+ console.log(JSON.stringify({spanishKokoroAdmission:true,qualified:true,realGateway:true,realAccounting:true,syntheticBuyer:true,paidSellerInference:false,delivered:seen.length,settledUsdc:1001,concurrentBudgetBlocked:true,unboundedBlocked:true,imageBlocked:true,budgetsPreserved:true}));
 }finally{await gateway.stop();accounting.dispose();await new Promise(resolve=>buyer.close(resolve));feed.close();store.close();await rm(data,{recursive:true,force:true});}

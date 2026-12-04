@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { Bot, Space, WorkflowGraph, WorkflowRestartRequest } from "@mycellios/contracts";
+import { parseWorkflowFile, workflowBindingsNeeded, WORKFLOW_FILE_MAX_BYTES, type Bot, type Space, type WorkflowGraph, type WorkflowRestartRequest } from "@mycellios/contracts";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -32,6 +32,7 @@ import {
   Upload,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { desktopDragClass } from "../../lib/desktop";
 import type { RpcClient } from "../../lib/rpc";
 import { selectedSpaceLabel, spaceLabel } from "../../lib/space-label";
@@ -39,7 +40,6 @@ import { useWorkflows } from "./use-workflows";
 import { WorkflowCanvas } from "./WorkflowCanvas";
 import { WorkflowVersionHistory } from "./WorkflowVersionHistory";
 import { WorkflowWebhook } from "./WorkflowWebhook";
-import { exportWorkflowDraft, importWorkflowDraft } from "./workflow-transfer";
 
 export function WorkflowWorkspace({
   client,
@@ -61,13 +61,26 @@ export function WorkflowWorkspace({
   onSpace: (id: string, path: string) => void;
 }) {
   const { t, i18n } = useLingui();
-  const state = useWorkflows(client, scope),
+  // A chat links here with ?workflow=<id>&execution=<id> to show the run it started.
+  const [search] = useSearchParams();
+  const workflowLink = search.get("workflow");
+  const executionLink = search.get("execution");
+  const state = useWorkflows(client, scope,
+      workflowLink && executionLink ? { workflowId: workflowLink, executionId: executionLink } : undefined),
     { doc } = state;
   const [history, setHistory] = useState(false),
     [versions, setVersions] = useState(false),
     [webhook, setWebhook] = useState(false),
     [renaming, setRenaming] = useState(false);
   const [shownRunId, setShownRunId] = useState<string>();
+  const { select } = state;
+  useEffect(() => {
+    if (workflowLink) select(workflowLink);
+    if (executionLink) {
+      setShownRunId(executionLink);
+      setHistory(true);
+    }
+  }, [workflowLink, executionLink, select]);
   const [restart, setRestart] = useState<Omit<WorkflowRestartRequest, "clientNonce">>();
   const shownRun = state.runs.find(run => run.id === shownRunId) ?? state.execution;
   const canvasExecution = shownRun?.workflowId === doc.id && shownRun.version === doc.version && !doc.dirty
@@ -77,11 +90,19 @@ export function WorkflowWorkspace({
   const nameInput = useRef<HTMLInputElement>(null);
   const importInput = useRef<HTMLInputElement>(null);
   const [importStatus, setImportStatus] = useState<{ text: string; error: boolean; draftId?: string } | null>(null);
+  const [micoHints, setMicoHints] = useState<{ draftId: string; names: Record<string, string> }>();
+  const [readingImport, setReadingImport] = useState(false);
   const workspaceMicos = bots.filter(bot => bot.spaceId === spaceId);
   useEffect(() => {
     if (renaming) nameInput.current?.focus();
   }, [renaming]);
-  const locked = state.busy || state.running;
+  const locked = state.busy || state.running || readingImport;
+  const bindings = workflowBindingsNeeded(doc.graph);
+  const needsBindings = Boolean(bindings.micos.length || bindings.channels.length);
+  const hasSlackTrigger = doc.graph.nodes.some(node => node.kind === "trigger" && node.trigger === "slack");
+  const activationLabel = hasSlackTrigger
+    ? (doc.active ? t`Pause Slack trigger` : t`Activate Slack trigger`)
+    : (doc.active ? t`Pause schedule` : t`Activate schedule`);
   const name = doc.name === "Untitled workflow" ? t`Untitled workflow` : doc.name;
   const summaryTemplate = t({ id: "workflow.template.summary", message: "Summarize a text" });
   const reviewTemplate = t({ id: "workflow.template.review", message: "Draft and review" });
@@ -122,27 +143,30 @@ export function WorkflowWorkspace({
   }
 
   function exportDraft() {
-    const url = URL.createObjectURL(
-      new Blob([JSON.stringify(exportWorkflowDraft(doc, workspaceMicos), null, 2)], { type: "application/json" }),
-    );
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${doc.name.replace(/[^\p{L}\p{N} -]/gu, "").slice(0, 80) || "workflow"}.json`;
-    link.click();
-    URL.revokeObjectURL(url);
+    void state.exportFile(file => {
+      const url = URL.createObjectURL(new Blob([JSON.stringify(file)], { type: "application/json" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${file.name.replace(/[^\p{L}\p{N} -]/gu, "").slice(0, 80) || "workflow"}.json`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 0);
+    });
   }
   async function importDraft(file: File) {
     setImportStatus(null);
+    setReadingImport(true);
     try {
-      if (file.size > 1024 * 1024) throw new Error("Workflow file too large");
-      const draft = importWorkflowDraft(JSON.parse(await file.text()), workspaceMicos);
+      if (file.size > WORKFLOW_FILE_MAX_BYTES) throw new Error("Workflow file too large");
+      const draft = parseWorkflowFile(JSON.parse(await file.text()));
       if (!draft) throw new Error("Invalid workflow file");
-      const draftId = state.importDraft({ name: draft.name, graph: draft.graph });
-      if (draft.unassigned) {
-        setImportStatus({ text: t`Choose a Mico for each unassigned step before running the workflow.`, error: false, draftId });
-      }
+      await state.importFile(draft, item => {
+        setMicoHints({ draftId: item.id, names: draft.micos });
+        setImportStatus({ text: t`Workflow imported as a paused draft.`, error: false, draftId: item.id });
+      });
     } catch {
       setImportStatus({ text: t`Could not import this workflow file.`, error: true });
+    } finally {
+      setReadingImport(false);
     }
   }
   const approval = state.execution?.status === "running"
@@ -260,11 +284,11 @@ export function WorkflowWorkspace({
               disabled={locked}
               onClick={() => setRenaming(true)}
             >{t`Rename`}</DropdownMenuItem>
-            <DropdownMenuItem onClick={exportDraft}>
+            <DropdownMenuItem disabled={!state.available || locked} onClick={exportDraft}>
               <Download size={15} />
               {t`Export workflow`}
             </DropdownMenuItem>
-            <DropdownMenuItem disabled={locked} onClick={() => importInput.current?.click()}>
+            <DropdownMenuItem disabled={!state.available || locked} onClick={() => importInput.current?.click()}>
               <Upload size={15} />
               {t`Import workflow`}
             </DropdownMenuItem>
@@ -292,14 +316,14 @@ export function WorkflowWorkspace({
           >
             <Save size={16} />
           </Button>
-          {doc.active ||
+          {doc.active || hasSlackTrigger ||
           doc.graph.nodes.some((node) => node.kind === "trigger" && node.trigger === "schedule") ? (
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label={doc.active ? t`Pause schedule` : t`Activate schedule`}
-              title={doc.active ? t`Pause schedule` : t`Activate schedule`}
-              disabled={!state.available || locked}
+              aria-label={activationLabel}
+              title={activationLabel}
+              disabled={!state.available || locked || (!doc.active && needsBindings)}
               onClick={() => void state.activate()}
             >
               {doc.active ? <Pause size={15} /> : <Play size={15} />}
@@ -319,7 +343,7 @@ export function WorkflowWorkspace({
             <Button
               size="sm"
               disabled={
-                !state.available || state.busy || state.historyError || Boolean(state.pendingRestart) || !doc.graph.nodes.length
+                !state.available || locked || needsBindings || state.historyError || Boolean(state.pendingRestart) || !doc.graph.nodes.length
               }
               onClick={() => void state.run()}
             >
@@ -371,6 +395,13 @@ export function WorkflowWorkspace({
       {importStatus && (!importStatus.draftId || importStatus.draftId === doc.id) ? (
         <p role={importStatus.error ? "alert" : "status"} className={`border-b border-border px-4 py-2 text-xs ${importStatus.error ? "text-destructive" : "text-muted-foreground"}`}>
           {importStatus.text}
+        </p>
+      ) : null}
+      {needsBindings ? (
+        <p role="status" className="border-b border-border px-4 py-2 text-xs text-muted-foreground">
+          {bindings.micos.length ? t`Choose a Mico for each unassigned step.` : ""}
+          {bindings.micos.length && bindings.channels.length ? " " : ""}
+          {bindings.channels.length ? t`Open each unassigned step and choose a channel connected to this Space.` : ""}
         </p>
       ) : null}
       {state.error || state.historyError ? (
@@ -475,10 +506,12 @@ export function WorkflowWorkspace({
         </AlertDialog>
       ) : null}
       <WorkflowCanvas
-        key={doc.id}
+        key={`${scope}:${doc.id}`}
+        client={client}
         graph={doc.graph}
         onChange={(graph) => state.update({ graph })}
-        bots={bots}
+        bots={workspaceMicos}
+        micoHints={micoHints?.draftId === doc.id ? micoHints.names : undefined}
         execution={canvasExecution}
         onRestart={canvasExecution && !locked && !state.historyError && !state.pendingRestart
           ? (stepId, mode) => setRestart({ id: doc.id, executionId: canvasExecution.id, stepId, mode, expectedVersion: doc.version })

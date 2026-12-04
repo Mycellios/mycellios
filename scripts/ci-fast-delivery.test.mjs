@@ -65,6 +65,15 @@ test('Kokoro engine changes run its CPU unit tests', () => {
   assert.deepEqual(uncoveredNativeFiles(files), []);
   assert.ok(planChecks(files).some(c => c.args.includes('test_kokoro_engine.py')));
 });
+test('model snapshot and profile changes run the bounded download regression', () => {
+  const files = ['python/distributed_runtime/model.py', 'python/distributed_runtime/profile.py', 'python/tests/test_profile.py'];
+  assert.deepEqual(uncoveredNativeFiles(files), []);
+  for (const file of files) {
+    const checks = planChecks([file]);
+    assert.ok(checks.some(c => c.args.includes('scripts/wheel-locks/linux-x64-cp312.txt')));
+    assert.ok(checks.some(c => c.args.includes('test_profile.py')));
+  }
+});
 test('the unified speech service runs its loopback test', () => {
   const files = ['python/distributed_runtime/speech_service.py', 'python/tests/test_speech_service.py', 'python/distributed_runtime/kokoro_cuda_core.py'];
   assert.deepEqual(uncoveredNativeFiles(files), []);
@@ -111,6 +120,12 @@ test('Agent web installs its imported root runtime dependencies without unrelate
 test('shared Agent contracts check all consumers', () => {
   const plan = planChecks(['src/agent/packages/contracts/src/rpc.ts']);
   for (const app of ['web', 'api', 'worker', 'desktop']) assert.ok(plan.some(c => c.label === `Agent ${app} types`));
+});
+
+test('Web Push delivery changes run the database race suite with a real fixture', () => {
+  const plan = planChecks(['src/agent/packages/adapters/src/web-push.ts', 'src/agent/packages/adapters/src/web-push.postgres.test.ts']);
+  assert.ok(plan.some(command => command.args.includes('scripts/verify-web-push-db.mjs')));
+  assert.ok(!plan.some(command => command.args.includes('packages/adapters/src/web-push.postgres.test.ts')));
 });
 
 test('mobile notification migration runs actual isolated database qualification', () => {
@@ -361,4 +376,21 @@ test('self-host images come only from main on GitHub-hosted runners and never re
   assert.ok(tagging.includes('needs: [admit, publish, self-host-images]'));
   assert.ok(tagging.includes("needs.publish.result == 'success'") && tagging.includes("needs.self-host-images.result == 'success'"));
   assert.ok(tagging.includes('node scripts/self-host-images.mjs release') && !tagging.includes('secrets.'));
+});
+
+test('hosted asset session changes run focused host credential tests', () => {
+  const source = 'deploy/linux/renew-hosted-assets-session.py';
+  const testFile = 'deploy/linux/test_renew_hosted_assets_session.py';
+  const timer = 'deploy/systemd/mycellios-hosted-assets-session.timer';
+  for (const file of [source, testFile, timer])
+    assert.ok(planChecks([file]).some(c => c.bin === 'python3' && c.args.includes(testFile)));
+  assert.deepEqual(uncoveredNativeFiles([source, testFile, 'deploy/linux/unrelated.py']),
+    ['deploy/linux/unrelated.py']);
+});
+
+test("primary account SQL changes retain the isolated identity migration gate", () => {
+  for (const migration of ["beta", "public-signup", "email-code"]) {
+    const checks = planChecks(["deploy/primary-account-" + migration + ".sql"], []);
+    assert.ok(checks.some((check) => check.args.includes("scripts/verify-signup-invite-db.ts")));
+  }
 });

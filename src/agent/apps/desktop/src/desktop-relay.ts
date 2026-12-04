@@ -1,8 +1,10 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { hostname } from "node:os";
 import { setImmediate as deferTurn } from "node:timers/promises";
 import { recordDesktopDiagnostic, desktopExceptionFields } from "./diagnostics.js";
 import type { DesktopFailureCode } from "@mycellios/contracts";
 import type { UpdateResumeBinding } from "./update-resume.js";
+import type { PairedAntseedSecrets } from "./paired-antseed-secrets.js";
 import type {
   DesktopExecutorOperation,
   DesktopExecutorPoll,
@@ -12,6 +14,14 @@ import {
   HOST_COMPUTER_MAX_BYTES,
   hostComputerRequest,
 } from "../../../packages/adapters/src/host-computer-protocol.js";
+import {
+  NATIVE_OBSERVER_GRACE_MS,
+  NATIVE_OBSERVER_ID,
+  NATIVE_OBSERVER_OFFSET,
+  NATIVE_OBSERVER_ROUTE,
+  canObserveNativeOperation,
+  nativeObserverId,
+} from "../../../packages/adapters/src/host-computer-observer.js";
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -95,6 +105,7 @@ export class DesktopRelayClient {
   private deviceId: string = randomUUID();
   private grants = new Map<string, { generation: string }>();
   private active = new Map<string, AbortController>();
+  private observingNative = new Set<string>();
   private settled = new Set<string>();
   private pollController?: AbortController;
   private stopped = true;
@@ -122,6 +133,8 @@ export class DesktopRelayClient {
   private channelPausedUntil = 0;
   /** The server keeps resumable agent runs (specs/desktop-relay-resume/spec.md). */
   private resumeOffered = false;
+  private pairedAntseedOffered = false;
+  private nativeScreenOffered = false;
   /** The relay process that answered the last poll. */
   private boot?: string;
   /** Resumable agent runs: the relay that last listed each, and since when one is missing. */
@@ -132,10 +145,14 @@ export class DesktopRelayClient {
       fetch: Fetch;
       localUrl: string;
       localToken: string;
+      /** Aborts when this generation of the local listener stops; renewed after a successful bind. */
+      executorUnavailable?: () => AbortSignal;
       revoked(): void;
       now?: () => number;
       deviceId?:string;
       agentExecution?: 1;
+      nativeScreen?: 1;
+      pairedAntseed?: PairedAntseedSecrets;
       /** Keeps the OS from suspending the app while an operation runs; returns its release. */
       awake?: () => () => void;
       restoreUpdate?: (identity: {userId:string;spaceId:string;connectionId:string}, botId?: string) => Promise<UpdateResumeBinding | undefined>;
@@ -199,11 +216,13 @@ export class DesktopRelayClient {
     return identity;
   }
   async bind(botId: string, renew = false) {
+    if (this.options.executorUnavailable?.().aborted) throw Error("Local computer unavailable");
     const intent=this.intent;
     const identity = await this.identity();
     const existing = this.grants.get(botId);
     const planned = !renew && !existing ? await this.options.restoreUpdate?.(identity, botId) : undefined;
     if(intent!==this.intent)throw Error("The local session changed");
+    if (this.options.executorUnavailable?.().aborted) throw Error("Local computer unavailable");
     const restored = planned && (!this.options.deviceId || planned.deviceId === this.options.deviceId) &&
       (!this.grants.size || planned.deviceId === this.deviceId) ? planned : undefined;
     if (restored) this.deviceId = restored.deviceId;
@@ -281,10 +300,12 @@ export class DesktopRelayClient {
     }
   }
   connected(botId: string) {
-    return !this.stopped && this.grants.has(botId) &&
-      (this.options.now ?? Date.now)() - this.lastContact < ONLINE_MS;
+    return this.online() && this.grants.has(botId);
   }
-  online() { return !this.stopped && this.lastContact>0 && (this.options.now??Date.now)()-this.lastContact<ONLINE_MS; }
+  online() {
+    return !this.stopped && !this.options.executorUnavailable?.().aborted &&
+      this.lastContact > 0 && (this.options.now ?? Date.now)() - this.lastContact < ONLINE_MS;
+  }
   resumeBindings(): UpdateResumeBinding[] {
     const identity = this.accountIdentity ?? (this.owner ? JSON.parse(this.owner) : undefined);
     if (!identity) return [];
@@ -318,6 +339,7 @@ export class DesktopRelayClient {
     this.channelController?.abort();
     this.channelOps.clear();
     this.resumeOffered=false;
+    this.pairedAntseedOffered=false;
     this.boot=undefined;
     this.resumable.clear();
   }
@@ -331,21 +353,34 @@ export class DesktopRelayClient {
   }
   private async poll() {
     if (this.stopped) return;
+    const intent = this.intent;
+    const executor = this.options.executorUnavailable?.();
     const pollController = new AbortController(); this.pollController = pollController;
+    const signals = [pollController.signal, AbortSignal.timeout(25_000)];
+    if (executor) signals.push(executor);
     const previousActive = new Set(this.active.keys());
     const workspaces = this.ownedWorkspaces();
     // A held poll returns at once when work arrives, so idle PCs ask about four times a minute.
     const wait = Boolean(this.lastContact) && (Boolean(this.options.agentExecution) || this.serverHolds);
     // Offered only after the server said it keeps resumable runs; older servers refuse the field.
     const agentResume = Boolean(this.accountGeneration && this.options.agentExecution && this.resumeOffered);
+    const pairedAntseedDeviceName = this.pairedAntseedOffered && this.options.pairedAntseed
+      ? hostname().replace(/[\x00-\x1f\x7f]/g, "").slice(0, 128) || "Desktop"
+      : undefined;
+    let advertised = this.lastContact > 0;
     try {
+      executor?.throwIfAborted();
+      advertised = true;
       const state = (await (
-        await this.post(this.accountGeneration ? "account" : "poll", { deviceId: this.deviceId,...(this.accountGeneration ? {generation:this.accountGeneration,identity:this.accountIdentity,...(this.options.agentExecution ? {agentExecution:this.options.agentExecution} : {}),...(agentResume ? {agentResume:1} : {}),...(workspaces ? {workspaces} : {})} : {}),...(wait ? {wait:true,active:[...previousActive].filter(id => !this.channelOps.has(id))} : {}) }, AbortSignal.any([pollController.signal, AbortSignal.timeout(25_000)]))
+        await this.post(this.accountGeneration ? "account" : "poll", { deviceId: this.deviceId,...(this.accountGeneration ? {generation:this.accountGeneration,identity:this.accountIdentity,...(this.options.agentExecution ? {agentExecution:this.options.agentExecution} : {}),...(agentResume ? {agentResume:1} : {}),...(this.nativeScreenOffered && this.options.nativeScreen ? { nativeScreen: 1 } : {}),...(pairedAntseedDeviceName ? {pairedAntseed:1,pairedAntseedDeviceName} : {}),...(workspaces ? {workspaces} : {})} : {}),...(wait ? {wait:true,active:[...previousActive].filter(id => !this.channelOps.has(id))} : {}) }, AbortSignal.any(signals))
       ).json()) as DesktopExecutorPoll & { identity?: unknown };
-      if(this.stopped)return;
+      if (this.stopped || intent !== this.intent) return;
+      executor?.throwIfAborted();
       // Report Mico folders only to a server that asked for them, from its next poll on.
       if (this.accountGeneration) this.reportWorkspaces = state.ownership === 1;
       if (this.accountGeneration) this.resumeOffered = state.agentResume === 1 && Boolean(this.options.agentExecution);
+      this.pairedAntseedOffered = state.pairedAntseed === 1;
+      this.nativeScreenOffered = state.nativeScreen === 1;
       this.boot = typeof state.boot === "string" && state.boot.length <= 64 ? state.boot : undefined;
       if (!this.owner || JSON.stringify(state.identity) !== this.owner) {
         this.stop();
@@ -371,8 +406,9 @@ export class DesktopRelayClient {
         this.serverHolds = false;
         if (listed ? missing.length > 0 : now - this.lastBindingCheck >= 15_000) {
           for (const [botId, grant] of missing) {
-            await this.post("bind", { deviceId: this.deviceId, botId, generation: grant.generation });
-            if (this.stopped) return;
+            await this.post("bind", { deviceId: this.deviceId, botId, generation: grant.generation }, executor);
+            if (this.stopped || intent !== this.intent) return;
+            executor?.throwIfAborted();
           }
           this.lastBindingCheck = now;
         }
@@ -431,6 +467,20 @@ export class DesktopRelayClient {
         }
       for (const operation of state.operations) this.startOperation(operation, false);
     } catch (error) {
+      if (this.stopped || intent !== this.intent) return;
+      if (executor?.aborted) {
+        this.lastContact = 0;
+        this.serverHolds = false;
+        // Releasing a device also ends its claimed operations at the broker.
+        // Let a native observer reconnect while its original dispatch is alive.
+        if (this.observingNative.size === 0) {
+          this.channelOffered = false;
+          this.channelController?.abort();
+          if (advertised) await this.notifyReleased(this.deviceId);
+        }
+        if (!this.stopped && intent === this.intent) this.schedulePoll(500);
+        return;
+      }
       // An older API behind the same address refuses the extra field; the next poll
       // goes without it until a server offers the report again.
       if (workspaces) this.reportWorkspaces = false;
@@ -438,6 +488,10 @@ export class DesktopRelayClient {
       // answer) must not make the next registration forget it.
       const refused = relayStatus(error);
       if (agentResume && refused !== undefined && refused < 500) this.resumeOffered = false;
+      if (refused !== undefined && refused < 500) {
+        this.nativeScreenOffered = false;
+        this.pairedAntseedOffered = false;
+      }
       // After a failure (often an API restart) poll without waiting so lost bindings are listed first.
       this.serverHolds = false;
       if (!this.stopped && !pollController.signal.aborted) {
@@ -458,10 +512,12 @@ export class DesktopRelayClient {
         for (const [id, controller] of stopping) { controller.abort(); this.active.delete(id); }
       }
     }
-    if (!this.stopped) {
-      this.timer = setTimeout(() => void this.poll(), pollRetryDelayMs(this.pollFailures, Boolean(this.options.agentExecution) || this.serverHolds));
-      this.timer.unref();
-    }
+    if (!this.stopped && intent === this.intent)
+      this.schedulePoll(pollRetryDelayMs(this.pollFailures, Boolean(this.options.agentExecution) || this.serverHolds));
+  }
+  private schedulePoll(ms: number) {
+    this.timer = setTimeout(() => void this.poll(), ms);
+    this.timer.unref();
   }
   /** Runs one delivered operation once; a redelivered one already started here is skipped. */
   private startOperation(operation: DesktopExecutorOperation, channel: boolean) {
@@ -483,7 +539,18 @@ export class DesktopRelayClient {
     // The relay marks a run resumable only for a PC that offered agentResume.
     if (input.data.method === "agentRun" && input.data.resumable === 1) this.resumable.set(operation.id, { boot: this.boot });
     const release = this.options.awake?.();
-    void this.execute(operation, controller).finally(() => {
+    const request = input.data;
+    if (request.method === "agentRun") {
+      delete request.pairedAntseedOwner;
+      if (request.targetDesktopDeviceKey) {
+        const identity = this.accountIdentity;
+        const deviceKey = createHash("sha256").update(`mycellios-desktop-device-v1\n${this.deviceId}`).digest("hex");
+        if (this.options.pairedAntseed && identity && request.targetDesktopDeviceKey === deviceKey) {
+          request.pairedAntseedOwner = { userId: identity.userId, spaceId: identity.spaceId, deviceId: this.deviceId };
+        }
+      }
+    }
+    void this.execute({ ...operation, request }, controller).finally(() => {
       release?.(); this.active.delete(operation.id); this.settled.delete(operation.id); this.channelOps.delete(operation.id); this.resumable.delete(operation.id);
     });
   }
@@ -549,8 +616,12 @@ export class DesktopRelayClient {
           const line = pending.subarray(0, end).toString("utf8");
           pending = pending.subarray(end + 1);
           if (!line.trim()) continue;
-          const message = JSON.parse(line) as { keepalive?: unknown } & Partial<DesktopExecutorOperation>;
+          const message = JSON.parse(line) as { keepalive?: unknown; pairedAntseed?: unknown } & Partial<DesktopExecutorOperation>;
           if (message.keepalive === 1) continue;
+          if (message.pairedAntseed === 1) {
+            void this.handlePairedAntseed(message, controller.signal);
+            continue;
+          }
           if (typeof message.id !== "string" || !/^[a-f0-9-]{36}$/.test(message.id)) throw Error("Invalid agent channel message");
           this.startOperation(message as DesktopExecutorOperation, true);
         }
@@ -561,6 +632,33 @@ export class DesktopRelayClient {
       await reader.cancel().catch(() => undefined);
     }
   }
+  private async handlePairedAntseed(
+    message: { id?: unknown; action?: unknown; reference?: unknown; apiKey?: unknown },
+    channelSignal: AbortSignal,
+  ) {
+    const store = this.options.pairedAntseed;
+    const identity = this.accountIdentity;
+    const deviceId = this.deviceId;
+    if (!store || !identity || !this.pairedAntseedOffered || typeof message.id !== "string" ||
+        !/^[a-f0-9-]{36}$/.test(message.id) || typeof message.reference !== "string") return;
+    const owner = { ...identity, deviceId };
+    const signal = AbortSignal.any([channelSignal, AbortSignal.timeout(27_000)]);
+    let reply: unknown;
+    try {
+      signal.throwIfAborted();
+      if (message.action === "connect" && typeof message.apiKey === "string")
+        reply = { catalog: await store.connect(owner, message.reference, message.apiKey, signal) };
+      else if (message.action === "remove") {
+        await store.remove(owner, message.reference);
+        reply = { removed: true };
+      } else return;
+    } catch (error) {
+      reply = { error: error instanceof Error && error.message === "AntSeed rejected the gateway key."
+        ? "key_rejected" : "gateway_unavailable" };
+    }
+    if (!signal.aborted && this.accountIdentity === identity)
+      await this.post("paired-antseed-result", { deviceId, id: message.id, reply }, signal).catch(() => undefined);
+  }
   private async execute(operation: DesktopExecutorOperation, controller: AbortController) {
     let seq = 0, closed = false, discarded = false;
     const started = (this.options.now ?? Date.now)();
@@ -569,6 +667,43 @@ export class DesktopRelayClient {
     let httpStatus: number | undefined;
     const request = operation.request as {runId?:unknown;method?:unknown};
     const correlation = {operationId:operation.id,runId:request.runId,method:request.method};
+    const observeNative = nativeObserverId(operation.id) && canObserveNativeOperation(operation.request);
+    const nativeHeaders = {
+      authorization: `Bearer ${this.options.localToken}`,
+      ...(observeNative ? { [NATIVE_OBSERVER_ID]: operation.id } : {}),
+    };
+    let nativeOffset = 0;
+    let observerReconnections = 0;
+    const recoverNative = async (failure: unknown) => {
+      if (!observeNative || observerReconnections++ >= 3) throw failure;
+      const deadline = Date.now() + NATIVE_OBSERVER_GRACE_MS;
+      while (!controller.signal.aborted) {
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) break;
+        let response: Response | undefined;
+        try {
+          response = await fetchObserverHeaders(`${this.options.localUrl}${NATIVE_OBSERVER_ROUTE}`, {
+            headers: { ...nativeHeaders, [NATIVE_OBSERVER_OFFSET]: String(nativeOffset) },
+            redirect: "error",
+            signal: controller.signal,
+          }, remaining);
+        } catch {
+          // The same listener may still be rebinding its port.
+        }
+        if (response?.ok && response.body) {
+          recordDesktopDiagnostic("operation_resumed", { ...correlation, lastSequence: seq - 1 });
+          return response;
+        }
+        if (response) {
+          void response.body?.cancel().catch(() => undefined);
+          if (response.status !== 409) throw failure;
+        }
+        const retryDelay = Math.min(250, deadline - Date.now());
+        if (retryDelay <= 0 || controller.signal.aborted) break;
+        await pause(retryDelay, controller.signal);
+      }
+      throw failure;
+    };
     let delivery = Promise.resolve();
     // A resumable run (specs/desktop-relay-resume/spec.md) survives a relay restart: it waits
     // the grace for the relay, and keeps recent acknowledged frames to send again to a relay
@@ -676,29 +811,45 @@ export class DesktopRelayClient {
     this.updateNotices.set(operation.id, interrupt);
     try {
       if (this.updating) { await interrupt(false); return; }
+      if (this.options.executorUnavailable?.().aborted) {
+        failureCode = "desktop_disconnected";
+        throw Error("Local computer unavailable");
+      }
       recordDesktopDiagnostic("operation_native_started", {...correlation,stage});
       const body = JSON.stringify(operation.request);
       if (Buffer.byteLength(body) > HOST_COMPUTER_MAX_BYTES) { failureCode="desktop_request_too_large";throw new Error("Request too large"); }
-      const response = await fetch(`${this.options.localUrl}/computer`, {
+      if (observeNative) this.observingNative.add(operation.id);
+      let response = await fetch(`${this.options.localUrl}/computer`, {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          authorization: `Bearer ${this.options.localToken}`,
+          ...nativeHeaders,
         },
         body,
         redirect: "error",
         signal: controller.signal,
-      });
+      }).catch(recoverNative);
       if (response.headers.get("x-mycellios-desktop-error") === "desktop_updating") { await interrupt(false); return; }
       httpStatus=response.status;
       if (!response.ok || !response.body) {failureCode="native_host_failure";throw new Error("Local computer unavailable");}
       stage = "native_stream";
-      const reader = response.body.getReader();
+      let reader = response.body.getReader();
       let pending: Buffer = Buffer.alloc(0);
       try {
         for (;;) {
           if (sendFailure) throw sendFailure;
-          const { value, done } = await reader.read();
+          let next: ReadableStreamReadResult<Uint8Array>;
+          try {
+            next = await reader.read();
+          } catch (error) {
+            if (sendFailure) throw sendFailure;
+            const recovered = await recoverNative(error);
+            reader.releaseLock();
+            reader = recovered.body!.getReader();
+            pending = Buffer.alloc(0);
+            continue;
+          }
+          const { value, done } = next;
           if (sendFailure) throw sendFailure;
           if (done) {
             if (pending.byteLength) {failureCode="stream_incomplete";throw Error("Incomplete native frame");}
@@ -710,6 +861,7 @@ export class DesktopRelayClient {
           const end = pending.lastIndexOf(10);
           if (end >= 0) {
             void forward(pending.subarray(0, end + 1), false).catch(() => undefined);
+            nativeOffset += end + 1;
             pending = pending.subarray(end + 1);
             // Bound what waits for the relay: past one frame's worth, let the POSTs catch up.
             if (outgoing.byteLength > HOST_COMPUTER_MAX_BYTES) await frames;
@@ -742,7 +894,10 @@ export class DesktopRelayClient {
           /* lease/dispatch deadline reports disconnected work */
         }
       }
-    } finally { this.updateNotices.delete(operation.id); }
+    } finally {
+      this.observingNative.delete(operation.id);
+      this.updateNotices.delete(operation.id);
+    }
   }
 }
 
@@ -753,6 +908,17 @@ class ChannelHeldBack extends Error {
 /** A resumed relay asks for frames this PC no longer keeps. */
 class ResumeGap extends Error {
   constructor(readonly expected: number) { super("Desktop frames to resume are no longer available"); }
+}
+
+/** Keep operation cancellation on the stream, but bound only the wait for headers. */
+export async function fetchObserverHeaders(url: string, init: RequestInit & { signal: AbortSignal }, timeoutMs: number) {
+  const headers = new AbortController();
+  const timer = setTimeout(() => headers.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: AbortSignal.any([init.signal, headers.signal]) });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function pause(ms: number, signal: AbortSignal) {

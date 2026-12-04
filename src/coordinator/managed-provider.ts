@@ -21,6 +21,7 @@ import type {ManagedModel} from "../contracts/managed-provider.js";
 import {ManagedMediaCatalog} from "./managed-media-catalog.js";
 import {ManagedAntseedText} from "./managed-antseed-text.js";
 import {ManagedAntseedGateway} from "./managed-antseed-gateway.js";
+import {ManagedAntseedVideo} from "./managed-antseed-video.js";
 
 type Principal = { kind: "system" } | { kind: "user"; userId: string } | { kind: "api_key"; userId: string; apiKeyId: string };
 const payer = (principal: Principal) => {
@@ -61,6 +62,12 @@ export async function initializeManagedProvider(config: CoordinatorConfig, datab
   const media=new ManagedMedia(upstream === "openrouter" ? settings.openRouterKey! : "",[],fetch,settings.fundingCostBasisPoints??null,
     mediaCatalog?()=>mediaCatalog.load():undefined);
   const mediaGateway=new ManagedGateway<MediaRequest,MediaQuote,ReturnType<ManagedMedia["catalog"]>[number]>(database,purchases,api,media,config.managedProvider.requestLimitMicrounits);
+  const videoSettings = settings.antseedVideo;
+  const video = videoSettings && upstream === "antseed-gateway"
+    ? new ManagedAntseedVideo(settings.antseedGatewayBaseUrl!, videoSettings.key, videoSettings.model,
+      settings.fundingCostBasisPoints!) : null;
+  const videoGateway = video && videoSettings ? new ManagedGateway<MediaRequest, ReturnType<ManagedAntseedVideo["quote"]>,
+    ReturnType<ManagedMedia["catalog"]>[number]>(database, purchases, api, video, videoSettings.requestLimitMicrounits) : null;
   const topups=config.managedProvider.walletTopups ? new WalletTopups(database):null;
   const edit=config.managedProvider.antseedEditControlSecret?new ManagedAntseedEdit(config.managedProvider.antseedEditControlSecret):null;
   const editGateway=edit?new ManagedGateway<ManagedEditRequest,EditQuote,ReturnType<ManagedAntseedEdit["catalog"]>[number]>(database,purchases,api,edit,config.managedProvider.requestLimitMicrounits):null;
@@ -74,9 +81,10 @@ export async function initializeManagedProvider(config: CoordinatorConfig, datab
     inventory: async () => text.inventory(),
     mount: (app: FastifyInstance, principalFor: (request: FastifyRequest) => Principal) => {
       const account=(request:FastifyRequest)=>payer(principalFor(request));
-      app.get("/v1/managed/catalog",async request=>{account(request);await text.ensureFresh();await media.ensureFresh();return {provider:"Mycellios",data:text.inventory(),applications:media.catalog(),unqualifiedApplications:mediaCatalog?.inventory()??[]};});
+      app.get("/v1/managed/catalog",async request=>{account(request);await text.ensureFresh();await (video??media).ensureFresh();return {provider:"Mycellios",data:text.inventory(),applications:(video??media).catalog(),unqualifiedApplications:mediaCatalog?.inventory()??[]};});
       mountManagedProviderRoutes(app, { gateway, account });
-      mountManagedMediaRoutes(app,media,mediaGateway,purchases,account);
+      if (video && videoGateway) mountManagedMediaRoutes(app,video,videoGateway,purchases,account);
+      else mountManagedMediaRoutes(app,media,mediaGateway,purchases,account);
       if(edit&&editGateway)mountManagedVideoEdit(app,edit,editGateway,purchases,database,wallet,account);
       if(topups && config.stripeCheckout)mountWalletTopups(app,topups,{...config.stripeCheckout,
         webhookSecrets:config.stripeWebhookSecrets!,livemode:config.stripeWebhookLivemode??false},account);

@@ -194,6 +194,8 @@ export * from "./web-tools.js";
 export * from "./video-reader.js";
 export * from "./work-stop-reconciler.js";
 export * from "./workflows.js";
+export { workflowOutputDestinationError, workflowOutputDestinations, workflowOutputDestinationsAuthorized } from "./workflow-output-messaging.js";
+export * from "./workflow-attachments.js";
 
 export * from "./provider-plan-limits.js";
 
@@ -208,3 +210,4 @@ export { idleCompactionThread, manualCompactionStart, MANUAL_COMPACTION_RECENT_M
 export { isMissingPcWorkspaceError, PC_WORKSPACE_MISSING } from "./workspace-transfer.js";
 export { connectedContext } from "./connection-context.js";
 export * from "./learned-skills.js";
+export * from "./hosted-web-image.js";

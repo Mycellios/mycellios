@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@mycellios/chat-ui/web";
-import type { AgentQuestion } from "@mycellios/contracts";
+import { QUESTION_SKIPPED as SKIPPED, type AgentQuestion } from "@mycellios/contracts";
 import { Button, Input } from "@mycellios/ui-web";
 import { MessageCircleQuestion, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -11,15 +11,15 @@ import { errorText } from "../lib/user-error";
 
 type Draft = { selected: string[]; text: string };
 const EMPTY: Draft = { selected: [], text: "" };
-const SKIPPED = "[Question skipped; no answer or authorization was provided.]";
 
 /** One question at a time; only the final submission resumes the existing paused run. */
-export function QuestionnaireCard({ block, canAnswer, onAnswer }: {
-  block: AskBlock; canAnswer: boolean; onAnswer: (text: string) => Promise<void>;
+export function QuestionnaireCard({ block, canAnswer, showAnswer = true, onAnswer }: {
+  block: AskBlock; canAnswer: boolean; showAnswer?: boolean; onAnswer: (text: string) => Promise<void>;
 }) {
   const { t } = useLingui();
   const questions: AgentQuestion[] = block.questions ?? [{ id: "question-1", question: block.text,
     options: block.actions?.map(action => ({ id: action.id, label: action.label })) ?? [] }];
+  const backupApproval = !block.questions && block.actions?.length === 1 && block.actions[0]?.id === "allow-backup";
   const [page, setPage] = useState(0);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [accepted, setAccepted] = useState<string>();
@@ -80,7 +80,7 @@ export function QuestionnaireCard({ block, canAnswer, onAnswer }: {
   if (answered) {
     const answer = block.status === "answered" ? block.answer : accepted;
     const selected = block.actions?.find(action => action.id === answer)?.label;
-    return <AnsweredQuestion answer={answer === SKIPPED ? t`Skipped` : selected ?? answer ?? t`Answered`}
+    return <AnsweredQuestion answer={showAnswer ? (answer === SKIPPED ? t`Skipped` : selected ?? answer ?? t`Answered`) : undefined}
       question={questions.map((question, index) => <div key={question.id} className={index ? "mt-2" : undefined}><ChatMarkdown>{question.question}</ChatMarkdown></div>)} />;
   }
   return <div className="w-full min-w-0 max-w-md">
@@ -98,27 +98,27 @@ export function QuestionnaireCard({ block, canAnswer, onAnswer }: {
         <span aria-live="polite">{page + 1} / {questions.length}</span>
         <Button type="button" variant="ghost" size="icon-sm" className="size-6" disabled={page === questions.length - 1 || disabled} aria-label={t`Next question`} onClick={() => { clearAdvance(); setPage(page + 1); }}><ChevronRight size={14} /></Button>
       </div> : null}
-      <div ref={heading} tabIndex={-1} className="pe-7 text-[14px] font-semibold leading-5 outline-none"><ChatMarkdown>{current.question}</ChatMarkdown></div>
+      <div ref={heading} tabIndex={-1} className="pe-7 text-[14px] font-semibold leading-5 outline-none max-md:text-base/6"><ChatMarkdown>{current.question}</ChatMarkdown></div>
       {block.detail ? <p className="mt-1 whitespace-pre-wrap text-xs text-muted-foreground">{block.detail}</p> : null}
       {current.multiSelect ? <p className="mt-1 text-xs text-muted-foreground"><Trans>Choose all that apply</Trans></p> : null}
       <fieldset disabled={disabled} className="mt-2 min-w-0 space-y-0.5 border-0 p-0">
         <legend className="sr-only">{current.question}</legend>
         {current.options.map((option, index) => <QuestionOption key={option.id} letter={String.fromCharCode(65 + index)} accessibleLabel={option.label}
           selected={draft.selected.includes(option.id)} disabled={disabled} onClick={() => select(option.id)}>
-          <span className="block text-[14px] leading-5">{option.label}</span>
+          <span className="block text-[14px] leading-5 max-md:text-base/6">{option.label}</span>
           {option.description ? <span className="block text-xs leading-4 text-muted-foreground">{option.description}</span> : null}
         </QuestionOption>)}
-        <label className="flex min-h-11 items-center gap-3 rounded-lg px-1 py-2">
+        {!backupApproval && <label className="flex min-h-11 items-center gap-3 rounded-lg px-1 py-2">
           <span aria-hidden className="grid h-6 w-6 shrink-0 place-items-center rounded-md border border-border bg-background/50 text-xs font-medium text-muted-foreground">{String.fromCharCode(65 + current.options.length)}</span>
           <Input ref={input} aria-label={t`Your answer`} placeholder={t`Something else`} maxLength={1600} disabled={disabled}
-            className="h-9 min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 text-sm shadow-none"
+            className="h-9 min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 text-sm shadow-none max-md:h-11 max-md:text-base"
             value={draft.text} onChange={event => { clearAdvance(); setDrafts({ ...drafts, [current.id]: { selected: current.multiSelect ? draft.selected : [], text: event.target.value } }); }} />
-        </label>
+        </label>}
       </fieldset>
       {error ? <p role="alert" className="mt-2 text-xs text-destructive">{error}</p> : null}
       <div className="mt-3 flex items-center justify-end gap-2">
-        <Button type="button" variant="secondary" className="h-9 rounded-md px-3.5 text-sm font-normal" disabled={disabled} onClick={() => skip()}><Trans>Skip</Trans></Button>
-        <Button type="submit" className="h-9 rounded-md px-3.5 text-sm font-normal" disabled={disabled || !values(current).length}>
+        <Button type="button" variant="secondary" className="h-9 rounded-md px-3.5 text-sm font-normal max-md:h-11" disabled={disabled} onClick={() => skip()}><Trans>Skip</Trans></Button>
+        <Button type="submit" className="h-9 rounded-md px-3.5 text-sm font-normal max-md:h-11" disabled={disabled || !values(current).length}>
           {pending ? t`Sending…` : page === questions.length - 1 ? t`Done` : t`Next`}
         </Button>
       </div>

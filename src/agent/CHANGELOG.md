@@ -6,6 +6,286 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.60.0] - 2026-12-03
+
+### Added
+
+- Start a saved workflow by name in a Mico chat, open its execution, and get the outcome back in the original conversation.
+- Export and import workflows with their files and images. Imported workflows start paused so you can choose the Micos and Slack channels in the destination Space before running them.
+- Send a workflow Output to an approved Slack or Telegram chat, including from manual and scheduled runs.
+
+### Changed
+
+- Make Settings easier to use on phones: they open on the list of sections, then show one
+  section at a time with a Back button, sliding in and out like the phone's own settings.
+  Before, the sections were a strip that scrolled sideways above each page.
+- Redesign notification settings. A headline says whether this device shows alerts and holds
+  its switch, the options that depend on it fold away while it is off, the alert level shows
+  icons and explains each choice, and each Mico's alert level and task alerts share one row.
+  The animations stop when the system asks to reduce motion.
+
+### Fixed
+
+- Show separate reply and failure counts when teammate requests finish with errors. Before,
+  failed teammates were counted as replies in.
+- After a failed step, a Mico tries another authorized route and finishes the work that does not depend on it before
+  reporting a blocker. Chats that already exist get the updated guidance on their next turn.
+- Give the mobile chat composer larger text and a full-width writing area above its controls.
+- Make mobile chat messages easier to read with larger text and tighter spacing between consecutive bubbles.
+- Enlarge mobile chat search and question controls, and make settings navigation and dialog close buttons easier to use.
+- Keep the Marketplace return-to-chat action visible on narrow phones.
+- Show up to two lines of an attachment filename in mobile chat.
+- Keep the web update notice in progress while Mycellios reloads, including when an automatic
+  update check was already running.
+- Claude Code can reconnect to the Mycellios tool bridge before the next turn when a retained session loses its connection.
+- Micos with automatic backup enabled keep using the configured backup for new eligible turns until the provider's confirmed quota reset. If a task can safely wait on the same model, it resumes once with its completed work intact.
+- Keep a running PC task connected to its original result when the Desktop executor briefly loses its local connection.
+
+## [0.59.1] - 2026-12-03
+
+### Fixed
+
+- Clarify uncertain chat sends and link to the original message when the outcome of a task on your PC cannot be confirmed.
+- Fix a hang when closing a Desktop window after renderer navigation.
+
+## [0.59.0] - 2026-12-03
+
+### Changed
+
+- Make the email sign-in page clearer: the human check appears only when it needs you and
+  fills the form's width, a failed check explains what to do with a small Retry instead of a
+  second large button, and the six-digit code field is larger and easier to read.
+
+### Fixed
+
+- Private Mico chats use the latest continuation instructions as delegated results arrive, so the final result can close the request.
+- Sign in with email in Desktop again. Before, the human verification on the sign-in page
+  always failed inside Desktop, so the code could never be sent.
+
+## [0.58.0] - 2026-12-03
+
+### Changed
+
+- Micos can assign independent checks together and continue in the same chat as results arrive. A failed assignment can be investigated while other Micos finish their work.
+
+### Fixed
+
+- Mico checks that it saved a requested wait or reminder before ending its reply with a promise to return later.
+- Rename and remove projects from the sidebar while keeping their conversations and files.
+- Refresh available Mycellios network models in the chat picker while the network recovers.
+- Micos finish the original chat when another delegated reply arrives while a previous reply is being processed.
+- Wait for the computer screen to show its first picture, and retry a connection that fails without restarting the computer or interrupting its task.
+
+## [0.57.1] - 2026-12-03
+
+### Fixed
+
+- Keep small-context chat models usable by paging tool schemas that exceed the space available after the current prompt and response budget.
+- Fold the sidebar contribution controls by default and move contribution engine updates to Settings.
+- Micos can switch to a configured backup model automatically when enabled. Skipping a backup prompt closes the waiting turn.
+- Android keeps unread alerts when you leave the app, clears reply alerts when you read their chat, and groups conversations from the same Mico in your notifications.
+
+## [0.57.0] - 2026-12-03
+
+### Changed
+
+- Mycellios now follows your device’s light or dark appearance by default and keeps your saved theme choice.
+
+### Fixed
+
+- Keep the selected settings section open after reloading the app or reopening its link.
+- Show one list of signed-in devices in Profile, with the current session protected from disconnection.
+- Keep the entire settings panel on screen at larger interface sizes.
+- Desktop settings warn before an idle restart applies a downloaded update or opens the system installer.
+
+## [0.56.2] - 2026-12-03
+
+### Fixed
+
+- “If I’m needed” shows questions, approvals and blockers that need your help. The notification settings show which Micos follow the server and let you pause alerts on the current device.
+- Mycellios Desktop reconnects your PC automatically if the local Mico executor stops responding. It waits for the executor to come back before accepting more work.
+
+## [0.56.1] - 2026-12-03
+
+### Fixed
+
+- Mico voice calls follow the selected dictation language for replies, even when the interface is in another language.
+- In calls with Kokoro through AntSeed, Mico prepares the next sentence while the current one plays, reducing pauses in spoken replies.
+
+## [0.56.0] - 2026-12-02
+
+### Added
+
+- Choose Kokoro through AntSeed for spoken replies in Spanish or English. In supported calls, Mico prepares the first complete sentence while the rest of the reply arrives and plays it once the saved reply confirms it.
+
+### Fixed
+
+- Added a visible email label and explained how the sign-in code is delivered.
+- Close the Dock and floating Mico windows when quitting Desktop so delayed updates cannot reopen them or leave Desktop processes running.
+
+## [0.55.0] - 2026-12-02
+
+### Added
+
+- Android can lock Mycellios when you leave the app and use the phone's screen lock to reopen it.
+
+## [0.54.0] - 2026-12-02
+
+### Added
+
+- Start signed routines from new Gmail messages delivered through Composio.
+- A mention from your linked Slack account can start a workflow in a channel you choose. Output steps reply in the same Slack thread.
+- View the main screen of a paired Windows PC from a Mico’s computer panel. Confirm screen sharing and keyboard and mouse control separately in Desktop.
+
+### Changed
+
+- Make mobile chat navigation more compact and open Mico settings at full width.
+- Label pending computer handoffs with the action to take control.
+
+### Fixed
+
+- A queued message shows one send action. Add it to the current turn when the Mico can take it, or send it next when it cannot.
+- Keep message actions within Desktop chat panels. Narrow panels put reactions and replies in one menu beside each bubble.
+- Make mobile plan approvals easier to scan, with a full-width Start button and collapsible details for long plans.
+- Make message search and pinned messages accessible from Chat tools on narrow mobile screens.
+- Show a clear local computer view with a way back to chat, and hide screen control when the local session has no live preview.
+
+## [0.53.1] - 2026-12-02
+
+### Fixed
+
+- Keep pending questions compact in the sidebar so projects stay visible, and clarify which plus button adds a project or opens a conversation.
+- Fix Desktop update prompts that could remain stuck waiting when a dialog was hidden or closed.
+
+## [0.53.0] - 2026-12-02
+
+### Changed
+
+- Natural chat replies keep the answer, files and approvals visible while grouping plans, tool steps and Mico updates under Activity. On phones, tap the running status to open the activity panel.
+
+## [0.52.0] - 2026-12-01
+
+### Added
+
+- Ask Mico to review a connected Gmail support inbox, draft replies in chat, and flag threads that need attention. Gmail sends now require one-time review of the outgoing request.
+- Micos can review configured routine triggers and create signed webhook routines for email replies and paid Stripe invoices with a separately configured relay.
+
+### Fixed
+
+- Keep network voice available through native Kokoro when the managed Kokoro offer is absent.
+- Let the person who started a chat approve spending Credits on its image and video requests.
+- Micos can apply small Git patches and send multiline JavaScript through the Windows Desktop terminal. Failed commands show their exit status and output.
+- Desktop accepts Git Bash project paths and keeps longer coding sessions connected while retaining callback replay protection.
+- Hosted draft editing tools stay available when the model uses a reduced tool catalog.
+- Offer a retry when human verification stalls, expires, or cannot run during sign-in.
+
+## [0.51.0] - 2026-12-01
+
+### Added
+
+- Create shared channels with people from a Space and a Mico. Comment, ask the Mico and see replies together without refreshing.
+- Generate short videos with AntSeed in Agent and review the maximum Credit cost before approving.
+- Use Kokoro as an optional voice for Mico calls in Spanish or English, with a cost limit for each spoken clip.
+
+### Fixed
+
+- Mico now checks only the unfinished tasks from your current request before summarizing its findings. Before, work started for a different request could also be counted as pending.
+- Mico posts one combined answer after the tasks from your request finish. Previously, two tasks finishing close together could produce two summaries in the main chat.
+- Replies typed in the chat composer now appear once when they answer a Mico question. You can still open the original question from the conversation.
+- Let owners and guests get replies from Mycellios Free in shared channels while keeping existing access and Credit limits.
+- Apply spoken corrections to an active Mico response before reading the final answer aloud.
+- Windows shows a Mycellios notification-area icon with Open and Quit when Desktop stays in the background. Closing a busy window can keep work running for that session. Quit stops the contribution service and releases local compute, with a Windows permission prompt when required.
+
+## [0.50.1] - 2026-11-30
+
+### Fixed
+
+- When Claude Code runs out of usage before starting work, Mycellios can ask you to continue the same turn with a configured backup model.
+
+## [0.50.0] - 2026-11-30
+
+### Security
+
+- Allow anyone to create a Mycellios account without an invitation, with email confirmation and Turnstile verification.
+
+### Added
+
+- Micos ask before switching to a backup model, show the selected model in chat, and continue the same turn with the results of tools that already ran.
+- Sign in or create your Mycellios account with a six-digit code sent to your email when email-code access is enabled.
+
+### Fixed
+
+- Saved DeepSeek and Gemini selections keep their published context limits when AntSeed changes the spelling of a known model ID.
+- Continue a fresh turn with a configured backup model when the selected native provider needs you to sign in.
+- Micos continue a task when their reply promises to carry on and reports a partial count.
+- Let Micos use paired AntSeed models whose gateways omit the context window, while respecting any limit the gateway reports.
+- When you ask a Mico to run tool calls one at a time, it waits for each call to finish before starting the next.
+- Use a configured backup when Claude Code reports sign-out outside its final result.
+- Show the email confirmation message after a successful registration when the identity service returns the account without a session.
+- Backup models preserve image and screen capabilities when possible. A text-only backup can still continue a text turn when no suitable vision backup is available.
+- Recheck unfinished private work in Pi, Codex CLI, Claude Code, and OpenCode so Micos can continue a partial answer automatically.
+
+## [0.49.0] - 2026-11-29
+
+### Added
+
+- Connect an AntSeed Desktop gateway from Mycellios web with its gateway key. Discover text models on your paired computer and use them in a Mico on that computer.
+
+### Fixed
+
+- Provider setup puts the server URL and API key first. AntSeed suggests the local gateway in the local app and keeps optional headers and model tuning in Advanced settings.
+- AntSeed fills model limits, image input, and reasoning from the gateway catalog when available.
+- Hosted app images can keep using object storage as the access credential renews, without restarting Agent.
+- Hosted AntSeed setup can prefill the gateway configured by the deployment so users of that gateway only enter their key.
+- Chat dictation keeps recording when you switch windows.
+- Micos make routine, reversible decisions and keep working through recoverable failures. They ask for input when a missing decision or access blocks safe progress.
+- Preview chat colors, the logo and fonts directly in Appearance, with wider settings controls and corrected system and Geist font selection.
+- Managed text models wait for their own context limits if the catalog is still loading. Follow-up tool calls send the text and tool history accepted by the managed gateway.
+- Keep the permission explanation in the Chrome side panel folded until you open Permission details.
+
+## [0.48.0] - 2026-11-29
+
+### Added
+
+- Hosted apps can upload and display shared images when the operator enables object storage for assets.
+
+### Fixed
+
+- Hosted app assets can connect to an S3-compatible bucket with a scoped session credential.
+
+## [0.47.0] - 2026-11-29
+
+### Added
+
+- Apps can turn on a room for the people who have them open: who is there (only the
+  number, never names) and short messages that last an hour. People who can interact
+  with the app can write; everyone who can open it can read. It is off unless the
+  operator enables `MYCELLIOS_HOSTED_WEB_ROOM_ENABLED`.
+
+### Fixed
+
+- Micos now look for connected tools and native routines when asked to keep an external app up to date, and verify the first update and the schedule separately.
+- When a connector cannot finish an authorized task, Micos check the result before continuing with available browser or desktop tools.
+
+## [0.46.0] - 2026-11-29
+
+### Added
+
+- Apps can now save themselves: with the new "save a new version of the page" permission,
+  people who can interact with an app keep the page as it is now, and save a regenerated
+  version as a new one. If someone else saved first, the page is told to reload instead of
+  overwriting it. People who can only read see the page read-only, and a save never changes
+  which permissions the app has.
+
+### Fixed
+
+- Adding your own AntSeed connection no longer presets the Mycellios gateway. The form asks
+  for your gateway URL and key, so the key goes to the gateway it belongs to instead of being
+  rejected by Mycellios with "Invalid API key"; onboarding's AntSeed path works the same way.
+- Free managed models form their own `Free` group in the Mico model picker instead of
+  appearing under an `AntSeed` heading, so using the operator's free route no longer reads
+  as a provider you configured.
+
 ## [0.45.0] - 2026-11-29
 
 ### Security

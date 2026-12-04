@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { prioritizeChatHistory } from "./chat-read-priority";
+import { i18n } from "./i18n";
 import {
   clearSpaceSelection,
   createSpaceRpc,
@@ -17,6 +18,42 @@ vi.mock("./auth", () => ({ authClient: { $store: { notify } } }));
 afterEach(() => {
   vi.unstubAllGlobals();
   notify.mockClear();
+});
+
+it("uses the voice response locale only when sending that conversation turn", async () => {
+  const requests: Array<[string, string | null]> = [];
+  vi.stubGlobal("fetch", vi.fn(async (request: Request, init?: RequestInit) => {
+    const procedure = new URL(request.url).pathname.split("/rpc/")[1]!;
+    requests.push([procedure, new Headers(init?.headers).get("x-mycellios-ui-locale")]);
+    return Response.json({ json: {} });
+  }));
+  const client = createSpaceRpc("space-a");
+  const locale = i18n.locale || null;
+  await client.threads.send({ botId: "mico-a", text: "Hola" }, { context: { responseLocale: "es" } });
+  await client.threads.send({ botId: "mico-a", text: "Hello" });
+  await client.threads.head({ botId: "mico-a" }, { context: { responseLocale: "es" } });
+  expect(requests).toEqual([["threads/send", "es"], ["threads/send", locale], ["threads/head", locale]]);
+});
+
+it("passes confirmed chat reads to the Android host with the response's account and scope", async () => {
+  const postMessage = vi.fn();
+  vi.stubGlobal("window", { location: { origin: "https://www.mycellios.com" }, MycelliosNative: { postMessage } });
+  const notificationRead = { accountId: "owner-a", spaceId: "space-a", threadId: "side-thread", throughSeq: 12 };
+  const fetch = vi.fn()
+    .mockImplementationOnce(async () => Response.json({ json: { ok: true, unreadAfterSeq: 3, notificationRead } }))
+    .mockImplementationOnce(async () => Response.json({ json: { ok: true } }))
+    .mockImplementationOnce(async () => Response.json({ json: {
+      ok: true, notificationRead: { ...notificationRead, throughSeq: "12" },
+    } }));
+  vi.stubGlobal("fetch", fetch);
+  const client = createSpaceRpc("space-a");
+  await client.threads.markRead({ botId: "mico-a", taskThreadId: "side-thread" });
+  await client.taskInbox.markRead({ id: "task-a", seq: 12 });
+  await client.taskInbox.markRead({ id: "task-a", seq: 12 });
+  expect(postMessage.mock.calls.map(([raw]) => JSON.parse(raw))).toEqual([
+    { type: "ready" },
+    { type: "notification-chat-read", ...notificationRead },
+  ]);
 });
 
 describe("chat history priority", () => {

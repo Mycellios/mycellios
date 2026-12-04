@@ -44,11 +44,16 @@ const speechServicePython = new Set(['python/distributed_runtime/speech_service.
 const stageSeedPython = new Set(['python/distributed_runtime/stage_artifact_cache.py', 'python/distributed_runtime/stage_seed_source.py',
   'python/tests/test_stage_artifact_cache.py', 'python/tests/test_stage_seed_source.py']);
 const stageSeedTests = ['test_stage_seed_source.py', 'test_stage_artifact_cache.py'];
+const modelProfilePython = new Set(['python/distributed_runtime/model.py', 'python/distributed_runtime/profile.py',
+  'python/tests/test_profile.py']);
+const hostedAssetRotationPython = new Set(['deploy/linux/renew-hosted-assets-session.py',
+  'deploy/linux/test_renew_hosted_assets_session.py']);
+const hostedAssetRotationUnit = /^deploy\/systemd\/mycellios-hosted-assets-session\.(?:service|timer)$/;
 const pageBrowserFile = file => /^src\/agent\/infra\/sandboxes\/computer\/(?:[^/]+-page-browser|test_page_browser\.py)$/.test(file);
 // The Agent production image's inputs: its Dockerfile and helpers, contexts' ignore files, lockfiles
 // and the server bundler. Changing one builds the image (never pushed) and boots it.
 export const agentImageInputs = files => files.some(f => /^(?:\.dockerignore|package-lock\.json|src\/agent\/(?:\.dockerignore|package-lock\.json|scripts\/build-server\.mjs|infra\/compose\/(?:Dockerfile|image-manifests\.mjs|check-runtime-externals\.mjs|check-image-boot\.sh|check-image\.sh|check-image-archive\.py)))$/.test(f));
-export const uncoveredNativeFiles = files => files.filter(f => /\.(py|cpp|cc|c|h|hpp|rs)$/.test(f) && !transcriptionPython.has(f) && !installerPython.has(f) && !memoryEmbeddingPython.has(f) && !speculationPython.has(f) && !llamaCppPython.has(f) && !kokoroPython.has(f) && !linkProbePython.has(f) && !speechServicePython.has(f) && !stageSeedPython.has(f) && !pageBrowserFile(f));
+export const uncoveredNativeFiles = files => files.filter(f => /\.(py|cpp|cc|c|h|hpp|rs)$/.test(f) && !transcriptionPython.has(f) && !installerPython.has(f) && !memoryEmbeddingPython.has(f) && !speculationPython.has(f) && !llamaCppPython.has(f) && !kokoroPython.has(f) && !linkProbePython.has(f) && !speechServicePython.has(f) && !stageSeedPython.has(f) && !modelProfilePython.has(f) && !hostedAssetRotationPython.has(f) && !pageBrowserFile(f));
 
 // Shared barrels must not expand a focused change into the complete Agent suite.
 // Keep executable tests in the source directory, including named regression siblings.
@@ -72,8 +77,8 @@ export function planChecks(files, availableAgentTests) {
   const visual = f => /\.(md|png|svg|jpg|webp|css|po)$/.test(f);
   const root = files.some(f => !visual(f) && /^(src\/(?!agent\/)|landing\/|mobile\/|tests\/|scripts\/.*\.ts$|tsconfig|vite\.|vitest\.|package(?:-lock)?\.json$)/.test(f))
     || files.some(f => /^scripts\/.*\.test\.[cm]?js$/.test(f) && f !== 'scripts/ci-fast-delivery.test.mjs');
-  const primaryAccountBeta = 'deploy/primary-account-beta.sql';
-  const agent = files.some(f => f === primaryAccountBeta || (f.startsWith('src/agent/') && !visual(f)));
+  const primaryAccountMigration = /^deploy\/primary-account-(?:beta|public-signup|email-code)\.sql$/;
+  const agent = files.some(f => primaryAccountMigration.test(f) || (f.startsWith('src/agent/') && !visual(f)));
   const agentShared = files.some(f => f.startsWith('src/agent/') && (!f.startsWith('src/agent/apps/') || f.startsWith('src/agent/apps/api/')));
   const agentWeb = agent && (agentShared || files.some(f => f.startsWith('src/agent/apps/web/')));
   const desktopDownloadBrowserTest = 'scripts/desktop-macos/download-page.test.mjs';
@@ -82,6 +87,10 @@ export function planChecks(files, availableAgentTests) {
   const agentScriptTests = [];
   const add = (cwd, bin, args, label) => commands.push({ cwd, bin, args, label });
   add('.', 'node', ['--test', 'scripts/ci-fast-delivery.test.mjs'], 'CI policy tests');
+  if (files.some(file => hostedAssetRotationPython.has(file) || hostedAssetRotationUnit.test(file))) {
+    add('.', 'python3', ['-I', '-B', 'deploy/linux/test_renew_hosted_assets_session.py'],
+      'hosted assets credential replacement and failed-probe rollback (simulated storage)');
+  }
   // Private names (people, companies, retired products) never return; see the script.
   add('.', 'node', ['scripts/verify-private-terms.mjs'], 'private terms');
   // Nucleus skips the pre-deploy database copy unless these paths change; DDL elsewhere would bypass it.
@@ -114,7 +123,8 @@ export function planChecks(files, availableAgentTests) {
   const llamaCppChanged = files.some(f => llamaCppPython.has(f));
   const kokoroChanged = files.some(f => kokoroPython.has(f));
   const stageSeedChanged = files.some(f => stageSeedPython.has(f));
-  if (speculationChanged || llamaCppChanged || kokoroChanged || stageSeedChanged) {
+  const modelProfileChanged = files.some(f => modelProfilePython.has(f));
+  if (speculationChanged || llamaCppChanged || kokoroChanged || stageSeedChanged || modelProfileChanged) {
     const venv = '.ci/speculation-venv';
     add('.', 'python3', ['-c', 'import sys; assert sys.version_info[:2] == (3, 12), sys.version'], 'speculation runtime interpreter is CPython 3.12');
     add('.', 'python3', ['-m', 'venv', venv], 'speculation runtime virtual environment');
@@ -123,6 +133,7 @@ export function planChecks(files, availableAgentTests) {
     if (llamaCppChanged) for (const test of llamaCppTests) add('python', `../${venv}/bin/python`, ['-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', test], `llama.cpp native stage ${test} (no binary, model or GPU)`);
     if (kokoroChanged) add('python', `../${venv}/bin/python`, ['-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', 'test_kokoro_engine.py'], 'Kokoro speech engine (fake pipelines, no model or GPU)');
     if (stageSeedChanged) for (const test of stageSeedTests) add('python', `../${venv}/bin/python`, ['-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', test], `stage artifact cache ${test} (CPU, loopback only)`);
+    if (modelProfileChanged) add('python', `../${venv}/bin/python`, ['-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', 'test_profile.py'], 'checkpoint profiling and bounded download (CPU, no network)');
   }
   for (const file of code.filter(f => /\.[cm]?js$/.test(f))) {
     add('.', 'node', ['--check', file], `syntax: ${file}`);
@@ -175,11 +186,14 @@ export function planChecks(files, availableAgentTests) {
     for (const app of ['web', 'api', 'worker', 'desktop']) {
       if (shared || files.some(f => f.startsWith(`src/agent/apps/${app}/`))) add('src/agent', 'node', ['node_modules/typescript/bin/tsc', '--noEmit', '--incremental', '--tsBuildInfoFile', `../../.ci/agent-${app}.tsbuildinfo`, '-p', `apps/${app}/tsconfig.json`], `Agent ${app} types`);
     }
-    const tests = code.filter(f => f.startsWith('src/agent/') && /\.test\.[jt]sx?$/.test(f)).map(f => f.slice('src/agent/'.length));
+    const webPushPostgres = 'packages/adapters/src/web-push.postgres.test.ts';
+    if (files.some(file => /^src\/agent\/(?:packages\/adapters\/src\/web-push(?:\.postgres\.test)?\.ts|packages\/contracts\/src\/notification-settings\.ts|scripts\/verify-web-push-db\.mjs)$/.test(file)))
+      add('src/agent', 'node', ['scripts/verify-web-push-db.mjs'], 'durable Web Push and dismissal races on isolated PostgreSQL');
+    const tests = code.filter(f => f.startsWith('src/agent/') && /\.test\.[jt]sx?$/.test(f)).map(f => f.slice('src/agent/'.length)).filter(file => file !== webPushPostgres);
     if (tests.length) add('src/agent', 'node', ['node_modules/vitest/vitest.mjs', 'run', ...tests, '--maxWorkers', '2'], 'Agent changed tests');
     const related = code.filter(f => f.startsWith('src/agent/') && !/\.[cm]?js$/.test(f) && !/\.test\.[jt]sx?$/.test(f) && !f.includes('.config.')).map(f => f.slice('src/agent/'.length));
     const available = availableAgentTests ?? execFileSync('git', ['ls-files', '-z', 'src/agent'], { encoding: 'utf8' }).split('\0').filter(f => /\.test\.[jt]sx?$/.test(f)).map(f => f.slice('src/agent/'.length));
-    const affected = agentAffectedTestFiles(related, available).filter(file => !tests.includes(file));
+    const affected = agentAffectedTestFiles(related, available).filter(file => file !== webPushPostgres && !tests.includes(file));
     if (affected.length) add('src/agent', 'node', ['node_modules/vitest/vitest.mjs', 'run', ...affected, '--maxWorkers', '2'], 'Agent affected tests');
     if (files.some(file => /^src\/agent\/(?:apps\/web\/(?:src\/components\/(?:MicoTaskTabs|ThreadMenu)\.tsx|e2e\/fixtures\/mico-task-preview\.tsx)|scripts\/verify-mico-tasks-ui\.mjs)$/.test(file))) {
       add('src/agent', 'npm', ['exec', '--', 'playwright', 'install', 'chromium'], 'Mobile conversation menu Chromium');
@@ -191,20 +205,21 @@ export function planChecks(files, availableAgentTests) {
       [/sidebar.fold|bot-folders|20261115130000_sidebar_folders/, 'verify-sidebar-folders-db.ts', 'folder migration, isolation and hierarchy'],
       [/message-pins|20261115160000_message_pins|20261122200000_message_pin_authors/, 'verify-message-pins-db.ts', 'message pin migrations, Mico pins and account/thread isolation'],
       [/conversation-titles|routes\/development\.ts|packages\/db\/src\/messages\.ts/, 'verify-conversation-titles-db.ts', 'atomic conversation titles and ownership'],
-      [/signup-invite|20261122233000_signup_invite|^deploy\/primary-account-beta\.sql$/, 'verify-signup-invite-db.ts', 'invitation link migration and concurrent signup places on isolated PostgreSQL'],
+      [/verify-projects-db|routes\/projects\.ts|20261203100000_development_project_archive/, 'verify-projects-db.ts', 'project migration, archive and conversation preservation on isolated PostgreSQL'],
+      [/signup-invite|20261122233000_signup_invite|^deploy\/primary-account-(?:beta|public-signup|email-code)\.sql$/, 'verify-signup-invite-db.ts', 'primary account admission and confirmation migrations on isolated PostgreSQL'],
       [/thread-lifecycle|side-threads|thread-deletion|20261122120000_thread_lifecycle/, 'verify-thread-lifecycle-db.ts', 'conversation lifecycle migration, archive, delete and lock races on isolated PostgreSQL'],
       [/routine-thread|routine-run-markers|verify-routine-isolation|webhook-inbound|20261122180000_routine_run_markers/, 'verify-routine-isolation-db.ts', 'routine conversations, run markers and migration on isolated PostgreSQL'],
       [/routine-events?[-.]|routine-event-filter|webhook-inbound|verify-routine-events|20261125120000_routine_signed_webhooks/, 'verify-routine-events-db.ts', 'signed routine events: signatures, receipts, filters, hourly limit and RLS on isolated PostgreSQL'],
-      [/(?:workflows|workflow-tools|workflow-stop|workflow-webhooks|workflow-answers|verify-workflow-thread-db)\.ts$|workflow_(?:revision_history|signed_webhooks)|routine_isolated_browser/, 'verify-workflow-thread-db.ts', 'workflow ownership, branches, version history and signed webhooks on PostgreSQL'],
+      [/(?:workflows|workflow-tools|workflow-stop|workflow-webhooks|workflow-slack|workflow-slack-reply|workflow-answers|verify-workflow-thread-db)\.ts$|workflow_(?:revision_history|signed_webhooks|reply)|routine_isolated_browser/, 'verify-workflow-thread-db.ts', 'workflow ownership, branches, version history, signed webhooks and Slack messages on PostgreSQL'],
       [/conversation-surfaces/, 'verify-conversation-surfaces-db.ts', 'sidebar counts, mark all read and mirrored requests on isolated PostgreSQL'],
       [/20261123090000_mico_requests_and_group_leads|verify-mico-requests-db|bot-message-requests|group-requests|group-handoff|team-awareness/, 'verify-mico-requests-db.ts', 'Mico request settlement, group leads and migration on isolated PostgreSQL'],
       [/message-queue|queue-order|mico-concurrency|routes\/threads\.ts|20261123090000_message_queue_controls|20261123100000_conversation_turn_model/, 'verify-message-queue-db.ts', 'queue operations and turn model persistence on isolated PostgreSQL'],
       [/conversation-branch|thread-lifecycle|artifact-versions/, 'verify-conversation-branch-db.ts', 'branch copies, encryption, idempotency and isolation on isolated PostgreSQL'],
-      [/space-members|space-invit|shared-micos|model-credit-observer|routes\/spaces\.ts|packages\/db\/src\/(?:spaces|scope)\.ts|20261125100000_space_members|20261125120000_space_member_sharing/, 'verify-space-members-db.ts', 'Space invitations, roles, shared Micos, member isolation, allowances and audit on isolated PostgreSQL'],
+      [/space-members|space-invit|shared-micos|shared-channels|SharedChannels|shared_channel_members|model-credit-observer|routes\/spaces\.ts|packages\/db\/src\/(?:spaces|scope)\.ts|20261125100000_space_members|20261125120000_space_member_sharing/, 'verify-space-members-db.ts', 'Space invitations, shared channels and Micos, isolation, allowances and audit on isolated PostgreSQL'],
       [/migration-history|self-host-images\.ts$/, 'verify-migration-history-db.ts', 'migration check that refuses moving an install to this release, on isolated PostgreSQL'],
       [/mico-script-(credentials|deliveries)|mico-scripts-http/, 'verify-mico-script-credentials-db.ts', 'Mico Scripts credentials, delivery and isolation on PostgreSQL'],
     ]) {
-      if (files.some(file => (file.startsWith('src/agent/') || file === primaryAccountBeta) && pattern.test(file)))
+      if (files.some(file => (file.startsWith('src/agent/') || primaryAccountMigration.test(file)) && pattern.test(file)))
         add('src/agent', 'node', ['node_modules/tsx/dist/cli.mjs', `scripts/${script}`], label);
     }
     // Rollback keeps the migrated schema: new migrations must leave main's release working.

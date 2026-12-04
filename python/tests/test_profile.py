@@ -30,6 +30,18 @@ _EP_PLAN = {
 
 
 class ModelProfileTests(unittest.TestCase):
+    def test_profiles_a_pinned_hub_snapshot_with_one_download_worker(self) -> None:
+        with (
+            patch("distributed_runtime.model.snapshot_download", return_value="/unused") as download,
+            patch("distributed_runtime.profile.AutoConfig.from_pretrained", side_effect=RuntimeError("stop after download")),
+            self.assertRaisesRegex(RuntimeError, "stop after download"),
+        ):
+            compile_model_profile("Qwen/Qwen3-1.7B", revision="pinned")
+
+        self.assertEqual(download.call_args.kwargs["repo_id"], "Qwen/Qwen3-1.7B")
+        self.assertEqual(download.call_args.kwargs["revision"], "pinned")
+        self.assertEqual(download.call_args.kwargs["max_workers"], 1)
+
     def test_compiles_exact_layer_and_endpoint_bytes_without_loading_model(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

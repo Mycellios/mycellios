@@ -1,10 +1,12 @@
+import { hostedWebAssetService } from "../hosted-webs/assets.js";
 import { ORPCError } from "@orpc/server";
 import { ANTSEED_RADAR_HTML } from "../hosted-webs/antseed-template.js";
 import { createWebPreview } from "../hosted-webs/preview.js";
 import { hostedWebDataService } from "../hosted-webs/data.js";
 import { hostedWebDbService } from "../hosted-webs/db.js";
 import { hostedWebSelfService } from "../hosted-webs/self.js";
-import { hostedWebFilesConfig, hostedWebFilesService } from "../hosted-webs/files.js";
+import { hostedWebRoomEnabled, hostedWebRoomService } from "../hosted-webs/room.js";
+import { hostedWebFilesConfig, hostedWebFilesService, sweepHostedWebFiles } from "../hosted-webs/files.js";
 import { hostedWebService } from "../hosted-webs/service.js";
 import { hostedWebConnectorsEnabled, hostedWebConnectorsService } from "../hosted-webs/connectors.js";
 import { hostedWebModelEnabled, hostedWebModelService } from "../hosted-webs/model.js";
@@ -19,6 +21,14 @@ export function hostedWebRoutes({ deps, authed }: RouterContext) {
     deps.env?.maxUploadSizeBytes,
   );
   const files = hostedWebFilesService(deps.prisma, deps.artifacts, filesConfig);
+  const assetStore = deps.hostedWebAssetStore ?? deps.artifacts;
+  const assets = hostedWebAssetService(deps.prisma, assetStore, filesConfig, process.env, deps.env?.screenProxySecret);
+  if (deps.hostedWebAssetStore) {
+    setInterval(
+      () => void sweepHostedWebFiles(deps.prisma, assetStore, 50, true).catch(() => undefined),
+      30 * 60 * 1000,
+    ).unref();
+  }
   // Account deletion may finish after its own sweep; catch those objects later.
   setInterval(() => void files.sweep().catch(() => undefined), 30 * 60 * 1000).unref();
   const service = hostedWebService(deps.prisma, {
@@ -29,6 +39,7 @@ export function hostedWebRoutes({ deps, authed }: RouterContext) {
   const data = hostedWebDataService(deps.prisma);
   const docs = hostedWebDbService(deps.prisma, { personSecret: deps.env?.hostedWebPersonSecret });
   const self = hostedWebSelfService(deps.prisma);
+  const room = hostedWebRoomService(deps.prisma, { available: hostedWebRoomEnabled(process.env) });
   const { callServerTool, listServerTools } = deps.mcp ?? {};
   const connectors = hostedWebConnectorsService(deps.prisma, {
     available: hostedWebConnectorsEnabled(process.env),
@@ -208,6 +219,15 @@ export function hostedWebRoutes({ deps, authed }: RouterContext) {
       },
       self: {
         save: authed.webs.self.save.handler(({ context, input }) => self.save(context.actor, input)),
+      },
+      assets: {
+        status: authed.webs.assets.status.handler(() => assets.status()),
+        open: authed.webs.assets.open.handler(({ context, input }) => assets.open(context.actor, input)),
+        put: authed.webs.assets.put.handler(({ context, input }) => assets.put(context.actor, input)),
+      },
+      room: {
+        poll: authed.webs.room.poll.handler(({ context, input }) => room.poll(context.actor, input)),
+        post: authed.webs.room.post.handler(({ context, input }) => room.post(context.actor, input)),
       },
       db: {
         get: authed.webs.db.get.handler(({ context, input }) => docs.get(context.actor, input)),

@@ -11,6 +11,7 @@ import {
   MessageBlock as MessageBlockSchema,
   type MediaApprovalChoice,
   parseLocationAnswer,
+  QUESTION_SKIPPED,
   resolveMediaApprovalAnswer,
 } from "@mycellios/contracts";
 import {
@@ -213,6 +214,9 @@ export interface PauseRunForInput {
    * (not in message blocks) so clients still see redacted labels.
    */
   offeredActions?: Array<{ id: string; label: string }>;
+  modelSwitchApproval?: string;
+  /** A confirmed Claude quota refusal before any turn output or tools. */
+  nativeClaudeQuotaApproval?: boolean;
 }
 
 const CHOICE_ASK_CHECKPOINT_KIND = "choice_ask_v1";
@@ -279,6 +283,8 @@ export interface AnswerRunInput {
   messageId: string;
   answeredByUserId: string;
   answer: string;
+  /** Set by the composer transaction after it saves the answer as a user message. */
+  answerMessageId?: string;
   /** Identifies a spoken answer as part of a live voice call. */
   clientNonce?: string;
   /** Only for a login card; `answer` carries its password. */
@@ -855,7 +861,28 @@ async function commitAnswerRunInput(
   const secretAsk = isSecretAskBlock(pendingAsk);
   const choiceAsk = !approvalAsk && !secretAsk && Boolean(pendingAsk.actions?.length);
   const selectedChoice = choiceAsk ? resolveAskChoice(input.answer, pendingAsk.actions) : undefined;
+  const modelSwitch = /^(model_switch|native_claude_quota)_pending:([a-f0-9]{64})$/.exec(run.checkpoint ?? "");
   const dismissed = Boolean(input.dismiss);
+  if (modelSwitch) {
+    if (run.userId !== input.answeredByUserId) return null;
+    if ((dismissed && !input.answer) || input.answer === QUESTION_SKIPPED) {
+      const retired = await retireWaitingQuestionInTransaction(tx, {
+        spaceId: input.spaceId,
+        threadId: input.threadId,
+        runId: input.runId,
+        botId: run.botId,
+        answer: QUESTION_SKIPPED,
+      });
+      if (!retired) return null;
+      const cancelled = await tx.event.findFirstOrThrow({
+        where: { runId: input.runId, threadId: input.threadId, type: "run.cancelled" },
+        orderBy: { seq: "desc" },
+        select: { seq: true },
+      });
+      return { threadId: input.threadId, seq: cancelled.seq };
+    }
+    if (input.answer !== "allow-backup") return null;
+  }
   // Only the run's user can turn down a secret request; every other card needs an answer.
   if (dismissed && (!secretAsk || run.userId !== input.answeredByUserId || input.answer))
     return null;
@@ -966,7 +993,7 @@ async function commitAnswerRunInput(
     data: {
       status: "queued",
       ...(resumedTrigger !== run.trigger ? { trigger: resumedTrigger } : {}),
-      ...(choiceAsk ? { checkpoint: null } : {}),
+      ...(modelSwitch ? { checkpoint: `${modelSwitch[1]}_approved:${modelSwitch[2]}` } : choiceAsk ? { checkpoint: null } : {}),
     },
   });
   if (queued.count !== 1) return null;
@@ -1091,7 +1118,7 @@ async function commitAnswerRunInput(
         ...(pendingAsk.credential ? { result: { credentialSaved: pendingAsk.credential } } : {}),
       },
     });
-  } else {
+  } else if (!modelSwitch) {
     if (locationAnswer && locationAnswer.kind !== "declined") {
       await runSecretWriter!.store({
         botId: run.botId,
@@ -1134,6 +1161,7 @@ async function commitAnswerRunInput(
           ...block,
           status: "answered" as const,
           answer: recordedAnswer,
+          ...(input.answerMessageId ? { answerMessageId: input.answerMessageId } : {}),
           ...(dismissed ? { dismissed: true as const } : {}),
           ...(locationAnswer ? { location: { outcome: locationAskOutcome(locationAnswer) } } : {}),
           ...(input.autoStart && block.kind === "ask" && block.plan
@@ -1209,7 +1237,7 @@ export async function answerRunInput(
 /** The caller holds the thread row lock acquired while accepting the new user message. */
 export async function retireWaitingQuestionInTransaction(
   tx: Prisma.TransactionClient,
-  input: { spaceId: string; threadId: string; botId: string; runId: string; answer: string },
+  input: { spaceId: string; threadId: string; botId: string; runId: string; answer: string; answerMessageId?: string },
 ): Promise<boolean> {
   const answer = input.answer.trim();
   if (!answer) return false;
@@ -1246,7 +1274,13 @@ export async function retireWaitingQuestionInTransaction(
         blocks: parsed.data.map((block) =>
           pending.includes(block)
             ? // A retired location card keeps no text and no outcome: it shows as no longer active.
-              { ...block, status: "answered" as const, answer: isLocationAskBlock(block) ? "" : answer }
+              {
+                ...block,
+                status: "answered" as const,
+                ...(isLocationAskBlock(block)
+                  ? { answer: "" }
+                  : { answer, ...(input.answerMessageId ? { answerMessageId: input.answerMessageId } : {}) }),
+              }
             : block,
         ),
       });
@@ -1302,6 +1336,7 @@ export async function answerWaitingRunWithTextInTransaction(
     answeredByUserId: string;
     answer: string;
     beforeMessageSeq?: number;
+    answerMessageId?: string;
     /** Explicit reaction target; composer replies must pass the latest-message check. */
     messageId?: string;
   },
@@ -1366,7 +1401,9 @@ export async function pauseRunForInput(
         status: "waiting_input",
         leaseOwner: null,
         leaseExpiresAt: null,
-        ...(input.offeredActions?.length
+        ...(input.modelSwitchApproval
+          ? { checkpoint: `${input.nativeClaudeQuotaApproval ? "native_claude_quota" : "model_switch"}_pending:${input.modelSwitchApproval}` }
+          : input.offeredActions?.length
           ? { checkpoint: choiceAskCheckpoint(input.offeredActions) }
           : {}),
       },
@@ -1741,7 +1778,7 @@ export async function finalizeRun(
   const committed = await withTransactionRetry(() => finalizeRunOnce(prisma, input));
   if (!committed) return false;
   await notifyRealtime(realtime, committed.threadId, committed.seq);
-  if (committed.taskReport)
+  if (committed.taskReport?.seq != null)
     await notifyRealtime(realtime, committed.taskReport.threadId, committed.taskReport.seq);
   if (committed.routineMarker)
     await notifyRealtime(realtime, committed.routineMarker.threadId, committed.routineMarker.seq);

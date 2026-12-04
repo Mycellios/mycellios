@@ -44,6 +44,7 @@ import {
   IsolationError,
   isOwnedRoutineThread,
   isOwnedWorkflowThread,
+  isSharedChannelThread,
   lockOwnedGroup,
   primaryActiveRun,
   queueTaskReportInTransaction,
@@ -362,7 +363,7 @@ export async function resolveThreadTarget(
   prisma: PrismaClient,
   actor: Actor,
   input: { botId?: string; groupId?: string; taskThreadId?: string },
-  options: { includeArchived?: boolean; memberConversation?: MemberConversationAccess } = {},
+  options: { includeArchived?: boolean; memberConversation?: MemberConversationAccess; sharedChannel?: boolean } = {},
 ): Promise<ThreadTarget> {
   if(input.taskThreadId&&(!input.botId||input.groupId))throw new IsolationError();
   const member = typeof options.memberConversation === "object" ? options.memberConversation : null;
@@ -375,6 +376,7 @@ export async function resolveThreadTarget(
     if (!bot.thread) throw new IsolationError();
     const taskThread = input.taskThreadId ? await prisma.thread.findFirst({where:{id:input.taskThreadId,taskBotId:bot.id,userId:actor.userId,spaceId:actor.spaceId}}) : null;
     if(input.taskThreadId && !taskThread) throw new IsolationError();
+    if (taskThread && isSharedChannelThread(taskThread) !== Boolean(options.sharedChannel)) throw new IsolationError();
     if (member && taskThread?.memberUserId !== member.memberUserId) throw new IsolationError();
     if (taskThread?.memberUserId && !member && options.memberConversation !== "read")
       throw new ORPCError("FORBIDDEN", { message: SHARED_MICO_CONVERSATION_ERROR });
@@ -444,6 +446,8 @@ export async function resolveThreadSnapshotTarget(
     },
     select: {
       id: true,
+      taskBotId: true,
+      taskKey: true,
       taskBot: {
         select: {
           name: true,
@@ -458,7 +462,7 @@ export async function resolveThreadSnapshotTarget(
     },
   });
   // As with the general read route, the Mico owner can read its member conversations.
-  if (!thread?.taskBot) throw new IsolationError();
+  if (!thread?.taskBot || isSharedChannelThread(thread)) throw new IsolationError();
   return { kind: "bot", botId: input.botId, threadId: thread.id, bot: thread.taskBot };
 }
 
@@ -950,6 +954,7 @@ export async function sendThreadMessage(
               answeredByUserId: authorUserId ?? actor.userId,
               answer: input.text ?? "",
               beforeMessageSeq: message.seq,
+              answerMessageId: message.id,
             })
           )
             answered.push({ ...run, status: "queued" });
@@ -960,6 +965,7 @@ export async function sendThreadMessage(
               botId: target.botId,
               runId: run.id,
               answer: input.text ?? "",
+              answerMessageId: message.id,
             });
         }
         if (answered.length) {
@@ -1144,6 +1150,7 @@ export async function sendThreadMessage(
             answeredByUserId: actor.userId,
             answer: input.text ?? "",
             beforeMessageSeq: message.seq,
+            answerMessageId: message.id,
           });
           if (answered) {
             const queuedForBot = answeredByBotId.get(run.botId) ?? [];
@@ -1156,6 +1163,7 @@ export async function sendThreadMessage(
               botId: run.botId,
               runId: run.id,
               answer: input.text ?? "",
+              answerMessageId: message.id,
             });
           }
           continue;
@@ -1616,10 +1624,12 @@ export async function stopThreadRuns(
       getLogger().error("thread stop realtime notification", error);
     });
   }
-  if (taskReport) {
+  if (taskReport?.seq != null) {
     await deps.events.notify(taskReport.threadId, taskReport.seq).catch((error) => {
       getLogger().error("task report realtime notification", error);
     });
+  }
+  if (taskReport?.runId) {
     await deps.jobs?.enqueue(runContinueJob(taskReport.runId)).catch((error) => {
       getLogger().error("task report enqueue", error);
     });
@@ -1707,22 +1717,22 @@ export async function markThreadRead(
   prisma: PrismaClient,
   actor: Actor,
   target: ThreadTarget,
-): Promise<number | null> {
+): Promise<{ unreadAfterSeq: number | null; throughSeq: number | null }> {
   const where = { id: target.threadId, spaceId: actor.spaceId, userId: actor.userId };
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const thread = await prisma.thread.findFirst({
       where,
       select: { unread: true, lastReadSeq: true, nextMessageSeq: true },
     });
-    if (!thread) return null;
+    if (!thread) return { unreadAfterSeq: null, throughSeq: null };
     const latestSeq = thread.nextMessageSeq - 1;
-    if (!thread.unread && thread.lastReadSeq >= latestSeq) return null;
+    if (!thread.unread && thread.lastReadSeq >= latestSeq) return { unreadAfterSeq: null, throughSeq: latestSeq };
     const result = await prisma.thread.updateMany({
       where: { ...where, lastReadSeq: thread.lastReadSeq, nextMessageSeq: thread.nextMessageSeq },
       data: { unread: false, lastReadSeq: latestSeq },
     });
     if (result.count > 1) throw new IsolationError();
-    if (result.count === 1) return dividerSeq(thread, latestSeq);
+    if (result.count === 1) return { unreadAfterSeq: dividerSeq(thread, latestSeq), throughSeq: latestSeq };
   }
   // New messages take the same row lock, so none can land between this read and write.
   return prisma.$transaction(async (tx) => {
@@ -1731,15 +1741,17 @@ export async function markThreadRead(
       where,
       select: { unread: true, lastReadSeq: true, nextMessageSeq: true },
     });
-    if (!thread) return null;
+    if (!thread) return { unreadAfterSeq: null, throughSeq: null };
     const latestSeq = thread.nextMessageSeq - 1;
-    if (!thread.unread && thread.lastReadSeq >= latestSeq) return null;
+    if (!thread.unread && thread.lastReadSeq >= latestSeq) return { unreadAfterSeq: null, throughSeq: latestSeq };
     const result = await tx.thread.updateMany({
       where,
       data: { unread: false, lastReadSeq: latestSeq },
     });
     if (result.count > 1) throw new IsolationError();
-    return dividerSeq(thread, latestSeq);
+    return result.count === 1
+      ? { unreadAfterSeq: dividerSeq(thread, latestSeq), throughSeq: latestSeq }
+      : { unreadAfterSeq: null, throughSeq: null };
   });
 }
 

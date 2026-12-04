@@ -1,8 +1,8 @@
 # Hosted web platform
 
 Status: phases 1 (Bridge v2), 1b (Mico skill), 2 (private sharing and `user`), 3 (`db`),
-4 (`self`), 5 (Desktop apps) and 6 (`connectors` and `model`) implemented; phase 7 and
-other additions are a draft plan, open for revision.
+4 (`self`), 5 (Desktop apps), 6 (`connectors` and `model`) and 7 (`room`) implemented;
+`assets` and other additions remain a draft plan, open for revision.
 
 ## Goal
 
@@ -123,6 +123,19 @@ every paid capability. Withdrawal and role removal take effect on the next call.
   revisions (the owner must publish again after that) and 12 saves per minute.
 - A published app keeps `publishedRevisionId`; a shared app keeps
   `sharedRevisionId`. Both move to the new revision atomically under the app lock.
+
+### `room`
+
+- Presence and short text among the people viewing one app, off unless
+  `MYCELLIOS_HOSTED_WEB_ROOM_ENABLED=true`. Everyone who can open the app polls and
+  appears as presence; `interact` or more may post. Public visitors read and count
+  as present, never post.
+- The bridge chooses an opaque per-load session, so no identity reaches the app.
+  Presence expires after 15 seconds without a poll; messages expire after an hour and
+  each poll keeps at most the newest 50. Bounds: 500 characters, 12 messages a minute.
+- The API resolves the capability and role first, then runs identified viewers under
+  their tenant and public visitors under an explicit system context. Rows carry only
+  the app, the session and the role, and are deleted with the app or its Space.
 
 ## Phases
 
@@ -342,3 +355,27 @@ Each phase ships on its own and keeps existing apps working.
   checked there.
 - Every PR that changes `src/agent` adds `src/agent/changelog.d/<branch>.md`.
   Run `npm run verify:structure`, focused tests and `npm run typecheck`.
+
+### Assets pilot (phase 7)
+
+Declare `assets` in the app bundle. On a published revision,
+`await mycellios.use("assets")` returns the media API when the deployment
+has enabled it and configured object storage. `put(file)` accepts a Blob or
+ArrayBuffer from an editor and returns `{ id, url, expiresAt }`.
+`open(id)` returns a fresh URL for an authorized viewer. Use the URL as an
+image source. The host supplies the app and the revision on upload.
+
+The pilot accepts still JPEG, PNG and WebP, strips metadata by re-encoding to
+WebP and stores sealed bytes in ArtifactStore. PostgreSQL binds metadata to
+the app and the exact revision, with forced RLS. Uploads use the existing file
+size, count and byte quotas. A signed viewer address is checked on every read.
+Publishing a different revision or withdrawing access ends reads. Removing
+a revision or app queues the underlying object for cleanup.
+
+The operator sets `MYCELLIOS_HOSTED_WEB_ASSETS_ENABLED=true` only after the
+object backend and database migration have been qualified. Configure a dedicated
+bucket with HOSTED_WEB_ASSET_OBJECT_STORAGE_BUCKET, endpoint, region, prefix
+and credentials via the operator secret store. The dedicated bucket settings
+apply only to hosted app media. For a provider that uses RLS with S3 session credentials, set HOSTED_WEB_ASSET_OBJECT_STORAGE_SESSION_TOKEN with a bucket-scoped token. Production reads a renewable token via HOSTED_WEB_ASSET_OBJECT_STORAGE_SESSION_TOKEN_FILE. The daily mycellios-hosted-assets-session timer probes a new seven-day token before replacing that file. Agent refreshes the token without restarting. During migration, the file takes precedence over the old static token. Existing deployments may reuse their configured
+ArtifactStore when no dedicated bucket is set. Preview uploads,
+unauthenticated viewers, audio and video remain outside this pilot.

@@ -23,6 +23,10 @@ import {
   HostedWebSave,
   HostedWebSelfSave,
   HostedWebSelfSaved,
+  HostedWebRoomPoll,
+  HostedWebRoomPost,
+  HostedWebRoomState,
+  HostedWebRoomMessage,
   HostedWebSnapshot,
   HostedWebPresence,
   HostedWebTeam,
@@ -66,6 +70,7 @@ import {
 import { eventIterator, oc } from "@orpc/contract";
 import { WhatsAppLinkSchema, WhatsAppSenderAddInput, WhatsAppSenderSchema } from "./whatsapp-link.js";
 import * as z from "zod";
+import { NativeScreenRequestSchema, NativeScreenResultSchema } from "./native-screen.js";
 import { AccountPlanLimitSchema, AccountPlanLimitsSchema } from "./plan-limits.js";
 import { InboxTaskSchema, TaskInboxSendSchema } from "./task-inbox.js";
 import {
@@ -91,7 +96,8 @@ import { RoutineCalendarInputSchema, RoutineCalendarSchema } from "./routine-cal
 import { UsageDashboardInputSchema, UsageDashboardSchema } from "./usage-dashboard.js";
 import { SporeRewardsSchema } from "./spore-rewards.js";
 import { ProjectId, ProjectName, ProjectSummary } from "./projects.js";
-import { WorkflowSchema, WorkflowGraphSchema, WorkflowExecutionSchema, WorkflowRestartRequestSchema, WorkflowVersionSchema } from "./workflows.js";
+import { WorkflowSchema, WorkflowGraphSchema, WorkflowExecutionSchema, WorkflowOutputDestinationOptionSchema, WorkflowRestartRequestSchema, WorkflowVersionSchema } from "./workflows.js";
+import { WorkflowFileSchema, WorkflowNameSchema } from "./workflow-transfer.js";
 import { ContributionEnrollmentSchema, ContributionNodeInput, ContributionPowerSchema, ContributionStateSchema } from "./contribution.js";
 import {
   AgentImportCreateInput,
@@ -304,6 +310,13 @@ import { AgentUsageReportSchema, ConversationContextSchema, LastModelCallSchema,
 const botId = z.object({ botId: Id });
 const groupId = z.object({ groupId: Id });
 
+export const ChatNotificationReadSchema = z.object({
+  accountId: Id,
+  spaceId: Id,
+  threadId: Id,
+  throughSeq: z.number().int().min(-1),
+});
+
 const threadTarget = z
   .object({
     botId: Id.optional(),
@@ -372,6 +385,27 @@ const threadSendInput = threadTarget
  * A Space member's message to a shared Mico, in their own conversation: text and their own
  * uploads only. Mentions, task instructions and delivery choices stay with the Mico's owner.
  */
+const sharedChannelTarget = z.object({ channelId: Id });
+const sharedChannelPerson = z.object({ userId: Id, name: z.string() });
+const sharedChannelCard = z.object({
+  id: Id,
+  name: z.string(),
+  micoName: z.string(),
+  unread: z.boolean(),
+});
+const sharedChannelMessage = z.object({
+  id: Id,
+  seq: z.number().int(),
+  authorUserId: Id.nullable(),
+  authorName: z.string().nullable(),
+  role: z.enum(["user", "bot"]),
+  text: z.string(),
+});
+const sharedChannelPage = z.object({
+  messages: z.array(sharedChannelMessage),
+  olderCursor: z.number().int().nonnegative().nullable(),
+});
+
 const sharedMicoSendInput = SharedMicoTargetSchema.safeExtend({
   text: z.string().optional(),
   artifactIds: z.array(Id).max(ATTACHMENT_MAX_COUNT).optional(),
@@ -485,6 +519,27 @@ export const appContract = {
     self: {
       save: oc.input(HostedWebSelfSave).output(HostedWebSelfSaved),
     },
+    /** Phase 7 `room`: presence and short-lived text among the people viewing one app. */
+    assets: {
+      status: oc.output(z.object({ available: z.boolean() })),
+      open: oc.input(z.object({
+        id: z.string().uuid(), assetId: z.string().uuid(),
+      }).strict()).output(z.object({
+        id: z.string().uuid(), path: z.string(), expiresAt: z.string(),
+      })),
+      put: oc.input(z.object({
+        id: z.string().uuid(),
+        revision: z.number().int().positive(),
+        contentBase64: HostedWebFilePut.shape.contentBase64,
+      }).strict()).output(z.object({
+        id: z.string().uuid(), path: z.string(), expiresAt: z.string(),
+      })),
+    },
+    /** Phase 7 `room`: presence and short-lived text among the people viewing one app. */
+    room: {
+      poll: oc.input(HostedWebRoomPoll).output(HostedWebRoomState),
+      post: oc.input(HostedWebRoomPost).output(HostedWebRoomMessage),
+    },
   },
   analytics: { screen: oc.input(AnalyticsScreenInput.extend({ installationId: z.string().uuid().optional(), linkAccount: z.boolean().optional() }).strict()).output(z.object({ ok: z.literal(true) })) },
   aiConsent: {
@@ -593,6 +648,39 @@ export const appContract = {
    * own conversations, resolved again on every call. The Mico's owner pays within each person's
    * daily allowance. NOT_FOUND while the deployment keeps Space members off or for the owner.
    */
+  sharedChannels: {
+    list: oc.output(z.array(sharedChannelCard)),
+    create: oc.input(z.object({
+      name: z.string().trim().min(1).max(100),
+      botId: Id,
+      people: z.array(Id).min(1).max(20),
+      requestKey: z.uuid(),
+    })).output(z.object({ id: Id })),
+    get: oc.input(sharedChannelTarget).output(sharedChannelCard.extend({
+      people: z.array(sharedChannelPerson),
+      canAsk: z.boolean(),
+      busy: z.boolean(),
+      canStop: z.boolean(),
+      failed: z.boolean(),
+      cursor: z.number().int().min(-1),
+      lastMessageSeq: z.number().int().min(-1),
+      page: sharedChannelPage,
+    })),
+    messages: oc.input(sharedChannelTarget.extend({ before: z.number().int().nonnegative() }))
+      .output(sharedChannelPage),
+    subscribe: oc.input(sharedChannelTarget.extend({ cursor: z.number().int().min(-1) }))
+      .output(eventIterator(z.object({ cursor: z.number().int().min(-1) }))),
+    send: oc.input(sharedChannelTarget.extend({
+      text: z.string().trim().min(1).max(32_000),
+      askMico: z.boolean(),
+      clientNonce: z.uuid(),
+    })).output(z.object({ ok: z.literal(true) })),
+    markRead: oc.input(sharedChannelTarget.extend({ through: z.number().int().min(-1) }))
+      .output(z.object({ ok: z.literal(true) })),
+    stop: oc.input(sharedChannelTarget).output(z.object({ ok: z.literal(true) })),
+    remove: oc.input(sharedChannelTarget.extend({ userId: Id }))
+      .output(z.object({ ok: z.literal(true) })),
+  },
   sharedMicos: {
     list: oc.output(SharedMicosSchema),
     /** Starts a conversation with a shared Mico; the same requestKey returns the same one. */
@@ -781,6 +869,24 @@ export const appContract = {
     discoverLocal: oc.output(
       z.array(z.object({ name: z.string(), baseUrl: z.string(), modelIds: z.array(z.string()) })),
     ),
+    pairedAntseedDevices: oc.output(z.array(z.object({
+      deviceKey: z.string().regex(/^[a-f0-9]{64}$/), name: z.string().min(1).max(128),
+    })).max(8)),
+    connectPairedAntseed: oc.input(z.object({
+      deviceKey: z.string().regex(/^[a-f0-9]{64}$/),
+      apiKey: z.string().regex(/^[!-~]{1,4096}$/),
+      replaceConnectionId: z.string().uuid().optional(),
+    }).strict()).output(z.object({
+      id: z.string().uuid(),
+      modelIds: z.array(z.string().min(1).max(256)).min(1).max(512),
+    })),
+    pairedAntseedConnections: oc.output(z.array(z.object({
+      id: z.string().uuid(),
+      deviceKey: z.string().regex(/^[a-f0-9]{64}$/),
+      modelIds: z.array(z.string().min(1).max(256)).min(1).max(512),
+    })).max(8)),
+    removePairedAntseed: oc.input(z.object({ id: z.string().uuid() }).strict())
+      .output(z.object({ removed: z.literal(true) })),
     mycelliosAccount: oc.input(z.object({ refresh: z.boolean().optional() }).optional()).output(MycelliosAccountSchema.nullable()),
     connectMycellios: oc.output(ModelCredentialSchema),
     mycelliosModels: oc.output(z.array(ModelCatalogEntrySchema)),
@@ -824,7 +930,16 @@ export const appContract = {
           apiKey: z.string().optional(),
         }),
       )
-      .output(z.object({ models: z.array(z.string()) })),
+      .output(z.object({
+        models: z.array(z.string()),
+        capabilities: z.array(z.object({
+          id: z.string(),
+          reasoning: z.boolean().optional(),
+          supportsImages: z.boolean().optional(),
+          contextWindow: z.number().int().positive().optional(),
+          maxTokens: z.number().int().positive().optional(),
+        })).optional(),
+      })),
     probeCatalog: oc
       .input(
         z.object({
@@ -971,6 +1086,7 @@ export const appContract = {
     projects: oc.input(z.object({})).output(z.array(ProjectSummary)),
     primaryRun: oc.input(z.object({ botId: Id, runId: Id })).output(z.boolean()),
     saveProject: oc.input(z.object({ id: ProjectId, name: ProjectName })).output(z.object({ id: ProjectId })),
+    removeProject: oc.input(z.object({ id: ProjectId })).output(z.object({ ok: z.literal(true) })),
     projectTask: oc.input(z.object({ botId: Id, taskThreadId: Id })).output(z.object({ projectId: ProjectId, name: ProjectName, userId: Id, spaceId: Id }).nullable()),
     status: oc.input(z.object({botId:Id,taskThreadId:Id,runId:Id})).output(z.object({status:z.string(),detail:z.string().max(128000),error:z.string().nullable()})),
     open: oc.input(z.object({botId:Id,projectKey:z.string().min(1).max(240),taskKey:z.string().min(1).max(240),title:z.string().trim().min(1).max(240).optional()})).output(z.object({threadId:Id})),
@@ -1175,7 +1291,11 @@ export const appContract = {
     /** `unreadAfterSeq`: the seq read up to before this call, null when nothing was unread. */
     markRead: oc
       .input(threadTarget)
-      .output(z.object({ ok: z.literal(true), unreadAfterSeq: z.number().int().nullable() })),
+      .output(z.object({
+        ok: z.literal(true),
+        unreadAfterSeq: z.number().int().nullable(),
+        notificationRead: ChatNotificationReadSchema.optional(),
+      })),
     /**
      * With `messageId`, the chat reads as unread from that message: the next open puts New above it.
      * Without it, the newest reply becomes unread.
@@ -1253,6 +1373,7 @@ export const appContract = {
       .input(botId)
       .output(z.array(ComputerCommandSchema.extend({ createdAt: z.string() }))),
     screenUrl: oc.input(botId).output(z.object({ url: z.string().nullable() })),
+    nativeScreen: oc.input(botId.extend({ request: NativeScreenRequestSchema })).output(NativeScreenResultSchema),
     heartbeat: oc.input(botId).output(z.object({ ok: z.literal(true) })),
   },
   memory: {
@@ -1358,14 +1479,21 @@ export const appContract = {
     },
   },
   workflows: {
+    exportDraft: oc.input(z.object({ name: WorkflowNameSchema, graph: WorkflowGraphSchema })).output(WorkflowFileSchema),
+    importDraft: oc.input(z.object({ draft: z.unknown() })).output(WorkflowSchema),
+    attachmentOptions: oc.input(z.object({ selected: z.array(Id.max(160)).max(ATTACHMENT_MAX_COUNT) })).output(z.array(
+      z.object({ id: Id, name: z.string() }),
+    )),
     list: oc.output(z.array(WorkflowSchema)),
+    outputDestinations: oc.output(z.array(WorkflowOutputDestinationOptionSchema)),
     available: oc.output(z.object({ enabled: z.literal(true) })),
     create: oc.input(z.object({ id: Id.optional(), name: z.string().trim().min(1).max(160), graph: WorkflowGraphSchema })).output(WorkflowSchema),
     save: oc.input(z.object({ id: Id, expectedVersion: z.number().int().positive(), name: z.string().trim().min(1).max(160), graph: WorkflowGraphSchema, active: z.boolean() })).output(WorkflowSchema),
     archive: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
     execute: oc.input(z.object({ id: Id, triggerId: Id, expectedVersion: z.number().int().positive(), clientNonce: z.string().min(1).max(160) })).output(WorkflowExecutionSchema),
     restart: oc.input(WorkflowRestartRequestSchema).output(WorkflowExecutionSchema),
-    runs: oc.input(z.object({ id: Id })).output(z.array(WorkflowExecutionSchema)),
+    /** The latest executions, plus an older one that a chat link names. */
+    runs: oc.input(z.object({ id: Id, executionId: Id.optional() })).output(z.array(WorkflowExecutionSchema)),
     versions: oc.input(z.object({ id: Id })).output(z.array(WorkflowVersionSchema)),
     webhook: oc.input(z.object({ id: Id })).output(z.object({ version: z.number().int().nullable(), path: z.string() })),
     rotateWebhook: oc.input(z.object({ id: Id, expectedVersion: z.number().int().positive() }))
@@ -1964,7 +2092,10 @@ export const appContract = {
     read: oc.input(z.object({ id: Id })).output(z.object({ item: InboxTaskSchema, thread: ThreadSnapshotSchema })),
     messages: oc.input(z.object({ id: Id, before: z.number().int().nonnegative() })).output(ThreadMessagePageSchema),
     send: oc.input(TaskInboxSendSchema.extend({ id: Id })).output(z.object({ ok: z.literal(true) })),
-    markRead: oc.input(z.object({ id: Id, seq: z.number().int().min(-1) })).output(z.object({ ok: z.literal(true) })),
+    markRead: oc.input(z.object({ id: Id, seq: z.number().int().min(-1) })).output(z.object({
+      ok: z.literal(true),
+      notificationRead: ChatNotificationReadSchema.optional(),
+    })),
     followUp: oc.input(z.object({ id: Id, pinned: z.boolean().optional(), remindAt: IsoDate.nullable().optional() }).refine(v => v.pinned !== undefined || v.remindAt !== undefined)).output(z.object({ ok: z.literal(true) })),
     archive: oc.input(z.object({ id: Id, archived: z.boolean() })).output(z.object({ ok: z.literal(true) })),
     stop: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),

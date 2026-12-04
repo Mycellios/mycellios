@@ -22,7 +22,7 @@ import { ShareToMicoDialog } from "./shell/share-to-mico";
 import { useSharedContent } from "./shell/use-shared-content";
 import { sharedDraftText } from "../lib/shared-content";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { Archive, LayoutGrid } from "lucide-react";
+import { Archive, LayoutGrid, Pin } from "lucide-react";
 import { ArtifactsPage } from "./Artifacts";
 import { MemoryWorkspace } from "./MemoryWorkspace";
 import { MemoryRecallGate } from "../components/memory/MemoryRecall";
@@ -76,13 +76,10 @@ import {
   reorderBotTo,
   resolveComposerSendPlan,
   runThreadSubscription,
-  SCREEN_RECONNECT_DELAY_MS,
-  screenProbeUrl,
   searchHitThreadTarget,
   settleReadBoundary,
   sidebarFolderTree,
   speechFromBlocks,
-  waitForScreenPage,
   withLiveStreamingProgress,
 } from "@mycellios/core";
 import type { GroupAvatarMember } from "@mycellios/ui-web";
@@ -143,7 +140,7 @@ import { CallCard, CallReturnBar } from "../components/call/CallCard";
 import { IncomingCall } from "../components/call/IncomingCall";
 import { lazyOverlay } from "../components/ErrorBoundary";
 import { IconTooltip } from "../components/IconTooltip";
-import { MycelliosCredits } from "../components/MycelliosCredits";
+import { SidebarCredits } from "../components/SidebarCredits";
 import { SidebarContribution } from "../components/SidebarContribution";
 import { ChromeExtensionCard } from "../components/ChromeExtensionCard";
 import { ShellLoading, TranscriptLoading } from "../components/ShellLoading";
@@ -214,14 +211,9 @@ import {
   bootComputerOnce,
   createScreenRefocus,
   embeddableScreenUrl,
-  isProxiedScreenUrl,
   loadComputerScreen,
-  probeScreen,
-  probeScreenStatus,
-  SCREEN_FRAME_LOAD_TIMEOUT_MS,
-  screenFrameError,
-  screenFrameMessage,
-  screenFrameStarted,
+  reducedVncScreenUrl,
+  watchScreenFrame,
 } from "../lib/computer-screen";
 import { connectedAppMarks } from "../lib/connected-apps";
 import { InviteFriends } from "../components/InviteFriends";
@@ -489,7 +481,7 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
   const pushPublicKey = useWebPushPresence(userId);
   const chatHistory = useChatHistory();
   const [taskAgentsOpen, setTaskAgentsOpen] = useState(false);
-  const [voiceConversation, setVoiceConversation] = useState<{ id: string; name: string; color: string; group?: VoiceGroup } | null>(null);
+  const [voiceConversation, setVoiceConversation] = useState<{ id: string; name: string; color: string; busyMessageMode?: "queue" | "steer" | null; group?: VoiceGroup } | null>(null);
   const [sideQuestionTargets, setSideQuestionTargets] = useState<Record<string, SideQuestionTarget>>({});
   useEffect(() => setSideQuestionTargets({}), [userId]);
   const [creatingProject, setCreatingProject] = useState(false);
@@ -803,6 +795,7 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
   const focusPromptBotIdRef = useRef<string | null>(null);
   const isMobileSidebar = useIsMobile();
   const mobileBrowserTrigger = useRef<HTMLButtonElement>(null);
+  const [mobileMessageTool, setMobileMessageTool] = useState<"search" | "pins" | null>(null);
   const { collapsedSidebarSections, toggleSidebarSection } = useSidebarExpansion(userId, isMobileSidebar);
   const miniSidebar = botsSidebarCollapsed && !isMobileSidebar;
   const [newSpaceOpen, setNewSpaceOpen] = useState(false);
@@ -892,7 +885,7 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
   const activeProject = projectCollection.projects.find(project => project.conversations.some(chat => chat.threadId === taskScope?.taskThreadId));
   // null: settings follow the space the app is showing.
   const settingsSpaceId = overlay?.kind === "settings" ? overlay.spaceId : null;
-  // A Space someone else owns opens only its people (specs/space-members).
+  // A Space someone else owns opens its channels and members (specs/space-members).
   const sharedSettingsSpace = sharedSpaces.find((space) => space.id === settingsSpaceId);
   const settingsSpace =
     spaces.find((space) => space.id === (settingsSpaceId ?? currentSpaceId)) ??
@@ -943,16 +936,10 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
   const [computerErrorFromScreen, setComputerErrorFromScreen] = useState(false);
   const computerErrorFromScreenRef = useRef(false);
   computerErrorFromScreenRef.current = computerErrorFromScreen;
-  // The framed screen cannot be inspected from here. The proxy says when it refuses the page,
-  // and the page reports its own state; nothing past "loading" by the timeout means it stalled.
   const [screenFrame, setScreenFrame] = useState<HTMLIFrameElement | null>(null);
   const [screenLoadError, setScreenLoadError] = useState<string | null>(null);
-  const screenFrameReported = useRef(false);
-  // A screen that drops after connecting loads again by itself now and then, through the proxy's
-  // full check, by remounting its frame.
-  // Each bot's screen has its own allowance.
-  const screenReconnects = useRef(createScreenReconnects());
-  const screenReconnect = () => screenReconnects.current.for(computerBotIdRef.current ?? "");
+  const [screenLowBandwidthBot, setScreenLowBandwidthBot] = useState<string>();
+  const screenReconnects = useRef(createScreenReconnects({ retryStartup: true }));
   const [screenFrameKey, setScreenFrameKey] = useState(0);
   // Typing goes back into a reconnected screen that had the keyboard when it dropped.
   const screenRefocus = useRef(createScreenRefocus());
@@ -960,82 +947,24 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
     screenRefocus.current.forget();
   }, [screenUrl, computerOpen]);
   useEffect(() => {
-    // Only a mounted frame resets the error: its own failure unmounts it, and Retry remounts it.
     if (!screenFrame) return;
+    const botId = computerBotIdRef.current;
     setScreenLoadError(null);
-    screenFrameReported.current = false;
-    screenReconnect().loaded();
-    const url = embeddableScreenUrl(screenUrl);
-    if (!isProxiedScreenUrl(url)) return;
-    let cancelled = false;
-    const fallback = t`Could not connect to the computer screen`;
-    void probeScreen(url, fallback).then((error) => {
-      if (!cancelled && error && !screenFrameReported.current) setScreenLoadError(error);
+    return watchScreenFrame({
+      frame: screenFrame,
+      url: embeddableScreenUrl(screenUrl),
+      reconnect: screenReconnects.current.for(botId ?? ""),
+      refocus: screenRefocus.current,
+      fallback: t`Could not connect to the computer screen`,
+      onError: setScreenLoadError,
+      reload: (reduceQuality) => {
+        if (reduceQuality) setScreenLowBandwidthBot(botId);
+        setScreenFrameKey((key) => key + 1);
+      },
+      renew: (signal) => botId
+        ? refreshComputerScreen(botId, { renewTab: true, signal })
+        : Promise.resolve(null),
     });
-    const timer = setTimeout(() => {
-      if (!cancelled && !screenFrameReported.current) setScreenLoadError(fallback);
-    }, SCREEN_FRAME_LOAD_TIMEOUT_MS);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [screenFrame, screenUrl]);
-  useEffect(() => {
-    if (!screenFrame) return;
-    const fallback = t`Could not connect to the computer screen`;
-    let reconnect: ReturnType<typeof setTimeout> | undefined;
-    const stopped = new AbortController();
-    const onMessage = (event: MessageEvent) => {
-      if (event.source !== screenFrame.contentWindow) return;
-      const message = screenFrameMessage(event.data);
-      if (!message) return;
-      if (screenFrameStarted(message)) screenFrameReported.current = true;
-      if (
-        message.rakazoScreen === "connected" &&
-        screenRefocus.current.connected(document.activeElement, screenFrame, document.body)
-      ) {
-        screenFrame.focus();
-        screenFrame.contentWindow?.postMessage({ rakazoScreenFocus: true }, "*");
-      }
-      if (screenReconnect().report(message.rakazoScreen) === "reconnect") {
-        screenRefocus.current.dropped(document.activeElement === screenFrame);
-        clearTimeout(reconnect);
-        const url = embeddableScreenUrl(screenUrl);
-        reconnect = setTimeout(() => {
-          // Wait out an API that can't be reached, so the one reconnect isn't spent on it.
-          void waitForScreenPage(
-            async (signal) =>
-              isProxiedScreenUrl(url) ? probeScreenStatus(screenProbeUrl(url), fetch, signal) : 200,
-            { signal: stopped.signal },
-          ).then((outcome) => {
-            if (outcome === "cancelled") return;
-            if (outcome === "timeout") {
-              screenRefocus.current.forget();
-              setScreenLoadError(fallback);
-            }
-            // A refusal shows once the new frame's own check runs.
-            else setScreenFrameKey((key) => key + 1);
-          });
-        }, SCREEN_RECONNECT_DELAY_MS);
-        return;
-      }
-      const error = screenFrameError(message, fallback);
-      if (error) screenRefocus.current.forget();
-      setScreenLoadError(error);
-    };
-    // Moving to anything else in the app (the chat box, say) keeps the keyboard there.
-    const onFocusIn = (event: FocusEvent) => {
-      if (event.target !== screenFrame) screenRefocus.current.forget();
-    };
-    window.addEventListener("message", onMessage);
-    document.addEventListener("focusin", onFocusIn);
-    return () => {
-      // Closing the screen or a new screen URL (taking or releasing control) cancels a reconnect.
-      stopped.abort();
-      clearTimeout(reconnect);
-      window.removeEventListener("message", onMessage);
-      document.removeEventListener("focusin", onFocusIn);
-    };
   }, [screenFrame, screenUrl]);
   useEffect(() => {
     if (!computerOpen) {
@@ -1497,7 +1426,7 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
           const bot = botsRef.current.find((item) => item.id === run.botId);
           deliverBrowserNotification({
             event: { id: `notice:${run.runId}:${run.status}:${run.updatedAt}`, type,
-              botId: run.botId, runId: run.runId, threadId: run.threadId, payload: {} },
+              botId: run.botId, runId: run.runId, threadId: run.threadId, payload: { failureKind: run.failureKind } },
             botId: run.botId,
             botName: run.groupName ?? run.botName,
             groupId: run.groupId ?? undefined,
@@ -1652,8 +1581,12 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
     return snap;
   }
 
-  async function refreshComputerScreen(id: string) {
-    if (!computerVisible.current) return null;
+  async function refreshComputerScreen(
+    id: string,
+    { renewTab = false, signal }: { renewTab?: boolean; signal?: AbortSignal } = {},
+  ) {
+    if (!computerVisible.current || signal?.aborted) return null;
+    if (computerRef.current?.botId === id && computerRef.current.kind === "desktop") return null;
     const request = ++screenRequest.current;
     const issuedState = computerRef.current?.botId === id ? computerRef.current.state : undefined;
     return loadComputerScreen({
@@ -1664,23 +1597,30 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
           if (!view.ready) return { url: null };
           if (userHoldsComputerControl(computerRef.current, id)) {
             // One stream per handoff: refreshes reuse it until its hour-long seal nears expiry.
-            if (view.url && Date.now() - (view.issuedAt ?? 0) < TAB_VIEW_REUSE_MS) {
+            if (!view.pending && !renewTab && view.url && Date.now() - (view.issuedAt ?? 0) < TAB_VIEW_REUSE_MS) {
               return { url: view.url };
             }
-            const tab = await rpc.computer
-              .tabViewUrl({ botId: id, runId: view.runId })
-              .catch(() => null);
+            const pending = view.pending ?? rpc.computer.tabViewUrl({ botId: id, runId: view.runId });
+            view.pending = pending;
+            const tab = await pending.catch((error: unknown) => {
+              if (renewTab || view.url) throw error;
+              return null;
+            }).finally(() => {
+              if (view.pending === pending) view.pending = undefined;
+            });
             if (tab?.url && tabViewRef.current === view) {
               view.url = tab.url;
               view.issuedAt = Date.now();
               return tab;
             }
           }
+          if (renewTab) return { url: null };
           endTabView(view);
         }
-        return rpc.computer.screenUrl({ botId: id });
+        return rpc.computer.screenUrl({ botId: id }, { signal });
       },
       isCurrent: () =>
+        !signal?.aborted &&
         request === screenRequest.current &&
         (activeBotId.current === id || computerBotIdRef.current === id) &&
         computerVisible.current,
@@ -2791,6 +2731,8 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
     setReplyTarget(null);
     setReplyQuote(null);
   }, []);
+  const messageToolThreadId = activeSnapshot?.threadId;
+  useEffect(() => setMobileMessageTool(null), [messageToolThreadId, isMobileSidebar]);
   const pinTarget = useMemo(() => inGroup && groupId ? {groupId}
     : active ? {botId:active.id,...(taskScope?.taskThreadId?{taskThreadId:taskScope.taskThreadId}:{})} : null,
     [inGroup,groupId,active?.id,taskScope?.taskThreadId]);
@@ -2850,6 +2792,9 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
   const runError = threadRunError(activeSnapshot, dismissedRunErrorIds);
   const displayedRunError = !sendError ? runError : null;
   const displayedRunErrorId = displayedRunError ? (activeSnapshot?.run?.id ?? null) : null;
+  const failedRunMessage = displayedRunErrorId
+    ? activeSnapshot?.messages.find((message) => message.role === "user" && message.runId === displayedRunErrorId)
+    : undefined;
   // A deploy drains the backend mid-turn. Retry the same saved turn a few
   // times with backoff instead of leaving a permanent error; the API still
   // refuses a retry once the turn produced output or actions.
@@ -3414,12 +3359,12 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
       setSending(true);
       setSendError(null);
       clearReadBoundary();
-      if (plan.shouldSend && activeSnapshot && !reroutedToGroup) {
-        beginPendingSend({
+      const pendingReceipt = plan.shouldSend && activeSnapshot && !reroutedToGroup
+        ? beginPendingSend({
           scope: pendingSendScope, threadId: activeSnapshot.threadId, nonce: clientNonce,
           text: trimmed, attachments: attachments.map(attachment => attachment.file.name),
-        });
-      }
+        })
+        : undefined;
       const dropDelayedSetup = () => {
         // Only after successful engagement so a failed upload/send keeps the setup card.
         if (initialBotTarget && focusPromptBotIdRef.current === initialBotTarget) {
@@ -3429,6 +3374,7 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
       // Keep the draft cleared once any part of the submission is confirmed accepted.
       let accepted = false;
       let messageAccepted = false;
+      let messageDispatched = false;
       try {
         if (plan.shouldRunRoutines) {
           // Settle every run first so one that was accepted is never repeated.
@@ -3477,47 +3423,32 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
           );
           artifactIds.push(artifact.id);
         }
-        if (groupTarget) {
-          const sent = await rpc.threads.send({
-            groupId: groupTarget,
-            clientNonce,
-            delivery,
-            text: trimmed || undefined,
-            mentions: plan.mentionPayload.length ? plan.mentionPayload : undefined,
-            artifactIds: artifactIds.length ? artifactIds : undefined,
-            replyToMessageId: reroutedToGroup ? undefined : activeReplyTarget?.id,
-            replyQuote: reroutedToGroup ? undefined : (activeReplyQuote ?? undefined),
-          });
-          accepted = true;
-          messageAccepted = true;
-          acceptPendingSend(clientNonce, sent.messageId);
-        } else if (botTarget) {
-          const sent = await rpc.threads.send({
-            botId: botTarget,
-            clientNonce,
-            delivery,
-            text: trimmed || undefined,
-            mentions: plan.mentionPayload.length ? plan.mentionPayload : undefined,
-            artifactIds: artifactIds.length ? artifactIds : undefined,
-            replyToMessageId: activeReplyTarget?.id,
-            replyQuote: activeReplyQuote ?? undefined,
-          });
-          accepted = true;
-          messageAccepted = true;
-          acceptPendingSend(clientNonce, sent.messageId);
-          if (activeBotId.current === botTarget) {
-            updateSnapshot((current) =>
-              applyThreadSendReceipt(
-                current,
-                {
-                  botId: botTarget,
-                  runId: sent.runId,
-                  taskId: sent.taskId,
-                },
-                terminalRunReceipts.current,
-              ),
-            );
-          }
+        messageDispatched = true;
+        const sent = await rpc.threads.send({
+          ...(groupTarget ? { groupId: groupTarget } : { botId: botTarget! }),
+          clientNonce,
+          delivery,
+          text: trimmed || undefined,
+          mentions: plan.mentionPayload.length ? plan.mentionPayload : undefined,
+          artifactIds: artifactIds.length ? artifactIds : undefined,
+          replyToMessageId: reroutedToGroup ? undefined : activeReplyTarget?.id,
+          replyQuote: reroutedToGroup ? undefined : (activeReplyQuote ?? undefined),
+        }).catch((error: unknown) => {
+          // A matching durable event can arrive before the HTTP response fails.
+          if (pendingReceipt?.confirmed) return null;
+          throw error;
+        });
+        accepted = true;
+        messageAccepted = true;
+        acceptPendingSend(clientNonce, sent?.messageId);
+        if (sent && !groupTarget && botTarget && activeBotId.current === botTarget) {
+          updateSnapshot((current) =>
+            applyThreadSendReceipt(
+              current,
+              { botId: botTarget, runId: sent.runId, taskId: sent.taskId },
+              terminalRunReceipts.current,
+            ),
+          );
         }
         dropDelayedSetup();
         clearReply();
@@ -3537,12 +3468,14 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
         else if (botTarget) void refreshThreadRef.current(botTarget).catch(() => undefined);
         return true;
       } catch (error) {
-        if (reroutedToGroup && groupTarget) {
-          setSendError(errorText(error, t`Failed to send message`));
-        } else if (groupTarget && activeGroupId.current === groupTarget) {
-          setSendError(errorText(error, t`Failed to send message`));
-        } else if (botTarget && activeBotId.current === botTarget) {
-          setSendError(errorText(error, t`Failed to send message`));
+        const showingTarget = groupTarget
+          ? reroutedToGroup || activeGroupId.current === groupTarget
+          : botTarget && activeBotId.current === botTarget;
+        if (showingTarget) {
+          const status = errorStatus(error);
+          setSendError(messageDispatched && !messageAccepted && (status == null || status === 408 || status >= 500)
+            ? t`We could not confirm delivery. Check the conversation before sending the message again.`
+            : errorText(error, t`Failed to send message`));
         }
         return accepted;
       } finally {
@@ -3924,7 +3857,8 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
     const cached = computerCacheRef.current.get(targetBotId);
     const targetComputer = computer?.botId === targetBotId ? computer : (cached?.computer ?? null);
     const targetScreen = computer?.botId === targetBotId ? screenUrl : (cached?.screenUrl ?? null);
-    const needsBoot = !handoffRunId && (force || targetComputer?.state !== "running" || !targetScreen);
+    const needsBoot = !handoffRunId &&
+      (force || targetComputer?.state !== "running" || (!targetScreen && targetComputer.kind !== "desktop"));
     if (showProgress && needsBoot) setBootingBotId(targetBotId);
     setComputerError(null);
     setComputerErrorFromScreen(false);
@@ -3985,6 +3919,7 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
       const snap = await refreshThread(botId).catch(() => null);
       if (cancelled || activeBotId.current !== botId) return;
       const state = snap?.computer?.state;
+      if (snap?.computer?.kind === "desktop" && state === "running") return;
       const screen = state === "running" ? await refreshComputerScreen(botId) : null;
       if (cancelled || activeBotId.current !== botId) return;
       if (!computerPanelNeedsScreen(state, screen) || autoBooted.current === botId) return;
@@ -4313,7 +4248,11 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
     }
   }
 
-  const embeddedScreenUrl = embeddableScreenUrl(screenUrl);
+  const normalScreenUrl = embeddableScreenUrl(screenUrl);
+  const embeddedScreenUrl =
+    screenLowBandwidthBot && screenLowBandwidthBot === computerBot?.id
+      ? reducedVncScreenUrl(normalScreenUrl) ?? normalScreenUrl
+      : normalScreenUrl;
   const hasControl = userHoldsComputerControl(computer, computerBot?.id);
   const screenFailure =
     Boolean(screenLoadError) ||
@@ -4352,7 +4291,9 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
             // An explicit retry clears any error; background screen reads clear only their own.
             setComputerError(null);
             setComputerErrorFromScreen(false);
-            void refreshComputerScreen(computerBot.id);
+            setScreenUrl(null);
+            setScreenUrlLoadedBotId(null);
+            void refreshComputerScreen(computerBot.id, { renewTab: true });
           } else
             void bootComputer({
               botId: computerBot.id,
@@ -4530,7 +4471,7 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
     onFiles: () => showLibrary(),
     onSettings: () => { hideAside(); setVoiceConversation(null); reviewWorkspace?.hide(); setPanel(inGroup ? "group-settings" : "settings"); },
     onVoice: inGroup ? (groupVoiceTarget ? () => { hideAside(); reviewWorkspace?.hide(); setPanel(null); setVoiceConversation(groupVoiceTarget); } : undefined)
-      : active ? () => { hideAside(); reviewWorkspace?.hide(); setPanel(null); setVoiceConversation({ id: active.id, name: active.name, color: active.color }); } : undefined,
+      : active ? () => { hideAside(); reviewWorkspace?.hide(); setPanel(null); setVoiceConversation({ id: active.id, name: active.name, color: active.color, busyMessageMode: active.busyMessageMode }); } : undefined,
   };
   const openComputerWorkspace = () => {
     hideAside(); setVoiceConversation(null); reviewWorkspace?.hide(); setPanel("computer");
@@ -4637,6 +4578,7 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
   const exitRoutineView = () => {
     const next = new URLSearchParams(searchParams); next.delete("view"); next.delete("flow"); next.delete("task"); next.delete("usageBot");
     next.delete("file"); next.delete("libraryBot"); next.delete("note"); next.delete("memory");
+    next.delete("workflow"); next.delete("execution");
     setSearchParams(next); setPanel(null);
   };
   const showRoutines = () => {
@@ -4763,6 +4705,14 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
             {active && !inGroup && !desktopBridge()?.chatWindow ? <FloatingChatButton userId={userId} spaceId={currentSpaceId} botId={active.id} inMenu onOpened={closeTools} /> : null}
             {active && !inGroup && !taskScope && !activeProject ? <OpenMycelliosDev key={`dev:${userId}:${shellSpaceId}:${active.id}`} botId={active.id} /> : null}
             {isMobileSidebar ? renderTaskTabs(closeTools) : null}
+            {isMobileSidebar && activeSnapshot && !newConversation ? <>
+              {pinTarget ? <Button variant="ghost" data-mobile-chat-action onClick={() => { closeTools(); setMobileMessageTool("search"); }}>
+                <Search size={16} aria-hidden />{t`Search messages`}
+              </Button> : null}
+              {active || activeGroup ? <Button variant="ghost" data-mobile-chat-action onClick={() => { closeTools(); setMobileMessageTool("pins"); }}>
+                <Pin size={16} aria-hidden />{t`Pinned messages`}
+              </Button> : null}
+            </> : null}
             {active && !inGroup && !activeProject ? <LocalProject key={JSON.stringify([userId, shellSpaceId, active.id])} botId={active.id} rpc={rpc} inMenu
               onTask={threadId => { closeTools(); projectCollection.refresh(); navigate({ pathname: `/app/${encodeURIComponent(active.id)}`, search: `task=${encodeURIComponent(threadId)}` }); }} /> : null}
             {!inGroup && active && !taskScope && (bootstrapMe?.phoneCallsEnabled || call?.botId === active.id) ? <Button variant="ghost" data-mobile-chat-action
@@ -4775,18 +4725,17 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
         };
   const renderHeaderActions = (close?: () => void) => (
     <>
-    {/* As in the reference app the header keeps the model and pins (Tasks lives in the rail and
-        search opens with Ctrl/Cmd+F). A narrow header drops the pins before they overlap the tabs;
-        the model and Chat tools always stay. Inside the floating window the header keeps its way
-        back to the main window. */}
+    {/* Mobile opens search and pins from Chat tools. Desktop keeps its header and shortcut. */}
     {!inGroup && active && desktopBridge()?.chatWindow ? <FloatingChatButton userId={userId} spaceId={currentSpaceId} botId={active.id} /> : null}
       {!inGroup && active ? <ChatHeaderModel key={`model:${active.id}`} bot={active} me={bootstrapMe} onConnections={() => openSettings("models")} onSave={patch => saveChatModel(active.id, patch)} /> : null}
       {!inGroup && active && activeSnapshot && !newConversation ? <span className="contents @max-[28rem]:hidden"><ConversationContextMeter key={`context:${activeSnapshot.threadId}`} rpc={rpc}
         scope={JSON.stringify([userId, shellSpaceId])} botId={active.id} taskThreadId={taskScope?.taskThreadId}
         refreshKey={contextRefreshKey(activeSnapshot.run)} /></span> : null}
-      {pinTarget && activeSnapshot && !newConversation ? <span className="contents @max-[28rem]:hidden"><ChatSearchButton keyboardOnly key={`search:${activeSnapshot.threadId}`} rpc={rpc}
+      {pinTarget && activeSnapshot && !newConversation ? <span className={isMobileSidebar ? "contents" : "contents @max-[28rem]:hidden"}><ChatSearchButton keyboardOnly={!isMobileSidebar}
+        mobile={isMobileSidebar ? { anchor: mobileBrowserTrigger, open: mobileMessageTool === "search", onClose: () => setMobileMessageTool(null) } : undefined} key={`search:${activeSnapshot.threadId}`} rpc={rpc}
         scope={JSON.stringify([userId, shellSpaceId, pinTarget])} target={pinTarget} threadId={activeSnapshot.threadId} onJump={jumpToReplyMessage} /></span> : null}
-      {(active || activeGroup) && activeSnapshot && !newConversation ? <span className="contents @max-[28rem]:hidden"><PinnedMessagesButton key={`pins:${activeSnapshot.threadId}`} state={messagePins} onJump={jumpToReplyMessage}
+      {(active || activeGroup) && activeSnapshot && !newConversation ? <span className={isMobileSidebar ? "contents" : "contents @max-[28rem]:hidden"}><PinnedMessagesButton
+        mobile={isMobileSidebar ? { anchor: mobileBrowserTrigger, open: mobileMessageTool === "pins", onClose: () => setMobileMessageTool(null) } : undefined} key={`pins:${activeSnapshot.threadId}`} state={messagePins} onJump={jumpToReplyMessage}
         mico={!inGroup && active ? { rpc, scope: JSON.stringify([userId, shellSpaceId]), botId: active.id, name: active.name,
           threadId: activeSnapshot.threadId, onOpen: pin => void openPinnedConversation(pin) } : undefined} /></span> : null}
       {(active || activeGroup) ? <ChatHeaderTools triggerRef={mobileBrowserTrigger}
@@ -4913,10 +4862,7 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
     <>
     {guestMode ? <GuestSidebarCard /> : null}
     <ChromeExtensionCard mico={chromeCardMico ? { id: chromeCardMico.id, color: chromeCardMico.color } : undefined} />
-    <div className="rk-wallet-card mx-3 mb-2 mt-1 flex shrink-0 flex-col">
-      <div className="w-full"><MycelliosCredits key={userId} ownerId={userId ?? ""} onConnect={() => openSettings("models")} /></div>
-      <SidebarContribution />
-    </div>
+    <SidebarCredits key={userId} ownerId={userId ?? ""} onConnect={() => openSettings("models")} />
     </>
   );
   const mobileRosterMenu = (
@@ -5072,7 +5018,10 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
         <SidebarHeader
           spaces={spaces} spaceId={currentSpaceId} onSpace={openRosterChat}
           sharedSpaces={bootstrapMe?.spaceMembersEnabled ? sharedSpaces : undefined}
-          onSharedSpace={(spaceId) => openSettings("space-members", spaceId)}
+          onSharedSpace={(spaceId) => openSettings("space-channels", spaceId)}
+          onChannels={bootstrapMe?.spaceMembersEnabled && currentSpaceId &&
+            spaces.some((space) => space.id === currentSpaceId && !space.isDefault)
+            ? () => openSettings("space-channels", currentSpaceId) : undefined}
           onSpaceSettings={() => currentSpaceId ? openSpaceSettings(currentSpaceId) : openSettings("general")}
           history={chatHistory} onRoutines={showRoutines} onWorkflows={showWorkflows}
           onTasks={showTasks} onSchedule={showSchedule} onUsage={showUsage}
@@ -5498,6 +5447,7 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
                 />
               ) : undefined}
               onRunErrorPresented={handleRunErrorPresented}
+              onReviewRunMessage={!newConversation && failedRunMessage ? () => jumpToReplyMessage(failedRunMessage.id) : undefined}
               onDismissError={dismissComposerError}
               onRetryError={!newConversation && failedBot && displayedRunErrorId && !unretryableRunIds.has(displayedRunErrorId) && canRetryThreadRun(activeSnapshot, displayedRunErrorId) ? () => void retryFailedRun() : undefined}
               retrying={retryingRunId === displayedRunErrorId && retryingRunId !== null}
@@ -6104,6 +6054,7 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
             usage={usage}
             onUsageOpen={refreshUsage}
             section={overlay.section}
+            onSectionChange={(section) => setOverlay({ ...overlay, section })}
             billingEnabled={bootstrapMe?.billingEnabled === true}
             sandboxProvider={bootstrapMe?.sandboxProvider}
             onSandboxProviderChange={(sandboxProvider) =>
@@ -6143,6 +6094,7 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
           bot={computerBot}
           computer={computer}
           computerViewport={computerViewport}
+          nativeScreen={(request, signal) => rpcForSpace(computerBot.spaceId).computer.nativeScreen({ botId: computerBot.id, request }, { signal })}
           recordingSkill={recordingSkill}
           teachBusy={teachBusy}
           hasControl={hasControl}
@@ -6184,7 +6136,14 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
 }
 
 /** A browser handoff showing only the waiting conversation's tab instead of the desktop. */
-type TabView = { botId: string; runId: string; ready: boolean; url?: string; issuedAt?: number };
+type TabView = {
+  botId: string;
+  runId: string;
+  ready: boolean;
+  url?: string;
+  issuedAt?: number;
+  pending?: Promise<{ url: string | null }>;
+};
 /** Screen capabilities are sealed for an hour; reuse a tab view URL for less than that. */
 const TAB_VIEW_REUSE_MS = 50 * 60_000;
 

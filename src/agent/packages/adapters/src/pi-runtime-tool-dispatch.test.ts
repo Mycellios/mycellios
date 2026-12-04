@@ -11,6 +11,7 @@ const fakeAgentState = vi.hoisted(() => ({
     | "silent-work-continuation"
     | "empty"
     | "two-boundaries"
+    | "steering-at-final-answer"
     | "silent-continuation"
     | "subagent-limit"
     | "two-subagents"
@@ -90,6 +91,18 @@ vi.mock("@earendil-works/pi-agent-core", () => ({
     async prompt(prompt: string, images?: unknown[]) {
       fakeAgentState.promptInputs.push(prompt);
       fakeAgentState.promptImages.push(images ?? []);
+      if (fakeAgentState.mode === "steering-at-final-answer") {
+        const complete = async (text: string) => {
+          const message = { role: "assistant", content: [{ type: "text", text }], stopReason: "stop" };
+          this.emit({ type: "message_start", message });
+          this.state.messages.push(message);
+          this.emit({ type: "message_end", message });
+          await this.finishTurn?.({ message, toolResults: [], context: {}, newMessages: [] } as unknown as Parameters<FinishTurn>[0]);
+        };
+        await complete("Here is the original story.");
+        if (fakeAgentState.steeredMessages.length) await complete("Green");
+        return;
+      }
       if (fakeAgentState.mode === "work-continuation" || fakeAgentState.mode === "silent-work-continuation") {
         const plan = this.tools.find(tool => tool.name === "update_work_plan")!;
         const work = this.tools.find(tool => tool.name !== "update_work_plan")!;
@@ -520,6 +533,39 @@ describe("Pi connector tool dispatch", () => {
     delete process.env.MAX_TOOL_CALLS_PER_TURN;
   });
 
+  it("pages tool schemas to fit the first user prompt in a 16k chat", async () => {
+    fakeAgentState.mode = "empty";
+    const runtime = new PiAgentRuntime();
+    const tools = [
+      { name: "ask_user", description: "Ask a question.", inputSchema: { type: "object" } },
+      {
+        name: "browser_act",
+        description: "Detailed schema ".repeat(3_000),
+        inputSchema: { type: "object" },
+      },
+    ];
+    for await (const _event of runtime.run(
+      {
+        botId: "b",
+        threadId: "t",
+        runId: "small-window",
+        prompt: "Test text ".repeat(3_000),
+        instructions: "Answer the user.",
+        history: [],
+        tools,
+        model: { provider: "test", id: "dispatch-test-model", contextWindow: 16_384 },
+      },
+      { signal: new AbortController().signal },
+    )) {
+      // Exhaust the runtime event stream.
+    }
+    const offered = fakeAgentState.tools.map((tool) => tool.name);
+    expect(offered).toContain("ask_user");
+    expect(offered).toContain("__agent_search_tools");
+    expect(offered).toContain("__agent_load_tool");
+    expect(offered).not.toContain("browser_act");
+  });
+
   it("injects durable steering at Pi's next safe turn boundary", async () => {
     fakeAgentState.mode = "empty";
     let claimCount = 0;
@@ -570,6 +616,29 @@ describe("Pi connector tool dispatch", () => {
         role: "user",
         content: framedSteeringText("Keep the original date range."),
       }),
+    ]);
+  });
+
+  it("revises a text-only answer when steering arrived while it was generating", async () => {
+    fakeAgentState.mode = "steering-at-final-answer";
+    const claimSteering = vi.fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: "steering-1", messageId: "message-1", text: "Say only Green." }])
+      .mockResolvedValue([]);
+    const events = [];
+    for await (const event of new PiAgentRuntime().run({
+      botId: "b", threadId: "t", runId: "r",
+      prompt: "Write a story.", instructions: "Follow the user's instructions.",
+      history: [], tools: [], model: { provider: "test", id: "dispatch-test-model" }, claimSteering,
+    }, { signal: new AbortController().signal })) events.push(event);
+    expect(claimSteering).toHaveBeenLastCalledWith(["steering-1"]);
+    expect(fakeAgentState.steeredMessages).toEqual([
+      expect.objectContaining({ content: framedSteeringText("Say only Green.") }),
+    ]);
+    expect(events.filter(event => event.type === "text")).toEqual([
+      { type: "text", text: "Here is the original story." },
+      { type: "text", text: "", replace: true },
+      { type: "text", text: "Green" },
     ]);
   });
 
@@ -905,7 +974,11 @@ describe("Pi connector tool dispatch", () => {
     );
   });
 
-  it("runs schedule tools and remember sequentially", async () => {
+  it.each([
+    ["remind me in ten minutes", "default"],
+    ["Haz las llamadas una a una", "sequential"],
+    ["Wait for each result and call the tools one at a time", "sequential"],
+  ])("sets tool execution mode for %s", async (prompt, expectedMode) => {
     const executeTool = vi.fn(async () => ({ ok: true }));
     const runtime = new PiAgentRuntime();
 
@@ -914,7 +987,7 @@ describe("Pi connector tool dispatch", () => {
         botId: "b",
         threadId: "t",
         runId: "r",
-        prompt: "remind me in ten minutes",
+        prompt,
         instructions: "Use schedule_create then schedule_list.",
         history: [],
         tools: [
@@ -947,7 +1020,7 @@ describe("Pi connector tool dispatch", () => {
     expect(modes.get("schedule_list")).toBe("sequential");
     expect(modes.get("schedule_cancel")).toBe("sequential");
     expect(modes.get("remember")).toBe("sequential");
-    expect(modes.get("destination_write")).toBe("default");
+    expect(modes.get("destination_write")).toBe(expectedMode);
   });
 
   it("does not claim a tool-only turn finished work the model never described", async () => {

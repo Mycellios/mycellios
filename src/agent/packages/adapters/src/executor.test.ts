@@ -1281,10 +1281,10 @@ describe("run notification preference", () => {
   it("silences direct messages but leaves group notifications enabled", async () => {
     let source: {
       bot: { notifyOnFinish: boolean };
-      thread: { groupId: string | null; memberUserId?: string | null };
+      thread: { groupId: string | null; memberUserId?: string | null; nextMessageSeq: number };
     } | null = {
       bot: { notifyOnFinish: false },
-      thread: { groupId: null },
+      thread: { groupId: null, nextMessageSeq: 7 },
     };
     const findFirst = vi.fn(async () => source);
     const prisma = {
@@ -1313,11 +1313,11 @@ describe("run notification preference", () => {
       },
       select: {
         bot: { select: { notifyOnFinish: true } },
-        thread: { select: { groupId: true, taskBotId: true, taskKey: true, memberUserId: true } },
+        thread: { select: { groupId: true, taskBotId: true, taskKey: true, memberUserId: true, nextMessageSeq: true } },
       },
     });
 
-    source = { bot: { notifyOnFinish: false }, thread: { groupId: "group-1" } };
+    source = { bot: { notifyOnFinish: false }, thread: { groupId: "group-1", nextMessageSeq: 7 } };
     await expect(
       runNotificationsEnabled(prisma, {
         botId: "bot-1",
@@ -1331,7 +1331,7 @@ describe("run notification preference", () => {
   it("never notifies the owner about a Space member's conversation with a shared Mico", async () => {
     const findFirst = vi.fn(async () => ({
       bot: { notifyOnFinish: true },
-      thread: { groupId: null, taskBotId: "bot-1", taskKey: "mico-task:bot-1:member:ben:k", memberUserId: "ben" },
+      thread: { groupId: null, taskBotId: "bot-1", taskKey: "mico-task:bot-1:member:ben:k", memberUserId: "ben", nextMessageSeq: 7 },
     }));
     const prisma = { run: { findFirst } } as unknown as PrismaClient;
     await expect(
@@ -1374,6 +1374,27 @@ describe("userTurnInstructions", () => {
     workspaceInstruction: "This entire computer workspace is your private home.",
     replyGuidance,
   };
+
+  it("offers Gmail inbox review guidance only with a connected Gmail account", () => {
+    const parts = {
+      ...base,
+      groupContext: undefined,
+      messagingContext: undefined,
+      redactedMemoryContext: undefined,
+      redactedScratchpadContext: undefined,
+      hasHistoricalContext: false,
+      agentEnvironmentInstruction: undefined,
+      botDirectory: undefined,
+      pluginLine: undefined,
+      agentSkillsLine: undefined,
+      taughtSkillsLine: undefined,
+      disabledBuiltinTools: new Set(["connect_app"]),
+    };
+    expect(userTurnInstructions(parts).join("\n")).not.toContain("review a Gmail support inbox");
+    const connected = userTurnInstructions({ ...parts, gmailConnected: true }).join("\n");
+    expect(connected).toContain("review a Gmail support inbox");
+    expect(connected).not.toContain("connect_app");
+  });
 
   it("places stable guidance before volatile context when every optional context is present", () => {
     const instructions = userTurnInstructions({
@@ -2839,12 +2860,11 @@ description: Prepare standup notes
   it("restores a takeover checkpoint when a switching computer requeues the run", async () => {
     const updateMany = vi.fn(
       async (args: {
-        where: { checkpoint?: string | null | { in: string[] } };
+        where: { checkpoint?: string | null };
         data: { status?: string; checkpoint?: string | null };
       }) => {
         if (args.data.status === "leased" || args.data.status === "running") return { count: 1 };
-        if (args.where.checkpoint && typeof args.where.checkpoint === "object") return { count: 0 };
-        return { count: 1 };
+        return { count: args.where.checkpoint === null ? 1 : 0 };
       },
     );
     const enqueue = vi.fn(async () => undefined);
@@ -2893,25 +2913,32 @@ description: Prepare standup notes
     expect(enqueue).toHaveBeenCalledOnce();
   });
 
-  it("preserves a concurrent release checkpoint when a held continue requeues", async () => {
-    let checkpoint: string | null = null;
+  it.each([
+    { status: "waiting_takeover", initial: null, preserved: "takeover" },
+    { status: "queued", initial: `native_claude_quota_approved:${"a".repeat(64)}`, preserved: `native_claude_quota_approved:${"a".repeat(64)}` },
+  ])("preserves the $status checkpoint when a switching computer requeues", async ({ status, initial, preserved }) => {
+    let checkpoint = initial;
     const updateMany = vi.fn(
       async (args: {
-        where: { checkpoint?: string | null | { in: string[] } };
+        where: {
+          checkpoint?: string | null;
+          OR?: Array<{ checkpoint: { in: string[] } | { startsWith: string } }>;
+        };
         data: { status?: string; checkpoint?: string | null };
       }) => {
         if (args.data.status === "leased") {
-          checkpoint = null;
+          checkpoint = args.data.checkpoint ?? null;
           return { count: 1 };
         }
         if (args.data.status === "running") {
-          checkpoint = "takeover";
+          if (status === "waiting_takeover") checkpoint = "takeover";
           return { count: 1 };
         }
-        if (args.where.checkpoint && typeof args.where.checkpoint === "object") {
-          return { count: args.where.checkpoint.in.includes(checkpoint ?? "") ? 1 : 0 };
-        }
-        return { count: args.where.checkpoint === null && checkpoint === null ? 1 : 0 };
+        const matches = args.where.OR?.some(({ checkpoint: filter }) =>
+          checkpoint !== null && ("in" in filter ? filter.in.includes(checkpoint) : checkpoint.startsWith(filter.startsWith)),
+        ) ?? (args.where.checkpoint === checkpoint);
+        if (matches && args.data.checkpoint !== undefined) checkpoint = args.data.checkpoint;
+        return { count: matches ? 1 : 0 };
       },
     );
     const enqueue = vi.fn(async () => undefined);
@@ -2928,8 +2955,8 @@ description: Prepare standup notes
           id: "run-1",
           userId: "user-1",
           botId: "bot-1",
-          status: "waiting_takeover",
-          checkpoint: null,
+          status,
+          checkpoint: initial,
           leaseFence: 0,
         })),
         findUniqueOrThrow: vi.fn(async () => ({ status: "leased", startedAt: null })),
@@ -2948,12 +2975,15 @@ description: Prepare standup notes
 
     await executor.continueRun("run-1", "worker-1");
 
-    expect(checkpoint).toBe("takeover");
+    expect(checkpoint).toBe(preserved);
     expect(enqueue).toHaveBeenCalledOnce();
     expect(updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          checkpoint: { in: ["takeover", "takeover-skipped"] },
+          OR: [
+            { checkpoint: { in: ["takeover", "takeover-skipped"] } },
+            { checkpoint: { startsWith: "native_claude_quota_approved:" } },
+          ],
         }),
         data: expect.objectContaining({ status: "queued" }),
       }),
@@ -2971,12 +3001,11 @@ description: Prepare standup notes
   it("returns a held takeover to waiting_takeover when the computer is switching", async () => {
     const updateMany = vi.fn(
       async (args: {
-        where: { checkpoint?: string | null | { in: string[] } };
+        where: { checkpoint?: string | null };
         data: { status?: string; checkpoint?: string | null };
       }) => {
         if (args.data.status === "leased" || args.data.status === "running") return { count: 1 };
-        if (args.where.checkpoint && typeof args.where.checkpoint === "object") return { count: 0 };
-        return { count: 1 };
+        return { count: args.where.checkpoint === null ? 1 : 0 };
       },
     );
     const enqueue = vi.fn(async () => undefined);

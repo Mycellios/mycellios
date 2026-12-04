@@ -228,6 +228,20 @@ describe("managed AntSeed gateway billing boundary (no paid upstream)", () => {
       expect(() => readManagedProviderConfig({...env, MYCELLIOS_MANAGED_TOTAL_LIMIT_MICROUNITS: "0"})).toThrow("budget_invalid");
       expect(() => readManagedProviderConfig({...env, MYCELLIOS_MANAGED_ANTSEED_GATEWAY_KEY: gatewayKey})).toThrow("ambiguous");
       expect(() => readManagedProviderConfig({...env, MYCELLIOS_MANAGED_MEDIA_ENABLED: "true"})).toThrow("not_qualified");
+      const videoKey = "antseed_" + "v".repeat(32);
+      const videoFile = join(dir, "video-key");
+      writeFileSync(videoFile, videoKey);
+      const videoEnv = { ...env,
+        MYCELLIOS_MANAGED_FUNDING_COST_BASIS_POINTS: "2",
+        MYCELLIOS_MANAGED_TOTAL_LIMIT_MICROUNITS: "10402080",
+        MYCELLIOS_MANAGED_ANTSEED_VIDEO_MODEL: "example/text-to-video",
+        MYCELLIOS_MANAGED_ANTSEED_VIDEO_KEY_FILE: videoFile,
+      };
+      expect(readManagedProviderConfig(videoEnv)?.antseedVideo?.requestLimitMicrounits).toBe(300_000);
+      expect(readManagedProviderConfig({...videoEnv, MYCELLIOS_MANAGED_ANTSEED_VIDEO_REQUEST_LIMIT_MICROUNITS: "120000"}))
+        .toMatchObject({ requestLimitMicrounits: 10_000, antseedVideo: { key: videoKey, requestLimitMicrounits: 120_000 } });
+      expect(() => readManagedProviderConfig({...videoEnv, MYCELLIOS_MANAGED_ANTSEED_VIDEO_REQUEST_LIMIT_MICROUNITS: "1000001"}))
+        .toThrow("managed_antseed_video_configuration_invalid");
     } finally {rmSync(dir, {recursive: true});}
   });
 });

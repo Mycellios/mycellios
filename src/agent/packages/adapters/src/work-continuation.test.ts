@@ -32,9 +32,15 @@ it('finishes when verified plan steps are done',()=>{
  const state=new WorkContinuation();state.update(plan('running'));state.next('Working');
  state.update(plan('done'));expect(state.next('Verified')).toBeUndefined();
 });
-it.each(['Voy a comprobar el resultado.','Ahora revisaré el archivo.','Now I will verify it.','¿Continúo?','¿Quieres que continúe?'])( 'continues a promised next step: %s',answer=>{
+it.each(['Voy a comprobar el resultado.','Ahora revisaré el archivo.','Now I will verify it.','¿Continúo?','¿Quieres que continúe?', "I'll continue fetching the remaining pages sequentially. Here's the count so far: 3 out of 22."])( 'continues a promised next step: %s',answer=>{
  const state=new WorkContinuation();expect(state.next(answer)).toContain('unfinished next step');
  expect(state.next(answer)).toBeTruthy();expect(()=>state.next(answer)).toThrow('WORK_INCOMPLETE');
+});
+
+it("ends a progress report when all work is done or access is still needed", () => {
+ const state = new WorkContinuation();
+ expect(state.next("I'll continue monitoring. Here's the count so far: 22 out of 22.")).toBeUndefined();
+ expect(state.next("I need your permission. I'll continue fetching. Here's the count so far: 3 out of 22.")).toBeUndefined();
 });
 it.each(['La traducción es: «Voy a revisar el archivo».','¿Continúo con el despliegue?','The explanation is complete.'])( 'does not reinterpret explanations or approval questions: %s',answer=>{
  expect(new WorkContinuation().next(answer)).toBeUndefined();
@@ -63,6 +69,38 @@ it('requires valid unique steps and respects a disabled continuation policy',()=
  const state=new WorkContinuation(false);state.update(plan('pending'));expect(state.next('Voy a comprobarlo.')).toBeUndefined();
  expect(()=>state.update({steps:[...plan('pending').steps,...plan('pending').steps]})).toThrow('unique');
  expect(()=>state.update(plan('imaginary'))).toThrow('Invalid');
+});
+
+it('continues a diagnostic step announced in Spanish after tool work', () => {
+  const state = new WorkContinuation();
+  state.result({ code: 0 });
+  expect(state.next('La primera comprobación quedó incompleta. Lo próximo es comprobar la configuración.')).toContain('unfinished next step');
+});
+
+it.each([
+  'Lo próximo es comprobar la configuración cuando me des acceso.',
+  'El siguiente paso es que compruebes tu configuración.',
+])('leaves a diagnostic step that depends on the user open: %s', (answer) => {
+  const state = new WorkContinuation();
+  state.result({ code: 0 });
+  expect(state.next(answer)).toBeUndefined();
+});
+
+it('allows coordination during a partial return without checking off the request', async () => {
+  const state = new WorkContinuation();
+  const executeTool = vi.fn(async () => ({ result: 'Checked available evidence' }));
+  const request = {
+    instructions: 'Existing scope',
+    waitingForTasks: true,
+    tools: [{ name: 'work_status' }],
+    executeTool,
+  } as unknown as AgentRunRequest;
+  const wrapped = withWorkContinuation(request, state);
+  await wrapped.executeTool!(WORK_PLAN_TOOL, plan('running'), 'plan');
+  await wrapped.executeTool!('work_status', {}, 'received');
+  expect(executeTool).toHaveBeenCalledOnce();
+  expect(state.canCheckFinish('Evidence received', true)).toBe(false);
+  expect(state.next('NO_RESPONSE')).toBeUndefined();
 });
 
 it('continues a silent durable routine until its plan is complete without requiring a visible answer',async()=>{
@@ -139,4 +177,23 @@ it('keeps pure chat requests unchanged and accepts an explicit final failure rep
 it('turns a work plan into the chat task list, dropping invalid steps and redacting text',()=>{
   expect(workPlanBlock({explanation:'Deploy',steps:[{id:'a',title:'Read sk-secret',status:'done'},{id:'b',title:'',status:'done'},{id:'c',title:'Ship',status:'later'}]},text=>text.replace('sk-secret','[redacted]'))).toEqual({kind:'plan',explanation:'Deploy',steps:[{title:'Read [redacted]',status:'done'}]});
   expect(workPlanBlock({steps:[]})).toBeUndefined();
+});
+
+it('bounds finish reviews across recovery and never starts them while waiting or stopped',()=>{
+ const state=new WorkContinuation();
+ expect(state.canCheckFinish('Done')).toBe(false);
+ expect(state.canCheckFinish('Done', true)).toBe(true);
+ state.result({code:0});
+ expect(state.canCheckFinish('Done')).toBe(true);
+ expect(state.canCheckFinish('¿Qué cuenta debo usar?')).toBe(false);
+ state.beginFinishCheck();
+ state.beginFinishCheck();
+ const restored=new WorkContinuation();
+ restored.configure(state.snapshot());
+ restored.result({code:0});
+ expect(restored.canCheckFinish('Done')).toBe(false);
+ state.result({waitingForTasks:true});
+ expect(state.afterFinishCheck('Done','Inspect the pending result.')).toBeUndefined();
+ restored.stop();
+ expect(restored.afterFinishCheck('Done','Inspect the pending result.')).toBeUndefined();
 });

@@ -12,22 +12,76 @@ import {
   snapshotWorkflow,
   workflowDto,
   workflowExecutionDto,
+  resolveWorkflowAttachments,
+  workflowAttachmentIds,
+  workflowOutputDestinationError,
+  workflowOutputDestinations,
+  workflowOutputDestinationsAuthorized,
 } from "@mycellios/adapters";
 import type { ExecutionRow, WorkflowRow } from "@mycellios/adapters";
-import type { WorkflowGraph } from "@mycellios/contracts";
-import { nextCronDate } from "@mycellios/core";
-import { stopWorkflowExecution } from "@mycellios/db";
+import { ATTACHMENT_ALLOWED_MIME_TYPES, ATTACHMENT_MAX_BYTES, attachmentMaxBytes, workflowBindingsNeeded, type Actor, type WorkflowGraph, type WorkflowOutputDestination } from "@mycellios/contracts";
+import { AttachmentValidationError, nextCronDate } from "@mycellios/core";
+import { type Prisma, stopWorkflowExecution } from "@mycellios/db";
 import type { RouterContext } from "./context.js";
 import { replaceWorkflowWebhook, revokeWorkflowWebhook, workflowWebhookPath } from "../workflow-webhooks.js";
+import { slackWorkflowNoncePrefix, validateSlackWorkflowActivation } from "../workflow-slack.js";
+import { exportWorkflowDraft, importWorkflowDraft } from "../workflow-transfer.js";
 
 export function workflowsRoutes({ deps, repos, authed }: RouterContext) {
-  async function validateAgents(actor: Parameters<typeof repos.getBot>[0], graph: WorkflowGraph) {
+  const platforms = deps.messaging?.enabled
+    ? deps.messaging.providers.filter(provider => provider !== "slack" || Boolean(deps.messagingInstallations))
+    : [];
+  const outputRefs = (graph: WorkflowGraph) => graph.nodes.flatMap(node => node.outputDestination ? [node.outputDestination] : []);
+
+  async function validateOutputs(
+    tx: Prisma.TransactionClient,
+    actor: Pick<Actor, "userId" | "spaceId">,
+    refs: WorkflowOutputDestination[],
+  ) {
+    if (!(await workflowOutputDestinationsAuthorized(tx, actor, refs, platforms))) {
+      throw new ORPCError("BAD_REQUEST", { message: workflowOutputDestinationError });
+    }
+  }
+
+  const transferDeps = { ...deps, maxUploadSizeBytes: attachmentMaxBytes(deps.env) };
+  async function checkedAttachments<T>(resolve: () => Promise<T>) {
+    try {
+      return await resolve();
+    } catch (error) {
+      if (error instanceof AttachmentValidationError) throw new ORPCError("BAD_REQUEST", { message: error.message });
+      throw error;
+    }
+  }
+  async function validateGraph(actor: Parameters<typeof repos.getBot>[0], graph: WorkflowGraph) {
     for (const id of new Set(graph.nodes.flatMap((node) => (node.botId ? [node.botId] : []))))
       await repos.getBot(actor, id);
+    await checkedAttachments(() =>
+      resolveWorkflowAttachments(deps.prisma, actor, workflowAttachmentIds(graph), transferDeps.maxUploadSizeBytes));
   }
   return {
     workflows: {
       available: authed.workflows.available.handler(() => ({ enabled: true as const })),
+      outputDestinations: authed.workflows.outputDestinations.handler(({ context }) =>
+        workflowOutputDestinations(deps.prisma, context.actor, platforms)),
+      exportDraft: authed.workflows.exportDraft.handler(({ context, input }) =>
+        checkedAttachments(() => exportWorkflowDraft(transferDeps, context.actor, input))),
+      importDraft: authed.workflows.importDraft.handler(({ context, input }) =>
+        importWorkflowDraft(transferDeps, context.actor, input.draft)),
+      attachmentOptions: authed.workflows.attachmentOptions.handler(async ({ context, input }) => {
+        const scope = { userId: context.actor.userId, spaceId: context.actor.spaceId, groupId: null, memberUserId: null };
+        const select = { id: true, name: true } as const;
+        const [recent, selected] = await Promise.all([
+          deps.prisma.artifact.findMany({
+            where: { ...scope, size: { gt: 0, lte: Math.min(ATTACHMENT_MAX_BYTES, transferDeps.maxUploadSizeBytes) },
+              mimeType: { in: [...ATTACHMENT_ALLOWED_MIME_TYPES] } },
+            orderBy: [{ createdAt: "desc" }, { id: "asc" }], take: 60, select,
+          }),
+          input.selected.length ? deps.prisma.artifact.findMany({
+            where: { ...scope, id: { in: input.selected }, size: { gt: 0 } }, select,
+          }) : [],
+        ]);
+        return [...new Map([...selected, ...recent].map(row => [row.id, row])).values()];
+      }),
       list: authed.workflows.list.handler(async ({ context }) => {
         const rows = await deps.prisma.$queryRaw<
           WorkflowRow[]
@@ -35,9 +89,10 @@ export function workflowsRoutes({ deps, repos, authed }: RouterContext) {
         return rows.map(workflowDto);
       }),
       create: authed.workflows.create.handler(async ({ context, input }) => {
-        await validateAgents(context.actor, input.graph);
+        await validateGraph(context.actor, input.graph);
         const id = input.id ?? randomUUID();
         return deps.prisma.$transaction(async tx => {
+          await validateOutputs(tx, context.actor, outputRefs(input.graph));
           await tx.$executeRaw`INSERT INTO workflows (id,"spaceId","userId",name,graph) VALUES (${id},${context.actor.spaceId},${context.actor.userId},${input.name},${JSON.stringify(input.graph)}::jsonb) ON CONFLICT (id) DO NOTHING`;
           const row = await ownedWorkflow(tx, context.actor, id);
           if (!row) throw new ORPCError("CONFLICT");
@@ -48,9 +103,9 @@ export function workflowsRoutes({ deps, repos, authed }: RouterContext) {
       save: authed.workflows.save.handler(async ({ context, input }) => {
         const flow = await ownedWorkflow(deps.prisma, context.actor, input.id);
         if (!flow) throw new ORPCError("NOT_FOUND");
-        await validateAgents(context.actor, input.graph);
+        await validateGraph(context.actor, input.graph);
         let next: Date | null = null;
-        if (input.active) {
+        if (input.active && !input.graph.nodes.some(node => node.kind === "trigger" && node.trigger === "slack")) {
           try {
             const trigger = scheduledWorkflow(input.graph);
             const old = flow.graph.nodes.find(
@@ -69,7 +124,23 @@ export function workflowsRoutes({ deps, repos, authed }: RouterContext) {
             });
           }
         }
-        const saved = await deps.prisma.$transaction(tx => saveWorkflowRevision(tx, context.actor, { ...input, nextRunAt: next }));
+        const saved = await deps.prisma.$transaction(async tx => {
+          // Pausing must still work if an existing destination was revoked.
+          const previous = new Map(flow.graph.nodes.map(node => [node.id, node.outputDestination]));
+          const refs = input.active ? outputRefs(input.graph) : input.graph.nodes.flatMap(node => {
+            const ref = node.outputDestination;
+            const old = previous.get(node.id);
+            return ref && (old?.kind !== ref.kind || old.id !== ref.id) ? [ref] : [];
+          });
+          await validateOutputs(tx, context.actor, refs);
+          if (input.active) {
+            const bindings = workflowBindingsNeeded(input.graph);
+            if (bindings.micos.length || bindings.channels.length)
+              throw new ORPCError("BAD_REQUEST", { message: "Choose the Micos and channels before activating the workflow." });
+            await validateSlackWorkflowActivation(tx, context.actor, input.id, input.graph);
+          }
+          return saveWorkflowRevision(tx, context.actor, { ...input, nextRunAt: next });
+        });
         if (!saved)
           throw new ORPCError("CONFLICT", {
             message: "This workflow changed on another device. Reload it before saving.",
@@ -84,7 +155,7 @@ export function workflowsRoutes({ deps, repos, authed }: RouterContext) {
         return { ok: true as const };
       }),
       execute: authed.workflows.execute.handler(async ({ context, input }) => {
-        if (["workflow-event:", workflowRestartNoncePrefix].some(prefix => input.clientNonce.startsWith(prefix))) throw new ORPCError("BAD_REQUEST", { message: "Reserved execution nonce" });
+        if (["workflow-event:", slackWorkflowNoncePrefix, workflowRestartNoncePrefix].some(prefix => input.clientNonce.startsWith(prefix))) throw new ORPCError("BAD_REQUEST", { message: "Reserved execution nonce" });
         return deps.prisma.$transaction(async (tx) => {
           const flow = (
             await tx.$queryRaw<
@@ -105,6 +176,9 @@ export function workflowsRoutes({ deps, repos, authed }: RouterContext) {
             throw new ORPCError("CONFLICT", {
               message: "Save or reload this workflow before running it",
             });
+          const bindings = workflowBindingsNeeded(flow.graph);
+          if (bindings.micos.length || bindings.channels.length)
+            throw new ORPCError("BAD_REQUEST", { message: "Choose the Micos and channels before running the workflow." });
           try {
             return workflowExecutionDto(
               await createWorkflowExecution(tx, flow, input.triggerId, input.clientNonce),
@@ -126,10 +200,22 @@ export function workflowsRoutes({ deps, repos, authed }: RouterContext) {
       runs: authed.workflows.runs.handler(async ({ context, input }) => {
         if (!(await ownedWorkflow(deps.prisma, context.actor, input.id)))
           throw new ORPCError("NOT_FOUND");
+        // The latest 20, plus an older execution of this owned workflow that a chat link opens.
         return (
           await deps.prisma.$queryRaw<
             ExecutionRow[]
-          >`SELECT * FROM workflow_executions WHERE "workflowId"=${input.id} AND "userId"=${context.actor.userId} AND "spaceId"=${context.actor.spaceId} ORDER BY "createdAt" DESC LIMIT 20`
+          >`WITH recent AS (
+              SELECT * FROM workflow_executions
+              WHERE "workflowId"=${input.id} AND "userId"=${context.actor.userId} AND "spaceId"=${context.actor.spaceId}
+              ORDER BY "createdAt" DESC LIMIT 20
+            )
+            SELECT * FROM recent
+            UNION ALL
+            SELECT * FROM workflow_executions
+            WHERE id=${input.executionId ?? ""} AND "workflowId"=${input.id}
+              AND "userId"=${context.actor.userId} AND "spaceId"=${context.actor.spaceId}
+              AND NOT EXISTS (SELECT 1 FROM recent WHERE recent.id=workflow_executions.id)
+            ORDER BY "createdAt" DESC`
         ).map(workflowExecutionDto);
       }),
       webhook: authed.workflows.webhook.handler(async ({ context, input }) => {
