@@ -2498,17 +2498,23 @@ app.whenReady().then(async () => {
     },
   });
   app.once("before-quit", () => projectRunner?.dispose());
-  const connectLocalComputer = async (botId: unknown) => {
+  /**
+   * Binds a Mico to this PC. `here: false` when it stays on its home, another PC
+   * (specs/desktop-mico-ownership/spec.md); `move` makes this PC its home.
+   */
+  const connectLocalComputer = async (botId: unknown, move = false): Promise<{ here: boolean }> => {
     if (typeof botId !== "string" || !botId || botId.length > 256) throw new Error("Invalid agent");
     if (!hostComputer?.isEnabled()) throw new Error("Enable local computer access first.");
-    if (currentSetup?.mode === "new" && await localStack.matchesDesiredStack()) return;
+    if (currentSetup?.mode === "new" && await localStack.matchesDesiredStack()) return { here: true };
     const client = getCloudComputer(), owner = cloudComputerOwner;
     if (!owner || JSON.stringify(await client.identity()) !== owner) throw new Error("Allow local computer access first.");
-    if(accountComputer)await accountComputer.connect(botId,mainWindow?await nativeProjectSpace(mainWindow):null);
-    else await client.bind(botId);
+    const here = accountComputer
+      ? await accountComputer.connect(botId, mainWindow ? await nativeProjectSpace(mainWindow) : null, move)
+      : await client.bind(botId, false, move);
     if (cloudComputerOwner !== owner || !hostComputer.isEnabled()) {
       await client.revoke(); throw new Error("The local session changed.");
     }
+    return { here };
   };
   const persistHostChoice = async (computerHost: "docker" | "this-mac") => {
     const origin = new URL(localStack.webUrl()).origin;
@@ -2783,9 +2789,11 @@ app.whenReady().then(async () => {
     if (JSON.stringify(await client.identity()) !== cloudComputerOwner) return false;
     return accountComputer?.connected(botId,await nativeProjectSpace(mainWindow!)) ?? client.connected(botId);
   });
-  ipcMain.handle("desktop.computer.connect", async (event, botId: unknown) => {
+  ipcMain.handle("desktop.computer.connect", async (event, botId: unknown, options: unknown) => {
     if (!isCloudComputerRequest(event) && !isManagedComputerRequest(event)) throw new Error("Open the configured application first.");
-    await connectLocalComputer(botId);
+    // Only `{ move: true }` is read; anything else binds without moving the Mico's home.
+    const move = typeof options === "object" && options !== null && (options as { move?: unknown }).move === true;
+    return connectLocalComputer(botId, move);
   });
   ipcMain.handle("desktop.computer.chooseProject", async (event, botId: unknown) => {
     if (typeof botId !== "string" || !/^[a-zA-Z0-9_-]{1,256}$/.test(botId) || !hostComputer)

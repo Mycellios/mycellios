@@ -1,6 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { BotBrowserReset } from "../../components/BotBrowserReset";
+import { MicoHomePc } from "../../components/MicoHomePc";
 import { MicoPcFolder } from "../../components/MicoPcFolder";
 import { PrivateMicoSwitch } from "../../components/PrivateMicoSwitch";
 import type {
@@ -900,6 +901,7 @@ export function BotSettings({
                 </Button>
               </div>
             ) : null}
+            {bot.computerMode === "dedicated" && computerMode === "dedicated" ? <MicoHomePc botId={bot.id} /> : null}
             {bot.computerMode === "dedicated" && computerMode === "dedicated" ? <MicoPcFolder botId={bot.id} /> : null}
             {bot.computerMode !== "dedicated" ? <BotBrowserReset botId={bot.id} /> : null}
             <PrivateMicoSwitch bot={bot} onMoved={onMovedToPrivate} />
