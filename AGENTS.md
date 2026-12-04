@@ -323,6 +323,11 @@ These rules apply to the complete repository.
   while Windows packages are unsigned; never enable unsigned automatic installs.
   Unsigned Windows packaging explicitly disables certificate discovery with
   `win.signExecutable:false`, retaining resource editing and manual update checks.
+  Publisher signing (`windows-signing.mjs`, Azure Artifact Signing over GitHub
+  OIDC in the `windows-signing` environment) runs only with the repository variable
+  `WINDOWS_SIGNING_ENABLED=true`; then every `WINDOWS_SIGNING_*` value, a trusted
+  timestamped publisher and a hash-bound `windows-signature.json` are required.
+  Signing does not enable automatic installs (`specs/trusted-distribution` phase 3).
   Even expedited Windows releases run the narrow manual-update/helper, published
   feed and installer metadata regressions; keep Windows warnings owner-approved.
   `unsigned-windows-installer-qualification.yml` reuses an existing immutable EXE

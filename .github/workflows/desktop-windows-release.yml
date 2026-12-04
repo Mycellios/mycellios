@@ -30,11 +30,23 @@ jobs:
   package:
     runs-on: windows-2025
     timeout-minutes: 60
+    # Publisher signing is opt-in (WINDOWS_SIGNING_ENABLED=true). Without it the job
+    # has no environment and builds the unsigned manual preview exactly as before;
+    # id-token is only requested by the Azure login step of an enabled release.
+    environment: ${{ vars.WINDOWS_SIGNING_ENABLED == 'true' && 'windows-signing' || '' }}
+    permissions:
+      contents: read
+      id-token: write
     outputs:
       version: ${{ steps.identity.outputs.version }}
       revision: ${{ steps.identity.outputs.revision }}
       tag: ${{ steps.identity.outputs.tag }}
     env:
+      MYCELLIOS_WINDOWS_SIGNING: ${{ vars.WINDOWS_SIGNING_ENABLED == 'true' && 'azure' || '' }}
+      MYCELLIOS_WINDOWS_PUBLISHER: ${{ vars.WINDOWS_SIGNING_PUBLISHER }}
+      MYCELLIOS_WINDOWS_AZURE_ENDPOINT: ${{ vars.WINDOWS_SIGNING_ENDPOINT }}
+      MYCELLIOS_WINDOWS_AZURE_ACCOUNT: ${{ vars.WINDOWS_SIGNING_ACCOUNT }}
+      MYCELLIOS_WINDOWS_AZURE_PROFILE: ${{ vars.WINDOWS_SIGNING_PROFILE }}
       RAKAZO_PROJECT_LOCAL: '1'
       NODE_OPTIONS: --max-old-space-size=4096
       ELECTRON_BUILDER_COMPRESSION_LEVEL: '1'
@@ -48,6 +60,19 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: 24.22.2
+      - name: Require the complete publisher signing configuration
+        if: env.MYCELLIOS_WINDOWS_SIGNING == 'azure'
+        shell: pwsh
+        env:
+          SIGNING_CLIENT_ID: ${{ vars.WINDOWS_SIGNING_CLIENT_ID }}
+          SIGNING_TENANT_ID: ${{ vars.WINDOWS_SIGNING_TENANT_ID }}
+          SIGNING_SUBSCRIPTION_ID: ${{ vars.WINDOWS_SIGNING_SUBSCRIPTION_ID }}
+        run: |
+          foreach($name in @('SIGNING_CLIENT_ID','SIGNING_TENANT_ID','SIGNING_SUBSCRIPTION_ID')){
+            if([Environment]::GetEnvironmentVariable($name) -notmatch '^[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$'){throw "Missing or invalid $name"}
+          }
+          node src/agent/apps/desktop/scripts/windows-signing.mjs
+          exit $LASTEXITCODE
       - name: Bind the release to its source and version
         id: identity
         shell: pwsh
@@ -108,15 +133,20 @@ jobs:
       - name: Qualify unsigned manual update recovery
         working-directory: src/agent
         shell: pwsh
+        env:
+          # Unit fixtures describe the unsigned default; only packaging signs.
+          MYCELLIOS_WINDOWS_SIGNING: ''
         run: |
           npm exec -- vitest run apps/desktop/src/published-integrated-release.test.ts apps/desktop/src/contribution-component.test.ts apps/desktop/src/contribution-runtime.test.ts apps/desktop/src/manual-update.test.ts apps/desktop/src/manual-update-lock.test.ts apps/desktop/src/published-desktop-release.test.ts apps/desktop/src/manual-update-helper.test.ts --maxWorkers=2
           if($LASTEXITCODE){exit $LASTEXITCODE}
-          node --test apps/desktop/scripts/contribution-component.test.mjs apps/desktop/scripts/desktop-release.test.mjs apps/desktop/scripts/windows-installer.test.mjs
+          node --test apps/desktop/scripts/contribution-component.test.mjs apps/desktop/scripts/desktop-release.test.mjs apps/desktop/scripts/windows-installer.test.mjs apps/desktop/scripts/windows-signing.test.mjs
           exit $LASTEXITCODE
       - name: Test update and native package boundaries
         if: inputs.expedited != true
         working-directory: src/agent
         shell: pwsh
+        env:
+          MYCELLIOS_WINDOWS_SIGNING: ''
         run: |
           npm exec -- vitest run apps/desktop/src/update-resume.test.ts apps/desktop/src/update-resume.integration.test.ts packages/adapters/src/native-command-journal.test.ts packages/adapters/src/desktop-process-tree.test.ts apps/desktop/src/package-metadata.test.ts apps/desktop/src/upgrade-continuity.test.ts apps/desktop/src/local-voice.test.ts apps/desktop/src/preload.test.ts apps/desktop/src/desktop-companions.test.ts apps/desktop/src/companion-renderer.test.ts apps/desktop/src/floating-window.test.ts apps/desktop/src/window-options.test.ts --maxWorkers=2
           if($LASTEXITCODE){exit $LASTEXITCODE}
@@ -138,6 +168,19 @@ jobs:
           if($LASTEXITCODE){exit $LASTEXITCODE}
           npm run build:local-server --workspace @mycellios/desktop
           exit $LASTEXITCODE
+      - name: Authenticate only the publisher signing stage
+        if: env.MYCELLIOS_WINDOWS_SIGNING == 'azure'
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0; GitHub OIDC, no stored client secret
+        with:
+          client-id: ${{ vars.WINDOWS_SIGNING_CLIENT_ID }}
+          tenant-id: ${{ vars.WINDOWS_SIGNING_TENANT_ID }}
+          subscription-id: ${{ vars.WINDOWS_SIGNING_SUBSCRIPTION_ID }}
+      - name: Check the scoped signing token without printing it
+        if: env.MYCELLIOS_WINDOWS_SIGNING == 'azure'
+        shell: pwsh
+        run: |
+          az account get-access-token --resource https://codesigning.azure.net --output none
+          exit $LASTEXITCODE
       - name: Package and qualify the immutable installer
         id: package
         working-directory: src/agent
@@ -149,6 +192,10 @@ jobs:
           if($LASTEXITCODE){exit $LASTEXITCODE}
           & 'C:/Program Files/7-Zip/7z.exe' t (Join-Path $env:DESKTOP_RELEASE_OUT 'Mycellios-Desktop-${{ steps.identity.outputs.version }}-windows-x64-pilot.exe')
           exit $LASTEXITCODE
+      - name: Clear the signing session
+        if: always() && env.MYCELLIOS_WINDOWS_SIGNING == 'azure'
+        shell: pwsh
+        run: az account clear
       - name: Qualify rollback helper
         if: inputs.expedited != true
         working-directory: src/agent
@@ -204,6 +251,7 @@ jobs:
             ${{ env.DESKTOP_RELEASE_OUT }}/window-interaction-qualification.json
             ${{ env.DESKTOP_RELEASE_OUT }}/installer-qualification.json
             ${{ env.DESKTOP_RELEASE_OUT }}/SHA256SUMS.txt
+            ${{ env.DESKTOP_RELEASE_OUT }}/windows-signature.json
           if-no-files-found: error
           retention-days: 14
   publish:
@@ -236,5 +284,6 @@ jobs:
           fi
           printf 'Versioned Windows preview from commit `%s`.\n\nVerified package, source identity and update manifests are attached. Installation requires an explicit restart.\n' "$RELEASE_REVISION" > notes.md
           gh release create "$RELEASE_TAG" --verify-tag --target "$RELEASE_REVISION" --draft --prerelease --latest=false --title "Mycellios Desktop $RELEASE_TAG" --notes-file notes.md
-          gh release upload "$RELEASE_TAG" ./*.exe ./*.blockmap latest.yml desktop-build.json desktop-release.json packaged-smoke.json installer-qualification.json SHA256SUMS.txt
+          signature=(); if [ -f windows-signature.json ]; then signature=(windows-signature.json); fi
+          gh release upload "$RELEASE_TAG" ./*.exe ./*.blockmap latest.yml desktop-build.json desktop-release.json packaged-smoke.json installer-qualification.json "${signature[@]}" SHA256SUMS.txt
           gh release edit "$RELEASE_TAG" --draft=false --prerelease --latest=false

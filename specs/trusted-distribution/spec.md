@@ -169,6 +169,28 @@ Phases 3 to 5 start only after their open decision is settled.
      later change of signing subject first needs one release accepting both. The
      unknown-publisher warning goes away; SmartScreen may still warn until the
      certificate earns reputation, so the download page keeps its guidance.
+   - Prepared, inactive: `desktop-windows-release.yml` signs only when the
+     repository variable `WINDOWS_SIGNING_ENABLED` is `true`. Otherwise the package
+     job has no environment and builds the unsigned preview exactly as before.
+     Enabled, the job runs in the `windows-signing` environment, logs in to Azure
+     with GitHub's OIDC token (`azure/login`, no stored secret), and
+     `windows-signing.mjs` sets electron-builder's `azureSignOptions` with
+     `forceCodeSigning` and SHA256 file and RFC 3161 timestamp digests; any missing
+     value fails before the build. `verify-windows-signature.ps1` then requires a
+     trusted, timestamped signature by the exact publisher on the installer and the
+     app executable, and writes `windows-signature.json`; the release manifest
+     records `signature: authenticode`, the publisher and the receipt hash, and the
+     publisher stages the receipt. Desktop's release parser accepts that metadata.
+     To turn it on, the owner creates the Artifact Signing account and a Public
+     Trust certificate profile, an Entra app whose only role is Certificate Profile
+     Signer on that profile, federated to
+     `repo:Mycellios/mycellios:environment:windows-signing`, a `windows-signing`
+     environment limited to `main`, and the variables `WINDOWS_SIGNING_PUBLISHER`,
+     `_CLIENT_ID`, `_TENANT_ID`, `_SUBSCRIPTION_ID`, `_ENDPOINT`, `_ACCOUNT`,
+     `_PROFILE`, then `WINDOWS_SIGNING_ENABLED=true`. Still to do: sign the
+     executables shipped as extra resources, the Desktop helper's publisher check
+     and `installSupported`; automatic installs stay off until a signed release and
+     a physical unsigned-to-signed upgrade qualify.
 4. Phase 4 — notarized Mac builds.
    - Prerequisite (open decision): an Apple Developer Program membership
      (yearly fee), which also covers phase 5.
