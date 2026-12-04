@@ -40,6 +40,17 @@ describe("repository structure", () => {
     expect(() => verifyRepositoryStructure(root)).toThrow("unsupported_package_manager:pnpm-lock.yaml");
   });
 
+  it("rejects mismatched locked React and React DOM versions", () => {
+    const root = fixture();
+    writeFileSync(join(root, "package-lock.json"), JSON.stringify({
+      packages: {
+        "node_modules/react": { version: "19.3.1" },
+        "node_modules/react-dom": { version: "19.2.7" },
+      },
+    }));
+    expect(() => verifyRepositoryStructure(root)).toThrow("react_runtime_version_mismatch:19.3.1:19.2.7");
+  });
+
   it("rejects documentation drift", () => {
     const root = fixture();
     writeFileSync(join(root, "docs", "OLD_HANDOFF.md"), "stale\n");
