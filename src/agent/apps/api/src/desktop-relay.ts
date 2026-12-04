@@ -393,20 +393,29 @@ export function mountDesktopRelay(
           // Home PC (specs/desktop-mico-ownership/spec.md): a Mico stays on the PC saved for it.
           // Sending from or opening it on another PC never moves it; only `move` (choosing This
           // PC, the computer settings) does. Without a saved PC this one becomes its home.
+          // An unreadable or unsaved home never guesses a PC: the bind is refused for a retry.
+          const unavailable = (error: unknown, event: string) => {
+            getLogger().warn(event, { error: error instanceof Error ? error.name : "unknown" });
+            c.header("retry-after", DRAIN_RETRY_AFTER_SECONDS);
+            return c.json({ error: "Could not check this Mico's PC. Try again.", code: "desktop_home_unavailable" }, 503);
+          };
           let home: string | undefined;
-          let homeKnown = Boolean(deps.chosenDevice);
           try {
             home = await deps.chosenDevice?.get(owner, value.botId);
           } catch (error) {
-            homeKnown = false;
-            getLogger().warn("desktop.relay.choice_unavailable", { error: error instanceof Error ? error.name : "unknown" });
+            return unavailable(error, "desktop.relay.choice_unavailable");
           }
           if (home && home !== here && move !== 1) return c.json({ ok: true, home: "elsewhere" });
           const changed = broker.bind(owner, value);
-          if (homeKnown && (changed || home !== here))
-            await deps.chosenDevice?.remember(owner, value.botId, here).catch((error: unknown) => {
+          if (deps.chosenDevice && (changed || home !== here)) {
+            try {
+              await deps.chosenDevice.remember(owner, value.botId, here);
+            } catch (error) {
+              // A first choice keeps the volatile binding, as before; a move must not look done.
+              if (move === 1) return unavailable(error, "desktop.relay.choice_not_saved");
               getLogger().warn("desktop.relay.choice_not_saved", { error: error instanceof Error ? error.name : "unknown" });
-            });
+            }
+          }
           return c.json({ ok: true, home: "here" });
         }
         case "poll": {
@@ -519,7 +528,9 @@ export function mountDesktopRelay(
         });
         // A home PC nobody has seen since PCs were recorded (an old id) still shows, unnamed.
         if (home && !devices.has(home)) devices.set(home, { deviceKey: home, name: null, platform: null, online: false, lastSeenAt: null });
+        // The home first, so the 32-PC limit never hides it; then online PCs, then the latest seen.
         const order = [...devices.values()].sort((a, b) =>
+          Number(b.deviceKey === home) - Number(a.deviceKey === home) ||
           Number(b.online) - Number(a.online) || (b.lastSeenAt ?? "").localeCompare(a.lastSeenAt ?? ""));
         return { home: home ?? null, bound: broker.boundDevice(scope, botId) ?? null, devices: order.slice(0, 32) };
       },

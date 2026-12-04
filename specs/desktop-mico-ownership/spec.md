@@ -61,8 +61,8 @@ an explicit transfer. Mycellios now does the same for Desktop Micos:
 - Home PC: the saved choice is the Mico's home. A Desktop bind from another PC
   answers `home: "elsewhere"` and changes nothing; the turn runs on the home,
   and that PC prepares nothing for it. Only an explicit move changes the home:
-  choosing This PC, "Move to this PC", Mycellios Dev on that PC (Desktop sends
-  `move: 1`), or "Move here" in the Mico's computer settings
+  choosing This PC, "Move to this PC", Mycellios Dev or a project folder on that
+  PC (Desktop sends `move: 1`), or "Move here" in the Mico's computer settings
   (`computer.moveHome`, any device). Without a home the first explicit bind
   sets it, as before.
 - Names: after the server's `homes: 1`, Desktop reports its host name and
@@ -95,7 +95,9 @@ Mico would need an extra step before its first message.
   it; other binds from another PC leave the Mico on its home. A move is refused
   while the Mico has open work on another PC, and to a PC the account never
   registered.
-- A failed lookup of the saved choice leaves the Mico unresolved, never guessed.
+- A failed lookup of the saved choice leaves the Mico unresolved, never guessed;
+  a Desktop bind then answers 503 for a retry, and so does a move whose new home
+  could not be saved.
 - Probes add `unresolved: true` when the Mico has no binding while a PC of the
   scope is online. The worker never pins a cloud workspace for an unresolved
   Mico; Desktop execution fails the turn with a translated message asking the

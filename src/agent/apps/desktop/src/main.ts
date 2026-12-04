@@ -2713,7 +2713,8 @@ app.whenReady().then(async () => {
         await validate();
         const existing=hostComputer!.project(botId);
         if(existing && existing.path!==root)throw Error("This Mico already has a project. Use a Mico without an attached project for Mycellios Dev.");
-        if(isCloudComputerRequest(event))await connectLocalComputer(botId);
+        // Attaching a folder on this PC makes it the Mico's home: its files are here.
+        if(isCloudComputerRequest(event))await connectLocalComputer(botId, true);
         await validate();
         const release=hostComputer!.lockProject(botId);
         try {
@@ -2805,7 +2806,8 @@ app.whenReady().then(async () => {
     const folder = await realpath(selected.filePaths[0]);
     const repositoryId = await isGitProjectRoot(folder)
       ? attachedRepositoryId(hostComputer.connection.token, scope, botId, folder) : undefined;
-    if (isCloudComputerRequest(event)) await connectLocalComputer(botId);
+    // Choosing a project folder on this PC makes it the Mico's home: the project is here.
+    if (isCloudComputerRequest(event)) await connectLocalComputer(botId, true);
     if (event.senderFrame?.url !== url || await micoFolderScope(event, botId) !== scope)
       throw new Error("The folder account changed.");
     if (isCloudComputerRequest(event)) assertProjectGrant(hostComputer.project(botId), folder);

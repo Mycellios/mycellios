@@ -18510,3 +18510,7 @@ msgstr "No se pudo mover este Mico. Vuelve a intentarlo."
 #: src/components/MicoHomePc.tsx
 msgid "Messages from another PC run on this one. It moves only when you move it."
 msgstr "Los mensajes desde otro PC se ejecutan en este. Solo cambia de PC cuando lo mueves tú."
+
+#: src/components/MicoHomePc.tsx
+msgid "A PC without a name"
+msgstr "Un PC sin nombre"

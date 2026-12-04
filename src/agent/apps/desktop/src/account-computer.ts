@@ -61,7 +61,8 @@ export function desktopDeviceId(profile: string): Promise<string> {
         : randomUUID();
     if (stored !== profileId) await writePrivateFile(file, profileId);
     const id = desktopInstanceId(profileId, `${process.execPath}\0${path.resolve(profile)}`);
-    await writePrivateFile(path.join(profile, INSTANCE_FILE), instanceRecord(profile, id));
+    // An unwritable profile keeps the id computed as before; the next start tries again.
+    await writePrivateFile(path.join(profile, INSTANCE_FILE), instanceRecord(profile, id)).catch(() => undefined);
     return id;
   })();
   deviceIds.set(profile, loading);

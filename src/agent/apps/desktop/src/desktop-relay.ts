@@ -245,10 +245,10 @@ export class DesktopRelayClient {
       generation,
       ...(move && this.homesOffered ? { move: 1 } : {}),
     });
-    // Older servers answer { ok: true } only: the Mico is bound here.
-    const answer = this.homesOffered
-      ? await Promise.resolve().then(() => response.json()).catch(() => null) as { home?: unknown } | null
-      : null;
+    // Older servers answer { ok: true } only: the Mico is bound here. The answer is read even
+    // when this client has not seen `homes: 1` (yet, or again after a restart), so a Mico
+    // that stays on its home never leaves a grant here.
+    const answer = await Promise.resolve().then(() => response.json()).catch(() => null) as { home?: unknown } | null;
     if(intent!==this.intent)throw Error("The local session changed");
     if (answer?.home === "elsewhere") return false;
     this.grants.set(botId, { generation });
@@ -505,10 +505,10 @@ export class DesktopRelayClient {
       // An older API behind the same address refuses the extra field; the next poll
       // goes without it until a server offers the report again.
       if (workspaces) this.reportWorkspaces = false;
-      if (device) this.homesOffered = false;
-      // The same for the resume offer, but only on a refusal: a restarting server (5xx or no
-      // answer) must not make the next registration forget it.
+      // The same for the resume offer and the home PC, but only on a refusal: a restarting
+      // server (5xx or no answer) must not make the next registration forget them.
       const refused = relayStatus(error);
+      if (device && refused !== undefined && refused < 500) this.homesOffered = false;
       if (agentResume && refused !== undefined && refused < 500) this.resumeOffered = false;
       if (refused !== undefined && refused < 500) {
         this.nativeScreenOffered = false;

@@ -600,6 +600,7 @@ it("remembers the PC the owner chose for a Mico after the API forgets the bindin
 it("keeps a Mico on its home PC until the owner moves it, and names that PC while it is offline", async () => {
   const chosen = new Map<string, string>();
   const registry = new Map<string, { deviceKey: string; name: string | null; platform: string | null; lastSeenAt: Date }>();
+  let storeDown = false;
   let relay!: ReturnType<typeof mountDesktopRelay>;
   const mount = () => {
     const app = new Hono();
@@ -612,7 +613,10 @@ it("keeps a Mico on its home PC until the owner moves it, and names that PC whil
         : null,
       ownsBot: async (_actor, id) => id === "test-bot",
       chosenDevice: {
-        get: async (_scope, botId) => chosen.get(botId),
+        get: async (_scope, botId) => {
+          if (storeDown) throw new Error("database unavailable");
+          return chosen.get(botId);
+        },
         remember: async (_scope, botId, deviceKey) => { chosen.set(botId, deviceKey); },
       },
       devices: {
@@ -661,11 +665,17 @@ it("keeps a Mico on its home PC until the owner moves it, and names that PC whil
   expect((await api.call("session-a", "account", windows)).status).toBe(200);
   expect(await api.probe()).toMatchObject({ available: false, unresolved: true, homeOffline: true });
   expect(await bind("session-a", windows)).toEqual({ ok: true, home: "elsewhere" });
+  // An unreadable home never binds the Mico to whichever PC sent: it asks for a retry.
+  storeDown = true;
+  expect(await bind("session-a", windows)).toMatchObject({ code: "desktop_home_unavailable" });
+  expect(await api.probe()).toMatchObject({ available: false, unresolved: true });
+  storeDown = false;
   const listed = await relay.homes.list(owner, "test-bot");
   expect(listed.home).toBe(desktopDeviceKey(mac.deviceId));
+  // The home comes first, then the PCs online.
   expect(listed.devices).toEqual([
-    expect.objectContaining({ deviceKey: desktopDeviceKey(windows.deviceId), name: "DESKTOP-1", platform: "windows", online: true }),
     expect.objectContaining({ deviceKey: desktopDeviceKey(mac.deviceId), name: "MacBook", platform: "macos", online: false }),
+    expect.objectContaining({ deviceKey: desktopDeviceKey(windows.deviceId), name: "DESKTOP-1", platform: "windows", online: true }),
   ]);
 
   // An explicit move (This PC, the settings) makes this PC the home at once.

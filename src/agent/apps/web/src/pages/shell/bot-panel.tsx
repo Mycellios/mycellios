@@ -902,6 +902,7 @@ export function BotSettings({
               </div>
             ) : null}
             {bot.computerMode === "dedicated" && computerMode === "dedicated" ? <MicoHomePc botId={bot.id} /> : null}
+            {bot.computerMode === "team" && computerMode === "team" ? <MicoHomePc botId={bot.id} onlyWithHome /> : null}
             {bot.computerMode === "dedicated" && computerMode === "dedicated" ? <MicoPcFolder botId={bot.id} /> : null}
             {bot.computerMode !== "dedicated" ? <BotBrowserReset botId={bot.id} /> : null}
             <PrivateMicoSwitch bot={bot} onMoved={onMovedToPrivate} />

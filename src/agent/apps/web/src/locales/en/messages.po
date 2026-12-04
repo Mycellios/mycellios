@@ -18152,3 +18152,7 @@ msgstr "Messages from another PC run on this one. It moves only when you move it
 #: src/components/MicoHomePc.tsx
 msgid "Move here"
 msgstr "Move here"
+
+#: src/components/MicoHomePc.tsx
+msgid "A PC without a name"
+msgstr "A PC without a name"

@@ -12,7 +12,7 @@ import { errorText } from "../lib/user-error";
  * The PC a Desktop Mico stays on (specs/desktop-mico-ownership/spec.md): its home, online or
  * not, and the owner's other PCs with an explicit move. Sending from another PC never moves it.
  */
-export function MicoHomePc({ botId }: { botId: string }) {
+export function MicoHomePc({ botId, onlyWithHome = false }: { botId: string; onlyWithHome?: boolean }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const rpc = useSpaceRpc();
@@ -22,7 +22,8 @@ export function MicoHomePc({ botId }: { botId: string }) {
   const [moving, setMoving] = useState<string | null>(null);
   const [error, setError] = useState("");
   const data = homes.data;
-  if (!data || (!data.home && data.devices.length === 0)) return null;
+  // Team Micos show this only once a PC holds them; a server computer never has one.
+  if (!data || (!data.home && (onlyWithHome || data.devices.length === 0))) return null;
   const home = data.devices.find((device) => device.deviceKey === data.home);
   const others = data.devices.filter((device) => device.deviceKey !== data.home);
 
@@ -40,7 +41,8 @@ export function MicoHomePc({ botId }: { botId: string }) {
     }
   }
 
-  const label = (device: DesktopHomeDevice | undefined) => device?.name ?? t`A PC that has not connected recently`;
+  const label = (device: DesktopHomeDevice | undefined) =>
+    device?.name ?? (device?.online ? t`A PC without a name` : t`A PC that has not connected recently`);
   const state = (device: DesktopHomeDevice | undefined) => {
     if (device?.online) return t`Online`;
     if (!device?.lastSeenAt) return t`Offline`;
