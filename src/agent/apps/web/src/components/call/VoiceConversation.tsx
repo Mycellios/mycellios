@@ -16,6 +16,14 @@ import { translateRunError } from "../../lib/run-error";
 import { errorText } from "../../lib/user-error";
 import { finishedGroupReplies, groupRepliesBySpeaker, groupVoiceMember, workingRunIds } from "../../lib/group-voice";
 
+const CALL_REPLY_POLL_MS = 250;
+
+function firstCompleteSentence(text: string): string | null {
+  const [first, following] = toUtterances(text, { maxChars: 320 });
+  // Only speak a fragment the normal network playback would already send as a clip.
+  return first && following && text.startsWith(first) && /[.!?]["')\]]?$/.test(first) ? first : null;
+}
+
 type VoiceMico = { id: string; name: string; color: string; busyMessageMode?: "queue" | "steer" | null };
 export type VoiceGroup = { id: string; name: string; members: GroupMember[]; leadBotId?: string | null };
 
@@ -137,6 +145,7 @@ export function VoiceConversation({ hidden = false, rpc, accountId, spaceId, tas
         spaceId,
         speed: rate.current,
       });
+      if (!alive.current || own !== generation.current) return;
       if (failure && networkReplies) { stopWithError(failure); return; }
       if (failure) throw new Error(failure);
     }
@@ -163,6 +172,8 @@ export function VoiceConversation({ hidden = false, rpc, accountId, spaceId, tas
       failureMessage = t`Could not follow the Mico’s response. Check the chat.`;
       const deadline = Date.now() + 5 * 60_000;
       let spoke = false;
+      let candidate: string | null = null;
+      let lead: { text: string; playback: Promise<void> } | undefined;
       void listen(true);
       while (alive.current && own === generation.current && Date.now() < deadline) {
         const snapshot = await rpc.threads.get(target, { signal: abort.current.signal });
@@ -188,6 +199,21 @@ export function VoiceConversation({ hidden = false, rpc, accountId, spaceId, tas
         if (messages.some(m => m.blocks.some(b => b.kind === "ask" && b.status !== "answered" && isSecretAskBlock(b)))) {
           silence(); enabled.current = false; setPhase("ready"); setCaption(t`Enter the requested secret on screen, then restart voice.`); return;
         }
+        if (networkReplies && !group && !lead && snapshot.cursor >= sent.seq && stillWorking && run?.status === "running" && !waitingForInput) {
+          const message = messages.length === 1 ? messages[0] : undefined;
+          const block = message?.blocks.length === 1 ? message.blocks[0] : undefined;
+          const prefix = message?.id === `progress:${run.id}` && block?.kind === "progress"
+            && !block.activity && !block.pendingToolNames?.length
+            ? firstCompleteSentence(block.text.trimStart())
+            : null;
+          if (prefix && prefix === candidate) {
+            lead = { text: prefix, playback: speak(prefix, own).catch(() => {
+              if (alive.current && own === generation.current)
+                stopWithError(t`Could not play the reply. You can read it in the chat.`);
+            }) };
+          }
+          candidate = prefix;
+        } else candidate = null;
         if (group) {
           // Read each member's answer as soon as its own turn ends, in that member's voice.
           const ready = finishedGroupReplies(snapshot.messages, runIds, seen.current, workingRunIds([run, ...activeRuns]));
@@ -209,13 +235,18 @@ export function VoiceConversation({ hidden = false, rpc, accountId, spaceId, tas
         }
         if (snapshot.cursor >= sent.seq && (waitingForInput || (!stillWorking && (run?.status === "completed" || messages.length || spoke)))) {
           messages.forEach(m => seen.current.add(m.id));
-          const text = group ? "" : messages.map(m => speechFromBlocks(m.blocks)).filter(Boolean).join("\n\n");
+          const finalText = group ? "" : messages.map(m => speechFromBlocks(m.blocks)).filter(Boolean).join("\n\n").trim();
           failureMessage = t`Could not play the reply. You can read it in the chat.`;
+          if (lead) await lead.playback;
+          if (!alive.current || own !== generation.current) return;
+          const text = lead && (finalText === lead.text || finalText.startsWith(lead.text + " ") || finalText.startsWith(lead.text + "\n"))
+            ? finalText.slice(lead.text.length).trimStart()
+            : finalText;
           if (text) await speak(text, own);
           if (own === generation.current) { setCaption(""); setLevel(0); await listen(); }
           return;
         }
-        await new Promise(resolve => setTimeout(resolve, 500));
+        await new Promise(resolve => setTimeout(resolve, networkReplies && !group ? CALL_REPLY_POLL_MS : 500));
       }
       if (alive.current && own === generation.current) stopWithError(failureMessage);
     } catch { if (alive.current && own === generation.current) stopWithError(failureMessage); }

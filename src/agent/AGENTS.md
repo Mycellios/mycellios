@@ -2985,6 +2985,9 @@
   started in local mode on the device even if its model becomes unavailable.
   Verify local-voice, preload, TaskComposer, dictation, tts and VoiceConversation tests.
   Network spoken replies are an account-scoped opt-in in continuous voice.
+  Single-Mico network calls can speak one stable sentence from the active
+  reply before reading the completed remainder.
+  Keep tool activity, queued turns and asks out of early speech.
   Send only reply text to the canonical Mycellios speech model with explicit
   contribution funding. Authorize the Mico and saved account connection and
   verify bounded WAV output. Do not retry or switch providers on a paid failure.

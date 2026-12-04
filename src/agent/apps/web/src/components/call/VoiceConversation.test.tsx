@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import type { RpcClient } from "../../lib/rpc";
-import { setGeneralPreferences } from "../../lib/general-preferences";
+import { getGeneralPreferences, setGeneralPreferences } from "../../lib/general-preferences";
 
 const audio = vi.hoisted(() => ({ listen: vi.fn(), stop: vi.fn(), speak: vi.fn(), silence: vi.fn() }));
 vi.mock("@lingui/react/macro", () => ({ useLingui: () => ({ t: (parts: TemplateStringsArray, ...values: unknown[]) => parts.reduce((text, part, index) => text + part + (values[index] ?? ""), ""), i18n: { locale: "es" } }) }));
@@ -91,6 +91,47 @@ it("steers the same active task from a second voice turn", async () => {
   });
   expect(audio.speak).toHaveBeenCalledOnce();
   expect(audio.speak).toHaveBeenCalledWith("Solo la última semana.", expect.objectContaining({ botId: "mico" }));
+});
+
+it("starts a Spanish network reply while the Mico is writing and reads the rest once", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const prefix = "Empieza por avisar al cliente.";
+  const suffix = "Después acuerda un plazo realista.";
+  const run = { id: "voice-run", taskId: "voice-turn", status: "running" };
+  const get = vi.fn().mockResolvedValue({ cursor: 0, messages: [] });
+  const send = vi.fn(async () => {
+    get.mockResolvedValue({ cursor: 2, run, messages: [
+      { id: "progress:voice-run", runId: run.id, role: "bot", blocks: [{ kind: "progress", text: `${prefix} Después acuerda` }] },
+    ] });
+    return { taskId: run.taskId, runId: run.id, seq: 1 };
+  });
+  const preferences = getGeneralPreferences();
+  setGeneralPreferences({ networkSpeechAccount: "owner", dictationLanguage: "es" });
+  root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root!.render(<VoiceConversation
+      rpc={{ threads: { get, send } } as unknown as RpcClient}
+      accountId="owner" spaceId="owned-space" taskThreadId="private-task"
+      bot={{ id: "mico", name: "Mico", color: "#9B5CF6" }}
+      onClose={() => {}} onSettings={() => {}} transcribe
+    />));
+    expect(audio.listen.mock.calls[0]![0]).not.toHaveProperty("endpointMs");
+    await act(async () => { audio.listen.mock.calls[0]![0].onFinal("¿Qué hago primero?"); });
+    expect(audio.speak).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.waitFor(() => expect(audio.speak).toHaveBeenCalledOnce());
+    });
+    expect(audio.speak).toHaveBeenNthCalledWith(1, prefix, expect.objectContaining({ networkLanguage: "es" }));
+    get.mockResolvedValue({ cursor: 3, run: { ...run, status: "completed" }, messages: [
+      { id: "reply", runId: run.id, role: "bot", blocks: [{ kind: "text", text: `${prefix} ${suffix}` }] },
+    ] });
+    await act(async () => {
+      await vi.waitFor(() => expect(audio.speak).toHaveBeenCalledTimes(2));
+    });
+    expect(audio.speak).toHaveBeenNthCalledWith(2, suffix, expect.objectContaining({ networkLanguage: "es" }));
+  } finally {
+    await act(async () => setGeneralPreferences(preferences));
+  }
 });
 
 it("talks to a group and reads each member's answer in its own voice as it finishes", async () => {
