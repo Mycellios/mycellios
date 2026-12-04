@@ -229,7 +229,7 @@ export function SettingsOverlay({
   useLayoutEffect(() => {
     const target = mobileFocus.current;
     mobileFocus.current = null;
-    if (!target || window.matchMedia("(min-width: 48rem)").matches) return;
+    if (!target || window.matchMedia?.("(min-width: 48rem)").matches !== false) return;
     if (target === "section") {
       sectionTitleRef.current?.focus({ preventScroll: true });
       return;
