@@ -29,6 +29,9 @@ queue/steering semantics and authoritative event reducer.
 - Motion acknowledges pending send, first live reply and control changes. Do not
   replay a streamed reply on completion or animate history loads and token updates.
   Preserve scroll ownership, reduced motion, keyboard and assistive feedback.
+  A sent message moves from the composer text to its place in the transcript and
+  keeps that one motion when the server confirms it; new replies ease in over
+  500 ms. Opening another conversation never animates its history.
 - Completed natural replies retain meaningful symbols, including emoji-only replies.
   A jump into a folded routine opens the group and scrolls to the exact run.
 - Keep a single history-page read in flight for the selected conversation visit.
