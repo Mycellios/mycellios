@@ -201,17 +201,26 @@ describe("connected executor activation", () => {
     expect(withoutEvidence.capacityNodes).toHaveLength(2);
     expect(withoutEvidence.config).toBeNull();
     expect(withoutEvidence.readinessDetails).toEqual([
-      "node-a: runtime verified; waiting for a reciprocal network link measurement.",
-      "node-b: runtime verified; waiting for a reciprocal network link measurement.",
+      "node-a → node-b: waiting for a qualifying network link measurement.",
+      "node-b → node-a: waiting for a qualifying network link measurement.",
     ]);
 
-    const oneDirection = buildConnectedExecutorActivationSnapshot(
-      baseConfig(),
-      workers,
-      new Set(workers.map((entry) => entry.id)),
-      measuredLinks("node-a", "node-b").slice(0, 1),
+    const connected = new Set(workers.map((entry) => entry.id));
+    const directions = measuredLinks("node-a", "node-b");
+    for (const observation of directions) {
+      const oneDirection = buildConnectedExecutorActivationSnapshot(
+        baseConfig(), workers, connected, [observation],
+      );
+      expect(oneDirection.config).toBeNull();
+      expect(oneDirection.readinessDetails).toEqual([
+        `${observation.toNodeId} → ${observation.fromNodeId}: waiting for a qualifying network link measurement.`,
+      ]);
+    }
+    const bothDirections = buildConnectedExecutorActivationSnapshot(
+      baseConfig(), workers, connected, directions,
     );
-    expect(oneDirection.config).toBeNull();
+    expect(bothDirections.config?.links).toHaveLength(2);
+    expect(bothDirections.readinessDetails).toBeUndefined();
   });
 
   it("keeps capacity visible but rejects stale or low-confidence node profiles", () => {
