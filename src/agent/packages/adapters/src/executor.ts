@@ -375,6 +375,12 @@ import {
   refreshGroupFolders,
 } from "./group-folders.js";
 import { sendToGroup, settleGroupRequestRun } from "./group-requests.js";
+import {
+  FILE_SEARCH_INSTRUCTION,
+  fileSearchLocation,
+  isMissingWorkspaceFile,
+  missingWorkspaceFileResult,
+} from "./workspace-file-search.js";
 import { interruptAgent, listAgents } from "./team-awareness.js";
 import {
   COMPACTION_BATCH_SIZE,
@@ -5675,6 +5681,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
                 !routineConversation && !routineBrowser && !isolatedProjectRun && !heldForTakeover
                 ? [MAC_WEB_WORK_INSTRUCTION]
                 : []),
+              FILE_SEARCH_INSTRUCTION,
               ...(() => {
                 const text = groupFolderInstruction(
                   groupFolders.folders,
@@ -6496,6 +6503,8 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
             };
           }
           let reviewReason: string | undefined;
+          // Set only when Auto Review was attempted and no checker could complete it.
+          let reviewUnavailable = false;
           let gateDecision: "ask" | "allow" = plan === "ask" ? "ask" : "allow";
           const needsApprovalEarly = plan === "ask" || plan === "judge";
           // A resumed approval keeps its key even if "Always allow" changed the policy.
@@ -6693,6 +6702,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
               );
               if (context.signal.aborted) return;
               reviewReason = judge.reason;
+              reviewUnavailable = judge.decision === "error";
               gateDecision = applyJudgeDecision({
                 decision: judge.decision,
                 consequential: gated,
@@ -6712,6 +6722,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
               if (context.signal.aborted) return;
               // Auth/refresh failures must fail closed like a checker error, not fail the run.
               reviewReason = "Checker could not authenticate.";
+              reviewUnavailable = true;
               gateDecision = applyJudgeDecision({
                 decision: "error",
                 consequential: gated,
@@ -6756,6 +6767,34 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
             gateDecision = "ask";
           }
           if (context.signal.aborted) return pauseForApproval();
+          // In a person's own chat, a new site that Auto Review could not check (every checker
+          // failed or timed out) is skipped instead of pausing the turn: nothing is fetched, the
+          // effect is closed as denied and the Mico continues with the sources it can read. A
+          // checker that asked, a rule or mandatory approval, and an existing card or approval
+          // still go to the person.
+          const skippedUnavailableReview =
+            applied?.duplicate === true &&
+            applied.effect.status === "denied" &&
+            isUnavailableReviewSkip(applied.effect.result);
+          const skipUnavailableReview =
+            siteGate === "new" &&
+            (skippedUnavailableReview ||
+              (run.trigger === "user" &&
+                !applied?.duplicate &&
+                plan === "judge" &&
+                reviewUnavailable &&
+                gateDecision === "ask"));
+          if (skipUnavailableReview) {
+            if (applied && !applied.duplicate) {
+              await deps.prisma.externalEffect.updateMany({
+                where: { id: applied.effect.id, status: "intended" },
+                data: { status: "denied", result: UNAVAILABLE_REVIEW_SKIP_RESULT },
+              });
+            }
+            return {
+              error: `Automatic review is unavailable right now, so ${fetchSite} was not opened. Continue with the sources you can read and do not try this site through another tool. Tell the person that ${fetchSite} was skipped because it could not be checked; they can allow the site or ask again later.`,
+            };
+          }
           if (
             siteGate === "new" &&
             newSiteOutcome({ trigger: run.trigger, decision: gateDecision }) === "deny"
@@ -7283,15 +7322,36 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
                 : { ok: true, completed: result.completed };
             }, finish);
           }
+          // Names the searched workspace (never a native path) so a reply can say where it looked.
+          const searchedLocation = (kind: string, filePath: string) =>
+            fileSearchLocation(
+              {
+                computerKind: kind,
+                cloudWorkspace: Boolean(context.cloudWorkspace),
+                projectPath: Boolean(hostEnvironment?.projectPath),
+                projectRoot: Boolean(hostEnvironment?.projectRoot || context.projectSessionId),
+                groupFolders: Boolean(context.groupFolders),
+              },
+              filePath,
+            );
           if (name === "list_files") {
             const requestedPath = String(args.path ?? "");
-            const entries = await deps.sandbox.listFiles(
-              await getRunComputer("tool", name),
-              resolveBotWorkspacePath(computerMode, bot.id, requestedPath),
-              context,
-            );
+            const computer = await getRunComputer("tool", name);
+            let entries: Awaited<ReturnType<typeof deps.sandbox.listFiles>>;
+            try {
+              entries = await deps.sandbox.listFiles(
+                computer,
+                resolveBotWorkspacePath(computerMode, bot.id, requestedPath),
+                context,
+              );
+            } catch (error) {
+              if (isMissingWorkspaceFile(error))
+                return missingWorkspaceFileResult(requestedPath, searchedLocation(computer.kind, requestedPath));
+              throw error;
+            }
             return {
               path: requestedPath,
+              location: searchedLocation(computer.kind, requestedPath),
               entries: entries.map((entry) => ({
                 ...entry,
                 // A file name can carry a value an earlier command or page wrote.
@@ -7305,10 +7365,11 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
           if (name === "read_file") {
             const filePath = String(args.path ?? "");
             const storedPath = resolveBotWorkspacePath(computerMode, bot.id, filePath);
+            const computer = await getRunComputer("tool", name);
             let bytes: Uint8Array;
             try {
               bytes = await deps.sandbox.readFile(
-                await getRunComputer("tool", name),
+                computer,
                 storedPath,
                 context,
                 {
@@ -7322,6 +7383,8 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
                   path: filePath,
                 };
               }
+              if (isMissingWorkspaceFile(error))
+                return missingWorkspaceFileResult(filePath, searchedLocation(computer.kind, filePath));
               throw error;
             }
             if (bytes.byteLength > MAX_MODEL_FILE_BYTES) {
@@ -7402,6 +7465,8 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
                   path: filePath,
                 };
               }
+              if (isMissingWorkspaceFile(error))
+                return missingWorkspaceFileResult(filePath, searchedLocation(computer.kind, filePath));
               throw error;
             }
             let text: string;
@@ -13207,6 +13272,17 @@ export function runScopedToolExecutionId(runId: string, executionId: string): st
 }
 
 export { isSubagentToolExecution, legacyPiToolCallId };
+
+/** Stored on a new-site effect skipped because Auto Review was unavailable (not a person's denial). */
+const UNAVAILABLE_REVIEW_SKIP_RESULT = { skipped: "auto_review_unavailable" } as const;
+
+function isUnavailableReviewSkip(result: unknown): boolean {
+  return (
+    typeof result === "object" &&
+    result !== null &&
+    (result as { skipped?: unknown }).skipped === UNAVAILABLE_REVIEW_SKIP_RESULT.skipped
+  );
+}
 
 export async function recordEffect(
   deps: ExecutorDeps,

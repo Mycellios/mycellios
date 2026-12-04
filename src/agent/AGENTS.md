@@ -180,6 +180,15 @@
   safe types; everything else downloads. Verify artifact-shares and
   ArtifactShareButton tests plus scripts/verify-artifact-shares-db.ts.
 
+- Chats accept arbitrary files within the existing upload size and count limits.
+  Keep known media types for previews, including when a picker reports
+  application/octet-stream, and use opaque downloads for other types. Excel
+  (.xlsx) keeps its MIME type and suffix without a workbook preview; the server
+  never parses workbooks. Stored types stay ATTACHMENT_STORED_MIME_TYPES (known
+  list plus the opaque type), also in workflow files. Opaque copies on a Mico's
+  computer keep only a short alphanumeric suffix from the name. Verify attachment
+  core, thread-artifacts, API, workflow-transfer, mobile picker and Private Mico IPC tests.
+
 - Word (.docx) attachments preview in the chat file card, review workspace and
   Library, as the reference app's file preview does (behavior reference only; no
   copied code). `lib/docx-preview.ts` bounds the file (20 MiB, declared ZIP
@@ -569,6 +578,11 @@
   unchanged. Auto Review accepts one complete flat verdict (optionally JSON-fenced);
   duplicate keys, surrounding text, unknown fields and malformed values require
   the existing owner-approval fallback. Verify auto-review and factory tests.
+  Exception: in the person's own chat (trigger user), a new site whose review no
+  checker completed is skipped without fetching (effect denied with a
+  `skipped: auto_review_unavailable` result) and the Mico is told to continue and
+  say so. A checker's ask, rules, mandatory approval and existing cards or
+  approvals keep asking. Verify the executor-readonly-approval Auto Review tests.
 
 - Tailscale connections use the optional private Linux gateway in `infra/tailscale`.
   Each user/Space/network owns a userspace device; never enable global private
@@ -702,6 +716,9 @@
   permissions outside the approved MCP bridge. Keep the explicit MCP object
   schema root even for union schemas and expose the authorized file tools with
   descriptive bridge names so OpenCode can discover and call them.
+  Some OpenCode versions leave ACP prompts pending after a provider quota error.
+  Recognize only the primary model's quota diagnostic (openCodeQuotaDiagnostic)
+  and fail with the fixed usage-limit message; never forward CLI stderr to chat.
   For Desktop OpenCode, resolve a
   project or task worktree on the native host from the existing local grant.
   Use it for the CLI and ACP working directory, keeping the private profile and
@@ -1899,6 +1916,13 @@
   be addressed with the shell's cwd/native paths under the existing access policy.
   The optional picker changes the project file-tool mount; it is not onboarding.
   The Mico's Add folder action uses that native picker for ordinary directories.
+  File tools name the workspace they searched (workspace-file-search.ts: server,
+  PC workspace, selected project or group folder, never a native path) and return
+  a missing file as a result, not a failure. The workspace API answers NOT_FOUND
+  for a missing file and CONFLICT with DESKTOP_OFFLINE_ERROR for an offline PC.
+  Spreadsheet edit requests (mico-behavior.ts) save and recheck the requested cells
+  through an authorized connector, browser or workbook editor, keeping permission
+  prompts and the existing format, formulas and unrelated content.
   An attached Git root with HEAD can create tasks through the existing development
   project API and worktree admission. Match the native attachment by server, owner,
   Space, Mico and project ID. Keep ordinary folder grants session-scoped and send
@@ -2322,6 +2346,10 @@
   Agent account preference. Accept live visual overrides only from the exact
   approved extension origin and the parent window. Keep the existing host
   permissions, signing IDs and normal web/Desktop appearance.
+  The panel scope (`panel-scope.js`: all tabs by default, or this tab only) uses
+  Chrome's native window/tab panel options and numeric tab IDs only; the saved
+  choice is the persisted toolbar panel behavior. It grants no page access and
+  adds no permission. Verify chrome-panel-scope tests.
 - Chrome tab sharing follows specs/agent-chrome-tabs: `chrome_tabs` lists tabs and
   `chrome_snapshot` reads one page. Reading asks in the panel for every site the
   browser has not allowed (once/always/deny, armed after 500 ms; once removes the
@@ -3114,7 +3142,10 @@
 
 - Continuous voice uses a flush 50px header, a scrollable body and fixed controls.
   An explicit dictation language also sets the response language for the call
-  turn. Automatic dictation keeps the interface locale for replies.
+  turn and the language of the local or device voice that reads it (a matching
+  device voice wins over a preferred one in another language; with none, the
+  reply is still read). Automatic dictation keeps the interface locale for replies.
+  Recheck the network dictation opt-in, not only the session, before uploading.
   Local model preparation is single-flight and must never start capture after
   the owning panel closes. Native ASR and TTS share a worker; stop capture before
   local synthesis. Contribution uses the existing verified-account controls and

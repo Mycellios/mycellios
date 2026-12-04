@@ -2,6 +2,7 @@ import { COMPUTER_RATE_LIMIT_ERROR } from "@mycellios/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   APPROVED_ACTION_NOT_RUN_ERROR,
+  DESKTOP_OFFLINE_ERROR,
   DESKTOP_OWNER_UNRESOLVED_ERROR,
   HOSTED_MODEL_CREDITS_REQUIRED_ERROR,
   isModelRequiredSendError,
@@ -67,6 +68,18 @@ describe("normalizeRunError", () => {
     const previous = "Several of your PCs are connected and none has been chosen for this Mico yet. In Mycellios Desktop on the PC that should run it, send the message again or choose that PC in the Mico's computer settings.";
     expect(normalizeRunError(previous)).toMatchObject({ summary: DESKTOP_OWNER_UNRESOLVED_ERROR, recovery: "computer" });
     expect(isUncertainDesktopRun(DESKTOP_OWNER_UNRESOLVED_ERROR)).toBe(false);
+  });
+  it("names the Mico's offline PC and offers the computer settings", () => {
+    for (const details of [
+      DESKTOP_OFFLINE_ERROR,
+      "The paired PC is disconnected. Start Mycellios Desktop on that computer.",
+      "Your Desktop is offline. Reconnect it to continue. This Mico did not move to the cloud; switch its computer explicitly if you want to run it there.",
+    ]) {
+      expect(normalizeRunError(details)).toEqual({ summary: DESKTOP_OFFLINE_ERROR, details, recovery: "computer" });
+    }
+    expect(normalizeRunError(DESKTOP_OFFLINE_ERROR).summary).not.toBe(
+      normalizeRunError(DESKTOP_OWNER_UNRESOLVED_ERROR).summary,
+    );
   });
   it("tells users where to reopen a task tied to a PC", () => {
     const details = "This task is bound to your Desktop. Reconnect the PC to resume it.";
