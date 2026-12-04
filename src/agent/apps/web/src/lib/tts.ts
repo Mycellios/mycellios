@@ -36,6 +36,23 @@ const IDLE: SpeechSnapshot = { status: "idle" };
 export const VOICE_RESPONSE_TIMEOUT_MS = 70_000;
 export const MAX_VOICE_AUDIO_BYTES = 16 * 1024 * 1024;
 const MAX_VOICE_ERROR_BYTES = 64 * 1024;
+const NETWORK_CLIP_CHARS = 320;
+
+function networkUtterances(text: string): string[] {
+  const [first, ...rest] = toUtterances(text, { maxChars: NETWORK_CLIP_CHARS });
+  if (!first) return [];
+  // Keep the first clip short and request the later clips only as needed.
+  const clips = [first];
+  for (const sentence of rest) {
+    const previous = clips[clips.length - 1]!;
+    if (clips.length > 1 && previous.length + 1 + sentence.length <= NETWORK_CLIP_CHARS) {
+      clips[clips.length - 1] = previous + " " + sentence;
+    } else {
+      clips.push(sentence);
+    }
+  }
+  return clips;
+}
 
 export function browserSpeechAvailable(): boolean {
   return (
@@ -129,7 +146,7 @@ export class Speaker {
     let utterances: string[];
     try {
       utterances = network
-        ? toUtterances(text, { maxChars: 320 })
+        ? networkUtterances(text)
         : await withAbort(controller.signal, () => this.prepare(text, opts, controller.signal, spaceId));
     } catch (error) {
       const failure = live() ? errorText(error) : undefined;

@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const session = vi.hoisted(() => vi.fn());
+const prepareAudio = vi.hoisted(() => vi.fn());
 vi.mock("./auth", () => ({ authClient: { getSession: session } }));
+vi.mock("./transcription-audio", () => ({ prepareNetworkTranscriptionAudio: prepareAudio }));
 // Readiness checks have their own tests; here the recorder must see only its own requests.
 vi.mock("./dictation-readiness", () => ({
   MICROPHONE_SILENT: "silent",
@@ -16,7 +18,7 @@ beforeEach(() => {
   vi.stubGlobal("navigator", { userAgent: "test", language: "es-ES" });
   vi.stubGlobal("window", {});
 });
-afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); session.mockReset(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); session.mockReset(); prepareAudio.mockReset(); });
 it("cannot start capture after account confirmation resolves into a cancelled dictation", async () => {
   localStorage.setItem(GENERAL_PREFERENCES_KEY, JSON.stringify({ networkTranscriptionAccount: "owner" }));
   let resolve!: (value: unknown) => void;
@@ -32,4 +34,31 @@ it("never inherits another account's network-audio consent", async () => {
   const getUserMedia = vi.fn(); Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia }, configurable: true });
   const dictation = new Dictation(); await dictation.listen({ mode: "hold", spaceId: null, botId: "mico", onFinal: vi.fn() });
   expect(getUserMedia).not.toHaveBeenCalled(); expect(dictation.state.error).toContain("this account");
+});
+
+it("prepares the audio while verifying the account and stops if consent changes", async () => {
+  localStorage.setItem(GENERAL_PREFERENCES_KEY, JSON.stringify({ networkTranscriptionAccount: "owner" }));
+  const upload = vi.fn();
+  vi.stubGlobal("fetch", upload);
+  let finishAudio!: (value: Blob) => void;
+  prepareAudio.mockReturnValue(new Promise<Blob>(resolve => { finishAudio = resolve; }));
+  session.mockResolvedValue({ data: { user: { id: "owner" } } });
+  const dictation = new Dictation();
+  const recorder = dictation as unknown as {
+    chunks: Blob[];
+    networkTarget: { accountId: string; botId: string };
+    transcribeChunks: (token: number, spaceId: null) => Promise<void>;
+  };
+  recorder.chunks = [new Blob(["recording"], { type: "audio/webm" })];
+  recorder.networkTarget = { accountId: "owner", botId: "mico" };
+
+  const finished = recorder.transcribeChunks(0, null);
+  expect(prepareAudio).toHaveBeenCalledOnce();
+  expect(session).toHaveBeenCalledWith({ query: { disableCookieCache: true } });
+  localStorage.setItem(GENERAL_PREFERENCES_KEY, JSON.stringify({ networkTranscriptionAccount: "other" }));
+  finishAudio(new Blob(["audio"], { type: "audio/wav" }));
+  await finished;
+
+  expect(upload).not.toHaveBeenCalled();
+  expect(dictation.state.error).toContain("account changed");
 });

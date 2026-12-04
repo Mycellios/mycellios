@@ -817,13 +817,21 @@ export class Dictation {
         } finally { await context.close(); }
       }
       const network = this.networkTarget;
-      const upload = network ? await prepareNetworkTranscriptionAudio(blob) : blob;
+      let audioBase64: string;
       if (network) {
-        const session = await authClient.getSession({ query: { disableCookieCache: true } });
+        const [encoded, session] = await Promise.all([
+          prepareNetworkTranscriptionAudio(blob).then(blobToBase64),
+          authClient.getSession({ query: { disableCookieCache: true } }),
+        ]);
         if (this.token !== mine) return;
-        if (session.data?.user.id !== network.accountId) throw new Error("The account changed. Record again after signing in.");
+        if (session.data?.user.id !== network.accountId ||
+            getGeneralPreferences().networkTranscriptionAccount !== network.accountId) {
+          throw new Error("The account changed. Record again after signing in.");
+        }
+        audioBase64 = encoded;
+      } else {
+        audioBase64 = await blobToBase64(blob);
       }
-      const audioBase64 = await blobToBase64(upload);
       if (this.token !== mine) return;
       const res = await withAbort(
         fetch(appPath("/api/voice/transcribe"), {
@@ -832,7 +840,7 @@ export class Dictation {
           credentials: "include",
           body: JSON.stringify({
             audioBase64,
-            mimeType: upload.type,
+            mimeType: network ? "audio/wav" : blob.type,
             ...(network ? { networkAccountId: network.accountId, botId: network.botId } : {}),
             language: transcriptionLanguage(),
           }),

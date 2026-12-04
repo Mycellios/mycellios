@@ -2994,6 +2994,8 @@
   Send only reply text to the canonical Mycellios speech model with explicit
   contribution funding. Authorize the Mico and saved account connection and
   verify bounded WAV output. Do not retry or switch providers on a paid failure.
+  Keep the first network clip short and combine subsequent sentences within the
+  existing clip limit. Request another paid clip only after playback succeeds.
   Network dictation has a separate account-scoped opt-in. Pin the account, Space
   and Mico before recording and recheck before upload; never inherit audio consent
   across accounts. Existing device/provider dictation remains the default. Convert

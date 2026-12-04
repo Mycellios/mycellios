@@ -24,6 +24,27 @@ function stubSelectedSpace(id: string) {
 }
 
 describe("Speaker", () => {
+  it("keeps the first Spanish clip short and batches later sentences after it plays", async () => {
+    const speaker = new Speaker();
+    const instance = speaker as unknown as {
+      render: (text: string) => Promise<Blob>;
+      play: () => Promise<boolean>;
+    };
+    const render = vi.spyOn(instance, "render").mockResolvedValue(new Blob(["audio"]));
+    let finishFirst: (finished: boolean) => void = () => {};
+    vi.spyOn(instance, "play")
+      .mockImplementationOnce(() => new Promise(resolve => { finishFirst = resolve; }))
+      .mockResolvedValue(true);
+    const first = "Confirma primero la recepción.";
+    const next = "Revisa el calendario. Propón una fecha realista. Informa de cualquier cambio.";
+    const pending = speaker.speak(first + " " + next, { networkLanguage: "es", spaceId: "space-1" });
+    await vi.waitFor(() => expect(instance.play).toHaveBeenCalledOnce());
+    expect(render.mock.calls.map(([text]) => text)).toEqual([first]);
+    finishFirst(true);
+    await expect(pending).resolves.toBeUndefined();
+    expect(render.mock.calls.map(([text]) => text)).toEqual([first, next]);
+  });
+
   it("does not request a second network clip or fall back when the first one lacks credits", async () => {
     const fetcher = vi.fn(async () => Response.json({ error: "Insufficient credits" }, { status: 402 }));
     const localSpeak = vi.fn();
