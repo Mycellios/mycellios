@@ -151,7 +151,7 @@ These rules apply to the complete repository.
   web and installer publication; ordinary commits retain CI without promotion.
   The exact commit's installers verify publicly after its images build, before
   requesting Nucleus. Agent `/agent/ready` includes the packaged version for those
-  releases. Keep the release App, staged activation and recovery rules in
+  releases. Keep the repository-scoped release credential, staged activation and recovery rules in
   `specs/coordinated-product-release/spec.md`. For hosted deploy requests,
   `.github/workflows/deploy.yml` builds the coordinator/agent images on GitHub-hosted
   runners into GHCR as `sha-<commit>` with the OCI revision label, waits for that

@@ -10,8 +10,9 @@ place.
 ## Delivery
 
 1. The release notes workflow prepares and merges the version PR after real CI
-   and current-main verification. Its repository-scoped GitHub App token emits
-   a main push event. The default workflow token suppresses that event.
+   and current-main verification. Its repository-scoped credential (a fine-grained
+   personal access token or a GitHub App token) emits a main push event.
+   The default workflow token suppresses that event.
 2. The workflows for that push build the hosted images and native packages from
    the exact revision. Installer publication requires successful CI on the same
    revision and successful image publication. Existing package receipts, immutable
@@ -28,10 +29,13 @@ place.
 
 ## Activation and recovery
 
-Provision a GitHub App installed only on Mycellios/mycellios with Contents and
-Pull requests write access. Configure `MYCELLIOS_RELEASE_APP_CLIENT_ID` and the
-`MYCELLIOS_RELEASE_APP_PRIVATE_KEY` repository secret. The App must obey existing
-main rules. Finish active deliveries before enabling
+Set the `MYCELLIOS_RELEASE_GITHUB_TOKEN` repository secret to a fine-grained
+personal access token scoped only to `Mycellios/mycellios` with Contents and
+Pull requests read and write access. Rotate it before expiry. If the secret is
+unset, the workflow uses the GitHub App. The App must be installed only on this
+repository with those same permissions and configured through
+`MYCELLIOS_RELEASE_APP_CLIENT_ID` and `MYCELLIOS_RELEASE_APP_PRIVATE_KEY`.
+Both credentials must obey existing main rules. Finish active deliveries before enabling
 `MYCELLIOS_UNIFIED_RELEASE=enabled`, and keep `NUCLEUS_DEPLOY_URL` configured.
 With the flag unset, the existing independent delivery paths remain available.
 After activation, include release notes for user-visible changes to the web and

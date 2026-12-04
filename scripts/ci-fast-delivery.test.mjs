@@ -357,6 +357,18 @@ test('the coordinated release uses the version push for images, installers and p
   assert.ok(bot.includes("steps.prepare.outputs.version != '' && vars.MYCELLIOS_UNIFIED_RELEASE != 'enabled'"));
 });
 
+test('only unified releases use the fine-grained secret or the release App', () => {
+  const bot = readFileSync('.github/workflows/desktop-auto-release.yml', 'utf8');
+  assert.match(bot, /if: vars\.MYCELLIOS_UNIFIED_RELEASE == 'enabled'\n\s+id: release-auth/);
+  assert.match(bot, /RELEASE_PAT: \$\{\{ secrets\.MYCELLIOS_RELEASE_GITHUB_TOKEN \}\}/);
+  assert.match(bot, /github_pat_\?\*\) echo 'method=pat' >> "\$GITHUB_OUTPUT"/);
+  assert.match(bot, /if: steps\.release-auth\.outputs\.method == 'app'\n\s+id: release-app/);
+  const credential = "${{ steps.release-app.outputs.token || (steps.release-auth.outputs.method == 'pat' && secrets.MYCELLIOS_RELEASE_GITHUB_TOKEN) || github.token }}";
+  assert.ok(bot.includes(`token: ${credential}`));
+  assert.ok(bot.includes(`GH_TOKEN: ${credential}`));
+  assert.ok(bot.includes('GH_TOKEN="$CI_READ_TOKEN" gh pr checks'));
+});
+
 test('the public status page probes from GitHub-hosted runners and may only read issues and deploy Pages', () => {
   const workflow = readFileSync('.github/workflows/public-status.yml', 'utf8');
   assert.match(workflow, /^on:\n {2}schedule:\n {4}- cron: '\*\/5 \* \* \* \*'\n {2}workflow_dispatch:\n/m);

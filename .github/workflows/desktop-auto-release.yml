@@ -26,6 +26,8 @@ jobs:
       contents: write
       pull-requests: write
       actions: write
+      checks: read
+      statuses: read
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -39,11 +41,21 @@ jobs:
             https://*) ;;
             *) echo "::error::Configure the HTTPS Nucleus endpoint before enabling coordinated releases."; exit 1 ;;
           esac
-      # A release merged with GITHUB_TOKEN does not emit a push workflow. Use
-      # the repository-only release App in unified mode so Nucleus still gets
-      # a push claim from its registered workflow and protected branch.
-      - name: Authorize the version pull request
+      # Unified releases need a push claim from the registered workflow and
+      # protected branch. GITHUB_TOKEN suppresses the push workflow.
+      - name: Select the release credential
         if: vars.MYCELLIOS_UNIFIED_RELEASE == 'enabled'
+        id: release-auth
+        env:
+          RELEASE_PAT: ${{ secrets.MYCELLIOS_RELEASE_GITHUB_TOKEN }}
+        run: |
+          case "$RELEASE_PAT" in
+            "") echo 'method=app' >> "$GITHUB_OUTPUT" ;;
+            github_pat_?*) echo 'method=pat' >> "$GITHUB_OUTPUT" ;;
+            *) echo '::error::Use a fine-grained token scoped to this repository.'; exit 1 ;;
+          esac
+      - name: Authorize the version pull request
+        if: steps.release-auth.outputs.method == 'app'
         id: release-app
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
         with:
@@ -54,7 +66,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: main
-          token: ${{ steps.release-app.outputs.token || github.token }}
+          token: ${{ steps.release-app.outputs.token || (steps.release-auth.outputs.method == 'pat' && secrets.MYCELLIOS_RELEASE_GITHUB_TOKEN) || github.token }}
           # The fragments are ordered by the commit that added each one.
           fetch-depth: 0
 
@@ -73,7 +85,8 @@ jobs:
         env:
           VERSION: ${{ steps.prepare.outputs.version }}
           INCREMENT: ${{ steps.prepare.outputs.increment }}
-          GH_TOKEN: ${{ steps.release-app.outputs.token || github.token }}
+          GH_TOKEN: ${{ steps.release-app.outputs.token || (steps.release-auth.outputs.method == 'pat' && secrets.MYCELLIOS_RELEASE_GITHUB_TOKEN) || github.token }}
+          CI_READ_TOKEN: ${{ github.token }}
           UNIFIED_RELEASE: ${{ vars.MYCELLIOS_UNIFIED_RELEASE }}
         run: |
           set -euo pipefail
@@ -90,7 +103,7 @@ jobs:
           if [ "$UNIFIED_RELEASE" = enabled ]; then
             for attempt in $(seq 1 120); do
               checked_head="$(gh pr view "$branch" --json headRefOid --jq .headRefOid)"
-              checks="$(gh pr checks "$branch" --json name,bucket || true)"
+              checks="$(GH_TOKEN="$CI_READ_TOKEN" gh pr checks "$branch" --json name,bucket || true)"
               if [ -n "$checks" ]; then
                 if jq -e 'any(.[]; .bucket == "fail" or .bucket == "cancel")' <<<"$checks" >/dev/null; then
                   echo "::error::The version pull request has failed checks."
