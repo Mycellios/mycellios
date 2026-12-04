@@ -34,6 +34,9 @@ queue/steering semantics and authoritative event reducer.
   500 ms. Opening another conversation never animates its history.
 - Completed natural replies retain meaningful symbols, including emoji-only replies.
   A jump into a folded routine opens the group and scrolls to the exact run.
+- In a direct, person-started chat, a Mico may acknowledge a short social turn
+  with a reaction on its source message. Keep two ordinary human turns between
+  reactions. Never substitute a reaction for an answer or a tool outcome.
 - Keep a single history-page read in flight for the selected conversation visit.
   A read finishing after navigation must not clear another conversation's loader.
   Reuse unchanged message render inputs while the live tail updates.
