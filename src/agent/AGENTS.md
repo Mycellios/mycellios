@@ -2146,3 +2146,18 @@
   its sealed copy reads back. Missing keys fail the local server instead of starting
   an empty installation. Verify local-identity-protection and local-data-key tests;
   qualify real OS stores (including macOS prompts after unsigned updates) per platform.
+
+- `scripts/verify-startups-isolated.ts` is a synthetic 20-startup draft using the
+  durable delegation, Task/Run controls and local-home fixtures. Its separate
+  GitHub-hosted workflow bootstraps dependencies before a read-only Docker run
+  with `--network none`. It does not qualify live inference, physical restart,
+  real desktops, full migration history or release; keep contacts and secrets out.
+
+- Local synthetic startup entry: `pwsh -NoProfile -File scripts/run-startups-isolated.ps1`
+  checks the configured scheduler and local Docker engine. Run `-Phase Prepare`
+  then `-Phase Test` with the same external `-OutputDirectory`; each phase uses
+  one scheduler admission. Preparation may fetch locked dependencies; Test uses
+  the recorded immutable image with `--pull never --network none`, temporary PG
+  state, empty Docker configuration and no host credentials. Missing prerequisites
+  fail before running tests. Fresh reconciler processes are not worker crash or
+  root leader-election qualification.
