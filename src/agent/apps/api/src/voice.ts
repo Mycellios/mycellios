@@ -1,4 +1,4 @@
-import { renderNetworkTranscription } from "./mycellios-network-transcription.js";
+import { relayNetworkTranscription, renderNetworkTranscription } from "./mycellios-network-transcription.js";
 import { ORPCError } from "@orpc/server";
 import type { AdapterContext, SecretStore } from "@mycellios/adapter-kit";
 import { VoiceAccountError } from "@mycellios/adapter-kit";
@@ -56,6 +56,7 @@ export interface VoiceDeps {
     mycelliosNetworkSpeechIdentityIds?: string[];
     mycelliosAntseedSpeechUserId?: string;
     mycelliosNetworkTranscriptionIdentityIds?: string[];
+    mycelliosNetworkTranscriptionPcmUpload?: boolean;
     realtimeCalls?: { model: string; voice: string; transcriptionModel: string };
   };
 }
@@ -547,19 +548,29 @@ export async function synthesizeVoice(
  * them when recording starts, so a missing provider or connection is reported before the
  * person speaks. Credentials are not used, so nothing is billed.
  */
+async function networkTranscriptionToken(
+  deps: VoiceDeps,
+  actor: Actor,
+  networkAccountId: string,
+  botId?: string,
+) {
+  if (networkAccountId !== actor.userId || !botId || !(await deps.prisma.bot.findFirst({
+    where: { id: botId, userId: actor.userId, spaceId: actor.spaceId, archivedAt: null }, select: { id: true },
+  }))) throw new IsolationError();
+  let token: string | undefined;
+  try { token = (await ownedMycelliosConnection(deps, actor.userId))?.saved.apiKey; }
+  catch { throw new ORPCError("SERVICE_UNAVAILABLE", { message: "Your Mycellios connection could not be read." }); }
+  if (!token) throw new ORPCError("CONFLICT", { message: "Connect your Mycellios account in Models to use network dictation." });
+  return token;
+}
+
 export async function checkTranscription(
   deps: VoiceDeps,
   actor: Actor,
   input: { networkAccountId?: string; botId?: string },
 ) {
   if (input.networkAccountId !== undefined) {
-    if (input.networkAccountId !== actor.userId || !input.botId || !(await deps.prisma.bot.findFirst({
-      where: { id: input.botId, userId: actor.userId, spaceId: actor.spaceId, archivedAt: null }, select: { id: true },
-    }))) throw new IsolationError();
-    let token: string | undefined;
-    try { token = (await ownedMycelliosConnection(deps, actor.userId))?.saved.apiKey; }
-    catch { throw new ORPCError("SERVICE_UNAVAILABLE", { message: "Your Mycellios connection could not be read." }); }
-    if (!token) throw new ORPCError("CONFLICT", { message: "Connect your Mycellios account in Models to use network dictation." });
+    await networkTranscriptionToken(deps, actor, input.networkAccountId, input.botId);
     return;
   }
   const loaded = await loadDefaultVoiceCredential(deps, actor);
@@ -578,16 +589,11 @@ export async function transcribeVoice(
   input: { audio: Uint8Array; mimeType: string; language?: string; signal?: AbortSignal; networkAccountId?: string; botId?: string },
 ) {
   if (input.networkAccountId !== undefined) {
-    if (input.networkAccountId !== actor.userId || !input.botId || !(await deps.prisma.bot.findFirst({
-      where: { id: input.botId, userId: actor.userId, spaceId: actor.spaceId, archivedAt: null }, select: { id: true },
-    }))) throw new IsolationError();
+    const token = await networkTranscriptionToken(deps, actor, input.networkAccountId, input.botId);
     if (input.mimeType !== "audio/wav") throw new ORPCError("BAD_REQUEST", { message: "Network dictation requires PCM WAV." });
-    let token: string | undefined;
-    try { token = (await ownedMycelliosConnection(deps, actor.userId))?.saved.apiKey; }
-    catch { throw new ORPCError("SERVICE_UNAVAILABLE", { message: "Your Mycellios connection could not be read." }); }
-    if (!token) throw new ORPCError("CONFLICT", { message: "Connect your Mycellios account in Models to use network dictation." });
     return renderNetworkTranscription(token, { audio: input.audio, language: input.language, signal: input.signal,
-      workerIdentityIds: deps.env?.mycelliosNetworkTranscriptionIdentityIds });
+      workerIdentityIds: deps.env?.mycelliosNetworkTranscriptionIdentityIds,
+      pcmUpload: deps.env?.mycelliosNetworkTranscriptionPcmUpload });
   }
   const loaded = await loadDefaultVoiceCredential(deps, actor);
   if (!loaded) throw new NoVoiceConfigured("key");
@@ -699,7 +705,34 @@ export function mountVoiceHttpRoutes(
         networkAccountId: optionalString(body.networkAccountId),
         botId: optionalString(body.botId),
       }));
+      if (deps.env?.mycelliosNetworkTranscriptionPcmUpload && body.networkAccountId === actor.userId) {
+        c.header("x-mycellios-voice-pcm", "1");
+      }
       return c.json({ ok: true });
+    } catch (error) {
+      return voiceHttpError(c, error);
+    }
+  });
+
+  app.post("/api/voice/transcribe/pcm", async (c) => {
+    if (!deps.env?.mycelliosNetworkTranscriptionPcmUpload) return c.json({ error: "Not found." }, 404);
+    const actor = await authenticate(c);
+    if (!actor) return c.json({ error: "Unauthorized." }, 401);
+    const networkAccountId = c.req.header("x-voice-account");
+    const botId = c.req.header("x-voice-mico");
+    if (networkAccountId !== actor.userId || !botId) return c.json({ error: "Resource not found." }, 404);
+    if (c.req.header("content-type") !== "application/octet-stream") {
+      return c.json({ error: "Expected a PCM recording." }, 415);
+    }
+    try {
+      const body = c.req.raw.body;
+      if (!body) return c.json({ error: "Recording is empty." }, 422);
+      const token = await runAsTenant(actor, () => networkTranscriptionToken(deps, actor, networkAccountId, botId));
+      const result = await relayNetworkTranscription(token, {
+        body, language: c.req.header("x-transcription-language"), signal: c.req.raw.signal,
+        workerIdentityIds: deps.env.mycelliosNetworkTranscriptionIdentityIds,
+      });
+      return c.json({ text: result.text });
     } catch (error) {
       return voiceHttpError(c, error);
     }

@@ -17,6 +17,46 @@ export const transcriptionInputSchema = z.object({
 }).strict();
 export type TranscriptionInput = z.infer<typeof transcriptionInputSchema>;
 
+export const MAX_TRANSCRIPTION_PCM_BYTES = MAX_TRANSCRIPTION_AUDIO_BYTES - 44;
+export const TRANSCRIPTION_PCM_PATH = "/audio/transcriptions/pcm";
+export const TRANSCRIPTION_PCM_MEDIA_TYPE = "application/vnd.mycellios.transcription-pcm";
+export const TRANSCRIPTION_FRAMED_PCM_MEDIA_TYPE = "application/vnd.mycellios.transcription-framed-pcm";
+export const TRANSCRIPTION_PCM_TRAILER_BYTES = 8;
+
+export function transcriptionInputFromFramedPcm(body: Buffer, language: unknown): TranscriptionInput {
+  const end = body.length - TRANSCRIPTION_PCM_TRAILER_BYTES;
+  if (end < 2 || body.toString("latin1", end, end + 4) !== "MICO" || body.readUInt32LE(end + 4) !== end) {
+    throw new Error("incomplete_transcription_pcm");
+  }
+  return transcriptionInputFromPcm(body.subarray(0, end), language);
+}
+
+/** Wrap streamed 16 kHz mono PCM in the same immutable envelope as recordings. */
+export function transcriptionInputFromPcm(pcm: Buffer, language: unknown): TranscriptionInput {
+  if (pcm.length === 0 || pcm.length > MAX_TRANSCRIPTION_PCM_BYTES || pcm.length % 2) {
+    throw new Error("invalid_transcription_pcm");
+  }
+  const header = Buffer.alloc(44);
+  header.write("RIFF", 0);
+  header.writeUInt32LE(36 + pcm.length, 4);
+  header.write("WAVEfmt ", 8);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(16_000, 24);
+  header.writeUInt32LE(32_000, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write("data", 36);
+  header.writeUInt32LE(pcm.length, 40);
+  const wav = Buffer.concat([header, pcm]);
+  return transcriptionInputSchema.parse({
+    schema: "mycellios-transcription-input/1",
+    audio: { format: "wav", sha256: createHash("sha256").update(wav).digest("hex"), data: wav.toString("base64") },
+    language,
+  });
+}
+
 /** Canonical PCM avoids accepting compressed-media decoders in the worker. */
 export function transcriptionAudio(input: TranscriptionInput): Buffer {
   const audio = Buffer.from(input.audio.data, "base64");

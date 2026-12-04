@@ -25,9 +25,9 @@ export type VoiceGroup = { id: string; name: string; members: GroupMember[]; lea
  * message, and each member that answers is read in its own voice. `bot` is the Mico shown
  * first (a group's lead).
  */
-export function VoiceConversation({ hidden = false, rpc, accountId, spaceId, taskThreadId, bot, group, transcribe, voiceReady, onClose, onSettings }: {
+export function VoiceConversation({ hidden = false, rpc, accountId, spaceId, taskThreadId, bot, group, transcribe, voiceReady, voiceProvider, onClose, onSettings }: {
   hidden?: boolean; rpc: RpcClient; accountId?: string; spaceId?: string | null; taskThreadId?: string;
-  bot: VoiceMico; group?: VoiceGroup; transcribe?: boolean; voiceReady?: boolean;
+  bot: VoiceMico; group?: VoiceGroup; transcribe?: boolean; voiceReady?: boolean; voiceProvider?: string;
   onClose: () => void; onSettings: () => void;
 }) {
   const { t, i18n } = useLingui();
@@ -56,6 +56,8 @@ export function VoiceConversation({ hidden = false, rpc, accountId, spaceId, tas
   const canCapture = Boolean(networkDictation || transcribe || isAndroidHost() || webSpeechAvailable());
   const networkReplies = Boolean(accountId && preferences.networkSpeechAccount === accountId);
   const antseedReplies = networkReplies && preferences.networkAntseedSpeechAccount === accountId;
+  const connectedOpening = !networkReplies && voiceReady && preferences.speechEngine === "provider" &&
+    (voiceProvider === "fish-audio" || voiceProvider === "openai-compatible");
   const localReplies = !networkReplies && preferences.speechEngine === "local";
   const modelsReady = (status: LocalVoiceStatus | null) => localReplies
     ? (networkDictation ? Boolean(status?.models?.tts.ready ?? status?.ready) : status?.ready === true)
@@ -191,7 +193,7 @@ export function VoiceConversation({ hidden = false, rpc, accountId, spaceId, tas
       const { busyMessageMode: defaultBusyMessageMode, dictationLanguage } = getGeneralPreferences();
       const busyMessageMode = bot.busyMessageMode ?? defaultBusyMessageMode;
       const alreadyWorking = workingRunIds([before.run, ...(before.activeRuns ?? [])]).size > 0;
-      const quickReply = antseedReplies && !group && !alreadyWorking;
+      const quickReply = (antseedReplies || connectedOpening) && !group && !alreadyWorking;
       const sent = await rpc.threads.send({
         ...target,
         text,

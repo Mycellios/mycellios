@@ -1,7 +1,7 @@
 import type { ChatCompletionRequest } from "../src/contracts/types.js";
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
-import { transcriptionAudio, parseTranscriptionRequest, verifiedTranscriptionEnvelope,
+import { describe, expect, it, vi } from "vitest";
+import { transcriptionAudio, parseTranscriptionRequest, transcriptionInputFromPcm, verifiedTranscriptionEnvelope,
   TRANSCRIPTION_MODEL, TRANSCRIPTION_DIGEST, MAX_TRANSCRIPTION_TOKENS } from "../src/contracts/transcription.js";
 import { chatCompletionRequestSchema, deploymentSchema, workerConfigSchema } from "../src/contracts/schemas.js";
 import { estimateInputTokens } from "../src/core/request.js";
@@ -19,6 +19,33 @@ function input(audio = wav()) { return { schema: "mycellios-transcription-input/
   audio: { format: "wav" as const, sha256: createHash("sha256").update(audio).digest("hex"), data: audio.toString("base64") } }; }
 function request() { return chatCompletionRequestSchema.parse({ model: TRANSCRIPTION_MODEL, messages: [{ role: "user", content: JSON.stringify(input()) }], max_tokens: 1 }) as ChatCompletionRequest; }
 describe("bounded network transcription", () => {
+  it("binds PCM arriving through the upload route to the same canonical recording", () => {
+    const original = wav();
+    original[44] = 73;
+    expect(transcriptionInputFromPcm(original.subarray(44), "es")).toEqual(input(original));
+    expect(() => transcriptionInputFromPcm(Buffer.alloc(3), "es")).toThrow();
+    expect(() => transcriptionInputFromPcm(Buffer.alloc(960002), "es")).toThrow();
+    expect(() => transcriptionInputFromPcm(original.subarray(44), "fr")).toThrow();
+  });
+  it("rejects unauthenticated and system PCM uploads before creating a job", async () => {
+    vi.stubEnv("MYCELLIOS_TRANSCRIPTION_PCM_UPLOAD", "1");
+    try {
+      const runtime = await createCoordinator({ host: "127.0.0.1", port: 0, requestTimeoutMs: 60000, databasePath: ":memory:",
+        apiAccessEnabled: true, networkToken: "test-network-token", allowDevelopmentAdapters: false,
+        mobileAssetsPath: resolve("tests/fixtures/mobile-assets"), landingAssetsPath: resolve("tests/fixtures/landing-assets") });
+      try {
+        const upload = {
+          method: "POST" as const, url: "/v1/audio/transcriptions/pcm", payload: wav().subarray(44),
+          headers: { "content-type": "application/vnd.mycellios.transcription-pcm", "x-mycellios-funding": "contribution-credits" },
+        };
+        expect((await runtime.app.inject(upload)).statusCode).toBe(401);
+        expect((await runtime.app.inject({ ...upload, headers: {
+          ...upload.headers, authorization: "Bearer test-network-token",
+        } })).statusCode).toBe(403);
+        expect(await runtime.store.listNonterminalJobs()).toHaveLength(0);
+      } finally { await runtime.close(); }
+    } finally { vi.unstubAllEnvs(); }
+  });
   it("rejects implicit legacy funding before creating a job", async () => {
     const runtime = await createCoordinator({ host: "127.0.0.1", port: 0, requestTimeoutMs: 60000, databasePath: ":memory:",
       allowDevelopmentAdapters: false, mobileAssetsPath: resolve("tests/fixtures/mobile-assets"),

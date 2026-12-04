@@ -380,3 +380,26 @@ it.each([false, true])("prepares one saved AntSeed clip during playback (interru
   await expect(pending).resolves.toBeUndefined();
   expect(render).toHaveBeenCalledTimes(2);
 });
+
+it("keeps the remainder of the saved reply after a connected voice opening", async () => {
+  const speaker = new Speaker();
+  const instance = speaker as unknown as {
+    prepare: () => Promise<string[]>;
+    render: (text: string) => Promise<Blob>;
+    play: () => Promise<boolean>;
+  };
+  const opening = "Confirma que lo has recibido.";
+  const continuation = "Dile cuándo vas a contestar.";
+  vi.spyOn(instance, "prepare").mockResolvedValue([opening]);
+  const render = vi.spyOn(instance, "render").mockResolvedValue(new Blob(["audio"]));
+  const play = vi.spyOn(instance, "play").mockResolvedValue(true);
+  let confirm!: (value: VoiceOpeningConfirmation) => void;
+  const confirmOpening = new Promise<VoiceOpeningConfirmation>(resolve => { confirm = resolve; });
+  const reply = speaker.speak(opening, { spaceId: "space", confirmOpening });
+  await vi.waitFor(() => expect(render).toHaveBeenCalledOnce());
+  expect(play).not.toHaveBeenCalled();
+  confirm({ continuation });
+  await expect(reply).resolves.toBeUndefined();
+  expect(render.mock.calls.map(([text]) => text)).toEqual([opening, continuation]);
+  expect(play).toHaveBeenCalledTimes(2);
+});

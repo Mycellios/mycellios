@@ -191,7 +191,9 @@ export class Speaker {
           if (this.request === controller) this.request = null;
           return;
         }
-        utterances.push(...groupAntseedFollowups(toUtterances(confirmation.continuation, { maxChars: 320 }), 0));
+        const continuation = toUtterances(confirmation.continuation);
+        utterances.push(...(opts.networkProvider === "antseed" ? groupAntseedFollowups(continuation, 0) : continuation));
+        if (!network && !next && utterances[1]) next = render(utterances[1]);
       }
       if (!live()) return;
       this.set({

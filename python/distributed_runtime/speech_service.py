@@ -624,7 +624,39 @@ def _run(handler, slot):
         return _reply(handler, 503, {"error": slot.failed_error})
 
 
-def unified_handler(slots):
+def _probe_transcription_stream(handler, slot):
+    if __package__:
+        from .transcription_stream import http_pcm_frames, transcribe_live_frames, transcribe_stream
+    else:
+        from transcription_stream import http_pcm_frames, transcribe_live_frames, transcribe_stream
+
+    try:
+        if handler.headers.get("Content-Type") != "application/octet-stream":
+            raise ValueError("invalid_pcm_stream")
+        encodings = handler.headers.get_all("Transfer-Encoding", [])
+        lengths = handler.headers.get_all("Content-Length", [])
+        languages = handler.headers.get_all("X-Transcription-Language", [])
+        fixed = not encodings and len(lengths) == 1
+        chunked = encodings == ["chunked"] and not lengths
+        if not (fixed or chunked) or len(languages) != 1:
+            raise ValueError("invalid_pcm_stream")
+        handler.connection.settimeout(5)
+        with slot.using() as engine:
+            if chunked:
+                frames = http_pcm_frames(handler.rfile, handler.connection)
+                result = transcribe_live_frames(frames, languages[0], engine.transcribe)
+            else:
+                result = transcribe_stream(handler.rfile, int(lengths[0]), languages[0], engine.transcribe)
+        return _reply(handler, 200, result)
+    except (ValueError, TimeoutError):
+        return _reply(handler, 422, {"error": slot.invalid_error})
+    except BlockingIOError:
+        return _reply(handler, 429, {"error": slot.busy_error})
+    except Exception:
+        return _reply(handler, 503, {"error": slot.failed_error})
+
+
+def unified_handler(slots, *, transcription_probe=False):
     """The service API: every model under /models/<id>/, plus an aggregate /health."""
     by_model = {slot.model: slot for slot in slots}
 
@@ -652,6 +684,8 @@ def unified_handler(slots):
 
         def do_POST(self):
             slot, action = self._route()
+            if transcription_probe and isinstance(slot, WhisperSlot) and action == "transcribe-probe":
+                return _probe_transcription_stream(self, slot)
             return _run(self, slot) if slot and action == slot.task else _reply(self, 404, {"error": "not_found"})
 
     return Handler
@@ -785,7 +819,8 @@ def build_slots(config, budget=None):
 def main():
     config = load_config(Path(os.environ["MYCELLIOS_SPEECH_SERVICE_CONFIG"]).read_text(encoding="utf-8-sig"))
     slots = build_slots(config)
-    start_server(unified_handler(slots), config.get("port", 8895))
+    start_server(unified_handler(slots, transcription_probe=os.environ.get("MYCELLIOS_WHISPER_STREAM_PROBE") == "1"),
+                 config.get("port", 8895))
     for slot in slots:
         port = config["models"][slot.model].get("legacyPort")
         if port is not None:

@@ -15,7 +15,9 @@ export {
   type AutomaticActivationRetryState,
 } from "./activation-retry.js";
 import { eventAgentAccess } from "./event-demo-agent-access.js";
-import { TRANSCRIPTION_MODEL } from "../contracts/transcription.js";
+import { MAX_TRANSCRIPTION_PCM_BYTES, TRANSCRIPTION_FRAMED_PCM_MEDIA_TYPE, TRANSCRIPTION_MODEL,
+  TRANSCRIPTION_PCM_MEDIA_TYPE, TRANSCRIPTION_PCM_PATH, TRANSCRIPTION_PCM_TRAILER_BYTES,
+  transcriptionInputFromFramedPcm, transcriptionInputFromPcm } from "../contracts/transcription.js";
 import { registerLongFormTranscriptionRoutes } from "./long-form-transcription.js";
 import { completedParts, createInferenceSettlement, pieceSummary, withPieceReceipts } from "./settle-completed-inference.js";
 import { beginContributionUsage } from "./contribution-funding.js";
@@ -4684,7 +4686,7 @@ export async function createCoordinator(
     economicLedger, creditWallet, physicalContributionEvidence, store, hub, logger: app.log,
   });
 
-  app.post("/v1/chat/completions", async (request, reply) => {
+  const completeChat = async (request: FastifyRequest, reply: FastifyReply) => {
     if (isManagedModel(request.body)) {
       if (!managedGateway) throw new ApiAccessError("managed_provider_unavailable", "This managed Mycellios model is unavailable.", 503);
       return await managedGateway.chat(request, reply, principalFor(request));
@@ -4987,7 +4989,49 @@ export async function createCoordinator(
         pinned_identity_count: result.result.privacy?.pinnedIdentityHashes.length ?? 0,
       },
     };
-  });
+  };
+
+  app.post("/v1/chat/completions", completeChat);
+
+  if (apiAccessEnabled && process.env.MYCELLIOS_TRANSCRIPTION_PCM_UPLOAD === "1") {
+    app.register(async pcmRoutes => {
+      const mediaType = TRANSCRIPTION_PCM_MEDIA_TYPE;
+      const framedMediaType = TRANSCRIPTION_FRAMED_PCM_MEDIA_TYPE;
+      const maxBody = MAX_TRANSCRIPTION_PCM_BYTES + TRANSCRIPTION_PCM_TRAILER_BYTES;
+      pcmRoutes.addContentTypeParser([mediaType, framedMediaType], { parseAs: "buffer", bodyLimit: maxBody },
+        (_request, body, done) => done(null, body));
+      pcmRoutes.post(`/v1${TRANSCRIPTION_PCM_PATH}`, {
+        bodyLimit: maxBody,
+        onRequest: async (request, reply) => {
+          if (request.headers["x-mycellios-funding"] !== "contribution-credits") {
+            return reply.code(400).send({ error: { code: "transcription_funding_required" } });
+          }
+          if (request.headers["content-type"] !== mediaType && request.headers["content-type"] !== framedMediaType) {
+            return reply.code(415).send({ error: { code: "transcription_pcm_required" } });
+          }
+        },
+      }, async (request, reply) => {
+        if (principalFor(request).kind === "system") {
+          return reply.code(403).send({ error: { code: "transcription_account_required" } });
+        }
+        let input;
+        try {
+          if (!Buffer.isBuffer(request.body)) throw new Error("invalid_transcription_pcm");
+          const decode = request.headers["content-type"] === framedMediaType
+            ? transcriptionInputFromFramedPcm : transcriptionInputFromPcm;
+          input = decode(request.body, request.headers["x-transcription-language"]);
+        } catch {
+          return reply.code(422).send({ error: { code: "invalid_transcription_pcm" } });
+        }
+        request.body = {
+          model: TRANSCRIPTION_MODEL,
+          messages: [{ role: "user", content: JSON.stringify(input) }],
+          max_tokens: 1, deadline_ms: 55_000, stream: false,
+        };
+        return completeChat(request, reply);
+      });
+    });
+  }
 
   app.get("/v1/requests/:jobId", async (request, reply) => {
     const { jobId } = jobIdParamsSchema.parse(request.params);

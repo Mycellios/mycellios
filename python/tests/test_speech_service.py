@@ -21,6 +21,7 @@ from unittest import mock
 
 from distributed_runtime import speech_service as service
 from distributed_runtime.replica_gpu_guard import GpuReservationGuard
+from distributed_runtime.transcription_stream import PREFIX_BYTES, transcribe_stream, wav_request
 
 RUNTIME_DIR = pathlib.Path(service.__file__).parent
 KOKORO_CUDA_CORE_SHA256 = "cb695aae55a47a3345b82295f6646a192ecdd8407818c4c5a9984a71d27e3229"
@@ -81,6 +82,84 @@ def declared_size(port, path, size):
         return response.status, json.loads(response.read())
     finally:
         connection.close()
+
+
+class TranscriptionProbeTests(unittest.TestCase):
+    def test_loopback_decodes_before_the_client_finishes_sending(self):
+        prefix_seen = threading.Event()
+        engine = FakeWhisper()
+        def transcribe(body):
+            prefix_seen.set()
+            return {"digest": body["audio"]["sha256"]}
+
+        with mock.patch.object(engine, "transcribe", side_effect=transcribe) as decode:
+            slot = service.WhisperSlot(engine)
+            running = service.start_server(service.unified_handler([slot], transcription_probe=True), 0)
+            connection = http.client.HTTPConnection("127.0.0.1", running.server_address[1], timeout=5)
+            prefix = b"\x01\x00" * (PREFIX_BYTES // 2)
+            tail = b"\x02\x00"
+            try:
+                connection.putrequest("POST", "/models/mycellios-whisper-small/transcribe-probe")
+                connection.putheader("Transfer-Encoding", "chunked")
+                connection.putheader("Content-Type", "application/octet-stream")
+                connection.putheader("X-Transcription-Language", "es")
+                connection.endheaders()
+                connection.send(f"{len(prefix):x}\r\n".encode() + prefix + b"\r\n")
+                self.assertTrue(prefix_seen.wait(3))
+                connection.send(b"2\r\n" + tail + b"\r\n0\r\n\r\n")
+                response = connection.getresponse()
+                self.assertEqual(response.status, 200)
+                self.assertEqual(json.loads(response.read())["digest"],
+                                 wav_request(prefix + tail, "es")["audio"]["sha256"])
+                self.assertEqual(decode.call_count, 2)
+            finally:
+                connection.close()
+                running.shutdown()
+                running.server_close()
+
+    def test_starts_before_input_ends_and_binds_final_result_to_full_audio(self):
+        pcm = b"\x01\x00" * (PREFIX_BYTES // 2 + 1)
+        calls = []
+
+        class LiveInput(io.BytesIO):
+            def read(self, size):
+                if self.tell():
+                    self.assert_prefix_decoded()
+                return super().read(size)
+
+            def assert_prefix_decoded(self):
+                if calls != [wav_request(pcm[:PREFIX_BYTES], "es")]:
+                    raise AssertionError("the prefix must decode before reading the tail")
+
+        def transcribe(body):
+            calls.append(body)
+            return body["audio"]["sha256"]
+
+        self.assertEqual(transcribe_stream(LiveInput(pcm), len(pcm), "es", transcribe),
+                         wav_request(pcm, "es")["audio"]["sha256"])
+        self.assertEqual(len(calls), 2)
+
+    def test_missing_tail_never_produces_a_final_result(self):
+        calls = []
+        with self.assertRaisesRegex(ValueError, "incomplete_pcm_stream"):
+            transcribe_stream(io.BytesIO(bytes(PREFIX_BYTES)), PREFIX_BYTES + 2, "es", calls.append)
+        self.assertEqual(len(calls), 1)
+
+    def test_probe_is_opt_in_on_unified_loopback_service(self):
+        engine = FakeWhisper()
+        slot = service.WhisperSlot(engine)
+        path = "/models/mycellios-whisper-small/transcribe-probe"
+        headers = {"Content-Type": "application/octet-stream", "X-Transcription-Language": "es"}
+        for enabled, expected in [(False, 404), (True, 200)]:
+            with self.subTest(enabled=enabled):
+                server = service.start_server(service.unified_handler([slot], transcription_probe=enabled), 0)
+                try:
+                    status, _ = request(server.server_address[1], path, b"\x01\x00", headers)
+                    self.assertEqual(status, expected)
+                finally:
+                    server.shutdown()
+                    server.server_close()
+        self.assertEqual(engine.calls, 1)
 
 
 class SpeechServiceTests(unittest.TestCase):

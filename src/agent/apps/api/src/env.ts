@@ -50,6 +50,7 @@ export interface AppEnv {
   mycelliosNetworkSpeechIdentityIds?: string[];
   mycelliosAntseedSpeechUserId?: string;
   mycelliosNetworkTranscriptionIdentityIds?: string[];
+  mycelliosNetworkTranscriptionPcmUpload?: boolean;
   /** Realtime Mico calls on the person's own OpenAI voice key (specs/realtime-mico-calls); off by default. */
   realtimeCalls?: { model: string; voice: string; transcriptionModel: string };
   defaultModelMaxTokens?: number;
@@ -372,6 +373,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
       mycelliosAntseedSpeechUserId: source.MYCELLIOS_ANTSEED_SPEECH_USER_ID.trim(),
     } : {}),
     mycelliosNetworkTranscriptionIdentityIds: networkSpeechIdentityIds(source.MYCELLIOS_NETWORK_TRANSCRIPTION_IDENTITIES),
+    mycelliosNetworkTranscriptionPcmUpload: source.MYCELLIOS_TRANSCRIPTION_PCM_UPLOAD === "1",
     realtimeCalls: realtimeCallsFromEnv(source),
     port: Number(source.API_PORT ?? 3100),
     gitSha: optional(source.GIT_SHA) ?? optional(readEnv("GIT_SHA", source)),

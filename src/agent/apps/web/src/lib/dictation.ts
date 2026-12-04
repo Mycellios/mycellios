@@ -2,6 +2,7 @@ import { desktopBridge } from "./desktop";
 import { authClient } from "./auth";
 import { speaker } from "./tts";
 import { prepareNetworkTranscriptionAudio } from "./transcription-audio";
+import { captureLiveTranscription } from "./live-transcription-upload";
 import { getGeneralPreferences } from "./general-preferences";
 import { playRecordingLimitStop, playRecordingLimitWarning, RECORDING_WARNING_LEAD_MS, unlockReplySound } from "./reply-sound";
 import { readBoundedResponseBytes, speechLocaleTag } from "@mycellios/core";
@@ -200,6 +201,7 @@ export class Dictation {
   private silenceTimer: ReturnType<typeof setTimeout> | undefined;
   private restartTimer: ReturnType<typeof setTimeout> | undefined;
   private transcribeAbort: AbortController | null = null;
+  private liveUpload: ReturnType<typeof captureLiveTranscription> = null;
   private audioContext: AudioContext | null = null;
   private meterStream: MediaStream | null = null;
   private vadTimer: ReturnType<typeof setInterval> | undefined;
@@ -253,6 +255,8 @@ export class Dictation {
     this.token += 1;
     this.transcribeAbort?.abort();
     this.transcribeAbort = null;
+    this.liveUpload?.cancel();
+    this.liveUpload = null;
     this.stopVad();
     clearTimeout(this.silenceTimer);
     this.silenceTimer = undefined;
@@ -605,6 +609,8 @@ export class Dictation {
         if (this.discardRecording) {
           // Nothing but room noise reached the limit: drop it and keep listening.
           this.discardRecording = false;
+          this.liveUpload?.cancel();
+          this.liveUpload = null;
           this.chunks = [];
           void this.listenRecorder(mine, mode, endpointMs, spaceId);
           return;
@@ -619,9 +625,21 @@ export class Dictation {
         for (const track of stream.getTracks()) track.stop();
         if (this.token !== mine) return;
         const prefix = this.snapshot.transcript;
+        this.liveUpload?.cancel();
+        this.liveUpload = null;
         this.finish(prefix, mine, "Could not record audio.");
       };
       media.start(mode === "endpoint" ? 250 : undefined);
+      if (mode === "endpoint" && this.networkTarget && !this.onRecording && !this.useLocalTranscription) {
+        const { accountId, botId } = this.networkTarget;
+        try {
+          this.liveUpload = captureLiveTranscription(stream, accountId, botId, transcriptionLanguage() ?? "auto",
+            withSpaceHeaders({}, spaceId));
+        } catch {
+          // Browsers without streaming request bodies keep the existing recording path.
+          this.liveUpload = null;
+        }
+      }
       if (mode === "hold" && (this.onRecording || this.onSpeechStart)) this.armSilence(stream, mine, null);
       if (!this.skipRecordingTranscription) this.checkReadiness(stream, mine, spaceId);
       const limitMs = this.networkTarget ? 29_000 : 60_000;
@@ -777,9 +795,12 @@ export class Dictation {
    */
   private async transcribeChunks(mine: number, spaceId: string | null, relisten?: () => void) {
     if (this.token !== mine) return;
+    const live = this.liveUpload;
+    this.liveUpload = null;
+    const streamed = live?.finish();
     const blob = new Blob(this.chunks, { type: this.chunks[0]?.type || "audio/webm" });
     this.chunks = [];
-    if (!blob.size) {
+    if (!blob.size && !streamed) {
       const prefix = normalizedTranscript(this.snapshot.transcript);
       if (!prefix) {
         this.set(IDLE);
@@ -796,6 +817,7 @@ export class Dictation {
     this.set({ status: "transcribing", transcript: this.snapshot.transcript });
     const abort = new AbortController();
     this.transcribeAbort = abort;
+    if (streamed) abort.signal.addEventListener("abort", () => live?.cancel(), { once: true });
     const timer = setTimeout(
       () => abort.abort(new Error("Transcription request timed out.")),
       TRANSCRIPTION_RESPONSE_TIMEOUT_MS,
@@ -816,17 +838,20 @@ export class Dictation {
           return;
         } finally { await context.close(); }
       }
-      const network = this.networkTarget;
-      const upload = network ? await prepareNetworkTranscriptionAudio(blob) : blob;
-      if (network) {
-        const session = await authClient.getSession({ query: { disableCookieCache: true } });
+      let res: Response;
+      if (streamed) {
+        res = await withAbort(streamed, abort.signal);
+      } else {
+        const network = this.networkTarget;
+        const upload = network ? await prepareNetworkTranscriptionAudio(blob) : blob;
+        if (network) {
+          const session = await authClient.getSession({ query: { disableCookieCache: true } });
+          if (this.token !== mine) return;
+          if (session.data?.user.id !== network.accountId) throw new Error("The account changed. Record again after signing in.");
+        }
+        const audioBase64 = await blobToBase64(upload);
         if (this.token !== mine) return;
-        if (session.data?.user.id !== network.accountId) throw new Error("The account changed. Record again after signing in.");
-      }
-      const audioBase64 = await blobToBase64(upload);
-      if (this.token !== mine) return;
-      const res = await withAbort(
-        fetch(appPath("/api/voice/transcribe"), {
+        res = await withAbort(fetch(appPath("/api/voice/transcribe"), {
           method: "POST",
           headers: withSpaceHeaders({ "content-type": "application/json" }, spaceId),
           credentials: "include",
@@ -837,9 +862,8 @@ export class Dictation {
             language: transcriptionLanguage(),
           }),
           signal: abort.signal,
-        }),
-        abort.signal,
-      );
+        }), abort.signal);
+      }
       if (this.token !== mine) {
         cancelResponse(res);
         return;

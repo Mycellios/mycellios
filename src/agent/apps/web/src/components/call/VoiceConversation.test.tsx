@@ -223,7 +223,10 @@ it.each([
   { matches: true, mode: "queue" },
   { matches: false, mode: "queue" },
   { matches: true, mode: "steer" },
-] as const)("only plays the confirmed AntSeed opening ($mode, match=$matches)", async ({ matches, mode }) => {
+  { matches: true, mode: "queue", connected: true },
+] as const)("only plays the confirmed voice opening (%o)", async (example) => {
+  const { matches, mode } = example;
+  const connected = "connected" in example;
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const first = "Recibí tu solicitud.";
   const threadRun = { id: "run", taskId: "task", status: "running" };
@@ -239,12 +242,18 @@ it.each([
   audio.speak.mockImplementationOnce(async (_text, opts: { confirmOpening: Promise<VoiceOpeningConfirmation> }) => {
     allowed(await opts.confirmOpening);
   });
-  setGeneralPreferences({ networkSpeechAccount: "owner", networkAntseedSpeechAccount: "owner", dictationLanguage: "es" });
+  setGeneralPreferences({
+    networkSpeechAccount: connected ? "" : "owner",
+    networkAntseedSpeechAccount: connected ? "" : "owner",
+    speechEngine: connected ? "provider" : "local",
+    dictationLanguage: "es",
+  });
   root = createRoot(document.createElement("div"));
   try {
     await act(async () => root!.render(<VoiceConversation
       rpc={{ threads: { get, send, subscribe } } as unknown as RpcClient}
       accountId="owner" taskThreadId={matches ? "owned-task" : undefined}
+      voiceReady={connected} voiceProvider={connected ? "openai-compatible" : undefined}
       bot={{ id: "mico", name: "Mico", color: "#3F9F78", busyMessageMode: mode }}
       onClose={() => {}} onSettings={() => {}} transcribe
     />));
@@ -256,7 +265,7 @@ it.each([
     expect(subscribe).toHaveBeenCalledExactlyOnceWith({ botId: "mico", taskThreadId: matches ? "owned-task" : undefined, cursor: 2 },
       { signal: expect.any(AbortSignal) });
     expect(audio.speak.mock.calls[0]![0]).toBe(first);
-    expect(audio.speak.mock.calls[0]![1]).toMatchObject({ prefetchFollowups: true });
+    expect(audio.speak.mock.calls[0]![1]).toMatchObject({ prefetchFollowups: !connected });
     expect(allowed).not.toHaveBeenCalled();
     const rest = "El importe es de 1.240,50 euros.";
     get.mockResolvedValue({
@@ -272,7 +281,7 @@ it.each([
     if (!matches) expect(audio.speak.mock.calls[1]![0]).toBe(rest);
   } finally {
     await act(async () => {
-      setGeneralPreferences({ networkSpeechAccount: "", networkAntseedSpeechAccount: "", dictationLanguage: "auto" });
+      setGeneralPreferences({ networkSpeechAccount: "", networkAntseedSpeechAccount: "", speechEngine: "local", dictationLanguage: "auto" });
     });
   }
 });
