@@ -421,7 +421,9 @@ These rules apply to the complete repository.
   `manual-update-macos.sh`: after the catalog SHA-256 check it mounts the image,
   requires the bundle ID, version and strict ad-hoc codesign, swaps the .app
   keeping the previous one until the new one opens, and reopens it, as Windows
-  does. Other installations keep opening the disk image.
+  does. Check free space before handing off the restart. The Mac updater prunes
+  disk images older than the running version for its own architecture and leaves
+  helper jobs intact. Other installations keep opening the disk image.
   Intel Desktop must omit the ARM-only contribution PKG and report that capability
   unsupported before creating pairing grants or prompting for administrator access.
   Qualify each architecture natively; require macOS 13 or newer. Keep the default
