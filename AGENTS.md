@@ -146,7 +146,13 @@ These rules apply to the complete repository.
   related-test discovery is not proof of complete behavioral coverage. Security,
   auth, billing, migrations, dependencies and native changes retain focused gates.
   Real release builds, artifact identity, rollback and health checks remain required.
-  Production web/API/coordinator deploys go only through Nucleus. On main pushes,
+  Production web/API/coordinator deploys go only through Nucleus. With
+  `MYCELLIOS_UNIFIED_RELEASE=enabled`, the version-increasing main commit owns
+  web and installer publication; ordinary commits retain CI without promotion.
+  The exact commit's installers verify publicly after its images build, before
+  requesting Nucleus. Agent `/agent/ready` includes the packaged version for those
+  releases. Keep the release App, staged activation and recovery rules in
+  `specs/coordinated-product-release/spec.md`. For hosted deploy requests,
   `.github/workflows/deploy.yml` builds the coordinator/agent images on GitHub-hosted
   runners into GHCR as `sha-<commit>` with the OCI revision label, waits for that
   commit's `CI summary`, then sends a GitHub OIDC token (no stored secret). Nucleus

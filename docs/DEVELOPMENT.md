@@ -1012,7 +1012,11 @@ checks the new section before it writes anything, then sets the version in
 `apps/desktop/package.json` and `package-lock.json`, writes the section and deletes
 the fragments. It stops and changes nothing when a note is malformed. The
 workflow merges that change to `main` through a `Release Desktop X.Y.Z` pull
-request and starts `installer-release.yml`. `npm run release:patch`, `release:minor`
+request. In coordinated delivery, the protected main push starts the web and
+installer workflows for the same version commit. See the
+[coordinated release specification](../specs/coordinated-product-release/spec.md)
+for activation and recovery. In legacy delivery the version workflow dispatches
+`installer-release.yml` directly. `npm run release:patch`, `release:minor`
 and `release:major` do the same preparation by hand when one is needed.
 
 `installer-release.yml` also builds the release commit's self-host images through

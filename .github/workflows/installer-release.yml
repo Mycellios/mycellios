@@ -1,5 +1,7 @@
 name: Publish all Mycellios installers
 on:
+  push:
+    branches: [main]
   workflow_run:
     workflows: [Proportional remote validation]
     types: [completed]
@@ -13,15 +15,19 @@ concurrency:
   queue: max
 jobs:
   admit:
-    if: github.repository == 'Mycellios/mycellios'
+    if: github.repository == 'Mycellios/mycellios' && ((vars.MYCELLIOS_UNIFIED_RELEASE == 'enabled' && vars.NUCLEUS_DEPLOY_URL != '' && github.event_name == 'push' && github.ref == 'refs/heads/main') || (vars.MYCELLIOS_UNIFIED_RELEASE != 'enabled' && github.event_name != 'push'))
     runs-on: ubuntu-latest
+    timeout-minutes: 65
+    permissions:
+      contents: read
+      checks: read
     outputs:
       ready: ${{ steps.release.outputs.ready }}
       revision: ${{ steps.release.outputs.revision }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: main
+          ref: ${{ github.event_name == 'push' && github.sha || 'main' }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
@@ -31,6 +37,23 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/installer-release-admission.mjs
+      - name: Wait for the version commit's CI summary
+        if: github.event_name == 'push' && steps.release.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 120); do
+            result="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=CI%20summary&per_page=100" \
+              --jq '[.check_runs[] | select(.app.slug == "github-actions")] | sort_by(.id) | last | "\(.status) \(.conclusion)"')"
+            case "$result" in
+              "completed success") exit 0 ;;
+              completed*) echo "CI summary did not succeed ($result)." >&2; exit 1 ;;
+            esac
+            sleep 30
+          done
+          echo "CI summary did not finish in time." >&2
+          exit 1
   windows:
     needs: admit
     if: needs.admit.outputs.ready == 'true'
@@ -78,8 +101,10 @@ jobs:
       queue: max
     if: needs.admit.outputs.ready == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     permissions:
       contents: write
+      actions: read
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -96,6 +121,26 @@ jobs:
         with:
           pattern: desktop-*-${{ needs.admit.outputs.revision }}
           path: release-inputs
+      - name: Require images built from this version commit
+        if: github.event_name == 'push'
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 60); do
+            run="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy.yml/runs?head_sha=$GITHUB_SHA&branch=main&event=push" \
+              --jq '.workflow_runs | first | .id // empty')"
+            if [ -n "$run" ]; then
+              jobs="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?filter=all&per_page=100")"
+              images="$(jq -c '[.[].jobs[] | select(.name | test("^Publish (agent|coordinator|computer|supervisor) image$"))] | group_by(.name) | map(max_by(.id))' <<<"$jobs")"
+              if jq -e 'any(.[]; .status == "completed" and .conclusion != "success")' <<<"$images" >/dev/null; then
+                echo "Image publication failed for $GITHUB_SHA (run $run)." >&2
+                exit 1
+              fi
+              if jq -e 'length == 4 and all(.[]; .conclusion == "success")' <<<"$images" >/dev/null; then exit 0; fi
+            fi
+            sleep 60
+          done
+          echo "Version images were not verified for $GITHUB_SHA." >&2
+          exit 1
       - name: Publish only the exact qualified platform set
         run: |
           set -euo pipefail

@@ -44,15 +44,21 @@ jobs:
       # grep before it then fails with a broken pipe, which pipefail reports.
       - name: Require release notes
         if: ${{ !contains(github.event.pull_request.labels.*.name, 'no-changelog') }}
+        working-directory: .
         env:
           BRANCH: ${{ github.head_ref }}
+          UNIFIED_RELEASE: ${{ vars.MYCELLIOS_UNIFIED_RELEASE }}
         run: |
-          changed="$(git diff --name-only --diff-filter=ACMRD HEAD^1 HEAD -- .)"
+          paths=(src/agent)
+          if [[ "$UNIFIED_RELEASE" == enabled ]]; then
+            paths+=(src landing mobile python deploy Dockerfile.coordinator package.json package-lock.json)
+          fi
+          changed="$(git diff --name-only --diff-filter=ACMRD HEAD^1 HEAD -- "${paths[@]}")"
           if [[ -z "$changed" ]]; then
-            echo "No change under src/agent."
+            echo "No changes to a release surface."
             exit 0
           fi
-          if ! git diff --name-only --diff-filter=ACMR HEAD^1 HEAD -- . |
+          if ! git diff --name-only --diff-filter=ACMR HEAD^1 HEAD -- src/agent |
             grep -vFx src/agent/changelog.d/README.md |
             grep -E '^src/agent/(changelog\.d/.+\.md|CHANGELOG\.md)$' >/dev/null; then
             echo "::error::Write the release notes in src/agent/changelog.d/${BRANCH//\//-}.md (see docs/DEVELOPMENT.md#desktop-release-notes). Add the no-changelog label when no user sees a change."
