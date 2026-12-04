@@ -35,8 +35,18 @@ try{
     await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
     const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
     page.on('console',m=>{if(/Content Security Policy/i.test(m.text()))errors.push(m.text());});
-    await page.goto(origin,{waitUntil:'networkidle'});
-    await page.getByRole('heading',{name:'AI agents that plan, research, write and grow with you.',exact:true}).waitFor();
+    const response=await page.goto(origin,{waitUntil:'networkidle'});
+    assert.equal(response?.status(),200,'Compiled landing returned an HTTP error');
+    try{
+      await page.getByRole('heading',{name:'AI agents that plan, research, write and grow with you.',exact:true}).waitFor();
+    }catch(error){
+      console.error('Compiled landing startup failed:',{
+        viewport,
+        headings:await page.getByRole('heading').allTextContents(),
+        errors,
+      });
+      throw error;
+    }
     await page.locator('#mycellios-loader').waitFor({state:'detached'});
     assert.equal(await page.locator('.home-mesh-node').count(),17);
     await page.getByRole('button',{name:'Choose a download platform',exact:true}).first().click();

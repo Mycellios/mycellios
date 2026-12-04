@@ -47,7 +47,15 @@ export function verifyRepositoryStructure(root = process.cwd()) {
     }
   }
 
-  if (!existsSync(resolve(root, "package-lock.json"))) failures.push("missing:package-lock.json");
+  const lockPath = resolve(root, "package-lock.json");
+  if (existsSync(lockPath)) {
+    const { packages } = JSON.parse(readFileSync(lockPath, "utf8"));
+    const react = packages?.["node_modules/react"]?.version;
+    const reactDom = packages?.["node_modules/react-dom"]?.version;
+    if (react !== reactDom) failures.push(`react_runtime_version_mismatch:${react}:${reactDom}`);
+  } else {
+    failures.push("missing:package-lock.json");
+  }
   for (const stale of ["pnpm-lock.yaml", "pnpm-workspace.yaml", "yarn.lock", ".yarn"]) {
     if (existsSync(resolve(root, stale))) failures.push(`unsupported_package_manager:${stale}`);
   }
