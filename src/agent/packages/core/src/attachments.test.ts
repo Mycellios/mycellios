@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   AttachmentValidationError,
   attachmentExtensionForMimeType,
+  attachmentWorkspaceExtension,
   attachmentsForBot,
   blocksToAgentHistoryText,
   decodeAttachmentBase64,
@@ -67,6 +68,17 @@ describe("attachment helpers", () => {
       AttachmentValidationError,
     );
     expect(() => decodeAttachmentBase64("aGVsbG8")).toThrow(AttachmentValidationError);
+  });
+
+  it("keeps a short suffix from the name only for opaque workspace copies", () => {
+    expect(attachmentWorkspaceExtension("Budget 2019.XLS", "application/octet-stream")).toBe(".xls");
+    expect(attachmentWorkspaceExtension("macros.xlsm", "application/octet-stream")).toBe(".xlsm");
+    expect(attachmentWorkspaceExtension("Report.xlsx", ATTACHMENT_XLSX_MIME_TYPE)).toBe(".xlsx");
+    expect(attachmentWorkspaceExtension("photo.exe", "image/png")).toBe(".png");
+    for (const name of ["no-suffix", "trailing.", "../x/..", "a.tar.gz/", "long.abcdefghijk", "odd.x-y", "evil.$(id)"]) {
+      expect(attachmentWorkspaceExtension(name, "application/octet-stream")).toBe("");
+    }
+    expect(attachmentWorkspaceExtension("unknown.bin", "audio/flac")).toBe("");
   });
 
   it("keeps unrecognized types opaque even when another surface can render them", () => {

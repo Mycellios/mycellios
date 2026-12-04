@@ -55,6 +55,15 @@ export const ATTACHMENT_ALLOWED_MIME_TYPES = [
   ...ATTACHMENT_FILE_MIME_TYPES,
 ] as const;
 
+/** Stored type of a file outside the known list: always downloaded, never previewed. */
+export const ATTACHMENT_OPAQUE_MIME_TYPE = "application/octet-stream";
+
+/** Every type an attachment is stored with: the known list plus the opaque type. */
+export const ATTACHMENT_STORED_MIME_TYPES = [
+  ...ATTACHMENT_ALLOWED_MIME_TYPES,
+  ATTACHMENT_OPAQUE_MIME_TYPE,
+] as const;
+
 /** Attachments accept any well-formed type; these lists only drive previews and warnings. */
 export type AttachmentMimeType = string;
 

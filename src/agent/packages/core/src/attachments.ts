@@ -2,6 +2,7 @@ import type { AttachmentMimeType, MessageBlock } from "@mycellios/contracts";
 import {
   ATTACHMENT_DOCX_MIME_TYPE,
   ATTACHMENT_MAX_BYTES,
+  ATTACHMENT_OPAQUE_MIME_TYPE,
   ATTACHMENT_XLSX_MIME_TYPE,
   attachmentSizeLabel,
   isAcceptableAttachmentMimeType,
@@ -267,11 +268,23 @@ export function inferAttachmentMimeType(
   // A new file type is uploadable as opaque bytes. It must not opt into serving
   // content inline merely by reporting a type accepted by another surface.
   if (reportedType && isAllowedAttachmentMimeType(reportedType)) return reportedType;
-  return extensionType ?? "application/octet-stream";
+  return extensionType ?? ATTACHMENT_OPAQUE_MIME_TYPE;
 }
 
 export function attachmentExtensionForMimeType(mimeType: string): string {
   return (isAllowedAttachmentMimeType(mimeType) && MIME_TYPE_EXTENSIONS[mimeType]) || "";
+}
+
+/**
+ * Suffix for an attachment's copy on a Mico's computer. Known types use their
+ * canonical suffix; opaque files keep a short alphanumeric suffix from their name
+ * (.xls, .xlsm, .tar.gz's .gz) so tools that pick a reader by extension still work.
+ */
+export function attachmentWorkspaceExtension(name: string, mimeType: string): string {
+  const known = attachmentExtensionForMimeType(mimeType);
+  if (known || mimeType !== ATTACHMENT_OPAQUE_MIME_TYPE) return known;
+  const suffix = /\.([A-Za-z0-9]{1,10})$/.exec(name)?.[1];
+  return suffix ? `.${suffix.toLowerCase()}` : "";
 }
 
 export function attachmentsForThread<T extends { threadKey: string }>(
