@@ -37,20 +37,29 @@ the API when a Desktop bind puts the Mico on a PC it was not on
 device key rather than the raw device id). The folder report stays the rule for
 Micos nobody chose.
 
+Amended 2026-12-04: a remote chat with a saved PC moved to a different computer
+when that one was the only PC online. The saved choice is now read whenever a
+PC of the scope is online, and Team/This PC Micos without a saved PC can use a
+unique server-confirmed match among already assigned PCs.
+
 ## Rules
 
-- One online PC in the scope keeps binding every Mico, as before.
-- Several online PCs: bind to the PC the owner last chose for the Mico when it
-  is online; otherwise to the only one that holds the Mico's folder. When none
-  or more than one holds it, leave it unbound and report it unresolved. The
-  saved choice is read only in that case, never when one PC is online.
-  An explicit binding (sending from Desktop or choosing This PC binds the Mico
-  to that PC) still wins and is never moved automatically.
+- Any online PC: bind only to the PC the owner last chose for the Mico, even
+  when a different PC is the only one online (then it stays unresolved).
+- Without a saved choice: the only PC that holds the Mico's folder; when
+  several hold it, leave it unresolved. With no folder report, a Team/This PC
+  Mico may go to the one online PC whose saved assignments share its computer
+  mode, only when every online PC already holds owned Team/This PC assignments;
+  otherwise a sole online PC takes it. Sessions of one PC count once.
+- An explicit binding (sending from Desktop or choosing This PC binds the Mico
+  to that PC) still wins and is never moved automatically. Automatic placements
+  are not saved; the first explicit bind on such a placement is.
+- A failed lookup of the saved choice leaves the Mico unresolved, never guessed.
 - Probes add `unresolved: true` when the Mico has no binding while a PC of the
   scope is online. The worker never pins a cloud workspace for an unresolved
   Mico; Desktop execution fails the turn with a translated message asking the
-  owner to send it again from Desktop on the PC that should run it, or to choose
-  that PC in the Mico's computer settings (the recovery opens them).
+  owner to open the chat in Desktop on the PC they want to use and try again
+  (the recovery opens the Mico's computer settings).
 - The offline cloud workspace applies only when no PC of the scope can be
   reached for the Mico. A native-engine Mico gets one only when the server's
   native agents are granted to that user and Space (`nativeHostAccess`);
