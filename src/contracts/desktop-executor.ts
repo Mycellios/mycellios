@@ -24,6 +24,13 @@ export interface DesktopExecutorPoll {
   pairedAntseed?: 1;
   /** The account relay accepts native screen capability registration. */
   nativeScreen?: 1;
+  /**
+   * Account responses only: this server keeps each Mico on its home PC
+   * (specs/desktop-mico-ownership/spec.md). It accepts `deviceName`/`platform` in later
+   * registrations and `move: 1` in binds; without `move` a bind from another PC leaves
+   * the Mico on its home.
+   */
+  homes?: 1;
   /** The relay process that answered; it changes when the API restarts. */
   boot?: string;
 }
@@ -45,8 +52,16 @@ export interface DesktopAgentResume {
 }
 /** The most Mico folder keys one Desktop reports in a registration. */
 export const DESKTOP_WORKSPACE_REPORT_LIMIT = 256;
-export function parseDesktopAccount(value: unknown): {deviceId: string; generation: string; agentExecution?: 1; agentResume?: 1; pairedAntseed?: 1; pairedAntseedDeviceName?: string; nativeScreen?: 1; wait?: boolean; active?: string[]; workspaces?: string[]; identity:{userId:string;spaceId:string;connectionId:string}} {
-  const input = object(value, ["deviceId", "generation", "identity", "agentExecution", "agentResume", "pairedAntseed", "pairedAntseedDeviceName", "nativeScreen", "wait", "active", "workspaces"]);
+/** The operating systems a Desktop reports with its name. */
+export const DESKTOP_PLATFORMS = ["windows", "macos", "linux"] as const;
+export type DesktopPlatform = typeof DESKTOP_PLATFORMS[number];
+export function parseDesktopAccount(value: unknown): {deviceId: string; generation: string; agentExecution?: 1; agentResume?: 1; pairedAntseed?: 1; pairedAntseedDeviceName?: string; nativeScreen?: 1; wait?: boolean; active?: string[]; workspaces?: string[]; deviceName?: string; platform?: DesktopPlatform; identity:{userId:string;spaceId:string;connectionId:string}} {
+  const input = object(value, ["deviceId", "generation", "identity", "agentExecution", "agentResume", "pairedAntseed", "pairedAntseedDeviceName", "nativeScreen", "wait", "active", "workspaces", "deviceName", "platform"]);
+  // The PC's own name (its host name) and system, sent only after the server's `homes: 1`.
+  if (input.deviceName !== undefined && (typeof input.deviceName !== "string" || !/^[^\x00-\x1f\x7f]{1,128}$/.test(input.deviceName)))
+    throw Error("Invalid Desktop device name");
+  if (input.platform !== undefined && !DESKTOP_PLATFORMS.includes(input.platform as DesktopPlatform))
+    throw Error("Invalid Desktop platform");
   const waiting = parseDesktopWait(input);
   if (input.agentExecution !== undefined && input.agentExecution !== 1) throw Error("Unsupported Desktop execution version");
   if (input.agentResume !== undefined && input.agentResume !== 1) throw Error("Unsupported Desktop resume version");
@@ -69,6 +84,8 @@ export function parseDesktopAccount(value: unknown): {deviceId: string; generati
     ...(input.nativeScreen === 1 ? { nativeScreen: 1 as const } : {}),
     ...(typeof input.pairedAntseedDeviceName === "string" ? { pairedAntseedDeviceName: input.pairedAntseedDeviceName } : {}),
     ...(input.workspaces !== undefined ? { workspaces: [...new Set(input.workspaces as string[])] } : {}),
+    ...(typeof input.deviceName === "string" ? { deviceName: input.deviceName } : {}),
+    ...(input.platform !== undefined ? { platform: input.platform as DesktopPlatform } : {}),
     identity:{userId:owner.userId,spaceId:owner.spaceId,connectionId:owner.connectionId}};
 }
 export interface DesktopExecutorResult { deviceId: string; id: string; seq: number; data: string; done: boolean }
@@ -83,6 +100,18 @@ export function parseDesktopBinding(value: unknown): DesktopExecutorBinding {
   if (!uuid(input.deviceId) || !id(input.botId) || !uuid(input.generation)) throw new Error("Invalid Desktop binding");
   return { deviceId: input.deviceId, botId: input.botId, generation: input.generation };
 }
+/**
+ * A bind request. `move: 1` (sent only to a server that answered `homes: 1`) makes this PC
+ * the Mico's home PC; without it a Mico whose home is another PC stays there.
+ */
+export function parseDesktopBindRequest(value: unknown): DesktopExecutorBinding & { move?: 1 } {
+  const input = object(value, ["deviceId", "botId", "generation", "move"]);
+  if (input.move !== undefined && input.move !== 1) throw new Error("Invalid Desktop binding");
+  const { move: _move, ...binding } = input;
+  return { ...parseDesktopBinding(binding), ...(input.move === 1 ? { move: 1 as const } : {}) };
+}
+/** A bind answer: `home: "elsewhere"` when the Mico's home is another PC and it stayed there. */
+export interface DesktopBindResult { ok: true; home?: "here" | "elsewhere" }
 function parseDesktopWait(input: Record<string, unknown>): { wait?: boolean; active?: string[] } {
   if (input.wait !== undefined && typeof input.wait !== "boolean") throw Error("Invalid Desktop wait");
   if (input.active !== undefined && (!Array.isArray(input.active) || input.active.length > 20 || input.active.some(x => !uuid(x)))) throw Error("Invalid active Desktop operations");
