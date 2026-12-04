@@ -25,6 +25,16 @@ export function productReleaseAt(revision) {
   return nextProductVersion(versionAt(revision), versionAt(`${revision}^1`));
 }
 
+export function currentProductRelease(main) {
+  const changes = git('log', '--first-parent', '--format=%H', main, '--', packagePath);
+  for (const revision of changes.split('\n')) {
+    if (!revision) break;
+    const version = productReleaseAt(revision);
+    if (version) return { revision, version };
+  }
+  throw Error('Cannot find the commit that introduced the current product version');
+}
+
 export function assertProductReleaseOnMain(revision, version, main) {
   if (productReleaseAt(revision) !== version || !version) throw Error('Revision did not introduce this product version');
   let mainContainsRevision = true;
@@ -41,12 +51,30 @@ export function publicProductMatches({ agent, coordinator }, { revision, version
     coordinator?.status === 'ready' && coordinator.revision === revision && coordinator.draining === false;
 }
 
+export function canStartNextProductRelease({ agent, coordinator, desktop }, release) {
+  return publicProductMatches({ agent, coordinator }, release) && desktop?.version === release.version;
+}
+
 async function readPublic(path) {
   const response = await fetch('https://www.mycellios.com' + path, {
     cache: 'no-store', signal: AbortSignal.timeout(10_000),
   });
   if (!response.ok) throw Error(`Public readiness ${path}: HTTP ${response.status}`);
   return response.json();
+}
+
+async function admitNextProductRelease(main) {
+  const release = currentProductRelease(main);
+  const [agent, coordinator, desktop] = await Promise.all([
+    readPublic('/agent/ready').catch(() => null),
+    readPublic('/ready').catch(() => null),
+    readPublic('/public/v1/desktop-downloads').catch(() => null),
+  ]);
+  const ready = canStartNextProductRelease({ agent, coordinator, desktop }, release);
+  console.log(ready
+    ? `Current product version ${release.version} (${release.revision}) is public.`
+    : `Deferring release notes until ${release.version} (${release.revision}) is public across web and Desktop.`);
+  await appendFile(process.env.GITHUB_OUTPUT, `ready=${ready}\n`);
 }
 
 async function verifyPublicProduct(revision, version) {
@@ -68,9 +96,17 @@ async function verifyPublicProduct(revision, version) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const command = process.argv[2];
   const revision = process.env.GITHUB_SHA;
-  if (!shaPattern.test(revision) || git('rev-parse', 'HEAD') !== revision) throw Error('Release checkout differs from Actions revision');
-  switch (process.argv[2]) {
+  const head = git('rev-parse', 'HEAD');
+  if (command !== 'admit-next' && (!shaPattern.test(revision) || head !== revision)) {
+    throw Error('Release checkout differs from Actions revision');
+  }
+  switch (command) {
+    case 'admit-next':
+      // Push and completion events may be older than the latest main checkout.
+      await admitNextProductRelease(head);
+      break;
     case 'plan': {
       const version = productReleaseAt(revision);
       await appendFile(process.env.GITHUB_OUTPUT, `version=${version}\n`);

@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { assertProductReleaseOnMain, nextProductVersion, productReleaseAt, publicProductMatches } from './product-release.mjs';
+import { assertProductReleaseOnMain, canStartNextProductRelease, currentProductRelease, nextProductVersion, productReleaseAt, publicProductMatches } from './product-release.mjs';
 
 test('only a version increase opens a coordinated delivery', () => {
   assert.equal(nextProductVersion('0.60.0', '0.60.0'), '');
@@ -37,6 +37,11 @@ test('a later main commit only admits the original release while it carries that
     const sameVersion = commitVersion('0.61.0');
     assert.equal(productReleaseAt(candidate), '0.61.0');
     assert.equal(productReleaseAt(sameVersion), '');
+    assert.deepEqual(currentProductRelease(sameVersion), { revision: candidate, version: '0.61.0' });
+    writeFileSync(versionPath, JSON.stringify({ version: '0.61.0', description: 'Metadata change' }));
+    git('add', versionPath);
+    git('commit', '--quiet', '-m', 'Desktop metadata change');
+    assert.deepEqual(currentProductRelease('HEAD'), { revision: candidate, version: '0.61.0' });
     assert.doesNotThrow(() => assertProductReleaseOnMain(candidate, '0.61.0', sameVersion));
     assert.throws(() => assertProductReleaseOnMain(sameVersion, '0.61.0', sameVersion), /did not introduce/);
     const newer = commitVersion('0.62.0');
@@ -45,6 +50,16 @@ test('a later main commit only admits the original release while it carries that
     process.chdir(previousDirectory);
     rmSync(fixture, { recursive: true, force: true });
   }
+});
+
+test('waits for the current version across web and Desktop before preparing another one', () => {
+  const release = { revision: 'a'.repeat(40), version: '0.61.1' };
+  const agent = { ok: true, ...release };
+  const coordinator = { status: 'ready', revision: release.revision, draining: false };
+  const desktop = { version: release.version };
+  assert.equal(canStartNextProductRelease({ agent, coordinator, desktop }, release), true);
+  assert.equal(canStartNextProductRelease({ agent, coordinator, desktop: { version: '0.61.0' } }, release), false);
+  assert.equal(canStartNextProductRelease({ agent: null, coordinator, desktop }, release), false);
 });
 
 test('public readiness requires the exact release on both services', () => {

@@ -995,9 +995,12 @@ change the same lines. The version bump moves the items of every file into
 - Leave out refactors, tests, CI and internal tooling. Such a pull request gets
   the `no-changelog` label instead of a file.
 
-Nobody chooses the version by hand. Every day at 05:00 UTC, and on a manual
-run, `.github/workflows/desktop-auto-release.yml` releases the notes that wait
-in `changelog.d` and under `## [Unreleased]`:
+Nobody chooses the version by hand. In coordinated release mode,
+`.github/workflows/desktop-auto-release.yml` checks the notes after each push to
+main and after the current deployment completes. Notes that arrive during a
+release wait for the current version to be public on web and Desktop. The
+05:00 UTC schedule and manual dispatch also run the check. The workflow uses
+the notes waiting in `changelog.d` and under `## [Unreleased]`:
 
 - **major** when any waiting item is under `### Breaking changes`: an existing
   installation cannot take the release without manual work (data it cannot

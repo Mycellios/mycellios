@@ -9,9 +9,13 @@ place.
 
 ## Delivery
 
-1. The release notes workflow prepares and merges the version PR after real CI
-   and current-main verification. Its repository-scoped credential (a fine-grained
-   personal access token or a GitHub App token) emits a main push event.
+1. A push to main starts the notes workflow. If the previous version is still
+   publishing, the notes stay on main. The successful deployment wakes the
+   workflow to check the latest main again. It prepares and merges a version PR
+   when notes are waiting and the current release is public on web and Desktop.
+   The workflow requires real CI on the version PR and checks the current base
+   before merging. Its repository-scoped credential (a fine-grained personal
+   access token or a GitHub App token) emits a main push event.
    The default workflow token suppresses that event.
 2. The workflows for that push build the hosted images and native packages from
    the exact revision. Installer publication requires successful CI on the same
@@ -40,6 +44,10 @@ Both credentials must obey existing main rules. Finish active deliveries before 
 With the flag unset, the existing independent delivery paths remain available.
 After activation, include release notes for user-visible changes to the web and
 coordinator as well as Desktop.
+
+The schedule at 05:00 UTC and manual dispatch remain available to retry processing
+the notes. They use the same readiness gate. If the previous version is missing
+from either public surface, recover that release before processing more notes.
 
 Retry failed jobs on the original push runs, since each version belongs to the
 commit that introduced it. A later main commit with the same version may coexist
