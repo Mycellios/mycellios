@@ -59,6 +59,8 @@ jobs:
     if: needs.admit.outputs.ready == 'true'
     permissions:
       contents: write
+      # Used only by the opt-in publisher signing login (WINDOWS_SIGNING_ENABLED).
+      id-token: write
     uses: ./.github/workflows/desktop-windows-release.yml
     with:
       revision: ${{ needs.admit.outputs.revision }}
