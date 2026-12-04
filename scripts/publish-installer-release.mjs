@@ -33,6 +33,11 @@ const platforms=[];
 const w=await stage(path.join(windows,win.artifact.fileName),undefined,win.artifact);
 platforms.push({...w,id:'windows-x64',format:'EXE',version,runtimeVersion:win.runtimeVersion});
 for(const name of await fs.readdir(windows))if(name.endsWith('.blockmap')||['latest.yml','desktop-release.json','desktop-build.json','packaged-smoke.json','installer-qualification.json'].includes(name))await stage(path.join(windows,name));
+// A publisher-signed Windows package (opt-in) carries its Authenticode receipt, bound by hash.
+if(win.signature==='authenticode'){
+ if(!/^[a-f0-9]{64}$/.test(win.signatureReceiptSha256??''))throw Error('Windows signature receipt required');
+ await stage(path.join(windows,'windows-signature.json'),undefined,{sha256:win.signatureReceiptSha256,bytes:(await fs.stat(path.join(windows,'windows-signature.json'))).size});
+}
 for(const platform of ['linux','macos-arm64','macos-x64']){
  const folder=path.join(input,`desktop-${platform}-${revision}`),receipt=await read(path.join(folder,`platform-release-${platform}.json`));
  validatePlatformReceipt(receipt,{revision,tree,version,platform});
