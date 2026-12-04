@@ -128,11 +128,13 @@ try {
   assert.equal(childThread.projectKey,`work:${micoTask.id}`);
   assert.equal(nativeWorkProjectSession(childThread,childTask),undefined);
   checks.push("delegation from an ordinary Mico tab retains the receiving Mico workspace without inventing a local project binding");
-  await prisma.thread.update({where:{id:micoThread.id},data:{projectKey:"explicit-project",taskKey:"explicit-project-task"}});
+  // Development project conversations use the product's `project:<id>` / `project-task:<key>` keys.
+  const projectKey=`project:synthetic-${suffix}`;
+  await prisma.thread.update({where:{id:micoThread.id},data:{projectKey,taskKey:`project-task:${suffix}`}});
   const projectChild=await delegateWork(prisma,{...micoRun,leaseOwner:"synthetic-worker"},{key:`project-${suffix}`,botId:bots[1]!.id,instruction:"Synthetic explicit project task",expectedResult:"Project result",resources:["none"]});
   const projectChildTask=await prisma.task.findUniqueOrThrow({where:{id:projectChild.taskId}});
   const projectChildThread=await prisma.thread.findUniqueOrThrow({where:{id:projectChildTask.threadId}});
-  assert.equal(projectChildThread.projectKey,"explicit-project");
+  assert.equal(projectChildThread.projectKey,projectKey);
   assert.equal(nativeWorkProjectSession(projectChildThread,projectChildTask),projectChildThread.id);
   checks.push("explicit project delegation still requires its independently admitted native binding");
   await writeFile(path.join(directory,"result.json"),JSON.stringify({passed:true,checks,productionAccess:false},null,2));
