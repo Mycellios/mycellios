@@ -718,7 +718,7 @@ export function mountVoiceHttpRoutes(
           signal: c.req.raw.signal,
         }),
       );
-      return c.json({ text: result.text });
+      return c.json(result);
     } catch (error) {
       return voiceHttpError(c, error);
     }

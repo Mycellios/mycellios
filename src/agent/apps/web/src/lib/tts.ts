@@ -28,6 +28,8 @@ interface SpeakOptions {
   botId?: string;
   messageId?: string;
   networkLanguage?: "en" | "es";
+  /** The language of the spoken turn, when different from the browser locale. */
+  language?: string;
 }
 
 type TtsErrorBody = { error?: string; code?: string };
@@ -213,9 +215,11 @@ export class Speaker {
   private async speakBrowser(text: string, opts: SpeakOptions): Promise<string | undefined> {
     if (!browserSpeechAvailable()) return "Read aloud is not available on this device.";
     const voices = window.speechSynthesis.getVoices().filter((voice) => voice.localService);
-    const language = navigator.language.split("-")[0];
+    const language = (opts.language ?? navigator.language).split("-")[0];
     const preferred = getGeneralPreferences().deviceVoice;
-    const voice = voices.find(item => item.voiceURI === preferred) ?? voices.find((item) => item.lang.split("-")[0] === language) ?? voices[0];
+    const matchesLanguage = (item: SpeechSynthesisVoice) => item.lang.split("-")[0] === language;
+    const voice = voices.find(item => item.voiceURI === preferred && (!opts.language || matchesLanguage(item)))
+      ?? voices.find(matchesLanguage) ?? (opts.language ? undefined : voices[0]);
     if (!voice) return "No device voice is available. You can still read the reply.";
     const mine = this.token;
     const utterance = new SpeechSynthesisUtterance(text);

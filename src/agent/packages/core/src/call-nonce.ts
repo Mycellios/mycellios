@@ -6,6 +6,18 @@
  */
 export const CALL_CLIENT_NONCE_PREFIX = "call:";
 
+// Spoken composer turns share the chat without creating a phone-call transcript.
+const SPOKEN_TURN_NONCE = /^spoken:(auto|[a-z]{2,3}):[a-z0-9-]+$/;
+
+export function spokenTurnClientNonce(language?: string): string {
+  const tag = language?.split("-")[0]?.toLowerCase() ?? "";
+  return `spoken:${/^[a-z]{2,3}$/.test(tag) ? tag : "auto"}:${globalThis.crypto.randomUUID()}`;
+}
+
+export function spokenTurnLanguage(nonce: string | null | undefined): string | undefined {
+  return nonce ? SPOKEN_TURN_NONCE.exec(nonce)?.[1] : undefined;
+}
+
 export function callClientNonce(callId: string): string {
   if (callId.includes(":")) throw new Error(`callId must not contain ":": ${callId}`);
   const unique =

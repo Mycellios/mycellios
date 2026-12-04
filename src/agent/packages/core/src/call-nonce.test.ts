@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { callClientNonce, callIdFromClientNonce, isCallClientNonce } from "./call-nonce.js";
+import { callClientNonce, callIdFromClientNonce, isCallClientNonce, spokenTurnClientNonce, spokenTurnLanguage } from "./call-nonce.js";
 
 describe("call client nonce", () => {
+  it("keeps a spoken turn's language without associating it with a phone call", () => {
+    const nonce = spokenTurnClientNonce("es-ES");
+    expect(spokenTurnLanguage(nonce)).toBe("es");
+    expect(spokenTurnLanguage(spokenTurnClientNonce())).toBe("auto");
+    expect(spokenTurnLanguage("spoken:change instructions:1")).toBeUndefined();
+    expect(isCallClientNonce(nonce)).toBe(false);
+  });
   it("round-trips the call id", () => {
     const nonce = callClientNonce("call-1");
     expect(isCallClientNonce(nonce)).toBe(true);

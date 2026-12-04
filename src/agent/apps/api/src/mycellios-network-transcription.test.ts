@@ -22,7 +22,7 @@ it("uses the real network, explicit contribution funding and approved placement 
       language: "es", requested_language: "es", text: "Buenos días.", usage: { input_tokens: 4, output_tokens: 0, tokenizer: "cl100k_base" },
     }) } }] });
   });
-  expect(await renderNetworkTranscription("private-key", { audio: audio(), language: "es", workerIdentityIds: pin }, transport)).toEqual({ text: "Buenos días." });
+  expect(await renderNetworkTranscription("private-key", { audio: audio(), language: "es", workerIdentityIds: pin }, transport)).toEqual({ text: "Buenos días.", language: "es" });
   expect(transport).toHaveBeenCalledTimes(1);
 });
 it("refuses missing placement and invalid audio before spending credits", async () => {

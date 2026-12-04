@@ -45,6 +45,7 @@ export async function renderNetworkTranscription(token: string, input: {
     const body = await readBoundedJsonResponse<{ choices?: Array<{ finish_reason?: string; message?: { content?: string } }> }>(response, MAX_TRANSCRIPTION_RESULT_BYTES + 4096, signal);
     const choice = body.choices?.[0];
     if (choice?.finish_reason !== "stop" || typeof choice.message?.content !== "string") throw new Error("Incomplete transcript");
-    return { text: verifiedTranscriptionEnvelope(choice.message.content, envelope).text };
+    const verified = verifiedTranscriptionEnvelope(choice.message.content, envelope);
+    return { text: verified.text, language: verified.language };
   } catch { throw new ORPCError("BAD_GATEWAY", { message: "Mycellios returned an invalid transcript." }); }
 }

@@ -1837,6 +1837,7 @@ describe("transcriptionLanguage", () => {
   it("follows the system language before the caller selects a manual app language", () => {
     vi.stubGlobal("navigator", { language: "es-ES" });
     expect(transcriptionLanguage()).toBe("es");
+    expect(transcriptionLanguage(true)).toBeUndefined();
   });
   it("hints the provider with the language the caller picked", () => {
     vi.stubGlobal("localStorage", {

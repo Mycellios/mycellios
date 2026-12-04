@@ -18,17 +18,20 @@ afterEach(async () => { if (root) await act(async () => root!.unmount()); root =
 it("ignores a previous failed turn and reads only the new reply in the owned task chat", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const get = vi.fn().mockResolvedValue({ cursor: 3, messages: [] });
+  const reply = { id: "reply", seq: 6, runId: "voice-run", role: "bot", blocks: [{ kind: "text", text: "Listo." }] };
+  let complete = false;
   const send = vi.fn(async (_input: unknown, _options?: unknown) => {
     get.mockResolvedValueOnce({
       cursor: 3, messages: [], run: { id: "old-run", taskId: "old-turn", status: "failed" },
-    }).mockResolvedValue({
+    }).mockImplementation(async () => ({
       cursor: 6, activeRuns: [],
-      run: { id: "voice-run", taskId: "voice-turn", status: "completed" },
+      run: { id: "voice-run", taskId: "voice-turn", status: complete ? "completed" : "running" },
       messages: [
-        { id: "unrelated", runId: "old-run", role: "bot", blocks: [{ kind: "text", text: "No leer." }] },
-        { id: "reply", runId: "voice-run", role: "bot", blocks: [{ kind: "text", text: "Listo." }] },
+        { id: "unrelated", seq: 2, runId: "old-run", role: "bot", blocks: [{ kind: "text", text: "No leer." }] },
+        { id: "progress:voice-run", seq: 5, runId: "voice-run", role: "bot", blocks: [{ kind: "text", text: "Borrador." }] },
+        reply,
       ],
-    });
+    }));
     return { taskId: "voice-turn", runId: "voice-run", seq: 4 };
   });
   const client = { threads: { get, send } } as unknown as RpcClient;
@@ -37,14 +40,16 @@ it("ignores a previous failed turn and reads only the new reply in the owned tas
   await act(async () => root!.render(<VoiceConversation rpc={client} spaceId="owned-space" taskThreadId="private-task" bot={{ id: "mico", name: "Mico", color: "#9B5CF6" }} onClose={close} onSettings={() => {}} transcribe />));
   expect(audio.listen).toHaveBeenCalledOnce();
   expect(audio.listen.mock.calls[0]![0]).toMatchObject({ spaceId: "owned-space" });
-  const turn = audio.listen.mock.calls[0]![0] as { onFinal: (text: string) => void };
-  await act(async () => { turn.onFinal("Hola"); });
+  const turn = audio.listen.mock.calls[0]![0] as { onFinal: (text: string, language: "es") => void };
+  await act(async () => { turn.onFinal("Hola", "es"); });
   expect(send).toHaveBeenCalledOnce();
-  expect(send.mock.calls[0]![0]).toMatchObject({ botId: "mico", taskThreadId: "private-task", text: "Hola", clientNonce: expect.any(String) });
+  expect(send.mock.calls[0]![0]).toMatchObject({ botId: "mico", taskThreadId: "private-task", text: "Hola", clientNonce: expect.stringMatching(/^spoken:es:/) });
   expect(get.mock.calls.every(call => call[0].taskThreadId === "private-task")).toBe(true);
   await act(async () => {
-    await vi.waitFor(() => expect(audio.speak).toHaveBeenCalledWith("Listo.", expect.objectContaining({ botId: "mico" })));
+    await vi.waitFor(() => expect(audio.speak).toHaveBeenCalledWith("Listo.", expect.objectContaining({ botId: "mico", language: "es" })));
   });
+  complete = true;
+  await act(async () => { await vi.waitFor(() => expect(audio.listen).toHaveBeenCalledTimes(3)); });
   expect(audio.speak).toHaveBeenCalledOnce();
   expect(host.querySelector("[role=alert]")).toBeNull();
   await act(async () => root!.unmount()); root = undefined;
@@ -55,8 +60,8 @@ it("ignores a previous failed turn and reads only the new reply in the owned tas
 it("talks to a group and reads each member's answer in its own voice as it finishes", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const chief = { botId: "chief", name: "Chief", color: "#3F9F78" }, sales = { botId: "sales", name: "Sales", color: "#9B5CF6" };
-  const first = { id: "a", runId: "r1", botId: "chief", role: "bot", blocks: [{ kind: "text", text: "Reparto las tareas." }] };
-  const second = { id: "b", runId: "r2", botId: "sales", role: "bot", blocks: [{ kind: "text", text: "Cerró un 12% por encima." }] };
+  const first = { id: "a", seq: 6, runId: "r1", botId: "chief", role: "bot", blocks: [{ kind: "text", text: "Reparto las tareas." }] };
+  const second = { id: "b", seq: 8, runId: "r2", botId: "sales", role: "bot", blocks: [{ kind: "text", text: "Cerró un 12% por encima." }] };
   const get = vi.fn().mockResolvedValue({ cursor: 3, messages: [] });
   const send = vi.fn(async (_input: unknown) => {
     get.mockResolvedValueOnce({ cursor: 3, messages: [] })

@@ -2,7 +2,7 @@ import { desktopBridge } from "../../lib/desktop";
 import { getGeneralPreferences, useGeneralPreferences } from "../../lib/general-preferences";
 import type { GroupMember, LocalVoiceStatus } from "@mycellios/contracts";
 import { useLingui } from "@lingui/react/macro";
-import { isEchoOfSpeech, isRunWorking, isSecretAskBlock, normalizeRunError, speakable, speechFromBlocks, toUtterances } from "@mycellios/core";
+import { isEchoOfSpeech, isRunWorking, isSecretAskBlock, normalizeRunError, progressMessageId, speakable, speechFromBlocks, spokenTurnClientNonce, toUtterances } from "@mycellios/core";
 import { BotAvatar, Button } from "@mycellios/ui-web";
 import { Mic, MicOff, Square, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -98,10 +98,10 @@ export function VoiceConversation({ hidden = false, rpc, accountId, spaceId, tas
     if (!background) setPhase("listening"); setError(null);
     try { await dictation.listen({ spaceId, botId: bot.id, mode: "endpoint", transcribe, preferServer: transcribe,
       onSpeechStart: () => { if (!background) return; generation.current++; speaker.stop(); void output.current?.close().catch(() => {}); output.current = null; void native?.stop().catch(() => {}); setPhase("listening"); },
-      onFinal: text => { if (background) { generation.current++; speaker.stop(); void output.current?.close().catch(() => {}); output.current = null; } void send(text); } }); }
+      onFinal: (text, language) => { if (background) { generation.current++; speaker.stop(); void output.current?.close().catch(() => {}); output.current = null; } void send(text, language); } }); }
     catch { if (alive.current && enabled.current) stopWithError(t`Could not use the microphone. Check its permission and try again.`); }
   }
-  async function speak(text: string, own: number, speakerId = bot.id) {
+  async function speak(text: string, own: number, language: string, speakerId = bot.id) {
     if (!alive.current || own !== generation.current) return;
     spoken.current = speakable(text); setCaption(text); setPhase("thinking");
     if (native && localReplies) {
@@ -111,7 +111,7 @@ export function VoiceConversation({ hidden = false, rpc, accountId, spaceId, tas
       for (const part of toUtterances(text, { minChars: 12, maxChars: 1200 })) {
         if (!alive.current || own !== generation.current) return;
         setPhase("thinking");
-        const audio = await native.speak({ text: part, language: i18n.locale.slice(0, 2), speed: rate.current });
+        const audio = await native.speak({ text: part, language, speed: rate.current });
         if (!alive.current || own !== generation.current) return;
         if (!audio.samples || !audio.sampleRate) throw new Error("No audio");
         const ctx = new AudioContext(); output.current = ctx; await ctx.resume();
@@ -125,7 +125,6 @@ export function VoiceConversation({ hidden = false, rpc, accountId, spaceId, tas
         clearInterval(timer); if (ctx.state !== "closed") await ctx.close();
       }
     } else {
-      const language = (preferences.dictationLanguage === "auto" ? i18n.locale : preferences.dictationLanguage).split("-")[0];
       if (networkReplies && language !== "es" && language !== "en") {
         stopWithError(t`Mycellios network voice supports Spanish and English. Set a dictation language in Voice settings.`);
         return;
@@ -133,6 +132,7 @@ export function VoiceConversation({ hidden = false, rpc, accountId, spaceId, tas
       const failure = await speaker.speak(speakable(text), {
         browser: !networkReplies && (preferences.speechEngine === "device" || !voiceReady) && browserSpeechAvailable(),
         networkLanguage: networkReplies ? language as "en" | "es" : undefined,
+        language,
         botId: speakerId,
         spaceId,
         speed: rate.current,
@@ -141,17 +141,17 @@ export function VoiceConversation({ hidden = false, rpc, accountId, spaceId, tas
       if (failure) throw new Error(failure);
     }
   }
-  async function send(text: string) {
+  async function send(text: string, detectedLanguage?: "es" | "en") {
     if (!text.trim() || !alive.current || !enabled.current || mute.current) { void listen(); return; }
     if (isEchoOfSpeech(text, spoken.current)) { void listen(); return; }
     const own = ++generation.current;
+    const preference = getGeneralPreferences().dictationLanguage;
+    const turnLanguage = preference === "auto" ? detectedLanguage : preference;
+    const playbackLanguage = (turnLanguage ?? i18n.locale).split("-")[0]!.toLowerCase();
     setCaption(text); setPhase("thinking");
     let failureMessage = t`Could not send your voice message. Check the chat before trying again.`;
     try {
-      const before = await rpc.threads.get(target, { signal: abort.current.signal });
-      if (!alive.current || own !== generation.current) return;
-      before.messages.forEach(m => seen.current.add(m.id));
-      const sent = await rpc.threads.send({ ...target, text, clientNonce: crypto.randomUUID() }, { signal: abort.current.signal });
+      const sent = await rpc.threads.send({ ...target, text, clientNonce: spokenTurnClientNonce(turnLanguage) }, { signal: abort.current.signal });
       if (!alive.current || own !== generation.current) return;
       const runIds = new Set([sent.runId, ...(sent.runIds ?? [])]);
       failureMessage = t`Could not follow the Mico’s response. Check the chat.`;
@@ -167,9 +167,10 @@ export function VoiceConversation({ hidden = false, rpc, accountId, spaceId, tas
         const activeRuns = snapshot.activeRuns?.filter(matchesRun) ?? [];
         for (const active of activeRuns) runIds.add(active.id);
         if (run) runIds.add(run.id);
-        const messages = snapshot.messages.filter(m =>
-          m.role === "bot" && !seen.current.has(m.id) && m.runId && runIds.has(m.runId),
+        const replies = snapshot.messages.filter(m =>
+          m.role === "bot" && m.seq > sent.seq && m.runId && runIds.has(m.runId) && m.id !== progressMessageId({ runId: m.runId }),
         );
+        const messages = replies.filter(m => !seen.current.has(m.id));
         const waitingForInput = run?.status === "waiting_input" || activeRuns.some(active => active.status === "waiting_input");
         const stillWorking = isRunWorking(run?.status) || activeRuns.some(active => isRunWorking(active.status));
         // In a group one member can fail while another answers; stop only when nobody did.
@@ -184,12 +185,12 @@ export function VoiceConversation({ hidden = false, rpc, accountId, spaceId, tas
         }
         if (group) {
           // Read each member's answer as soon as its own turn ends, in that member's voice.
-          const ready = finishedGroupReplies(snapshot.messages, runIds, seen.current, workingRunIds([run, ...activeRuns]));
+          const ready = finishedGroupReplies(replies, runIds, seen.current, workingRunIds([run, ...activeRuns]));
           ready.forEach(m => seen.current.add(m.id));
           for (const part of groupRepliesBySpeaker(ready)) {
             showMember(group.members.find(member => member.botId === part.botId));
             failureMessage = t`Could not play the reply. You can read it in the chat.`;
-            await speak(part.text, own, part.botId);
+            await speak(part.text, own, playbackLanguage, part.botId);
             if (!alive.current || own !== generation.current) return;
             spoke = true;
           }
@@ -201,11 +202,24 @@ export function VoiceConversation({ hidden = false, rpc, accountId, spaceId, tas
             if (native && localReplies) void listen(true);
           }
         }
+        if (!group && stillWorking && snapshot.cursor >= sent.seq) {
+          // Snapshot messages are persisted. Live progress and tool activity stay on screen.
+          const committed = messages.filter(m => m.blocks.length > 0 && m.blocks.every(b => b.kind === "text"));
+          if (committed.length) {
+            committed.forEach(m => seen.current.add(m.id));
+            failureMessage = t`Could not play the reply. You can read it in the chat.`;
+            await speak(committed.map(m => speechFromBlocks(m.blocks)).join("\n\n"), own, playbackLanguage);
+            if (!alive.current || own !== generation.current) return;
+            spoke = true;
+            failureMessage = t`Could not follow the Mico’s response. Check the chat.`;
+            if (native && localReplies) void listen(true);
+          }
+        }
         if (snapshot.cursor >= sent.seq && (waitingForInput || (!stillWorking && (run?.status === "completed" || messages.length || spoke)))) {
           messages.forEach(m => seen.current.add(m.id));
           const text = group ? "" : messages.map(m => speechFromBlocks(m.blocks)).filter(Boolean).join("\n\n");
           failureMessage = t`Could not play the reply. You can read it in the chat.`;
-          if (text) await speak(text, own);
+          if (text) await speak(text, own, playbackLanguage);
           if (own === generation.current) { setCaption(""); setLevel(0); await listen(); }
           return;
         }

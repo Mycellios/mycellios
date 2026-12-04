@@ -132,9 +132,10 @@ export function recognitionLanguage(): string {
  * Language hint for server transcription: the primary subtag of the app's own locale
  * (`es`, `pt`, `zh`). Undefined leaves detection to the provider.
  */
-export function transcriptionLanguage(): string | undefined {
+export function transcriptionLanguage(detectLanguage = false): string | undefined {
   const explicit = getGeneralPreferences().dictationLanguage;
   if (explicit !== "auto") return explicit.split("-")[0]?.toLowerCase();
+  if (detectLanguage) return undefined;
   const tag = speechLocaleTag(getActiveUiLocale());
   return tag ? tag.split("-")[0]?.toLowerCase() : undefined;
 }
@@ -203,7 +204,7 @@ export class Dictation {
   private audioContext: AudioContext | null = null;
   private meterStream: MediaStream | null = null;
   private vadTimer: ReturnType<typeof setInterval> | undefined;
-  private onFinal: ((text: string) => void) | null = null;
+  private onFinal: ((text: string, language?: "es" | "en") => void) | null = null;
   private onSpeechStart: (() => void) | undefined;
   private onRecording: ((audio: Blob) => void) | undefined;
   private skipRecordingTranscription = false;
@@ -299,7 +300,7 @@ export class Dictation {
     transcribe?: boolean;
     preferServer?: boolean;
     endpointMs?: number;
-    onFinal: (text: string) => void;
+    onFinal: (text: string, language?: "es" | "en") => void;
     onSpeechStart?: () => void;
     onRecording?: (audio: Blob) => void;
     waitForSpeechEnd?: boolean;
@@ -834,7 +835,7 @@ export class Dictation {
             audioBase64,
             mimeType: upload.type,
             ...(network ? { networkAccountId: network.accountId, botId: network.botId } : {}),
-            language: transcriptionLanguage(),
+            language: transcriptionLanguage(Boolean(relisten)),
           }),
           signal: abort.signal,
         }),
@@ -864,6 +865,8 @@ export class Dictation {
       this.finish(
         prefix ? [prefix, normalizedTranscript(text)].filter(Boolean).join(" ") : text,
         mine,
+        undefined,
+        body.language === "es" || body.language === "en" ? body.language : undefined,
       );
     } catch (error) {
       // User cancel bumps token in stop() before aborting, so a matching token
@@ -942,13 +945,16 @@ export class Dictation {
     this.set({ ...IDLE, error: message });
   }
 
-  private finish(text: string, mine: number, error?: string) {
+  private finish(text: string, mine: number, error?: string, language?: "es" | "en") {
     if (this.token !== mine) return;
     const trimmed = text.trim();
     const onFinal = this.onFinal;
     this.stop("submit");
     if (error) this.set({ ...IDLE, error });
-    if (trimmed) onFinal?.(trimmed);
+    if (trimmed) {
+      if (language) onFinal?.(trimmed, language);
+      else onFinal?.(trimmed);
+    }
   }
 }
 
@@ -963,7 +969,7 @@ async function blobToBase64(blob: Blob): Promise<string> {
 async function readTranscriptionBody(
   response: Response,
   signal: AbortSignal,
-): Promise<{ text?: string; error?: string; code?: string }> {
+): Promise<{ text?: string; language?: unknown; error?: string; code?: string }> {
   const declared = Number(response.headers.get("content-length") ?? 0);
   if (Number.isFinite(declared) && declared > MAX_TRANSCRIPTION_RESPONSE_BYTES) {
     cancelResponse(response);
@@ -977,7 +983,7 @@ async function readTranscriptionBody(
   try {
     const parsed = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
     return parsed && typeof parsed === "object"
-      ? (parsed as { text?: string; error?: string; code?: string })
+      ? (parsed as { text?: string; language?: unknown; error?: string; code?: string })
       : {};
   } catch {
     return {};

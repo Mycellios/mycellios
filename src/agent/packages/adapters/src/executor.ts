@@ -99,6 +99,7 @@ import {
   BRANCH_HANDOFF_NOTE,
   CALL_CLIENT_NONCE_PREFIX,
   callIdFromClientNonce,
+  spokenTurnLanguage,
   composioBatchActions,
   connectorKindFromToolName,
   connectorReadRequiresApproval,
@@ -5169,6 +5170,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
         const callEndRun = run.trigger === "call_end";
         const callClientNonceForRun = callEndRun ? run.clientNonce : sourceClientNonce;
         const voiceCall = callEndRun || isCallClientNonce(sourceClientNonce);
+        const spokenLanguage = spokenTurnLanguage(sourceClientNonce);
         const routineConversation = run.trigger === "routine" || run.trigger === "workflow" || Boolean(run.routineId);
         // A fresh routine provider session receives a bounded handoff from its
         // own admitted thread only. Never import a different Mico/task or channel.
@@ -9793,6 +9795,11 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
           approvalContinuation,
           // A hang-up turn is read, not heard: no spoken-reply constraint.
           voiceCall && !callEndRun ? voiceCallInstruction(disabledBuiltinTools) : undefined,
+          spokenLanguage
+            ? `This is a spoken conversation. Answer naturally and start with the direct answer in a short spoken sentence. ${spokenLanguage === "auto"
+                ? "Use the language of the latest spoken message, not the language of the interface or earlier turns."
+                : `Reply in the user's spoken language (language code: ${spokenLanguage}). Use a different language only if the user explicitly requests it.`}`
+            : undefined,
           // Per-turn, not in the system prompt: the timestamp changes every call and would break the cacheable prefix.
           isDeviceModelProvider(runModelProvider)
             ? formatCurrentTimeNote(new Date(), userTimeZone)

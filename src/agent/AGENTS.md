@@ -1422,6 +1422,10 @@
 - Continuous voice keeps its immutable Space/task client and stops its owned audio
   resources on close. Track the accepted turn by run and task ID so an older
   chat failure cannot stop the microphone or speak an unrelated reply.
+  Continuous voice uses the chosen or detected language for the spoken turn
+  and playback. While the one-to-one turn is running, read only saved text
+  replies after the user's message, once each. Live drafts, progress and
+  secret prompts stay out of early playback.
   Groups get the same voice conversation, as the reference app's channels do
   (behavior reference only): it sends to the group target, so the server's
   deterministic routing picks the members, and tracks every run id the send
