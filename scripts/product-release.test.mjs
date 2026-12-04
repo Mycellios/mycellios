@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { assertProductReleaseOnMain, nextProductVersion, productReleaseAt, publicProductMatches } from './product-release.mjs';
+
+test('only a version increase opens a coordinated delivery', () => {
+  assert.equal(nextProductVersion('0.60.0', '0.60.0'), '');
+  assert.equal(nextProductVersion('0.60.1', '0.60.0'), '0.60.1');
+  assert.equal(nextProductVersion('1.0.0', '0.60.0'), '1.0.0');
+  assert.throws(() => nextProductVersion('0.59.99', '0.60.0'), /go backwards/);
+  assert.throws(() => nextProductVersion('0.60.0-preview', '0.59.0'), /Invalid installer version/);
+  assert.throws(() => nextProductVersion('0.60.1000', '0.60.0'), /monotonic bounds/);
+});
+
+test('a later main commit only admits the original release while it carries that version', () => {
+  const fixture = mkdtempSync(path.join(tmpdir(), 'mycellios-product-release-'));
+  const previousDirectory = process.cwd();
+  const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
+  const versionPath = 'src/agent/apps/desktop/package.json';
+  try {
+    process.chdir(fixture);
+    git('init', '--quiet', '-b', 'main');
+    git('config', 'user.name', 'Release Fixture');
+    git('config', 'user.email', 'release@example.invalid');
+    mkdirSync(path.dirname(versionPath), { recursive: true });
+    const commitVersion = version => {
+      writeFileSync(versionPath, JSON.stringify({ version }));
+      git('add', versionPath);
+      git('commit', '--quiet', '--allow-empty', '-m', version);
+      return git('rev-parse', 'HEAD');
+    };
+    commitVersion('0.60.0');
+    const candidate = commitVersion('0.61.0');
+    const sameVersion = commitVersion('0.61.0');
+    assert.equal(productReleaseAt(candidate), '0.61.0');
+    assert.equal(productReleaseAt(sameVersion), '');
+    assert.doesNotThrow(() => assertProductReleaseOnMain(candidate, '0.61.0', sameVersion));
+    assert.throws(() => assertProductReleaseOnMain(sameVersion, '0.61.0', sameVersion), /did not introduce/);
+    const newer = commitVersion('0.62.0');
+    assert.throws(() => assertProductReleaseOnMain(candidate, '0.61.0', newer), /advanced to another/);
+  } finally {
+    process.chdir(previousDirectory);
+    rmSync(fixture, { recursive: true, force: true });
+  }
+});
+
+test('public readiness requires the exact release on both services', () => {
+  const release = { revision: 'a'.repeat(40), version: '0.60.1' };
+  const agent = { ok: true, ...release };
+  const coordinator = { status: 'ready', revision: release.revision, draining: false };
+  assert.equal(publicProductMatches({ agent, coordinator }, release), true);
+  for (const changed of [
+    { agent: { ...agent, version: '0.60.0' }, coordinator },
+    { agent: { ...agent, revision: 'b'.repeat(40) }, coordinator },
+    { agent: { ...agent, ok: false }, coordinator },
+    { agent: { revision: release.revision, ok: true }, coordinator },
+    { agent, coordinator: { ...coordinator, draining: true } },
+    { agent, coordinator: { ...coordinator, revision: 'b'.repeat(40) } },
+    { agent: null, coordinator },
+  ]) assert.equal(publicProductMatches(changed, release), false);
+});

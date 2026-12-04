@@ -316,17 +316,36 @@ test('deployments are requested only from main pushes after the exact commit pas
   assert.ok(!deploy.includes('secrets.'));
   assert.ok(!deploy.includes('self-hosted'));
   const images = deploy.slice(deploy.indexOf('  publish-images:'), deploy.indexOf('  request-deployment:'));
-  assert.ok(images.includes("if: github.ref == 'refs/heads/main' && (vars.NUCLEUS_DEPLOY_URL != '' || github.event_name == 'workflow_dispatch')"));
+  assert.match(deploy, /release-plan:\s+if: github.repository == 'Mycellios\/mycellios' && github.ref == 'refs\/heads\/main'/);
+  assert.ok(images.includes("vars.NUCLEUS_DEPLOY_URL != ''") && images.includes("needs.release-plan.outputs.version != ''"));
   assert.ok(images.includes('runs-on: ubuntu-latest') && images.includes('packages: write'));
   assert.ok(images.includes(':sha-${{ github.sha }}'));
   assert.ok(images.includes('org.opencontainers.image.revision=${{ github.sha }}'));
   for (const image of ['coordinator', 'agent', 'computer']) assert.ok(images.includes(`- image: ${image}\n`), image);
   assert.ok(images.includes('context: src/agent/infra/sandboxes/computer'));
   const request = deploy.slice(deploy.indexOf('  request-deployment:'));
-  assert.ok(request.includes('needs: publish-images') && request.includes('id-token: write'));
+  assert.ok(request.includes('needs: [release-plan, publish-images]') && request.includes('id-token: write'));
   assert.ok(request.indexOf('check_name=CI%20summary') < request.indexOf('/api/v1/deployments/github'));
   assert.ok(request.includes('"completed success"'));
   assert.ok(!readFileSync('.github/workflows/ci.yml', 'utf8').includes('deployments/github'));
+});
+
+test('the coordinated release uses the version push for images, installers and public verification', () => {
+  const deploy = readFileSync('.github/workflows/deploy.yml', 'utf8');
+  const installers = readFileSync('.github/workflows/installer-release.yml', 'utf8');
+  const bot = readFileSync('.github/workflows/desktop-auto-release.yml', 'utf8');
+  assert.ok(deploy.includes('node scripts/product-release.mjs plan'));
+  assert.ok(deploy.includes('MYCELLIOS_RELEASE_VERSION={0}'));
+  assert.ok(deploy.includes('installer-release.yml/runs?head_sha=$GITHUB_SHA&branch=main&event=push'));
+  assert.ok(deploy.indexOf('node scripts/product-release.mjs assert-current') < deploy.indexOf('/api/v1/deployments/github'));
+  assert.ok(deploy.indexOf('/api/v1/deployments/github') < deploy.indexOf('node scripts/product-release.mjs verify-web'));
+  assert.ok(installers.includes("github.event_name == 'push' && github.sha || 'main'"));
+  assert.ok(installers.includes('deploy.yml/runs?head_sha=$GITHUB_SHA&branch=main&event=push'));
+  assert.ok(installers.indexOf('Require images built from this version commit') < installers.indexOf('node scripts/publish-installer-release.mjs'));
+  assert.ok(bot.includes('actions/create-github-app-token@'));
+  assert.ok(bot.includes('git merge-base --is-ancestor origin/main "$head"'));
+  assert.ok(bot.includes('gh pr update-branch "$branch"'));
+  assert.ok(bot.includes("steps.prepare.outputs.version != '' && vars.MYCELLIOS_UNIFIED_RELEASE != 'enabled'"));
 });
 
 test('the public status page probes from GitHub-hosted runners and may only read issues and deploy Pages', () => {

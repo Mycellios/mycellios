@@ -1,6 +1,7 @@
 import {readFile,appendFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
+import {assertProductReleaseOnMain,productReleaseAt} from './product-release.mjs';
 export function admittedRevision({eventName,event,ref,repository,main}){
  if(repository!=='Mycellios/mycellios')return null;
  if(eventName==='workflow_dispatch')return ref==='refs/heads/main'?main:null;
@@ -12,7 +13,12 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const git=(...args)=>execFileSync('git',args,{encoding:'utf8'}).trim();
  git('fetch','origin','main:refs/remotes/origin/main','--no-tags');
  const main=git('rev-parse','origin/main');
- const revision=admittedRevision({eventName:process.env.GITHUB_EVENT_NAME,event:JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH,'utf8')),ref:process.env.GITHUB_REF,repository:process.env.GITHUB_REPOSITORY,main});
+ const eventName=process.env.GITHUB_EVENT_NAME;
+ const firstPartyPush=eventName==='push'&&process.env.GITHUB_REF==='refs/heads/main'&&process.env.GITHUB_REPOSITORY==='Mycellios/mycellios';
+ const pushRevision=firstPartyPush?process.env.GITHUB_SHA:null;
+ const pushVersion=pushRevision?productReleaseAt(pushRevision):'';
+ if(pushVersion)assertProductReleaseOnMain(pushRevision,pushVersion,main);
+ const revision=pushVersion?pushRevision:admittedRevision({eventName,event:JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH,'utf8')),ref:process.env.GITHUB_REF,repository:process.env.GITHUB_REPOSITORY,main});
  let ready=false,version='';
  if(revision){
   if(git('rev-parse','HEAD')!==revision)throw Error('Release admission source changed');

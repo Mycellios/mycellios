@@ -3,7 +3,7 @@ name: Desktop auto release
 # Once a day, when release notes wait in src/agent/changelog.d or under Unreleased, choose the
 # next Desktop version (major for any Breaking changes item, patch when every item is Fixed
 # or Security, minor otherwise), land it on main through a pull request and start the
-# installer release. Nobody picks the version by hand. docs/DEVELOPMENT.md#desktop-release-notes
+# version's delivery. Nobody picks the version by hand. docs/DEVELOPMENT.md#desktop-release-notes
 on:
   schedule:
     - cron: "0 5 * * *"
@@ -18,9 +18,9 @@ concurrency:
 jobs:
   release:
     name: Release waiting notes
-    if: github.repository == 'Mycellios/mycellios'
+    if: github.repository == 'Mycellios/mycellios' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 75
     permissions:
       # Push the release branch, open and merge its pull request, start installer-release.yml.
       contents: write
@@ -30,9 +30,31 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
+      - name: Require the registered Nucleus endpoint
+        if: vars.MYCELLIOS_UNIFIED_RELEASE == 'enabled'
+        env:
+          NUCLEUS_DEPLOY_URL: ${{ vars.NUCLEUS_DEPLOY_URL }}
+        run: |
+          case "$NUCLEUS_DEPLOY_URL" in
+            https://*) ;;
+            *) echo "::error::Configure the HTTPS Nucleus endpoint before enabling coordinated releases."; exit 1 ;;
+          esac
+      # A release merged with GITHUB_TOKEN does not emit a push workflow. Use
+      # the repository-only release App in unified mode so Nucleus still gets
+      # a push claim from its registered workflow and protected branch.
+      - name: Authorize the version pull request
+        if: vars.MYCELLIOS_UNIFIED_RELEASE == 'enabled'
+        id: release-app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          client-id: ${{ vars.MYCELLIOS_RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.MYCELLIOS_RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: main
+          token: ${{ steps.release-app.outputs.token || github.token }}
           # The fragments are ordered by the commit that added each one.
           fetch-depth: 0
 
@@ -51,6 +73,8 @@ jobs:
         env:
           VERSION: ${{ steps.prepare.outputs.version }}
           INCREMENT: ${{ steps.prepare.outputs.increment }}
+          GH_TOKEN: ${{ steps.release-app.outputs.token || github.token }}
+          UNIFIED_RELEASE: ${{ vars.MYCELLIOS_UNIFIED_RELEASE }}
         run: |
           set -euo pipefail
           branch="release/desktop-$VERSION"
@@ -63,6 +87,33 @@ jobs:
           gh pr create --base main --head "$branch" --label no-changelog \
             --title "Release Desktop $VERSION" \
             --body "Automatic $INCREMENT release of the notes waiting in \`src/agent/changelog.d\` and under Unreleased. See docs/DEVELOPMENT.md#desktop-release-notes."
+          if [ "$UNIFIED_RELEASE" = enabled ]; then
+            for attempt in $(seq 1 120); do
+              checked_head="$(gh pr view "$branch" --json headRefOid --jq .headRefOid)"
+              checks="$(gh pr checks "$branch" --json name,bucket || true)"
+              if [ -n "$checks" ]; then
+                if jq -e 'any(.[]; .bucket == "fail" or .bucket == "cancel")' <<<"$checks" >/dev/null; then
+                  echo "::error::The version pull request has failed checks."
+                  exit 1
+                fi
+                if jq -e 'any(.[]; .name == "CI summary" and .bucket == "pass") and all(.[]; .bucket != "pending")' <<<"$checks" >/dev/null; then
+                  git fetch origin main:refs/remotes/origin/main "$branch:refs/remotes/origin/$branch" --no-tags
+                  head="$(git rev-parse "origin/$branch")"
+                  if [ "$checked_head" != "$head" ]; then
+                    sleep 30
+                    continue
+                  elif git merge-base --is-ancestor origin/main "$head"; then
+                    gh pr merge "$branch" --squash --delete-branch --match-head-commit "$head"
+                    exit 0
+                  fi
+                  gh pr update-branch "$branch"
+                fi
+              fi
+              sleep 30
+            done
+            echo "::error::The version pull request is still awaiting successful CI."
+            exit 1
+          fi
           # GitHub computes mergeability after the pull request opens.
           for attempt in 1 2 3 4 5 6; do
             if gh pr merge "$branch" --squash --delete-branch; then exit 0; fi
@@ -74,5 +125,5 @@ jobs:
       # A merge made with this token starts no push workflows, so start the release here. Its
       # admission builds the current main revision only when this version is not published yet.
       - name: Start the installer release
-        if: steps.prepare.outputs.version != ''
+        if: steps.prepare.outputs.version != '' && vars.MYCELLIOS_UNIFIED_RELEASE != 'enabled'
         run: gh workflow run installer-release.yml --ref main

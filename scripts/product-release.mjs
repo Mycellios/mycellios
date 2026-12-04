@@ -1,0 +1,90 @@
+import { execFileSync } from 'node:child_process';
+import { appendFile } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { assertMainStillAdmits } from './release-publication.mjs';
+import { platformVersions } from './installer-version.mjs';
+
+const packagePath = 'src/agent/apps/desktop/package.json';
+const shaPattern = /^[a-f0-9]{40}$/;
+const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
+
+export function nextProductVersion(version, previous) {
+  const current = platformVersions(version).desktop.split('.').map(Number);
+  const old = platformVersions(previous).desktop.split('.').map(Number);
+  const change = current.findIndex((part, index) => part !== old[index]);
+  if (change === -1) return '';
+  if (current[change] < old[change]) throw Error('The product version cannot go backwards');
+  return version;
+}
+
+const versionAt = ref => JSON.parse(git('show', `${ref}:${packagePath}`)).version;
+
+export function productReleaseAt(revision) {
+  if (!shaPattern.test(revision)) throw Error('Exact product release revision required');
+  return nextProductVersion(versionAt(revision), versionAt(`${revision}^1`));
+}
+
+export function assertProductReleaseOnMain(revision, version, main) {
+  if (productReleaseAt(revision) !== version || !version) throw Error('Revision did not introduce this product version');
+  let mainContainsRevision = true;
+  try {
+    git('merge-base', '--is-ancestor', revision, main);
+  } catch {
+    mainContainsRevision = false;
+  }
+  assertMainStillAdmits({ revision, version, main, mainContainsRevision, mainVersion: versionAt(main) });
+}
+
+export function publicProductMatches({ agent, coordinator }, { revision, version }) {
+  return agent?.ok === true && agent.revision === revision && agent.version === version &&
+    coordinator?.status === 'ready' && coordinator.revision === revision && coordinator.draining === false;
+}
+
+async function readPublic(path) {
+  const response = await fetch('https://www.mycellios.com' + path, {
+    cache: 'no-store', signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw Error(`Public readiness ${path}: HTTP ${response.status}`);
+  return response.json();
+}
+
+async function verifyPublicProduct(revision, version) {
+  let agent, coordinator;
+  for (let attempt = 0; attempt < 90; attempt++) {
+    [agent, coordinator] = await Promise.all([
+      readPublic('/agent/ready').catch(() => null),
+      readPublic('/ready').catch(() => null),
+    ]);
+    if (publicProductMatches({ agent, coordinator }, { revision, version })) {
+      const receipt = `Mycellios ${version} (${revision}): web and coordinator ready; installers verified.\n`;
+      console.log(receipt.trim());
+      await appendFile(process.env.GITHUB_STEP_SUMMARY, receipt);
+      return;
+    }
+    await sleep(20_000);
+  }
+  throw Error(`Installers verified for ${version} (${revision}); web not verified. Agent: ${agent?.revision ?? 'unavailable'}, coordinator: ${coordinator?.revision ?? 'unavailable'}.`);
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const revision = process.env.GITHUB_SHA;
+  if (!shaPattern.test(revision) || git('rev-parse', 'HEAD') !== revision) throw Error('Release checkout differs from Actions revision');
+  switch (process.argv[2]) {
+    case 'plan': {
+      const version = productReleaseAt(revision);
+      await appendFile(process.env.GITHUB_OUTPUT, `version=${version}\n`);
+      if (!version) console.log('This commit does not introduce a product version');
+      break;
+    }
+    case 'assert-current':
+      git('fetch', 'origin', 'main:refs/remotes/origin/main', '--no-tags');
+      assertProductReleaseOnMain(revision, process.env.PRODUCT_VERSION, git('rev-parse', 'origin/main'));
+      break;
+    case 'verify-web':
+      await verifyPublicProduct(revision, productReleaseAt(revision));
+      break;
+    default:
+      throw Error('Unknown product release operation');
+  }
+}
