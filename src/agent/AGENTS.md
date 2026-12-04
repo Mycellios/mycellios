@@ -180,6 +180,15 @@
   safe types; everything else downloads. Verify artifact-shares and
   ArtifactShareButton tests plus scripts/verify-artifact-shares-db.ts.
 
+- Chats accept arbitrary files within the existing upload size and count limits.
+  Keep known media types for previews, including when a picker reports
+  application/octet-stream, and use opaque downloads for other types. Excel
+  (.xlsx) keeps its MIME type and suffix without a workbook preview; the server
+  never parses workbooks. Stored types stay ATTACHMENT_STORED_MIME_TYPES (known
+  list plus the opaque type), also in workflow files. Opaque copies on a Mico's
+  computer keep only a short alphanumeric suffix from the name. Verify attachment
+  core, thread-artifacts, API, workflow-transfer, mobile picker and Private Mico IPC tests.
+
 - Word (.docx) attachments preview in the chat file card, review workspace and
   Library, as the reference app's file preview does (behavior reference only; no
   copied code). `lib/docx-preview.ts` bounds the file (20 MiB, declared ZIP
@@ -980,6 +989,22 @@
   Preload at most two tab/picker destinations independently in the scoped memory
   cache, including when only the active tab fits on mobile; pointer/focus intent
   may warm another destination. Pending asks are preloaded without marking them read. Roster replies target the owned task thread and scroll to its loaded card.
+  When the main chat shows requests from other conversations, warm the first two
+  distinct destination histories through that same cache. Start a cold tab read
+  at selection and share it with the destination shell. Remember the last visited
+  open tab (`lastOpened`) in the account/Space/Mico-scoped tab metadata and warm it
+  first, before the conversation list responds; opening a Mico's main chat and
+  Desktop's initial bootstrap (once account and Space are confirmed) warm that one
+  conversation too. Store only ids; every preload is a regular authorized read.
+  On a tab switch the transcript mounts the recent rows first and the rest of the
+  loaded history on the next frames; jumps and unread boundaries keep the complete
+  projection. Desktop's `conversationHistory` bridge keeps up to three settled
+  plain-text messages per opened default-Space side conversation, sealed with the
+  OS secret store, bound to the session cookie (read in main only) and exact scope,
+  24 conversations and seven days at most, deleted on sign-out. Shown only while
+  that conversation's history read is pending, without actions or navigation
+  delay. Verify conversation-history-store, preload, sign-out, MicoTaskTabs,
+  MirroredRequests, bootstrap and transcript-new-messages tests.
   Read messages, active runs, and the event cursor in one Repeatable Read snapshot
   without taking a thread row lock. Verify the navigation and lock regressions in
   conversation-tab-history.spec.ts and working-bot.postgres.test.ts.
@@ -1279,12 +1304,17 @@
   Verify desktop-agent runtime/engine and relay tests, host consent/native runtime,
   and scripts/verify-desktop-execution-db.ts against isolated PostgreSQL. Physical
   installed-Desktop/mobile acceptance is separate from fixtures and builds.
-- With several Desktops online in one account/Space, an unbound Mico goes first to
-  the PC its owner last chose (explicit Desktop bind, saved hashed in
-  desktop_bot_devices so API/Desktop restarts and routines keep it), else only to
-  the one PC whose account registration reports its folder key (SHA-256 of the bot
-  id, sent after the server's `ownership: 1`); none or several is `unresolved`, never
-  guessed or offline. One online PC still takes every Mico; explicit binds win. The
+- With Desktops online in one account/Space, an unbound Mico goes only to the PC
+  its owner last chose (explicit Desktop bind, saved hashed in desktop_bot_devices
+  so API/Desktop restarts and routines keep it), even when a different PC is the
+  only one online. Without a saved choice: the one PC whose account registration
+  reports its folder key (SHA-256 of the bot id, sent after the server's
+  `ownership: 1`); without a folder report, a unique Team/This PC match
+  (`chosenDevice.matchMode`: every online PC already holds owned Team/This PC
+  assignments and exactly one holds this Mico's mode), else a sole online PC.
+  Sessions of one PC count once. Anything else is `unresolved`, never guessed or
+  offline. Relay placements are automatic; the first explicit bind there is still
+  saved as the owner's choice, and explicit binds win. The
   offline cloud workspace needs a really offline PC, and for native engines the
   server's nativeHostAccess grant (specs/desktop-mico-ownership/spec.md).
   Without that grant a fresh turn of a native-engine Mico answers on the server
@@ -2738,6 +2768,9 @@
   owner instructions. PROJECT.md in each private workspace stores verified local
   or SSH/live destinations and runbooks, never credentials. Projects are optional.
   Verify native-computer-execution.test.ts and native-computer-workspace.test.ts.
+  In interactive Mac runs, guide requested local previews through the default
+  browser after checking the loopback URL. Keep web work in its project or Mico
+  workspace and give the path to the user. Verify executor-lazy-computer.test.ts.
 
 - Running-chat status shows the current step and elapsed time. The timeline
   lists the specific command, path or query, with live output

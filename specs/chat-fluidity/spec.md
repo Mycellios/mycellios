@@ -44,6 +44,18 @@ queue/steering semantics and authoritative event reducer.
   widths, including slow acknowledgements, SSE-first delivery, rejection, navigation,
   long transcripts and progress bursts. This is UI evidence, not a live model's
   first-token latency or installed Desktop qualification.
+- After a tab switch, render the recent transcript rows first and mount the rest
+  of the already loaded history on the next frames. Explicit jumps and unread
+  boundaries keep the complete projection; the short-transcript older-page fill
+  waits for the complete rows.
+- Desktop may paint up to three plain-text messages of a side conversation in the
+  account's default Space while its authorized history read is pending. The
+  record is sealed with the OS secret store (nothing is written without one),
+  bound to the window's sign-in session and the exact account/Space/Mico/thread,
+  capped at 24 conversations and seven days, and deleted on sign-out. It is read
+  on selection only when no snapshot is in memory, has no actions, never delays
+  navigation and disappears when the snapshot (or its error) arrives or after 30
+  seconds. Installed-Desktop restart qualification is NOT RUN.
 
 Use existing components and CSS; add no animation dependency or artificial
 typewriter delay. Publish exact integrated API/worker/web artifacts with rollback

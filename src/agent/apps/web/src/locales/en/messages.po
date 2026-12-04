@@ -15193,8 +15193,8 @@ msgid "Place"
 msgstr "Place"
 
 #: src/lib/run-error.ts
-msgid "Several of your PCs are connected and none has been chosen for this Mico yet. In Mycellios Desktop on the PC that should run it, send the message again or choose that PC in the Mico's computer settings."
-msgstr "Several of your PCs are connected and none has been chosen for this Mico yet. In Mycellios Desktop on the PC that should run it, send the message again or choose that PC in the Mico's computer settings."
+msgid "Mycellios could not find the right PC for this Mico. Open the chat in Mycellios Desktop on the PC you want to use, then try again."
+msgstr "Mycellios could not find the right PC for this Mico. Open the chat in Mycellios Desktop on the PC you want to use, then try again."
 
 #: src/components/LocationAskCard.tsx
 msgid "Share location"
@@ -16481,6 +16481,14 @@ msgstr "Preparing system components"
 #: src/components/SidebarContribution.tsx
 msgid "Linking this computer to your account"
 msgstr "Linking this computer to your account"
+
+#: src/components/SidebarContribution.tsx
+msgid "Manage computer linking"
+msgstr "Manage computer linking"
+
+#: src/components/SidebarContribution.tsx
+msgid "This computer is not linked to your account."
+msgstr "This computer is not linked to your account."
 
 #: src/components/SidebarContribution.tsx
 msgid "Starting the contribution service"
@@ -18020,3 +18028,39 @@ msgstr "Mycellios could not confirm what your PC completed."
 #: src/pages/shell/composer-error.tsx
 msgid "View original message"
 msgstr "View original message"
+
+#: src/pages/workflows/WorkflowAttachments.tsx
+msgid "Attachments"
+msgstr "Attachments"
+
+#: src/pages/workflows/WorkflowAttachments.tsx
+msgid "Attached file"
+msgstr "Attached file"
+
+#: src/pages/workflows/WorkflowAttachments.tsx
+msgid "Choose from Library"
+msgstr "Choose from Library"
+
+#: src/pages/workflows/WorkflowAttachments.tsx
+msgid "Choose a file"
+msgstr "Choose a file"
+
+#: src/pages/workflows/WorkflowAttachments.tsx
+msgid "Choose a file up to 10 MiB."
+msgstr "Choose a file up to 10 MiB."
+
+#: src/pages/workflows/WorkflowAttachments.tsx
+msgid "Unsupported file type"
+msgstr "Unsupported file type"
+
+#: src/pages/workflows/WorkflowAttachments.tsx
+msgid "Upload to Library"
+msgstr "Upload to Library"
+
+#: src/pages/workflows/WorkflowWorkspace.tsx
+msgid "Workflow imported as a paused draft."
+msgstr "Workflow imported as a paused draft."
+
+#: src/pages/workflows/WorkflowWorkspace.tsx
+msgid "Choose a Mico for each unassigned step."
+msgstr "Choose a Mico for each unassigned step."
