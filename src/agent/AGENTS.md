@@ -549,6 +549,12 @@
   terminal, navigation and preference changes without waiting for a frame.
   New-reply/send/control motion must preserve reduced motion and history scroll
   ownership. Loading an earlier page belongs to the current conversation visit.
+  Short social messages in a direct person-started chat can receive a Mico
+  reaction (react_to_user_message) instead of a reply. Keep two ordinary turns
+  between reactions and never use one in place of an answer, plan or tool outcome.
+  finalizeRun binds each stored reaction to the run's own source message; regular
+  emoji replies stay visible as messages. Verify quick-chat-reaction,
+  message-reactions and db events tests.
   Message links into folded routine history reveal the exact run, and completed
   natural replies retain visible symbols such as emoji. A failed run with an empty
   transcript shows its actual state alongside the composer recovery controls. Run focused
