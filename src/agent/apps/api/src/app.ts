@@ -745,7 +745,11 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   let pairedAntseedRequest: ReturnType<typeof mountDesktopRelay>["pairedAntseedRequest"] | undefined;
 
   const router = createRouter({
-    sideQuestions: { runtime, resolveModel: executor.resolveModel },
+    sideQuestions: {
+      runtime,
+      resolveModel: executor.resolveModel,
+      resolveCompletedPromptModel: executor.resolveCompletedPromptModel,
+    },
     hostedWebModel: { runtime, apiKey: env.deploymentModelKey },
     analytics,
     cloudAgent,
