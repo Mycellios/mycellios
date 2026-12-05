@@ -3,7 +3,9 @@
 Status: decided 2026-12-05; phases 0 and 1 done (waiting, release, coalescing, the missed-run
 note, `whenPcAway`, the event bound, the roster state, "Needs you" for waiting work, the
 `pc_away` push at 24 h and `whenLimitReached`); phase 2 done (unattended Pi turns start on
-the server and pause at their first computer call); phases 3-5 not started.
+the server and pause at their first computer call); phase 5 in progress (the person's own Pi
+turns start on the server and wait visibly in the chat; the native composer banner is next);
+phases 3 and 4 not started.
 Builds on `specs/desktop-mico-ownership/spec.md`
 (home PC) and changes what happens to a This PC Mico's work while that home is away.
 
@@ -168,7 +170,16 @@ Stop and the 7-day expiry cancel it and clear its saved turn.
 ### 3. The person's own messages
 
 - Pi: the Mico answers at once from the server and pauses at its first computer call with a
-  visible state, "Waiting for MAC; continues when it is back", which Stop ends.
+  visible state, "Waiting for MAC; continues when it is back", which Stop ends. (Done.)
+  - The person's own turns (a message, a reaction, a queued message) take the phase 2 route
+    while the home is away, also when another of the owner's PCs is online. With no home,
+    several online PCs still ask the owner to choose its PC.
+  - The pause appends `run.checkpointed` (`reason: pc_away`, the PC's name, when it began to
+    wait); thread snapshots mark queued runs that wait with `waitingForPc` {name, since}.
+    The chat shows the wait, still and with its time, and `run.started` ends it.
+  - A person's turn that waits holds the conversation like any active turn: a new message
+    steers it and is answered when it continues. Unattended work that waits never holds a
+    message back.
 - Native: before sending, the composer shows "MAC is away. {Mico} will answer when it is
   back." with "Answer with {backup model} this time" when a backup exists. The choice
   applies to that message only. Sent messages wait like routines.
