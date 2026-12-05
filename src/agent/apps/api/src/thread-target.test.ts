@@ -1645,6 +1645,7 @@ describe("sendThreadMessage", () => {
       run: {
         findMany: vi.fn().mockResolvedValue([{ id: "run-paused", taskId: "task-1", status: "queued", trigger: "user" }]),
         findFirst: vi.fn().mockResolvedValue({ botId: "bot-1", userId: "user-1" }),
+        findUnique: vi.fn().mockResolvedValue({ status: "queued", startedAt: null, firstResponseAt: null, userId: "user-1" }),
         create: vi.fn(),
       },
       steeringMessage: { create: vi.fn() },
