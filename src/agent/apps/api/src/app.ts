@@ -145,7 +145,7 @@ import {
   installLogger,
   SERVICE_NAMES,
 } from "@mycellios/logging";
-import { requestLogging } from "@mycellios/logging/hono";
+import { type StartRequestSpan, requestLogging } from "@mycellios/logging/hono";
 import { MarkdownMemoryStore } from "@mycellios/memory";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
@@ -271,6 +271,7 @@ type CreateAppOverrides = Partial<AppEnv> & {
   remoteConnectors?: RemoteConnectorDependencies;
   modelConnectionFetch?: typeof fetch;
   logger?: Logger;
+  startRequestSpan?: StartRequestSpan | undefined;
   runtime?: AgentRuntime;
   contextStrategy?: AgentContextStrategy;
 };
@@ -862,7 +863,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     clientInterceptors: [onError((error, { path }) => handleRpcError(error, path))],
   });
   const app = new Hono();
-  app.use("*", requestLogging(logger));
+  app.use("*", requestLogging(logger, overrides.startRequestSpan));
   app.use("*", clientIpMiddleware(clientIp, env.clientIpHeader));
   app.route("/", hostedWebHttp(
     prisma,
