@@ -43,7 +43,7 @@ describe("rpc procedure logging", () => {
 describe("hono request logging", () => {
   it("passes the same correlation and a safe route template to tracing", async () => {
     const sink = createTestSink();
-    const logger = createLogger({ service: "rakazo-api", sinks: [sink] });
+    const logger = createLogger({ service: "api", sinks: [sink] });
     const spans: Array<Record<string, unknown>> = [];
     const app = appWith(logger, (method, correlation) => (route, status) => {
       spans.push({ method, correlation, route, status });
