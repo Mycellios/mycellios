@@ -1,8 +1,8 @@
 # Work for a Mico whose PC is away
 
-Status: decided 2026-12-05; phase 0 done; phase 1 in progress (waiting, release, coalescing, the
-missed-run note, `whenPcAway`, the event bound, the roster state, "Needs you" for waiting work and
-the `pc_away` push at 24 h done; `whenLimitReached` pending); phases 2-5 not started.
+Status: decided 2026-12-05; phases 0 and 1 done (waiting, release, coalescing, the missed-run
+note, `whenPcAway`, the event bound, the roster state, "Needs you" for waiting work, the
+`pc_away` push at 24 h and `whenLimitReached`); phases 2-5 not started.
 Builds on `specs/desktop-mico-ownership/spec.md`
 (home PC) and changes what happens to a This PC Mico's work while that home is away.
 
@@ -127,11 +127,24 @@ reports and work returns.
   routine row lock; test events are never refused).
 - A Mico-to-Mico message or work return waits the same way; the sender's "Waiting for
   replies" shows "Waiting for MAC".
-- Each routine also gets `whenLimitReached`: `wait` (default) or `skip`, the reference app's
-  usage-limit policy, useful for Codex and Claude Code on the owner's subscription. The
-  existing quota wait covers only turns the owner started (capturesTurnModel triggers), not
-  routines, so `wait` needs its own routine wait before this option ships; the column exists
-  and is not read yet.
+- Each routine also gets `whenLimitReached`: `wait` (default, also for null) or `skip`, the
+  reference app's usage-limit policy, useful for Codex and Claude Code on the owner's
+  subscription. The owner quota wait covers only turns the owner started, so routines have
+  their own (`routine-limit.ts`), for their scheduled and signed-event runs only (Test and
+  Run fail as before). It applies when the turn's own model hits a limit with a known reset
+  within 7 days, before any reply, effect, checkpoint or helper:
+  - `wait`: the run goes back to the queue under its lease fence with `wakeAt` one minute
+    after the reset and `limitResetAt`, and starts again as a fresh turn. It waits once; a
+    second limit fails it as before. On Desktop the restart uses the second segment
+    (`nativeSignInBackup`), so the PC's receipt never replays the first one, and no backup
+    model is tried on that segment. Times due meanwhile fold into the waiting run
+    (`missedReason = usage_limit`) and its note asks the Mico to say what was missed.
+  - `skip`: the same parked run is cancelled at once with `USAGE_LIMIT_SKIPPED_MESSAGE`
+    through expireStuckRun, with no chat line and no push; if that fails it waits instead.
+  The routine history shows "Waiting for the usage limit (resets …)" and "Skipped: usage
+  limit reached". Pausing or deleting the routine cancels a waiting run. Stuck-work
+  reconciliation counts a queued run from its `wakeAt`, so neither this wait nor the owner
+  quota wait is reminded or cancelled before it wakes.
 
 ### 3. The person's own messages
 
@@ -242,9 +255,11 @@ All schema changes expand only:
   Current workers skip rows whose `wakeAt` is in the future, so after a rollback an older
   worker leaves waiting runs alone until the expiry instead of failing them. A release
   sets `wakeAt` to now; an expired run is recorded as skipped.
-- `runs_missed_reason_check` widens to accept `pc_away`. Replacing a CHECK constraint
-  carries the contract marker, so Nucleus takes a snapshot; the change only widens the
-  constraint.
+- `runs_missed_reason_check` widens to accept `pc_away`, and later `usage_limit`. Replacing a
+  CHECK constraint carries the contract marker, so Nucleus takes a snapshot; the change only
+  widens the constraint.
+- `runs.limitResetAt`: nullable, the reset a routine run waited for or was skipped at. The
+  previous release never reads it.
 - `desktop_devices` gains nullable `state`, `stateReason`, `stateAt` and `nextWakeAt`.
   `desktop_device_presence` is a new table with owner/Space RLS.
 
