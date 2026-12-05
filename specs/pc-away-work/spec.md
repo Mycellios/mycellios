@@ -5,8 +5,8 @@ note, `whenPcAway`, the event bound, the roster state, "Needs you" for waiting w
 `pc_away` push at 24 h and `whenLimitReached`); phase 2 done (unattended Pi turns start on
 the server and pause at their first computer call); phase 5 done (the person's own Pi turns
 start on the server and wait visibly in the chat; native and PC-model turns wait, with the
-composer notice and the one-message backup); phase 3 started (presence with reasons and its
-history); phase 4 not started.
+composer notice and the one-message backup); phase 3 started (presence with reasons, its
+history and the learned absences of the `pc_away` push); phase 4 not started.
 Builds on `specs/desktop-mico-ownership/spec.md`
 (home PC) and changes what happens to a This PC Mico's work while that home is away.
 
@@ -264,7 +264,13 @@ Stop and the 7-day expiry cancel it and clear its saved turn.
   as `failure` with a `detail`, the existing pattern. It is deduplicated per device and
   absence.
 - Phase 1 sends it from the worker's reconciler pass (`pc-away-notices.ts`) with the 24 h
-  rule only (phase 3 adds the learned absences):
+  rule; phase 3 adds the learned absences:
+  - A registered PC with at least 7 returns of 10 minutes or more in its history is due after
+    the 80th percentile of those absences plus 2 h (at most 6 days, so it comes before the
+    work's 7-day wait ends); otherwise after 24 h. Leaving with `update` never starts an
+    absence, and a PC whose current state is `offline`/`update` counts only from an hour after
+    it left. The history is read only for PCs away at least 2 h.
+  - "Needs you" on the web keeps its 24 h rule until the Devices panel.
   - `pc_away_notices` (system-only RLS) holds one row per PC and absence, keyed by a hash of
     user, Space, device key and `lastSeenAt` (`never` for a key that never registered). The
     row is the claim across workers and the reason an absence never notifies twice.
@@ -350,8 +356,8 @@ Each phase ships as small pull requests and is useful on its own.
    online and the silent cloud workspace for This PC Micos.
 2. **Pi starts on the server (done):** Pi Micos start on the server and pause at their first
    computer call (server loop recorded on the run, resume through the relay).
-3. **Presence with reasons:** the presence history (done), learned usual absences and the
-   Devices panel.
+3. **Presence with reasons:** the presence history (done), learned usual absences for the
+   push (done) and the Devices panel.
 4. **Desktop prevention:** keep awake, wake timers and the quit warning.
 5. **The person's own messages (done):** the Pi pause state in chat and the native composer
    banner with the per-message backup.
