@@ -6,7 +6,8 @@ note, `whenPcAway`, the event bound, the roster state, "Needs you" for waiting w
 the server and pause at their first computer call); phase 5 done (the person's own Pi turns
 start on the server and wait visibly in the chat; native and PC-model turns wait, with the
 composer notice and the one-message backup); phase 3 done (presence with reasons, its
-history, the learned absences of the `pc_away` push and the Devices panel); phase 4 built
+history, the learned absences of the `pc_away` push and of "Needs you", and the Devices
+panel); phase 4 built
 (keep awake in Settings → Computer and in the routine editor, the quit warning and wake timers
 on Windows and macOS); a real wake on physical PCs is not yet qualified.
 Builds on `specs/desktop-mico-ownership/spec.md`
@@ -282,7 +283,11 @@ Stop and the 7-day expiry cancel it and clear its saved turn.
     work's 7-day wait ends); otherwise after 24 h. Leaving with `update` never starts an
     absence, and a PC whose current state is `offline`/`update` counts only from an hour after
     it left. The history is read only for PCs away at least 2 h.
-  - "Needs you" on the web keeps its 24 h rule; it does not read the presence history.
+  - "Needs you" on the web uses the same moment: `computer.homeAlerts` gives each blocked
+    entry of a registered PC `alertAfter` (`pcAwayNoticeAt`: the start of its absence,
+    after an update's grace, plus that threshold), read once per away PC from its history.
+    The web lists the PC from then; without it (an older server, a failed history read) it
+    keeps the 24 h rule, and a key that never registered is listed at once.
   - `pc_away_notices` (system-only RLS) holds one row per PC and absence, keyed by a hash of
     user, Space, device key and `lastSeenAt` (`never` for a key that never registered). The
     row is the claim across workers and the reason an absence never notifies twice.
@@ -394,7 +399,8 @@ Each phase ships as small pull requests and is useful on its own.
    `computer.homeAlerts` already returned each Mico's home key and `lastSeenAt`, so the web
    groups them (`PC_AWAY_ALERT_MS` in `apps/web/src/lib/needs-you.ts`). The row counts the
    Micos that depend on the PC and opens its first Mico's PC choice, which can move the
-   others too. Alerts still need another of the owner's PCs online until phase 1.
+   others too. Alerts still need another of the owner's PCs online until phase 1. Phase 3
+   replaces the fixed 24 h with the server's learned `alertAfter`, keeping it as fallback.
 1. **Waiting work:**
    - unattended runs of a This PC Mico wait for the home PC before they start, for every
      engine;
