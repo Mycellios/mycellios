@@ -1,7 +1,8 @@
 # Work for a Mico whose PC is away
 
-Status: decided 2026-12-05; phase 0 done; phase 1 in progress (waiting, release, coalescing and
-the missed-run note done; routine options and the roster state pending); phases 2-5 not started.
+Status: decided 2026-12-05; phase 0 done; phase 1 in progress (waiting, release, coalescing, the
+missed-run note, `whenPcAway` and the event bound done; `whenLimitReached` and the roster state
+pending); phases 2-5 not started.
 Builds on `specs/desktop-mico-ownership/spec.md`
 (home PC) and changes what happens to a This PC Mico's work while that home is away.
 
@@ -97,15 +98,21 @@ reports and work returns.
 
 - The engine exists only on the PC, so a fresh turn whose home is away does not start; the
   run waits for its PC before its first attempt.
-- A routine may choose "Use {backup model} while the PC is away" (`whenPcAway: backup`,
-  offered only when the Mico has a backup model, with a note that Credits may apply). It
-  then runs as a Pi Mico with that model (captured as engine `pi`, as `piFallback` does
-  today), including the pause at the first computer call.
+- A routine may choose "Answer from the server" while the PC is away (`whenPcAway: backup`,
+  offered for native engines with a note that it uses the Mico's saved model, else the main
+  model, without the PC's files, and that Credits may apply; the web does not know the
+  account's main model, so with neither model the run waits instead). It then runs as a Pi
+  Mico with that model (captured as engine `pi`, as `piFallback` does today), including the
+  pause at the first computer call.
 
 **Coalescing and freshness:**
 
 - Each routine gets `whenPcAway`: `run_once` (default) or `skip`, plus `backup` for native
-  Micos. `skip` records the time as missed and runs nothing.
+  Micos. `skip` records the time as missed and runs nothing: the claimed run goes back to the
+  queue and is cancelled through the expiry path with "Skipped. This Mico's PC was away at
+  its time.", which the routine history shows as "Skipped: its PC was away", with no chat
+  line and no push. The choice governs the routine's scheduled and signed-event runs; the
+  editor offers it only for This PC Micos without a separate browser.
 - At most one waiting run per routine. A scheduled time that comes while one waits is
   folded into it (`missedRuns + 1`, `missedReason = pc_away`), never a second run. This
   extends `findPendingRoutineTick` (`routine-coalescing.ts`) from unstarted runs to runs
@@ -116,12 +123,15 @@ reports and work returns.
   could change. The routine history shows "Ran late at 11:40" and "3 skipped: PC away".
 - Event routines keep one run per delivery, since each carries different data, up to 50
   waiting deliveries per routine and 7 days. A delivery beyond that is recorded as skipped
-  (`pc_away`) in the routine history and starts nothing.
+  (`pc_away`) in the routine history and starts nothing (`claimRoutineEvent`, under the
+  routine row lock; test events are never refused).
 - A Mico-to-Mico message or work return waits the same way; the sender's "Waiting for
   replies" shows "Waiting for MAC".
-- Each routine also gets `whenLimitReached`: `wait` (default, the existing quota wait) or
-  `skip`, the reference app's usage-limit policy, useful for Codex and Claude Code on the
-  owner's subscription.
+- Each routine also gets `whenLimitReached`: `wait` (default) or `skip`, the reference app's
+  usage-limit policy, useful for Codex and Claude Code on the owner's subscription. The
+  existing quota wait covers only turns the owner started (capturesTurnModel triggers), not
+  routines, so `wait` needs its own routine wait before this option ships; the column exists
+  and is not read yet.
 
 ### 3. The person's own messages
 
