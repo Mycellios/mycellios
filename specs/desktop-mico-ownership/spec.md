@@ -42,6 +42,57 @@ when that one was the only PC online. The saved choice is now read whenever a
 PC of the scope is online, and Team/This PC Micos without a saved PC can use a
 unique server-confirmed match among already assigned PCs.
 
+Amended 2026-12-04 (home PC): a Mico whose saved PC was a Mac stayed
+unresolved for good. The Mac's device id hashed its executable path, so running
+the app from another folder (a new install folder, macOS App Translocation)
+gave it a new key and the saved choice pointed at a PC that no longer existed.
+Meanwhile every send or chat opened from another Desktop silently moved the
+saved PC, so routines and remote chats followed whichever PC was used last.
+The reference app's agent hosts (behavior reference only) avoid both: an agent
+belongs to one host, offline hosts are shown as such and an agent moves only by
+an explicit transfer. Mycellios now does the same for Desktop Micos:
+
+- Stable identity: Desktop computes its instance id once and freezes it in
+  `desktop-instance-id` beside `desktop-device-id`, bound to the profile path.
+  Upgrades reproduce the earlier id exactly, so WhatsApp, paired AntSeed,
+  update-resume and saved choices keep their keys. Moving the executable keeps
+  the id; a profile copied to another path (the only way two instances run at
+  once) still computes its own.
+- Home PC: the saved choice is the Mico's home. A Desktop bind from another PC
+  answers `home: "elsewhere"` and changes nothing; the turn runs on the home,
+  and that PC prepares nothing for it. Only an explicit move changes the home:
+  choosing This PC, "Move to this PC", Mycellios Dev or a project folder on that
+  PC (Desktop sends `move: 1`), or "Move here" in the Mico's computer settings
+  (`computer.moveHome`, any device). Without a home the first explicit bind
+  sets it, as before.
+- Names: after the server's `homes: 1`, Desktop reports its host name and
+  system; the API keeps them with a last-seen time in `desktop_devices`
+  (additive migration, owner/Space RLS, written at most every 15 minutes per
+  PC). `computer.homes` lists the home, the bound PC and the owner's PCs.
+- Home offline: when the home is offline and another PC is online, the probe
+  adds `homeOffline: true` and the turn fails with its own message
+  (`DESKTOP_HOME_OFFLINE_ERROR`, run-error kind `home`, also for the unresolved
+  message), whose recovery "Choose its PC" opens the Mico's own settings at its
+  PC choice. It never moves by itself.
+- Alerts before a turn fails: `computer.homeAlerts` lists the Space's Desktop
+  Micos whose home is offline while another of the owner's PCs is online (the
+  same condition as the failure), with the home's last name and time, and the
+  PCs online now. "Needs you" shows each one ("Its PC, {name}, is offline")
+  and opens its PC choice; the web reads it every minute. When moving one Mico
+  away from an offline home, the owner can also move the other Micos waiting
+  for that same PC (one `moveHome` per Mico, each with its own checks).
+
+Rejected: following the last PC used (the earlier rule). It is convenient at a
+desk, but unattended and remote turns then depend on which PC happened to be
+used last, and a move silently changes the Mico's files and native sessions.
+Rejected: a fully server-chosen home without a first-use default. A new This PC
+Mico would need an extra step before its first message.
+Rejected: moving a Mico automatically when its home key looks gone (no PC has
+reported it, and only one online PC holds the Mico's folder). The server cannot
+tell a key that will never return from a PC that is switched off, renamed or
+reinstalled; such a guess would move files and native sessions without the
+owner. A gone home and a sleeping one are warned about and moved the same way.
+
 ## Rules
 
 - Any online PC: bind only to the PC the owner last chose for the Mico, even
@@ -51,10 +102,15 @@ unique server-confirmed match among already assigned PCs.
   Mico may go to the one online PC whose saved assignments share its computer
   mode, only when every online PC already holds owned Team/This PC assignments;
   otherwise a sole online PC takes it. Sessions of one PC count once.
-- An explicit binding (sending from Desktop or choosing This PC binds the Mico
-  to that PC) still wins and is never moved automatically. Automatic placements
-  are not saved; the first explicit bind on such a placement is.
-- A failed lookup of the saved choice leaves the Mico unresolved, never guessed.
+- An explicit binding still wins and is never moved automatically. Automatic
+  placements are not saved; the first explicit bind on such a placement is.
+  With a saved home, only a bind with `move: 1` or `computer.moveHome` changes
+  it; other binds from another PC leave the Mico on its home. A move is refused
+  while the Mico has open work on another PC, and to a PC the account never
+  registered.
+- A failed lookup of the saved choice leaves the Mico unresolved, never guessed;
+  a Desktop bind then answers 503 for a retry, and so does a move whose new home
+  could not be saved.
 - Probes add `unresolved: true` when the Mico has no binding while a PC of the
   scope is online. The worker never pins a cloud workspace for an unresolved
   Mico; Desktop execution fails the turn with a translated message asking the
@@ -78,13 +134,25 @@ unique server-confirmed match among already assigned PCs.
   them online an unbound Mico is reported unresolved instead of moving to the
   cloud.
 - Older workers ignore `unresolved`; older APIs never send it.
+- Home PC: the account response carries `homes: 1`. Desktop sends `deviceName`,
+  `platform` and `move` only after seeing it and stops on a refusal. Older
+  Desktops send no move: with a saved home elsewhere their binds no longer move
+  the Mico, and the owner moves it from the computer settings. Older workers
+  ignore `homeOffline` and show the unresolved message.
 
 ## Limits
 
 - A Mico held by both PCs (it ran on each at some point) or by neither (it has
   never run) stays unresolved until the owner sends it a message from Desktop on
-  one of them, once: the choice survives later restarts. Opening the Mico's chat
-  in Desktop also binds it there, so the PC used last becomes the choice.
+  one of them, once: the choice survives later restarts and becomes its home.
+- A home saved under an id from before the frozen identity (a Mac whose key
+  changed) shows as "A PC that has not connected recently" and in "Needs you"
+  while another PC is online; the owner moves the Mico once to the PC that
+  should keep it.
+- Alerts appear only while one of the owner's PCs is online in that Space (the
+  relay knows nothing else); with every PC off, turns take the offline path and
+  the existing failure notices remain the only signal. They are read on demand
+  (every minute while the web is open), not pushed.
 - A saved choice whose PC is offline does not move the Mico to another online PC;
   the folder rule applies, which may leave it unresolved.
 - If the saved choice cannot be read, the probe falls back to the folder rule; a
@@ -97,6 +165,11 @@ unique server-confirmed match among already assigned PCs.
 
 Broker (several PCs, ambiguity, holder binding, explicit choice, remembered
 choice, compatibility), API probe/registration/remembered choice across a
-restart, Desktop relay client capability handling, Mico folder
-listing, offline-cloud-workspace and DesktopAgentRuntime tests. Physical
-two-PC acceptance with installed Desktops is separate from these fixtures.
+restart, home PC (no move on send, explicit move, home offline, PC names,
+unknown PC refused, alerts for sleeping and unknown homes), "Needs you" and
+composer recovery, Desktop relay client capability handling and frozen
+instance id, web admission without a local grant, run-error, Mico folder
+listing, offline-cloud-workspace and DesktopAgentRuntime tests. The
+`desktop_devices` migration is checked by the migration compatibility gate on
+PostgreSQL. Physical two-PC acceptance with installed Desktops is separate
+from these fixtures.

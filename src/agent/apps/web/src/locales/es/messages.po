@@ -15564,6 +15564,10 @@ msgstr "Lugar"
 msgid "Mycellios could not find the right PC for this Mico. Open the chat in Mycellios Desktop on the PC you want to use, then try again."
 msgstr "Mycellios no ha encontrado el PC de este Mico. Abre el chat en Mycellios Desktop desde el PC que quieras usar y vuelve a intentarlo."
 
+#: src/lib/run-error.ts
+msgid "This Mico's PC is offline. Turn that PC on and open Mycellios Desktop, or move the Mico to a PC that is online in its computer settings."
+msgstr "El PC de este Mico está apagado. Enciéndelo y abre Mycellios Desktop, o mueve el Mico a un PC conectado desde sus ajustes de ordenador."
+
 #: src/components/LocationAskCard.tsx
 msgid "Share location"
 msgstr "Compartir ubicación"
@@ -18486,3 +18490,99 @@ msgstr "Pulsa Tab para usar la sugerencia o Escape para descartarla."
 #: src/pages/shell/composer.tsx
 msgid "Use suggested message"
 msgstr "Usar el mensaje sugerido"
+
+#: src/components/MicoHomePc.tsx
+msgid "Online"
+msgstr "Conectado"
+
+#: src/components/MicoHomePc.tsx
+msgid "Offline"
+msgstr "Desconectado"
+
+#: src/components/MicoHomePc.tsx
+msgid "Offline · seen {seen}"
+msgstr "Desconectado · visto {seen}"
+
+#: src/components/MicoHomePc.tsx
+msgid "Runs on {homeName}"
+msgstr "Funciona en {homeName}"
+
+#: src/components/MicoHomePc.tsx
+msgid "A PC that has not connected recently"
+msgstr "Un PC que no se ha conectado últimamente"
+
+#: src/components/MicoHomePc.tsx
+msgid "No PC chosen yet. The first PC you use it from keeps it."
+msgstr "Aún no tiene PC. Se quedará en el primer PC desde el que lo uses."
+
+#: src/components/MicoHomePc.tsx
+msgid "Your other PCs"
+msgstr "Tus otros PC"
+
+#: src/components/MicoHomePc.tsx
+msgid "Could not move this Mico. Try again."
+msgstr "No se pudo mover este Mico. Vuelve a intentarlo."
+
+#: src/components/MicoHomePc.tsx
+msgid "Messages from another PC run on this one. It moves only when you move it."
+msgstr "Los mensajes desde otro PC se ejecutan en este. Solo cambia de PC cuando lo mueves tú."
+
+#: src/components/MicoHomePc.tsx
+msgid "A PC without a name"
+msgstr "Un PC sin nombre"
+
+#: src/pages/shell/composer-error.tsx
+msgid "Choose its PC"
+msgstr "Elegir su PC"
+
+#: src/pages/shell/needs-you-group.tsx
+msgid "Its PC, {homeName}, is offline. Turn it on or move the Mico."
+msgstr "Su PC, {homeName}, está desconectado. Enciéndelo o mueve el Mico."
+
+#: src/pages/shell/needs-you-group.tsx
+msgid "Its PC is offline. Turn it on or move the Mico."
+msgstr "Su PC está desconectado. Enciéndelo o mueve el Mico."
+
+#: src/pages/shell/needs-you-group.tsx
+msgid "Move"
+msgstr "Mover"
+
+#: src/components/MicoHomePc.tsx
+msgid "{failed} of {total} Micos did not move. {reason}"
+msgstr "{failed} de {total} Micos no se movieron. {reason}"
+
+#: src/components/MicoHomePc.tsx
+msgid "This Mico cannot work until {homeName} is back online, or until you move it to another PC."
+msgstr "Este Mico no puede trabajar hasta que {homeName} vuelva a conectarse o lo muevas a otro PC."
+
+#: src/components/MicoHomePc.tsx
+msgid "Also move the other Mico waiting for {homeName}"
+msgstr "Mover también el otro Mico que espera a {homeName}"
+
+#: src/components/MicoHomePc.tsx
+msgid "Also move the other {waitingCount} Micos waiting for {homeName}"
+msgstr "Mover también los otros {waitingCount} Micos que esperan a {homeName}"
+
+#: src/pages/shell/chat-model-picker.tsx
+msgid "Agent program"
+msgstr "Programa"
+
+#: src/pages/shell/chat-model-picker.tsx
+msgid "On the Mico's PC"
+msgstr "En el PC del Mico"
+
+#: src/pages/shell/chat-model-picker.tsx
+msgid "Via a linked PC"
+msgstr "Desde un PC vinculado"
+
+#: src/pages/shell/chat-model-picker.tsx
+msgid "Run {program}"
+msgstr "Ejecutar {program}"
+
+#: src/pages/shell/chat-model-picker.tsx
+msgid "Use models from {providerName}"
+msgstr "Usar modelos de {providerName}"
+
+#: src/pages/shell/chat-model-picker.tsx
+msgid "Using models keeps the Mycellios engine. Running a program uses the provider configured in that program."
+msgstr "Al usar modelos, el Mico sigue con el motor de Mycellios. Al ejecutar un programa, se usa el proveedor configurado en ese programa."

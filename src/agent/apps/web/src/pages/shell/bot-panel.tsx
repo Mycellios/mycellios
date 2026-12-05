@@ -1,6 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { BotBrowserReset } from "../../components/BotBrowserReset";
+import { MicoHomePc } from "../../components/MicoHomePc";
 import { MicoPcFolder } from "../../components/MicoPcFolder";
 import { PrivateMicoSwitch } from "../../components/PrivateMicoSwitch";
 import type {
@@ -184,6 +185,7 @@ export function BotSettings({
   onClear,
   onUndoImport,
   focusModel = 0,
+  focusPc = 0,
   onOpenConnections,
   onOpenFiles,
   onOpenRoutines,
@@ -194,6 +196,8 @@ export function BotSettings({
   bot: Bot;
   threadId?: string;
   focusModel?: number;
+  /** A new value shows the Mico's PC choice (a Mico waiting for its PC). */
+  focusPc?: number;
   onOpenConnections?: () => void;
   onOpenFiles?: () => void;
   onOpenRoutines?: () => void;
@@ -253,6 +257,13 @@ export function BotSettings({
     }
     previousPage.current = page;
   }, [focusModel, page]);
+  // The PC choice lives on the overview: leave a sub-page so it can show.
+  const requestedPc = useRef(0);
+  useEffect(() => {
+    if (!focusPc || requestedPc.current === focusPc) return;
+    requestedPc.current = focusPc;
+    if (page) setPage(null);
+  }, [focusPc, page]);
   const [name, setName] = useState(bot.name);
   const [title, setTitle] = useState(bot.title);
   const savedNameRef = useRef(bot.name);
@@ -900,6 +911,8 @@ export function BotSettings({
                 </Button>
               </div>
             ) : null}
+            {bot.computerMode === "dedicated" && computerMode === "dedicated" ? <MicoHomePc botId={bot.id} focusRequest={focusPc} /> : null}
+            {bot.computerMode === "team" && computerMode === "team" ? <MicoHomePc botId={bot.id} onlyWithHome focusRequest={focusPc} /> : null}
             {bot.computerMode === "dedicated" && computerMode === "dedicated" ? <MicoPcFolder botId={bot.id} /> : null}
             {bot.computerMode !== "dedicated" ? <BotBrowserReset botId={bot.id} /> : null}
             <PrivateMicoSwitch bot={bot} onMoved={onMovedToPrivate} />

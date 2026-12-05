@@ -15196,6 +15196,10 @@ msgstr "Place"
 msgid "Mycellios could not find the right PC for this Mico. Open the chat in Mycellios Desktop on the PC you want to use, then try again."
 msgstr "Mycellios could not find the right PC for this Mico. Open the chat in Mycellios Desktop on the PC you want to use, then try again."
 
+#: src/lib/run-error.ts
+msgid "This Mico's PC is offline. Turn that PC on and open Mycellios Desktop, or move the Mico to a PC that is online in its computer settings."
+msgstr "This Mico's PC is offline. Turn that PC on and open Mycellios Desktop, or move the Mico to a PC that is online in its computer settings."
+
 #: src/components/LocationAskCard.tsx
 msgid "Share location"
 msgstr "Share location"
@@ -18124,3 +18128,103 @@ msgstr "Press Tab to use the suggestion or Escape to dismiss it."
 #: src/pages/shell/composer.tsx
 msgid "Use suggested message"
 msgstr "Use suggested message"
+
+#: src/components/MicoHomePc.tsx
+msgid "Online"
+msgstr "Online"
+
+#: src/components/MicoHomePc.tsx
+msgid "Offline"
+msgstr "Offline"
+
+#: src/components/MicoHomePc.tsx
+msgid "Offline · seen {seen}"
+msgstr "Offline · seen {seen}"
+
+#: src/components/MicoHomePc.tsx
+msgid "Runs on {homeName}"
+msgstr "Runs on {homeName}"
+
+#: src/components/MicoHomePc.tsx
+msgid "A PC that has not connected recently"
+msgstr "A PC that has not connected recently"
+
+#: src/components/MicoHomePc.tsx
+msgid "No PC chosen yet. The first PC you use it from keeps it."
+msgstr "No PC chosen yet. The first PC you use it from keeps it."
+
+#: src/components/MicoHomePc.tsx
+msgid "Your other PCs"
+msgstr "Your other PCs"
+
+#: src/components/MicoHomePc.tsx
+msgid "Could not move this Mico. Try again."
+msgstr "Could not move this Mico. Try again."
+
+#: src/components/MicoHomePc.tsx
+msgid "Messages from another PC run on this one. It moves only when you move it."
+msgstr "Messages from another PC run on this one. It moves only when you move it."
+
+#: src/components/MicoHomePc.tsx
+msgid "Move here"
+msgstr "Move here"
+
+#: src/components/MicoHomePc.tsx
+msgid "A PC without a name"
+msgstr "A PC without a name"
+
+#: src/pages/shell/composer-error.tsx
+msgid "Choose its PC"
+msgstr "Choose its PC"
+
+#: src/pages/shell/needs-you-group.tsx
+msgid "Its PC, {homeName}, is offline. Turn it on or move the Mico."
+msgstr "Its PC, {homeName}, is offline. Turn it on or move the Mico."
+
+#: src/pages/shell/needs-you-group.tsx
+msgid "Its PC is offline. Turn it on or move the Mico."
+msgstr "Its PC is offline. Turn it on or move the Mico."
+
+#: src/pages/shell/needs-you-group.tsx
+msgid "Move"
+msgstr "Move"
+
+#: src/components/MicoHomePc.tsx
+msgid "{failed} of {total} Micos did not move. {reason}"
+msgstr "{failed} of {total} Micos did not move. {reason}"
+
+#: src/components/MicoHomePc.tsx
+msgid "This Mico cannot work until {homeName} is back online, or until you move it to another PC."
+msgstr "This Mico cannot work until {homeName} is back online, or until you move it to another PC."
+
+#: src/components/MicoHomePc.tsx
+msgid "Also move the other Mico waiting for {homeName}"
+msgstr "Also move the other Mico waiting for {homeName}"
+
+#: src/components/MicoHomePc.tsx
+msgid "Also move the other {waitingCount} Micos waiting for {homeName}"
+msgstr "Also move the other {waitingCount} Micos waiting for {homeName}"
+
+#: src/pages/shell/chat-model-picker.tsx
+msgid "Agent program"
+msgstr "Agent program"
+
+#: src/pages/shell/chat-model-picker.tsx
+msgid "On the Mico's PC"
+msgstr "On the Mico's PC"
+
+#: src/pages/shell/chat-model-picker.tsx
+msgid "Via a linked PC"
+msgstr "Via a linked PC"
+
+#: src/pages/shell/chat-model-picker.tsx
+msgid "Run {program}"
+msgstr "Run {program}"
+
+#: src/pages/shell/chat-model-picker.tsx
+msgid "Use models from {providerName}"
+msgstr "Use models from {providerName}"
+
+#: src/pages/shell/chat-model-picker.tsx
+msgid "Using models keeps the Mycellios engine. Running a program uses the provider configured in that program."
+msgstr "Using models keeps the Mycellios engine. Running a program uses the provider configured in that program."

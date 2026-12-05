@@ -6,6 +6,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.63.1] - 2026-12-05
+
+### Fixed
+
+- Show each provider brand once in the chat model picker. An info button explains the difference between using its models and running its program, and the program option shows where it runs.
+
+## [0.63.0] - 2026-12-05
+
+### Added
+
+- Show Micos whose PC is offline in "Needs you" while another of your PCs is online. Before, you
+  learned about them only when one of their turns failed. Open the row to move the Mico or turn that
+  PC on. A Mico never moves to another PC by itself.
+- Move every Mico waiting for the same offline PC at once from one Mico's computer settings.
+
+### Fixed
+
+- Open the Mico's own PC choice from "Choose its PC" when its PC is offline. Before, the button
+  opened the general computer settings, which cannot move a Mico.
+
+## [0.62.0] - 2026-12-04
+
+### Added
+
+- A This PC Mico now stays on its own PC. Its computer settings show which PC it runs on, whether that PC is online, and let you move it to another of your PCs. Sending a message from another PC no longer moves it.
+
+### Fixed
+
+- Check available disk space before restarting to install a Mac update, and clear cached Mac installers older than the running version.
+- Moving or reinstalling Mycellios Desktop (for example on a Mac) no longer makes your Micos lose their PC.
+- When a Mico's PC is off while another of your PCs is on, the error now says so and points to the move in its computer settings.
+
 ## [0.61.3] - 2026-12-04
 
 ### Fixed

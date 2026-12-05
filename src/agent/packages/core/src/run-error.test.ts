@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   APPROVED_ACTION_NOT_RUN_ERROR,
   DESKTOP_OFFLINE_ERROR,
+  DESKTOP_HOME_OFFLINE_ERROR,
   DESKTOP_OWNER_UNRESOLVED_ERROR,
   HOSTED_MODEL_CREDITS_REQUIRED_ERROR,
   isModelRequiredSendError,
@@ -61,6 +62,7 @@ describe("normalizeRunError", () => {
       summary: DESKTOP_OWNER_UNRESOLVED_ERROR,
       details: DESKTOP_OWNER_UNRESOLVED_ERROR,
       recovery: "computer",
+      kind: "home",
     });
     // Runs stored before the choice was remembered show the current guidance.
     const legacy = "More than one of your PCs is connected and none is clearly this Mico's. Send it a message from Mycellios Desktop on the PC that should run it.";
@@ -68,6 +70,13 @@ describe("normalizeRunError", () => {
     const previous = "Several of your PCs are connected and none has been chosen for this Mico yet. In Mycellios Desktop on the PC that should run it, send the message again or choose that PC in the Mico's computer settings.";
     expect(normalizeRunError(previous)).toMatchObject({ summary: DESKTOP_OWNER_UNRESOLVED_ERROR, recovery: "computer" });
     expect(isUncertainDesktopRun(DESKTOP_OWNER_UNRESOLVED_ERROR)).toBe(false);
+    // Its home PC is offline while another is online: the settings name it and move it.
+    expect(normalizeRunError(DESKTOP_HOME_OFFLINE_ERROR)).toEqual({
+      summary: DESKTOP_HOME_OFFLINE_ERROR,
+      details: DESKTOP_HOME_OFFLINE_ERROR,
+      recovery: "computer",
+      kind: "home",
+    });
   });
   it("names the Mico's offline PC and offers the computer settings", () => {
     for (const details of [

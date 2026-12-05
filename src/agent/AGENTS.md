@@ -38,6 +38,9 @@
   Refresh a stale Mycellios catalog when the picker opens. An open picker checks
   for returning network models even while its external catalog still has entries.
   Keep discovery on the authenticated, shared account catalog.
+  Group connections and native programs of the same brand in the inline picker.
+  Keep their model lists distinct, show the native host reported for the Mico,
+  and put the explanation of the two routes behind the information button.
 
 - Project removal archives owner-and-Space-scoped metadata. Existing conversations
   and their native workspaces remain addressable. Older APIs omit
@@ -1336,7 +1339,18 @@
   assignments and exactly one holds this Mico's mode), else a sole online PC.
   Sessions of one PC count once. Anything else is `unresolved`, never guessed or
   offline. Relay placements are automatic; the first explicit bind there is still
-  saved as the owner's choice, and explicit binds win. The
+  saved as the owner's choice, and explicit binds win. The saved choice is the
+  Mico's home PC: after the server's `homes: 1` a bind from another PC answers
+  `home: "elsewhere"` and moves nothing (no grant there, no task preparation);
+  only `move: 1` (This PC, Move to this PC, Dev) or `computer.moveHome` changes
+  it, refused while it works elsewhere or for an unregistered PC. A home that is
+  offline while another PC is online fails with DESKTOP_HOME_OFFLINE_ERROR (kind
+  `home`: "Choose its PC" opens the Mico's own PC choice) and never moves, even
+  when its key looks gone; `computer.homeAlerts` lists such Micos so "Needs you"
+  warns before a turn fails, and a move can take the other Micos waiting for that
+  PC along (one moveHome each). Desktop freezes its instance id in `desktop-instance-id` (bound to
+  the profile path, same value as before) so moving the app keeps every device
+  key; `desktop_devices` keeps PC names and last-seen times. The
   offline cloud workspace needs a really offline PC, and for native engines the
   server's nativeHostAccess grant (specs/desktop-mico-ownership/spec.md).
   Without that grant a fresh turn of a native-engine Mico answers on the server

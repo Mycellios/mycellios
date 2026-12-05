@@ -80,6 +80,29 @@ export function computerRoutes(ctx: RouterContext) {
       status: authed.computer.status.handler(async ({ context, input }) =>
         computerStatus(deps, context.actor, input.botId),
       ),
+      // specs/desktop-mico-ownership/spec.md: the Mico's home PC and the owner's PCs.
+      homes: authed.computer.homes.handler(async ({ context, input }) => {
+        await repos.getBot(context.actor, input.botId);
+        return deps.desktopHomes ? deps.desktopHomes.list(context.actor, input.botId) : { home: null, bound: null, devices: [] };
+      }),
+      moveHome: authed.computer.moveHome.handler(async ({ context, input }) => {
+        await repos.getBot(context.actor, input.botId);
+        if (!deps.desktopHomes) throw new ORPCError("NOT_FOUND", { message: "Desktop PCs are not available on this server." });
+        try {
+          return await deps.desktopHomes.move(context.actor, input.botId, input.deviceKey);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "";
+          if (message === "Agent busy on another computer")
+            throw new ORPCError("CONFLICT", { message: "This Mico is working on another PC. Wait for it to finish there, or stop it, then try again." });
+          if (message === "That PC is not connected to this account.")
+            throw new ORPCError("BAD_REQUEST", { message });
+          throw error;
+        }
+      }),
+      // Always this actor's own scope: the relay keys PCs and homes by account and Space.
+      homeAlerts: authed.computer.homeAlerts.handler(async ({ context }) =>
+        deps.desktopHomes ? deps.desktopHomes.alerts(context.actor) : { blocked: [], online: [] },
+      ),
       boot: authed.computer.boot.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);
         if (!bot.computer) throw new IsolationError();
