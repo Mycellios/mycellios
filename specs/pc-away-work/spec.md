@@ -1,8 +1,8 @@
 # Work for a Mico whose PC is away
 
 Status: decided 2026-12-05; phase 0 done; phase 1 in progress (waiting, release, coalescing, the
-missed-run note, `whenPcAway` and the event bound done; `whenLimitReached` and the roster state
-pending); phases 2-5 not started.
+missed-run note, `whenPcAway`, the event bound, the roster state and "Needs you" for waiting work
+done; `whenLimitReached` and the `pc_away` push pending); phases 2-5 not started.
 Builds on `specs/desktop-mico-ownership/spec.md`
 (home PC) and changes what happens to a This PC Mico's work while that home is away.
 
@@ -176,8 +176,13 @@ reports and work returns.
 ### 6. Notifications without noise
 
 - Switching a PC off notifies nothing. The roster row of each affected Mico shows a clock
-  with "Waiting for MAC · 3" (the roster summary gains `waitingForPc {count, deviceName}`).
-  The routine history and the Mico's computer settings list the waiting items.
+  with "Waiting for MAC · 3" (the roster summary gains `waitingForPc {count, deviceName}`,
+  from one grouped read of the waiting runs; work and conversation states come first, and
+  a Mico without a home reads "Waiting for its PC"). The routine history and the Mico's
+  computer settings list the waiting items.
+- `computer.homeAlerts` lists a Mico of an offline home only while its work waits for that
+  home (with the `waiting` count), whether or not another of the owner's PCs is online.
+  Older web clients therefore stop listing idle Micos without any change on their side.
 - "Needs you" and push alert only when the owner should act. Each alert is one row and one
   notice per PC, in these cases:
   - the PC has waiting work and has been away longer than its usual absence (learned from
