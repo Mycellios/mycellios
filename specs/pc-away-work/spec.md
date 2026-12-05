@@ -6,8 +6,8 @@ note, `whenPcAway`, the event bound, the roster state, "Needs you" for waiting w
 the server and pause at their first computer call); phase 5 done (the person's own Pi turns
 start on the server and wait visibly in the chat; native and PC-model turns wait, with the
 composer notice and the one-message backup); phase 3 done (presence with reasons, its
-history, the learned absences of the `pc_away` push and the Devices panel); phase 4 not
-started.
+history, the learned absences of the `pc_away` push and the Devices panel); phase 4 started
+(keep awake in Settings → Computer and in the routine editor).
 Builds on `specs/desktop-mico-ownership/spec.md`
 (home PC) and changes what happens to a This PC Mico's work while that home is away.
 
@@ -298,6 +298,12 @@ Stop and the 7-day expiry cancel it and clear its saved turn.
   display may sleep) while the PC is plugged in. A separate switch covers battery. The
   option appears when the owner creates the first routine of a This PC Mico homed on that
   PC, and in Settings → Computer.
+  - Implementation: Desktop already had both switches (`keepAwake`, `keepAwakeOnBattery` in
+    `app-behavior.json`, Settings → General). `KeepAwakeGroup` shows the same native settings
+    in Settings → Computer, and `KeepAwakeOffer` sits under "If this Mico's PC is away" in the
+    routine editor of a This PC Mico, opened in Desktop while keep awake is off (not on the
+    web or Linux). It shows for every such routine, not only the first, and disappears once
+    keep awake is on.
 - **Wake for routines:** Desktop reads the next run times (48 h, bounded) of the routines
   of Micos homed on it. It sets operating system wake timers a couple of minutes before
   each:
