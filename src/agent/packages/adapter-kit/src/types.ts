@@ -89,6 +89,11 @@ export interface AdapterContext {
   isolatedWorkspace?: boolean;
   /** True for the selected Desktop, false for a server assignment, absent for legacy callers. */
   desktopWorkspace?: boolean;
+  /**
+   * Server-derived: this Pi turn of a This PC Mico runs its loop on the server (it started while
+   * its PC was away, specs/pc-away-work). Its computer is still the PC, reached call by call.
+   */
+  serverLoop?: boolean;
   pairedAntseedOwner?: { userId: string; spaceId: string; deviceId: string };
   targetDesktopDeviceKey?: string;
   /** Opaque fence for releasing a graphical screen without tearing down its replacement. */
@@ -630,8 +635,10 @@ export interface AgentRunRequest {
   saveWorkState?: (state: unknown) => Promise<void>;
   /** Admit a bounded, tool-free review of an owned request or a returned result. */
   finishCheck?: "interactive" | "returned-work";
-  /** Ask a compatible native provider to predict from the just-completed session. */
+  /** Ask the executing engine to predict the next message after a completed user turn. */
   suggestNextPrompt?: true;
+  /** Bounded visible chat text for engines without a safe same-session sampling API. */
+  nextPromptContext?: { role: "user" | "assistant"; text: string }[];
   agentEngine?: AgentEngine;
   nativeConfig?: { modelId?: string | null; thinkingLevel?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | null; fastMode?: boolean; userSettings?: boolean } | null;
   /** Another engine ran this conversation since the saved native session. */

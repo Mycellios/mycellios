@@ -2,7 +2,8 @@
 
 Status: decided 2026-12-05; phases 0 and 1 done (waiting, release, coalescing, the missed-run
 note, `whenPcAway`, the event bound, the roster state, "Needs you" for waiting work, the
-`pc_away` push at 24 h and `whenLimitReached`); phases 2-5 not started.
+`pc_away` push at 24 h and `whenLimitReached`); phase 2 done (unattended Pi turns start on
+the server and pause at their first computer call); phases 3-5 not started.
 Builds on `specs/desktop-mico-ownership/spec.md`
 (home PC) and changes what happens to a This PC Mico's work while that home is away.
 
@@ -93,6 +94,24 @@ reports and work returns.
   server (recorded on the run, so a resume never jumps to Desktop execution), performs the
   paused call on the PC through the relay, and the model receives a note such as "This
   step waited 7 h for MAC".
+
+Implementation (phase 2): `checkPcAway` takes `serverStart` for a Pi Mico whose model the
+server serves (never a `device` model) and records `runs.serverLoop` under the claim's lease
+fence before the turn starts. That attempt keeps the PC as its computer without asking it
+(no provisioning or environment read, no Desktop warm-up), and `DesktopAgentRuntime` runs
+any `serverLoop` turn on its server fallback. Its instructions name the PC
+(`pcAwayStartInstruction`, the name from `desktop_devices`, sanitized and at most 48
+characters). Its first offered computer call saves the Pi checkpoint captured before the
+call and parks the run (`pauseForAwayPc`, a new 7-day wait with `startedAt` kept), answering
+the call with a terminating `pcAway: "paused"` result that the Pi runtime treats like an
+approval pause; parallel calls of the same turn share that pause. A helper's call has no
+turn checkpoint of its own and gets an error saying the PC is away. If the PC answers while
+the turn pauses, the run is released 5 s later. A claimed paused run (`pausedForPc`) asks
+for its PC: it waits again in the same wait while the PC is away, and otherwise continues
+from the checkpoint with `pcStepWaitInstruction` ("The step waited 7 hours…"), which also
+counts the routine times folded into it. A routine time due while such a run waits folds
+into it (`foldIntoPcPause`, `missedReason = pc_away`); pausing or deleting the routine,
+Stop and the 7-day expiry cancel it and clear its saved turn.
 
 **Native engines** (Codex, Claude Code, OpenCode, ACP agents) and device models:
 
@@ -293,7 +312,7 @@ Each phase ships as small pull requests and is useful on its own.
 
    This phase removes both the failure on a home that is offline while another PC is
    online and the silent cloud workspace for This PC Micos.
-2. **Pi starts on the server:** Pi Micos start on the server and pause at their first
+2. **Pi starts on the server (done):** Pi Micos start on the server and pause at their first
    computer call (server loop recorded on the run, resume through the relay).
 3. **Presence with reasons:** the presence history, learned usual absences and the Devices
    panel.
@@ -325,6 +344,13 @@ Each phase ships as small pull requests and is useful on its own.
 - Presence history belongs to a device key. A key that never registered has none, so its
   alert uses the never-registered rule.
 - Waiting runs keep their turn checkpoint (a few kB) in the database for up to 7 days.
+- A turn that started while its PC was away pauses at every computer call of that attempt,
+  even when the PC came back meanwhile; it then restarts 5 s later with the PC. A resumed
+  server-loop turn whose PC leaves again gets ordinary tool errors, not a second pause.
+- A helper (subagent) of such a turn cannot pause: its computer calls fail with a note that
+  the PC is away.
+- A native routine's `whenPcAway: backup` answer still runs in the server workspace of
+  phase 1; it does not pause at a computer call yet.
 - Alerts are read on demand and pushed at most once per absence; the roster state is not
   pushed.
 

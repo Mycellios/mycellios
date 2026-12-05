@@ -1374,7 +1374,16 @@
   queue before any attempt with waitingForDevice (home key or `*`), waitingSince and
   wakeAt at the end of 7 days, which older workers also respect. It never fails,
   notifies or takes the offline cloud workspace; only a routine's `whenPcAway: backup`
-  with a native engine answers on the server as before. The person's own turns,
+  with a native engine answers on the server as before. Phase 2: a Pi Mico whose model
+  the server serves (never `device`) starts such a turn on the server instead, recorded
+  as runs.serverLoop under the claim's fence (DesktopAgentRuntime keeps every serverLoop
+  turn on its fallback, also after the PC returns); the PC stays its computer, unasked,
+  and the instructions name it as away. The first offered computer call saves the Pi
+  checkpoint and parks the run (pauseForAwayPc: a new 7-day wait, `pcAway: "paused"`
+  terminating result, before any effect; a helper's call gets an error instead). When
+  claimed, a paused run (pausedForPc) waits again while its PC is away and otherwise runs
+  the saved call on the PC with pcStepWaitInstruction; routine times fold into it
+  (foldIntoPcPause). The person's own turns,
   Test/Run and separate-browser routines never wait. Later times fold into the
   parked run (missedReason pc_away) and its note asks the Mico to open with what was
   missed. A PC's new relay session (released 90 s later), a move and the reconciler's
@@ -1411,6 +1420,7 @@
   USAGE_LIMIT_SKIPPED_MESSAGE, no chat line or push. Test/Run fail as before. History marks
   `waitingForLimitUntil` and `skippedUsageLimit`; pause/delete cancels the wait. Stuck work
   counts queued runs from their wakeAt. Verify routine-limit, pc-away, pc-away-notices,
+  executor-lazy-computer, desktop-agent-runtime, approval-effect,
   routine-lateness, routine-coalescing, stuck-work,
   expire-stuck-run, routine-events (db), routine-runs, RoutineRunHistory, desktop-relay,
   repos (db), roster-status, needs-you, web-push(.postgres), push-worker and
@@ -3357,7 +3367,10 @@
   opt-out on the current client. Eligible sends ask native Codex to sample the
   exact completed session turn at low effort, allowing up to 12 seconds for the
   sample. Eligible Claude sends enable the provider's session prompt
-  suggestions. Keep native results in the protected completion payload, outside
+  suggestions. OpenCode uses the completed turn's own model and provider in a
+  temporary ACP session without tools. Local models use the same loopback server
+  and model in light mode. Both use only bounded, visible text in the current
+  conversation. Keep these results in the protected completion payload, outside
   chat history. Revalidate the latest completed user turn before reading the
   result or using the metered, tool-free fallback with bounded current-generation
   text and the completed turn's exact recorded model and payer. Leave the field
