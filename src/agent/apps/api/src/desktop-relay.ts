@@ -708,7 +708,7 @@ export function mountDesktopRelay(
         for (const entry of waiting) waits.set(`${entry.botId}:${entry.deviceKey}`, entry.count);
         const platformOf = (value: string | null | undefined) =>
           DESKTOP_PLATFORMS.includes(value as DesktopPlatform) ? value as DesktopPlatform : null;
-        const reasonOf = (value: string | null | undefined) =>
+        const reasonOf = (value: string | null | undefined): "quit" | "update" | "sleep" | null =>
           value === "quit" || value === "update" || value === "sleep" ? value : null;
         const devices = [...keys].map((deviceKey) => {
           const live = online.get(deviceKey);
