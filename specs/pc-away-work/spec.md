@@ -1,6 +1,6 @@
 # Work for a Mico whose PC is away
 
-Status: decided 2026-12-05, not started. Builds on `specs/desktop-mico-ownership/spec.md`
+Status: decided 2026-12-05; phase 0 done, phases 1-5 not started. Builds on `specs/desktop-mico-ownership/spec.md`
 (home PC) and changes what happens to a This PC Mico's work while that home is away.
 
 ## Problem
@@ -228,8 +228,12 @@ Compatibility:
 
 Each phase ships as small pull requests and is useful on its own.
 
-0. **Interim "Needs you":** one row per PC, only for PCs not seen for 24 h (from
-   `lastSeenAt`) or never registered. Idle Micos leave the list. Web and API only.
+0. **Interim "Needs you" (done):** one row per PC, only for PCs not seen for 24 h (from
+   `lastSeenAt`) or never registered. Idle Micos leave the list. Web only: the API's
+   `computer.homeAlerts` already returned each Mico's home key and `lastSeenAt`, so the web
+   groups them (`PC_AWAY_ALERT_MS` in `apps/web/src/lib/needs-you.ts`). The row counts the
+   Micos that depend on the PC and opens its first Mico's PC choice, which can move the
+   others too. Alerts still need another of the owner's PCs online until phase 1.
 1. **Waiting work:**
    - unattended runs of a This PC Mico wait for the home PC before they start, for every
      engine;
