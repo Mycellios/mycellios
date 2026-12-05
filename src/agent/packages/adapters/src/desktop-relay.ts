@@ -123,6 +123,8 @@ export class DesktopRelayBroker {
   }>();
   private handoffUntil = 0;
   private handoffSince = 0;
+  /** A handoff began and was not rolled back: this relay's PCs belong to the newer version. */
+  private handedOver = false;
   private openStreams = 0;
   /** Operations that ended here, so a late frame or resume for one is refused instead of held. */
   private ended = new Map<string, number>();
@@ -211,7 +213,7 @@ export class DesktopRelayBroker {
    * PCs to a newer version stays quiet, since they are online there.
    */
   private deviceExpired(account: { userId: string; spaceId: string; deviceId: string }) {
-    if (!this.onDeviceExpired || this.stopped || this.handoffSince > 0) return;
+    if (!this.onDeviceExpired || this.stopped || this.handedOver) return;
     if (this.liveAccounts(account).some(other => other.deviceId === account.deviceId)) return;
     try {
       this.onDeviceExpired({ userId: account.userId, spaceId: account.spaceId }, desktopDeviceKey(account.deviceId));
@@ -686,6 +688,7 @@ export class DesktopRelayBroker {
     // Renewing keeps the original start: a drain's age is measured from its first request.
     if (start && !this.handingOff()) this.handoffSince = this.now();
     if (!start) this.handoffSince = 0;
+    this.handedOver = start;
     this.handoffUntil = start ? this.now() + DESKTOP_RELAY_HANDOFF_MS : 0;
   }
   handingOff() {
