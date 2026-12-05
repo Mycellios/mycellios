@@ -322,8 +322,11 @@ Stop and the 7-day expiry cancel it and clear its saved turn.
     quit warning's `upcoming` lists. It checks again every minute, on a setting change and on
     resume. A resume within 5 minutes of the time set holds `prevent-app-suspension` for 10
     minutes, so the routine can run before Windows' unattended sleep. A closed Desktop sets
-    nothing. Isolated development profiles never set a timer. macOS (`pmset`) is not built yet,
-    and `nextWakeAt` is not reported yet.
+    nothing. Isolated development profiles never set a timer. macOS (`pmset`) is not built yet.
+  - After the account response's `wake: 1`, Windows Desktop sends `nextWakeAt` (the time set, or
+    null) with each account registration. The API writes it to `desktop_devices.nextWakeAt`
+    only when it changes, and clears it when Desktop quits. The Devices panel shows it only
+    while it is still ahead.
 - **Quit warning:** quitting Desktop with routines due in the next 12 h asks first: "MAC has
   3 routines today; if you quit they will wait."
   - Implementation: after the account response's `upcoming: 1`, Desktop asks
