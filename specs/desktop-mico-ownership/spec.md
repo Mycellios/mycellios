@@ -71,14 +71,27 @@ an explicit transfer. Mycellios now does the same for Desktop Micos:
   PC). `computer.homes` lists the home, the bound PC and the owner's PCs.
 - Home offline: when the home is offline and another PC is online, the probe
   adds `homeOffline: true` and the turn fails with its own message
-  (`DESKTOP_HOME_OFFLINE_ERROR`), whose recovery opens the computer settings
-  that name the home and offer the move. It never moves by itself.
+  (`DESKTOP_HOME_OFFLINE_ERROR`, run-error kind `home`, also for the unresolved
+  message), whose recovery "Choose its PC" opens the Mico's own settings at its
+  PC choice. It never moves by itself.
+- Alerts before a turn fails: `computer.homeAlerts` lists the Space's Desktop
+  Micos whose home is offline while another of the owner's PCs is online (the
+  same condition as the failure), with the home's last name and time, and the
+  PCs online now. "Needs you" shows each one ("Its PC, {name}, is offline")
+  and opens its PC choice; the web reads it every minute. When moving one Mico
+  away from an offline home, the owner can also move the other Micos waiting
+  for that same PC (one `moveHome` per Mico, each with its own checks).
 
 Rejected: following the last PC used (the earlier rule). It is convenient at a
 desk, but unattended and remote turns then depend on which PC happened to be
 used last, and a move silently changes the Mico's files and native sessions.
 Rejected: a fully server-chosen home without a first-use default. A new This PC
 Mico would need an extra step before its first message.
+Rejected: moving a Mico automatically when its home key looks gone (no PC has
+reported it, and only one online PC holds the Mico's folder). The server cannot
+tell a key that will never return from a PC that is switched off, renamed or
+reinstalled; such a guess would move files and native sessions without the
+owner. A gone home and a sleeping one are warned about and moved the same way.
 
 ## Rules
 
@@ -133,8 +146,13 @@ Mico would need an extra step before its first message.
   never run) stays unresolved until the owner sends it a message from Desktop on
   one of them, once: the choice survives later restarts and becomes its home.
 - A home saved under an id from before the frozen identity (a Mac whose key
-  changed) shows as "A PC that has not connected recently"; the owner moves the
-  Mico once to the PC that should keep it.
+  changed) shows as "A PC that has not connected recently" and in "Needs you"
+  while another PC is online; the owner moves the Mico once to the PC that
+  should keep it.
+- Alerts appear only while one of the owner's PCs is online in that Space (the
+  relay knows nothing else); with every PC off, turns take the offline path and
+  the existing failure notices remain the only signal. They are read on demand
+  (every minute while the web is open), not pushed.
 - A saved choice whose PC is offline does not move the Mico to another online PC;
   the folder rule applies, which may leave it unresolved.
 - If the saved choice cannot be read, the probe falls back to the folder rule; a
@@ -148,7 +166,8 @@ Mico would need an extra step before its first message.
 Broker (several PCs, ambiguity, holder binding, explicit choice, remembered
 choice, compatibility), API probe/registration/remembered choice across a
 restart, home PC (no move on send, explicit move, home offline, PC names,
-unknown PC refused), Desktop relay client capability handling and frozen
+unknown PC refused, alerts for sleeping and unknown homes), "Needs you" and
+composer recovery, Desktop relay client capability handling and frozen
 instance id, web admission without a local grant, run-error, Mico folder
 listing, offline-cloud-workspace and DesktopAgentRuntime tests. The
 `desktop_devices` migration is checked by the migration compatibility gate on
