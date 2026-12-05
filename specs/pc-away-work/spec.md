@@ -1,6 +1,8 @@
 # Work for a Mico whose PC is away
 
-Status: decided 2026-12-05; phase 0 done, phases 1-5 not started. Builds on `specs/desktop-mico-ownership/spec.md`
+Status: decided 2026-12-05; phase 0 done; phase 1 in progress (waiting, release, coalescing and
+the missed-run note done; routine options and the roster state pending); phases 2-5 not started.
+Builds on `specs/desktop-mico-ownership/spec.md`
 (home PC) and changes what happens to a This PC Mico's work while that home is away.
 
 ## Problem
@@ -132,16 +134,19 @@ reports and work returns.
 ### 4. Releasing waiting work
 
 - When an account registration opens a new session for a device (the broker had no
-  current session for it), the API enqueues `pc.returned` (graphile-worker, `jobKey` per
-  scope and device key, available about 90 s later so the PC settles). The worker releases
-  the runs waiting for that device whose Mico still has it as home, after a presence probe.
-- An API restart makes every PC look returned. The job is idempotent and reads an indexed
-  set of waiting runs, so the extra jobs cost almost nothing.
-- As a fallback, the job reconciler checks scopes with waiting runs every 5 minutes, with
-  one bounded probe per device.
-- Moving the Mico re-targets its waiting runs to the new home and releases them if that PC
-  is online. Pausing or deleting the routine, archiving the Mico, Stop and deleting the
-  conversation cancel them. A run whose computer call has started on the PC never moves.
+  current session for it), the API releases the runs waiting for that device key, or for
+  any PC, by moving their `wakeAt` about 90 s ahead so the PC settles. No separate job is
+  needed: each released run asks for its PC again when it is claimed and waits again if
+  the PC left meanwhile, and an older worker after a rollback still respects `wakeAt`.
+- An API restart makes every PC look returned. The release is idempotent and reads an
+  indexed set of waiting runs, so it costs almost nothing.
+- As a fallback, the job reconciler checks the PCs with waiting runs every 5 minutes, with
+  one bounded probe per device (asked for its oldest run's Mico). A turn that finds its PC
+  connected also releases the rest of the work waiting for it.
+- Moving the Mico releases its waiting runs, which ask again and wait for the new home if
+  it is away. Pausing or deleting the routine, archiving the Mico and Stop cancel them;
+  deleting a conversation still needs Stop first while a run waits there. A run whose
+  computer call has started on the PC never moves.
 
 ### 5. Presence the server can trust
 
@@ -221,8 +226,9 @@ Compatibility:
 - Older Desktops get lease expiry only, with no reasons and no wake timers.
 - Older web clients ignore the new roster fields.
 - Existing routines keep the default, except native-engine routines that ran through
-  `piFallback` in the last 30 days, which get `backup` so they keep working. The run's
-  captured engine `pi` on a native Mico identifies them.
+  `piFallback` in the last 30 days, which get `backup` so they keep working. A run of the
+  routine pinned to a server workspace (`cloudComputerId`) on a native This PC Mico
+  identifies them.
 
 ## Phases
 
@@ -290,8 +296,8 @@ Each phase ships as small pull requests and is useful on its own.
   - the `skip` and `backup` options;
   - `whenLimitReached`;
   - the bounds on event deliveries.
-- Release: the `pc.returned` job (idempotent across API restarts, home still matching),
-  the reconciler fallback, and re-targeting on move.
+- Release: on a new PC session (idempotent across API restarts), the reconciler fallback,
+  and re-targeting on move.
 - Cancellation: pause, delete, archive, Stop and conversation deletion.
 - Interface and notices: the roster summary, "Needs you" rows per PC, the `pc_away` notice
   with old-client fallback and closing on return, and the run-error and composer states.
