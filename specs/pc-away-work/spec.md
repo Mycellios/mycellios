@@ -3,9 +3,9 @@
 Status: decided 2026-12-05; phases 0 and 1 done (waiting, release, coalescing, the missed-run
 note, `whenPcAway`, the event bound, the roster state, "Needs you" for waiting work, the
 `pc_away` push at 24 h and `whenLimitReached`); phase 2 done (unattended Pi turns start on
-the server and pause at their first computer call); phase 5 in progress (the person's own Pi
-turns start on the server and wait visibly in the chat; the native composer banner is next);
-phases 3 and 4 not started.
+the server and pause at their first computer call); phase 5 done (the person's own Pi turns
+start on the server and wait visibly in the chat; native and PC-model turns wait, with the
+composer notice and the one-message backup); phases 3 and 4 not started.
 Builds on `specs/desktop-mico-ownership/spec.md`
 (home PC) and changes what happens to a This PC Mico's work while that home is away.
 
@@ -182,7 +182,17 @@ Stop and the 7-day expiry cancel it and clear its saved turn.
     message back.
 - Native: before sending, the composer shows "MAC is away. {Mico} will answer when it is
   back." with "Answer with {backup model} this time" when a backup exists. The choice
-  applies to that message only. Sent messages wait like routines.
+  applies to that message only. Sent messages wait like routines. (Done.)
+  - The person's turns of a native engine, and of a Pi Mico whose model lives on the PC,
+    park before any attempt while the home is away (with no home, while none of the owner's
+    PCs is online) and append the same `run.checkpointed`, so the chat shows the wait.
+  - The notice reads the Mico's home PC every 30 s. The backup is the Mico's saved model,
+    else the account's main model, as for a routine's `backup`; a model on the PC never
+    stands in. The switch sends `pcAway: "backup"` with that one message and clears itself
+    after the send or when the person changes chat.
+  - The choice is stored on the run (`pcAwayBackup`), so every attempt of that turn keeps it.
+    Choosing it while a turn of the person waits unstarted marks that turn and wakes it, and
+    the new message steers it. When the server cannot serve the backup, the turn waits.
 
 ### 4. Releasing waiting work
 
