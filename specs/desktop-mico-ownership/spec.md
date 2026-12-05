@@ -82,6 +82,12 @@ an explicit transfer. Mycellios now does the same for Desktop Micos:
   away from an offline home, the owner can also move the other Micos waiting
   for that same PC (one `moveHome` per Mico, each with its own checks).
 
+Planned 2026-12-05 (`specs/pc-away-work/spec.md`): the failure on an offline home and the
+offline cloud workspace for This PC Micos give way to work that waits for the home PC, the same
+whether or not another PC is online. "Needs you" then lists a PC only when it stays away longer
+than usual with work waiting, instead of one "Move" row per Mico. The rules below stay in force
+until that spec's phases land.
+
 Rejected: following the last PC used (the earlier rule). It is convenient at a
 desk, but unattended and remote turns then depend on which PC happened to be
 used last, and a move silently changes the Mico's files and native sessions.

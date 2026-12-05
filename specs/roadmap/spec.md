@@ -46,7 +46,7 @@ a turn wait for a slow source when a recent answer exists.
 | Turn prepared by | cloud, warm | cloud, warm | PC |
 | Tools run on | server computer | the PC | the PC |
 | Model path | cloud → provider | cloud → provider, streamed to the PC | PC → provider, or local model |
-| Works with the PC off | yes | yes | no |
+| Works with the PC off | yes | work that needs no PC; the rest waits for it (`specs/pc-away-work`) | no |
 | Offline | no | no | yes, with local models |
 | First token target (warm) | ~2–3 s | ~2–4 s | ~1–3 s |
 
@@ -252,6 +252,15 @@ One switch per Mico: "Private: everything stays on this PC".
    (labels only with previews) (`specs/apple-live-activities/spec.md`); needs the migration applied, an
    APNs key, an EAS build and devices.
 
+## 8b. Track 6: work while the home PC is away (planned)
+
+`specs/pc-away-work/spec.md`, decided 2026-12-05. A This PC Mico's work waits for its home PC
+instead of failing or moving to a server workspace without its files, and the same rule applies
+whatever the owner's other PCs are doing. Pi Micos start on the server and pause only at the
+first step that needs the PC. Missed routine times coalesce into one late run that reports them.
+Alerts come only when a PC stays away longer than usual. Desktop can keep the PC awake and wake
+it for its routines. Phases 0–5 are in the spec.
+
 ## 9. Contribution follow-ups (in progress)
 
 1. Phases 2 and 3 of `specs/contribution-gpu-autosetup/spec.md`: adapter ranking is on;
@@ -288,4 +297,5 @@ One switch per Mico: "Private: everything stays on this PC".
 `specs/local-first-turns/spec.md` · `specs/warm-turn-context/spec.md` · `specs/home-runtime/spec.md` ·
 `specs/turn-preparation/spec.md` · `specs/desktop-agent-channel/spec.md` ·
 `specs/contribution-gpu-autosetup/spec.md` · `specs/agent-command-sandbox/spec.md` ·
-`specs/mico-transfer/spec.md` · `specs/light-self-host/spec.md` · `specs/apple-live-activities/spec.md`
+`specs/mico-transfer/spec.md` · `specs/light-self-host/spec.md` · `specs/apple-live-activities/spec.md` ·
+`specs/pc-away-work/spec.md`
