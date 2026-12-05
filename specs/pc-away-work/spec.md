@@ -7,7 +7,8 @@ the server and pause at their first computer call); phase 5 done (the person's o
 start on the server and wait visibly in the chat; native and PC-model turns wait, with the
 composer notice and the one-message backup); phase 3 done (presence with reasons, its
 history, the learned absences of the `pc_away` push and the Devices panel); phase 4 started
-(keep awake in Settings → Computer and in the routine editor, and the quit warning).
+(keep awake in Settings → Computer and in the routine editor, the quit warning and Windows wake
+timers).
 Builds on `specs/desktop-mico-ownership/spec.md`
 (home PC) and changes what happens to a This PC Mico's work while that home is away.
 
@@ -314,6 +315,15 @@ Stop and the 7-day expiry cancel it and clear its saved turn.
 
   Waking is off by default and offered together with keep awake. Every platform needs
   physical qualification.
+  - Implementation (Windows): the `wakeForRoutines` Desktop setting (`app-behavior.json`; null
+    elsewhere, absent from older Desktops) shows as "Wake up for routines" in Settings → Computer.
+    While it is on, `RoutineWake` keeps one waitable timer of the app (`CreateWaitableTimerW` and
+    `SetWaitableTimer` with resume, through Koffi) set 2 minutes before the earliest time from the
+    quit warning's `upcoming` lists. It checks again every minute, on a setting change and on
+    resume. A resume within 5 minutes of the time set holds `prevent-app-suspension` for 10
+    minutes, so the routine can run before Windows' unattended sleep. A closed Desktop sets
+    nothing. Isolated development profiles never set a timer. macOS (`pmset`) is not built yet,
+    and `nextWakeAt` is not reported yet.
 - **Quit warning:** quitting Desktop with routines due in the next 12 h asks first: "MAC has
   3 routines today; if you quit they will wait."
   - Implementation: after the account response's `upcoming: 1`, Desktop asks
