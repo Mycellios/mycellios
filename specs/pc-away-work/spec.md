@@ -5,8 +5,9 @@ note, `whenPcAway`, the event bound, the roster state, "Needs you" for waiting w
 `pc_away` push at 24 h and `whenLimitReached`); phase 2 done (unattended Pi turns start on
 the server and pause at their first computer call); phase 5 done (the person's own Pi turns
 start on the server and wait visibly in the chat; native and PC-model turns wait, with the
-composer notice and the one-message backup); phase 3 started (presence with reasons, its
-history and the learned absences of the `pc_away` push); phase 4 not started.
+composer notice and the one-message backup); phase 3 done (presence with reasons, its
+history, the learned absences of the `pc_away` push and the Devices panel); phase 4 not
+started.
 Builds on `specs/desktop-mico-ownership/spec.md`
 (home PC) and changes what happens to a This PC Mico's work while that home is away.
 
@@ -240,6 +241,12 @@ Stop and the 7-day expiry cancel it and clear its saved turn.
     treat an `online` row whose `lastSeenAt` is older than the 15-minute registry write (plus a
     margin) as away since `lastSeenAt`.
   - `nextWakeAt` stays empty until phase 4.
+- Implementation (Devices panel): `computer.devices` lists the owner's PCs in the Space (32 at
+  most, online first, then by last seen) with `state` (`online` while connected here, else
+  the recorded `offline` with its reason or `away`, and a stale `online` row as `away` since
+  `lastSeenAt`), `since`, `lastSeenAt`, `nextWakeAt`, the Micos homed there with their waiting
+  runs, and every run waiting for the PC. Settings → Computer shows it as "Your PCs",
+  read-only: moving a Mico stays in that Mico's PC choice.
 
 ### 6. Notifications without noise
 
@@ -270,7 +277,7 @@ Stop and the 7-day expiry cancel it and clear its saved turn.
     work's 7-day wait ends); otherwise after 24 h. Leaving with `update` never starts an
     absence, and a PC whose current state is `offline`/`update` counts only from an hour after
     it left. The history is read only for PCs away at least 2 h.
-  - "Needs you" on the web keeps its 24 h rule until the Devices panel.
+  - "Needs you" on the web keeps its 24 h rule; it does not read the presence history.
   - `pc_away_notices` (system-only RLS) holds one row per PC and absence, keyed by a hash of
     user, Space, device key and `lastSeenAt` (`never` for a key that never registered). The
     row is the claim across workers and the reason an absence never notifies twice.
@@ -356,8 +363,8 @@ Each phase ships as small pull requests and is useful on its own.
    online and the silent cloud workspace for This PC Micos.
 2. **Pi starts on the server (done):** Pi Micos start on the server and pause at their first
    computer call (server loop recorded on the run, resume through the relay).
-3. **Presence with reasons:** the presence history (done), learned usual absences for the
-   push (done) and the Devices panel.
+3. **Presence with reasons (done):** the presence history, learned usual absences for the
+   push and the Devices panel.
 4. **Desktop prevention:** keep awake, wake timers and the quit warning.
 5. **The person's own messages (done):** the Pi pause state in chat and the native composer
    banner with the per-message backup.
