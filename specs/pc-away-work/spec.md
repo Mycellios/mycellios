@@ -3,7 +3,8 @@
 Status: decided 2026-12-05; phases 0 and 1 done (waiting, release, coalescing, the missed-run
 note, `whenPcAway`, the event bound, the roster state, "Needs you" for waiting work, the
 `pc_away` push at 24 h and `whenLimitReached`); phase 2 done (unattended Pi turns start on
-the server and pause at their first computer call); phase 5 done (the person's own Pi turns
+the server and pause at their first computer call, as does a native turn's backup answer);
+phase 5 done (the person's own Pi turns
 start on the server and wait visibly in the chat; native and PC-model turns wait, with the
 composer notice and the one-message backup); phase 3 done (presence with reasons, its
 history, the learned absences of the `pc_away` push and of "Needs you", and the Devices
@@ -129,10 +130,14 @@ Stop and the 7-day expiry cancel it and clear its saved turn.
   run waits for its PC before its first attempt.
 - A routine may choose "Answer from the server" while the PC is away (`whenPcAway: backup`,
   offered for native engines with a note that it uses the Mico's saved model, else the main
-  model, without the PC's files, and that Credits may apply; the web does not know the
-  account's main model, so with neither model the run waits instead). It then runs as a Pi
-  Mico with that model (captured as engine `pi`, as `piFallback` does today), including the
-  pause at the first computer call.
+  model, waits for the PC at its first step that needs it, and that Credits may apply; the
+  web does not know the account's main model, so with neither model the run waits instead).
+  It then runs as a Pi Mico with that model on the phase 2 server loop (done): the run
+  records `serverLoop` and `pcAwayBackup` under the claim's fence, so every later attempt
+  and the resume after a pause stay a Pi turn; the PC stays its computer, no server
+  workspace is taken, and the chat gets one note ("MAC is away, so this turn answers with
+  this Mico's saved model instead of Codex…"). The person's one-message backup (phase 5)
+  takes the same route.
 
 **Coalescing and freshness:**
 
@@ -448,8 +453,8 @@ Each phase ships as small pull requests and is useful on its own.
   leaves during a call, or within 30 s of its last connected answer, still fails that call.
 - A helper (subagent) of such a turn cannot pause: its computer calls fail with a note that
   the PC is away.
-- A native routine's `whenPcAway: backup` answer still runs in the server workspace of
-  phase 1; it does not pause at a computer call yet.
+- A native turn's backup answer continues on its PC as a Pi turn with the backup model after
+  a pause, never with the PC's CLI.
 - Alerts are read on demand and pushed at most once per absence; the roster state is not
   pushed.
 
