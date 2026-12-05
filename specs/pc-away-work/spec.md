@@ -5,7 +5,8 @@ note, `whenPcAway`, the event bound, the roster state, "Needs you" for waiting w
 `pc_away` push at 24 h and `whenLimitReached`); phase 2 done (unattended Pi turns start on
 the server and pause at their first computer call); phase 5 done (the person's own Pi turns
 start on the server and wait visibly in the chat; native and PC-model turns wait, with the
-composer notice and the one-message backup); phases 3 and 4 not started.
+composer notice and the one-message backup); phase 3 started (presence with reasons and its
+history); phase 4 not started.
 Builds on `specs/desktop-mico-ownership/spec.md`
 (home PC) and changes what happens to a This PC Mico's work while that home is away.
 
@@ -225,6 +226,20 @@ Stop and the 7-day expiry cancel it and clear its saved turn.
   planned-restart hold.
 - A Devices panel lists each PC with its state, its next wake, its Micos and what waits for
   it.
+- Implementation (phase 3, first part):
+  - Desktop sends `quit` (explicit quit) or `update` (restart to install) with `release`.
+    On suspend it sends `release` with `sleep` but keeps its connection; the API records the
+    state and keeps the lease, so a PC that wakes within it carries on with its runs.
+  - The API records `online` on the first registration of a PC that was not online here, and
+    `offline` with the reason on a release that ends its last session (no reason from an older
+    Desktop or a revocation). It records `away` when the last session's lease expires and the
+    PC had not announced sleep. A relay that handed its PCs to a newer version records nothing.
+  - Writes for one PC run in order, after its registry row. The row changes only when its state
+    or reason does and never goes back in time; only a change adds a history row.
+  - A PC that leaves while the API restarts keeps `online` until it returns. Readers therefore
+    treat an `online` row whose `lastSeenAt` is older than the 15-minute registry write (plus a
+    margin) as away since `lastSeenAt`.
+  - `nextWakeAt` stays empty until phase 4.
 
 ### 6. Notifications without noise
 
@@ -335,10 +350,10 @@ Each phase ships as small pull requests and is useful on its own.
    online and the silent cloud workspace for This PC Micos.
 2. **Pi starts on the server (done):** Pi Micos start on the server and pause at their first
    computer call (server loop recorded on the run, resume through the relay).
-3. **Presence with reasons:** the presence history, learned usual absences and the Devices
-   panel.
+3. **Presence with reasons:** the presence history (done), learned usual absences and the
+   Devices panel.
 4. **Desktop prevention:** keep awake, wake timers and the quit warning.
-5. **The person's own messages:** the Pi pause state in chat and the native composer
+5. **The person's own messages (done):** the Pi pause state in chat and the native composer
    banner with the per-message backup.
 
 ## Rejected
