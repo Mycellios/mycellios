@@ -114,7 +114,11 @@ turn checkpoint of its own and gets an error saying the PC is away. If the PC an
 the turn pauses, the run is released 5 s later. A claimed paused run (`pausedForPc`) asks
 for its PC: it waits again in the same wait while the PC is away, and otherwise continues
 from the checkpoint with `pcStepWaitInstruction` ("The step waited 7 hours…"), which also
-counts the routine times folded into it. A routine time due while such a run waits folds
+counts the routine times folded into it. A `serverLoop` turn that its PC answered when
+claimed asks again before each offered computer call (`createPcPresenceCheck`: the relay's
+presence for the home, a connected answer reused for 30 s, a relay with no answer never
+taken as away). When the PC has left again, that call pauses the turn the same way (second
+pause), before any effect. A routine time due while such a run waits folds
 into it (`foldIntoPcPause`, `missedReason = pc_away`); pausing or deleting the routine,
 Stop and the 7-day expiry cancel it and clear its saved turn.
 
@@ -434,7 +438,8 @@ Each phase ships as small pull requests and is useful on its own.
 - Waiting runs keep their turn checkpoint (a few kB) in the database for up to 7 days.
 - A turn that started while its PC was away pauses at every computer call of that attempt,
   even when the PC came back meanwhile; it then restarts 5 s later with the PC. A resumed
-  server-loop turn whose PC leaves again gets ordinary tool errors, not a second pause.
+  server-loop turn whose PC leaves again pauses again at its next computer call; a PC that
+  leaves during a call, or within 30 s of its last connected answer, still fails that call.
 - A helper (subagent) of such a turn cannot pause: its computer calls fail with a note that
   the PC is away.
 - A native routine's `whenPcAway: backup` answer still runs in the server workspace of
