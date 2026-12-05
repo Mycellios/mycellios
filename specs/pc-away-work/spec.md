@@ -1,8 +1,8 @@
 # Work for a Mico whose PC is away
 
 Status: decided 2026-12-05; phase 0 done; phase 1 in progress (waiting, release, coalescing, the
-missed-run note, `whenPcAway`, the event bound, the roster state and "Needs you" for waiting work
-done; `whenLimitReached` and the `pc_away` push pending); phases 2-5 not started.
+missed-run note, `whenPcAway`, the event bound, the roster state, "Needs you" for waiting work and
+the `pc_away` push at 24 h done; `whenLimitReached` pending); phases 2-5 not started.
 Builds on `specs/desktop-mico-ownership/spec.md`
 (home PC) and changes what happens to a This PC Mico's work while that home is away.
 
@@ -195,6 +195,20 @@ reports and work returns.
 - A new notification kind, `pc_away`, belongs to "If I'm needed". Older clients receive it
   as `failure` with a `detail`, the existing pattern. It is deduplicated per device and
   absence.
+- Phase 1 sends it from the worker's reconciler pass (`pc-away-notices.ts`) with the 24 h
+  rule only (phase 3 adds the learned absences):
+  - `pc_away_notices` (system-only RLS) holds one row per PC and absence, keyed by a hash of
+    user, Space, device key and `lastSeenAt` (`never` for a key that never registered). The
+    row is the claim across workers and the reason an absence never notifies twice.
+  - A registered PC counts from its `lastSeenAt`; a key that never registered counts from its
+    oldest waiting work. Work of a Mico without a home (`*`) names no PC and is not pushed.
+  - The notice opens the conversation of the work that waited longest. With previews it
+    names the PC and the waiting count; without, each channel shows fixed copy.
+  - Nobody to notify claims nothing and is decided again later; unreachable channels release
+    the claim; a notice the settings dropped (paused, off) still counts for that absence.
+  - It closes once the PC is seen after the absence began or nothing waits for it: the row
+    is resolved, then devices whose push service accepted it get the existing close message
+    (web and Android; Expo keeps it until opened). Closed rows are kept 30 days.
 - Real failures keep notifying as today. A run that waits is not a failure.
 
 ### 7. Keeping the PC available (Desktop)
