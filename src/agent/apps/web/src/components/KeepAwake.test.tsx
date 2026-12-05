@@ -54,8 +54,9 @@ it("keeps the battery switch off limits until the PC stays awake", async () => {
   bridge.current = { settings: { state: async () => settings({ keepAwake: false }), update: vi.fn() } };
   const { el, root } = await render(<KeepAwakeGroup />);
   try {
-    const switches = [...el.querySelectorAll<HTMLButtonElement>("[role=switch]")];
+    const switches = [...el.querySelectorAll<HTMLElement>("[role=switch]")];
     expect(switches).toHaveLength(2);
-    expect(switches[1]!.disabled).toBe(true);
+    expect(switches[0]!.hasAttribute("data-disabled")).toBe(false);
+    expect(switches[1]!.hasAttribute("data-disabled")).toBe(true);
   } finally { await act(async () => root.unmount()); }
 });
