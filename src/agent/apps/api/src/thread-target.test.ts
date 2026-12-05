@@ -1658,7 +1658,7 @@ describe("sendThreadMessage", () => {
     } as unknown as PrismaClient;
     const target = { kind: "bot", botId: "bot-1", threadId: "thread-1", bot: { computer: null } } as ThreadTarget;
     await expect(sendThreadMessage(
-      { prisma, events: { notify: vi.fn().mockResolvedValue(undefined) } as never, jobs: { enqueue: vi.fn() } as never },
+      { prisma, events: { notify: vi.fn().mockResolvedValue(undefined) } as never, jobs: { enqueue: vi.fn().mockResolvedValue(undefined) } as never },
       { spaceId: "workspace-1", userId: "user-1" } as Actor,
       target,
       { text: "Also check the logs", clientNonce: "nonce-paused" },
