@@ -6,9 +6,9 @@ note, `whenPcAway`, the event bound, the roster state, "Needs you" for waiting w
 the server and pause at their first computer call); phase 5 done (the person's own Pi turns
 start on the server and wait visibly in the chat; native and PC-model turns wait, with the
 composer notice and the one-message backup); phase 3 done (presence with reasons, its
-history, the learned absences of the `pc_away` push and the Devices panel); phase 4 started
-(keep awake in Settings → Computer and in the routine editor, the quit warning and Windows wake
-timers).
+history, the learned absences of the `pc_away` push and the Devices panel); phase 4 built
+(keep awake in Settings → Computer and in the routine editor, the quit warning and wake timers
+on Windows and macOS); a real wake on physical PCs is not yet qualified.
 Builds on `specs/desktop-mico-ownership/spec.md`
 (home PC) and changes what happens to a This PC Mico's work while that home is away.
 
@@ -322,8 +322,19 @@ Stop and the 7-day expiry cancel it and clear its saved turn.
     quit warning's `upcoming` lists. It checks again every minute, on a setting change and on
     resume. A resume within 5 minutes of the time set holds `prevent-app-suspension` for 10
     minutes, so the routine can run before Windows' unattended sleep. A closed Desktop sets
-    nothing. Isolated development profiles never set a timer. macOS (`pmset`) is not built yet.
-  - After the account response's `wake: 1`, Windows Desktop sends `nextWakeAt` (the time set, or
+    nothing. Isolated development profiles never set a timer.
+  - Implementation (macOS, `macos-wake-timer.ts`): the same setting and `RoutineWake`. Turning it
+    on asks once for an administrator password (osascript's prompt) to install a root-owned
+    helper, `/Library/PrivilegedHelperTools/com.mycellios.wake`, and the sudoers rule
+    `/etc/sudoers.d/mycellios-wake`, which lets only this user (by uid) run only that helper
+    without a password. Both contents travel as base64 inside the root script and visudo checks
+    the rule before it takes effect. The helper accepts only `check`, or `set`/`cancel` with one
+    `MM/dd/yy HH:mm:ss` date, and runs `pmset schedule [cancel] wake <date> Mycellios`. Desktop
+    keeps one such wake: it cancels the previous date before setting the next, saves the date
+    in the profile (`routine-wake-macos.json`) and cancels it on quit or on the next start.
+    Turning the setting off cancels the wake and offers to remove the helper and the rule.
+    A refused `set` clears the reported time (`RoutineWake.forget`).
+  - After the account response's `wake: 1`, Windows and macOS Desktop send `nextWakeAt` (the time set, or
     null) with each account registration. The API writes it to `desktop_devices.nextWakeAt`
     only when it changes, and clears it when Desktop quits. The Devices panel shows it only
     while it is still ahead.
