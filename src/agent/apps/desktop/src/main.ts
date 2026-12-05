@@ -536,7 +536,7 @@ async function loadBackgroundPreference(profile: string) {
     holdAwake: holdAwakeWhileWorking,
   });
   routineWake.sync();
-  if (macWake) void macWake.start().then(() => routineWake?.sync(), error => reportDesktopError(error, "desktop.routineWake"));
+  if (macWake) void macWake.start().then(() => routineWake?.sync(), error => reportDesktopError(error, "desktop.settings"));
   const wakeSync = setInterval(() => routineWake?.sync(), 60_000);
   wakeSync.unref();
   powerMonitor.on("resume", () => routineWake?.resumed());
