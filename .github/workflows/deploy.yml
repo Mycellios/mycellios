@@ -99,6 +99,7 @@ jobs:
             ${{ matrix.revision-arg }}=${{ github.sha }}
             ${{ matrix.base-path-arg }}
             ${{ matrix.image == 'agent' && format('MYCELLIOS_RELEASE_VERSION={0}', needs.release-plan.outputs.version) || '' }}
+            ${{ matrix.image == 'agent' && format('MYCELLIOS_HOSTED_API_OTLP_ENDPOINT={0}', vars.NUCLEUS_AGENT_OTLP_ENDPOINT) || '' }}
             ${{ matrix.image == 'coordinator' && format('VITE_PRIVACY_CONTROLLER={0}', vars.MYCELLIOS_PRIVACY_CONTROLLER) || '' }}
             ${{ matrix.image == 'coordinator' && format('VITE_PRIVACY_CONTACT={0}', vars.MYCELLIOS_PRIVACY_CONTACT) || '' }}
           labels: |

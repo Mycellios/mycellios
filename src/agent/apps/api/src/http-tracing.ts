@@ -7,7 +7,11 @@ import { resourceFromAttributes } from "@opentelemetry/resources";
 import { BatchSpanProcessor, NodeTracerProvider } from "@opentelemetry/sdk-trace-node";
 
 export function createHttpTracing(logger: Logger) {
-  const endpoint = process.env.OTEL_EXPORTER_OTLP_ENDPOINT?.trim();
+  const tracesEndpoint = process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT?.trim();
+  const endpoint =
+    tracesEndpoint ||
+    process.env.OTEL_EXPORTER_OTLP_ENDPOINT?.trim() ||
+    process.env.MYCELLIOS_HOSTED_API_OTLP_ENDPOINT?.trim();
   if (!endpoint) return undefined;
   const url = URL.parse(endpoint);
   if (
@@ -21,6 +25,7 @@ export function createHttpTracing(logger: Logger) {
     logger.warn("api tracing endpoint is invalid");
     return undefined;
   }
+  if (!tracesEndpoint) url.pathname = `${url.pathname.replace(/\/$/, "")}/v1/traces`;
 
   // Reuse the IDs already carried by request logs, Sentry and response headers.
   // This provider is private so Sentry can keep its own global instrumentation.
@@ -36,7 +41,7 @@ export function createHttpTracing(logger: Logger) {
       generateSpanId: () => requestIds.getStore()!.spanId,
     },
     spanProcessors: [
-      new BatchSpanProcessor(new OTLPTraceExporter({ timeoutMillis: 2_000 }), {
+      new BatchSpanProcessor(new OTLPTraceExporter({ url: url.href, timeoutMillis: 2_000 }), {
         maxQueueSize: 1_024,
         maxExportBatchSize: 256,
         exportTimeoutMillis: 2_500,
