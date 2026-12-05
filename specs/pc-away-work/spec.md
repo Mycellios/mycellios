@@ -1,0 +1,297 @@
+# Work for a Mico whose PC is away
+
+Status: decided 2026-12-05, not started. Builds on `specs/desktop-mico-ownership/spec.md`
+(home PC) and changes what happens to a This PC Mico's work while that home is away.
+
+## Problem
+
+A This PC Mico lives on its home PC. When that PC is asleep, closed or switched off, the
+fate of its unattended work depends on things that have nothing to do with the work
+(verified on main, 2026-12-05):
+
+- Another of the owner's PCs online: the relay probe answers `unresolved` with
+  `homeOffline`, and every turn fails with `DESKTOP_HOME_OFFLINE_ERROR`
+  (`packages/adapters/src/desktop-agent-runtime.ts`). A routine that runs every 30 minutes
+  fails, and notifies, every 30 minutes.
+- No PC online: `selectRunCloudWorkspace` (`packages/adapters/src/offline-cloud-workspace.ts`)
+  pins a server workspace that does not hold the PC's files. A native-engine Mico without
+  the server grant switches to its saved Pi model or the account's main model
+  (`piFallback`), which may spend Credits where the PC used the owner's subscription.
+  Without a server sandbox, or for a turn bound to the PC, it fails with "Your Desktop is
+  offline".
+- Nothing waits for the PC: no retry, the miss is not counted (`runs.missedReason` covers
+  only a stopped server and a busy earlier run), and the next time fires as usual.
+- The server cannot tell when a PC left or came back. Presence lives only in the API
+  process (90 s lease, `packages/adapters/src/desktop-relay.ts`); `desktop_devices.lastSeenAt`
+  is written at most every 15 minutes and no transition is recorded. "Needs you"
+  (`computer.homeAlerts`) therefore works only while another PC is online, and it lists
+  every Mico of the away PC, idle ones included, so switching a PC off fills the list
+  with "Move" rows.
+
+## Goals
+
+1. A Mico works where it lives. Nothing moves, and nothing switches to the cloud, behind
+   the owner's back.
+2. No work is lost. What needs the PC waits for it, coalesced, and says what was missed.
+3. Work that does not need the PC is not held back by it.
+4. The owner is told only when they need to act.
+5. The PC stays available for its routines when the owner allows it.
+6. No files are stored on the server; the cost stays near zero for free accounts.
+
+## Reference behavior
+
+The reference app (behavior reference only; its code is PolyForm Noncommercial and
+nothing is copied) keeps every agent on one host and never fails over. Work with the
+computer off needs an explicit move to a hosted server. A computer that slept runs each
+overdue routine once on wake, after the network is back. A routine missed while the app
+was closed follows its own policy, "Skip" (default for recurring routines) or "Run once
+when the app opens" (default for one-time routines). Misses are one history row ("3
+skipped: did not run at the scheduled time"), and the next run gets a note telling the
+agent to open its answer with how many runs did not happen, why, and what to change.
+Missed runs never notify; failures always do. Prevention: "Keep this computer awake"
+while plugged in (off by default, separate battery switch), a quit guard while agents
+work, and planned updates never counted as misses. Its routines also choose what to do at
+a usage limit: wait for the reset or skip.
+
+Scheduler precedents agree: launchd, systemd `Persistent=true`, Windows `StartWhenAvailable`,
+anacron and Kubernetes run at most one catch-up for the most recent missed time; GitHub
+self-hosted runners keep a job queued until a matching runner returns.
+
+Mycellios has one advantage the reference app does not: its server is always on and owns
+the schedule, so work can wait for the PC whether it slept or was closed, events can be
+kept, and work that needs no PC can still run.
+
+## Decision
+
+### 1. One rule, whatever the other PCs are doing
+
+A This PC Mico's work belongs to its home PC. Whether another of the owner's PCs is online
+never changes the outcome, and the offline cloud workspace is no longer used for This PC
+Micos (Team, isolated and server computers keep their current behavior). Moving a Mico
+stays explicit (`computer.moveHome`, Desktop `move: 1`), and the move dialog states that
+the Mico's files stay on the old PC.
+
+### 2. Unattended work
+
+Unattended work is routine runs (timer, webhook and event), Mico-to-Mico messages, task
+reports and work returns.
+
+**Pi Micos** (engine `pi`; their model is already served from the cloud):
+
+- A fresh turn whose home is away starts on the server with the Mico's normal model
+  selection, memory, connectors and Credit policy, and no workspace. Its computer stays
+  the home PC, and computer tools (`COMPUTER_REQUIRED_TOOL_NAMES`: files, shell,
+  `command_status`, page browser, screen, app control and the rest) are still offered.
+  The instructions say the PC is away so the Mico can do what does not need it first.
+- The first computer call while the home is away pauses the turn before any effect. It
+  takes the path a PC update already uses: the turn checkpoint is saved
+  (`pauseForRestart`, `saveRunTurnCheckpoint`), and the run becomes waiting for its PC.
+- When the PC returns, the run continues from that checkpoint. It keeps the loop on the
+  server (recorded on the run, so a resume never jumps to Desktop execution), performs the
+  paused call on the PC through the relay, and the model receives a note such as "This
+  step waited 7 h for MAC".
+
+**Native engines** (Codex, Claude Code, OpenCode, ACP agents) and device models:
+
+- The engine exists only on the PC, so a fresh turn whose home is away does not start; the
+  run waits for its PC before its first attempt.
+- A routine may choose "Use {backup model} while the PC is away" (`whenPcAway: backup`,
+  offered only when the Mico has a backup model, with a note that Credits may apply). It
+  then runs as a Pi Mico with that model (captured as engine `pi`, as `piFallback` does
+  today), including the pause at the first computer call.
+
+**Coalescing and freshness:**
+
+- Each routine gets `whenPcAway`: `run_once` (default) or `skip`, plus `backup` for native
+  Micos. `skip` records the time as missed and runs nothing.
+- At most one waiting run per routine. A scheduled time that comes while one waits is
+  folded into it (`missedRuns + 1`, `missedReason = pc_away`), never a second run. This
+  extends `findPendingRoutineTick` (`routine-coalescing.ts`) from unstarted runs to runs
+  parked at a computer call. As in the reference app, a time is skipped while the previous
+  run is open.
+- The released run gets a note with the scheduled time, the actual start, the count and
+  the reason. It asks the Mico to open its answer with what was missed and what the owner
+  could change. The routine history shows "Ran late at 11:40" and "3 skipped: PC away".
+- Event routines keep one run per delivery, since each carries different data, up to 50
+  waiting deliveries per routine and 7 days. A delivery beyond that is recorded as skipped
+  (`pc_away`) in the routine history and starts nothing.
+- A Mico-to-Mico message or work return waits the same way; the sender's "Waiting for
+  replies" shows "Waiting for MAC".
+- Each routine also gets `whenLimitReached`: `wait` (default, the existing quota wait) or
+  `skip`, the reference app's usage-limit policy, useful for Codex and Claude Code on the
+  owner's subscription.
+
+### 3. The person's own messages
+
+- Pi: the Mico answers at once from the server and pauses at its first computer call with a
+  visible state, "Waiting for MAC; continues when it is back", which Stop ends.
+- Native: before sending, the composer shows "MAC is away. {Mico} will answer when it is
+  back." with "Answer with {backup model} this time" when a backup exists. The choice
+  applies to that message only. Sent messages wait like routines.
+
+### 4. Releasing waiting work
+
+- When an account registration opens a new session for a device (the broker had no
+  current session for it), the API enqueues `pc.returned` (graphile-worker, `jobKey` per
+  scope and device key, available about 90 s later so the PC settles). The worker releases
+  the runs waiting for that device whose Mico still has it as home, after a presence probe.
+- An API restart makes every PC look returned. The job is idempotent and reads an indexed
+  set of waiting runs, so the extra jobs cost almost nothing.
+- As a fallback, the job reconciler checks scopes with waiting runs every 5 minutes, with
+  one bounded probe per device.
+- Moving the Mico re-targets its waiting runs to the new home and releases them if that PC
+  is online. Pausing or deleting the routine, archiving the Mico, Stop and deleting the
+  conversation cancel them. A run whose computer call has started on the PC never moves.
+
+### 5. Presence the server can trust
+
+- After the account response carries `presence: 1`, Desktop says why it leaves. `release`
+  carries the reason `quit`, `update` or `sleep`; sleep is reported on the operating
+  system's suspend event, as a best effort. Desktop also reports its next scheduled wake.
+- The API records transitions on `desktop_devices` (`state`, `stateReason`, `stateAt`,
+  `nextWakeAt`). It keeps a bounded history in `desktop_device_presence` (the last 60
+  transitions per device, at most 30 days), owner/Space scoped.
+- A lease that expires without a reason is `away` (crash, network, or a sleep that could
+  not report).
+- An update never counts as away for alerts or missed runs, like the reference app's
+  planned-restart hold.
+- A Devices panel lists each PC with its state, its next wake, its Micos and what waits for
+  it.
+
+### 6. Notifications without noise
+
+- Switching a PC off notifies nothing. The roster row of each affected Mico shows a clock
+  with "Waiting for MAC · 3" (the roster summary gains `waitingForPc {count, deviceName}`).
+  The routine history and the Mico's computer settings list the waiting items.
+- "Needs you" and push alert only when the owner should act. Each alert is one row and one
+  notice per PC, in these cases:
+  - the PC has waiting work and has been away longer than its usual absence (learned from
+    its presence history: usual return plus 2 h, once at least 7 returns are recorded);
+  - the same, but without that history and after 24 h;
+  - its key never registered with this account (for example an old Mac key) and work waits
+    for it.
+- The alert's actions are "See what waits" and "Move Micos", plus "Run with backup now" for
+  native routines that have a backup model. The notice closes when the PC returns.
+- A new notification kind, `pc_away`, belongs to "If I'm needed". Older clients receive it
+  as `failure` with a `detail`, the existing pattern. It is deduplicated per device and
+  absence.
+- Real failures keep notifying as today. A run that waits is not a failure.
+
+### 7. Keeping the PC available (Desktop)
+
+- **Keep awake:** Desktop holds `powerSaveBlocker` (`prevent-app-suspension`, so the
+  display may sleep) while the PC is plugged in. A separate switch covers battery. The
+  option appears when the owner creates the first routine of a This PC Mico homed on that
+  PC, and in Settings → Computer.
+- **Wake for routines:** Desktop reads the next run times (48 h, bounded) of the routines
+  of Micos homed on it. It sets operating system wake timers a couple of minutes before
+  each:
+  - Windows: a wake-capable waitable timer through the existing native bridge, subject to
+    the power plan's "Allow wake timers";
+  - macOS: `pmset schedule wake`, which needs administrator approval once;
+  - Linux: not offered.
+
+  Waking is off by default and offered together with keep awake. Every platform needs
+  physical qualification.
+- **Quit warning:** quitting Desktop with routines due in the next 12 h asks first: "MAC has
+  3 routines today; if you quit they will wait."
+
+## Data and compatibility
+
+All schema changes expand only:
+
+- `routines.whenPcAway` and `routines.whenLimitReached`: nullable text, with null meaning
+  the default.
+- `runs.waitingForDevice` (the hashed device key), `runs.waitingSince` and
+  `runs.serverLoop`: nullable, plus a partial index on `(spaceId, waitingForDevice)`.
+- A waiting run stays `queued`, and its `wakeAt` holds the expiry (`waitingSince` + 7 days).
+  Current workers skip rows whose `wakeAt` is in the future, so after a rollback an older
+  worker leaves waiting runs alone until the expiry instead of failing them. A release
+  sets `wakeAt` to now; an expired run is recorded as skipped.
+- `runs_missed_reason_check` widens to accept `pc_away`. Replacing a CHECK constraint
+  carries the contract marker, so Nucleus takes a snapshot; the change only widens the
+  constraint.
+- `desktop_devices` gains nullable `state`, `stateReason`, `stateAt` and `nextWakeAt`.
+  `desktop_device_presence` is a new table with owner/Space RLS.
+
+Compatibility:
+
+- Capabilities `presence: 1` and `wake: 1` go in the account response. Desktop sends reasons
+  and wake times only after seeing them, and stops on a refusal.
+- Older Desktops get lease expiry only, with no reasons and no wake timers.
+- Older web clients ignore the new roster fields.
+- Existing routines keep the default, except native-engine routines that ran through
+  `piFallback` in the last 30 days, which get `backup` so they keep working. The run's
+  captured engine `pi` on a native Mico identifies them.
+
+## Phases
+
+Each phase ships as small pull requests and is useful on its own.
+
+0. **Interim "Needs you":** one row per PC, only for PCs not seen for 24 h (from
+   `lastSeenAt`) or never registered. Idle Micos leave the list. Web and API only.
+1. **Waiting work:**
+   - unattended runs of a This PC Mico wait for the home PC before they start, for every
+     engine;
+   - release on return, coalescing and the missed-run note;
+   - the routine history, `whenPcAway` (run_once, skip, backup) and `whenLimitReached`;
+   - the roster's waiting state, and the `pc_away` alert at 24 h.
+
+   This phase removes both the failure on a home that is offline while another PC is
+   online and the silent cloud workspace for This PC Micos.
+2. **Pi starts on the server:** Pi Micos start on the server and pause at their first
+   computer call (server loop recorded on the run, resume through the relay).
+3. **Presence with reasons:** the presence history, learned usual absences and the Devices
+   panel.
+4. **Desktop prevention:** keep awake, wake timers and the quit warning.
+5. **The person's own messages:** the Pi pause state in chat and the native composer
+   banner with the per-message backup.
+
+## Rejected
+
+- Syncing Mico files to the cloud. Storage grows with users who pay nothing, and a PC's
+  files belong to it. A Mico that changes PC must not pretend to have them.
+- Running on another online PC of the owner. The files are not there. Moving a Mico is
+  explicit (`specs/desktop-mico-ownership/spec.md`).
+- The silent cloud workspace used today with no PC online. It splits files, switches the
+  engine or model, may spend Credits, and the owner does not know.
+- Notifying each missed or waiting run. It is noise. Missed runs are reported once, inside
+  the run that catches up.
+- Skipping by default, as the reference app does for recurring routines missed while its
+  app was closed. Here the Mico explains the delay; owners choose `skip` per routine.
+- Running every This PC turn's loop on the server, which is parked in
+  `specs/roadmap/spec.md` section 11. Phase 2 does it only for Pi turns that start while
+  the home is away.
+
+## Limits
+
+- Native engines cannot work while their PC is away unless the owner allows the backup
+  model.
+- Wake timers cover sleep; a PC switched off completely wakes only on some hardware.
+- Presence history belongs to a device key. A key that never registered has none, so its
+  alert uses the never-registered rule.
+- Waiting runs keep their turn checkpoint (a few kB) in the database for up to 7 days.
+- Alerts are read on demand and pushed at most once per absence; the roster state is not
+  pushed.
+
+## Verification
+
+- Executor:
+  - the waiting path for Pi and native turns;
+  - the pause before any effect at the first computer call;
+  - resume on the server loop with the waiting note;
+  - expiry recorded as skipped.
+- Routines:
+  - coalescing and `missedReason = pc_away`;
+  - the `skip` and `backup` options;
+  - `whenLimitReached`;
+  - the bounds on event deliveries.
+- Release: the `pc.returned` job (idempotent across API restarts, home still matching),
+  the reconciler fallback, and re-targeting on move.
+- Cancellation: pause, delete, archive, Stop and conversation deletion.
+- Interface and notices: the roster summary, "Needs you" rows per PC, the `pc_away` notice
+  with old-client fallback and closing on return, and the run-error and composer states.
+- Desktop: presence reasons, keep awake, wake timers and the quit warning.
+- Migration: the migration compatibility gate on PostgreSQL, including the widened CHECK.
+- Physical acceptance, separate from fixtures: a routine due while the PC sleeps, is closed
+  or updates, with one and with two PCs, and wake timers on Windows and macOS.
