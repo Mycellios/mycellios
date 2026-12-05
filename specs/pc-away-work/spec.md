@@ -7,7 +7,7 @@ the server and pause at their first computer call); phase 5 done (the person's o
 start on the server and wait visibly in the chat; native and PC-model turns wait, with the
 composer notice and the one-message backup); phase 3 done (presence with reasons, its
 history, the learned absences of the `pc_away` push and the Devices panel); phase 4 started
-(keep awake in Settings → Computer and in the routine editor).
+(keep awake in Settings → Computer and in the routine editor, and the quit warning).
 Builds on `specs/desktop-mico-ownership/spec.md`
 (home PC) and changes what happens to a This PC Mico's work while that home is away.
 
@@ -316,6 +316,15 @@ Stop and the 7-day expiry cancel it and clear its saved turn.
   physical qualification.
 - **Quit warning:** quitting Desktop with routines due in the next 12 h asks first: "MAC has
   3 routines today; if you quit they will wait."
+  - Implementation: after the account response's `upcoming: 1`, Desktop asks
+    `POST /api/desktop-relay/upcoming` per Space every 5 minutes, in the background. The answer
+    holds only run times (48 h, at most 64 in all, one list per routine): the active routines of
+    the Desktop Micos homed on that PC, except separate-browser ones. A failed read keeps the
+    previous lists. Quitting from the menu, the tray, Cmd/Ctrl+Q or the last window counts the
+    routines due within 12 h and asks "MAC has 3 routines in the next 12 hours. If you quit, they
+    wait until Mycellios is open on this computer again.", offering to keep running in the
+    background where a window closes. Active work asks first and its answer covers the
+    routines. Restarting for an update does not ask.
 
 ## Data and compatibility
 

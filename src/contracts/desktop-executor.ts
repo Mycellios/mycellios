@@ -36,6 +36,11 @@ export interface DesktopExecutorPoll {
    * It accepts `reason` in `release`; older servers refuse the field.
    */
   presence?: 1;
+  /**
+   * Account responses only: `POST /api/desktop-relay/upcoming` lists when the routines of the
+   * Micos homed on this PC run next (specs/pc-away-work/spec.md §7).
+   */
+  upcoming?: 1;
   /** The relay process that answered; it changes when the API restarts. */
   boot?: string;
 }
@@ -139,6 +144,29 @@ export function parseDesktopRelease(value: unknown): { deviceId: string; reason?
   if (input.reason !== undefined && !DESKTOP_LEAVE_REASONS.includes(input.reason as DesktopLeaveReason))
     throw new Error("Invalid Desktop leave reason");
   return { deviceId: input.deviceId, ...(input.reason !== undefined ? { reason: input.reason as DesktopLeaveReason } : {}) };
+}
+/** How far ahead `upcoming` looks, and the most run times one answer carries in all. */
+export const DESKTOP_UPCOMING_HORIZON_MS = 48 * 3_600_000;
+export const DESKTOP_UPCOMING_RUN_LIMIT = 64;
+/**
+ * The answer to `upcoming`: one entry per routine of a Mico homed on the PC, with its run times
+ * (ISO instants, ascending) within DESKTOP_UPCOMING_HORIZON_MS. No names, ids or prompts.
+ */
+export interface DesktopUpcomingRoutines { routines: { times: string[] }[] }
+export function parseDesktopUpcoming(value: unknown): DesktopUpcomingRoutines {
+  const input = object(value, ["routines"]);
+  if (!Array.isArray(input.routines) || input.routines.length > DESKTOP_UPCOMING_RUN_LIMIT) throw new Error("Invalid upcoming routines");
+  let total = 0;
+  const routines = input.routines.map((raw) => {
+    const routine = object(raw, ["times"]);
+    if (!Array.isArray(routine.times) || !routine.times.length) throw new Error("Invalid upcoming routines");
+    total += routine.times.length;
+    if (total > DESKTOP_UPCOMING_RUN_LIMIT) throw new Error("Invalid upcoming routines");
+    for (const time of routine.times)
+      if (typeof time !== "string" || time.length > 40 || !Number.isFinite(Date.parse(time))) throw new Error("Invalid upcoming routines");
+    return { times: routine.times as string[] };
+  });
+  return { routines };
 }
 export function parseDesktopResult(value: unknown): DesktopExecutorResult {
   const input = object(value, ["deviceId", "id", "seq", "data", "done"]);
