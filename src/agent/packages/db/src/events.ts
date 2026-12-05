@@ -2136,7 +2136,9 @@ export async function createPendingSteeringRun(
   if (batch.length === 0) return null;
   const origin = steeringOrigin(batch[0]!);
   const externalDelivery = origin === "webhook" || origin.startsWith(MICO_SCRIPT_DELIVERY_NONCE);
-  const source = batch.at(-1)!;
+  // The newest message: a failure releases only rows newer than the source, so a reordered queue
+  // batch must not name an older one.
+  const source = batch.reduce((newest, item) => (item.message.seq > newest.message.seq ? item : newest));
   const modelPin = continuationModelPin(batch);
   const task = await tx.task.create({
     data: {

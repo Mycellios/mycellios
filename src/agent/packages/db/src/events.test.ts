@@ -4681,6 +4681,7 @@ describe("queue order, holds and Send now", () => {
   it("starts the queue's first message by position, not by when it was sent", async () => {
     const tx = drain([queued(1, { position: 3 }), queued(2, { position: 2 }), queued(3, { position: 1 })]);
     await createPendingSteeringRun(tx as never, { spaceId: "space", threadId: "thread", botId: "bot" });
+    expect(tx.steeringMessage.updateMany).toHaveBeenCalledWith({ where: { id: { in: ["queued-3", "queued-2", "queued-1"] }, runId: null }, data: { runId: "next", claimedAt: null } });
     expect(tx.run.create).toHaveBeenCalledWith({ data: expect.objectContaining({ sourceMessageId: "message-3", trigger: "follow_up" }) });
   });
 
