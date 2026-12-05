@@ -252,14 +252,15 @@ One switch per Mico: "Private: everything stays on this PC".
    (labels only with previews) (`specs/apple-live-activities/spec.md`); needs the migration applied, an
    APNs key, an EAS build and devices.
 
-## 8b. Track 6: work while the home PC is away (planned)
+## 8b. Track 6: work while the home PC is away (phase 0 done)
 
 `specs/pc-away-work/spec.md`, decided 2026-12-05. A This PC Mico's work waits for its home PC
 instead of failing or moving to a server workspace without its files, and the same rule applies
 whatever the owner's other PCs are doing. Pi Micos start on the server and pause only at the
 first step that needs the PC. Missed routine times coalesce into one late run that reports them.
 Alerts come only when a PC stays away longer than usual. Desktop can keep the PC awake and wake
-it for its routines. Phases 0–5 are in the spec.
+it for its routines. Phases 0–5 are in the spec; phase 0 (one "Needs you" row per PC away
+for a day) is done.
 
 ## 9. Contribution follow-ups (in progress)
 

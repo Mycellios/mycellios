@@ -77,8 +77,11 @@ an explicit transfer. Mycellios now does the same for Desktop Micos:
 - Alerts before a turn fails: `computer.homeAlerts` lists the Space's Desktop
   Micos whose home is offline while another of the owner's PCs is online (the
   same condition as the failure), with the home's last name and time, and the
-  PCs online now. "Needs you" shows each one ("Its PC, {name}, is offline")
-  and opens its PC choice; the web reads it every minute. When moving one Mico
+  PCs online now. "Needs you" shows one row per PC that has been away for a
+  day or never reported ("{n} Micos depend on it"), so a PC switched off for
+  the night lists nothing (2026-12-05, `specs/pc-away-work/spec.md` phase 0);
+  the row opens its first Mico's PC choice and the web reads the alerts every
+  minute. When moving one Mico
   away from an offline home, the owner can also move the other Micos waiting
   for that same PC (one `moveHome` per Mico, each with its own checks).
 
@@ -152,7 +155,7 @@ owner. A gone home and a sleeping one are warned about and moved the same way.
   never run) stays unresolved until the owner sends it a message from Desktop on
   one of them, once: the choice survives later restarts and becomes its home.
 - A home saved under an id from before the frozen identity (a Mac whose key
-  changed) shows as "A PC that has not connected recently" and in "Needs you"
+  changed) shows as "A PC that has not connected recently", also in "Needs you"
   while another PC is online; the owner moves the Mico once to the PC that
   should keep it.
 - Alerts appear only while one of the owner's PCs is online in that Space (the
