@@ -31,6 +31,11 @@ export interface DesktopExecutorPoll {
    * the Mico on its home.
    */
   homes?: 1;
+  /**
+   * Account responses only: this server records why a PC leaves (specs/pc-away-work/spec.md).
+   * It accepts `reason` in `release`; older servers refuse the field.
+   */
+  presence?: 1;
   /** The relay process that answered; it changes when the API restarts. */
   boot?: string;
 }
@@ -121,6 +126,19 @@ export function parseDesktopPoll(value: unknown): { deviceId: string; wait?: boo
   const input = object(value, ["deviceId", "wait", "active"]);
   if (!uuid(input.deviceId)) throw new Error("Invalid Desktop device");
   return { deviceId: input.deviceId, ...parseDesktopWait(input) };
+}
+/**
+ * Why a PC leaves, sent with `release` only to a server that answered `presence: 1`: Desktop
+ * quits, restarts to install an update, or the operating system suspends (a best effort).
+ */
+export const DESKTOP_LEAVE_REASONS = ["quit", "update", "sleep"] as const;
+export type DesktopLeaveReason = typeof DESKTOP_LEAVE_REASONS[number];
+export function parseDesktopRelease(value: unknown): { deviceId: string; reason?: DesktopLeaveReason } {
+  const input = object(value, ["deviceId", "reason"]);
+  if (!uuid(input.deviceId)) throw new Error("Invalid Desktop device");
+  if (input.reason !== undefined && !DESKTOP_LEAVE_REASONS.includes(input.reason as DesktopLeaveReason))
+    throw new Error("Invalid Desktop leave reason");
+  return { deviceId: input.deviceId, ...(input.reason !== undefined ? { reason: input.reason as DesktopLeaveReason } : {}) };
 }
 export function parseDesktopResult(value: unknown): DesktopExecutorResult {
   const input = object(value, ["deviceId", "id", "seq", "data", "done"]);
