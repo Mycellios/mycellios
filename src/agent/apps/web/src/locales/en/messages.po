@@ -18570,3 +18570,12 @@ msgstr "Creating media"
 #: src/lib/delegated-work.ts
 msgid "Working on a step"
 msgstr "Working on a step"
+
+#: components/DesktopUpdates.tsx
+#: pages/settings/UpdatesPanel.tsx
+msgid "Download the latest version"
+msgstr "Download the latest version"
+
+#: components/DesktopUpdates.tsx
+msgid "Waiting for local tasks and unsaved work…"
+msgstr "Waiting for local tasks and unsaved work…"
