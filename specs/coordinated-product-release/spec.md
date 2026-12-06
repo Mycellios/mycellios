@@ -56,8 +56,9 @@ or stopped and no promotion attempt for it is active. Then dispatch
 failed deploy run ID. Admission requires that the original run waited for verified
 installers and was accepted by Nucleus, then failed public web verification. It
 also checks that the current installers match the blocked release and both
-web services serve the preceding release. The normal notes workflow prepares a
-new version with the fix. It still needs protected-branch CI, new images and
+web services serve the same earlier version-increasing commit from main. This
+allows recovery when several consecutive releases were discarded. The normal
+notes workflow prepares a new version with the fix. It still needs protected-branch CI, new images and
 installers, Nucleus admission and QA, and exact public readiness. Keep the
 already published version and artifacts immutable.
 

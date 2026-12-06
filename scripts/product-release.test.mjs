@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { assertProductReleaseOnMain, canReplaceBlockedProductRelease, canStartNextProductRelease, currentProductRelease, nextProductVersion, productReleaseAt, publicProductMatches } from './product-release.mjs';
+import { assertProductReleaseOnMain, canReplaceBlockedProductRelease, canStartNextProductRelease, currentProductRelease, nextProductVersion, productReleaseAt, publicProductMatches, recoveryWebBaseline } from './product-release.mjs';
 
 test('only a version increase opens a coordinated delivery', () => {
   assert.equal(nextProductVersion('0.60.0', '0.60.0'), '');
@@ -46,6 +46,11 @@ test('a later main commit only admits the original release while it carries that
     assert.throws(() => assertProductReleaseOnMain(sameVersion, '0.61.0', sameVersion), /did not introduce/);
     const newer = commitVersion('0.62.0');
     assert.throws(() => assertProductReleaseOnMain(candidate, '0.61.0', newer), /advanced to another/);
+    const replacement = commitVersion('0.62.1');
+    assert.deepEqual(recoveryWebBaseline(replacement, candidate), { revision: candidate, version: '0.61.0' });
+    assert.throws(() => recoveryWebBaseline(replacement, sameVersion), /did not introduce/);
+    assert.throws(() => recoveryWebBaseline(replacement, replacement), /must precede/);
+    assert.throws(() => recoveryWebBaseline(newer, 'main'), /exact blocked and serving revisions/);
   } finally {
     process.chdir(previousDirectory);
     rmSync(fixture, { recursive: true, force: true });
