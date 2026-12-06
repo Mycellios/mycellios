@@ -194,12 +194,17 @@ try {
     await endRun(following!);
     // A queued message whose turn has not started yet goes back to the queue instead.
     const r2b = await liveRun(main);
-    const [, gamma] = [await queue("Beta"), await queue("Gamma")];
+    const [beta, gamma] = [await queue("Beta"), await queue("Gamma")];
+    const gammaHold = randomUUID();
+    await call("queueEdit", { botId: "mico", messageId: gamma.messageId, holdId: gammaHold });
     await endRun(r2b.id);
     const waitingTurn = await runAsTenant(actor, () => prisma.$transaction((tx) => createPendingSteeringRun(tx, { spaceId: "space", threadId: main, botId: "mico" })));
-    assert.deepEqual(await order(), ["Beta", "Gamma"]);
+    assert.ok(waitingTurn);
+    assert.equal((await queuedRow(beta.messageId))?.runId, waitingTurn);
+    await call("queueEditCancel", { botId: "mico", messageId: gamma.messageId, holdId: gammaHold });
+    assert.deepEqual(await order(), ["Gamma"]);
     const jumped = await call("queueSendNow", { botId: "mico", messageId: gamma.messageId });
-    assert.equal((await system.run.findUniqueOrThrow({ where: { id: waitingTurn! } })).status, "cancelled");
+    assert.equal((await system.run.findUniqueOrThrow({ where: { id: waitingTurn } })).status, "cancelled");
     assert.equal((await system.run.findUniqueOrThrow({ where: { id: jumped.runId } })).sourceMessageId, gamma.messageId);
     assert.deepEqual(await order(), ["Beta"]);
     await endRun(jumped.runId);
