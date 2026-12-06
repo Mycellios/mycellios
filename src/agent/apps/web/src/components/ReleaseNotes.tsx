@@ -9,7 +9,6 @@ import { dictation } from "../lib/dictation";
 import {
   acknowledgeRelease,
   browserStorage,
-  PRODUCT_VERSION,
   observeRelease,
   type Release,
   type ReleaseGroupType,
@@ -84,7 +83,7 @@ export function ReleaseNotes({
   }, [onOpenChange, version]);
 
   // Opened by hand (Help > What's new): the notes of the version that runs now.
-  const manual = selectReleases(version ?? PRODUCT_VERSION, null);
+  const manual = version ? selectReleases(version, null) : [];
   const pending = observed.current?.show && automatic?.version === version ? automatic : null;
   const releases = pending?.releases ?? manual;
 

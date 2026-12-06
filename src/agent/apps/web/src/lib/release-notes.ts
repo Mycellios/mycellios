@@ -1,7 +1,7 @@
 import { DESKTOP_VERSION_PATTERN, isBelowDesktopMinimum } from "@mycellios/contracts";
 import { compareBuilds, isBuildId } from "@mycellios/contracts/client-build";
 import { desktopReleasesFromChangelog, type ChangeKind } from "../../../../../../src/contracts/marketing-changelog";
-import changelog from "../../../../CHANGELOG.md?raw";
+import changelog from "virtual:agent-changelog";
 import { version as desktopVersion } from "../../../desktop/package.json";
 
 export type ReleaseGroupType = "added" | "changed" | "fixed";
