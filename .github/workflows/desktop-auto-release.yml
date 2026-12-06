@@ -13,6 +13,11 @@ on:
   schedule:
     - cron: "0 5 * * *"
   workflow_dispatch:
+    inputs:
+      failed_deploy_run:
+        description: "Recovery only: ID of the failed hosted deploy for the current release"
+        required: false
+        type: string
 
 permissions: {}
 
@@ -68,6 +73,8 @@ jobs:
       - name: Wait for the current product version to be public
         if: vars.MYCELLIOS_UNIFIED_RELEASE == 'enabled'
         id: admit
+        env:
+          FAILED_DEPLOY_RUN: ${{ inputs.failed_deploy_run }}
         run: node scripts/product-release.mjs admit-next
 
       - name: Prepare the version

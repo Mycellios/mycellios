@@ -55,12 +55,47 @@ export function canStartNextProductRelease({ agent, coordinator, desktop }, rele
   return publicProductMatches({ agent, coordinator }, release) && desktop?.version === release.version;
 }
 
+export function canReplaceBlockedProductRelease({ publicState, android, run, job }, release, previous) {
+  const versions = platformVersions(release.version);
+  const stepConclusion = name => job?.steps?.find(step => step.name === name)?.conclusion;
+  return run.path === '.github/workflows/deploy.yml' && run.event === 'push' &&
+    run.head_branch === 'main' && run.head_repository?.full_name.toLowerCase() === 'mycellios/mycellios' &&
+    run.head_sha === release.revision && run.status === 'completed' && run.conclusion === 'failure' &&
+    job?.conclusion === 'failure' &&
+    stepConclusion("Wait for this commit's public installers") === 'success' &&
+    stepConclusion('Request the deployment of this revision') === 'success' &&
+    stepConclusion('Verify the public web and coordinator revision') === 'failure' &&
+    publicProductMatches(publicState, previous) && publicState.desktop?.version === release.version &&
+    android?.revision === release.revision && android.version === versions.android &&
+    android.versionCode === versions.androidVersionCode;
+}
+
 async function readPublic(path) {
   const response = await fetch('https://www.mycellios.com' + path, {
     cache: 'no-store', signal: AbortSignal.timeout(10_000),
   });
   if (!response.ok) throw Error(`Public readiness ${path}: HTTP ${response.status}`);
   return response.json();
+}
+
+async function verifyBlockedProductRelease(runId, release, publicState) {
+  if (process.env.GITHUB_EVENT_NAME !== 'workflow_dispatch' || !/^[1-9][0-9]{0,15}$/.test(runId)) {
+    throw Error('Recovery requires a manual dispatch with a GitHub deployment run ID');
+  }
+  const endpoint = `repos/Mycellios/mycellios/actions/runs/${runId}`;
+  const readRun = resource => JSON.parse(execFileSync('gh', ['api', resource], { encoding: 'utf8' }));
+  const run = readRun(endpoint);
+  if (!Number.isSafeInteger(run.run_attempt) || run.run_attempt < 1) throw Error('Invalid deployment run attempt');
+  const { jobs } = readRun(`${endpoint}/attempts/${run.run_attempt}/jobs`);
+  const job = jobs.find(candidate => candidate.name === 'Request Nucleus deployment');
+  const android = await readPublic('/downloads/android/latest.json');
+  const previous = currentProductRelease(`${release.revision}^1`);
+  if (!canReplaceBlockedProductRelease({ publicState, android, run, job }, release, previous)) {
+    throw Error('Recovery requires a failed public web verification for the installed version and healthy web on the preceding release');
+  }
+  const receipt = `Replacing blocked product release ${release.version} (${release.revision}) after failed deploy run ${runId}. Web is healthy on ${previous.version} (${previous.revision}). The new version must pass normal release gates.\n`;
+  console.log(receipt.trim());
+  await appendFile(process.env.GITHUB_STEP_SUMMARY, receipt);
 }
 
 async function admitNextProductRelease(main) {
@@ -70,10 +105,17 @@ async function admitNextProductRelease(main) {
     readPublic('/ready').catch(() => null),
     readPublic('/public/v1/desktop-downloads').catch(() => null),
   ]);
-  const ready = canStartNextProductRelease({ agent, coordinator, desktop }, release);
-  console.log(ready
-    ? `Current product version ${release.version} (${release.revision}) is public.`
-    : `Deferring release notes until ${release.version} (${release.revision}) is public across web and Desktop.`);
+  const publicState = { agent, coordinator, desktop };
+  const failedRun = process.env.FAILED_DEPLOY_RUN;
+  let ready = canStartNextProductRelease(publicState, release);
+  if (failedRun) {
+    await verifyBlockedProductRelease(failedRun, release, publicState);
+    ready = true;
+  } else {
+    console.log(ready
+      ? `Current product version ${release.version} (${release.revision}) is public.`
+      : `Deferring release notes until ${release.version} (${release.revision}) is public across web and Desktop.`);
+  }
   await appendFile(process.env.GITHUB_OUTPUT, `ready=${ready}\n`);
 }
 

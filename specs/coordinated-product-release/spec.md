@@ -45,9 +45,21 @@ With the flag unset, the existing independent delivery paths remain available.
 After activation, include release notes for user-visible changes to the web and
 coordinator as well as Desktop.
 
-The schedule at 05:00 UTC and manual dispatch remain available to retry processing
-the notes. They use the same readiness gate. If the previous version is missing
-from either public surface, recover that release before processing more notes.
+The schedule at 05:00 UTC and ordinary manual dispatch retry processing notes
+with the same readiness gate. Recover the previous release before processing
+more notes when it can still be promoted.
+
+When Nucleus discards a candidate because its immutable inputs are invalid,
+merge the correction first. Confirm in Nucleus that the failed intent is held
+or stopped and no promotion attempt for it is active. Then dispatch
+`desktop-auto-release.yml` on `main` with `failed_deploy_run` set to the original
+failed deploy run ID. Admission requires that the original run waited for verified
+installers and was accepted by Nucleus, then failed public web verification. It
+also checks that the current installers match the blocked release and both
+web services serve the preceding release. The normal notes workflow prepares a
+new version with the fix. It still needs protected-branch CI, new images and
+installers, Nucleus admission and QA, and exact public readiness. Keep the
+already published version and artifacts immutable.
 
 Retry failed jobs on the original push runs, since each version belongs to the
 commit that introduced it. A later main commit with the same version may coexist
