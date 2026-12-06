@@ -1,0 +1,2 @@
+- Fixes: Keep a verified update ready when the background download of a newer version fails.
+- Fixes: Show when Windows needs update confirmation, keep cancelled updates ready to retry, and verify macOS has reopened the new version before removing the previous app.

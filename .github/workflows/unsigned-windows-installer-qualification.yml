@@ -6,7 +6,11 @@ on:
       - 'src/agent/apps/desktop/scripts/windows-installer.mjs'
       - 'src/agent/apps/desktop/scripts/qualify-windows-install.mjs'
       - 'src/agent/apps/desktop/scripts/measure-windows-installer.ps1'
+      - 'src/agent/apps/desktop/src/manual-update-handoff.ts'
       - 'src/agent/apps/desktop/src/manual-update-helper.ps1'
+      - 'src/agent/apps/desktop/src/manual-update-helper.test.ts'
+      - 'src/agent/apps/desktop/src/manual-update.ts'
+      - 'src/agent/apps/desktop/src/manual-update.test.ts'
   workflow_dispatch:
     inputs:
       version:
@@ -41,6 +45,8 @@ jobs:
         shell: pwsh
         run: '"QUALIFICATION_OUT=$(Join-Path $env:RUNNER_TEMP published-unsigned)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8'
       - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify the candidate update helper and restart on Windows
+        run: npm exec -- vitest run --maxWorkers=2 apps/desktop/src/manual-update.test.ts apps/desktop/src/manual-update-helper.test.ts apps/desktop/src/update-preferences.test.ts
       - name: Download and verify the exact published unsigned package
         shell: pwsh
         run: |
