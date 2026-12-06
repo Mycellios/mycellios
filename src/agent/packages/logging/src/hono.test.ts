@@ -127,7 +127,7 @@ describe("hono request logging", () => {
 
   it("keeps a 503 with Retry-After as a warning and other 503s as errors", async () => {
     const sink = createTestSink();
-    const app = appWith(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    const app = appWith(createLogger({ service: "api", sinks: [sink] }));
     app.post("/relay", (c) => {
       c.header("retry-after", "1");
       return c.json({ code: "desktop_resume_pending" }, 503);

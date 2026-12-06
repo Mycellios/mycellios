@@ -140,7 +140,7 @@ describe("job correlation envelope", () => {
 
   it("logs an expected device interruption as a warning and still rethrows it", async () => {
     const sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-worker", sinks: [sink] }));
+    installLogger(createLogger({ service: "worker", sinks: [sink] }));
     const updating = Object.assign(new Error("The PC is updating"), { expectedInterruption: true });
     await expect(
       runCorrelatedJob({
