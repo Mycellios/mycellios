@@ -55,7 +55,21 @@ export function canStartNextProductRelease({ agent, coordinator, desktop }, rele
   return publicProductMatches({ agent, coordinator }, release) && desktop?.version === release.version;
 }
 
-export function canReplaceBlockedProductRelease({ publicState, android, run, job }, release, previous) {
+export function recoveryWebBaseline(blockedRevision, servedRevision) {
+  if (!shaPattern.test(blockedRevision) || !shaPattern.test(servedRevision)) {
+    throw Error('Recovery requires exact blocked and serving revisions');
+  }
+  try {
+    git('merge-base', '--is-ancestor', servedRevision, `${blockedRevision}^1`);
+  } catch {
+    throw Error('The serving revision must precede the blocked release on main');
+  }
+  const version = productReleaseAt(servedRevision);
+  if (!version) throw Error('The serving revision did not introduce a product version');
+  return { revision: servedRevision, version };
+}
+
+export function canReplaceBlockedProductRelease({ publicState, android, run, job }, release, baseline) {
   const versions = platformVersions(release.version);
   const stepConclusion = name => job?.steps?.find(step => step.name === name)?.conclusion;
   return run.path === '.github/workflows/deploy.yml' && run.event === 'push' &&
@@ -65,7 +79,7 @@ export function canReplaceBlockedProductRelease({ publicState, android, run, job
     stepConclusion("Wait for this commit's public installers") === 'success' &&
     stepConclusion('Request the deployment of this revision') === 'success' &&
     stepConclusion('Verify the public web and coordinator revision') === 'failure' &&
-    publicProductMatches(publicState, previous) && publicState.desktop?.version === release.version &&
+    publicProductMatches(publicState, baseline) && publicState.desktop?.version === release.version &&
     android?.revision === release.revision && android.version === versions.android &&
     android.versionCode === versions.androidVersionCode;
 }
@@ -89,11 +103,11 @@ async function verifyBlockedProductRelease(runId, release, publicState) {
   const { jobs } = readRun(`${endpoint}/attempts/${run.run_attempt}/jobs`);
   const job = jobs.find(candidate => candidate.name === 'Request Nucleus deployment');
   const android = await readPublic('/downloads/android/latest.json');
-  const previous = currentProductRelease(`${release.revision}^1`);
-  if (!canReplaceBlockedProductRelease({ publicState, android, run, job }, release, previous)) {
-    throw Error('Recovery requires a failed public web verification for the installed version and healthy web on the preceding release');
+  const baseline = recoveryWebBaseline(release.revision, publicState.agent?.revision);
+  if (!canReplaceBlockedProductRelease({ publicState, android, run, job }, release, baseline)) {
+    throw Error('Recovery requires a failed public web verification for the installed version and healthy web on an earlier main release');
   }
-  const receipt = `Replacing blocked product release ${release.version} (${release.revision}) after failed deploy run ${runId}. Web is healthy on ${previous.version} (${previous.revision}). The new version must pass normal release gates.\n`;
+  const receipt = `Replacing blocked product release ${release.version} (${release.revision}) after failed deploy run ${runId}. Web is healthy on ${baseline.version} (${baseline.revision}). The new version must pass normal release gates.\n`;
   console.log(receipt.trim());
   await appendFile(process.env.GITHUB_STEP_SUMMARY, receipt);
 }
