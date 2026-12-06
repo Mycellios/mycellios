@@ -1,12 +1,13 @@
 # Release QA gate manifest for the Agent target (web, API and worker image).
 # Contract: Jarvis release QA runner, manifest format v1. Nucleus reads this file at the
-# exact release SHA for target nucleus:mycellios:agent; the coordinator uses qa/qa.yml.
+# exact release SHA for target nucleus:mycellios:agent (pipeline `candidateQa.app`: mycellios-agent);
+# the runner only accepts lowercase slugs as app ids. The coordinator uses qa/qa.yml.
 # Paths include the /agent prefix served by the Agent front. Probe the candidate front with
 # Host www.mycellios.com: the web server rejects other hosts with 403.
 # Public, signed-out pages only: production sign-in is an emailed code behind Turnstile, which
 # a declarative flow cannot complete, so there is no login flow yet.
 version: 1
-app: nucleus:mycellios:agent
+app: mycellios-agent
 budgetSeconds: 180
 viewports: [desktop, mobile]
 health:
