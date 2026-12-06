@@ -2121,7 +2121,7 @@ app.whenReady().then(async () => {
   const knownTarget = normalizeServerUrl(process.env.RAKAZO_WEB_URL ?? currentSetup?.serverUrl ?? "");
   if (knownTarget) await serverDirectory.remember({mode: currentSetup?.serverUrl === knownTarget ? currentSetup.mode : "existing", serverUrl: knownTarget}).catch(() => {});
   // Development builds get a new loopback port on each launch; forget the earlier ones.
-  if (knownTarget && !app.isPackaged && process.env.RAKAZO_WEB_URL)
+  if (knownTarget && ISOLATED_DEV)
     await serverDirectory.forgetOtherLoopback(knownTarget).catch(() => {});
   const target = resolveStartupTarget({
     envUrl: process.env.RAKAZO_WEB_URL,
