@@ -61,7 +61,12 @@ try{
     await page.waitForLoadState('networkidle');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'Horizontal overflow');
     assert.deepEqual(errors,[],'Compiled landing raised a browser error');
+    const changelog=await page.goto(`${origin}/changelog/#desktop-0-4-0`);
+    assert.equal(changelog?.status(),200,'Compiled changelog returned an HTTP error');
+    await page.locator('#desktop-0-4-0').waitFor();
+    assert(await page.locator('[data-release]').count()>10,'The complete archive must load beyond recent releases');
+    assert.deepEqual(errors,[],'Compiled changelog raised a browser error');
     await context.close();
   }
-  console.log(JSON.stringify({passed:true,compiledChunks:true,desktopAndMobile:true,platformPicker:true,externalRequestsBlocked:true,modelsCalled:0}));
+  console.log(JSON.stringify({passed:true,compiledChunks:true,desktopAndMobile:true,platformPicker:true,changelogArchive:true,externalRequestsBlocked:true,modelsCalled:0}));
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}

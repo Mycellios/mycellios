@@ -101,7 +101,9 @@ These rules apply to the complete repository.
   conceptual diagrams distinct from screenshots or measured runtime evidence.
 - Capability claims live only in `docs/STATUS_AND_EVIDENCE.md`.
 - The public `/changelog` exposes the complete released Agent history from
-  `src/agent/CHANGELOG.md`. Keep upgrade instructions under their own headings
+  `src/agent/CHANGELOG.md`. Bundle recent releases and fetch the full history
+  as a separate versioned asset; keep the changelog route within its bundle budget.
+  Keep upgrade instructions under their own headings
   and link each version directly. The in-app dialog consumes recent product notes
   from the same source and omits instructions for operators.
 - Keep active documentation within the canonical set enforced by
