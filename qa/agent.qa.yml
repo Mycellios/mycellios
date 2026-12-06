@@ -1,0 +1,28 @@
+# Release QA gate manifest for the Agent target (web, API and worker image).
+# Contract: Jarvis release QA runner, manifest format v1. Nucleus reads this file at the
+# exact release SHA for target nucleus:mycellios:agent; the coordinator uses qa/qa.yml.
+# Paths include the /agent prefix served by the Agent front. Probe the candidate front with
+# Host www.mycellios.com: the web server rejects other hosts with 403.
+# Public, signed-out pages only: production sign-in is an emailed code behind Turnstile, which
+# a declarative flow cannot complete, so there is no login flow yet.
+version: 1
+app: nucleus:mycellios:agent
+budgetSeconds: 180
+viewports: [desktop, mobile]
+health:
+  # `revision` is baked from GIT_SHA; the public /health stays a constant { ok: true }.
+  path: /agent/ready
+routes:
+  # A fresh browser first sees the language step that wraps the whole app.
+  - path: /agent/sign-in
+    expectVisible: "css=[data-qa=language-entry]"
+    allowConsole:
+      # Cloudflare's edge injects its Web Analytics beacon into public responses; Agent's CSP
+      # blocks it on purpose. It is outside the image and absent on the private candidate.
+      - 'static\.cloudflareinsights\.com'
+  - path: /agent/app
+    expectVisible: "css=[data-qa=language-entry]"
+    allowConsole:
+      - 'static\.cloudflareinsights\.com'
+      # A signed-out visitor gets 401 from the session bootstrap RPC; the browser logs it.
+      - 'the server responded with a status of 401'
