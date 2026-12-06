@@ -174,6 +174,14 @@ These rules apply to the complete repository.
   Verify workflow changes with `node --test scripts/ci-fast-delivery.test.mjs`
   through the shared queue; do not re-enable the paused full suites implicitly.
 
+- Release QA gate: Nucleus has the Jarvis runner check each candidate before
+  switching traffic, with the manifest read at the release SHA: `qa/qa.yml` for
+  the coordinator and `qa/agent.qa.yml` for Agent. Failure or an inconclusive run
+  blocks the release. Keep their `data-qa` page-root selectors when changing
+  those pages, and add a route only after it passes three consecutive local runs.
+  Manifests cover public, signed-out pages without writes; sign-in is excluded
+  while production uses emailed codes behind Turnstile.
+
 - `.github/workflows/agent-release-artifact.yml` builds release branches or an
   explicitly dispatched revision into sealed coordinator/web/API/worker outputs.
   Its manifest binds the source tree, lockfiles, output hashes and web build ID.
