@@ -1,0 +1,1 @@
+- "Waiting for replies" now shows each Mico's state with a clear mark: queued, working, needs you, answered, failed or stopped, with a compact reply count and a header that names who is working or still in line.
