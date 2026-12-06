@@ -33,8 +33,9 @@ describe("the true state of delegated work", () => {
     const started = task({ delegationState: "running", delegatedRunId: "run" });
     expect(delegatedWorkState(started, run(), false)).toBe("queued");
     expect(delegatedWorkState(started, run({ status: "leased" }), false)).toBe("queued");
+    expect(delegatedWorkState(started, run({ status: "running" }), false)).toBe("queued");
     expect(delegatedWorkState(started, run({ status: "running", startedAt: minutesAgo(1) }), false)).toBe("working");
-    expect(delegatedWorkState(started, run({ status: "completed", startedAt: minutesAgo(1) }), false)).toBe("working");
+    expect(delegatedWorkState(started, run({ status: "completed", startedAt: minutesAgo(1) }), false)).toBe("waiting");
   });
 
   it("names waits for the PC, the person and other work, and stops", () => {
@@ -60,8 +61,10 @@ describe("delegated work that has not started", () => {
     expect(delegatedWorkNotStarted(started, [run({ status: "running", startedAt: minutesAgo(2) })], [], now)).toBe(false);
     expect(delegatedWorkNotStarted(started, [run({ waitingForDevice: "pc-key" })], [], now)).toBe(false);
     expect(delegatedWorkNotStarted(started, [run({ wakeAt: new Date(now.getTime() + 60_000) })], [], now)).toBe(false);
+    expect(delegatedWorkNotStarted(started, [run({ wakeAt: minutesAgo(1) })], [], now)).toBe(false);
     // A sibling of the same request holds the shared reservation, or a dependency is unfinished.
-    expect(delegatedWorkNotStarted(task(), [], [sibling()], now)).toBe(false);
+    expect(delegatedWorkNotStarted(task(), [], [sibling()], now, "resource")).toBe(false);
+    expect(delegatedWorkNotStarted(task(), [], [], now, "capacity")).toBe(false);
     expect(delegatedWorkNotStarted(task({ dependencies: ["sibling"] }), [], [sibling({ resources: ["none"] })], now)).toBe(false);
     expect(delegatedWorkNotStarted(task({ paused: true }), [], [], now)).toBe(false);
   });
@@ -137,6 +140,31 @@ describe("what the list shows of delegated work", () => {
     expect((await delegatedWorkDetails(db as never, scope, [parked], now)).get("child")).toMatchObject({
       state: "queued", notStarted: true,
     });
+    db.run.findMany.mockResolvedValue([run({ status: "running", createdAt: minutesAgo(1) })]);
+    expect((await delegatedWorkDetails(db as never, scope, [parked], now)).get("child")).toMatchObject({
+      state: "queued", reason: "starting",
+    });
+    db.run.findMany.mockResolvedValue([run({ status: "completed" })]);
+    expect((await delegatedWorkDetails(db as never, scope, [parked], now)).get("child")).toMatchObject({
+      state: "waiting", reason: "returning",
+    });
+  });
+
+  it("shows a capacity hold and scopes the capacity lookup to the owner and Space", async () => {
+    const pending = { ...task(), botId: "mac", threadId: "thread", prompt: "Review" };
+    const db = {
+      run: { findMany: vi.fn(async () => []), count: vi.fn(async () => 1) },
+      thread: { findMany: vi.fn(async () => []) },
+      task: { findMany: vi.fn(async () => []) },
+      bot: { findMany: vi.fn(async () => [{ id: "mac", agentEngine: "pi", taskConcurrency: 1, thread: null, computer: null }]) },
+      event: { groupBy: vi.fn(), findMany: vi.fn() },
+      desktopDevice: { findMany: vi.fn() },
+    };
+    const scope = { spaceId: "space", userId: "owner" };
+    const result = (await delegatedWorkDetails(db as never, scope, [pending], now)).get("child");
+    expect(result).toMatchObject({ state: "waiting", reason: "capacity" });
+    expect(result?.notStarted).toBeUndefined();
+    expect(db.run.count).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ ...scope, botId: "mac" }) }));
   });
 });
 
@@ -155,8 +183,8 @@ function workDatabase(options: { parentActiveRuns?: number; childRun?: Delegated
   const tx = {
     $queryRaw: vi.fn(async () => [{ locked: 1 }]),
     task: {
-      findMany: vi.fn(async (query: { where: { notStartedNoticeAt?: null; id?: unknown } }) =>
-        query.where.notStartedNoticeAt === null && child.notStartedNoticeAt ? [] : [child]),
+      findMany: vi.fn(async (query: { where: { notStartedNoticeAt?: null; id?: unknown }; select?: { runs?: unknown } }) =>
+        query.select?.runs || (query.where.notStartedNoticeAt === null && child.notStartedNoticeAt) ? [] : [child]),
       updateMany: vi.fn(async () => {
         if (child.notStartedNoticeAt) return { count: 0 };
         child.notStartedNoticeAt = now;
@@ -171,11 +199,11 @@ function workDatabase(options: { parentActiveRuns?: number; childRun?: Delegated
       findFirst: vi.fn(async () => ({ status: "completed", routineId: null })),
       create: vi.fn(async () => ({ id: "wake-run" })),
     },
-    bot: { findFirst: vi.fn(async () => ({ id: "mico", name: "MAC" })) },
+    bot: { findFirst: vi.fn(async () => ({ id: "mico", name: "MAC" })), findMany: vi.fn(async () => []) },
     thread: { findFirst: vi.fn(async () => ({ title: "Invoices", groupId: null, taskBotId: null, taskKey: null })) },
   };
   const prisma = {
-    task: { findMany: vi.fn(async () => child.notStartedNoticeAt ? [] : [{ id: child.id, spaceId: "space", userId: "owner" }]) },
+    task: { findMany: vi.fn(async () => child.notStartedNoticeAt ? [] : [{ id: child.id, spaceId: "space", userId: "owner", createdAt: child.createdAt }]) },
     $transaction: vi.fn(async (work: (client: typeof tx) => unknown) => work(tx)),
   };
   return { prisma, tx, child };
@@ -215,6 +243,24 @@ describe("claiming delegated work that has not started", () => {
     expect(await claimNotStartedWork(prisma as never, now)).toEqual({ runIds: [], notices: [] });
     expect(tx.task.updateMany).not.toHaveBeenCalled();
     expect(child.notStartedNoticeAt).toBeNull();
+  });
+
+  it("advances past full pages of retained work and wraps at the end", async () => {
+    const { prisma, tx, child } = workDatabase();
+    const rows = Array.from({ length: 200 }, (_, i) => ({
+      id: `held-${i}`, spaceId: child.spaceId, userId: child.userId, createdAt: child.createdAt,
+    }));
+    tx.task.findMany.mockResolvedValue([]);
+    prisma.task.findMany.mockResolvedValueOnce(rows).mockResolvedValueOnce([]);
+    const next = (await claimNotStartedWork(prisma as never, now)).next;
+    expect(next).toEqual({ at: child.createdAt, id: "held-199" });
+    expect((await claimNotStartedWork(prisma as never, now, next)).next).toBeUndefined();
+    expect(prisma.task.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ OR: [
+        { createdAt: { gt: child.createdAt } },
+        { createdAt: child.createdAt, id: { gt: "held-199" } },
+      ] }),
+    }));
   });
 
   it("writes the stall into the wake as escaped data", () => {
