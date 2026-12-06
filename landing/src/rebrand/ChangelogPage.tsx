@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUpRight, Download, Hash } from "lucide-react";
 import { Button, Card, Heading, Link, Text } from "../ui/primitives";
 import { MarketingFooter, MarketingHeader } from "./MarketingHeader";
 import { CHANGELOG_FILTERS, releaseFilterFor, releasesFor, type ChangelogRelease, type ReleaseFilter } from "../../../src/contracts/marketing-changelog";
-import { CHANGELOG_RELEASES, FULL_CHANGELOG_URL } from "./changelog-releases";
+import { CHANGELOG_RELEASES, FULL_CHANGELOG_URL, loadChangelogArchive } from "./changelog-releases";
 import "./changelog-page.css";
 
 const formatDate = (date: string, monthOnly = false) => new Intl.DateTimeFormat("en", monthOnly ? { month: "long", year: "numeric", timeZone: "UTC" } : { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
@@ -27,10 +27,20 @@ function ReleaseNote({ release, latest }: { release: ChangelogRelease; latest: b
 
 export function ChangelogPage() {
   const [filter, setFilter] = useState<ReleaseFilter>(() => releaseFilterFor(typeof window === "undefined" ? "" : window.location.search));
-  const entries = useMemo(() => releasesFor(CHANGELOG_RELEASES, filter), [filter]);
-  const latest = CHANGELOG_RELEASES.find(release => release.product === "desktop") ?? CHANGELOG_RELEASES[0]!;
+  const [archive, setArchive] = useState(CHANGELOG_RELEASES);
+  const entries = useMemo(() => releasesFor(archive, filter), [archive, filter]);
+  const latest = archive.find(release => release.product === "desktop") ?? archive[0]!;
   const [active, setActive] = useState(entries[0]!.id);
   const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadChangelogArchive(controller.signal).then(releases => {
+      if (!controller.signal.aborted && releases.length >= CHANGELOG_RELEASES.length) setArchive(releases);
+    }).catch(() => {
+      // The recent releases and the full source link remain usable offline.
+    });
+    return () => controller.abort();
+  }, []);
   useEffect(() => {
     const id = window.location.hash.slice(1);
     if (entries.some(entry => entry.id === id)) {
