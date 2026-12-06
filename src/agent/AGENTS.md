@@ -341,6 +341,10 @@
   authenticated account policy, preserving Mico overrides. Do not represent
   Space ownership or a deprecated deployment owner field as server administration.
   Shared server capabilities require their own authorized backend implementation.
+  Desktop switches and adds servers inside the app (`servers.connect`): the same probe, open,
+  persist and rollback as setup, but a failure keeps the current window and the app explains
+  it; the setup window is for first runs and recovery only. Development launches forget earlier
+  loopback ports; the managed local installation stays.
   Verify server-connections/dialogs, native directory/IPC and setup/preload tests.
 
 
@@ -400,8 +404,17 @@
 - While route or panel content first loads, reuse the kit's Skeleton through
   LoadingSkeleton with the destination's layout. Retain populated content during
   background reads and preserve errors, empty states and in-progress actions.
-  Desktop preloads the Settings overlay after the usable shell paints, then mounts
-  the resolved component directly. Preserve cold-open fallback and chunk recovery.
+  After the usable shell paints, Desktop preloads the Settings overlay and mounts
+  the resolved component directly. Hosted web warms the built Settings module with
+  a modulepreload link so a failed background request cannot trigger chunk recovery.
+  Keep the cold-open fallback and user-initiated recovery. On mobile, mount recent
+  transcript rows before earlier batches and preserve jumps, unread markers and
+  reduced-motion behavior across menus, conversations and Settings.
+  Keep the mobile workspace drawer's open state in the sheet so opening it does
+  not rerender the conversation shell.
+  In the iOS Home Screen app, share the top safe-area clearance with portaled
+  settings and navigation, and use dim overlays and direct conversation/Space
+  navigation to avoid full-screen blur and transition captures.
   Cache system fonts for the renderer session and refresh conversation voice readiness
   on successful Voice edits, independent of section navigation.
 
@@ -899,7 +912,9 @@
   the picker lists open threads by updatedAt with a ThreadStatusMark (working dots,
   queued clock, needs-you question, failed X, unread dot) and a relative time, marks
   routine, workflow and delegated threads with a short label, lists archived
-  conversations last under Archived (choosing one restores it and opens its tab),
+  conversations last in a folded Archived section (choosing one restores it and
+  opens its tab; desktop rows keep their actions in the context menu, with no Main
+  chat row since the Mico name is the main chat),
   hides deleting ones, and offers rename, archive and delete only for the person's
   conversations and the ones their Mico started. A task tab marks its own thread read once that
   task's snapshot has loaded (never on hover) and never clears the main chat's dot.
@@ -946,8 +961,9 @@
   closes (its open view leaves for the tab on the left) and returns on restore. A
   conversation the Mico started (startedBy agent) joins the end of the tabs in the
   background without navigating, shows "{Mico} opened this conversation" and can be
-  renamed and deleted like the person's own. Below 440 px the row is a title
-  switcher; below 48 px only the picker button. Side threads use the placeholder
+  renamed and deleted like the person's own. Below 200 px the row is a title
+  switcher while a side conversation is open (on the main chat only the chevron);
+  below 48 px only the picker button. Side threads use the placeholder
   "Message {Mico} in this conversation", show the thread's lastError card until the
   next turn and load older messages by themselves near the top. A "thread" mention
   (same owner, Space and Mico only) stores a thread_link block shown as "Open
@@ -1348,12 +1364,44 @@
   `home`: "Choose its PC" opens the Mico's own PC choice) and never moves, even
   when its key looks gone; `computer.homeAlerts` lists the Micos of an offline home
   whose work waits for it (`waiting` runs; any PCs online or none) and "Needs you"
-  shows one row per PC away for PC_AWAY_ALERT_MS (a day) or never reported, never
-  per Mico, for idle Micos or for a night off (specs/pc-away-work/spec.md); its first
+  shows one row per PC away past its `alertAfter` (the API's pcAwayNoticeAt, the same
+  learned moment as the pc_away push; PC_AWAY_ALERT_MS, a day, when absent) or never
+  reported, never per Mico, for idle Micos or for a night off (specs/pc-away-work/spec.md); its first
   Mico's PC choice can take the other Micos waiting for that PC along (one
   moveHome each). Desktop freezes its instance id in `desktop-instance-id` (bound to
   the profile path, same value as before) so moving the app keeps every device
-  key; `desktop_devices` keeps PC names and last-seen times. The
+  key; `desktop_devices` keeps PC names and last-seen times. Presence (pc-away-work
+  phase 3): after the account response's `presence: 1`, Desktop's release says `quit` or
+  `update`, and the OS suspend sends `sleep` without releasing (a PC that wakes within the
+  lease carries on). The API writes `online`, `offline` with that reason (none from an older
+  Desktop or a revocation) or `away` (a lease that expired unannounced; never from a relay
+  that handed its PCs over) to desktop_devices state/stateReason/stateAt, queued per PC
+  after its row, plus desktop_device_presence (owner RLS, newest 60 per PC, 30 days) only
+  on a change. A PC that left while the API restarted stays `online` until it returns, so
+  readers treat a stale lastSeenAt as away. `computer.devices` (homes.devices) reads that as
+  each PC's state, reason and since, plus its homed Micos and waiting runs, for Settings →
+  Computer's read-only "Your PCs" (PcDevices). Verify desktop-presence (db), the relay
+  broker/API/client and PcDevices tests. Quit warning (phase 4): after `upcoming: 1` Desktop
+  reads `POST /api/desktop-relay/upcoming` per Space every 5 minutes in the background (only
+  run times, 48 h, at most 64: active, not separate-browser routines of the Desktop Micos homed
+  on that PC; a failed read keeps the last lists), and an explicit quit with routines due
+  within 12 h asks first (quit-routines.ts, after the active-work question, never for update
+  restarts). Verify upcoming-routines (core), quit-routines and the relay API tests. Wake timers
+  (Windows and macOS): the opt-in `wakeForRoutines` setting (null on Linux) lets RoutineWake keep
+  one wake 2 minutes before the earliest of those times, synced every minute; a resume near it
+  holds the app awake 10 minutes. Never in isolated profiles. Windows uses a Koffi waitable
+  timer (windows-wake-timer.ts, resume flag). macOS (macos-wake-timer.ts) asks once for an
+  administrator password when the setting is turned on, through osascript, to install the
+  root-owned helper /Library/PrivilegedHelperTools/com.mycellios.wake and the visudo-checked
+  rule /etc/sudoers.d/mycellios-wake. The rule lets only that uid run only the helper, and the
+  helper accepts only `check` or `set`/`cancel` with one pmset date under the Mycellios owner.
+  Never widen the rule to pmset or other commands. Keep one wake: cancel the previous one first,
+  save the date in the profile and cancel it on quit or the next start. Turning the setting off
+  offers to remove both files. After `wake: 1` the account registration carries `nextWakeAt`
+  (null for none); the API writes desktop_devices.nextWakeAt only on a change, clears it on a
+  quit release and the Devices panel shows only a future one. Verify routine-wake,
+  macos-wake-timer, app-behavior and KeepAwake tests; a real wake needs physical
+  qualification. The
   offline cloud workspace needs a really offline PC, and for native engines the
   server's nativeHostAccess grant (specs/desktop-mico-ownership/spec.md).
   Without that grant a fresh turn of a native-engine Mico answers on the server
@@ -1367,9 +1415,43 @@
   Mico whose home is away (or, without a home, with no PC online) goes back to the
   queue before any attempt with waitingForDevice (home key or `*`), waitingSince and
   wakeAt at the end of 7 days, which older workers also respect. It never fails,
-  notifies or takes the offline cloud workspace; only a routine's `whenPcAway: backup`
-  with a native engine answers on the server as before. The person's own turns,
-  Test/Run and separate-browser routines never wait. Later times fold into the
+  notifies or takes the offline cloud workspace. A routine's `whenPcAway: backup` (and the
+  person's one-message backup below) with a native engine, when the server can serve the
+  backup model (backupServed), runs as a Pi turn on the phase 2 server loop: checkPcAway
+  records serverLoop and pcAwayBackup under the fence and writes one chat note
+  (pcAwayBackupNotice, translated by system-notices.ts), and the executor keeps such a run
+  on engine pi on every attempt, also when it continues on its PC. Phase 2: a Pi Mico whose model
+  the server serves (never `device`) starts such a turn on the server instead, recorded
+  as runs.serverLoop under the claim's fence (DesktopAgentRuntime keeps every serverLoop
+  turn on its fallback, also after the PC returns); the PC stays its computer, unasked,
+  and the instructions name it as away. The first offered computer call saves the Pi
+  checkpoint and parks the run (pauseForAwayPc: a new 7-day wait, `pcAway: "paused"`
+  terminating result, before any effect; a helper's call gets an error instead). When
+  claimed, a paused run (pausedForPc) waits again while its PC is away and otherwise runs
+  the saved call on the PC with pcStepWaitInstruction; routine times fold into it
+  (foldIntoPcPause). A serverLoop turn its PC answered asks again before each computer call
+  (createPcPresenceCheck, connected answers reused 30 s, no answer is never away) and pauses
+  the same way when the PC has left again. Phase 5: the person's own turns (user, reaction, follow_up;
+  isPersonPcTurn) of such a Pi Mico start on the server the same way while its home is
+  away (another PC online included; with no home, several online PCs still ask for its
+  PC), instead of the offline cloud workspace or DESKTOP_HOME_OFFLINE_ERROR. The person's
+  turns of a native engine or a model on the PC wait like routines instead (parked before any
+  attempt, announcePcWait), unless that message was sent with "Answer with {model} this time"
+  (threads.send `pcAway: "backup"`, runs.pcAwayBackup, never for a Space member's turn): it
+  then answers like a routine's `backup`, and when the server cannot serve it, it waits.
+  Choosing it while a person's turn waits unstarted marks that turn and wakes it, the new
+  message included (never for a queued delivery). PcAwayNotice above the composer of a This
+  PC Mico on a CLI or a PC model says "MAC is away. {Mico} will answer when it is back."
+  while its home is offline (computer.homes every 30 s; without a home, while none of the
+  owner's PCs is online) and offers that one-message switch only with a backup (its saved
+  model, else the account's main model, never a PC model); a send or a change of chat
+  clears it. Parking a person's turn and a pause append `run.checkpointed` {reason pc_away,
+  pcName, waitingSince}, the snapshot's runs carry `waitingForPc` {name, since} for queued
+  waiting runs (one desktop_devices read, a failed read keeps no name), and the chat shows
+  "Waiting for MAC; continues when it is back" with the composer's Stop; run.started clears
+  it. A waiting person's turn holds new messages, reactions and group sends like any
+  active turn (they steer it); waiting unattended work still never does. Test/Run and
+  separate-browser routines never wait. Later times fold into the
   parked run (missedReason pc_away) and its note asks the Mico to open with what was
   missed. A PC's new relay session (released 90 s later), a move and the reconciler's
   5-minute presence check release it, and the run asks for its PC again when claimed.
@@ -1379,8 +1461,11 @@
   deviceName} (one grouped read, a failed read keeps the roster) and the row shows a
   clock with "Waiting for MAC · 3" after work and conversation states, never pushed.
   The only push is `pc_away` (pc-away-notices.ts, the worker's reconciler pass, "If I'm
-  needed"): one per PC and absence, once a PC with waiting work was last seen a day ago
-  (or, for a key that never registered, its oldest work waited a day), never for `*`.
+  needed"): one per PC and absence, once a PC with waiting work was last seen longer ago than
+  its usual absence plus 2 h (phase 3: the 80th percentile of at least 7 returns in
+  desktop_device_presence, at most 6 days; leaving for an `update` never counts and gets an
+  hour's grace), else a day ago (or, for a key that never registered, its oldest work waited
+  a day), never for `*`.
   pc_away_notices (system-only RLS) claims it under a hashed id of user, Space, key and
   lastSeenAt, which is also the requestId and Web Push event key; it opens the conversation
   of the work that waited longest and travels as `failure` with detail `pc_away`. A
@@ -1405,10 +1490,11 @@
   USAGE_LIMIT_SKIPPED_MESSAGE, no chat line or push. Test/Run fail as before. History marks
   `waitingForLimitUntil` and `skippedUsageLimit`; pause/delete cancels the wait. Stuck work
   counts queued runs from their wakeAt. Verify routine-limit, pc-away, pc-away-notices,
+  executor-lazy-computer, desktop-agent-runtime, approval-effect,
   routine-lateness, routine-coalescing, stuck-work,
   expire-stuck-run, routine-events (db), routine-runs, RoutineRunHistory, desktop-relay,
-  repos (db), roster-status, needs-you, web-push(.postgres), push-worker and
-  NotificationPolicyTest tests.
+  repos (db), roster-status, needs-you, web-push(.postgres), push-worker,
+  NotificationPolicyTest, thread-target (API), thread-events, RunActivityStatus and PcAwayNotice tests.
   A native sign-in refusal before a fresh turn produces work can use a configured,
   compatible backup on the same execution route. Claude Code with a configured
   backup checks the resolved CLI for explicit sign-out before a fresh turn and
@@ -1466,8 +1552,9 @@
   a newer package; never relaunch it on every idle tick. Preserve the bounded
   local handoff-error.json process receipt when PowerShell exits without logs.
   Retry the handoff in a fresh job folder only when the launcher exits with
-  STATUS_DLL_INIT_FAILED before any progress, result or worker log, with bounded
-  backoff; any other helper failure keeps the existing explicit retry.
+  STATUS_DLL_INIT_FAILED before any progress, result or worker log. Allow the
+  retry to open a normal console, keep bounded backoff and record the launch
+  mode. Any other helper failure keeps the existing explicit retry.
   Restart now transfers the queued policy intent to the manual controller before
   handoff, so its failure cannot leave a second idle restart waiting or retrying.
   A pending restart is cancellable. The hidden same-user helper waits for normal
@@ -1478,9 +1565,10 @@
   Read PowerShell progress receipts as UTF-8 with an optional BOM. Retry only
   temporary Windows sharing and lock violations on progress writes. Qualify real
   Windows file contention and encoding in manual-update-helper tests. Start the
-  worker through a hidden non-detached launcher so it survives Desktop's exit.
+  worker through a non-detached launcher so it survives Desktop's exit.
   Canonicalize owned file paths before Windows process identity checks, including
-  8.3 TEMP aliases. Retain process handles before waiting or reading exit codes.
+  8.3 TEMP aliases. Retain process handles before waiting or reading exit codes,
+  including for the old app so an exit during restart cannot race a PID lookup.
   Wait on the installer process handle with a deadline before checking its exit
   code and the installed version. Do not wait on the installer's entire process
   tree or roll back over an installer still running. Confirm the reopened
@@ -2295,12 +2383,13 @@
   Automatic and required upgrades still wait for unsent drafts. All upgrades keep the
   attachment, recording and call guards. Verify client-update, client-update-work and WebUpdates.
   Refreshing the client must never cancel or replay server tasks.
-  Curated release notes live in `lib/release-notes.ts` and `ReleaseNotes.tsx`.
-  Show them after a newer bundle actually loads, using the prior observed build
-  or the guarded update marker; don't describe a first visit or rollback as an
-  upgrade. Keep acknowledgement browser-local and allow reopening from the account
-  menu. Update the notes edition, date and minimum build together for each authored
-  announcement; don't invent semantic versions or copy upstream release claims.
+  `lib/release-notes.ts` and `ReleaseNotes.tsx` use published sections of
+  `src/agent/CHANGELOG.md` through the shared changelog parser. Each release
+  already gathers its notes from `changelog.d`. In Desktop, wait for the actual
+  installed version and cap notes at the version of the loaded bundle. Keep
+  first visits and rollbacks quiet, and persist pending notes until the user
+  acknowledges or reopens them. The old observed build and guarded update marker
+  can migrate existing profiles without guessing a previous product version.
 
 - The loopback production preview proxies the fixed authenticated Agent API; it
   never starts development workers against production data. Keep first-party
@@ -2804,6 +2893,7 @@
 - Configure compatible providers and models through shared connection settings and standard protocol capabilities; never add provider- or model-specific environment variables when the generic connection can express the behavior.
 - Use top-level `import type`, never inline type imports. Reserve dynamic `import()` for necessary deferred loading.
 - Keep code simple: reuse existing primitives and one source of truth, remove duplication and unused flexibility, and avoid speculative abstractions. Add an interface when it protects a real external or platform boundary, not for its own sake.
+- Agent API HTTP spans preserve the request trace and span IDs. The Nucleus image build uses its `NUCLEUS_AGENT_OTLP_ENDPOINT` repository variable for the hosted API. Self-hosted APIs opt in through the standard OTLP endpoint variables. Export registered route templates and status with the existing request ID for log and Sentry correlation. Keep the collector private and keep request payloads and raw URLs out of spans.
 - Production deploys run the previous and new API side by side for a few seconds after migrations apply, so every migration must keep working with the previous release's code: add tables and columns first, and drop or rename only in a later deploy once nothing reads them.
 - The API and worker refuse to start when the runtime login cannot see a table or column their Prisma client uses (`assertDatabaseSchemaCurrent`), so a release whose migrations were not applied fails its health check and rolls back instead of serving 500s. Deploys apply `npm run db:deploy` as the owner before starting the new image; never skip or weaken the check to get a release through. Verify schema-compatibility tests and the row-security PostgreSQL test.
 - Treat auth, secret handling, sandbox boundaries, host commands, and integrations as security-sensitive. Keep tests deterministic and offline by default.
@@ -3356,7 +3446,10 @@
   opt-out on the current client. Eligible sends ask native Codex to sample the
   exact completed session turn at low effort, allowing up to 12 seconds for the
   sample. Eligible Claude sends enable the provider's session prompt
-  suggestions. Keep native results in the protected completion payload, outside
+  suggestions. OpenCode uses the completed turn's own model and provider in a
+  temporary ACP session without tools. Local models use the same loopback server
+  and model in light mode. Both use only bounded, visible text in the current
+  conversation. Keep these results in the protected completion payload, outside
   chat history. Revalidate the latest completed user turn before reading the
   result or using the metered, tool-free fallback with bounded current-generation
   text and the completed turn's exact recorded model and payer. Leave the field
@@ -3431,6 +3524,11 @@
   download links in update settings, not stacked beneath the sidebar action.
   Preserve native draft/call/work guards and explicit install consent; waiting
   for those guards must not cover the chat with a full-screen update dialog.
+  Surface the native installer verification and Windows approval in the same row.
+  Keep the app open during these checks, allow cancellation until shutdown is
+  committed and require that commit before a helper replaces the running app.
+  The published unsigned Windows qualification job also tests the candidate
+  helper on Windows with an isolated installer and confirmed process relaunch.
   The one exception is a server-required release, as in the reference app (behavior reference
   only): MYCELLIOS_DESKTOP_MINIMUM_VERSION reaches Desktop through the public auth
   capabilities, reread every six hours. Below it, DesktopRequiredUpdate covers the

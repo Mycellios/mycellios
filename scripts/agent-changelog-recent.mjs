@@ -18,7 +18,7 @@ export function recentChangelogSections(markdown, releases, maximumCharacters = 
  * changelog page, so the page follows each release without shipping the whole
  * history (the complete file stays linked on GitHub).
  */
-export function agentChangelogRecent(root = process.cwd(), releases = 6) {
+export function agentChangelogRecent(root = process.cwd(), releases = 6, maximumCharacters = 30_000) {
   const path = resolve(root, "src/agent/CHANGELOG.md");
   return {
     name: "mycellios:agent-changelog",
@@ -28,7 +28,7 @@ export function agentChangelogRecent(root = process.cwd(), releases = 6) {
     load(id) {
       if (id !== RESOLVED_ID) return null;
       this.addWatchFile(path);
-      return `export default ${JSON.stringify(recentChangelogSections(readFileSync(path, "utf8"), releases))};`;
+      return `export default ${JSON.stringify(recentChangelogSections(readFileSync(path, "utf8"), releases, maximumCharacters))};`;
     },
   };
 }

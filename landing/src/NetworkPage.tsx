@@ -722,7 +722,7 @@ export function NetworkPage({
     done();
   }, []);
 
-  return <><LandingHeader active="network" tone="dark" /><main className={`net net-view-${viewMode}`}>
+  return <><LandingHeader active="network" tone="dark" /><main className={`net net-view-${viewMode}`} data-qa="network">
     <div className="net-stage">
       {viewMode === "globe" && <canvas
         ref={canvasRef}

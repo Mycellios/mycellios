@@ -6,8 +6,13 @@ type Ports = {
   login: { get: () => boolean; set: (enabled: boolean) => void };
   power: { onBattery: () => boolean; start: () => number; stop: (id: number) => void };
   changed: (value: DesktopBehaviorSettings) => void;
+  /**
+   * Runs before wakeForRoutines changes; a rejection keeps the previous value. macOS installs its
+   * wake permission here (administrator prompt) and offers to remove it when turned off.
+   */
+  wake?: (enabled: boolean) => Promise<void>;
 };
-const KEYS = new Set(["launchAtLogin", "keepRunningInBackground", "keepRemoteSessions", "keepAwake", "keepAwakeOnBattery", "externalLinkTarget"]);
+const KEYS = new Set(["launchAtLogin", "keepRunningInBackground", "keepRemoteSessions", "keepAwake", "keepAwakeOnBattery", "wakeForRoutines", "externalLinkTarget"]);
 
 /** Native-only effects, serialized writes and backwards-compatible profile migration. */
 export class AppBehavior {
@@ -17,7 +22,8 @@ export class AppBehavior {
   constructor(private ports: Ports) {
     this.value = { launchAtLogin: ports.packaged && ports.platform !== "linux" ? ports.login.get() : null,
       keepRunningInBackground: false, keepRemoteSessions: false, keepAwake: ports.platform === "linux" ? null : false,
-      keepAwakeOnBattery: false, externalLinkTarget: "system" };
+      // Wake timers exist on Windows and macOS (specs/pc-away-work/spec.md §7).
+      keepAwakeOnBattery: false, wakeForRoutines: ports.platform === "win32" || ports.platform === "darwin" ? false : null, externalLinkTarget: "system" };
   }
   state() { return { ...this.value }; }
   async load() {
@@ -29,6 +35,7 @@ export class AppBehavior {
         this.value.keepRemoteSessions = saved.keepRemoteSessions === true;
         if (this.value.keepAwake !== null) this.value.keepAwake = saved.keepAwake === true;
         this.value.keepAwakeOnBattery = saved.keepAwakeOnBattery === true;
+        if (this.value.wakeForRoutines !== null) this.value.wakeForRoutines = saved.wakeForRoutines === true;
         if (saved.externalLinkTarget === "app") this.value.externalLinkTarget = "app";
       }
     } catch { /* Invalid profile uses safe defaults. */ }
@@ -43,6 +50,7 @@ export class AppBehavior {
       }
       const previous = this.state();
       const next = { ...this.value, ...patch } as DesktopBehaviorSettings;
+      if (next.wakeForRoutines !== previous.wakeForRoutines) await this.ports.wake?.(next.wakeForRoutines === true);
       if (next.launchAtLogin !== previous.launchAtLogin) {
         this.ports.login.set(next.launchAtLogin === true);
         if (this.ports.login.get() !== next.launchAtLogin) throw new Error("The operating system did not save startup settings");

@@ -5,7 +5,7 @@ import { EventDemoAgent, DEMO_AGENT_HEADER } from "./event-demo-agent.js";
 import { hostedWebHttp } from "./hosted-webs/http.js";
 import { hostedWebPersonKey } from "./hosted-webs/view-token.js";
 import { artifactShareHttp } from "./artifact-shares.js";
-import { modelsDevCatalog, tailnetServiceFromEnv } from "@mycellios/adapters";
+import { modelsDevCatalog, pcAwayNoticeAt, tailnetServiceFromEnv } from "@mycellios/adapters";
 import { WebPushService, webPushConfig, notificationChannels, liveActivityServiceFromEnv } from "@mycellios/adapters";
 import { ORPCError, onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
@@ -109,7 +109,8 @@ import {
 } from "@mycellios/auth";
 import type { Actor, AuthCapabilities } from "@mycellios/contracts";
 import { productAppUrl, SERVER_BUILD_HEADER } from "@mycellios/contracts";
-import { signupPolicyFromEnv } from "@mycellios/core";
+import { signupPolicyFromEnv, upcomingRoutinesWithin } from "@mycellios/core";
+import { DESKTOP_UPCOMING_HORIZON_MS, DESKTOP_UPCOMING_RUN_LIMIT } from "../../../../contracts/desktop-executor.js";
 import { HEADER_PREFIX, readHeader } from "@mycellios/core/legacy-env";
 import type { Pool, PrismaClient } from "@mycellios/db";
 import {
@@ -128,6 +129,7 @@ import {
   ProviderTransactionBusyError,
   parsePositiveInteger,
   provisionMessagingIdentity,
+  recordDesktopPresence,
   pushSessionExpiresAt,
   requireMembershipWithRole,
   rowSecurityWarning,
@@ -145,7 +147,7 @@ import {
   installLogger,
   SERVICE_NAMES,
 } from "@mycellios/logging";
-import { requestLogging } from "@mycellios/logging/hono";
+import { type StartRequestSpan, requestLogging } from "@mycellios/logging/hono";
 import { MarkdownMemoryStore } from "@mycellios/memory";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
@@ -271,6 +273,7 @@ type CreateAppOverrides = Partial<AppEnv> & {
   remoteConnectors?: RemoteConnectorDependencies;
   modelConnectionFetch?: typeof fetch;
   logger?: Logger;
+  startRequestSpan?: StartRequestSpan | undefined;
   runtime?: AgentRuntime;
   contextStrategy?: AgentContextStrategy;
 };
@@ -779,6 +782,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         return desktopHomes.move(...args);
       },
       alerts: (...args) => desktopHomes ? desktopHomes.alerts(...args) : Promise.resolve({ blocked: [], online: [] }),
+      devices: (...args) => desktopHomes ? desktopHomes.devices(...args) : Promise.resolve({ devices: [] }),
     },
     events,
     ticketChanges,
@@ -862,7 +866,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     clientInterceptors: [onError((error, { path }) => handleRpcError(error, path))],
   });
   const app = new Hono();
-  app.use("*", requestLogging(logger));
+  app.use("*", requestLogging(logger, overrides.startRequestSpan));
   app.use("*", clientIpMiddleware(clientIp, env.clientIpHeader));
   app.route("/", hostedWebHttp(
     prisma,
@@ -1053,19 +1057,43 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     devices: {
       seen: (scope, device) => runAsTenant(scope, async () => {
         const id = { spaceId: scope.spaceId, userId: scope.userId, deviceKey: device.deviceKey };
-        const named = { ...(device.name ? { name: device.name } : {}), ...(device.platform ? { platform: device.platform } : {}) };
+        const named = { ...(device.name ? { name: device.name } : {}), ...(device.platform ? { platform: device.platform } : {}),
+          ...(device.nextWakeAt !== undefined ? { nextWakeAt: device.nextWakeAt } : {}) };
         await prisma.desktopDevice.upsert({
           where: { spaceId_userId_deviceKey: id },
           create: { ...id, ...named },
           update: { ...named, lastSeenAt: new Date() },
         });
       }),
+      // specs/pc-away-work/spec.md §5: the PC's state and a bounded history of its transitions.
+      presence: (scope, deviceKey, transition) => runAsTenant(scope, async () => {
+        await recordDesktopPresence(prisma, { spaceId: scope.spaceId, userId: scope.userId, deviceKey, ...transition });
+      }),
       list: (scope) => runAsTenant(scope, () => prisma.desktopDevice.findMany({
         where: { spaceId: scope.spaceId, userId: scope.userId },
         orderBy: { lastSeenAt: "desc" },
         take: 32,
-        select: { deviceKey: true, name: true, platform: true, lastSeenAt: true },
+        select: {
+          deviceKey: true, name: true, platform: true, lastSeenAt: true,
+          state: true, stateReason: true, stateAt: true, nextWakeAt: true,
+        },
       })),
+      // specs/pc-away-work phase 3: "Needs you" waits as long as the pc_away push for each PC.
+      alertAt: (scope, devices) => runAsTenant(scope, async () => {
+        const rows = await prisma.desktopDevicePresence.findMany({
+          where: { spaceId: scope.spaceId, userId: scope.userId, deviceKey: { in: devices.map(device => device.deviceKey) } },
+          orderBy: { at: "asc" },
+          take: devices.length * 64,
+          select: { deviceKey: true, state: true, reason: true, at: true },
+        });
+        const history = new Map<string, typeof rows>();
+        for (const row of rows) {
+          const list = history.get(row.deviceKey);
+          if (list) list.push(row);
+          else history.set(row.deviceKey, [row]);
+        }
+        return new Map(devices.map(device => [device.deviceKey, pcAwayNoticeAt(device, history.get(device.deviceKey) ?? [])]));
+      }),
     },
     // specs/pc-away-work: work that waited for a PC starts once it is back (after it settles),
     // or asks again for the new home after a move.
@@ -1086,6 +1114,25 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         ? [{ botId: group.botId, deviceKey: group.waitingForDevice, count: group._count._all }]
         : [])),
     },
+    // specs/pc-away-work/spec.md §7: the active scheduled routines of the Desktop Micos homed on
+    // this PC, except separate-browser ones, which run on the server workspace.
+    upcomingRoutines: (scope, deviceKey, now) => runAsTenant(scope, async () => {
+      const owner = { spaceId: scope.spaceId, userId: scope.userId };
+      const homed = await prisma.desktopBotDevice.findMany({
+        where: { ...owner, deviceKey, bot: { ...owner, archivedAt: null, computer: { is: { kind: "desktop" } } } },
+        take: 500,
+        select: { botId: true },
+      });
+      if (!homed.length) return [];
+      const until = new Date(now.getTime() + DESKTOP_UPCOMING_HORIZON_MS);
+      const routines = await prisma.routine.findMany({
+        where: { ...owner, botId: { in: homed.map(home => home.botId) }, active: true, isolatedBrowser: false, nextRunAt: { not: null, lte: until } },
+        orderBy: { nextRunAt: "asc" },
+        take: DESKTOP_UPCOMING_RUN_LIMIT,
+        select: { crons: true, timezone: true, nextRunAt: true },
+      });
+      return upcomingRoutinesWithin(routines, now, until, DESKTOP_UPCOMING_RUN_LIMIT);
+    }),
     // Only Spaces the account owns: a PC never runs anything in a Space someone else shared.
     spaces: actor => runAsSystem("native account computer memberships",async()=>
       (await prisma.spaceMember.findMany({where:{userId:actor.userId,NOT:{role:{in:["admin","member"]}}},select:{spaceId:true},take:128})).map(m=>m.spaceId)),

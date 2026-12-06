@@ -14358,6 +14358,18 @@ msgid "{name} picks it up next"
 msgstr "{name} picks it up next"
 
 #: src/components/AwaitingReplies.tsx
+msgid "{name} hasn't started yet"
+msgstr "{name} hasn't started yet"
+
+#: src/components/AwaitingReplies.tsx
+msgid "{done}/{total}"
+msgstr "{done}/{total}"
+
+#: src/components/AwaitingReplies.tsx
+msgid "{done}/{total} · {failed} failed"
+msgstr "{done}/{total} · {failed} failed"
+
+#: src/components/AwaitingReplies.tsx
 msgid "{name} is working on it"
 msgstr "{name} is working on it"
 
@@ -14530,8 +14542,8 @@ msgid "Paused while a message is being edited."
 msgstr "Paused while a message is being edited."
 
 #: src/pages/shell/queue-panel.tsx
-msgid "They go one at a time, after the current turn."
-msgstr "They go one at a time, after the current turn."
+msgid "They go together, after the current turn."
+msgstr "They go together, after the current turn."
 
 #: src/pages/shell/queue-panel.tsx
 msgid "Messages waiting to send"
@@ -16180,6 +16192,9 @@ msgstr "This PC is offline, so the server answers this message with the Mico's s
 
 msgid "This PC is offline, so the server answers this message, without this PC's files."
 msgstr "This PC is offline, so the server answers this message, without this PC's files."
+
+msgid "{pc} is away, so the server answers this turn with the Mico's saved model instead of {engine}. It waits for {pc} at its first step that needs it."
+msgstr "{pc} is away, so the server answers this turn with the Mico's saved model instead of {engine}. It waits for {pc} at its first step that needs it."
 
 msgid "Open Mycellios Desktop on that PC to work there again."
 msgstr "Open Mycellios Desktop on that PC to work there again."
@@ -18263,8 +18278,8 @@ msgid "Answer from the server"
 msgstr "Answer from the server"
 
 #: src/pages/RoutineEditor.tsx
-msgid "Uses this Mico's saved model, else your main model, without the PC's files. Credits may apply. Without either model it waits for the PC."
-msgstr "Uses this Mico's saved model, else your main model, without the PC's files. Credits may apply. Without either model it waits for the PC."
+msgid "Uses this Mico's saved model, else your main model, and waits for the PC at its first step that needs it. Credits may apply. Without either model it waits for the PC."
+msgstr "Uses this Mico's saved model, else your main model, and waits for the PC at its first step that needs it. Credits may apply. Without either model it waits for the PC."
 
 #: src/pages/RoutineEditor.tsx
 msgid "Times when the PC is away are skipped and shown in the history."
@@ -18309,6 +18324,136 @@ msgstr "Skipped: usage limit reached"
 #: src/pages/RoutineRunHistory.tsx
 msgid "{count, plural, one {# earlier run was folded into this one while the usage limit lasted} other {# earlier runs were folded into this one while the usage limit lasted}}"
 msgstr "{count, plural, one {# earlier run was folded into this one while the usage limit lasted} other {# earlier runs were folded into this one while the usage limit lasted}}"
+
+#: src/components/RunActivityStatus.tsx
+msgid "Waiting for {pcName}; continues when it is back"
+msgstr "Waiting for {pcName}; continues when it is back"
+
+#: src/components/RunActivityStatus.tsx
+msgid "Waiting for its PC; continues when it is back"
+msgstr "Waiting for its PC; continues when it is back"
+
+#: src/components/PcAwayNotice.tsx
+msgid "{pcName} is away. {mico} will answer when it is back."
+msgstr "{pcName} is away. {mico} will answer when it is back."
+
+#: src/components/PcAwayNotice.tsx
+msgid "Its PC is away. {mico} will answer when it is back."
+msgstr "Its PC is away. {mico} will answer when it is back."
+
+#: src/components/PcAwayNotice.tsx
+msgid "Answer with {backupLabel} this time"
+msgstr "Answer with {backupLabel} this time"
+
+#: src/components/PcDevices.tsx
+msgid "Your PCs"
+msgstr "Your PCs"
+
+#: src/components/PcDevices.tsx
+msgid "Away · {when}"
+msgstr "Away · {when}"
+
+#: src/components/PcDevices.tsx
+msgid "Away"
+msgstr "Away"
+
+#: src/components/PcDevices.tsx
+msgid "Asleep · {when}"
+msgstr "Asleep · {when}"
+
+#: src/components/PcDevices.tsx
+msgid "Asleep"
+msgstr "Asleep"
+
+#: src/components/PcDevices.tsx
+msgid "Installing an update · {when}"
+msgstr "Installing an update · {when}"
+
+#: src/components/PcDevices.tsx
+msgid "Installing an update"
+msgstr "Installing an update"
+
+#: src/components/PcDevices.tsx
+msgid "Closed · {when}"
+msgstr "Closed · {when}"
+
+#: src/components/PcDevices.tsx
+msgid "Closed"
+msgstr "Closed"
+
+#: src/components/PcDevices.tsx
+msgid "Offline · {when}"
+msgstr "Offline · {when}"
+
+#: src/components/PcDevices.tsx
+msgid "Wakes for a routine {wake}"
+msgstr "Wakes for a routine {wake}"
+
+#: src/components/PcDevices.tsx
+msgid "Micos: {micoNames}"
+msgstr "Micos: {micoNames}"
+
+#: src/components/PcDevices.tsx
+msgid "No Micos live on this PC"
+msgstr "No Micos live on this PC"
+
+#: src/components/PcDevices.tsx
+msgid "1 item waits for it"
+msgstr "1 item waits for it"
+
+#: src/components/PcDevices.tsx
+msgid "{count} items wait for it"
+msgstr "{count} items wait for it"
+
+#: src/components/KeepAwake.tsx
+msgid "Keep this PC available"
+msgstr "Keep this PC available"
+
+#: src/components/KeepAwake.tsx
+msgid "Keep this computer awake"
+msgstr "Keep this computer awake"
+
+#: src/components/KeepAwake.tsx
+msgid "A sleeping PC runs its routines only when it wakes. While plugged in, it stays awake; the screen can turn off."
+msgstr "A sleeping PC runs its routines only when it wakes. While plugged in, it stays awake; the screen can turn off."
+
+#: src/components/DesktopUpdates.tsx
+msgid "Confirm in Windows"
+msgstr "Confirm in Windows"
+
+#: src/components/DesktopUpdates.tsx
+msgid "Checking installer…"
+msgstr "Checking installer…"
+
+#: src/components/DesktopUpdates.tsx
+msgid "Windows confirmation did not complete."
+msgstr "Windows confirmation did not complete."
+
+#: src/components/DesktopUpdates.tsx
+msgid "The installer check did not complete."
+msgstr "The installer check did not complete."
+
+#: src/components/DesktopUpdates.tsx
+msgid "Restarting…"
+msgstr "Restarting…"
+
+
+#: src/components/KeepAwake.tsx
+msgid "Wake up for routines"
+msgstr "Wake up for routines"
+
+#: src/components/KeepAwake.tsx
+msgid "Wakes this computer from sleep a couple of minutes before a routine of its Micos. On Windows the power plan must allow wake timers; on a Mac, turning it on asks once for an administrator password."
+msgstr "Wakes this computer from sleep a couple of minutes before a routine of its Micos. On Windows the power plan must allow wake timers; on a Mac, turning it on asks once for an administrator password."
+
+msgid "Could not connect to {name}. You are still on {current}."
+msgstr "Could not connect to {name}. You are still on {current}."
+
+msgid "Finish active work, drafts and calls before changing servers."
+msgstr "Finish active work, drafts and calls before changing servers."
+
+msgid "Could not connect to that server. Check the address and try again."
+msgstr "Could not connect to that server. Check the address and try again."
 
 #: src/components/run-activity-text.ts
 msgid "Running a command"

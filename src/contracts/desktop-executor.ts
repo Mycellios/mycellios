@@ -31,6 +31,21 @@ export interface DesktopExecutorPoll {
    * the Mico on its home.
    */
   homes?: 1;
+  /**
+   * Account responses only: this server records why a PC leaves (specs/pc-away-work/spec.md).
+   * It accepts `reason` in `release`; older servers refuse the field.
+   */
+  presence?: 1;
+  /**
+   * Account responses only: `POST /api/desktop-relay/upcoming` lists when the routines of the
+   * Micos homed on this PC run next (specs/pc-away-work/spec.md §7).
+   */
+  upcoming?: 1;
+  /**
+   * Account responses only: this server keeps the PC's next wake for routines. It accepts
+   * `nextWakeAt` (an ISO instant, or null for none) in later registrations.
+   */
+  wake?: 1;
   /** The relay process that answered; it changes when the API restarts. */
   boot?: string;
 }
@@ -55,8 +70,12 @@ export const DESKTOP_WORKSPACE_REPORT_LIMIT = 256;
 /** The operating systems a Desktop reports with its name. */
 export const DESKTOP_PLATFORMS = ["windows", "macos", "linux"] as const;
 export type DesktopPlatform = typeof DESKTOP_PLATFORMS[number];
-export function parseDesktopAccount(value: unknown): {deviceId: string; generation: string; agentExecution?: 1; agentResume?: 1; pairedAntseed?: 1; pairedAntseedDeviceName?: string; nativeScreen?: 1; wait?: boolean; active?: string[]; workspaces?: string[]; deviceName?: string; platform?: DesktopPlatform; identity:{userId:string;spaceId:string;connectionId:string}} {
-  const input = object(value, ["deviceId", "generation", "identity", "agentExecution", "agentResume", "pairedAntseed", "pairedAntseedDeviceName", "nativeScreen", "wait", "active", "workspaces", "deviceName", "platform"]);
+export function parseDesktopAccount(value: unknown): {deviceId: string; generation: string; agentExecution?: 1; agentResume?: 1; pairedAntseed?: 1; pairedAntseedDeviceName?: string; nativeScreen?: 1; wait?: boolean; active?: string[]; workspaces?: string[]; deviceName?: string; platform?: DesktopPlatform; nextWakeAt?: Date | null; identity:{userId:string;spaceId:string;connectionId:string}} {
+  const input = object(value, ["deviceId", "generation", "identity", "agentExecution", "agentResume", "pairedAntseed", "pairedAntseedDeviceName", "nativeScreen", "wait", "active", "workspaces", "deviceName", "platform", "nextWakeAt"]);
+  // The wake timer set for routines, sent only after the server's `wake: 1`; null when none.
+  if (input.nextWakeAt !== undefined && input.nextWakeAt !== null &&
+      (typeof input.nextWakeAt !== "string" || input.nextWakeAt.length > 40 || !Number.isFinite(Date.parse(input.nextWakeAt))))
+    throw Error("Invalid Desktop wake time");
   // The PC's own name (its host name) and system, sent only after the server's `homes: 1`.
   if (input.deviceName !== undefined && (typeof input.deviceName !== "string" || !/^[^\x00-\x1f\x7f]{1,128}$/.test(input.deviceName)))
     throw Error("Invalid Desktop device name");
@@ -86,6 +105,7 @@ export function parseDesktopAccount(value: unknown): {deviceId: string; generati
     ...(input.workspaces !== undefined ? { workspaces: [...new Set(input.workspaces as string[])] } : {}),
     ...(typeof input.deviceName === "string" ? { deviceName: input.deviceName } : {}),
     ...(input.platform !== undefined ? { platform: input.platform as DesktopPlatform } : {}),
+    ...(input.nextWakeAt !== undefined ? { nextWakeAt: input.nextWakeAt === null ? null : new Date(input.nextWakeAt as string) } : {}),
     identity:{userId:owner.userId,spaceId:owner.spaceId,connectionId:owner.connectionId}};
 }
 export interface DesktopExecutorResult { deviceId: string; id: string; seq: number; data: string; done: boolean }
@@ -121,6 +141,42 @@ export function parseDesktopPoll(value: unknown): { deviceId: string; wait?: boo
   const input = object(value, ["deviceId", "wait", "active"]);
   if (!uuid(input.deviceId)) throw new Error("Invalid Desktop device");
   return { deviceId: input.deviceId, ...parseDesktopWait(input) };
+}
+/**
+ * Why a PC leaves, sent with `release` only to a server that answered `presence: 1`: Desktop
+ * quits, restarts to install an update, or the operating system suspends (a best effort).
+ */
+export const DESKTOP_LEAVE_REASONS = ["quit", "update", "sleep"] as const;
+export type DesktopLeaveReason = typeof DESKTOP_LEAVE_REASONS[number];
+export function parseDesktopRelease(value: unknown): { deviceId: string; reason?: DesktopLeaveReason } {
+  const input = object(value, ["deviceId", "reason"]);
+  if (!uuid(input.deviceId)) throw new Error("Invalid Desktop device");
+  if (input.reason !== undefined && !DESKTOP_LEAVE_REASONS.includes(input.reason as DesktopLeaveReason))
+    throw new Error("Invalid Desktop leave reason");
+  return { deviceId: input.deviceId, ...(input.reason !== undefined ? { reason: input.reason as DesktopLeaveReason } : {}) };
+}
+/** How far ahead `upcoming` looks, and the most run times one answer carries in all. */
+export const DESKTOP_UPCOMING_HORIZON_MS = 48 * 3_600_000;
+export const DESKTOP_UPCOMING_RUN_LIMIT = 64;
+/**
+ * The answer to `upcoming`: one entry per routine of a Mico homed on the PC, with its run times
+ * (ISO instants, ascending) within DESKTOP_UPCOMING_HORIZON_MS. No names, ids or prompts.
+ */
+export interface DesktopUpcomingRoutines { routines: { times: string[] }[] }
+export function parseDesktopUpcoming(value: unknown): DesktopUpcomingRoutines {
+  const input = object(value, ["routines"]);
+  if (!Array.isArray(input.routines) || input.routines.length > DESKTOP_UPCOMING_RUN_LIMIT) throw new Error("Invalid upcoming routines");
+  let total = 0;
+  const routines = input.routines.map((raw) => {
+    const routine = object(raw, ["times"]);
+    if (!Array.isArray(routine.times) || !routine.times.length) throw new Error("Invalid upcoming routines");
+    total += routine.times.length;
+    if (total > DESKTOP_UPCOMING_RUN_LIMIT) throw new Error("Invalid upcoming routines");
+    for (const time of routine.times)
+      if (typeof time !== "string" || time.length > 40 || !Number.isFinite(Date.parse(time))) throw new Error("Invalid upcoming routines");
+    return { times: routine.times as string[] };
+  });
+  return { routines };
 }
 export function parseDesktopResult(value: unknown): DesktopExecutorResult {
   const input = object(value, ["deviceId", "id", "seq", "data", "done"]);

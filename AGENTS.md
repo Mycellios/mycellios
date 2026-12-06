@@ -100,6 +100,12 @@ These rules apply to the complete repository.
 - README artwork belongs under `assets/readme/`. Keep brand illustrations and
   conceptual diagrams distinct from screenshots or measured runtime evidence.
 - Capability claims live only in `docs/STATUS_AND_EVIDENCE.md`.
+- The public `/changelog` exposes the complete released Agent history from
+  `src/agent/CHANGELOG.md`. Bundle recent releases and fetch the full history
+  as a separate versioned asset; keep the changelog route within its bundle budget.
+  Keep upgrade instructions under their own headings
+  and link each version directly. The in-app dialog consumes recent product notes
+  from the same source and omits instructions for operators.
 - Keep active documentation within the canonical set enforced by
   `npm run verify:structure`; update that gate intentionally when adding a
   durable document.
@@ -173,6 +179,14 @@ These rules apply to the complete repository.
   self-hosted runners on this public repository or the retired server/Dokploy routes.
   Verify workflow changes with `node --test scripts/ci-fast-delivery.test.mjs`
   through the shared queue; do not re-enable the paused full suites implicitly.
+
+- Release QA gate: Nucleus has the Jarvis runner check each candidate before
+  switching traffic, with the manifest read at the release SHA: `qa/qa.yml` for
+  the coordinator and `qa/agent.qa.yml` for Agent. Failure or an inconclusive run
+  blocks the release. Keep their `data-qa` page-root selectors when changing
+  those pages, and add a route only after it passes three consecutive local runs.
+  Manifests cover public, signed-out pages without writes; sign-in is excluded
+  while production uses emailed codes behind Turnstile.
 
 - `.github/workflows/agent-release-artifact.yml` builds release branches or an
   explicitly dispatched revision into sealed coordinator/web/API/worker outputs.

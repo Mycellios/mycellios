@@ -6,6 +6,130 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.75.0] - 2026-12-06
+
+### Changed
+
+- The chat filter menu is cleaner: each option has an icon and a check, folders show their own name first and Clear filters sits beside Show.
+
+### Fixed
+
+- Show published release notes automatically after an update, including when several versions were skipped.
+- Show the complete release history and upgrade instructions on the public changelog.
+
+## [0.74.0] - 2026-12-06
+
+### Changed
+
+- Switch to another server from the server menu without leaving the app; if it does not answer you stay where you were and the app says why.
+- Add a server from a small dialog inside the app instead of the full connection screen, which now offers a way back to the app.
+- Refreshed workspace bar with Mycellios' own icons and a clearer selected page.
+- Cleaner chat search and a more visible create button in the sidebar.
+- The server menu shows the server in use first and opens others with one click.
+- The context meter appears only once a conversation starts to fill up.
+- The current workspace is marked in the workspace menu.
+
+### Fixed
+
+- Local servers no longer all look identical in the server menu, and earlier development ports are forgotten.
+- The credits card arrow and the new conversation and list buttons point the expected way.
+
+## [0.73.0] - 2026-12-06
+
+### Changed
+
+- The "What's new" window has a new look, with an icon and colour for each kind of change, and it fits on phone screens.
+
+### Fixed
+
+- Retry Windows updates with a normal console if the hidden PowerShell launcher cannot initialize.
+- Prevent Windows updates from aborting while the previous app is closing.
+
+## [0.72.0] - 2026-12-06
+
+### Changed
+
+- Show whether each Mico in "Waiting for replies" is queued, working, needs you, answered, failed or stopped, with a compact reply count.
+
+### Fixed
+
+- Simplify the conversation bar: the list opens with New conversation, then one list by activity with archived conversations folded, and the narrow switcher no longer repeats Main chat.
+- Keep the title editor open when renaming a conversation from its menu.
+- Center the credits card in the sidebar.
+
+## [0.71.1] - 2026-12-06
+
+### Fixed
+
+- Keep a verified update ready to restart when a newer background download fails. Previously, the failure could replace the ready update.
+- Show when Windows needs confirmation and keep cancelled updates ready to retry. Previously, waiting for confirmation could end with a generic update error.
+- Keep the previous Mac app until the updated version opens its window. If the new app exits before startup is confirmed, restore the previous app.
+
+## [0.71.0] - 2026-12-05
+
+### Changed
+
+- A Codex or Claude Code routine set to "Answer from the server", and a message sent with "Answer with the backup this time", now keep the Mico's PC as their computer while it is away: they answer with the backup model and wait for the PC at the first step that needs it, instead of running in a separate server workspace without the PC's files. The chat says so once.
+
+## [0.70.0] - 2026-12-05
+
+### Changed
+
+- "Needs you" now lists an away PC when it has been gone longer than it usually is, the same moment as its "PC is away" notification, instead of always after a day.
+- A message you send while a Mico works now joins its current turn by default, so the Mico reads it at its next step. Choose "After this task" to queue it instead. A Mico set to the queue in its own settings keeps it.
+- Queued messages you sent one after another now start together in one turn, so the Mico reads all your corrections at once instead of answering each one separately.
+
+### Fixed
+
+- A Mico's turn that continued on the server after waiting for its PC now pauses again if the PC goes away before the next step that needs it, instead of failing that step. It continues from that step when the PC is back.
+
+## [0.69.0] - 2026-12-05
+
+### Added
+
+- Settings → Computer now lists your PCs: whether each one is online, asleep, closed, installing an update or away and since when, the Micos that live on it and how much work waits for it.
+- On Windows, Settings → Computer offers "Wake up for routines": while it is on, Mycellios Desktop wakes the PC from sleep a couple of minutes before a routine of its Micos and keeps it awake long enough to run it. It is off by default and needs wake timers allowed in the Windows power plan.
+- On a Mac, "Wake up for routines" in Settings → Computer now wakes the Mac from sleep a couple of minutes before a routine of its Micos. Turning it on asks once for an administrator password; turning it off offers to remove that permission.
+
+### Changed
+
+- "Keep the computer awake" now also appears in Settings → Computer, and the routine editor of a This PC Mico offers it in Mycellios Desktop while it is off, so routines run on time instead of waiting for the PC to wake.
+- Quitting Mycellios Desktop now asks first when this computer has routines due in the next 12 hours, since they wait until the app is open again; where a window closes, it offers to keep running in the background instead.
+- Settings → Computer → Your PCs now shows when a Windows PC will next wake up for a routine, once "Wake up for routines" is on.
+
+### Fixed
+
+- Make the web update notice more compact, with a clearer Update button and expandable details.
+- Keep titles clear of the iOS status bar and reduce rendering work when opening dialogs or switching conversations in the Home Screen app.
+- Export hosted Agent API request traces to the configured OpenTelemetry collector so operators can follow a request from its error report to its server trace.
+
+## [0.68.0] - 2026-12-05
+
+### Changed
+
+- Your messages to a This PC Mico on a cloud model now get an answer from the server while its PC is away, instead of failing or moving to a server workspace without the PC's files. The first step that needs the PC waits for it: the chat shows "Waiting for MAC; continues when it is back" with Stop, and messages you send meanwhile join that turn.
+- Your messages to a This PC Mico that runs Codex, Claude Code or another program on your PC, or a model on your PC, now wait for that PC while it is away instead of failing or moving to a server workspace. The chat says "MAC is away. {Mico} will answer when it is back." and shows the message waiting; when the Mico has a backup model, "Answer with {model} this time" answers that one message on the server right away.
+- Mycellios Desktop now tells the server why your PC goes offline: you quit it, it restarts to install an update, or the PC goes to sleep. The server keeps a short history of when each PC comes and goes, so it can later tell a planned restart from a PC that is really away.
+- The "PC is away" notice now learns when each PC usually comes back. After it has seen a PC return at least seven times, it tells you two hours after the usual return instead of waiting a whole day. Restarting to install an update never counts as being away.
+
+## [0.67.0] - 2026-12-05
+
+### Added
+
+- Routines and Mico messages of a This PC Mico on a cloud model now start on the server while its PC is away. The Mico does what does not need the PC first; the first step that needs the PC waits for it and continues from there when the PC is back, with a note on how long it waited.
+- Suggest the next chat message with OpenCode and models that run on your computer.
+
+### Fixed
+
+- Reduce stutter when opening menus, conversations and Settings on phones.
+
+## [0.66.1] - 2026-12-05
+
+### Fixed
+
+- Start the routines and Mico messages that waited for an away PC when the PC comes back. Before,
+  they stayed waiting until the week ran out and were then skipped.
+
 ## [0.66.0] - 2026-12-05
 
 ### Added

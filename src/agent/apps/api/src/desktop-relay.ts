@@ -5,11 +5,15 @@ import { getLogger } from "@mycellios/logging";
 import type { Context, Hono } from "hono";
 import {
   DESKTOP_PLATFORMS,
+  DESKTOP_UPCOMING_RUN_LIMIT,
+  type DesktopUpcomingRoutines,
   parseDesktopBindRequest,
   parseDesktopAccount,
+  type DesktopLeaveReason,
   type DesktopPlatform,
   parseDesktopDispatch,
   parseDesktopPoll,
+  parseDesktopRelease,
   parseDesktopResult,
 } from "../../../../contracts/desktop-executor.js";
 import {
@@ -25,8 +29,15 @@ import { HOST_COMPUTER_MAX_BYTES } from "../../../packages/adapters/src/host-com
 import { PRIVATE_MODEL_MAX_BODY_BYTES, PrivateModelRefusal, type PrivateModelService } from "./desktop-private-model.js";
 import { readBoundedBody } from "./http-body.js";
 
-export type DesktopDeviceReport = { deviceKey: string; name?: string; platform?: DesktopPlatform };
-export type DesktopDeviceRecord = { deviceKey: string; name: string | null; platform: string | null; lastSeenAt: Date };
+/** `nextWakeAt`: the wake timer the PC set for routines, null for none; absent when not reported. */
+export type DesktopDeviceReport = { deviceKey: string; name?: string; platform?: DesktopPlatform; nextWakeAt?: Date | null };
+/** A PC's presence transition (specs/pc-away-work/spec.md §5). */
+export type DesktopPresenceTransition = { state: "online" | "offline" | "away"; reason?: DesktopLeaveReason; at: Date };
+export type DesktopDeviceRecord = {
+  deviceKey: string; name: string | null; platform: string | null; lastSeenAt: Date;
+  /** Presence (specs/pc-away-work §5); absent from older readers and null before it was recorded. */
+  state?: string | null; stateReason?: string | null; stateAt?: Date | null; nextWakeAt?: Date | null;
+};
 /** One PC of the owner as the Mico's computer settings show it. */
 export type DesktopHomeDevice = { deviceKey: string; name: string | null; platform: DesktopPlatform | null; online: boolean; lastSeenAt: string | null };
 /** A PC's registry row is written again only after this long, or when its name changes. */
@@ -76,6 +87,17 @@ export function mountDesktopRelay(
     devices?: {
       seen(scope: Pick<Actor, "userId" | "spaceId">, device: DesktopDeviceReport): Promise<void>;
       list(scope: Pick<Actor, "userId" | "spaceId">): Promise<DesktopDeviceRecord[]>;
+      /**
+       * A PC came online, left saying why (`offline`) or went quiet (`away`); written in
+       * order per PC, after its registry row. Absent: presence is not recorded.
+       */
+      presence?(scope: Pick<Actor, "userId" | "spaceId">, deviceKey: string, transition: DesktopPresenceTransition): Promise<void>;
+      /**
+       * From when each of these away PCs needs the person, learned from its presence history
+       * as its `pc_away` push (pcAwayNoticeAt). Absent, or a PC left out: the alert carries no
+       * time and the web keeps its fixed day.
+       */
+      alertAt?(scope: Pick<Actor, "userId" | "spaceId">, devices: readonly DesktopDeviceRecord[]): Promise<Map<string, Date>>;
     };
     /**
      * Unattended work that waits for a This PC Mico's away PC (specs/pc-away-work). pcReturned
@@ -88,6 +110,12 @@ export function mountDesktopRelay(
       /** How many runs of each Mico wait for which PC, for the away-PC alerts. */
       waiting?(scope: Pick<Actor, "userId" | "spaceId">): Promise<{ botId: string; deviceKey: string; count: number }[]>;
     };
+    /**
+     * When the routines of the Micos homed on a PC run next, from `now` for
+     * DESKTOP_UPCOMING_HORIZON_MS, at most DESKTOP_UPCOMING_RUN_LIMIT times in all, the routine
+     * that runs first leading (specs/pc-away-work/spec.md §7). Absent: no `upcoming: 1`.
+     */
+    upcomingRoutines?(scope: Pick<Actor, "userId" | "spaceId">, deviceKey: string, now: Date): Promise<Date[][]>;
     /** The deployed revision, reported with the handoff state. */
     revision?: string;
     /**
@@ -102,7 +130,45 @@ export function mountDesktopRelay(
     privateModel?: PrivateModelService;
   },
 ) {
-  const broker = new DesktopRelayBroker(Date.now, { resumeGraceMs: deps.resumeGraceMs });
+  /** Writes for one PC run in order, so its registry row exists before its state, and states never cross. */
+  const deviceQueues = new Map<string, Promise<void>>();
+  const queueDeviceWrite = (id: string, write: () => Promise<void>, failed: (error: unknown) => void) => {
+    const pending = deviceQueues.get(id);
+    const start = () => { try { return Promise.resolve(write()); } catch (error) { return Promise.reject(error); } };
+    const next = (pending ? pending.then(write) : start()).catch(failed);
+    deviceQueues.set(id, next);
+    void next.finally(() => { if (deviceQueues.get(id) === next) deviceQueues.delete(id); });
+  };
+  /**
+   * The state this process last recorded for each PC (specs/pc-away-work/spec.md §5). Each
+   * account registration repeats while the PC is online, so only a change is written; after a
+   * restart the first registration writes `online` again, which the database keeps unchanged.
+   */
+  const presence = new Map<string, DesktopPresenceTransition["state"]>();
+  const recordPresence = (scope: Pick<Actor, "userId" | "spaceId">, deviceKey: string, state: DesktopPresenceTransition["state"], reason?: DesktopLeaveReason) => {
+    if (!deps.devices?.presence) return;
+    const id = JSON.stringify([scope.userId, scope.spaceId, deviceKey]);
+    if (presence.size >= 10_000 && !presence.has(id)) presence.clear();
+    presence.set(id, state);
+    const transition: DesktopPresenceTransition = { state, ...(reason ? { reason } : {}), at: new Date() };
+    queueDeviceWrite(id, () => deps.devices!.presence!(scope, deviceKey, transition), (error) => {
+      // A lost `online` is written again by the next registration.
+      if (presence.get(id) === state) presence.delete(id);
+      getLogger().warn("desktop.relay.presence_not_saved", { error: error instanceof Error ? error.name : "unknown" });
+    });
+  };
+  const presenceOf = (scope: Pick<Actor, "userId" | "spaceId">, deviceKey: string) =>
+    presence.get(JSON.stringify([scope.userId, scope.spaceId, deviceKey]));
+  const broker = new DesktopRelayBroker(Date.now, {
+    resumeGraceMs: deps.resumeGraceMs,
+    // A PC that went quiet without saying why is away; one that said it would sleep stays offline.
+    onDeviceExpired: (scope, deviceKey) => {
+      if (presenceOf(scope, deviceKey) === "online") recordPresence(scope, deviceKey, "away");
+    },
+  });
+  /** Whether a session of this PC is live here, in this account and Space. */
+  const deviceOnline = (scope: Pick<Actor, "userId" | "spaceId">, deviceKey: string) =>
+    broker.onlineDevices(scope).some(device => device.deviceKey === deviceKey);
   /** This process's relay: a handoff's evidence names the instance it came from. */
   const instance = randomUUID();
   const replay = new Map<string, number>();
@@ -136,16 +202,20 @@ export function mountDesktopRelay(
     });
   };
   /** The PC registry: written at most every DEVICE_SEEN_WRITE_MS per PC, or on a new name. */
-  const deviceWrites = new Map<string, { at: number; name?: string; platform?: string }>();
+  const deviceWrites = new Map<string, { at: number; name?: string; platform?: string; wake?: number | null }>();
   const recordDevice = (scope: Pick<Actor, "userId" | "spaceId">, device: DesktopDeviceReport) => {
     if (!deps.devices) return;
     const id = JSON.stringify([scope.userId, scope.spaceId, device.deviceKey]);
     const last = deviceWrites.get(id);
     const now = Date.now();
-    if (last && now - last.at < DEVICE_SEEN_WRITE_MS && last.name === device.name && last.platform === device.platform) return;
+    // A wake time the PC did not report leaves the saved one as it is.
+    const wake = device.nextWakeAt === undefined ? last?.wake : device.nextWakeAt?.getTime() ?? null;
+    if (last && now - last.at < DEVICE_SEEN_WRITE_MS && last.name === device.name && last.platform === device.platform && last.wake === wake) return;
     if (deviceWrites.size >= 10_000) deviceWrites.clear();
-    deviceWrites.set(id, { at: now, ...(device.name ? { name: device.name } : {}), ...(device.platform ? { platform: device.platform } : {}) });
-    void deps.devices.seen(scope, device).catch((error: unknown) => {
+    deviceWrites.set(id, { at: now, ...(device.name ? { name: device.name } : {}), ...(device.platform ? { platform: device.platform } : {}),
+      ...(wake !== undefined ? { wake } : {}) });
+    const devices = deps.devices;
+    queueDeviceWrite(id, () => devices.seen(scope, device), (error: unknown) => {
       deviceWrites.delete(id);
       getLogger().warn("desktop.relay.device_not_saved", { error: error instanceof Error ? error.name : "unknown" });
     });
@@ -403,13 +473,20 @@ export function mountDesktopRelay(
           if (returned) void deps.waitingWork!.pcReturned(owner, deviceKey).catch((error: unknown) => {
             getLogger().warn("desktop.relay.waiting_release_failed", { error: error instanceof Error ? error.name : "unknown" });
           });
-          recordDevice(owner, { deviceKey, ...(value.deviceName ? { name: value.deviceName } : {}), ...(value.platform ? { platform: value.platform } : {}) });
+          recordDevice(owner, { deviceKey, ...(value.deviceName ? { name: value.deviceName } : {}), ...(value.platform ? { platform: value.platform } : {}),
+            ...(value.nextWakeAt !== undefined ? { nextWakeAt: value.nextWakeAt } : {}) });
+          // After the registry row, so a new PC's first state finds it.
+          if (presenceOf(owner, deviceKey) !== "online") recordPresence(owner, deviceKey, "online");
           await recheckBindings(session.actor, owner, value.deviceId);
           // ownership: this server accepts the PC's Mico folder keys in later registrations.
           // agentChannel: this server carries agent messages on an agent channel (phase 3).
           // agentResume: it keeps resumable agent runs through lost connections and restarts.
           // homes: it keeps each Mico on its home PC and accepts deviceName, platform and move.
-          return c.json({...await poll(value),identity,ownership:1,agentChannel:1,agentResume:1,pairedAntseed:1,nativeScreen:1,homes:1,boot:broker.boot});
+          // presence: it records why the PC leaves, and accepts `reason` in release.
+          // upcoming: it lists when the routines of the Micos homed on the PC run next.
+          // wake: it keeps the PC's next wake for routines, and accepts `nextWakeAt`.
+          return c.json({...await poll(value),identity,ownership:1,agentChannel:1,agentResume:1,pairedAntseed:1,nativeScreen:1,homes:1,presence:1,
+            ...(deps.upcomingRoutines ? { upcoming: 1 } : {}),...(deps.devices ? { wake: 1 } : {}),boot:broker.boot});
         }
         case "bind": {
           const { move, ...value } = parseDesktopBindRequest(input);
@@ -486,14 +563,48 @@ export function mountDesktopRelay(
             return c.json({ error: "AntSeed request expired" }, 409);
           return c.json({ ok: true });
         }
-        case "release":
+        case "release": {
+          const value = parseDesktopRelease(input);
+          const deviceKey = desktopDeviceKey(value.deviceId);
+          const wasOnline = deviceOnline(owner, deviceKey);
+          // A PC going to sleep keeps its lease: one that wakes within it carries on with its runs,
+          // and the lease ends the rest as before. Its state says why it went quiet.
+          if (value.reason === "sleep") {
+            if (wasOnline) recordPresence(owner, deviceKey, "offline", "sleep");
+            return c.json({ ok: true });
+          }
           // Quitting or restarting ends presence now; consent and preference stay.
-          broker.release(owner, parseDesktopPoll(input).deviceId);
+          broker.release(owner, value.deviceId);
+          // A closed Desktop's wake timer ends with it.
+          if (wasOnline && value.reason === "quit") recordDevice(owner, { deviceKey, nextWakeAt: null });
+          if (wasOnline && !deviceOnline(owner, deviceKey)) recordPresence(owner, deviceKey, "offline", value.reason);
           return c.json({ ok: true });
-        case "revoke":
-          broker.revoke(owner, parseDesktopPoll(input).deviceId);
+        }
+        case "upcoming": {
+          // specs/pc-away-work/spec.md §7: the PC warns before quitting and wakes for them. Only
+          // times leave the server; the session's own Space and its Micos homed on that PC.
+          if (!deps.upcomingRoutines) return c.json({ error: "Unavailable" }, 404);
+          const { deviceId } = parseDesktopPoll(input);
+          const lists = await deps.upcomingRoutines(session.actor, desktopDeviceKey(deviceId), new Date());
+          const answer: DesktopUpcomingRoutines = { routines: [] };
+          let total = 0;
+          for (const times of lists) {
+            const part = times.slice(0, DESKTOP_UPCOMING_RUN_LIMIT - total);
+            if (!part.length) break;
+            answer.routines.push({ times: part.map(time => time.toISOString()) });
+            total += part.length;
+          }
+          return c.json(answer);
+        }
+        case "revoke": {
+          const { deviceId } = parseDesktopPoll(input);
+          const deviceKey = desktopDeviceKey(deviceId);
+          const wasOnline = deviceOnline(owner, deviceKey);
+          broker.revoke(owner, deviceId);
+          if (wasOnline && !deviceOnline(owner, deviceKey)) recordPresence(owner, deviceKey, "offline");
           if (!broker.hasAgentDevice(owner)) await deps.desktopExecution?.(session.actor, false);
           return c.json({ ok: true });
+        }
         default:
           return c.json({ error: "Unavailable" }, 404);
       }
@@ -607,16 +718,81 @@ export function mountDesktopRelay(
             ...(waiting ? { waiting: count } : {}),
           }];
         }).slice(0, 500);
+        // Each away PC's learned threshold, read once per PC; a failed read keeps the alerts
+        // without it (the web then waits its fixed day).
+        const awayRecords = [...new Set(blocked.map(entry => entry.home))]
+          .flatMap(key => records.get(key) ? [records.get(key)!] : []);
+        const alertAt = awayRecords.length && deps.devices?.alertAt
+          ? await deps.devices.alertAt(scope, awayRecords).catch((error: unknown) => {
+              getLogger().warn("desktop.alerts.threshold_failed", { "error.type": error instanceof Error ? error.name : "unknown" });
+              return undefined;
+            })
+          : undefined;
+        const withThreshold = blocked.map(entry => {
+          const at = alertAt?.get(entry.home);
+          return at ? { ...entry, alertAfter: at.toISOString() } : entry;
+        });
         const platformOf = (value: string | null | undefined) =>
           DESKTOP_PLATFORMS.includes(value as DesktopPlatform) ? value as DesktopPlatform : null;
         return {
-          blocked,
+          blocked: withThreshold,
           online: online.slice(0, 32).map(device => ({
             deviceKey: device.deviceKey,
             name: device.name ?? records.get(device.deviceKey)?.name ?? null,
             platform: device.platform ?? platformOf(records.get(device.deviceKey)?.platform),
           })),
         };
+      },
+      /**
+       * The Devices panel (specs/pc-away-work §5): every PC of the scope with its state, its
+       * Micos and the work waiting for it. Connected here is `online` whatever the row says;
+       * a row still `online` for a PC that is not connected left unrecorded (an API restart),
+       * so it reads `away` since it was last seen.
+       */
+      devices: async (scope: Pick<Actor, "userId" | "spaceId">) => {
+        const [homes, saved, waiting] = await Promise.all([
+          deps.chosenDevice?.list?.(scope) ?? Promise.resolve([] as { botId: string; deviceKey: string }[]),
+          deps.devices?.list(scope) ?? Promise.resolve([] as DesktopDeviceRecord[]),
+          deps.waitingWork?.waiting?.(scope) ?? Promise.resolve([] as { botId: string; deviceKey: string; count: number }[]),
+        ]);
+        const online = new Map(broker.onlineDevices(scope).map(device => [device.deviceKey, device]));
+        const records = new Map(saved.map(record => [record.deviceKey, record]));
+        const keys = new Set([...online.keys(), ...records.keys(), ...homes.map(home => home.deviceKey)]);
+        const waits = new Map<string, number>();
+        for (const entry of waiting) waits.set(`${entry.botId}:${entry.deviceKey}`, entry.count);
+        const platformOf = (value: string | null | undefined) =>
+          DESKTOP_PLATFORMS.includes(value as DesktopPlatform) ? value as DesktopPlatform : null;
+        const reasonOf = (value: string | null | undefined): "quit" | "update" | "sleep" | null =>
+          value === "quit" || value === "update" || value === "sleep" ? value : null;
+        const devices = [...keys].map((deviceKey) => {
+          const live = online.get(deviceKey);
+          const record = records.get(deviceKey);
+          const lastSeenAt = record?.lastSeenAt.toISOString() ?? null;
+          const stateAt = record?.stateAt?.toISOString() ?? null;
+          const presence = live
+            ? { state: "online" as const, reason: null, since: record?.state === "online" ? stateAt : null }
+            : record?.state === "offline"
+              ? { state: "offline" as const, reason: reasonOf(record.stateReason), since: stateAt }
+              : record?.state === "away"
+                ? { state: "away" as const, reason: null, since: stateAt }
+                : { state: "away" as const, reason: null, since: lastSeenAt };
+          return {
+            deviceKey,
+            name: live?.name ?? record?.name ?? null,
+            platform: live?.platform ?? platformOf(record?.platform),
+            ...presence,
+            lastSeenAt,
+            // Only a wake still ahead; a past one already happened or was missed.
+            nextWakeAt: record?.nextWakeAt && record.nextWakeAt.getTime() > Date.now() ? record.nextWakeAt.toISOString() : null,
+            micos: homes.filter(home => home.deviceKey === deviceKey)
+              .map(home => ({ botId: home.botId, waiting: waits.get(`${home.botId}:${deviceKey}`) ?? 0 })),
+            waiting: waiting.reduce((sum, entry) => sum + (entry.deviceKey === deviceKey ? entry.count : 0), 0),
+          };
+        });
+        // Online first, then the most recently seen; PCs nobody has seen go last.
+        devices.sort((a, b) => Number(b.state === "online") - Number(a.state === "online") ||
+          (b.lastSeenAt ?? "").localeCompare(a.lastSeenAt ?? ""));
+        return { devices: devices.slice(0, 32) };
       },
     },
   });

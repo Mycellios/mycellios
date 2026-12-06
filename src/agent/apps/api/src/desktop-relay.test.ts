@@ -11,6 +11,7 @@ import { HostComputerSandbox } from "../../../packages/adapters/src/host-compute
 import { startHostComputerServer } from "../../../packages/adapters/src/host-computer-server.js";
 import { DesktopRelayClient } from "../../desktop/src/desktop-relay.js";
 import { NativeScreenSession } from "../../desktop/src/native-screen-session.js";
+import { DESKTOP_UPCOMING_RUN_LIMIT, parseDesktopUpcoming } from "../../../../contracts/desktop-executor.js";
 import { mountDesktopRelay } from "./desktop-relay.js";
 import { removeProjectFixture } from "./project-fixture-cleanup.js";
 
@@ -760,6 +761,159 @@ it("starts the work waiting for a PC when it opens a new session or a Mico gets 
   expect(homeMoved).toHaveBeenCalledTimes(3);
 });
 
+it("records when a PC comes online, why it leaves, and when it goes quiet without saying", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-05T20:00:00.000Z") });
+  try {
+    const writes: string[] = [];
+    const seen = vi.fn(async () => { writes.push("seen"); });
+    const presence = vi.fn(async (_scope: unknown, _deviceKey: string, transition: { state: string; reason?: string }) => {
+      writes.push([transition.state, transition.reason].filter(Boolean).join(":"));
+    });
+    const app = new Hono();
+    close = mountDesktopRelay(app, {
+      enabled: true,
+      secret: "test-purpose-secret",
+      desktopExecution: async () => true,
+      authenticate: async (request) => request.headers.get("x-test-auth") === "yes" ? { actor: owner, sessionId: "session-a" } : null,
+      ownsBot: async () => false,
+      devices: { seen, list: async () => [], presence },
+    });
+    const call = (action: string, body: unknown) => app.request(`/api/desktop-relay/${action}`, {
+      method: "POST",
+      headers: { "x-mycellios-desktop": "1", "x-test-auth": "yes", "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const settle = () => new Promise(resolve => setImmediate(resolve));
+    const pc = { deviceId: randomUUID(), generation: randomUUID(), identity: await (await call("identity", {})).json(), agentExecution: 1 };
+    const deviceKey = desktopDeviceKey(pc.deviceId);
+    // Any request reads presence, which ends leases that ran out.
+    const tick = async (ms: number) => { vi.setSystemTime(Date.now() + ms); await call("release", { deviceId: randomUUID() }); await settle(); };
+
+    const answer = await (await call("account", pc)).json();
+    expect(answer.presence).toBe(1);
+    await call("account", pc);
+    await settle();
+    // The registry row first, then one `online` while its session stays live.
+    expect(writes).toEqual(["seen", "online"]);
+    expect(presence).toHaveBeenCalledWith(expect.objectContaining({ userId: owner.userId, spaceId: owner.spaceId }), deviceKey,
+      expect.objectContaining({ state: "online", at: new Date("2026-12-05T20:00:00.000Z") }));
+
+    expect((await call("release", { deviceId: pc.deviceId, reason: "update" })).status).toBe(200);
+    await call("account", pc);
+    await settle();
+    expect(writes.slice(2)).toEqual(["offline:update", "online"]);
+
+    // Sleep keeps the lease: its end is not counted as away, and waking within it is online again.
+    expect((await call("release", { deviceId: pc.deviceId, reason: "sleep" })).status).toBe(200);
+    await settle();
+    expect(writes.slice(4)).toEqual(["offline:sleep"]);
+    await tick(91_000);
+    expect(writes.slice(5)).toEqual([]);
+    await call("account", pc);
+    await settle();
+    expect(writes.slice(5)).toEqual(["online"]);
+
+    // Silence without a reason is away; an older Desktop's release without one is offline.
+    await tick(91_000);
+    expect(writes.slice(6)).toEqual(["away"]);
+    await call("account", pc);
+    expect((await call("release", { deviceId: pc.deviceId })).status).toBe(200);
+    await settle();
+    expect(writes.slice(7)).toEqual(["online", "offline"]);
+    // A release from a PC that is not online here, and an unknown reason, record nothing.
+    expect((await call("release", { deviceId: pc.deviceId, reason: "quit" })).status).toBe(200);
+    expect((await call("release", { deviceId: pc.deviceId, reason: "hibernate" })).status).toBe(409);
+    await settle();
+    expect(writes).toHaveLength(9);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("lists when the routines of the Micos homed on a PC run next, only times and within the bound", async () => {
+  const at = (hours: number) => new Date(Date.parse("2026-12-05T10:00:00.000Z") + hours * 3_600_000);
+  const upcomingRoutines = vi.fn(async () => [
+    [at(1), at(25)],
+    Array.from({ length: 70 }, (_, index) => at(2 + index / 2)),
+  ]);
+  const mount = (withUpcoming: boolean) => {
+    const app = new Hono();
+    close = mountDesktopRelay(app, {
+      enabled: true,
+      secret: "test-purpose-secret",
+      authenticate: async (request) => request.headers.get("x-test-auth") === "yes" ? { actor: owner, sessionId: "session-a" } : null,
+      ownsBot: async () => false,
+      ...(withUpcoming ? { upcomingRoutines } : {}),
+    });
+    return (action: string, body: unknown) => app.request(`/api/desktop-relay/${action}`, {
+      method: "POST",
+      headers: { "x-mycellios-desktop": "1", "x-test-auth": "yes", "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  };
+  const call = mount(true);
+  const pc = { deviceId: randomUUID(), generation: randomUUID(), identity: await (await call("identity", {})).json() };
+  expect((await (await call("account", pc)).json()).upcoming).toBe(1);
+  const response = await call("upcoming", { deviceId: pc.deviceId });
+  expect(response.status).toBe(200);
+  const answer = parseDesktopUpcoming(await response.json());
+  expect(answer.routines[0]).toEqual({ times: [at(1).toISOString(), at(25).toISOString()] });
+  expect(answer.routines[1]!.times).toHaveLength(DESKTOP_UPCOMING_RUN_LIMIT - 2);
+  expect(upcomingRoutines).toHaveBeenCalledWith(expect.objectContaining({ userId: owner.userId, spaceId: owner.spaceId }),
+    desktopDeviceKey(pc.deviceId), expect.any(Date));
+
+  // A server without the read offers nothing and refuses the request, as an older one does.
+  close();
+  const older = mount(false);
+  expect((await (await older("account", pc)).json()).upcoming).toBeUndefined();
+  expect((await older("upcoming", { deviceId: pc.deviceId })).status).toBe(404);
+});
+
+it("keeps the wake time a PC set for routines, clears it when Desktop quits and shows only one ahead", async () => {
+  const seen = vi.fn(async (_scope: unknown, _device: { deviceKey: string; nextWakeAt?: Date | null }) => undefined);
+  const records: { deviceKey: string; name: string | null; platform: string | null; lastSeenAt: Date; nextWakeAt: Date | null }[] = [];
+  const app = new Hono();
+  const relay = mountDesktopRelay(app, {
+    enabled: true,
+    secret: "test-purpose-secret",
+    authenticate: async (request) => request.headers.get("x-test-auth") === "yes" ? { actor: owner, sessionId: "session-a" } : null,
+    ownsBot: async () => false,
+    devices: { seen, list: async () => records },
+  });
+  close = relay;
+  const call = (action: string, body: unknown) => app.request(`/api/desktop-relay/${action}`, {
+    method: "POST",
+    headers: { "x-mycellios-desktop": "1", "x-test-auth": "yes", "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  const pc = { deviceId: randomUUID(), generation: randomUUID(), identity: await (await call("identity", {})).json() };
+  const deviceKey = desktopDeviceKey(pc.deviceId);
+  const soon = new Date(Date.now() + 3_600_000);
+
+  expect((await (await call("account", pc)).json()).wake).toBe(1);
+  await settle();
+  expect(seen).toHaveBeenCalledTimes(1);
+  expect(seen.mock.calls[0]![1]).not.toHaveProperty("nextWakeAt");
+  await call("account", { ...pc, nextWakeAt: soon.toISOString() });
+  await call("account", { ...pc, nextWakeAt: soon.toISOString() });
+  await settle();
+  // Written once when it changes, not on every registration.
+  expect(seen).toHaveBeenCalledTimes(2);
+  expect(seen.mock.calls[1]![1]).toEqual({ deviceKey, nextWakeAt: soon });
+  expect((await call("account", { ...pc, nextWakeAt: "tomorrow" })).status).toBe(409);
+
+  expect((await call("release", { deviceId: pc.deviceId, reason: "quit" })).status).toBe(200);
+  await settle();
+  expect(seen.mock.calls.at(-1)![1]).toEqual({ deviceKey, nextWakeAt: null });
+
+  // The Devices panel shows a saved wake only while it is still ahead.
+  records.push({ deviceKey, name: "Desk", platform: "windows", lastSeenAt: new Date(), nextWakeAt: soon });
+  expect((await relay.homes.devices(owner)).devices[0]!.nextWakeAt).toBe(soon.toISOString());
+  records[0]!.nextWakeAt = new Date(Date.now() - 60_000);
+  expect((await relay.homes.devices(owner)).devices[0]!.nextWakeAt).toBeNull();
+});
+
 it("lists a Mico of an away PC only while its work waits for that PC, even with no PC online", async () => {
   const mac = "a".repeat(64);
   const chosen = new Map([["waiting-bot", mac], ["idle-bot", mac], ["moved-bot", mac]]);
@@ -792,6 +946,101 @@ it("lists a Mico of an away PC only while its work waits for that PC, even with 
     online: [],
   });
   expect(waiting).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ userId: owner.userId, spaceId: owner.spaceId }));
+});
+
+it("gives each away PC's alert its learned threshold once, and keeps the alerts when that read fails", async () => {
+  const [mac, gone] = ["a".repeat(64), "c".repeat(64)];
+  const chosen = new Map([["writer", mac], ["ops", mac], ["lost", gone]]);
+  const macRecord = { deviceKey: mac, name: "MAC", platform: "macos", lastSeenAt: new Date("2026-12-01T00:00:00.000Z") };
+  let failing = false;
+  const alertAt = vi.fn(async (_scope: unknown, devices: readonly { deviceKey: string }[]) => {
+    if (failing) throw new Error("history unavailable");
+    return new Map(devices.map(device => [device.deviceKey, new Date("2026-12-01T12:00:00.000Z")]));
+  });
+  const relay = mountDesktopRelay(new Hono(), {
+    enabled: true,
+    secret: "test-purpose-secret",
+    desktopExecution: async () => true,
+    authenticate: async () => null,
+    ownsBot: async () => true,
+    chosenDevice: {
+      get: async (_scope, botId) => chosen.get(botId),
+      remember: async () => undefined,
+      list: async () => [...chosen].map(([botId, deviceKey]) => ({ botId, deviceKey })),
+    },
+    devices: { seen: async () => undefined, list: async () => [macRecord], alertAt },
+    waitingWork: {
+      pcReturned: async () => undefined, homeMoved: async () => undefined,
+      waiting: async () => [{ botId: "writer", deviceKey: mac, count: 1 }, { botId: "ops", deviceKey: mac, count: 2 }, { botId: "lost", deviceKey: gone, count: 1 }],
+    },
+  });
+  close = relay;
+
+  // One read for the registered PC, shared by its Micos; a key that never registered gets none.
+  expect((await relay.homes.alerts(owner)).blocked).toEqual([
+    { botId: "writer", home: mac, name: "MAC", lastSeenAt: "2026-12-01T00:00:00.000Z", waiting: 1, alertAfter: "2026-12-01T12:00:00.000Z" },
+    { botId: "ops", home: mac, name: "MAC", lastSeenAt: "2026-12-01T00:00:00.000Z", waiting: 2, alertAfter: "2026-12-01T12:00:00.000Z" },
+    { botId: "lost", home: gone, name: null, lastSeenAt: null, waiting: 1 },
+  ]);
+  expect(alertAt).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ userId: owner.userId }), [macRecord]);
+  failing = true;
+  expect((await relay.homes.alerts(owner)).blocked.map(entry => "alertAfter" in entry)).toEqual([false, false, false]);
+});
+
+it("lists each PC with its state, its Micos and what waits for it", async () => {
+  const [mac, desk, old, gone] = ["a", "b", "c", "d"].map(letter => letter.repeat(64)) as [string, string, string, string];
+  const at = (day: number) => new Date(Date.UTC(2026, 11, day));
+  const relay = mountDesktopRelay(new Hono(), {
+    enabled: true,
+    secret: "test-purpose-secret",
+    desktopExecution: async () => true,
+    authenticate: async () => null,
+    ownsBot: async () => true,
+    chosenDevice: {
+      get: async () => undefined,
+      remember: async () => undefined,
+      list: async () => [{ botId: "writer", deviceKey: mac }, { botId: "ops", deviceKey: mac }, { botId: "lost", deviceKey: gone }],
+    },
+    devices: {
+      seen: async () => undefined,
+      list: async () => [
+        { deviceKey: mac, name: "MAC", platform: "macos", lastSeenAt: at(3), state: "offline", stateReason: "sleep", stateAt: at(3), nextWakeAt: null },
+        // Still online in its row, but not connected: it left while the API restarted.
+        { deviceKey: desk, name: "Desk", platform: "windows", lastSeenAt: at(4), state: "online", stateReason: null, stateAt: at(1), nextWakeAt: null },
+        // From before presence was recorded.
+        { deviceKey: old, name: null, platform: "plan9", lastSeenAt: at(2) },
+      ],
+    },
+    waitingWork: {
+      pcReturned: async () => undefined,
+      homeMoved: async () => undefined,
+      waiting: async () => [{ botId: "writer", deviceKey: mac, count: 2 }, { botId: "moved", deviceKey: mac, count: 1 }],
+    },
+  });
+  close = relay;
+
+  expect(await relay.homes.devices(owner)).toEqual({
+    devices: [
+      {
+        deviceKey: desk, name: "Desk", platform: "windows", state: "away", reason: null, since: at(4).toISOString(),
+        lastSeenAt: at(4).toISOString(), nextWakeAt: null, micos: [], waiting: 0,
+      },
+      {
+        deviceKey: mac, name: "MAC", platform: "macos", state: "offline", reason: "sleep", since: at(3).toISOString(),
+        lastSeenAt: at(3).toISOString(), nextWakeAt: null,
+        micos: [{ botId: "writer", waiting: 2 }, { botId: "ops", waiting: 0 }], waiting: 3,
+      },
+      {
+        deviceKey: old, name: null, platform: null, state: "away", reason: null, since: at(2).toISOString(),
+        lastSeenAt: at(2).toISOString(), nextWakeAt: null, micos: [], waiting: 0,
+      },
+      // A home nobody has seen since PCs were recorded still lists its Micos.
+      {
+        deviceKey: gone, name: null, platform: null, state: "away", reason: null, since: null,
+        lastSeenAt: null, nextWakeAt: null, micos: [{ botId: "lost", waiting: 0 }], waiting: 0,
+      },
+    ],
+  });
 });
 
 it("rechecks every Mico bound to a PC in one ownership read and drops the ones no longer owned", async () => {

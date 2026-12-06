@@ -1,0 +1,31 @@
+# Release QA gate manifest for the coordinator target (public website).
+# Contract: Jarvis release QA runner, manifest format v1. Nucleus reads this file at the
+# exact release SHA for target nucleus:mycellios:coordinator; Agent uses qa/agent.qa.yml.
+# Public pages only: no sign-in, no writes. Probe the candidate with Host www.mycellios.com;
+# the apex host answers landing paths with a 308 to https://www.mycellios.com, which would
+# leave the candidate.
+version: 1
+app: nucleus:mycellios:coordinator
+budgetSeconds: 180
+viewports: [desktop, mobile]
+health:
+  # 200 only while serving with a reachable database; `revision` is baked from DEPLOY_REVISION.
+  path: /ready
+routes:
+  # Each selector is on the React-rendered page root, not on the static SEO fallback, so a
+  # bundle that fails to mount fails the check.
+  - path: /
+    expectVisible: "css=[data-qa=home]"
+    allowConsole: []
+  - path: /downloads/
+    expectVisible: "css=[data-qa=downloads]"
+    allowConsole: []
+  - path: /pricing
+    expectVisible: "css=[data-qa=pricing]"
+    allowConsole: []
+  - path: /earn
+    expectVisible: "css=[data-qa=earn]"
+    allowConsole: []
+  - path: /network
+    expectVisible: "css=[data-qa=network]"
+    allowConsole: []

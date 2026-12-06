@@ -129,6 +129,9 @@ export interface DesktopUpdateState {
   supportsForceRestart?: boolean;
   restartMode?: "whenIdle" | "now";
   waitingFor?: "local_work" | "unsaved_work";
+  installerCheck?: "verifying" | "windows_approval";
+  installCommitted?: boolean;
+  installerError?: "verification" | "windows_approval";
 }
 
 export interface MycelliosDesktopUpdate {
@@ -239,6 +242,11 @@ export interface MycelliosDesktop {
     manage(url?: string): Promise<void>;
     /** Device-local connection identity. Never changes a remote server or its permissions. */
     updateIdentity?(url: string, identity: { name: string; color: string }): Promise<void>;
+    /**
+     * Opens a saved or new server from inside the app. A failure keeps the current server open
+     * and answers why; older Desktops omit it and open the setup window through manage().
+     */
+    connect?(url: string, name?: string): Promise<{ ok: true } | { ok: false; reason: "invalid" | "busy" | "unreachable"; error: string }>;
   };
   companions?: {
     state: () => Promise<DesktopCompanionPreferences>;
@@ -424,6 +432,12 @@ export interface DesktopBehaviorSettings {
   keepRemoteSessions?: boolean;
   keepAwake: boolean | null;
   keepAwakeOnBattery: boolean;
+  /**
+   * Wake a sleeping PC a couple of minutes before the routines of the Micos homed on it
+   * (specs/pc-away-work/spec.md §7). Null where Desktop cannot set wake timers; absent from
+   * older Desktops.
+   */
+  wakeForRoutines?: boolean | null;
   externalLinkTarget: "system" | "app";
 }
 
