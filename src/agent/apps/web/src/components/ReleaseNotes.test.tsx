@@ -54,6 +54,8 @@ it('summarizes skipped versions like an update and links the full changelog',asy
  await mount();const dialog=document.querySelector('[data-testid=release-notes-dialog]')!;
  expect(dialog.textContent).toContain('Updated from 0.71.0 to 0.73.0');
  expect([...dialog.querySelectorAll('[data-release-group]')].map(n=>n.getAttribute('data-release-group'))).toEqual(['changed','fixed']);
+ const showFixes = [...dialog.querySelectorAll('button')].find(button => /^Show \d+ fixes$/.test(button.textContent ?? ''))!;
+ await act(async () => showFixes.click());
  expect(dialog.textContent).toContain('Center the credits card in the sidebar.');
  expect(dialog.querySelector('a[href="https://www.mycellios.com/changelog"]')).not.toBeNull();
 });
