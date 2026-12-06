@@ -8,23 +8,24 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@mycellios/ui-web";
+import { Pin } from "lucide-react";
 import {
-  Bell,
-  Bot,
-  Brain,
-  CalendarClock,
-  ChartArea,
-  Archive,
-  ListTodo,
-  Lock,
-  MoreHorizontal,
-  Pin,
-  Settings,
-  Store,
-  SquareKanban,
-  Waypoints,
-  Workflow,
-} from "lucide-react";
+  ActivityIcon,
+  BoardIcon,
+  LibraryIcon,
+  MemoryIcon,
+  MicoIcon,
+  MoreIcon,
+  PrivateIcon,
+  RoutinesIcon,
+  ScheduleIcon,
+  SettingsIcon,
+  StoreIcon,
+  TasksIcon,
+  UsageIcon,
+  WorkflowsIcon,
+  type RailIcon,
+} from "./rail-icons";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { IconTooltip } from "../../components/IconTooltip";
 import { MycelliosWordmark } from "../../components/MycelliosBrand";
@@ -350,7 +351,7 @@ function WorkspaceRailContent(props: WorkspaceRailProps) {
               aria-current={props.apps ? "page" : undefined}
               onClick={storeAvailable ? props.onApps : undefined}
             >
-              <Store size={19} strokeWidth={1.6} aria-hidden="true" />
+              <StoreIcon size={20} strokeWidth={1.6} aria-hidden="true" />
             </Button>
           </IconTooltip>
         ) : null}
