@@ -47,7 +47,7 @@ clients and servers keep working:
   - `working`: a turn runs (or finished with its result on the way back);
   - `needs_you`: the turn waits on the person;
   - `waiting`: it waits on other work of the same request (an unfinished dependency, a
-    sibling's running reservation, or its own delegated work);
+    sibling's running reservation on the same machine, or its own delegated work);
   - `stopped`: paused.
 - `threadId` of the task's own conversation (not for group threads), `title` (its
   conversation's title, else the first line of the brief, at most 100 characters),
@@ -59,6 +59,21 @@ clients and servers keep working:
   start.
 
 Older servers send none of these: the web keeps reading `delegationState` as before.
+
+### Reservations
+
+A running task's resources (`packages/core/src/work-resources.ts`) hold back conflicting
+siblings, judged per machine: `host`, `browser` and `workspace:` only meet on the same
+execution machine (a server or Team computer, or a This PC Mico's home PC), while `site:`
+(a file of the hosted app draft) stays account-wide. A Mico whose machine is unknown still
+conflicts with everything, and a This PC Mico without a home with every PC. A task whose
+first turn is parked for its away PC (queued in `waitingForDevice`, never started) holds
+nothing, so it cannot block the account for days. When its PC returns, the turn takes its
+reservation again under the work lock before it leaves the wait (`admitParkedWorkRun`):
+if a conflicting sibling on the same machine got there first, the unstarted turn is
+cancelled quietly and the task goes back to `queued`, and the reconciler starts it once the
+other finishes. The list (`delegated-work.ts`) applies the same rules, so parked siblings
+never show work as `waiting`.
 
 ### The bar above the composer
 
