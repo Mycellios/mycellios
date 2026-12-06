@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 import {i18n} from '@lingui/core';
 import {I18nProvider} from '@lingui/react';
-import {act,StrictMode,useState} from 'react';
+import {act,StrictMode,useState,type ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 const mock=vi.hoisted(()=>({show:true,call:false,recording:'idle',ack:vi.fn()}));
+// Uncompiled runs (the workspace-root runner) resolve the macro module itself; compiled
+// runs import Trans from @lingui/react and use the real provider below.
+vi.mock('@lingui/react/macro',()=>({useLingui:()=>({i18n:{locale:'en',_:(d:{message:string})=>d.message},t:(s:TemplateStringsArray,...v:unknown[])=>String.raw(s,...v)}),Trans:({children}:{children:ReactNode})=>children}));
 vi.mock('../lib/client-build',()=>({CLIENT_BUILD:'20261117180000'}));
 vi.mock('../lib/call-session',()=>({getSnapshot:()=>mock.call}));
 vi.mock('../lib/dictation',()=>({dictation:{get state(){return {status:mock.recording};}}}));
