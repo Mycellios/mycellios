@@ -1,6 +1,4 @@
-import { workResourcesConflict } from "@mycellios/core";
 import type { Prisma, PrismaClient } from "./client.js";
-import { activeWorkReservations, lockWorkReservations } from "./work-reservations.js";
 
 /**
  * Whether native engines run several conversations at once (specs/native-engines/spec.md
@@ -141,28 +139,13 @@ export async function delegatedMicoHasCapacity(
 /** Admission is atomic across worker processes; queued runs do not consume slots. */
 export async function claimMicoRun(
   prisma: PrismaClient,
-  run: {
-    id: string; botId: string; spaceId: string; userId: string; threadId: string;
-    trigger?: string; status?: string; waitingForDevice?: string | null;
-    startedAt?: Date | null; checkpoint?: string | null;
-  },
+  run: { id: string; botId: string; spaceId: string; userId: string; threadId: string },
   where: Prisma.RunWhereInput,
   data: Prisma.RunUpdateManyMutationInput,
 ) {
   // Read once, so one admission never mixes both rules.
   const nativeConcurrency = nativeConcurrencyEnabled();
   return prisma.$transaction(async (tx) => {
-    const delegated = run.trigger === "delegated_task";
-    if (delegated && run.status === "queued" && run.waitingForDevice && !run.startedAt && !run.checkpoint) {
-      await lockWorkReservations(tx, run);
-      const scope = { spaceId: run.spaceId, userId: run.userId };
-      const task = await tx.task.findFirst({
-        where: { ...scope, botId: run.botId, threadId: run.threadId, delegatedRunId: run.id, delegationState: "running" },
-        select: { id: true, resources: true },
-      });
-      if (task && (await activeWorkReservations(tx, scope)).some(other =>
-        other.id !== task.id && workResourcesConflict(task.resources, other.resources))) return { count: 0 };
-    }
     await tx.$queryRaw`SELECT id FROM bots WHERE id=${run.botId} AND "spaceId"=${run.spaceId} AND "userId"=${run.userId} FOR UPDATE`;
     const bot = await tx.bot.findFirst({
       where: { id: run.botId, spaceId: run.spaceId, userId: run.userId, archivedAt: null },
@@ -225,8 +208,6 @@ export async function claimMicoRun(
             threadId: run.threadId,
             userId: run.userId,
             spaceId: run.spaceId,
-            // An older queued snapshot must not bypass re-admission after the PC wait was written.
-            ...(delegated ? { waitingForDevice: run.waitingForDevice ?? null } : {}),
           },
         ],
       },

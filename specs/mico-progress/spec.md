@@ -47,7 +47,7 @@ clients and servers keep working:
   - `working`: a turn runs (or finished with its result on the way back);
   - `needs_you`: the turn waits on the person;
   - `waiting`: it waits on other work of the same request (an unfinished dependency, a
-    sibling's running reservation, or its own delegated work);
+    sibling's running reservation on the same machine, or its own delegated work);
   - `stopped`: paused.
 - `threadId` of the task's own conversation (not for group threads), `title` (its
   conversation's title, else the first line of the brief, at most 100 characters),
@@ -59,6 +59,21 @@ clients and servers keep working:
   start.
 
 Older servers send none of these: the web keeps reading `delegationState` as before.
+
+### Reservations
+
+A running task's resources (`packages/core/src/work-resources.ts`) hold back conflicting
+siblings, judged per machine: `host`, `browser` and `workspace:` only meet on the same
+execution machine (a server or Team computer, or a This PC Mico's home PC), while `site:`
+(a file of the hosted app draft) stays account-wide. A Mico whose machine is unknown still
+conflicts with everything, and a This PC Mico without a home with every PC. A task whose
+first turn is parked for its away PC (queued in `waitingForDevice`, never started) holds
+nothing, so it cannot block the account for days. When its PC returns, the turn takes its
+reservation again under the work lock before it leaves the wait (`admitParkedWorkRun`):
+if a conflicting sibling on the same machine got there first, the unstarted turn is
+cancelled quietly and the task goes back to `queued`, and the reconciler starts it once the
+other finishes. The list (`delegated-work.ts`) applies the same rules, so parked siblings
+never show work as `waiting`.
 
 ### The bar above the composer
 
@@ -81,9 +96,10 @@ Older servers send none of these: the web keeps reading `delegationState` as bef
 ### Delegated queue lifecycle
 
 An initial delegated turn parked for its PC yields its resource reservation
-and conversation slot while it waits, so work from other requests can start. The worker checks the
-same reservations under the dispatch lock before leasing the original turn when
-its PC returns. A turn that already started and paused for its PC keeps its
+and conversation slot while it waits, so work from other requests can start.
+After a PC returns, the worker checks the same reservations under the dispatch
+lock before starting execution. If the reservation is taken, the unstarted run
+ends and the delegation queues again. A turn that already started and paused for its PC keeps its
 reservation. Verify dispatch, competing claims and resumption on isolated
 PostgreSQL with `scripts/verify-autonomy-waits-db.ts`.
 
@@ -104,7 +120,7 @@ For rollout, replace the worker through the normal deployment path and verify
 that the previous worker no longer claims runs before the new worker starts
 dispatching them. The previous claim path lacks the resource check for a
 returning PC. Then verify the existing queue moves through ordinary dispatch and
-that the original PC task still uses its saved run.
+that parked tasks resume without losing their delegation identity.
 
 ### Not started after 10 minutes
 

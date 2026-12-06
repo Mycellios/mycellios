@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import EmbeddedPostgres from 'embedded-postgres';
-import { archiveSideThreadInTransaction, asSystem, claimMicoRun, claimNotStartedWork, closeEventWait, createDb, delegatedWorkDetails, listEventWaits, listSideThreads, notStartedNoticeOpen, openEventWait,
+import { admitParkedWorkRun, archiveSideThreadInTransaction, asSystem, claimMicoRun, claimNotStartedWork, closeEventWait, createDb, delegatedWorkDetails, listEventWaits, listSideThreads, notStartedNoticeOpen, openEventWait,
   reconcileWork, workStatus, controlWorkTree, delegateWork, workReturnWillRecover, WORK_RECOVERY_MARKER, INTERRUPTED_TURN_RECOVERY_DELAYS_MS } from '@mycellios/db';
 import { DESKTOP_OWNER_UNRESOLVED_ERROR, DESKTOP_RUN_INTERRUPTED_ERROR } from '@mycellios/core';
 import { reconcileWorkStops } from '../packages/adapters/src/work-stop-reconciler.js';
@@ -489,19 +489,24 @@ try {
     { status: 'queued', wakeAt: { lte: new Date() } },
     { status: 'leased', leaseOwner: 'synthetic-worker', leaseFence: { increment: 1 },
       leaseExpiresAt: new Date(Date.now() + 60_000) });
-  assert.equal((await claim(beforePark)).count, 0, 'a stale snapshot cannot bypass resource admission');
-  assert.equal((await claim(reconnected)).count, 0, 'the returning PC waits for the conflicting reservation');
   await finish(review.delegatedRunId);
   await reconcileWork(prisma);
   const reconnectedSecond = await prisma.run.update({ where: { id: secondRunId }, data: { wakeAt: new Date(0) } });
   const returning = [reconnected, reconnectedSecond];
   const claims = await Promise.all(returning.map(claim));
-  assert.equal(claims[0]!.count + claims[1]!.count, 1, 'only one returning PC can acquire the conflicting reservation');
-  const winner = returning[claims.findIndex(result => result.count === 1)]!;
+  assert.deepEqual(claims.map(result => result.count), [1, 1], 'each PC can check its presence before resource admission');
+  const admissions = await Promise.all(returning.map(async run => {
+    const live = await prisma.run.update({ where: { id: run.id }, data: { status: "running" } });
+    return admitParkedWorkRun(prisma, live, { workerId: "synthetic-worker", fence: live.leaseFence });
+  }));
+  assert.deepEqual([...admissions].sort(), ["admitted", "requeued"], 'only one returning PC can take the conflicting reservation');
+  const winner = returning[admissions.indexOf("admitted")]!;
+  const loser = returning[admissions.indexOf("requeued")]!;
   assert.equal((await claim(winner)).count, 0, 'the admitted run cannot be leased again');
+  assert.equal((await prisma.run.findUniqueOrThrow({ where: { id: loser.id } })).startedAt, null);
 
   await prisma.run.update({ where: { id: winner.id }, data: {
-    status: 'queued', startedAt: new Date(), checkpoint: 'synthetic prior work',
+    status: 'queued', startedAt: new Date(), checkpoint: 'synthetic prior work', waitingForDevice: 'offline-pc',
     leaseOwner: null, leaseExpiresAt: null,
   } });
   const later = await delegateWork(prisma, await source('Delegate work while another task is paused mid-turn'), {
