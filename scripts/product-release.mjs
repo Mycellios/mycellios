@@ -87,7 +87,8 @@ async function verifyBlockedProductRelease(runId, release, publicState) {
   const run = readRun(endpoint);
   if (!Number.isSafeInteger(run.run_attempt) || run.run_attempt < 1) throw Error('Invalid deployment run attempt');
   const { jobs } = readRun(`${endpoint}/attempts/${run.run_attempt}/jobs`);
-  const job = jobs.find(candidate => candidate.name === 'Request Nucleus deployment');
+  // Runs from before the rename still carry the old job name.
+  const job = jobs.find(candidate => ['Request Jarvis deployment', 'Request Nucleus deployment'].includes(candidate.name));
   const android = await readPublic('/downloads/android/latest.json');
   const previous = currentProductRelease(`${release.revision}^1`);
   if (!canReplaceBlockedProductRelease({ publicState, android, run, job }, release, previous)) {
