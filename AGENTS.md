@@ -100,6 +100,10 @@ These rules apply to the complete repository.
 - README artwork belongs under `assets/readme/`. Keep brand illustrations and
   conceptual diagrams distinct from screenshots or measured runtime evidence.
 - Capability claims live only in `docs/STATUS_AND_EVIDENCE.md`.
+- The public `/changelog` exposes the complete released Agent history from
+  `src/agent/CHANGELOG.md`. Keep upgrade instructions under their own headings
+  and link each version directly. The in-app dialog consumes recent product notes
+  from the same source and omits instructions for operators.
 - Keep active documentation within the canonical set enforced by
   `npm run verify:structure`; update that gate intentionally when adding a
   durable document.

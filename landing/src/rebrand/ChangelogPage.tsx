@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUpRight, Download, Hash } from "lucide-react";
 import { Button, Card, Heading, Link, Text } from "../ui/primitives";
 import { MarketingFooter, MarketingHeader } from "./MarketingHeader";
@@ -15,6 +15,10 @@ function ReleaseNote({ release, latest }: { release: ChangelogRelease; latest: b
       <Heading as="h2" id={`${release.id}-title`}><Link href={`#${release.id}`} aria-label={release.product === "desktop" ? `Desktop ${release.version} · ${release.platform}` : "Mycellios Agent web update"}>{release.product === "desktop" ? `Desktop ${release.version}` : "Mycellios Agent"}<Hash size={20} aria-hidden="true" /></Link></Heading>
       {release.title && <Heading as="h3" className="changelog-release-title">{release.title}</Heading>}<Text>{release.summary}</Text>
     </header>
+    {release.upgradeNotes?.map(group => <section className="changelog-change-group changelog-update-note" key={group.kind} aria-label={group.kind}>
+      <Heading as="h4">{group.kind}</Heading>
+      <ul>{group.items.map(item => <li key={item}>{item}</li>)}</ul>
+    </section>)}
     {release.groups.map(group => <section className="changelog-change-group" key={group.kind} aria-label={`${group.kind} in ${release.platform} ${release.version}`}><Heading as="h4" data-change-kind={group.kind}>{group.kind}<span>{group.items.length}</span></Heading><ul>{group.items.map(item => <li key={item}>{item}</li>)}</ul></section>)}
     <div className="changelog-update-note"><strong>About this update</strong><Text>{release.updateNote}</Text></div>
     <Link className="changelog-source" href={release.sourceUrl} target="_blank" rel="noreferrer">{release.product === "desktop" ? "Original release notes" : "Publication details"}<ArrowUpRight size={15} aria-hidden="true" /></Link>
@@ -23,9 +27,17 @@ function ReleaseNote({ release, latest }: { release: ChangelogRelease; latest: b
 
 export function ChangelogPage() {
   const [filter, setFilter] = useState<ReleaseFilter>(() => releaseFilterFor(typeof window === "undefined" ? "" : window.location.search));
-  const entries = releasesFor(CHANGELOG_RELEASES, filter), latest = CHANGELOG_RELEASES.find(release => release.product === "desktop") ?? CHANGELOG_RELEASES[0]!;
+  const entries = useMemo(() => releasesFor(CHANGELOG_RELEASES, filter), [filter]);
+  const latest = CHANGELOG_RELEASES.find(release => release.product === "desktop") ?? CHANGELOG_RELEASES[0]!;
   const [active, setActive] = useState(entries[0]!.id);
   const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    if (entries.some(entry => entry.id === id)) {
+      setActive(id);
+      document.getElementById(id)?.scrollIntoView();
+    }
+  }, [entries]);
   useEffect(() => {
     if (!root.current || typeof IntersectionObserver === "undefined") return;
     const articles = [...root.current.querySelectorAll<HTMLElement>("[data-release]")];

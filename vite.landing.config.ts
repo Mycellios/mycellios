@@ -121,7 +121,7 @@ export default defineConfig({
   define: {
     __MYCELLIOS_BUILD_IDENTITY__: JSON.stringify(landingBuildIdentity),
   },
-  plugins: [landingSeoAssets(), react(), preloadHeroRenderer(), marketingNavigationAssets(import.meta.dirname), agentChangelogRecent(import.meta.dirname)],
+  plugins: [landingSeoAssets(), react(), preloadHeroRenderer(), marketingNavigationAssets(import.meta.dirname), agentChangelogRecent(import.meta.dirname, Infinity, Infinity)],
   publicDir: "public",
   server: {
     host: LOCAL_UI_HOST,
