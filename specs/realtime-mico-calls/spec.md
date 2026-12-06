@@ -56,17 +56,65 @@ The realtime speech model is the *voice* of the call, not the Mico's brain.
 ## Payment, configuration and fallback
 
 - Operator: `MYCELLIOS_REALTIME_CALLS=true`; optional `MYCELLIOS_REALTIME_MODEL`
-  (default `gpt-realtime`), `MYCELLIOS_REALTIME_VOICE` (`marin`) and
+  (default `gpt-realtime-2.1`), `MYCELLIOS_REALTIME_VOICE` (`marin`) and
   `MYCELLIOS_REALTIME_TRANSCRIPTION_MODEL` (`gpt-4o-mini-transcribe`).
-- Person: Settings → Voice → "Realtime calls" (device preference `realtimeCalls`).
-- Payer: only the person's own OpenAI voice connection; no Credit route or other payer.
+- Person: Settings → Voice → "Live voice" (device preference `realtimeCalls`), or the
+  "Live" switch in the voice conversation pill, shown when `GET /api/voice/realtime/status`
+  names a payer. Switching it in the pill changes mode without closing the conversation.
+- Payer: the person's own OpenAI voice connection first; without one, their Credits (below).
+  Never another person's key or account.
+
+### Paid with Credits
+
+- Operator: `MYCELLIOS_REALTIME_CREDITS_API_KEY` (the operator's OpenAI key) enables it;
+  optional `MYCELLIOS_REALTIME_CREDITS_MODEL` (`gpt-realtime-2.1-mini`, the same list price as the retiring `gpt-realtime-mini`),
+  `MYCELLIOS_REALTIME_CREDITS_MAX_MINUTES` (15), `MYCELLIOS_REALTIME_CREDITS_HOLD_USD` (1)
+  and `MYCELLIOS_REALTIME_CREDITS_PRICES` (JSON overriding the list prices).
+- Price: OpenAI's list price for each usage report, with no margin (decided 2026-12-06:
+  the Credit price already carries it). Defaults in `DEFAULT_REALTIME_MINI_PRICES`
+  (`packages/adapters/src/realtime-sideband.ts`); recheck them against OpenAI's page
+  before enabling and whenever OpenAI changes them.
+- Admission: the Space's organization must be in Credits mode. `reserveModelCredits`
+  holds `holdUsd` under the call id `realtime-call:<uuid>` (provider `openai-realtime`)
+  before OpenAI is asked; a short balance answers 402 and OpenAI is not called. A refused
+  call, or one whose `Location` gives no call id, returns the whole hold.
+- Metering (`apps/api/src/voice-realtime-credits.ts`): the API opens OpenAI's control
+  socket on the same call (`wss://…/v1/realtime?call_id=`) and adds every
+  `response.done` and input-transcription usage report. It hangs the call up at
+  `maxMinutes`, when the cost reaches the hold, or when the control socket breaks or never
+  opens, so no call runs unmetered. At the end it records usage and settles the hold to
+  the measured cost (never above the hold). A call that closed normally is final; a socket
+  that broke mid-call leaves the hold pending for the reconciler and review, and a socket
+  that never opened records nothing (missing evidence is never settled as free).
+- Recovery: every minute the API hangs up Credits calls still pending after
+  `maxMinutes + 1` minutes that no live socket in this process follows (a restart lost it).
 - Any failure to start (flag off, no OpenAI key, provider refusal, microphone, network)
   continues the same call on the turn-based pipeline and says why.
+- The chat's voice conversation pill uses the same transport when the device switch is on,
+  as the reference app's opt-in live voice does (`VoiceConversation.tsx`): no greeting, the
+  tools act on the open conversation (its side thread included), no playback speed, and mute
+  and interrupt reach the live line. Groups stay turn-based. A failure to connect, or a line
+  lost mid-conversation, continues on the turn-based pill and says why.
+- Every turn of one pill session (live or turn-based) sends with `callClientNonce` of a
+  single `voice-<uuid>` call id, so the transcript folds the session into one voice card
+  (`groupVoiceChats`) instead of loose bubbles. Turn-based replies to an `end_call` read
+  the farewell and close the pill.
+- Turn-based voice turns on a Pi reasoning model ask for at most `low` reasoning
+  (`voiceCallThinkingLevel`); the saved level is untouched and written turns keep it.
+  Native CLI engines keep their effort, since changing it would restart their warm process.
+  Measured in Dev before this change: preparation 0.5–1.2 s, model 2–4 s per turn.
+- On Desktop, while the main window is out of sight, a focus-less floating pill mirrors
+  the conversation (name, state, level, the last words heard or said) with mute, end and
+  open; it can be dragged and keeps its place for the session. The main renderer is not
+  throttled while the conversation is open.
 - The Mycellios network route (Whisper + Kokoro) keeps the turn-based call; it is not a
   realtime transport and must not be presented as one.
 
 ## Not done yet
 
+- Credits calls (default `gpt-realtime-2.1-mini`; `gpt-realtime-mini` retires on 2027-01-20 at
+  the same list price) are not qualified with a real OpenAI session: control-socket usage
+  events, hang-up, settlement and the list prices need a live check before enabling.
 - Gemini Live transport.
 - Calls the Mico starts (an incoming call with an opening) stay turn-based.
 - Qualification: a real OpenAI session on Desktop and a physical phone, first-audio
@@ -75,6 +123,6 @@ The realtime speech model is the *voice* of the call, not the Mico's brain.
 
 ## Verification
 
-`apps/api/src/voice-realtime.test.ts`, `apps/web/src/lib/realtime-call.test.ts`,
+`apps/api/src/voice-realtime.test.ts`, `packages/adapters/src/realtime-sideband.test.ts`, `apps/web/src/lib/realtime-call.test.ts`,
 `apps/web/src/lib/realtime-call-tools.test.ts`, `apps/web/src/lib/call-session.test.ts`
 and `packages/core/src/voice-scenarios.test.ts`.
