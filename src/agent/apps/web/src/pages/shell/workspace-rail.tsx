@@ -103,7 +103,7 @@ function WorkspaceRailContent(props: WorkspaceRailProps) {
   const pages: {
     id: RailPage;
     label: string;
-    icon: typeof Bot;
+    icon: RailIcon;
     action: () => void;
     current?: boolean;
     extra?: boolean;
@@ -114,7 +114,7 @@ function WorkspaceRailContent(props: WorkspaceRailProps) {
           {
             id: "routines" as const,
             label: t`Routines`,
-            icon: Workflow,
+            icon: RoutinesIcon,
             action: props.onRoutines,
             current: props.routines,
             unavailable: !routinesAvailable(),
@@ -126,7 +126,7 @@ function WorkspaceRailContent(props: WorkspaceRailProps) {
           {
             id: "workflows" as const,
             label: t`Workflows`,
-            icon: Waypoints,
+            icon: WorkflowsIcon,
             action: props.onWorkflows,
             current: props.workflows,
             unavailable: !workflowsAvailable(),
@@ -138,7 +138,7 @@ function WorkspaceRailContent(props: WorkspaceRailProps) {
           {
             id: "tasks" as const,
             label: t`Tasks`,
-            icon: ListTodo,
+            icon: TasksIcon,
             action: props.onTasks,
             current: props.tasks,
           },
@@ -149,38 +149,38 @@ function WorkspaceRailContent(props: WorkspaceRailProps) {
           {
             id: "schedule" as const,
             label: t`Schedule`,
-            icon: CalendarClock,
+            icon: ScheduleIcon,
             action: props.onSchedule,
             current: props.schedule,
           },
         ]
       : []),
-    { id: "usage", label: t`Usage`, icon: ChartArea, action: props.onUsage, current: props.usage },
+    { id: "usage", label: t`Usage`, icon: UsageIcon, action: props.onUsage, current: props.usage },
     {
       id: "activity",
       label: t`Activity`,
-      icon: Bell,
+      icon: ActivityIcon,
       action: props.onActivity,
       current: props.activity,
       extra: true,
     },
-    { id: "files", label: t`Library`, icon: Archive, action: props.onArtifacts, current: props.library, extra: true },
+    { id: "files", label: t`Library`, icon: LibraryIcon, action: props.onArtifacts, current: props.library, extra: true },
     ...(props.onMemory
-      ? [{ id: "memory" as const, label: t`Memory`, icon: Brain, action: props.onMemory, current: props.memory, extra: true }]
+      ? [{ id: "memory" as const, label: t`Memory`, icon: MemoryIcon, action: props.onMemory, current: props.memory, extra: true }]
       : []),
     ...(props.onBoard
       ? [
           {
             id: "board" as const,
             label: t`Board`,
-            icon: SquareKanban,
+            icon: BoardIcon,
             action: props.onBoard,
             extra: true,
           },
         ]
       : []),
     ...(props.onPrivate
-      ? [{ id: "private" as const, label: t`Private Micos`, icon: Lock, action: props.onPrivate, extra: true }]
+      ? [{ id: "private" as const, label: t`Private Micos`, icon: PrivateIcon, action: props.onPrivate, extra: true }]
       : []),
   ];
   const togglePin = (id: RailPage, checked: boolean) => {
@@ -197,16 +197,16 @@ function WorkspaceRailContent(props: WorkspaceRailProps) {
     return <nav className="rk-mobile-workspace-menu" aria-label={t`Workspace navigation`}>
       {props.header}
       <div className="rk-mobile-workspace-links">
-        <Button variant="ghost" aria-current={!props.activity && !pages.some(page => page.current) && !props.apps ? "page" : undefined} onClick={go(props.onChats)}><Bot aria-hidden /><span>{t`Micos`}</span></Button>
+        <Button variant="ghost" aria-current={!props.activity && !pages.some(page => page.current) && !props.apps ? "page" : undefined} onClick={go(props.onChats)}><MicoIcon aria-hidden /><span>{t`Micos`}</span></Button>
         {pages.map(({ id, label, icon: Icon, action, current, unavailable }) =>
           <Button key={id} variant="ghost" disabled={unavailable} aria-current={current ? "page" : undefined} onClick={go(action)}>
             <Icon aria-hidden /><span>{label}</span>
             {unavailable ? <span className="ms-auto text-xs text-muted-foreground">{t`Coming soon`}</span> : null}
           </Button>)}
-        {props.onApps ? <Button variant="ghost" disabled={!storeAvailable} onClick={go(props.onApps)}><Store aria-hidden /><span>Hifa Store</span>
+        {props.onApps ? <Button variant="ghost" disabled={!storeAvailable} onClick={go(props.onApps)}><StoreIcon aria-hidden /><span>Hifa Store</span>
           {!storeAvailable ? <span className="ms-auto text-xs text-muted-foreground">{t`Coming soon`}</span> : null}</Button> : null}
         <div className="my-3 border-t border-border" />
-        <Button variant="ghost" onClick={go(props.onSettings)}><Settings aria-hidden />{t`Settings`}</Button>
+        <Button variant="ghost" onClick={go(props.onSettings)}><SettingsIcon aria-hidden />{t`Settings`}</Button>
       </div>
       <div className="mt-auto shrink-0 pt-4">{props.footer}</div>
     </nav>;
@@ -235,9 +235,10 @@ function WorkspaceRailContent(props: WorkspaceRailProps) {
             aria-current={(props.onApps && props.apps) || props.marketplace || pages.some((page) => page.current) ? undefined : "page"}
             onClick={props.onChats}
           >
-            <Bot size={19} strokeWidth={1.6} aria-hidden="true" />
+            <MicoIcon size={20} strokeWidth={1.6} aria-hidden="true" />
           </Button>
         </IconTooltip>
+        <span className="rk-rail-divider" aria-hidden="true" />
         {pages
           .filter((page) => page.id === "tasks" && pins.includes(page.id))
           .map(({ id, label, icon: Icon, action, current }) => (
@@ -250,7 +251,7 @@ function WorkspaceRailContent(props: WorkspaceRailProps) {
                 aria-current={current ? "page" : undefined}
                 onClick={action}
               >
-                <Icon size={19} strokeWidth={1.6} aria-hidden="true" />
+                <Icon size={20} strokeWidth={1.6} aria-hidden="true" />
               </Button>
             </IconTooltip>
           ))}
@@ -269,7 +270,7 @@ function WorkspaceRailContent(props: WorkspaceRailProps) {
                 aria-current={current ? "page" : undefined}
                 onClick={unavailable ? undefined : action}
               >
-                <Icon size={19} strokeWidth={1.6} aria-hidden="true" />
+                <Icon size={20} strokeWidth={1.6} aria-hidden="true" />
               </Button>
             </IconTooltip>
           ))}
@@ -295,7 +296,7 @@ function WorkspaceRailContent(props: WorkspaceRailProps) {
                 : undefined
             }
           >
-            <MoreHorizontal size={20} aria-hidden="true" />
+            <MoreIcon size={19} strokeWidth={1.6} aria-hidden="true" />
           </DropdownMenuTrigger>
           <DropdownMenuContent
             side="right"
@@ -362,7 +363,7 @@ function WorkspaceRailContent(props: WorkspaceRailProps) {
             aria-label={t`Settings`}
             onClick={props.onSettings}
           >
-            <Settings size={19} strokeWidth={1.6} />
+            <SettingsIcon size={20} strokeWidth={1.6} />
           </Button>
         </IconTooltip>
         <ServerConnections rail />
