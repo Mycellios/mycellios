@@ -16383,8 +16383,6 @@ msgstr "Earning credits"
 msgid "Power"
 msgstr "Power"
 
-
-
 #: src/components/ContributionPower.tsx
 msgid "You will barely notice it. Earns slowly."
 msgstr "You will barely notice it. Earns slowly."
@@ -17107,7 +17105,6 @@ msgstr "Exported the Space"
 #: src/pages/SpaceExportSection.tsx
 msgid "Export space"
 msgstr "Export space"
-
 
 #: src/pages/SpaceExportSection.tsx
 msgid "Could not export this space. Try again."
@@ -17964,10 +17961,8 @@ msgstr "Link a Telegram chat or approve a Slack or Telegram group in this Space.
 msgid "By default, Slack mentions get a reply in the same thread. Other triggers keep the result in the workflow."
 msgstr "By default, Slack mentions get a reply in the same thread. Other triggers keep the result in the workflow."
 
-
 msgid "Choose a messaging destination"
 msgstr "Choose a messaging destination"
-
 
 msgid "Open each unassigned step and choose a channel connected to this Space."
 msgstr "Open each unassigned step and choose a channel connected to this Space."
@@ -18437,7 +18432,6 @@ msgstr "The installer check did not complete."
 msgid "Restarting…"
 msgstr "Restarting…"
 
-
 #: src/components/KeepAwake.tsx
 msgid "Wake up for routines"
 msgstr "Wake up for routines"
@@ -18456,18 +18450,22 @@ msgid "Could not connect to that server. Check the address and try again."
 msgstr "Could not connect to that server. Check the address and try again."
 
 #: src/components/run-activity-text.ts
+#: src/lib/delegated-work.ts
 msgid "Running a command"
 msgstr "Running a command"
 
 #: src/components/run-activity-text.ts
+#: src/lib/delegated-work.ts
 msgid "Reading files"
 msgstr "Reading files"
 
 #: src/components/run-activity-text.ts
+#: src/lib/delegated-work.ts
 msgid "Editing files"
 msgstr "Editing files"
 
 #: src/components/run-activity-text.ts
+#: src/lib/delegated-work.ts
 msgid "Searching the web"
 msgstr "Searching the web"
 
@@ -18480,10 +18478,12 @@ msgid "Watching a video"
 msgstr "Watching a video"
 
 #: src/components/run-activity-text.ts
+#: src/lib/delegated-work.ts
 msgid "Using the browser"
 msgstr "Using the browser"
 
 #: src/components/run-activity-text.ts
+#: src/lib/delegated-work.ts
 msgid "Using the computer"
 msgstr "Using the computer"
 
@@ -18498,7 +18498,6 @@ msgstr "Looking up a saved password"
 #: src/components/run-activity-text.ts
 msgid "Assigning a task to another Mico"
 msgstr "Assigning a task to another Mico"
-
 
 #: src/components/run-activity-text.ts
 msgid "Sending a message to another Mico"
@@ -18643,3 +18642,104 @@ msgstr "Last step: {lastStepText}"
 #: src/components/RunActivityStatus.tsx
 msgid "last activity {lastActivityAge} ago"
 msgstr "last activity {lastActivityAge} ago"
+
+#: src/components/AwaitingReplies.tsx
+msgid "{name} hasn't started after 10 minutes"
+msgstr "{name} hasn't started after 10 minutes"
+
+#: src/components/AwaitingReplies.tsx
+msgid "{name} is waiting for {pc}"
+msgstr "{name} is waiting for {pc}"
+
+#: src/components/AwaitingReplies.tsx
+msgid "{name} is waiting for its PC"
+msgstr "{name} is waiting for its PC"
+
+#: src/components/AwaitingReplies.tsx
+msgid "Hasn't started after 10 minutes"
+msgstr "Hasn't started after 10 minutes"
+
+#: src/components/AwaitingReplies.tsx
+msgid "Not started yet"
+msgstr "Not started yet"
+
+#: src/components/AwaitingReplies.tsx
+msgid "Waiting for {pc}"
+msgstr "Waiting for {pc}"
+
+#: src/components/AwaitingReplies.tsx
+msgid "Waiting on other work"
+msgstr "Waiting on other work"
+
+#: src/components/AwaitingReplies.tsx
+msgid "Delegated task"
+msgstr "Delegated task"
+
+#: src/components/AwaitingReplies.tsx
+msgid "Latest steps of {name}"
+msgstr "Latest steps of {name}"
+
+#: src/lib/delegated-work.ts
+msgid "{minutes} min ago"
+msgstr "{minutes} min ago"
+
+#: src/lib/delegated-work.ts
+msgid "{hours} h ago"
+msgstr "{hours} h ago"
+
+#: src/lib/delegated-work.ts
+msgid "<1 min"
+msgstr "<1 min"
+
+#: src/lib/delegated-work.ts
+msgid "{minutes} min"
+msgstr "{minutes} min"
+
+#: src/lib/delegated-work.ts
+msgid "{hours} h {rest} min"
+msgstr "{hours} h {rest} min"
+
+#: src/lib/delegated-work.ts
+msgid "{hours} h"
+msgstr "{hours} h"
+
+#: src/lib/delegated-work.ts
+msgid "Using a connected app"
+msgstr "Using a connected app"
+
+#: src/lib/delegated-work.ts
+msgid "Messaging a teammate"
+msgstr "Messaging a teammate"
+
+#: src/lib/delegated-work.ts
+msgid "Handing off part of the work"
+msgstr "Handing off part of the work"
+
+#: src/lib/delegated-work.ts
+msgid "Writing to you"
+msgstr "Writing to you"
+
+#: src/lib/delegated-work.ts
+msgid "Updating its plan"
+msgstr "Updating its plan"
+
+#: src/lib/delegated-work.ts
+msgid "Checking its notes"
+msgstr "Checking its notes"
+
+#: src/lib/delegated-work.ts
+msgid "Creating media"
+msgstr "Creating media"
+
+#: src/lib/delegated-work.ts
+msgid "Working on a step"
+msgstr "Working on a step"
+
+#: components/DesktopUpdates.tsx
+#: pages/settings/UpdatesPanel.tsx
+msgid "Download the latest version"
+msgstr "Download the latest version"
+
+#: components/DesktopUpdates.tsx
+msgid "Waiting for local tasks and unsaved work…"
+msgstr "Waiting for local tasks and unsaved work…"
