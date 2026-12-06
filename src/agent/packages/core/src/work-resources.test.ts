@@ -67,7 +67,7 @@ describe("work resource reservations", () => {
     // App files live on the server, so they conflict across machines.
     expect(workReservationsConflict({ resources: ["host", "site:index.html"], machine: "pc:mac" },
       { resources: ["site:index.html"], machine: "computer:server" })).toBe(true);
-    expect(workReservationsConflict({ resources: ["site:assets/"], machine: "pc:mac" },
+    expect(workReservationsConflict({ resources: ["site:assets"], machine: "pc:mac" },
       { resources: ["site:assets/logo.svg"], machine: "pc:studio" })).toBe(true);
   });
   it("stays conservative when a machine is unknown or a PC is not known yet", () => {
