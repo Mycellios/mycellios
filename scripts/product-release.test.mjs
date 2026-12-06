@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { assertProductReleaseOnMain, canStartNextProductRelease, currentProductRelease, nextProductVersion, productReleaseAt, publicProductMatches } from './product-release.mjs';
+import { assertProductReleaseOnMain, canReplaceBlockedProductRelease, canStartNextProductRelease, currentProductRelease, nextProductVersion, productReleaseAt, publicProductMatches } from './product-release.mjs';
 
 test('only a version increase opens a coordinated delivery', () => {
   assert.equal(nextProductVersion('0.60.0', '0.60.0'), '');
@@ -76,4 +76,43 @@ test('public readiness requires the exact release on both services', () => {
     { agent, coordinator: { ...coordinator, revision: 'b'.repeat(40) } },
     { agent: null, coordinator },
   ]) assert.equal(publicProductMatches(changed, release), false);
+});
+
+test('replacement requires the exact failed deployment and verified split public release', () => {
+  const release = { revision: 'a'.repeat(40), version: '0.78.0' };
+  const previous = { revision: 'b'.repeat(40), version: '0.77.0' };
+  const evidence = {
+    publicState: {
+      agent: { ok: true, ...previous },
+      coordinator: { status: 'ready', draining: false, revision: previous.revision },
+      desktop: { version: release.version },
+    },
+    android: { revision: release.revision, version: '1.78.0', versionCode: 178000 },
+    run: {
+      path: '.github/workflows/deploy.yml', event: 'push', head_branch: 'main',
+      head_repository: { full_name: 'Mycellios/mycellios' }, head_sha: release.revision,
+      status: 'completed', conclusion: 'failure',
+    },
+    job: {
+      conclusion: 'failure',
+      steps: [
+        { name: "Wait for this commit's public installers", conclusion: 'success' },
+        { name: 'Request the deployment of this revision', conclusion: 'success' },
+        { name: 'Verify the public web and coordinator revision', conclusion: 'failure' },
+      ],
+    },
+  };
+  assert.equal(canReplaceBlockedProductRelease(evidence, release, previous), true);
+  for (const changed of [
+    { run: { ...evidence.run, event: 'workflow_dispatch' } },
+    { run: { ...evidence.run, head_branch: 'test' } },
+    { run: { ...evidence.run, head_sha: previous.revision } },
+    { run: { ...evidence.run, status: 'in_progress', conclusion: null } },
+    { job: { ...evidence.job, steps: evidence.job.steps.slice(0, 2) } },
+    { publicState: { ...evidence.publicState, desktop: { version: previous.version } } },
+    { publicState: { ...evidence.publicState, coordinator: { ...evidence.publicState.coordinator, revision: release.revision } } },
+    { android: { ...evidence.android, revision: previous.revision } },
+  ]) {
+    assert.equal(canReplaceBlockedProductRelease({ ...evidence, ...changed }, release, previous), false);
+  }
 });
