@@ -93,6 +93,35 @@ never show work as `waiting`.
   itself when a task newly needs attention, even if the person had closed it. On narrow screens
   everything stays folded into the one-line sheet trigger.
 
+### Delegated queue lifecycle
+
+An initial delegated turn parked for its PC yields its resource reservation
+and conversation slot while it waits, so work from other requests can start.
+After a PC returns, the worker checks the same reservations under the dispatch
+lock before starting execution. If the reservation is taken, the unstarted run
+ends and the delegation queues again. A turn that already started and paused for its PC keeps its
+reservation. Verify dispatch, competing claims and resumption on isolated
+PostgreSQL with `scripts/verify-autonomy-waits-db.ts`.
+
+| Stage | Queue behavior and acceptance |
+| --- | --- |
+| Accept | Keep the child identity, conversation and explicit dependencies. Replaying an assignment returns the same task. |
+| Admit | Apply the owner's scoped reservations and the target Mico's slot limit. Report a required task, shared resource or occupied slot as a concrete hold. Show only the reason code, with no other request's title, path or identity. |
+| Start | Use the existing fenced run claim. Pending startup and delayed retries are distinguishable from execution. When a first turn waits for its own PC, independent work advances. Returning PCs contend for the same reservation under the dispatch lock. |
+| Recover | Dispatch before scanning for late starts. Known holds do not trigger the ten-minute notice. Scan candidates in bounded pages so old holds cannot hide newer stalls. Recheck a notification before delivery. Retry a transient activity read and keep the last confirmed state until it succeeds. |
+| Control and return | Keep Stop, Continue, Reassign and Cancel on the authoritative revision of the same task. Reassign after teardown. A terminal child returns its result through the original request. The sheet distinguishes return processing from an active turn. |
+
+The reference uses persistent per-agent and per-thread queues, specific hold
+reasons and independent task lanes. This implementation applies those behaviors
+to the existing hosted scheduler and PC ownership. The optional reason field is
+additive to the existing state contract.
+
+For rollout, replace the worker through the normal deployment path and verify
+that the previous worker no longer claims runs before the new worker starts
+dispatching them. The previous claim path lacks the resource check for a
+returning PC. Then verify the existing queue moves through ordinary dispatch and
+that parked tasks resume without losing their delegation identity.
+
 ### Not started after 10 minutes
 
 The job reconciler (`packages/adapters/src/work-not-started.ts`, called from
