@@ -13,7 +13,7 @@ it("keeps caller instructions verbatim and adds a stable default only once", () 
 /** The third default, which saved chats still carry; the older question blocks were built from it. */
 function thirdDefault(style: string): string {
   return style
-    .replace(/^Put the shortest complete answer first. When you use tools, open with one short line.*?recaps./m,
+    .replace(/^Put the shortest complete answer first\. When you use tools, open with one short line.*?recaps\./m,
       "Put the shortest complete answer first. Skip setup narration, filler openers, apologies and recaps.")
     .replace("Say once who does what when you hand work off; keep agent back-and-forth to yourself.",
       "Keep routine coordination between agents to yourself.")
@@ -25,11 +25,7 @@ it.each([CONVERSATION_STYLE, CLASSIC_CONVERSATION_STYLE])("refreshes the third d
   const previous = thirdDefault(style);
   expect(previous).not.toBe(style);
   expect(previous).toContain("Keep routine coordination between agents to yourself.");
-  expect(withConversationStyle(`Owner instructions
-
-${previous}`)).toBe(`Owner instructions
-
-${style}`);
+  expect(withConversationStyle(`Owner instructions\n\n${previous}`)).toBe(`Owner instructions\n\n${style}`);
   expect(style).toContain("Say once who does what when you hand work off");
   expect(style).toContain("Finish the whole request; put failures and delays first, unasked.");
 });
