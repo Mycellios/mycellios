@@ -185,8 +185,9 @@ These rules apply to the complete repository.
   the coordinator and `qa/agent.qa.yml` for Agent. Failure or an inconclusive run
   blocks the release. Keep their `data-qa` page-root selectors when changing
   those pages, and add a route only after it passes three consecutive local runs.
-  Manifests cover public, signed-out pages without writes; sign-in is excluded
-  while production uses emailed codes behind Turnstile.
+  Routes cover public, signed-out pages without writes. Agent signed-in checks use
+  only the dedicated release QA account and its `/agent/qa-sign-in` password path;
+  everyone else keeps emailed codes behind Turnstile (see src/agent/AGENTS.md).
 
 - `.github/workflows/agent-release-artifact.yml` builds release branches or an
   explicitly dispatched revision into sealed coordinator/web/API/worker outputs.

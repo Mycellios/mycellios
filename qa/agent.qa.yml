@@ -4,8 +4,10 @@
 # the runner only accepts lowercase slugs as app ids. The coordinator uses qa/qa.yml.
 # Paths include the /agent prefix served by the Agent front. Probe the candidate front with
 # Host www.mycellios.com: the web server rejects other hosts with 403.
-# Public, signed-out pages only: production sign-in is an emailed code behind Turnstile, which
-# a declarative flow cannot complete, so there is no login flow yet.
+# Routes are public, signed-out pages. The signed-in flow uses the dedicated release QA account
+# (password sign-in that the API accepts for that one account only; everyone else keeps the
+# emailed code behind Turnstile). The runner reads QA_EMAIL and QA_PASSWORD from Infisical
+# /apps/mycellios-agent; the flow only reads pages, apart from the account's own first-use setup.
 version: 1
 app: mycellios-agent
 budgetSeconds: 180
@@ -13,6 +15,9 @@ viewports: [desktop, mobile]
 health:
   # `revision` is baked from GIT_SHA; the public /health stays a constant { ok: true }.
   path: /agent/ready
+auth:
+  loginPath: /agent/qa-sign-in
+  secrets: [QA_EMAIL, QA_PASSWORD]
 routes:
   # A fresh browser first sees the language step that wraps the whole app.
   - path: /agent/sign-in
@@ -27,3 +32,23 @@ routes:
       - 'static\.cloudflareinsights\.com'
       # A signed-out visitor gets 401 from the session bootstrap RPC; the browser logs it.
       - 'the server responded with a status of 401'
+flows:
+  # Each flow runs in a fresh browser, so it signs in itself. Secret-filled fields are masked in
+  # screenshots and flows with secrets never record traces.
+  - name: signed-in-entry
+    viewport: desktop
+    steps:
+      - goto: /agent/qa-sign-in
+      - click: "css=[data-qa=language-continue]"
+      - fill: { selector: "css=[data-qa=qa-sign-in-email]", value: "${QA_EMAIL}" }
+      - fill: { selector: "css=[data-qa=qa-sign-in-password]", value: "${QA_PASSWORD}" }
+      - click: "css=[data-qa=qa-sign-in-submit]"
+      # A Mico-less account lands on setup; one with a Mico lands in the app shell.
+      - expectVisible: "css=[data-qa=onboarding], [data-qa=app-shell]"
+      - expectUrl: "^/agent/(app|onboarding)"
+      # The session survives a full page load: sign-in now sends the account on to the app.
+      - goto: /agent/sign-in
+      - expectUrl: "^/agent/(app|onboarding)"
+      # A signed-in read-only page outside the shell.
+      - goto: /agent/app/artifacts
+      - expectVisible: "css=[data-qa=file-library]"
