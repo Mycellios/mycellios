@@ -18667,3 +18667,192 @@ msgstr "Saltada: se alcanzó el límite de uso"
 #: src/pages/RoutineRunHistory.tsx
 msgid "{count, plural, one {# earlier run was folded into this one while the usage limit lasted} other {# earlier runs were folded into this one while the usage limit lasted}}"
 msgstr "{count, plural, one {# ejecución anterior se unió a esta mientras duraba el límite de uso} other {# ejecuciones anteriores se unieron a esta mientras duraba el límite de uso}}"
+
+#: src/components/run-activity-text.ts
+msgid "Running a command"
+msgstr "Ejecutando un comando"
+
+#: src/components/run-activity-text.ts
+msgid "Reading files"
+msgstr "Leyendo archivos"
+
+#: src/components/run-activity-text.ts
+msgid "Editing files"
+msgstr "Editando archivos"
+
+#: src/components/run-activity-text.ts
+msgid "Searching the web"
+msgstr "Buscando en la web"
+
+#: src/components/run-activity-text.ts
+msgid "Reading a web page"
+msgstr "Leyendo una página web"
+
+#: src/components/run-activity-text.ts
+msgid "Watching a video"
+msgstr "Viendo un vídeo"
+
+#: src/components/run-activity-text.ts
+msgid "Using the browser"
+msgstr "Usando el navegador"
+
+#: src/components/run-activity-text.ts
+msgid "Using the computer"
+msgstr "Usando el ordenador"
+
+#: src/components/run-activity-text.ts
+msgid "Using an app on your PC"
+msgstr "Usando una app de tu PC"
+
+#: src/components/run-activity-text.ts
+msgid "Looking up a saved password"
+msgstr "Buscando una contraseña guardada"
+
+#: src/components/run-activity-text.ts
+msgid "Assigning a task to another Mico"
+msgstr "Encargando una tarea a otro Mico"
+
+
+#: src/components/run-activity-text.ts
+msgid "Sending a message to another Mico"
+msgstr "Enviando un mensaje a otro Mico"
+
+#: src/components/run-activity-text.ts
+msgid "Sending a message to {peers}"
+msgstr "Enviando un mensaje a {peers}"
+
+#: src/components/run-activity-text.ts
+msgid "Sending a message to the group"
+msgstr "Enviando un mensaje al grupo"
+
+#: src/components/run-activity-text.ts
+msgid "Talking with another agent"
+msgstr "Hablando con otro agente"
+
+#: src/components/run-activity-text.ts
+msgid "Checking the delegated work"
+msgstr "Revisando el estado del trabajo delegado"
+
+#: src/components/run-activity-text.ts
+msgid "Checking what your Micos are doing"
+msgstr "Revisando qué hacen tus Micos"
+
+#: src/components/run-activity-text.ts
+msgid "Stopping a teammate's work"
+msgstr "Deteniendo el trabajo de otro Mico"
+
+#: src/components/run-activity-text.ts
+msgid "Handing the conversation to another Mico"
+msgstr "Pasando la conversación a otro Mico"
+
+#: src/components/run-activity-text.ts
+msgid "Pausing until an update arrives"
+msgstr "Pausando hasta recibir novedades"
+
+#: src/components/run-activity-text.ts
+msgid "Checking its open waits"
+msgstr "Revisando sus esperas abiertas"
+
+#: src/components/run-activity-text.ts
+msgid "Working on a separate task"
+msgstr "Trabajando en una tarea aparte"
+
+#: src/components/run-activity-text.ts
+msgid "Checking the task board"
+msgstr "Revisando el tablero de tareas"
+
+#: src/components/run-activity-text.ts
+msgid "Updating the task board"
+msgstr "Actualizando el tablero de tareas"
+
+#: src/components/run-activity-text.ts
+msgid "Checking schedules"
+msgstr "Revisando las programaciones"
+
+#: src/components/run-activity-text.ts
+msgid "Updating a schedule"
+msgstr "Actualizando una programación"
+
+#: src/components/run-activity-text.ts
+msgid "Updating its notes"
+msgstr "Actualizando sus notas"
+
+#: src/components/run-activity-text.ts
+msgid "Searching its memory"
+msgstr "Buscando en su memoria"
+
+#: src/components/run-activity-text.ts
+msgid "Saving to memory"
+msgstr "Guardando en la memoria"
+
+#: src/components/run-activity-text.ts
+msgid "Looking through the conversation"
+msgstr "Revisando la conversación"
+
+#: src/components/run-activity-text.ts
+msgid "Using a skill"
+msgstr "Usando una habilidad"
+
+#: src/components/run-activity-text.ts
+msgid "Working with a helper"
+msgstr "Trabajando con un ayudante"
+
+#: src/components/run-activity-text.ts
+msgid "Making a chart"
+msgstr "Creando un gráfico"
+
+#: src/components/run-activity-text.ts
+msgid "Creating an image"
+msgstr "Creando una imagen"
+
+#: src/components/run-activity-text.ts
+msgid "Creating a video"
+msgstr "Creando un vídeo"
+
+#: src/components/run-activity-text.ts
+msgid "Preparing a question for you"
+msgstr "Preparando una pregunta para ti"
+
+#: src/components/run-activity-text.ts
+msgid "Sending you an update"
+msgstr "Enviándote una novedad"
+
+#: src/components/run-activity-text.ts
+msgid "Connecting an app"
+msgstr "Conectando una app"
+
+#: src/components/run-activity-text.ts
+msgid "Working with a cloud agent"
+msgstr "Trabajando con un agente en la nube"
+
+#: src/components/run-activity-text.ts
+msgid "Working on a workflow"
+msgstr "Trabajando en un workflow"
+
+#: src/components/run-activity-text.ts
+msgid "Updating the plan"
+msgstr "Actualizando el plan"
+
+#: src/components/run-activity-text.ts
+msgid "Working on an app"
+msgstr "Trabajando en una app"
+
+#: src/components/run-activity-text.ts
+msgid "Organizing your Micos"
+msgstr "Organizando tus Micos"
+
+#: src/components/run-activity-text.ts
+msgid "Using {app}"
+msgstr "Usando {app}"
+
+#: src/components/run-activity-text.ts
+msgid "Using a tool"
+msgstr "Usando una herramienta"
+
+#: src/components/RunActivityStatus.tsx
+msgid "Last step: {lastStepText}"
+msgstr "Último paso: {lastStepText}"
+
+#: src/components/RunActivityStatus.tsx
+msgid "last activity {lastActivityAge} ago"
+msgstr "última actividad hace {lastActivityAge}"
