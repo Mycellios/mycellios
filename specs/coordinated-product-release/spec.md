@@ -70,3 +70,14 @@ board recovery, then recheck public readiness. Recover immutable installer draft
 and signing-host failures through their existing routes without retagging the
 version. If a release PR falls behind main, integrate the newer base and wait for
 the checks on the integrated candidate before merging it through the protected PR.
+
+If GitHub lost the deploy push event before the version produced any installer
+job, confirm there is no deployment run or promotion for the original revision,
+no release tag or draft for the version, and that every public surface still
+serves the previous release. Prepare a protected PR from current main with two
+commits. First revert only the unpublished version commit, then reapply that
+generated version change as the last commit. Preserve later changes and waiting
+notes. Use a rebase merge after the required checks pass. This updates main once
+and keeps both commits, so the new tip has the version increase that admits the
+normal build and deployment. Confirm both new push runs and verify their exact
+revision through public installer and web readiness.

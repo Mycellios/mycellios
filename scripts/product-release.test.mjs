@@ -51,6 +51,15 @@ test('a later main commit only admits the original release while it carries that
     assert.throws(() => recoveryWebBaseline(replacement, sameVersion), /did not introduce/);
     assert.throws(() => recoveryWebBaseline(replacement, replacement), /must precede/);
     assert.throws(() => recoveryWebBaseline(newer, 'main'), /exact blocked and serving revisions/);
+
+    // A protected rebase merge can reapply an unpublished bump in one main
+    // ref update. The planner reads the new tip's first parent, not the old tip.
+    const restored = commitVersion('0.62.0');
+    const reintroduced = commitVersion('0.62.1');
+    assert.throws(() => productReleaseAt(restored), /go backwards/);
+    assert.equal(productReleaseAt(reintroduced), '0.62.1');
+    assert.deepEqual(currentProductRelease(reintroduced), { revision: reintroduced, version: '0.62.1' });
+    assert.doesNotThrow(() => assertProductReleaseOnMain(reintroduced, '0.62.1', reintroduced));
   } finally {
     process.chdir(previousDirectory);
     rmSync(fixture, { recursive: true, force: true });
