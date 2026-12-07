@@ -155,34 +155,36 @@ These rules apply to the complete repository.
   related-test discovery is not proof of complete behavioral coverage. Security,
   auth, billing, migrations, dependencies and native changes retain focused gates.
   Real release builds, artifact identity, rollback and health checks remain required.
-  Production web/API/coordinator deploys go only through Nucleus. With
+  Production web/API/coordinator deploys go only through Jarvis. With
   `MYCELLIOS_UNIFIED_RELEASE=enabled`, the version-increasing main commit owns
   web and installer publication; ordinary commits retain CI without promotion.
   The exact commit's installers verify publicly after its images build, before
-  requesting Nucleus. Agent `/agent/ready` includes the packaged version for those
+  requesting Jarvis. Agent `/agent/ready` includes the packaged version for those
   releases. Keep the repository-scoped release credential, staged activation and recovery rules in
   `specs/coordinated-product-release/spec.md`. Use the recovery dispatch documented
-  there if an immutable candidate is discarded after installer publication. A
+  there if the original push never starts or an immutable candidate is
+  discarded after installer publication. A
   replacement version passes the same release gates. For hosted deploy requests,
   `.github/workflows/deploy.yml` builds the coordinator/agent images on GitHub-hosted
   runners into GHCR as `sha-<commit>` with the OCI revision label, waits for that
-  commit's `CI summary`, then sends a GitHub OIDC token (no stored secret). Nucleus
+  commit's `CI summary`, then sends a GitHub OIDC token (no stored secret). Jarvis
   and its worker re-verify the checks, pull by digest, promote, check `/health`
-  revision and roll back (nucleus `specs/mycellios-continuous-deploy`). The first
+  revision and roll back (`specs/mycellios-continuous-deploy` in the deployment
+  service repository). The first
   target is the coordinator only: its `/health` must keep returning `revision`
   (baked from the `DEPLOY_REVISION` build arg) and its critical routes are `/`
-  (landing) and `/downloads/` (308 to the installers); keep both under 400. Nucleus
+  (landing) and `/downloads/` (308 to the installers); keep both under 400. Jarvis
   also deploys Agent (web, API and worker) from the agent image. Its revision is the
   `revision` of `/ready` (`/agent/ready` behind the proxy), baked from `GIT_SHA`; its
   public `/health` stays a constant `{ ok: true }` by design. Agent migrations must
-  stay compatible with the serving revision: Nucleus boots both revisions on a
-  restored copy before promoting (nucleus `specs/mycellios-continuous-deploy`). `ci.yml`
-  stays read-only. Off until the NUCLEUS_DEPLOY_URL variable is set; never use
+  stay compatible with the serving revision: Jarvis boots both revisions on a
+  restored copy before promoting. `ci.yml` stays read-only. The retained
+  `NUCLEUS_DEPLOY_URL` variable points to Jarvis. Never use
   self-hosted runners on this public repository or the retired server/Dokploy routes.
   Verify workflow changes with `node --test scripts/ci-fast-delivery.test.mjs`
   through the shared queue; do not re-enable the paused full suites implicitly.
 
-- Release QA gate: Nucleus has the Jarvis runner check each candidate before
+- Release QA gate: The Jarvis runner checks each candidate before
   switching traffic, with the manifest read at the release SHA: `qa/qa.yml` for
   the coordinator and `qa/agent.qa.yml` for Agent. Failure or an inconclusive run
   blocks the release. Keep their `data-qa` page-root selectors when changing
