@@ -75,12 +75,14 @@ try {
   const app = new Hono();
   let wakeups = 0;
   const artifacts = createArtifactStore(directory, db.prisma);
+  const capFluxOrigin = new URL("https://capflux.example.invalid");
   mountMicoScriptsHttp(app, {
     prisma: db.prisma,
     events: createThreadEvents(db.prisma),
     jobs: { enqueue: async () => { wakeups++; } },
     artifacts,
     capFluxTokenIds: new Set([record.id]),
+    capFluxOrigin,
   });
   const path = `/api/v1/micos/${bot.id}`;
   const headers = { Authorization: `Bearer ${token}` };
@@ -175,7 +177,7 @@ try {
   let downloads = 0;
   globalThis.fetch = async (url, init) => {
     downloads++;
-    assert.equal(url, "https://jarvis.nodecodex.io" + image.path);
+    assert.equal(url, capFluxOrigin.origin + image.path);
     assert.equal(init?.redirect, "error");
     return new Response(pixels, { headers: { "content-type": "image/png" } });
   };

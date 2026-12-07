@@ -73,6 +73,7 @@ export interface AppEnv {
   spaceMembers?: { limit: number };
   micoScriptsEnabled?: boolean;
   micoScriptCapFluxTokenIds?: string[];
+  micoScriptCapFluxOrigin?: URL;
   databaseUrl: string;
   realtimeDatabaseUrl: string;
   authSecret: string;
@@ -292,6 +293,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     spaceMembers: spaceMembersFromEnv(source),
     micoScriptsEnabled: source.MYCELLIOS_MICO_SCRIPTS_ENABLED === "true",
     micoScriptCapFluxTokenIds: list(source.MYCELLIOS_MICO_SCRIPT_CAPFLUX_TOKEN_IDS),
+    micoScriptCapFluxOrigin: httpsOrigin(source.MYCELLIOS_MICO_SCRIPT_CAPFLUX_ORIGIN),
     authSecret,
     authUrl: source.BETTER_AUTH_URL ?? source.WEB_ORIGIN ?? "http://127.0.0.1:5173",
     webOrigin: source.WEB_ORIGIN ?? "http://127.0.0.1:5173",
@@ -431,6 +433,13 @@ function spaceMembersFromEnv(source: NodeJS.ProcessEnv): AppEnv["spaceMembers"] 
 function optional(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
   return trimmed || undefined;
+}
+
+function httpsOrigin(value: string | undefined): URL | undefined {
+  if (!value) return undefined;
+  const url = URL.parse(value.trim());
+  if (url?.protocol !== "https:" || url.origin !== value.trim().replace(/\/$/, "")) return undefined;
+  return url;
 }
 
 function list(value: string | undefined): string[] {

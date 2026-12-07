@@ -4,7 +4,6 @@ import { AttachmentValidationError } from "@mycellios/core";
 import { cancelBody, readBoundedBytes } from "./http-body.js";
 
 export const CAPFLUX_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
-const ORIGIN = "https://jarvis.nodecodex.io";
 
 export function capFluxImageMime(path: string) {
   if (path.endsWith(".png")) return "image/png";
@@ -19,11 +18,11 @@ function matchesImageType(bytes: Buffer, mimeType: ReturnType<typeof capFluxImag
 }
 
 /** The caller already authenticated the allowed token and validated the CapFlux path. */
-export async function readCapFluxImage(image: MicoScriptCapFluxImage, get = fetch) {
+export async function readCapFluxImage(origin: URL, image: MicoScriptCapFluxImage) {
   const invalid = () => new AttachmentValidationError("Could not verify the CapFlux image");
   const mimeType = capFluxImageMime(image.path);
   try {
-    const response = await get(ORIGIN + image.path, {
+    const response = await fetch(origin.origin + image.path, {
       redirect: "error",
       signal: AbortSignal.timeout(1_900),
       headers: { accept: mimeType },

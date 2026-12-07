@@ -2073,8 +2073,9 @@
   A terminal run exposes USD usage only when the ledger for that same Mico,
   owner, Space and run has a complete price. CapFlux image evidence is enabled
   for the explicit Mico Script token IDs in `MYCELLIOS_MICO_SCRIPT_CAPFLUX_TOKEN_IDS`.
-  It accepts a scoped Frame upload path and SHA-256, including video contact
-  sheets as images, and uses the native image attachment pipeline.
+  Set `MYCELLIOS_MICO_SCRIPT_CAPFLUX_ORIGIN` to the operator-controlled HTTPS
+  origin of Frame. It accepts a scoped Frame upload path and SHA-256, including
+  video contact sheets as images, and uses the native image attachment pipeline.
   Verify with `node --import tsx scripts/verify-mico-script-credentials-db.ts`.
 
 - Mico work delegation uses durable parent/child Tasks, expected results, dependency

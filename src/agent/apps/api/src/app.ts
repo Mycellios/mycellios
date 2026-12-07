@@ -1282,6 +1282,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   if (env.micoScriptsEnabled) mountMicoScriptsHttp(app, {
     prisma, events, jobs,
     capFluxTokenIds: new Set(env.micoScriptCapFluxTokenIds),
+    capFluxOrigin: env.micoScriptCapFluxOrigin,
     artifacts,
   });
   mountWorkflowWebhooks(app, { prisma, secrets });

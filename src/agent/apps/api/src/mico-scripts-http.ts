@@ -42,6 +42,7 @@ type MicoScriptsDeps = {
   events: Pick<ThreadEvents, "sendUserMessage" | "answerRunInput">;
   jobs: Pick<JobPublisher, "enqueue">;
   capFluxTokenIds?: ReadonlySet<string>;
+  capFluxOrigin?: URL;
   artifacts?: ArtifactStore;
 };
 
@@ -221,12 +222,13 @@ export function mountMicoScriptsHttp(app: Hono, deps: MicoScriptsDeps) {
       try {
         const blocks: MessageBlock[] = [{ kind: "text", text: prompt }];
         if (input.kind === "message" && input.capfluxImage) {
-          if (!deps.artifacts || !deps.capFluxTokenIds?.has(scope.id)) return unavailable();
+          const { artifacts, capFluxOrigin } = deps;
+          if (!artifacts || !capFluxOrigin || !deps.capFluxTokenIds?.has(scope.id)) return unavailable();
           await checkMicoScriptAdmission(prisma, scope, input, scope.requestsPerHour);
           const image = input.capfluxImage;
           const name = image.path.slice(image.path.lastIndexOf("/") + 1);
           const artifact = await storeInboundAttachment(
-            { prisma, artifacts: deps.artifacts, maxUploadSizeBytes: CAPFLUX_IMAGE_MAX_BYTES },
+            { prisma, artifacts, maxUploadSizeBytes: CAPFLUX_IMAGE_MAX_BYTES },
             scope,
             {
               botId,
@@ -234,7 +236,7 @@ export function mountMicoScriptsHttp(app: Hono, deps: MicoScriptsDeps) {
               attachment: {
                 name,
                 mimeType: capFluxImageMime(image.path),
-                fetch: () => readCapFluxImage(image),
+                fetch: () => readCapFluxImage(capFluxOrigin, image),
               },
             },
           );
