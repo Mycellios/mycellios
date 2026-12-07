@@ -100,12 +100,18 @@ async function verifyBlockedProductRelease(runId, release, publicState) {
   const readRun = resource => JSON.parse(execFileSync('gh', ['api', resource], { encoding: 'utf8' }));
   const run = readRun(endpoint);
   if (!Number.isSafeInteger(run.run_attempt) || run.run_attempt < 1) throw Error('Invalid deployment run attempt');
-  const { jobs } = readRun(`${endpoint}/attempts/${run.run_attempt}/jobs`);
   // Runs from before the rename still carry the old job name.
-  const job = jobs.find(candidate => ['Request Jarvis deployment', 'Request Nucleus deployment'].includes(candidate.name));
+  const requestJob = attempt => readRun(`${endpoint}/attempts/${attempt}/jobs`).jobs
+    .find(candidate => ['Request Jarvis deployment', 'Request Nucleus deployment'].includes(candidate.name));
   const android = await readPublic('/downloads/android/latest.json');
   const baseline = recoveryWebBaseline(release.revision, publicState.agent?.revision);
-  if (!canReplaceBlockedProductRelease({ publicState, android, run, job }, release, baseline)) {
+  // A rerun of a rolled-back release gets the same terminal intent back and fails at the
+  // request, so the attempt that sent the deployment is the one showing the failed verification.
+  let eligible = false;
+  for (let attempt = run.run_attempt; attempt >= 1 && !eligible; attempt -= 1) {
+    eligible = canReplaceBlockedProductRelease({ publicState, android, run, job: requestJob(attempt) }, release, baseline);
+  }
+  if (!eligible) {
     throw Error('Recovery requires a failed public web verification for the installed version and healthy web on an earlier main release');
   }
   const receipt = `Replacing blocked product release ${release.version} (${release.revision}) after failed deploy run ${runId}. Web is healthy on ${baseline.version} (${baseline.revision}). The new version must pass normal release gates.\n`;
