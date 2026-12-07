@@ -40,10 +40,14 @@ jobs:
         run: node --test apps/desktop/scripts/release-notes.test.mjs apps/desktop/scripts/prepare-desktop-version.test.mjs
 
       # A change to CHANGELOG.md itself also passes: a release pull request.
+      # Dependency-bot pull requests (Dependabot, Renovate) carry no notes; a
+      # user-visible upgrade is described by the pull request that adopts it.
       # Not `grep -q`: it stops at the first match, and with a long file list the
       # grep before it then fails with a broken pipe, which pipefail reports.
       - name: Require release notes
-        if: ${{ !contains(github.event.pull_request.labels.*.name, 'no-changelog') }}
+        if: >-
+          ${{ !contains(github.event.pull_request.labels.*.name, 'no-changelog') &&
+          !contains(fromJSON('["dependabot[bot]","renovate[bot]"]'), github.event.pull_request.user.login) }}
         working-directory: .
         env:
           BRANCH: ${{ github.head_ref }}
