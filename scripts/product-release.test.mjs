@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { assertProductReleaseOnMain, canReplaceBlockedProductRelease, canStartNextProductRelease, currentProductRelease, nextProductVersion, productReleaseAt, publicProductMatches, recoveryWebBaseline } from './product-release.mjs';
+import { assertProductReleaseOnMain, canReplaceBlockedProductRelease, canReplaceStalledProductRelease, canStartNextProductRelease, currentProductRelease, nextProductVersion, productReleaseAt, publicProductMatches, recoveryWebBaseline } from './product-release.mjs';
 
 test('only a version increase opens a coordinated delivery', () => {
   assert.equal(nextProductVersion('0.60.0', '0.60.0'), '');
@@ -119,5 +119,56 @@ test('replacement requires the exact failed deployment and verified split public
     { android: { ...evidence.android, revision: previous.revision } },
   ]) {
     assert.equal(canReplaceBlockedProductRelease({ ...evidence, ...changed }, release, previous), false);
+  }
+});
+
+test('a stalled release can only be replaced before its installer and Jarvis jobs have started', () => {
+  const release = { revision: 'a'.repeat(40), version: '0.79.2' };
+  const baseline = { revision: 'b'.repeat(40), version: '0.79.1' };
+  const evidence = {
+    publicState: {
+      agent: { ok: true, ...baseline },
+      coordinator: { status: 'ready', draining: false, revision: baseline.revision },
+      desktop: { version: baseline.version },
+    },
+    android: { revision: baseline.revision, version: '1.79.1', versionCode: 179001 },
+    run: {
+      id: 123,
+      path: '.github/workflows/installer-release.yml',
+      event: 'push',
+      head_branch: 'main',
+      head_repository: { full_name: 'Mycellios/mycellios' },
+      head_sha: release.revision,
+      status: 'queued',
+      run_attempt: 1,
+      updated_at: '2026-12-07T19:13:24Z',
+    },
+    jobCount: 0,
+    installerRunIds: [123],
+    deployCount: 0,
+    check: {
+      name: 'CI summary', head_sha: release.revision, app: { slug: 'github-actions' },
+      status: 'completed', conclusion: 'success',
+    },
+    windowsTag: '',
+    now: Date.parse('2026-12-07T20:13:24Z'),
+  };
+  assert.equal(canReplaceStalledProductRelease(evidence, release, baseline), true);
+  for (const changed of [
+    { now: evidence.now - 1 },
+    { run: { ...evidence.run, event: 'workflow_dispatch' } },
+    { run: { ...evidence.run, head_sha: baseline.revision } },
+    { run: { ...evidence.run, run_attempt: 2 } },
+    { run: { ...evidence.run, status: 'in_progress' } },
+    { jobCount: 1 },
+    { deployCount: 1 },
+    { installerRunIds: [456, 123] },
+    { windowsTag: release.revision },
+    { check: { ...evidence.check, head_sha: baseline.revision } },
+    { check: { ...evidence.check, conclusion: 'failure' } },
+    { publicState: { ...evidence.publicState, desktop: { version: release.version } } },
+    { android: { ...evidence.android, revision: release.revision } },
+  ]) {
+    assert.equal(canReplaceStalledProductRelease({ ...evidence, ...changed }, release, baseline), false);
   }
 });
