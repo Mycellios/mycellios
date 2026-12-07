@@ -8,6 +8,9 @@ import { platformVersions } from './installer-version.mjs';
 const packagePath = 'src/agent/apps/desktop/package.json';
 const shaPattern = /^[a-f0-9]{40}$/;
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
+const repository = 'Mycellios/mycellios';
+const readGitHub = resource =>
+  JSON.parse(execFileSync('gh', ['api', `repos/${repository}/${resource}`], { encoding: 'utf8' }));
 
 export function nextProductVersion(version, previous) {
   const current = platformVersions(version).desktop.split('.').map(Number);
@@ -84,6 +87,21 @@ export function canReplaceBlockedProductRelease({ publicState, android, run, job
     android.versionCode === versions.androidVersionCode;
 }
 
+export function canReplaceStalledProductRelease(
+  { publicState, android, run, jobCount, deployCount, installerRunIds, check, windowsTag, now }, release, baseline,
+) {
+  const baselineAndroid = platformVersions(baseline.version);
+  const stale = now - Date.parse(run?.updated_at) >= 60 * 60 * 1000;
+  return run?.path === '.github/workflows/installer-release.yml' && run.event === 'push' &&
+    run.head_branch === 'main' && run.head_repository?.full_name?.toLowerCase() === repository.toLowerCase() &&
+    run.head_sha === release.revision && run.status === 'queued' && run.run_attempt === 1 && stale &&
+    jobCount === 0 && deployCount === 0 && installerRunIds.length === 1 && installerRunIds[0] === run.id &&
+    check?.name === 'CI summary' && check.head_sha === release.revision && check.app?.slug === 'github-actions' &&
+    check.status === 'completed' && check.conclusion === 'success' && !windowsTag &&
+    canStartNextProductRelease(publicState, baseline) && android?.revision === baseline.revision &&
+    android.version === baselineAndroid.android && android.versionCode === baselineAndroid.androidVersionCode;
+}
+
 async function readPublic(path) {
   const response = await fetch('https://www.mycellios.com' + path, {
     cache: 'no-store', signal: AbortSignal.timeout(10_000),
@@ -96,12 +114,11 @@ async function verifyBlockedProductRelease(runId, release, publicState) {
   if (process.env.GITHUB_EVENT_NAME !== 'workflow_dispatch' || !/^[1-9][0-9]{0,15}$/.test(runId)) {
     throw Error('Recovery requires a manual dispatch with a GitHub deployment run ID');
   }
-  const endpoint = `repos/Mycellios/mycellios/actions/runs/${runId}`;
-  const readRun = resource => JSON.parse(execFileSync('gh', ['api', resource], { encoding: 'utf8' }));
-  const run = readRun(endpoint);
+  const endpoint = `actions/runs/${runId}`;
+  const run = readGitHub(endpoint);
   if (!Number.isSafeInteger(run.run_attempt) || run.run_attempt < 1) throw Error('Invalid deployment run attempt');
   // Runs from before the rename still carry the old job name.
-  const requestJob = attempt => readRun(`${endpoint}/attempts/${attempt}/jobs`).jobs
+  const requestJob = attempt => readGitHub(`${endpoint}/attempts/${attempt}/jobs`).jobs
     .find(candidate => ['Request Jarvis deployment', 'Request Nucleus deployment'].includes(candidate.name));
   const android = await readPublic('/downloads/android/latest.json');
   const baseline = recoveryWebBaseline(release.revision, publicState.agent?.revision);
@@ -119,18 +136,52 @@ async function verifyBlockedProductRelease(runId, release, publicState) {
   await appendFile(process.env.GITHUB_STEP_SUMMARY, receipt);
 }
 
-async function admitNextProductRelease(main) {
-  const release = currentProductRelease(main);
+async function verifyStalledProductRelease(runId, release, publicState) {
+  if (process.env.GITHUB_EVENT_NAME !== 'workflow_dispatch' || !/^[1-9][0-9]{0,15}$/.test(runId)) {
+    throw Error('Stalled release recovery requires a manual dispatch with the original installer run ID');
+  }
+  const baseline = currentProductRelease(`${release.revision}^1`);
+  const android = await readPublic('/downloads/android/latest.json');
+  const push = `head_sha=${release.revision}&branch=main&event=push`;
+  const run = readGitHub(`actions/runs/${runId}`);
+  const jobs = readGitHub(`actions/runs/${runId}/jobs?filter=all&per_page=1`);
+  const deploy = readGitHub(`actions/workflows/deploy.yml/runs?${push}`);
+  const installers = readGitHub(`actions/workflows/installer-release.yml/runs?${push}`);
+  const checks = readGitHub(`commits/${release.revision}/check-runs?check_name=CI%20summary&per_page=100`);
+  const check = checks.check_runs.filter(item => item.app?.slug === 'github-actions').sort((a, b) => b.id - a.id)[0];
+  const windowsTag = git('ls-remote', '--tags', '--refs', 'origin', `refs/tags/desktop-v${release.version}-windows-preview`);
+  if (!canReplaceStalledProductRelease({
+    publicState, android, run, jobCount: jobs.total_count, deployCount: deploy.total_count,
+    installerRunIds: installers.workflow_runs.map(item => item.id), check, windowsTag, now: Date.now(),
+  }, release, baseline)) {
+    throw Error('Stalled recovery requires a verified release commit, an hour-old queued installer with no jobs, no Jarvis deploy run or Windows tag, and the preceding version healthy across all public surfaces');
+  }
+  const receipt = `Installer run ${runId} for ${release.version} (${release.revision}) never started. Jarvis and the catalogs still serve ${baseline.version} (${baseline.revision}). The replacement must pass the normal release gates.\n`;
+  console.log(receipt.trim());
+  await appendFile(process.env.GITHUB_STEP_SUMMARY, receipt);
+}
+
+async function readPublicState() {
   const [agent, coordinator, desktop] = await Promise.all([
     readPublic('/agent/ready').catch(() => null),
     readPublic('/ready').catch(() => null),
     readPublic('/public/v1/desktop-downloads').catch(() => null),
   ]);
-  const publicState = { agent, coordinator, desktop };
+  return { agent, coordinator, desktop };
+}
+
+async function admitNextProductRelease(main) {
+  const release = currentProductRelease(main);
+  const publicState = await readPublicState();
   const failedRun = process.env.FAILED_DEPLOY_RUN;
+  const stalledRun = process.env.STALLED_INSTALLER_RUN;
   let ready = canStartNextProductRelease(publicState, release);
+  if (failedRun && stalledRun) throw Error('Choose a single release recovery mode');
   if (failedRun) {
     await verifyBlockedProductRelease(failedRun, release, publicState);
+    ready = true;
+  } else if (stalledRun) {
+    await verifyStalledProductRelease(stalledRun, release, publicState);
     ready = true;
   } else {
     console.log(ready
@@ -162,13 +213,18 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const command = process.argv[2];
   const revision = process.env.GITHUB_SHA;
   const head = git('rev-parse', 'HEAD');
-  if (command !== 'admit-next' && (!shaPattern.test(revision) || head !== revision)) {
+  if (!['admit-next', 'recheck-stalled'].includes(command) && (!shaPattern.test(revision) || head !== revision)) {
     throw Error('Release checkout differs from Actions revision');
   }
   switch (command) {
     case 'admit-next':
       // Push and completion events may be older than the latest main checkout.
       await admitNextProductRelease(head);
+      break;
+    case 'recheck-stalled':
+      await verifyStalledProductRelease(
+        process.env.STALLED_INSTALLER_RUN, currentProductRelease('origin/main'), await readPublicState(),
+      );
       break;
     case 'plan': {
       const version = productReleaseAt(revision);
