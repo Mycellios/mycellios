@@ -1279,7 +1279,11 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     return actor;
   });
   mountWebhookHttpRoutes(app, { prisma, secrets, events, jobs });
-  if (env.micoScriptsEnabled) mountMicoScriptsHttp(app, { prisma, events, jobs });
+  if (env.micoScriptsEnabled) mountMicoScriptsHttp(app, {
+    prisma, events, jobs,
+    capFluxTokenIds: new Set(env.micoScriptCapFluxTokenIds),
+    artifacts,
+  });
   mountWorkflowWebhooks(app, { prisma, secrets });
   if (billing && billingProvider) {
     mountBillingRoutes(app, {
