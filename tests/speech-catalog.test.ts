@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SPEECH_CATALOG, speechCatalogEntry, speechCatalogEntryForDeployment } from "../src/contracts/speech-catalog.js";
 import { KOKORO_MODEL, KOKORO_WEIGHT_DIGEST, MAX_SPEECH_RESPONSE_BYTES, isKokoroDeployment } from "../src/contracts/speech.js";
-import { MAX_TRANSCRIPTION_RESULT_BYTES, TRANSCRIPTION_DIGEST, TRANSCRIPTION_MODEL, isTranscriptionDeployment } from "../src/contracts/transcription.js";
+import { MAX_TRANSCRIPTION_RESULT_BYTES, NANO_TRANSCRIPTION_DIGEST, NANO_TRANSCRIPTION_MODEL, TRANSCRIPTION_DIGEST, TRANSCRIPTION_MODEL, isTranscriptionDeployment } from "../src/contracts/transcription.js";
 import { replicaOutputByteLimit } from "../src/coordinator/speech-completion.js";
 import { KokoroAdapter } from "../src/adapters/kokoro.js";
 import { TranscriptionAdapter } from "../src/adapters/transcription.js";
@@ -15,6 +15,7 @@ describe("speech catalog", () => {
   it("lists each pinned speech model once with its existing adapter kind", () => {
     expect(SPEECH_CATALOG.map(entry => [entry.model, entry.task, entry.adapterKind, entry.digest])).toEqual([
       [TRANSCRIPTION_MODEL, "transcribe", "transcription", TRANSCRIPTION_DIGEST],
+      [NANO_TRANSCRIPTION_MODEL, "transcribe", "transcription", NANO_TRANSCRIPTION_DIGEST],
       [KOKORO_MODEL, "synthesize", "kokoro", KOKORO_WEIGHT_DIGEST],
     ]);
     expect(new Set(SPEECH_CATALOG.map(entry => entry.model)).size).toBe(SPEECH_CATALOG.length);
@@ -24,6 +25,8 @@ describe("speech catalog", () => {
   it("matches only exact pinned deployments, like the per-model predicates", () => {
     const cases = [
       deployment("transcription", TRANSCRIPTION_MODEL, TRANSCRIPTION_DIGEST),
+      deployment("transcription", NANO_TRANSCRIPTION_MODEL, NANO_TRANSCRIPTION_DIGEST),
+      deployment("transcription", NANO_TRANSCRIPTION_MODEL, TRANSCRIPTION_DIGEST),
       deployment("kokoro", KOKORO_MODEL, KOKORO_WEIGHT_DIGEST),
       deployment("kokoro", TRANSCRIPTION_MODEL, TRANSCRIPTION_DIGEST),
       deployment("transcription", TRANSCRIPTION_MODEL, KOKORO_WEIGHT_DIGEST),

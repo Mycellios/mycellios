@@ -1,4 +1,4 @@
-import { TRANSCRIPTION_MODEL, isTranscriptionDeployment, parseTranscriptionRequest, verifiedTranscriptionEnvelope } from "../contracts/transcription.js";
+import { isTranscriptionModel, isTranscriptionDeployment, parseTranscriptionRequest, verifiedTranscriptionEnvelope } from "../contracts/transcription.js";
 import { isKokoroDeployment } from "../contracts/speech.js";
 import { DECISION_DEADLINE_MS, DECISION_MODEL, isDecisionDeployment, parseDecisionRequest, verifiedDecisionEnvelope } from "../contracts/decision.js";
 import { EMBEDDING_MODEL, isEmbeddingDeployment, parseEmbeddingRequest, verifiedEmbeddingEnvelope } from "../contracts/embedding.js";
@@ -306,7 +306,7 @@ export class MeshService extends EventEmitter<MeshServiceEvents> {
       const plan = (await this.scheduler.selectRoutePlan(stableRequest, sessionId, {
         ...options,
         allowPipeline: false,
-        maxStandbyRoutes: stableRequest.model === TRANSCRIPTION_MODEL ? 0 : 2,
+        maxStandbyRoutes: isTranscriptionModel(stableRequest.model) ? 0 : 2,
       }));
       return { options, plan };
     };
@@ -438,7 +438,7 @@ export class MeshService extends EventEmitter<MeshServiceEvents> {
     return (await this.scheduler.selectRoutePlan(cloneRequest(request), sessionId, {
       ...routeOptionsForRequest(request, await this.eligibleWorkerIds(scope)),
       allowPipeline: false,
-      maxStandbyRoutes: request.model === TRANSCRIPTION_MODEL ? 0 : 2,
+      maxStandbyRoutes: isTranscriptionModel(request.model) ? 0 : 2,
     })) !== null;
   }
 
@@ -1120,7 +1120,7 @@ export class MeshService extends EventEmitter<MeshServiceEvents> {
     }
     if (isTranscriptionDeployment(deployment)) {
       try {
-        const envelope = verifiedTranscriptionEnvelope(runtime.output, parseTranscriptionRequest(runtime.request));
+        const envelope = verifiedTranscriptionEnvelope(runtime.output, parseTranscriptionRequest(runtime.request), deployment.model);
         if (result.text !== runtime.output || result.finishReason !== "stop" || result.metrics.outputTokens !== 0 || result.metrics.inputTokens !== envelope.usage.input_tokens) throw new Error("transcription_billing_mismatch");
         return { ok: true };
       } catch { return { ok: false, reason: "Transcription integrity validation failed" }; }

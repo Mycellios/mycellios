@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { ChatCompletionRequest } from "../contracts/types.js";
 import type { SpeechCatalogEntry } from "../contracts/speech-catalog.js";
 import { kokoroWorkerAdapterSchema, resolveSpeechOptions, verifiedSpeechEnvelope } from "../contracts/speech.js";
-import { parseTranscriptionRequest, transcriptionWorkerAdapterSchema, verifiedTranscriptionEnvelope } from "../contracts/transcription.js";
+import { isTranscriptionModel, parseTranscriptionRequest, transcriptionWorkerAdapterSchema, verifiedTranscriptionEnvelope } from "../contracts/transcription.js";
 import { AdapterError, type AdapterCapabilities, type AdapterChunk, type AdapterRequest, type InferenceAdapter } from "./base.js";
 
 /** A task-specific request body plus the check its result must pass. */
@@ -12,11 +12,13 @@ interface PreparedSpeechTask {
 }
 
 function prepareTranscription(entry: SpeechCatalogEntry, request: ChatCompletionRequest): PreparedSpeechTask {
+  const model = request.model;
+  if (!isTranscriptionModel(model)) throw new Error("invalid_transcription_model");
   const input = parseTranscriptionRequest(request);
   return {
     body: input,
     verify(content, inputTokens) {
-      const envelope = verifiedTranscriptionEnvelope(content, input);
+      const envelope = verifiedTranscriptionEnvelope(content, input, model);
       if (inputTokens !== envelope.usage.input_tokens) throw new Error(`${entry.errorPrefix}_usage_mismatch`);
     },
   };

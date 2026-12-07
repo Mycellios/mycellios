@@ -1,4 +1,4 @@
-import { TRANSCRIPTION_MODEL, TRANSCRIPTION_DIGEST, transcriptionWorkerAdapterSchema, parseTranscriptionRequest } from "./transcription.js";
+import { isTranscriptionDeployment, isTranscriptionModel, transcriptionDigestFor, transcriptionWorkerAdapterSchema, parseTranscriptionRequest } from "./transcription.js";
 import { z } from "zod";
 import { DECISION_CONTEXT_LIMIT, DECISION_DEADLINE_MS, DECISION_DIGEST, DECISION_MODEL, decisionWorkerAdapterSchema, parseDecisionRequest } from "./decision.js";
 import { hostMemoryObservationSchema } from "./host-memory.js";
@@ -127,7 +127,7 @@ export const chatCompletionRequestSchema = z.object({
     }
   }).optional(),
 }).strict().superRefine((request, context) => {
-  if (request.model === TRANSCRIPTION_MODEL) {
+  if (isTranscriptionModel(request.model)) {
     try { parseTranscriptionRequest(request); }
     catch { context.addIssue({ code: "custom", message: "Invalid bounded transcription audio", path: ["messages"] }); }
   }
@@ -279,7 +279,7 @@ export const deploymentSchema = z
         context.addIssue({ code: "custom", message: "Decision replicas require pinned identity, a bound activation and separate decision qualification" });
       }
     } else if (deployment.adapter === "transcription") {
-      if (!deployment.activationId || deployment.model !== TRANSCRIPTION_MODEL || deployment.modelDigest !== TRANSCRIPTION_DIGEST || deployment.maxConcurrency !== 1 || deployment.canaryEvidence || deployment.verificationState || deployment.throughputSource === "measured") context.addIssue({ code: "custom", message: "Transcription requires a pinned activation and separate native qualification" });
+      if (!deployment.activationId || !isTranscriptionDeployment(deployment) || deployment.maxConcurrency !== 1 || deployment.canaryEvidence || deployment.verificationState || deployment.throughputSource === "measured") context.addIssue({ code: "custom", message: "Transcription requires a pinned activation and separate native qualification" });
     } else if (deployment.adapter === "embedding") {
       if (!deployment.activationId || deployment.modelDigest !== embeddingDigestFor(deployment.model) || deployment.canaryEvidence || deployment.verificationState) {
         context.addIssue({ code: "custom", message: "Embedding requires its pinned activation and separate embedding qualification", path: ["activationId"] });
@@ -587,7 +587,7 @@ export const workerConfigSchema = z.object({
     || config.deployment.contextLimit !== DECISION_CONTEXT_LIMIT || config.limits.maxConcurrency !== 1 || config.capacityScope !== "cell")) {
     context.addIssue({ code: "custom", message: "Decision replicas require a pinned activation, context limit, one slot and whole-cell scope" });
   }
-  if (config.adapter.kind === "transcription" && (config.deployment.modelDigest !== TRANSCRIPTION_DIGEST || !config.deployment.activationId || config.limits.maxConcurrency !== 1 || config.capacityScope !== "cell")) context.addIssue({ code: "custom", message: "Transcription requires pinned artifact, activation, one slot and cell scope" });
+  if (config.adapter.kind === "transcription" && (config.deployment.modelDigest !== transcriptionDigestFor(config.adapter.model) || !config.deployment.activationId || config.limits.maxConcurrency !== 1 || config.capacityScope !== "cell")) context.addIssue({ code: "custom", message: "Transcription requires pinned artifact, activation, one slot and cell scope" });
   if (config.adapter.kind === "embedding" && (config.deployment.modelDigest !== embeddingDigestFor(config.adapter.model) || !config.deployment.activationId || config.limits.maxConcurrency !== 1 || config.capacityScope !== "cell")) {
     context.addIssue({ code: "custom", message: "Embedding requires the pinned artifact, activation, one slot and whole-cell scope" });
   }

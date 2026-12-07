@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url';
 // Every other Python/native surface still requires its own focused admission.
 const transcriptionPython = new Set(['python/distributed_runtime/transcription_engine.py',
   'python/distributed_runtime/replica_gpu_guard.py', 'python/tests/test_transcription_engine.py',
-  'python/tests/test_transcription_gpu_guard.py', 'scripts/qualify-transcription-gpu.py']);
+  'python/tests/test_transcription_gpu_guard.py', 'scripts/qualify-transcription-gpu.py', 'scripts/qualify-nano-transcription-gpu.py',
+  'python/distributed_runtime/nano_transcription_engine.py', 'python/distributed_runtime/nano_transcription_service.py']);
 const installerPython = new Set(['deploy/installers/publisher.py', 'deploy/installers/test_publisher.py']);
 // The private memory-embedding replica and forwarder tests use only the standard library.
 const memoryEmbeddingPython = new Set(['python/distributed_runtime/qwen06_embedding_service.py',

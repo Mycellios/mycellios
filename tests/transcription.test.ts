@@ -2,7 +2,7 @@ import type { ChatCompletionRequest } from "../src/contracts/types.js";
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { transcriptionAudio, parseTranscriptionRequest, verifiedTranscriptionEnvelope,
-  TRANSCRIPTION_MODEL, TRANSCRIPTION_DIGEST, MAX_TRANSCRIPTION_TOKENS } from "../src/contracts/transcription.js";
+  TRANSCRIPTION_MODEL, TRANSCRIPTION_DIGEST, NANO_TRANSCRIPTION_MODEL, NANO_TRANSCRIPTION_DIGEST, MAX_TRANSCRIPTION_TOKENS } from "../src/contracts/transcription.js";
 import { chatCompletionRequestSchema, deploymentSchema, workerConfigSchema } from "../src/contracts/schemas.js";
 import { estimateInputTokens } from "../src/core/request.js";
 import { TranscriptionAdapter } from "../src/adapters/transcription.js";
@@ -50,6 +50,21 @@ describe("bounded network transcription", () => {
     for (const patch of [{ audio_sha256: "0".repeat(64) }, { language: "en" }, { requested_language: "auto" }, { text: "" }, { usage: { ...result.usage, output_tokens: 1 } }]) {
       expect(() => verifiedTranscriptionEnvelope(JSON.stringify({ ...result, ...patch }), i)).toThrow();
     }
+  });
+  it("binds the Nano transcript and worker to the qualified model", () => {
+    const r = chatCompletionRequestSchema.parse({ model: NANO_TRANSCRIPTION_MODEL,
+      messages: [{ role: "user", content: JSON.stringify(input()) }], max_tokens: 1 }) as ChatCompletionRequest;
+    expect(estimateInputTokens(r)).toBe(MAX_TRANSCRIPTION_TOKENS);
+    const i = parseTranscriptionRequest(r);
+    const raw = JSON.stringify({ schema: "mycellios-transcription/1", model: NANO_TRANSCRIPTION_MODEL,
+      audio_sha256: i.audio.sha256, requested_language: "es", language: "es", text: "Hola.",
+      usage: { input_tokens: 2, output_tokens: 0, tokenizer: "cl100k_base" } });
+    expect(verifiedTranscriptionEnvelope(raw, i, NANO_TRANSCRIPTION_MODEL).text).toBe("Hola.");
+    expect(() => verifiedTranscriptionEnvelope(raw, i, TRANSCRIPTION_MODEL)).toThrow();
+    expect(() => new TranscriptionAdapter({ baseUrl: "http://127.0.0.1:8896/",
+      model: NANO_TRANSCRIPTION_MODEL, modelDigest: TRANSCRIPTION_DIGEST })).toThrow();
+    expect(new TranscriptionAdapter({ baseUrl: "http://127.0.0.1:8896/",
+      model: NANO_TRANSCRIPTION_MODEL, modelDigest: NANO_TRANSCRIPTION_DIGEST }).kind).toBe("transcription");
   });
   it("admits only the pinned artifact, native activation and loopback runtime", () => {
     expect(() => new TranscriptionAdapter({ baseUrl: "https://example.com/", model: TRANSCRIPTION_MODEL, modelDigest: TRANSCRIPTION_DIGEST })).toThrow();

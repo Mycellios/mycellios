@@ -1,6 +1,6 @@
 import type { ModelDeployment } from "./types.js";
 import { KOKORO_MODEL, KOKORO_WEIGHT_DIGEST, MAX_SPEECH_RESPONSE_BYTES } from "./speech.js";
-import { MAX_TRANSCRIPTION_RESULT_BYTES, TRANSCRIPTION_DIGEST, TRANSCRIPTION_MODEL } from "./transcription.js";
+import { MAX_TRANSCRIPTION_RESULT_BYTES, NANO_TRANSCRIPTION_DIGEST, NANO_TRANSCRIPTION_MODEL, TRANSCRIPTION_DIGEST, TRANSCRIPTION_MODEL } from "./transcription.js";
 
 /**
  * Catalog of the network's speech models (specs/speech-replica). Every entry
@@ -33,6 +33,11 @@ export const SPEECH_CATALOG: readonly SpeechCatalogEntry[] = Object.freeze([
     model: TRANSCRIPTION_MODEL, task: "transcribe", digest: TRANSCRIPTION_DIGEST, adapterKind: "transcription",
     runtime: "mycellios-transcription-runtime/1", endpoint: "transcribe", maxResponseBytes: MAX_TRANSCRIPTION_RESULT_BYTES,
     errorPrefix: "transcription", runtimeLabel: "Transcription",
+  } as const),
+  Object.freeze({
+    model: NANO_TRANSCRIPTION_MODEL, task: "transcribe", digest: NANO_TRANSCRIPTION_DIGEST, adapterKind: "transcription",
+    runtime: "mycellios-transcription-runtime/1", endpoint: "transcribe", maxResponseBytes: MAX_TRANSCRIPTION_RESULT_BYTES,
+    errorPrefix: "transcription", runtimeLabel: "Cohere Transcribe 2 Nano",
   } as const),
   Object.freeze({
     model: KOKORO_MODEL, task: "synthesize", digest: KOKORO_WEIGHT_DIGEST, adapterKind: "kokoro",

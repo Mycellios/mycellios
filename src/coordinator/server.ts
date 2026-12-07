@@ -15,7 +15,7 @@ export {
   type AutomaticActivationRetryState,
 } from "./activation-retry.js";
 import { eventAgentAccess } from "./event-demo-agent-access.js";
-import { TRANSCRIPTION_MODEL } from "../contracts/transcription.js";
+import { isTranscriptionModel } from "../contracts/transcription.js";
 import { registerLongFormTranscriptionRoutes } from "./long-form-transcription.js";
 import { completedParts, createInferenceSettlement, pieceSummary, withPieceReceipts } from "./settle-completed-inference.js";
 import { beginContributionUsage } from "./contribution-funding.js";
@@ -4690,7 +4690,7 @@ export async function createCoordinator(
       return await managedGateway.chat(request, reply, principalFor(request));
     }
     const parsed = parseChatRequest(request.body, config.modelRequestTimeoutsMs);
-    if (parsed.model === TRANSCRIPTION_MODEL && request.headers["x-mycellios-funding"] !== "contribution-credits") {
+    if (isTranscriptionModel(parsed.model) && request.headers["x-mycellios-funding"] !== "contribution-credits") {
       return reply.code(400).send({ error: { code: "transcription_funding_required", message: "Network dictation requires explicit contribution-credit funding." } });
     }
     const principal: ApiRequestPrincipal = apiAccessEnabled
@@ -4766,7 +4766,7 @@ export async function createCoordinator(
     const conversationId = (await store.startInferenceConversation(
       handle.sessionId,
       parsed.model,
-      parsed.model === TRANSCRIPTION_MODEL ? [] : parsed.messages,
+      isTranscriptionModel(parsed.model) ? [] : parsed.messages,
     ));
     reply.header("x-network-request-id", handle.jobId);
     reply.header("x-network-session-id", handle.sessionId);
