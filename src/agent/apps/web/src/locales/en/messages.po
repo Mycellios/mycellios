@@ -18973,6 +18973,7 @@ msgid "workflow.video.refresh"
 msgstr "Refresh price"
 
 #. Video
+#: src/pages/WorkflowWorkspace.tsx
 #: src/pages/workflows/WorkflowCanvas.tsx
 msgid "workflow.video.node"
 msgstr "Video"

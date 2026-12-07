@@ -19323,6 +19323,7 @@ msgid "workflow.video.refresh"
 msgstr "Actualizar precio"
 
 #. Video
+#: src/pages/WorkflowWorkspace.tsx
 #: src/pages/workflows/WorkflowCanvas.tsx
 msgid "workflow.video.node"
 msgstr "Vídeo"
