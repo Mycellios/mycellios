@@ -392,6 +392,9 @@ These rules apply to the complete repository.
   file descriptors on large bundles; review the adapter when that dependency changes.
   Mac packages use the existing compact local-server/development ASAR resources;
   preserve isolated packaged-server checks and strict final-DMG verification.
+  The macOS release workflow builds only the distributed DMG and stages the
+  independent local-server and development archives in parallel. Compare the
+  Intel stage timings when changing this path.
   Qualify archived runtime/npm entries and the bundled source/app version match.
   Use a standalone builder config for compact packages so legacy resource arrays
   are replaced, and verify the packaged server has no duplicate loose tree.
