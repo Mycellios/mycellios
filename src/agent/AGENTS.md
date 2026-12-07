@@ -2003,6 +2003,10 @@
   Normal update actions queue an idle restart. Settings can explicitly request
   Restart now while it waits. Recheck native work at installer commit and return
   to the waiting state if work arrived during installer preparation.
+  The sidebar and update settings can accept a known update before its download
+  finishes when Desktop advertises canQueueUpdate. Keep queued downloads cancellable
+  and the chat usable. Micos refer app-update requests to the built-in updater,
+  since replacing or quitting the host disconnects its active execution.
   Update settings name the installation or system installer before queuing it.
   Explicit plain restarts keep their intent even if the download becomes ready.
   Development/managed installations must not offer unsupported automatic updates.
@@ -2395,6 +2399,9 @@
   an owned connection. Preserve the backup order and the existing funding checks.
   Pi's implicit reasoning default does not constrain the saved backups. Preserve
   explicit thinking preferences and image requirements, and check pi-runtime-fallback.
+  An upstream concurrency refusal wrapped as a 503 authentication failure is transient.
+  Show Pi's bounded retries as live activity in the current turn and preserve
+  its existing checks for abandoned calls, settled tools and approved backups.
   Automatic backup approval is an owner preference for one Mico. It uses the
   existing ordered backups and retains the selected model for a resumed turn.
   A provider-confirmed quota window records the exact route and backup connection
@@ -2520,8 +2527,9 @@
   preview, offer a way back to chat and omit the screen controls.
 
 - Keep transcript progress live: in classic style stream the reply as it arrives
-  unless the user saved streaming off (natural holds the answer until complete), and show the current step with its specific command, path
-  or query plus live output in an open timeline. As in the reference app, a started
+  unless the user saved streaming off (natural holds the answer until complete).
+  The timeline describes terminal steps and leaves commands and live output under
+  Technical details. As in the reference app, a started
   turn without lease details reads as working, and a new turn's first 10 seconds of
   queue/start read as thinking (the row appears with the sent message); an expired
   lease, stopped live updates and longer waits keep their own labels. Folding
@@ -3042,8 +3050,8 @@
   query, URL or message text, and no playful phrases. After 2 quiet minutes it adds
   the last activity time; a quiet run names its last step. Natural style keeps the
   latest finished note (latestTurnNote) under the folded status. The timeline
-  lists the specific command, path or query, with live output
-  on that step. Mark errors or waits there. Leave worker timestamps and empty
+  shows a short label for terminal steps and keeps command input and live output
+  under Technical details. Mark errors or waits in the timeline. Leave worker timestamps and empty
   metadata out of the chat. On narrow screens, keep a single activity row and open
   the timeline in a sheet on demand. Preserve actionable blocked/waiting states
   and keep observation independent from cancellation/retry. Verify

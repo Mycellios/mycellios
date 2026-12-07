@@ -22,6 +22,18 @@ msgstr "Las herramientas del ordenador no están disponibles. Puedes seguir conv
 msgid "Technical details"
 msgstr "Detalles técnicos"
 
+#: src/components/RunActivityStatus.tsx
+msgid "Terminal command"
+msgstr "Comando de terminal"
+
+#: src/components/DesktopUpdates.tsx
+msgid "Update when idle"
+msgstr "Actualizar al terminar"
+
+#: src/components/DesktopUpdates.tsx
+msgid "Downloading update…"
+msgstr "Descargando actualización…"
+
 msgid "Message actions"
 msgstr "Acciones del mensaje"
 
@@ -19234,3 +19246,7 @@ msgstr "Elige un idioma para Cohere o deja que lo detecte automáticamente."
 
 msgid "Automatic uses Cohere Transcribe 2 Nano on this computer."
 msgstr "Automático usa Cohere Transcribe 2 Nano en este ordenador."
+
+#: src/components/RunActivityStatus.tsx
+msgid "Retrying the model request…"
+msgstr "Reintentando la solicitud al modelo…"
