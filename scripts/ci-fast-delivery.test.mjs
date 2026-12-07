@@ -372,7 +372,7 @@ test('only unified releases use the fine-grained secret or the release App', () 
 
 test('main pushes and completed deployments promptly process the waiting notes', () => {
   const bot = readFileSync('.github/workflows/desktop-auto-release.yml', 'utf8');
-  assert.match(bot, /^on:\n  push:\n    branches: \[main\]\n  workflow_run:\n    workflows: \[Deploy through Nucleus\]\n    types: \[completed\]\n    branches: \[main\]/m);
+  assert.match(bot, /^on:\n  push:\n    branches: \[main\]\n  workflow_run:\n    workflows: \[Deploy through Jarvis]\n    types: \[completed\]\n    branches: \[main\]/m);
   assert.match(bot, /github.event.workflow_run.event == 'push'/);
   assert.match(bot, /github.event.workflow_run.head_repository.full_name == github.repository/);
   assert.match(bot, /github.event.workflow_run.conclusion == 'success'/);
@@ -402,7 +402,7 @@ test('the public status page probes from GitHub-hosted runners and may only read
   assert.equal((workflow.match(/^\s+run: /gm) ?? []).length, 2, 'the workflow only calls the tested script');
 });
 
-test('self-host images come only from main on GitHub-hosted runners and never replace the Nucleus images', () => {
+test('self-host images come only from main on GitHub-hosted runners and never replace the Jarvis deploy images', () => {
   const workflow = readFileSync('.github/workflows/self-host-images.yml', 'utf8');
   assert.match(workflow, /^on:\n {2}push:\n {4}branches: \[main\]\n/m);
   assert.ok(workflow.includes("if: github.ref == 'refs/heads/main'"));
@@ -415,7 +415,7 @@ test('self-host images come only from main on GitHub-hosted runners and never re
   assert.ok(workflow.includes('org.opencontainers.image.revision=${{ needs.plan.outputs.revision }}'));
   for (const [, action] of workflow.matchAll(/uses:\s+([^\s#]+)/g)) assert.match(action, /@[0-9a-f]{40}$/, action);
   assert.match(workflow, /edge:[\s\S]*?concurrency:\s+group: self-host-edge\s+cancel-in-progress: false\s+queue: max/);
-  // publish adds arm64 to the amd64 computer that deploy.yml builds for Nucleus, never replacing it.
+  // publish adds arm64 to the amd64 computer that deploy.yml builds for Jarvis, never replacing it.
   const deploy = readFileSync('.github/workflows/deploy.yml', 'utf8');
   assert.ok(deploy.includes('name: Publish ${{ matrix.image }} image') && deploy.includes('- image: computer\n'));
   assert.equal(DEPLOY_COMPUTER_JOB, 'Publish computer image');

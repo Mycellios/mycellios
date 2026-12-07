@@ -1,9 +1,9 @@
-name: Deploy through Nucleus
+name: Deploy through Jarvis
 
-# Production deploys go only through Nucleus (the private Nucleus repository,
-# specs/mycellios-continuous-deploy). For each push to main this workflow builds the
+# Production deploys go only through the Jarvis deploy orchestrator (its private
+# repository, specs/mycellios-continuous-deploy; the service keeps its NUCLEUS_* names). For each push to main this workflow builds the
 # commit's images on GitHub-hosted runners, waits until that exact commit's CI summary
-# succeeds, then asks Nucleus to deploy it with a GitHub OIDC token. Nucleus verifies the
+# succeeds, then asks Jarvis to deploy it with a GitHub OIDC token. Jarvis verifies the
 # token and the checks itself, then promotes, checks /health and rolls back. Off until the
 # NUCLEUS_DEPLOY_URL repository variable is set. Unified delivery limits production
 # to version commits and waits for the matching public installer verification.
@@ -60,7 +60,7 @@ jobs:
             context: .
             dockerfile: src/agent/infra/compose/Dockerfile
             revision-arg: GIT_SHA
-            # Production serves the web build in this image under /agent/ (Nucleus promotes
+            # Production serves the web build in this image under /agent/ (Jarvis promotes
             # it with the API, so one deploy and one rollback cover both).
             base-path-arg: APP_BASE_PATH=/agent/
           # The disposable desktop the sandbox supervisor starts for Agent tools. It is
@@ -108,12 +108,12 @@ jobs:
           # The Agent Dockerfile keeps its dependency layers apart from the source, so a code-only
           # commit should only replace its last layers. Hosted runners start empty, so the layer
           # cache lives in the registry beside the image: without it every build would produce new
-          # dependency layers and Nucleus would pull them all again.
+          # dependency layers and Jarvis would pull them all again.
           cache-from: ${{ matrix.image == 'agent' && format('type=registry,ref={0}:buildcache', steps.name.outputs.repository) || '' }}
           cache-to: ${{ matrix.image == 'agent' && format('type=registry,ref={0}:buildcache,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true', steps.name.outputs.repository) || '' }}
 
   request-deployment:
-    name: Request Nucleus deployment
+    name: Request Jarvis deployment
     needs: [release-plan, publish-images]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
@@ -182,7 +182,7 @@ jobs:
           status="$(curl -sS --max-time 60 -o response.json -w '%{http_code}' -X POST \
             -H "Authorization: Bearer $token" "${NUCLEUS_DEPLOY_URL%/}/api/v1/deployments/github")"
           cat response.json; echo
-          case "$status" in 200|202) ;; *) echo "Nucleus refused the deployment request ($status)" >&2; exit 1 ;; esac
+          case "$status" in 200|202) ;; *) echo "Jarvis refused the deployment request ($status)" >&2; exit 1 ;; esac
           if [ -n "$PRODUCT_VERSION" ]; then
             jq -e --arg sha "$GITHUB_SHA" '.sha == $sha and (.status | IN("admitted","building","promoting","verifying","deployed"))' response.json
           fi

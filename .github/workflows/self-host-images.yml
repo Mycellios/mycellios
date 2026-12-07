@@ -7,7 +7,7 @@ name: Self-host images
 # GitHub-hosted runner and pushes by digest. publish then writes one sha-<commit> manifest per
 # image, with the OCI revision label, and edge follows the newest main commit once all three
 # exist. installer-release.yml calls this workflow for a Desktop release's revision and then
-# adds v<version>. Tags are written once, and deploy.yml's amd64 computer for Nucleus is only
+# adds v<version>. Tags are written once, and deploy.yml's amd64 computer for Jarvis is only
 # extended with arm64 (scripts/self-host-images.mjs). Nothing here requests a deployment.
 on:
   push:

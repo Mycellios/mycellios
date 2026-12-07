@@ -7,7 +7,7 @@ on:
   push:
     branches: [main]
   workflow_run:
-    workflows: [Deploy through Nucleus]
+    workflows: [Deploy through Jarvis]
     types: [completed]
     branches: [main]
   schedule:
@@ -49,14 +49,14 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - name: Require the registered Nucleus endpoint
+      - name: Require the registered Jarvis deploy endpoint
         if: vars.MYCELLIOS_UNIFIED_RELEASE == 'enabled'
         env:
           NUCLEUS_DEPLOY_URL: ${{ vars.NUCLEUS_DEPLOY_URL }}
         run: |
           case "$NUCLEUS_DEPLOY_URL" in
             https://*) ;;
-            *) echo "::error::Configure the HTTPS Nucleus endpoint before enabling coordinated releases."; exit 1 ;;
+            *) echo "::error::Configure the HTTPS Jarvis deploy endpoint before enabling coordinated releases."; exit 1 ;;
           esac
 
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
