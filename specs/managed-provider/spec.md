@@ -330,6 +330,14 @@ purchase settlement owns the single debit.
 Production qualification requires the actual chat approval, downloadable MP4,
 one accepted upstream job and one debit after repeated status and content reads.
 
+Workflows can use the same managed catalog in a Video step. A run pauses with
+the final prompt, model and duration frozen, and the owner sees a live maximum
+Credit price before authorizing generation. The worker uses the approved
+wallet credential and purchase key, re-quotes within the approved ceiling and
+recovers by status and content reads. The result is a private Space artifact
+available to downstream Mico steps. Each invocation, including one from a
+scheduled workflow, requires its own approval.
+
 ## AntSeed existing-clip editor and shared wallet
 
 The private Desktop `media.video.edit` flow now uses native-owned authenticated
