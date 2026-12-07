@@ -39,6 +39,15 @@ class ReservationBoundaries(unittest.TestCase):
     def test_committed_physical_owner_and_source(self):
         self.assertEqual(self.make().check()["id"], "reservation-1")
 
+    def test_nano_requires_its_own_cuda_precision(self):
+        model = "mycellios-cohere-transcribe-2-nano"
+        self.cfg.update(modelId=model, timelineUrl=f"https://www.mycellios.com/public/v1/requested-models/{model}/timeline")
+        self.row["modelId"] = model
+        with self.assertRaises(ValueError):
+            self.make().check()
+        self.row["canary"]["precision"] = "q8_0"
+        self.assertEqual(self.make().check()["id"], "reservation-1")
+
     def test_pause_revokes_even_a_cached_reservation(self):
         guard = self.make()
         guard.check()

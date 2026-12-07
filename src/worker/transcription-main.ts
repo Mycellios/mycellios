@@ -7,31 +7,34 @@ import { z } from "zod";
 import { loadWorkerConfig } from "../core/config.js";
 import { readNativeRuntimeBuildMetadata } from "../core/native-build-identity.js";
 import { evaluateNodeWorkPolicy } from "../contracts/node-work-policy.js";
-import { TRANSCRIPTION_MODEL, TRANSCRIPTION_DIGEST } from "../contracts/transcription.js";
+import { NANO_TRANSCRIPTION_MODEL, transcriptionModelSchema, transcriptionDigestFor } from "../contracts/transcription.js";
 import { WorkerAgent } from "./agent.js";
 import { loadOrCreateWorkerAdmissionCredential, workerAdmissionSigner } from "./admission-credential.js";
 
 const configPath = process.env.MYCELLIOS_TRANSCRIPTION_GPU_CONFIG;
 if (!configPath || !process.env.GPU_MESH_WORKER_CONFIG || !process.env.MYCELLIOS_WORKER_CREDENTIAL_PATH) throw new Error("transcription_configuration_missing");
 const cfg = z.object({
-  modelId: z.literal(TRANSCRIPTION_MODEL), modelDigest: z.literal(TRANSCRIPTION_DIGEST), nodeId: z.string().min(1),
+  modelId: transcriptionModelSchema, modelDigest: z.string(), nodeId: z.string().min(1),
   consumerId: z.string().min(1), memoryMiB: z.literal(2048), deviceName: z.string().min(1),
   gpuCoreSourceSha256: z.string().regex(/^[a-f0-9]{64}$/), guardSourceSha256: z.string().regex(/^[a-f0-9]{64}$/),
   artifactsSha256: z.string().regex(/^[a-f0-9]{64}$/),
   nativeConfigPath: z.string().min(1), nativeStatePath: z.string().min(1),
 }).parse(JSON.parse(readFileSync(configPath, "utf8")));
+if (cfg.modelDigest !== transcriptionDigestFor(cfg.modelId)) throw new Error("transcription_model_digest_changed");
+const nano = cfg.modelId === NANO_TRANSCRIPTION_MODEL;
+const precision = nano ? "q8_0" : "float32";
 const runtime = readNativeRuntimeBuildMetadata(resolve(import.meta.dirname, "../.."));
 if (!runtime.buildIdentity || !runtime.revision) throw new Error("transcription_release_provenance_required");
-const response = await fetch("http://127.0.0.1:8892/health", { redirect: "error", signal: AbortSignal.timeout(5000) });
+const response = await fetch("http://127.0.0.1:" + (nano ? 8896 : 8892) + "/health", { redirect: "error", signal: AbortSignal.timeout(5000) });
 if (!response.ok) throw new Error("transcription_runtime_unavailable");
-const health = await response.json() as { status?: string; artifact_identity?: string; execution?: {
+const health = await response.json() as { status?: string; model?: string; artifact_identity?: string; execution?: {
   backend?: string; precision?: string; deviceName?: string; fallback?: boolean; tf32?: boolean;
   gpuCoreSourceSha256?: string; guardSourceSha256?: string; artifactsSha256?: string;
   reservation?: { nodeId?: string; consumerId?: string; memoryMiB?: number; expiresAt?: number };
 } };
 const gpu = health.execution;
-if (health.status !== "ready" || health.artifact_identity !== cfg.modelDigest || gpu?.backend !== "cuda"
-  || gpu.precision !== "float32" || gpu.fallback !== false || gpu.tf32 !== false || gpu.deviceName !== cfg.deviceName
+if (health.status !== "ready" || health.model !== cfg.modelId || health.artifact_identity !== cfg.modelDigest || gpu?.backend !== "cuda"
+  || gpu.precision !== precision || gpu.fallback !== false || gpu.tf32 !== false || gpu.deviceName !== cfg.deviceName
   || gpu.gpuCoreSourceSha256 !== cfg.gpuCoreSourceSha256 || gpu.guardSourceSha256 !== cfg.guardSourceSha256
   || gpu.artifactsSha256 !== cfg.artifactsSha256
   || gpu.reservation?.nodeId !== cfg.nodeId || gpu.reservation.consumerId !== cfg.consumerId
@@ -51,7 +54,12 @@ const buildIdentity = { schema: "mycellios-native-build-provenance/1" as const, 
   sourceId: `sha256:${createHash("sha256").update(JSON.stringify({ base: runtime.buildIdentity,
     worker: createHash("sha256").update(readFileSync(new URL(import.meta.url))).digest("hex"),
     core: cfg.gpuCoreSourceSha256, guard: cfg.guardSourceSha256, artifacts: cfg.artifactsSha256 })).digest("hex")}` as const };
-const agent = new WorkerAgent(loadWorkerConfig(resolve(process.env.GPU_MESH_WORKER_CONFIG)), {
+const workerConfig = loadWorkerConfig(resolve(process.env.GPU_MESH_WORKER_CONFIG));
+if (workerConfig.adapter.kind !== "transcription" || workerConfig.adapter.model !== cfg.modelId
+  || workerConfig.deployment.modelDigest !== cfg.modelDigest) {
+  throw new Error("transcription_worker_configuration_mismatch");
+}
+const agent = new WorkerAgent(workerConfig, {
   coordinatorUrl: process.env.GPU_MESH_COORDINATOR ?? "https://www.mycellios.com",
   admissionSigner: workerAdmissionSigner(loadOrCreateWorkerAdmissionCredential(resolve(process.env.MYCELLIOS_WORKER_CREDENTIAL_PATH))),
   verifiedGpuRuntime: { status: "gpu-ready", backend: "cuda", deviceName: cfg.deviceName },

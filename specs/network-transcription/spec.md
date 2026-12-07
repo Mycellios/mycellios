@@ -12,6 +12,24 @@ policy. A separately booked 2048 MiB native reservation is required. The private
 qualification opens no listener and may use only its exact prepared reservation.
 Serving requires a committed reservation and fresh source/session/activation proof.
 
+The Nano replica has its own model id and Q8 artifact identity. It uses the
+pinned CUDA 12.6 runtime from CrispASR 0.8.57 and the pinned ECAPA language
+classifier on CPU for automatic language selection. Explicit language skips
+the classifier. The native process receives canonical audio via pipes and the
+service verifies the selected CUDA device before opening admission.
+
+Stage the source-sealed worker runtime, the Nano service files and the verified
+model and CUDA artifacts on the enrolled physical node. Run
+scripts/qualify-nano-transcription-gpu.py against its exact prepared reservation.
+deploy/nano-transcription-start.ps1 requires the six matched samples, source
+hashes and the staged worker entry hash. Native qualification uses the new
+replica's own worker, deployment, activation, source and physical node.
+
+After funded requests settle and failed-input holds release, set
+MYCELLIOS_NETWORK_TRANSCRIPTION_MODEL to mycellios-cohere-transcribe-2-nano
+in both Agent API and coordinator through the existing release path. Rollback
+restores the previous selector and the qualified Whisper reservation.
+
 Only canonical mono 16 kHz PCM WAV, at most 30 seconds, is accepted. The browser
 converts recorded audio before upload; native inference accepts no media URL or
 compressed decoder. Spanish and English are supported. Bind results to the audio
