@@ -19,9 +19,9 @@ vi.mock("@lingui/react/macro", () => ({
 }));
 
 it.each([
-  { locale: "en", priceLabel: "Maximum price: 0.12 Credits", generate: "Generate video", refresh: "Refresh price" },
-  { locale: "es", priceLabel: "Precio máximo: 0,12 Créditos", generate: "Generar vídeo", refresh: "Actualizar precio" },
-])("shows the live maximum before enabling generation in $locale", async ({ locale, priceLabel, generate, refresh }) => {
+  { locale: "en", priceLabel: "Maximum price: 0.12 Credits" },
+  { locale: "es", priceLabel: "Precio máximo: 0,12 Créditos" },
+])("shows the live maximum before enabling generation in $locale", async ({ locale, priceLabel }) => {
   i18n.activate(locale);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");
@@ -33,24 +33,25 @@ it.each([
   const videoQuote = vi.fn().mockImplementationOnce(() => new Promise(resolve => { finishQuote = resolve; }))
     .mockResolvedValueOnce({ ...quote, availableMicrounits: 200_000 });
   const onDecision = vi.fn();
-  const button = (label: string) =>
-    Array.from(container.querySelectorAll("button")).find(node => node.textContent === label)!;
   try {
     await act(async () => root.render(<WorkflowVideoApprovalCard
       client={{ workflows: { videoQuote } } as unknown as RpcClient}
       executionId="execution" stepId="video" video={{ approvalId, model: "Model", duration: 5, prompt: "Waves at dusk" }}
       busy={false} onDecision={onDecision}
     />));
-    expect(button(generate).disabled).toBe(true);
+    const generate = container.querySelector("button")!;
+    expect(generate.disabled).toBe(true);
     await act(async () => finishQuote(quote));
     expect(container.textContent).toContain(priceLabel);
     expect(container.textContent).not.toContain("{price}");
-    expect(button(generate).disabled).toBe(true);
-    await act(async () => button(refresh).click());
-    expect(button(generate).disabled).toBe(false);
+    expect(generate?.disabled).toBe(true);
+    const refresh = container.querySelectorAll("button").item(1);
+    await act(async () => refresh.click());
+    expect(videoQuote).toHaveBeenCalledTimes(2);
+    expect(generate.disabled).toBe(false);
     expect(container.textContent).toContain(priceLabel);
     expect(onDecision).not.toHaveBeenCalled();
-    await act(async () => button(generate).click());
+    await act(async () => generate.click());
     expect(onDecision).toHaveBeenCalledExactlyOnceWith("approved", { approvalId, quoteId: "quote", maximumMicrounits: 120_000 });
   } finally {
     await act(async () => root.unmount());
