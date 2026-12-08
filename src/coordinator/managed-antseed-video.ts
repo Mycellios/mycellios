@@ -59,15 +59,17 @@ const jobSchema = z.object({
 });
 type Job = z.infer<typeof jobSchema>;
 type Quote = ReturnType<ManagedAntseedVideo["quote"]>;
+type DurationOffer = { seller: string; maximumUsd: string };
+type VideoOffer = { keyId: string; expiresAt: number; byDuration: Map<number, DurationOffer> };
 
 /** A separately bounded first-party video offer. Upstream jobs are never recreated on recovery. */
 export class ManagedAntseedVideo {
   readonly provider = "antseed-video-gateway";
-  private offer: { seller: string; maximumUsd: string; expiresAt: number; keyId: string } | undefined;
+  private offer: VideoOffer | undefined;
   private session: { keyId: string; cookie: string; until: number } | undefined;
   private readonly base: string;
   private readonly protocol: keyof typeof VIDEO_ROUTES;
-  private readonly duration: number;
+  private readonly durations: readonly number[];
 
   constructor(
     base: string,
@@ -83,7 +85,7 @@ export class ManagedAntseedVideo {
     }
     this.base = endpoint.href.replace(/\/+$/, "");
     this.protocol = upstreamModel === HAPPYWAN ? "venice-video" : "fal-video";
-    this.duration = this.protocol === "venice-video" ? 30 : 5;
+    this.durations = this.protocol === "venice-video" ? [10, 30] : [5];
   }
 
   private async request(path: string, body?: unknown, headers: Record<string, string> = {}) {
@@ -167,7 +169,7 @@ export class ManagedAntseedVideo {
         if (!parsed.success) return [];
         const value = parsed.data, video = value.capabilities.video;
         if (value.protocol !== this.protocol || value.serviceId !== this.upstreamModel
-          || !video.resolutions.includes(RESOLUTION) || !video.durationsSeconds.includes(this.duration)
+          || !video.resolutions.includes(RESOLUTION)
           || video.requiredInputs.some(input => input !== "text")
           || (this.protocol === "fal-video" && video.audio)
           || (this.protocol === "venice-video"
@@ -177,16 +179,22 @@ export class ManagedAntseedVideo {
         const parts = billing.data.components.filter(component =>
           (!component.match?.resolution || component.match.resolution === RESOLUTION)
           && (!component.match?.model || component.match.model === this.upstreamModel));
-        const atoms = parts.reduce((total, component) => total + usdAtoms(component.priceUsd)
-          * BigInt(component.unit === "video_seconds" ? this.duration : 1), 0n);
-        if (atoms <= 0n || atoms > 10n ** 18n || atoms % 10n ** 12n !== 0n) return [];
-        return [{ seller: value.peerId, atoms }];
+        return this.durations.filter(duration => video.durationsSeconds.includes(duration)).flatMap(duration => {
+          const atoms = parts.reduce((total, component) => total + usdAtoms(component.priceUsd)
+            * BigInt(component.unit === "video_seconds" ? duration : 1), 0n);
+          if (atoms <= 0n || atoms > 10n ** 18n || atoms % 10n ** 12n !== 0n) return [];
+          return [{ duration, seller: value.peerId, atoms }];
+        });
       }).sort((a, b) => a.atoms < b.atoms ? -1 : a.atoms > b.atoms ? 1 : a.seller.localeCompare(b.seller));
-    const best = available[0];
-    this.offer = best ? {
-      seller: best.seller, keyId, expiresAt: Date.now() + 45_000,
-      maximumUsd: (Number(best.atoms / 10n ** 12n) / 1_000_000).toFixed(6),
-    } : undefined;
+    const byDuration = new Map<number, DurationOffer>();
+    for (const { duration, seller, atoms } of available) {
+      if (byDuration.has(duration)) continue;
+      byDuration.set(duration, {
+        seller,
+        maximumUsd: (Number(atoms / 10n ** 12n) / 1_000_000).toFixed(6),
+      });
+    }
+    this.offer = byDuration.size ? { keyId, expiresAt: Date.now() + 45_000, byDuration } : undefined;
   }
 
   catalog(): ReturnType<ManagedMedia["catalog"]> {
@@ -194,8 +202,10 @@ export class ManagedAntseedVideo {
     if (!offer || offer.expiresAt <= Date.now()) return [];
     return [{
       id: MODEL_ID, name: this.protocol === "venice-video" ? "HappyWan (AntSeed)" : "AntSeed video", modality: "video", provider: "Mycellios", processing: "external",
-      currency: "credits", serviceFeeBasisPoints: 400, estimate: "maximum", voices: [], durations: [this.duration],
-      maximumCreditsMicrounits: managedCharge(offer.maximumUsd, this.fundingCostBasisPoints).totalMicrounits,
+      currency: "credits", serviceFeeBasisPoints: 400, estimate: "maximum", voices: [],
+      durations: this.durations.filter(duration => offer.byDuration.has(duration)),
+      maximumCreditsMicrounits: Math.max(...Array.from(offer.byDuration.values(),
+        price => managedCharge(price.maximumUsd, this.fundingCostBasisPoints).totalMicrounits)),
     }];
   }
 
@@ -203,19 +213,22 @@ export class ManagedAntseedVideo {
     const request = MediaRequestSchema.parse(raw);
     const offer = this.offer;
     if (!offer || offer.expiresAt <= Date.now() || request.model !== MODEL_ID) throw new Error("managed_media_model_unavailable");
-    if (request.kind !== "video" || request.duration !== this.duration || !request.prompt?.trim()
+    const { duration } = request;
+    const price = duration === undefined ? undefined : offer.byDuration.get(duration);
+    if (request.kind !== "video" || !price || !request.prompt?.trim()
       || Object.keys(request).some(key => !["model", "kind", "duration", "prompt"].includes(key))) {
       throw new Error("managed_media_input_invalid");
     }
     return {
-      ...offer, fundingCostBasisPoints: this.fundingCostBasisPoints,
-      maximumMicrounits: managedCharge(offer.maximumUsd, this.fundingCostBasisPoints).totalMicrounits,
-      billingContext: { contract: CONTRACT, seller: offer.seller, keyId: offer.keyId, maximumUsd: offer.maximumUsd,
+      ...price, keyId: offer.keyId, expiresAt: offer.expiresAt,
+      fundingCostBasisPoints: this.fundingCostBasisPoints,
+      maximumMicrounits: managedCharge(price.maximumUsd, this.fundingCostBasisPoints).totalMicrounits,
+      billingContext: { contract: CONTRACT, seller: price.seller, keyId: offer.keyId, maximumUsd: price.maximumUsd,
         ...(this.protocol === "venice-video" ? { protocol: this.protocol, model: this.upstreamModel } : {}) },
-      body: { model: offer.seller + "@" + this.upstreamModel, prompt: request.prompt, resolution: RESOLUTION,
+      body: { model: price.seller + "@" + this.upstreamModel, prompt: request.prompt, resolution: RESOLUTION,
         ...(this.protocol === "venice-video"
-          ? { duration: this.duration + "s", aspect_ratio: "9:16" }
-          : { duration: String(this.duration) }) } as Record<string, unknown> & { max_tokens?: number },
+          ? { duration: duration + "s", aspect_ratio: "9:16" }
+          : { duration: String(duration) }) } as Record<string, unknown> & { max_tokens?: number },
     };
   }
 

@@ -18,14 +18,15 @@ describe("managed AntSeed video", () => {
   const replayTag = "gw_20000000-0000-4000-8000-000000000000";
 
   function setup(advertiseContract = true, loseQueueResponse = false, replayPaidDelivery = false,
-    venice?: { advertiseContract: boolean }) {
+    venice?: { advertiseContract: boolean; duration?: 10 | 30; available?: number[] }) {
     const model = venice ? "happywan-text-to-video" : upstreamModel;
     const protocol = venice ? "venice-video" : "fal-video";
     const submitPath = venice ? "/mycellios/video/venice/queue" : "/mycellios/video/fal/queue";
     const queuePath = venice ? "/api/v1/video/queue" : "/fal/v1/video/queue";
     const retrievePath = venice ? "/api/v1/video/retrieve" : "/fal/v1/video/retrieve";
     const idField = venice ? "queue_id" : "request_id";
-    const cost = venice ? "0.53625" : "0.25";
+    const duration = venice ? venice.duration ?? 30 : 5;
+    const cost = duration === 10 ? "0.17875" : duration === 30 ? "0.53625" : "0.25";
     let readyReceipt = false;
     let deliveryNonce: string | null;
     let createNonce: string | null;
@@ -41,7 +42,7 @@ describe("managed AntSeed video", () => {
       }
       if (path === "/v1/models") return Response.json({
         data: [{ id: model, peers: [{ peerId: seller, protocol, serviceId: model,
-          capabilities: { video: { durationsSeconds: venice ? [5, 30] : [5], resolutions: ["480p"],
+          capabilities: { video: { durationsSeconds: venice ? venice.available ?? [10, 30] : [5], resolutions: ["480p"],
             ...(venice ? { aspectRatios: ["9:16"], audio: true, inputs: [] } : {}) } },
           unitBillingModels: { [protocol]: { version: 1, components: [
             { unit: "video_seconds", priceUsd: venice ? 0.017875 : 0.05, match: { resolution: "480p" } },
@@ -55,9 +56,9 @@ describe("managed AntSeed video", () => {
         { kind: "key", me: { key: { id: keyId } } }, { headers: { "set-cookie": "session=isolated; HttpOnly" } },
       );
       if (path === submitPath) {
-        expect(headers.get("x-mycellios-max-video-usdc")).toBe(venice ? "536250" : "250000");
+        expect(headers.get("x-mycellios-max-video-usdc")).toBe(String(Math.round(Number(cost) * 1_000_000)));
         if (venice) expect(JSON.parse(String(opts.body))).toEqual({
-          model: seller + "@" + model, prompt: "clouds", resolution: "480p", duration: "30s", aspect_ratio: "9:16",
+          model: seller + "@" + model, prompt: "clouds", resolution: "480p", duration: duration + "s", aspect_ratio: "9:16",
         });
         createNonce = new Headers(opts.headers).get("x-antseed-end-user");
         if (loseQueueResponse) throw new Error("lost queue response");
@@ -113,7 +114,7 @@ describe("managed AntSeed video", () => {
     const { provider, fetchMock, settle } = setup(true, true, false, { advertiseContract: true });
     await provider.ensureFresh();
     const offer = provider.catalog()[0]!;
-    expect(offer).toMatchObject({ name: "HappyWan (AntSeed)", durations: [30], maximumCreditsMicrounits: 557_700 });
+    expect(offer).toMatchObject({ name: "HappyWan (AntSeed)", durations: [10, 30], maximumCreditsMicrounits: 557_700 });
     const quote = provider.quote({ kind: "video", model: offer.id, duration: 30, prompt: "clouds" });
     expect(quote.maximumUsd).toBe("0.536250");
     let job!: ManagedMediaJob;
@@ -128,6 +129,26 @@ describe("managed AntSeed video", () => {
     const paths = fetchMock.mock.calls.map(([url]) => new URL(url).pathname);
     expect(paths.filter(path => path === "/mycellios/video/venice/queue")).toHaveLength(1);
     expect(paths.filter(path => path === "/api/v1/video/retrieve")).toHaveLength(1);
+  });
+
+  it("quotes and submits a shorter HappyWan job at its own cap", async () => {
+    const { provider, settle } = setup(true, false, false, { advertiseContract: true, duration: 10 });
+    await provider.ensureFresh();
+    const request = { kind: "video" as const, model: provider.catalog()[0]!.id, prompt: "clouds", duration: 10 };
+    const quote = provider.quote(request);
+    expect(quote).toMatchObject({ maximumUsd: "0.178750", maximumMicrounits: 185_900 });
+    expect(() => provider.quote({ ...request, duration: 15 })).toThrow("managed_media_input_invalid");
+    let submitted!: ManagedMediaJob;
+    const save = async (value: unknown) => { submitted = structuredClone(value) as ManagedMediaJob; };
+    await expect(provider.execute(quote, undefined, save)).rejects.toThrow("antseed_video_pending");
+    expect(submitted.id).toBe(jobId);
+    settle();
+    await expect(provider.poll(submitted, save)).resolves.toMatchObject({ usd: "0.17875" });
+
+    const longOnly = setup(true, false, false, { advertiseContract: true, available: [30] });
+    await longOnly.provider.ensureFresh();
+    expect(longOnly.provider.catalog()[0]!.durations).toEqual([30]);
+    expect(() => longOnly.provider.quote(request)).toThrow("managed_media_input_invalid");
   });
 
   it("quotes video under its own ceiling without changing the text cap or submitting anything", async () => {
