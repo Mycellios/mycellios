@@ -173,11 +173,18 @@ export default defineConfig({
     rolldownOptions: {
       output: {
         codeSplitting: {
-          groups: [{
-            name: "agent-network-entry",
-            test: /\/rebrand\/(?:ContributionEntry|DistributedEarnScene|distributed-earn-model|AgentDownloadAction|GoldenMycelium)\./,
-            includeDependenciesRecursively: false,
-          }],
+          groups: [
+            {
+              name: "react-runtime",
+              test: /\/node_modules\/(?:react|react-dom|scheduler)\//,
+              includeDependenciesRecursively: false,
+            },
+            {
+              name: "agent-network-entry",
+              test: /\/rebrand\/(?:ContributionEntry|DistributedEarnScene|distributed-earn-model|AgentDownloadAction|GoldenMycelium)\./,
+              includeDependenciesRecursively: false,
+            },
+          ],
         },
       },
     },

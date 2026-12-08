@@ -10,6 +10,10 @@
           "match": "index-",
           "maximumBytes": 225000
         },
+        "react-runtime": {
+          "match": "react-runtime-",
+          "maximumBytes": 250000
+        },
         "panel-route": {
           "match": "Panel-",
           "maximumBytes": 350000
@@ -121,6 +125,10 @@
         "contribution-route": {
           "match": "Contribute-",
           "maximumBytes": 160000
+        },
+        "downloads-route": {
+          "match": "Downloads-",
+          "maximumBytes": 28000
         },
         "browser-layer-engine": {
           "match": "browser-layer-",
