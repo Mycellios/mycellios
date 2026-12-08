@@ -84,12 +84,12 @@ import type { NetworkExecutionTrace } from "../../src/contracts/types";
 import { type ProductStatePresentation } from "./product-state";
 import type { NativeBuildIdentity } from "../../src/contracts/build-identity";
 import type { BenchmarkMeasurement, BenchmarkRun } from "../../src/benchlab/types";
+import { DeferredDownloads } from "./DeferredDownloads";
 import { EarnQuickMenu } from "./EarnQuickMenu";
 import { TABLE_PAGE_SIZE, TablePagination } from "./TablePagination";
 import { errorText, firstFocusable, trapDialogTab, formatCompactNumber, formatPower, shortId, shortFingerprint, formatMemory, relativeTime } from "./panel-ui-utilities";
 const brandIcon = "/assets/brand/favicon.png";
 const Contribute = lazy(() => import("./Contribute").then((module) => ({ default: module.Contribute })));
-const DownloadsPage = lazy(() => import("./Downloads").then((module) => ({ default: module.DownloadsPage })));
 
 import {
   benchmarkRunSnapshot,
@@ -880,9 +880,7 @@ function PanelScreen({ mobileEntry = false, accountEntry = false }: PanelProps) 
                   }}
                 />
               </Suspense>}
-              {view === "downloads" && <Suspense fallback={<PanelLoading />}>
-                <DownloadsPage title={<PageTitle eyebrow={t("shell.downloads.eyebrow")} title={t("shell.downloads.title")} copy={t("shell.downloads.copy")} />} publicLink={publicLink} external={false} />
-              </Suspense>}
+              {view === "downloads" && <DeferredDownloads title={<PageTitle eyebrow={t("shell.downloads.eyebrow")} title={t("shell.downloads.title")} copy={t("shell.downloads.copy")} />} publicLink={publicLink} external={false} />}
               {view === "admin" && advancedAccess && <AssistantAdmin
                 apiOrigin=""
                 adminToken={modelAdminToken}

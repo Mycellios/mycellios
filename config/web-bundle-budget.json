@@ -122,6 +122,10 @@
           "match": "Contribute-",
           "maximumBytes": 160000
         },
+        "downloads-route": {
+          "match": "Downloads-",
+          "maximumBytes": 28000
+        },
         "browser-layer-engine": {
           "match": "browser-layer-",
           "maximumBytes": 140000
