@@ -78,12 +78,12 @@ jobs:
           else
             npm exec --workspace @mycellios/desktop -- node scripts/package-macos.mjs --arch x64 --dmg-only --out "$RUNNER_TEMP/desktop-release"
           fi
-          node apps/desktop/scripts/verify-local-server.mjs --server-root "$RUNNER_TEMP/desktop-release/${{ matrix.app_dir }}/Mycellios Desktop.app/Contents/Resources/local-server" --web-root "$RUNNER_TEMP/desktop-release/${{ matrix.app_dir }}/Mycellios Desktop.app/Contents/Resources/web"
+          node apps/desktop/scripts/verify-local-server.mjs --server-root "$RUNNER_TEMP/desktop-release/${{ matrix.app_dir }}/Mycellios.app/Contents/Resources/local-server" --web-root "$RUNNER_TEMP/desktop-release/${{ matrix.app_dir }}/Mycellios.app/Contents/Resources/web"
       - name: Qualify packaged launch and the distributed DMG signature
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/desktop-release"
-          app="$out/${{ matrix.app_dir }}/Mycellios Desktop.app"
+          app="$out/${{ matrix.app_dir }}/Mycellios.app"
           version="$(node -p 'require("./src/agent/apps/desktop/package.json").version')"
           node scripts/qualify-native-macos.mjs "$app" "$out/evidence"
           node scripts/desktop-macos/qualify-dmg.mjs "$app" "$out/Mycellios-Desktop-$version-macos-${{ matrix.arch }}-preview.dmg" "$out/evidence/dmg-signature.json"

@@ -441,7 +441,10 @@ These rules apply to the complete repository.
   `scripts/private-terms-baseline.json` may only decrease; run `--update` after
   removing some. Required upstream license attribution stays in `src/agent/NOTICE`,
   `src/agent/LICENSE` and `THIRD_PARTY.md`.
-- Intel and Apple Silicon Desktop packaging lives in `scripts/desktop-macos`. Preserve its
+- Intel and Apple Silicon Desktop packaging lives in `scripts/desktop-macos`. New Mac
+  images ship the `Mycellios.app` bundle with `Mycellios` as its display name.
+  Windows uses `Mycellios` for shortcuts and installed-app listings while retaining
+  the executable and uninstaller filenames expected by existing updates. Preserve its
   current-source Desktop builds, source provenance, hash-pinned runtime pairing
   and unsigned-preview update policy. Qualify packaging and launch on macOS;
   runner checks do not substitute for physical Mac inference evidence.

@@ -6,7 +6,7 @@ const digest=async file=>{const h=createHash('sha256');for await(const b of crea
 const mount=await fs.mkdtemp(path.join(os.tmpdir(),'mycellios-dmg-qualification-'));let attached=false;
 try{
  execFileSync('/usr/bin/hdiutil',['attach','-readonly','-nobrowse','-mountpoint',mount,dmg],{stdio:'pipe',timeout:60000});attached=true;
- const installed=path.join(mount,'Mycellios Desktop.app');
+ const installed=path.join(mount,'Mycellios.app');
  const signature=checkPreviewSignature(installed);
  const asar='Contents/Resources/app.asar';
  const original=await digest(path.join(app,asar)),distributed=await digest(path.join(installed,asar));
