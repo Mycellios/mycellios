@@ -481,6 +481,12 @@ test('self-host images come only from main on GitHub-hosted runners and never re
   assert.ok(tagging.includes('needs: [admit, publish, self-host-images]'));
   assert.ok(tagging.includes("needs.publish.result == 'success'") && tagging.includes("needs.self-host-images.result == 'success'"));
   assert.ok(tagging.includes('node scripts/self-host-images.mjs release') && !tagging.includes('secrets.'));
+
+  const recovery = readFileSync('.github/workflows/self-host-release-recovery.yml', 'utf8');
+  assert.match(recovery, /^on:\n  workflow_dispatch:\n/m);
+  assert.ok(recovery.includes("github.repository == 'Mycellios/mycellios' && github.ref == 'refs/heads/main'"));
+  assert.doesNotMatch(recovery, /pull_request|\bpush:|secrets\.|id-token|deployments\/github/);
+  assert.match(recovery, /run: node scripts\/self-host-images\.mjs recover-release/);
 });
 
 test('hosted asset session changes run focused host credential tests', () => {

@@ -296,3 +296,71 @@ test('release aliases v<version> to the same manifests, then tags the commit onc
   await assert.rejects(main(['release'], missing.deps), /app:sha-a{40} lacks/);
   assert.deepEqual(missing.refs, []);
 });
+
+test('release waits for a new registry tag to become visible without publishing it again', async () => {
+  const state = world();
+  published(state);
+  const { deps, tags, created, refs } = state;
+  const target = `${repo('app')}:v0.25.0`;
+  const run = deps.run;
+  let staleReads = 0;
+  deps.run = async (file, args) => {
+    if (file === 'docker' && args[2] === 'inspect' && args[3] === target && tags.has(target) && staleReads < 2) {
+      staleReads++;
+      return { code: 1, stdout: '', stderr: 'manifest unknown' };
+    }
+    return run(file, args);
+  };
+  await main(['release'], deps);
+  assert.equal(staleReads, 2);
+  assert.equal(deps.now(), 6_000);
+  assert.equal(created.filter(entry => entry.target === target).length, 1);
+  assert.deepEqual(refs, [{ ref: 'refs/tags/v0.25.0', sha: revision }]);
+});
+
+test('recovery uses the original verified installer run to finish an older main release', async () => {
+  const runId = 1234;
+  const run = { id: runId, path: '.github/workflows/installer-release.yml', event: 'push',
+    head_branch: 'main', head_sha: revision, head_repository: { full_name: 'Mycellios/mycellios' } };
+  const jobs = ['publish', 'verify-promotion', 'self-host-release'].map(name => ({
+    name, run_id: runId, head_sha: revision, status: 'completed',
+    conclusion: name === 'self-host-release' ? 'failure' : 'success',
+  }));
+  const state = world({ head: newer, mainHead: newer, ancestors: [[revision, newer]],
+    remoteTags: `${revision}\trefs/tags/desktop-v0.25.0-windows-preview` });
+  published(state);
+  const { deps, tags, refs, created } = state;
+  deps.env.INSTALLER_RUN_ID = String(runId);
+  const command = deps.run;
+  deps.run = (file, args) => file === 'git' && args[0] === 'show' && args[1] === `${revision}:src/agent/apps/desktop/package.json`
+    ? { code: 0, stdout: '{"version":"0.25.0"}', stderr: '' }
+    : command(file, args);
+  const fetch = deps.fetch;
+  deps.fetch = async (url, init) => {
+    const pathname = new URL(url).pathname;
+    if (pathname.endsWith(`/actions/runs/${runId}`)) return Response.json(run);
+    if (pathname.endsWith(`/actions/runs/${runId}/jobs`)) return Response.json({ jobs });
+    if (pathname.endsWith('/releases/tags/desktop-v0.25.0-windows-preview')) {
+      return Response.json({ tag_name: 'desktop-v0.25.0-windows-preview', draft: false });
+    }
+    return fetch(url, init);
+  };
+
+  run.event = 'workflow_dispatch';
+  await assert.rejects(main(['recover-release'], deps), /requires the original installer-release/);
+  run.event = 'push';
+  jobs[1].head_sha = newer;
+  await assert.rejects(main(['recover-release'], deps), /lacks the expected verify-promotion result/);
+  jobs[1].head_sha = revision;
+  assert.deepEqual(created, []);
+  assert.deepEqual(refs, []);
+
+  const app = `${repo('app')}:v0.25.0`;
+  tags.set(app, tags.get(`${repo('app')}:sha-${revision}`));
+  await main(['recover-release'], deps);
+  assert.deepEqual(created.map(entry => entry.target), [`${repo('computer')}:v0.25.0`, `${repo('updater')}:v0.25.0`]);
+  assert.deepEqual(refs, [{ ref: 'refs/tags/v0.25.0', sha: revision }]);
+  await main(['recover-release'], deps);
+  assert.equal(created.length, 2);
+  assert.equal(refs.length, 1);
+});
