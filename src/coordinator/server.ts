@@ -15,7 +15,7 @@ export {
   type AutomaticActivationRetryState,
 } from "./activation-retry.js";
 import { eventAgentAccess } from "./event-demo-agent-access.js";
-import { NANO_TRANSCRIPTION_MODEL, TRANSCRIPTION_MODEL, configuredTranscriptionModel, isTranscriptionModel } from "../contracts/transcription.js";
+import { isTranscriptionModel } from "../contracts/transcription.js";
 import { registerLongFormTranscriptionRoutes } from "./long-form-transcription.js";
 import { completedParts, createInferenceSettlement, pieceSummary, withPieceReceipts } from "./settle-completed-inference.js";
 import { beginContributionUsage } from "./contribution-funding.js";
@@ -1624,17 +1624,7 @@ export async function createCoordinator(
   registerNativeReplicaQualifications(app, { adminToken: config.modelAdminToken, networkToken: config.networkToken,
     hub, store, service, attachReceipt: attachExecutionReceipt });
   registerNodeReplicaRoutes(app, { database, service, sessionPrincipal: (request) => workerSessionPrincipals.get(request) });
-  const networkTranscriptionModel = async () => {
-    const configured = process.env.MYCELLIOS_NETWORK_TRANSCRIPTION_MODEL;
-    if (configured) return configuredTranscriptionModel(configured);
-    return await scheduler.hasQualifiedNanoTranscription(workerId => hub.currentWorkerSessionId(workerId))
-      ? NANO_TRANSCRIPTION_MODEL : TRANSCRIPTION_MODEL;
-  };
-  app.get("/public/v1/transcription-model", async (_request, reply) => {
-    reply.header("cache-control", "no-store");
-    return { model: await networkTranscriptionModel() };
-  });
-  registerLongFormTranscriptionRoutes(app, { requireCredential: apiAccessEnabled, selectModel: networkTranscriptionModel });
+  registerLongFormTranscriptionRoutes(app, { requireCredential: apiAccessEnabled, hasQualifiedNano: () => scheduler.hasQualifiedNanoTranscription(workerId => hub.currentWorkerSessionId(workerId)) });
   const studioInference: StudioInference = options.studioInference ?? (async (request) => {
     const chat: ChatCompletionRequest = {
       model: request.model,
