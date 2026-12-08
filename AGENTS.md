@@ -123,8 +123,10 @@ These rules apply to the complete repository.
   video bearer key. The video request cap defaults to
   0.30 Credits within the daily and lifetime budgets, independently of the
   text cap.
-  The happywan-text-to-video model selects the Venice route, 30 seconds at
-  portrait 480p, and requires the separate Venice bounded contract header.
+  The happywan-text-to-video model selects the Venice route for 10 or 30 seconds
+  at portrait 480p and requires the separate Venice bounded contract header.
+  Offer only durations the seller supports and bind the quote and gateway cap
+  to the selected duration.
   Preserve legacy fal jobs and their receipt/retrieve paths. Check the managed
   AntSeed video tests.
 
