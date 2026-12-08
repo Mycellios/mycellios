@@ -1,11 +1,11 @@
 name: Deploy through Jarvis
 
-# Production deploys go only through the Jarvis deploy orchestrator (its private
-# repository, specs/mycellios-continuous-deploy; the service keeps its NUCLEUS_* names). For each push to main this workflow builds the
+# Production deploys go only through the Jarvis deploy orchestrator.
+# For each eligible push to main this workflow builds the
 # commit's images on GitHub-hosted runners, waits until that exact commit's CI summary
 # succeeds, then asks Jarvis to deploy it with a GitHub OIDC token. Jarvis verifies the
 # token and the checks itself, then promotes, checks /health and rolls back. Off until the
-# NUCLEUS_DEPLOY_URL repository variable is set. Unified delivery limits production
+# JARVIS_DEPLOY_URL repository variable is set. Unified delivery limits production
 # to version commits and waits for the matching public installer verification.
 
 on:
@@ -41,7 +41,7 @@ jobs:
   publish-images:
     name: Publish ${{ matrix.image }} image
     needs: release-plan
-    if: github.event_name == 'workflow_dispatch' || (vars.NUCLEUS_DEPLOY_URL != '' && (vars.MYCELLIOS_UNIFIED_RELEASE != 'enabled' || needs.release-plan.outputs.version != ''))
+    if: github.event_name == 'workflow_dispatch' || (vars.JARVIS_DEPLOY_URL != '' && (vars.MYCELLIOS_UNIFIED_RELEASE != 'enabled' || needs.release-plan.outputs.version != ''))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -99,7 +99,7 @@ jobs:
             ${{ matrix.revision-arg }}=${{ github.sha }}
             ${{ matrix.base-path-arg }}
             ${{ matrix.image == 'agent' && format('MYCELLIOS_RELEASE_VERSION={0}', needs.release-plan.outputs.version) || '' }}
-            ${{ matrix.image == 'agent' && format('MYCELLIOS_HOSTED_API_OTLP_ENDPOINT={0}', vars.NUCLEUS_AGENT_OTLP_ENDPOINT) || '' }}
+            ${{ matrix.image == 'agent' && format('MYCELLIOS_HOSTED_API_OTLP_ENDPOINT={0}', vars.JARVIS_AGENT_OTLP_ENDPOINT) || '' }}
             ${{ matrix.image == 'coordinator' && format('VITE_PRIVACY_CONTROLLER={0}', vars.MYCELLIOS_PRIVACY_CONTROLLER) || '' }}
             ${{ matrix.image == 'coordinator' && format('VITE_PRIVACY_CONTACT={0}', vars.MYCELLIOS_PRIVACY_CONTACT) || '' }}
           labels: |
@@ -170,17 +170,18 @@ jobs:
           exit 1
       - name: Request the deployment of this revision
         env:
-          NUCLEUS_DEPLOY_URL: ${{ vars.NUCLEUS_DEPLOY_URL }}
-          AUDIENCE: ${{ vars.NUCLEUS_DEPLOY_AUDIENCE || 'nucleus-deployments' }}
+          JARVIS_DEPLOY_URL: ${{ vars.JARVIS_DEPLOY_URL }}
+          # Keep the OIDC audience registered with the Jarvis ingress.
+          AUDIENCE: ${{ vars.JARVIS_DEPLOY_AUDIENCE || 'nucleus-deployments' }}
           PRODUCT_VERSION: ${{ needs.release-plan.outputs.version }}
         run: |
           set -euo pipefail
-          case "$NUCLEUS_DEPLOY_URL" in https://*) ;; *) echo "NUCLEUS_DEPLOY_URL must use HTTPS" >&2; exit 1 ;; esac
+          case "$JARVIS_DEPLOY_URL" in https://*) ;; *) echo "JARVIS_DEPLOY_URL must use HTTPS" >&2; exit 1 ;; esac
           token="$(curl -fsS --max-time 20 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
             "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$AUDIENCE" | jq -r '.value')"
           echo "::add-mask::$token"
           status="$(curl -sS --max-time 60 -o response.json -w '%{http_code}' -X POST \
-            -H "Authorization: Bearer $token" "${NUCLEUS_DEPLOY_URL%/}/api/v1/deployments/github")"
+            -H "Authorization: Bearer $token" "${JARVIS_DEPLOY_URL%/}/api/v1/deployments/github")"
           cat response.json; echo
           case "$status" in 200|202) ;; *) echo "Jarvis refused the deployment request ($status)" >&2; exit 1 ;; esac
           if [ -n "$PRODUCT_VERSION" ]; then

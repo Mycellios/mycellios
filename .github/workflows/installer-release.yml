@@ -15,7 +15,7 @@ concurrency:
   queue: max
 jobs:
   admit:
-    if: github.repository == 'Mycellios/mycellios' && ((vars.MYCELLIOS_UNIFIED_RELEASE == 'enabled' && vars.NUCLEUS_DEPLOY_URL != '' && github.event_name == 'push' && github.ref == 'refs/heads/main') || (vars.MYCELLIOS_UNIFIED_RELEASE != 'enabled' && github.event_name != 'push'))
+    if: github.repository == 'Mycellios/mycellios' && ((vars.MYCELLIOS_UNIFIED_RELEASE == 'enabled' && vars.JARVIS_DEPLOY_URL != '' && github.event_name == 'push' && github.ref == 'refs/heads/main') || (vars.MYCELLIOS_UNIFIED_RELEASE != 'enabled' && github.event_name != 'push'))
     runs-on: ubuntu-latest
     timeout-minutes: 65
     permissions:
