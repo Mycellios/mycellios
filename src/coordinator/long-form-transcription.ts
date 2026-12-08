@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { MAX_TRANSCRIPTION_AUDIO_BYTES, TRANSCRIPTION_MODEL, configuredTranscriptionModel, transcriptionInputSchema,
+import { MAX_TRANSCRIPTION_AUDIO_BYTES, NANO_TRANSCRIPTION_MODEL, TRANSCRIPTION_MODEL, configuredTranscriptionModel, transcriptionInputSchema,
   verifiedTranscriptionEnvelope, type TranscriptionInput, type TranscriptionModel } from "../contracts/transcription.js";
 
 /**
@@ -347,6 +347,7 @@ export interface LongTranscriptionRouteOptions {
   readonly capacityWaitMs?: number;
   /** False only when the coordinator runs without API access (local development). */
   readonly requireCredential?: boolean;
+  readonly hasQualifiedNano?: () => Promise<boolean>;
 }
 
 const querySchema = z.object({
@@ -390,6 +391,15 @@ export function registerLongFormTranscriptionRoutes(app: FastifyInstance, option
   const capacityWaitMs = options.capacityWaitMs ?? 1000 * boundedInteger(
     process.env.MYCELLIOS_LONG_TRANSCRIPTION_CAPACITY_WAIT_SECONDS, DEFAULT_CAPACITY_WAIT_MS / 1000, 0, 600);
   const bodyLimit = 44 + maxSeconds * SAMPLE_RATE * 2;
+  const selectModel = async (): Promise<TranscriptionModel> => {
+    const configured = process.env.MYCELLIOS_NETWORK_TRANSCRIPTION_MODEL;
+    if (configured) return configuredTranscriptionModel(configured);
+    return await options.hasQualifiedNano?.() ? NANO_TRANSCRIPTION_MODEL : TRANSCRIPTION_MODEL;
+  };
+  app.get("/public/v1/transcription-model", async (_request, reply) => {
+    reply.header("cache-control", "no-store");
+    return { model: await selectModel() };
+  });
   let uploads = 0;
   void app.register(async (scope) => {
     scope.addContentTypeParser(["audio/wav", "audio/x-wav", "audio/wave"], { parseAs: "buffer", bodyLimit },
@@ -424,7 +434,7 @@ export function registerLongFormTranscriptionRoutes(app: FastifyInstance, option
       if (pieces.length === 0) return reply.code(422).send({ error: { code: "transcription_no_speech",
         message: "The recording contains no detectable speech." } });
       const { language, format, parallel } = query.data;
-      const model = configuredTranscriptionModel(process.env.MYCELLIOS_NETWORK_TRANSCRIPTION_MODEL);
+      const model = await selectModel();
       const abort = new AbortController();
       reply.raw.once("close", () => { if (!reply.raw.writableFinished) abort.abort(); });
       const run = (onPiece?: RunOptions["onPiece"]) => runLongTranscription({ samples, pieces, language, parallel, model,

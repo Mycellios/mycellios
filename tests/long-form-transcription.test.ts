@@ -202,6 +202,19 @@ describe("long-form transcription dispatch", () => {
 });
 
 describe("long-form transcription route", () => {
+  it("advertises the current qualified model without allowing a cached selection", async () => {
+    const server = Fastify();
+    let qualified = false;
+    registerLongFormTranscriptionRoutes(server, { hasQualifiedNano: async () => qualified });
+    try {
+      const first = await server.inject("/public/v1/transcription-model");
+      expect(first.json()).toEqual({ model: "mycellios-whisper-small" });
+      qualified = true;
+      const second = await server.inject("/public/v1/transcription-model");
+      expect(second.json()).toEqual({ model: "mycellios-cohere-transcribe-2-nano" });
+      expect(second.headers["cache-control"]).toBe("no-store");
+    } finally { await server.close(); }
+  });
   async function app(onChat: (headers: Record<string, unknown>, ip: string, body: Record<string, unknown>) => PieceResponse) {
     const server = Fastify();
     server.post("/v1/chat/completions", async (request, reply) => {
