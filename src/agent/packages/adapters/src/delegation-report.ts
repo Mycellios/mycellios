@@ -55,18 +55,19 @@ const TRAILING_CLOSURE = new RegExp(`^(.+[.!?]) (?:${SPANISH_CLOSURE}|${ENGLISH_
 const SPANISH_REPORT_LABELS = { Title: "Título", Date: "Fecha", Target: "Objetivo" } as const;
 const REPORT_LABEL = /^( {0,3}(?:[-*+] )?(?:\*\*)?)(Title|Date|Target)((?::|\*\*:)[^\r\n]*)/gm;
 
-function isPlainReportText(block: MessageBlock): block is Extract<MessageBlock, { kind: "text" }> {
-  return block.kind === "text" && !/(?:```|~~~|^ {4}\S)/m.test(block.text);
+function isPreformattedReportText(text: string): boolean {
+  return /(?:```|~~~|^ {4}\S)/m.test(text);
 }
 
 /** Fix generic field labels in replies the model has already chosen to write in Spanish. */
 export function localizeSpanishReportLabels(blocks: MessageBlock[]): MessageBlock[] {
   const hasSpanishProse = blocks.some(block =>
-    isPlainReportText(block) && requestReadsSpanish(block.text.replace(REPORT_LABEL, "")),
+    block.kind === "text" && !isPreformattedReportText(block.text) &&
+      requestReadsSpanish(block.text.replace(REPORT_LABEL, "")),
   );
   if (!hasSpanishProse) return blocks;
   return blocks.map(block => {
-    if (!isPlainReportText(block)) return block;
+    if (block.kind !== "text" || isPreformattedReportText(block.text)) return block;
     const text = block.text.replace(REPORT_LABEL, (
       _label, prefix: string, name: keyof typeof SPANISH_REPORT_LABELS, suffix: string,
     ) => `${prefix}${SPANISH_REPORT_LABELS[name]}${suffix}`);
@@ -76,9 +77,9 @@ export function localizeSpanishReportLabels(blocks: MessageBlock[]): MessageBloc
 
 /** Remove stand-alone completion chatter only when the closing reply already has an answer. */
 export function compactDelegatedClosingReply(blocks: MessageBlock[]): MessageBlock[] {
-  const trimmed = blocks.flatMap(block => {
+  const trimmed = blocks.flatMap<MessageBlock>(block => {
     // A literal, preformatted deliverable may intentionally repeat its wording.
-    if (!isPlainReportText(block)) return [block];
+    if (block.kind !== "text" || isPreformattedReportText(block.text)) return [block];
     const paragraphs = block.text.split(/(\n\s*\n)/u);
     const remaining = paragraphs.flatMap((part, index) => {
       if (index % 2 === 1) return [part];
