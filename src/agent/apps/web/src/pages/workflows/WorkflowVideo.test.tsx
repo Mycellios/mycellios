@@ -19,10 +19,11 @@ vi.mock("@lingui/react/macro", () => ({
 }));
 
 it.each([
-  { locale: "en", priceLabel: "Maximum price: 0.12 Credits" },
-  { locale: "es", priceLabel: "Precio máximo: 0,12 Créditos" },
-])("shows the live maximum before enabling generation in $locale", async ({ locale, priceLabel }) => {
+  { locale: "en", priceLabel: "Maximum price: 0.12 Credits", generateLabel: "Generate video" },
+  { locale: "es", priceLabel: "Precio máximo: 0,12 Créditos", generateLabel: "Generar vídeo" },
+])("shows the live maximum before enabling generation in $locale", async ({ locale, priceLabel, generateLabel }) => {
   i18n.activate(locale);
+  expect(i18n.messages["workflow.video.price"]).toBeDefined();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");
   document.body.append(container);
@@ -40,11 +41,12 @@ it.each([
       busy={false} onDecision={onDecision}
     />));
     const generate = container.querySelector("button")!;
+    expect(generate.textContent).toBe(generateLabel);
     expect(generate.disabled).toBe(true);
     await act(async () => finishQuote(quote));
     expect(container.textContent).toContain(priceLabel);
     expect(container.textContent).not.toContain("{price}");
-    expect(generate?.disabled).toBe(true);
+    expect(generate.disabled).toBe(true);
     const refresh = container.querySelectorAll("button").item(1);
     await act(async () => refresh.click());
     expect(videoQuote).toHaveBeenCalledTimes(2);
