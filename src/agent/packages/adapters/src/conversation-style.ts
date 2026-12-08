@@ -87,7 +87,10 @@ function fourthStyle(style: "natural" | "classic"): string {
 
 function currentStyle(style: "natural" | "classic"): string {
   return fourthStyle(style)
-    .replace("a short gloss for each technical term, ", "")
+    .replace(
+      "Afterwards write again only when a finding changes the plan, something fails or you need the user, never just to say you are still busy. Finish with the conclusion and key facts, a short gloss for each technical term, anything you could not verify, and any files a read-only task left behind.",
+      "End with the result, any important verification limits and files the user needs.",
+    )
     .replace(
       "Leave out IDs, hashes, file, branch and host names, commands and logs unless the user must act on one.",
       "Name the thing by its purpose, such as the campaign plan or the installer. Include formats, IDs, paths, commands and logs only when requested or needed to open, use or fix it.",
