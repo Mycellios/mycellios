@@ -200,6 +200,10 @@ export function planChecks(files, availableAgentTests) {
       add('src/agent', 'npm', ['exec', '--', 'playwright', 'install', 'chromium'], 'Mobile conversation menu Chromium');
       add('src/agent', 'env', ['MICO_ACCEPTANCE_OUTPUT=../../../../.ci/mobile-conversation-menu', 'node', 'scripts/verify-mico-tasks-ui.mjs', '--mobile-menu-only'], 'Mobile conversation menu and delete confirmation in Chromium');
     }
+    if (files.some(file => /^src\/agent\/apps\/web\/(?:e2e\/(?:fixtures\/natural-replies\.[a-z]+|natural-replies\.spec\.ts)|src\/(?:components\/(?:TaskActivitySheetContent|TurnActivity|RunActivityStatus|RoutineRunMarker|ai\/PeerExchangeSummary)\.tsx|lib\/(?:natural-turn|peer-exchange-groups)\.ts|pages\/shell\/(?:transcript|message-view)\.tsx))$/.test(file))) {
+      add('src/agent', 'npm', ['exec', '--', 'playwright', 'install', 'chromium'], 'Chat activity Chromium');
+      add('src/agent/apps/web', 'node', ['../../node_modules/@playwright/test/cli.js', 'test', 'natural-replies.spec.ts', '--workers=1', '--output=../../../../.ci/chat-activity'], 'Completed and live chat activity in mobile and desktop Chromium');
+    }
     for (const [pattern, script, label] of [
       [/event-waits?[-.]|verify-autonomy-waits|event_wait_delegation_state|packages\/db\/src\/work-delegation/, 'verify-autonomy-waits-db.ts', 'event wait migration and automatic return on isolated PostgreSQL'],
       [/packages\/db\/src\/work-(?:delegation|controls|reservations)\.ts$|apps\/api\/src\/(?:task|work)-controls\.ts$|packages\/adapters\/src\/work-stop-reconciler\.ts$|packages\/core\/src\/work-resources\.ts$|verify-resilient-work-db|20261104180000_durable_work_delegation/, 'verify-resilient-work-db.ts', 'durable delegation, single dispatch, restart, pause/reassign controls and one return to the parent on isolated PostgreSQL'],
