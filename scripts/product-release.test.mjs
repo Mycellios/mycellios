@@ -50,7 +50,7 @@ test('a later main commit only admits the original release while it carries that
       desktop: { version: '0.61.0' },
     });
     assert.equal(hostedReleaseVersion(hosted, hosted, publicState(candidate)), '0.61.0');
-    assert.equal(hostedReleaseVersion(hosted, hosted, publicState(hosted)), '');
+    assert.equal(hostedReleaseVersion(hosted, hosted, publicState(hosted)), '0.61.0');
     assert.equal(hostedReleaseVersion(hosted, sameVersion, publicState(candidate)), '');
     assert.equal(hostedReleaseVersion(hosted, hosted, { ...publicState(candidate), desktop: null }), '');
     assert.equal(hostedReleaseVersion(hosted, hosted, { ...publicState(candidate), coordinator: null }), '');

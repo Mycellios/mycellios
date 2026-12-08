@@ -240,8 +240,7 @@ export function hostedReleaseVersion(revision, main, publicState) {
   const release = hostedCandidate(revision, main);
   if (!release) return '';
   const baseline = hostedBaseline(publicState, release, main);
-  if (!canStartNextProductRelease(publicState, baseline) || baseline.revision === revision ||
-    !contains(baseline.revision, revision)) return '';
+  if (!canStartNextProductRelease(publicState, baseline) || !contains(baseline.revision, revision)) return '';
   return release.version;
 }
 
@@ -251,8 +250,9 @@ async function assertHostedRelease(revision, expected) {
     const main = git('rev-parse', 'origin/main');
     if (!expected || hostedCandidate(revision, main)?.version !== expected) break;
     const publicState = await readPublicState();
-    if (contains(revision, publicState.agent?.revision)) break;
     if (hostedReleaseVersion(revision, main, publicState) === expected) return;
+    const served = publicState.agent?.revision;
+    if (served !== revision && contains(revision, served)) break;
     await sleep(20_000);
   }
   throw Error('Hosted release no longer matches the protected branch and healthy published version');
