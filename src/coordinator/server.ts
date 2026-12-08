@@ -1624,7 +1624,7 @@ export async function createCoordinator(
   registerNativeReplicaQualifications(app, { adminToken: config.modelAdminToken, networkToken: config.networkToken,
     hub, store, service, attachReceipt: attachExecutionReceipt });
   registerNodeReplicaRoutes(app, { database, service, sessionPrincipal: (request) => workerSessionPrincipals.get(request) });
-  registerLongFormTranscriptionRoutes(app, { requireCredential: apiAccessEnabled });
+  registerLongFormTranscriptionRoutes(app, { requireCredential: apiAccessEnabled, hasQualifiedNano: () => scheduler.hasQualifiedNanoTranscription(workerId => hub.currentWorkerSessionId(workerId)) });
   const studioInference: StudioInference = options.studioInference ?? (async (request) => {
     const chat: ChatCompletionRequest = {
       model: request.model,

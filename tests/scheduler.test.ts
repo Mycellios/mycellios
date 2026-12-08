@@ -1,5 +1,7 @@
 import { mapAsync } from "../src/core/async-collections.js";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NANO_TRANSCRIPTION_MODEL, NANO_TRANSCRIPTION_DIGEST } from "../src/contracts/transcription.js";
+import { createNativeReplicaEvidence } from "../src/contracts/native-replica-evidence.js";
 import type { ChatCompletionRequest } from "../src/contracts/types.js";
 import { Scheduler } from "../src/scheduler/scheduler.js";
 import { MeshDatabase } from "../src/storage/database.js";
@@ -27,6 +29,35 @@ describe("multi-objective scheduler", () => {
   });
 
   afterEach(async () => (await database.close()));
+
+  it("prefers only a connected and currently qualified Nano deployment", async () => {
+    const w = await addWorker(store, { id: "nano", model: NANO_TRANSCRIPTION_MODEL,
+      modelDigest: NANO_TRANSCRIPTION_DIGEST });
+    const d = w.capabilities.deployments[0]!;
+    const now = Date.now(), session = "nano-session";
+    const digest = NANO_TRANSCRIPTION_DIGEST;
+    const sha = (digit: number) => "sha256:" + String(digit).repeat(64);
+    w.capabilities.buildIdentity = { schema: "mycellios-native-build-provenance/1", version: "test", sourceId: digest };
+    d.adapter = "transcription";
+    d.activationId = "nano-activation";
+    d.execution = { deviceType: "gpu", deviceName: "test", backend: "cuda", precision: "q8_0", fallback: false,
+      stages: [{ nodeId: "gpu-node", stageIndex: 0, layerStart: 0, layerEnd: 1,
+        deviceType: "gpu", deviceName: "test", backend: "cuda", precision: "q8_0", fallback: false }] };
+    vi.spyOn(store, "listSchedulableWorkers").mockResolvedValue([w]);
+    expect(await scheduler.hasQualifiedNanoTranscription(() => session, now)).toBe(false);
+    d.verificationState = "verified";
+    d.nativeReplicaEvidence = createNativeReplicaEvidence({
+      schema: "mycellios-native-replica-qualification/1", workerId: w.id, sessionId: session,
+      deploymentId: d.deploymentId, activationId: d.activationId, model: d.model, modelDigest: digest,
+      buildSourceId: digest, physicalNodeId: "gpu-node", responseKind: "transcription", challengeId: "nano-challenge",
+      promptDigest: digest, issuedAt: now - 10, observedAt: now,
+      samples: [1, 2, 3].map(n => ({ jobId: "job-" + n, receiptId: sha(n), traceDigest: digest,
+        resultDigest: digest, inputTokens: 1, outputTokens: 0, completedAt: now })),
+    });
+    expect(await scheduler.hasQualifiedNanoTranscription(() => session, now)).toBe(true);
+    expect(await scheduler.hasQualifiedNanoTranscription(() => "different-session", now)).toBe(false);
+    expect(await scheduler.hasQualifiedNanoTranscription(() => null, now)).toBe(false);
+  });
 
   it("selects an eligible regional replica and enforces the offered VRAM budget", async () => {
     const tooSmall = (await addWorker(store, {

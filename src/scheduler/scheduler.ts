@@ -11,6 +11,7 @@ import type {
 } from "../contracts/types.js";
 import { estimateInputTokens } from "../core/request.js";
 import { modelRequestTimeout } from "../core/model-request-deadline.js";
+import { NANO_TRANSCRIPTION_MODEL, isTranscriptionDeployment } from "../contracts/transcription.js";
 import { isDecisionDeployment } from "../contracts/decision.js";
 import { safeVramBudget } from "../core/tiers.js";
 import type { MeshStore, StoredWorker } from "../storage/store.js";
@@ -272,6 +273,19 @@ export class Scheduler {
       if (this.hasExactRecoveryContract(primary, candidate)) standbys.push(candidate);
     }
     return { primary, standbys, decision: decisionRecord(initialDecision, standbys) };
+  }
+
+  async hasQualifiedNanoTranscription(sessionFor: (workerId: string) => string | null, now = Date.now()): Promise<boolean> {
+    const workers = await this.store.listSchedulableWorkers(now);
+    return workers.some(worker => {
+      const session = sessionFor(worker.id);
+      return session !== null && workerHasTrustedIdentity(worker)
+        && worker.capabilities.deployments.some(deployment => deployment.model === NANO_TRANSCRIPTION_MODEL
+          && deployment.mode === "replica" && !deployment.internalPipeline
+          && isTranscriptionDeployment(deployment) && deploymentRunsOnGpu(deployment)
+          && deployment.nativeReplicaEvidence?.sessionId === session
+          && nativeReplicaCanSettle(worker, deployment, now));
+    });
   }
 
   async listAvailableModels(
