@@ -21,7 +21,7 @@ import type {ManagedModel} from "../contracts/managed-provider.js";
 import {ManagedMediaCatalog} from "./managed-media-catalog.js";
 import {ManagedAntseedText} from "./managed-antseed-text.js";
 import {ManagedAntseedGateway} from "./managed-antseed-gateway.js";
-import {ManagedAntseedVideo} from "./managed-antseed-video.js";
+import {ANTSEED_IMAGE_VIDEO_MODEL_ID,ManagedAntseedVideo} from "./managed-antseed-video.js";
 
 type Principal = { kind: "system" } | { kind: "user"; userId: string } | { kind: "api_key"; userId: string; apiKeyId: string };
 const payer = (principal: Principal) => {
@@ -63,9 +63,27 @@ export async function initializeManagedProvider(config: CoordinatorConfig, datab
     mediaCatalog?()=>mediaCatalog.load():undefined);
   const mediaGateway=new ManagedGateway<MediaRequest,MediaQuote,ReturnType<ManagedMedia["catalog"]>[number]>(database,purchases,api,media,config.managedProvider.requestLimitMicrounits);
   const videoSettings = settings.antseedVideo;
-  const video = videoSettings && upstream === "antseed-gateway"
+  const textVideo = videoSettings && upstream === "antseed-gateway"
     ? new ManagedAntseedVideo(settings.antseedGatewayBaseUrl!, videoSettings.key, videoSettings.model,
       settings.fundingCostBasisPoints!) : null;
+  const imageVideo = textVideo && videoSettings?.imageToVideo
+    ? new ManagedAntseedVideo(settings.antseedGatewayBaseUrl!, videoSettings.key, "happywan-image-to-video",
+      settings.fundingCostBasisPoints!) : null;
+  const videoBackend = (model: string) => (model === ANTSEED_IMAGE_VIDEO_MODEL_ID && imageVideo ? imageVideo : textVideo!);
+  const video = textVideo ? {
+    provider: textVideo.provider,
+    requiresFirstFrame: (model: string) => videoBackend(model).requiresFirstFrame,
+    ensureFresh: async () => {
+      await textVideo.ensureFresh();
+      await imageVideo?.ensureFresh().catch(() => undefined);
+    },
+    catalog: () => [...textVideo.catalog(), ...(imageVideo?.catalog() ?? [])],
+    quote: (request: MediaRequest) => videoBackend(request.model).quote(request),
+    execute: (...args: Parameters<ManagedAntseedVideo["execute"]>) => videoBackend(args[0].modelId).execute(...args),
+    poll: (...args: Parameters<ManagedAntseedVideo["poll"]>) => videoBackend(args[0].model).poll(...args),
+    content: (...args: Parameters<ManagedAntseedVideo["content"]>) =>
+      videoBackend(args[1]?.model ?? "").content(...args),
+  } : null;
   const videoGateway = video && videoSettings ? new ManagedGateway<MediaRequest, ReturnType<ManagedAntseedVideo["quote"]>,
     ReturnType<ManagedMedia["catalog"]>[number]>(database, purchases, api, video, videoSettings.requestLimitMicrounits) : null;
   const topups=config.managedProvider.walletTopups ? new WalletTopups(database):null;

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readManagedProviderConfig } from "../src/core/managed-provider-config.js";
 import { ManagedGateway } from "../src/coordinator/managed-gateway.js";
-import { ManagedAntseedVideo } from "../src/coordinator/managed-antseed-video.js";
+import { ANTSEED_IMAGE_VIDEO_MODEL_ID, ManagedAntseedVideo } from "../src/coordinator/managed-antseed-video.js";
 import type { ManagedMediaJob } from "../src/coordinator/managed-media.js";
 
 describe("managed AntSeed video", () => {
@@ -98,6 +98,42 @@ describe("managed AntSeed video", () => {
       fetchMock as typeof fetch);
     return { provider, fetchMock, settle: () => { readyReceipt = true; } };
   }
+
+  it("quotes a 15-second image video and binds the PNG to the bounded request", async () => {
+    const model = "happywan-image-to-video";
+    const image = "data:image/png;base64,iVBORw0KGgo=";
+    const transport = vi.fn(async (url: string) => {
+      if (new URL(url).pathname === "/console/api/auth/api-key") {
+        return Response.json({ kind: "key", me: { key: { id: keyId } } },
+          { headers: { "set-cookie": "session=isolated" } });
+      }
+      return Response.json({ data: [{ id: model, peers: [{
+        peerId: seller, serviceId: model, protocol: "venice-video",
+        capabilities: { video: { resolutions: ["480p"], aspectRatios: ["21:9"],
+          durationsSeconds: [2, 15], inputs: ["first_frame"], requiredInputs: ["first_frame"] } },
+        unitBillingModels: { "venice-video": { version: 1, components: [
+          { unit: "video_seconds", priceUsd: 0.017875, match: { resolution: "480p" } },
+        ] } },
+      }] }] }, { headers: { "x-mycellios-video-cost-contract": "video-bounded-v1",
+        "x-mycellios-venice-video-cost-contract": "video-bounded-v1" } });
+    });
+    const provider = new ManagedAntseedVideo("https://gateway.invalid", "antseed_" + "a".repeat(32),
+      model, 2, transport as typeof fetch);
+    await provider.ensureFresh();
+    expect(provider.catalog()[0]).toMatchObject({ id: ANTSEED_IMAGE_VIDEO_MODEL_ID, requiresFirstFrame: true,
+      durations: [2, 15] });
+    const request = { kind: "video" as const, model: ANTSEED_IMAGE_VIDEO_MODEL_ID, duration: 15, prompt: "Animate the mascots" };
+    expect(provider.quote({ ...request, firstFrame: image })).toMatchObject({
+      maximumMicrounits: 278906, body: { image_url: image, duration: "15s", aspect_ratio: "21:9" },
+    });
+    expect(() => provider.quote({ ...request, firstFrame: "https://example.org/file.png" })).toThrow(
+      "managed_media_input_invalid",
+    );
+    await expect(provider.execute(provider.quote(request), undefined, async () => {})).rejects.toThrow(
+      "antseed_video_first_frame_required",
+    );
+    expect(transport).toHaveBeenCalledTimes(2);
+  });
 
   it("withholds offers when the gateway does not enforce the approved maximum", async () => {
     const { provider, fetchMock } = setup(false);

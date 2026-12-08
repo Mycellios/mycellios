@@ -10,6 +10,7 @@ export const MediaRequestSchema=z.object({
  state:z.string().min(1).max(4000).optional(),prompt:z.string().min(1).max(4000).optional(),voice:z.string().max(80).optional(),
  audio:z.object({data:z.string().max(1280100),format:z.enum(["wav","mp3"])}).strict().optional(),
  duration:z.number().int().min(1).max(30).optional(),
+ firstFrame:z.string().max(2_800_000).optional(),
  documents:z.array(z.string().min(1).max(4000)).min(1).max(40).optional(),
  prompts:z.array(z.string().min(1).max(4000)).min(1).max(8).optional(),max_tokens:z.number().int().min(1).max(8192).optional(),
 }).strict();
