@@ -7,6 +7,7 @@ name: Deploy through Jarvis
 # token and the checks itself, then promotes, checks /health and rolls back. Off until the
 # JARVIS_DEPLOY_URL repository variable is set. Unified delivery limits production
 # to version commits and waits for the matching public installer verification.
+# API/worker-only releases keep the current product version and go directly to Jarvis.
 
 on:
   push:
@@ -28,20 +29,24 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.plan.outputs.version }}
+      hosted_version: ${{ steps.hosted.outputs.version }}
     steps:
       - if: vars.MYCELLIOS_UNIFIED_RELEASE == 'enabled'
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
       - if: vars.MYCELLIOS_UNIFIED_RELEASE == 'enabled'
         id: plan
         run: node scripts/product-release.mjs plan
+      - if: github.event_name == 'push' && vars.MYCELLIOS_UNIFIED_RELEASE == 'enabled' && vars.JARVIS_DEPLOY_URL != '' && steps.plan.outputs.version == ''
+        id: hosted
+        run: node scripts/product-release.mjs plan-hosted
 
   publish-images:
     name: Publish ${{ matrix.image }} image
     needs: release-plan
-    if: github.event_name == 'workflow_dispatch' || (vars.JARVIS_DEPLOY_URL != '' && (vars.MYCELLIOS_UNIFIED_RELEASE != 'enabled' || needs.release-plan.outputs.version != ''))
+    if: github.event_name == 'workflow_dispatch' || (vars.JARVIS_DEPLOY_URL != '' && (vars.MYCELLIOS_UNIFIED_RELEASE != 'enabled' || needs.release-plan.outputs.version != '' || needs.release-plan.outputs.hosted_version != ''))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -98,7 +103,7 @@ jobs:
           build-args: |
             ${{ matrix.revision-arg }}=${{ github.sha }}
             ${{ matrix.base-path-arg }}
-            ${{ matrix.image == 'agent' && format('MYCELLIOS_RELEASE_VERSION={0}', needs.release-plan.outputs.version) || '' }}
+            ${{ matrix.image == 'agent' && format('MYCELLIOS_RELEASE_VERSION={0}', needs.release-plan.outputs.version || needs.release-plan.outputs.hosted_version) || '' }}
             ${{ matrix.image == 'agent' && format('MYCELLIOS_HOSTED_API_OTLP_ENDPOINT={0}', vars.JARVIS_AGENT_OTLP_ENDPOINT) || '' }}
             ${{ matrix.image == 'coordinator' && format('VITE_PRIVACY_CONTROLLER={0}', vars.MYCELLIOS_PRIVACY_CONTROLLER) || '' }}
             ${{ matrix.image == 'coordinator' && format('VITE_PRIVACY_CONTACT={0}', vars.MYCELLIOS_PRIVACY_CONTACT) || '' }}
@@ -118,13 +123,17 @@ jobs:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 285
+    concurrency:
+      group: jarvis-production-deployment
+      cancel-in-progress: false
+      queue: max
     permissions:
       contents: read
       checks: read
       actions: read
       id-token: write
     steps:
-      - if: needs.release-plan.outputs.version != ''
+      - if: needs.release-plan.outputs.version != '' || needs.release-plan.outputs.hosted_version != ''
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
@@ -168,12 +177,17 @@ jobs:
           done
           echo "Public installers were not verified for $PRODUCT_VERSION ($GITHUB_SHA)." >&2
           exit 1
+      - name: Assert hosted release eligibility
+        if: needs.release-plan.outputs.hosted_version != ''
+        env:
+          HOSTED_PRODUCT_VERSION: ${{ needs.release-plan.outputs.hosted_version }}
+        run: node scripts/product-release.mjs assert-hosted
       - name: Request the deployment of this revision
         env:
           JARVIS_DEPLOY_URL: ${{ vars.JARVIS_DEPLOY_URL }}
           # Keep the OIDC audience registered with the Jarvis ingress.
           AUDIENCE: ${{ vars.JARVIS_DEPLOY_AUDIENCE || 'nucleus-deployments' }}
-          PRODUCT_VERSION: ${{ needs.release-plan.outputs.version }}
+          PRODUCT_VERSION: ${{ needs.release-plan.outputs.version || needs.release-plan.outputs.hosted_version }}
         run: |
           set -euo pipefail
           case "$JARVIS_DEPLOY_URL" in https://*) ;; *) echo "JARVIS_DEPLOY_URL must use HTTPS" >&2; exit 1 ;; esac
@@ -190,3 +204,6 @@ jobs:
       - name: Verify the public web and coordinator revision
         if: needs.release-plan.outputs.version != ''
         run: node scripts/product-release.mjs verify-web
+      - name: Verify the hosted revision
+        if: needs.release-plan.outputs.hosted_version != ''
+        run: node scripts/product-release.mjs verify-hosted

@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { assertProductReleaseOnMain, canReplaceBlockedProductRelease, canReplaceStalledProductRelease, canStartNextProductRelease, currentProductRelease, nextProductVersion, productReleaseAt, publicProductMatches, recoveryWebBaseline } from './product-release.mjs';
+import { assertProductReleaseOnMain, canReplaceBlockedProductRelease, canReplaceStalledProductRelease, canStartNextProductRelease, currentProductRelease, hostedBaseline, hostedReleaseVersion, isHostedOnlyChange, nextProductVersion, productReleaseAt, publicProductMatches, recoveryWebBaseline } from './product-release.mjs';
 
 test('only a version increase opens a coordinated delivery', () => {
   assert.equal(nextProductVersion('0.60.0', '0.60.0'), '');
@@ -38,23 +38,60 @@ test('a later main commit only admits the original release while it carries that
     assert.equal(productReleaseAt(candidate), '0.61.0');
     assert.equal(productReleaseAt(sameVersion), '');
     assert.deepEqual(currentProductRelease(sameVersion), { revision: candidate, version: '0.61.0' });
+    const apiPath = 'src/agent/apps/api/src/ready.ts';
+    mkdirSync(path.dirname(apiPath), { recursive: true });
+    writeFileSync(apiPath, 'export const ready = true;');
+    git('add', apiPath);
+    git('commit', '--quiet', '-m', 'Hosted API change');
+    const hosted = git('rev-parse', 'HEAD');
+    const publicState = revision => ({
+      agent: { ok: true, revision, version: '0.61.0' },
+      coordinator: { status: 'ready', revision, draining: false },
+      desktop: { version: '0.61.0' },
+    });
+    assert.equal(hostedReleaseVersion(hosted, hosted, publicState(candidate)), '0.61.0');
+    assert.equal(hostedReleaseVersion(hosted, hosted, publicState(hosted)), '0.61.0');
+    assert.equal(hostedReleaseVersion(hosted, sameVersion, publicState(candidate)), '');
+    assert.equal(hostedReleaseVersion(hosted, hosted, { ...publicState(candidate), desktop: null }), '');
+    assert.equal(hostedReleaseVersion(hosted, hosted, { ...publicState(candidate), coordinator: null }), '');
+    const baseline = { revision: hosted, version: '0.61.0', productRevision: candidate };
+    assert.deepEqual(hostedBaseline(publicState(hosted), currentProductRelease(hosted), hosted), baseline);
     writeFileSync(versionPath, JSON.stringify({ version: '0.61.0', description: 'Metadata change' }));
     git('add', versionPath);
     git('commit', '--quiet', '-m', 'Desktop metadata change');
     assert.deepEqual(currentProductRelease('HEAD'), { revision: candidate, version: '0.61.0' });
+    const mixed = git('rev-parse', 'HEAD');
+    assert.equal(hostedReleaseVersion(mixed, mixed, publicState(hosted)), '');
     assert.doesNotThrow(() => assertProductReleaseOnMain(candidate, '0.61.0', sameVersion));
     assert.throws(() => assertProductReleaseOnMain(sameVersion, '0.61.0', sameVersion), /did not introduce/);
     const newer = commitVersion('0.62.0');
+    assert.equal(hostedReleaseVersion(hosted, newer, publicState(candidate)), '');
     assert.throws(() => assertProductReleaseOnMain(candidate, '0.61.0', newer), /advanced to another/);
     const replacement = commitVersion('0.62.1');
     assert.deepEqual(recoveryWebBaseline(replacement, candidate), { revision: candidate, version: '0.61.0' });
-    assert.throws(() => recoveryWebBaseline(replacement, sameVersion), /did not introduce/);
+    assert.deepEqual(recoveryWebBaseline(replacement, hosted), baseline);
+    assert.throws(() => recoveryWebBaseline(replacement, sameVersion), /not a qualified product or hosted release/);
     assert.throws(() => recoveryWebBaseline(replacement, replacement), /must precede/);
     assert.throws(() => recoveryWebBaseline(newer, 'main'), /exact blocked and serving revisions/);
   } finally {
     process.chdir(previousDirectory);
     rmSync(fixture, { recursive: true, force: true });
   }
+});
+
+test('hosted eligibility requires API or worker source and rejects other release inputs', () => {
+  const api = 'src/agent/apps/api/src/chat/route.ts';
+  const worker = 'src/agent/apps/worker/src/jobs/sync.ts';
+  const note = 'src/agent/changelog.d/worker-fix.md';
+  assert.equal(isHostedOnlyChange([api, worker, note]), true);
+  assert.equal(isHostedOnlyChange([note]), false);
+  for (const path of [
+    'src/agent/apps/desktop/src/api.ts',
+    'src/agent/apps/api/package.json',
+    'src/agent/apps/web/src/app.tsx',
+    'src/agent/packages/db/prisma/migrations/20261208_change/migration.sql',
+    '.github/workflows/deploy.yml',
+  ]) assert.equal(isHostedOnlyChange([api, path]), false, path);
 });
 
 test('waits for the current version across web and Desktop before preparing another one', () => {
