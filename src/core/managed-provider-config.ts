@@ -20,7 +20,7 @@ export interface ManagedProviderConfig {
   mediaOffers?: import("../contracts/managed-provider.js").MediaOffer[];
   walletTopups?: boolean;
   antseedEditControlSecret?:string;
-  antseedVideo?: { key: string; model: string; requestLimitMicrounits: number };
+  antseedVideo?: { key: string; model: string; requestLimitMicrounits: number; imageToVideo?: boolean };
   textRoutes?:import("../contracts/managed-provider.js").ManagedTextRoute[];
 }
 /** Operator-only opt-in. Never infer credentials from a user's BYOK connection. */
@@ -71,7 +71,8 @@ export function readManagedProviderConfig(env: NodeJS.ProcessEnv): ManagedProvid
     if (videoKey === key || !/^antseed_[A-Za-z0-9_-]{24,200}$/.test(videoKey)) {
       throw new Error("managed_antseed_video_key_required");
     }
-    antseedVideo = { key: videoKey, model: videoModel, requestLimitMicrounits };
+    antseedVideo = { key: videoKey, model: videoModel, requestLimitMicrounits,
+      ...(env.MYCELLIOS_MANAGED_ANTSEED_IMAGE_VIDEO_ENABLED === "true" ? { imageToVideo: true } : {}) };
   }
   if (upstream === "antseed-gateway" && (!env.MYCELLIOS_MANAGED_ANTSEED_GATEWAY_BASE_URL
     || !["deepseek-bounded-v1", "token-bounded-v2"].includes(env.MYCELLIOS_MANAGED_ANTSEED_GATEWAY_CONTRACT ?? ""))) throw new Error("managed_antseed_gateway_configuration_invalid");

@@ -7,6 +7,7 @@ import type { ManagedTextResult } from "./managed-openrouter.js";
 type MediaCatalogModel = ReturnType<ManagedMedia["catalog"]>[number];
 type MediaProvider = Pick<ManagedMedia,"ensureFresh"> & {
  provider:string;
+ requiresFirstFrame?(model: string): boolean;
  poll(job:ManagedMediaJob,save:(job:ManagedMediaJob)=>Promise<void>):Promise<ManagedTextResult|null>;
  content(id:string,job:ManagedMediaJob):Promise<Buffer>;
 };
@@ -22,7 +23,9 @@ export function mountManagedMediaRoutes<Q extends GatewayQuote>(app:FastifyInsta
   const owner=account(req),input=req.body as {request:unknown;quoteToken:string},key=req.headers["idempotency-key"];
   if(typeof key!=="string" || typeof input?.quoteToken!=="string")return reply.code(400).send({error:{code:"managed_request_invalid"}});
   try {
-   const result=await gateway.execute(owner.userId,owner.apiKeyId,key,MediaRequestSchema.parse(input.request),input.quoteToken);
+   const generation=MediaRequestSchema.parse(input.request);
+   if(provider.requiresFirstFrame?.(generation.model) && !generation.firstFrame)return reply.code(400).send({error:{code:"managed_media_first_frame_required"}});
+   const result=await gateway.execute(owner.userId,owner.apiKeyId,key,generation,input.quoteToken);
    return reply.code(result.status==="completed"?200:202).send(result);
   }catch(error){
    const code=error instanceof Error?error.message:"";

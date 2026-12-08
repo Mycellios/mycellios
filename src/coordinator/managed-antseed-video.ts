@@ -7,6 +7,16 @@ import { MediaRequestSchema, type ManagedMedia, type ManagedMediaJob, type Media
 // A distinct route prevents an unpatched gateway from accepting an uncapped create.
 const CONTRACT = "video-bounded-v1";
 const HAPPYWAN = "happywan-text-to-video";
+const HAPPYWAN_IMAGE = "happywan-image-to-video";
+export const ANTSEED_IMAGE_VIDEO_MODEL_ID = "mycellios/media/antseed-image-video";
+
+function validFirstFrame(value: string | undefined): boolean {
+  if (!value?.startsWith("data:image/png;base64,")) return false;
+  const encoded = value.slice("data:image/png;base64,".length);
+  const bytes = Buffer.from(encoded, "base64");
+  return bytes.length <= 2_000_000 && bytes.toString("base64") === encoded
+    && bytes.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"));
+}
 const VIDEO_ROUTES = {
   "fal-video": {
     submit: "/mycellios/video/fal/queue", queue: "/fal/v1/video/queue",
@@ -46,7 +56,7 @@ const billingSchema = z.object({
 });
 const jobSchema = z.object({
   id: identifier.or(z.literal("")),
-  model: z.literal(MODEL_ID),
+  model: z.enum([MODEL_ID, ANTSEED_IMAGE_VIDEO_MODEL_ID]),
   kind: z.literal("video"),
   data: z.object({
     upstreamModel: z.string(),
@@ -70,6 +80,8 @@ export class ManagedAntseedVideo {
   private readonly base: string;
   private readonly protocol: keyof typeof VIDEO_ROUTES;
   private readonly durations: readonly number[];
+  readonly requiresFirstFrame: boolean;
+  readonly modelId: typeof MODEL_ID | typeof ANTSEED_IMAGE_VIDEO_MODEL_ID;
 
   constructor(
     base: string,
@@ -84,8 +96,10 @@ export class ManagedAntseedVideo {
       throw new Error("antseed_video_configuration_invalid");
     }
     this.base = endpoint.href.replace(/\/+$/, "");
-    this.protocol = upstreamModel === HAPPYWAN ? "venice-video" : "fal-video";
-    this.durations = this.protocol === "venice-video" ? [10, 30] : [5];
+    this.requiresFirstFrame = upstreamModel === HAPPYWAN_IMAGE;
+    this.modelId = this.requiresFirstFrame ? ANTSEED_IMAGE_VIDEO_MODEL_ID : MODEL_ID;
+    this.protocol = upstreamModel === HAPPYWAN || this.requiresFirstFrame ? "venice-video" : "fal-video";
+    this.durations = this.requiresFirstFrame ? [2, 15] : this.protocol === "venice-video" ? [10, 30] : [5];
   }
 
   private async request(path: string, body?: unknown, headers: Record<string, string> = {}) {
@@ -170,10 +184,12 @@ export class ManagedAntseedVideo {
         const value = parsed.data, video = value.capabilities.video;
         if (value.protocol !== this.protocol || value.serviceId !== this.upstreamModel
           || !video.resolutions.includes(RESOLUTION)
-          || video.requiredInputs.some(input => input !== "text")
+          || video.requiredInputs.some(input => input !== "text" && !(this.requiresFirstFrame && input === "first_frame"))
+          || (this.requiresFirstFrame && !video.requiredInputs.includes("first_frame"))
           || (this.protocol === "fal-video" && video.audio)
           || (this.protocol === "venice-video"
-            && (!video.aspectRatios?.includes("9:16") || video.inputs?.some(input => input !== "text")))) return [];
+            && (!video.aspectRatios?.includes(this.requiresFirstFrame ? "21:9" : "9:16")
+              || (!this.requiresFirstFrame && video.inputs?.some(input => input !== "text"))))) return [];
         const billing = billingSchema.safeParse(value.unitBillingModels[this.protocol]);
         if (!billing.success) return [];
         const parts = billing.data.components.filter(component =>
@@ -197,12 +213,13 @@ export class ManagedAntseedVideo {
     this.offer = byDuration.size ? { keyId, expiresAt: Date.now() + 45_000, byDuration } : undefined;
   }
 
-  catalog(): ReturnType<ManagedMedia["catalog"]> {
+  catalog(): (ReturnType<ManagedMedia["catalog"]>[number] & { requiresFirstFrame?: boolean })[] {
     const offer = this.offer;
     if (!offer || offer.expiresAt <= Date.now()) return [];
     return [{
-      id: MODEL_ID, name: this.protocol === "venice-video" ? "HappyWan (AntSeed)" : "AntSeed video", modality: "video", provider: "Mycellios", processing: "external",
+      id: this.modelId, name: this.requiresFirstFrame ? "HappyWan Image-to-Video (AntSeed)" : this.protocol === "venice-video" ? "HappyWan (AntSeed)" : "AntSeed video", modality: "video", provider: "Mycellios", processing: "external",
       currency: "credits", serviceFeeBasisPoints: 400, estimate: "maximum", voices: [],
+      requiresFirstFrame: this.requiresFirstFrame,
       durations: this.durations.filter(duration => offer.byDuration.has(duration)),
       maximumCreditsMicrounits: Math.max(...Array.from(offer.byDuration.values(),
         price => managedCharge(price.maximumUsd, this.fundingCostBasisPoints).totalMicrounits)),
@@ -212,22 +229,24 @@ export class ManagedAntseedVideo {
   quote(raw: MediaRequest) {
     const request = MediaRequestSchema.parse(raw);
     const offer = this.offer;
-    if (!offer || offer.expiresAt <= Date.now() || request.model !== MODEL_ID) throw new Error("managed_media_model_unavailable");
+    if (!offer || offer.expiresAt <= Date.now() || request.model !== this.modelId) throw new Error("managed_media_model_unavailable");
     const { duration } = request;
     const price = duration === undefined ? undefined : offer.byDuration.get(duration);
     if (request.kind !== "video" || !price || !request.prompt?.trim()
-      || Object.keys(request).some(key => !["model", "kind", "duration", "prompt"].includes(key))) {
+      || (request.firstFrame !== undefined && (!this.requiresFirstFrame || !validFirstFrame(request.firstFrame)))
+      || Object.keys(request).some(key => !["model", "kind", "duration", "prompt", "firstFrame"].includes(key))) {
       throw new Error("managed_media_input_invalid");
     }
     return {
-      ...price, keyId: offer.keyId, expiresAt: offer.expiresAt,
+      ...price, modelId: this.modelId, keyId: offer.keyId, expiresAt: offer.expiresAt,
       fundingCostBasisPoints: this.fundingCostBasisPoints,
       maximumMicrounits: managedCharge(price.maximumUsd, this.fundingCostBasisPoints).totalMicrounits,
       billingContext: { contract: CONTRACT, seller: price.seller, keyId: offer.keyId, maximumUsd: price.maximumUsd,
         ...(this.protocol === "venice-video" ? { protocol: this.protocol, model: this.upstreamModel } : {}) },
       body: { model: price.seller + "@" + this.upstreamModel, prompt: request.prompt, resolution: RESOLUTION,
         ...(this.protocol === "venice-video"
-          ? { duration: duration + "s", aspect_ratio: "9:16" }
+          ? { duration: duration + "s", aspect_ratio: this.requiresFirstFrame ? "21:9" : "9:16",
+              ...(request.firstFrame ? { image_url: request.firstFrame } : {}) }
           : { duration: String(duration) }) } as Record<string, unknown> & { max_tokens?: number },
     };
   }
@@ -236,8 +255,11 @@ export class ManagedAntseedVideo {
     if (!save || quote.expiresAt <= Date.now() || (await this.authenticate()).keyId !== quote.keyId) {
       throw new Error("antseed_video_submission_invalid");
     }
+    if (this.requiresFirstFrame && !validFirstFrame(typeof quote.body.image_url === "string" ? quote.body.image_url : undefined)) {
+      throw new Error("antseed_video_first_frame_required");
+    }
     const routes = VIDEO_ROUTES[this.protocol];
-    const job: Job = { id: "", model: MODEL_ID, kind: "video",
+    const job: Job = { id: "", model: this.modelId, kind: "video",
       data: { keyId: quote.keyId, seller: quote.seller, upstreamModel: this.upstreamModel,
         protocol: this.protocol, nonce: "mycellios-video-" + randomUUID() } };
     await save(job);
@@ -322,7 +344,7 @@ export class ManagedAntseedVideo {
     }
     if (!receipt) return null;
     return { receiptId: "antseed-video:" + auth.keyId + ":" + receipt.tag, usd: receipt.spent, inputTokens: 0, outputTokens: 0,
-      response: { model: MODEL_ID, provider: "Mycellios", kind: "video", video: true } };
+      response: { model: this.modelId, provider: "Mycellios", kind: "video", video: true } };
   }
 
   async content(_id: string, value?: ManagedMediaJob): Promise<Buffer> {

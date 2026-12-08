@@ -129,6 +129,10 @@ These rules apply to the complete repository.
   to the selected duration.
   Preserve legacy fal jobs and their receipt/retrieve paths. Check the managed
   AntSeed video tests.
+  `MYCELLIOS_MANAGED_ANTSEED_IMAGE_VIDEO_ENABLED=true` adds HappyWan image-to-video.
+  The worker supplies one PNG from the approved turn, up to 2 MB. A read-only
+  quote may omit the frame, but execution requires it. Preserve the existing
+  text-to-video model and the approved upstream ceiling.
 
 - GitHub owner `Mycellios` is a personal account, outside the enterprise
   organization installer. Verify the existing `gh` identity and repository write
