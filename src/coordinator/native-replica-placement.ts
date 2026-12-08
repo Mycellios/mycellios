@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
+import { isFreshHostMemory } from "../contracts/host-memory.js";
+import { ZONOS_MODEL, ZONOS_WEIGHT_DIGEST } from "../contracts/speech.js";
 import { safeVramBudget } from "../core/tiers.js";
 import type { MeshStore, StoredWorker } from "../storage/store.js";
 import { DeploymentControlPlane, type RouteReservation } from "./deployment-control-plane.js";
@@ -40,6 +42,7 @@ export const nativeReplicaPlacementConfigSchema = z.object({
     revision: z.string().min(1),
     nodeId: z.string().min(1),
     deviceName: z.string().min(1),
+    deviceClass: z.literal("intel-iris-xe-uma").optional(),
     gpuFingerprint: z.string().min(1),
     memoryMiB: z.number().int().min(512),
     artifactBytes: z.number().int().nonnegative().default(0),
@@ -63,6 +66,12 @@ export const nativeReplicaPlacementConfigSchema = z.object({
     models.add(replica.modelId);
     if (replica.canary.consumerId !== replica.consumerId || replica.canary.nodeId !== replica.nodeId) {
       context.addIssue({ code: "custom", message: `canary of ${replica.consumerId} is bound to another consumer or node` });
+    }
+    if (replica.deviceClass && (replica.modelId !== ZONOS_MODEL || !/\bIris\(R\) Xe\b/i.test(replica.deviceName)
+      || replica.memoryMiB < 2560 || replica.canary.deviceClass !== replica.deviceClass
+      || replica.canary.modelDigest !== ZONOS_WEIGHT_DIGEST || replica.canary.passed !== true
+      || replica.canary.backend !== "vulkan" || replica.canary.precision !== "q4_0")) {
+      context.addIssue({ code: "custom", message: "Shared memory admission requires the pinned ZONOS Iris Xe canary" });
     }
   }
 });
@@ -359,7 +368,7 @@ export async function loadNativeReplicaPlacementConfig(path: string): Promise<Na
 
 /** Safe GPU budget of each configured node whose physical GPU is fresh and verified. */
 export function gpuCapacityByNode(
-  replicas: readonly Pick<NativeReplicaConfig, "nodeId" | "deviceName" | "gpuFingerprint">[],
+  replicas: readonly Pick<NativeReplicaConfig, "nodeId" | "deviceName" | "gpuFingerprint" | "deviceClass">[],
   workers: readonly StoredWorker[],
   now: number,
   freshnessMs = 15_000,
@@ -372,8 +381,21 @@ export function gpuCapacityByNode(
     if (executors.length !== 1) continue;
     const worker = executors[0]!;
     const executor = worker.capabilities.distributedExecutor!;
-    if (executor.acceleration?.state !== "gpu-ready" || executor.acceleration?.backend !== "cuda"
+    if (executor.acceleration?.state !== "gpu-ready"
       || !executor.physicalIdentity?.gpuFingerprintsSha256.includes(replica.gpuFingerprint)) continue;
+    if (replica.deviceClass === "intel-iris-xe-uma") {
+      if (executor.acceleration.backend !== "directml" && executor.acceleration.backend !== "xpu") continue;
+      const gpus = worker.capabilities.gpus.filter(gpu => gpu.vendor === "intel" && gpu.unifiedMemory && gpu.model === replica.deviceName);
+      const memory = worker.capabilities.hostMemory;
+      if (gpus.length !== 1 || !memory || !isFreshHostMemory(memory, now / 1000) || memory.availableBytes < 2_048 * 1_048_576) continue;
+      const gpu = gpus[0]!;
+      const budgetMiB = Math.min(gpu.offeredVramMb, gpu.sharedMemoryMb ?? 0, Math.floor((memory.offeredBytes ?? 0) / 1_048_576));
+      const hostHeadroomMiB = Math.floor(memory.availableBytes / 1_048_576) - 2048;
+      const safeBudget = Math.min(safeVramBudget(budgetMiB), hostHeadroomMiB);
+      if (safeBudget > 0) capacity.set(replica.nodeId, safeBudget);
+      continue;
+    }
+    if (executor.acceleration.backend !== "cuda") continue;
     const gpus = worker.capabilities.gpus.filter(gpu => gpu.vendor === "nvidia" && gpu.model === replica.deviceName);
     if (gpus.length !== 1) continue;
     capacity.set(replica.nodeId, safeVramBudget(Math.min(gpus[0]!.physicalVramMb, gpus[0]!.offeredVramMb)));

@@ -52,6 +52,12 @@ The replica uses its own port and can be stopped without stopping Kokoro.
 
 Bind the reservation to the physical GPU, model digest and exact core and guard
 hashes. Its execution is a single Vulkan `q4_0` GPU stage without fallback.
+On a Windows Intel Iris Xe node, explicitly bind `deviceClass` to
+`intel-iris-xe-uma` in both reservation canary and worker GPU configuration.
+The broker checks the enrolled device fingerprint, accelerator evidence, fresh
+host memory, and the owner's shared-memory offer before reserving capacity.
+The runtime verifies the Vulkan device and leaves 2 GiB of physical RAM free.
+Keep the ordinary dedicated NVIDIA reservations and qualification rules.
 Use an independently observed GPU reservation canary and the normal three-lease
 qualification to bind the build and active worker session. Confirm a pricing
 policy, actual WAV, and balanced settlement before enabling the pilot via Jarvis.

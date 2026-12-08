@@ -597,6 +597,9 @@ These rules apply to the complete repository.
   only for the configured rollout account and a qualified, priced replica.
   Check speech-catalog, native qualification, Agent network speech and
   python/tests/test_zonos_engine.py.
+  Intel Iris Xe shared memory is a separate owner-offered ZONOS placement.
+  Require the exact device class, fingerprint, Vulkan canary, fresh host memory,
+  and reserved RAM headroom. Do not repurpose dedicated NVIDIA reservations.
 
 - Network transcription pins each model artifact and accepts canonical mono 16 kHz
   PCM WAV, at most 30 seconds. Keep raw audio out of durable conversations. Bill

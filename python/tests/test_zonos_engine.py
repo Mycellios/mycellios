@@ -4,7 +4,9 @@ import json
 import unittest
 from unittest.mock import patch
 
-from distributed_runtime.zonos_engine import ARTIFACT, GpuReservationGuard, ZonosReservationGuard, read_audio
+from distributed_runtime.zonos_engine import (
+    ARTIFACT, GpuReservationGuard, ZonosReservationGuard, check_shared_host_memory, read_audio,
+)
 
 
 def delta(pcm):
@@ -42,3 +44,16 @@ class ZonosAudioTests(unittest.TestCase):
                 guard._fetch()
             row["canary"].update(backend="vulkan", precision="q4_0")
             self.assertEqual(guard._fetch()["data"]["reservations"][0]["canary"]["backend"], "cuda")
+
+    def test_shared_memory_requires_headroom_in_addition_to_the_reserved_model(self):
+        config = {"deviceClass": "intel-iris-xe-uma", "memoryMiB": 2560}
+
+        def snapshot(status):
+            status._obj.available_physical = 4096 * 1_048_576
+            return True
+
+        with patch("distributed_runtime.zonos_engine.ctypes.windll", create=True) as windows:
+            windows.kernel32.GlobalMemoryStatusEx.side_effect = snapshot
+            with self.assertRaisesRegex(RuntimeError, "zonos_shared_host_memory_unavailable"):
+                check_shared_host_memory(config, loading=True)
+            check_shared_host_memory(config)

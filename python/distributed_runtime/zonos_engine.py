@@ -1,5 +1,6 @@
 """Owner-approved ZONOS replica backed by a pinned loopback audio.cpp build."""
 import base64
+import ctypes
 import hashlib
 import io
 import json
@@ -33,6 +34,24 @@ WEIGHTS = {
 }
 ARTIFACT = "sha256:" + hashlib.sha256(":".join(WEIGHTS.values()).encode("ascii")).hexdigest()
 MAX_EVENT_BYTES = 262_144
+UMA_CLASS = "intel-iris-xe-uma"
+MIB = 1_048_576
+
+
+class WindowsMemoryStatus(ctypes.Structure):
+    _fields_ = [("length", ctypes.c_uint32), ("load", ctypes.c_uint32),
+                ("total_physical", ctypes.c_uint64), ("available_physical", ctypes.c_uint64),
+                ("remaining", ctypes.c_uint64 * 5)]
+
+
+def check_shared_host_memory(config, loading=False):
+    if config.get("deviceClass") != UMA_CLASS:
+        return
+    status = WindowsMemoryStatus()
+    status.length = ctypes.sizeof(status)
+    minimum_mib = 2048 + (config["memoryMiB"] if loading else 0)
+    if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)) or status.available_physical < minimum_mib * MIB:
+        raise RuntimeError("zonos_shared_host_memory_unavailable")
 
 
 def digest(path):
@@ -81,6 +100,8 @@ class ZonosReservationGuard(GpuReservationGuard):
                 continue
             if canary.get("backend") != "vulkan" or canary.get("precision") != "q4_0":
                 raise ValueError("zonos_gpu_reservation_execution_invalid")
+            if canary.get("deviceClass") != self.config.get("deviceClass"):
+                raise ValueError("zonos_gpu_reservation_device_class_invalid")
             row["canary"] = {**canary, "backend": "cuda", "precision": "float32"}
         return body
 
@@ -99,6 +120,7 @@ class ZonosEngine:
         if self.child.poll() is not None:
             raise RuntimeError("zonos_runtime_exited")
         reservation = self.guard.check()
+        check_shared_host_memory(self.config)
         return {
             "status": "ready", "model": MODEL, "artifact_identity": ARTIFACT,
             "runtime": "mycellios-zonos/1", "tokenizer": "cl100k_base",
@@ -169,10 +191,17 @@ def run(config):
         guard.check(force=True)
         devices = json.loads(subprocess.check_output([root / "audiocpp_cli.exe", "--list-devices", "--json"],
                                                     cwd=root, stderr=subprocess.DEVNULL, timeout=15))["devices"]
-        matches = [device for device in devices if device["backend"] == "vulkan" and device["type"] == "gpu"
+        device_class = config.get("deviceClass")
+        if device_class is not None and (device_class != UMA_CLASS or "Iris(R) Xe" not in config["deviceName"]):
+            raise ValueError("zonos_gpu_device_class_invalid")
+        device_type = "igpu" if device_class == UMA_CLASS else "gpu"
+        matches = [device for device in devices if device["backend"] == "vulkan" and device["type"] == device_type
                    and device["description"] == config["deviceName"]]
         if len(matches) != 1:
-            raise ValueError("zonos_dedicated_gpu_not_verified")
+            raise ValueError("zonos_gpu_not_verified")
+        if device_class == UMA_CLASS and matches[0]["memory"]["free_bytes"] < config["memoryMiB"] * MIB:
+            raise ValueError("zonos_vulkan_shared_memory_unavailable")
+        check_shared_host_memory(config, loading=True)
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
             port = probe.getsockname()[1]
@@ -208,6 +237,7 @@ def run(config):
                     time.sleep(2)
                     try:
                         guard.check()
+                        check_shared_host_memory(config)
                     except Exception:
                         child.terminate()
                         return
