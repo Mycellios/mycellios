@@ -51,7 +51,7 @@ const STYLE_PLAN = {
 const PREVIOUS_QUESTION_GUIDANCE = "Use ask_user forms for missing decisions; group up to three questions. Skip is no consent.";
 const SECOND_QUESTION_GUIDANCE = "Use context, make reversible choices and try another route after a recoverable failure. Ask only when a decision or access blocks safe progress. Group questions with ask_user. Honor approvals. Skip is no consent.";
 const THIRD_QUESTION_GUIDANCE = "Use context, make reversible choices and, after a recoverable failure, try another authorized route and finish independent work before reporting a blocker. Ask only when a decision or access blocks safe progress. Group questions with ask_user. Honor approvals. Skip is no consent.";
-const QUESTION_GUIDANCE = "Use context, make reversible choices, try another authorized route and finish independent work before reporting a blocker. Ask only when a decision or access blocks safe progress and the person's answer will let you resume. For denied access, name the next action. Honor approvals. Skip is no consent.";
+const QUESTION_GUIDANCE = "Use context, make reversible choices, try another authorized route and finish independent work before reporting a blocker. Ask only when a decision or access blocks safe progress and the person's answer will let you resume. Honor approvals. Skip is no consent.";
 
 /** The third host default; kept only to refresh existing chats exactly. */
 function thirdStyle(style: "natural" | "classic", questions = THIRD_QUESTION_GUIDANCE): string {
