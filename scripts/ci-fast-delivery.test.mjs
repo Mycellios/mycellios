@@ -326,7 +326,7 @@ test('deployments are requested only from main pushes after the exact commit pas
   assert.ok(!deploy.includes('self-hosted'));
   const images = deploy.slice(deploy.indexOf('  publish-images:'), deploy.indexOf('  request-deployment:'));
   assert.match(deploy, /release-plan:\s+if: github.repository == 'Mycellios\/mycellios' && github.ref == 'refs\/heads\/main'/);
-  assert.ok(images.includes("vars.NUCLEUS_DEPLOY_URL != ''") && images.includes("needs.release-plan.outputs.version != ''"));
+  assert.ok(images.includes("vars.JARVIS_DEPLOY_URL != ''") && images.includes("needs.release-plan.outputs.version != ''"));
   assert.ok(images.includes('runs-on: ubuntu-latest') && images.includes('packages: write'));
   assert.ok(images.includes(':sha-${{ github.sha }}'));
   assert.ok(images.includes('org.opencontainers.image.revision=${{ github.sha }}'));
@@ -343,6 +343,13 @@ test('the coordinated release uses the version push for images, installers and p
   const deploy = readFileSync('.github/workflows/deploy.yml', 'utf8');
   const installers = readFileSync('.github/workflows/installer-release.yml', 'utf8');
   const bot = readFileSync('.github/workflows/desktop-auto-release.yml', 'utf8');
+  for (const workflow of [deploy, installers, bot]) {
+    assert.ok(workflow.includes('vars.JARVIS_DEPLOY_URL'));
+    assert.doesNotMatch(workflow, /vars\.NUCLEUS_(DEPLOY|AGENT)_/);
+  }
+  assert.ok(deploy.includes('vars.JARVIS_AGENT_OTLP_ENDPOINT'));
+  assert.ok(deploy.includes("vars.JARVIS_DEPLOY_AUDIENCE || 'nucleus-deployments'"));
+  assert.ok(deploy.includes('${JARVIS_DEPLOY_URL%/}/api/v1/deployments/github'));
   assert.ok(deploy.includes('node scripts/product-release.mjs plan'));
   assert.ok(deploy.includes('MYCELLIOS_RELEASE_VERSION={0}'));
   assert.ok(deploy.includes('installer-release.yml/runs?head_sha=$GITHUB_SHA&branch=main&event=push'));
