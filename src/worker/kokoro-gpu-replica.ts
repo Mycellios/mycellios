@@ -125,7 +125,8 @@ export const kokoroGpuWorkPolicy = speechGpuWorkPolicy;
  * is deliberately absent.
  */
 export function kokoroGpuBuildIdentity(input: {
-  base: NativeBuildIdentity; workerEntrySha256: string; cfg: Pick<KokoroGpuConfig, "gpuCoreSourceSha256" | "guardSourceSha256" | "modelDigest">;
+  base: NativeBuildIdentity; workerEntrySha256: string;
+  cfg: Pick<KokoroGpuConfig, "gpuCoreSourceSha256" | "guardSourceSha256"> & { modelDigest: `sha256:${string}` };
 }): NativeBuildIdentity {
   if (!/^[a-f0-9]{64}$/.test(input.workerEntrySha256)) throw new Error("kokoro_gpu_worker_entry_hash_invalid");
   const base = { schema: input.base.schema, version: input.base.version, sourceId: input.base.sourceId };
