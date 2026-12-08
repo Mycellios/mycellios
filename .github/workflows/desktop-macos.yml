@@ -46,27 +46,49 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24.22.2
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            src/agent/package-lock.json
+      - name: Cache Electron binaries
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae
+        with:
+          path: |
+            ~/Library/Caches/electron
+            ~/Library/Caches/electron-builder
+          key: desktop-macos-electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/agent/apps/desktop/package.json', 'src/agent/package-lock.json') }}
+          restore-keys: |
+            desktop-macos-electron-${{ runner.os }}-${{ runner.arch }}-
+      - name: Restore the pinned contribution runtime
+        if: matrix.arch == 'arm64'
+        id: runtime-cache
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae
+        with:
+          path: ${{ runner.temp }}/runtime.pkg
+          key: desktop-runtime-macos-arm64-66d48aaee92bd50233d37c901fbcfee92228d9cdeb0981bf2483ca68cc28f608
       - name: Retrieve only the pinned contribution runtime
         run: |
           set -euo pipefail
           test "$(uname -m)" = '${{ matrix.machine }}'
           mkdir -p "$RUNNER_TEMP/desktop-release/evidence"
           if [ '${{ matrix.arch }}' = arm64 ]; then
-            # 262 MB through the public ingress: resume an interrupted or stalled
-            # transfer instead of failing the release (the SHA-256 check below
-            # still rejects any wrong byte).
-            curl -fL --retry 5 --retry-all-errors --retry-delay 10 \
-              --speed-limit 10240 --speed-time 60 -C - \
-              https://www.mycellios.com/downloads/macos-arm64 -o "$RUNNER_TEMP/runtime.pkg"
+            if [ '${{ steps.runtime-cache.outputs.cache-hit }}' != 'true' ]; then
+              # 262 MB through the public ingress: resume an interrupted or stalled
+              # transfer instead of failing the release (the SHA-256 check below
+              # still rejects any wrong byte).
+              curl -fL --retry 5 --retry-all-errors --retry-delay 10 \
+                --speed-limit 10240 --speed-time 60 -C - \
+                https://www.mycellios.com/downloads/macos-arm64 -o "$RUNNER_TEMP/runtime.pkg"
+            fi
             echo "66d48aaee92bd50233d37c901fbcfee92228d9cdeb0981bf2483ca68cc28f608  $RUNNER_TEMP/runtime.pkg" | shasum -a 256 -c
           fi
       - name: Build current source and qualify its packaged local server
         run: |
           set -euo pipefail
-          npm ci --ignore-scripts --no-audit --no-fund
+          npm ci --ignore-scripts --no-audit --no-fund --prefer-offline
           node --test scripts/macos-packaged-resources.test.mjs
           cd src/agent
-          npm ci --ignore-scripts --no-audit --no-fund
+          npm ci --ignore-scripts --no-audit --no-fund --prefer-offline
           npm run db:generate
           node --test apps/desktop/scripts/contribution-component.test.mjs apps/desktop/scripts/macos-installer.test.mjs apps/desktop/scripts/macos-sign-walk.test.mjs apps/desktop/scripts/standalone-installer-config.test.mjs apps/desktop/scripts/node-runtime-license.test.mjs apps/desktop/scripts/compact-resources.test.mjs apps/desktop/scripts/release-continuity.test.mjs
           npm run build --workspace @mycellios/web -- --desktop

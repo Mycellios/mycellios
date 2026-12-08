@@ -35,6 +35,10 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24.22.2
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            src/agent/package-lock.json
       - name: Derive Android upgrade identity from the common Desktop version
         run: node scripts/installer-version.mjs >> "$GITHUB_ENV"
       - name: Build the exact shared application
@@ -44,9 +48,9 @@ jobs:
           test -n "$MYCELLIOS_FIREBASE_APP_ID"
           test -n "$MYCELLIOS_FIREBASE_API_KEY"
           test -n "$MYCELLIOS_FIREBASE_SENDER_ID"
-          npm ci --ignore-scripts --no-audit --no-fund
+          npm ci --ignore-scripts --no-audit --no-fund --prefer-offline
           cd src/agent
-          npm ci --ignore-scripts --no-audit --no-fund
+          npm ci --ignore-scripts --no-audit --no-fund --prefer-offline
           npm run db:generate
           npm exec -- vitest run apps/web/src/lib/android-host.test.ts apps/web/src/lib/android-share.test.ts apps/web/src/pages/shell/reviewed-voice.test.tsx apps/web/src/pages/shell/use-android-shortcut.test.tsx --maxWorkers=2
           APP_BASE_PATH=/agent/ npm run build --workspace @mycellios/web

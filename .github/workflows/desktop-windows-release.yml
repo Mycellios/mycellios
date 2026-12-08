@@ -60,6 +60,19 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24.22.2
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            src/agent/package-lock.json
+      - name: Cache Electron binaries
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae
+        with:
+          path: |
+            ~/AppData/Local/electron/Cache
+            ~/AppData/Local/electron-builder/Cache
+          key: desktop-windows-electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/agent/apps/desktop/package.json', 'src/agent/package-lock.json') }}
+          restore-keys: |
+            desktop-windows-electron-${{ runner.os }}-${{ runner.arch }}-
       - name: Require the complete publisher signing configuration
         if: env.MYCELLIOS_WINDOWS_SIGNING == 'azure'
         shell: pwsh
@@ -105,7 +118,7 @@ jobs:
       - name: Install the locked build inputs
         shell: pwsh
         run: |
-          npm ci --ignore-scripts --no-audit --no-fund
+          npm ci --ignore-scripts --no-audit --no-fund --prefer-offline
           if($LASTEXITCODE){exit $LASTEXITCODE}
           npm run verify:structure
           if($LASTEXITCODE){exit $LASTEXITCODE}
@@ -114,10 +127,16 @@ jobs:
           npm run verify:component-boundaries
           if($LASTEXITCODE){exit $LASTEXITCODE}
           Set-Location src/agent
-          npm ci --ignore-scripts --no-audit --no-fund
+          npm ci --ignore-scripts --no-audit --no-fund --prefer-offline
           if($LASTEXITCODE){exit $LASTEXITCODE}
           npm run db:generate
           exit $LASTEXITCODE
+      - name: Restore the pinned published native runtime
+        id: runtime-cache
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae
+        with:
+          path: ${{ runner.temp }}/desktop-runtime/mycellios-runtime.msi
+          key: desktop-runtime-windows-x64-97ccce7e39ed25a82920353217c6fb05b27b218937b46278c95685d2ffbf4fb2
       - name: Retrieve the pinned published native runtime
         shell: pwsh
         run: |
@@ -126,8 +145,10 @@ jobs:
           $msi=Join-Path $runtime mycellios-runtime.msi
           # Built by node-build (publish_windows_runtime) from 44d69b88: it carries the signed
           # component-update trust anchor and replaces same-version runtimes (specs/node-runtime-auto-update).
-          curl.exe --fail --silent --show-error --location --retry 2 --output $msi https://github.com/Mycellios/mycellios/releases/download/desktop-runtime-97ccce7e39ed25a82920353217c6fb05b27b218937b46278c95685d2ffbf4fb2/mycellios-runtime.msi
-          if($LASTEXITCODE){throw 'Pinned runtime component download failed'}
+          if(-not (Test-Path $msi)){
+            curl.exe --fail --silent --show-error --location --retry 2 --output $msi https://github.com/Mycellios/mycellios/releases/download/desktop-runtime-97ccce7e39ed25a82920353217c6fb05b27b218937b46278c95685d2ffbf4fb2/mycellios-runtime.msi
+            if($LASTEXITCODE){throw 'Pinned runtime component download failed'}
+          }
           if((Get-FileHash $msi).Hash.ToLowerInvariant() -ne '97ccce7e39ed25a82920353217c6fb05b27b218937b46278c95685d2ffbf4fb2'){throw 'Runtime hash differs from the approved native release'}
           "DESKTOP_RUNTIME_MSI=$msi" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
       - name: Qualify unsigned manual update recovery
