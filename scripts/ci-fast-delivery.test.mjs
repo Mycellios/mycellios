@@ -206,7 +206,7 @@ test('each event uses its actual comparison revision', () => {
 });
 test('Agent image inputs build and boot the image once before the workspace installs', () => {
   const boot = c => c.bin === 'bash' && c.args.includes('src/agent/infra/compose/check-image-boot.sh');
-  for (const file of ['src/agent/infra/compose/Dockerfile', '.dockerignore', 'src/agent/.dockerignore', 'package-lock.json', 'src/agent/package-lock.json', 'src/agent/infra/compose/image-manifests.mjs']) {
+  for (const file of ['src/agent/infra/compose/Dockerfile', 'src/agent/infra/compose/docker-compose.images.yml', '.dockerignore', 'src/agent/.dockerignore', 'package-lock.json', 'src/agent/package-lock.json', 'src/agent/infra/compose/image-manifests.mjs']) {
     const plan = planChecks([file], []);
     assert.equal(plan.filter(boot).length, 1, file);
     const install = plan.findIndex(c => c.args.includes('ci'));
