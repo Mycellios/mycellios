@@ -8,7 +8,7 @@ import {checkPreviewSignature} from './desktop-macos/signature-check.mjs';
 import {verifyMacPackagedResources} from './macos-packaged-resources.mjs';
 if(process.platform!=='darwin'||!['arm64','x64'].includes(process.arch))throw Error('Native Mac runner required');
 const [appRoot,out]=process.argv.slice(2).map(p=>path.resolve(p));
-const binary=path.join(appRoot,'Contents/MacOS/Mycellios Desktop');
+const binary=path.join(appRoot,'Contents/MacOS/Mycellios');
 assert.equal(execFileSync('/usr/bin/lipo',['-archs',binary],{encoding:'utf8'}).trim(),process.arch==='arm64'?'arm64':'x86_64');
 const signature=checkPreviewSignature(appRoot);
 const require=createRequire(new URL('../src/agent/apps/desktop/package.json',import.meta.url));

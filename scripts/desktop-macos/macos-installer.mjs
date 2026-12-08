@@ -22,7 +22,7 @@ export async function prepareMacInstaller({desktopRoot,runtimePkg,runtimeSha256,
   const agent=path.resolve(desktopRoot,'../..');
   const repository=path.resolve(agent,'../..');
   return {
-    appId:'com.mycellios.agent.desktop',productName:'Mycellios Desktop',electronVersion:'45.0.0',
+    appId:'com.mycellios.agent.desktop',productName:'Mycellios',electronVersion:'45.0.0',
     artifactName:`Mycellios-Desktop-${version}-macos-${arch}-preview.\${ext}`,
     directories:{output:path.resolve(output),buildResources:path.join(desktopRoot,'assets')},
     files:['dist/**/*','!dist/**/*.map','package.json'],

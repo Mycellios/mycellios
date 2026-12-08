@@ -9,7 +9,7 @@ const app=path.resolve(process.argv[2]);
 const output=path.resolve(process.argv[3]);
 if(process.platform!=='darwin'||!['arm64','x64'].includes(process.arch))throw Error('Qualification needs native Intel or Apple Silicon macOS');
 await fs.mkdir(output,{recursive:true});
-const binary=path.join(app,'Contents/MacOS/Mycellios Desktop');
+const binary=path.join(app,'Contents/MacOS/Mycellios');
 const arch=execFileSync('/usr/bin/lipo',['-archs',binary],{encoding:'utf8'}).trim();
 if(arch!==(process.arch==='arm64'?'arm64':'x86_64'))throw Error('Unexpected application architecture');
 const resources=path.join(app,'Contents/Resources');

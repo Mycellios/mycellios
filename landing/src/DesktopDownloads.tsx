@@ -23,11 +23,11 @@ const SYSTEMS: Array<{ id: System; name: string; Icon: typeof Apple; rows: Array
       { id: "macos-arm64", label: "Apple silicon", detail: "macOS 13+ · Apple silicon" },
       { id: "macos-x64", label: "Intel", detail: "macOS 13+ · Intel" },
     ],
-    steps: "Open the DMG and drag Mycellios Desktop to Applications. This preview is not notarized by Apple yet: if macOS blocks the first opening, open System Settings → Privacy & Security and choose Open Anyway for Mycellios Desktop. Not sure which Mac you have? Apple menu → About This Mac shows Chip (Apple) or Processor (Intel)." },
+    steps: "Open the DMG and drag Mycellios to Applications. This preview is not notarized by Apple yet: if macOS blocks the first opening, open System Settings → Privacy & Security and choose Open Anyway for Mycellios. Not sure which Mac you have? Apple menu → About This Mac shows Chip (Apple) or Processor (Intel)." },
   { id: "windows", name: "Windows", Icon: Monitor,
     rows: [["System", "Windows 10 or 11"], ["Processor", "64-bit, Intel or AMD"], ["File", "Installer (.exe)"]],
     installers: [{ id: "windows-x64", label: "Windows x64", detail: "Windows 10 / 11 · 64-bit" }],
-    steps: "Run the installer. Windows may show a SmartScreen notice for this preview: choose More info → Run anyway. Mycellios Desktop opens when installation finishes." },
+    steps: "Run the installer. Windows may show a SmartScreen notice for this preview: choose More info → Run anyway. Mycellios opens when installation finishes." },
   { id: "linux", name: "Linux", Icon: Terminal,
     rows: [["System", "64-bit Ubuntu, Debian or Fedora"], ["Processor", "x64"], ["File", "DEB or RPM package"]],
     installers: [
