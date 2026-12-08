@@ -32,7 +32,16 @@ jobs:
           node-version: "24"
           cache: npm
           cache-dependency-path: src/agent/package-lock.json
-      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Cache Electron binaries
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae
+        with:
+          path: |
+            ~/AppData/Local/electron/Cache
+            ~/AppData/Local/electron-builder/Cache
+          key: agent-acceptance-electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/agent/apps/desktop/package.json', 'src/agent/package-lock.json') }}
+          restore-keys: |
+            agent-acceptance-electron-${{ runner.os }}-${{ runner.arch }}-
+      - run: npm ci --ignore-scripts --no-audit --no-fund --prefer-offline
       - run: npm exec -- vitest run apps/desktop/src/local-voice.test.ts apps/desktop/src/preload.test.ts apps/desktop/src/manual-update.test.ts apps/desktop/src/manual-update-helper.test.ts apps/desktop/src/manual-update-lock.test.ts apps/desktop/src/manual-update-retention.test.ts packages/adapters/src/desktop-process-tree.test.ts --maxWorkers=2
       - name: Exercise real isolated floating chat windows
         shell: pwsh
@@ -70,10 +79,10 @@ jobs:
           node-version: "24"
           cache: npm
           cache-dependency-path: src/agent/package-lock.json
-      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm ci --ignore-scripts --no-audit --no-fund --prefer-offline
       - name: Install shared browser contract dependencies
         working-directory: .
-        run: npm ci --ignore-scripts --no-audit --no-fund
+        run: npm ci --ignore-scripts --no-audit --no-fund --prefer-offline
       - run: npm run db:generate
       - name: Check owned source boundaries
         working-directory: .
@@ -83,6 +92,13 @@ jobs:
           node src/agent/node_modules/tsx/dist/cli.mjs scripts/verify-component-boundaries.ts
       - name: Exercise isolated PostgreSQL ownership and migration
         run: npm exec -- tsx scripts/verify-workspace-sync-db.ts
+      - name: Cache Playwright browsers
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae
+        with:
+          path: ~/.cache/ms-playwright
+          key: agent-acceptance-playwright-${{ runner.os }}-${{ hashFiles('src/agent/package-lock.json') }}
+          restore-keys: |
+            agent-acceptance-playwright-${{ runner.os }}-
       - name: Install browser
         run: npm exec -- playwright install --with-deps chromium
         env:
