@@ -64,7 +64,8 @@ These rules apply to the complete repository.
   `package-lock.json`; do not add pnpm or Yarn workspace/lock files.
 - Keep root React and React DOM on the same exact version. The root Dependabot
   group updates them together, verify:structure checks their locked versions,
-  and the compiled landing check verifies startup.
+  and the compiled landing check verifies startup. The landing's React chunk
+  stays within its own size budget and counts toward each route's startup limit.
 - Keep current code inside its owned top-level area. Do not add a new top-level
   directory when an existing area is appropriate.
 - Shared protocol and API contracts belong under `src/contracts`. Product
@@ -368,7 +369,8 @@ These rules apply to the complete repository.
   a bounded transfer and verify the pinned SHA-256 before extracting it.
   Its receipts do not replace physical-PC or Internet-origin prompt acceptance.
   The isolated page build uses `node scripts/build-desktop-downloads.mjs` and the
-  same `DesktopDownloads` component as the main downloads screen. Publish the
+  same `DesktopDownloads` component as the main downloads screen. The panel
+  loads Downloads on demand to keep it outside the mobile startup bundle. Publish the
   verified RPM builder's catalog entry as `fedora` in the `macos-all` response.
   Keep it separate from legacy package arrays and retain immutable release files.
   Installer catalog URLs may include exactly `?sha256=<matching package hash>`
