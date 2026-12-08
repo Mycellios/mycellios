@@ -27,6 +27,13 @@ it.each([CONVERSATION_STYLE, CLASSIC_CONVERSATION_STYLE])("refreshes saved recov
   expect(style).toContain("try another authorized route and finish independent work before reporting a blocker");
 });
 
+it.each([CONVERSATION_STYLE, CLASSIC_CONVERSATION_STYLE])("refreshes the last saved policy to ask only for actionable input", (style) => {
+  const previous = style.replace(/^Use context, make reversible choices.*$/m,
+    "Use context, make reversible choices and, after a recoverable failure, try another authorized route and finish independent work before reporting a blocker. Ask only when a decision or access blocks safe progress. Group questions with ask_user. Honor approvals. Skip is no consent.");
+  expect(withConversationStyle(`Owner instructions\n\n${previous}`)).toBe(`Owner instructions\n\n${style}`);
+  expect(style).toContain("the person's answer will let you resume");
+});
+
 it("refreshes the exact legacy host policy while preserving owner and later tool guidance", () => {
   const legacy = [
     "Mycellios conversation style:",

@@ -53,7 +53,8 @@ const STYLE_PLAN = {
 
 const PREVIOUS_QUESTION_GUIDANCE = "Use ask_user forms for missing decisions; group up to three questions. Skip is no consent.";
 const SECOND_QUESTION_GUIDANCE = "Use context, make reversible choices and try another route after a recoverable failure. Ask only when a decision or access blocks safe progress. Group questions with ask_user. Honor approvals. Skip is no consent.";
-const QUESTION_GUIDANCE = "Use context, make reversible choices and, after a recoverable failure, try another authorized route and finish independent work before reporting a blocker. Ask only when a decision or access blocks safe progress. Group questions with ask_user. Honor approvals. Skip is no consent.";
+const THIRD_QUESTION_GUIDANCE = "Use context, make reversible choices and, after a recoverable failure, try another authorized route and finish independent work before reporting a blocker. Ask only when a decision or access blocks safe progress. Group questions with ask_user. Honor approvals. Skip is no consent.";
+const QUESTION_GUIDANCE = "Use context, make reversible choices, try another authorized route and finish independent work before reporting a blocker. Ask only when a decision or access blocks safe progress and the person's answer will let you resume. For denied access, name the next action. Honor approvals. Skip is no consent.";
 
 function currentStyle(style: "natural" | "classic", questions = QUESTION_GUIDANCE): string {
   return [
@@ -76,6 +77,8 @@ const PREVIOUS_NATURAL_QUESTIONS_STYLE = currentStyle("natural", PREVIOUS_QUESTI
 const PREVIOUS_CLASSIC_QUESTIONS_STYLE = currentStyle("classic", PREVIOUS_QUESTION_GUIDANCE);
 const SECOND_NATURAL_QUESTIONS_STYLE = currentStyle("natural", SECOND_QUESTION_GUIDANCE);
 const SECOND_CLASSIC_QUESTIONS_STYLE = currentStyle("classic", SECOND_QUESTION_GUIDANCE);
+const THIRD_NATURAL_QUESTIONS_STYLE = currentStyle("natural", THIRD_QUESTION_GUIDANCE);
+const THIRD_CLASSIC_QUESTIONS_STYLE = currentStyle("classic", THIRD_QUESTION_GUIDANCE);
 
 /**
  * The natural style's first-line rule, repeated in front of each user turn: deep in a long thread
@@ -106,9 +109,11 @@ const KNOWN_STYLES = [LEGACY_CONVERSATION_STYLE, PREVIOUS_CONVERSATION_STYLE,
   PREVIOUS_CLASSIC_STYLE, SECOND_CONVERSATION_STYLE, SECOND_CLASSIC_STYLE,
   PREVIOUS_NATURAL_QUESTIONS_STYLE, PREVIOUS_CLASSIC_QUESTIONS_STYLE,
   SECOND_NATURAL_QUESTIONS_STYLE, SECOND_CLASSIC_QUESTIONS_STYLE,
+  THIRD_NATURAL_QUESTIONS_STYLE, THIRD_CLASSIC_QUESTIONS_STYLE,
   CONVERSATION_STYLE, CLASSIC_CONVERSATION_STYLE];
 const CLASSIC_STYLES = new Set([PREVIOUS_CLASSIC_STYLE, SECOND_CLASSIC_STYLE,
-  PREVIOUS_CLASSIC_QUESTIONS_STYLE, SECOND_CLASSIC_QUESTIONS_STYLE, CLASSIC_CONVERSATION_STYLE]);
+  PREVIOUS_CLASSIC_QUESTIONS_STYLE, SECOND_CLASSIC_QUESTIONS_STYLE, THIRD_CLASSIC_QUESTIONS_STYLE,
+  CLASSIC_CONVERSATION_STYLE]);
 
 /** The style of the last known host block in these instructions; natural when none. */
 function selectedStyle(instructions: string): "natural" | "classic" {
