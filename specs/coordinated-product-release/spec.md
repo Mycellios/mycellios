@@ -40,8 +40,9 @@ unset, the workflow uses the GitHub App. The App must be installed only on this
 repository with those same permissions and configured through
 `MYCELLIOS_RELEASE_APP_CLIENT_ID` and `MYCELLIOS_RELEASE_APP_PRIVATE_KEY`.
 Both credentials must obey existing main rules. Finish active deliveries before enabling
-`MYCELLIOS_UNIFIED_RELEASE=enabled`, and keep `NUCLEUS_DEPLOY_URL` configured
-to point to the Jarvis deployment endpoint.
+`MYCELLIOS_UNIFIED_RELEASE=enabled`, and keep `JARVIS_DEPLOY_URL` configured
+to point to the HTTPS deployment endpoint in Jarvis. Keep the GitHub OIDC
+audience registered with Jarvis when setting `JARVIS_DEPLOY_AUDIENCE`.
 With the flag unset, the existing independent delivery paths remain available.
 After activation, include release notes for user-visible changes to the web and
 coordinator as well as Desktop.
