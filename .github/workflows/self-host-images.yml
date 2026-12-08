@@ -104,6 +104,10 @@ jobs:
           labels: |
             org.opencontainers.image.revision=${{ needs.plan.outputs.revision }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          # Hosted runners start empty; keep each architecture's dependency layers in the
+          # registry beside its image. The untagged digest stays the only published tag.
+          cache-from: type=registry,ref=${{ steps.name.outputs.repository }}:buildcache-${{ matrix.arch }}
+          cache-to: type=registry,ref=${{ steps.name.outputs.repository }}:buildcache-${{ matrix.arch }},mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true
           # Untagged until publish has both architectures of this commit.
           outputs: type=image,name=${{ steps.name.outputs.repository }},push-by-digest=true,name-canonical=true,push=true
       - name: Record the digest

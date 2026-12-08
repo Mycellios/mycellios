@@ -35,6 +35,19 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24.22.2
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            src/agent/package-lock.json
+      - name: Cache Electron binaries
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae
+        with:
+          path: |
+            ~/.cache/electron
+            ~/.cache/electron-builder
+          key: desktop-linux-electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/agent/apps/desktop/package.json', 'src/agent/package-lock.json') }}
+          restore-keys: |
+            desktop-linux-electron-${{ runner.os }}-${{ runner.arch }}-
       - name: Retrieve the verified native Linux runtime
         run: |
           set -euo pipefail
@@ -51,12 +64,12 @@ jobs:
           fi
           echo "fff304aa909775d0098e5837a3cbdb986a87cdfefa0ffcb4cedfb4d67f8d6d09  $RUNNER_TEMP/runtime.deb" | sha256sum -c -
       - name: Install the locked root dependencies
-        run: npm ci --ignore-scripts --no-audit --no-fund
+        run: npm ci --ignore-scripts --no-audit --no-fund --prefer-offline
       - name: Build the canonical Desktop package
         working-directory: src/agent
         run: |
           set -euo pipefail
-          npm ci --ignore-scripts --no-audit --no-fund
+          npm ci --ignore-scripts --no-audit --no-fund --prefer-offline
           npm run db:generate
           node --test apps/desktop/scripts/contribution-component.test.mjs apps/desktop/scripts/linux-installer.test.mjs apps/desktop/scripts/release-continuity.test.mjs
           npm run build --workspace @mycellios/web -- --desktop
