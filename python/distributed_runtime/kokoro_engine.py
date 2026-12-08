@@ -112,7 +112,7 @@ class SpeechEngine:
             self.gate.release()
 
 
-def serve(engine, host="127.0.0.1", port=8890):
+def serve(engine, host="127.0.0.1", port=8890, health=None, running=None):
     if host not in ("127.0.0.1", "localhost"):
         raise ValueError("speech_runtime_requires_ipv4_loopback")
     class Handler(BaseHTTPRequestHandler):
@@ -133,6 +133,11 @@ def serve(engine, host="127.0.0.1", port=8890):
         def do_GET(self):
             if self.path != "/health":
                 return self.reply(404, {"error": "not_found"})
+            if health is not None:
+                try:
+                    return self.reply(200, health())
+                except Exception:
+                    return self.reply(503, {"error": "speech_runtime_unavailable"})
             return self.reply(200, {
                 "status": "ready", "model": MODEL,
                 "artifact_identity": "sha256:" + WEIGHT_SHA256,
@@ -163,7 +168,13 @@ def serve(engine, host="127.0.0.1", port=8890):
                 return self.reply(503, {"error": "speech_generation_failed"})
     server = ThreadingHTTPServer((host, port), Handler)
     server.daemon_threads = True
-    server.serve_forever()
+    with server:
+        if running is None:
+            server.serve_forever()
+        else:
+            server.timeout = 1
+            while running():
+                server.handle_request()
 
 
 if __name__ == "__main__":

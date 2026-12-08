@@ -1,5 +1,5 @@
 import type { ModelDeployment } from "./types.js";
-import { KOKORO_MODEL, KOKORO_WEIGHT_DIGEST, MAX_SPEECH_RESPONSE_BYTES } from "./speech.js";
+import { KOKORO_MODEL, KOKORO_WEIGHT_DIGEST, MAX_SPEECH_RESPONSE_BYTES, ZONOS_MODEL, ZONOS_WEIGHT_DIGEST } from "./speech.js";
 import { MAX_TRANSCRIPTION_RESULT_BYTES, NANO_TRANSCRIPTION_DIGEST, NANO_TRANSCRIPTION_MODEL, TRANSCRIPTION_DIGEST, TRANSCRIPTION_MODEL } from "./transcription.js";
 
 /**
@@ -43,6 +43,11 @@ export const SPEECH_CATALOG: readonly SpeechCatalogEntry[] = Object.freeze([
     model: KOKORO_MODEL, task: "synthesize", digest: KOKORO_WEIGHT_DIGEST, adapterKind: "kokoro",
     runtime: "mycellios-kokoro/2", endpoint: "synthesize", maxResponseBytes: MAX_SPEECH_RESPONSE_BYTES,
     errorPrefix: "kokoro", runtimeLabel: "Kokoro",
+  } as const),
+  Object.freeze({
+    model: ZONOS_MODEL, task: "synthesize", digest: ZONOS_WEIGHT_DIGEST, adapterKind: "kokoro",
+    runtime: "mycellios-zonos/1", endpoint: "synthesize", maxResponseBytes: MAX_SPEECH_RESPONSE_BYTES,
+    errorPrefix: "zonos", runtimeLabel: "ZONOS",
   } as const),
 ]);
 

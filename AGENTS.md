@@ -590,6 +590,14 @@ These rules apply to the complete repository.
 
 ## Optional speech replicas
 
+- The Spanish ZONOS3-Mini Ximena pilot uses the pinned speech catalog and the
+  existing GPU reservation and native three-lease qualification gates. Keep its
+  dedicated Windows Vulkan worker and model warm-up separate from the running
+  Kokoro service. The Agent may select it before submitting a funded Spanish clip
+  only for the configured rollout account and a qualified, priced replica.
+  Check speech-catalog, native qualification, Agent network speech and
+  python/tests/test_zonos_engine.py.
+
 - Network transcription pins each model artifact and accepts canonical mono 16 kHz
   PCM WAV, at most 30 seconds. Keep raw audio out of durable conversations. Bill
   recognized cl100k_base text only, never base64 bytes or audio output tokens.

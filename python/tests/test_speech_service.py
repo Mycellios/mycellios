@@ -598,7 +598,8 @@ class TranscriptionEngineCompatibilityTests(ReservationFixture):
         fake = types.SimpleNamespace(guard=self.keeper, device_name="GPU", artifacts_sha256="c" * 64)
         evidence = node.TranscriptionEngine.execution(fake)
         self.assertEqual(evidence["gpuCoreSourceSha256"], NODE_TRANSCRIPTION_ENGINE_SHA256)
-        self.assertEqual(evidence["guardSourceSha256"], "e2a5761e8ef10de43d448ae50ddc8ec07747b83afde7beeb58cd16abf5600f67")
+        # This fixture stages the repository guard, which includes Nano support.
+        self.assertEqual(evidence["guardSourceSha256"], "d827fc7689d9e1c9f71dde500677bbf74d0eca9996c361df609b55eb7bd888dd")
         self.assertEqual(evidence["reservation"]["consumerId"], "owned-asr")
 
 

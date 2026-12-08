@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { FastifyInstance } from "fastify";
 import { chatCompletionRequestSchema } from "../contracts/schemas.js";
 import { createNativeReplicaEvidence, type NativeReplicaEvidenceInput } from "../contracts/native-replica-evidence.js";
-import { KOKORO_MODEL, KOKORO_WEIGHT_DIGEST, verifiedSpeechEnvelope } from "../contracts/speech.js";
+import { KOKORO_MODEL, ZONOS_MODEL, isSpeechDeployment, resolveSpeechOptions, verifiedSpeechEnvelope } from "../contracts/speech.js";
 import { MEMORY_EMBEDDING_CANARY_MIN_COSINE, MEMORY_EMBEDDING_CANARY_QUERY, MEMORY_EMBEDDING_SCHEMA, approvedMemoryEmbeddingExecution, isMemoryEmbeddingDeployment, memoryEmbeddingCanaryCosine, memoryEmbeddingInputSchema, verifiedMemoryEmbeddingEnvelope } from "../contracts/memory-embedding.js";
 import { sha256CanonicalEvidence, sha256Text } from "../core/json.js";
 import type { ChatCompletionRequest, ModelDeployment } from "../contracts/types.js";
@@ -47,13 +47,19 @@ function plan(deployment: ModelDeployment) {
     if (!approvedMemoryEmbeddingExecution(deployment.execution)) return deny("memory_embedding_execution_not_approved", 422);
     return { kind: "memory-embedding" as const, content: JSON.stringify({ schema: MEMORY_EMBEDDING_SCHEMA, input: [MEMORY_EMBEDDING_CANARY_QUERY], input_type: "query" }) };
   }
-  if (deployment.adapter === "kokoro" && deployment.model === KOKORO_MODEL && deployment.modelDigest === KOKORO_WEIGHT_DIGEST) {
+  if (isSpeechDeployment(deployment)) {
+    const stage = deployment.execution?.stages?.[0];
+    if (deployment.model === ZONOS_MODEL && (deployment.execution?.backend !== "vulkan"
+      || deployment.execution.precision !== "q4_0" || stage?.backend !== "vulkan"
+      || stage.precision !== "q4_0" || stage.fallback)) {
+      return deny("zonos_gpu_execution_not_approved", 422);
+    }
     return { kind: "speech" as const, content: SPEECH_TEXT };
   }
   return deny("native_replica_model_is_not_supported", 422);
 }
 /** Returned bytes are validated without representing audio or vector components as text tokens. */
-export function verifyNativeQualificationResult(kind: "embedding" | "memory-embedding" | "speech" | "transcription", text: string, model: TranscriptionModel = TRANSCRIPTION_MODEL): void {
+export function verifyNativeQualificationResult(kind: "embedding" | "memory-embedding" | "speech" | "transcription", text: string, model: TranscriptionModel = TRANSCRIPTION_MODEL, speechModel = KOKORO_MODEL): void {
   if (Buffer.byteLength(text) > 1_500_000) deny("native_replica_response_too_large", 422);
   if (kind === "memory-embedding") {
     // The canary must match the pinned CPU fp32 reference vector, which also
@@ -72,7 +78,7 @@ export function verifyNativeQualificationResult(kind: "embedding" | "memory-embe
     return;
   }
   if (kind === "speech") {
-    verifiedSpeechEnvelope(text, SPEECH_TEXT, { voice: "ef_dora", language: "es", speed: 1 });
+    verifiedSpeechEnvelope(text, SPEECH_TEXT, resolveSpeechOptions({ model: speechModel, language: "es" }));
     return;
   }
   const envelope = z.object({ schema: z.literal("mycellios-embeddings/1"), result: z.object({
@@ -133,7 +139,7 @@ export function registerNativeReplicaQualifications(app: FastifyInstance, option
         const chat = chatCompletionRequestSchema.parse({ model: deployment.model,
           messages: [{ role: "user", content: selectedPlan.content }], max_tokens: 1, stream: false,
           deadline_ms: 120_000, workload_class: "benchmark", temperature: 0,
-          ...(selectedPlan.kind === "speech" ? { voice: "ef_dora", language: "es", speed: 1 } : {}),
+          ...(selectedPlan.kind === "speech" ? resolveSpeechOptions({ model: deployment.model, language: "es" }) : {}),
           privacy: { trust: "trusted-only", boundary: "pinned-edges", pinned_identity_ids: [worker.identityId] },
         }) as ChatCompletionRequest;
         const handle = await options.service.submit(chat, `${challengeId}-${index}`, undefined, process.env.MYCELLIOS_RELEASE_ADMISSION_REVISION);
@@ -153,7 +159,7 @@ export function registerNativeReplicaQualifications(app: FastifyInstance, option
           || trace.selectedRoute[0]!.deploymentId !== deployment.deploymentId
           || trace.stages.length !== 1 || trace.stages[0]!.nodeId !== physicalNodeId
           || trace.stages[0]!.deviceType !== device || trace.stages[0]!.modelDigest !== deployment.modelDigest) deny("native_replica_execution_evidence_is_invalid", 422);
-        verifyNativeQualificationResult(selectedPlan.kind, r.text, selectedPlan.kind === "transcription" ? selectedPlan.model : undefined);
+        verifyNativeQualificationResult(selectedPlan.kind, r.text, selectedPlan.kind === "transcription" ? selectedPlan.model : undefined, deployment.model);
         const signed = await options.attachReceipt(result, deployment.model, "replica");
         if (!signed.result.executionReceiptId) deny("native_replica_receipt_is_missing");
         samples.push({ jobId: r.jobId, receiptId: signed.result.executionReceiptId,
