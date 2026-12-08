@@ -151,6 +151,20 @@ it("falls back to the Mico's configured model when the reply route cannot be reu
   expect(f.run.mock.calls[0]![0]).toMatchObject({ model: { provider: "fixture", id: "fixture" } });
 });
 
+it("falls back to the configured model when the reply used a device model", async () => {
+  const f = fixture();
+  f.tx.run.findFirst.mockResolvedValue({ id: "finished", status: "completed", trigger: "user" });
+  f.tx.message.findMany.mockResolvedValue([{
+    id: "reply", seq: 2, role: "bot", threadId: "thread", runId: "finished", clientNonce: null,
+    blocks: [{ kind: "text", text: "The mobile checks are pending." }], createdAt: new Date(),
+  }]);
+  f.resolveCompletedPromptModel.mockResolvedValue({ provider: "device", id: "local-model", maxTokens: 4096 });
+  await expect(f.client().threads.suggestNextPrompt({ botId: "bot", runId: "finished" })).resolves.toEqual({ text: "The login page." });
+  expect(f.resolveModel).toHaveBeenCalledOnce();
+  expect(f.run).toHaveBeenCalledOnce();
+  expect(f.run.mock.calls[0]![0]).toMatchObject({ model: { provider: "fixture", id: "fixture" } });
+});
+
 it("uses the native completion without a second model call", async () => {
   const f = fixture();
   f.tx.run.findFirst.mockResolvedValue({ id: "finished", status: "completed", trigger: "user" });

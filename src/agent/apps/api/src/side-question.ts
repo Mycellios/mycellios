@@ -147,9 +147,12 @@ async function runAuxiliary(
     let exactModel: AgentRunModel | null = null;
     if (purpose === "next-prompt" && completedRunId) {
       try {
-        exactModel = await deps.sideQuestions.resolveCompletedPromptModel?.({
+        const exact = await deps.sideQuestions.resolveCompletedPromptModel?.({
           ...scope, threadId: target.threadId, runId: completedRunId,
         }) ?? null;
+        // A completed route the server cannot sample must not skip the configured fallback.
+        if (exact && exact.provider !== "scripted" && !isDeviceModelProvider(exact.provider))
+          exactModel = exact;
       } catch {
         exactModel = null;
       }
