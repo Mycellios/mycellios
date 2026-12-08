@@ -56,9 +56,9 @@ jobs:
       - name: Require the registered Jarvis deploy endpoint
         if: vars.MYCELLIOS_UNIFIED_RELEASE == 'enabled'
         env:
-          NUCLEUS_DEPLOY_URL: ${{ vars.NUCLEUS_DEPLOY_URL }}
+          JARVIS_DEPLOY_URL: ${{ vars.JARVIS_DEPLOY_URL }}
         run: |
-          case "$NUCLEUS_DEPLOY_URL" in
+          case "$JARVIS_DEPLOY_URL" in
             https://*) ;;
             *) echo "::error::Configure the HTTPS Jarvis deploy endpoint before enabling coordinated releases."; exit 1 ;;
           esac
