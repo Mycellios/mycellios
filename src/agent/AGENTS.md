@@ -462,6 +462,9 @@
   useful interim note. The closing fallback reports known execution states and
   leaves the original reports in their cards. Check executor-delegation-reports and
   conversation-style for the return flow and saved style refresh.
+  For chat and work returns, the person's request sets the response language.
+  The interface locale is a fallback. Preserve explicit output-language requests
+  and keep a delegated closing reply focused on the result or required action.
   In natural style the web transcript (`lib/natural-turn.ts`, MessageView) shows the
   notes written between steps as small action-free lines without filler or repeats,
   one merged steps summary, then the complete answer; a live answer is held until the
@@ -1175,8 +1178,9 @@
   (botOutcomeReturnedAt), never a replay. Not for FYIs or turns that already answered, opened
   tasks or delegated work; only the failure that ends recovery reaches the teammate. "Waiting for replies"
   (tasks.awaitingReplies) reuses the person's Stop and the revisioned work controls
-  (Continue = resume). Desktop keeps an initially open, bounded disclosure above
-  the composer. Narrow main chats use one bottom sheet for replies and queued
+  (Continue = resume). Desktop keeps a bounded disclosure above the composer.
+  Open it initially only for work that needs attention, and put actionable work
+  before ordinary activity and completed replies. Narrow main chats use one bottom sheet for replies and queued
   messages, with a compact trigger. Use recipient states for the reply heading and
   use the server's settlement flag for dismissal. When delegated work leads the
   panel, show its state without the reply total. list_agents is read-only;
