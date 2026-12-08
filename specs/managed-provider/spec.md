@@ -302,9 +302,13 @@ live availability based on injected tests.
 Set both `MYCELLIOS_MANAGED_ANTSEED_VIDEO_MODEL` and
 `MYCELLIOS_MANAGED_ANTSEED_VIDEO_KEY_FILE` for the AntSeed gateway backend.
 The video key belongs to the existing buyer and has its own spending limits.
-The existing text key stays unchanged. The initial offer is one five-second
-480p silent fal text-to-video job with a catalog-derived limit of at most 1 USD
-upstream. Agent uses the existing managed media routes and approval card.
+The existing text key stays unchanged. The initial offers are 480p silent
+HappyWan (AntSeed) jobs: text-to-video through the Venice route at 10 or 30
+seconds (legacy fal jobs at 5 seconds stay supported), and image-to-video at
+2–15 seconds when `MYCELLIOS_MANAGED_ANTSEED_IMAGE_VIDEO_ENABLED=true`. Each
+quote and its gateway cap bind to the selected duration, with a catalog-derived
+limit of at most 1 USD upstream. Agent uses the existing managed media routes
+and approval card.
 The optional `MYCELLIOS_MANAGED_ANTSEED_VIDEO_REQUEST_LIMIT_MICROUNITS`
 sets a per-request limit for video quotes and purchases. It defaults to 0.30
 Credits, clamped by both the shared daily and lifetime budgets. An explicit
