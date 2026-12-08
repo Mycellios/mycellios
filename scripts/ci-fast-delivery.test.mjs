@@ -78,6 +78,9 @@ test('the unified speech service runs its loopback test', () => {
   const files = ['python/distributed_runtime/speech_service.py', 'python/tests/test_speech_service.py', 'python/distributed_runtime/kokoro_cuda_core.py'];
   assert.deepEqual(uncoveredNativeFiles(files), []);
   assert.ok(planChecks(files).some(c => c.args.includes('test_speech_service.py')));
+  const zonosFiles = ['python/distributed_runtime/zonos_engine.py', 'python/distributed_runtime/replica_gpu_guard.py', 'python/tests/test_zonos_engine.py'];
+  assert.deepEqual(uncoveredNativeFiles(zonosFiles), []);
+  assert.ok(planChecks(zonosFiles).some(c => c.args.includes('tests.test_zonos_engine')));
 });
 test('the stdlib two-host link probe runs its loopback test', () => {
   const files = ['python/distributed_runtime/link_probe.py', 'python/tests/test_link_probe.py'];

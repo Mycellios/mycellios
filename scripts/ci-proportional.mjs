@@ -54,7 +54,8 @@ const pageBrowserFile = file => /^src\/agent\/infra\/sandboxes\/computer\/(?:[^/
 // The Agent production image's inputs: its Dockerfile and helpers, contexts' ignore files, lockfiles
 // and the server bundler. Changing one builds the image (never pushed) and boots it.
 export const agentImageInputs = files => files.some(f => /^(?:\.dockerignore|package-lock\.json|src\/agent\/(?:\.dockerignore|package-lock\.json|scripts\/build-server\.mjs|infra\/compose\/(?:Dockerfile|docker-compose\.images\.yml|image-manifests\.mjs|check-runtime-externals\.mjs|check-image-boot\.sh|check-image\.sh|check-image-archive\.py)))$/.test(f));
-export const uncoveredNativeFiles = files => files.filter(f => /\.(py|cpp|cc|c|h|hpp|rs)$/.test(f) && !transcriptionPython.has(f) && !installerPython.has(f) && !memoryEmbeddingPython.has(f) && !speculationPython.has(f) && !llamaCppPython.has(f) && !kokoroPython.has(f) && !linkProbePython.has(f) && !speechServicePython.has(f) && !stageSeedPython.has(f) && !modelProfilePython.has(f) && !hostedAssetRotationPython.has(f) && !pageBrowserFile(f));
+const zonosPython = new Set(['python/distributed_runtime/zonos_engine.py', 'python/distributed_runtime/replica_gpu_guard.py', 'python/tests/test_zonos_engine.py']);
+export const uncoveredNativeFiles = files => files.filter(f => /\.(py|cpp|cc|c|h|hpp|rs)$/.test(f) && !transcriptionPython.has(f) && !installerPython.has(f) && !memoryEmbeddingPython.has(f) && !speculationPython.has(f) && !llamaCppPython.has(f) && !kokoroPython.has(f) && !linkProbePython.has(f) && !speechServicePython.has(f) && !zonosPython.has(f) && !stageSeedPython.has(f) && !modelProfilePython.has(f) && !hostedAssetRotationPython.has(f) && !pageBrowserFile(f));
 
 // Shared barrels must not expand a focused change into the complete Agent suite.
 // Keep executable tests in the source directory, including named regression siblings.
@@ -111,8 +112,7 @@ export function planChecks(files, availableAgentTests) {
   if (files.some(f => speechServicePython.has(f))) {
     add('python', 'python3', ['-I', '-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', 'test_speech_service.py'], 'unified speech service routing (fake engines, loopback only)');
   }
-  if (files.some(f => ['python/distributed_runtime/zonos_engine.py', 'python/distributed_runtime/replica_gpu_guard.py',
-    'python/tests/test_zonos_engine.py'].includes(f))) {
+  if (files.some(f => zonosPython.has(f))) {
     add('python', 'python3', ['-B', '-m', 'unittest', 'tests.test_zonos_engine'], 'ZONOS speech envelope and bounded stream (no model or GPU)');
   }
   if (files.some(f => memoryEmbeddingPython.has(f))) {
