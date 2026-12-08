@@ -67,8 +67,13 @@ export function verifyWebBundleBudget({ root = process.cwd(), outputDirectory, m
       if (matches.length === 0) throw new Error(`critical_path_preload_missing:${route}:${match}`);
       for (const file of matches) files.add(file);
     }
-    const bytes = [...files].reduce((total, file) => total + statSync(resolve(root, outputDirectory, file)).size, 0);
-    if (bytes > budget.maximumBytes) throw new Error(`critical_path_budget_exceeded:${route}:${bytes}>${budget.maximumBytes}`);
+    const assets = [...files].map((file) => ({ file, bytes: statSync(resolve(root, outputDirectory, file)).size }));
+    const bytes = assets.reduce((total, asset) => total + asset.bytes, 0);
+    if (bytes > budget.maximumBytes) {
+      const breakdown = assets.sort((a, b) => b.bytes - a.bytes)
+        .map((asset) => `${basename(asset.file)}=${asset.bytes}`).join(", ");
+      throw new Error(`critical_path_budget_exceeded:${route}:${bytes}>${budget.maximumBytes} (${breakdown})`);
+    }
     results.push({ kind: "critical-path", role: route, file: [...files].sort().join(","), bytes, maximumBytes: budget.maximumBytes });
   }
 
