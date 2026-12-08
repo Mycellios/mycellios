@@ -1,19 +1,28 @@
 // @vitest-environment jsdom
+import { setupI18n, type Messages } from "@lingui/core";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import type { RpcClient } from "../../lib/rpc";
+import { messages as english } from "../../locales/en/messages.po";
+import { messages as spanish } from "../../locales/es/messages.po";
 import { WorkflowVideoApprovalCard } from "./WorkflowVideo";
+
+const i18n = setupI18n({ messages: { en: english as Messages, es: spanish as Messages } });
 
 vi.mock("@lingui/react/macro", () => ({
   useLingui: () => ({
-    t: (message: TemplateStringsArray | { message: string }, ...values: unknown[]) =>
-      "message" in message ? message.message : String.raw(message, ...values),
-    i18n: { locale: "en" },
+    t: (message: TemplateStringsArray | { id: string; message: string }, ...values: unknown[]) =>
+      "message" in message ? i18n._(message) : String.raw(message, ...values),
+    i18n,
   }),
 }));
 
-it("shows the live maximum before enabling generation and submits the approved quote", async () => {
+it.each([
+  { locale: "en", priceLabel: "Maximum price: 0.12 Credits", generate: "Generate video", refresh: "Refresh price" },
+  { locale: "es", priceLabel: "Precio máximo: 0,12 Créditos", generate: "Generar vídeo", refresh: "Actualizar precio" },
+])("shows the live maximum before enabling generation in $locale", async ({ locale, priceLabel, generate, refresh }) => {
+  i18n.activate(locale);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");
   document.body.append(container);
@@ -32,14 +41,16 @@ it("shows the live maximum before enabling generation and submits the approved q
       executionId="execution" stepId="video" video={{ approvalId, model: "Model", duration: 5, prompt: "Waves at dusk" }}
       busy={false} onDecision={onDecision}
     />));
-    expect(button("Generate video").disabled).toBe(true);
+    expect(button(generate).disabled).toBe(true);
     await act(async () => finishQuote(quote));
-    expect(container.textContent).toContain("Maximum price: 0.12 Credits");
-    expect(button("Generate video").disabled).toBe(true);
-    await act(async () => button("Refresh price").click());
-    expect(button("Generate video").disabled).toBe(false);
+    expect(container.textContent).toContain(priceLabel);
+    expect(container.textContent).not.toContain("{price}");
+    expect(button(generate).disabled).toBe(true);
+    await act(async () => button(refresh).click());
+    expect(button(generate).disabled).toBe(false);
+    expect(container.textContent).toContain(priceLabel);
     expect(onDecision).not.toHaveBeenCalled();
-    await act(async () => button("Generate video").click());
+    await act(async () => button(generate).click());
     expect(onDecision).toHaveBeenCalledExactlyOnceWith("approved", { approvalId, quoteId: "quote", maximumMicrounits: 120_000 });
   } finally {
     await act(async () => root.unmount());
