@@ -5,10 +5,18 @@ import { parseManagedProviderJson, type ManagedTextResult } from "./managed-open
 import { MediaRequestSchema, type ManagedMedia, type ManagedMediaJob, type MediaRequest } from "./managed-media.js";
 
 // A distinct route prevents an unpatched gateway from accepting an uncapped create.
-const QUEUE = "/mycellios/video/fal/queue";
-const RETRIEVE = "/fal/v1/video/retrieve";
 const CONTRACT = "video-bounded-v1";
-const DURATION = 5;
+const HAPPYWAN = "happywan-text-to-video";
+const VIDEO_ROUTES = {
+  "fal-video": {
+    submit: "/mycellios/video/fal/queue", queue: "/fal/v1/video/queue",
+    retrieve: "/fal/v1/video/retrieve", idField: "request_id",
+  },
+  "venice-video": {
+    submit: "/mycellios/video/venice/queue", queue: "/api/v1/video/queue",
+    retrieve: "/api/v1/video/retrieve", idField: "queue_id",
+  },
+} as const;
 const RESOLUTION = "480p";
 const MAX_BYTES = 10 * 1024 * 1024;
 const MODEL_ID = "mycellios/media/antseed-video";
@@ -16,22 +24,25 @@ const tag = z.string().regex(/^gw_[a-f0-9-]{36}$/);
 const identifier = z.string().regex(/^[A-Za-z0-9_-]{1,256}$/);
 const peerSchema = z.object({
   peerId: z.string().regex(/^[a-f0-9]{40}$/),
-  protocol: z.literal("fal-video"),
+  protocol: z.enum(["fal-video", "venice-video"]),
   serviceId: z.string().min(1).max(180),
   capabilities: z.object({ video: z.object({
     durationsSeconds: z.array(z.number()),
     resolutions: z.array(z.string()),
     requiredInputs: z.array(z.string()).default([]),
     audio: z.boolean().optional(),
+    aspectRatios: z.array(z.string()).optional(),
+    inputs: z.array(z.string()).optional(),
   }) }),
-  unitBillingModels: z.object({ "fal-video": z.object({
-    version: z.literal(1),
-    components: z.array(z.object({
-      unit: z.enum(["video_seconds", "video_generations"]),
-      priceUsd: z.string(),
-      match: z.object({ resolution: z.string().optional(), model: z.string().optional() }).strict().optional(),
-    })).min(1).max(32),
-  }) }),
+  unitBillingModels: z.record(z.string(), z.unknown()),
+});
+const billingSchema = z.object({
+  version: z.literal(1),
+  components: z.array(z.object({
+    unit: z.enum(["video_seconds", "video_generations"]),
+    priceUsd: z.string(),
+    match: z.object({ resolution: z.string().optional(), model: z.string().optional() }).strict().optional(),
+  })).min(1).max(32),
 });
 const jobSchema = z.object({
   id: identifier.or(z.literal("")),
@@ -39,6 +50,7 @@ const jobSchema = z.object({
   kind: z.literal("video"),
   data: z.object({
     upstreamModel: z.string(),
+    protocol: z.enum(["fal-video", "venice-video"]).default("fal-video"),
     seller: z.string(),
     keyId: identifier,
     nonce: identifier,
@@ -54,6 +66,8 @@ export class ManagedAntseedVideo {
   private offer: { seller: string; maximumUsd: string; expiresAt: number; keyId: string } | undefined;
   private session: { keyId: string; cookie: string; until: number } | undefined;
   private readonly base: string;
+  private readonly protocol: keyof typeof VIDEO_ROUTES;
+  private readonly duration: number;
 
   constructor(
     base: string,
@@ -68,6 +82,8 @@ export class ManagedAntseedVideo {
       throw new Error("antseed_video_configuration_invalid");
     }
     this.base = endpoint.href.replace(/\/+$/, "");
+    this.protocol = upstreamModel === HAPPYWAN ? "venice-video" : "fal-video";
+    this.duration = this.protocol === "venice-video" ? 30 : 5;
   }
 
   private async request(path: string, body?: unknown, headers: Record<string, string> = {}) {
@@ -136,7 +152,8 @@ export class ManagedAntseedVideo {
   async ensureFresh() {
     if (this.offer && this.offer.expiresAt > Date.now()) return;
     const response = await this.request("/v1/models?type=videos");
-    if (response.headers.get("x-mycellios-video-cost-contract") !== CONTRACT) {
+    if (response.headers.get("x-mycellios-video-cost-contract") !== CONTRACT
+      || (this.protocol === "venice-video" && response.headers.get("x-mycellios-venice-video-cost-contract") !== CONTRACT)) {
       await response.body?.cancel();
       this.offer = undefined;
       return;
@@ -149,13 +166,19 @@ export class ManagedAntseedVideo {
         const parsed = peerSchema.safeParse(peer);
         if (!parsed.success) return [];
         const value = parsed.data, video = value.capabilities.video;
-        if (value.serviceId !== this.upstreamModel || video.audio || !video.resolutions.includes(RESOLUTION)
-          || !video.durationsSeconds.includes(DURATION) || video.requiredInputs.some(input => input !== "text")) return [];
-        const parts = value.unitBillingModels["fal-video"].components.filter(component =>
+        if (value.protocol !== this.protocol || value.serviceId !== this.upstreamModel
+          || !video.resolutions.includes(RESOLUTION) || !video.durationsSeconds.includes(this.duration)
+          || video.requiredInputs.some(input => input !== "text")
+          || (this.protocol === "fal-video" && video.audio)
+          || (this.protocol === "venice-video"
+            && (!video.aspectRatios?.includes("9:16") || video.inputs?.some(input => input !== "text")))) return [];
+        const billing = billingSchema.safeParse(value.unitBillingModels[this.protocol]);
+        if (!billing.success) return [];
+        const parts = billing.data.components.filter(component =>
           (!component.match?.resolution || component.match.resolution === RESOLUTION)
           && (!component.match?.model || component.match.model === this.upstreamModel));
         const atoms = parts.reduce((total, component) => total + usdAtoms(component.priceUsd)
-          * BigInt(component.unit === "video_seconds" ? DURATION : 1), 0n);
+          * BigInt(component.unit === "video_seconds" ? this.duration : 1), 0n);
         if (atoms <= 0n || atoms > 10n ** 18n || atoms % 10n ** 12n !== 0n) return [];
         return [{ seller: value.peerId, atoms }];
       }).sort((a, b) => a.atoms < b.atoms ? -1 : a.atoms > b.atoms ? 1 : a.seller.localeCompare(b.seller));
@@ -170,8 +193,8 @@ export class ManagedAntseedVideo {
     const offer = this.offer;
     if (!offer || offer.expiresAt <= Date.now()) return [];
     return [{
-      id: MODEL_ID, name: "AntSeed video", modality: "video", provider: "Mycellios", processing: "external",
-      currency: "credits", serviceFeeBasisPoints: 400, estimate: "maximum", voices: [], durations: [DURATION],
+      id: MODEL_ID, name: this.protocol === "venice-video" ? "HappyWan (AntSeed)" : "AntSeed video", modality: "video", provider: "Mycellios", processing: "external",
+      currency: "credits", serviceFeeBasisPoints: 400, estimate: "maximum", voices: [], durations: [this.duration],
       maximumCreditsMicrounits: managedCharge(offer.maximumUsd, this.fundingCostBasisPoints).totalMicrounits,
     }];
   }
@@ -180,16 +203,19 @@ export class ManagedAntseedVideo {
     const request = MediaRequestSchema.parse(raw);
     const offer = this.offer;
     if (!offer || offer.expiresAt <= Date.now() || request.model !== MODEL_ID) throw new Error("managed_media_model_unavailable");
-    if (request.kind !== "video" || request.duration !== DURATION || !request.prompt?.trim()
+    if (request.kind !== "video" || request.duration !== this.duration || !request.prompt?.trim()
       || Object.keys(request).some(key => !["model", "kind", "duration", "prompt"].includes(key))) {
       throw new Error("managed_media_input_invalid");
     }
     return {
       ...offer, fundingCostBasisPoints: this.fundingCostBasisPoints,
       maximumMicrounits: managedCharge(offer.maximumUsd, this.fundingCostBasisPoints).totalMicrounits,
-      billingContext: { contract: CONTRACT, seller: offer.seller, keyId: offer.keyId, maximumUsd: offer.maximumUsd },
-      body: { model: offer.seller + "@" + this.upstreamModel, prompt: request.prompt,
-        duration: String(DURATION), resolution: RESOLUTION } as Record<string, unknown> & { max_tokens?: number },
+      billingContext: { contract: CONTRACT, seller: offer.seller, keyId: offer.keyId, maximumUsd: offer.maximumUsd,
+        ...(this.protocol === "venice-video" ? { protocol: this.protocol, model: this.upstreamModel } : {}) },
+      body: { model: offer.seller + "@" + this.upstreamModel, prompt: request.prompt, resolution: RESOLUTION,
+        ...(this.protocol === "venice-video"
+          ? { duration: this.duration + "s", aspect_ratio: "9:16" }
+          : { duration: String(this.duration) }) } as Record<string, unknown> & { max_tokens?: number },
     };
   }
 
@@ -197,20 +223,23 @@ export class ManagedAntseedVideo {
     if (!save || quote.expiresAt <= Date.now() || (await this.authenticate()).keyId !== quote.keyId) {
       throw new Error("antseed_video_submission_invalid");
     }
+    const routes = VIDEO_ROUTES[this.protocol];
     const job: Job = { id: "", model: MODEL_ID, kind: "video",
-      data: { keyId: quote.keyId, seller: quote.seller, upstreamModel: this.upstreamModel, nonce: "mycellios-video-" + randomUUID() } };
+      data: { keyId: quote.keyId, seller: quote.seller, upstreamModel: this.upstreamModel,
+        protocol: this.protocol, nonce: "mycellios-video-" + randomUUID() } };
     await save(job);
-    const response = await this.request(QUEUE, quote.body, {
+    const response = await this.request(routes.submit, quote.body, {
       "x-antseed-end-user": job.data.nonce + "-create",
       "x-mycellios-max-video-usdc": String(managedCharge(quote.maximumUsd).upstreamMicrounits),
     });
-    const created = z.object({ request_id: identifier }).parse(await this.json(response));
-    await save({ ...job, id: created.request_id });
+    const created = z.object({ [routes.idField]: identifier }).parse(await this.json(response));
+    await save({ ...job, id: created[routes.idField]! });
     throw new Error("antseed_video_pending");
   }
 
   async poll(value: ManagedMediaJob, save: (job: ManagedMediaJob) => Promise<void>): Promise<ManagedTextResult | null> {
     const job = jobSchema.parse(value);
+    const routes = VIDEO_ROUTES[job.data.protocol];
     const auth = await this.authenticate();
     if (auth.keyId !== job.data.keyId) throw new Error("antseed_video_payer_changed");
     if (!job.id) {
@@ -219,7 +248,7 @@ export class ManagedAntseedVideo {
       const rows = (await this.receiptRows(nonce, auth.cookie)).filter(row => row.endUser === nonce);
       if (!rows.length) return null;
       const row = rows[0]!;
-      if (rows.length !== 1 || row.keyId !== auth.keyId || row.path !== "/fal/v1/video/queue"
+      if (rows.length !== 1 || row.keyId !== auth.keyId || row.path !== routes.queue
         || row.model !== job.data.upstreamModel || row.method !== "POST") throw new Error("antseed_video_create_mismatch");
       if (!row.finishedAt || typeof row.status !== "number" || row.status < 200 || row.status >= 300) return null;
       const video = z.object({ action: z.literal("create"), jobId: identifier }).safeParse(row.video);
@@ -228,8 +257,8 @@ export class ManagedAntseedVideo {
       await save(job);
     }
     if (!job.data.delivery) {
-      const response = await this.request(RETRIEVE, {
-        model: job.data.seller + "@" + job.data.upstreamModel, request_id: job.id,
+      const response = await this.request(routes.retrieve, {
+        model: job.data.seller + "@" + job.data.upstreamModel, [routes.idField]: job.id,
       }, { "x-antseed-end-user": job.data.nonce });
       if (response.headers.get("content-type")?.split(";")[0] !== "video/mp4") {
         await this.bytes(response, 65_536);
@@ -254,7 +283,7 @@ export class ManagedAntseedVideo {
     const matchesJob = (row: Record<string, unknown>) => {
       const video = videoReceipt.safeParse(row.video);
       return row.keyId === auth.keyId && row.sellerPeerId === job.data.seller
-        && row.endUser === job.data.nonce && row.path === RETRIEVE
+        && row.endUser === job.data.nonce && row.path === routes.retrieve
         && row.method === "POST" && row.model === job.data.upstreamModel
         && video.success && video.data.jobId === job.id;
     };

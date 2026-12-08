@@ -12,4 +12,4 @@ RUN node -e 'const assert=require("node:assert/strict"); const fs=require("node:
  && chmod 0644 /opt/antseed/node_modules/@antseed/cli/dist/gateway/server.js
 USER 1000:1000
 RUN node --input-type=module -e 'const {GatewayServer}=await import("/opt/antseed/node_modules/@antseed/cli/dist/gateway/server.js"); if(typeof GatewayServer!=="function")process.exit(1)'
-LABEL io.mycellios.antseed-video-cost-contract="video-bounded-v1" io.mycellios.antseed-video.revision="${FEATURE_REVISION}"
+LABEL io.mycellios.antseed-video-cost-contract="video-bounded-v1" io.mycellios.antseed-venice-video-cost-contract="video-bounded-v1" io.mycellios.antseed-video.revision="${FEATURE_REVISION}"

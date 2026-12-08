@@ -122,7 +122,10 @@ These rules apply to the complete repository.
   video bearer key. The video request cap defaults to
   0.30 Credits within the daily and lifetime budgets, independently of the
   text cap.
-  Check the managed AntSeed video tests.
+  The happywan-text-to-video model selects the Venice route, 30 seconds at
+  portrait 480p, and requires the separate Venice bounded contract header.
+  Preserve legacy fal jobs and their receipt/retrieve paths. Check the managed
+  AntSeed video tests.
 
 - GitHub owner `Mycellios` is a personal account, outside the enterprise
   organization installer. Verify the existing `gh` identity and repository write
