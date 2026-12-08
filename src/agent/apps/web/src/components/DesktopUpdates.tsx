@@ -9,6 +9,9 @@ import { canRestartDesktop, canShowDesktopUpdate, desktopUpdateHasCall, endDeskt
 import { playUpdateMycelium } from "../lib/update-mycelium";
 
 const UPDATE_DISK_SPACE_MESSAGE = "Free at least 6 GB of disk space before restarting to update.";
+const ANOTHER_UPDATE_MESSAGE = "Another update is still running. Keep using Mycellios and finish that installation before retrying.";
+/** The sidebar copy is one line; longer reasons stay in the tooltip and settings. */
+const SIDEBAR_REASON_MAX_LENGTH = 48;
 /** How often a long-running Desktop session rereads the server's minimum version. */
 const MINIMUM_VERSION_REFRESH_MS = 6 * 60 * 60 * 1000;
 /** "Not now" hides a required update for this long, so unsaved work can be finished. */
@@ -154,7 +157,7 @@ function useDesktopUpdates() {
       ? t`Opened the system installer. Restart Mycellios when it finishes.`
       : state?.message === UPDATE_DISK_SPACE_MESSAGE
       ? t`Free at least 6 GB of disk space before restarting to update.`
-      : state?.message === "Another update is still running. Keep using Mycellios and finish that installation before retrying."
+      : state?.message === ANOTHER_UPDATE_MESSAGE
         ? t`Another update is still running. Keep using Mycellios and finish that installation before retrying.`
       : state?.message === "Could not complete the update. Try again."
         ? t`Could not complete the update. Try again.`
@@ -310,25 +313,32 @@ export function DesktopSidebarUpdate() {
   const percent = typeof state.percent === "number" && Number.isFinite(state.percent)
     ? Math.max(0, Math.min(100, Math.round(state.percent))) : null;
   const handedOff = state.handoffComplete === true;
-  const label = failed && !handedOff ? update.error ?? t`Update needs attention`
+  const failureLabel = state.message === UPDATE_DISK_SPACE_MESSAGE ? t`Not enough disk space to update.`
+    : state.message === ANOTHER_UPDATE_MESSAGE ? t`Another update is running.`
+    : update.error && update.error.length <= SIDEBAR_REASON_MAX_LENGTH ? update.error
+    : t`Update failed`;
+  const label = failed && !handedOff ? failureLabel
     : handedOff ? update.error ?? t`Update ready to install`
     : state.automaticRestartAt ? t`Updating shortly`
     : waiting ? state.waitingFor === "unsaved_work" ? t`Save changes or finish the call to restart.`
       : state.restartMode === "now" ? t`Saving work and restarting…` : t`Update waiting`
-    : ready ? t`Update ready to install` : t`New update available`;
+    : ready ? t`Update ready` : t`Update available`;
   // One action per phase. Postponing keeps the downloaded update and uses the native cancellation guard.
-  const actionLabel = waiting ? t`Later` : failed && !handedOff ? t`Try again` : ready ? t`Install update` : t`Download update`;
-  const action = waiting ? t`Later` : failed && !handedOff ? t`Try again`
+  const actionLabel = waiting ? t`Later` : failed && !handedOff ? t`Retry` : ready ? t`Install update` : t`Download update`;
+  const action = waiting ? t`Later` : failed && !handedOff ? t`Retry`
     : downloading ? (percent === null ? state.phase === "checking" ? t`Checking…` : t`Downloading…` : `${percent}%`)
     : ready ? state.installAction === "system-installer" ? t`Open installer`
       : update.callActive ? t`End call and restart` : t`Restart`
     : t`Download`;
-  return <UpdateNotice actionRef={actionRef} label={label} actionLabel={actionLabel}
+  // A staged installer retries the install itself; only an empty failure rereads the feed.
+  const retry = ready ? update.install : update.check;
+  return <UpdateNotice actionRef={actionRef} label={label} title={failed && !handedOff ? update.error ?? label : label}
+    actionLabel={actionLabel}
     ready={ready} failed={failed && !handedOff} deferred={waiting}
     busy={waiting ? update.cancelBusy : update.busy || downloading}
     disabled={waiting ? update.cancelBusy : update.busy || downloading || handedOff}
     progress={downloading ? percent : undefined} progressLabel={t`Download progress`}
-    action={action} onAction={waiting ? update.cancel : ready ? update.install : failed ? update.check : update.download}
+    action={action} onAction={waiting ? update.cancel : failed && !handedOff ? retry : ready ? update.install : update.download}
   />;
 
 }
