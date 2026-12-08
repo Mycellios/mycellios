@@ -34,7 +34,7 @@ test('follows deploy.yml publishing the amd64 computer of a commit', () => {
   assert.equal(deployComputerState([{ status: 'queued', jobs: [] }]), 'pending');
   assert.equal(deployComputerState([{ status: 'in_progress', jobs: [job('in_progress')] }]), 'pending');
   assert.equal(deployComputerState([{ status: 'in_progress', jobs: [job('completed', 'success')] }]), 'published');
-  // Without NUCLEUS_DEPLOY_URL the image matrix is skipped under its unexpanded name.
+  // Without JARVIS_DEPLOY_URL the image matrix is skipped under its unexpanded name.
   assert.equal(deployComputerState([{ status: 'completed', jobs: [job('completed', 'skipped', 'Publish ${{ matrix.image }} image')] }]), 'none');
   assert.equal(deployComputerState([{ status: 'completed', jobs: [job('completed', 'failure')] }]), 'none');
 });
@@ -50,7 +50,7 @@ test('builds natively on GitHub-hosted runners only what a commit still lacks', 
     `GIT_SHA=${revision}`, `GIT_SHA=${revision}`, '', '', `GIT_SHA=${revision}`, `GIT_SHA=${revision}`,
   ]);
   assert.equal(fresh.find(build => build.image === 'app').dockerfile, 'src/agent/infra/compose/Dockerfile');
-  // deploy.yml builds the amd64 computer for Nucleus; this workflow only adds arm64 to it.
+  // deploy.yml builds the amd64 computer for Jarvis; this workflow only adds arm64 to it.
   const deploying = planBuilds({ revision, published: none, deploy: 'pending' });
   assert.deepEqual(deploying.filter(build => build.image === 'computer').map(build => build.arch), ['arm64']);
   const deployed = { ...none, computer: { digest: digest('deploy'), revisions: { 'linux/amd64': revision } } };
@@ -186,17 +186,17 @@ test('plan names the commit, its builds and leaves deploy.yml the amd64 computer
   await assert.rejects(main(['plan'], invalid), /full lowercase commit/);
 });
 
-test('publish waits for the Nucleus computer and adds arm64 to that exact manifest', async () => {
+test('publish waits for the Jarvis computer image and adds arm64 to that exact manifest', async () => {
   const state = world({ deployRuns: time => [{ status: 'in_progress', jobs: [{ name: 'Publish computer image', status: time < 60_000 ? 'in_progress' : 'completed', conclusion: time < 60_000 ? null : 'success' }] }] });
   const { deps, tags, created, put } = state;
   put('built-arm64', ['linux/arm64']);
   deps.env.BUILDS = JSON.stringify([{ image: 'computer', arch: 'arm64' }]);
   // deploy.yml pushes its amd64 computer while publish waits.
-  const nucleus = put('deploy', ['linux/amd64']);
+  const jarvisImage = put('deploy', ['linux/amd64']);
   const sleep = deps.sleep;
-  deps.sleep = async ms => { await sleep(ms); if (!tags.has(`${repo('computer')}:sha-${revision}`)) tags.set(`${repo('computer')}:sha-${revision}`, nucleus); };
+  deps.sleep = async ms => { await sleep(ms); if (!tags.has(`${repo('computer')}:sha-${revision}`)) tags.set(`${repo('computer')}:sha-${revision}`, jarvisImage); };
   await main(['publish', 'computer'], deps);
-  assert.deepEqual(created, [{ target: `${repo('computer')}:sha-${revision}`, sources: [nucleus, digest('built-arm64')], annotated: true }]);
+  assert.deepEqual(created, [{ target: `${repo('computer')}:sha-${revision}`, sources: [jarvisImage, digest('built-arm64')], annotated: true }]);
   const published = tags.get(`${repo('computer')}:sha-${revision}`);
   assert.deepEqual(Object.keys(state.images.get(published)).sort(), ['linux/amd64', 'linux/arm64']);
 });
@@ -255,7 +255,7 @@ test('edge copies the sha-<commit> manifests and never moves backwards', async (
 
   const incomplete = world();
   published(incomplete);
-  incomplete.tags.set(`${repo('computer')}:sha-${revision}`, incomplete.put('nucleus-only', ['linux/amd64']));
+  incomplete.tags.set(`${repo('computer')}:sha-${revision}`, incomplete.put('amd64-only', ['linux/amd64']));
   await assert.rejects(main(['edge'], incomplete.deps), /computer:sha-a{40} lacks linux\/arm64/);
 });
 

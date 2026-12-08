@@ -1,7 +1,8 @@
 import { PeerExchangeSummary } from "../../components/ai/PeerExchangeSummary";
 import { joinMessageBubbles } from "../../lib/message-bubble-group";
+import { endedWithoutReply } from "../../lib/ended-without-reply";
 import { peerExchanges } from "../../lib/peer-exchange-groups";
-import { earlierProgressNotes, isTurnNarration, naturalTurnLayout, projectTurnActivity } from "../../lib/natural-turn";
+import { earlierProgressNotes, isStandaloneTurnActivity, isTurnNarration, naturalTurnLayout, projectTurnActivity } from "../../lib/natural-turn";
 import { useResponseStyle } from "../../lib/response-style";
 import { hasTurnActivity, turnActivityContent, TurnActivityDetails } from "../../components/TurnActivity";
 import { composerAnswers } from "../../lib/composer-answers";
@@ -49,6 +50,7 @@ import {
 import { PendingRunActivity, RunActivityStatus } from "../../components/RunActivityStatus";
 import { RunExecutionDetails } from "../../components/RunExecutionDetails";
 import { VoiceChatCard } from "../../components/call/VoiceChatCard";
+import { useLiveVoiceCall } from "../../lib/live-voice-call";
 import { TranscriptEmptyAvatar } from "./transcript-empty-avatar";
 import type { ArtifactTarget } from "../../lib/artifact-open";
 import { quoteDraftForSelection } from "../../lib/quote-selection";
@@ -67,6 +69,7 @@ import type { PendingThreadSend, SendMotion } from "../../lib/pending-thread-sen
 
 const NO_PENDING_SENDS: readonly PendingThreadSend[] = [];
 const INITIAL_TRANSCRIPT_ITEMS = 8;
+const TRANSCRIPT_ITEMS_PER_FRAME = 5;
 type PendingSendContent = SendMotion & Pick<PendingThreadSend, "text" | "attachments" | "messageId">;
 /** How close to the top a scroll starts loading older messages. */
 const TRANSCRIPT_AUTOLOAD_TOP_PX = 240;
@@ -110,6 +113,7 @@ export function bubbleFrameWidth(role: ThreadMessage["role"]) {
 
 export const Transcript = memo(function Transcript({
   headerTabs = false,
+  threadId,
   banner = null,
   footer = null,
   conversationBot,
@@ -170,6 +174,8 @@ export const Transcript = memo(function Transcript({
   /** After the messages, e.g. how this conversation's last turn failed. */
   footer?: ReactNode;
   conversationBot?: { id: string; color: string };
+  /** The open conversation's thread: a voice conversation running in it shows its card at once. */
+  threadId?: string;
   scrollRef: RefObject<HTMLDivElement | null>;
   scrollRequest: { messageId: string; nonce: number } | null;
   onScrollRequestHandled: () => void;
@@ -335,21 +341,36 @@ export const Transcript = memo(function Transcript({
     [visibleMessages, showToolActivity],
   );
   const separatorIds = useMemo(() => timeSeparatorIds(shownMessages), [shownMessages]);
+  // The person's newest turn ended before it wrote anything: say so where the reply would be.
+  const ended = !running && !workingElsewhere && !pendingMessages.length ? endedWithoutReply(lastRun, shownMessages) : undefined;
   const answersShownAsMessages = useMemo(() => composerAnswers(shownMessages), [shownMessages]);
   const branchableIds = useMemo(
     () => (onBranch ? branchableMessageIds(reactionView.visibleMessages) : new Set<string>()),
     [onBranch, reactionView.visibleMessages],
   );
-  const threadItems = useMemo(() => groupVoiceChats(visibleMessages), [visibleMessages]);
-  // Runs of messages between Micos fold into one row until the reader opens them.
-  const exchangeOf = useMemo(() => peerExchanges(threadItems), [threadItems]);
+  const liveCall = useLiveVoiceCall(threadId);
+  const threadItems = useMemo(() => {
+    const items = groupVoiceChats(visibleMessages);
+    // A voice conversation that heard sound shows its card before its first turn is sent.
+    // The key matches the card its messages form later, so the card stays in place.
+    if (liveCall && !items.some(item => item.kind === "voiceChat" && item.callId === liveCall.callId)) {
+      items.push({ kind: "voiceChat", key: `call:${liveCall.callId}`, callId: liveCall.callId, messages: [] });
+    }
+    return items;
+  }, [visibleMessages, liveCall]);
+  const unreadDividerId = unreadDividerMessageId(shownMessages, unreadAfterSeq, olderCursor);
+  const exchangeOf = useMemo(() => peerExchanges(
+    threadItems,
+    natural ? message => isStandaloneTurnActivity(message) && messageHasVisibleBlocks(message.blocks, showToolActivity) : undefined,
+    unreadDividerId,
+  ), [natural, showToolActivity, threadItems, unreadDividerId]);
   // Routine runs that worked in their own conversation: one line per stretch of one routine.
   const routineGroupOf = useMemo(() => routineRunGroups(threadItems), [threadItems]);
-  const [renderAllMessages, setRenderAllMessages] = useState(false);
+  const [renderedItems, setRenderedItems] = useState(INITIAL_TRANSCRIPT_ITEMS);
+  const hasMessageAnchor = Boolean(scrollRequest) || unreadAfterSeq != null;
   let firstItem = 0;
-  if (deferEarlierMessages && !renderAllMessages && !scrollRequest && unreadAfterSeq == null &&
-    threadItems.length > INITIAL_TRANSCRIPT_ITEMS) {
-    firstItem = threadItems.length - INITIAL_TRANSCRIPT_ITEMS;
+  if (deferEarlierMessages && !hasMessageAnchor && threadItems.length > renderedItems) {
+    firstItem = threadItems.length - renderedItems;
     const lastVisibleId = shownMessages.at(-1)?.id;
     const lastVisibleIndex = threadItems.findIndex(item =>
       item.kind === "message" && item.message.id === lastVisibleId);
@@ -361,17 +382,29 @@ export const Transcript = memo(function Transcript({
     }
   }
   useEffect(() => {
-    if (firstItem <= 0) return;
-    // Give the recent rows a frame before mounting the rest of the loaded history.
-    let secondFrame = 0;
-    const firstFrame = requestAnimationFrame(() => {
-      secondFrame = requestAnimationFrame(() => startTransition(() => setRenderAllMessages(true)));
+    if (!deferEarlierMessages || renderedItems === Infinity) return;
+    if (firstItem === 0) {
+      // A short transcript or an explicit anchor is already fully mounted.
+      if (threadItems.length > 0) setRenderedItems(Infinity);
+      return;
+    }
+    // Leave a paint between batches. The next batch waits for the previous commit.
+    const addBatch = () => {
+      const next = firstItem <= TRANSCRIPT_ITEMS_PER_FRAME
+        ? Infinity
+        : threadItems.length - firstItem + TRANSCRIPT_ITEMS_PER_FRAME;
+      startTransition(() => setRenderedItems(current => Math.max(current, next)));
+    };
+    let nextFrame: number | undefined;
+    const frame = requestAnimationFrame(() => {
+      if (renderedItems === INITIAL_TRANSCRIPT_ITEMS) nextFrame = requestAnimationFrame(addBatch);
+      else addBatch();
     });
     return () => {
-      cancelAnimationFrame(firstFrame);
-      cancelAnimationFrame(secondFrame);
+      cancelAnimationFrame(frame);
+      if (nextFrame !== undefined) cancelAnimationFrame(nextFrame);
     };
-  }, [firstItem]);
+  }, [deferEarlierMessages, firstItem, renderedItems, threadItems.length]);
   const [openExchanges, setOpenExchanges] = useState<ReadonlySet<string>>(() => new Set());
   const toggleExchange = useCallback((key: string) => {
     following.current = false;
@@ -395,7 +428,6 @@ export const Transcript = memo(function Transcript({
   );
   const taskCosts = useTaskCosts(shownMessages, running);
   const costMessageIds = useMemo(() => taskCostMessageId(shownMessages), [shownMessages]);
-  const unreadDividerId = unreadDividerMessageId(shownMessages, unreadAfterSeq, olderCursor);
   const newMessageCount = unreadDividerId && unreadAfterSeq !== null
     ? shownMessages.filter(message => message.role === "bot" && message.seq !== undefined && message.seq > unreadAfterSeq).length
     : 0;
@@ -730,7 +762,6 @@ export const Transcript = memo(function Transcript({
         onWheel={(event) => {
           const viewport = event.currentTarget;
           if (event.deltaY < 0) {
-            if (firstItem > 0) setRenderAllMessages(true);
             if (autoScrolling.current && transcriptDistanceFromEnd(viewport) > 1) following.current = false;
             autoScrolling.current = false;
           } else if (event.deltaY > 0 && !jumpScrolling.current && transcriptIsNearEnd(viewport)) {
@@ -742,7 +773,7 @@ export const Transcript = memo(function Transcript({
           const previousTop = lastScrollTop.current;
           const top = viewport.scrollTop;
           lastScrollTop.current = top;
-          if (previousTop !== null && top < previousTop - 1 && olderCursor != null && !loadingOlder && autoLoadOlder.current &&
+          if (firstItem === 0 && previousTop !== null && top < previousTop - 1 && olderCursor != null && !loadingOlder && autoLoadOlder.current &&
               !jumpScrolling.current && top < TRANSCRIPT_AUTOLOAD_TOP_PX &&
               transcriptDistanceFromEnd(viewport) > 1) {
             const pending = loadOlder();
@@ -798,7 +829,8 @@ export const Transcript = memo(function Transcript({
           const itemIndex = firstItem + index;
           if (item.kind === "voiceChat") {
             return (
-              <div key={item.key}>
+              // Space like a message row; two calls in a row must not touch.
+              <div key={item.key} data-voice-chat-row className="mt-2.5">
                 {item.messages[0] && separatorIds.has(item.messages[0].id) ? (
                   <TimeSeparator
                     createdAt={item.messages[0].createdAt}
@@ -814,6 +846,7 @@ export const Transcript = memo(function Transcript({
                 ) : null}
                 <VoiceChatCard
                   group={item}
+                  liveSince={liveCall?.callId === item.callId ? liveCall.startedAt : undefined}
                   revealMessageId={scrollRequest?.messageId}
                   onCallBack={onCallBack}
                 />
@@ -852,8 +885,10 @@ export const Transcript = memo(function Transcript({
           const exchangeOpen = exchange ? openExchanges.has(exchange.key) : false;
           const exchangeSummary = exchange && exchange.key === message.id ? (
             <PeerExchangeSummary
-              count={exchange.memberIds.length}
+              count={exchange.receiptCount}
               peers={exchange.peers}
+              includesActivity={exchange.includesActivity}
+              peerBot={peerBot}
               locale={i18n.locale || "en"}
               open={exchangeOpen}
               onToggle={() => toggleExchange(exchange.key)}
@@ -984,6 +1019,7 @@ export const Transcript = memo(function Transcript({
                       turnHistory={compactActivity?.history.get(message.id)}
                       activityInFooter={Boolean(liveActivityId && message.id.startsWith("progress:") &&
                         (message.id === liveActivityId || message.runId === liveRunId))}
+                      activityInSheet={touchLayout}
                       executionDetails={natural ? executionDetails : undefined}
                       hideHoverActions={compactMessages}
                       onReply={onReply}
@@ -1063,6 +1099,16 @@ export const Transcript = memo(function Transcript({
           <div data-testid="mico-resting" aria-hidden="true" className="rk-chat-live-row flex px-1 pb-2 pt-0.5">
             <ThinkingAvatar members={[{ botId: conversationBot.id, color: conversationBot.color, status: "idle" }]} size={24} />
           </div>
+        ) : null}
+        {ended ? (
+          <p role="status" data-testid="ended-without-reply" data-ended={ended}
+            className="px-1 py-2 text-xs text-muted-foreground">
+            {ended === "stopped"
+              ? t`Stopped before replying.`
+              : ended === "stalled"
+                ? t`Ended without replying: no progress for too long.`
+                : t`Ended without replying.`}
+          </p>
         ) : null}
         {footer}
         </div>

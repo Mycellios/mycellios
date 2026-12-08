@@ -1,7 +1,11 @@
-import { runContinueJob, type JobPublisher } from "@mycellios/adapter-kit";
+import { createHash } from "node:crypto";
+import { runContinueJob, type ArtifactStore, type JobPublisher } from "@mycellios/adapter-kit";
 import {
+  ARTIFACT_NAME_MAX_LENGTH,
   MessageBlock,
   MICO_SCRIPT_ANSWER_MAX_LENGTH,
+  MICO_SCRIPT_ATTACHMENT_MAX_BYTES,
+  MICO_SCRIPT_ATTACHMENT_MAX_COUNT,
   MICO_SCRIPT_MAX_BODY_BYTES,
   MicoScriptAnswerInputSchema,
   MicoScriptMessageInputSchema,
@@ -11,15 +15,17 @@ import {
   type MicoScriptPending,
   type MicoScriptQuestion,
 } from "@mycellios/contracts";
+import { AttachmentValidationError, messageBlockForArtifact, validateAttachmentMimeType } from "@mycellios/core";
 import type { MicoScriptRunInput, PrismaClient, ThreadEvents } from "@mycellios/db";
 import {
-  findMicoScriptCredential, findMicoScriptDelivery, findMicoScriptQuestionDelivery,
+  findMicoScriptCredential, findMicoScriptDelivery, findMicoScriptQuestionDelivery, lockMicoScriptCredential,
   currentMicoScriptQuestion, listWaitingMicoScripts, MicoScriptAdmission,
   runAsSystem, runAsTenant,
 } from "@mycellios/db";
 import { getLogger, redactSensitiveText } from "@mycellios/logging";
 import type { Hono } from "hono";
-import { readBoundedBody } from "./http-body.js";
+import { storeInboundAttachment } from "./artifacts.js";
+import { readBoundedBody, readBoundedBytes } from "./http-body.js";
 import { formatUntrustedDeliveryPayload } from "./webhook-inbound.js";
 
 export async function authenticateMicoScript(
@@ -38,7 +44,23 @@ type MicoScriptsDeps = {
   prisma: PrismaClient;
   events: Pick<ThreadEvents, "sendUserMessage" | "answerRunInput">;
   jobs: Pick<JobPublisher, "enqueue">;
+  artifacts?: ArtifactStore;
 };
+
+const SCRIPT_UPLOAD_PREFIX = "mico-script-upload-v1:";
+
+function attachmentOwner(scope: Credential) {
+  return { botId: scope.botId, spaceId: scope.spaceId, userId: scope.userId, groupId: null, memberUserId: null };
+}
+
+function uploadName(header: string | undefined): string | null {
+  if (!header || header.length > 3 * 4 * ARTIFACT_NAME_MAX_LENGTH) return null;
+  try {
+    const name = decodeURIComponent(header).trim();
+    return name && name.length <= ARTIFACT_NAME_MAX_LENGTH && name !== "." && name !== ".." &&
+      !/[\\/\u0000-\u001f\u007f]/.test(name) ? name : null;
+  } catch { return null; }
+}
 
 function redactScriptText(text: string) {
   return redactSensitiveText(text.replace(/\b(?:mycs|whsec)_[A-Za-z0-9+/=_-]+/g, "[REDACTED]"));
@@ -66,6 +88,41 @@ async function ordinaryQuestion(
         })),
       })),
   };
+}
+
+export async function readDeliveryUsage(
+  prisma: Pick<PrismaClient, "usageRecord">,
+  scope: { spaceId: string; userId: string; botId: string; runId: string },
+): Promise<MicoScriptDelivery["usage"]> {
+  const groups = await prisma.usageRecord.groupBy({
+    where: scope,
+    by: ["currency", "costSource", "usageSource"],
+    _count: { id: true, costUsd: true },
+    _sum: { costUsd: true },
+    _min: { costUsd: true },
+  });
+  if (!groups.length) return undefined;
+  let total = 0;
+  let estimated = false;
+  for (const group of groups) {
+    const amount = group._sum.costUsd;
+    const minimum = group._min.costUsd;
+    const priced = group.costSource === "provider-reported" || group.costSource === "pi-catalog-estimate";
+    const knownZero = amount === 0 && minimum === 0 &&
+      (group.usageSource === "provider-rejected" || group.usageSource === "not-started");
+    if (
+      group.currency.toLowerCase() !== "usd" ||
+      group._count.id !== group._count.costUsd ||
+      amount === null || !Number.isFinite(amount) ||
+      minimum === null || !Number.isFinite(minimum) || minimum < 0 ||
+      (!priced && !knownZero)
+    ) return undefined;
+    total += amount;
+    estimated ||= group.costSource === "pi-catalog-estimate";
+  }
+  const totalPrice = total.toFixed(10);
+  if (!/^\d{1,8}\.\d{10}$/.test(totalPrice)) return undefined;
+  return { totalPrice, currency: "USD", costSource: estimated ? "estimated" : "recorded" };
 }
 
 async function deliveryStatus(prisma: PrismaClient, credential: Credential, deliveryId: string): Promise<MicoScriptDelivery | null> {
@@ -107,6 +164,10 @@ async function deliveryStatus(prisma: PrismaClient, credential: Credential, deli
   if (run.status === "completed" || run.status === "failed" || run.status === "cancelled") {
     view.status = run.status;
     if (run.status === "failed") view.error = "Mico run failed.";
+    const usage = await readDeliveryUsage(prisma, {
+      spaceId: delivery.spaceId, userId: delivery.userId, botId: delivery.botId, runId: run.id,
+    });
+    if (usage) view.usage = usage;
   }
   if (run.status === "waiting_input" && await ordinaryQuestion(prisma, view)) view.waitingFor = "question";
   if (run.status === "completed") {
@@ -126,6 +187,55 @@ async function deliveryStatus(prisma: PrismaClient, credential: Credential, deli
 
 export function mountMicoScriptsHttp(app: Hono, deps: MicoScriptsDeps) {
   const { prisma } = deps;
+  app.post("/api/v1/micos/:botId/attachments", async (c) => {
+    c.header("cache-control", "private, no-store");
+    const botId = c.req.param("botId");
+    const scope = await authenticateMicoScript(prisma, botId, c.req.header("authorization"));
+    const unavailable = () => c.json({ error: "Mico unavailable" }, 404);
+    const artifacts = deps.artifacts;
+    if (!scope || !artifacts) return unavailable();
+    const name = uploadName(c.req.header("x-attachment-name"));
+    const checksum = c.req.header("x-attachment-sha256");
+    const mimeType = c.req.header("content-type")?.split(";")[0]?.trim().toLowerCase();
+    if (!name || !mimeType || !checksum || !/^[a-f0-9]{64}$/.test(checksum)) {
+      return c.json({ error: "Invalid attachment headers" }, 400);
+    }
+    try {
+      validateAttachmentMimeType(mimeType);
+      const bytes = await readBoundedBytes(c.req.raw, MICO_SCRIPT_ATTACHMENT_MAX_BYTES);
+      if (bytes === null) return c.json({ error: "Attachment too large" }, 413);
+      if (bytes.length === 0 || createHash("sha256").update(bytes).digest("hex") !== checksum) {
+        return c.json({ error: "Attachment checksum mismatch or empty body" }, 422);
+      }
+      const uploadKey = createHash("sha256").update(JSON.stringify([name, mimeType, checksum])).digest("hex");
+      const artifact = await runAsTenant(scope, () => storeInboundAttachment(
+        { prisma, artifacts, maxUploadSizeBytes: MICO_SCRIPT_ATTACHMENT_MAX_BYTES }, scope,
+        {
+          botId,
+          clientNonce: `${SCRIPT_UPLOAD_PREFIX}${scope.id}:${uploadKey}`,
+          attachment: { name, mimeType, size: bytes.length, fetch: async () => bytes },
+          beforeCreate: async (tx) => {
+            const token = await lockMicoScriptCredential(tx, scope);
+            if (!token) throw new MicoScriptAdmission("unavailable");
+            const count = await tx.artifact.count({
+              where: {
+                ...attachmentOwner(scope), clientNonce: { startsWith: SCRIPT_UPLOAD_PREFIX },
+                createdAt: { gt: new Date(Date.now() - 60 * 60 * 1000) },
+              },
+            });
+            if (count >= token.settings.requestsPerHour) throw new MicoScriptAdmission("rate_limit");
+          },
+        },
+      ));
+      return c.json({ id: artifact.id, name: artifact.name, mimeType: artifact.mimeType, size: artifact.size, sha256: checksum }, 201);
+    } catch (error) {
+      if (error instanceof AttachmentValidationError) return c.json({ error: "Invalid attachment" }, 422);
+      if (!(error instanceof MicoScriptAdmission)) throw error;
+      if (error.kind === "rate_limit") return c.json({ error: "Hourly upload limit reached" }, 429, { "retry-after": "3600" });
+      return unavailable();
+    }
+  });
+
   app.get("/api/v1/micos/:botId", async (c) => {
     c.header("cache-control", "private, no-store");
     const botId = c.req.param("botId");
@@ -144,7 +254,10 @@ export function mountMicoScriptsHttp(app: Hono, deps: MicoScriptsDeps) {
         select: { id: true, name: true, active: true },
         orderBy: [{ name: "asc" }, { id: "asc" }],
       });
-      return c.json({ mico, routines, requestsPerHour: scope.requestsPerHour } satisfies MicoScriptInfo);
+      return c.json({
+        mico, routines, requestsPerHour: scope.requestsPerHour,
+        ...(deps.artifacts ? { attachmentUpload: { maxBytes: MICO_SCRIPT_ATTACHMENT_MAX_BYTES, maxCount: MICO_SCRIPT_ATTACHMENT_MAX_COUNT } } : {}),
+      } satisfies MicoScriptInfo);
     });
   });
 
@@ -175,9 +288,23 @@ export function mountMicoScriptsHttp(app: Hono, deps: MicoScriptsDeps) {
       const prompt = input.kind === "message"
         ? formatUntrustedDeliveryPayload("[Mico Script message]", { text: input.text }) : "";
       try {
+        const blocks: MessageBlock[] = [{ kind: "text", text: prompt }];
+        if (input.kind === "message" && input.attachmentIds) {
+          const ids = input.attachmentIds;
+          const rows = await prisma.artifact.findMany({
+            where: {
+              ...attachmentOwner(scope), id: { in: ids },
+              clientNonce: { startsWith: `${SCRIPT_UPLOAD_PREFIX}${scope.id}:` },
+            },
+            select: { id: true, name: true, mimeType: true, size: true },
+          });
+          if (rows.length !== ids.length) return c.json({ error: "Attachment unavailable" }, 404);
+          const byId = new Map(rows.map((row) => [row.id, row]));
+          blocks.push(...ids.map((id) => messageBlockForArtifact(byId.get(id)!)));
+        }
         const sent = await deps.events.sendUserMessage({
           botId, spaceId: scope.spaceId, userId: scope.userId, threadId: "",
-          blocks: [{ kind: "text", text: prompt }], prompt, trigger: "webhook",
+          blocks, prompt, trigger: "webhook",
           linkMessageToRun: true, script: { credential: scope, input },
         });
         if (sent.runId && sent.taskId) await deps.jobs.enqueue(runContinueJob(sent.runId)).catch((error) => {

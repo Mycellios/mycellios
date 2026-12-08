@@ -6,13 +6,15 @@ import type { PhysicalContributionEvidenceAuthority } from "../economy/physical-
 import type { MeshStore } from "../storage/store.js";
 import type { WorkerHub } from "./worker-hub.js";
 
+const UNVERIFIED_DEPLOYMENT = "economic_contribution_verified_canary_is_missing";
+
 export function createInferenceSettlement(context: {
   economicLedger: EconomicLedger;
   creditWallet: ContributionCreditWallet | null;
   physicalContributionEvidence: PhysicalContributionEvidenceAuthority;
   store: Pick<MeshStore, "listWorkers">;
   hub: Pick<WorkerHub, "currentWorkerSessionId">;
-  logger: Pick<FastifyBaseLogger, "error">;
+  logger: Pick<FastifyBaseLogger, "error" | "warn">;
 }) {
   const { economicLedger, creditWallet, physicalContributionEvidence, store, hub, logger } = context;
   return async (input: {
@@ -38,7 +40,10 @@ export function createInferenceSettlement(context: {
       if (nodeId) weights.set(nodeId, (weights.get(nodeId) ?? 0) + 1);
     }
     if (weights.size === 0) {
-      logger.error({ jobId: input.jobId }, "Economic settlement lacks an attributable execution node");
+      // A deployment without `execution` reports no stages, so nothing can be attributed or paid
+      // (unfunded traffic is intentionally unpaid). A funded request still fails its own
+      // settlement check with 502, so this is a warning, not an error report.
+      logger.warn({ jobId: input.jobId }, "Economic settlement lacks an attributable execution node");
       return;
     }
     const executionReceiptId = input.executionReceiptId;
@@ -64,10 +69,11 @@ export function createInferenceSettlement(context: {
         createdAt,
       }));
     } catch (error) {
-      logger.error({
-        jobId: input.jobId,
-        error: error instanceof Error ? error.message : String(error),
-      }, "Economic settlement rejected because physical contribution was not verified");
+      const reason = error instanceof Error ? error.message : String(error);
+      // Only a verified deployment can be paid; one that never had a canary is not a fault
+      // (a funded request still fails its settlement check). Broken or stale evidence is.
+      const log = reason === UNVERIFIED_DEPLOYMENT ? logger.warn.bind(logger) : logger.error.bind(logger);
+      log({ jobId: input.jobId, error: reason }, "Economic settlement rejected because physical contribution was not verified");
     }
   };
 }

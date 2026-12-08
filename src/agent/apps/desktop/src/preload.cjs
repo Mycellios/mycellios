@@ -17,7 +17,7 @@ const desktopBridge = {
     uninstall: input => ipcRenderer.invoke("desktop.hostedApps.uninstall", input),
     open: input => ipcRenderer.invoke("desktop.hostedApps.open", input),
   },
-  servers: { list: () => ipcRenderer.invoke("desktop.servers.list"), manage: url => ipcRenderer.invoke("desktop.servers.manage", url), updateIdentity: (url, identity) => ipcRenderer.invoke("desktop.servers.updateIdentity", url, identity) },
+  servers: { list: () => ipcRenderer.invoke("desktop.servers.list"), manage: url => ipcRenderer.invoke("desktop.servers.manage", url), updateIdentity: (url, identity) => ipcRenderer.invoke("desktop.servers.updateIdentity", url, identity), connect: (url, name) => ipcRenderer.invoke("desktop.servers.connect", url, name) },
   platform: process.platform,
   localScripts: {
     state: () => ipcRenderer.invoke("desktop.localScripts.state"),
@@ -47,12 +47,22 @@ const desktopBridge = {
       return () => ipcRenderer.off("desktop.companions.select", handler);
     },
   },
+  voiceOverlay: {
+    update: state => ipcRenderer.invoke("desktop.voiceOverlay.update", state),
+    onAction: listener => {
+      const handler = (_event, action) => { if (action === "mute" || action === "end" || action === "open") listener(action); };
+      ipcRenderer.on("desktop.voiceOverlay.action", handler);
+      return () => ipcRenderer.off("desktop.voiceOverlay.action", handler);
+    },
+  },
   localVoice: {
     status: () => ipcRenderer.invoke("desktop.localVoice.status"),
     prepare: () => ipcRenderer.invoke("desktop.localVoice.prepare"),
     prepareModel: kind => ipcRenderer.invoke("desktop.localVoice.prepareModel", kind),
     removeModel: kind => ipcRenderer.invoke("desktop.localVoice.removeModel", kind),
-    transcribe: samples => ipcRenderer.invoke("desktop.localVoice.transcribe", samples),
+    transcribe: (samples, options) => options === undefined
+      ? ipcRenderer.invoke("desktop.localVoice.transcribe", samples)
+      : ipcRenderer.invoke("desktop.localVoice.transcribe", samples, options),
     speak: input => ipcRenderer.invoke("desktop.localVoice.speak", input),
     stop: () => ipcRenderer.invoke("desktop.localVoice.stop"),
   },

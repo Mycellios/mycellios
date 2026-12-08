@@ -1,11 +1,12 @@
 import { useLingui } from "@lingui/react/macro";
-import type { LocalVoiceModelKind } from "@mycellios/contracts";
+import { canAutomaticallyUseCohere, COHERE_DICTATION_LANGUAGES, type LocalVoiceModelKind } from "@mycellios/contracts";
 import { Button, Label, OptionSelect, Switch } from "@mycellios/ui-web";
 import { useEffect, useId, useRef, useState } from "react";
 import { SettingsGroup, SettingsRow } from "../../components/SettingsRows";
 import { desktopBridge } from "../../lib/desktop";
 import { setGeneralPreferences, useGeneralPreferences, type GeneralPreferences } from "../../lib/general-preferences";
 import { UI_LOCALES, UI_LOCALE_LABELS } from "../../lib/ui-locale";
+import { useRealtimeStatus } from "../../lib/realtime-status";
 import { browserSpeechAvailable, speaker } from "../../lib/tts";
 import { errorText } from "../../lib/user-error";
 
@@ -13,6 +14,7 @@ export function DeviceVoiceSettings({ accountId, previewBotId, spaceId, onModels
   accountId?: string; previewBotId?: string; spaceId?: string | null; onModels?: () => void; onBusyChange?: (busy: boolean) => void;
 }) {
   const { t, i18n } = useLingui(); const id = useId(); const value = useGeneralPreferences();
+  const realtime = useRealtimeStatus(spaceId);
   const native = desktopBridge()?.localVoice;
   const [status, setStatus] = useState<Awaited<ReturnType<NonNullable<typeof native>["status"]>>>();
   const [operation, setOperation] = useState<LocalVoiceModelKind | "both">();
@@ -122,7 +124,12 @@ export function DeviceVoiceSettings({ accountId, previewBotId, spaceId, onModels
   const networkSelected = Boolean(accountId && value.networkSpeechAccount === accountId);
   const antseedSelected = networkSelected && value.networkAntseedSpeechAccount === accountId;
   const conversationOutput = networkSelected ? (antseedSelected ? "antseed" : "network") : value.speechEngine === "device" ? "device" : native ? value.speechEngine : "provider";
-  const localDictation = value.networkTranscriptionAccount !== accountId && Boolean(native && (value.dictationEngine === "local" || value.dictationEngine === "auto" && (status?.models?.asr.ready ?? status?.ready)));
+  const hasCohere = Boolean(status?.models?.cohere);
+  const autoCohere = value.dictationEngine === "auto" && canAutomaticallyUseCohere(status);
+  const cohereSelected = (autoCohere || (hasCohere && value.dictationEngine === "cohere")) &&
+    !(accountId && value.networkTranscriptionAccount === accountId);
+  const cohereLocaleAvailable = COHERE_DICTATION_LANGUAGES.includes(value.dictationLanguage.split("-")[0]!);
+  const localDictation = !cohereSelected && value.networkTranscriptionAccount !== accountId && Boolean(native && (value.dictationEngine === "local" || value.dictationEngine === "auto" && (status?.models?.asr.ready ?? status?.ready)));
   const canPreview = !operation && (networkSelected ? Boolean(previewBotId) : conversationOutput === "device" ? browserSpeechAvailable() && voices.length > 0 : conversationOutput === "local" ? Boolean(status?.models?.tts.ready ?? status?.ready) : Boolean(previewBotId));
   return <div className="mb-6 space-y-6">
     <SettingsGroup title={t`Dictation`}>
@@ -134,17 +141,25 @@ export function DeviceVoiceSettings({ accountId, previewBotId, spaceId, onModels
           onValueChange={choice => save({ networkTranscriptionAccount: choice === "network" ? accountId : "",
             ...(choice === "network" && !["auto", "es", "en"].includes(value.dictationLanguage) ? { dictationLanguage: "auto" } : {}) })} />} />}
 
-      <SettingsRow label={t`Dictation model`} description={t`Choose automatic routing, local transcription, your device or a connected service.`}
-        control={<OptionSelect aria-label={t`Dictation model`} value={value.dictationEngine} disabled={Boolean(operation) || value.networkTranscriptionAccount === accountId}
+      <SettingsRow label={t`Dictation model`} description={autoCohere && cohereSelected ? t`Automatic uses Cohere Transcribe 2 Nano on this computer.` : t`Choose automatic routing, local transcription, your device or a connected service.`}
+        control={<OptionSelect aria-label={t`Dictation model`} value={value.dictationEngine === "cohere" && !hasCohere ? "auto" : value.dictationEngine} disabled={Boolean(operation) || value.networkTranscriptionAccount === accountId}
           options={[{ value: "auto", label: t`Automatic` }, ...(native ? [{ value: "local", label: "Parakeet TDT 0.6B v3" }] : []),
+            ...(hasCohere ? [{ value: "cohere", label: "Cohere Transcribe 2 Nano" }] : []),
             { value: "device", label: t`Device dictation` }, { value: "provider", label: t`Connected provider` }]}
-          onValueChange={choice => save({ dictationEngine: choice as GeneralPreferences["dictationEngine"] })} />} />
+          onValueChange={choice => {
+            save({ dictationEngine: choice as GeneralPreferences["dictationEngine"] });
+            if (status?.models?.cohere?.ready && (choice === "cohere" || (choice === "auto" && !canAutomaticallyUseCohere(status))))
+              void changeModel("cohere");
+          }} />} />
       {native && (separateModels
         ? modelRow("asr", "Parakeet TDT 0.6B v3", t`Transcribes on this computer and detects the language automatically.`)
         : modelRow("both", "Parakeet TDT 0.6B v3 + Supertonic 3", t`Transcribe and speak on this computer.`))}
-      <SettingsRow label={t`Dictation language`} description={localDictation ? t`Parakeet detects the spoken language automatically. Choose a connected service to fix a language.` : t`Language hint for the browser and connected transcription services.`}
-        control={<OptionSelect aria-label={t`Dictation language`} value={localDictation ? "auto" : value.dictationLanguage} disabled={localDictation} className="w-48 max-w-full"
-          options={[{ value: "auto", label: t`Automatic` }, ...UI_LOCALES.filter(locale => !accountId || value.networkTranscriptionAccount !== accountId || locale === "es" || locale === "en").map(locale => ({ value: locale, label: UI_LOCALE_LABELS[locale] }))]}
+      {hasCohere && modelRow("cohere", "Cohere Transcribe 2 Nano", t`Transcribes on this computer and uses GPU acceleration when available.`)}
+      <SettingsRow label={t`Dictation language`} description={cohereSelected ? t`Choose a language for Cohere or let it detect the language automatically.` : localDictation ? t`Parakeet detects the spoken language automatically. Choose a connected service to fix a language.` : t`Language hint for the browser and connected transcription services.`}
+        control={<OptionSelect aria-label={t`Dictation language`} value={localDictation || (cohereSelected && !cohereLocaleAvailable) ? "auto" : value.dictationLanguage} disabled={localDictation} className="w-48 max-w-full"
+          options={[{ value: "auto", label: t`Automatic` }, ...UI_LOCALES.filter(locale => cohereSelected
+            ? COHERE_DICTATION_LANGUAGES.includes(locale.split("-")[0]!)
+            : !accountId || value.networkTranscriptionAccount !== accountId || locale === "es" || locale === "en").map(locale => ({ value: locale, label: UI_LOCALE_LABELS[locale] }))]}
           onValueChange={dictationLanguage => save({ dictationLanguage })} />} />
     </SettingsGroup>
     <SettingsGroup title={t`Spoken replies`}>
@@ -181,8 +196,14 @@ export function DeviceVoiceSettings({ accountId, previewBotId, spaceId, onModels
       {separateModels && modelRow("tts", "Supertonic 3", t`Reads replies aloud on this computer.`)}
       <SettingsRow label={<Label htmlFor={id}>{t`Read new replies aloud`}</Label>} description={t`Read new replies in the open chat on this device. Existing Mico voice preferences still apply.`}
         control={<Switch id={id} checked={value.readReplies} onCheckedChange={readReplies => save({ readReplies })} />} />
-      <SettingsRow label={<Label htmlFor={`${id}-realtime`}>{t`Realtime calls`}</Label>}
-        description={t`Calls answer as you speak and you can interrupt. Uses your OpenAI voice key, which is charged by OpenAI, when this server offers it; otherwise calls keep the standard voice.`}
+      <SettingsRow label={<Label htmlFor={`${id}-realtime`}>{t`Live voice`}</Label>}
+        description={realtime?.payer === "credits"
+          ? t`Calls and voice conversations answer as you speak and you can interrupt. Uses your Credits at cost, up to ${realtime.maxMinutes ?? 15} minutes per call. You can also switch it from the voice conversation.`
+          : realtime?.payer === "own_key"
+            ? t`Calls and voice conversations answer as you speak and you can interrupt. Uses your OpenAI voice key, charged by OpenAI. You can also switch it from the voice conversation.`
+            : realtime && !realtime.enabled
+              ? t`This server does not offer live voice yet; calls keep the standard voice.`
+              : t`Calls and voice conversations answer as you speak and you can interrupt. Add Credits or an OpenAI voice key to use it.`}
         control={<Switch id={`${id}-realtime`} checked={value.realtimeCalls} onCheckedChange={realtimeCalls => save({ realtimeCalls })} />} />
       <SettingsRow label={t`Voice`} control={<div className="flex min-w-0 items-center gap-2">
         <Button variant="ghost" size="sm" disabled={!canPreview} onClick={() => { if (previewRunning.current) stopPreview(); else void previewNetworkVoice(); }}>{previewing ? t`Stop` : t`Listen`}</Button>

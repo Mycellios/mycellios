@@ -231,6 +231,16 @@ test('workflow validates merge candidates read-only and preserves evidence', () 
   assert.doesNotMatch(workflow, /pull_request_target|secrets\.|contents: write|checks: write/);
 });
 
+test('chat activity runs its focused Chromium fixture on the candidate', () => {
+  const browser = c => c.bin === 'node' && c.args.includes('natural-replies.spec.ts');
+  for (const file of ['src/agent/apps/web/src/components/TurnActivity.tsx', 'src/agent/apps/web/e2e/natural-replies.spec.ts']) {
+    const plan = planChecks([file], []);
+    assert.equal(plan.filter(browser).length, 1, file);
+    assert.ok(plan.findIndex(c => c.label === 'Chat activity Chromium') < plan.findIndex(browser));
+  }
+  assert.ok(!planChecks(['src/agent/apps/web/src/lib/web-push.ts'], []).some(browser));
+});
+
 test('shared barrels stay scoped while executor regression siblings are included', () => {
  const available=['packages/contracts/src/rpc.test.ts','packages/adapters/src/executor.test.ts','packages/adapters/src/executor-readonly-approval.test.ts','packages/adapters/src/unrelated.test.ts'];
  assert.deepEqual(agentAffectedTestFiles(['packages/contracts/src/index.ts'],available),[]);
@@ -326,7 +336,7 @@ test('deployments are requested only from main pushes after the exact commit pas
   assert.ok(!deploy.includes('self-hosted'));
   const images = deploy.slice(deploy.indexOf('  publish-images:'), deploy.indexOf('  request-deployment:'));
   assert.match(deploy, /release-plan:\s+if: github.repository == 'Mycellios\/mycellios' && github.ref == 'refs\/heads\/main'/);
-  assert.ok(images.includes("vars.NUCLEUS_DEPLOY_URL != ''") && images.includes("needs.release-plan.outputs.version != ''"));
+  assert.ok(images.includes("vars.JARVIS_DEPLOY_URL != ''") && images.includes("needs.release-plan.outputs.version != ''"));
   assert.ok(images.includes('runs-on: ubuntu-latest') && images.includes('packages: write'));
   assert.ok(images.includes(':sha-${{ github.sha }}'));
   assert.ok(images.includes('org.opencontainers.image.revision=${{ github.sha }}'));
@@ -343,6 +353,13 @@ test('the coordinated release uses the version push for images, installers and p
   const deploy = readFileSync('.github/workflows/deploy.yml', 'utf8');
   const installers = readFileSync('.github/workflows/installer-release.yml', 'utf8');
   const bot = readFileSync('.github/workflows/desktop-auto-release.yml', 'utf8');
+  for (const workflow of [deploy, installers, bot]) {
+    assert.ok(workflow.includes('vars.JARVIS_DEPLOY_URL'));
+    assert.doesNotMatch(workflow, /vars\.NUCLEUS_(DEPLOY|AGENT)_/);
+  }
+  assert.ok(deploy.includes('vars.JARVIS_AGENT_OTLP_ENDPOINT'));
+  assert.ok(deploy.includes("vars.JARVIS_DEPLOY_AUDIENCE || 'nucleus-deployments'"));
+  assert.ok(deploy.includes('${JARVIS_DEPLOY_URL%/}/api/v1/deployments/github'));
   assert.ok(deploy.includes('node scripts/product-release.mjs plan'));
   assert.ok(deploy.includes('MYCELLIOS_RELEASE_VERSION={0}'));
   assert.ok(deploy.includes('installer-release.yml/runs?head_sha=$GITHUB_SHA&branch=main&event=push'));
@@ -355,6 +372,41 @@ test('the coordinated release uses the version push for images, installers and p
   assert.ok(bot.includes('git merge-base --is-ancestor origin/main "$head"'));
   assert.ok(bot.includes('gh pr update-branch "$branch"'));
   assert.ok(bot.includes("steps.prepare.outputs.version != '' && vars.MYCELLIOS_UNIFIED_RELEASE != 'enabled'"));
+});
+
+test('installer builds can overlap CI while publication requires CI on the same revision', () => {
+  const installers = readFileSync('.github/workflows/installer-release.yml', 'utf8');
+  const admit = installers.slice(installers.indexOf('  admit:'), installers.indexOf('  ci:'));
+  const ci = installers.slice(installers.indexOf('  ci:'), installers.indexOf('  windows:'));
+  const publish = installers.slice(installers.indexOf('  publish:'), installers.indexOf('  verify-promotion:'));
+  assert.ok(admit.includes('node scripts/installer-release-admission.mjs'));
+  assert.ok(!admit.includes('check-runs'));
+  for (const platform of ['linux', 'macos', 'android']) {
+    assert.match(installers, new RegExp(`^  ${platform}:\\n    needs: admit$`, 'm'));
+  }
+  assert.match(installers, /^  windows:\n    needs: \[admit, ci\]$/m);
+  assert.match(installers, /^  self-host-images:\n    needs: \[admit, ci\]$/m);
+  assert.ok(publish.includes('needs: [admit, ci, windows, linux, macos, android]'));
+  assert.ok(publish.includes('node scripts/publish-installer-release.mjs'));
+  assert.ok(ci.includes('test "$REVISION" = "$GITHUB_SHA"'));
+  assert.ok(ci.includes('commits/$REVISION/check-runs?check_name=CI%20summary'));
+  assert.ok(ci.includes('"completed success") exit 0') && ci.includes('completed*)'));
+});
+
+test('hosted-only releases retain the common CI and Jarvis gates without waiting for installers', () => {
+  const deploy = readFileSync('.github/workflows/deploy.yml', 'utf8');
+  const request = deploy.slice(deploy.indexOf('  request-deployment:'));
+  assert.match(deploy, /hosted_version: \$\{\{ steps\.hosted\.outputs\.version \}\}/);
+  assert.match(deploy, /github.event_name == 'push'.+steps.plan.outputs.version == ''\n\s+id: hosted/);
+  assert.match(request, /name: Wait for this commit's public installers\n\s+if: needs.release-plan.outputs.version != ''\n/);
+  assert.match(request, /name: Assert hosted release eligibility\n\s+if: needs.release-plan.outputs.hosted_version != ''\n/);
+  const ci = request.indexOf('check_name=CI%20summary');
+  const assertHosted = request.indexOf('node scripts/product-release.mjs assert-hosted');
+  const call = request.indexOf('/api/v1/deployments/github');
+  const verifyHosted = request.indexOf('node scripts/product-release.mjs verify-hosted');
+  assert.ok(ci >= 0 && ci < assertHosted && assertHosted < call && call < verifyHosted);
+  assert.match(request, /\.sha == \$sha/);
+  assert.match(request, /group: jarvis-production-deployment\s+cancel-in-progress: false\s+queue: max/);
 });
 
 test('only unified releases use the fine-grained secret or the release App', () => {
@@ -372,7 +424,7 @@ test('only unified releases use the fine-grained secret or the release App', () 
 
 test('main pushes and completed deployments promptly process the waiting notes', () => {
   const bot = readFileSync('.github/workflows/desktop-auto-release.yml', 'utf8');
-  assert.match(bot, /^on:\n  push:\n    branches: \[main\]\n  workflow_run:\n    workflows: \[Deploy through Nucleus\]\n    types: \[completed\]\n    branches: \[main\]/m);
+  assert.match(bot, /^on:\n  push:\n    branches: \[main\]\n  workflow_run:\n    workflows: \[Deploy through Jarvis]\n    types: \[completed\]\n    branches: \[main\]/m);
   assert.match(bot, /github.event.workflow_run.event == 'push'/);
   assert.match(bot, /github.event.workflow_run.head_repository.full_name == github.repository/);
   assert.match(bot, /github.event.workflow_run.conclusion == 'success'/);
@@ -402,7 +454,7 @@ test('the public status page probes from GitHub-hosted runners and may only read
   assert.equal((workflow.match(/^\s+run: /gm) ?? []).length, 2, 'the workflow only calls the tested script');
 });
 
-test('self-host images come only from main on GitHub-hosted runners and never replace the Nucleus images', () => {
+test('self-host images come only from main on GitHub-hosted runners and never replace the Jarvis deploy images', () => {
   const workflow = readFileSync('.github/workflows/self-host-images.yml', 'utf8');
   assert.match(workflow, /^on:\n {2}push:\n {4}branches: \[main\]\n/m);
   assert.ok(workflow.includes("if: github.ref == 'refs/heads/main'"));
@@ -415,7 +467,7 @@ test('self-host images come only from main on GitHub-hosted runners and never re
   assert.ok(workflow.includes('org.opencontainers.image.revision=${{ needs.plan.outputs.revision }}'));
   for (const [, action] of workflow.matchAll(/uses:\s+([^\s#]+)/g)) assert.match(action, /@[0-9a-f]{40}$/, action);
   assert.match(workflow, /edge:[\s\S]*?concurrency:\s+group: self-host-edge\s+cancel-in-progress: false\s+queue: max/);
-  // publish adds arm64 to the amd64 computer that deploy.yml builds for Nucleus, never replacing it.
+  // publish adds arm64 to the amd64 computer that deploy.yml builds for Jarvis, never replacing it.
   const deploy = readFileSync('.github/workflows/deploy.yml', 'utf8');
   assert.ok(deploy.includes('name: Publish ${{ matrix.image }} image') && deploy.includes('- image: computer\n'));
   assert.equal(DEPLOY_COMPUTER_JOB, 'Publish computer image');

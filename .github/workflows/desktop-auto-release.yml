@@ -7,12 +7,21 @@ on:
   push:
     branches: [main]
   workflow_run:
-    workflows: [Deploy through Nucleus]
+    workflows: [Deploy through Jarvis]
     types: [completed]
     branches: [main]
   schedule:
     - cron: "0 5 * * *"
   workflow_dispatch:
+    inputs:
+      failed_deploy_run:
+        description: "Recovery only: ID of the failed hosted deploy for the current release"
+        required: false
+        type: string
+      stalled_installer_run:
+        description: "Recovery only: ID of the installer push still queued with no jobs and no Jarvis deploy run"
+        required: false
+        type: string
 
 permissions: {}
 
@@ -44,14 +53,14 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - name: Require the registered Nucleus endpoint
+      - name: Require the registered Jarvis deploy endpoint
         if: vars.MYCELLIOS_UNIFIED_RELEASE == 'enabled'
         env:
-          NUCLEUS_DEPLOY_URL: ${{ vars.NUCLEUS_DEPLOY_URL }}
+          JARVIS_DEPLOY_URL: ${{ vars.JARVIS_DEPLOY_URL }}
         run: |
-          case "$NUCLEUS_DEPLOY_URL" in
+          case "$JARVIS_DEPLOY_URL" in
             https://*) ;;
-            *) echo "::error::Configure the HTTPS Nucleus endpoint before enabling coordinated releases."; exit 1 ;;
+            *) echo "::error::Configure the HTTPS Jarvis deploy endpoint before enabling coordinated releases."; exit 1 ;;
           esac
 
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -68,6 +77,9 @@ jobs:
       - name: Wait for the current product version to be public
         if: vars.MYCELLIOS_UNIFIED_RELEASE == 'enabled'
         id: admit
+        env:
+          FAILED_DEPLOY_RUN: ${{ inputs.failed_deploy_run }}
+          STALLED_INSTALLER_RUN: ${{ inputs.stalled_installer_run }}
         run: node scripts/product-release.mjs admit-next
 
       - name: Prepare the version
@@ -107,6 +119,7 @@ jobs:
           GH_TOKEN: ${{ steps.release-app.outputs.token || (steps.release-auth.outputs.method == 'pat' && secrets.MYCELLIOS_RELEASE_GITHUB_TOKEN) || github.token }}
           CI_READ_TOKEN: ${{ github.token }}
           UNIFIED_RELEASE: ${{ vars.MYCELLIOS_UNIFIED_RELEASE }}
+          STALLED_INSTALLER_RUN: ${{ inputs.stalled_installer_run }}
         run: |
           set -euo pipefail
           branch="release/desktop-$VERSION"
@@ -135,6 +148,9 @@ jobs:
                     sleep 30
                     continue
                   elif git merge-base --is-ancestor origin/main "$head"; then
+                    if [ -n "$STALLED_INSTALLER_RUN" ]; then
+                      GH_TOKEN="$CI_READ_TOKEN" node scripts/product-release.mjs recheck-stalled
+                    fi
                     gh pr merge "$branch" --squash --delete-branch --match-head-commit "$head"
                     exit 0
                   fi

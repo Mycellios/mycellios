@@ -1,26 +1,32 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Run, TaskCost, ThreadMessage, ThreadSnapshot } from "@mycellios/contracts";
 import { lastRunOutput, runHealth } from "@mycellios/core/run-health";
-import { observedTools, type ToolObservation } from "@mycellios/core";
+import { MODEL_RETRY_ACTIVITY, notificationLead, observedTools, type ToolObservation } from "@mycellios/core";
 import { Button } from "@mycellios/ui-web";
 import type { GroupAvatarMember } from "@mycellios/ui-web";
-import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from "@mycellios/ui-web/components/ui/sheet";
+import { Sheet, SheetTrigger } from "@mycellios/ui-web/components/ui/sheet";
 import { useIsMobile } from "@mycellios/ui-web/hooks/use-mobile";
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { getToolActivityExpanded, subscribeToolActivity } from "../lib/tool-activity-preference";
 import { liveThreadDisconnected, subscribeLiveThreadConnection } from "../lib/live-thread-connection";
-import { ChevronDown, ChevronRight, X } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { RunExecutionDetails } from "./RunExecutionDetails";
+import { TaskActivitySheetContent } from "./TaskActivitySheetContent";
 import { ActivityShine, ThinkingAvatar, useThinkingLabel } from "./ThinkingActivity";
 import { useCommandActivity } from "../lib/use-command-activity";
+import { describeRunActivity, runMessageRecipients, type RunActivity } from "../lib/run-activity-label";
+import { latestTurnNote } from "../lib/natural-turn";
+import { useResponseStyle } from "../lib/response-style";
+import { useRunActivityText } from "./run-activity-text";
 
 type ActivityStep = {
   label: string;
   count: number;
   outcome?: "error" | "paused";
-  output?: string;
   elapsedMs?: number;
 };
+
+const commandLabel = /^\s*running:/i;
 
 function presentActivityLabel(value: string): string {
   const text = value.replace(/\s+/g, " ").trim();
@@ -34,6 +40,32 @@ function toolActivityLabel(tool: ToolObservation): string {
   return presentActivityLabel(command || detail || tool.name.replaceAll("_", " "));
 }
 
+/** What a tool step is doing, named from the tool and, for messages to Micos, their delivered receipt. */
+function toolActivity(tool: ToolObservation, messages: readonly ThreadMessage[], runId: string, running: boolean) {
+  const peers = tool.name === "message_bot"
+    ? runMessageRecipients(messages, runId, running ? tool.updatedAt : undefined)
+    : undefined;
+  return describeRunActivity({ name: tool.name, label: tool.detail }, peers);
+}
+
+/** When the run last showed activity: its output, tool calls and command output. */
+function latestActivityAt(lastOutputAt: string | null, tools: readonly ToolObservation[]): number {
+  const times = [lastOutputAt, ...tools.flatMap((tool) => [tool.updatedAt, tool.commandStartedAt, tool.commandFinishedAt])]
+    .map((value) => Date.parse(value ?? ""))
+    .filter(Number.isFinite);
+  return times.length ? Math.max(...times) : NaN;
+}
+
+/** A running turn's latest finished milestone, as one short plain line under its status (natural style). */
+function MilestoneNote({ note }: { note?: string }) {
+  const lead = note ? notificationLead(note) : "";
+  // A span, so it can also sit inside the narrow screen's activity button.
+  return lead ? <span data-testid="run-milestone" dir="auto" className="mt-0.5 line-clamp-2 max-w-prose break-words text-xs text-muted-foreground">{lead}</span> : null;
+}
+
+/** No new event for this long shows when the Mico last did something. */
+const LAST_ACTIVITY_HINT_MS = 2 * 60_000;
+
 function summarizeSteps(steps: readonly ActivityStep[], describe: (label: string) => string) {
   return steps.reduce<ActivityStep[]>((summary, step) => {
     const label = describe(step.label);
@@ -44,13 +76,13 @@ function summarizeSteps(steps: readonly ActivityStep[], describe: (label: string
   }, []).slice(-8);
 }
 
-function RunActivityDiagnostics({ run, cost, tools, legacyCommand }: {
-  run: Run; cost?: TaskCost; tools: ToolObservation[]; legacyCommand: string | null;
+function RunActivityDiagnostics({ run, cost, tools, legacyCommands }: {
+  run: Run; cost?: TaskCost; tools: ToolObservation[]; legacyCommands: string[];
 }) {
   const { t } = useLingui();
   return <div className="mt-2 space-y-2">
     {run.modelId || run.modelProvider || cost?.runId === run.id ? <RunExecutionDetails run={run} cost={cost} /> : null}
-    {legacyCommand ? <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words" data-testid="latest-run-activity">{legacyCommand}</pre> : null}
+    {legacyCommands.map(command => <pre key={command} className="max-h-40 overflow-auto whitespace-pre-wrap break-words" data-testid="latest-run-activity">{command}</pre>)}
     {tools.filter((tool) => tool.command || tool.detail || tool.output || tool.error || tool.cwd).map((tool) => (
       <details key={tool.id}>
         <summary className="cursor-pointer rounded-sm py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
@@ -69,14 +101,14 @@ function RunActivityDiagnostics({ run, cost, tools, legacyCommand }: {
   </div>;
 }
 
-function TechnicalActivity({ run, cost, tools, legacyCommand }: {
-  run: Run; cost?: TaskCost; tools: ToolObservation[]; legacyCommand: string | null;
+function TechnicalActivity({ run, cost, tools, legacyCommands }: {
+  run: Run; cost?: TaskCost; tools: ToolObservation[]; legacyCommands: string[];
 }) {
   const { t } = useLingui();
   const [open, setOpen] = useState(false);
   return <details className="text-muted-foreground" onToggle={(event) => setOpen(event.currentTarget.open)}>
     <summary className="w-fit cursor-pointer rounded-sm py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">{t`Technical details`}</summary>
-    {open ? <RunActivityDiagnostics run={run} cost={cost} tools={tools} legacyCommand={legacyCommand} /> : null}
+    {open ? <RunActivityDiagnostics run={run} cost={cost} tools={tools} legacyCommands={legacyCommands} /> : null}
   </details>;
 }
 
@@ -100,17 +132,30 @@ export function PendingRunActivity({ messages, bots, onRefresh, turnActivity }: 
   }, []);
   const live = messages.findLast(message => message.id.startsWith("progress:"));
   const steps = summarizeSteps(live?.blocks.flatMap(block => block.kind === "steps" ? block.steps : []) ?? [], presentActivityLabel);
-  const thinking = useThinkingLabel(live?.runId ?? live?.id ?? "pending");
+  const describe = useRunActivityText();
+  const natural = useResponseStyle() === "natural";
+  const running = live ? observedTools(live.blocks).findLast(tool => tool.outcome === "running") : undefined;
+  const current = running && live?.runId ? toolActivity(running, messages, live.runId, true) : undefined;
+  const tail = live?.blocks.at(-1);
+  const retrying = tail?.kind === "progress" && tail.activity && tail.text === MODEL_RETRY_ACTIVITY;
+  const thinking = useThinkingLabel(live?.runId ?? live?.id ?? "pending", !current && !retrying);
+  const shine = retrying
+    ? <ActivityShine text={t`Retrying the model request…`} />
+    : current
+    ? <ActivityShine text={describe(current)} />
+    : <ActivityShine text={thinking.text} spoken={thinking.spoken} />;
+  const milestone = natural && live?.runId ? latestTurnNote(messages, live.runId) : undefined;
   return <div className="flex min-w-0 items-start gap-2.5 px-1 py-2">
     <ThinkingAvatar members={bots} size={24} />
     <div className="min-w-0 max-w-prose text-xs text-muted-foreground">
       {steps.length || turnActivity ? <details>
-        <summary className="w-fit cursor-pointer rounded-sm py-1"><ActivityShine text={thinking.text} spoken={thinking.spoken} /></summary>
+        <summary className="w-fit cursor-pointer rounded-sm py-1">{shine}</summary>
         {turnActivity}
         {steps.length ? <ol aria-label={t`Task activity`} className="space-y-1 py-1 text-xs">
           {steps.map((step, index) => <li key={index}>{step.label}{step.count > 1 ? ` ×${step.count}` : ""}</li>)}
         </ol> : null}
-      </details> : <span role="status" className="inline-block py-1"><ActivityShine text={thinking.text} spoken={thinking.spoken} /></span>}
+      </details> : <span role="status" className="inline-block py-1">{shine}</span>}
+      <MilestoneNote note={milestone} />
     </div>
   </div>;
 }
@@ -203,7 +248,8 @@ export function RunActivityStatus({
   const legacyActivity = messages.some(message => message.id.startsWith("progress:")) ? undefined : activity;
   const latestActivity = scopedActivity || latestTool || legacyActivity;
   const thinking = scopedActivity === "Thinking…";
-  const showActivity = !thinking && latestActivity && ["running", "quiet", "unknown", "recovering"].includes(health.state);
+  const retrying = scopedActivity === MODEL_RETRY_ACTIVITY;
+  const showActivity = !thinking && !retrying && latestActivity && ["running", "quiet", "unknown", "recovering"].includes(health.state);
   const conversation = queuedBehind?.title;
   const labels = {
     idle: t`Finished`,
@@ -238,6 +284,8 @@ export function RunActivityStatus({
   };
   const toolSteps = latestSteps?.kind === "steps" ? latestSteps.steps : [];
   const toolEvents = useCommandActivity(run.id, run.botId, liveMessage ? observedTools(liveMessage.blocks) : []);
+  const terminalCommand = t`Terminal command`;
+  const timelineLabel = (label: string) => commandLabel.test(label) ? terminalCommand : presentActivityLabel(label);
   const stepElapsed = (tool: ToolObservation): number | undefined => {
     const started = tool.commandStartedAt ? Date.parse(tool.commandStartedAt) : NaN;
     const finished = tool.commandFinishedAt ? Date.parse(tool.commandFinishedAt) : NaN;
@@ -248,39 +296,66 @@ export function RunActivityStatus({
   };
   const visibleSteps: ActivityStep[] = toolEvents.length
     ? toolEvents.slice(-8).map((tool) => ({
-        label: toolActivityLabel(tool),
+        label: tool.command || tool.commandStatus || tool.output || tool.name === "shell" ||
+          tool.name === "command_status" || commandLabel.test(tool.detail ?? "")
+          ? terminalCommand : toolActivityLabel(tool),
         count: 1,
         outcome: tool.outcome === "error" || tool.outcome === "paused" ? tool.outcome : undefined,
-        output: tool.output?.trim() ? tool.output : undefined,
         elapsedMs: stepElapsed(tool),
       }))
-    : summarizeSteps(toolSteps, presentActivityLabel);
+    : summarizeSteps(toolSteps, timelineLabel);
   const runningTool = toolEvents.findLast(tool => tool.outcome === "running");
-  const settledTool = runningTool ? undefined : toolEvents.at(-1);
+  const lastTool = toolEvents.at(-1);
+  const settledTool = runningTool ? undefined : lastTool;
   const updatesStopped = useSyncExternalStore(subscribeLiveThreadConnection, liveThreadDisconnected, () => false);
-  const liveUpdatesStopped = updatesStopped && (health.state === "running" || health.state === "quiet" || health.state === "unknown" || health.state === "recovering");
-  // Name the kind of work, never a shell command, path or raw tool payload.
-  const activityKind = (runningTool?.name || scopedActivity || latestTool || legacyActivity || "").toLowerCase();
-  const specificNow = /search|browse|web|fetch|internet/.test(activityKind) ? t`Searching for information…`
-    : /edit|write|patch|update/.test(activityKind) ? t`Updating files…`
-    : /read|file|list|inspect/.test(activityKind) ? t`Reading files…`
-    : /shell|exec|command|running:/.test(activityKind) ? t`Running a command…`
-    : "";
+  const activeState = health.state === "running" || health.state === "quiet" || health.state === "unknown" || health.state === "recovering";
+  const liveUpdatesStopped = updatesStopped && activeState;
+  const describe = useRunActivityText();
+  // Name the current step concretely (a teammate or app by name at most), never a shell command,
+  // path, query or raw tool payload. A runtime status line counts only until a later tool settles.
+  const activityIsCurrent = Boolean(scopedActivity) && !thinking &&
+    !(Date.parse(liveMessage?.createdAt ?? "") < Date.parse(lastTool?.updatedAt ?? ""));
+  const current: RunActivity | undefined = runningTool
+    ? toolActivity(runningTool, messages, run.id, true)
+    : activityIsCurrent ? describeRunActivity({ label: scopedActivity })
+    : toolEvents.length ? undefined
+    : describeRunActivity({ label: latestTool || legacyActivity });
+  const lastStep = current ?? (lastTool ? toolActivity(lastTool, messages, run.id, false)
+    : latestTool ? describeRunActivity({ label: latestTool }) : undefined);
   // A turn's first seconds are its start, not a queue: like the reference app, say the Mico is
   // thinking instead of naming each internal step. A start that takes longer shows its real state.
   const startingGrace = (health.state === "queued" || health.state === "starting") &&
     !(Date.parse(run.wakeAt ?? "") > serverNow) && health.elapsedMs < START_GRACE_MS;
   const working = health.state === "running" || health.state === "unknown";
-  const primaryLabel = startingGrace ? t`Thinking it through…` : liveUpdatesStopped
+  // A turn that waits for its Mico's away PC continues when the PC is back (specs/pc-away-work);
+  // the composer's Stop ends it.
+  const pcWait = run.status === "queued" ? run.waitingForPc : undefined;
+  const pcName = pcWait?.name;
+  const pcWaitLabel = pcWait
+    ? pcName ? t`Waiting for ${pcName}; continues when it is back` : t`Waiting for its PC; continues when it is back`
+    : null;
+  const lastStepText = lastStep ? describe(lastStep) : "";
+  const primaryLabel = pcWaitLabel ?? (startingGrace ? t`Thinking it through…` : liveUpdatesStopped
     ? t`Live updates stopped. The task was not cancelled.`
     : backgroundWait && (working || health.state === "quiet") ? t`Waiting for background work…`
-    : health.state === "quiet" ? t`Waiting for an activity update…`
+    : retrying && (working || health.state === "quiet") ? t`Retrying the model request…`
+    : health.state === "quiet" ? (current ? describe(current) : lastStepText ? t`Last step: ${lastStepText}` : t`Waiting for an activity update…`)
     : working && thinking ? t`Thinking it through…`
-    : working && specificNow ? specificNow
+    : working && current ? describe(current)
     : working && settledTool?.outcome === "paused" ? t`A tool is waiting for input`
-    : labels[health.state];
+    : labels[health.state]);
+  // When nothing new arrived for a while, say when the Mico last did something.
+  const lastActivity = latestActivityAt(health.lastOutputAt, toolEvents);
+  const quietFor = Number.isFinite(lastActivity) ? Math.max(0, serverNow - lastActivity) : 0;
+  const lastActivityAge = (working || health.state === "quiet") && !startingGrace && !liveUpdatesStopped &&
+    !backgroundWait && quietFor >= LAST_ACTIVITY_HINT_MS ? duration(quietFor) : null;
+  const lastActivityHint = lastActivityAge
+    ? <span aria-live="off" data-testid="run-last-activity" className="shrink-0 text-xs tabular-nums text-muted-foreground">· {t`last activity ${lastActivityAge} ago`}</span>
+    : null;
+  const natural = useResponseStyle() === "natural";
+  const milestone = natural && activeState ? latestTurnNote(messages, run.id) : undefined;
   // While the Mico works, its line moves as in the reference app; waits and problems stay still.
-  const animated = !liveUpdatesStopped && (startingGrace || working);
+  const animated = !pcWait && !liveUpdatesStopped && (startingGrace || working);
   // Plain thinking (no reported step) moves through short phrases while the turn thinks.
   const plainThinking = animated && primaryLabel === t`Thinking it through…`;
   const thinkingLabel = useThinkingLabel(run.id, plainThinking);
@@ -289,18 +364,25 @@ export function RunActivityStatus({
     ? <span role="alert" className="break-words text-destructive">{primaryLabel}</span>
     : <span role="status" className="break-words text-muted-foreground">{animated ? <ActivityShine text={shownLabel} spoken={primaryLabel} /> : primaryLabel}</span>;
   const backgroundElapsed = backgroundWait && Number.isFinite(backgroundSince) ? Math.max(0, serverNow - backgroundSince) : null;
-  const elapsed = backgroundElapsed !== null
+  const pcWaitSince = pcWait ? Date.parse(pcWait.since) : NaN;
+  // A wait (for background work or the PC) shows its time beside the status, not in the details.
+  const inlineElapsed = backgroundElapsed !== null || Number.isFinite(pcWaitSince);
+  const elapsed = Number.isFinite(pcWaitSince)
+    ? <span aria-live="off" aria-label={t`Waiting`} className="shrink-0 text-xs tabular-nums">{duration(Math.max(0, serverNow - pcWaitSince))}</span>
+    : backgroundElapsed !== null
     ? <span aria-live="off" className="shrink-0 text-xs tabular-nums" data-testid="background-wait-elapsed">{duration(backgroundElapsed)}</span>
     : health.elapsedMs >= 5000 && !startingGrace ? <span aria-live="off" aria-label={run.startedAt ? t`Elapsed` : t`Waiting`} className="shrink-0 text-xs tabular-nums">{duration(health.elapsedMs)}</span> : null;
   const hasDetails = Boolean(visibleSteps.length || showActivity || turnActivity);
   const hasExecutionDetails = Boolean(run.modelId || run.modelProvider || (cost?.runId === run.id));
-  const legacyCommand = showActivity && !toolEvents.length && /^running:/i.test(latestActivity)
-    ? latestActivity : null;
-  const hasTechnicalDetails = hasExecutionDetails || legacyCommand ||
-    toolEvents.some(tool => tool.command || tool.detail || tool.output || tool.error || tool.cwd || tool.name === "shell");
+  const legacyCommands = toolEvents.length ? [] : [...new Set([
+    ...toolSteps.map(step => step.label),
+    ...(showActivity ? [latestActivity] : []),
+  ].filter(label => commandLabel.test(label)))].slice(-8);
+  const hasTechnicalDetails = hasExecutionDetails || legacyCommands.length > 0 ||
+    toolEvents.some(tool => tool.command || tool.detail || tool.output || tool.error || tool.cwd);
   const details = (
     <div className="mt-1 min-w-0 max-w-prose space-y-2 text-xs">
-      {elapsed && backgroundElapsed === null && (!isMobile || expanded)
+      {elapsed && !inlineElapsed && (!isMobile || expanded)
         ? <div className="text-muted-foreground">{elapsed}</div> : null}
       {turnActivity}
       {visibleSteps.length ? <ol aria-label={t`Task activity`} className="space-y-1.5 border-s border-border py-1 ps-3">
@@ -313,10 +395,9 @@ export function RunActivityStatus({
             {step.outcome === "error" ? <span className="text-destructive">{t`Reported an error`}</span> : null}
             {step.outcome === "paused" ? <span className="text-muted-foreground">{t`Waiting for input`}</span> : null}
           </div>
-          {step.output ? <div role="region" aria-label={t`A command's output`}><pre className="mt-1 max-h-36 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted px-2 py-1.5 font-mono text-[11px] text-foreground">{step.output}</pre></div> : null}
         </li>)}
-      </ol> : showActivity ? <p className="break-words">{presentActivityLabel(latestActivity)}</p> : null}
-      {hasTechnicalDetails ? <TechnicalActivity run={run} cost={cost} tools={toolEvents} legacyCommand={legacyCommand} /> : null}
+      </ol> : showActivity ? <p className="break-words">{timelineLabel(latestActivity)}</p> : null}
+      {hasTechnicalDetails ? <TechnicalActivity run={run} cost={cost} tools={toolEvents} legacyCommands={legacyCommands} /> : null}
     </div>
   );
   const computerAction = health.state === "blocked" && onOpenComputer ? (
@@ -327,36 +408,42 @@ export function RunActivityStatus({
       {hasDetails ? <Sheet key={run.id}>
         <SheetTrigger className="flex min-h-12 w-full min-w-0 items-center gap-2 rounded-md px-1 text-start text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring" aria-label={t`Show task activity`}>
           <ThinkingAvatar members={bots} size={28} active={animated} />
-          <span className="min-w-0 flex-1 line-clamp-2">{status}{backgroundElapsed !== null ? <> {elapsed}</> : null}</span>
+          <span className="min-w-0 flex-1">
+            <span className="line-clamp-2">{status}{inlineElapsed ? <> {elapsed}</> : null}{lastActivityHint ? <> {lastActivityHint}</> : null}</span>
+            <MilestoneNote note={milestone} />
+          </span>
           <ChevronRight aria-hidden="true" size={16} className="shrink-0 text-muted-foreground rtl:rotate-180" />
         </SheetTrigger>
-        <SheetContent side="bottom" showCloseButton={false} className="max-h-[80dvh] gap-2 overflow-y-auto overscroll-contain rounded-t-2xl px-5 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] motion-reduce:transition-none">
-          <div className="flex min-h-12 items-center justify-between gap-2">
-            <SheetTitle>{t`Task activity`}</SheetTitle>
-            <SheetClose render={<Button variant="ghost" size="icon" className="size-12" aria-label={t`Close`} />}><X /></SheetClose>
-          </div>
-          <div className="flex flex-wrap items-baseline gap-x-2 text-sm">{shownLabel}{elapsed}</div>
+        <TaskActivitySheetContent>
+          <div className="flex flex-wrap items-baseline gap-x-2 text-sm">{shownLabel}{elapsed}{lastActivityHint}</div>
           {details}
-        </SheetContent>
-      </Sheet> : <div className="flex min-h-12 items-center gap-2 px-1 text-sm"><ThinkingAvatar members={bots} size={28} active={animated} />{status}</div>}
+        </TaskActivitySheetContent>
+      </Sheet> : <div className="flex min-h-12 items-center gap-2 px-1 text-sm">
+        <ThinkingAvatar members={bots} size={28} active={animated} />
+        <span className="min-w-0 flex-1">{status}{lastActivityHint ? <> {lastActivityHint}</> : null}<MilestoneNote note={milestone} /></span>
+      </div>}
       {computerAction}
     </div>;
   }
+  const detailsOpen = disclosure?.runId === run.id && disclosure.expanded === expanded ? disclosure.open : expanded;
   return (
     <div className="flex min-w-0 items-start gap-2.5 px-1 py-2" data-testid="run-activity-status">
       <ThinkingAvatar members={bots} size={24} active={animated} />
       <div className="min-w-0 max-w-full space-y-1 text-xs text-muted-foreground">
-        {hasDetails ? <details key={run.id} open={disclosure?.runId === run.id && disclosure.expanded === expanded ? disclosure.open : expanded} className="group/activity" onToggle={(event) => {
+        {hasDetails ? <details key={run.id} open={detailsOpen} className="group/activity" onToggle={(event) => {
           const open = event.currentTarget.open;
           setDisclosure(previous => previous?.runId === run.id && previous.expanded === expanded && previous.open === open ? previous : { runId: run.id, expanded, open });
         }}>
           <summary className="flex w-fit max-w-full cursor-pointer list-none items-baseline gap-2 rounded-sm py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden" aria-label={t`Show task activity`}>
             {status}
-            {backgroundElapsed !== null ? elapsed : null}
+            {inlineElapsed ? elapsed : null}
+            {lastActivityHint}
             <ChevronDown aria-hidden="true" size={14} className="shrink-0 self-center transition-transform group-open/activity:rotate-180 motion-reduce:transition-none" />
           </summary>
           {details}
-        </details> : <div className="flex items-baseline gap-2 py-1">{status}{backgroundElapsed !== null ? elapsed : null}</div>}
+        </details> : <div className="flex items-baseline gap-2 py-1">{status}{inlineElapsed ? elapsed : null}{lastActivityHint}</div>}
+        {/* The open disclosure already lists every note; folded, the latest milestone stays visible. */}
+        {hasDetails && detailsOpen ? null : <MilestoneNote note={milestone} />}
         {health.state === "blocked" ? <p className="text-xs">{t`No model has started. Configure a virtual computer to continue.`}</p> : null}
         {computerAction}
       </div>

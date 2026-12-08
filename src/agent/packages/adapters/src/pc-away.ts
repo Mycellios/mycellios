@@ -2,7 +2,14 @@ import type { AdapterContext, JobPublisher, SandboxProvider } from "@mycellios/a
 import { runContinueJob } from "@mycellios/adapter-kit";
 import { PC_AWAY_WAIT_MS } from "@mycellios/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@mycellios/db";
-import { appendEventInTransaction, runAsSystem } from "@mycellios/db";
+import {
+  admitParkedWorkRun,
+  appendEventInTransaction,
+  clearEndedRunState,
+  createThreadMessageInTransaction,
+  runAsSystem,
+  withTransactionRetry,
+} from "@mycellios/db";
 import { getLogger } from "@mycellios/logging";
 import { DesktopUnreachableError } from "./computer-errors.js";
 import type { DesktopPresence } from "./desktop-relay.js";
@@ -25,6 +32,18 @@ const WAITING_TRIGGERS: ReadonlySet<string> = new Set([
   "task_report",
 ]);
 
+/**
+ * The person's own turns in a chat: a message, a reaction or a queued message (phase 5). A Pi
+ * Mico answers them from the server while its PC is away and pauses at its first computer call.
+ */
+export const PERSON_PC_TURN_TRIGGERS = ["user", "reaction", "follow_up"] as const;
+const PERSON_TRIGGERS: ReadonlySet<string> = new Set(PERSON_PC_TURN_TRIGGERS);
+
+/** Whether this trigger is one of the person's own turns in a chat (specs/pc-away-work phase 5). */
+export function isPersonPcTurn(trigger: string | null | undefined): boolean {
+  return PERSON_TRIGGERS.has(trigger ?? "");
+}
+
 /** A Mico without a saved home PC waits for any of its owner's PCs in the Space. */
 export const ANY_PC = "*";
 
@@ -33,6 +52,9 @@ export const PC_WAIT_CHECK_MS = 5 * 60_000;
 
 /** A returning PC gets this long to settle before the work that waited for it starts. */
 export const PC_RETURN_SETTLE_MS = 90_000;
+
+/** A server turn that paused for a PC that is back after all starts again this long later. */
+const PAUSED_RESTART_MS = 5_000;
 
 /** A run whose wait ran out while its PC is still away comes back this long later, for its expiry. */
 const EXPIRED_RECHECK_MS = 10 * 60_000;
@@ -57,6 +79,10 @@ type PcRun = {
   cloudComputerId: string | null;
   waitingForDevice: string | null;
   waitingSince: Date | null;
+  /** A Pi turn that started on the server while its PC was away (phase 2). */
+  serverLoop?: boolean | null;
+  /** The person chose to answer this turn with the backup model while the PC is away (phase 5). */
+  pcAwayBackup?: boolean | null;
 };
 
 type PcAwayInput = {
@@ -67,39 +93,71 @@ type PcAwayInput = {
   agentEngine: string;
   /** The run continues an earlier attempt (a takeover or a saved checkpoint). */
   resuming: boolean;
+  /**
+   * The turn can start without its PC: a Pi Mico whose model the server serves (not a model on
+   * the PC). It then starts on the server and pauses at its first computer call (phase 2).
+   */
+  serverStart?: boolean;
+  /**
+   * Whether the server can answer this native turn with its backup model (the Mico's saved model,
+   * else the account's main model, never a model on the PC). Asked only when the backup applies.
+   */
+  backupServed?: () => Promise<boolean>;
 };
 
 /**
- * Whether this run waits for its PC while the PC is away: a fresh unattended turn of a This PC
- * Mico. A person's own messages, Test and Run, resumed turns and separate-browser routines (which
- * run in their own server workspace) never wait.
+ * Whether this run waits for its PC while the PC is away: a fresh unattended turn or a person's
+ * own turn (phase 5) of a This PC Mico. A Pi turn whose model the server serves starts on the
+ * server instead. Test and Run, resumed turns and separate-browser routines (which run in their
+ * own server workspace) never wait.
  */
 export function waitsForPc(input: PcAwayInput): boolean {
   const { run } = input;
   if (input.resuming || run.startedAt || run.checkpoint || run.cloudComputerId) return false;
   if (input.computer?.kind !== "desktop" || input.computer.scope !== "dedicated") return false;
-  if (!WAITING_TRIGGERS.has(run.trigger)) return false;
+  if (!WAITING_TRIGGERS.has(run.trigger) && !isPersonPcTurn(run.trigger)) return false;
   if (run.clientNonce?.startsWith("routine-test:")) return false;
   return !(run.trigger === "routine" && input.routine?.isolatedBrowser);
+}
+
+/** A Pi turn whose model the server serves can start without its PC (phase 2). */
+function serverStarts(input: Pick<PcAwayInput, "serverStart" | "agentEngine">): boolean {
+  return Boolean(input.serverStart) && input.agentEngine === "pi";
+}
+
+/**
+ * A server turn that paused at a computer call while its PC was away, then was released: it goes
+ * on only with its PC, from the saved call.
+ */
+export function pausedForPc(run: Pick<PcRun, "serverLoop" | "startedAt" | "waitingForDevice">): boolean {
+  return Boolean(run.serverLoop && run.startedAt && run.waitingForDevice);
 }
 
 /**
  * run: the turn goes on (presence says what the PC answered, when it was asked). parked: it went
  * back to the queue to wait for its PC. skipped: the PC is away and the routine skips such times,
- * so the run ended without starting. backup: the PC is away and the routine chose to answer on
- * the server with its backup model.
+ * so the run ended without starting. server: the PC (`device`) is away and this turn starts on
+ * the server, recorded on the run: a Pi turn, or (`backup`) a native turn whose routine or person
+ * chose the backup model, which then runs as a Pi turn. requeued: a delegated task's first turn
+ * waited for its PC, and another task now holds a conflicting reservation, so the turn ended
+ * unstarted and the task went back to the delegation queue (admitParkedWorkRun). lost: the run's
+ * lease moved on meanwhile.
  */
 export type PcAwayDecision =
   | { action: "run"; presence?: DesktopPresence }
   | { action: "parked" }
   | { action: "skipped" }
-  | { action: "backup" };
+  | { action: "server"; device: string; backup?: true }
+  | { action: "requeued" }
+  | { action: "lost" };
 
 /**
- * The routine's choice for its own runs (scheduled or signed events). Other turns that happen to
+ * The routine's choice for its own runs (scheduled or signed events), or the person's choice for
+ * one of their own turns ("Answer with the backup this time", phase 5). Other turns that happen to
  * name a routine, and Test or Run, keep the default wait.
  */
-function routineWhenPcAway(input: PcAwayInput): string | null | undefined {
+function whenPcAway(input: PcAwayInput): string | null | undefined {
+  if (isPersonPcTurn(input.run.trigger)) return input.run.pcAwayBackup ? "backup" : undefined;
   return input.run.trigger === "routine" || input.run.trigger === "webhook"
     ? input.routine?.whenPcAway
     : undefined;
@@ -115,13 +173,26 @@ export async function checkPcAway(
 ): Promise<PcAwayDecision> {
   const { run, lease } = input;
   const owned = { id: run.id, status: "running", leaseOwner: lease.workerId, leaseFence: lease.fence };
-  const stopWaiting = async () => {
+  // A delegated task's first turn held no work reservation while it waited for its PC. It takes
+  // them again, under the work lock, before it leaves the wait (specs/mico-progress).
+  const parkedWork = run.trigger === "delegated_task" && Boolean(run.waitingForDevice) && !run.startedAt;
+  const admitWork = async (data?: { serverLoop: true }): Promise<PcAwayDecision | undefined> => {
+    const admission = await admitParkedWorkRun(deps.prisma, run, lease, data);
+    if (admission === "admitted") return undefined;
+    if (admission === "requeued") getLogger().info("run.pc_return_work_busy", { "run.id": run.id });
+    return { action: admission };
+  };
+  /** Leaves the wait; returns a decision only when the run must not go on. */
+  const stopWaiting = async (): Promise<PcAwayDecision | undefined> => {
+    if (parkedWork) return await admitWork();
     if (run.waitingForDevice)
       await deps.prisma.run.updateMany({ where: owned, data: { waitingForDevice: null } });
+    return undefined;
   };
-  if (!waitsForPc(input) || !deps.sandbox.hostPresence) {
-    await stopWaiting();
-    return { action: "run" };
+  // Released after a pause at its first computer call: it continues only with its PC.
+  const paused = !input.resuming && pausedForPc(run);
+  if ((!waitsForPc(input) && !paused) || !deps.sandbox.hostPresence) {
+    return (await stopWaiting()) ?? { action: "run" };
   }
   const scope = { spaceId: run.spaceId, userId: run.userId };
   const home = (await deps.prisma.desktopBotDevice.findUnique({
@@ -139,24 +210,122 @@ export async function checkPcAway(
       : error;
   });
   if (presence === "connected") {
-    await stopWaiting();
+    const held = await stopWaiting();
     // The PC is here, so whatever else waits for it can start too, even if its return was missed.
     await releasePcWaitingRuns(deps, { ...scope, devices: [home, ANY_PC], exceptRunId: run.id })
       .catch((error: unknown) => getLogger().warn("run.pc_release_failed", { error: errorName(error) }));
-    return { action: "run", presence };
+    return held ?? { action: "run", presence };
   }
-  const choice = routineWhenPcAway(input);
-  if (choice === "backup" && input.agentEngine !== "pi") {
-    await stopWaiting();
-    return { action: "backup" };
+  // Several online PCs, none of them this Mico's: the owner's choice, not an away PC. The
+  // person's turn keeps asking them to choose its PC (unattended work waits, as before).
+  if (presence === "unresolved" && home === ANY_PC && isPersonPcTurn(run.trigger) && !paused) {
+    return (await stopWaiting()) ?? { action: "run", presence };
   }
   const now = input.now ?? new Date();
+  if (paused) {
+    // Still away (a move, or a release that came too early): it waits again, the same wait.
+    return (await parkPcAwayRun(deps.prisma, run, lease, home, now, { started: true }))
+      ? { action: "parked" } : { action: "lost" };
+  }
+  const choice = whenPcAway(input);
+  // The backup answers on the server as a Pi turn and pauses at its first computer call like
+  // one; a backup the server cannot serve waits for the PC below.
+  if (choice === "backup" && input.agentEngine !== "pi" &&
+    await (input.backupServed?.() ?? Promise.resolve(false)).catch(() => false)) {
+    if (!(await startBackupOnServer(deps, run, owned, home, input.agentEngine))) return { action: "lost" };
+    getLogger().info("run.pc_away_backup_start", { "run.id": run.id, trigger: run.trigger, "pc.any": home === ANY_PC });
+    return { action: "server", device: home, backup: true };
+  }
   if (choice === "skip") {
     await skipPcAwayRun(deps, run, lease, home, now);
     return { action: "skipped" };
   }
-  await parkPcAwayRun(deps.prisma, run, lease, home, now);
+  if (serverStarts(input)) {
+    // Recorded before the turn starts, so every later attempt keeps the loop on the server.
+    if (parkedWork) {
+      const held = await admitWork({ serverLoop: true });
+      if (held) return held;
+    } else {
+      const started = await deps.prisma.run.updateMany({
+        where: owned,
+        data: { waitingForDevice: null, serverLoop: true },
+      });
+      if (started.count !== 1) return { action: "lost" };
+    }
+    getLogger().info("run.pc_away_server_start", { "run.id": run.id, trigger: run.trigger, "pc.any": home === ANY_PC });
+    return { action: "server", device: home };
+  }
+  if (await parkPcAwayRun(deps.prisma, run, lease, home, now))
+    await announcePcWait(deps, run, home, run.waitingSince ?? now);
   return { action: "parked" };
+}
+
+const ENGINE_NAMES: Record<string, string> = {
+  claude: "Claude Code", codex: "Codex", opencode: "OpenCode", gemini: "Gemini CLI", cursor: "Cursor",
+  kimi: "Kimi Code", acp: "the PC's agent",
+};
+
+/** Shown in the chat when a native turn answers with its backup model while its PC is away. */
+export function pcAwayBackupNotice(engine: string, pcName: string | undefined): string {
+  const pc = pcName ?? "This PC";
+  return `${pc} is away, so this turn answers with this Mico's saved model instead of ` +
+    `${ENGINE_NAMES[engine] ?? "the PC's agent"}. It waits for ${pc} at its first step that needs it.`;
+}
+
+/**
+ * Records, under the claim's fence, that a native turn answers with its backup model on the server
+ * (serverLoop plus pcAwayBackup, so every later attempt and the resume after a pause stay a Pi
+ * turn), and says so in the chat once.
+ */
+async function startBackupOnServer(
+  deps: { prisma: PrismaClient },
+  run: PcRun,
+  owned: Prisma.RunWhereInput,
+  home: string,
+  engine: string,
+): Promise<boolean> {
+  const pcName = await pcDisplayName(deps.prisma, { spaceId: run.spaceId, userId: run.userId }, home)
+    .catch(() => undefined);
+  return await withTransactionRetry(() => deps.prisma.$transaction(async (tx) => {
+    const started = await tx.run.updateMany({
+      where: owned,
+      data: { waitingForDevice: null, serverLoop: true, pcAwayBackup: true },
+    });
+    if (started.count !== 1) return false;
+    const blocks = [{ kind: "meta" as const, text: pcAwayBackupNotice(engine, pcName) }];
+    const message = await createThreadMessageInTransaction(tx, {
+      threadId: run.threadId, botId: run.botId, role: "system", blocks,
+      clientNonce: `pc-away-backup:${run.id}`, markUnread: false,
+    });
+    await appendEventInTransaction(tx, {
+      spaceId: run.spaceId, threadId: run.threadId, botId: run.botId, type: "thread.message.created",
+      payload: { messageId: message.id, role: "system", blocks },
+    });
+    return true;
+  }));
+}
+
+/**
+ * Tells an open chat that the person's own turn waits for its PC (phase 5), so it shows
+ * "Waiting for MAC" instead of a queued turn. Unattended work never says so in the chat.
+ */
+export async function announcePcWait(
+  deps: { prisma: PrismaClient; events?: ThreadEvents },
+  run: Pick<PcRun, "id" | "spaceId" | "userId" | "botId" | "threadId" | "trigger">,
+  device: string,
+  since: Date,
+): Promise<void> {
+  if (!deps.events || !isPersonPcTurn(run.trigger)) return;
+  const pcName = await pcDisplayName(deps.prisma, { spaceId: run.spaceId, userId: run.userId }, device)
+    .catch(() => undefined);
+  await deps.events.append({
+    spaceId: run.spaceId,
+    threadId: run.threadId,
+    botId: run.botId,
+    type: "run.checkpointed",
+    runId: run.id,
+    payload: { reason: "pc_away", pcName: pcName ?? null, waitingSince: since.toISOString() },
+  }).catch((error: unknown) => getLogger().warn("run.pc_away_event_failed", { "run.id": run.id, error: errorName(error) }));
 }
 
 /**
@@ -184,7 +353,9 @@ async function skipPcAwayRun(
 /**
  * Puts a claimed run back in the queue to wait for its PC. It stays untouched (no attempt, no
  * error), so routine coalescing can still fold later scheduled times into it, and its wakeAt
- * holds the end of the wait, which older workers also respect.
+ * holds the end of the wait, which older workers also respect. `started` parks a server turn
+ * that paused at a computer call (its saved turn continues from that call); without it only a
+ * run that never started is parked.
  */
 export async function parkPcAwayRun(
   prisma: PrismaClient,
@@ -192,12 +363,15 @@ export async function parkPcAwayRun(
   lease: { workerId: string; fence: number },
   device: string,
   now: Date,
-  options: { log?: boolean } = {},
+  options: { log?: boolean; started?: boolean } = {},
 ): Promise<boolean> {
   const since = run.waitingSince ?? now;
   const wakeAt = new Date(Math.max(since.getTime() + PC_AWAY_WAIT_MS, now.getTime() + EXPIRED_RECHECK_MS));
   const parked = await prisma.run.updateMany({
-    where: { id: run.id, status: "running", leaseOwner: lease.workerId, leaseFence: lease.fence, startedAt: null },
+    where: {
+      id: run.id, status: "running", leaseOwner: lease.workerId, leaseFence: lease.fence,
+      ...(options.started ? {} : { startedAt: null }),
+    },
     data: {
       status: "queued",
       leaseOwner: null,
@@ -209,13 +383,132 @@ export async function parkPcAwayRun(
     },
   });
   if (parked.count === 1 && !run.waitingForDevice && options.log !== false)
-    getLogger().info("run.pc_away_wait", { "run.id": run.id, trigger: run.trigger, "pc.any": device === ANY_PC });
+    getLogger().info("run.pc_away_wait", {
+      "run.id": run.id, trigger: run.trigger, "pc.any": device === ANY_PC, "run.paused": Boolean(options.started),
+    });
   return parked.count === 1;
 }
 
 /**
- * Starts the runs that wait for these PCs (or for one Mico), now or at `availableAt`. Each one
- * asks for its PC again when it is claimed and waits again if the PC left meanwhile. Runs already
+ * Parks a server turn at its first computer call while its PC is away (phase 2), after its turn
+ * was saved with that call still to run: a new wait, with its own week. When the PC answers
+ * meanwhile, it starts again at once (the turn sets up again with the PC there).
+ */
+export async function pauseForAwayPc(
+  deps: { prisma: PrismaClient; sandbox: SandboxProvider; jobs: JobPublisher },
+  run: Pick<PcRun, "id" | "spaceId" | "userId" | "botId" | "trigger">,
+  lease: { workerId: string; fence: number },
+  device: string,
+  now = new Date(),
+): Promise<boolean> {
+  const parked = await parkPcAwayRun(
+    deps.prisma, { ...run, waitingForDevice: null, waitingSince: null }, lease, device, now, { started: true },
+  );
+  if (!parked || !deps.sandbox.hostPresence) return parked;
+  const scope = { spaceId: run.spaceId, userId: run.userId };
+  const presence = await deps.sandbox.hostPresence({
+    operationId: run.id, traceId: run.id, runId: run.id, ...scope, botId: run.botId,
+    signal: AbortSignal.timeout(5_000),
+  }).catch(() => undefined);
+  // A few seconds let this attempt let go of its computer before the next one claims the run.
+  if (presence === "connected")
+    await releasePcWaitingRuns(deps, {
+      ...scope, devices: [device, ANY_PC], availableAt: new Date(now.getTime() + PAUSED_RESTART_MS),
+    }).catch((error: unknown) => getLogger().warn("run.pc_release_failed", { error: errorName(error) }));
+  return parked;
+}
+
+/** A PC seen connected this recently is not asked again before the next computer call. */
+export const PC_PRESENCE_REUSE_MS = 30_000;
+
+/**
+ * Before each computer call of a server-loop turn that its PC was present for (phase 2): asks
+ * whether the home PC is still here, so a PC that left again pauses the turn before any effect
+ * instead of failing the call. Returns the home key (or `*`) when it is away now. A relay that
+ * gives no answer is no away PC: the call goes on and fails as before. A connected answer is
+ * reused for PC_PRESENCE_REUSE_MS.
+ */
+export function createPcPresenceCheck(
+  deps: { prisma: PrismaClient; sandbox: SandboxProvider },
+  run: Pick<PcRun, "id" | "spaceId" | "userId" | "botId">,
+  now: () => number = Date.now,
+) {
+  let seenAt: number | undefined;
+  let home: Promise<string> | undefined;
+  return async (): Promise<string | undefined> => {
+    if (!deps.sandbox.hostPresence) return undefined;
+    if (seenAt !== undefined && now() - seenAt < PC_PRESENCE_REUSE_MS) return undefined;
+    const scope = { spaceId: run.spaceId, userId: run.userId };
+    home ??= deps.prisma.desktopBotDevice.findUnique({
+      where: { spaceId_userId_botId: { ...scope, botId: run.botId } },
+      select: { deviceKey: true },
+    }).then(row => row?.deviceKey ?? ANY_PC);
+    const presence = await deps.sandbox.hostPresence({
+      operationId: run.id, traceId: run.id, runId: run.id, ...scope, botId: run.botId,
+      signal: AbortSignal.timeout(5_000),
+    }).catch(() => undefined);
+    if (presence === undefined) return undefined;
+    if (presence === "connected") { seenAt = now(); return undefined; }
+    seenAt = undefined;
+    return await home.catch(() => ANY_PC);
+  };
+}
+
+/** The PC's name for a Mico's notes, or undefined for "any PC" and a PC without a name. */
+export async function pcDisplayName(
+  prisma: PrismaClient,
+  scope: { spaceId: string; userId: string },
+  device: string,
+): Promise<string | undefined> {
+  if (device === ANY_PC) return undefined;
+  const row = await prisma.desktopDevice.findUnique({
+    where: { spaceId_userId_deviceKey: { ...scope, deviceKey: device } },
+    select: { name: true },
+  }).catch(() => null);
+  // A device names itself: keep it short and on one line inside the instructions.
+  const name = row?.name?.replace(/[\u0000-\u001f\u007f"`<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, 48);
+  return name || undefined;
+}
+
+/** For a turn that starts on the server while its PC is away (phase 2). */
+export function pcAwayStartInstruction(pcName: string | undefined): string {
+  const pc = pcName ? `This Mico's PC, ${pcName},` : "This Mico's PC";
+  const back = pcName ? `${pcName} is back` : "the PC is back";
+  return `${pc} is away, so this turn runs on the server without it. Do first what does not need the PC, such as connected apps, the web, messages and memory. The first step that needs the PC (its files, shell, browser, screen or apps) pauses this turn until ${back}; the turn then continues from that step. Do not claim you used the PC before then.`;
+}
+
+/**
+ * For a server turn that continues after it paused at a step that needed its PC (phase 2), so the
+ * Mico accounts for the wait. Scheduled times folded into the run meanwhile are counted too.
+ */
+export function pcStepWaitInstruction(
+  waitingSince: Date | null | undefined,
+  now: Date,
+  pcName: string | undefined,
+  missed?: { missedRuns?: number | null; missedReason?: string | null },
+): string | undefined {
+  if (!waitingSince) return undefined;
+  const pc = pcName ?? "this Mico's PC";
+  const minutes = Math.max(0, Math.round((now.getTime() - waitingSince.getTime()) / 60_000));
+  const waited = minutes < 120
+    ? `${minutes} ${minutes === 1 ? "minute" : "minutes"}`
+    : minutes < 48 * 60
+      ? `${Math.round(minutes / 60)} hours`
+      : `${Math.round(minutes / (24 * 60))} days`;
+  const count = missed?.missedReason === "pc_away" ? missed.missedRuns ?? 0 : 0;
+  return [
+    `This turn paused at a step that needed ${pc}, which was away. The step waited ${waited} and runs now that ${pc} is back.`,
+    "Take the delay into account and skip steps that no longer make sense.",
+    count > 0
+      ? `${count} more scheduled ${count === 1 ? "run" : "runs"} did not happen while it waited; this run covers them. Open your answer by saying what was missed while the PC was away and what the owner could change, such as keeping the PC on.`
+      : "Mention the delay when it matters to the user.",
+  ].join(" ");
+}
+
+/**
+ * Starts the runs that wait for these PCs (or for one Mico), now or at `availableAt`. Their
+ * wakeAt moves to that time, since a claim never takes a run before its wakeAt, and each one asks
+ * for its PC again when it is claimed and waits again if the PC left meanwhile. Runs already
  * released for that time are left alone.
  */
 export async function releasePcWaitingRuns(
@@ -230,19 +523,29 @@ export async function releasePcWaitingRuns(
   },
 ): Promise<number> {
   const at = where.availableAt ?? new Date();
+  const waiting: Prisma.RunWhereInput = {
+    spaceId: where.spaceId,
+    userId: where.userId,
+    status: "queued",
+    waitingForDevice: where.devices ? { in: [...where.devices] } : { not: null },
+    wakeAt: { gt: at },
+  };
   const runs = await deps.prisma.run.findMany({
     where: {
-      spaceId: where.spaceId,
-      userId: where.userId,
-      status: "queued",
-      waitingForDevice: where.devices ? { in: [...where.devices] } : { not: null },
-      wakeAt: { gt: at },
+      ...waiting,
       ...(where.botId ? { botId: where.botId } : {}),
       ...(where.exceptRunId ? { id: { not: where.exceptRunId } } : {}),
     },
     orderBy: [{ waitingSince: "asc" }, { id: "asc" }],
     take: RELEASE_LIMIT,
     select: { id: true },
+  });
+  if (!runs.length) return 0;
+  // The same conditions leave alone a run claimed since the read. The expiry counts from
+  // waitingSince, so moving wakeAt never shortens the wait.
+  await deps.prisma.run.updateMany({
+    where: { ...waiting, id: { in: runs.map((run) => run.id) } },
+    data: { wakeAt: at },
   });
   for (const run of runs)
     await deps.jobs.enqueue({ ...runContinueJob(run.id), ...(where.availableAt ? { availableAt: where.availableAt } : {}) });
@@ -284,6 +587,8 @@ export async function cancelPcWaitingRoutineRuns(
       },
     });
     if (cancelled.count !== 1) continue;
+    // A server turn that paused at a computer call kept its saved turn for the PC's return.
+    await clearEndedRunState(tx, [run.id]);
     await tx.task.updateMany({
       where: { id: run.taskId, status: "queued", runs: { every: { status: "cancelled" } } },
       data: { status: "cancelled" },

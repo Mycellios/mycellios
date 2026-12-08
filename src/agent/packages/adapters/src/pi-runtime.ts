@@ -1,6 +1,6 @@
 import { isPausingAskTool, pausingQuestionnaire } from "./ask-user-questionnaire.js";
 import { createHash, randomUUID } from "node:crypto";
-import { turnStyleReminder, withConversationStyle } from "./conversation-style.js";
+import { turnStyleReminder, withMicoConversationInstructions } from "./conversation-style.js";
 import { QUICK_CHAT_REACTION_TOOL } from "./quick-chat-reaction.js";
 import { finishCheckGap, finishCheckInput, requestsTimedFollowup } from "./finish-check.js";
 import { WORK_PLAN_TOOL, WorkContinuation, withWorkContinuation, workContinuationEnabled } from "./work-continuation.js";
@@ -68,6 +68,7 @@ import {
   MISSING_TOOL_FINAL_RESPONSE_ERROR,
   MODEL_OUTPUT_CUT_ERROR,
   MODEL_OUTPUT_LIMIT_ERROR,
+  MODEL_RETRY_ACTIVITY,
   modelFallbackFailure,
   normalizeRunError,
   parseModelFallbackFailure,
@@ -517,7 +518,7 @@ export class PiAgentRuntime implements AgentRuntime {
         // Internal summaries already have explicit instructions and a tightly
         // measured input budget. User-facing style must not consume that reserve.
         const withTone = request.usageOperationKind === "compaction"
-          ? baseSystemPrompt : this.light ? `${baseSystemPrompt}\n\n${LIGHT_STYLE}` : withConversationStyle(baseSystemPrompt);
+          ? baseSystemPrompt : this.light ? `${baseSystemPrompt}\n\n${LIGHT_STYLE}` : withMicoConversationInstructions(baseSystemPrompt);
         const systemPrompt =
           toolDefs.some((tool) => tool.name === "edit_file") && !withTone.includes("File changes:")
             ? `${withTone}\n\n${FILE_EDIT_GUIDANCE}`
@@ -717,6 +718,7 @@ export class PiAgentRuntime implements AgentRuntime {
             contextPolicy = contextPolicyFor(target);
           },
           onQuotaRefusal: (message, resetAt) => quotaRefusals.set(message.content, resetAt),
+          onRetry: () => queue.push({ type: "progress", activity: true, text: MODEL_RETRY_ACTIVITY }),
           onSwitch: async (target, resetAt) => {
             if (request.onModelChange) {
               const messages = [...agent.state.messages];
@@ -764,7 +766,7 @@ export class PiAgentRuntime implements AgentRuntime {
           ...(request.currentTurnImages ?? []),
           ...initialSteering.flatMap((item) => item.images ?? []),
         ]);
-        const reminder = this.light || request.allowSilentEmpty || request.script
+        const reminder = this.light || request.allowSilentEmpty || request.script || request.finishCheck === "returned-work"
           || request.usageOperationKind === "compaction" ? null
           : turnStyleReminder(systemPrompt, request.tools.some(tool => tool.name === QUICK_CHAT_REACTION_TOOL));
         const firstPrompt = reminder ? `${reminder}\n\n${initialPrompt}` : initialPrompt;
@@ -839,6 +841,11 @@ export class PiAgentRuntime implements AgentRuntime {
               }
               const answer = assistantText(turn.message);
               let note = continuity.next(answer);
+              // A closing check (a missing final report, an unbacked promise) has the answer rewritten.
+              if (note && continuity.takeReplacingNote()) {
+                streamed = streamed.slice(0, assistantMessageStart);
+                queue.push({ type: "text", text: "", replace: true });
+              }
               if (!note && request.finishCheck &&
                 continuity.canCheckFinish(answer, timedFollowup || request.finishCheck === "returned-work") &&
                 !await request.steeringPending?.().catch(() => true) && !signal.aborted && !turnSignal?.aborted) {
@@ -1519,7 +1526,7 @@ export class PiAgentRuntime implements AgentRuntime {
             streamed = fallback;
           } else if (toolWorkPendingFinal && !request.allowSilentEmpty && !continuity.waitingForTasks) {
             throw new ModelOutputError(MISSING_TOOL_FINAL_RESPONSE_ERROR);
-          } else if (toolCalls === 0 && !request.allowSilentEmpty && !continuity.waitingForTasks) {
+          } else if (toolCalls === 0 && !request.closingReport && !request.allowSilentEmpty && !continuity.waitingForTasks) {
             streamed = request.emptyResponseText?.trim() || "No response. Try again.";
             queue.push({ type: "text", text: streamed });
           }
@@ -1837,10 +1844,11 @@ const LIGHT_STYLE =
   "Reply in the user's language. Answer the question itself, directly and briefly; do not announce what you are going to do. Use a tool only when the request needs files, commands or the web.";
 
 const LIVE_TURN_NARRATION =
-  "Before the first tool call, write one short sentence in the user's language saying what you are about to do. Write another sentence only when the plan changes, something fails, or you need the user. Do not narrate every tool call, and do not send a sentence only to say you are still working.";
+  "Before the first tool call, write one short sentence in the user's language saying what you understood and what you will do first; for a long job, add roughly how long it will take. Write another sentence only when the plan changes, something fails, or you need the user. Do not narrate every tool call, and do not send a sentence only to say you are still working.";
 
-function withLiveTurnNarration(prompt: string): string {
-  if (prompt.includes("before the first tool call")) return prompt;
+export function withLiveTurnNarration(prompt: string): string {
+  // The host's own narration sentence starts with "Before", so the check ignores case.
+  if (/before (?:the|your) first tool call/i.test(prompt)) return prompt;
   return `${prompt} ${LIVE_TURN_NARRATION}`;
 }
 
@@ -3467,6 +3475,7 @@ interface FallbackStreamState {
   continuingCutReply?: boolean;
   onSwitch(target: RuntimeModelTarget, primaryQuotaResetAt?: number): Promise<void>;
   onQuotaRefusal?: (message: AssistantMessage, resetAt: number) => void;
+  onRetry?: () => void;
   onContextLimit(contextWindow: number): void;
   /** One bounded retry of a rejected input; never restarts the agent or tools. */
   onContextOverflow?: () => boolean;
@@ -4051,6 +4060,7 @@ function fallbackAwareModelStream(
                 }
                 // Ordinary failures and backoff share the remaining retry window.
                 if (delay !== undefined && Date.now() - startedAt + delay < timeoutMs) {
+                  if (retries === 0) state.onRetry?.();
                   retries += 1;
                   await abortableDelay(delay, signal);
                   if (failIfAborted(target)) return;

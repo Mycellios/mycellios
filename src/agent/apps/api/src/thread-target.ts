@@ -1,7 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import type { JobPublisher, SandboxProvider } from "@mycellios/adapter-kit";
 import { runContinueJob } from "@mycellios/adapter-kit";
-import { cancelComputerRunWork, screenLeaseIdForRun, toComputerRef } from "@mycellios/adapters";
+import { ANY_PC, cancelComputerRunWork, PERSON_PC_TURN_TRIGGERS, screenLeaseIdForRun, toComputerRef } from "@mycellios/adapters";
 import type {
   Actor,
   GroupMember,
@@ -525,13 +525,15 @@ export async function threadSnapshot(
           ]);
           const currentRun =
             pickPrimaryPrivateActiveRun(activeRuns) ?? (terminal?.status === "failed" ? terminal : null);
-          const liveRuns = activeRuns.filter((run) => run.trigger !== "bot_message");
+          // Every active run this private chat already shows, including turns another Mico's
+          // message or delegated work started, keeps its live status and steps after a reload,
+          // as the live stream showed them. Events stay scoped to this thread and these runs.
           const liveEvents =
-            liveRuns.length > 0
+            activeRuns.length > 0
               ? await tx.event.findMany({
                   where: {
                     threadId: target.threadId,
-                    runId: { in: liveRuns.map((run) => run.id) },
+                    runId: { in: activeRuns.map((run) => run.id) },
                     type: {
                       in: [
                         "thread.progress",
@@ -553,18 +555,20 @@ export async function threadSnapshot(
         readOptions,
       ),
     ]);
-    const queuedBehind =
-      core.run?.status === "queued"
-        ? await queuedBehindConversation(deps.prisma, target, core.run.id)
-        : null;
+    const [queuedBehind, pcNames] = await Promise.all([
+      core.run?.status === "queued" && !core.run.waitingForDevice
+        ? queuedBehindConversation(deps.prisma, target, core.run.id)
+        : null,
+      waitingPcNames(deps.prisma, core.activeRuns),
+    ]);
     return {
       botId: target.botId,
       threadId: target.threadId,
       cursor: core.last?.seq ?? -1,
       messages: messagesWithLiveEvents(core.messagePage.messages, core.liveEvents, core.activeRuns),
       olderCursor: core.messagePage.olderCursor,
-      run: core.run ? mapRun(core.run) : null,
-      activeRuns: core.activeRuns.map(mapRun),
+      run: core.run ? mapRun(core.run, pcNames) : null,
+      activeRuns: core.activeRuns.map((run) => mapRun(run, pcNames)),
       ...(core.lastCompletedUserRunId ? { lastCompletedUserRunId: core.lastCompletedUserRunId } : {}),
       computer: toComputerStatus(target.botId, target.bot.computer, busyBotName),
       ...(queuedBehind ? { queuedBehind } : {}),
@@ -637,6 +641,7 @@ export async function threadSnapshot(
     readOptions,
   );
   const primaryActiveRun = pickPrimaryActiveRun(core.activeRuns);
+  const pcNames = await waitingPcNames(deps.prisma, core.activeRuns);
   return {
     groupId: target.groupId,
     groupName: target.groupName,
@@ -651,9 +656,9 @@ export async function threadSnapshot(
       core.terminalRun?.status === "failed"
         ? mapRun(core.terminalRun)
         : primaryActiveRun
-          ? mapRun(primaryActiveRun)
+          ? mapRun(primaryActiveRun, pcNames)
           : null,
-    activeRuns: core.activeRuns.map(mapRun),
+    activeRuns: core.activeRuns.map((run) => mapRun(run, pcNames)),
   };
 }
 
@@ -770,6 +775,37 @@ function messagesWithLiveEvents(
   return [...persisted, ...live];
 }
 
+/**
+ * Runs that hold a new message, among those that wait for the Mico's away PC: only the person's
+ * own turns (specs/pc-away-work phase 5). Unattended work that waits never holds the chat back.
+ */
+const WAITING_PERSON_TURNS_HOLD = {
+  OR: [{ waitingForDevice: null }, { trigger: { in: [...PERSON_PC_TURN_TRIGGERS] } }],
+} satisfies Prisma.RunWhereInput;
+
+type PcWaitingRun = { status: string; spaceId?: string; userId: string; waitingForDevice?: string | null };
+
+/** The names of the PCs this snapshot's queued runs wait for, by device key (specs/pc-away-work). */
+async function waitingPcNames(
+  prisma: PrismaClient,
+  runs: readonly PcWaitingRun[],
+): Promise<ReadonlyMap<string, string>> {
+  const waiting = runs.flatMap((run) =>
+    run.status === "queued" && run.spaceId && run.waitingForDevice && run.waitingForDevice !== ANY_PC
+      ? [{ spaceId: run.spaceId, userId: run.userId, deviceKey: run.waitingForDevice }]
+      : [],
+  );
+  if (!waiting.length) return new Map();
+  // A name is only a label: without it the chat says "its PC".
+  const rows = await Promise.resolve()
+    .then(() => prisma.desktopDevice.findMany({ where: { OR: waiting }, select: { deviceKey: true, name: true } }))
+    .catch(() => []);
+  return new Map(rows.flatMap((row) => {
+    const name = row.name?.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+    return name ? [[row.deviceKey, name] as const] : [];
+  }));
+}
+
 function mapRun(run: {
   id: string;
   userId: string;
@@ -788,7 +824,9 @@ function mapRun(run: {
   updatedAt?: Date;
   leaseExpiresAt?: Date | null;
   wakeAt?: Date | null;
-}) {
+  waitingForDevice?: string | null;
+  waitingSince?: Date | null;
+}, pcNames: ReadonlyMap<string, string> = new Map()) {
   return {
     id: run.id,
     userId: run.userId,
@@ -814,6 +852,15 @@ function mapRun(run: {
           leaseExpiresAt: run.leaseExpiresAt?.toISOString() ?? null,
           wakeAt: run.wakeAt?.toISOString() ?? null,
           observedAt: new Date().toISOString(),
+        }
+      : {}),
+    // A run that waits for its away PC says so, instead of reading as an ordinary queue.
+    ...(run.status === "queued" && run.waitingForDevice
+      ? {
+          waitingForPc: {
+            name: pcNames.get(run.waitingForDevice) ?? null,
+            since: (run.waitingSince ?? run.createdAt).toISOString(),
+          },
         }
       : {}),
   };
@@ -845,11 +892,15 @@ export async function sendThreadMessage(
     author?: string;
     /** sha256 of the owner's sign-in session that sent it (specs/agent-chrome-tabs). */
     browserSessionKey?: string;
+    /** Answer now with the backup model while a native Mico's PC is away (specs/pc-away-work). */
+    pcAway?: "backup";
   },
   releaseTakeover?: (runId: string) => Promise<void>,
   beforeCommit?: (tx: Prisma.TransactionClient) => Promise<void>,
 ) {
   const authorUserId = input.author;
+  // Never for a Space member's turn, which never uses the owner's PC.
+  const pcAwayBackup = input.pcAway === "backup" && !authorUserId;
   if(input.taskInstructions){const ownTask=await deps.prisma.thread.findFirst({where:{id:target.threadId,taskBotId:target.kind==="bot"?target.botId:"",spaceId:actor.spaceId,userId:actor.userId}});if(!ownTask)throw new IsolationError();}
   const existing = await replayExistingSend(
     deps,
@@ -945,10 +996,11 @@ export async function sendThreadMessage(
             threadId: target.threadId,
             botId: target.botId,
             status: { in: [...ACTIVE_RUN_STATUSES] },
-            // Work waiting for the Mico's away PC never holds the person's message back.
-            waitingForDevice: null,
+            // Work waiting for the Mico's away PC never holds the person's message back, except
+            // the person's own turn that waits for it: a new message joins that turn.
+            ...WAITING_PERSON_TURNS_HOLD,
           },
-          select: { id: true, taskId: true, status: true, trigger: true },
+          select: { id: true, taskId: true, status: true, trigger: true, waitingForDevice: true, startedAt: true },
         });
         const answered: typeof activeRuns = [];
         for (const run of activeRuns.filter((run) => run.status === "waiting_input")) {
@@ -1005,6 +1057,14 @@ export async function sendThreadMessage(
         );
         const active = holdingRuns.find(steersUserMessage) ?? holdingRuns[0];
         if (active) {
+          // The person's own turn that waits for the PC, not started yet: "answer with the backup
+          // this time" answers it now, this message included (specs/pc-away-work phase 5).
+          if (pcAwayBackup && input.delivery !== "queue" && active.status === "queued" &&
+            active.waitingForDevice && !active.startedAt)
+            await tx.run.updateMany({
+              where: { id: active.id, status: "queued", waitingForDevice: { not: null }, startedAt: null },
+              data: { pcAwayBackup: true, wakeAt: new Date() },
+            });
           await tx.steeringMessage.create({
             data: {
               messageId: message.id,
@@ -1060,6 +1120,7 @@ export async function sendThreadMessage(
             ...(authorUserId ? { requestedByUserId: authorUserId } : {}),
             status: "queued",
             trigger: "user",
+            ...(pcAwayBackup ? { pcAwayBackup: true } : {}),
             clientNonce: sendRunClientNonce(input.clientNonce, message.id),
             sourceMessageId: message.id,
           },
@@ -1143,7 +1204,7 @@ export async function sendThreadMessage(
           threadId: target.threadId,
           botId: { in: targetBotIds },
           status: { in: [...ACTIVE_RUN_STATUSES] },
-          waitingForDevice: null,
+          ...WAITING_PERSON_TURNS_HOLD,
         },
         select: { id: true, taskId: true, botId: true, status: true, trigger: true },
       });
@@ -1436,7 +1497,7 @@ async function startReactionTurn(
   input: { reaction: MessageReaction; clientNonce: string; canReleaseTakeover: boolean },
 ): Promise<Array<{ id: string; taskId: string; status: string }>> {
   const activeRuns = await tx.run.findMany({
-    where: { threadId, botId, status: { in: [...ACTIVE_RUN_STATUSES] }, waitingForDevice: null },
+    where: { threadId, botId, status: { in: [...ACTIVE_RUN_STATUSES] }, ...WAITING_PERSON_TURNS_HOLD },
     select: { id: true, taskId: true, status: true },
   });
   const holdingRuns = activeRuns.filter((run) =>

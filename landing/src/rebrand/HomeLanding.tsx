@@ -298,7 +298,7 @@ export function HomeLanding() {
     }).catch(() => { /* The complete page stays visible without motion. */ });
     return () => { active = false; destroy?.(); };
   }, []);
-  return <main ref={root} className="mycellios-reference home" id="reference-top" data-ambient-running="true">
+  return <main ref={root} className="mycellios-reference home" id="reference-top" data-ambient-running="true" data-qa="home">
     <Link className="assembly-skip" href="#reference-content">Skip to content</Link>
     <div className="home-header" data-scrolled={scrolled}><MarketingHeader /></div>
     <HomeHero />

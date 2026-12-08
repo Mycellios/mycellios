@@ -1,15 +1,15 @@
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import { runWithLogContext } from "./context.js";
-import { requestLogging } from "./hono.js";
+import { requestLogging, type StartRequestSpan } from "./hono.js";
 import { outgoingCorrelationHeaders, parseTraceparent } from "./index.js";
 import { createLogger } from "./logger.js";
 import { createTestSink } from "./test-sink.js";
 import type { Logger } from "./types.js";
 
-function appWith(logger: Logger) {
+function appWith(logger: Logger, startSpan?: StartRequestSpan) {
   const app = new Hono();
-  app.use("*", requestLogging(logger));
+  app.use("*", requestLogging(logger, startSpan));
   app.get("/health", (c) => c.json({ ok: true }));
   app.get("/items/:id", (c) => c.json({ id: c.req.param("id") }));
   app.get("/fail", () => {
@@ -41,6 +41,31 @@ describe("rpc procedure logging", () => {
 });
 
 describe("hono request logging", () => {
+  it("passes the same correlation and a safe route template to tracing", async () => {
+    const sink = createTestSink();
+    const logger = createLogger({ service: "api", sinks: [sink] });
+    const spans: Array<Record<string, unknown>> = [];
+    const app = appWith(logger, (method, correlation) => (route, status) => {
+      spans.push({ method, correlation, route, status });
+    });
+    const response = await app.request("/items/private-id?secret=value");
+    await app.request("/private-unmatched-path");
+    await app.request("/crash");
+
+    const outgoing = parseTraceparent(response.headers.get("traceparent") ?? undefined);
+    expect(spans[0]).toMatchObject({
+      method: "GET",
+      route: "/items/:id",
+      status: 200,
+      correlation: {
+        requestId: sink.events[0]?.["request.id"],
+        traceId: outgoing?.traceId,
+        spanId: outgoing?.spanId,
+      },
+    });
+    expect(spans[1]).toMatchObject({ route: undefined, status: 404 });
+    expect(spans[2]).toMatchObject({ route: "/crash", status: 500 });
+  });
   it("validates or generates request ids and returns them", async () => {
     const sink = createTestSink();
     const logger = createLogger({ service: "rakazo-api", sinks: [sink] });
@@ -98,6 +123,19 @@ describe("hono request logging", () => {
     await app.request("/bad");
     await app.request("/crash");
     expect(sink.events.map((event) => event.level)).toEqual(["info", "warn", "error"]);
+  });
+
+  it("keeps a 503 with Retry-After as a warning and other 503s as errors", async () => {
+    const sink = createTestSink();
+    const app = appWith(createLogger({ service: "api", sinks: [sink] }));
+    app.post("/relay", (c) => {
+      c.header("retry-after", "1");
+      return c.json({ code: "desktop_resume_pending" }, 503);
+    });
+    app.get("/down", (c) => c.json({ error: "down" }, 503));
+    await app.request("/relay", { method: "POST" });
+    await app.request("/down");
+    expect(sink.events.map((event) => event.level)).toEqual(["warn", "error"]);
   });
 
   it("isolates concurrent requests", async () => {

@@ -55,6 +55,10 @@ async function runRoutine(
     desktopUnanswered?: "offline-check" | "turn-start" | "after-tools";
     /** The relay is handing its PCs to a new server version when the turn starts. */
     desktopHandingOff?: boolean;
+    /** The Mico's home PC is away when the turn is claimed (specs/pc-away-work, phase 2). */
+    pcAway?: boolean;
+    /** A server-loop turn whose PC was here when claimed and has left by its first computer call. */
+    pcLeaves?: boolean;
   } = {},
 ) {
   const unanswered = () => new DesktopUnreachableError({
@@ -80,7 +84,9 @@ async function runRoutine(
     routineId: options.interactive ? null : "routine-1",
     retryOfRunId: null,
     leaseFence: 0,
+    ...(options.pcLeaves ? { serverLoop: true } : {}),
   };
+  const pcTracked = options.pcAway || options.pcLeaves;
   const toolResults: unknown[] = [];
   const steeringInputs: unknown[] = [];
   const runtimeRun = vi.fn(async function* (
@@ -94,6 +100,8 @@ async function runRoutine(
       steeringInputs.push(...((await request.claimSteering?.([])) ?? []));
     }
     const execute = async (call: (typeof toolCalls)[number], index: number) => {
+      // Pi saves the turn before each main-turn call, so a paused call can run on resume.
+      if (pcTracked) await request.onCheckpoint?.(() => JSON.stringify({ pendingCall: `exec-${index}` }), `exec-${index}`);
       try {
         toolResults.push(await request.executeTool?.(call.name, call.args, `exec-${index}`));
       } catch (error) {
@@ -221,7 +229,14 @@ async function runRoutine(
         ...data,
       })),
       updateMany: vi.fn(async () => ({ count: 1 })),
+      upsert: vi.fn(async (_args: { create: Record<string, unknown>; update: Record<string, unknown> }) => ({})),
     },
+    ...(pcTracked
+      ? {
+          desktopBotDevice: { findUnique: vi.fn(async () => ({ deviceKey: "home-key" })) },
+          desktopDevice: { findUnique: vi.fn(async () => ({ name: "MAC" })) },
+        }
+      : {}),
     artifact: {
       findMany: vi.fn(async () =>
         options.attachments
@@ -240,6 +255,11 @@ async function runRoutine(
   };
   const sandbox = {
     describe: () => ({ id: "e2b", capabilities: { graphical: false } }),
+    ...(options.pcAway ? { hostPresence: vi.fn(async () => "offline" as const) } : {}),
+    // Here when the run is claimed, gone by the first computer call.
+    ...(options.pcLeaves
+      ? { hostPresence: vi.fn(async (): Promise<"connected" | "offline"> => "offline").mockResolvedValueOnce("connected") }
+      : {}),
     ...(options.desktopUnanswered === "offline-check"
       ? { provisionKind: vi.fn(async () => { throw unanswered(); }) }
       : {}),
@@ -266,6 +286,7 @@ async function runRoutine(
     sandbox.writeFile.mockRejectedValueOnce(new Error("temporary copy failure"));
   const finalizeRun = vi.fn(async () => ({ continuationRunId: null }));
   const enqueue = vi.fn(async (_job: unknown) => undefined);
+  const append = vi.fn(async (_input: { type: string; runId?: string; payload: Record<string, unknown> }) => undefined);
   const transactionalPrisma = Object.assign(prisma, {
     $transaction: vi.fn(async (fn: (tx: typeof prisma) => Promise<unknown>) => fn(prisma)),
   });
@@ -284,7 +305,7 @@ async function runRoutine(
     },
     artifacts: { get: vi.fn(async () => new Uint8Array([1, 2, 3, 4])) },
     events: {
-      append: vi.fn(async () => undefined),
+      append,
       claimSteering: vi.fn(async () => [
         { id: "steering-1", messageId: "message-2", text: "Look at this", blocks: [attachment] },
       ]),
@@ -315,6 +336,7 @@ async function runRoutine(
     sleepJobs,
     toolResults,
     enqueue,
+    append,
     runtimeRun,
     steeringInputs,
     prisma: transactionalPrisma,
@@ -744,6 +766,73 @@ describe("run computer provisioning", () => {
       data: expect.objectContaining({ status: "setup_failed", error: null }),
     }));
     expect(continueJobs(enqueue)).toHaveLength(1);
+  });
+
+  it("starts a Pi routine on the server while its PC is away and pauses it at the first computer call", async () => {
+    const { finalizeRun, enqueue, run, prisma, runtimeRun, toolResults, sandbox } = await runRoutine(
+      [{ name: "list_files", args: { path: "" } }, { name: "shell", args: { command: "dir" } }],
+      { native: true, pcAway: true, onRunStarted: vi.fn() },
+    );
+    // The turn ran here, told that the PC is away, with its PC tools still offered.
+    expect(runtimeRun).toHaveBeenCalledOnce();
+    expect(runtimeRun.mock.calls[0]![0].instructions).toContain(
+      "This Mico's PC, MAC, is away, so this turn runs on the server without it.",
+    );
+    expect(runtimeRun.mock.calls[0]![1]).toMatchObject({ serverLoop: true });
+    // Nothing reached the PC: no environment read and no computer.
+    expect(sandbox.environment).not.toHaveBeenCalled();
+    expect(provisionComputer).not.toHaveBeenCalled();
+    // Both calls hear the one pause; the turn was saved with the first call still to run.
+    const pause = expect.objectContaining({ details: { pcAway: "paused" }, terminate: true });
+    expect(toolResults).toEqual([pause, pause]);
+    expect(prisma.externalEffect.upsert).toHaveBeenCalledOnce();
+    expect(JSON.parse(String(prisma.externalEffect.upsert.mock.calls[0]![0].create.result)))
+      .toMatchObject({ pendingCall: "exec-0" });
+    // The run waits for its PC with its loop recorded on the server, and never finished.
+    expect(run).toMatchObject({ status: "queued", serverLoop: true, waitingForDevice: "home-key", leaseOwner: null });
+    expect(finalizeRun).not.toHaveBeenCalled();
+    expect(continueJobs(enqueue)).toEqual([]);
+    expect(sink.events).toContainEqual(expect.objectContaining({ message: "run.pc_away_paused", tool: "list_files" }));
+  });
+
+  it("pauses a server turn again when its PC leaves after the turn continued with it", async () => {
+    const { finalizeRun, run, runtimeRun, toolResults, sandbox } = await runRoutine(
+      [{ name: "list_files", args: { path: "" } }, { name: "shell", args: { command: "dir" } }],
+      { native: true, pcLeaves: true, onRunStarted: vi.fn() },
+    );
+    // The PC answered when the run was claimed, so the turn did not start as away.
+    expect(runtimeRun).toHaveBeenCalledOnce();
+    expect(runtimeRun.mock.calls[0]![1]).toMatchObject({ serverLoop: true });
+    expect(runtimeRun.mock.calls[0]![0].instructions).not.toContain("is away, so this turn runs on the server");
+    // It asked again before the first computer call, found the PC gone and paused before it ran.
+    expect(sandbox.listFiles).not.toHaveBeenCalled();
+    const pause = expect.objectContaining({ details: { pcAway: "paused" }, terminate: true });
+    expect(toolResults).toEqual([pause, pause]);
+    expect(run).toMatchObject({ status: "queued", serverLoop: true, waitingForDevice: "home-key", leaseOwner: null });
+    expect(finalizeRun).not.toHaveBeenCalled();
+    expect(sink.events).toContainEqual(expect.objectContaining({ message: "run.pc_away_paused", tool: "list_files" }));
+  });
+
+  it("starts the person's own message on the server while its PC is away, pauses it and tells the chat", async () => {
+    const { finalizeRun, append, run, runtimeRun, toolResults, sandbox } = await runRoutine(
+      [{ name: "list_files", args: { path: "" } }],
+      { native: true, pcAway: true, interactive: true, onRunStarted: vi.fn() },
+    );
+    expect(run.trigger).toBe("user");
+    expect(runtimeRun).toHaveBeenCalledOnce();
+    expect(runtimeRun.mock.calls[0]![1]).toMatchObject({ serverLoop: true });
+    expect(sandbox.environment).not.toHaveBeenCalled();
+    expect(toolResults).toEqual([expect.objectContaining({ details: { pcAway: "paused" }, terminate: true })]);
+    expect(run).toMatchObject({ status: "queued", serverLoop: true, waitingForDevice: "home-key" });
+    expect(finalizeRun).not.toHaveBeenCalled();
+    // The open chat hears that the turn waits for MAC, after it had started.
+    const types = append.mock.calls.map(([input]) => input.type);
+    expect(types.indexOf("run.checkpointed")).toBeGreaterThan(types.indexOf("run.started"));
+    expect(append).toHaveBeenCalledWith(expect.objectContaining({
+      type: "run.checkpointed",
+      runId: "run-1",
+      payload: { reason: "pc_away", pcName: "MAC", waitingSince: expect.any(String) },
+    }));
   });
 
   it.each([

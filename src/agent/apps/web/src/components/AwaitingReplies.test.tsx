@@ -2,6 +2,7 @@
 import type { AwaitingReplies as AwaitingRepliesData } from "@mycellios/contracts";
 import { act, type ComponentProps, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@lingui/react/macro", () => ({
@@ -97,13 +98,15 @@ function render(lists: AwaitingRepliesData[], mobileQueue?: { preview: string; m
   const draw = (refreshKey = "run-1:completed") =>
     act(() =>
       root.render(
-        <AwaitingReplies
-          rpc={{ tasks } as never}
-          botId="mico"
-          bots={bots}
-          refreshKey={refreshKey}
-          mobileQueue={mobileQueue}
-        />,
+        <MemoryRouter>
+          <AwaitingReplies
+            rpc={{ tasks } as never}
+            botId="mico"
+            bots={bots}
+            refreshKey={refreshKey}
+            mobileQueue={mobileQueue}
+          />
+        </MemoryRouter>,
       ),
     );
   return { host, tasks, draw };
@@ -114,6 +117,17 @@ const button = (host: ParentNode, label: string) =>
   );
 
 describe("Waiting for replies", () => {
+  it("recovers the list after a transient read failure without a new turn", async () => {
+    vi.useFakeTimers();
+    const view = render([open]);
+    view.tasks.awaitingReplies.mockReset().mockRejectedValueOnce(new Error("temporary failure")).mockResolvedValue(open);
+    await view.draw();
+    expect(view.host.querySelector("[data-testid=awaiting-replies]")).toBeNull();
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    expect(view.tasks.awaitingReplies).toHaveBeenCalledTimes(2);
+    expect(view.host.querySelector("[data-testid=awaiting-replies]")).not.toBeNull();
+  });
+
   it("shows nothing while no teammate owes an answer", async () => {
     const view = render([{ requests: [], work: [] }]);
     await view.draw();
@@ -218,6 +232,26 @@ describe("Waiting for replies", () => {
     expect(list.querySelector("[data-recipient=writer]")?.textContent).toBe("WriterAnswered");
   });
 
+  it.each([false, true])("shows all replies received before the server settles the request (mobile: %s)", async (mobile) => {
+    viewport.mobile = mobile;
+    const view = render([{
+      ...open,
+      requests: open.requests.map((request) => ({
+        ...request,
+        recipients: request.recipients.slice(0, 3).map((recipient) => ({ ...recipient, state: "replied" })),
+      })),
+    }]);
+    await view.draw();
+    await flush();
+    const trigger = button(view.host, "Replies in")!;
+    expect(trigger.textContent).toContain("Replies in");
+    expect(trigger.querySelector("[data-mark=replied]")).not.toBeNull();
+    expect(trigger.textContent).not.toContain("Waiting for replies");
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => trigger.click());
+    expect(button(document, "Hide this list")).toBeUndefined();
+  });
+
   it("keeps stopped replies visible until they are dismissed, and hides them at once", async () => {
     const view = render([settled]);
     let finish: (value: unknown) => void = () => {};
@@ -229,7 +263,7 @@ describe("Waiting for replies", () => {
     await view.draw();
     await flush();
     const list = view.host.querySelector("[data-testid=awaiting-replies]")!;
-    expect(list.getAttribute("aria-label")).toBe("Replies in");
+    expect(list.getAttribute("aria-label")).toBe("Requests finished");
     expect(list.querySelector("[data-recipient=analyst]")?.textContent).toBe("AnalystAnswered");
     expect(list.querySelector("[data-recipient=writer]")?.textContent).toBe("WriterStopped");
     expect(list.textContent).not.toContain("Waiting for replies");
@@ -387,5 +421,147 @@ describe("Waiting for replies", () => {
       "The list could not be updated. Try again.",
     );
     expect(view.host.querySelector("[data-testid=awaiting-replies]")).not.toBeNull();
+  });
+
+  const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const delegated = (extra: Partial<AwaitingRepliesData["work"][number]>): AwaitingRepliesData["work"][number] => ({
+    taskId: "task-mac",
+    botId: "mac",
+    name: "MAC",
+    delegationState: "running",
+    revision: 2,
+    paused: false,
+    stopping: false,
+    threadId: "thread-mac",
+    title: "Resolve the pending invoices",
+    delegatedAt: minutesAgo(4),
+    ...extra,
+  });
+  const answered: AwaitingRepliesData["requests"] = [
+    {
+      requestId: "request-3",
+      createdAt: "2026-11-22T10:00:00.000Z",
+      settled: true,
+      recipients: [
+        { botId: "analyst", name: "Analyst", state: "replied" },
+        { botId: "writer", name: "Writer", state: "replied" },
+      ],
+    },
+  ];
+
+  it("never calls queued delegated work working, and keeps the reply count away from it", async () => {
+    const view = render([{ requests: answered, work: [delegated({ state: "queued" })] }]);
+    await view.draw();
+    await flush();
+    const list = view.host.querySelector("[data-testid=awaiting-replies]")!;
+    const trigger = button(list, "Delegated work")!;
+    expect(trigger.textContent).toContain("MAC hasn't started yet");
+    expect(trigger.textContent).not.toContain("working");
+    expect(trigger.textContent).not.toContain("2/2");
+    expect(trigger.hasAttribute("aria-describedby")).toBe(false);
+    const row = list.querySelector("[data-awaiting-work=task-mac]")!;
+    expect(row.getAttribute("data-state")).toBe("queued");
+    expect(row.querySelector("[data-testid=awaiting-work-state]")?.textContent).toBe(
+      "MAC · Not started yet · 4 min ago",
+    );
+    const link = row.querySelector<HTMLAnchorElement>("[data-testid=awaiting-work-open]")!;
+    expect(link.textContent).toBe("Resolve the pending invoices");
+    expect(link.getAttribute("href")).toBe("/app/mac?task=thread-mac");
+  });
+
+  it("names a shared resource wait instead of inviting cancellation for a stalled start", async () => {
+    const view = render([{ requests: [], work: [delegated({ state: "waiting", reason: "resource", delegatedAt: minutesAgo(30) })] }]);
+    await view.draw();
+    await flush();
+    const list = view.host.querySelector("[data-testid=awaiting-replies]")!;
+    const trigger = button(list, "Delegated work")!;
+    expect(trigger.textContent).toContain("Waiting for a shared resource");
+    const row = view.host.querySelector("[data-awaiting-work]")!;
+    expect(row.textContent).toContain("Waiting for a shared resource");
+    expect(row.hasAttribute("data-attention")).toBe(false);
+    expect(button(row, "Cancel task")).toBeUndefined();
+  });
+
+  it("says when delegated work waits for its away PC", async () => {
+    const view = render([{ requests: [], work: [delegated({ state: "waiting_for_pc", pcName: "Studio" })] }]);
+    await view.draw();
+    await flush();
+    const list = view.host.querySelector("[data-testid=awaiting-replies]")!;
+    expect(button(list, "Delegated work")!.textContent).toContain("MAC is waiting for Studio");
+    expect(list.querySelector("[data-testid=awaiting-work-state]")?.textContent).toBe("MAC · Waiting for Studio");
+  });
+
+  it("shows a working task as a live card with its time and its last steps by kind only", async () => {
+    const view = render([{
+      requests: answered,
+      work: [delegated({
+        state: "working",
+        startedAt: minutesAgo(6),
+        lastActivityAt: minutesAgo(2),
+        steps: [
+          { tool: "web_search", at: minutesAgo(5) },
+          { tool: "mcp__billing__list_invoices", at: minutesAgo(3) },
+          { tool: "shell", at: minutesAgo(2) },
+        ],
+      })],
+    }]);
+    await view.draw();
+    await flush();
+    const list = view.host.querySelector("[data-testid=awaiting-replies]")!;
+    const trigger = button(list, "Delegated work")!;
+    expect(trigger.textContent).toContain("MAC is working on it · 2 min ago");
+    expect(trigger.textContent).not.toContain("2/2");
+    const card = list.querySelector("[data-awaiting-work=task-mac]")!;
+    expect(card.getAttribute("data-state")).toBe("working");
+    expect(card.textContent).toContain("Elapsed 6 min");
+    expect(card.querySelector("[data-testid=awaiting-work-state]")?.textContent).toBe("MAC · Working · 2 min ago");
+    expect([...card.querySelectorAll("li")].map((item) => item.textContent)).toEqual([
+      "Searching the web",
+      "Using a connected app",
+      "Running a command",
+    ]);
+    expect(card.textContent).not.toContain("billing");
+    expect(card.textContent).not.toContain("shell");
+  });
+
+  it("opens by itself when delegated work has not started after 10 minutes, and can cancel it", async () => {
+    const queued = { requests: [], work: [delegated({ state: "queued", delegatedAt: minutesAgo(8) })] };
+    const stalled = {
+      requests: [],
+      work: [delegated({ state: "queued", delegatedAt: minutesAgo(11), notStarted: true })],
+    };
+    const view = render([queued, stalled]);
+    await view.draw("run-1:queued");
+    await flush();
+    const list = view.host.querySelector("[data-testid=awaiting-replies]")!;
+    const trigger = button(list, "Delegated work")!;
+    await act(async () => trigger.click());
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    await view.draw("run-1:waiting");
+    await flush();
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(trigger.textContent).toContain("MAC hasn't started after 10 minutes");
+    const row = list.querySelector("[data-awaiting-work=task-mac]")!;
+    expect(row.getAttribute("data-attention")).toBe("true");
+    expect(row.querySelector("[data-testid=awaiting-work-state]")?.textContent).toBe(
+      "MAC · Hasn't started after 10 minutes · 11 min ago",
+    );
+    await act(async () => button(row, "Cancel task")!.click());
+    await flush();
+    expect(view.tasks.controlWork).toHaveBeenLastCalledWith({
+      taskId: "task-mac",
+      expectedRevision: 2,
+      action: "cancel",
+    });
+  });
+
+  it("folds delegated work into one line on mobile", async () => {
+    viewport.mobile = true;
+    const view = render([{ requests: [], work: [delegated({ state: "working", startedAt: minutesAgo(3), lastActivityAt: minutesAgo(1) })] }]);
+    await view.draw();
+    await flush();
+    const trigger = button(view.host, "Delegated work")!;
+    expect(trigger.textContent).toBe("MAC is working on it · 1 min ago");
+    expect(view.host.querySelector("[data-awaiting-work]")).toBeNull();
   });
 });

@@ -69,7 +69,7 @@ export function DesktopDownloads() {
   const separateSources = catalog ? hasSeparateSources(catalog) : false;
   const suggested = recommended ? packageFor(recommended) : undefined;
   const recommendedSystem = recommended ? (recommended.startsWith("macos-") ? "macos" : recommended === "windows-x64" ? "windows" : "linux") : undefined;
-  return <main className="marketing-page desktop-download-page"><MarketingHeader /><div className="desktop-downloads">
+  return <main className="marketing-page desktop-download-page" data-qa="downloads"><MarketingHeader /><div className="desktop-downloads">
     <section className="desktop-hero" aria-labelledby="desktop-title">
       <Heading as="h1" id="desktop-title">Download Mycellios</Heading>
       <Text className="desktop-intro">Your agents and projects, in one app. Free for Mac, Windows and Linux, with an app for Android. Get the installer for this computer, or choose a system below.</Text>

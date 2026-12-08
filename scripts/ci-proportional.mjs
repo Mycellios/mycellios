@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url';
 // Every other Python/native surface still requires its own focused admission.
 const transcriptionPython = new Set(['python/distributed_runtime/transcription_engine.py',
   'python/distributed_runtime/replica_gpu_guard.py', 'python/tests/test_transcription_engine.py',
-  'python/tests/test_transcription_gpu_guard.py', 'scripts/qualify-transcription-gpu.py']);
+  'python/tests/test_transcription_gpu_guard.py', 'scripts/qualify-transcription-gpu.py', 'scripts/qualify-nano-transcription-gpu.py',
+  'python/distributed_runtime/nano_transcription_engine.py', 'python/distributed_runtime/nano_transcription_service.py']);
 const installerPython = new Set(['deploy/installers/publisher.py', 'deploy/installers/test_publisher.py']);
 // The private memory-embedding replica and forwarder tests use only the standard library.
 const memoryEmbeddingPython = new Set(['python/distributed_runtime/qwen06_embedding_service.py',
@@ -199,9 +200,13 @@ export function planChecks(files, availableAgentTests) {
       add('src/agent', 'npm', ['exec', '--', 'playwright', 'install', 'chromium'], 'Mobile conversation menu Chromium');
       add('src/agent', 'env', ['MICO_ACCEPTANCE_OUTPUT=../../../../.ci/mobile-conversation-menu', 'node', 'scripts/verify-mico-tasks-ui.mjs', '--mobile-menu-only'], 'Mobile conversation menu and delete confirmation in Chromium');
     }
+    if (files.some(file => /^src\/agent\/apps\/web\/(?:e2e\/(?:fixtures\/natural-replies\.[a-z]+|natural-replies\.spec\.ts)|src\/(?:components\/(?:TaskActivitySheetContent|TurnActivity|RunActivityStatus|RoutineRunMarker|ai\/PeerExchangeSummary)\.tsx|lib\/(?:natural-turn|peer-exchange-groups)\.ts|pages\/shell\/(?:transcript|message-view)\.tsx))$/.test(file))) {
+      add('src/agent', 'npm', ['exec', '--', 'playwright', 'install', 'chromium'], 'Chat activity Chromium');
+      add('src/agent/apps/web', 'node', ['../../node_modules/@playwright/test/cli.js', 'test', 'natural-replies.spec.ts', '--workers=1', '--output=../../../../.ci/chat-activity'], 'Completed and live chat activity in mobile and desktop Chromium');
+    }
     for (const [pattern, script, label] of [
       [/event-waits?[-.]|verify-autonomy-waits|event_wait_delegation_state|packages\/db\/src\/work-delegation/, 'verify-autonomy-waits-db.ts', 'event wait migration and automatic return on isolated PostgreSQL'],
-      [/packages\/db\/src\/work-(?:delegation|controls)\.ts$|apps\/api\/src\/(?:task|work)-controls\.ts$|packages\/adapters\/src\/work-stop-reconciler\.ts$|packages\/core\/src\/work-resources\.ts$|verify-resilient-work-db|20261104180000_durable_work_delegation/, 'verify-resilient-work-db.ts', 'durable delegation, single dispatch, restart, pause/reassign controls and one return to the parent on isolated PostgreSQL'],
+      [/packages\/db\/src\/work-(?:delegation|controls|reservations)\.ts$|apps\/api\/src\/(?:task|work)-controls\.ts$|packages\/adapters\/src\/work-stop-reconciler\.ts$|packages\/core\/src\/work-resources\.ts$|verify-resilient-work-db|20261104180000_durable_work_delegation/, 'verify-resilient-work-db.ts', 'durable delegation, single dispatch, restart, pause/reassign controls and one return to the parent on isolated PostgreSQL'],
       [/agent-tasks\.ts$|verify-agent-tasks-db/, 'verify-agent-tasks-db.ts', 'Mico-opened conversations, their reports and report recovery on isolated PostgreSQL'],
       [/sidebar.fold|bot-folders|20261115130000_sidebar_folders/, 'verify-sidebar-folders-db.ts', 'folder migration, isolation and hierarchy'],
       [/message-pins|20261115160000_message_pins|20261122200000_message_pin_authors/, 'verify-message-pins-db.ts', 'message pin migrations, Mico pins and account/thread isolation'],

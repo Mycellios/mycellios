@@ -1,6 +1,7 @@
 export type ReleaseProduct = "desktop" | "agent";
 export type ReleaseFilter = "all" | ReleaseProduct;
 export type ChangeKind = "New" | "Improved" | "Fixed" | "Removed" | "Security";
+type UpgradeNoteKind = "Self-host upgrade notes" | "Messaging upgrade notes";
 
 export interface ChangelogRelease {
   id: string;
@@ -12,6 +13,7 @@ export interface ChangelogRelease {
   summary: string;
   channel: "Preview" | "Web update";
   groups: readonly { kind: ChangeKind; items: readonly string[] }[];
+  upgradeNotes?: readonly { kind: UpgradeNoteKind; items: readonly string[] }[];
   updateNote: string;
   sourceUrl: string;
 }
@@ -101,9 +103,12 @@ export function releasesFor(releases: readonly ChangelogRelease[], filter: Relea
 }
 
 const CHANGELOG_SOURCE = "https://github.com/Mycellios/mycellios/blob/main/src/agent/CHANGELOG.md";
-// Upgrade notes for self-hosters stay in the source file; they are not product changes.
 const KIND_ORDER: readonly ChangeKind[] = ["New", "Improved", "Fixed", "Removed", "Security"];
-const SECTION_KINDS:Readonly<Record<string, ChangeKind>> = { Added: "New", Changed: "Improved", Fixed: "Fixed", Removed: "Removed", Security: "Security", "Breaking changes": "Improved" };
+const UPGRADE_KINDS: readonly UpgradeNoteKind[] = ["Self-host upgrade notes", "Messaging upgrade notes"];
+const SECTION_KINDS: Readonly<Partial<Record<string, ChangeKind | UpgradeNoteKind>>> = {
+  Added: "New", Changed: "Improved", Fixed: "Fixed", Removed: "Removed", Security: "Security", "Breaking changes": "Improved",
+  "Self-host upgrade notes": "Self-host upgrade notes", "Messaging upgrade notes": "Messaging upgrade notes",
+};
 
 /** Plain text for a Keep a Changelog bullet: no Markdown links, code ticks or emphasis. */
 function plainChangelogText(text: string): string {
@@ -116,15 +121,17 @@ function plainChangelogText(text: string): string {
  */
 export function desktopReleasesFromChangelog(markdown: string): ChangelogRelease[] {
   const releases: ChangelogRelease[] = [];
-  let release: { version: string; date: string; groups: Map<ChangeKind, string[]> } | null = null;
-  let kind: ChangeKind | null = null;
+  let release: { version: string; date: string; groups: Map<ChangeKind | UpgradeNoteKind, string[]> } | null = null;
+  let kind: ChangeKind | UpgradeNoteKind | null = null;
   let item: string[] | null = null;
   const closeItem = () => { if (release && kind && item) release.groups.get(kind)!.push(plainChangelogText(item.join(" "))); item = null; };
   const closeRelease = () => {
     closeItem();
     if (!release) return;
     const groups = KIND_ORDER.flatMap(groupKind => release!.groups.get(groupKind)?.length ? [{ kind: groupKind, items: release!.groups.get(groupKind)! }] : []);
-    const count = groups.reduce((total, group) => total + group.items.length, 0);
+    const upgradeNotes = UPGRADE_KINDS.flatMap(groupKind => release!.groups.get(groupKind)?.length
+      ? [{ kind: groupKind, items: release!.groups.get(groupKind)! }] : []);
+    const count = [...groups, ...upgradeNotes].reduce((total, group) => total + group.items.length, 0);
     if (count) releases.push({
       id: `desktop-${release.version.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}`,
       product: "desktop",
@@ -135,6 +142,7 @@ export function desktopReleasesFromChangelog(markdown: string): ChangelogRelease
       summary: `${count} ${count === 1 ? "change" : "changes"} to Mycellios Agent and the Desktop app.`,
       channel: "Preview",
       groups,
+      upgradeNotes,
       updateNote: "Get the current preview from Desktop downloads; Agent on the web updates by itself. Desktop packages are unsigned or not notarized previews, so updates are installed manually.",
       sourceUrl: `${CHANGELOG_SOURCE}#${`${release.version} - ${release.date}`.toLowerCase().replace(/[^a-z0-9 -]/g, "").replace(/ /g, "-")}`,
     });

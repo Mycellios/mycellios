@@ -2,7 +2,15 @@
 
 Status: decided 2026-12-05; phases 0 and 1 done (waiting, release, coalescing, the missed-run
 note, `whenPcAway`, the event bound, the roster state, "Needs you" for waiting work, the
-`pc_away` push at 24 h and `whenLimitReached`); phases 2-5 not started.
+`pc_away` push at 24 h and `whenLimitReached`); phase 2 done (unattended Pi turns start on
+the server and pause at their first computer call, as does a native turn's backup answer);
+phase 5 done (the person's own Pi turns
+start on the server and wait visibly in the chat; native and PC-model turns wait, with the
+composer notice and the one-message backup); phase 3 done (presence with reasons, its
+history, the learned absences of the `pc_away` push and of "Needs you", and the Devices
+panel); phase 4 built
+(keep awake in Settings → Computer and in the routine editor, the quit warning and wake timers
+on Windows and macOS); a real wake on physical PCs is not yet qualified.
 Builds on `specs/desktop-mico-ownership/spec.md`
 (home PC) and changes what happens to a This PC Mico's work while that home is away.
 
@@ -94,16 +102,42 @@ reports and work returns.
   paused call on the PC through the relay, and the model receives a note such as "This
   step waited 7 h for MAC".
 
+Implementation (phase 2): `checkPcAway` takes `serverStart` for a Pi Mico whose model the
+server serves (never a `device` model) and records `runs.serverLoop` under the claim's lease
+fence before the turn starts. That attempt keeps the PC as its computer without asking it
+(no provisioning or environment read, no Desktop warm-up), and `DesktopAgentRuntime` runs
+any `serverLoop` turn on its server fallback. Its instructions name the PC
+(`pcAwayStartInstruction`, the name from `desktop_devices`, sanitized and at most 48
+characters). Its first offered computer call saves the Pi checkpoint captured before the
+call and parks the run (`pauseForAwayPc`, a new 7-day wait with `startedAt` kept), answering
+the call with a terminating `pcAway: "paused"` result that the Pi runtime treats like an
+approval pause; parallel calls of the same turn share that pause. A helper's call has no
+turn checkpoint of its own and gets an error saying the PC is away. If the PC answers while
+the turn pauses, the run is released 5 s later. A claimed paused run (`pausedForPc`) asks
+for its PC: it waits again in the same wait while the PC is away, and otherwise continues
+from the checkpoint with `pcStepWaitInstruction` ("The step waited 7 hours…"), which also
+counts the routine times folded into it. A `serverLoop` turn that its PC answered when
+claimed asks again before each offered computer call (`createPcPresenceCheck`: the relay's
+presence for the home, a connected answer reused for 30 s, a relay with no answer never
+taken as away). When the PC has left again, that call pauses the turn the same way (second
+pause), before any effect. A routine time due while such a run waits folds
+into it (`foldIntoPcPause`, `missedReason = pc_away`); pausing or deleting the routine,
+Stop and the 7-day expiry cancel it and clear its saved turn.
+
 **Native engines** (Codex, Claude Code, OpenCode, ACP agents) and device models:
 
 - The engine exists only on the PC, so a fresh turn whose home is away does not start; the
   run waits for its PC before its first attempt.
 - A routine may choose "Answer from the server" while the PC is away (`whenPcAway: backup`,
   offered for native engines with a note that it uses the Mico's saved model, else the main
-  model, without the PC's files, and that Credits may apply; the web does not know the
-  account's main model, so with neither model the run waits instead). It then runs as a Pi
-  Mico with that model (captured as engine `pi`, as `piFallback` does today), including the
-  pause at the first computer call.
+  model, waits for the PC at its first step that needs it, and that Credits may apply; the
+  web does not know the account's main model, so with neither model the run waits instead).
+  It then runs as a Pi Mico with that model on the phase 2 server loop (done): the run
+  records `serverLoop` and `pcAwayBackup` under the claim's fence, so every later attempt
+  and the resume after a pause stay a Pi turn; the PC stays its computer, no server
+  workspace is taken, and the chat gets one note ("MAC is away, so this turn answers with
+  this Mico's saved model instead of Codex…"). The person's one-message backup (phase 5)
+  takes the same route.
 
 **Coalescing and freshness:**
 
@@ -149,10 +183,29 @@ reports and work returns.
 ### 3. The person's own messages
 
 - Pi: the Mico answers at once from the server and pauses at its first computer call with a
-  visible state, "Waiting for MAC; continues when it is back", which Stop ends.
+  visible state, "Waiting for MAC; continues when it is back", which Stop ends. (Done.)
+  - The person's own turns (a message, a reaction, a queued message) take the phase 2 route
+    while the home is away, also when another of the owner's PCs is online. With no home,
+    several online PCs still ask the owner to choose its PC.
+  - The pause appends `run.checkpointed` (`reason: pc_away`, the PC's name, when it began to
+    wait); thread snapshots mark queued runs that wait with `waitingForPc` {name, since}.
+    The chat shows the wait, still and with its time, and `run.started` ends it.
+  - A person's turn that waits holds the conversation like any active turn: a new message
+    steers it and is answered when it continues. Unattended work that waits never holds a
+    message back.
 - Native: before sending, the composer shows "MAC is away. {Mico} will answer when it is
   back." with "Answer with {backup model} this time" when a backup exists. The choice
-  applies to that message only. Sent messages wait like routines.
+  applies to that message only. Sent messages wait like routines. (Done.)
+  - The person's turns of a native engine, and of a Pi Mico whose model lives on the PC,
+    park before any attempt while the home is away (with no home, while none of the owner's
+    PCs is online) and append the same `run.checkpointed`, so the chat shows the wait.
+  - The notice reads the Mico's home PC every 30 s. The backup is the Mico's saved model,
+    else the account's main model, as for a routine's `backup`; a model on the PC never
+    stands in. The switch sends `pcAway: "backup"` with that one message and clears itself
+    after the send or when the person changes chat.
+  - The choice is stored on the run (`pcAwayBackup`), so every attempt of that turn keeps it.
+    Choosing it while a turn of the person waits unstarted marks that turn and wakes it, and
+    the new message steers it. When the server cannot serve the backup, the turn waits.
 
 ### 4. Releasing waiting work
 
@@ -185,6 +238,26 @@ reports and work returns.
   planned-restart hold.
 - A Devices panel lists each PC with its state, its next wake, its Micos and what waits for
   it.
+- Implementation (phase 3, first part):
+  - Desktop sends `quit` (explicit quit) or `update` (restart to install) with `release`.
+    On suspend it sends `release` with `sleep` but keeps its connection; the API records the
+    state and keeps the lease, so a PC that wakes within it carries on with its runs.
+  - The API records `online` on the first registration of a PC that was not online here, and
+    `offline` with the reason on a release that ends its last session (no reason from an older
+    Desktop or a revocation). It records `away` when the last session's lease expires and the
+    PC had not announced sleep. A relay that handed its PCs to a newer version records nothing.
+  - Writes for one PC run in order, after its registry row. The row changes only when its state
+    or reason does and never goes back in time; only a change adds a history row.
+  - A PC that leaves while the API restarts keeps `online` until it returns. Readers therefore
+    treat an `online` row whose `lastSeenAt` is older than the 15-minute registry write (plus a
+    margin) as away since `lastSeenAt`.
+  - `nextWakeAt` stays empty until phase 4.
+- Implementation (Devices panel): `computer.devices` lists the owner's PCs in the Space (32 at
+  most, online first, then by last seen) with `state` (`online` while connected here, else
+  the recorded `offline` with its reason or `away`, and a stale `online` row as `away` since
+  `lastSeenAt`), `since`, `lastSeenAt`, `nextWakeAt`, the Micos homed there with their waiting
+  runs, and every run waiting for the PC. Settings → Computer shows it as "Your PCs",
+  read-only: moving a Mico stays in that Mico's PC choice.
 
 ### 6. Notifications without noise
 
@@ -209,7 +282,17 @@ reports and work returns.
   as `failure` with a `detail`, the existing pattern. It is deduplicated per device and
   absence.
 - Phase 1 sends it from the worker's reconciler pass (`pc-away-notices.ts`) with the 24 h
-  rule only (phase 3 adds the learned absences):
+  rule; phase 3 adds the learned absences:
+  - A registered PC with at least 7 returns of 10 minutes or more in its history is due after
+    the 80th percentile of those absences plus 2 h (at most 6 days, so it comes before the
+    work's 7-day wait ends); otherwise after 24 h. Leaving with `update` never starts an
+    absence, and a PC whose current state is `offline`/`update` counts only from an hour after
+    it left. The history is read only for PCs away at least 2 h.
+  - "Needs you" on the web uses the same moment: `computer.homeAlerts` gives each blocked
+    entry of a registered PC `alertAfter` (`pcAwayNoticeAt`: the start of its absence,
+    after an update's grace, plus that threshold), read once per away PC from its history.
+    The web lists the PC from then; without it (an older server, a failed history read) it
+    keeps the 24 h rule, and a key that never registered is listed at once.
   - `pc_away_notices` (system-only RLS) holds one row per PC and absence, keyed by a hash of
     user, Space, device key and `lastSeenAt` (`never` for a key that never registered). The
     row is the claim across workers and the reason an absence never notifies twice.
@@ -230,6 +313,12 @@ reports and work returns.
   display may sleep) while the PC is plugged in. A separate switch covers battery. The
   option appears when the owner creates the first routine of a This PC Mico homed on that
   PC, and in Settings → Computer.
+  - Implementation: Desktop already had both switches (`keepAwake`, `keepAwakeOnBattery` in
+    `app-behavior.json`, Settings → General). `KeepAwakeGroup` shows the same native settings
+    in Settings → Computer, and `KeepAwakeOffer` sits under "If this Mico's PC is away" in the
+    routine editor of a This PC Mico, opened in Desktop while keep awake is off (not on the
+    web or Linux). It shows for every such routine, not only the first, and disappears once
+    keep awake is on.
 - **Wake for routines:** Desktop reads the next run times (48 h, bounded) of the routines
   of Micos homed on it. It sets operating system wake timers a couple of minutes before
   each:
@@ -240,8 +329,40 @@ reports and work returns.
 
   Waking is off by default and offered together with keep awake. Every platform needs
   physical qualification.
+  - Implementation (Windows): the `wakeForRoutines` Desktop setting (`app-behavior.json`; null
+    elsewhere, absent from older Desktops) shows as "Wake up for routines" in Settings → Computer.
+    While it is on, `RoutineWake` keeps one waitable timer of the app (`CreateWaitableTimerW` and
+    `SetWaitableTimer` with resume, through Koffi) set 2 minutes before the earliest time from the
+    quit warning's `upcoming` lists. It checks again every minute, on a setting change and on
+    resume. A resume within 5 minutes of the time set holds `prevent-app-suspension` for 10
+    minutes, so the routine can run before Windows' unattended sleep. A closed Desktop sets
+    nothing. Isolated development profiles never set a timer.
+  - Implementation (macOS, `macos-wake-timer.ts`): the same setting and `RoutineWake`. Turning it
+    on asks once for an administrator password (osascript's prompt) to install a root-owned
+    helper, `/Library/PrivilegedHelperTools/com.mycellios.wake`, and the sudoers rule
+    `/etc/sudoers.d/mycellios-wake`, which lets only this user (by uid) run only that helper
+    without a password. Both contents travel as base64 inside the root script and visudo checks
+    the rule before it takes effect. The helper accepts only `check`, or `set`/`cancel` with one
+    `MM/dd/yy HH:mm:ss` date, and runs `pmset schedule [cancel] wake <date> Mycellios`. Desktop
+    keeps one such wake: it cancels the previous date before setting the next, saves the date
+    in the profile (`routine-wake-macos.json`) and cancels it on quit or on the next start.
+    Turning the setting off cancels the wake and offers to remove the helper and the rule.
+    A refused `set` clears the reported time (`RoutineWake.forget`).
+  - After the account response's `wake: 1`, Windows and macOS Desktop send `nextWakeAt` (the time set, or
+    null) with each account registration. The API writes it to `desktop_devices.nextWakeAt`
+    only when it changes, and clears it when Desktop quits. The Devices panel shows it only
+    while it is still ahead.
 - **Quit warning:** quitting Desktop with routines due in the next 12 h asks first: "MAC has
   3 routines today; if you quit they will wait."
+  - Implementation: after the account response's `upcoming: 1`, Desktop asks
+    `POST /api/desktop-relay/upcoming` per Space every 5 minutes, in the background. The answer
+    holds only run times (48 h, at most 64 in all, one list per routine): the active routines of
+    the Desktop Micos homed on that PC, except separate-browser ones. A failed read keeps the
+    previous lists. Quitting from the menu, the tray, Cmd/Ctrl+Q or the last window counts the
+    routines due within 12 h and asks "MAC has 3 routines in the next 12 hours. If you quit, they
+    wait until Mycellios is open on this computer again.", offering to keep running in the
+    background where a window closes. Active work asks first and its answer covers the
+    routines. Restarting for an update does not ask.
 
 ## Data and compatibility
 
@@ -283,7 +404,8 @@ Each phase ships as small pull requests and is useful on its own.
    `computer.homeAlerts` already returned each Mico's home key and `lastSeenAt`, so the web
    groups them (`PC_AWAY_ALERT_MS` in `apps/web/src/lib/needs-you.ts`). The row counts the
    Micos that depend on the PC and opens its first Mico's PC choice, which can move the
-   others too. Alerts still need another of the owner's PCs online until phase 1.
+   others too. Alerts still need another of the owner's PCs online until phase 1. Phase 3
+   replaces the fixed 24 h with the server's learned `alertAfter`, keeping it as fallback.
 1. **Waiting work:**
    - unattended runs of a This PC Mico wait for the home PC before they start, for every
      engine;
@@ -293,12 +415,12 @@ Each phase ships as small pull requests and is useful on its own.
 
    This phase removes both the failure on a home that is offline while another PC is
    online and the silent cloud workspace for This PC Micos.
-2. **Pi starts on the server:** Pi Micos start on the server and pause at their first
+2. **Pi starts on the server (done):** Pi Micos start on the server and pause at their first
    computer call (server loop recorded on the run, resume through the relay).
-3. **Presence with reasons:** the presence history, learned usual absences and the Devices
-   panel.
+3. **Presence with reasons (done):** the presence history, learned usual absences for the
+   push and the Devices panel.
 4. **Desktop prevention:** keep awake, wake timers and the quit warning.
-5. **The person's own messages:** the Pi pause state in chat and the native composer
+5. **The person's own messages (done):** the Pi pause state in chat and the native composer
    banner with the per-message backup.
 
 ## Rejected
@@ -325,6 +447,14 @@ Each phase ships as small pull requests and is useful on its own.
 - Presence history belongs to a device key. A key that never registered has none, so its
   alert uses the never-registered rule.
 - Waiting runs keep their turn checkpoint (a few kB) in the database for up to 7 days.
+- A turn that started while its PC was away pauses at every computer call of that attempt,
+  even when the PC came back meanwhile; it then restarts 5 s later with the PC. A resumed
+  server-loop turn whose PC leaves again pauses again at its next computer call; a PC that
+  leaves during a call, or within 30 s of its last connected answer, still fails that call.
+- A helper (subagent) of such a turn cannot pause: its computer calls fail with a note that
+  the PC is away.
+- A native turn's backup answer continues on its PC as a Pi turn with the backup model after
+  a pause, never with the PC's CLI.
 - Alerts are read on demand and pushed at most once per absence; the roster state is not
   pushed.
 

@@ -1,5 +1,12 @@
 import { expect, it } from "vitest";
-import { CLASSIC_CONVERSATION_STYLE, conversationStyle, CONVERSATION_STYLE, NATURAL_TURN_REMINDER, turnStyleReminder, withConversationStyle } from "./conversation-style.js";
+import { CLASSIC_CONVERSATION_STYLE, conversationStyle, CONVERSATION_STYLE, NATURAL_TURN_REMINDER, turnStyleReminder, withConversationStyle, withMicoConversationInstructions } from "./conversation-style.js";
+
+it("adds Desktop update guidance once while preserving the owner's instructions and style", () => {
+  const instructions = withMicoConversationInstructions(`Owner\n\n${CLASSIC_CONVERSATION_STYLE}`);
+  expect(instructions.startsWith("Owner\n\nUse Settings → Updates")).toBe(true);
+  expect(instructions.endsWith(CLASSIC_CONVERSATION_STYLE)).toBe(true);
+  expect(withMicoConversationInstructions(instructions)).toBe(instructions);
+});
 
 it("keeps caller instructions verbatim and adds a stable default only once", () => {
   const owner = 'Responde solo «Listo».\nKeep all approval checks.';
@@ -10,8 +17,48 @@ it("keeps caller instructions verbatim and adds a stable default only once", () 
   expect(CONVERSATION_STYLE.length).toBeLessThan(2500);
 });
 
+/** The third default, which saved chats still carry; the older question blocks were built from it. */
+function fourthDefault(style: string): string {
+  return style
+    .replace(/^Use context, make reversible choices.*$/m,
+      "Use context, make reversible choices and, after a recoverable failure, try another authorized route and finish independent work before reporting a blocker. Ask only when a decision or access blocks safe progress. Group questions with ask_user. Honor approvals. Skip is no consent.")
+    .replace("End with the result, any important verification limits and files the user needs.",
+      "Afterwards write again only when a finding changes the plan, something fails or you need the user, never just to say you are still busy. Finish with the conclusion and key facts, a short gloss for each technical term, anything you could not verify, and any files a read-only task left behind.")
+    .replace("Name the thing by its purpose, such as the campaign plan or the installer. Include formats, IDs, paths, commands and logs only when requested or needed to open, use or fix it.",
+      "Leave out IDs, hashes, file, branch and host names, commands and logs unless the user must act on one.")
+    .replace("During work, interrupt only for a useful verified result, a material change or an action the user must take. In the final reply, name anything still unresolved and what can happen next.",
+      "Mention a blocker only when the user has to act on it.");
+}
+
+function thirdDefault(style: string): string {
+  return fourthDefault(style)
+    .replace(/^Put the shortest complete answer first\. When you use tools, open with one short line.*?recaps\./m,
+      "Put the shortest complete answer first. Skip setup narration, filler openers, apologies and recaps.")
+    .replace("Say once who does what when you hand work off; keep agent back-and-forth to yourself.",
+      "Keep routine coordination between agents to yourself.")
+    .replace(/^Finish the whole request; put failures and delays first.*$/m,
+      "Keep failures, required approvals, costs and unfinished work clear; keep reasoning private.");
+}
+
+it.each([CONVERSATION_STYLE, CLASSIC_CONVERSATION_STYLE])("refreshes the saved style with plain names and actionable progress", (style) => {
+  const previous = fourthDefault(style);
+  expect(previous).not.toBe(style);
+  expect(withConversationStyle(`Owner instructions\n\n${previous}`)).toBe(`Owner instructions\n\n${style}`);
+  expect(style).toContain("Name the thing by its purpose");
+  expect(style).toContain("an action the user must take");
+});
+
+it.each([CONVERSATION_STYLE, CLASSIC_CONVERSATION_STYLE])("refreshes the third default so delegation is announced and failures come first", (style) => {
+  const previous = thirdDefault(style);
+  expect(previous).not.toBe(style);
+  expect(previous).toContain("Keep routine coordination between agents to yourself.");
+  expect(withConversationStyle(`Owner instructions\n\n${previous}`)).toBe(`Owner instructions\n\n${style}`);
+  expect(style).toContain("Say once who does what when you hand work off");
+  expect(style).toContain("Finish the whole request; put failures and delays first, unasked.");
+});
+
 it.each([CONVERSATION_STYLE, CLASSIC_CONVERSATION_STYLE])("refreshes the previous question guidance without changing the selected style", (style) => {
-  const previous = style.replace(/^Use context, make reversible choices.*$/m,
+  const previous = thirdDefault(style).replace(/^Use context, make reversible choices.*$/m,
     "Use ask_user forms for missing decisions; group up to three questions. Skip is no consent.");
   expect(previous).not.toBe(style);
   expect(withConversationStyle(`Owner instructions\n\n${previous}`)).toBe(`Owner instructions\n\n${style}`);
@@ -20,7 +67,7 @@ it.each([CONVERSATION_STYLE, CLASSIC_CONVERSATION_STYLE])("refreshes the previou
 });
 
 it.each([CONVERSATION_STYLE, CLASSIC_CONVERSATION_STYLE])("refreshes saved recovery guidance so Micos finish independent work before a blocker", (style) => {
-  const previous = style.replace(/^Use context, make reversible choices.*$/m,
+  const previous = thirdDefault(style).replace(/^Use context, make reversible choices.*$/m,
     "Use context, make reversible choices and try another route after a recoverable failure. Ask only when a decision or access blocks safe progress. Group questions with ask_user. Honor approvals. Skip is no consent.");
   expect(previous).not.toBe(style);
   expect(withConversationStyle(`Owner instructions\n\n${previous}`)).toBe(`Owner instructions\n\n${style}`);
@@ -55,7 +102,7 @@ it("keeps current host guidance last in existing chats without rewriting owner s
   const prepared = withConversationStyle(`${owner}\n\n${CONVERSATION_STYLE}\n\n${tools}`);
   expect(prepared).toBe(`${owner}\n\n${tools}\n\n${CONVERSATION_STYLE}`);
   expect(withConversationStyle(prepared)).toBe(prepared);
-  expect(prepared).toContain("Keep routine coordination between agents to yourself");
+  expect(prepared).toContain("Say once who does what when you hand work off");
   expect(prepared).toContain("Lead with the outcome");
 });
 
@@ -76,16 +123,17 @@ it("does not mistake an owner's matching heading for a delivered host policy", (
 it("preserves the selected classic style without appending natural narration", () => {
   const classic = conversationStyle("classic");
   expect(classic).toBe(CLASSIC_CONVERSATION_STYLE);
-  expect(classic).toContain("Skip setup narration");
+  expect(classic).not.toContain("Skip setup narration");
+  expect(classic).toContain("open with one short line saying what you understood");
   expect(classic).not.toContain("start with one line in your own words");
   expect(withConversationStyle(classic)).toBe(classic);
-  expect(classic).toContain("required approvals, costs and unfinished work");
+  expect(classic).toContain("Keep approvals, costs and open work clear");
 });
 
 it("asks for a short chat message without technical identifiers by default", () => {
   for (const style of [CONVERSATION_STYLE, CLASSIC_CONVERSATION_STYLE]) {
     expect(style).toContain("about 60 words");
-    expect(style).toContain("Leave out IDs, hashes");
+    expect(style).toContain("Include formats, IDs, paths, commands and logs only when requested or needed");
     expect(style).toContain("shortest complete answer");
   }
 });

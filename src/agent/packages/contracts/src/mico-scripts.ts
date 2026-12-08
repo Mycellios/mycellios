@@ -28,6 +28,8 @@ export const MICO_SCRIPT_TOKEN_PREFIX = "mycs_";
 export const MICO_SCRIPT_TEXT_MAX_LENGTH = 32_000;
 /** A final answer returned to a script is cut at this length. */
 export const MICO_SCRIPT_ANSWER_MAX_LENGTH = 16_000;
+export const MICO_SCRIPT_ATTACHMENT_MAX_BYTES = 5 * 1024 * 1024;
+export const MICO_SCRIPT_ATTACHMENT_MAX_COUNT = 4;
 
 /** The base path of a Mico's script routes. */
 export function micoScriptsPath(botId: string): string {
@@ -52,6 +54,9 @@ export type MicoScriptConversation = z.infer<typeof MicoScriptConversationSchema
 export const MicoScriptMessageInputSchema = z
   .object({
     text: z.string().trim().min(1).max(MICO_SCRIPT_TEXT_MAX_LENGTH),
+    /** Native artifacts uploaded by this script credential. Order is preserved. */
+    attachmentIds: z.array(Id.max(128)).min(1).max(MICO_SCRIPT_ATTACHMENT_MAX_COUNT)
+      .refine((ids) => new Set(ids).size === ids.length).optional(),
     /** The script's retry key: the same key within 24 hours returns the same delivery. */
     clientMessageId: RetryKeySchema.optional(),
     conversation: MicoScriptConversationSchema.optional(),
@@ -99,6 +104,12 @@ export const MicoScriptDeliverySchema = z.object({
    * only the owner can do in Mycellios (an approval, a credential or a takeover).
    */
   waitingFor: z.enum(["question", "mycellios"]).nullable(),
+  /** Mico usage for this run; absent when its full cost cannot be determined. */
+  usage: z.object({
+    totalPrice: z.string().regex(/^\d{1,8}(?:\.\d{1,10})?$/),
+    currency: z.literal("USD"),
+    costSource: z.enum(["recorded", "estimated"]),
+  }).optional(),
   /** The Mico's final answer, redacted, once the work ended. */
   answer: z.string().nullable(),
   /** Why the work failed or stopped, when it did. */
@@ -137,6 +148,7 @@ export const MicoScriptInfoSchema = z.object({
   mico: z.object({ id: Id, name: z.string() }),
   routines: z.array(z.object({ id: Id, name: z.string(), active: z.boolean() })),
   requestsPerHour: z.number().int(),
+  attachmentUpload: z.object({ maxBytes: z.number().int().positive(), maxCount: z.number().int().positive() }).optional(),
 });
 export type MicoScriptInfo = z.infer<typeof MicoScriptInfoSchema>;
 

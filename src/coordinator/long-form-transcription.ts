@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { MAX_TRANSCRIPTION_AUDIO_BYTES, TRANSCRIPTION_MODEL, transcriptionInputSchema,
-  verifiedTranscriptionEnvelope, type TranscriptionInput } from "../contracts/transcription.js";
+import { MAX_TRANSCRIPTION_AUDIO_BYTES, NANO_TRANSCRIPTION_MODEL, TRANSCRIPTION_MODEL, configuredTranscriptionModel, transcriptionInputSchema,
+  verifiedTranscriptionEnvelope, type TranscriptionInput, type TranscriptionModel } from "../contracts/transcription.js";
 
 /**
  * Long-form transcription (specs/long-form-transcription, phase 1).
@@ -169,11 +169,11 @@ export interface LongTranscriptResult {
 const seconds = (samples: number) => Math.round((samples / SAMPLE_RATE) * 1000) / 1000;
 
 export function mergeTranscripts(pieces: readonly PieceTranscript[], totalSamples: number,
-  language: TranscriptionInput["language"]): LongTranscriptResult {
+  language: TranscriptionInput["language"], model: TranscriptionModel = TRANSCRIPTION_MODEL): LongTranscriptResult {
   const ordered = [...pieces].sort((left, right) => left.index - right.index);
   return {
     object: "transcription.long",
-    model: TRANSCRIPTION_MODEL,
+    model,
     requested_language: language,
     duration: seconds(totalSamples),
     text: ordered.map(piece => piece.text.trim()).filter(Boolean).join(" "),
@@ -233,6 +233,7 @@ export function isPreDispatchRefusal(response: PieceResponse): boolean {
 }
 
 export interface RunOptions {
+  readonly model?: TranscriptionModel;
   readonly samples: Int16Array;
   readonly pieces: readonly PlannedPiece[];
   readonly language: TranscriptionInput["language"];
@@ -270,6 +271,7 @@ function pieceEnvelope(samples: Int16Array, piece: PlannedPiece, language: Trans
 export async function runLongTranscription(options: RunOptions): Promise<PieceTranscript[]> {
   const sleep = options.sleep ?? defaultSleep, now = options.now ?? Date.now;
   const deadline = now() + options.deadlineMs;
+  const model = options.model ?? TRANSCRIPTION_MODEL;
   const completed: PieceTranscript[] = [];
   // A holder, not a bare variable: lanes assign it inside closures TypeScript cannot follow.
   const state: { failure: LongTranscriptionError | null } = { failure: null };
@@ -277,7 +279,7 @@ export async function runLongTranscription(options: RunOptions): Promise<PieceTr
   const transcribe = async (index: number) => {
     const piece = options.pieces[index]!;
     const envelope = pieceEnvelope(options.samples, piece, options.language);
-    const body: Record<string, unknown> = { model: TRANSCRIPTION_MODEL, max_tokens: 1, deadline_ms: PIECE_DEADLINE_MS,
+    const body: Record<string, unknown> = { model, max_tokens: 1, deadline_ms: PIECE_DEADLINE_MS,
       stream: false, messages: [{ role: "user", content: JSON.stringify(envelope) }] };
     if (options.dispersionGroup) body.dispersion = { group: options.dispersionGroup };
     const capacityDeadline = now() + (options.capacityWaitMs ?? DEFAULT_CAPACITY_WAIT_MS);
@@ -290,7 +292,7 @@ export async function runLongTranscription(options: RunOptions): Promise<PieceTr
         let result;
         try {
           if (content?.finish_reason !== "stop" || typeof content.message?.content !== "string") throw new Error("incomplete");
-          result = verifiedTranscriptionEnvelope(content.message.content, envelope);
+          result = verifiedTranscriptionEnvelope(content.message.content, envelope, model);
         } catch {
           throw new LongTranscriptionError("transcription_piece_invalid", `Piece ${index + 1} returned an invalid transcript.`, 502);
         }
@@ -345,6 +347,7 @@ export interface LongTranscriptionRouteOptions {
   readonly capacityWaitMs?: number;
   /** False only when the coordinator runs without API access (local development). */
   readonly requireCredential?: boolean;
+  readonly hasQualifiedNano?: () => Promise<boolean>;
 }
 
 const querySchema = z.object({
@@ -388,6 +391,15 @@ export function registerLongFormTranscriptionRoutes(app: FastifyInstance, option
   const capacityWaitMs = options.capacityWaitMs ?? 1000 * boundedInteger(
     process.env.MYCELLIOS_LONG_TRANSCRIPTION_CAPACITY_WAIT_SECONDS, DEFAULT_CAPACITY_WAIT_MS / 1000, 0, 600);
   const bodyLimit = 44 + maxSeconds * SAMPLE_RATE * 2;
+  const selectModel = async (): Promise<TranscriptionModel> => {
+    const configured = process.env.MYCELLIOS_NETWORK_TRANSCRIPTION_MODEL;
+    if (configured) return configuredTranscriptionModel(configured);
+    return await options.hasQualifiedNano?.() ? NANO_TRANSCRIPTION_MODEL : TRANSCRIPTION_MODEL;
+  };
+  app.get("/public/v1/transcription-model", async (_request, reply) => {
+    reply.header("cache-control", "no-store");
+    return { model: await selectModel() };
+  });
   let uploads = 0;
   void app.register(async (scope) => {
     scope.addContentTypeParser(["audio/wav", "audio/x-wav", "audio/wave"], { parseAs: "buffer", bodyLimit },
@@ -422,14 +434,15 @@ export function registerLongFormTranscriptionRoutes(app: FastifyInstance, option
       if (pieces.length === 0) return reply.code(422).send({ error: { code: "transcription_no_speech",
         message: "The recording contains no detectable speech." } });
       const { language, format, parallel } = query.data;
+      const model = await selectModel();
       const abort = new AbortController();
       reply.raw.once("close", () => { if (!reply.raw.writableFinished) abort.abort(); });
-      const run = (onPiece?: RunOptions["onPiece"]) => runLongTranscription({ samples, pieces, language, parallel,
+      const run = (onPiece?: RunOptions["onPiece"]) => runLongTranscription({ samples, pieces, language, parallel, model,
         dispersionGroup: query.data.dispersion === "true" ? `lf${randomBytes(15).toString("hex")}` : null,
         deadlineMs: jobDeadlineMs, capacityWaitMs, submit: injectSubmitter(app, request), signal: abort.signal, onPiece });
       const failureBody = (error: LongTranscriptionPieceError) => ({
         error: { code: error.code, message: error.message },
-        completed: mergeTranscripts(error.completed, samples.length, language),
+        completed: mergeTranscripts(error.completed, samples.length, language, model),
         total_pieces: pieces.length,
       });
 
@@ -445,7 +458,7 @@ export function registerLongFormTranscriptionRoutes(app: FastifyInstance, option
           const done = await run((piece, completed) => write({ type: "segment", completed, total_pieces: pieces.length,
             segment: { index: piece.index, start: seconds(piece.start), end: seconds(piece.end), text: piece.text.trim(),
               language: piece.language } }));
-          write({ type: "done", result: mergeTranscripts(done, samples.length, language) });
+          write({ type: "done", result: mergeTranscripts(done, samples.length, language, model) });
         } catch (error) {
           if (error instanceof LongTranscriptionPieceError) write({ type: "error", status: error.statusCode, ...failureBody(error) });
           else write({ type: "error", status: 500, error: { code: "long_transcription_failed", message: "The transcription failed." } });
@@ -457,7 +470,7 @@ export function registerLongFormTranscriptionRoutes(app: FastifyInstance, option
       }
 
       try {
-        const result = mergeTranscripts(await run(), samples.length, language);
+        const result = mergeTranscripts(await run(), samples.length, language, model);
         if (format === "text") return reply.type("text/plain; charset=utf-8").send(result.text);
         if (format === "srt") return reply.type("application/x-subrip; charset=utf-8").send(toSrt(result));
         if (format === "vtt") return reply.type("text/vtt; charset=utf-8").send(toVtt(result));

@@ -24,7 +24,9 @@ export type DesktopPasswordManagerState = {
   statuses?: Partial<Record<DesktopPasswordManagerKind, "ready" | "locked" | "signed_out" | "unavailable">>;
 };
 
-export type LocalVoiceModelKind = "asr" | "tts";
+export type LocalVoiceModelKind = "asr" | "tts" | "cohere";
+export const COHERE_DICTATION_LANGUAGES: readonly string[] = ["en", "fr", "de", "it", "es", "pt", "el", "nl", "pl", "zh", "ja", "ko", "vi", "ar"];
+export interface LocalDictationOptions { model: "cohere"; language?: string; gpuOnly?: true }
 export interface LocalVoiceModelStatus {
   ready: boolean;
   preparing: boolean;
@@ -33,7 +35,12 @@ export interface LocalVoiceModelStatus {
   error?: string;
 }
 export interface LocalVoiceStatus extends LocalVoiceModelStatus {
-  models?: Record<LocalVoiceModelKind, LocalVoiceModelStatus>;
+  models?: Record<"asr" | "tts", LocalVoiceModelStatus> & Partial<Record<"cohere", LocalVoiceModelStatus & { gpuVerified?: boolean }>>;
+}
+
+export function canAutomaticallyUseCohere(status: LocalVoiceStatus | null | undefined): boolean {
+  const model = status?.models?.cohere;
+  return Boolean(model?.ready && model.gpuVerified);
 }
 
 /** How well a local model runs on this PC: measured once it has run, estimated before. */
@@ -106,6 +113,9 @@ export type DesktopUpdatePhase =
   | "error";
 
 export interface DesktopUpdateState {
+  /** This install can accept restart consent before its verified package is ready. */
+  canQueueUpdate?: boolean;
+  updateQueued?: boolean;
   relaunchPending?: boolean;
   relaunchWaitingFor?: "local_work" | "unsaved_work" | "update_download";
   relaunchError?: boolean;
@@ -129,6 +139,9 @@ export interface DesktopUpdateState {
   supportsForceRestart?: boolean;
   restartMode?: "whenIdle" | "now";
   waitingFor?: "local_work" | "unsaved_work";
+  installerCheck?: "verifying" | "windows_approval";
+  installCommitted?: boolean;
+  installerError?: "verification" | "windows_approval";
 }
 
 export interface MycelliosDesktopUpdate {
@@ -141,7 +154,7 @@ export interface MycelliosDesktopUpdate {
   state: () => Promise<DesktopUpdateState>;
   check: () => Promise<DesktopUpdateState>;
   download: () => Promise<DesktopUpdateState>;
-  /** Quits and relaunches into the downloaded release; only useful once `phase` is `ready`. */
+  /** Queues the verified update once ready, or earlier when `canQueueUpdate` is true. */
   install: () => Promise<DesktopUpdateState>;
   cancelInstall?: () => Promise<DesktopUpdateState>;
   /** Explicitly checkpoint local operations; renderer persistence still must succeed. */
@@ -211,6 +224,18 @@ export interface DesktopInstalledHostedApp {
 export type DesktopConversationText = { id: string; role: "user" | "bot"; text: string };
 export type DesktopConversationScope = { userId: string; spaceId: string; botId: string; threadId: string };
 
+export type DesktopVoiceOverlayState = {
+  name: string;
+  color: string;
+  phase: "starting" | "listening" | "thinking" | "speaking" | "ready" | "preparing";
+  status: string;
+  /** The end of what is being heard or said, at most 240 characters. */
+  caption?: string;
+  muted: boolean;
+  level: number;
+  labels: { mute: string; unmute: string; end: string; open: string };
+};
+
 export interface MycelliosDesktop {
   /** Recent text of opened conversations, sealed at rest on this PC; the server snapshot replaces it. */
   conversationHistory?: {
@@ -239,6 +264,16 @@ export interface MycelliosDesktop {
     manage(url?: string): Promise<void>;
     /** Device-local connection identity. Never changes a remote server or its permissions. */
     updateIdentity?(url: string, identity: { name: string; color: string }): Promise<void>;
+    /**
+     * Opens a saved or new server from inside the app. A failure keeps the current server open
+     * and answers why; older Desktops omit it and open the setup window through manage().
+     */
+    connect?(url: string, name?: string): Promise<{ ok: true } | { ok: false; reason: "invalid" | "busy" | "unreachable"; error: string }>;
+  };
+  /** A floating pill that mirrors an open voice conversation while the app is behind another window. */
+  voiceOverlay?: {
+    update: (state: DesktopVoiceOverlayState | null) => Promise<void>;
+    onAction: (listener: (action: "mute" | "end" | "open") => void) => () => void;
   };
   companions?: {
     state: () => Promise<DesktopCompanionPreferences>;
@@ -281,7 +316,7 @@ export interface MycelliosDesktop {
     prepare: () => Promise<void>;
     prepareModel?: (kind: LocalVoiceModelKind) => Promise<void>;
     removeModel?: (kind: LocalVoiceModelKind) => Promise<void>;
-    transcribe: (samples: Float32Array) => Promise<{ text?: string }>;
+    transcribe: (samples: Float32Array, options?: LocalDictationOptions) => Promise<{ text?: string }>;
     speak: (input: { text: string; language: string; speed: number }) => Promise<{ samples?: Float32Array; sampleRate?: number }>;
     stop: () => Promise<void>;
   };
@@ -424,6 +459,12 @@ export interface DesktopBehaviorSettings {
   keepRemoteSessions?: boolean;
   keepAwake: boolean | null;
   keepAwakeOnBattery: boolean;
+  /**
+   * Wake a sleeping PC a couple of minutes before the routines of the Micos homed on it
+   * (specs/pc-away-work/spec.md §7). Null where Desktop cannot set wake timers; absent from
+   * older Desktops.
+   */
+  wakeForRoutines?: boolean | null;
   externalLinkTarget: "system" | "app";
 }
 

@@ -255,7 +255,7 @@ it.each([false, true])("enables only the chosen catalog model, using it only whe
   const rpc = { models: { probeOpenAiCompatible: probe, connect, credentials: async () => [credential] } } as unknown as RpcClient;
   const onSave = vi.fn(async () => {});
   renderComposer(async () => true, {
-    runError: "Fixture",
+    runError: "Connect a model in Settings before running bots.",
     runErrorModelAction: (
       <QueryClientProvider client={client}>
         <SpaceRpcProvider spaceId={null} client={rpc}>
@@ -364,6 +364,24 @@ it("keeps the model change and replay for a quota error, where another model is 
   expect(notice.textContent).toContain("Change model");
   expect(notice.querySelector('[data-testid="composer-error-retry"]')).not.toBeNull();
   expect(notice.querySelector('[data-testid="composer-error-draft-continuation"]')).toBeNull();
+});
+
+it("shows a saved routine blocker once without suggesting a model change or replay", () => {
+  const reason = "No encontré las dos fuentes solicitadas. Sin esos datos, no pude preparar el informe.";
+  renderComposer(async () => true, {
+    runError: reason,
+    runErrorId: "failed-routine",
+    runErrorFromRoutine: true,
+    runErrorModelAction: <button type="button">Change model</button>,
+    onRetryError: vi.fn(),
+  });
+  const notice = container!.querySelector('[data-testid="composer-error"]')!;
+  expect(notice.getAttribute("role")).toBe("status");
+  expect(notice.getAttribute("data-tone")).toBe("neutral");
+  expect(notice.textContent).toContain("Routine incomplete");
+  expect(notice.textContent?.split(reason)).toHaveLength(2);
+  expect(notice.textContent).not.toContain("Change model");
+  expect(notice.querySelector("details, [data-testid=composer-error-retry]")).toBeNull();
 });
 
 it("shows a readable run error with raw details, while preserving send errors", () => {
@@ -1257,7 +1275,7 @@ it("accepts file drops in transparent padding only during file drags", () => {
   expect(fieldset.classList.contains("pointer-events-none")).toBe(true);
 });
 
-it("defaults a busy message to the durable queue and lets the user explicitly steer", async () => {
+it("defaults a busy message to the running turn and lets the user explicitly queue it", async () => {
   const onSend = vi.fn().mockResolvedValue(true);
   const textarea = renderComposer(onSend, { running: true });
   expect(container!.querySelector('select[aria-label="Send message to"]')).toBeNull();
@@ -1266,14 +1284,14 @@ it("defaults a busy message to the durable queue and lets the user explicitly st
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, value);
     textarea.dispatchEvent(new Event("input", { bubbles: true }));
   });
+  await type("Use the shorter version instead");
+  await act(async () => container!.querySelector<HTMLButtonElement>('[aria-label="Update current task"]')!.click());
+  expect(onSend).toHaveBeenLastCalledWith("Use the shorter version instead", [], expect.any(String), "steer");
+  await chooseDelivery("After this task");
   await type("Do this afterwards");
   await act(async () => container!.querySelector<HTMLButtonElement>('[aria-label="Add to queue"]')!.click());
   expect(onSend).toHaveBeenLastCalledWith("Do this afterwards", [], expect.any(String), "queue");
   expect(container!.textContent).toContain("Message saved in the queue.");
-  await chooseDelivery("Update current task");
-  await type("Use the shorter version instead");
-  await act(async () => container!.querySelector<HTMLButtonElement>('[aria-label="Update current task"]')!.click());
-  expect(onSend).toHaveBeenLastCalledWith("Use the shorter version instead", [], expect.any(String), "steer");
 });
 
 it("keeps an answer to a waiting question out of the busy-message queue", () => {

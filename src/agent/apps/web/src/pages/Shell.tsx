@@ -17,6 +17,7 @@ import { MicoEdgeDock } from "../components/MicoEdgeDock";
 import { getGeneralPreferences } from "../lib/general-preferences";
 import { SideQuestion, type SideQuestionTarget } from "./shell/side-question";
 import { isInstalledWebApp, pushSupported, useWebPushPresence, usesServerPush } from "../lib/web-push";
+import { PcAwayNotice } from "../components/PcAwayNotice";
 import { PushPermissionPrompt } from "../components/PushPermissionPrompt";
 import { GitHubStarPrompt } from "../components/GitHubStarPrompt";
 import { ConversationContextMeter } from "../components/ConversationContextMeter";
@@ -106,6 +107,7 @@ import {
   SheetContent,
   SheetTitle,
   Spinner,
+  createSheetHandle,
   toast,
 } from "@mycellios/ui-web";
 import { useIsMobile } from "@mycellios/ui-web/hooks/use-mobile";
@@ -487,7 +489,20 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
   const pushPublicKey = useWebPushPresence(userId);
   const chatHistory = useChatHistory();
   const [taskAgentsOpen, setTaskAgentsOpen] = useState(false);
-  const [voiceConversation, setVoiceConversation] = useState<{ id: string; name: string; color: string; busyMessageMode?: "queue" | "steer" | null; group?: VoiceGroup } | null>(null);
+  // A voice conversation keeps the chat it started in (client, Space and side thread), so it
+  // goes on in the background while the person moves around the app.
+  const [voiceConversation, setVoiceConversation] = useState<{ id: string; name: string; color: string; busyMessageMode?: "queue" | "steer" | null; group?: VoiceGroup; rpc: RpcClient; spaceId: string | null | undefined; taskThreadId?: string } | null>(null);
+  // Closing from the composer lets the voice pill drip back into the header before it unmounts;
+  // opening it again (a new conversation object) cancels that.
+  const [voiceClosing, setVoiceClosing] = useState(false);
+  const [voiceEpoch, setVoiceEpoch] = useState(0);
+  const voiceClosingRef = useRef(false);
+  voiceClosingRef.current = voiceClosing;
+  useEffect(() => {
+    // A pill already released its microphone and speaker while closing: start a fresh one.
+    if (voiceClosingRef.current) setVoiceEpoch(epoch => epoch + 1);
+    setVoiceClosing(false);
+  }, [voiceConversation]);
   const [sideQuestionTargets, setSideQuestionTargets] = useState<Record<string, SideQuestionTarget>>({});
   useEffect(() => setSideQuestionTargets({}), [userId]);
   const [creatingProject, setCreatingProject] = useState(false);
@@ -633,6 +648,14 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
     return () => {
       if (handlers.get(messageId) === answer) handlers.delete(messageId);
     };
+  }, []);
+  // "Answer with the backup this time" for the Mico whose PC is away: this one message only
+  // (specs/pc-away-work phase 5). Holds that Mico's id; the ref is what a send reads.
+  const [pcAwayBackupBotId, setPcAwayBackupBotIdState] = useState<string | null>(null);
+  const pcAwayBackupRef = useRef<string | null>(null);
+  const setPcAwayBackupBotId = useCallback((botId: string | null) => {
+    pcAwayBackupRef.current = botId;
+    setPcAwayBackupBotIdState(botId);
   }, []);
   const [sendError, setSendError] = useState<string | null>(null);
   const [logOutError, setLogOutError] = useState<string | null>(null);
@@ -809,7 +832,8 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
     useState<ReadonlySet<string>>(readSeenRunErrorIds);
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
+  const [mobileNavigation] = useState(() => createSheetHandle());
+  const shellLayoutRef = useRef<HTMLDivElement>(null);
   const mobileSidebarSwipeRef = useRef<{ startX: number; startY: number } | null>(null);
   const [draggedBotId, setDraggedBotId] = useState<string | null>(null);
   const [rosterDropKey, setRosterDropKey] = useState<string | null>(null);
@@ -828,12 +852,16 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
   useEffect(() => {
     const desktop = window.matchMedia("(min-width: 768px)");
     function closeMobileSidebar() {
-      if (desktop.matches) { setMobileSidebarOpen(false); setMobileNavigationOpen(false); }
+      if (desktop.matches) {
+        setMobileSidebarOpen(false);
+        if (mobileNavigation.isOpen) mobileNavigation.close();
+        shellLayoutRef.current?.removeAttribute("data-mobile-navigation-open");
+      }
     }
     closeMobileSidebar();
     desktop.addEventListener("change", closeMobileSidebar);
     return () => desktop.removeEventListener("change", closeMobileSidebar);
-  }, []);
+  }, [mobileNavigation]);
   const [activityMode, setActivityMode] = useState(readActivityMode);
   const [activityFilters, setActivityFilters] = useState<ActivityListFilters>(emptyActivityFilters);
   const [activityFiltersExpanded, setActivityFiltersExpanded] = useState(false);
@@ -1073,6 +1101,11 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
     () => (active ? chatUserBubbleColors(active.color, active.id) : undefined),
     [active?.color, active?.id],
   );
+  // The backup choice belongs to the chat where it was made (specs/pc-away-work phase 5).
+  const pcAwayChatKey = `${active?.id ?? ""}:${taskScope?.taskThreadId ?? (newConversation ? "new" : "main")}`;
+  useEffect(() => {
+    setPcAwayBackupBotId(null);
+  }, [pcAwayChatKey, setPcAwayBackupBotId]);
   const computerBot =
     (computerBotId ? bots.find((bot) => bot.id === computerBotId) : undefined) ?? active;
   computerOpenRef.current = computerOpen;
@@ -3214,19 +3247,36 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
   }, [active, initialBotsLoaded, shellReady, snapshot?.botId]);
 
   useEffect(() => {
-    // Desktop has bundled assets. Leave hosted web chunk recovery on the user-initiated path.
-    if (!shellReady || floatingChat || !desktopBridge() || !window.requestIdleCallback) return;
-    let idle: number | undefined;
-    const frame = requestAnimationFrame(() => {
-      idle = window.requestIdleCallback(() => {
+    if (!shellReady || floatingChat || guestMode) return;
+    const warmSettings = () => {
+      if (desktopBridge()) {
         void SettingsOverlay.preload().catch(() => undefined);
-      });
+        return;
+      }
+      const url = document.querySelector<HTMLMetaElement>('meta[name="mycellios-settings-module"]')?.content;
+      if (!url || document.querySelector("link[data-settings-preload]")) return;
+      // A background preload must not invoke recovery if a deployment has retired the chunk.
+      const link = document.createElement("link");
+      link.rel = "modulepreload";
+      link.href = url;
+      link.dataset.settingsPreload = "";
+      document.head.append(link);
+    };
+    let cancelWarmup: (() => void) | undefined;
+    const frame = requestAnimationFrame(() => {
+      if (window.requestIdleCallback) {
+        const idle = window.requestIdleCallback(warmSettings);
+        cancelWarmup = () => window.cancelIdleCallback(idle);
+      } else {
+        const timer = window.setTimeout(warmSettings, 500);
+        cancelWarmup = () => window.clearTimeout(timer);
+      }
     });
     return () => {
       cancelAnimationFrame(frame);
-      if (idle !== undefined) window.cancelIdleCallback(idle);
+      cancelWarmup?.();
     };
-  }, [floatingChat, shellReady]);
+  }, [floatingChat, guestMode, shellReady]);
 
   useLayoutEffect(() => {
     const pin = pinnedAroundRef.current;
@@ -3413,7 +3463,8 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
       });
       if (plan.isNoOp) return false;
       const respond = composerQuestionId && composerQuestionAnswers.current.get(composerQuestionId);
-      if (respond && !delivery && !activeReplyTarget && !mentions.length && !attachments.length && plan.trimmed) {
+      if (respond && !delivery && !activeReplyTarget && !mentions.length && !attachments.length && plan.trimmed &&
+        !(initialBotTarget && pcAwayBackupRef.current === initialBotTarget)) {
         sendingRef.current = true;
         setSending(true);
         setSendError(null);
@@ -3509,10 +3560,12 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
           artifactIds.push(artifact.id);
         }
         messageDispatched = true;
+        const pcAwayBackup = !groupTarget && botTarget && pcAwayBackupRef.current === botTarget;
         const sent = await rpc.threads.send({
           ...(groupTarget ? { groupId: groupTarget } : { botId: botTarget! }),
           clientNonce,
           delivery,
+          ...(pcAwayBackup ? { pcAway: "backup" as const } : {}),
           ...(suggestNext && !groupTarget && !isMobileSidebar ? { suggestNextPrompt: true as const } : {}),
           text: trimmed || undefined,
           mentions: plan.mentionPayload.length ? plan.mentionPayload : undefined,
@@ -3526,6 +3579,7 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
         });
         accepted = true;
         messageAccepted = true;
+        if (pcAwayBackup && pcAwayBackupRef.current === botTarget) setPcAwayBackupBotId(null);
         acceptPendingSend(clientNonce, sent?.messageId);
         if (sent && !groupTarget && botTarget && activeBotId.current === botTarget) {
           updateSnapshot((current) =>
@@ -3588,6 +3642,7 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
       sending,
       suggestNext,
       isMobileSidebar,
+      setPcAwayBackupBotId,
       t,
     ],
   );
@@ -3619,6 +3674,7 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
           const artifact = await rpc.artifacts.create({ botId: botTarget, name: pending.file.name, mimeType, contentBase64: await readFileAsBase64(file) });
           artifactIds.push(artifact.id);
         }
+        const pcAwayBackup = pcAwayBackupRef.current === botTarget;
         const result = await sendFirstMessage({
           botId: botTarget,
           requestKey: newConversationRequest(conversationScope, botTarget),
@@ -3630,8 +3686,10 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
             text: plan.trimmed || undefined,
             mentions: plan.mentionPayload.length ? plan.mentionPayload : undefined,
             artifactIds: artifactIds.length ? artifactIds : undefined,
+            ...(pcAwayBackup ? { pcAway: "backup" as const } : {}),
           },
         });
+        if (result.status !== "failed" && pcAwayBackup && pcAwayBackupRef.current === botTarget) setPcAwayBackupBotId(null);
         if (result.status === "failed") {
           if (!result.keepRequest) forgetNewConversationRequest(conversationScope);
           if (activeBotId.current === botTarget) setSendError(errorText(result.error, t`Could not start the conversation. Try again.`));
@@ -3662,7 +3720,7 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
         setSending(false);
       }
     },
-    [newConversation, conversationScope, pendingAttachments, rpc, shellSpaceId, floatingChat, t, pendingSendScope, beginPendingSend, suggestNext, isMobileSidebar],
+    [newConversation, conversationScope, pendingAttachments, rpc, shellSpaceId, floatingChat, t, pendingSendScope, beginPendingSend, suggestNext, isMobileSidebar, setPcAwayBackupBotId],
   );
   const stopRun = useCallback(async () => {
     if (sending) return;
@@ -4566,14 +4624,14 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
     } }));
   }
   const chatTools = {
-    onBrowser: () => { hideAside(); setVoiceConversation(null); setPanel(null); reviewWorkspace?.show(); },
+    onBrowser: () => { hideAside(); setPanel(null); reviewWorkspace?.show(); },
     onFiles: () => showLibrary(),
-    onSettings: () => { hideAside(); setVoiceConversation(null); reviewWorkspace?.hide(); setPanel(inGroup ? "group-settings" : "settings"); },
-    onVoice: inGroup ? (groupVoiceTarget ? () => { hideAside(); reviewWorkspace?.hide(); setPanel(null); setVoiceConversation(groupVoiceTarget); } : undefined)
-      : active ? () => { hideAside(); reviewWorkspace?.hide(); setPanel(null); setVoiceConversation({ id: active.id, name: active.name, color: active.color, busyMessageMode: active.busyMessageMode }); } : undefined,
+    onSettings: () => { hideAside(); reviewWorkspace?.hide(); setPanel(inGroup ? "group-settings" : "settings"); },
+    onVoice: inGroup ? (groupVoiceTarget ? () => { hideAside(); reviewWorkspace?.hide(); setPanel(null); setVoiceConversation({ ...groupVoiceTarget, rpc, spaceId: currentSpaceId }); } : undefined)
+      : active ? () => { hideAside(); reviewWorkspace?.hide(); setPanel(null); setVoiceConversation({ id: active.id, name: active.name, color: active.color, busyMessageMode: active.busyMessageMode, rpc, spaceId: currentSpaceId, taskThreadId: taskScope?.taskThreadId }); } : undefined,
   };
   const openComputerWorkspace = () => {
-    hideAside(); setVoiceConversation(null); reviewWorkspace?.hide(); setPanel("computer");
+    hideAside(); reviewWorkspace?.hide(); setPanel("computer");
     if (active) void refreshThread(active.id).catch(() => undefined);
   };
   const workAreaHeader = (mode: "browser" | "computer") => <WorkAreaHeader active={mode} onBrowser={chatTools.onBrowser}
@@ -4587,7 +4645,6 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
   const openMemoryNote = (noteId: string) => showMemory(noteId);
   function showMemory(noteId?: string) {
     if (activityMode) toggleActivityMode();
-    setVoiceConversation(null);
     reviewWorkspace?.hide();
     setPanel(null);
     setComputerOpen(false);
@@ -4602,7 +4659,6 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
   }
   function showLibrary(botId?: string) {
     if (activityMode) toggleActivityMode();
-    setVoiceConversation(null);
     reviewWorkspace?.hide();
     setPanel(null);
     setComputerOpen(false);
@@ -4645,7 +4701,7 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
   const appsOpen = marketplaceView && activeMarketplaceTab === "mycellios-apps";
   const openApps = () => { if (storeAvailable) showMarketplace("mycellios-apps"); };
   function showMarketplace(tab:MarketplaceTab="apps") {
-    if(activityMode) toggleActivityMode(); setVoiceConversation(null); reviewWorkspace?.hide();setPanel(null);setComputerOpen(false);
+    if(activityMode) toggleActivityMode(); reviewWorkspace?.hide();setPanel(null);setComputerOpen(false);
     const next=withShellOverlay(searchParams,null);next.set("view","marketplace");next.set("market",tab);next.delete("task");next.delete("routine");setSearchParams(next);setMobileSidebarOpen(false);
   }
   useEffect(()=>{if(searchParams.has("integrations")){const next=withShellOverlay(searchParams,null);next.set("view","marketplace");next.set("market","apps");setSearchParams(next,{replace:true});}},[searchParams,setSearchParams]);
@@ -4655,7 +4711,6 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
   const showUsage = () => openUsage();
   function openUsage(botId?: string) {
     if (activityMode) toggleActivityMode();
-    setVoiceConversation(null);
     reviewWorkspace?.hide();
     setPanel(null);
     setComputerOpen(false);
@@ -4669,10 +4724,10 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
     setMobileSidebarOpen(false);
   }
   const scheduleView = searchParams.get("view") === "schedule";
-  const showSchedule = () => { if (activityMode) toggleActivityMode(); setVoiceConversation(null); reviewWorkspace?.hide(); setPanel(null); setComputerOpen(false); const next = new URLSearchParams(searchParams); next.set("view", "schedule"); next.delete("task"); next.delete("routine"); setSearchParams(next); setMobileSidebarOpen(false); };
+  const showSchedule = () => { if (activityMode) toggleActivityMode(); reviewWorkspace?.hide(); setPanel(null); setComputerOpen(false); const next = new URLSearchParams(searchParams); next.set("view", "schedule"); next.delete("task"); next.delete("routine"); setSearchParams(next); setMobileSidebarOpen(false); };
   const taskView = searchParams.get("view") === "tasks";
-  const showTasks = () => { if (activityMode) toggleActivityMode(); setVoiceConversation(null); reviewWorkspace?.hide(); setPanel(null); setComputerOpen(false); const next = new URLSearchParams(searchParams); next.set("view", "tasks"); next.delete("task"); setSearchParams(next); setMobileSidebarOpen(false); };
-  const showWorkflows = () => { if (activityMode) toggleActivityMode(); setVoiceConversation(null); reviewWorkspace?.hide(); setPanel(null); setComputerOpen(false); const next = new URLSearchParams(searchParams); next.set("view", "workflows"); next.delete("flow"); setSearchParams(next); };
+  const showTasks = () => { if (activityMode) toggleActivityMode(); reviewWorkspace?.hide(); setPanel(null); setComputerOpen(false); const next = new URLSearchParams(searchParams); next.set("view", "tasks"); next.delete("task"); setSearchParams(next); setMobileSidebarOpen(false); };
+  const showWorkflows = () => { if (activityMode) toggleActivityMode(); reviewWorkspace?.hide(); setPanel(null); setComputerOpen(false); const next = new URLSearchParams(searchParams); next.set("view", "workflows"); next.delete("flow"); setSearchParams(next); };
   const routineView = searchParams.get("view") === "routines";
   const exitRoutineView = () => {
     const next = new URLSearchParams(searchParams); next.delete("view"); next.delete("flow"); next.delete("task"); next.delete("usageBot");
@@ -4686,7 +4741,7 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
       setPanel(null); setSearchParams(next); return;
     }
     if (activityMode) toggleActivityMode();
-    setVoiceConversation(null); reviewWorkspace?.hide(); setPanel(null);
+    reviewWorkspace?.hide(); setPanel(null);
     if (inGroup || !active) {
       const first = bots[0];
       if (first) navigate(`/app/${first.id}?view=routines`);
@@ -4821,6 +4876,8 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
           return <>
             {active && !inGroup && !desktopBridge()?.chatWindow ? <FloatingChatButton userId={userId} spaceId={currentSpaceId} botId={active.id} inMenu onOpened={closeTools} /> : null}
             {active && !inGroup && !taskScope && !activeProject ? <OpenMycelliosDev key={`dev:${userId}:${shellSpaceId}:${active.id}`} botId={active.id} /> : null}
+            {isMobileSidebar && active && !inGroup ? <ChatHeaderModel key={`menu-model:${active.id}`} inMenu bot={active} me={bootstrapMe}
+              onConnections={() => { closeTools(); openSettings("models"); }} onSave={patch => saveChatModel(active.id, patch)} /> : null}
             {isMobileSidebar ? renderTaskTabs(closeTools) : null}
             {isMobileSidebar && activeSnapshot && !newConversation ? <>
               {pinTarget ? <Button variant="ghost" data-mobile-chat-action onClick={() => { closeTools(); setMobileMessageTool("search"); }}>
@@ -4844,7 +4901,7 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
     <>
     {/* Mobile opens search and pins from Chat tools. Desktop keeps its header and shortcut. */}
     {!inGroup && active && desktopBridge()?.chatWindow ? <FloatingChatButton userId={userId} spaceId={currentSpaceId} botId={active.id} /> : null}
-      {!inGroup && active ? <ChatHeaderModel key={`model:${active.id}`} bot={active} me={bootstrapMe} onConnections={() => openSettings("models")} onSave={patch => saveChatModel(active.id, patch)} /> : null}
+      {!inGroup && active && !isMobileSidebar ? <ChatHeaderModel key={`model:${active.id}`} bot={active} me={bootstrapMe} onConnections={() => openSettings("models")} onSave={patch => saveChatModel(active.id, patch)} /> : null}
       {!inGroup && active && activeSnapshot && !newConversation ? <span className="contents @max-[28rem]:hidden"><ConversationContextMeter key={`context:${activeSnapshot.threadId}`} rpc={rpc}
         scope={JSON.stringify([userId, shellSpaceId])} botId={active.id} taskThreadId={taskScope?.taskThreadId}
         refreshKey={contextRefreshKey(activeSnapshot.run)} /></span> : null}
@@ -4860,7 +4917,7 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
         open={panel === "tools"} onToggle={() => {
           close?.();
           if (panel === "tools") setPanel(null);
-          else { hideAside(); setVoiceConversation(null); reviewWorkspace?.hide(); setComputerOpen(false); setPanel("tools"); }
+          else { hideAside(); reviewWorkspace?.hide(); setComputerOpen(false); setPanel("tools"); }
         }} /> : null}
     </>
   );
@@ -4869,7 +4926,7 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
       data-testid="sidebar-search"
       className={isMobileSidebar
         ? "rk-sidebar-search mx-4 mb-[max(1rem,env(safe-area-inset-bottom))] mt-2 min-h-12 w-auto shrink-0 rounded-full border border-border text-muted-foreground"
-        : "rk-sidebar-search h-8 min-w-0 flex-1 rounded-md border-border text-muted-foreground"}
+        : "rk-sidebar-search h-[34px] min-w-0 flex-1 rounded-full text-muted-foreground"}
     >
       <InputGroupAddon>
         <Search size={16} strokeWidth={1.8} aria-hidden="true" />
@@ -5007,10 +5064,10 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
     header={mobile ? <div className="mb-5 flex items-start justify-between gap-2">
       <div className="min-w-0"><SheetTitle className="text-2xl font-semibold">Mycellios</SheetTitle>
         <p className="mt-1 truncate text-sm text-muted-foreground">{spaces.find(space => space.id === currentSpaceId)?.name}</p></div>
-      <Button variant="ghost" size="icon-lg" className="-me-2 -mt-1 size-11 shrink-0" aria-label={t`Close navigation`} onClick={() => setMobileNavigationOpen(false)}><X aria-hidden /></Button>
+      <Button variant="ghost" size="icon-lg" className="-me-2 -mt-1 size-11 shrink-0" aria-label={t`Close navigation`} onClick={() => mobileNavigation.close()}><X aria-hidden /></Button>
     </div> : undefined}
-    footer={mobile ? sidebarFooter(() => setMobileNavigationOpen(false)) : undefined}
-    onNavigate={mobile ? () => setMobileNavigationOpen(false) : undefined}
+    footer={mobile ? sidebarFooter(() => mobileNavigation.close()) : undefined}
+    onNavigate={mobile ? () => mobileNavigation.close() : undefined}
     apps={appsOpen} library={libraryView} memory={memoryView} onMemory={() => showMemory()} onApps={openApps}
     marketplace={marketplaceView && !appsOpen} scope={JSON.stringify([userId, currentSpaceId])}
     activeBotId={inGroup ? undefined : active?.id}
@@ -5034,15 +5091,20 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
     {userId && currentSpaceId ? <MicoEdgeDock key={JSON.stringify([userId, currentSpaceId])}
       bots={bots} spaceId={currentSpaceId} scope={JSON.stringify([userId, currentSpaceId])} activeId={active?.id}
       onOpen={id => openSpaceChat(currentSpaceId, `/app/${encodeURIComponent(id)}`)} onCreate={() => setCreateBotOpen(true)} /> : null}
-    <ReleaseNotes open={releaseNotesOpen} onOpenChange={setReleaseNotesOpen} />
+    <ReleaseNotes open={releaseNotesOpen} onOpenChange={setReleaseNotesOpen}
+      allowAutomatic={shellReady && !floatingChat && !guestMode} />
     {userId && shellReady && !floatingChat && !isMobileSidebar ? <GitHubStarPrompt /> : null}
-    {isMobileSidebar && !floatingChat ? <Sheet open={mobileNavigationOpen} onOpenChange={setMobileNavigationOpen}>
+    {isMobileSidebar && !floatingChat ? <Sheet handle={mobileNavigation} onOpenChange={open => {
+      // The roster moves without rerendering the conversation when the drawer toggles.
+      shellLayoutRef.current?.toggleAttribute("data-mobile-navigation-open", open);
+    }}>
       <SheetContent side={document.documentElement.dir === "rtl" ? "right" : "left"}
         showCloseButton={false} className="rk-mobile-navigation" aria-describedby={undefined}>
         {workspaceNavigation(true)}
       </SheetContent>
     </Sheet> : null}
     <BotsSidebarLayout
+      ref={shellLayoutRef}
       userId={userId}
       collapsed={botsSidebarCollapsed}
       onCollapsedChange={setBotsSidebarCollapsedPref}
@@ -5062,7 +5124,7 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
       data-task-desktop={Boolean(desktopBridge())}
       data-window-buttons={desktopHidesTitleBar() ? "darwin" : undefined}
       data-testid="shell-root"
-      data-mobile-navigation-open={mobileNavigationOpen || undefined}
+      data-qa="app-shell"
       data-ready={shellReady}
       className={`${marketplaceView ? "rk-task-shell rk-market-shell" : usageView ? "rk-task-shell rk-usage-shell" : scheduleView ? "rk-task-shell rk-schedule-shell" : taskView ? "rk-task-shell" : ""} relative flex h-full min-h-0 min-w-0 overflow-hidden bg-background text-foreground/90 [&[data-resizing-sidebar]_*[data-slot=sidebar-gap]]:transition-none [&[data-resizing-sidebar]_*[data-slot=sidebar-container]]:transition-none`}
       onTouchStartCapture={(event) => {
@@ -5128,7 +5190,7 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
         data-collapsed={miniSidebar ? "true" : "false"}
         className={
           isMobileSidebar
-            ? `absolute inset-0 z-40 flex w-full max-w-none shrink-0 flex-col bg-background transition-transform duration-200 ease-out motion-reduce:transition-none ${mobileSidebarOpen ? "translate-x-0" : "-translate-x-full rtl:translate-x-full"}`
+            ? `absolute inset-0 z-40 flex w-full max-w-none shrink-0 flex-col bg-background transition-transform duration-150 ease-out motion-reduce:transition-none ${mobileSidebarOpen ? "translate-x-0" : "-translate-x-full rtl:translate-x-full"}`
             : "h-full overflow-hidden border-sidebar-border"
         }
       >
@@ -5144,7 +5206,7 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
           onTasks={showTasks} onSchedule={showSchedule} onUsage={showUsage}
           mini={miniSidebar}
           mobileMenu={isMobileSidebar ? mobileRosterMenu : undefined}
-          onOpenNavigation={isMobileSidebar ? () => setMobileNavigationOpen(true) : undefined}
+          onOpenNavigation={isMobileSidebar && !floatingChat ? () => mobileNavigation.open(null) : undefined}
           search={!isMobileSidebar ? sidebarSearch : undefined}
           onCreateFolder={() => { const spaceId = currentSpaceId ?? bootstrapMe?.spaceId; if (spaceId) setNewSectionTarget({ kind: "folder", parentId: null, spaceId }); }}
           createMenuOpen={createMenuOpen}
@@ -5320,7 +5382,7 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
         /> : null}</RoutinesAvailability> : <>
         {/* The header floats so the transcript scrolls under its buttons. */}
         <div className="relative flex min-h-0 flex-1 flex-col">
-          <div data-testid="conversation-header" className={`${desktopDragClass()} rk-conversation-header rk-window-buttons-clear @container relative z-10 flex h-[51px] shrink-0 items-center gap-2 border-b border-border px-3 max-md:h-14 [&_button]:pointer-events-auto`}>
+          <div data-testid="conversation-header" className={`${desktopDragClass()} rk-conversation-header rk-window-buttons-clear @container relative z-10 flex h-[51px] shrink-0 items-center gap-2 border-b border-border px-3 max-md:h-16 max-md:border-b-0 max-md:bg-background max-md:px-4 [&_button]:pointer-events-auto`}>
             <div className={floatingChat ? "hidden" : "flex items-center"}>
               <Button
                 variant="floating"
@@ -5334,7 +5396,7 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
               </Button>
             </div>
             {firstMicoSetup ? <span className="text-sm font-medium"><Trans>New bot</Trans></span> : <Button
-              variant={active && !inGroup && !activeProject ? "ghost" : "floating"}
+              variant={active && !inGroup && !activeProject && !isMobileSidebar ? "ghost" : "floating"}
               data-testid="bot-settings-trigger"
               // As in the reference app, the Mico's name is the main chat's tab: from another
               // conversation it opens the main chat, and in the main chat it opens the Mico's settings.
@@ -5349,8 +5411,8 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
                 } else setPanel(inGroup ? "group-settings" : "settings");
               }}
               className={active && !inGroup && !activeProject
-                ? "app-no-drag h-7 min-w-0 max-w-[32%] shrink-0 gap-1.5 rounded-md px-2 aria-[current=page]:bg-muted max-md:h-12 max-md:max-w-[calc(100%-112px)] max-md:rounded-full max-md:px-3 max-md:aria-[current=page]:bg-transparent"
-                : "app-no-drag h-8 min-w-0 max-w-[40%] gap-2 rounded-md px-1.5 max-md:h-12 max-md:max-w-[calc(100%-112px)] max-md:rounded-full max-md:px-3"}
+                ? "app-no-drag h-7 min-w-0 max-w-[32%] shrink-0 gap-1.5 rounded-md px-2 aria-[current=page]:bg-muted max-md:absolute max-md:left-1/2 max-md:h-12 max-md:max-w-[min(14rem,calc(100%-11rem))] max-md:-translate-x-1/2 max-md:rounded-full max-md:ps-2 max-md:pe-4"
+                : "app-no-drag h-8 min-w-0 max-w-[40%] gap-2 rounded-md px-1.5 max-md:absolute max-md:left-1/2 max-md:h-12 max-md:max-w-[min(14rem,calc(100%-11rem))] max-md:-translate-x-1/2 max-md:rounded-full max-md:ps-2 max-md:pe-4"}
             >
               {inGroup ? (
                 <GroupAvatar
@@ -5361,12 +5423,12 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
                 <BotAvatar
                   color={active.color}
                   identity={active.id}
-                  size={isMobileSidebar ? 28 : 22}
+                  size={isMobileSidebar ? 32 : 22}
                   status={active.status}
                 />
               ) : null}
               <span className="min-w-0">
-                <span className="block truncate text-sm font-medium text-foreground" dir="auto">
+                <span className="block truncate text-sm font-medium text-foreground max-md:text-base max-md:font-semibold" dir="auto">
                   {inGroup
                     ? (activeGroup?.name ?? activeSnapshot?.groupName ?? t`Group`)
                     : (activeProject ? `${activeProject.name} · ${activeProject.conversations.find(chat => chat.threadId === taskScope?.taskThreadId)?.title ?? active?.name}` : active?.name ?? t`Select a bot`)}
@@ -5384,11 +5446,6 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
               {renderHeaderActions()}
             </div>
           </div>
-          {isMobileSidebar && active && !inGroup && !activeProject ? (
-            <div data-testid="mobile-conversation-tabs" className="@container flex h-10 shrink-0 items-center border-b border-border px-3">
-              {renderTaskTabs(undefined, false)}
-            </div>
-          ) : null}
           {firstMicoSetup ? (
             <CreateBotDialog
               inline
@@ -5428,6 +5485,7 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
               )}
               onMarkRead={markReadFromBanner}
               conversationBot={inGroup ? undefined : active}
+              threadId={activeSnapshot?.threadId}
               key={activeSnapshot?.threadId}
               scrollRef={messageScroll}
               scrollRequest={scrollRequest}
@@ -5440,7 +5498,7 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
                   : undefined
               }
               transcript={transcript}
-              deferEarlierMessages={conversationSwitch && Boolean(taskScope)}
+              deferEarlierMessages={isMobileSidebar || (conversationSwitch && Boolean(taskScope))}
               pendingMessages={pendingMessages}
               sendMotion={sendMotion}
               showToolActivity={showToolActivity}
@@ -5517,6 +5575,15 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
                 <Trans>Teaching in progress. Stop teaching before sending a new message.</Trans>
               </div>
             ) : null}
+            {active && !inGroup && !activeProject && !recordingSkill ? (
+              <PcAwayNotice
+                key={pcAwayChatKey}
+                bot={active}
+                me={bootstrapMe}
+                backup={pcAwayBackupBotId === active.id}
+                onBackupChange={backup => setPcAwayBackupBotId(backup ? active.id : null)}
+              />
+            ) : null}
             <Composer
               renderAwaitingReplies={awaitingReplies}
               key={inGroup ? `group:${groupId}` : `bot:${active?.id}`}
@@ -5559,6 +5626,7 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
               onOpenMicoPc={active && !inGroup ? () => { setPanel("settings"); setPcFocusRequest(Date.now()); } : undefined}
               runError={newConversation ? null : displayedRunError}
               runErrorId={newConversation ? null : displayedRunErrorId}
+              runErrorFromRoutine={failedRun?.trigger === "routine"}
               runErrorProviderLabel={failedProviderLabel}
               runErrorModelAction={canChangeFailedModel ? (
                 <ChatHeaderModel
@@ -5583,8 +5651,8 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
               onStop={stopRun}
               onOpenVoice={!newConversation ? chatTools.onVoice : undefined}
               onAskAside={!inGroup && active && !newConversation ? openAside : undefined}
-              voiceConversationActive={Boolean(voiceConversation)}
-              onCloseVoice={() => setVoiceConversation(null)}
+              voiceConversationActive={Boolean(voiceConversation) && !voiceClosing}
+              onCloseVoice={() => setVoiceClosing(true)}
               voiceShortcutRequested={!inGroup && !newConversation && Boolean(active && activeSnapshot?.botId === active.id) && searchParams.get("dictate") === "1"}
               onVoiceShortcutConsumed={() => {
                 const next = new URLSearchParams(searchParams);
@@ -5624,7 +5692,7 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
       {Object.entries(sideQuestionTargets).map(([key, target]) => <SideQuestion key={key} {...target} enterToSend={enterToSend}
         active={key === asideKey && target.visible && !libraryView && !memoryView && !marketplaceView && !usageView && !scheduleView && !taskView && !workflowView && !routineView && !panel && !reviewWorkspace?.open}
         onClose={() => closeAside(key)} onBrowser={chatTools.onBrowser} onFiles={chatTools.onFiles} onSettings={chatTools.onSettings} onVoice={chatTools.onVoice}/>) }
-      {voiceConversation ? <VoiceConversation hidden={asideVisible} key={JSON.stringify([userId,currentSpaceId,voiceConversation.group?.id ?? voiceConversation.id,voiceConversation.group ? null : taskScope?.taskThreadId])} rpc={rpc} accountId={userId} spaceId={currentSpaceId} taskThreadId={voiceConversation.group ? undefined : taskScope?.taskThreadId} bot={voiceConversation} group={voiceConversation.group} transcribe={voiceStatus?.transcribe} voiceReady={voiceStatus?.ready} onClose={() => setVoiceConversation(null)} onSettings={() => { setVoiceConversation(null); openSettings("voice"); }} /> : null}
+      {voiceConversation ? <VoiceConversation hidden={asideVisible} closing={voiceClosing} key={JSON.stringify([voiceEpoch,userId,voiceConversation.spaceId,voiceConversation.group?.id ?? voiceConversation.id,voiceConversation.group ? null : voiceConversation.taskThreadId])} rpc={voiceConversation.rpc} accountId={userId} spaceId={voiceConversation.spaceId} taskThreadId={voiceConversation.group ? undefined : voiceConversation.taskThreadId} bot={voiceConversation} group={voiceConversation.group} transcribe={voiceStatus?.transcribe} voiceReady={voiceStatus?.ready} onClose={() => setVoiceConversation(null)} onSettings={() => { setVoiceConversation(null); openSettings("voice"); }} /> : null}
 
       <CallCard onSettings={() => openSettings("voice")} />
       <IncomingCall

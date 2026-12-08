@@ -21,6 +21,7 @@ STATIC_FILES.push("project-browser-preload.cjs");
 STATIC_FILES.push("direct-peer-preload.cjs", "direct-peer.html", "direct-peer.js");
 STATIC_FILES.push("manual-update-helper.ps1", "manual-update-macos.sh");
 // Native Bitwarden unlock prompt (specs/agent-command-sandbox/spec.md).
+STATIC_FILES.push("voice-overlay-preload.cjs", "voice-overlay.html", "voice-overlay.css", "voice-overlay-page.js");
 STATIC_FILES.push("password-unlock-preload.cjs", "password-unlock.html", "password-unlock.css", "password-unlock-page.js");
 const dist = path.join(root, "dist");
 const webRequire = createRequire(path.join(root, "../web/package.json"));
@@ -40,7 +41,7 @@ await writeFile(path.join(dist, "voice-node-runtime.json"), JSON.stringify({
 if (process.platform !== "win32") await chmod(voiceNode, 0o755);
 await writeFile(path.join(dist, "voice-node-LICENSE.txt"), await fetchNodeRuntimeLicense(process.version));
 await mkdir(path.join(dist, "assets"), { recursive: true });
-await Promise.all(["icon.ico", "icon.png", "icon-macos.png"].map((file) =>
+await Promise.all(["icon.ico", "icon.png", "icon-macos.png", "cohere-qualification.wav"].map((file) =>
   copyFile(path.join(root, "assets", file), path.join(dist, "assets", file)),
 ));
 await Promise.all([

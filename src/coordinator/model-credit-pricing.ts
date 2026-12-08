@@ -1,6 +1,6 @@
 import type { EconomicLedger } from "../economy/economic-ledger.js";
 import type { ManagedModel,ManagedCatalogDiscovery } from "../contracts/managed-provider.js";
-import { TRANSCRIPTION_MODEL } from "../contracts/transcription.js";
+import { isTranscriptionModel } from "../contracts/transcription.js";
 import { DECISION_MODEL } from "../contracts/decision.js";
 import type { BrowserInference } from "./browser-inference.js";
 import { markedUpUnitPrice } from "../economy/managed-pricing.js";
@@ -36,7 +36,7 @@ export async function mycelliosModelCatalog(models: AvailableModel[],
     // whose window cannot hold their prompt instead of failing every request.
     ...(model.contextLimit ? { context_length: model.contextLimit } : {}),
     ...(model.maxOutputTokens ? { max_output_tokens: model.maxOutputTokens } : {}),
-    ...(model.id === TRANSCRIPTION_MODEL ? { task: "transcription", max_audio_seconds: 30 } : {}),
+    ...(isTranscriptionModel(model.id) ? { task: "transcription", max_audio_seconds: 30 } : {}),
     // The decision replica answers one bounded question (tiny window, no tools): it is
     // not chat capacity, so agent clients must not offer it as a conversational model.
     ...(model.id === DECISION_MODEL ? { task: "decision", supports_tools: false } : {}),

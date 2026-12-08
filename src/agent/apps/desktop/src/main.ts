@@ -1,11 +1,13 @@
 import { ServerDirectory } from "./server-directory.js";
 import { registerServerDirectoryIpc } from "./server-directory-ipc.js";
-import { LocalVoice, requireVoiceModelKind } from "./local-voice.js";
+import { LocalVoice, requireDictationOptions, requireVoiceModelKind } from "./local-voice.js";
 import { LocalModels } from "./local-models.js";
 import { AppBehavior } from "./app-behavior.js";
 import { UpdatePreferences } from "./update-preferences.js";
 import { installedFonts, validDesktopIcon } from "./appearance-settings.js";
 import { installDesktopCompanions } from "./desktop-companions.js";
+import { installVoiceOverlay } from "./voice-overlay.js";
+import { keepCompanionAbove } from "./floating-window.js";
 import { windowIcon } from "./window-icon.js";
 import { RendererInterception } from "./renderer-interception.js";
 import { FloatingChats } from "./floating-chats.js";
@@ -18,7 +20,7 @@ import { installWhatsApp } from "./whatsapp/whatsapp-ipc.js";
 import { installAppsStudio } from "./apps-studio-ipc.js";
 import { DESKTOP_CATALOG_ALL_URL, ManualUpdateController, requireManualUpdateSpace, type ManualPackageKind } from "./manual-update.js";
 import { publishedDesktopRelease } from "./published-desktop-release.js";
-import { acknowledgeManualUpdate, launchManualUpdate } from "./manual-update-handoff.js";
+import { acknowledgeManualUpdate, launchManualUpdate, openManualUpdateLauncher } from "./manual-update-handoff.js";
 import { manualUpdateBlocksStartup } from "./manual-update-lock.js";
 import { launchMacosUpdate, macosSelfUpdateBundle } from "./manual-update-macos.js";
 import { pruneManualUpdates } from "./manual-update-retention.js";
@@ -39,6 +41,10 @@ import type { Session } from "electron";
 import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu,nativeImage, net, Notification, powerMonitor, powerSaveBlocker, safeStorage, screen, session, shell, Tray, utilityProcess } from "electron";
 import { startDesktopDiagnostics, recordDesktopDiagnostic, desktopDiagnosticsText, desktopExceptionFields, type DesktopDiagnostics } from "./diagnostics.js";
 import { createDesktopQuitGuard } from "./quit-with-active-work.js";
+import { quitRoutinesPrompt, routinesDueSoon } from "./quit-routines.js";
+import { RoutineWake } from "./routine-wake.js";
+import { windowsWakeTimer } from "./windows-wake-timer.js";
+import { macRoutineWake } from "./macos-wake-timer.js";
 import type { AppDocumentState } from "./app-document-state.js";
 import { APP_DOCUMENT_STATE_SCRIPT, AppDocumentReadyTimeout, loadWithCloudRendererRecovery } from "./app-document-state.js";
 import { createAppOpener } from "./app-opener.js";
@@ -63,7 +69,7 @@ import { createBitwardenUnlockPrompt } from "./password-unlock-window.js";
 import { ONEPASSWORD_APP_URL } from "@mycellios/adapters/password-manager-host";
 import { startDesktopExecutor } from "./executor-startup.js";
 import { ContributionRuntime, developmentContributionOrigin, developmentContributionResources, mayManageContribution } from "./contribution-runtime.js";
-import { DesktopRelayClient } from "./desktop-relay.js";
+import { DesktopRelayClient, desktopDeviceDescription } from "./desktop-relay.js";
 import { createPairedAntseedSecrets } from "./paired-antseed-secrets.js";
 import { PAIRED_ANTSEED_BASE_URL } from "./paired-antseed-catalog.js";
 import { directChannelEnabled, installDirectChannel } from "./direct-channel-install.js";
@@ -178,6 +184,8 @@ let setupError: string | null = null;
 // Native-owned failed target. The recovery renderer cannot choose a retry URL.
 let setupRetryTarget: string | null = null;
 let setupSaveInProgress = false;
+/** An in-app server switch: a failure keeps the current window instead of opening setup. */
+let quietServerSwitch = false;
 const appOpener = createAppOpener(openAppOnce);
 /** Prior app window kept until setup is persisted (or the switch is abandoned). */
 let pendingPreviousWindow: BrowserWindow | null = null;
@@ -351,8 +359,29 @@ const deferQuitIfBusy = createDesktopQuitGuard({
   quit: quitAfterConfirmation,
 });
 
+// specs/pc-away-work/spec.md §7: routines of the Micos homed here wait while Desktop is closed.
+const deferQuitForRoutines = createDesktopQuitGuard({
+  busy: () => routinesDueSoon(accountComputer?.upcomingRoutines() ?? [], Date.now()) > 0,
+  confirm: async (offerBackground) => {
+    const count = routinesDueSoon(accountComputer?.upcomingRoutines() ?? [], Date.now());
+    const prompt = quitRoutinesPrompt(count, desktopDeviceDescription().deviceName,
+      app.getLocale().toLowerCase().startsWith("es"), offerBackground);
+    const options: Electron.MessageBoxOptions = { type: "question", title: "Mycellios Desktop", noLink: true, ...prompt };
+    const win = mainWindow;
+    const { response } = win && !win.isDestroyed() && win.isVisible()
+      ? await dialog.showMessageBox(win, options)
+      : await dialog.showMessageBox(options);
+    return offerBackground && response === 0 ? "background" : response === 1;
+  },
+  quit: quitAfterConfirmation,
+});
+
 function requestDesktopQuit(window?: BrowserWindow) {
-  if (!interactiveShutdown && !deferQuitIfBusy(window ? () => hideInWindowsTray(window) : undefined)) quitAfterConfirmation();
+  if (interactiveShutdown) return;
+  const background = window ? () => hideInWindowsTray(window) : undefined;
+  // Work in progress asks first; its answer covers the routines too.
+  if (deferQuitIfBusy(background) || deferQuitForRoutines(background)) return;
+  quitAfterConfirmation();
 }
 const manualDesktopUpdater = catalogPackage !== null && app.isPackaged
   ? new ManualUpdateController({
@@ -365,7 +394,10 @@ const manualDesktopUpdater = catalogPackage !== null && app.isPackaged
     ...(catalogPackage !== "windows-x64" && !macosSelfUpdate ? { installAction: "system-installer" as const } : {}),
     busy: desktopUpdateBusy,
     prepare: prepareRendererUpdate,
-    handoff: catalogPackage !== "windows-x64" && !macosSelfUpdate ? file => openSystemInstaller(file) : async (file, release, force) => {
+    handoff: catalogPackage !== "windows-x64" && !macosSelfUpdate ? (file, _release, _force, attempt) => {
+      attempt.commit();
+      return openSystemInstaller(file);
+    } : async (file, release, _force, attempt) => {
       const profile = app.getPath("userData");
       await requireManualUpdateSpace(profile, process.execPath);
       const win = mainWindow;
@@ -376,42 +408,45 @@ const manualDesktopUpdater = catalogPackage !== null && app.isPackaged
         url.hash = "";
         return url.href;
       };
+      const expectedUrl = reopenUrl();
       let preparingToQuit = false;
       const prepareToQuit = async () => {
         preparingToQuit = true;
-        win.setEnabled(false);
+        await accountComputer?.freezeForUpdate();
         await win.webContents.session.cookies.flushStore();
         await win.webContents.session.flushStorageData();
-        await accountComputer?.freezeForUpdate();
-        await saveUpdateResume(app.getPath("userData"), app.getVersion(), release.version,
-          [...(accountComputer?.resumeBindings() ?? []), ...(cloudComputer?.resumeBindings() ?? [])]);
-        await Promise.all([accountComputer?.beginUpdate(), cloudComputer?.beginUpdate()]);
-        await hostComputer?.prepareUpdate();
-        accountComputer?.stop();
+        if (!await prepareRendererUpdate() || mainWindow !== win || win.isDestroyed() ||
+            reopenUrl() !== expectedUrl) {
+          throw Error("The app changed during the installer check. Save or finish your work and retry.");
+        }
+        const bindings = [...(accountComputer?.resumeBindings() ?? []), ...(cloudComputer?.resumeBindings() ?? [])];
+        // The commit checks for late work. Close admission on every execution path
+        // in the same turn before any more asynchronous shutdown work.
+        attempt.commit();
+        win.setEnabled(false);
+        await Promise.all([accountComputer?.beginUpdate(), cloudComputer?.beginUpdate(), hostComputer?.prepareUpdate()]);
+        await saveUpdateResume(profile, app.getVersion(), release.version, bindings);
+        accountComputer?.stop("update");
         // Tell the server now that this PC is going away, so new messages are not
         // handed to it during the install; the restored generation reconnects after.
-        await Promise.allSettled([accountComputer?.released(), cloudComputer?.release()]);
+        // An update never counts as the PC being away (specs/pc-away-work/spec.md §5).
+        await Promise.allSettled([accountComputer?.released(), cloudComputer?.release("update")]);
         hostComputer?.activate(false);
       };
+      const releaseAwake = holdAwakeWhileWorking();
       try {
         if (macosSelfUpdate) {
-          await prepareToQuit();
-          await launchMacosUpdate({ profile, bundle: macosSelfUpdate, dmg: file, release, oldPid: process.pid });
+          await launchMacosUpdate({ profile, executable: process.execPath, bundle: macosSelfUpdate,
+            dmg: file, release, oldPid: process.pid, attempt, prepareToQuit });
         } else {
           if (win.isMinimized()) win.restore();
           win.show();
           win.focus();
-          const expectedUrl = reopenUrl();
           await launchManualUpdate({ profile, executable: process.execPath,
             oldPid: process.pid, ownerWindow: win.getNativeWindowHandle().readBigUInt64LE().toString(),
             installer: file, release, reopenUrl: expectedUrl,
-            prepareToQuit: async () => {
-              if (!await prepareRendererUpdate() || mainWindow !== win || win.isDestroyed() ||
-                  reopenUrl() !== expectedUrl || (!force && desktopUpdateBusy())) {
-                throw Error("The app changed during the Windows check. Save or finish your work and retry.");
-              }
-              await prepareToQuit();
-            },
+            attempt, prepareToQuit,
+            openLauncherWithShell: (directory, executable, args) => openManualUpdateLauncher(shell, directory, executable, args),
           });
         }
         quitting = true;
@@ -425,6 +460,8 @@ const manualDesktopUpdater = catalogPackage !== null && app.isPackaged
           accountComputer?.start();
         }
         throw error;
+      } finally {
+        releaseAwake();
       }
     },
   }) : null;
@@ -464,6 +501,7 @@ let requestingComputerAccess = false;
 let keepRunningInBackground = false;
 let appBehavior: AppBehavior | undefined;
 let desktopCompanions: Awaited<ReturnType<typeof installDesktopCompanions>> | undefined;
+let voiceOverlay: ReturnType<typeof installVoiceOverlay> | undefined;
 let floatingChats: FloatingChats | undefined;
 let hostedAppWindows: HostedAppWindows | undefined;
 // A shortcut launch, or a second launch that arrived before the app windows were ready.
@@ -475,7 +513,20 @@ let quickAsk: QuickAsk | undefined;
 let reopenRetainedConnection: (() => void) | undefined;
 
 async function loadBackgroundPreference(profile: string) {
+  // macOS wakes through pmset, allowed once by an administrator (macos-wake-timer.ts).
+  const macWake = process.platform === "darwin" && !ISOLATED_DEV && !PERFORMANCE_USER_DATA ? macRoutineWake({
+    profile,
+    ask: async () => {
+      const options = { type: "question" as const, buttons: ["Remove permission", "Keep it"], defaultId: 0, cancelId: 1,
+        message: "Also remove the wake permission?",
+        detail: "Mycellios will no longer wake this Mac for routines. You can also remove the administrator permission it installed; turning the setting on again asks for the password." };
+      const window = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+      return (await (window ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options))).response === 0;
+    },
+    failed: () => routineWake?.forget(),
+  }) : undefined;
   appBehavior = new AppBehavior({
+    ...(macWake ? { wake: (enabled: boolean) => macWake.prepare(enabled) } : {}),
     packaged: app.isPackaged, platform: process.platform,
     read: () => readPrivateFile(path.join(profile, "app-behavior.json"), 4096).catch(() => null),
     write: raw => writePrivateFile(path.join(profile, "app-behavior.json"), raw),
@@ -483,12 +534,27 @@ async function loadBackgroundPreference(profile: string) {
       set: openAtLogin => app.setLoginItemSettings({ openAtLogin }) },
     power: { onBattery: () => powerMonitor.isOnBatteryPower(),
       start: () => powerSaveBlocker.start("prevent-app-suspension"), stop: id => powerSaveBlocker.stop(id) },
-    changed: value => { keepRunningInBackground = value.keepRunningInBackground; syncWindowsTray(); installApplicationMenu(); },
+    changed: value => { keepRunningInBackground = value.keepRunningInBackground; syncWindowsTray(); installApplicationMenu(); routineWake?.sync(); },
   });
   await appBehavior.load();
   powerMonitor.on("on-ac", () => appBehavior?.syncPower());
   powerMonitor.on("on-battery", () => appBehavior?.syncPower());
+  // specs/pc-away-work/spec.md §7: a wake timer before the next routine of the Micos homed here,
+  // only while the owner allows it; isolated development profiles never set one.
+  routineWake = new RoutineWake({
+    timer: process.platform === "win32" && !ISOLATED_DEV && !PERFORMANCE_USER_DATA ? windowsWakeTimer() : macWake?.timer,
+    enabled: () => appBehavior?.state().wakeForRoutines === true,
+    routines: () => accountComputer?.upcomingRoutines() ?? [],
+    holdAwake: holdAwakeWhileWorking,
+  });
+  routineWake.sync();
+  if (macWake) void macWake.start().then(() => routineWake?.sync(), error => reportDesktopError(error, "desktop.settings"));
+  const wakeSync = setInterval(() => routineWake?.sync(), 60_000);
+  wakeSync.unref();
+  powerMonitor.on("resume", () => routineWake?.resumed());
+  app.once("before-quit", () => { clearInterval(wakeSync); routineWake?.dispose(); });
 }
+let routineWake: RoutineWake | undefined;
 
 // macOS App Nap throttles a hidden app's timers and network; a Mico run on this
 // computer would then miss relay polls and the server would end it as disconnected.
@@ -1519,6 +1585,13 @@ async function openAppOnce(targetUrl: string, switching: boolean) {
     pendingPreviousWindow = null;
     // Keep the previous app window so Cancel / close can restore it.
     if (previous !== null && !previous.isDestroyed()) mainWindow = previous;
+    // Switching from inside the app: stay on the server in use; the app reports the failure.
+    if (switching && quietServerSwitch && previous !== null && !previous.isDestroyed()) {
+      if (win !== null && !win.isDestroyed()) win.destroy();
+      previous.show();
+      previous.focus();
+      return false;
+    }
     // Show the setup window BEFORE destroying the failed one: on Windows/Linux,
     // destroying the last window fires "window-all-closed" -> app.quit() before
     // showSetupWindow() runs, so the app silently exits instead of showing this error.
@@ -1687,7 +1760,11 @@ app.whenReady().then(async () => {
   process.on("uncaughtExceptionMonitor", error => recordDesktopDiagnostic("main_failure", desktopExceptionFields(error)));
   app.on("render-process-gone", (_event, _contents, details) => recordDesktopDiagnostic("renderer_exit", {reason:details.reason,exitCode:details.exitCode}));
   app.on("child-process-gone", (_event, details) => recordDesktopDiagnostic("child_exit", {reason:details.reason,exitCode:details.exitCode}));
-  powerMonitor.on("suspend", () => recordDesktopDiagnostic("suspend"));
+  powerMonitor.on("suspend", () => {
+    recordDesktopDiagnostic("suspend");
+    // Best effort: the server records that this PC went to sleep rather than away.
+    void accountComputer?.announceSleep();
+  });
   powerMonitor.on("resume", () => recordDesktopDiagnostic("resume"));
   await loadBackgroundPreference(userDataDir);
   serverDirectory = new ServerDirectory({
@@ -1883,6 +1960,7 @@ app.whenReady().then(async () => {
       }
     },
   });
+  voiceOverlay = installVoiceOverlay({ mainWindow: () => mainWindow, allowed: fromUpdateWindow, keepAbove: win => keepCompanionAbove(win) });
   if (launchHostedApp) { hostedAppWindows.request(launchHostedApp); launchHostedApp = null; }
   ipcMain.handle("desktop.settings.state", event => {
     if (!fromUpdateWindow(event)) throw new Error("Settings require the main app window");
@@ -2048,6 +2126,9 @@ app.whenReady().then(async () => {
   currentSetup = await readSetup(userDataDir);
   const knownTarget = normalizeServerUrl(process.env.RAKAZO_WEB_URL ?? currentSetup?.serverUrl ?? "");
   if (knownTarget) await serverDirectory.remember({mode: currentSetup?.serverUrl === knownTarget ? currentSetup.mode : "existing", serverUrl: knownTarget}).catch(() => {});
+  // Development builds get a new loopback port on each launch; forget the earlier ones.
+  if (knownTarget && ISOLATED_DEV)
+    await serverDirectory.forgetOtherLoopback(knownTarget).catch(() => {});
   const target = resolveStartupTarget({
     envUrl: process.env.RAKAZO_WEB_URL,
     saved: currentSetup,
@@ -2286,12 +2367,14 @@ app.whenReady().then(async () => {
     voiceOwner(event);
     return localVoice.removeModel(requireVoiceModelKind(kind));
   });
-  ipcMain.handle("desktop.localVoice.transcribe", (event, samples: Float32Array) => localVoice.run(voiceOwner(event), { samples }));
+  ipcMain.handle("desktop.localVoice.transcribe", (event, samples: unknown, options: unknown) =>
+    localVoice.transcribe(voiceOwner(event), samples, requireDictationOptions(options)));
   ipcMain.handle("desktop.localVoice.speak", (event, input: { text: string; language: string; speed: number }) => {
     if (!input || typeof input.language !== "string" || !/^[a-z]{2}$/.test(input.language) || !Number.isFinite(input.speed)) throw new Error("Invalid voice input");
     return localVoice.run(voiceOwner(event), { text: input.text, language: input.language, speed: input.speed });
   });
-  ipcMain.handle("desktop.localVoice.stop", event => localVoice.stop(voiceOwner(event)));
+  // Stopping cuts a spoken reply short; the recognition process stays loaded for the next words.
+  ipcMain.handle("desktop.localVoice.stop", event => localVoice.stop(voiceOwner(event), ["tts"]));
   const localModelsCaller = (event: Electron.IpcMainInvokeEvent) => {
     if (!isCloudComputerRequest(event) && !isManagedComputerRequest(event)) throw new Error("Untrusted local models caller");
   };
@@ -2429,6 +2512,8 @@ app.whenReady().then(async () => {
     nativeScreen: nativeScreen ? 1 : undefined,
     pairedAntseed,
     awake: holdAwakeWhileWorking,
+    // The routine wake timer (Windows only), shown in the owner's Devices panel.
+    ...(process.platform === "win32" || process.platform === "darwin" ? { wakeAt: () => routineWake?.next() ?? null } : {}),
     profile:userDataDir,host:hostComputer,nativeVersion:app.getVersion(),
     localUrl:hostComputer.connection.url.replace("host.docker.internal","127.0.0.1"),localToken:hostComputer.connection.token,
     consentScope:computerConsentScope,window:()=>mainWindow,changed:installApplicationMenu,
@@ -2917,7 +3002,7 @@ app.whenReady().then(async () => {
     return updatePreferences!.cancel();
   });
   ipcMain.handle("desktop.update.cancelInstall", (event) =>
-    fromUpdateWindow(event) && manualDesktopUpdater ? manualDesktopUpdater.cancelInstall() : desktopUpdater.state(),
+    fromUpdateWindow(event) && manualDesktopUpdater ? updatePreferences!.cancel() : desktopUpdater.state(),
   );
   ipcMain.handle("desktop.update.check", (event) =>
     fromUpdateWindow(event) ? desktopUpdater.check(true) : desktopUpdater.state(),
@@ -2966,6 +3051,31 @@ app.whenReady().then(async () => {
 
   ipcMain.handle("desktop.setup.save", async (event, payload: unknown) => {
     if (!fromSetupWindow(event)) return { ok: false, error: "Setup is not active." };
+    return switchServer(payload);
+  });
+
+  // Switching or adding a server from inside the app never leaves it: an unreachable server
+  // answers with a reason the app shows, and the current server stays open.
+  ipcMain.handle("desktop.servers.connect", async (event, url: unknown, name: unknown) => {
+    if (!fromUpdateWindow(event)) throw new Error("Servers require the main app window");
+    const serverUrl = typeof url === "string" ? normalizeServerUrl(url) : null;
+    if (serverUrl === null) return { ok: false, reason: "invalid", error: "Enter a valid server address." };
+    if (serverUrl === normalizeServerUrl(currentTargetUrl ?? "")) return { ok: true };
+    if (hostComputer?.hasActiveWork() || cloudComputer?.busy() || accountComputer?.busy())
+      return { ok: false, reason: "busy", error: "Finish active work before changing servers." };
+    if (!await prepareRendererUpdate()) return { ok: false, reason: "busy", error: "Save drafts and finish calls before changing servers." };
+    const known = serverDirectory.list().find(entry => entry.serverUrl === serverUrl);
+    const label = typeof name === "string" && name.trim() ? name.trim().slice(0, 80) : known?.name;
+    quietServerSwitch = true;
+    try {
+      const result = await switchServer({ mode: known?.mode ?? "existing", serverUrl, ...(label ? { name: label } : {}) });
+      return result.ok ? result : { ...result, reason: "unreachable" };
+    } finally {
+      quietServerSwitch = false;
+    }
+  });
+
+  const switchServer = async (payload: unknown): Promise<{ ok: true } | { ok: false; error: string }> => {
     // A launch still loading counts too: the switch must open and check its own server.
     if (setupSaveInProgress || appOpener.busy())
       return { ok: false, error: "A connection attempt is already running." };
@@ -2998,7 +3108,7 @@ app.whenReady().then(async () => {
       }
 
       const reachability = await probeServer(openSetup.serverUrl);
-      if (!reachability.ok) return { ok: false, error: reachability.error };
+      if (!reachability.ok) return { ok: false, error: reachability.error ?? "The server did not answer." };
 
       // Open before persisting so a failed renderer load keeps the last working setup.
       currentSetup = openSetup;
@@ -3052,7 +3162,7 @@ app.whenReady().then(async () => {
     } finally {
       setupSaveInProgress = false;
     }
-  });
+  };
 
   ipcMain.handle("desktop.setup.quit", (event) => {
     if (fromSetupWindow(event)) requestDesktopQuit();
@@ -3179,9 +3289,9 @@ app.on("before-quit", (event) => {
       event.preventDefault();
       return;
     }
-    accountComputer?.stop();
+    accountComputer?.stop("quit");
     const accountRelease = accountComputer?.released();
-    const cloudRelease = cloudComputer?.release();
+    const cloudRelease = cloudComputer?.release("quit");
     // Give real notices time to use their owning Electron session before its
     // windows close. An offline profile has no release to wait for.
     if (accountRelease || cloudRelease) {
@@ -3201,6 +3311,7 @@ app.on("before-quit", (event) => {
   }
   appBehavior?.dispose();
   desktopCompanions?.dispose();
+  voiceOverlay?.dispose();
   floatingChats?.clear();
   quickAsk?.reset();
   hostedAppWindows?.clear();

@@ -749,10 +749,9 @@ describe("Dictation recorder fallback", () => {
       resume() { return Promise.resolve(); }
     }
     vi.stubGlobal("AudioContext", FakeContext);
-    vi.stubGlobal("navigator", {
-      mediaDevices: { getUserMedia: vi.fn(async () => ({ getTracks: () => [{ stop: vi.fn() }] })) },
-      language: "en-US",
-    });
+    const track = { stop: vi.fn() };
+    const getUserMedia = vi.fn(async () => ({ getTracks: () => [track] }));
+    vi.stubGlobal("navigator", { mediaDevices: { getUserMedia }, language: "en-US" });
     const fetchMock = vi.fn(async () => Response.json({ text: "" }));
     vi.stubGlobal("fetch", fetchMock);
     const started = vi.fn();
@@ -779,7 +778,14 @@ describe("Dictation recorder fallback", () => {
     expect(fetchMock).toHaveBeenCalledOnce();
     expect(onFinal).not.toHaveBeenCalled();
     expect(dictation.state.status).toBe("listening");
+    // The next recording reuses the open microphone instead of reopening it.
+    expect(getUserMedia).toHaveBeenCalledOnce();
+    expect(track.stop).not.toHaveBeenCalled();
+    dictation.stop("replace");
+    await dictation.listen({ mode: "endpoint", transcribe: true, endpointMs: 240, onFinal });
+    expect(getUserMedia).toHaveBeenCalledOnce();
     dictation.stop("cancel");
+    expect(track.stop).toHaveBeenCalled();
     vi.useRealTimers();
   });
 
@@ -1892,4 +1898,111 @@ it("interrupts spoken output but does not capture or upload when the selected lo
   const capture = new Dictation(); await capture.listen({ mode: "hold", transcribe: true, onFinal: () => {} });
   expect(stopSpeech).toHaveBeenCalledOnce();
   expect(capture.state.error).toContain("Download Parakeet"); expect(getUserMedia).not.toHaveBeenCalled(); expect(fetcher).not.toHaveBeenCalled();
+});
+
+describe("Dictation on this PC's speech model", () => {
+  function stubLocalModel(transcribe: ReturnType<typeof vi.fn>, seconds = 2) {
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
+    vi.stubGlobal("window", {
+      mycelliosDesktop: { localVoice: { status: async () => ({ ready: true }), transcribe } },
+    });
+    const samples = new Float32Array(16_000 * seconds).map((_, index) => 0.3 * Math.sin(index / 7));
+    vi.stubGlobal("AudioContext", class {
+      state = "running";
+      async resume() {}
+      async decodeAudioData() { return { duration: seconds }; }
+      async close() {}
+    });
+    vi.stubGlobal("OfflineAudioContext", class {
+      destination = {};
+      createBufferSource() { return { buffer: null, connect() {}, start() {} }; }
+      async startRendering() { return { getChannelData: () => samples }; }
+    });
+  }
+
+  it("falls back to the server's transcription when the local model fails", async () => {
+    const fetchMock = vi.fn(async () => Response.json({ text: "hola" }));
+    stubRecorderFallback(fetchMock);
+    const transcribe = vi.fn(async () => { throw new Error("Error invoking remote method 'desktop.localVoice.transcribe': Error: Invalid audio"); });
+    stubLocalModel(transcribe);
+    const onFinal = vi.fn();
+    const dictation = new Dictation();
+
+    await dictation.listen({ mode: "hold", transcribe: true, onFinal });
+    dictation.submitHold();
+
+    await vi.waitFor(() => expect(onFinal).toHaveBeenCalledWith("hola"), { timeout: 3000 });
+    expect(transcribe).toHaveBeenCalledTimes(2);
+    expect(dictation.state.error).toBeUndefined();
+  });
+
+  it.each([
+    { gpuVerified: true, gpuFails: false, expected: "Cohere" },
+    { gpuVerified: false, gpuFails: false, expected: "Parakeet" },
+    { gpuVerified: true, gpuFails: true, expected: "Parakeet" },
+  ])("chooses $expected automatically with Vulkan verified=$gpuVerified and failing=$gpuFails", async ({ gpuVerified, gpuFails, expected }) => {
+    const fetchMock = vi.fn();
+    stubRecorderFallback(fetchMock);
+    const transcribe = vi.fn(async (audio: Float32Array, options?: { model: string; gpuOnly?: boolean }) => {
+      if (options?.gpuOnly && gpuFails) throw new Error("Cohere GPU acceleration is unavailable");
+      return { text: audio.length > 8_000 ? options ? "Cohere" : "Parakeet" : "" };
+    });
+    stubLocalModel(transcribe);
+    vi.stubGlobal("window", { mycelliosDesktop: { localVoice: {
+      status: async () => ({ models: { cohere: { ready: true, gpuVerified }, asr: { ready: true } } }),
+      transcribe,
+    } } });
+    const onFinal = vi.fn();
+    const dictation = new Dictation();
+
+    await dictation.listen({ mode: "hold", transcribe: true, onFinal });
+    dictation.submitHold();
+
+    await vi.waitFor(() => expect(onFinal).toHaveBeenCalledWith(expected));
+    const modelCalls = transcribe.mock.calls.filter(([samples]) => samples.length > 8_000);
+    expect(modelCalls.some(call => call[1]?.gpuOnly)).toBe(gpuVerified);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("transcribes a long recording in pieces and never shows the native reason", async () => {
+    stubRecorderFallback(vi.fn());
+    const transcribe = vi.fn(async (audio: Float32Array) => ({ text: `${audio.length > 0 ? "parte" : ""}` }));
+    stubLocalModel(transcribe, 70);
+    const onFinal = vi.fn();
+    const dictation = new Dictation();
+
+    await dictation.listen({ mode: "hold", transcribe: false, onFinal });
+    dictation.submitHold();
+
+    await vi.waitFor(() => expect(onFinal).toHaveBeenCalledWith("parte parte parte"));
+    for (const [audio] of transcribe.mock.calls) expect(audio.length).toBeLessThanOrEqual(16_000 * 28);
+  });
+
+  it("says one plain sentence when no way could transcribe", async () => {
+    stubRecorderFallback(vi.fn());
+    stubLocalModel(vi.fn(async () => { throw new Error("Error invoking remote method 'desktop.localVoice.transcribe': Error: Invalid audio"); }));
+    const dictation = new Dictation();
+
+    await dictation.listen({ mode: "hold", transcribe: false, onFinal: vi.fn() });
+    dictation.submitHold();
+
+    await vi.waitFor(() => expect(dictation.state.error).toBe("Could not turn that recording into text. Record again."), { timeout: 3000 });
+  });
+});
+
+it("requires the explicitly selected Cohere download even when Parakeet is ready", async () => {
+  const getUserMedia = vi.fn(), fetcher = vi.fn(), prepareModel = vi.fn();
+  vi.stubGlobal("localStorage", { getItem: () => JSON.stringify({ dictationEngine: "cohere" }) });
+  vi.stubGlobal("navigator", { language: "es-ES", mediaDevices: { getUserMedia } });
+  vi.stubGlobal("window", { mycelliosDesktop: { localVoice: {
+    status: async () => ({ ready: true, models: { asr: { ready: true }, cohere: { ready: false } } }),
+    prepareModel,
+  } } });
+  vi.stubGlobal("fetch", fetcher);
+  const capture = new Dictation();
+  await capture.listen({ mode: "hold", transcribe: true, onFinal: () => {} });
+  expect(capture.state.error).toContain("Download Cohere");
+  expect(prepareModel).not.toHaveBeenCalled();
+  expect(getUserMedia).not.toHaveBeenCalled();
+  expect(fetcher).not.toHaveBeenCalled();
 });

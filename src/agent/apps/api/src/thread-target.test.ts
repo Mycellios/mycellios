@@ -1,4 +1,5 @@
 import type { SandboxProvider } from "@mycellios/adapter-kit";
+import { runContinueJob } from "@mycellios/adapter-kit";
 import type { Actor, MessageBlock } from "@mycellios/contracts";
 import { callClientNonce } from "@mycellios/core";
 import type * as MessageQuoteModule from "@mycellios/core/message-quote";
@@ -668,8 +669,64 @@ describe("threadSnapshot", () => {
     );
   });
 
-  it.each(["user", "bot_message"])(
-    "reloads live messages only for an active user run (%s)",
+  it("says which PC a waiting turn waits for, and asks nothing for other runs", async () => {
+    const base = {
+      botId: "bot-1",
+      threadId: "thread-1",
+      spaceId: "space-1",
+      userId: "user-1",
+      trigger: "user",
+      routineId: null,
+      modelProvider: null,
+      modelId: null,
+      error: null,
+      completedAt: null,
+      createdAt: new Date("2026-12-05T10:00:00Z"),
+      updatedAt: new Date("2026-12-05T10:05:00Z"),
+      leaseExpiresAt: null,
+      wakeAt: new Date("2026-12-12T10:05:00Z"),
+    };
+    const runs = [
+      { ...base, id: "paused", taskId: "task-paused", status: "queued", startedAt: new Date("2026-12-05T10:01:00Z"),
+        waitingForDevice: "home-key", waitingSince: new Date("2026-12-05T10:05:00Z") },
+      { ...base, id: "any-pc", taskId: "task-any", status: "queued", startedAt: null, trigger: "routine",
+        waitingForDevice: "*", waitingSince: null },
+    ];
+    const tx = {
+      message: { findMany: vi.fn().mockResolvedValue([]) },
+      event: { findFirst: vi.fn().mockResolvedValue({ seq: 8 }), findMany: vi.fn().mockResolvedValue([]) },
+      run: { findFirst: vi.fn().mockResolvedValue(null), findMany: vi.fn().mockResolvedValue(runs) },
+    };
+    const devices = vi.fn().mockResolvedValue([{ deviceKey: "home-key", name: " MAC\n " }]);
+    const prisma = {
+      ...tx,
+      desktopDevice: { findMany: devices },
+      $transaction: vi.fn(async (work: (client: typeof tx) => unknown) => work(tx)),
+    } as unknown as PrismaClient;
+    const target = { kind: "bot", botId: "bot-1", threadId: "thread-1", bot: { computer: null } } as ThreadTarget;
+    const snapshot = await threadSnapshot({ prisma }, target);
+    expect(snapshot.activeRuns?.map((run) => run.waitingForPc)).toEqual([
+      { name: "MAC", since: "2026-12-05T10:05:00.000Z" },
+      { name: null, since: "2026-12-05T10:00:00.000Z" },
+    ]);
+    // Any PC has no name to read; a waiting run is not queued behind another conversation.
+    expect(devices).toHaveBeenCalledWith({
+      where: { OR: [{ spaceId: "space-1", userId: "user-1", deviceKey: "home-key" }] },
+      select: { deviceKey: true, name: true },
+    });
+    expect(snapshot).not.toHaveProperty("queuedBehind");
+    // A failed name read keeps the wait without a name.
+    devices.mockRejectedValueOnce(new Error("down"));
+    expect((await threadSnapshot({ prisma }, target)).activeRuns?.[0]?.waitingForPc?.name).toBeNull();
+    // Nothing waits: no read at all.
+    devices.mockClear();
+    tx.run.findMany.mockResolvedValue([{ ...runs[0], status: "running", waitingForDevice: null }]);
+    expect((await threadSnapshot({ prisma }, target)).run).not.toHaveProperty("waitingForPc");
+    expect(devices).not.toHaveBeenCalled();
+  });
+
+  it.each(["user", "bot_message", "delegated_task", "task_return"])(
+    "reloads live status and steps for an active private run (%s)",
     async (trigger) => {
       const run = {
         id: "run-1",
@@ -725,16 +782,13 @@ describe("threadSnapshot", () => {
       const snapshot = await threadSnapshot({ prisma }, target);
 
       expect(tx.$queryRaw).not.toHaveBeenCalled();
-      if (trigger === "bot_message") {
-        expect(snapshot.run).toMatchObject({ id: run.id, status: "running" });
-        expect(snapshot.activeRuns).toEqual([expect.objectContaining({ id: run.id })]);
-        expect(snapshot.messages).toEqual([]);
-        expect(findManyEvents).not.toHaveBeenCalled();
-        return;
-      }
+      expect(snapshot.run).toMatchObject({ id: run.id, status: "running" });
+      expect(snapshot.activeRuns).toEqual([expect.objectContaining({ id: run.id })]);
       expect(findManyEvents).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({
+            threadId: "thread-1",
+            runId: { in: ["run-1"] },
             type: {
               in: [
                 "thread.progress",
@@ -1568,6 +1622,162 @@ function groupTarget() {
 }
 
 describe("sendThreadMessage", () => {
+  it("joins a message to the person's own turn that waits for the Mico's away PC", async () => {
+    const tx = {
+      secret: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+      $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
+      thread: {
+        update: vi.fn(async ({ data }: { data: { nextMessageSeq?: unknown } }) =>
+          data.nextMessageSeq ? { nextMessageSeq: 2 } : { nextEventSeq: 3 },
+        ),
+      },
+      message: {
+        create: vi.fn().mockResolvedValue({
+          id: "msg-1", threadId: "thread-1", seq: 1, role: "user", blocks: [{ kind: "text", text: "Also check the logs" }],
+          botId: null, replyToMessageId: null, runId: null, createdAt: new Date(),
+        }),
+        findMany: vi.fn().mockResolvedValue([]),
+        findFirst: vi.fn().mockResolvedValue(null),
+        update: vi.fn(),
+      },
+      run: {
+        findMany: vi.fn().mockResolvedValue([{ id: "run-paused", taskId: "task-1", status: "queued", trigger: "user" }]),
+        findFirst: vi.fn().mockResolvedValue({ botId: "bot-1", userId: "user-1" }),
+        findUnique: vi.fn().mockResolvedValue({ status: "queued", startedAt: null, firstResponseAt: null, userId: "user-1" }),
+        create: vi.fn(),
+      },
+      steeringMessage: { create: vi.fn() },
+      event: { create: vi.fn().mockResolvedValue({ seq: 2, threadId: "thread-1" }) },
+      task: { create: vi.fn() },
+    };
+    const prisma = {
+      message: { findUnique: vi.fn().mockResolvedValue(null) },
+      $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+    } as unknown as PrismaClient;
+    const target = { kind: "bot", botId: "bot-1", threadId: "thread-1", bot: { computer: null } } as ThreadTarget;
+    await expect(sendThreadMessage(
+      { prisma, events: { notify: vi.fn().mockResolvedValue(undefined) } as never, jobs: { enqueue: vi.fn().mockResolvedValue(undefined) } as never },
+      { spaceId: "workspace-1", userId: "user-1" } as Actor,
+      target,
+      { text: "Also check the logs", clientNonce: "nonce-paused" },
+    )).resolves.toMatchObject({ runId: "run-paused" });
+    // Waiting unattended work never holds the message; the person's own waiting turn does.
+    expect(tx.run.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        OR: [{ waitingForDevice: null }, { trigger: { in: ["user", "reaction", "follow_up"] } }],
+      }),
+    }));
+    expect(tx.steeringMessage.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ messageId: "msg-1", runId: "run-paused" }),
+    });
+    expect(tx.task.create).not.toHaveBeenCalled();
+    expect(tx.run.create).not.toHaveBeenCalled();
+  });
+
+  it("answers the person's waiting turn with the backup model when they choose it for this message", async () => {
+    const waiting = { id: "run-waiting", taskId: "task-1", status: "queued", trigger: "user", waitingForDevice: "home-key", startedAt: null };
+    const send = async (input: { pcAway?: "backup"; delivery?: "queue" }, run: Record<string, unknown> = waiting) => {
+      const tx = {
+        secret: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+        $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
+        thread: {
+          update: vi.fn(async ({ data }: { data: { nextMessageSeq?: unknown } }) =>
+            data.nextMessageSeq ? { nextMessageSeq: 2 } : { nextEventSeq: 3 },
+          ),
+        },
+        message: {
+          create: vi.fn().mockResolvedValue({
+            id: "msg-1", threadId: "thread-1", seq: 1, role: "user", blocks: [{ kind: "text", text: "Answer now" }],
+            botId: null, replyToMessageId: null, runId: null, createdAt: new Date(),
+          }),
+          findMany: vi.fn().mockResolvedValue([]),
+          findFirst: vi.fn().mockResolvedValue(null),
+          update: vi.fn(),
+        },
+        run: {
+          findMany: vi.fn().mockResolvedValue([run]),
+          findFirst: vi.fn().mockResolvedValue({ botId: "bot-1", userId: "user-1" }),
+          findUnique: vi.fn().mockResolvedValue({ status: "queued", startedAt: null, firstResponseAt: null, userId: "user-1" }),
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+          create: vi.fn(),
+        },
+        steeringMessage: { create: vi.fn() },
+        event: { create: vi.fn().mockResolvedValue({ seq: 2, threadId: "thread-1" }) },
+        task: { create: vi.fn() },
+      };
+      const prisma = {
+        message: { findUnique: vi.fn().mockResolvedValue(null) },
+        $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+      } as unknown as PrismaClient;
+      const enqueue = vi.fn().mockResolvedValue(undefined);
+      const target = { kind: "bot", botId: "bot-1", threadId: "thread-1", bot: { computer: null } } as ThreadTarget;
+      const result = await sendThreadMessage(
+        { prisma, events: { notify: vi.fn().mockResolvedValue(undefined) } as never, jobs: { enqueue } as never },
+        { spaceId: "workspace-1", userId: "user-1" } as Actor,
+        target,
+        { text: "Answer now", clientNonce: "nonce-backup", ...input },
+      );
+      return { tx, enqueue, result };
+    };
+    const chosen = await send({ pcAway: "backup" });
+    expect(chosen.result).toMatchObject({ runId: "run-waiting" });
+    // Only that turn, only while it still waits and never started; it can start at once.
+    expect(chosen.tx.run.updateMany).toHaveBeenCalledWith({
+      where: { id: "run-waiting", status: "queued", waitingForDevice: { not: null }, startedAt: null },
+      data: { pcAwayBackup: true, wakeAt: expect.any(Date) },
+    });
+    expect(chosen.tx.steeringMessage.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ messageId: "msg-1", runId: "run-waiting" }),
+    });
+    expect(chosen.enqueue).toHaveBeenCalledWith(runContinueJob("run-waiting"));
+    // Without the choice, a queued message or a turn that is not waiting for its PC, nothing changes.
+    expect((await send({})).tx.run.updateMany).not.toHaveBeenCalled();
+    expect((await send({ pcAway: "backup", delivery: "queue" })).tx.run.updateMany).not.toHaveBeenCalled();
+    expect((await send({ pcAway: "backup" }, { ...waiting, waitingForDevice: null })).tx.run.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("records the backup choice on a new turn of the person", async () => {
+    const send = async (input: { pcAway?: "backup" }) => {
+      const tx = {
+        secret: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+        thread: {
+          update: vi.fn(async ({ data }: { data: { nextMessageSeq?: unknown } }) =>
+            data.nextMessageSeq ? { nextMessageSeq: 1 } : { nextEventSeq: 1 },
+          ),
+        },
+        message: {
+          findFirst: vi.fn().mockResolvedValue(null),
+          update: vi.fn(),
+          create: vi.fn().mockResolvedValue({
+            id: "msg-1", threadId: "thread-1", seq: 1, role: "user", blocks: [{ kind: "text", text: "Hello" }],
+            botId: null, replyToMessageId: null, runId: null, createdAt: new Date(),
+          }),
+        },
+        run: {
+          findMany: vi.fn().mockResolvedValue([]),
+          findUnique: vi.fn().mockResolvedValue({ status: "queued", startedAt: null }),
+          create: vi.fn().mockResolvedValue({ id: "run-1", taskId: "task-1", status: "queued" }),
+        },
+        task: { create: vi.fn().mockResolvedValue({ id: "task-1" }) },
+        event: { create: vi.fn().mockResolvedValue({ id: "event-1", seq: 1, createdAt: new Date() }) },
+        steeringMessage: { create: vi.fn() },
+      };
+      const prisma = {
+        message: { findUnique: vi.fn().mockResolvedValue(null) },
+        $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+      } as unknown as PrismaClient;
+      await sendThreadMessage(
+        { prisma, events: { notify: vi.fn().mockResolvedValue(undefined) } as never, jobs: { enqueue: vi.fn().mockResolvedValue(undefined) } as never },
+        { spaceId: "workspace-1", userId: "user-1" } as Actor,
+        { kind: "bot", botId: "bot-1", threadId: "thread-1" } as ThreadTarget,
+        { text: "Hello", clientNonce: "nonce-1", ...input },
+      );
+      return tx.run.create.mock.calls[0]![0] as { data: Record<string, unknown> };
+    };
+    expect((await send({ pcAway: "backup" })).data).toMatchObject({ trigger: "user", pcAwayBackup: true });
+    expect((await send({})).data).not.toHaveProperty("pcAwayBackup");
+  });
+
   it("wakes a waiting question on a free-text answer while the chat notification is pending", async () => {
     const tx = {
       secret: { deleteMany: vi.fn(async () => ({ count: 0 })) },

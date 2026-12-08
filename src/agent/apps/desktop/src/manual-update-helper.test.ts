@@ -118,9 +118,10 @@ it.runIf(process.platform === "win32")("starts the hidden helper and keeps a rej
     const result = await readFile(path.join(updates, job!.name, "result.json"), "utf8");
     expect(JSON.parse(result.replace(/^\uFEFF/, ""))).toMatchObject({ installed: false, phase: "preflight" });
     const diagnostic = JSON.parse(await readFile(path.join(updates, job!.name, "handoff-error.json"), "utf8"));
-    expect(diagnostic).toMatchObject({ schema: "mycellios-update-handoff-error/1", signal: null });
+    expect(diagnostic).toMatchObject({ schema: "mycellios-update-handoff-error/1", signal: null, hideConsole: true });
     expect(diagnostic.exitCode).not.toBeNull();
-    expect(Object.keys(diagnostic).sort()).toEqual(["at", "exitCode", "phase", "schema", "signal", "spawnErrorCode"]);
+    expect(diagnostic.launchMode).toBe("hidden");
+    expect(Object.keys(diagnostic).sort()).toEqual(["at", "exitCode", "hideConsole", "launchMode", "phase", "schema", "signal", "spawnErrorCode"]);
   } finally {
     await rm(profile, { recursive: true, force: true });
   }
@@ -365,15 +366,39 @@ async function initFixture(label: string) {
   const installer = path.join(updates, fileName);
   await writeFile(installer, "fixture, never executable");
   const jobs = async () => (await readdir(updates, { withFileTypes: true })).filter(entry => entry.isDirectory());
-  const launch = (launcher: { executable: string; args(helper: string, config: string): string[] }, retryDelaysMs: number[]) =>
+  const launch = (launcher: { executable: string; args(helper: string, config: string): string[] }, retryDelaysMs: number[],
+    attempt?: Parameters<typeof launchManualUpdate>[0]["attempt"],
+    openLauncherWithShell?: Parameters<typeof launchManualUpdate>[0]["openLauncherWithShell"],
+    prepareToQuit?: () => Promise<void>) =>
     launchManualUpdate({ profile, executable: process.execPath, oldPid: process.pid, installer,
       release: { version: "0.0.1", fileName, bytes: 1, sha256: "a".repeat(64), url: "https://example.test/fixture" },
-      reopenUrl: "https://example.test", retryDelaysMs, launcher });
+      reopenUrl: "https://example.test", retryDelaysMs, launcher, attempt, openLauncherWithShell, prepareToQuit });
   return { profile, updates, jobs, launch };
 }
 
+it("cancels a pending Windows consent before the launcher can commit", async () => {
+  const fixture = await initFixture("approval-cancel");
+  const abort = new AbortController();
+  const script = `const fs=require("node:fs"),path=require("node:path");
+const job=path.dirname(process.argv[1]), phase=path.join(job,"progress.json");
+fs.writeFileSync(phase,'{"phase":"waiting-for-windows-approval"}');
+const poll=setInterval(()=>{if(fs.existsSync(path.join(job,"cancel.json")))clearInterval(poll);},10);
+setTimeout(()=>clearInterval(poll),2000).unref();`;
+  try {
+    const check = fixture.launch({ executable: process.execPath, args: (_helper, config) => ["-e", script, config] }, [],
+      { signal: abort.signal, report: phase => { if (phase === "windows_approval") abort.abort(); }, commit: () => {} });
+    await expect(check).rejects.toMatchObject({ name: "AbortError" });
+    const [job] = await fixture.jobs();
+    const files = await readdir(path.join(fixture.updates, job!.name));
+    expect(files).toContain("cancel.json");
+    expect(files).not.toContain("commit.json");
+  } finally {
+    await rm(fixture.profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
 // Windows exit codes are 32-bit; POSIX truncates 0xC0000142 to 8 bits.
-it.runIf(process.platform === "win32")("retries a launcher that Windows could not initialize, in a fresh job folder", async () => {
+it.runIf(process.platform === "win32")("retries PowerShell initialization with a normal console in a fresh job folder", async () => {
   const fixture = await initFixture("init");
   try {
     const counter = path.join(fixture.profile, "attempts.txt");
@@ -390,6 +415,14 @@ setTimeout(()=>{},1000);`;
     const files = await Promise.all(jobs.map(job => readdir(path.join(fixture.updates, job.name))));
     expect(files.filter(list => list.includes("handoff-error.json"))).toHaveLength(2);
     expect(files.filter(list => list.includes("commit.json"))).toHaveLength(1);
+    const failures = await Promise.all(jobs.flatMap((job, index) =>
+      files[index]?.includes("handoff-error.json")
+        ? [readFile(path.join(fixture.updates, job.name, "handoff-error.json"), "utf8").then(contents => JSON.parse(contents))]
+        : []));
+    expect(failures).toEqual(expect.arrayContaining([
+      expect.objectContaining({ exitCode: 0xc0000142, phase: null, hideConsole: true }),
+      expect.objectContaining({ exitCode: 0xc0000142, phase: null, hideConsole: false }),
+    ]));
   } finally {
     await rm(fixture.profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
@@ -409,3 +442,37 @@ it.runIf(process.platform === "win32")("does not retry a launcher that failed af
     await rm(fixture.profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 }, 30_000);
+
+it.runIf(process.platform === "win32")("waits for a shell-launched worker to authorize a fresh handoff", async () => {
+  const fixture = await initFixture("shell");
+  let prepared = false;
+  try {
+    const launcher = { executable: process.execPath, args: () => ["-e", "process.exit(-1073741502)"] };
+    await fixture.launch(launcher, [], undefined, async directory => {
+      expect(await fixture.jobs()).toHaveLength(2);
+      expect(prepared).toBe(false);
+      await writeFile(path.join(directory, "progress.json"), '{"phase":"waiting-for-app"}');
+    }, async () => { prepared = true; });
+    expect(prepared).toBe(true);
+    const jobs = await Promise.all((await fixture.jobs()).map(job => readdir(path.join(fixture.updates, job.name))));
+    expect(jobs.filter(files => files.includes("cancel.json"))).toHaveLength(1);
+    expect(jobs.filter(files => files.includes("commit.json"))).toHaveLength(1);
+  } finally {
+    await rm(fixture.profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
+it.runIf(process.platform === "win32")("does not commit a shell handoff that fails before readiness", async () => {
+  const fixture = await initFixture("shell-fail");
+  try {
+    const launcher = { executable: process.execPath, args: () => ["-e", "process.exit(-1073741502)"] };
+    await expect(fixture.launch(launcher, [], undefined, async directory => {
+      await writeFile(path.join(directory, "result.json"), '\uFEFF{"error":"Worker did not initialize"}');
+    })).rejects.toThrow("Worker did not initialize");
+    const jobs = await Promise.all((await fixture.jobs()).map(job => readdir(path.join(fixture.updates, job.name))));
+    expect(jobs).toHaveLength(2);
+    expect(jobs.every(files => files.includes("cancel.json") && !files.includes("commit.json"))).toBe(true);
+  } finally {
+    await rm(fixture.profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});

@@ -21,6 +21,8 @@ const PREVIOUS_CONVERSATION_STYLE = [
   "Keep important failures, required approvals, costs and unfinished work clear. Never claim an unverified result. Keep reasoning private and respect approvals.",
 ].join("\n");
 
+const DESKTOP_UPDATE_GUIDANCE = "Use Settings → Updates or the sidebar to update Mycellios Desktop. It downloads in the background and waits for work to finish after the owner accepts the update. Never use tools to quit, restart or replace the running Mycellios Desktop app; this would interrupt the task.";
+
 const NATURAL_NARRATION = "Before tools, give one short line unless silence is required. Update only for a material finding, change or blocker; never narrate each tool call or repeat progress in the final answer.";
 const CLASSIC_NARRATION = "Answer directly without announcing setup or routine tool use. During work, update only for a material finding, changed plan, failure or required user input. End with the result and necessary limits; do not stop merely to report progress.";
 /** Second host default; kept only to refresh existing chats exactly. */
@@ -34,12 +36,7 @@ const SECOND_CONVERSATION_STYLE = PREVIOUS_CONVERSATION_STYLE.replace(
 const PREVIOUS_CLASSIC_STYLE = PREVIOUS_CONVERSATION_STYLE.replace(NATURAL_NARRATION, CLASSIC_NARRATION);
 const SECOND_CLASSIC_STYLE = SECOND_CONVERSATION_STYLE.replace(NATURAL_NARRATION, CLASSIC_NARRATION);
 
-/*
- * Current default. The behavior follows the reference app's response styles (a behavior reference only: its
- * license does not allow copying its text, so every sentence here is our own). Natural writes one
- * line before tool work and an update only on a change; classic does not narrate. Both keep chat
- * replies short. Explicit user/Mico requests still win.
- */
+/** Opening text from the third default. Preserve it to recognize saved instructions. */
 const STYLE_OPENING = {
   natural:
     "Reply in plain language and put the shortest complete answer first, without filler, apologies or recaps. When no tool is needed, simply answer. When you use tools, outside routine runs, start with one line in your own words saying what you understood and what you will look at first; describe the work, not tool names, and estimate the time of a long job. Afterwards write again only when a finding changes the plan, something fails or you need the user, never just to say you are still busy. Finish with the conclusion and key facts, a short gloss for each technical term, anything you could not verify, and any files a read-only task left behind. Follow the user's tone and length; explain internal workings only on request.",
@@ -56,7 +53,8 @@ const SECOND_QUESTION_GUIDANCE = "Use context, make reversible choices and try a
 const THIRD_QUESTION_GUIDANCE = "Use context, make reversible choices and, after a recoverable failure, try another authorized route and finish independent work before reporting a blocker. Ask only when a decision or access blocks safe progress. Group questions with ask_user. Honor approvals. Skip is no consent.";
 const QUESTION_GUIDANCE = "Use context, make reversible choices, try another authorized route and finish independent work before reporting a blocker. Ask only when a decision or access blocks safe progress and the person's answer will let you resume. For denied access, name the next action. Honor approvals. Skip is no consent.";
 
-function currentStyle(style: "natural" | "classic", questions = QUESTION_GUIDANCE): string {
+/** The third host default; kept only to refresh existing chats exactly. */
+function thirdStyle(style: "natural" | "classic", questions = THIRD_QUESTION_GUIDANCE): string {
   return [
     "Mycellios conversation style:",
     "User/Mico language, length and format take priority, including requests for detail, tutorials, code or complete reports.",
@@ -71,14 +69,51 @@ function currentStyle(style: "natural" | "classic", questions = QUESTION_GUIDANC
   ].join("\n");
 }
 
+const THIRD_CLASSIC_OPENING = STYLE_OPENING.classic;
+const CLASSIC_OPENING =
+  "Put the shortest complete answer first. When you use tools, open with one short line saying what you understood and, for a long job, roughly how long it will take; skip any other setup narration, filler openers, apologies and recaps. Report results, failures and any input or approval you need; never pause just to report progress. Follow the user's tone and length; explain internal workings only on request.";
+const THIRD_COORDINATION = "Keep routine coordination between agents to yourself.";
+const COORDINATION = "Say once who does what when you hand work off; keep agent back-and-forth to yourself.";
+const THIRD_CLOSING = "Keep failures, required approvals, costs and unfinished work clear; keep reasoning private.";
+const CLOSING =
+  "Finish the whole request; put failures and delays first, unasked. Keep approvals, costs and open work clear; reasoning private.";
+
+/** The fourth default added a classic opening, a single hand-off and a final outcome. */
+function fourthStyle(style: "natural" | "classic", questions = THIRD_QUESTION_GUIDANCE): string {
+  return thirdStyle(style, questions)
+    .replace(THIRD_CLASSIC_OPENING, CLASSIC_OPENING)
+    .replace(THIRD_COORDINATION, COORDINATION)
+    .replace(THIRD_CLOSING, CLOSING);
+}
+
+function currentStyle(style: "natural" | "classic", questions = QUESTION_GUIDANCE): string {
+  return fourthStyle(style, questions)
+    .replace(
+      "Afterwards write again only when a finding changes the plan, something fails or you need the user, never just to say you are still busy. Finish with the conclusion and key facts, a short gloss for each technical term, anything you could not verify, and any files a read-only task left behind.",
+      "End with the result, any important verification limits and files the user needs.",
+    )
+    .replace(
+      "Leave out IDs, hashes, file, branch and host names, commands and logs unless the user must act on one.",
+      "Name the thing by its purpose, such as the campaign plan or the installer. Include formats, IDs, paths, commands and logs only when requested or needed to open, use or fix it.",
+    )
+    .replace(
+      "Mention a blocker only when the user has to act on it.",
+      "During work, interrupt only for a useful verified result, a material change or an action the user must take. In the final reply, name anything still unresolved and what can happen next.",
+    );
+}
+
 export const CONVERSATION_STYLE = currentStyle("natural");
 export const CLASSIC_CONVERSATION_STYLE = currentStyle("classic");
-const PREVIOUS_NATURAL_QUESTIONS_STYLE = currentStyle("natural", PREVIOUS_QUESTION_GUIDANCE);
-const PREVIOUS_CLASSIC_QUESTIONS_STYLE = currentStyle("classic", PREVIOUS_QUESTION_GUIDANCE);
-const SECOND_NATURAL_QUESTIONS_STYLE = currentStyle("natural", SECOND_QUESTION_GUIDANCE);
-const SECOND_CLASSIC_QUESTIONS_STYLE = currentStyle("classic", SECOND_QUESTION_GUIDANCE);
-const THIRD_NATURAL_QUESTIONS_STYLE = currentStyle("natural", THIRD_QUESTION_GUIDANCE);
-const THIRD_CLASSIC_QUESTIONS_STYLE = currentStyle("classic", THIRD_QUESTION_GUIDANCE);
+const PREVIOUS_NATURAL_QUESTIONS_STYLE = thirdStyle("natural", PREVIOUS_QUESTION_GUIDANCE);
+const PREVIOUS_CLASSIC_QUESTIONS_STYLE = thirdStyle("classic", PREVIOUS_QUESTION_GUIDANCE);
+const SECOND_NATURAL_QUESTIONS_STYLE = thirdStyle("natural", SECOND_QUESTION_GUIDANCE);
+const SECOND_CLASSIC_QUESTIONS_STYLE = thirdStyle("classic", SECOND_QUESTION_GUIDANCE);
+const THIRD_NATURAL_STYLE = thirdStyle("natural");
+const THIRD_CLASSIC_STYLE = thirdStyle("classic");
+const FOURTH_NATURAL_STYLE = fourthStyle("natural");
+const FOURTH_CLASSIC_STYLE = fourthStyle("classic");
+const FIFTH_NATURAL_STYLE = currentStyle("natural", THIRD_QUESTION_GUIDANCE);
+const FIFTH_CLASSIC_STYLE = currentStyle("classic", THIRD_QUESTION_GUIDANCE);
 
 /**
  * The natural style's first-line rule, repeated in front of each user turn: deep in a long thread
@@ -109,11 +144,13 @@ const KNOWN_STYLES = [LEGACY_CONVERSATION_STYLE, PREVIOUS_CONVERSATION_STYLE,
   PREVIOUS_CLASSIC_STYLE, SECOND_CONVERSATION_STYLE, SECOND_CLASSIC_STYLE,
   PREVIOUS_NATURAL_QUESTIONS_STYLE, PREVIOUS_CLASSIC_QUESTIONS_STYLE,
   SECOND_NATURAL_QUESTIONS_STYLE, SECOND_CLASSIC_QUESTIONS_STYLE,
-  THIRD_NATURAL_QUESTIONS_STYLE, THIRD_CLASSIC_QUESTIONS_STYLE,
+  THIRD_NATURAL_STYLE, THIRD_CLASSIC_STYLE,
+  FOURTH_NATURAL_STYLE, FOURTH_CLASSIC_STYLE,
+  FIFTH_NATURAL_STYLE, FIFTH_CLASSIC_STYLE,
   CONVERSATION_STYLE, CLASSIC_CONVERSATION_STYLE];
 const CLASSIC_STYLES = new Set([PREVIOUS_CLASSIC_STYLE, SECOND_CLASSIC_STYLE,
-  PREVIOUS_CLASSIC_QUESTIONS_STYLE, SECOND_CLASSIC_QUESTIONS_STYLE, THIRD_CLASSIC_QUESTIONS_STYLE,
-  CLASSIC_CONVERSATION_STYLE]);
+  PREVIOUS_CLASSIC_QUESTIONS_STYLE, SECOND_CLASSIC_QUESTIONS_STYLE, THIRD_CLASSIC_STYLE, FOURTH_CLASSIC_STYLE,
+  FIFTH_CLASSIC_STYLE, CLASSIC_CONVERSATION_STYLE]);
 
 /** The style of the last known host block in these instructions; natural when none. */
 function selectedStyle(instructions: string): "natural" | "classic" {
@@ -139,4 +176,10 @@ export function withConversationStyle(instructions: string): string {
   }
   const style = conversationStyle(selected);
   return updated ? `${updated}\n\n${style}` : style;
+}
+
+export function withMicoConversationInstructions(instructions: string): string {
+  const updateInstructions = instructions.includes(DESKTOP_UPDATE_GUIDANCE) ? instructions
+    : [instructions, DESKTOP_UPDATE_GUIDANCE].filter(Boolean).join("\n\n");
+  return withConversationStyle(updateInstructions);
 }

@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { assertProductReleaseOnMain, canStartNextProductRelease, currentProductRelease, nextProductVersion, productReleaseAt, publicProductMatches } from './product-release.mjs';
+import { assertProductReleaseOnMain, canReplaceBlockedProductRelease, canReplaceStalledProductRelease, canStartNextProductRelease, currentProductRelease, hostedBaseline, hostedReleaseVersion, isHostedOnlyChange, nextProductVersion, productReleaseAt, publicProductMatches, recoveryWebBaseline } from './product-release.mjs';
 
 test('only a version increase opens a coordinated delivery', () => {
   assert.equal(nextProductVersion('0.60.0', '0.60.0'), '');
@@ -38,18 +38,60 @@ test('a later main commit only admits the original release while it carries that
     assert.equal(productReleaseAt(candidate), '0.61.0');
     assert.equal(productReleaseAt(sameVersion), '');
     assert.deepEqual(currentProductRelease(sameVersion), { revision: candidate, version: '0.61.0' });
+    const apiPath = 'src/agent/apps/api/src/ready.ts';
+    mkdirSync(path.dirname(apiPath), { recursive: true });
+    writeFileSync(apiPath, 'export const ready = true;');
+    git('add', apiPath);
+    git('commit', '--quiet', '-m', 'Hosted API change');
+    const hosted = git('rev-parse', 'HEAD');
+    const publicState = revision => ({
+      agent: { ok: true, revision, version: '0.61.0' },
+      coordinator: { status: 'ready', revision, draining: false },
+      desktop: { version: '0.61.0' },
+    });
+    assert.equal(hostedReleaseVersion(hosted, hosted, publicState(candidate)), '0.61.0');
+    assert.equal(hostedReleaseVersion(hosted, hosted, publicState(hosted)), '0.61.0');
+    assert.equal(hostedReleaseVersion(hosted, sameVersion, publicState(candidate)), '');
+    assert.equal(hostedReleaseVersion(hosted, hosted, { ...publicState(candidate), desktop: null }), '');
+    assert.equal(hostedReleaseVersion(hosted, hosted, { ...publicState(candidate), coordinator: null }), '');
+    const baseline = { revision: hosted, version: '0.61.0', productRevision: candidate };
+    assert.deepEqual(hostedBaseline(publicState(hosted), currentProductRelease(hosted), hosted), baseline);
     writeFileSync(versionPath, JSON.stringify({ version: '0.61.0', description: 'Metadata change' }));
     git('add', versionPath);
     git('commit', '--quiet', '-m', 'Desktop metadata change');
     assert.deepEqual(currentProductRelease('HEAD'), { revision: candidate, version: '0.61.0' });
+    const mixed = git('rev-parse', 'HEAD');
+    assert.equal(hostedReleaseVersion(mixed, mixed, publicState(hosted)), '');
     assert.doesNotThrow(() => assertProductReleaseOnMain(candidate, '0.61.0', sameVersion));
     assert.throws(() => assertProductReleaseOnMain(sameVersion, '0.61.0', sameVersion), /did not introduce/);
     const newer = commitVersion('0.62.0');
+    assert.equal(hostedReleaseVersion(hosted, newer, publicState(candidate)), '');
     assert.throws(() => assertProductReleaseOnMain(candidate, '0.61.0', newer), /advanced to another/);
+    const replacement = commitVersion('0.62.1');
+    assert.deepEqual(recoveryWebBaseline(replacement, candidate), { revision: candidate, version: '0.61.0' });
+    assert.deepEqual(recoveryWebBaseline(replacement, hosted), baseline);
+    assert.throws(() => recoveryWebBaseline(replacement, sameVersion), /not a qualified product or hosted release/);
+    assert.throws(() => recoveryWebBaseline(replacement, replacement), /must precede/);
+    assert.throws(() => recoveryWebBaseline(newer, 'main'), /exact blocked and serving revisions/);
   } finally {
     process.chdir(previousDirectory);
     rmSync(fixture, { recursive: true, force: true });
   }
+});
+
+test('hosted eligibility requires API or worker source and rejects other release inputs', () => {
+  const api = 'src/agent/apps/api/src/chat/route.ts';
+  const worker = 'src/agent/apps/worker/src/jobs/sync.ts';
+  const note = 'src/agent/changelog.d/worker-fix.md';
+  assert.equal(isHostedOnlyChange([api, worker, note]), true);
+  assert.equal(isHostedOnlyChange([note]), false);
+  for (const path of [
+    'src/agent/apps/desktop/src/api.ts',
+    'src/agent/apps/api/package.json',
+    'src/agent/apps/web/src/app.tsx',
+    'src/agent/packages/db/prisma/migrations/20261208_change/migration.sql',
+    '.github/workflows/deploy.yml',
+  ]) assert.equal(isHostedOnlyChange([api, path]), false, path);
 });
 
 test('waits for the current version across web and Desktop before preparing another one', () => {
@@ -76,4 +118,94 @@ test('public readiness requires the exact release on both services', () => {
     { agent, coordinator: { ...coordinator, revision: 'b'.repeat(40) } },
     { agent: null, coordinator },
   ]) assert.equal(publicProductMatches(changed, release), false);
+});
+
+test('replacement requires the exact failed deployment and verified split public release', () => {
+  const release = { revision: 'a'.repeat(40), version: '0.78.0' };
+  const previous = { revision: 'b'.repeat(40), version: '0.77.0' };
+  const evidence = {
+    publicState: {
+      agent: { ok: true, ...previous },
+      coordinator: { status: 'ready', draining: false, revision: previous.revision },
+      desktop: { version: release.version },
+    },
+    android: { revision: release.revision, version: '1.78.0', versionCode: 178000 },
+    run: {
+      path: '.github/workflows/deploy.yml', event: 'push', head_branch: 'main',
+      head_repository: { full_name: 'Mycellios/mycellios' }, head_sha: release.revision,
+      status: 'completed', conclusion: 'failure',
+    },
+    job: {
+      conclusion: 'failure',
+      steps: [
+        { name: "Wait for this commit's public installers", conclusion: 'success' },
+        { name: 'Request the deployment of this revision', conclusion: 'success' },
+        { name: 'Verify the public web and coordinator revision', conclusion: 'failure' },
+      ],
+    },
+  };
+  assert.equal(canReplaceBlockedProductRelease(evidence, release, previous), true);
+  for (const changed of [
+    { run: { ...evidence.run, event: 'workflow_dispatch' } },
+    { run: { ...evidence.run, head_branch: 'test' } },
+    { run: { ...evidence.run, head_sha: previous.revision } },
+    { run: { ...evidence.run, status: 'in_progress', conclusion: null } },
+    { job: { ...evidence.job, steps: evidence.job.steps.slice(0, 2) } },
+    { publicState: { ...evidence.publicState, desktop: { version: previous.version } } },
+    { publicState: { ...evidence.publicState, coordinator: { ...evidence.publicState.coordinator, revision: release.revision } } },
+    { android: { ...evidence.android, revision: previous.revision } },
+  ]) {
+    assert.equal(canReplaceBlockedProductRelease({ ...evidence, ...changed }, release, previous), false);
+  }
+});
+
+test('a stalled release can only be replaced before its installer and Jarvis jobs have started', () => {
+  const release = { revision: 'a'.repeat(40), version: '0.79.2' };
+  const baseline = { revision: 'b'.repeat(40), version: '0.79.1' };
+  const evidence = {
+    publicState: {
+      agent: { ok: true, ...baseline },
+      coordinator: { status: 'ready', draining: false, revision: baseline.revision },
+      desktop: { version: baseline.version },
+    },
+    android: { revision: baseline.revision, version: '1.79.1', versionCode: 179001 },
+    run: {
+      id: 123,
+      path: '.github/workflows/installer-release.yml',
+      event: 'push',
+      head_branch: 'main',
+      head_repository: { full_name: 'Mycellios/mycellios' },
+      head_sha: release.revision,
+      status: 'queued',
+      run_attempt: 1,
+      updated_at: '2026-12-07T19:13:24Z',
+    },
+    jobCount: 0,
+    installerRunIds: [123],
+    deployCount: 0,
+    check: {
+      name: 'CI summary', head_sha: release.revision, app: { slug: 'github-actions' },
+      status: 'completed', conclusion: 'success',
+    },
+    windowsTag: '',
+    now: Date.parse('2026-12-07T20:13:24Z'),
+  };
+  assert.equal(canReplaceStalledProductRelease(evidence, release, baseline), true);
+  for (const changed of [
+    { now: evidence.now - 1 },
+    { run: { ...evidence.run, event: 'workflow_dispatch' } },
+    { run: { ...evidence.run, head_sha: baseline.revision } },
+    { run: { ...evidence.run, run_attempt: 2 } },
+    { run: { ...evidence.run, status: 'in_progress' } },
+    { jobCount: 1 },
+    { deployCount: 1 },
+    { installerRunIds: [456, 123] },
+    { windowsTag: release.revision },
+    { check: { ...evidence.check, head_sha: baseline.revision } },
+    { check: { ...evidence.check, conclusion: 'failure' } },
+    { publicState: { ...evidence.publicState, desktop: { version: release.version } } },
+    { android: { ...evidence.android, revision: release.revision } },
+  ]) {
+    assert.equal(canReplaceStalledProductRelease({ ...evidence, ...changed }, release, baseline), false);
+  }
 });

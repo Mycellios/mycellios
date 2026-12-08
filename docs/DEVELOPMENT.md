@@ -1030,8 +1030,8 @@ images and tags the commit `v<version>`, the self-host release of that version
 
 The `changelog` workflow fails a pull request that changes `src/agent` without a
 `changelog.d` file or a `CHANGELOG.md` change, unless it has the `no-changelog`
-label. It checks each fragment, and the full section when the pull request
-changes the Desktop version.
+label or comes from Dependabot or Renovate. It checks each fragment, and the full
+section when the pull request changes the Desktop version.
 
 ### Direct Desktop delivery and optional contribution installers
 

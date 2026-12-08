@@ -3,7 +3,7 @@ import type { DesktopUpdateState } from "@mycellios/contracts";
 import { UpdatePreferences } from "./update-preferences.js";
 
 function fixture(options: { packaged?: boolean; allowed?: boolean; saved?: string; installSupported?: boolean; autoInstallByDefault?: boolean } = {}) {
-  let state: DesktopUpdateState = { currentVersion: "0.3.27", availableVersion: "0.3.28", phase: "ready", percent: null, message: null, checkedAt: null };
+  let state: DesktopUpdateState = { currentVersion: "0.3.27", availableVersion: "0.3.28", phase: "ready", installAction: "restart", percent: null, message: null, checkedAt: null };
   let busy = false;
   let now = 0;
   const ports = { packaged: options.packaged ?? true, allowed: options.allowed ?? true, installSupported: options.installSupported,
@@ -121,12 +121,83 @@ describe("native update preferences and idle restarts", () => {
     expect(ports.install).not.toHaveBeenCalled(); expect(policy.state().relaunchWaitingFor).toBe("local_work");
     setBusy(false); await policy.tick(); expect(ports.install).toHaveBeenCalledOnce();
   });
+  it("queues an explicit update if a background check replaced the ready package before the click", async () => {
+    const { policy, ports, setState, setBusy } = fixture();
+    setBusy(true);
+    setState({ phase: "downloading", availableVersion: "0.3.29" });
+
+    expect(policy.request("update")).toMatchObject({ canQueueUpdate: true, updateQueued: true, relaunchPending: true, relaunchWaitingFor: "update_download" });
+    await settle();
+    setState({ phase: "ready" });
+    await policy.tick();
+    expect(ports.install).not.toHaveBeenCalled();
+
+    setBusy(false);
+    await policy.tick();
+    expect(ports.install).toHaveBeenCalledOnce();
+  });
+  it("retains a requested update if a new package starts downloading during the renderer check", async () => {
+    const { policy, ports, setState } = fixture();
+    ports.prepare.mockImplementationOnce(async () => {
+      setState({ phase: "downloading", availableVersion: "0.3.29" });
+      return true;
+    });
+
+    policy.request("update");
+    await settle();
+    expect(ports.install).not.toHaveBeenCalled();
+    expect(policy.state()).toMatchObject({ relaunchPending: true, relaunchWaitingFor: "update_download" });
+
+    setState({ phase: "ready" });
+    await policy.tick();
+    expect(ports.prepare).toHaveBeenCalledTimes(2);
+    expect(ports.install).toHaveBeenCalledOnce();
+  });
+  it("downloads a replacement package for the explicit restart without changing the download preference", async () => {
+    const { policy, ports, setState } = fixture();
+    await policy.save({ autoDownload: false });
+    setState({ phase: "available", availableVersion: "0.3.29" });
+    await policy.tick();
+    expect(ports.download).not.toHaveBeenCalled();
+
+    policy.request("update");
+    await settle();
+    expect(ports.download).toHaveBeenCalledOnce();
+    expect(ports.install).toHaveBeenCalledOnce();
+    expect(policy.preferences().autoDownload).toBe(false);
+  });
+  it("retains a requested update when the installer reports that the package is downloading", async () => {
+    const { policy, ports, setState } = fixture();
+    ports.install.mockImplementationOnce(async () => {
+      setState({ phase: "downloading", availableVersion: "0.3.29" });
+      return ports.state();
+    });
+
+    policy.request("update");
+    await settle();
+    expect(policy.state()).toMatchObject({ relaunchPending: true, relaunchWaitingFor: "update_download" });
+
+    setState({ phase: "ready" });
+    await policy.tick();
+    expect(ports.install).toHaveBeenCalledTimes(2);
+    expect(policy.state().relaunchPending).toBe(false);
+  });
   it("waits for downloads before relaunching and allows cancelling the restart", async () => {
     const { policy, ports, setState } = fixture(); setState({ phase: "downloading" });
     policy.request("relaunch"); await settle();
+    expect(policy.state().updateQueued).toBe(false);
     expect(ports.relaunch).not.toHaveBeenCalled(); expect(policy.state().relaunchWaitingFor).toBe("update_download");
     await policy.cancel(); setState({ phase: "idle" }); await policy.tick(); expect(ports.relaunch).not.toHaveBeenCalled();
     policy.request("relaunch"); await settle(); expect(ports.relaunch).toHaveBeenCalledOnce();
+  });
+  it("leaves system installers and unknown releases outside the early update action", async () => {
+    const { policy, ports, setState } = fixture();
+    setState({ phase: "downloading", installAction: "system-installer" });
+    expect(policy.request("update")).toMatchObject({ canQueueUpdate: false, updateQueued: false });
+    setState({ phase: "checking", installAction: "restart", availableVersion: null });
+    expect(policy.request("update")).toMatchObject({ canQueueUpdate: true, updateQueued: false });
+    await policy.tick();
+    expect(ports.install).not.toHaveBeenCalled();
   });
   it("keeps a plain idle restart when the update finishes downloading", async () => {
     const { policy, ports, setState } = fixture({ autoInstallByDefault: true });

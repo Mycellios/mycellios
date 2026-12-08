@@ -73,6 +73,20 @@ it("keeps automatic restarts cancellable in the sidebar without covering the cha
   expect(host.textContent).not.toContain("Updating shortly");
   expect(gate()).toBeNull();
 });
+it("shows the Windows approval and its failure in the compact notice", async () => {
+  fixture.state = { ...fixture.state, installPending: true, installerCheck: "windows_approval" };
+  await render();
+  expect(host.textContent).toContain("Confirm in Windows");
+  expect(host.querySelector<HTMLButtonElement>('[aria-label="Later"]')?.disabled).toBe(false);
+  fixture.state = { ...fixture.state, installerCheck: undefined, installCommitted: true };
+  await refresh();
+  expect(host.querySelector<HTMLButtonElement>('[aria-label="Restarting…"]')?.disabled).toBe(true);
+  fixture.state = { ...fixture.state, installPending: false, installCommitted: undefined,
+    installerError: "windows_approval", relaunchError: true, message: "Could not complete the update. Try again." };
+  await refresh();
+  expect(host.textContent).toContain("Windows confirmation did not complete.");
+  expect(host.querySelector<HTMLButtonElement>('[aria-label="Try again"]')?.disabled).toBe(false);
+});
 it("keeps downloads and staged updates in the sidebar until the owner's explicit restart", async () => {
   fixture.state.phase = "downloading"; fixture.state.percent = 72;
   await render(); expect(gate()).toBeNull();
@@ -84,6 +98,23 @@ it("keeps downloads and staged updates in the sidebar until the owner's explicit
   expect(host.querySelector("main")?.textContent).toBe("Chat draft");
   await act(async () => [...host.querySelectorAll("button")].find(b => b.textContent === "Later")!.click());
   expect(bridge.cancelInstall).toHaveBeenCalledOnce(); expect(gate()).toBeNull();
+});
+it.each(["available", "downloading"] as const)("queues an offered update in phase %s without blocking the chat", async phase => {
+  fixture.state = { ...fixture.state, phase, canQueueUpdate: true, percent: phase === "downloading" ? 54 : null };
+  fixture.safe = false;
+  bridge.install.mockImplementationOnce(async () => (fixture.state = {
+    ...fixture.state, phase: "downloading", updateQueued: true, relaunchPending: true, relaunchWaitingFor: "update_download",
+  }));
+  await render();
+  expect(bridge.install).not.toHaveBeenCalled();
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Update when idle"]')!.click());
+  expect(bridge.install).toHaveBeenCalledOnce();
+  expect(host.textContent).toContain("Downloading update…");
+  expect(host.querySelector("main")?.textContent).toBe("Chat draft");
+  expect(gate()).toBeNull();
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Later"]')!.click());
+  expect(bridge.cancelRestart).toHaveBeenCalledOnce();
+  expect(gate()).toBeNull();
 });
 it("leaves failures actionable without trapping the user on reopening", async () => {
   fixture.state.phase = "error"; fixture.state.message = "Download failed";
@@ -120,19 +151,29 @@ it("waits for unsaved work and preserves explicit checkpointed restart of native
   await act(async () => [...host.querySelectorAll("button")].find(b => b.textContent === "Restart now")!.click());
   expect(bridge.forceInstall).toHaveBeenCalledOnce();
 });
-it("restarts now from the sidebar instead of leaving the update waiting for idle", async () => {
+it("queues the sidebar restart even when Windows supports forcing it", async () => {
   fixture.state.supportsForceRestart = true;
   await render();
   await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Install update"]')!.click());
-  expect(bridge.forceInstall).toHaveBeenCalledOnce(); expect(bridge.install).not.toHaveBeenCalled();
-  expect(host.textContent).toContain("Saving work and restarting…");
-  expect(host.textContent).not.toContain("Update waiting");
+  expect(bridge.install).toHaveBeenCalledOnce();
+  expect(bridge.forceInstall).not.toHaveBeenCalled();
+  expect(host.textContent).toContain("Update waiting");
 });
-it("keeps audio running until the user requests restart and ends it before handoff", async () => {
+it("queues the sidebar restart without ending an active call", async () => {
   fixture.call = true; await render(); expect(gate()).toBeNull(); expect(endCall).not.toHaveBeenCalled();
   const restart = host.querySelector<HTMLButtonElement>('button[aria-label="Install update"]')!;
-  expect(restart.textContent).toBe("End call and restart");
-  await act(async () => restart.click()); expect(endCall).toHaveBeenCalledBefore(bridge.install);
+  expect(restart.textContent).toBe("Restart");
+  await act(async () => restart.click());
+  expect(bridge.install).toHaveBeenCalledOnce();
+  expect(endCall).not.toHaveBeenCalled();
+});
+it("queues the first restart from settings and offers a separate immediate restart while waiting", async () => {
+  fixture.state.supportsForceRestart = true;
+  await act(async () => root.render(<DesktopUpdatesProvider><DesktopUpdateSection /></DesktopUpdatesProvider>));
+  await act(async () => [...host.querySelectorAll("button")].find(button => button.textContent === "Restart to update")!.click());
+  expect(bridge.install).toHaveBeenCalledOnce();
+  expect(bridge.forceInstall).not.toHaveBeenCalled();
+  expect([...host.querySelectorAll("button")].some(button => button.textContent === "Restart now")).toBe(true);
 });
 it.each([
   ["restartWhenIdle", bridge.relaunchWhenIdle, bridge.install],
@@ -224,11 +265,13 @@ it("keeps manual download recovery in update settings instead of competing sideb
 
 it("covers the app when the server requires a newer release and restarts through the guarded action", async () => {
   server.minimum = "0.3.34";
+  fixture.state.supportsForceRestart = true;
   await render();
   expect(gate()?.dataset.testid).toBe("desktop-required-update");
   expect(gate()?.textContent).toContain("Update Mycellios to continue");
   await act(async () => [...gate()!.querySelectorAll("button")].find(b => b.textContent === "Restart to update")!.click());
   expect(bridge.install).toHaveBeenCalledOnce();
+  expect(bridge.forceInstall).not.toHaveBeenCalled();
 });
 
 it("looks for the required release at once and lets the owner postpone it briefly", async () => {

@@ -100,6 +100,12 @@ These rules apply to the complete repository.
 - README artwork belongs under `assets/readme/`. Keep brand illustrations and
   conceptual diagrams distinct from screenshots or measured runtime evidence.
 - Capability claims live only in `docs/STATUS_AND_EVIDENCE.md`.
+- The public `/changelog` exposes the complete released Agent history from
+  `src/agent/CHANGELOG.md`. Bundle recent releases and fetch the full history
+  as a separate versioned asset; keep the changelog route within its bundle budget.
+  Keep upgrade instructions under their own headings
+  and link each version directly. The in-app dialog consumes recent product notes
+  from the same source and omits instructions for operators.
 - Keep active documentation within the canonical set enforced by
   `npm run verify:structure`; update that gate intentionally when adding a
   durable document.
@@ -149,30 +155,48 @@ These rules apply to the complete repository.
   related-test discovery is not proof of complete behavioral coverage. Security,
   auth, billing, migrations, dependencies and native changes retain focused gates.
   Real release builds, artifact identity, rollback and health checks remain required.
-  Production web/API/coordinator deploys go only through Nucleus. With
+  Production web/API/coordinator deploys go only through Jarvis. With
   `MYCELLIOS_UNIFIED_RELEASE=enabled`, the version-increasing main commit owns
-  web and installer publication; ordinary commits retain CI without promotion.
-  The exact commit's installers verify publicly after its images build, before
-  requesting Nucleus. Agent `/agent/ready` includes the packaged version for those
+  coordinated web and installer publication. The exact commit's Linux, macOS and
+  Android packages can build alongside CI. Windows publisher signing and
+  self-host image publication wait for CI. Installer publication requires its CI summary and
+  image checks. Public installer verification precedes the coordinated Jarvis request.
+  API/worker-only revisions can use the hosted path at the current Desktop version.
+  The hosted path uses the same CI, exact-revision images and Jarvis gates, and
+  checks the serving revision without rebuilding the installers. Ordinary mixed
+  changes follow the coordinated path. Agent `/agent/ready` includes the packaged version for those
   releases. Keep the repository-scoped release credential, staged activation and recovery rules in
-  `specs/coordinated-product-release/spec.md`. For hosted deploy requests,
+  `specs/coordinated-product-release/spec.md`. Use the recovery dispatch documented
+  there if the original push never starts or an immutable candidate is
+  discarded after installer publication. A
+  replacement version passes the same release gates. For hosted deploy requests,
   `.github/workflows/deploy.yml` builds the coordinator/agent images on GitHub-hosted
   runners into GHCR as `sha-<commit>` with the OCI revision label, waits for that
-  commit's `CI summary`, then sends a GitHub OIDC token (no stored secret). Nucleus
+  commit's `CI summary`, then sends a GitHub OIDC token (no stored secret). Jarvis
   and its worker re-verify the checks, pull by digest, promote, check `/health`
-  revision and roll back (nucleus `specs/mycellios-continuous-deploy`). The first
+  revision and roll back (`docs/MYCELLIOS_DEPLOYMENT.md` in the Jarvis
+  repository). The first
   target is the coordinator only: its `/health` must keep returning `revision`
   (baked from the `DEPLOY_REVISION` build arg) and its critical routes are `/`
-  (landing) and `/downloads/` (308 to the installers); keep both under 400. Nucleus
+  (landing) and `/downloads/` (308 to the installers); keep both under 400. Jarvis
   also deploys Agent (web, API and worker) from the agent image. Its revision is the
   `revision` of `/ready` (`/agent/ready` behind the proxy), baked from `GIT_SHA`; its
   public `/health` stays a constant `{ ok: true }` by design. Agent migrations must
-  stay compatible with the serving revision: Nucleus boots both revisions on a
-  restored copy before promoting (nucleus `specs/mycellios-continuous-deploy`). `ci.yml`
-  stays read-only. Off until the NUCLEUS_DEPLOY_URL variable is set; never use
+  stay compatible with the serving revision: Jarvis boots both revisions on a
+  restored copy before promoting. `ci.yml` stays read-only. The
+  `JARVIS_DEPLOY_URL` repository variable enables hosted releases through Jarvis. Never use
   self-hosted runners on this public repository or the retired server/Dokploy routes.
   Verify workflow changes with `node --test scripts/ci-fast-delivery.test.mjs`
   through the shared queue; do not re-enable the paused full suites implicitly.
+
+- Release QA gate: The Jarvis runner checks each candidate before
+  switching traffic, with the manifest read at the release SHA: `qa/qa.yml` for
+  the coordinator and `qa/agent.qa.yml` for Agent. Failure or an inconclusive run
+  blocks the release. Keep their `data-qa` page-root selectors when changing
+  those pages, and add a route only after it passes three consecutive local runs.
+  Routes cover public, signed-out pages without writes. Agent signed-in checks use
+  only the dedicated release QA account and its `/agent/qa-sign-in` password path;
+  everyone else keeps emailed codes behind Turnstile (see src/agent/AGENTS.md).
 
 - `.github/workflows/agent-release-artifact.yml` builds release branches or an
   explicitly dispatched revision into sealed coordinator/web/API/worker outputs.
@@ -373,6 +397,9 @@ These rules apply to the complete repository.
   file descriptors on large bundles; review the adapter when that dependency changes.
   Mac packages use the existing compact local-server/development ASAR resources;
   preserve isolated packaged-server checks and strict final-DMG verification.
+  The macOS release workflow builds only the distributed DMG and stages the
+  independent local-server and development archives in parallel. Compare the
+  Intel stage timings when changing this path.
   Qualify archived runtime/npm entries and the bundled source/app version match.
   Use a standalone builder config for compact packages so legacy resource arrays
   are replaced, and verify the packaged server has no duplicate loose tree.
@@ -434,7 +461,7 @@ These rules apply to the complete repository.
   `config/ddl-locations.json`. `config/coordinator-schema.lock.json` fingerprints
   their schema SQL (DDL literals and `SCHEMA_VERSION`; whole files for `.sql`, `.py`,
   interpolated or unparsed DDL) and is the coordinator `migrationPaths` entry in
-  Nucleus: it copies the database before a release only when the lock changes.
+  Jarvis: it copies the database before a release only when the lock changes.
   CI runs `scripts/verify-ddl-locations.mjs` on every change and fails on a stale
   lock; regenerate it with `--write-lock`. List test fixtures under `ignoredPaths`.
 - The coordinator's PostgreSQL schema is applied by the migration owner; its runtime
@@ -547,12 +574,18 @@ These rules apply to the complete repository.
 
 ## Optional speech replicas
 
-- Network transcription uses the pinned Whisper adapter and canonical mono 16 kHz
+- Network transcription pins each model artifact and accepts canonical mono 16 kHz
   PCM WAV, at most 30 seconds. Keep raw audio out of durable conversations. Bill
   recognized cl100k_base text only, never base64 bytes or audio output tokens.
   Preserve the physical reservation, separate six-sample private qualification,
   normal native qualification and no-replay paid requests. Verify transcription
   contract, economic/isolation tests and python/tests/test_transcription_engine.py.
+  Nano uses the CUDA Q8 artifact and a CPU ECAPA classifier for automatic language
+  selection. Its native process receives audio in memory. The coordinator prefers
+  a connected Nano replica with fresh native evidence. Agent discovers that choice
+  before sending audio. MYCELLIOS_NETWORK_TRANSCRIPTION_MODEL can pin a model
+  independently in both services. Prove native settlement before retiring the
+  Whisper reservation.
 
 - Keep worker heartbeats bounded independently of adapter and hardware probes.
   Missing adapter observations close admission without cancelling active leases;
