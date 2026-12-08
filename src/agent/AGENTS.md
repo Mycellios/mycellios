@@ -2081,11 +2081,13 @@
   reads and answers ordinary questions for its own deliveries. Retried deliveries
   reuse their receipt, and every accepted run keeps the unattended webhook policy.
   A terminal run exposes USD usage only when the ledger for that same Mico,
-  owner, Space and run has a complete price. CapFlux image evidence is enabled
-  for the explicit Mico Script token IDs in `MYCELLIOS_MICO_SCRIPT_CAPFLUX_TOKEN_IDS`.
-  Set `MYCELLIOS_MICO_SCRIPT_CAPFLUX_ORIGIN` to the operator-controlled HTTPS
-  origin of Frame. It accepts a scoped Frame upload path and SHA-256, including
-  video contact sheets as images, and uses the native image attachment pipeline.
+  owner, Space and run has a complete price. To attach a file, send its bytes to
+  `POST /api/v1/micos/:botId/attachments` with its Content-Type, URI-encoded
+  `X-Attachment-Name` and hex `X-Attachment-SHA256`. The message references the
+  returned IDs in `attachmentIds` (at most four). Uploads have a separate hourly
+  budget equal to the Mico's script request limit and do not start a run.
+  IDs are scoped to the token, Mico, Space and owner. Files use the native
+  attachment pipeline. Keep integration-specific URLs and download rules in callers.
   Verify with `node --import tsx scripts/verify-mico-script-credentials-db.ts`.
 
 - Mico work delegation uses durable parent/child Tasks, expected results, dependency
@@ -2999,7 +3001,7 @@
 - Configure compatible providers and models through shared connection settings and standard protocol capabilities; never add provider- or model-specific environment variables when the generic connection can express the behavior.
 - Use top-level `import type`, never inline type imports. Reserve dynamic `import()` for necessary deferred loading.
 - Keep code simple: reuse existing primitives and one source of truth, remove duplication and unused flexibility, and avoid speculative abstractions. Add an interface when it protects a real external or platform boundary, not for its own sake.
-- Agent API HTTP spans preserve the request trace and span IDs. The Nucleus image build uses its `NUCLEUS_AGENT_OTLP_ENDPOINT` repository variable for the hosted API. Self-hosted APIs opt in through the standard OTLP endpoint variables. Export registered route templates and status with the existing request ID for log and Sentry correlation. Keep the collector private and keep request payloads and raw URLs out of spans.
+- Agent API HTTP spans preserve the request trace and span IDs. The Jarvis release image build uses the `JARVIS_AGENT_OTLP_ENDPOINT` repository variable for the hosted API. Self-hosted APIs opt in through the standard OTLP endpoint variables. Export registered route templates and status with the existing request ID for log and Sentry correlation. Keep the collector private and keep request payloads and raw URLs out of spans.
 - Production deploys run the previous and new API side by side for a few seconds after migrations apply, so every migration must keep working with the previous release's code: add tables and columns first, and drop or rename only in a later deploy once nothing reads them.
 - The API and worker refuse to start when the runtime login cannot see a table or column their Prisma client uses (`assertDatabaseSchemaCurrent`), so a release whose migrations were not applied fails its health check and rolls back instead of serving 500s. Deploys apply `npm run db:deploy` as the owner before starting the new image; never skip or weaken the check to get a release through. Verify schema-compatibility tests and the row-security PostgreSQL test.
 - Treat auth, secret handling, sandbox boundaries, host commands, and integrations as security-sensitive. Keep tests deterministic and offline by default.

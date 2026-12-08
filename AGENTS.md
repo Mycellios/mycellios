@@ -169,8 +169,8 @@ These rules apply to the complete repository.
   runners into GHCR as `sha-<commit>` with the OCI revision label, waits for that
   commit's `CI summary`, then sends a GitHub OIDC token (no stored secret). Jarvis
   and its worker re-verify the checks, pull by digest, promote, check `/health`
-  revision and roll back (`specs/mycellios-continuous-deploy` in the deployment
-  service repository). The first
+  revision and roll back (`docs/MYCELLIOS_DEPLOYMENT.md` in the Jarvis
+  repository). The first
   target is the coordinator only: its `/health` must keep returning `revision`
   (baked from the `DEPLOY_REVISION` build arg) and its critical routes are `/`
   (landing) and `/downloads/` (308 to the installers); keep both under 400. Jarvis
@@ -178,8 +178,8 @@ These rules apply to the complete repository.
   `revision` of `/ready` (`/agent/ready` behind the proxy), baked from `GIT_SHA`; its
   public `/health` stays a constant `{ ok: true }` by design. Agent migrations must
   stay compatible with the serving revision: Jarvis boots both revisions on a
-  restored copy before promoting. `ci.yml` stays read-only. The retained
-  `NUCLEUS_DEPLOY_URL` variable points to Jarvis. Never use
+  restored copy before promoting. `ci.yml` stays read-only. The
+  `JARVIS_DEPLOY_URL` repository variable enables hosted releases through Jarvis. Never use
   self-hosted runners on this public repository or the retired server/Dokploy routes.
   Verify workflow changes with `node --test scripts/ci-fast-delivery.test.mjs`
   through the shared queue; do not re-enable the paused full suites implicitly.
@@ -456,7 +456,7 @@ These rules apply to the complete repository.
   `config/ddl-locations.json`. `config/coordinator-schema.lock.json` fingerprints
   their schema SQL (DDL literals and `SCHEMA_VERSION`; whole files for `.sql`, `.py`,
   interpolated or unparsed DDL) and is the coordinator `migrationPaths` entry in
-  Nucleus: it copies the database before a release only when the lock changes.
+  Jarvis: it copies the database before a release only when the lock changes.
   CI runs `scripts/verify-ddl-locations.mjs` on every change and fails on a stale
   lock; regenerate it with `--write-lock`. List test fixtures under `ignoredPaths`.
 - The coordinator's PostgreSQL schema is applied by the migration owner; its runtime
