@@ -231,6 +231,16 @@ test('workflow validates merge candidates read-only and preserves evidence', () 
   assert.doesNotMatch(workflow, /pull_request_target|secrets\.|contents: write|checks: write/);
 });
 
+test('chat activity runs its focused Chromium fixture on the candidate', () => {
+  const browser = c => c.bin === 'node' && c.args.includes('natural-replies.spec.ts');
+  for (const file of ['src/agent/apps/web/src/components/TurnActivity.tsx', 'src/agent/apps/web/e2e/natural-replies.spec.ts']) {
+    const plan = planChecks([file], []);
+    assert.equal(plan.filter(browser).length, 1, file);
+    assert.ok(plan.findIndex(c => c.label === 'Chat activity Chromium') < plan.findIndex(browser));
+  }
+  assert.ok(!planChecks(['src/agent/apps/web/src/lib/web-push.ts'], []).some(browser));
+});
+
 test('shared barrels stay scoped while executor regression siblings are included', () => {
  const available=['packages/contracts/src/rpc.test.ts','packages/adapters/src/executor.test.ts','packages/adapters/src/executor-readonly-approval.test.ts','packages/adapters/src/unrelated.test.ts'];
  assert.deepEqual(agentAffectedTestFiles(['packages/contracts/src/index.ts'],available),[]);
