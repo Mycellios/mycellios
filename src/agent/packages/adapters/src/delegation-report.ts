@@ -52,11 +52,33 @@ const CLOSURE_ONLY = new RegExp(
 const RECAP_ONLY = /^(?:La|El|Los|Las) [^.!?\n]{1,110} ya se (?:comunicaron|indicaron|incluyeron) en la respuesta(?: [^.!?\n]{1,35})?[.]$/iu;
 const TRAILING_CLOSURE = new RegExp(`^(.+[.!?]) (?:${SPANISH_CLOSURE}|${ENGLISH_CLOSURE})[.!]?$`, "isu");
 
+const SPANISH_REPORT_LABELS = { Title: "Título", Date: "Fecha", Target: "Objetivo" } as const;
+const REPORT_LABEL = /^( {0,3}(?:[-*+] )?(?:\*\*)?)(Title|Date|Target)((?::|\*\*:)[^\r\n]*)/gm;
+
+function isPlainReportText(block: MessageBlock): block is Extract<MessageBlock, { kind: "text" }> {
+  return block.kind === "text" && !/(?:```|~~~|^ {4}\S)/m.test(block.text);
+}
+
+/** Fix generic field labels in replies the model has already chosen to write in Spanish. */
+export function localizeSpanishReportLabels(blocks: MessageBlock[]): MessageBlock[] {
+  const hasSpanishProse = blocks.some(block =>
+    isPlainReportText(block) && requestReadsSpanish(block.text.replace(REPORT_LABEL, "")),
+  );
+  if (!hasSpanishProse) return blocks;
+  return blocks.map(block => {
+    if (!isPlainReportText(block)) return block;
+    const text = block.text.replace(REPORT_LABEL, (
+      _label, prefix: string, name: keyof typeof SPANISH_REPORT_LABELS, suffix: string,
+    ) => `${prefix}${SPANISH_REPORT_LABELS[name]}${suffix}`);
+    return text === block.text ? block : { ...block, text };
+  });
+}
+
 /** Remove stand-alone completion chatter only when the closing reply already has an answer. */
 export function compactDelegatedClosingReply(blocks: MessageBlock[]): MessageBlock[] {
   const trimmed = blocks.flatMap(block => {
     // A literal, preformatted deliverable may intentionally repeat its wording.
-    if (block.kind !== "text" || /(?:```|~~~|^ {4}\S)/m.test(block.text)) return [block];
+    if (!isPlainReportText(block)) return [block];
     const paragraphs = block.text.split(/(\n\s*\n)/u);
     const remaining = paragraphs.flatMap((part, index) => {
       if (index % 2 === 1) return [part];
