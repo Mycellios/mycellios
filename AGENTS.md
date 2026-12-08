@@ -576,9 +576,11 @@ These rules apply to the complete repository.
   normal native qualification and no-replay paid requests. Verify transcription
   contract, economic/isolation tests and python/tests/test_transcription_engine.py.
   Nano uses the CUDA Q8 artifact and a CPU ECAPA classifier for automatic language
-  selection. Its native process receives audio in memory. Switch the Agent and
-  coordinator via MYCELLIOS_NETWORK_TRANSCRIPTION_MODEL only after Nano qualifies
-  on its own reservation and authenticated funded requests settle correctly.
+  selection. Its native process receives audio in memory. The coordinator prefers
+  a connected Nano replica with fresh native evidence. Agent discovers that choice
+  before sending audio. MYCELLIOS_NETWORK_TRANSCRIPTION_MODEL can pin a model
+  independently in both services. Prove native settlement before retiring the
+  Whisper reservation.
 
 - Keep worker heartbeats bounded independently of adapter and hardware probes.
   Missing adapter observations close admission without cancelling active leases;

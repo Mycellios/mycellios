@@ -347,6 +347,7 @@ export interface LongTranscriptionRouteOptions {
   readonly capacityWaitMs?: number;
   /** False only when the coordinator runs without API access (local development). */
   readonly requireCredential?: boolean;
+  readonly selectModel?: () => Promise<TranscriptionModel>;
 }
 
 const querySchema = z.object({
@@ -424,7 +425,9 @@ export function registerLongFormTranscriptionRoutes(app: FastifyInstance, option
       if (pieces.length === 0) return reply.code(422).send({ error: { code: "transcription_no_speech",
         message: "The recording contains no detectable speech." } });
       const { language, format, parallel } = query.data;
-      const model = configuredTranscriptionModel(process.env.MYCELLIOS_NETWORK_TRANSCRIPTION_MODEL);
+      const model = options.selectModel
+        ? await options.selectModel()
+        : configuredTranscriptionModel(process.env.MYCELLIOS_NETWORK_TRANSCRIPTION_MODEL);
       const abort = new AbortController();
       reply.raw.once("close", () => { if (!reply.raw.writableFinished) abort.abort(); });
       const run = (onPiece?: RunOptions["onPiece"]) => runLongTranscription({ samples, pieces, language, parallel, model,
