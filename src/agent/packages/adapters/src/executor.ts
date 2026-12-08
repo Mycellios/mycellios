@@ -10574,12 +10574,39 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
             }),
           );
           let nativeNextPrompt: string | null | undefined;
+          let nativeNextPromptPending = false;
           const runtimeEvents = runWithProviderBackup(
             {
               botId: bot.id,
               agentEngine,
               nativeConfig,
-              ...(suggestNextPrompt ? { suggestNextPrompt: true, nextPromptContext } : {}),
+              ...(suggestNextPrompt ? {
+                suggestNextPrompt: true as const,
+                nextPromptContext,
+                // Detached only where the stream stays local: a late PC callback cannot cross
+                // the closed relay, so Desktop keeps the bounded inline sample.
+                ...(computerKind === "desktop" ? {} : {
+                  onNextPrompt: async (text: string | null) => {
+                    const raw = typeof text === "string" ? text.trim() : "";
+                    const value = raw && raw.length <= 240 && !/[\u0000-\u001f\u007f]/.test(raw) &&
+                      !/^none[.!]?$/i.test(raw) && !containsSecret(raw, runSecrets) ? raw : null;
+                    try {
+                      const event = await withTransactionRetry(() => deps.prisma.$transaction(tx =>
+                        appendEventInTransaction(tx, {
+                          spaceId: run.spaceId,
+                          threadId: thread.id,
+                          botId: bot.id,
+                          runId,
+                          type: "run.next_prompt",
+                          payload: { text: value },
+                        })));
+                      await deps.events.notify(thread.id, event.seq);
+                    } catch (error) {
+                      getLogger().error("run.next_prompt persist failed", error);
+                    }
+                  },
+                }),
+              } : {}),
               // A routine run that waited for a usage limit (limitResetAt) starts on the PC again
               // as this same second segment, which older PCs know: the first start's receipt stays.
               nativeSignInBackup: (turnModel?.nativeQuotaBackup || current.limitResetAt) && computerKind === "desktop"
@@ -11418,6 +11445,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
                 operationId: runId,
               });
             } else if (event.type === "done") {
+              nativeNextPromptPending = event.nextPromptPending === true;
               if (suggestNextPrompt && event.nextPrompt !== undefined) {
                 const value = typeof event.nextPrompt === "string" ? event.nextPrompt.trim() : "";
                 nativeNextPrompt = value && value.length <= 240 && !/[\u0000-\u001f\u007f]/.test(value) &&
@@ -11585,6 +11613,9 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
             outcome: "completed",
             blocks,
             ...(text && nativeNextPrompt !== undefined ? { nextPrompt: nativeNextPrompt } : {}),
+            ...(text && nativeNextPromptPending && nativeNextPrompt === undefined
+              ? { nextPromptPending: true }
+              : {}),
             ...(reactionBlocks && reactionTarget ? { reactionToMessageId: reactionTarget } : {}),
             markUnread: completionMarksUnread(
               run.trigger,
