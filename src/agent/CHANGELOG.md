@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - Keep the local executor available while Mycellios Desktop restores its background connection at startup.
+- Micos on a PC can generate video with Mycellios Credits while keeping image generation on that PC.
 
 ## [0.84.0] - 2026-12-08
 
