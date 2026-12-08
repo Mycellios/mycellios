@@ -1,20 +1,44 @@
 version: 2
 updates:
+  # Routine minor/patch updates share one PR per ecosystem. Majors stay
+  # separate for review. Dependency bumps never change what a user sees, so
+  # they skip the release-notes requirement with the no-changelog label.
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: weekly
       day: monday
     open-pull-requests-limit: 5
+    labels:
+      - dependencies
+      - no-changelog
     groups:
       react-runtime:
-        patterns: [react, react-dom]
-      development-dependencies:
-        dependency-type: development
-        update-types: [minor, patch]
+        patterns:
+          - react
+          - react-dom
+        update-types:
+          - minor
+          - patch
+      npm-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
       day: monday
     open-pull-requests-limit: 5
+    labels:
+      - dependencies
+      - no-changelog
+    groups:
+      github-actions-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
