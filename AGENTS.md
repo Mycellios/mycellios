@@ -170,7 +170,9 @@ These rules apply to the complete repository.
   coordinated web and installer publication. The exact commit's Linux, macOS and
   Android packages can build alongside CI. Windows publisher signing and
   self-host image publication wait for CI. Installer publication requires its CI summary and
-  image checks. Public installer verification precedes the coordinated Jarvis request.
+  image checks. The coordinated Jarvis request starts after CI and image
+  publication; public installer verification continues in parallel and still
+  gates release notes and the next version.
   API/worker-only revisions can use the hosted path at the current Desktop version.
   The hosted path uses the same CI, exact-revision images and Jarvis gates, and
   checks the serving revision without rebuilding the installers. Ordinary mixed
