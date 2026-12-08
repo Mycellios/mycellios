@@ -1,7 +1,7 @@
 # Coordinated Mycellios releases
 
-Agent web, the coordinator and the public Desktop installers share a product
-version and an exact source revision. The Desktop manifest remains the version
+Coordinated releases give Agent web, the coordinator and the public Desktop
+installers one product version and an exact source revision. The Desktop manifest remains the version
 source. A protected main commit that increases it is the release candidate.
 Other commits can still pass CI or build self-host images without producing a
 public product release. The existing Android version mapping and signer stay in
@@ -17,10 +17,12 @@ place.
    before merging. Its repository-scoped credential (a fine-grained personal
    access token or a GitHub App token) emits a main push event.
    The default workflow token suppresses that event.
-2. The workflows for that push build the hosted images and native packages from
-   the exact revision. Installer publication requires successful CI on the same
-   revision and successful image publication. Existing package receipts, immutable
-   version artifacts, main/version checks and host-side Android signing apply.
+2. The workflows for that push build the hosted images and the Linux, macOS and
+   Android packages from the exact revision while CI runs. Windows publisher
+   signing and self-host image publication wait for CI. Installer publication
+   requires successful CI on the same revision and successful image publication.
+   Existing package receipts, immutable version artifacts, main/version checks
+   and host-side Android signing apply.
 3. The registered deployment workflow requests Jarvis promotion with its existing
    main-push GitHub OIDC claim after the installer verification job confirms the
    public catalogs and downloads for that revision. Jarvis owns promotion,
@@ -30,6 +32,23 @@ place.
    confirms web and installers together only after those checks succeed. The
    installers can become available while Jarvis is promoting the web. A web
    rollback leaves the installer result visible as a separate completed stage.
+
+## API and worker changes
+
+When the entire diff from the current Desktop version commit is confined to Agent
+API or worker source and optional release notes, the protected main push can
+build and promote the hosted revision at the same product version. Mixed changes,
+including native code, dependencies and database migrations, stay coordinated.
+The release notes remain queued for the next coordinated publication.
+
+The hosted job builds revision-pinned images alongside CI. Before requesting
+promotion, it checks the real CI summary for the exact commit and confirms a
+healthy serving revision on the same protected history and Desktop version.
+Jarvis promotes Agent (API, worker and web) with the coordinator and owns the
+existing approval, health and rollback gates. The workflow verifies both served
+SHAs and the current Desktop version after promotion. This path leaves the
+already published installers in place. A later coordinated release can start
+from a verified hosted revision of the current version.
 
 ## Activation and recovery
 
@@ -57,8 +76,8 @@ or stopped and no promotion attempt for it is active. Then dispatch
 `desktop-auto-release.yml` on `main` with `failed_deploy_run` set to the original
 failed deploy run ID. Admission requires that the original run waited for verified
 installers and was accepted by Jarvis, then failed public web verification. It
-also checks that the current installers match the blocked release and both
-web services serve the same earlier version-increasing commit from main. This
+also checks that the current installers match the blocked release and both web
+services serve the same earlier version commit or eligible hosted revision from main. This
 allows recovery when several consecutive releases were discarded. The normal
 notes workflow prepares a new version with the fix. It still needs protected-branch CI, new images and
 installers, Jarvis admission and QA, and exact public readiness. Keep the

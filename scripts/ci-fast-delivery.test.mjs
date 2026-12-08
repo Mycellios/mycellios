@@ -374,6 +374,41 @@ test('the coordinated release uses the version push for images, installers and p
   assert.ok(bot.includes("steps.prepare.outputs.version != '' && vars.MYCELLIOS_UNIFIED_RELEASE != 'enabled'"));
 });
 
+test('installer builds can overlap CI while publication requires CI on the same revision', () => {
+  const installers = readFileSync('.github/workflows/installer-release.yml', 'utf8');
+  const admit = installers.slice(installers.indexOf('  admit:'), installers.indexOf('  ci:'));
+  const ci = installers.slice(installers.indexOf('  ci:'), installers.indexOf('  windows:'));
+  const publish = installers.slice(installers.indexOf('  publish:'), installers.indexOf('  verify-promotion:'));
+  assert.ok(admit.includes('node scripts/installer-release-admission.mjs'));
+  assert.ok(!admit.includes('check-runs'));
+  for (const platform of ['linux', 'macos', 'android']) {
+    assert.match(installers, new RegExp(`^  ${platform}:\\n    needs: admit$`, 'm'));
+  }
+  assert.match(installers, /^  windows:\n    needs: \[admit, ci\]$/m);
+  assert.match(installers, /^  self-host-images:\n    needs: \[admit, ci\]$/m);
+  assert.ok(publish.includes('needs: [admit, ci, windows, linux, macos, android]'));
+  assert.ok(publish.includes('node scripts/publish-installer-release.mjs'));
+  assert.ok(ci.includes('test "$REVISION" = "$GITHUB_SHA"'));
+  assert.ok(ci.includes('commits/$REVISION/check-runs?check_name=CI%20summary'));
+  assert.ok(ci.includes('"completed success") exit 0') && ci.includes('completed*)'));
+});
+
+test('hosted-only releases retain the common CI and Jarvis gates without waiting for installers', () => {
+  const deploy = readFileSync('.github/workflows/deploy.yml', 'utf8');
+  const request = deploy.slice(deploy.indexOf('  request-deployment:'));
+  assert.match(deploy, /hosted_version: \$\{\{ steps\.hosted\.outputs\.version \}\}/);
+  assert.match(deploy, /github.event_name == 'push'.+steps.plan.outputs.version == ''\n\s+id: hosted/);
+  assert.match(request, /name: Wait for this commit's public installers\n\s+if: needs.release-plan.outputs.version != ''\n/);
+  assert.match(request, /name: Assert hosted release eligibility\n\s+if: needs.release-plan.outputs.hosted_version != ''\n/);
+  const ci = request.indexOf('check_name=CI%20summary');
+  const assertHosted = request.indexOf('node scripts/product-release.mjs assert-hosted');
+  const call = request.indexOf('/api/v1/deployments/github');
+  const verifyHosted = request.indexOf('node scripts/product-release.mjs verify-hosted');
+  assert.ok(ci >= 0 && ci < assertHosted && assertHosted < call && call < verifyHosted);
+  assert.match(request, /\.sha == \$sha/);
+  assert.match(request, /group: jarvis-production-deployment\s+cancel-in-progress: false\s+queue: max/);
+});
+
 test('only unified releases use the fine-grained secret or the release App', () => {
   const bot = readFileSync('.github/workflows/desktop-auto-release.yml', 'utf8');
   assert.match(bot, /if: vars\.MYCELLIOS_UNIFIED_RELEASE == 'enabled' && steps\.prepare\.outputs\.version != ''\n\s+id: release-auth/);

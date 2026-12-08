@@ -157,9 +157,14 @@ These rules apply to the complete repository.
   Real release builds, artifact identity, rollback and health checks remain required.
   Production web/API/coordinator deploys go only through Jarvis. With
   `MYCELLIOS_UNIFIED_RELEASE=enabled`, the version-increasing main commit owns
-  web and installer publication; ordinary commits retain CI without promotion.
-  The exact commit's installers verify publicly after its images build, before
-  requesting Jarvis. Agent `/agent/ready` includes the packaged version for those
+  coordinated web and installer publication. The exact commit's Linux, macOS and
+  Android packages can build alongside CI. Windows publisher signing and
+  self-host image publication wait for CI. Installer publication requires its CI summary and
+  image checks. Public installer verification precedes the coordinated Jarvis request.
+  API/worker-only revisions can use the hosted path at the current Desktop version.
+  The hosted path uses the same CI, exact-revision images and Jarvis gates, and
+  checks the serving revision without rebuilding the installers. Ordinary mixed
+  changes follow the coordinated path. Agent `/agent/ready` includes the packaged version for those
   releases. Keep the repository-scoped release credential, staged activation and recovery rules in
   `specs/coordinated-product-release/spec.md`. Use the recovery dispatch documented
   there if the original push never starts or an immutable candidate is

@@ -20,7 +20,6 @@ jobs:
     timeout-minutes: 65
     permissions:
       contents: read
-      checks: read
     outputs:
       ready: ${{ steps.release.outputs.ready }}
       revision: ${{ steps.release.outputs.revision }}
@@ -37,14 +36,24 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/installer-release-admission.mjs
-      - name: Wait for the version commit's CI summary
-        if: github.event_name == 'push' && steps.release.outputs.ready == 'true'
+  ci:
+    needs: admit
+    if: needs.admit.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    permissions:
+      checks: read
+    steps:
+      - name: Require the exact admitted revision's CI summary
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
+          REVISION: ${{ needs.admit.outputs.revision }}
         run: |
           set -euo pipefail
+          test "$REVISION" = "$GITHUB_SHA"
           for attempt in $(seq 1 120); do
-            result="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=CI%20summary&per_page=100" \
+            result="$(gh api "repos/$GITHUB_REPOSITORY/commits/$REVISION/check-runs?check_name=CI%20summary&per_page=100" \
               --jq '[.check_runs[] | select(.app.slug == "github-actions")] | sort_by(.id) | last | "\(.status) \(.conclusion)"')"
             case "$result" in
               "completed success") exit 0 ;;
@@ -55,7 +64,7 @@ jobs:
           echo "CI summary did not finish in time." >&2
           exit 1
   windows:
-    needs: admit
+    needs: [admit, ci]
     if: needs.admit.outputs.ready == 'true'
     permissions:
       contents: write
@@ -86,7 +95,7 @@ jobs:
   # The release revision's self-host images. A version merge made with the workflow token starts
   # no push run, so nothing else builds them; images that a push run already wrote are kept.
   self-host-images:
-    needs: admit
+    needs: [admit, ci]
     if: needs.admit.outputs.ready == 'true'
     permissions:
       contents: read
@@ -96,7 +105,7 @@ jobs:
     with:
       revision: ${{ needs.admit.outputs.revision }}
   publish:
-    needs: [admit, windows, linux, macos, android]
+    needs: [admit, ci, windows, linux, macos, android]
     concurrency:
       group: installer-publication
       cancel-in-progress: false
