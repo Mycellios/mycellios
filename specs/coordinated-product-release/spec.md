@@ -24,14 +24,15 @@ place.
    Existing package receipts, immutable version artifacts, main/version checks
    and host-side Android signing apply.
 3. The registered deployment workflow requests Jarvis promotion with its existing
-   main-push GitHub OIDC claim after the installer verification job confirms the
-   public catalogs and downloads for that revision. Jarvis owns promotion,
-   approval, rollback and health checking. A manual image build cannot promote.
+   main-push GitHub OIDC claim after CI and image publication. Installer
+   publication and verification continue in parallel in their own workflow.
+   Jarvis owns promotion, approval, rollback and health checking. A manual image
+   build cannot promote.
 4. The deployment run confirms the exact revision at the coordinator and both
-   the exact revision and shared version at Agent readiness. The release summary
-   confirms web and installers together only after those checks succeed. The
-   installers can become available while Jarvis is promoting the web. A web
-   rollback leaves the installer result visible as a separate completed stage.
+   the exact revision and shared version at Agent readiness. Installer
+   verification remains a separate completed stage; release notes still require
+   both web and Desktop readiness before preparing the next version. A web
+   rollback leaves the installer result visible as a separate stage.
 
 ## API and worker changes
 

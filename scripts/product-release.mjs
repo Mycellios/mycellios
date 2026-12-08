@@ -110,7 +110,6 @@ export function canReplaceBlockedProductRelease({ publicState, android, run, job
     run.head_branch === 'main' && run.head_repository?.full_name.toLowerCase() === 'mycellios/mycellios' &&
     run.head_sha === release.revision && run.status === 'completed' && run.conclusion === 'failure' &&
     job?.conclusion === 'failure' &&
-    stepConclusion("Wait for this commit's public installers") === 'success' &&
     stepConclusion('Request the deployment of this revision') === 'success' &&
     stepConclusion('Verify the public web and coordinator revision') === 'failure' &&
     publicProductMatches(publicState, baseline) && publicState.desktop?.version === release.version &&

@@ -121,7 +121,8 @@ jobs:
     needs: [release-plan, publish-images]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 285
+    # Images (60 min max) + CI wait (40 min) + rollout verification (30 min).
+    timeout-minutes: 90
     concurrency:
       group: jarvis-production-deployment
       cancel-in-progress: false
@@ -129,9 +130,11 @@ jobs:
     permissions:
       contents: read
       checks: read
-      actions: read
       id-token: write
     steps:
+      # Desktop installers publish in their own workflow. The web/coordinator
+      # promotion no longer waits for them; release notes still require both
+      # web readiness and public installers before preparing the next version.
       - if: needs.release-plan.outputs.version != '' || needs.release-plan.outputs.hosted_version != ''
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -152,29 +155,6 @@ jobs:
             sleep 30
           done
           echo "CI summary did not finish in time" >&2
-          exit 1
-      - name: Wait for this commit's public installers
-        if: needs.release-plan.outputs.version != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PRODUCT_VERSION: ${{ needs.release-plan.outputs.version }}
-        run: |
-          set -euo pipefail
-          for attempt in $(seq 1 180); do
-            run="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/installer-release.yml/runs?head_sha=$GITHUB_SHA&branch=main&event=push" \
-              --jq '.workflow_runs | first | .id // empty')"
-            if [ -n "$run" ]; then
-              jobs="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?filter=all&per_page=100")"
-              check="$(jq -r '[.[].jobs[] | select(.name == "verify-promotion")] | max_by(.id) | select(.status == "completed") | .conclusion' <<<"$jobs")"
-              case "$check" in
-                success) node scripts/product-release.mjs assert-current; exit 0 ;;
-                '') ;;
-                *) echo "Installer verification concluded $check for $GITHUB_SHA (run $run)." >&2; exit 1 ;;
-              esac
-            fi
-            sleep 60
-          done
-          echo "Public installers were not verified for $PRODUCT_VERSION ($GITHUB_SHA)." >&2
           exit 1
       - name: Assert hosted release eligibility
         if: needs.release-plan.outputs.hosted_version != ''

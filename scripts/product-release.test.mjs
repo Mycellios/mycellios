@@ -138,7 +138,6 @@ test('replacement requires the exact failed deployment and verified split public
     job: {
       conclusion: 'failure',
       steps: [
-        { name: "Wait for this commit's public installers", conclusion: 'success' },
         { name: 'Request the deployment of this revision', conclusion: 'success' },
         { name: 'Verify the public web and coordinator revision', conclusion: 'failure' },
       ],
@@ -150,7 +149,7 @@ test('replacement requires the exact failed deployment and verified split public
     { run: { ...evidence.run, head_branch: 'test' } },
     { run: { ...evidence.run, head_sha: previous.revision } },
     { run: { ...evidence.run, status: 'in_progress', conclusion: null } },
-    { job: { ...evidence.job, steps: evidence.job.steps.slice(0, 2) } },
+    { job: { ...evidence.job, steps: evidence.job.steps.slice(0, 1) } },
     { publicState: { ...evidence.publicState, desktop: { version: previous.version } } },
     { publicState: { ...evidence.publicState, coordinator: { ...evidence.publicState.coordinator, revision: release.revision } } },
     { android: { ...evidence.android, revision: previous.revision } },
