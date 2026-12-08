@@ -105,7 +105,7 @@ export function verifyKokoroGpuHealth(health: unknown, cfg: KokoroGpuConfig, now
  * node must be this reservation's node, contributing and not draining, and its
  * schedule and model allowlist must admit the model.
  */
-export function kokoroGpuWorkPolicy(cfg: KokoroGpuConfig, readJson: (path: string) => unknown) {
+export function speechGpuWorkPolicy(cfg: Pick<KokoroGpuConfig, "nodeId" | "nativeConfigPath" | "nativeStatePath"> & { modelId: string }, readJson: (path: string) => unknown) {
   return (model: string | null, at: Date): string | null => {
     try {
       const node = readJson(cfg.nativeConfigPath) as { nodeId?: unknown; policy?: unknown };
@@ -115,6 +115,7 @@ export function kokoroGpuWorkPolicy(cfg: KokoroGpuConfig, readJson: (path: strin
     } catch { return "physical_owner_policy_unavailable"; }
   };
 }
+export const kokoroGpuWorkPolicy = speechGpuWorkPolicy;
 
 /**
  * `buildSourceId = sha256(JSON.stringify({ base, worker, core, guard, model }))`

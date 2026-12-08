@@ -21,6 +21,7 @@ export const SPEECH_WORKER_DEPENDENCIES = Object.freeze(["ws", "zod"]);
 export const SPEECH_WORKER_ENTRIES = Object.freeze({
   kokoroGpu: "dist/worker/kokoro-gpu-main.js",
   transcription: "dist/worker/transcription-main.js",
+  zonosGpu: "dist/worker/zonos-gpu-main.js",
 });
 
 export async function stageSpeechWorkerRuntime({ sourceRoot, output, revision, git = gitOutput }) {

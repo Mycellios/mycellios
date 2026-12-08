@@ -16,6 +16,7 @@ export {
 } from "./activation-retry.js";
 import { eventAgentAccess } from "./event-demo-agent-access.js";
 import { isTranscriptionModel } from "../contracts/transcription.js";
+import { KOKORO_MODEL, ZONOS_MODEL } from "../contracts/speech.js";
 import { registerLongFormTranscriptionRoutes } from "./long-form-transcription.js";
 import { completedParts, createInferenceSettlement, pieceSummary, withPieceReceipts } from "./settle-completed-inference.js";
 import { beginContributionUsage } from "./contribution-funding.js";
@@ -1625,6 +1626,13 @@ export async function createCoordinator(
     hub, store, service, attachReceipt: attachExecutionReceipt });
   registerNodeReplicaRoutes(app, { database, service, sessionPrincipal: (request) => workerSessionPrincipals.get(request) });
   registerLongFormTranscriptionRoutes(app, { requireCredential: apiAccessEnabled, hasQualifiedNano: () => scheduler.hasQualifiedNanoTranscription(workerId => hub.currentWorkerSessionId(workerId)) });
+  app.get("/public/v1/spanish-speech-model", async (_request, reply) => {
+    reply.header("cache-control", "no-store");
+    const zonosReady = creditWallet
+      && await scheduler.hasQualifiedZonos(workerId => hub.currentWorkerSessionId(workerId))
+      && await economicLedger.resolvePricingPolicy(ZONOS_MODEL, "remote-replica", Date.now());
+    return { model: zonosReady ? ZONOS_MODEL : KOKORO_MODEL };
+  });
   const studioInference: StudioInference = options.studioInference ?? (async (request) => {
     const chat: ChatCompletionRequest = {
       model: request.model,
@@ -4692,6 +4700,9 @@ export async function createCoordinator(
     const parsed = parseChatRequest(request.body, config.modelRequestTimeoutsMs);
     if (isTranscriptionModel(parsed.model) && request.headers["x-mycellios-funding"] !== "contribution-credits") {
       return reply.code(400).send({ error: { code: "transcription_funding_required", message: "Network dictation requires explicit contribution-credit funding." } });
+    }
+    if (parsed.model === ZONOS_MODEL && request.headers["x-mycellios-funding"] !== "contribution-credits") {
+      return reply.code(400).send({ error: { code: "speech_funding_required", message: "ZONOS requires explicit contribution-credit funding." } });
     }
     const principal: ApiRequestPrincipal = apiAccessEnabled
       ? principalFor(request)

@@ -111,6 +111,10 @@ export function planChecks(files, availableAgentTests) {
   if (files.some(f => speechServicePython.has(f))) {
     add('python', 'python3', ['-I', '-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', 'test_speech_service.py'], 'unified speech service routing (fake engines, loopback only)');
   }
+  if (files.some(f => ['python/distributed_runtime/zonos_engine.py', 'python/distributed_runtime/replica_gpu_guard.py',
+    'python/tests/test_zonos_engine.py'].includes(f))) {
+    add('python', 'python3', ['-B', '-m', 'unittest', 'tests.test_zonos_engine'], 'ZONOS speech envelope and bounded stream (no model or GPU)');
+  }
   if (files.some(f => memoryEmbeddingPython.has(f))) {
     add('python', 'python3', ['-I', '-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', 'test_qwen06_*.py'], 'memory-embedding replica and forwarder boundaries (no model or GPU)');
     add('.', 'python3', ['-I', '-B', '-m', 'unittest', 'discover', '-s', 'deploy/transcription-openai-bridge', '-p', 'test_*.py'], 'OpenAI transcription bridge boundaries (no ffmpeg or network)');

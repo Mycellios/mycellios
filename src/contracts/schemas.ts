@@ -5,7 +5,7 @@ import { hostMemoryObservationSchema } from "./host-memory.js";
 import { artifactSeedObservationSchema } from "./artifact-seed.js";
 import { embeddingDigestFor, embeddingWorkerAdapterSchema, EMBEDDING_MODEL } from "./embedding.js";
 import { approvedMemoryEmbeddingExecution, MEMORY_EMBEDDING_MODEL } from "./memory-embedding.js";
-import { kokoroWorkerAdapterSchema, KOKORO_WEIGHT_DIGEST, KOKORO_MODEL, speechOptionsSchema, resolveSpeechOptions } from "./speech.js";
+import { kokoroWorkerAdapterSchema, ZONOS_MODEL, isSpeechModel, speechDigestFor, speechOptionsSchema, resolveSpeechOptions } from "./speech.js";
 import {
   coordinatorRuntimePerformanceEvidenceSchema,
 } from "../performance/runtime-profile.js";
@@ -135,11 +135,11 @@ export const chatCompletionRequestSchema = z.object({
     try { parseDecisionRequest(request); }
     catch { context.addIssue({ code: "custom", message: "Invalid typed decision envelope", path: ["messages"] }); }
   }
-  if (request.model === KOKORO_MODEL) {
+  if (isSpeechModel(request.model)) {
     try { resolveSpeechOptions(request); }
     catch { context.addIssue({ code: "custom", message: "Invalid speech voice/language combination", path: ["voice"] }); }
   } else if (request.language !== undefined || request.voice !== undefined || request.speed !== undefined) {
-    context.addIssue({ code: "custom", message: "Speech controls require a Kokoro deployment", path: ["model"] });
+    context.addIssue({ code: "custom", message: "Speech controls require a speech deployment", path: ["model"] });
   }
 }).transform(({ stream_options: _streamOptions, ...request }) => ({ ...request,
   // HTTP response controls must not enter the versioned worker protocol.
@@ -287,8 +287,8 @@ export const deploymentSchema = z
       if (deployment.model === MEMORY_EMBEDDING_MODEL && (deployment.maxConcurrency !== 1 || !approvedMemoryEmbeddingExecution(deployment.execution))) {
         context.addIssue({ code: "custom", message: "Memory embeddings require one slot and one approved device/precision stage", path: ["execution"] });
       }
-    } else if (deployment.adapter === "kokoro" && deployment.activationId) {
-      if (deployment.model !== KOKORO_MODEL || deployment.modelDigest !== KOKORO_WEIGHT_DIGEST
+    } else if (deployment.adapter === "kokoro" && (deployment.activationId || deployment.model === ZONOS_MODEL)) {
+      if (!deployment.activationId || deployment.modelDigest !== speechDigestFor(deployment.model) || !isSpeechModel(deployment.model)
         || deployment.canaryEvidence || deployment.verificationState || deployment.throughputSource === "measured") {
         context.addIssue({ code: "custom", message: "Speech activation requires the pinned model and separate native qualification", path: ["activationId"] });
       }
@@ -595,8 +595,9 @@ export const workerConfigSchema = z.object({
     context.addIssue({ code: "custom", message: "Memory embeddings require one approved device/precision execution stage", path: ["deployment", "execution"] });
   }
   if (config.adapter.kind === "kokoro" && (
-    config.deployment.modelDigest !== KOKORO_WEIGHT_DIGEST || config.limits.maxConcurrency !== 1
-  )) context.addIssue({ code: "custom", message: "Kokoro requires the pinned weight digest and one inference slot" });
+    config.deployment.modelDigest !== speechDigestFor(config.adapter.model) || config.limits.maxConcurrency !== 1
+    || (config.adapter.model === ZONOS_MODEL && (!config.deployment.activationId || config.deployment.execution?.deviceType !== "gpu"))
+  )) context.addIssue({ code: "custom", message: "Speech requires the pinned weight digest and one inference slot. ZONOS requires a GPU activation" });
   if (
     config.adapter.kind === "mycellios-pipeline"
     && !config.deployment.modelDigest

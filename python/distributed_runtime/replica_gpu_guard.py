@@ -68,12 +68,15 @@ class GpuReservationGuard:
                 continue
             expiry = row.get('expiresAt')
             stages = row.get('stages')
-            precision = "q8_0" if cfg["modelId"] == "mycellios-cohere-transcribe-2-nano" else "float32"
+            backend, precision = {
+                "mycellios-cohere-transcribe-2-nano": ("cuda", "q8_0"),
+                "mycellios-zonos3-mini-es": ("vulkan", "q4_0"),
+            }.get(cfg["modelId"], ("cuda", "float32"))
             if (row.get('modelId') != cfg['modelId'] or type(expiry) is not int
                 or not now+20000 < expiry <= now+185000 or not isinstance(stages, list) or len(stages) != 1
                 or stages[0].get('nodeId') != cfg['nodeId'] or stages[0].get('memoryMiB') != cfg['memoryMiB']
                 or canary.get('nodeId') != cfg['nodeId'] or canary.get('passed') is not True
-                or canary.get('backend') != 'cuda' or canary.get('precision') != precision
+                or canary.get('backend') != backend or canary.get('precision') != precision
                 or canary.get('modelDigest') != cfg['modelDigest']
                 or canary.get('gpuCoreSourceSha256') != cfg['gpuCoreSourceSha256']):
                 raise ValueError('gpu_reservation_identity_or_expiry_invalid')

@@ -1,5 +1,6 @@
 import { TranscriptionAdapter } from "./transcription.js";
-import { KokoroAdapter } from "./kokoro.js";
+import { SpeechReplicaAdapter } from "./speech-replica.js";
+import { speechCatalogEntry } from "../contracts/speech-catalog.js";
 import { DecisionAdapter, decisionRuntimeToken } from "./decision.js";
 import { EmbeddingAdapter } from "./embedding.js";
 import { MemoryEmbeddingAdapter } from "./memory-embedding.js";
@@ -22,7 +23,7 @@ export function createAdapter(config: WorkerConfig): InferenceAdapter {
     case "transcription":
       return new TranscriptionAdapter({ ...config.adapter, modelDigest: config.deployment.modelDigest! });
     case "kokoro":
-      return new KokoroAdapter({ ...config.adapter, modelDigest: config.deployment.modelDigest! });
+      return new SpeechReplicaAdapter(speechCatalogEntry(config.adapter.model)!, { ...config.adapter, modelDigest: config.deployment.modelDigest! });
     case "mycellios-native":
       return new MycelliosNativeControlAdapter();
     case "mycellios-pipeline":

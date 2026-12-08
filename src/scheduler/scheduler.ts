@@ -1,3 +1,4 @@
+import { isSpeechDeployment, ZONOS_MODEL } from "../contracts/speech.js";
 import { randomInt } from "node:crypto";
 import { MeasuredServiceRates } from "./measured-service-rates.js";
 import { flatMapAsync, mapAsync, filterAsync, everyAsync, someAsync } from "../core/async-collections.js";
@@ -283,6 +284,18 @@ export class Scheduler {
         && worker.capabilities.deployments.some(deployment => deployment.model === NANO_TRANSCRIPTION_MODEL
           && deployment.mode === "replica" && !deployment.internalPipeline
           && isTranscriptionDeployment(deployment) && deploymentRunsOnGpu(deployment)
+          && deployment.nativeReplicaEvidence?.sessionId === session
+          && nativeReplicaCanSettle(worker, deployment, now));
+    });
+  }
+
+  async hasQualifiedZonos(sessionFor: (workerId: string) => string | null, now = Date.now()): Promise<boolean> {
+    return (await this.store.listSchedulableWorkers(now)).some(worker => {
+      const session = sessionFor(worker.id);
+      return session !== null && workerHasTrustedIdentity(worker)
+        && worker.capabilities.deployments.some(deployment => deployment.model === ZONOS_MODEL
+          && deployment.mode === "replica" && !deployment.internalPipeline && deployment.freeSlots > 0
+          && isSpeechDeployment(deployment) && deploymentRunsOnGpu(deployment)
           && deployment.nativeReplicaEvidence?.sessionId === session
           && nativeReplicaCanSettle(worker, deployment, now));
     });
