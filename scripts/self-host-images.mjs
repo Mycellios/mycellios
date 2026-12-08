@@ -12,6 +12,7 @@
 //   node scripts/self-host-images.mjs publish <image>   write <image>:sha-<REVISION>
 //   node scripts/self-host-images.mjs edge              move edge when REVISION is the newest
 //   node scripts/self-host-images.mjs release           alias v<version>, then tag the commit
+//   node scripts/self-host-images.mjs recover-release   finish tagging a verified installer run
 //
 // Environment: REVISION, GITHUB_REPOSITORY, GITHUB_SERVER_URL, GH_TOKEN for the GitHub API,
 // BUILDS and DIGESTS for publish, GITHUB_OUTPUT for plan. Registry calls use the job's docker
@@ -42,6 +43,7 @@ const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const ABSENT = /not found|manifest unknown|name unknown|denied|unauthorized/i;
 const DEPLOY_WAIT_MS = 75 * 60_000;
 const DEPLOY_POLL_MS = 30_000;
+const TAG_VISIBILITY_DELAYS_MS = [0, 2_000, 4_000, 8_000];
 
 export function imageRepository(repository, image) {
   if (!/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(repository ?? '')) throw new Error('GITHUB_REPOSITORY must be owner/name.');
@@ -250,8 +252,7 @@ function revisionFrom(env) {
 }
 
 /** REVISION, refused unless main contains it: self-host images come only from main. */
-async function mainRevision(deps) {
-  const revision = revisionFrom(deps.env);
+async function mainRevision(deps, revision = revisionFrom(deps.env)) {
   await command(deps, 'git', ['fetch', '--quiet', '--no-tags', 'origin', '+refs/heads/main:refs/remotes/origin/main']);
   if ((await deps.run('git', ['merge-base', '--is-ancestor', revision, 'refs/remotes/origin/main'])).code !== 0) {
     throw new Error(`${revision} is not on main.`);
@@ -318,9 +319,16 @@ async function alias(deps, repository, digest, tag, movable) {
   if (current?.digest === digest) return;
   if (current && !movable) throw new Error(`${repository}:${tag} already names ${current.digest}; release tags never move.`);
   await imagetools(deps, ['create', '--tag', `${repository}:${tag}`, `${repository}@${digest}`]);
-  const after = await inspect(deps, repository, tag);
-  if (after?.digest !== digest) throw new Error(`${repository}:${tag} names ${after?.digest ?? 'nothing'}, not ${digest}.`);
-  deps.log(`${repository}:${tag} now names ${digest}.`);
+  // A successful registry write can take time to become visible to readers.
+  for (const delay of TAG_VISIBILITY_DELAYS_MS) {
+    if (delay) await deps.sleep(delay);
+    const after = await inspect(deps, repository, tag);
+    if (!after) continue;
+    if (after.digest !== digest) throw new Error(`${repository}:${tag} names ${after.digest}, not ${digest}.`);
+    deps.log(`${repository}:${tag} now names ${digest}.`);
+    return;
+  }
+  throw new Error(`${repository}:${tag} did not become visible after writing ${digest}.`);
 }
 
 async function completeDigests(deps, revision) {
@@ -361,7 +369,43 @@ async function taggedCommit(deps, tag, revision) {
 async function release(deps) {
   const revision = await mainRevision(deps);
   if ((await command(deps, 'git', ['rev-parse', 'HEAD'])).trim() !== revision) throw new Error('Check out REVISION before tagging its release.');
-  const tag = releaseTag(JSON.parse(await deps.readFile('src/agent/apps/desktop/package.json')).version);
+  const { version } = JSON.parse(await deps.readFile('src/agent/apps/desktop/package.json'));
+  await publishReleaseTags(deps, revision, releaseTag(version));
+}
+
+async function recoverRelease(deps) {
+  const runId = deps.env.INSTALLER_RUN_ID;
+  if (!/^[1-9]\d{0,14}$/.test(runId ?? '')) throw new Error('INSTALLER_RUN_ID must be a GitHub Actions run ID.');
+  const run = await githubJson(deps, `actions/runs/${runId}`);
+  const repository = deps.env.GITHUB_REPOSITORY.toLowerCase();
+  if (String(run.id) !== runId || run.path !== '.github/workflows/installer-release.yml'
+    || run.event !== 'push' || run.head_branch !== 'main'
+    || run.head_repository?.full_name?.toLowerCase() !== repository) {
+    throw new Error('Recovery requires the original installer-release.yml push run on this repository’s main.');
+  }
+  const revision = await mainRevision(deps, revisionFrom({ REVISION: run.head_sha }));
+  const { jobs } = await githubJson(deps, `actions/runs/${runId}/jobs?filter=latest&per_page=100`);
+  for (const [name, conclusion] of [['publish', 'success'], ['verify-promotion', 'success'], ['self-host-release', 'failure']]) {
+    const job = jobs.find(entry => entry.name === name);
+    if (job?.head_sha !== revision || String(job.run_id) !== runId
+      || job.status !== 'completed' || job.conclusion !== conclusion) {
+      throw new Error(`Installer run ${runId} lacks the expected ${name} result for ${revision}.`);
+    }
+  }
+  const { version } = JSON.parse(await command(deps, 'git', ['show', `${revision}:src/agent/apps/desktop/package.json`]));
+  const tag = releaseTag(version);
+  const installerTag = `desktop-${tag}-windows-preview`;
+  if (await taggedCommit(deps, installerTag, revision) !== revision) {
+    throw new Error(`The published installer tag ${installerTag} is missing.`);
+  }
+  const installer = await githubJson(deps, `releases/tags/${installerTag}`);
+  if (installer.draft !== false || installer.tag_name !== installerTag) {
+    throw new Error(`Desktop release ${installerTag} is not published.`);
+  }
+  await publishReleaseTags(deps, revision, tag);
+}
+
+async function publishReleaseTags(deps, revision, tag) {
   const tagged = await taggedCommit(deps, tag, revision);
   const digests = await completeDigests(deps, revision);
   for (const [image, digest] of Object.entries(digests)) {
@@ -387,7 +431,8 @@ export async function main(argv, deps = defaultDeps()) {
   if (name === 'publish') return publish(deps, image);
   if (name === 'edge') return edge(deps);
   if (name === 'release') return release(deps);
-  throw new Error('Usage: node scripts/self-host-images.mjs plan | publish <image> | edge | release');
+  if (name === 'recover-release') return recoverRelease(deps);
+  throw new Error('Usage: node scripts/self-host-images.mjs plan | publish <image> | edge | release | recover-release');
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

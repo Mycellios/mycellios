@@ -1028,6 +1028,12 @@ main commit. Once the Desktop release is public, it adds `v<version>` to those
 images and tags the commit `v<version>`, the self-host release of that version
 (`src/agent/docs/self-host.md`, Published images and tags).
 
+If the tagging job fails after public installer verification and GitHub cannot
+rerun that job, dispatch `self-host-release-recovery.yml` on `main` with
+`recover_release_run` set to the original installer workflow run ID. Recovery
+checks that push and its public installer verification, finishes missing tags
+from the same published digests, and leaves existing version tags immutable.
+
 The `changelog` workflow fails a pull request that changes `src/agent` without a
 `changelog.d` file or a `CHANGELOG.md` change, unless it has the `no-changelog`
 label or comes from Dependabot or Renovate. It checks each fragment, and the full
