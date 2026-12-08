@@ -10,6 +10,10 @@
           "match": "index-",
           "maximumBytes": 225000
         },
+        "react-runtime": {
+          "match": "react-runtime-",
+          "maximumBytes": 250000
+        },
         "panel-route": {
           "match": "Panel-",
           "maximumBytes": 350000

@@ -64,7 +64,8 @@ These rules apply to the complete repository.
   `package-lock.json`; do not add pnpm or Yarn workspace/lock files.
 - Keep root React and React DOM on the same exact version. The root Dependabot
   group updates them together, verify:structure checks their locked versions,
-  and the compiled landing check verifies startup.
+  and the compiled landing check verifies startup. The landing's React chunk
+  stays within its own size budget and counts toward each route's startup limit.
 - Keep current code inside its owned top-level area. Do not add a new top-level
   directory when an existing area is appropriate.
 - Shared protocol and API contracts belong under `src/contracts`. Product
