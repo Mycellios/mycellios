@@ -17,7 +17,15 @@ describe("managed AntSeed video", () => {
 
   const replayTag = "gw_20000000-0000-4000-8000-000000000000";
 
-  function setup(advertiseContract = true, loseQueueResponse = false, replayPaidDelivery = false) {
+  function setup(advertiseContract = true, loseQueueResponse = false, replayPaidDelivery = false,
+    venice?: { advertiseContract: boolean }) {
+    const model = venice ? "happywan-text-to-video" : upstreamModel;
+    const protocol = venice ? "venice-video" : "fal-video";
+    const submitPath = venice ? "/mycellios/video/venice/queue" : "/mycellios/video/fal/queue";
+    const queuePath = venice ? "/api/v1/video/queue" : "/fal/v1/video/queue";
+    const retrievePath = venice ? "/api/v1/video/retrieve" : "/fal/v1/video/retrieve";
+    const idField = venice ? "queue_id" : "request_id";
+    const cost = venice ? "0.53625" : "0.25";
     let readyReceipt = false;
     let deliveryNonce: string | null;
     let createNonce: string | null;
@@ -32,39 +40,46 @@ describe("managed AntSeed video", () => {
         expect(headers.get("authorization")).toBe("Bearer antseed_" + "a".repeat(32));
       }
       if (path === "/v1/models") return Response.json({
-        data: [{ id: upstreamModel, peers: [{ peerId: seller, protocol: "fal-video", serviceId: upstreamModel,
-          capabilities: { video: { durationsSeconds: [5], resolutions: ["480p"] } },
-          unitBillingModels: { "fal-video": { version: 1, components: [
-            { unit: "video_seconds", priceUsd: 0.05, match: { resolution: "480p" } },
+        data: [{ id: model, peers: [{ peerId: seller, protocol, serviceId: model,
+          capabilities: { video: { durationsSeconds: venice ? [5, 30] : [5], resolutions: ["480p"],
+            ...(venice ? { aspectRatios: ["9:16"], audio: true, inputs: [] } : {}) } },
+          unitBillingModels: { [protocol]: { version: 1, components: [
+            { unit: "video_seconds", priceUsd: venice ? 0.017875 : 0.05, match: { resolution: "480p" } },
           ] } },
         }] }],
-      }, { headers: advertiseContract ? { "x-mycellios-video-cost-contract": "video-bounded-v1" } : {} });
+      }, { headers: {
+        ...(advertiseContract ? { "x-mycellios-video-cost-contract": "video-bounded-v1" } : {}),
+        ...(venice?.advertiseContract ? { "x-mycellios-venice-video-cost-contract": "video-bounded-v1" } : {}),
+      } });
       if (path === "/console/api/auth/api-key") return Response.json(
         { kind: "key", me: { key: { id: keyId } } }, { headers: { "set-cookie": "session=isolated; HttpOnly" } },
       );
-      if (path === "/mycellios/video/fal/queue") {
-        expect(new Headers(opts.headers).get("x-mycellios-max-video-usdc")).toBe("250000");
+      if (path === submitPath) {
+        expect(headers.get("x-mycellios-max-video-usdc")).toBe(venice ? "536250" : "250000");
+        if (venice) expect(JSON.parse(String(opts.body))).toEqual({
+          model: seller + "@" + model, prompt: "clouds", resolution: "480p", duration: "30s", aspect_ratio: "9:16",
+        });
         createNonce = new Headers(opts.headers).get("x-antseed-end-user");
         if (loseQueueResponse) throw new Error("lost queue response");
-        return Response.json({ request_id: jobId });
+        return Response.json({ [idField]: jobId });
       }
-      if (path === "/fal/v1/video/retrieve") {
-        deliveryNonce = new Headers(opts.headers).get("x-antseed-end-user");
-        expect(JSON.parse(String(opts.body)).request_id).toBe(jobId);
+      if (path === retrievePath) {
+        deliveryNonce = headers.get("x-antseed-end-user");
+        expect(JSON.parse(String(opts.body))).toEqual({ model: seller + "@" + model, [idField]: jobId });
         return new Response(bytes, { headers: {
           "content-type": "video/mp4", "x-antseed-gateway-tag": replayPaidDelivery ? replayTag : tag,
           ...(replayPaidDelivery ? {} : { "x-antseed-request-id": "retrieve-test", "x-antseed-peer-id": seller }),
         } });
       }
       if (path === "/console/api/requests" && new URL(url).searchParams.get("q") === createNonce) return Response.json({ requests: [{
-        keyId, tag, sellerPeerId: seller, endUser: createNonce, model: upstreamModel,
-        method: "POST", path: "/fal/v1/video/queue", video: { action: "create", jobId }, status: 200, finishedAt: 1,
+        keyId, tag, sellerPeerId: seller, endUser: createNonce, model,
+        method: "POST", path: queuePath, video: { action: "create", jobId }, status: 200, finishedAt: 1,
       }] });
       if (path === "/console/api/requests") {
         const delivery = {
-          keyId, tag, sellerPeerId: seller, endUser: deliveryNonce, model: upstreamModel,
-          method: "POST", path: "/fal/v1/video/retrieve", video: { action: "delivery", jobId },
-          status: 200, finishedAt: 1, ...(readyReceipt ? { spent: "0.25" } : { costPending: true, spent: null }),
+          keyId, tag, sellerPeerId: seller, endUser: deliveryNonce, model,
+          method: "POST", path: retrievePath, video: { action: "delivery", jobId },
+          status: 200, finishedAt: 1, ...(readyReceipt ? { spent: cost } : { costPending: true, spent: null }),
         };
         const query = new URL(url).searchParams.get("q");
         const replay = {
@@ -78,7 +93,7 @@ describe("managed AntSeed video", () => {
       }
       throw new Error(path);
     });
-    const provider = new ManagedAntseedVideo("https://gateway.invalid", "antseed_" + "a".repeat(32), upstreamModel, 0,
+    const provider = new ManagedAntseedVideo("https://gateway.invalid", "antseed_" + "a".repeat(32), model, 0,
       fetchMock as typeof fetch);
     return { provider, fetchMock, settle: () => { readyReceipt = true; } };
   }
@@ -88,6 +103,31 @@ describe("managed AntSeed video", () => {
     await provider.ensureFresh();
     expect(provider.catalog()).toEqual([]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("requires bounded Venice support and recovers a single vertical HappyWan job", async () => {
+    const unsupported = setup(true, false, false, { advertiseContract: false });
+    await unsupported.provider.ensureFresh();
+    expect(unsupported.provider.catalog()).toEqual([]);
+
+    const { provider, fetchMock, settle } = setup(true, true, false, { advertiseContract: true });
+    await provider.ensureFresh();
+    const offer = provider.catalog()[0]!;
+    expect(offer).toMatchObject({ name: "HappyWan (AntSeed)", durations: [30], maximumCreditsMicrounits: 557_700 });
+    const quote = provider.quote({ kind: "video", model: offer.id, duration: 30, prompt: "clouds" });
+    expect(quote.maximumUsd).toBe("0.536250");
+    let job!: ManagedMediaJob;
+    const save = async (value: unknown) => { job = structuredClone(value) as ManagedMediaJob; };
+    await expect(provider.execute(quote, undefined, save)).rejects.toThrow("lost queue response");
+    expect(job).toMatchObject({ id: "", data: { protocol: "venice-video" } });
+    await expect(provider.poll(job, save)).resolves.toBeNull();
+    expect(job.id).toBe(jobId);
+    settle();
+    await expect(provider.poll(job, save)).resolves.toMatchObject({ usd: "0.53625" });
+    await expect(provider.content(job.id, job)).resolves.toEqual(bytes);
+    const paths = fetchMock.mock.calls.map(([url]) => new URL(url).pathname);
+    expect(paths.filter(path => path === "/mycellios/video/venice/queue")).toHaveLength(1);
+    expect(paths.filter(path => path === "/api/v1/video/retrieve")).toHaveLength(1);
   });
 
   it("quotes video under its own ceiling without changing the text cap or submitting anything", async () => {
