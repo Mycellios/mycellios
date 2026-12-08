@@ -365,8 +365,8 @@ test('the coordinated release uses the version push for images, installers and p
   assert.ok(deploy.includes('${JARVIS_DEPLOY_URL%/}/api/v1/deployments/github'));
   assert.ok(deploy.includes('node scripts/product-release.mjs plan'));
   assert.ok(deploy.includes('MYCELLIOS_RELEASE_VERSION={0}'));
-  assert.ok(deploy.includes('installer-release.yml/runs?head_sha=$GITHUB_SHA&branch=main&event=push'));
-  assert.ok(deploy.indexOf('node scripts/product-release.mjs assert-current') < deploy.indexOf('/api/v1/deployments/github'));
+  assert.ok(!deploy.includes('installer-release.yml/runs?head_sha=$GITHUB_SHA&branch=main&event=push'));
+  assert.ok(!deploy.includes('node scripts/product-release.mjs assert-current'));
   assert.ok(deploy.indexOf('/api/v1/deployments/github') < deploy.indexOf('node scripts/product-release.mjs verify-web'));
   assert.ok(installers.includes("github.event_name == 'push' && github.sha || 'main'"));
   assert.ok(installers.includes('deploy.yml/runs?head_sha=$GITHUB_SHA&branch=main&event=push'));
@@ -396,12 +396,12 @@ test('installer builds can overlap CI while publication requires CI on the same 
   assert.ok(ci.includes('"completed success") exit 0') && ci.includes('completed*)'));
 });
 
-test('hosted-only releases retain the common CI and Jarvis gates without waiting for installers', () => {
+test('all releases retain the common CI and Jarvis gates without waiting for installers', () => {
   const deploy = readFileSync('.github/workflows/deploy.yml', 'utf8');
   const request = deploy.slice(deploy.indexOf('  request-deployment:'));
   assert.match(deploy, /hosted_version: \$\{\{ steps\.hosted\.outputs\.version \}\}/);
   assert.match(deploy, /github.event_name == 'push'.+steps.plan.outputs.version == ''\n\s+id: hosted/);
-  assert.match(request, /name: Wait for this commit's public installers\n\s+if: needs.release-plan.outputs.version != ''\n/);
+  assert.ok(!request.includes("Wait for this commit's public installers"));
   assert.match(request, /name: Assert hosted release eligibility\n\s+if: needs.release-plan.outputs.hosted_version != ''\n/);
   const ci = request.indexOf('check_name=CI%20summary');
   const assertHosted = request.indexOf('node scripts/product-release.mjs assert-hosted');
