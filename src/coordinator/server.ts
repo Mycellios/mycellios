@@ -16,6 +16,7 @@ export {
 } from "./activation-retry.js";
 import { eventAgentAccess } from "./event-demo-agent-access.js";
 import { isTranscriptionModel } from "../contracts/transcription.js";
+import { registerSpanishSpeechDiscovery, missingSpeechFunding } from "./spanish-speech-discovery.js";
 import { registerLongFormTranscriptionRoutes } from "./long-form-transcription.js";
 import { completedParts, createInferenceSettlement, pieceSummary, withPieceReceipts } from "./settle-completed-inference.js";
 import { beginContributionUsage } from "./contribution-funding.js";
@@ -305,7 +306,6 @@ function safeSporeQuote(quote: SporeConversionQuote) {
 }
 
 export { NETWORK_TELEMETRY_INTERVAL_MS, NETWORK_TELEMETRY_RETENTION_DAYS };
-
 const SIGNED_WORKER_ADMISSION_PATHS = new Set([
   "/internal/v1/nodes/enrollments/redeem",
   "/internal/v1/workers/admission-challenge",
@@ -1625,6 +1625,7 @@ export async function createCoordinator(
     hub, store, service, attachReceipt: attachExecutionReceipt });
   registerNodeReplicaRoutes(app, { database, service, sessionPrincipal: (request) => workerSessionPrincipals.get(request) });
   registerLongFormTranscriptionRoutes(app, { requireCredential: apiAccessEnabled, hasQualifiedNano: () => scheduler.hasQualifiedNanoTranscription(workerId => hub.currentWorkerSessionId(workerId)) });
+  registerSpanishSpeechDiscovery(app, () => creditWallet ? scheduler.hasQualifiedZonos(workerId => hub.currentWorkerSessionId(workerId)) : Promise.resolve(false), model => economicLedger.resolvePricingPolicy(model, "remote-replica", Date.now()));
   const studioInference: StudioInference = options.studioInference ?? (async (request) => {
     const chat: ChatCompletionRequest = {
       model: request.model,
@@ -4690,9 +4691,8 @@ export async function createCoordinator(
       return await managedGateway.chat(request, reply, principalFor(request));
     }
     const parsed = parseChatRequest(request.body, config.modelRequestTimeoutsMs);
-    if (isTranscriptionModel(parsed.model) && request.headers["x-mycellios-funding"] !== "contribution-credits") {
-      return reply.code(400).send({ error: { code: "transcription_funding_required", message: "Network dictation requires explicit contribution-credit funding." } });
-    }
+    const fundingError = missingSpeechFunding(parsed.model, request.headers["x-mycellios-funding"]);
+    if (fundingError) return reply.code(400).send({ error: fundingError });
     const principal: ApiRequestPrincipal = apiAccessEnabled
       ? principalFor(request)
       : { kind: "system" };

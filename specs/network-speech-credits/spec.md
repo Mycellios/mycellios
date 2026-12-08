@@ -30,3 +30,32 @@ the account's canonical connection and uses the normal bounded speech renderer.
 Never run it as routine CI or against a third-party account. Its WAV/job receipt
 must be correlated with normal API usage and a balanced economic settlement;
 the CLI itself never writes ledger entries or adjusts balances.
+
+## ZONOS3-Mini Ximena pilot
+
+The versioned model is `mycellios-zonos3-mini-es` with voice `ef_ximena`.
+The Windows replica uses the Vulkan release of audio.cpp 0.9.7 and the
+ZONOS3-Mini backbone, KEEP-2 decoder, speaker encoder and Ximena preset from
+the model release. `zonos_engine.py` pins their hashes, binds loopback, verifies
+the owner policy and committed GPU reservation, and warms on a synthetic
+Spanish phrase before serving. Clients receive verified mono PCM WAV, no
+audio output tokens, and the same contribution-credit settlement as Kokoro.
+
+Stage the worker from a sealed build with `stage-speech-worker-runtime.mjs`.
+Use a dedicated signed worker identity and the existing owner enrollment.
+Install `deploy/zonos-start.ps1` alongside `zonos_engine.py`,
+`kokoro_engine.py` and `replica_gpu_guard.py`, with their file hashes in the
+launcher's `sources`. Its `zonos-launcher.json` also specifies `gpuConfig`,
+`workerRelease`, `workerSha256`, `workerConfig`, `credentialPath`,
+`enrollmentPath`, `python`, `node`, `pythonPath` and `tiktokenCache`.
+The replica uses its own port and can be stopped without stopping Kokoro.
+
+Bind the reservation to the physical GPU, model digest and exact core and guard
+hashes. Its execution is a single Vulkan `q4_0` GPU stage without fallback.
+Use an independently observed GPU reservation canary and the normal three-lease
+qualification to bind the build and active worker session. Confirm a pricing
+policy, actual WAV, and balanced settlement before enabling the pilot via Jarvis.
+Set `MYCELLIOS_ZONOS_SPEECH_USER_ID` for the trial account with native network
+speech enabled. Check a real Spanish call from microphone to playback and its
+ZONOS receipt in the same account. Discovery falls back to Kokoro before work
+is submitted. Remove the rollout variable to revert the account selection.

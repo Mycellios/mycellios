@@ -9,9 +9,10 @@ const source = resolve(import.meta.dirname, '..');
 const sha = 'a'.repeat(40);
 const git = (head, dirty = '') => (_cwd, args) => args[0] === 'rev-parse' ? `${head}\n` : dirty;
 
-test('the staged entries are the two speech workers', () => {
+test('the staged entries include the supported speech workers', () => {
   assert.deepEqual(SPEECH_WORKER_ENTRIES, {
-    kokoroGpu: 'dist/worker/kokoro-gpu-main.js', transcription: 'dist/worker/transcription-main.js' });
+    kokoroGpu: 'dist/worker/kokoro-gpu-main.js', transcription: 'dist/worker/transcription-main.js',
+    zonosGpu: 'dist/worker/zonos-gpu-main.js' });
 });
 
 test('staging refuses anything but a clean checkout at the stated HEAD, into a new folder outside it', async () => {

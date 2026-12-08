@@ -1,5 +1,5 @@
 import { isTranscriptionModel, isTranscriptionDeployment, parseTranscriptionRequest, verifiedTranscriptionEnvelope } from "../contracts/transcription.js";
-import { isKokoroDeployment } from "../contracts/speech.js";
+import { isSpeechDeployment } from "../contracts/speech.js";
 import { DECISION_DEADLINE_MS, DECISION_MODEL, isDecisionDeployment, parseDecisionRequest, verifiedDecisionEnvelope } from "../contracts/decision.js";
 import { EMBEDDING_MODEL, isEmbeddingDeployment, parseEmbeddingRequest, verifiedEmbeddingEnvelope } from "../contracts/embedding.js";
 import { estimatedMemoryEmbeddingTokens, isMemoryEmbeddingDeployment, MEMORY_EMBEDDING_MODEL, MEMORY_EMBEDDING_PIECE_OVERHEAD_MS, memoryEmbeddingPriorTokensPerSecond, parseMemoryEmbeddingRequest, verifiedMemoryEmbeddingEnvelope } from "../contracts/memory-embedding.js";
@@ -1125,7 +1125,7 @@ export class MeshService extends EventEmitter<MeshServiceEvents> {
         return { ok: true };
       } catch { return { ok: false, reason: "Transcription integrity validation failed" }; }
     }
-    if (isKokoroDeployment(deployment)) return validateSpeechCompletion(runtime.request, result, runtime.output);
+    if (isSpeechDeployment(deployment)) return validateSpeechCompletion(runtime.request, result, runtime.output);
     if (isDecisionDeployment(deployment)) {
       try {
         const envelope = verifiedDecisionEnvelope(runtime.output, parseDecisionRequest(runtime.request));
