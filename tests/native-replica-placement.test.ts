@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { DeploymentControlPlane } from "../src/coordinator/deployment-control-plane.js";
 import {
   NativeReplicaPlacementBroker,
+  gpuCapacityByNode,
   nativeReplicaPlacementConfigSchema,
   planReplicaPlacement,
   ReplicaDemandLedger,
@@ -186,6 +187,28 @@ describe("NativeReplicaPlacementBroker", () => {
       },
     },
   }) as unknown as StoredWorker;
+
+  it("allows only fresh, owner-offered Iris Xe host memory for a pinned UMA placement", () => {
+    const worker = gpuWorker(NOW);
+    const executor = worker.capabilities.distributedExecutor!;
+    executor.acceleration = { ...executor.acceleration!, state: "gpu-ready", backend: "directml" };
+    const deviceName = "Intel(R) Iris(R) Xe Graphics";
+    worker.capabilities.gpus = [{ id: "iris", vendor: "intel", model: deviceName,
+      physicalVramMb: 0, sharedMemoryMb: 8_192, unifiedMemory: true, offeredVramMb: 6_144, freeOfferedVramMb: 6_144 }];
+    const placement = { nodeId: NODE, deviceName, gpuFingerprint: fingerprint, deviceClass: "intel-iris-xe-uma" as const };
+    const mib = 1_048_576;
+    const memory = { schema: "mycellios-host-memory-observation/1" as const,
+      totalBytes: 16_384 * mib, availableBytes: 5_120 * mib, offeredBytes: 4_096 * mib, observedAt: NOW / 1000 };
+    worker.capabilities.hostMemory = memory;
+    expect(gpuCapacityByNode([placement], [worker], NOW).get(NODE)).toBe(3_072);
+    expect(gpuCapacityByNode([{ nodeId: NODE, deviceName, gpuFingerprint: fingerprint }], [worker], NOW).has(NODE)).toBe(false);
+    worker.capabilities.hostMemory = { ...memory, observedAt: NOW / 1000 - 121 };
+    expect(gpuCapacityByNode([placement], [worker], NOW).has(NODE)).toBe(false);
+    worker.capabilities.hostMemory = { ...memory, availableBytes: 2_048 * mib };
+    expect(gpuCapacityByNode([placement], [worker], NOW).has(NODE)).toBe(false);
+    worker.capabilities.hostMemory = { ...memory, offeredBytes: 0 };
+    expect(gpuCapacityByNode([placement], [worker], NOW).has(NODE)).toBe(false);
+  });
 
   it("commits reservations the replica runner accepts, then hands memory to the model in demand", async () => {
     const database = await MeshDatabase.open(":memory:");

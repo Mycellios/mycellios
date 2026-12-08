@@ -17,6 +17,7 @@ if (!configPath) throw new Error("zonos_gpu_configuration_missing");
 const cfg = kokoroGpuConfigSchema.extend({
   modelId: z.literal(ZONOS_MODEL), modelDigest: z.literal(ZONOS_WEIGHT_DIGEST),
   memoryMiB: z.number().int().min(2560), port: z.number().int().min(1024).max(65535),
+  deviceClass: z.literal("intel-iris-xe-uma").optional(),
 }).parse(JSON.parse(readFileSync(configPath, "utf8").replace(/^\uFEFF/u, "")));
 const runtime = readNativeRuntimeBuildMetadata(resolve(import.meta.dirname, "../.."));
 if (!runtime.buildIdentity || !runtime.revision) throw new Error("zonos_gpu_release_provenance_required");
