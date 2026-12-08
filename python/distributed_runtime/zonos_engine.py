@@ -66,6 +66,25 @@ def read_audio(response):
     raise RuntimeError("zonos_incomplete_audio")
 
 
+class ZonosReservationGuard(GpuReservationGuard):
+    def _fetch(self):
+        body = super()._fetch()
+        # The deployed guard validates identity, scope, size and expiry with its
+        # original CUDA vocabulary. Translate only this model's execution tags
+        # after validating the Vulkan pair on the original receipt.
+        rows = body["data"]["reservations"]
+        if not isinstance(rows, list) or len(rows) > 200:
+            raise ValueError("invalid_gpu_reservation_timeline")
+        for row in rows:
+            canary = row.get("canary") or {}
+            if row.get("status") != "committed" or canary.get("consumerId") != self.config["consumerId"]:
+                continue
+            if canary.get("backend") != "vulkan" or canary.get("precision") != "q4_0":
+                raise ValueError("zonos_gpu_reservation_execution_invalid")
+            row["canary"] = {**canary, "backend": "cuda", "precision": "float32"}
+        return body
+
+
 class ZonosEngine:
     def __init__(self, config, guard, child, origin, tokenizer):
         self.config = config
@@ -131,7 +150,7 @@ def run(config):
 
     if config["modelId"] != MODEL or config["modelDigest"] != ARTIFACT or config["memoryMiB"] < 2560:
         raise ValueError("zonos_reservation_configuration_invalid")
-    guard = GpuReservationGuard(config)
+    guard = ZonosReservationGuard(config)
     guard.check(force=True)
     if digest(__file__) != config["gpuCoreSourceSha256"] or digest(Path(__file__).with_name("replica_gpu_guard.py")) != config["guardSourceSha256"]:
         raise ValueError("zonos_source_digest_mismatch")

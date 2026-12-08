@@ -113,7 +113,7 @@ export function planChecks(files, availableAgentTests) {
     add('python', 'python3', ['-I', '-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', 'test_speech_service.py'], 'unified speech service routing (fake engines, loopback only)');
   }
   if (files.some(f => zonosPython.has(f))) {
-    add('python', 'python3', ['-B', '-m', 'unittest', 'tests.test_zonos_engine'], 'ZONOS speech envelope and bounded stream (no model or GPU)');
+    add('python', 'python3', ['-B', '-m', 'unittest', 'tests.test_zonos_engine', 'tests.test_speech_service'], 'ZONOS bounded stream and deployed speech compatibility (no model or GPU)');
   }
   if (files.some(f => memoryEmbeddingPython.has(f))) {
     add('python', 'python3', ['-I', '-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', 'test_qwen06_*.py'], 'memory-embedding replica and forwarder boundaries (no model or GPU)');

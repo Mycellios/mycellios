@@ -2,8 +2,9 @@ import base64
 import io
 import json
 import unittest
+from unittest.mock import patch
 
-from distributed_runtime.zonos_engine import ARTIFACT, read_audio
+from distributed_runtime.zonos_engine import ARTIFACT, GpuReservationGuard, ZonosReservationGuard, read_audio
 
 
 def delta(pcm):
@@ -29,3 +30,15 @@ class ZonosAudioTests(unittest.TestCase):
 
     def test_digest_matches_the_native_catalog(self):
         self.assertEqual(ARTIFACT, "sha256:d1a9fc596751e54029a660a84c6028bbb5291d29045ce2a93bdbbef8f01fa75c")
+
+    def test_guard_requires_vulkan_on_the_original_zonos_reservation(self):
+        guard = ZonosReservationGuard.__new__(ZonosReservationGuard)
+        guard.config = {"consumerId": "zonos"}
+        row = {"status": "committed", "canary": {
+            "consumerId": "zonos", "backend": "cuda", "precision": "float32",
+        }}
+        with patch.object(GpuReservationGuard, "_fetch", return_value={"data": {"reservations": [row]}}):
+            with self.assertRaisesRegex(ValueError, "zonos_gpu_reservation_execution_invalid"):
+                guard._fetch()
+            row["canary"].update(backend="vulkan", precision="q4_0")
+            self.assertEqual(guard._fetch()["data"]["reservations"][0]["canary"]["backend"], "cuda")
