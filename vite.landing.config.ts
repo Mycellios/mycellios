@@ -180,8 +180,14 @@ export default defineConfig({
               includeDependenciesRecursively: false,
             },
             {
+              // Keep the optional animation engine out of shared route helpers.
+              name: "gsap",
+              test: /\/node_modules\/gsap\/(?:index|gsap-core|CSSPlugin)\.js$/,
+              includeDependenciesRecursively: false,
+            },
+            {
               name: "agent-network-entry",
-              test: /\/rebrand\/(?:ContributionEntry|DistributedEarnScene|distributed-earn-model|AgentDownloadAction|GoldenMycelium)\./,
+              test: /\/rebrand\/(?:DistributedEarnScene|distributed-earn-model)\./,
               includeDependenciesRecursively: false,
             },
           ],
