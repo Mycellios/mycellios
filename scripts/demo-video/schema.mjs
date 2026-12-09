@@ -8,9 +8,10 @@ const point = z.object({x: z.number(), y: z.number()});
 const rect = z.object({x: z.number(), y: z.number(), w: z.number().positive(), h: z.number().positive()});
 const target = z.union([z.string().min(1), point]);
 
-// In motion scenes `ms` sets how long the pointer/scroll travels and `after`
-// how long the shot holds once the action lands. Still scenes ignore both.
-const timing = {ms: z.number().positive().optional(), after: z.number().nonnegative().optional()};
+// In motion scenes `ms` sets how long the pointer/scroll travels, `after`
+// how long the shot holds once the action lands, and `focus` overrides where
+// the camera aims after that action completes. Still scenes ignore them.
+const timing = {ms: z.number().positive().optional(), after: z.number().nonnegative().optional(), focus: target.optional()};
 
 const action = z.union([
   z.object({click: z.string().min(1), ...timing}),
@@ -44,6 +45,7 @@ const compare = z.object({
 
 const scene = z.object({
   caption: z.string().optional(),
+  voiceover: z.union([z.string().min(1), z.literal(false)]).optional(),
   url: z.string().optional(),
   actions: z.array(action).default([]),
   // Focus drives the camera zoom + highlight ring. Either a selector (captured
@@ -83,6 +85,15 @@ export const screenplaySchema = z.object({
   subtitle: z.string().optional(),
   tagline: z.string().optional(),
   base: z.string().optional(),
+  voice: z.union([
+    z.boolean(),
+    z.object({
+      enabled: z.boolean().default(true),
+      lang: z.enum(['en', 'es']).default('en'),
+      sid: z.number().int().min(0).default(0),
+      speed: z.number().min(0.5).max(2).default(1.04),
+    }),
+  ]).default(false),
   brand,
   viewport: z.object({
     width: z.number().int().positive().default(1440),

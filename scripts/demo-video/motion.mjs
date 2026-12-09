@@ -135,7 +135,11 @@ export async function captureMotionScene(page, scene, ctx) {
   const cursor = [];
   const events = [];
   let down = false;
+  let moving = false;
   let look = null;
+  let lastPointerMoveMs = 0;
+  let activeFocusSelector = scene.focus ?? null;
+  let focusPoint = null;
   // Enter from just below-right of the first target, like a hand arriving.
   let pointer = ctx.pointer;
   if (!pointer) {
@@ -172,12 +176,33 @@ export async function captureMotionScene(page, scene, ctx) {
   async function tick() {
     await shoot();
     await page.clock.runFor(frameMs);
-    look = await page.evaluate((ms) => window.__dvMotion.step(ms), frameMs);
+    const caretLook = await page.evaluate((ms) => window.__dvMotion.step(ms), frameMs);
+    if (!moving && caretLook) {
+      look = caretLook;
+    } else if (!moving && focusPoint && elapsedMs() - lastPointerMoveMs >= 160) {
+      look = focusPoint;
+    } else {
+      look = null;
+    }
+  }
+
+  async function refreshFocus(selector) {
+    if (selector !== undefined) activeFocusSelector = selector;
+    if (!activeFocusSelector) {
+      focusPoint = null;
+      return;
+    }
+    focusPoint = await pointOf(page, activeFocusSelector).catch(() => null);
   }
 
   async function hold(ms) {
     const count = Math.max(0, Math.round(ms / frameMs));
-    for (let i = 0; i < count; i++) await tick();
+    for (let i = 0; i < count; i++) {
+      if (activeFocusSelector && !focusPoint && scene.actions.length > 0 && elapsedMs() - lastPointerMoveMs >= 160) {
+        await refreshFocus();
+      }
+      await tick();
+    }
   }
 
   async function moveTo(target, ms) {
@@ -188,23 +213,32 @@ export async function captureMotionScene(page, scene, ctx) {
     const duration = ms ?? Math.min(1050, Math.max(420, 300 + dist * 0.75));
     const count = Math.max(2, Math.round(duration / frameMs));
     const bend = (random() - 0.5) * 0.18;
-    for (let i = 1; i <= count; i++) {
-      const t = easeInOutCubic(i / count);
-      pointer = arcPoint(from, to, t, bend);
-      await page.mouse.move(pointer.x, pointer.y);
-      await tick();
+    moving = true;
+    try {
+      for (let i = 1; i <= count; i++) {
+        const t = easeInOutCubic(i / count);
+        pointer = arcPoint(from, to, t, bend);
+        lastPointerMoveMs = elapsedMs();
+        await page.mouse.move(pointer.x, pointer.y);
+        await tick();
+      }
+      pointer = to;
+      lastPointerMoveMs = elapsedMs();
+    } finally {
+      moving = false;
     }
-    pointer = to;
   }
 
   async function press() {
     await hold(110);
     down = true;
+    lastPointerMoveMs = elapsedMs();
     await page.mouse.down();
     events.push({type: 'click', ms: elapsedMs()});
     await tick();
     await tick();
     down = false;
+    lastPointerMoveMs = elapsedMs();
     await page.mouse.up();
   }
 
@@ -236,15 +270,20 @@ export async function captureMotionScene(page, scene, ctx) {
     }
   }
 
+  if (scene.actions.length === 0 && activeFocusSelector) {
+    await refreshFocus();
+  }
   await hold(scene.leadInMs ?? 160);
 
   for (const action of scene.actions) {
     if ('move' in action || 'hover' in action) {
       await moveTo(action.move ?? action.hover, action.ms);
+      await refreshFocus(action.focus);
       await hold(action.after ?? 140);
     } else if ('click' in action) {
       await moveTo(action.click, action.ms);
       await press();
+      await refreshFocus(action.focus);
       await hold(action.after ?? 360);
     } else if ('type' in action) {
       const spec = action.type;
@@ -265,6 +304,7 @@ export async function captureMotionScene(page, scene, ctx) {
         await page.keyboard.press('Enter');
         events.push({type: 'key', ms: elapsedMs()});
       }
+      await refreshFocus(action.focus);
       await hold(action.after ?? 420);
     } else if ('scroll' in action) {
       let to;
@@ -276,11 +316,13 @@ export async function captureMotionScene(page, scene, ctx) {
         to = y + box.y - world.height * 0.22;
       }
       await smoothScroll(to, action.ms);
+      await refreshFocus(action.focus);
       await hold(action.after ?? 260);
     } else if ('press' in action) {
       if (action.selector) await page.locator(action.selector).first().focus();
       await page.keyboard.press(action.press);
       events.push({type: 'key', ms: elapsedMs()});
+      await refreshFocus(action.focus);
       await hold(action.after ?? 320);
     } else if ('wait' in action) {
       await hold(action.wait);
@@ -288,6 +330,9 @@ export async function captureMotionScene(page, scene, ctx) {
   }
 
   await hold(scene.holdMs ?? 900);
+  while (ctx.minClipMs && elapsedMs() < ctx.minClipMs) {
+    await tick();
+  }
   await shoot();
 
   await page.evaluate(() => window.__dvMotion.end());

@@ -1,38 +1,46 @@
 // Render pass: open the offline stage, step it frame by frame, and encode a
 // clean H.264 MP4 (plus an optional looped GIF) with the system ffmpeg. Motion
 // comes from the stage timeline, so the output is frame-exact and repeatable.
-import {readFile, rm, writeFile} from 'node:fs/promises';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {readFile, writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {ensureDir, loadChromium, run, serveDirectory} from './lib.mjs';
+import {loadChromium, run, serveDirectory} from './lib.mjs';
 import {renderAudio} from './audio.mjs';
-
-const pad5 = (n) => String(n).padStart(5, '0');
 
 export const FORMATS = ['16x9', '9x16', '1x1'];
 // Default output width per format: 1080p for 16:9, 1080 wide for the rest.
 const DEFAULT_WIDTH = {'16x9': 1920, '9x16': 1080, '1x1': 1080};
 
-const srtTime = (ms) => {
+const cueTime = (ms, sep) => {
   const t = Math.max(0, Math.round(ms));
   const h = String(Math.floor(t / 3600000)).padStart(2, '0');
   const m = String(Math.floor((t % 3600000) / 60000)).padStart(2, '0');
   const sec = String(Math.floor((t % 60000) / 1000)).padStart(2, '0');
-  return `${h}:${m}:${sec},${String(t % 1000).padStart(3, '0')}`;
+  return `${h}:${m}:${sec}${sep}${String(t % 1000).padStart(3, '0')}`;
 };
 
-// Sidecar subtitles from the captions, for players and platforms that read them.
+// Sidecar subtitles (SRT + WebVTT) from captions and voice timing.
 export async function writeSubtitles(outDir, stageData) {
   const cues = [];
   let acc = stageData.introMs;
   for (const scene of stageData.scenes) {
-    if (scene.caption) cues.push({start: acc + 200, end: acc + scene.durationMs - 80, text: scene.caption});
+    if (scene.caption) {
+      const start = scene.voice ? acc + scene.voice.startMs : acc + 200;
+      const end = scene.voice
+        ? Math.min(acc + scene.durationMs, acc + scene.voice.startMs + scene.voice.durationMs + 160)
+        : acc + scene.durationMs - 80;
+      cues.push({start, end, text: scene.caption});
+    }
     acc += scene.durationMs;
   }
-  const body = cues.map((c, i) => `${i + 1}\n${srtTime(c.start)} --> ${srtTime(c.end)}\n${c.text}\n`).join('\n');
-  const file = path.join(outDir, 'demo.srt');
-  await writeFile(file, body);
-  return file;
+  const srtBody = cues.map((c, i) => `${i + 1}\n${cueTime(c.start, ',')} --> ${cueTime(c.end, ',')}\n${c.text}\n`).join('\n');
+  const vttBody = 'WEBVTT\n\n' + cues.map((c) => `${cueTime(c.start, '.')} --> ${cueTime(c.end, '.')}\n${c.text}\n`).join('\n');
+  const srtFile = path.join(outDir, 'demo.srt');
+  const vttFile = path.join(outDir, 'demo.vtt');
+  await Promise.all([writeFile(srtFile, srtBody), writeFile(vttFile, vttBody)]);
+  return {srt: srtFile, vtt: vttFile};
 }
 
 export async function renderVideo(outDir, options = {}) {
@@ -45,9 +53,6 @@ export async function renderVideo(outDir, options = {}) {
   const outputWidth = options.width ?? DEFAULT_WIDTH[format];
   let outputHeight = outputWidth;
   let scale = 1;
-  const framesDir = path.join(outDir, `video-frames${suffix}`);
-  await rm(framesDir, {recursive: true, force: true});
-  await ensureDir(framesDir);
 
   const host = await serveDirectory(outDir);
   const chromium = await loadChromium();
@@ -83,39 +88,121 @@ export async function renderVideo(outDir, options = {}) {
     const first = await openStage();
     const durationMs = await first.page.evaluate(() => window.__duration);
     const total = Math.max(1, Math.round((durationMs / 1000) * fps));
-    const workers = Math.max(1, Math.min(total, options.workers ?? Math.min(4, Math.max(1, Math.floor(os.cpus().length / 2)))));
-    const chunk = Math.ceil(total / workers);
-    let done = 0;
-    await Promise.all(Array.from({length: workers}, async (_, w) => {
-      const {page, cdp} = w === 0 ? first : await openStage();
-      for (let i = w * chunk; i < Math.min(total, (w + 1) * chunk); i++) {
-        await page.evaluate((ms) => window.__setTime(ms), (i / fps) * 1000);
-        // JPEG q95 is visually lossless ahead of x264 and far faster than PNG.
-        const shot = await cdp.send('Page.captureScreenshot', {format: 'jpeg', quality: 95, optimizeForSpeed: true});
-        await writeFile(path.join(framesDir, `frame-${pad5(i)}.jpg`), Buffer.from(shot.data, 'base64'));
-        done++;
-        if (done % fps === 0 || done === total) process.stdout.write(`\r  rendering ${done}/${total} frames (${workers} workers)`);
-      }
-    }));
-    process.stdout.write('\n');
-    if (errors.length) throw new Error('stage raised: ' + errors.join('; '));
-
     const grain = options.grain ?? 0;
-    const audio = options.audio === false ? null : await renderAudio(outDir, stageData);
+    const audio = options.audio === false ? null : await renderAudio(outDir, stageData, {voice: options.voice});
     await writeSubtitles(outDir, stageData);
     const mp4 = path.join(outDir, `demo${suffix}.mp4`);
+
     const encode = [
-      '-y', '-framerate', String(fps),
-      '-i', path.join(framesDir, 'frame-%05d.jpg'),
+      '-y',
+      '-f', 'image2pipe',
+      '-vcodec', 'mjpeg',
+      '-framerate', String(fps),
+      '-i', 'pipe:0',
     ];
     if (audio) encode.push('-i', audio.file);
-    // A light temporal grain keeps flat UI from looking sterile; done here so
-    // the browser stays fast (a full-frame CSS blend was ~3x slower).
-    if (grain > 0) encode.push('-vf', `noise=alls=${grain}:allf=t+u`);
-    encode.push('-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-pix_fmt', 'yuv420p');
-    if (audio) encode.push('-map', '0:v:0', '-map', '1:a:0', '-c:a', 'aac', '-b:a', '160k');
+    const vfParts = [
+      'scale=in_range=full:out_color_matrix=bt709:out_range=tv',
+      'setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv',
+      'format=yuv420p',
+    ];
+    if (grain > 0) vfParts.push(`noise=alls=${grain}:allf=t+u`);
+    encode.push(
+      '-vf', vfParts.join(','),
+      '-c:v', 'libx264',
+      '-preset', 'slow',
+      '-crf', '17',
+      '-tune', 'animation',
+      '-profile:v', 'high',
+      '-pix_fmt', 'yuv420p',
+      '-colorspace', 'bt709',
+      '-color_primaries', 'bt709',
+      '-color_trc', 'bt709',
+      '-color_range', 'tv',
+    );
+    if (audio) {
+      encode.push('-map', '0:v:0', '-map', '1:a:0', '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11', '-ar', '48000', '-c:a', 'aac', '-b:a', '192k');
+    }
     encode.push('-movflags', '+faststart', '-shortest', mp4);
-    await run(ffmpeg, encode, {stdio: 'ignore'});
+
+    const ffmpegProc = spawn(ffmpeg, encode, {stdio: ['pipe', 'ignore', 'pipe']});
+    let stderrTail = '';
+    ffmpegProc.stderr.on('data', (chunk) => {
+      stderrTail = (stderrTail + chunk.toString('utf8')).slice(-4000);
+    });
+    let ffmpegExited = false;
+    let pipeError = null;
+    ffmpegProc.stdin.on('error', (error) => {
+      pipeError = error;
+    });
+    const ffmpegDone = new Promise((resolve, reject) => {
+      ffmpegProc.on('error', (error) => {
+        ffmpegExited = true;
+        reject(error);
+      });
+      ffmpegProc.on('exit', (code) => {
+        ffmpegExited = true;
+        if (code === 0) resolve();
+        else reject(new Error(`${ffmpeg} exited with ${code}\n${stderrTail}`));
+      });
+    });
+
+    const workers = Math.max(1, Math.min(total, options.workers ?? Math.min(4, Math.max(1, Math.floor(os.cpus().length / 2)))));
+    const chunk = Math.ceil(total / workers);
+    const readyBuffers = new Array(total);
+    let nextFrame = 0;
+    let done = 0;
+    let flushing = false;
+    let flushAgain = false;
+
+    async function flushFrames() {
+      if (flushing) {
+        flushAgain = true;
+        return;
+      }
+      flushing = true;
+      try {
+        do {
+          flushAgain = false;
+          while (nextFrame < total && readyBuffers[nextFrame]) {
+            if (pipeError) throw pipeError;
+            if (ffmpegExited) throw new Error(`ffmpeg exited unexpectedly before frame ${nextFrame}\n${stderrTail}`);
+            const buf = readyBuffers[nextFrame];
+            readyBuffers[nextFrame] = null;
+            nextFrame++;
+            if (!ffmpegProc.stdin.write(buf)) {
+              await Promise.race([once(ffmpegProc.stdin, 'drain'), ffmpegDone]);
+            }
+          }
+        } while (flushAgain);
+      } finally {
+        flushing = false;
+      }
+    }
+
+    try {
+      await Promise.all(Array.from({length: workers}, async (_, w) => {
+        const {page, cdp} = w === 0 ? first : await openStage();
+        for (let i = w * chunk; i < Math.min(total, (w + 1) * chunk); i++) {
+          await page.evaluate((ms) => window.__setTime(ms), (i / fps) * 1000);
+          // Pipe q98 JPEGs straight into ffmpeg in frame order to avoid disk churn.
+          const shot = await cdp.send('Page.captureScreenshot', {format: 'jpeg', quality: 98, optimizeForSpeed: true});
+          readyBuffers[i] = Buffer.from(shot.data, 'base64');
+          done++;
+          if (done % fps === 0 || done === total) process.stdout.write(`\r  rendering ${done}/${total} frames (${workers} workers)`);
+          await flushFrames();
+        }
+      }));
+      process.stdout.write('\n');
+      if (errors.length) throw new Error('stage raised: ' + errors.join('; '));
+      await flushFrames();
+      ffmpegProc.stdin.end();
+      await ffmpegDone;
+    } catch (error) {
+      ffmpegProc.stdin.destroy();
+      if (!ffmpegExited) ffmpegProc.kill('SIGKILL');
+      throw error;
+    }
 
     let gif = null;
     if (options.gif) {
@@ -127,7 +214,6 @@ export async function renderVideo(outDir, options = {}) {
         '-loop', '0', gif,
       ], {stdio: 'ignore'});
     }
-    await rm(framesDir, {recursive: true, force: true});
     return {format, mp4, gif, frames: total, durationMs, width: outputWidth, height: outputHeight};
   } finally {
     await browser.close();

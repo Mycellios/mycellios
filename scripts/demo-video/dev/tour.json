@@ -3,6 +3,11 @@
   "subtitle": "Your Micos, their chats and your team, recorded in the real app.",
   "tagline": "Hand it to a Mico. Pick it up later.",
   "base": "/",
+  "voice": {
+    "enabled": true,
+    "lang": "en",
+    "speed": 1.04
+  },
   "storage": {
     "mycellios.uiLocale": "en",
     "mycellios.uiLocaleConfirmed": "en",
@@ -22,6 +27,7 @@
       "motion": true,
       "follow": 1.35,
       "settleMs": 2500,
+      "focus": "main",
       "caption": "Each Mico keeps its own conversation.",
       "durationMs": 1000,
       "actions": [
@@ -35,6 +41,7 @@
     {
       "motion": true,
       "follow": 1.3,
+      "focus": "main",
       "caption": "Your team works together in one group.",
       "durationMs": 1000,
       "actions": [
@@ -48,28 +55,28 @@
     {
       "motion": true,
       "follow": 1.4,
+      "focus": "main",
       "caption": "Find any Mico as you type.",
       "durationMs": 1000,
       "actions": [
         {
           "type": {
             "selector": "input[aria-label='Search']",
-            "text": "Bruno"
+            "text": "Lía"
           },
-          "after": 900
+          "after": 500
         },
         {
-          "type": {
-            "selector": "input[aria-label='Search']",
-            "text": ""
-          },
-          "after": 400
+          "click": "button:has-text('Lía')",
+          "ms": 900,
+          "after": 1500
         }
       ]
     },
     {
       "motion": true,
       "follow": 1.25,
+      "focus": "main",
       "caption": "Set up a routine once. Your Mico takes it from there.",
       "durationMs": 1000,
       "holdMs": 1200,

@@ -6,6 +6,7 @@ import {writeFile, copyFile} from 'node:fs/promises';
 import path from 'node:path';
 import {ensureDir, here, loadChromium, serveDirectory, stageAssets} from './lib.mjs';
 import {captureMotionScene} from './motion.mjs';
+import {synthesizeVoiceovers} from './voice.mjs';
 
 const pad = (n) => String(n).padStart(2, '0');
 
@@ -160,22 +161,27 @@ export async function captureScreenplay(screenplay, options = {}) {
     const page = await context.newPage();
     page.setDefaultTimeout(20000);
     const fps = options.fps ?? screenplay.fps;
+    const voiceClips = await synthesizeVoiceovers(screenplay, {outDir, voice: options.voice});
     let pointer = null;
 
     for (let index = 0; index < screenplay.scenes.length; index++) {
       const scene = screenplay.scenes[index];
+      const clip = voiceClips?.[index] ?? null;
+      const voiceStartMs = 240;
+      const minSceneMs = clip ? voiceStartMs + clip.durationMs + 420 : 0;
       const data = {
         index,
         url: scene.url ?? null,
         caption: scene.caption ?? null,
         click: scene.click,
         highlight: scene.highlight,
-        durationMs: scene.durationMs,
+        durationMs: Math.round(Math.max(scene.durationMs, minSceneMs)),
         zoom: scene.zoom ?? null,
         focus: null,
         cursor: null,
         frame: null,
         compare: null,
+        voice: clip ? {file: clip.relativeFile, startMs: voiceStartMs, durationMs: clip.durationMs, text: clip.text} : null,
       };
 
       if (scene.compare) {
@@ -203,30 +209,32 @@ export async function captureScreenplay(screenplay, options = {}) {
       if (scene.motion) {
         if (scene.url) await navigate(page, baseUrl, scene.url);
         await settle(page, scene.settleMs);
-        // Measure focus before the actions so the camera frames the area the
-        // viewer is about to watch change.
-        data.focus = await measureRect(page, scene.focus, world);
-        const clip = await captureMotionScene(page, scene, {
-          fps, world, framesDir, sceneIndex: index, quality: 92, pointer,
-        });
-        pointer = clip.pointer;
         const leadMs = 650;
         const tailMs = 250;
-        const clipMs = (clip.frames.length / fps) * 1000;
-        data.durationMs = Math.round(Math.max(scene.durationMs, leadMs + clipMs + tailMs));
+        const minClipMs = clip ? Math.max(0, minSceneMs - leadMs - tailMs) : 0;
+        const focusBefore = await measureRect(page, scene.focus, world);
+        const motionClip = await captureMotionScene(page, scene, {
+          fps, world, framesDir, sceneIndex: index, quality: 92, pointer, minClipMs,
+        });
+        pointer = motionClip.pointer;
+        // Measure focus after actions finish so dynamically revealed panels are
+        // captured, falling back to the pre-action box if it closed.
+        data.focus = (await measureRect(page, scene.focus, world)) ?? focusBefore;
+        const clipMs = (motionClip.frames.length / fps) * 1000;
+        data.durationMs = Math.round(Math.max(scene.durationMs, minSceneMs, leadMs + clipMs + tailMs));
         data.click = false;
         data.cursor = null;
         data.motion = {
           fps,
           leadMs,
-          frames: clip.frames,
-          cursor: clip.cursor,
-          events: clip.events,
+          frames: motionClip.frames,
+          cursor: motionClip.cursor,
+          events: motionClip.events,
           follow: scene.follow ?? null,
         };
-        data.frame = clip.frames[clip.frames.length - 1];
-        data.firstFrame = clip.frames[0];
-        frameIndex += clip.frames.length;
+        data.frame = motionClip.frames[motionClip.frames.length - 1];
+        data.firstFrame = motionClip.frames[0];
+        frameIndex += motionClip.frames.length;
         captured.push(data);
         continue;
       }

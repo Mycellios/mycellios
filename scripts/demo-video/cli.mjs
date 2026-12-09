@@ -11,6 +11,8 @@
 //   --gif             Also render a looped GIF
 //   --formats <list>  Comma list of 16x9, 9x16, 1x1 (default: 16x9)
 //   --workers <n>     Parallel render pages (default: half the CPUs, max 4)
+//   --voice           Enable local neural TTS voiceover from captions
+//   --no-voice        Disable voiceover even if enabled in the screenplay
 //   --no-audio        Skip the generated soundtrack
 //   --ffmpeg <path>   ffmpeg binary (default: ffmpeg on PATH)
 //   --capture-only     Stop after capturing stills (writes stage-data.json)
@@ -38,6 +40,8 @@ function parseArgs(argv) {
       case '--workers': args.workers = Number(argv[++i]); break;
       case '--formats': args.formats = argv[++i].split(',').map((f) => f.trim()).filter(Boolean); break;
       case '--gif': args.gif = true; break;
+      case '--voice': args.voice = true; break;
+      case '--no-voice': args.voice = false; break;
       case '--no-audio': args.audio = false; break;
       case '--capture-only': args.captureOnly = true; break;
       case '--render-only': args.renderOnly = true; break;
@@ -66,6 +70,7 @@ async function main() {
       account: dev?.account,
       serve: args.serve ? path.resolve(args.serve) : undefined,
       fps: args.fps,
+      voice: args.voice,
     });
     process.stdout.write(`  captured ${result.frameCount} still(s)\n`);
   }
@@ -84,7 +89,7 @@ async function main() {
   for (const format of formats) {
     process.stdout.write(`Rendering ${format}\n`);
     const rendered = await renderVideo(outDir, {
-      fps, format, gif: args.gif, ffmpeg: args.ffmpeg, width: args.width, grain: args.grain, audio: args.audio, workers: args.workers,
+      fps, format, gif: args.gif, ffmpeg: args.ffmpeg, width: args.width, grain: args.grain, audio: args.audio, voice: args.voice, workers: args.workers,
     });
     results.push({
       format,
@@ -95,7 +100,12 @@ async function main() {
       seconds: Math.round(rendered.durationMs / 100) / 10,
     });
   }
-  process.stdout.write(JSON.stringify({fps, subtitles: path.join(outDir, 'demo.srt'), results}, null, 2) + '\n');
+  process.stdout.write(JSON.stringify({
+    fps,
+    subtitles: path.join(outDir, 'demo.srt'),
+    vtt: path.join(outDir, 'demo.vtt'),
+    results,
+  }, null, 2) + '\n');
 }
 
 main().catch((error) => {
