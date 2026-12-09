@@ -1,0 +1,47 @@
+{
+  "title": "Task board filters",
+  "subtitle": "A twenty-second walkthrough of the new filter row.",
+  "tagline": "Small change. Clear proof.",
+  "base": "/",
+  "viewport": { "width": 1440, "height": 810 },
+  "deviceScaleFactor": 2,
+  "introMs": 1400,
+  "outroMs": 1700,
+  "fps": 30,
+  "scenes": [
+    {
+      "url": "app.html",
+      "settleMs": 350,
+      "focus": "#filters",
+      "caption": "A new filter row: All, Open and Closed.",
+      "durationMs": 4200
+    },
+    {
+      "actions": [{ "click": "[data-filter=\"open\"]" }],
+      "focus": "#list",
+      "cursor": "[data-filter=\"open\"]",
+      "click": true,
+      "settleMs": 350,
+      "caption": "Open keeps only the active work.",
+      "durationMs": 4200
+    },
+    {
+      "actions": [{ "click": "[data-filter=\"closed\"]" }],
+      "focus": "#list",
+      "cursor": "[data-filter=\"closed\"]",
+      "click": true,
+      "settleMs": 350,
+      "caption": "Closed shows what is already done.",
+      "durationMs": 4200
+    },
+    {
+      "actions": [{ "click": "[data-filter=\"all\"]" }],
+      "focus": "#filters",
+      "cursor": "[data-filter=\"all\"]",
+      "click": true,
+      "settleMs": 350,
+      "caption": "One click brings everything back.",
+      "durationMs": 4200
+    }
+  ]
+}
