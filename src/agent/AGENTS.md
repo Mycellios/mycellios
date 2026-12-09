@@ -586,6 +586,37 @@
   provider choices, bounded PNG transfer, nonce/thread/turn validation and
   cancellation; never transfer account credentials or retry uncertain generations.
   Verify native-image-generation.test.ts and codex-image-worker.test.ts.
+  Dedicated image sessions disable shell, plugins and app/MCP tools; preserve
+  configured provider priority, approvals, effect reservations and owned chat
+  attachments. Video is separate. Verify media-generation and executor effect
+  idempotency tests plus a real installed-relay image as well.
+
+- The account relay queues parallel operations before native delivery, retaining
+  the global eight-operation and per-agent two-operation execution limits. Bound
+  queued requests and their aggregate bytes; expose only claimed operation IDs
+  to native recovery. Cancellation, account expiry and generation changes remove
+  undelivered work and never replay delivered commands. Distinguish a full queue
+  from disconnection in API status and native transport messages. Verify the
+  adapter/API desktop-relay tests and host-computer tests with parallel calls.
+
+- Never ask is the authenticated owner's standing action approval for permitted
+  tools across all account bots, resumed turns and unattended work. It overrides
+  approval prompts, not explicit action denies, disabled tools, ownership, native
+  computer consent or the user's task scope. Ask/Auto still require approval for
+  mandatory actions. Reload the effective preference before every tool and expose
+  the standing choice in model context; preserve effect reservation/no replay.
+  Verify action-approval, executor-readonly-approval, approval replay and schedule
+  tests, plus one real daily routine through the normal agent flow.
+
+- A ready development server does not guarantee its final preview page is warm.
+  Retry the profile URL within its matching service's readiness budget (30 seconds
+  when none matches). Stop, process failure and session revocation still cancel
+  startup; keep bounded probing and never adopt unrelated listeners.
+
+- Conversation progress is one factual action line with bounded, folded steps.
+  Keep command arguments/paths in closed technical details; executor lease and
+  signal timestamps do not belong in chat. Preserve polling/health semantics,
+  disclosure choices and historical cards, and never invent progress phases.
 
 - Chat command activity joins the redacted computer.command stream by execution ID.
   Keep tool-call duration separate from the observed command interval and total
@@ -608,3 +639,6 @@
   fail exhausted/no-progress runs explicitly. Silent delegated/routine runs retain
   their separate lifecycle. Verify work-continuation, native-agent-runtime, Pi
   dispatch, shell-command-stream and executor repeated-call regression tests.
+
+- Namespaced web routing accepts both the bare entry and its trailing-slash form;
+  keep asset URLs namespaced and preserve deep links. Verify app-path.test.ts.

@@ -1268,3 +1268,87 @@ blocked and price, account limits, daily cap and channel TTL were not changed.
 Sanitized evidence: [native HTTP cases](../tests/fixtures/embedding-ingress-native-http-evidence.json),
 [active-stream reload](../tests/fixtures/embedding-ingress-reload-evidence.json) and
 [activation receipt](../tests/fixtures/embedding-ingress-deployment-evidence.json).
+
+- Connected-PC image generation (2026-11-02): an ordinary image request in the
+  installed Mycellios Desktop chat completed through the existing account relay
+  and the PC's ChatGPT-authenticated Codex runtime. Exactly one generation job
+  produced one owned PNG (1903401 bytes), rendered in the chat.
+  Worker bundle `b1b18b32cb5e0e925e1b57a27a1c357c40b525f126d0e2451165567901f9afeb`
+  preserves 430 existing production modules and changes/adds five media modules;
+  API, frontend, database, environment and installers were not replaced.
+  The isolated candidate and canonical Agent copy pass the 95 affected cases
+  (one additional case skipped), with scoped incremental typing and repository
+  boundary checks passing on the candidate. Full adapter typing still has
+  pre-existing rootDir and test-fixture errors; this is not a full-suite claim.
+  Automatic/native images require an admitted, online Desktop PC with Codex
+  installed and signed in with ChatGPT. Browser/mobile use that same relay;
+  configured external media providers and explicit disable controls remain valid.
+  Video is separate. Feature source is retained in the canonical workspace and
+  isolated candidate, with recoverable backups; this feature has not been pushed
+  or merged to the public main branch. No new Desktop installer was published.
+
+- Account PC concurrency repair (2026-11-02): production reproduced six false
+  disconnection responses in eight parallel requests while the PC was available.
+  Bounded relay admission retains eight global/two per-agent executing operations,
+  owner/generation fences and no replay. The deployed repair passes eight of eight
+  real parallel environment queries and a read-only PNG discovery/read through
+  the authenticated Test agent bridge on the installed Windows PC. The 74 affected
+  tests pass in both candidate and canonical workspaces, with scoped incremental
+  typing and repository boundaries passing on the candidate. API bundle
+  `01b2e9a5c0772d1b1660274d191ffdb8ee457e22d767ceba7bfdd5d28f651767`
+  and worker bundle
+  `9255d2a0220f947ed47db6dfd29b4135635cd17b4178525779f609931e135646`
+  preserve existing image generation, environment, frontend and database. Existing
+  turns drained normally; queued requests resumed without a forced process kill.
+  Main base is `9954b9b5c675b1a7d209f3155699e1cfbadb4946`, which includes
+  the earlier native-image source repair. Queue source is retained locally in the
+  canonical workspace; it has not been pushed. No installer was republished.
+  The user's existing queued Test turn completed but only delegated a message;
+  no normal-chat model file search is claimed. UI acceptance was interrupted by
+  current user input; the logo read was verified through the admitted relay.
+
+- Standing account approval (2026-11-02): the existing Never ask preference now
+  permits scoped tools across account agents, resumed turns and unattended work,
+  including after external research. Explicit denies, ownership, native computer
+  consent, disabled tools and task scope remain enforced; Ask/Auto still request
+  mandatory approvals. Production worker bundle
+  `d88de6d218c2ceb303ca9a29b01247de44875b97529c52ad5f12a4a066a0d65a`
+  changes only the shared gate and executor, preserving 433 serving modules and
+  the existing PC queue/image repairs. API, frontend, database and installers were
+  unchanged; existing turns drained normally. The canonical source passes 539
+  affected cases across six files after restoring missing current-main mock
+  methods without weakening assertions. Scoped incremental typing and repository
+  boundary checks pass on the isolated candidate; full adapter typing retains
+  pre-existing errors. A normal Desktop chat created exactly one active daily RSI
+  routine at 09:00 Europe/Madrid with one queued wakeup, one completed attempt and
+  zero approval pauses. First execution is 2026-11-03 08:00 UTC; future execution
+  has not yet been observed. LinkedIn session control was not qualified and no
+  invitations were sent during this acceptance. Source and recoverable backups
+  are retained in the canonical workspace and candidate; these approval changes
+  have not been committed, pushed or merged to main. Main base is
+  `9954b9b5c675b1a7d209f3155699e1cfbadb4946`, integrated candidate HEAD
+  `d145d256cfb052445edc0183146e40426f5f64fe` plus the recorded local patch.
+
+- Local source preview recovery (2026-11-03): installed Windows Desktop Browser
+  reaches two running services and visibly renders local onboarding at
+  `http://127.0.0.1:5192/app`, with fresh API/worker readiness and Vite's development
+  client. A separate full-app profile preserves the existing frontend-only profile
+  and requires API/database/worker readiness; frontend readiness warms the actual
+  final `/app` page. The previous final-page check could stop healthy services
+  after one one-second cold request. Source now retries within the matching
+  service's configured deadline, preserving cancellation, process failure and
+  ownership. Fourteen affected cases pass in both isolated and canonical copies;
+  scoped incremental Desktop typing passes on the candidate. The installed app
+  uses the configuration repair; the generic native source fix is retained locally
+  for a future build, not installed or published. No production deployment,
+  account/session copy or model-connection qualification was performed.
+
+- Compact conversation activity (2026-11-03): the local development UI shows one
+  factual action/duration line and a bounded steps disclosure, with raw activity
+  in separate closed technical details. Executor lease/signal timestamps are
+  removed from chat. The current run owns live steps without duplicating its
+  transcript card; historical activity and public narration remain. Live local
+  activity and an explicitly labelled interaction fixture were inspected. All 26
+  affected cases and scoped incremental typing pass on the isolated candidate.
+  No production task was started for this test, and no production deployment or
+  push was performed. The source is saved in local commit 5326b0bf.

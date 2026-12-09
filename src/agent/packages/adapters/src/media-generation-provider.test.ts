@@ -39,8 +39,10 @@ function setup(...responses: Response[]) {
 }
 
 describe("media generation connection", () => {
-  it("defaults to disabled and requires explicit models and credentials", () => {
+  it("keeps external media optional and requires its own explicit models and credentials", () => {
     expect(createMediaGenerationProvider({})).toBeUndefined();
+    expect(createMediaGenerationProvider({ MEDIA_GENERATION_PROVIDER: "auto" })).toBeUndefined();
+    expect(createMediaGenerationProvider({ MEDIA_GENERATION_PROVIDER: "native" })).toBeUndefined();
     expect(
       createMediaGenerationProvider({ MEDIA_GENERATION_PROVIDER: "disabled" }),
     ).toBeUndefined();
