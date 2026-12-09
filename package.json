@@ -131,7 +131,10 @@
     "storybook": "storybook dev -p 6006 --host 127.0.0.1 --no-open --disable-telemetry -c landing/.storybook",
     "storybook:build": "storybook build --disable-telemetry -c landing/.storybook -o storybook-static",
     "verify:ui-kit": "node scripts/verify-ui-kit.mjs",
-    "ui:check": "npm run verify:ui-kit && npm run landing:typecheck && npm run storybook:build"
+    "ui:check": "npm run verify:ui-kit && npm run landing:typecheck && npm run storybook:build",
+    "demo:video": "node scripts/demo-video/cli.mjs",
+    "demo:example": "node scripts/demo-video/cli.mjs scripts/demo-video/example/screenplay.json --serve scripts/demo-video/example --gif",
+    "demo:compare": "node scripts/demo-video/cli.mjs scripts/demo-video/example/compare.json --serve scripts/demo-video/example --out runtime/demo-video/compare"
   },
   "dependencies": {
     "@fastify/rate-limit": "11.3.0",
