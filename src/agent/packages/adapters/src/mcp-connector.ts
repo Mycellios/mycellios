@@ -1,6 +1,7 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import {
@@ -160,6 +161,12 @@ function expectedFailure(error: unknown, depth = 0): ExpectedFailure | undefined
   }
   return undefined;
 }
+
+/**
+ * Pause before the settings check connects to a briefly unreachable remote server again.
+ * Exported for tests.
+ */
+export const MCP_PROBE_RETRY_DELAY_MS = 1_000;
 
 /** A redacted connect failure that keeps whether it was expected, which its message loses. */
 class McpConnectFailure extends Error {
@@ -847,7 +854,7 @@ export class McpConnector implements ConnectorProvider {
           })
         ).tools;
       } else {
-        const connected = await this.connectSession(server, context, () => undefined);
+        const connected = await this.connectProbeSession(server, context);
         secrets = [...oauthMaterialSecrets(connected.material), ...(connected.launchSecrets ?? [])];
         try {
           listed = (await connected.session.listTools({ signal: context.signal })).tools;
@@ -877,6 +884,31 @@ export class McpConnector implements ConnectorProvider {
     }
     await this.recordHealth(server.id, update, { force: true });
     return update;
+  }
+
+  /**
+   * Connect for the settings check, once more when a remote server was briefly
+   * unreachable (connection refused, reset or timed out, or its OAuth endpoint
+   * overloaded), so one dropped connection does not show a working server as broken.
+   * Credentials, configuration, other errors and local processes are not retried.
+   */
+  private async connectProbeSession(server: McpServer, context: AdapterContext) {
+    try {
+      return await this.connectSession(server, context, () => undefined);
+    } catch (error) {
+      if (
+        server.transport === "stdio" ||
+        context.signal?.aborted ||
+        expectedFailure(error) !== "unreachable"
+      )
+        throw error;
+      try {
+        await sleep(MCP_PROBE_RETRY_DELAY_MS, undefined, { signal: context.signal });
+      } catch {
+        throw error;
+      }
+      return this.connectSession(server, context, () => undefined);
+    }
   }
 
   /**

@@ -2662,3 +2662,63 @@ it("preserves explicit MCP read-only annotations for unattended consumers", asyn
     await connector.close();
   }
 });
+
+describe("MCP settings check retry", () => {
+  const unreachable = () =>
+    Object.assign(new TypeError("fetch failed"), {
+      cause: Object.assign(new Error("socket hang up"), { code: "ECONNRESET" }),
+    });
+  const live = () => ({
+    session: {
+      listTools: vi.fn(async () => ({ tools: [{ name: "hello", inputSchema: { type: "object" } }] })),
+      close: vi.fn(async () => undefined),
+    },
+    material: {},
+  });
+  const probeWith = async (server: Record<string, unknown>, ...attempts: Array<() => unknown>) => {
+    const connector = new McpConnector({} as never, {} as never, { network: TEST_NETWORK });
+    const connect = vi.spyOn(connector as never, "connectSession") as unknown as ReturnType<
+      typeof vi.fn
+    >;
+    for (const attempt of attempts)
+      connect.mockImplementationOnce(async () => {
+        const value = attempt();
+        if (value instanceof Error) throw value;
+        return value;
+      });
+    try {
+      const result = await connector.probe(server as never, { spaceId: "w1", userId: "u1" });
+      return { result, calls: connect.mock.calls.length };
+    } finally {
+      await connector.close();
+    }
+  };
+
+  it("connects once more when a remote server was briefly unreachable", async () => {
+    const { result, calls } = await probeWith(SERVER, unreachable, live);
+    expect(calls).toBe(2);
+    expect(result).toMatchObject({ status: "ok", toolCount: 1 });
+  });
+
+  it("reports the second failure after one retry", async () => {
+    const { result, calls } = await probeWith(SERVER, unreachable, unreachable);
+    expect(calls).toBe(2);
+    expect(result.status).toBe("error");
+  });
+
+  it("does not retry credential or server errors", async () => {
+    const rejected = await probeWith(SERVER, () => new StreamableHTTPError(401, "Unauthorized"));
+    expect(rejected.calls).toBe(1);
+    expect(rejected.result.status).toBe("error");
+    const broken = await probeWith(SERVER, () => new StreamableHTTPError(500, "boom"));
+    expect(broken.calls).toBe(1);
+  });
+
+  it("does not relaunch a local process", async () => {
+    const { calls } = await probeWith(
+      { ...SERVER, transport: "stdio", endpoint: null, command: "npx" },
+      unreachable,
+    );
+    expect(calls).toBe(1);
+  });
+});
