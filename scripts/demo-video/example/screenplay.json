@@ -1,47 +1,84 @@
 {
-  "title": "Task board filters",
-  "subtitle": "A twenty-second walkthrough of the new filter row.",
-  "tagline": "Small change. Clear proof.",
+  "title": "Task board, in motion",
+  "subtitle": "Search, filters and new tasks, recorded as they really move.",
+  "tagline": "Real motion. Clear proof.",
   "base": "/",
-  "viewport": { "width": 1440, "height": 810 },
+  "viewport": {
+    "width": 1440,
+    "height": 810
+  },
   "deviceScaleFactor": 2,
-  "introMs": 1400,
-  "outroMs": 1700,
-  "fps": 30,
+  "introMs": 1500,
+  "outroMs": 1800,
+  "fps": 60,
   "scenes": [
     {
       "url": "app.html",
+      "motion": true,
+      "follow": 1.35,
       "settleMs": 350,
-      "focus": "#filters",
-      "caption": "A new filter row: All, Open and Closed.",
-      "durationMs": 4200
+      "caption": "Search narrows the board as you type.",
+      "durationMs": 1000,
+      "actions": [
+        {
+          "type": {
+            "selector": "#search",
+            "text": "network"
+          },
+          "after": 900
+        },
+        {
+          "type": {
+            "selector": "#search",
+            "text": ""
+          },
+          "after": 500
+        }
+      ],
+      "focus": "#list"
     },
     {
-      "actions": [{ "click": "[data-filter=\"open\"]" }],
-      "focus": "#list",
-      "cursor": "[data-filter=\"open\"]",
-      "click": true,
-      "settleMs": 350,
-      "caption": "Open keeps only the active work.",
-      "durationMs": 4200
+      "motion": true,
+      "follow": 1.5,
+      "caption": "Filters glide between Open and Closed.",
+      "durationMs": 1000,
+      "actions": [
+        {
+          "click": "[data-filter=\"open\"]",
+          "after": 650
+        },
+        {
+          "click": "[data-filter=\"closed\"]",
+          "after": 650
+        },
+        {
+          "click": "[data-filter=\"all\"]",
+          "after": 500
+        }
+      ],
+      "focus": "#filters"
     },
     {
-      "actions": [{ "click": "[data-filter=\"closed\"]" }],
-      "focus": "#list",
-      "cursor": "[data-filter=\"closed\"]",
-      "click": true,
-      "settleMs": 350,
-      "caption": "Closed shows what is already done.",
-      "durationMs": 4200
-    },
-    {
-      "actions": [{ "click": "[data-filter=\"all\"]" }],
-      "focus": "#filters",
-      "cursor": "[data-filter=\"all\"]",
-      "click": true,
-      "settleMs": 350,
-      "caption": "One click brings everything back.",
-      "durationMs": 4200
+      "motion": true,
+      "follow": 1.3,
+      "caption": "New tasks land right where you look.",
+      "durationMs": 1000,
+      "holdMs": 1200,
+      "actions": [
+        {
+          "click": "#newTask",
+          "after": 450
+        },
+        {
+          "type": {
+            "selector": "#taskName",
+            "text": "Record the launch demo",
+            "submit": true
+          },
+          "after": 300
+        }
+      ],
+      "focus": "#list"
     }
   ]
 }

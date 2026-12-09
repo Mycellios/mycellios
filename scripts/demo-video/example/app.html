@@ -83,6 +83,37 @@
   .who.b { background: #ece0cb; color: #4a3a22; }
   .tag { font-size: 11px; font-weight: 650; letter-spacing: 0.07em; text-transform: uppercase; color: var(--brass); background: rgba(176, 137, 78, 0.12); padding: 5px 10px; border-radius: 999px; }
   .task[data-status="closed"] .tag { color: var(--muted); background: rgba(27, 36, 29, 0.06); }
+
+  /* Real motion the demo engine records frame by frame. */
+  .search input { border: 0; outline: 0; background: transparent; font: inherit; color: var(--ink); width: 100%; }
+  .search input::placeholder { color: var(--muted); }
+  .search { transition: border-color .25s ease, box-shadow .25s ease; }
+  .search:focus-within { border-color: rgba(29, 107, 74, 0.45); box-shadow: 0 0 0 4px rgba(29, 107, 74, 0.1); }
+  .primary { cursor: pointer; transition: background .2s ease, transform .2s ease; }
+  .primary:hover { background: #185c3f; }
+  .primary:active { transform: scale(0.97); }
+  #filters { position: relative; }
+  #filters .thumb {
+    position: absolute; top: 4px; bottom: 4px; left: 0; width: 0; border-radius: 9px;
+    background: var(--card); box-shadow: 0 1px 2px rgba(27, 36, 29, 0.12);
+    transition: transform .42s cubic-bezier(.2, .9, .25, 1.12), width .42s cubic-bezier(.2, .9, .25, 1.12);
+  }
+  #filters button { position: relative; z-index: 1; transition: color .25s ease; }
+  #filters button:hover { color: var(--ink); }
+  #filters button[aria-pressed="true"] { background: transparent; box-shadow: none; }
+  .task { transition: transform .22s ease, border-color .22s ease, box-shadow .22s ease; }
+  .task:hover { transform: translateY(-1px); border-color: rgba(27, 36, 29, 0.18); box-shadow: 0 6px 16px rgba(27, 36, 29, 0.06); }
+  .task.enter { animation: rise .46s cubic-bezier(.2, .8, .2, 1) both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(10px) scale(.985); } to { opacity: 1; transform: none; } }
+  #composer {
+    display: none; align-items: center; gap: 15px; background: var(--card); border-radius: 14px;
+    border: 1.5px dashed rgba(29, 107, 74, 0.4); padding: 14px 20px; margin-bottom: 10px;
+  }
+  #composer.open { display: flex; animation: rise .4s cubic-bezier(.2, .8, .2, 1) both; }
+  #composer input { flex: 1; border: 0; outline: 0; font: inherit; font-size: 15.5px; font-weight: 560; color: var(--ink); background: transparent; }
+  #composer input::placeholder { color: var(--muted); font-weight: 500; }
+  #composer kbd { font: inherit; font-size: 11.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 3px 7px; }
+  .empty { display: none; color: var(--muted); font-size: 14px; padding: 22px 4px; }
 </style>
 </head>
 <body>
@@ -95,7 +126,7 @@
       <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 20a5.5 5.5 0 0 1 11 0"/><circle cx="17.5" cy="9" r="2.6"/><path d="M15 20a4.5 4.5 0 0 1 6.5-4"/></svg>Members</a>
     </nav>
     <div class="spacer"></div>
-    <div class="user"><span class="avatar">DA</span><div><b style="font-size:13px">Daniel</b><small>Workspace admin</small></div></div>
+    <div class="user"><span class="avatar">AR</span><div><b style="font-size:13px">Ana Ruiz</b><small>Workspace admin</small></div></div>
   </aside>
 
   <main class="main">
@@ -105,17 +136,19 @@
         <div class="sub">Sprint 24 · 4 tasks</div>
       </div>
       <div class="tools">
-        <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Search tasks</div>
-        <button class="primary" type="button">New task</button>
+        <label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="search" type="text" placeholder="Search tasks" autocomplete="off" /></label>
+        <button class="primary" id="newTask" type="button">New task</button>
       </div>
     </div>
 
     <div id="filters" role="group" aria-label="Filter tasks">
+      <span class="thumb" aria-hidden="true"></span>
       <button type="button" data-filter="all" aria-pressed="true">All <span class="n">4</span></button>
       <button type="button" data-filter="open" aria-pressed="false">Open <span class="n">2</span></button>
       <button type="button" data-filter="closed" aria-pressed="false">Closed <span class="n">2</span></button>
     </div>
 
+    <div id="composer"><span class="check"></span><input id="taskName" type="text" placeholder="Name the task" autocomplete="off" /><kbd>Enter</kbd></div>
     <div id="list">
       <div class="task" data-status="open">
         <span class="check"></span><span class="name">Wire the guest session cookie</span>
@@ -127,25 +160,86 @@
       </div>
       <div class="task" data-status="closed">
         <span class="check"></span><span class="name">Ship the desktop download picker</span>
-        <span class="meta"><span class="who">DA</span><span class="tag">Closed</span></span>
+        <span class="meta"><span class="who">AR</span><span class="tag">Closed</span></span>
       </div>
       <div class="task" data-status="closed">
         <span class="check"></span><span class="name">Harden the coordinator handoff drain</span>
         <span class="meta"><span class="who b">SK</span><span class="tag">Closed</span></span>
       </div>
     </div>
+    <div class="empty" id="empty">No tasks match this search.</div>
   </main>
 
   <script>
     const buttons = Array.from(document.querySelectorAll('#filters button'));
-    const tasks = Array.from(document.querySelectorAll('.task'));
-    function apply(filter) {
-      for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.filter === filter));
-      for (const task of tasks) {
-        task.style.display = filter === 'all' || task.dataset.status === filter ? '' : 'none';
-      }
+    const thumb = document.querySelector('#filters .thumb');
+    const list = document.getElementById('list');
+    const search = document.getElementById('search');
+    const composer = document.getElementById('composer');
+    const taskName = document.getElementById('taskName');
+    const empty = document.getElementById('empty');
+    let filter = 'all';
+    const tasks = () => Array.from(list.querySelectorAll('.task'));
+
+    function moveThumb() {
+      const active = buttons.find((b) => b.dataset.filter === filter);
+      thumb.style.width = active.offsetWidth + 'px';
+      thumb.style.transform = `translateX(${active.offsetLeft}px)`;
     }
-    for (const button of buttons) button.addEventListener('click', () => apply(button.dataset.filter));
+    function counts() {
+      const all = tasks();
+      const open = all.filter((t) => t.dataset.status === 'open').length;
+      const n = {all: all.length, open, closed: all.length - open};
+      for (const b of buttons) b.querySelector('.n').textContent = n[b.dataset.filter];
+      document.querySelector('.sub').textContent = `Sprint 24 · ${all.length} tasks`;
+      document.querySelector('.nav .count').textContent = String(all.length).padStart(2, '0');
+    }
+    function apply() {
+      const q = search.value.trim().toLowerCase();
+      let shown = 0;
+      tasks().forEach((task) => {
+        const match = (filter === 'all' || task.dataset.status === filter)
+          && task.querySelector('.name').textContent.toLowerCase().includes(q);
+        const was = task.style.display !== 'none';
+        task.style.display = match ? '' : 'none';
+        if (match) {
+          if (!was) {
+            task.classList.remove('enter');
+            void task.offsetWidth;
+            task.style.animationDelay = (shown * 45) + 'ms';
+            task.classList.add('enter');
+          }
+          shown++;
+        }
+      });
+      empty.style.display = shown ? 'none' : 'block';
+      for (const b of buttons) b.setAttribute('aria-pressed', String(b.dataset.filter === filter));
+      moveThumb();
+    }
+    for (const b of buttons) b.addEventListener('click', () => { filter = b.dataset.filter; apply(); });
+    search.addEventListener('input', apply);
+    document.getElementById('newTask').addEventListener('click', () => {
+      composer.classList.add('open');
+      taskName.focus();
+    });
+    taskName.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || !taskName.value.trim()) return;
+      const task = document.createElement('div');
+      task.className = 'task enter';
+      task.dataset.status = 'open';
+      task.innerHTML = '<span class="check"></span><span class="name"></span><span class="meta"><span class="who">AR</span><span class="tag">Open</span></span>';
+      task.querySelector('.name').textContent = taskName.value.trim();
+      list.prepend(task);
+      taskName.value = '';
+      composer.classList.remove('open');
+      counts();
+      apply();
+    });
+    // Place the thumb without animating on first paint.
+    thumb.style.transition = 'none';
+    moveThumb();
+    void thumb.offsetWidth;
+    thumb.style.transition = '';
   </script>
 </body>
 </html>

@@ -7,6 +7,8 @@
 //   --out <dir>       Output folder (default: runtime/demo-video/<slug>)
 //   --fps <n>         Frames per second (default: screenplay.fps or 30)
 //   --gif             Also render a looped GIF
+//   --workers <n>     Parallel render pages (default: half the CPUs, max 4)
+//   --no-audio        Skip the generated soundtrack
 //   --ffmpeg <path>   ffmpeg binary (default: ffmpeg on PATH)
 //   --capture-only     Stop after capturing stills (writes stage-data.json)
 //   --render-only      Skip capture and render an existing output folder
@@ -29,7 +31,9 @@ function parseArgs(argv) {
       case '--width': args.width = Number(argv[++i]); break;
       case '--grain': args.grain = Number(argv[++i]); break;
       case '--ffmpeg': args.ffmpeg = argv[++i]; break;
+      case '--workers': args.workers = Number(argv[++i]); break;
       case '--gif': args.gif = true; break;
+      case '--no-audio': args.audio = false; break;
       case '--capture-only': args.captureOnly = true; break;
       case '--render-only': args.renderOnly = true; break;
       default:
@@ -54,6 +58,7 @@ async function main() {
       outDir,
       base: args.base,
       serve: args.serve ? path.resolve(args.serve) : undefined,
+      fps: args.fps,
     });
     process.stdout.write(`  captured ${result.frameCount} still(s)\n`);
   }
@@ -64,7 +69,7 @@ async function main() {
   }
 
   const fps = args.fps ?? screenplay.fps;
-  const rendered = await renderVideo(outDir, {fps, gif: args.gif, ffmpeg: args.ffmpeg, width: args.width, grain: args.grain});
+  const rendered = await renderVideo(outDir, {fps, gif: args.gif, ffmpeg: args.ffmpeg, width: args.width, grain: args.grain, audio: args.audio, workers: args.workers});
   process.stdout.write(JSON.stringify({
     mp4: rendered.mp4,
     gif: rendered.gif,

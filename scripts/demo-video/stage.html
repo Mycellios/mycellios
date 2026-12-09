@@ -208,6 +208,8 @@ const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) 
 const spring = (t) => { const u = clamp01(t); return 1 - Math.exp(-6.2 * u) * Math.cos(8.6 * u); };
 const springSoft = (t) => { const u = clamp01(t); return 1 - Math.exp(-5 * u) * Math.cos(6 * u); };
 const lerp = (a, b, t) => a + (b - a) * t;
+const easeOutQuint = (t) => 1 - Math.pow(1 - clamp01(t), 5);
+const lerpCam = (a, b, t) => ({cx: lerp(a.cx, b.cx, t), cy: lerp(a.cy, b.cy, t), scale: lerp(a.scale, b.scale, t)});
 
 const $ = (id) => document.getElementById(id);
 const stage = $('stage');
@@ -236,7 +238,6 @@ const BASE = 0.9; // the app window occupies 90% of the frame
 let data;
 let world = {width: 1440, height: 810};
 let view = {x: 0, y: 0, w: 1, h: 1};
-let lastCam = null;
 let lastIndex = -1;
 let totalDuration = 1;
 
@@ -343,6 +344,7 @@ function renderCursor(s, cam, p) {
   cursor.style.left = (sp.x - 4) + 'px';
   cursor.style.top = (sp.y - 3) + 'px';
   cursor.style.transform = `scale(${1 - 0.15 * Math.max(0, press)})`;
+  cursor.style.filter = 'none';
 
   if (s.click) {
     const rp = smooth(0.31, 0.62, p);
@@ -436,6 +438,88 @@ function renderScene(s, p, total, from) {
   renderCaption(s, p, total);
 }
 
+// Where a scene's camera ends, so the next scene can start from there.
+function endCam(s) {
+  if (s.motion && s.motion.cam) {
+    const c = s.motion.cam[s.motion.cam.length - 1];
+    return {cx: c.cx, cy: c.cy, scale: s.motion.follow};
+  }
+  return targetCam(s);
+}
+function motionIndex(m, local) {
+  return Math.max(0, Math.min(m.frames.length - 1, Math.floor((local * m.fps) / 1000 + 1e-6)));
+}
+function motionCam(s, tMs, from) {
+  const m = s.motion;
+  const i = motionIndex(m, tMs - m.leadMs);
+  const goal = m.cam ? {cx: m.cam[i].cx, cy: m.cam[i].cy, scale: m.follow} : targetCam(s);
+  return lerpCam(from, goal, spring(clamp01((tMs - 40) / 950)));
+}
+async function renderMotion(s, tMs, total, from) {
+  const m = s.motion;
+  compare.style.display = 'none';
+  viewport.style.display = 'block';
+  const p = clamp01(tMs / s.durationMs);
+  const local = tMs - m.leadMs;
+  const i = motionIndex(m, local);
+  const cam = motionCam(s, tMs, from);
+  if (s.url) {
+    const z = easeOutQuint(clamp01(tMs / 900));
+    scene.style.transform = `perspective(1700px) rotateX(${(1 - z) * 9}deg) rotateY(${-(1 - z) * 7}deg) translateZ(${-(1 - z) * 90}px) scale(${1 - (1 - z) * 0.04})`;
+  } else {
+    scene.style.transform = 'none';
+  }
+  const crossfade = !s.url && framePrev.getAttribute('src');
+  const q = crossfade ? smooth(0, 1, tMs / 280) : 1;
+  // Motion blur from the camera's real screen-space speed this frame.
+  const dt = 1000 / m.fps;
+  const before = motionCam(s, Math.max(0, tMs - dt), from);
+  const probe = {x: cam.cx, y: cam.cy};
+  const a1 = project(probe, cam);
+  const a2 = project(probe, before);
+  const zoomSpeed = Math.abs(cam.scale - before.scale) * world.width * 0.5;
+  const camBlur = Math.min(1.2, (Math.hypot(a1.x - a2.x, a1.y - a2.y) + zoomSpeed) / 70);
+  const blur = Math.max(camBlur, crossfade ? (1 - q) * 1.4 : 0);
+  const src = m.frames[i];
+  if (frameCur.getAttribute('src') !== src) {
+    frameCur.src = src;
+    try { await frameCur.decode(); } catch {}
+  }
+  place(frameCur, cam, q);
+  frameCur.style.filter = blur > 0.12 ? `blur(${blur.toFixed(2)}px)` : 'none';
+  if (crossfade) { place(framePrev, cam, 1); framePrev.style.filter = frameCur.style.filter; }
+  else { framePrev.style.opacity = '0'; framePrev.style.filter = 'none'; }
+  if (m.cam) focus.style.opacity = '0'; else renderFocus(s, cam, p);
+  // Pointer: the recorded path, projected through the live camera.
+  const c = m.cursor[i];
+  const sp = project(c, cam);
+  const prevC = m.cursor[Math.max(0, i - 1)];
+  const speed = Math.hypot(c.x - prevC.x, c.y - prevC.y) * BASE * cam.scale;
+  cursor.style.opacity = String(smooth(0, 160, tMs) * (1 - smooth(s.durationMs - 220, s.durationMs, tMs)));
+  cursor.style.left = (sp.x - 4) + 'px';
+  cursor.style.top = (sp.y - 3) + 'px';
+  cursor.style.transform = `scale(${c.d ? 0.84 : 1})`;
+  const cblur = Math.min(1.6, speed / 22);
+  cursor.style.filter = cblur > 0.25 ? `blur(${cblur.toFixed(2)}px)` : 'none';
+  let lastClick = null;
+  for (const e of m.events) if (e.type === 'click' && e.ms <= local) lastClick = e;
+  const age = lastClick ? local - lastClick.ms : Infinity;
+  if (age < 560) {
+    const at = m.cursor[motionIndex(m, lastClick.ms)];
+    const ts = project(at, cam);
+    const rp = easeOutQuint(age / 560);
+    const size = 18 + 58 * rp;
+    ripple.style.left = ts.x + 'px';
+    ripple.style.top = ts.y + 'px';
+    ripple.style.width = size + 'px';
+    ripple.style.height = size + 'px';
+    ripple.style.margin = (-size / 2) + 'px 0 0 ' + (-size / 2) + 'px';
+    ripple.style.opacity = String((1 - rp) * 0.7);
+  } else {
+    ripple.style.opacity = '0';
+  }
+  renderCaption(s, p, total);
+}
 function animateFlourish(card, p) {
   const path = card.querySelector('.fl');
   const dot = card.querySelector('.flDot');
@@ -497,7 +581,8 @@ function setTime(t) {
   const p = clamp01((t - acc) / s.durationMs);
 
   if (index !== lastIndex) {
-    const prev = lastIndex >= 0 ? data.scenes[lastIndex] : null;
+    // Derived from the index alone so any frame can render in any order.
+    const prev = index > 0 ? data.scenes[index - 1] : null;
     if (prev && prev.frame && !prev.compare && prev.frame !== s.frame) {
       if (framePrev.getAttribute('src') !== prev.frame) framePrev.src = prev.frame;
     } else {
@@ -506,9 +591,10 @@ function setTime(t) {
     lastIndex = index;
   }
 
-  const from = index === 0 || s.url || s.compare ? homeCam() : lastCam || homeCam();
-  lastCam = targetCam(s);
+  const prevScene = index > 0 ? data.scenes[index - 1] : null;
+  const from = !prevScene || s.url || s.compare || prevScene.compare ? homeCam() : endCam(prevScene);
   scene.style.opacity = '1';
+  if (s.motion) return renderMotion(s, t - acc, data.scenes.length, from);
   renderScene(s, p, data.scenes.length, from);
 }
 
@@ -537,7 +623,8 @@ async function init() {
   $('introSub').textContent = data.subtitle || '';
   const images = [];
   for (const sc of data.scenes) {
-    if (sc.frame) images.push(sc.frame);
+    if (sc.motion) images.push(sc.motion.frames[0]);
+    else if (sc.frame) images.push(sc.frame);
     if (sc.compare) images.push(sc.compare.left, sc.compare.right);
   }
   await Promise.all(images.map(preload));

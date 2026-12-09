@@ -5,6 +5,7 @@
 import {writeFile, copyFile} from 'node:fs/promises';
 import path from 'node:path';
 import {ensureDir, here, loadChromium, serveDirectory, stageAssets} from './lib.mjs';
+import {captureMotionScene, followCamera} from './motion.mjs';
 
 const pad = (n) => String(n).padStart(2, '0');
 
@@ -43,6 +44,9 @@ async function runActions(page, actions) {
       await page.locator(action.click).first().click();
     } else if ('hover' in action) {
       await page.locator(action.hover).first().hover();
+    } else if ('move' in action) {
+      if (typeof action.move === 'string') await page.locator(action.move).first().hover();
+      else await page.mouse.move(action.move.x, action.move.y);
     } else if ('scroll' in action) {
       if (typeof action.scroll === 'number') {
         await page.evaluate((y) => window.scrollTo({top: y, behavior: 'instant'}), action.scroll);
@@ -132,13 +136,19 @@ export async function captureScreenplay(screenplay, options = {}) {
       const origin = new URL(route.request().url()).origin;
       return origin === baseUrl || origin === host?.origin ? route.continue() : route.abort();
     });
+    // A controllable clock lets motion scenes step time frame by frame. Still
+    // scenes leave it running at normal speed.
+    await context.clock.install();
     const page = await context.newPage();
     page.setDefaultTimeout(20000);
+    const fps = options.fps ?? screenplay.fps;
+    let pointer = null;
 
     for (let index = 0; index < screenplay.scenes.length; index++) {
       const scene = screenplay.scenes[index];
       const data = {
         index,
+        url: scene.url ?? null,
         caption: scene.caption ?? null,
         click: scene.click,
         highlight: scene.highlight,
@@ -168,6 +178,38 @@ export async function captureScreenplay(screenplay, options = {}) {
           leftLabel: scene.compare.leftLabel,
           rightLabel: scene.compare.rightLabel,
         };
+        captured.push(data);
+        continue;
+      }
+
+      if (scene.motion) {
+        if (scene.url) await navigate(page, baseUrl, scene.url);
+        await settle(page, scene.settleMs);
+        // Measure focus before the actions so the camera frames the area the
+        // viewer is about to watch change.
+        data.focus = await measureRect(page, scene.focus, world);
+        const clip = await captureMotionScene(page, scene, {
+          fps, world, framesDir, sceneIndex: index, quality: 92, pointer,
+        });
+        pointer = clip.pointer;
+        const leadMs = 650;
+        const tailMs = 250;
+        const clipMs = (clip.frames.length / fps) * 1000;
+        data.durationMs = Math.round(Math.max(scene.durationMs, leadMs + clipMs + tailMs));
+        data.click = false;
+        data.cursor = null;
+        data.motion = {
+          fps,
+          leadMs,
+          frames: clip.frames,
+          cursor: clip.cursor,
+          events: clip.events,
+          follow: scene.follow ?? null,
+          cam: scene.follow ? followCamera(clip.cursor, world, scene.follow, fps, data.focus) : null,
+        };
+        data.frame = clip.frames[clip.frames.length - 1];
+        data.firstFrame = clip.frames[0];
+        frameIndex += clip.frames.length;
         captured.push(data);
         continue;
       }

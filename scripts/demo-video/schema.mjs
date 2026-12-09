@@ -8,12 +8,25 @@ const point = z.object({x: z.number(), y: z.number()});
 const rect = z.object({x: z.number(), y: z.number(), w: z.number().positive(), h: z.number().positive()});
 const target = z.union([z.string().min(1), point]);
 
+// In motion scenes `ms` sets how long the pointer/scroll travels and `after`
+// how long the shot holds once the action lands. Still scenes ignore both.
+const timing = {ms: z.number().positive().optional(), after: z.number().nonnegative().optional()};
+
 const action = z.union([
-  z.object({click: z.string().min(1)}),
-  z.object({hover: z.string().min(1)}),
-  z.object({scroll: z.union([z.number(), z.string().min(1)])}),
-  z.object({type: z.object({selector: z.string().min(1), text: z.string(), submit: z.boolean().optional()})}),
-  z.object({press: z.string().min(1), selector: z.string().min(1).optional()}),
+  z.object({click: z.string().min(1), ...timing}),
+  z.object({hover: z.string().min(1), ...timing}),
+  z.object({move: target, ...timing}),
+  z.object({scroll: z.union([z.number(), z.string().min(1)]), ...timing}),
+  z.object({
+    type: z.object({
+      selector: z.string().min(1),
+      text: z.string(),
+      submit: z.boolean().optional(),
+      replace: z.boolean().optional(),
+    }),
+    ...timing,
+  }),
+  z.object({press: z.string().min(1), selector: z.string().min(1).optional(), ...timing}),
   z.object({wait: z.number().nonnegative()}),
 ]);
 
@@ -44,6 +57,14 @@ const scene = z.object({
   settleMs: z.number().nonnegative().default(320),
   zoom: z.number().min(1).max(4).optional(),
   compare: compare.optional(),
+  // Real motion: record the actions as they happen (pointer travel, typing,
+  // scrolling, the app's own transitions) instead of a single still.
+  motion: z.boolean().default(false),
+  // Motion only: the camera tracks the pointer at this zoom (Screen Studio
+  // style). Without it the camera frames `focus`, or the whole window.
+  follow: z.number().min(1).max(3).optional(),
+  leadInMs: z.number().nonnegative().optional(),
+  holdMs: z.number().nonnegative().optional(),
 });
 
 const brand = z.object({
