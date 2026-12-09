@@ -98,12 +98,14 @@ const comparisonPaths = Object.keys(comparisonPages) as ComparisonSeoPath[];
 
 const guidePages = Object.fromEntries([...GUIDE_INDEXES, ...MARKETING_GUIDES].map(guide => {
   const entries = MARKETING_GUIDES.filter(entry => entry.language === guide.language);
+  const article = "sections" in guide ? guide : undefined;
   const page = extraPage(`${guide.title} | Mycellios`, guide.description, guide.path, {
-    heading: guide.title, paragraphs: [guide.description, "sections" in guide
+    heading: guide.title, paragraphs: [guide.description, article?.lead ?? (article
       ? (guide.language === "es" ? "Comprueba los requisitos de tu conexión antes de empezar. La disponibilidad de modelos y herramientas puede variar." : "Check the requirements of your connection before you start. Model and tool availability can vary.")
-      : (guide.language === "es" ? "Elige una guía y comprueba los requisitos de tu conexión. La disponibilidad de modelos y herramientas puede variar." : "Choose a guide and check the requirements of your connection. Model and tool availability can vary.")],
-    ...("sections" in guide ? { sections: guide.sections } : {}),
-    links: [...entries.filter(entry => entry.path !== guide.path).map(entry => ({ href: entry.path, label: entry.title })), { href: "https://www.mycellios.com/agent", label: guide.language === "es" ? "Abrir Mycellios" : "Open Mycellios" }, { href: "/downloads/desktop", label: guide.language === "es" ? "Descargar la aplicación" : "Download the app" }],
+      : (guide.language === "es" ? "Elige una guía y comprueba los requisitos de tu conexión. La disponibilidad de modelos y herramientas puede variar." : "Choose a guide and check the requirements of your connection. Model and tool availability can vary."))],
+    ...(article ? { sections: article.sections } : {}),
+    links: [...(article?.primaryLink ? [article.primaryLink] : []),
+      ...entries.filter(entry => entry.path !== guide.path).map(entry => ({ href: entry.path, label: entry.title })), { href: "https://www.mycellios.com/agent", label: guide.language === "es" ? "Abrir Mycellios" : "Open Mycellios" }, { href: "/downloads/desktop", label: guide.language === "es" ? "Descargar la aplicación" : "Download the app" }],
   });
   return [guide.path, { ...page, language: guide.language, alternatePath: guide.alternate, structuredData: { "@context": "https://schema.org", "@graph": [webPage(guide.title, guide.description, guide.path, guide.language), { "@type": "BreadcrumbList", itemListElement: [{ "@type": "ListItem", position: 1, name: "Mycellios", item: `${SITE_ORIGIN}/` }, { "@type": "ListItem", position: 2, name: guide.title, item: new URL(guide.path, SITE_ORIGIN).href }] }] } }];
 })) as Record<string, SeoPage>;

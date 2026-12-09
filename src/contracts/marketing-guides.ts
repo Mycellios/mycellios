@@ -5,9 +5,12 @@ export interface MarketingGuide {
   alternate: string;
   title: string;
   description: string;
+  lead?: string;
+  primaryLink?: { href: string; label: string };
   sections: readonly { title: string; paragraphs: readonly string[] }[];
 }
 
+const CHROME_STORE = "https://chromewebstore.google.com/detail/mycellios-agent/nohdakjpcmhfgoaemmhkjkmobhenfcpf";
 export const MARKETING_GUIDES: readonly MarketingGuide[] = [
   {
     path: "/guides/get-started", language: "en", alternate: "/es/guias/empezar",
@@ -67,6 +70,28 @@ export const MARKETING_GUIDES: readonly MarketingGuide[] = [
       { title: "Empieza desde tu cuenta", paragraphs: ["Abre Mycellios Agent e inicia sesión con tu cuenta para vincular el trabajo aceptado a tu monedero. Busca Generar IA en la barra lateral principal y pulsa Play para activarlo. Puedes pausar desde el mismo control. El antiguo worker de navegador independiente no sustituye una conexión de ganancias vinculada a tu cuenta.", "La contribución web utiliza los recursos compatibles disponibles en el navegador. La participación desde escritorio o un nodo nativo tiene sus propios requisitos de ejecución y emparejamiento. El dispositivo, las descargas de modelos, la memoria y la conexión determinan qué tareas puede aceptar cada nodo."] },
       { title: "Qué genera Créditos", paragraphs: ["Una tarea aprobada debe recibirse, ejecutarse y verificarse de forma independiente antes de abonar ganancias. La disponibilidad depende de la demanda financiada y de tareas compatibles. Una animación activa, un benchmark o el tiempo conectado no demuestran trabajo facturable.", "Consulta el saldo real y los movimientos del monedero para comprobar las ganancias. No esperes una rentabilidad fija por hora. Los Créditos obtenidos por trabajo verificado pueden pagar usos de IA habilitados; la electricidad, la conexión y el equipo siguen corriendo de tu cuenta, por lo que IA gratis no significa que el dispositivo no tenga costes."] },
       { title: "Mantén el control", paragraphs: ["Pausa la contribución cuando necesites tus recursos o la conexión. El navegador puede limitar o suspender pestañas ocultas, dispositivos en reposo y procesos en segundo plano. Ten en cuenta el estado real al comparar dispositivos conectados con tareas terminadas.", "La página pública de la red muestra datos observados cuando están disponibles. Las ilustraciones conceptuales de la portada no son telemetría en vivo. Consulta las evidencias del proyecto para distinguir el trabajo web, la ejecución nativa y los experimentos de modelos entre varios equipos."] },
+    ],
+  },
+  {
+    path: "/guides/chrome", language: "en", alternate: "/es/guias/chrome",
+    title: "Mycellios in Chrome: chat with your Micos from the side panel",
+    description: "Chat with your Micos in the Chrome side panel while keeping the page you are working on open.",
+    lead: "Sign in with your Mycellios account to access your existing conversations, Spaces and Micos.",
+    primaryLink: { href: CHROME_STORE, label: "See Mycellios Agent in the Chrome Web Store" },
+    sections: [
+      { title: "Open the side panel", paragraphs: ["Use the toolbar shortcut or press Alt+Shift+M. Sign in and choose the conversation you want to continue."] },
+      { title: "Start with one question", paragraphs: ["Ask your Mico a specific question while you browse, then continue the conversation in the side panel."] },
+    ],
+  },
+  {
+    path: "/es/guias/chrome", language: "es", alternate: "/guides/chrome",
+    title: "Mycellios en Chrome: conversa con tus Micos desde el panel lateral",
+    description: "Conversa con tus Micos desde el panel lateral de Chrome sin cerrar la página en la que estás trabajando.",
+    lead: "Inicia sesión con tu cuenta de Mycellios para acceder a tus conversaciones, Spaces y Micos existentes.",
+    primaryLink: { href: CHROME_STORE, label: "Abrir la ficha oficial de Mycellios Agent para Chrome" },
+    sections: [
+      { title: "Abre el panel lateral", paragraphs: ["Utiliza el acceso de la barra de herramientas o pulsa Alt+Shift+M. Después, inicia sesión y elige la conversación que quieres continuar."] },
+      { title: "Empieza con una consulta", paragraphs: ["Hazle una pregunta concreta a tu Mico mientras navegas y continúa la conversación desde el panel lateral."] },
     ],
   },
 ];

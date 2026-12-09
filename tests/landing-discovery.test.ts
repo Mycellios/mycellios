@@ -22,6 +22,16 @@ describe("public search and AI discovery", () => {
     }
     expect(seoLanguageLinks(SEO_PAGES["/"])).toEqual([]); // Do not claim an untranslated homepage.
   });
+  it("links each Chrome guide from its index and points to the official extension", () => {
+    const store = "https://chromewebstore.google.com/detail/mycellios-agent/nohdakjpcmhfgoaemmhkjkmobhenfcpf";
+    for (const index of GUIDE_INDEXES) {
+      const path = `${index.path}/chrome`;
+      const content = seoPageForPath(path).staticContent!;
+      expect(seoPageForPath(index.path).staticContent!.links).toContainEqual({ href: path, label: content.heading });
+      expect(content.links[0]?.href).toBe(store);
+      expect(content.sections!.flatMap(section => section.paragraphs).join(" ")).toContain("Alt+Shift+M");
+    }
+  });
   it("provides substantive, distinct static comparison content and official sources", () => {
     for (const item of comparisons) {
       const content = seoPageForPath(`/compare/${item.slug}`).staticContent!;

@@ -39,6 +39,8 @@ Each public page below has a Markdown version linked beside it. Spanish guides a
 - [Modelos, proveedores y Créditos de Mycellios | Mycellios](https://www.mycellios.com/es/guias/modelos-y-creditos): Entiende los Créditos, el proveedor opcional Mycellios y tus propias conexiones de modelos. Conoce los costes y la diferencia con Spore. [Markdown](https://www.mycellios.com/es/guias/modelos-y-creditos.md).
 - [Contribute compute and earn AI Credits with Mycellios | Mycellios](https://www.mycellios.com/guides/contribute-compute): Learn how to activate and pause browser contribution, check real earnings and use verified-work Credits for eligible AI models in Mycellios. [Markdown](https://www.mycellios.com/guides/contribute-compute.md).
 - [Aporta potencia y gana Créditos para IA en Mycellios | Mycellios](https://www.mycellios.com/es/guias/aportar-potencia): Aprende a activar y pausar la contribución desde el navegador, comprobar las ganancias reales y usar Créditos de trabajo verificado para IA. [Markdown](https://www.mycellios.com/es/guias/aportar-potencia.md).
+- [Mycellios in Chrome: chat with your Micos from the side panel | Mycellios](https://www.mycellios.com/guides/chrome): Chat with your Micos in the Chrome side panel while keeping the page you are working on open. [Markdown](https://www.mycellios.com/guides/chrome.md).
+- [Mycellios en Chrome: conversa con tus Micos desde el panel lateral | Mycellios](https://www.mycellios.com/es/guias/chrome): Conversa con tus Micos desde el panel lateral de Chrome sin cerrar la página en la que estás trabajando. [Markdown](https://www.mycellios.com/es/guias/chrome.md).
 - [Desktop downloads](https://www.mycellios.com/downloads/desktop): Published platform installers and current availability.
 - [Journal](https://www.mycellios.com/blog): Published project notes.
 
@@ -592,6 +594,7 @@ Choose a guide and check the requirements of your connection. Model and tool ava
 - [Get started with Mycellios and your first Mico](https://www.mycellios.com/guides/get-started)
 - [Mycellios models, providers and Credits explained](https://www.mycellios.com/guides/models-and-credits)
 - [Contribute compute and earn AI Credits with Mycellios](https://www.mycellios.com/guides/contribute-compute)
+- [Mycellios in Chrome: chat with your Micos from the side panel](https://www.mycellios.com/guides/chrome)
 - [Open Mycellios](https://www.mycellios.com/agent)
 - [Download the app](https://www.mycellios.com/downloads/desktop)
 
@@ -612,6 +615,7 @@ Elige una guía y comprueba los requisitos de tu conexión. La disponibilidad de
 - [Cómo empezar con Mycellios y tu primer Mico](https://www.mycellios.com/es/guias/empezar)
 - [Modelos, proveedores y Créditos de Mycellios](https://www.mycellios.com/es/guias/modelos-y-creditos)
 - [Aporta potencia y gana Créditos para IA en Mycellios](https://www.mycellios.com/es/guias/aportar-potencia)
+- [Mycellios en Chrome: conversa con tus Micos desde el panel lateral](https://www.mycellios.com/es/guias/chrome)
 - [Abrir Mycellios](https://www.mycellios.com/agent)
 - [Descargar la aplicación](https://www.mycellios.com/downloads/desktop)
 
@@ -647,6 +651,7 @@ Review files, answers and proposed actions. Tool availability depends on the cur
 
 - [Mycellios models, providers and Credits explained](https://www.mycellios.com/guides/models-and-credits)
 - [Contribute compute and earn AI Credits with Mycellios](https://www.mycellios.com/guides/contribute-compute)
+- [Mycellios in Chrome: chat with your Micos from the side panel](https://www.mycellios.com/guides/chrome)
 - [Open Mycellios](https://www.mycellios.com/agent)
 - [Download the app](https://www.mycellios.com/downloads/desktop)
 
@@ -682,6 +687,7 @@ Revisa los archivos, las respuestas y las acciones propuestas. Las herramientas 
 
 - [Modelos, proveedores y Créditos de Mycellios](https://www.mycellios.com/es/guias/modelos-y-creditos)
 - [Aporta potencia y gana Créditos para IA en Mycellios](https://www.mycellios.com/es/guias/aportar-potencia)
+- [Mycellios en Chrome: conversa con tus Micos desde el panel lateral](https://www.mycellios.com/es/guias/chrome)
 - [Abrir Mycellios](https://www.mycellios.com/agent)
 - [Descargar la aplicación](https://www.mycellios.com/downloads/desktop)
 
@@ -719,6 +725,7 @@ Spore is the separate proposed token. Token rewards, staking and cash withdrawal
 
 - [Get started with Mycellios and your first Mico](https://www.mycellios.com/guides/get-started)
 - [Contribute compute and earn AI Credits with Mycellios](https://www.mycellios.com/guides/contribute-compute)
+- [Mycellios in Chrome: chat with your Micos from the side panel](https://www.mycellios.com/guides/chrome)
 - [Open Mycellios](https://www.mycellios.com/agent)
 - [Download the app](https://www.mycellios.com/downloads/desktop)
 
@@ -756,6 +763,7 @@ Spore es el token propuesto por separado. Un saldo interno de Créditos no impli
 
 - [Cómo empezar con Mycellios y tu primer Mico](https://www.mycellios.com/es/guias/empezar)
 - [Aporta potencia y gana Créditos para IA en Mycellios](https://www.mycellios.com/es/guias/aportar-potencia)
+- [Mycellios en Chrome: conversa con tus Micos desde el panel lateral](https://www.mycellios.com/es/guias/chrome)
 - [Abrir Mycellios](https://www.mycellios.com/agent)
 - [Descargar la aplicación](https://www.mycellios.com/downloads/desktop)
 
@@ -791,6 +799,7 @@ The public network page shows observed status when data is available. Conceptual
 
 - [Get started with Mycellios and your first Mico](https://www.mycellios.com/guides/get-started)
 - [Mycellios models, providers and Credits explained](https://www.mycellios.com/guides/models-and-credits)
+- [Mycellios in Chrome: chat with your Micos from the side panel](https://www.mycellios.com/guides/chrome)
 - [Open Mycellios](https://www.mycellios.com/agent)
 - [Download the app](https://www.mycellios.com/downloads/desktop)
 
@@ -826,7 +835,62 @@ La página pública de la red muestra datos observados cuando están disponibles
 
 - [Cómo empezar con Mycellios y tu primer Mico](https://www.mycellios.com/es/guias/empezar)
 - [Modelos, proveedores y Créditos de Mycellios](https://www.mycellios.com/es/guias/modelos-y-creditos)
+- [Mycellios en Chrome: conversa con tus Micos desde el panel lateral](https://www.mycellios.com/es/guias/chrome)
 - [Abrir Mycellios](https://www.mycellios.com/agent)
 - [Descargar la aplicación](https://www.mycellios.com/downloads/desktop)
 
 Source: https://www.mycellios.com/es/guias/aportar-potencia
+
+---
+
+# Mycellios in Chrome: chat with your Micos from the side panel
+
+Chat with your Micos in the Chrome side panel while keeping the page you are working on open.
+
+Sign in with your Mycellios account to access your existing conversations, Spaces and Micos.
+
+## Open the side panel
+
+Use the toolbar shortcut or press Alt+Shift+M. Sign in and choose the conversation you want to continue.
+
+## Start with one question
+
+Ask your Mico a specific question while you browse, then continue the conversation in the side panel.
+
+## Links
+
+- [See Mycellios Agent in the Chrome Web Store](https://chromewebstore.google.com/detail/mycellios-agent/nohdakjpcmhfgoaemmhkjkmobhenfcpf)
+- [Get started with Mycellios and your first Mico](https://www.mycellios.com/guides/get-started)
+- [Mycellios models, providers and Credits explained](https://www.mycellios.com/guides/models-and-credits)
+- [Contribute compute and earn AI Credits with Mycellios](https://www.mycellios.com/guides/contribute-compute)
+- [Open Mycellios](https://www.mycellios.com/agent)
+- [Download the app](https://www.mycellios.com/downloads/desktop)
+
+Source: https://www.mycellios.com/guides/chrome
+
+---
+
+# Mycellios en Chrome: conversa con tus Micos desde el panel lateral
+
+Conversa con tus Micos desde el panel lateral de Chrome sin cerrar la página en la que estás trabajando.
+
+Inicia sesión con tu cuenta de Mycellios para acceder a tus conversaciones, Spaces y Micos existentes.
+
+## Abre el panel lateral
+
+Utiliza el acceso de la barra de herramientas o pulsa Alt+Shift+M. Después, inicia sesión y elige la conversación que quieres continuar.
+
+## Empieza con una consulta
+
+Hazle una pregunta concreta a tu Mico mientras navegas y continúa la conversación desde el panel lateral.
+
+## Enlaces
+
+- [Abrir la ficha oficial de Mycellios Agent para Chrome](https://chromewebstore.google.com/detail/mycellios-agent/nohdakjpcmhfgoaemmhkjkmobhenfcpf)
+- [Cómo empezar con Mycellios y tu primer Mico](https://www.mycellios.com/es/guias/empezar)
+- [Modelos, proveedores y Créditos de Mycellios](https://www.mycellios.com/es/guias/modelos-y-creditos)
+- [Aporta potencia y gana Créditos para IA en Mycellios](https://www.mycellios.com/es/guias/aportar-potencia)
+- [Abrir Mycellios](https://www.mycellios.com/agent)
+- [Descargar la aplicación](https://www.mycellios.com/downloads/desktop)
+
+Source: https://www.mycellios.com/es/guias/chrome
