@@ -135,7 +135,8 @@
     "demo:video": "node scripts/demo-video/cli.mjs",
     "demo:example": "node scripts/demo-video/cli.mjs scripts/demo-video/example/screenplay.json --serve scripts/demo-video/example --gif",
     "demo:compare": "node scripts/demo-video/cli.mjs scripts/demo-video/example/compare.json --serve scripts/demo-video/example --out runtime/demo-video/compare",
-    "demo:social": "node scripts/demo-video/cli.mjs scripts/demo-video/example/screenplay.json --serve scripts/demo-video/example --formats 16x9,9x16,1x1"
+    "demo:social": "node scripts/demo-video/cli.mjs scripts/demo-video/example/screenplay.json --serve scripts/demo-video/example --formats 16x9,9x16,1x1",
+    "demo:dev": "node scripts/demo-video/cli.mjs scripts/demo-video/dev/tour.json --dev --formats 16x9,9x16,1x1"
   },
   "dependencies": {
     "@fastify/rate-limit": "11.3.0",

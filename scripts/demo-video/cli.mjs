@@ -4,6 +4,8 @@
 // Options:
 //   --base <url>      Base URL of the running app (overrides screenplay.base)
 //   --serve <dir>     Serve a local directory as the app and use it as base
+//   --dev             Record this checkout's running Mycellios Dev, signed in
+//                     with its local throwaway account
 //   --out <dir>       Output folder (default: runtime/demo-video/<slug>)
 //   --fps <n>         Frames per second (default: screenplay.fps or 30)
 //   --gif             Also render a looped GIF
@@ -18,7 +20,7 @@ import path from 'node:path';
 import {parseScreenplay, slugify} from './schema.mjs';
 import {captureScreenplay} from './capture.mjs';
 import {FORMATS, renderVideo} from './render.mjs';
-import {repoRoot} from './lib.mjs';
+import {devStack, repoRoot} from './lib.mjs';
 
 function parseArgs(argv) {
   const args = {positional: []};
@@ -27,6 +29,7 @@ function parseArgs(argv) {
     switch (token) {
       case '--base': args.base = argv[++i]; break;
       case '--serve': args.serve = argv[++i]; break;
+      case '--dev': args.dev = true; break;
       case '--out': args.out = argv[++i]; break;
       case '--fps': args.fps = Number(argv[++i]); break;
       case '--width': args.width = Number(argv[++i]); break;
@@ -49,16 +52,18 @@ function parseArgs(argv) {
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const screenplayPath = args.positional[0];
-  if (!screenplayPath) throw new Error('usage: cli.mjs <screenplay.json> [--base url | --serve dir] [--out dir]');
+  if (!screenplayPath) throw new Error('usage: cli.mjs <screenplay.json> [--base url | --serve dir | --dev] [--out dir]');
 
   const screenplay = parseScreenplay(JSON.parse(await readFile(path.resolve(screenplayPath), 'utf8')));
   const outDir = path.resolve(args.out ?? path.join(repoRoot, 'runtime', 'demo-video', slugify(screenplay.title)));
 
   if (!args.renderOnly) {
     process.stdout.write(`Capturing ${screenplay.scenes.length} scene(s) → ${outDir}\n`);
+    const dev = args.dev ? await devStack() : null;
     const result = await captureScreenplay(screenplay, {
       outDir,
-      base: args.base,
+      base: dev?.base ?? args.base,
+      account: dev?.account,
       serve: args.serve ? path.resolve(args.serve) : undefined,
       fps: args.fps,
     });

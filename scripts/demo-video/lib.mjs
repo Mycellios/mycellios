@@ -3,6 +3,7 @@
 import {createServer} from 'node:http';
 import {readFile, stat, mkdir, copyFile} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {spawn} from 'node:child_process';
@@ -67,6 +68,27 @@ export async function serveDirectory(root) {
     origin,
     close: () => new Promise((resolve) => server.close(resolve)),
   };
+}
+
+// The running Mycellios Dev stack for this checkout (npm run dev:desktop):
+// its loopback URL and the throwaway local account it created. Never a real
+// or production account; the stack refuses to run without its own profile.
+export async function devStack() {
+  const agentRoot = path.join(repoRoot, 'src', 'agent');
+  const {developmentIdentity} = await import(pathToFileURL(path.join(agentRoot, 'scripts', 'desktop-dev-state.mjs')).href);
+  const {id} = await developmentIdentity(agentRoot);
+  const profile = path.join(process.env.MYCELLIOS_DEV_HOME || path.join(os.homedir(), '.mycellios', 'development'), id);
+  let stack, account;
+  try {
+    stack = JSON.parse(await readFile(path.join(profile, 'stack.json'), 'utf8'));
+    account = JSON.parse(await readFile(path.join(profile, 'account.json'), 'utf8'));
+  } catch {
+    throw new Error('Mycellios Dev is not running for this checkout. Start it with npm --prefix src/agent run dev:desktop -- --headless');
+  }
+  const web = new URL(stack.web ?? '');
+  if (web.hostname !== '127.0.0.1') throw new Error('Mycellios Dev must listen on loopback.');
+  if (!/@mycellios\.invalid$/.test(account.email ?? '')) throw new Error('Unexpected Mycellios Dev account; nothing was recorded.');
+  return {base: web.origin, account: {email: account.email, password: account.password}};
 }
 
 export async function ensureDir(dir) {

@@ -104,6 +104,15 @@ async function navigate(page, base, url) {
   await page.goto(target, {waitUntil: 'load', timeout: 30000});
 }
 
+// Signs the capture browser into Mycellios Dev, so the recording opens on the
+// seeded workspace instead of a sign-in form.
+async function signIn(context, origin, account) {
+  const response = await context.request.post(`${origin}/api/auth/sign-in/email`, {
+    headers: {origin}, data: account, maxRedirects: 0,
+  });
+  if (!response.ok()) throw new Error(`Mycellios Dev sign-in failed (${response.status()})`);
+}
+
 export async function captureScreenplay(screenplay, options = {}) {
   const outDir = path.resolve(options.outDir);
   const framesDir = path.join(outDir, 'frames');
@@ -117,6 +126,7 @@ export async function captureScreenplay(screenplay, options = {}) {
     host = await serveDirectory(options.serve);
   }
   const baseUrl = host ? host.origin + (base.startsWith('/') ? base : '/' + base) : base;
+  const baseOrigin = new URL(baseUrl).origin;
 
   const world = {width: screenplay.viewport.width, height: screenplay.viewport.height};
   const chromium = await loadChromium();
@@ -134,8 +144,16 @@ export async function captureScreenplay(screenplay, options = {}) {
     // aborted before it can leak account data into a still.
     await context.route('**/*', (route) => {
       const origin = new URL(route.request().url()).origin;
-      return origin === baseUrl || origin === host?.origin ? route.continue() : route.abort();
+      return origin === baseOrigin ? route.continue() : route.abort();
     });
+    if (options.account) await signIn(context, baseOrigin, options.account);
+    // Screenplay-owned page state (dismissed prompts, chosen language) is set
+    // before any app script runs, so first-run cards never reach a frame.
+    if (Object.keys(screenplay.storage).length) {
+      await context.addInitScript((entries) => {
+        for (const [key, value] of entries) localStorage.setItem(key, value);
+      }, Object.entries(screenplay.storage));
+    }
     // A controllable clock lets motion scenes step time frame by frame. Still
     // scenes leave it running at normal speed.
     await context.clock.install();

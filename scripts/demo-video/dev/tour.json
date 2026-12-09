@@ -1,0 +1,85 @@
+{
+  "title": "Mycellios, in motion",
+  "subtitle": "Your Micos, their chats and your team, recorded in the real app.",
+  "tagline": "Hand it to a Mico. Pick it up later.",
+  "base": "/",
+  "storage": {
+    "mycellios.uiLocale": "en",
+    "mycellios.uiLocaleConfirmed": "en",
+    "mycellios.chrome-extension-card.dismissed": "true"
+  },
+  "viewport": {
+    "width": 1440,
+    "height": 810
+  },
+  "deviceScaleFactor": 2,
+  "introMs": 1500,
+  "outroMs": 1800,
+  "fps": 60,
+  "scenes": [
+    {
+      "url": "app",
+      "motion": true,
+      "follow": 1.35,
+      "settleMs": 2500,
+      "caption": "Each Mico keeps its own conversation.",
+      "durationMs": 1000,
+      "actions": [
+        {
+          "click": "[data-roster-bot-name]:text-is('Nora')",
+          "ms": 900,
+          "after": 1400
+        }
+      ]
+    },
+    {
+      "motion": true,
+      "follow": 1.3,
+      "caption": "Your team works together in one group.",
+      "durationMs": 1000,
+      "actions": [
+        {
+          "click": "button:has-text('Equipo de lanzamiento')",
+          "ms": 900,
+          "after": 1600
+        }
+      ]
+    },
+    {
+      "motion": true,
+      "follow": 1.4,
+      "caption": "Find any Mico as you type.",
+      "durationMs": 1000,
+      "actions": [
+        {
+          "type": {
+            "selector": "input[aria-label='Search']",
+            "text": "Bruno"
+          },
+          "after": 900
+        },
+        {
+          "type": {
+            "selector": "input[aria-label='Search']",
+            "text": ""
+          },
+          "after": 400
+        }
+      ]
+    },
+    {
+      "motion": true,
+      "follow": 1.25,
+      "caption": "Set up a routine once. Your Mico takes it from there.",
+      "durationMs": 1000,
+      "holdMs": 1200,
+      "actions": [
+        {
+          "click": "button[aria-label='Routines']",
+          "ms": 900,
+          "after": 1800
+        }
+      ]
+    }
+  ]
+}

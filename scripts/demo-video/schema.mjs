@@ -78,6 +78,8 @@ const brand = z.object({
 
 export const screenplaySchema = z.object({
   title: z.string().min(1),
+  // localStorage entries set on the app origin before every page load.
+  storage: z.record(z.string(), z.string()).default({}),
   subtitle: z.string().optional(),
   tagline: z.string().optional(),
   base: z.string().optional(),
