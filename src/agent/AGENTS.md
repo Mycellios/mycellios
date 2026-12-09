@@ -616,10 +616,10 @@
   Coalesce only progress presentation to animation frames; reduce all events in
   order and update the authoritative reference immediately. Flush structural,
   terminal, navigation and preference changes without waiting for a frame.
-  Sent bubbles travel from the composer text to their right-aligned destination.
-  Use compositor transforms and remeasure only when the target or geometry changes.
-  The same moving bubble follows the confirmed row with linear motion and the
-  original deadline if it arrives mid-transition.
+  Sent bubbles ease from the composer to their right-aligned destination within
+  220 ms of sending. Use compositor transforms and remeasure only when the target
+  or geometry changes. If confirmation moves the target, continue the same bubble
+  from its current animation progress and keep the original deadline.
   New replies ease into view over 500 ms and keep their progress on confirmation;
   opening another conversation in the same view shows its history without motion.
   Preserve reduced motion and history scroll ownership. Loading an earlier page
