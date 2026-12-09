@@ -13,6 +13,26 @@ msgstr ""
 "Language-Team: \n"
 "Plural-Forms: \n"
 
+#. placeholder {0}: thinkingLevelLabel("medium")
+#. js-lingui-explicit-id
+#: src/pages/model-settings/catalog-model-fields.tsx
+#~ msgid "Default ({0})"
+#~ msgstr "デフォルト（{0}）"
+
+#. js-lingui-explicit-id
+#: src/lib/run-error.ts
+#~ msgid "This conversation is too long for the model. Retrying won't help. Start a new chat or shorten your message."
+#~ msgstr "この会話はモデルにとって長すぎます。再試行しても解決しません。新しいチャットを開始するか、メッセージを短くしてください。"
+
+#. js-lingui-explicit-id
+#: src/lib/run-error.ts
+#~ msgid "{provider} could not find the requested model."
+#~ msgstr "{provider}で指定されたモデルが見つかりませんでした。"
+
+#: src/pages/shell/agent-engine-settings.tsx
+msgid " (not installed)"
+msgstr " (not installed)"
+
 #: src/pages/shell/sidebar-roster.tsx
 msgid " (unread)"
 msgstr "（未読）"
@@ -21,6 +41,11 @@ msgstr "（未読）"
 #: src/pages/model-settings/space-bots-model.tsx
 msgid "{0, plural, one {# bot has its own model:} other {# bots have their own model:}}"
 msgstr "{0, plural, one {#個のボットが独自のモデルを使用しています:} other {#個のボットが独自のモデルを使用しています:}}"
+
+#. placeholder {0}: health.toolCount
+#: src/components/McpServerHealthLine.tsx
+#~ msgid "{0, plural, one {Running · # tool} other {Running · # tools}}"
+#~ msgstr "{0, plural, one {実行中 · #個のツール} other {実行中 · #個のツール}}"
 
 #. placeholder {0}: pinned.length
 #: src/pages/model-settings/space-bots-model.tsx
@@ -99,6 +124,12 @@ msgstr "{0} MB"
 #: src/pages/ExternalConversationSettings.tsx
 msgid "{0} rollup hours"
 msgstr "{0}のまとめ間隔（時間）"
+
+#. placeholder {0}: usage.runs
+#. placeholder {1}: usage.totalTokens ?? "—"
+#: src/pages/AccountSettingsOverlay.tsx
+#~ msgid "{0} runs · {1} tokens"
+#~ msgstr "{0}回の実行 · {1}トークン"
 
 #. placeholder {0}: bot.name
 #: src/pages/ExternalConversationSettings.tsx
@@ -288,6 +319,10 @@ msgstr "{provider}の応答に時間がかかりすぎました。もう一度�
 msgid "{remaining} left"
 msgstr "残り{remaining}"
 
+#: src/components/teach/TeachRecordingChrome.tsx
+#~ msgid "{remaining} left · bot is watching, not acting"
+#~ msgstr "残り{remaining} · ボットは見ているだけで操作しません"
+
 #: src/pages/BillingSettingsPanel.tsx
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, one {#席} other {#席}}"
@@ -295,6 +330,14 @@ msgstr "{seats, plural, one {#席} other {#席}}"
 #: src/components/ArtifactFileCard.tsx
 msgid "{size} B"
 msgstr "{size} B"
+
+#: src/components/ToolActivityDisclosure.tsx
+#~ msgid "{stepCount, plural, one {Done · # tool} other {Done · # tools}}"
+#~ msgstr "{stepCount, plural, one {完了 · #個のツール} other {完了 · #個のツール}}"
+
+#: src/components/ToolActivityDisclosure.tsx
+#~ msgid "{stepCount, plural, one {Working… · # tool} other {Working… · # tools}}"
+#~ msgstr "{stepCount, plural, one {作業中… · #個のツール} other {作業中… · #個のツール}}"
 
 #. js-lingui-explicit-id
 #: src/lib/run-error.ts
@@ -324,6 +367,8 @@ msgstr "{title}、{label}"
 msgid "{title}, saved as {savedAs}"
 msgstr "{title}（{savedAs} として保存）"
 
+#: src/components/McpServerHealthLine.tsx
+#: src/components/ToolActivityDisclosure.tsx
 #: src/pages/PluginsOverlay.tsx
 msgid "{toolCount, plural, one {# tool} other {# tools}}"
 msgstr "{toolCount, plural, one {#個のツール} other {#個のツール}}"
@@ -351,19 +396,59 @@ msgstr "いろいろ少しずつ"
 msgid "A command's output"
 msgstr "コマンドの出力"
 
+#: src/pages/Welcome.tsx
+msgid "A little help. A lot of possibility."
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "A long task is not stopped just because it has not produced new output."
+msgstr ""
+
+#: src/pages/VoiceSettingsOverlay.tsx
+msgid "A secret key supplied by your voice provider to connect this account. Never share it in a conversation."
+msgstr ""
+
+#: src/components/DesktopDevelopment.tsx
+msgid "A separate local copy with live interface updates. The stable window stays open. Changes stay on this computer."
+msgstr ""
+
 #. placeholder {0}: oauth.verificationUri.replace(/^https:\/\//, "")
 #: src/pages/model-settings/connection-controls.tsx
 #: src/pages/Onboarding.tsx
 msgid "A sign-in tab opened at <0>{0}</0>. Enter this code there — this window keeps waiting:"
 msgstr "<0>{0}</0>でログイン用のタブが開きました。そこでこのコードを入力してください。このウィンドウは待機を続けます:"
 
+#: src/pages/SpaceSettingsPanel.tsx
+msgid "A space groups your agents and conversations. You can give it its own model, voice and approval settings. Until you customize them, it uses your account settings."
+msgstr ""
+
 #: src/pages/model-settings/use-model-settings.ts
 msgid "A subscription credential is stored securely."
 msgstr "サブスクリプションの認証情報は安全に保存されています。"
 
+#: src/components/RunActivityStatus.tsx
+msgid "A tool is waiting for input"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "A tool reported an error"
+msgstr ""
+
 #: src/components/InfoTooltip.tsx
 msgid "About {label}"
 msgstr "{label}について"
+
+#: src/pages/shell/bot-picker.tsx
+#~ msgid "About groups"
+#~ msgstr "グループについて"
+
+#: src/pages/shell/bot-picker.tsx
+#~ msgid "About spaces"
+#~ msgstr "スペースについて"
+
+#: src/components/WebUpdates.tsx
+msgid "About this update"
+msgstr ""
 
 #: src/pages/McpServersOverlay.tsx
 msgid "Access token (optional)"
@@ -404,9 +489,15 @@ msgstr "スペースの操作"
 
 #: src/pages/BillingSettingsPanel.tsx
 #: src/pages/RoutineEditor.tsx
+#: src/pages/RunLogsSettingsPanel.tsx
 msgid "Active"
 msgstr "有効"
 
+#: src/pages/ModelSettingsOverlay.tsx
+#~ msgid "Active model"
+#~ msgstr "使用中のモデル"
+
+#: src/components/ToolActivityDisclosure.tsx
 #: src/pages/shell/sidebar-header.tsx
 msgid "Activity"
 msgstr "アクティビティ"
@@ -414,6 +505,7 @@ msgstr "アクティビティ"
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/ScratchpadSection.tsx
+#: src/pages/shell/agent-import.tsx
 msgid "Add"
 msgstr "追加"
 
@@ -467,6 +559,10 @@ msgstr "HTTPSのサーバーURLを追加してください。"
 msgid "Add another"
 msgstr "別のものを追加"
 
+#: src/pages/ModelBackupsSettings.tsx
+#~ msgid "Add backup model"
+#~ msgstr "バックアップモデルを追加"
+
 #: src/pages/shell/bot-credentials.tsx
 msgid "Add credential"
 msgstr "認証情報を追加"
@@ -504,6 +600,14 @@ msgstr "項目を追加"
 msgid "Add MCP server"
 msgstr "MCPサーバーを追加"
 
+#: src/components/MobileInstallOffer.tsx
+msgid "Add Mycellios to your Home Screen on iPhone or Android."
+msgstr ""
+
+#: src/components/ReleaseNotes.tsx
+msgid "Add Mycellios to your phone from the sidebar, with simple steps for iPhone and Android."
+msgstr ""
+
 #: src/pages/ScratchpadSection.tsx
 msgid "Add open work"
 msgstr "未完了の作業を追加"
@@ -537,6 +641,15 @@ msgstr "サーバーURLを追加"
 msgid "Add to an existing bot"
 msgstr "既存のボットに追加"
 
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Add to chat draft"
+msgstr ""
+
+#: src/components/MicoTaskBrowser.tsx
+#: src/pages/DevelopmentProjects.tsx
+msgid "Add to draft"
+msgstr "Add to draft"
+
 #: src/components/teach/SkillDraftCard.tsx
 msgid "Add to routine"
 msgstr "ルーティンに追加"
@@ -553,6 +666,10 @@ msgstr "トリガーを追加"
 msgid "Added"
 msgstr "追加済み"
 
+#: src/components/ModelCredits.tsx
+msgid "Adding 10 USD gives you 10 credits. Spore is a separate token."
+msgstr ""
+
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/PluginsOverlay.tsx
 msgid "Adding…"
@@ -560,8 +677,7 @@ msgstr "追加中…"
 
 #: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/McpServersOverlay.tsx
-#: src/pages/model-settings/catalog-model-fields.tsx
-#: src/pages/model-settings/compatible-model-fields.tsx
+#: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/RoutineEditor.tsx
@@ -570,23 +686,78 @@ msgstr "追加中…"
 msgid "Advanced"
 msgstr "詳細設定"
 
+#: src/pages/model-settings/compatible-model-fields.tsx
+msgid "Advanced settings"
+msgstr ""
+
+#: src/pages/Onboarding.tsx
+msgid "Advanced setup"
+msgstr ""
+
 #: src/pages/RoutineEditor.tsx
 msgid "Advanced..."
 msgstr "詳細設定..."
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Agent"
+msgstr ""
 
 #: src/pages/Shell.tsx
 msgid "Agent computer"
 msgstr "エージェントのコンピューター"
 
+#: src/pages/MessagingSettingsOverlay.tsx
+#~ msgid "Agent connections"
+#~ msgstr "エージェントの接続"
+
+#: src/pages/shell/agent-engine-settings.tsx
+msgid "Agent engine"
+msgstr "Agent engine"
+
+#: src/pages/SkillLibrarySettings.tsx
+msgid "Agent follows the latest version"
+msgstr "Agent follows the latest version"
+
 #: src/pages/McpServersOverlay.tsx
 msgid "Agents:"
 msgstr "エージェント:"
 
+#: src/pages/AgentUsageSettings.tsx
+#: src/pages/shell/task-cost-footer.tsx
+msgid "AI cost"
+msgstr ""
+
+#: src/pages/AgentUsageSettings.tsx
+#: src/pages/shell/agent-cost-summary.tsx
+#: src/pages/shell/task-cost-footer.tsx
+msgid "AI cost pending"
+msgstr ""
+
+#: src/pages/AgentUsageSettings.tsx
+#: src/pages/shell/agent-cost-summary.tsx
+#: src/pages/shell/task-cost-footer.tsx
+msgid "AI cost unavailable"
+msgstr ""
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "All agents"
+msgstr ""
+
 #: src/pages/Artifacts.tsx
+#: src/pages/shell/agent-import.tsx
 msgid "All bots"
 msgstr "すべてのボット"
 
+#: src/components/MicoTaskTabs.tsx
+msgid "All conversations"
+msgstr ""
+
+#: src/pages/model-settings/provider-list.tsx
+#~ msgid "All providers"
+#~ msgstr "すべてのプロバイダー"
+
 #: src/pages/ActivityList.tsx
+#: src/pages/RunLogsSettingsPanel.tsx
 msgid "All statuses"
 msgstr "すべてのステータス"
 
@@ -598,13 +769,40 @@ msgstr "全期間"
 msgid "Allow"
 msgstr "許可"
 
+#. placeholder {0}: rule.matchValue
+#: src/components/ApprovalRulesSettings.tsx
+#~ msgid "Allow {0} actions without asking"
+#~ msgstr "{0}の操作を確認なしで許可"
+
+#. placeholder {0}: rule.matchValue
+#: src/components/ApprovalRulesSettings.tsx
+#~ msgid "Allow {0} connector without asking"
+#~ msgstr "{0}コネクタを確認なしで許可"
+
+#. placeholder {0}: rule.matchValue
+#: src/components/ApprovalRulesSettings.tsx
+#~ msgid "Allow {0} without asking"
+#~ msgstr "{0}を確認なしで許可"
+
+#: src/pages/HostComputerPrompt.tsx
+msgid "Allow bots to work with your local files and tools, or continue with chat only."
+msgstr "Allow bots to work with your local files and tools, or continue with chat only."
+
 #: src/pages/shell/bot-panel.tsx
 msgid "Allow cross-space bot communication"
 msgstr "スペース間のボット通信を許可"
 
+#: src/components/ApprovalRulesSettings.tsx
+#~ msgid "Allow email actions without asking"
+#~ msgstr "メールの操作を確認なしで許可"
+
 #: src/components/AskCard.tsx
 msgid "Allow once"
 msgstr "今回のみ許可"
+
+#: src/components/ApprovalRulesSettings.tsx
+#~ msgid "Allow purchase actions without asking"
+#~ msgstr "購入の操作を確認なしで許可"
 
 #: src/pages/memory-providers/SerenitySettingsForm.tsx
 msgid "Allow writing"
@@ -643,8 +841,12 @@ msgid "An API key is stored for this provider, not a subscription sign-in."
 msgstr "このプロバイダーにはサブスクリプションのログインではなく、APIキーが保存されています。"
 
 #: src/pages/memory-providers/HonchoSettingsForm.tsx
-msgid "An existing Honcho peer to read from. Rakazo never writes to it."
-msgstr "読み取り元となる既存のHonchoピアです。Rakazoが書き込むことはありません。"
+msgid "An existing Honcho peer to read from. Mycellios never writes to it."
+msgstr ""
+
+#: src/pages/memory-providers/HonchoSettingsForm.tsx
+#~ msgid "An existing Honcho peer to read from. Rakazo never writes to it."
+#~ msgstr "読み取り元となる既存のHonchoピアです。Rakazoが書き込むことはありません。"
 
 #: src/lib/agent-import-errors.ts
 msgid "An imported API key could not be checked. Try again."
@@ -657,6 +859,10 @@ msgstr "インポートしたAPIキーを使用できませんでした。チェ
 #: src/pages/RoutineEditor.tsx
 msgid "An integration tool"
 msgstr "連携ツール"
+
+#: src/pages/MemorySettingsOverlay.tsx
+msgid "An optional service that helps agents find saved information by meaning. Connecting it can send memory content to that provider."
+msgstr ""
 
 #: src/lib/activity-list-filters.ts
 msgid "Another agent"
@@ -692,6 +898,20 @@ msgstr "回答済み: {answer}"
 msgid "Anthropic API"
 msgstr "Anthropic API"
 
+#: src/pages/model-settings/connection-controls.tsx
+#: src/pages/Onboarding.tsx
+msgid "AntSeed API key"
+msgstr ""
+
+#: src/pages/model-settings/compatible-model-fields.tsx
+#: src/pages/Onboarding.tsx
+msgid "AntSeed gateway URL"
+msgstr ""
+
+#: src/pages/Onboarding.tsx
+msgid "AntSeed key"
+msgstr ""
+
 #: src/pages/Paywall.tsx
 msgid "Any model, with your own key"
 msgstr "自分のキーで、あらゆるモデルを"
@@ -714,6 +934,10 @@ msgstr "{provider}のAPIキー"
 msgid "API key header"
 msgstr "APIキーのヘッダー"
 
+#: src/pages/model-settings/connection-controls.tsx
+msgid "API key saved"
+msgstr ""
+
 #: src/pages/shell/agent-import.tsx
 msgid "API keys"
 msgstr "APIキー"
@@ -730,9 +954,26 @@ msgstr "外観"
 msgid "Apply"
 msgstr "適用"
 
+#: src/components/MicoTaskWorkspace.tsx
+#: src/pages/DevelopmentProjects.tsx
+msgid "Apply reviewed changes"
+msgstr "Apply reviewed changes"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Apply reviewed changes?"
+msgstr "Apply reviewed changes?"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Apply to original project"
+msgstr "Apply to original project"
+
 #: src/components/teach/SkillDraftCard.tsx
 msgid "Approval boundaries"
 msgstr "承認の範囲"
+
+#: src/components/ApprovalRulesSettings.tsx
+msgid "Approval mode"
+msgstr ""
 
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Approval model"
@@ -756,13 +997,22 @@ msgstr "このサーバーを承認すると、エージェントがそのツー
 msgid "Archive"
 msgstr "アーカイブ"
 
+#: src/components/MicoTaskTabs.tsx
+msgid "Archive task"
+msgstr ""
+
 #: src/pages/shell/message-view.tsx
 msgid "archived"
 msgstr "アーカイブ済み"
 
+#: src/pages/AgentUsageSettings.tsx
 #: src/pages/shell/archived-chats.tsx
 msgid "Archived"
 msgstr "アーカイブ済み"
+
+#: src/pages/shell/message-view.tsx
+#~ msgid "Archived. Chat, memory, and files kept."
+#~ msgstr "アーカイブしました。チャット、メモリ、ファイルは保持されます。"
 
 #: src/pages/McpServersOverlay.tsx
 msgid "Arguments"
@@ -776,6 +1026,45 @@ msgstr "成果物"
 #: src/components/ApprovalRulesSettings.tsx
 msgid "Ask"
 msgstr "確認"
+
+#. placeholder {0}: rule.matchValue
+#: src/components/ApprovalRulesSettings.tsx
+#~ msgid "Ask before {0}"
+#~ msgstr "{0}の前に確認"
+
+#. placeholder {0}: rule.matchValue
+#: src/components/ApprovalRulesSettings.tsx
+#~ msgid "Ask before {0} actions"
+#~ msgstr "{0}の操作の前に確認"
+
+#. placeholder {0}: rule.matchValue
+#: src/components/ApprovalRulesSettings.tsx
+#~ msgid "Ask before {0} connector"
+#~ msgstr "{0}コネクタの前に確認"
+
+#: src/components/ApprovalRulesSettings.tsx
+#~ msgid "Ask before email actions"
+#~ msgstr "メールの操作の前に確認"
+
+#: src/components/ApprovalRulesSettings.tsx
+#~ msgid "Ask before purchase actions"
+#~ msgstr "購入の操作の前に確認"
+
+#: src/components/ApprovalRulesSettings.tsx
+#~ msgid "Ask before purchases"
+#~ msgstr "購入の前に確認"
+
+#: src/components/ApprovalRulesSettings.tsx
+#~ msgid "Ask before sending external email"
+#~ msgstr "外部へのメール送信の前に確認"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Assign a Mico"
+msgstr ""
+
+#: src/pages/TaskControls.tsx
+msgid "Assign to agent"
+msgstr "Assign to agent"
 
 #. placeholder {0}: preset.time
 #: src/pages/RoutineSchedule.tsx
@@ -799,14 +1088,21 @@ msgstr "ファイルを添付"
 msgid "Attachment"
 msgstr "添付ファイル"
 
+#: src/components/ConversationQueue.tsx
+msgid "Attachments"
+msgstr ""
+
 #: src/lib/model-connection-preflight.ts
 msgid "Authentication failed."
 msgstr "認証に失敗しました。"
 
 #: src/pages/model-settings/connection-controls.tsx
-#: src/pages/Onboarding.tsx
 msgid "Authorization code"
 msgstr "認証コード"
+
+#: src/pages/Onboarding.tsx
+msgid "Authorization code or callback URL"
+msgstr "認証コードまたはコールバックURL"
 
 #: src/pages/McpServersOverlay.tsx
 msgid "Authorization parameters (optional)"
@@ -832,6 +1128,10 @@ msgstr "このサーバーを承認すると、エージェントがそのツー
 msgid "Auto"
 msgstr "自動"
 
+#: src/components/ApprovalRulesSettings.tsx
+msgid "Auto reviews actions against your request. Ask requests your permission before changes. Never ask skips these approval questions; tool and service limits still apply."
+msgstr ""
+
 #: src/pages/ExternalConversationSettings.tsx
 msgid "Automated senders"
 msgstr "自動送信者"
@@ -839,6 +1139,11 @@ msgstr "自動送信者"
 #: src/pages/ExternalConversationSettings.tsx
 msgid "Automated senders will appear after they post here."
 msgstr "自動送信者は、ここに投稿すると表示されます。"
+
+#: src/pages/model-settings/compatible-model-fields.tsx
+#: src/pages/Onboarding.tsx
+msgid "Automatic"
+msgstr "自動"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Available after the routine is saved"
@@ -848,6 +1153,10 @@ msgstr "ルーティンの保存後に利用可能"
 msgid "Available credits"
 msgstr "利用可能なクレジット"
 
+#: src/pages/model-settings/compatible-model-fields.tsx
+msgid "Available models · {enabledCount} enabled"
+msgstr ""
+
 #: src/pages/shell/bot-credentials.tsx
 msgid "Available to this bot's shell commands as {commandVariable}"
 msgstr "このボットのシェルコマンドで{commandVariable}として利用可能"
@@ -856,16 +1165,34 @@ msgstr "このボットのシェルコマンドで{commandVariable}として利�
 msgid "Avatar Studio"
 msgstr "Avatar Studio"
 
+#: src/components/ReviewWorkspacePanel.tsx
 #: src/pages/Auth.tsx
 #: src/pages/Board.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/RoutineEditor.tsx
+#: src/pages/shell/agent-import.tsx
 msgid "Back"
 msgstr "戻る"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Back to chats"
+msgstr "Back to chats"
 
 #: src/pages/Auth.tsx
 msgid "Back to sign in"
 msgstr "ログインに戻る"
+
+#: src/pages/Onboarding.tsx
+msgid "Back to simple setup"
+msgstr ""
+
+#: src/pages/ModelBackupsSettings.tsx
+#~ msgid "Backup models"
+#~ msgstr "バックアップモデル"
+
+#: src/components/MycelliosCredits.tsx
+msgid "Balance temporarily unavailable. Retrying automatically."
+msgstr ""
 
 #: src/pages/memory-providers/ConnectionModeFields.tsx
 msgid "Base URL"
@@ -894,6 +1221,7 @@ msgid "Block"
 msgstr "ブロック"
 
 #: src/lib/ticket-status.ts
+#: src/pages/RunLogsSettingsPanel.tsx
 msgid "Blocked"
 msgstr "ブロック中"
 
@@ -910,6 +1238,16 @@ msgstr "ライブデスクトップを起動中…"
 #: src/pages/shell/message-view.tsx
 msgid "bot"
 msgstr "ボット"
+
+#: src/lib/identity-display.ts
+#: src/pages/IntegrationSetup.tsx
+#: src/pages/MessagingSettingsOverlay.tsx
+#: src/pages/Shell.tsx
+#: src/pages/shell/agent-import.tsx
+#: src/pages/shell/avatar-studio-popover.tsx
+#: src/pages/shell/message-view.tsx
+msgid "Bot"
+msgstr ""
 
 #. js-lingui-explicit-id
 #: src/lib/browser-notifications.ts
@@ -931,6 +1269,10 @@ msgstr "ボットの画面"
 #: src/pages/shell/computer-panel.tsx
 msgid "Bot screen preview"
 msgstr "ボットの画面プレビュー"
+
+#: src/pages/MessagingSettingsOverlay.tsx
+#~ msgid "Bot to link"
+#~ msgstr "リンクするボット"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Bot's model"
@@ -956,11 +1298,34 @@ msgstr "専用のコンピューターとブラウザを持つボット"
 msgid "Brain label"
 msgstr "Brainラベル"
 
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Branch into a new task"
+msgstr ""
+
+#: src/pages/Shell.tsx
+msgid "Branched conversation"
+msgstr ""
+
+#: src/components/MicoProjectPicker.tsx
+msgid "Browse"
+msgstr ""
+
 #: src/pages/PluginsOverlay.tsx
 msgid "Browse MCP servers"
 msgstr "MCPサーバーを探す"
 
+#: src/components/MicoTaskBrowser.tsx
+#: src/components/ReviewWorkspacePanel.tsx
+#: src/pages/DevelopmentProjects.tsx
+msgid "Browser"
+msgstr "Browser"
+
+#: src/components/RunActivityStatus.tsx
+msgid "Building the project…"
+msgstr ""
+
 #: src/pages/KnowledgeSection.tsx
+#: src/pages/shell/agent-import.tsx
 msgid "Built-in"
 msgstr "組み込み"
 
@@ -986,8 +1351,8 @@ msgid "Calling…"
 msgstr "発信中…"
 
 #: src/pages/AccountSettingsOverlay.tsx
-msgid "Calls"
-msgstr "呼び出し"
+#~ msgid "Calls"
+#~ msgstr "呼び出し"
 
 #: src/pages/shell/bot-panel.tsx
 msgid "Can edit and organise bots it creates"
@@ -1011,16 +1376,23 @@ msgstr "画像を読み取れません"
 #: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/Artifacts.tsx
 #: src/pages/KnowledgeSection.tsx
+#: src/pages/McpServersOverlay.tsx
 #: src/pages/model-settings/connection-controls.tsx
 #: src/pages/model-settings/space-bots-model.tsx
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
 #: src/pages/PluginsOverlay.tsx
+#: src/pages/shell/agent-import-undo.tsx
 #: src/pages/shell/bot-credentials.tsx
 #: src/pages/shell/create-bot-dialog.tsx
 #: src/pages/shell/dialogs.tsx
+#: src/pages/SpaceSettingsPanel.tsx
 msgid "Cancel"
 msgstr "キャンセル"
+
+#: src/components/ConversationQueue.tsx
+msgid "Cancel edit"
+msgstr ""
 
 #: src/pages/shell/agent-import.tsx
 msgid "Cancel new bot"
@@ -1044,8 +1416,13 @@ msgstr "キャンセル済み"
 
 #: src/components/AskCard.tsx
 #: src/pages/ActivityList.tsx
+#: src/pages/RunLogsSettingsPanel.tsx
 msgid "Cancelled"
 msgstr "キャンセル済み"
+
+#: src/components/RunActivityStatus.tsx
+msgid "Cannot start: virtual computer unavailable"
+msgstr ""
 
 #: src/pages/Artifacts.tsx
 msgid "Card view"
@@ -1063,13 +1440,25 @@ msgstr "{title} を変更"
 msgid "Change password"
 msgstr "パスワードを変更"
 
+#: src/components/MicoTaskWorkspace.tsx
+msgid "Changes in this branch are reviewed into the source task."
+msgstr ""
+
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Changing…"
 msgstr "変更中…"
 
+#: src/pages/MessagingSettingsOverlay.tsx
+#~ msgid "Channels"
+#~ msgstr "チャンネル"
+
 #: src/pages/shell/message-cards.tsx
 msgid "Chart failed to render: {error}"
 msgstr "チャートを表示できませんでした: {error}"
+
+#: src/pages/MessagingSettingsOverlay.tsx
+#~ msgid "Chat apps"
+#~ msgstr "チャットアプリ"
 
 #: src/pages/shell/composer-mentions.tsx
 msgid "Chat Settings"
@@ -1084,6 +1473,7 @@ msgid "ChatGPT, Claude, or any model provider."
 msgstr "ChatGPT、Claude、または任意のモデルプロバイダー。"
 
 #: src/lib/identity-display.ts
+#: src/pages/DevelopmentProjects.tsx
 msgid "Chats"
 msgstr "チャット"
 
@@ -1091,6 +1481,10 @@ msgstr "チャット"
 #: src/pages/HostComputerPrompt.tsx
 msgid "Check again"
 msgstr "再確認"
+
+#: src/components/ConversationQueue.tsx
+msgid "Check and retry"
+msgstr ""
 
 #: src/pages/RoutineEditor.tsx
 msgid "Check every"
@@ -1134,12 +1528,15 @@ msgid "Checking computer setup…"
 msgstr "コンピューターの設定を確認中…"
 
 #: src/components/McpServerHealthLine.tsx
+#: src/components/RunActivityStatus.tsx
+#: src/pages/model-settings/compatible-model-fields.tsx
 msgid "Checking connection…"
 msgstr "接続を確認中…"
 
 #: src/components/ComputersUnavailableHint.tsx
 #: src/components/DesktopUpdates.tsx
 #: src/pages/HostComputerPrompt.tsx
+#: src/pages/Onboarding.tsx
 msgid "Checking…"
 msgstr "確認中…"
 
@@ -1151,7 +1548,17 @@ msgstr "ボットを選択"
 msgid "Choose a bot shape, color, or upload an image"
 msgstr "ボットの形や色を選ぶか、画像をアップロード"
 
+#: src/pages/MessagingSettingsOverlay.tsx
+#~ msgid "Choose a bot…"
+#~ msgstr "ボットを選択…"
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Choose a file smaller than 20 MB."
+msgstr ""
+
+#: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/ModelSettingsOverlay.tsx
+#: src/pages/Onboarding.tsx
 #: src/pages/shell/composer-error.tsx
 msgid "Choose a model"
 msgstr "モデルを選択"
@@ -1160,25 +1567,43 @@ msgstr "モデルを選択"
 msgid "Choose a new password"
 msgstr "新しいパスワードを設定"
 
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Choose a PDF, HTML, Markdown or text file."
+msgstr ""
+
 #: src/pages/Onboarding.tsx
 msgid "Choose a provider"
 msgstr "プロバイダーを選択"
+
+#: src/pages/SkillLibrarySettings.tsx
+msgid "Choose an agent"
+msgstr "Choose an agent"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Choose an existing Mico"
+msgstr ""
 
 #: src/pages/shell/agent-import.tsx
 msgid "Choose backup"
 msgstr "バックアップを選択"
 
+#: src/pages/shell/agent-import.tsx
 #: src/pages/shell/avatar-studio-popover.tsx
 msgid "Choose file"
 msgstr "ファイルを選択"
 
+#: src/pages/DevelopmentProjects.tsx
 #: src/pages/shell/agent-import.tsx
 msgid "Choose folder"
 msgstr "フォルダを選択"
 
 #: src/components/ModelCredits.tsx
-msgid "Choose how to use Rakazo"
-msgstr "Rakazoの使い方を選択"
+#~ msgid "Choose how to use Rakazo"
+#~ msgstr "Rakazoの使い方を選択"
+
+#: src/components/ModelCredits.tsx
+msgid "Choose your model connection"
+msgstr ""
 
 #: src/lib/localized-provider-hint.ts
 msgid "Claude subscription"
@@ -1202,19 +1627,37 @@ msgstr "会話をクリア"
 msgid "Clear filter {label}"
 msgstr "フィルター{label}を解除"
 
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Clear selection"
+msgstr ""
+
 #: src/pages/shell/dialogs.tsx
 msgid "Clearing…"
 msgstr "クリア中…"
 
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Click an element in the page."
+msgstr ""
+
 #: src/components/ErrorBoundary.tsx
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/MessagingSettingsOverlay.tsx
+#: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/PeerMessagesOverlay.tsx
 #: src/pages/RoutineEditor.tsx
 #: src/pages/shell/avatar-studio-popover.tsx
 #: src/pages/WindowChrome.tsx
 msgid "Close"
 msgstr "閉じる"
+
+#. placeholder {0}: item.name
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Close {0}"
+msgstr ""
+
+#: src/components/MicoTaskBrowser.tsx
+msgid "Close browser"
+msgstr ""
 
 #: src/pages/shell/message-cards.tsx
 msgid "Close chart"
@@ -1260,8 +1703,14 @@ msgid "Close panel"
 msgstr "パネルを閉じる"
 
 #: src/components/ArtifactFileCard.tsx
+#: src/components/ReviewWorkspacePanel.tsx
 msgid "Close preview"
 msgstr "プレビューを閉じる"
+
+#. placeholder {0}: task.title
+#: src/components/MicoTaskTabs.tsx
+msgid "Close tab: {0}"
+msgstr ""
 
 #: src/pages/SettingsOverlay.tsx
 msgid "Close user settings"
@@ -1285,7 +1734,7 @@ msgctxt "email sign-in"
 msgid "Code"
 msgstr "コード"
 
-#. placeholder {0}: group.title
+#. placeholder {0}: headerName(group)
 #: src/pages/shell/sidebar-roster.tsx
 msgid "Collapse {0}"
 msgstr "{0}を折りたたむ"
@@ -1310,10 +1759,19 @@ msgstr "ゆったり"
 msgid "Coming soon"
 msgstr "近日公開"
 
+#: src/components/RunActivityStatus.tsx
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/RoutineEditor.tsx
 msgid "Command"
 msgstr "コマンド"
+
+#: src/components/RunActivityStatus.tsx
+msgid "Command duration unavailable: its start was not observed."
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Command time"
+msgstr ""
 
 #: src/components/AskCard.tsx
 #: src/pages/shell/bot-credentials.tsx
@@ -1324,15 +1782,24 @@ msgstr "コマンド変数"
 msgid "Comment"
 msgstr "コメント"
 
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Comment for the agent"
+msgstr ""
+
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Compact"
 msgstr "コンパクト"
+
+#: src/pages/AccountSettingsOverlay.tsx
+msgid "Compact fits more conversations in the sidebar. Comfortable leaves more space between them. Your conversations stay the same."
+msgstr ""
 
 #: src/pages/ScratchpadSection.tsx
 msgid "Complete"
 msgstr "完了"
 
 #: src/components/SubagentCard.tsx
+#: src/pages/RunLogsSettingsPanel.tsx
 msgid "Completed"
 msgstr "完了"
 
@@ -1355,9 +1822,22 @@ msgstr "コンピューターはスリープ中です"
 msgid "Computer is asleep. Open it to wake."
 msgstr "コンピューターはスリープ中です。開くと起動します。"
 
+#: src/pages/shell/computer-overlay.tsx
 #: src/pages/shell/computer-view.tsx
 msgid "Computer is stopped"
 msgstr "コンピューターは停止しています"
+
+#: src/components/SidebarContribution.tsx
+msgid "Computer offline. Waiting for reconnection."
+msgstr ""
+
+#: src/pages/shell/composer-error.tsx
+msgid "Computer settings"
+msgstr ""
+
+#: src/components/ComputersUnavailableHint.tsx
+msgid "Computer tools are unavailable. Chat and connected apps still work."
+msgstr ""
 
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Computers"
@@ -1371,9 +1851,21 @@ msgstr "コンピューターが利用可能になりました。再読み込み
 msgid "Computers are off. Set SANDBOX_PROVIDER=docker with SANDBOX_SUPERVISOR_TOKEN, or set SANDBOX_PROVIDER to e2b, daytona, or boat with its API key. Recreate the stack after changing .env."
 msgstr "コンピューターは無効です。SANDBOX_PROVIDER=docker と SANDBOX_SUPERVISOR_TOKEN を設定するか、SANDBOX_PROVIDER を e2b、daytona、または boat に設定してそのAPIキーを指定してください。.env を変更した後はスタックを再作成してください。"
 
+#: src/pages/DevelopmentProjects.tsx
+msgid "Configuration needed. Play prepares it in this task."
+msgstr "Configuration needed. Play prepares it in this task."
+
+#: src/components/ProjectRunControls.tsx
+msgid "Configuration was not prepared. Open the details to see the result."
+msgstr ""
+
 #: src/pages/PluginsOverlay.tsx
 msgid "Configure a plugin catalog on the server to connect apps."
 msgstr "アプリを接続するには、サーバーでプラグインカタログを設定してください。"
+
+#: src/pages/ModelSettingsOverlay.tsx
+#~ msgid "Configured by deployment"
+#~ msgstr "デプロイ設定で構成済み"
 
 #: src/pages/McpServersOverlay.tsx
 msgid "Configured servers"
@@ -1393,10 +1885,19 @@ msgstr "パスワードの確認"
 msgid "Confirm the URL is reachable from this browser session, then test again."
 msgstr "このブラウザセッションからURLにアクセスできることを確認してから、もう一度テストしてください。"
 
+#: src/components/MobileInstallOffer.tsx
+msgid "Confirm, then open Mycellios from your Home Screen."
+msgstr ""
+
+#: src/pages/SettingsOverlay.tsx
+#~ msgid "Confirmations"
+#~ msgstr "確認"
+
 #: src/components/integrations/IntegrationSetup.tsx
 #: src/pages/memory-providers/HonchoSettingsForm.tsx
 #: src/pages/memory-providers/SerenitySettingsForm.tsx
 #: src/pages/memory-providers/SupermemorySettingsForm.tsx
+#: src/pages/model-settings/role-model-picker.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Connect"
 msgstr "接続"
@@ -1409,7 +1910,6 @@ msgstr "{selectedProviderName} に接続"
 msgid "Connect a chat app"
 msgstr ""
 
-#: src/pages/Onboarding.tsx
 #: src/pages/shell/composer-error.tsx
 msgid "Connect a model"
 msgstr "モデルを接続"
@@ -1451,6 +1951,10 @@ msgstr "OAuthを接続"
 msgid "Connect Slack"
 msgstr "Slackを接続"
 
+#: src/pages/DevelopmentProjects.tsx
+msgid "Connect this computer"
+msgstr "Connect this computer"
+
 #: src/lib/agent-import-errors.ts
 msgid "Connect this model's provider first."
 msgstr "先にこのモデルのプロバイダーを接続してください。"
@@ -1465,9 +1969,9 @@ msgid "Connect your own API key in Models or choose Rakazo credits in Billing."
 msgstr "モデルで自分のAPIキーを接続するか、請求でRakazoクレジットを選択してください。"
 
 #: src/components/integrations/IntegrationSetup.tsx
+#: src/components/LocalProject.tsx
 #: src/pages/McpOAuthCallback.tsx
 #: src/pages/MemorySettingsOverlay.tsx
-#: src/pages/model-settings/provider-list.tsx
 #: src/pages/shell/message-cards.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Connected"
@@ -1478,10 +1982,21 @@ msgstr "接続済み"
 msgid "Connected {0}."
 msgstr "{0}を接続しました。"
 
+#: src/pages/model-settings/mycellios-provider.tsx
+msgid "Connected with your account"
+msgstr ""
+
+#: src/pages/shell/message-cards.tsx
+#~ msgid "Connected. Its tools are available from your next message."
+#~ msgstr "接続しました。次のメッセージからツールを使用できます。"
+
+#: src/components/LocalProject.tsx
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/memory-providers/HonchoSettingsForm.tsx
 #: src/pages/memory-providers/SerenitySettingsForm.tsx
 #: src/pages/memory-providers/SupermemorySettingsForm.tsx
+#: src/pages/model-settings/mycellios-provider.tsx
+#: src/pages/Onboarding.tsx
 #: src/pages/shell/message-cards.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Connecting…"
@@ -1514,8 +2029,13 @@ msgstr "コンテキスト上限"
 #: src/components/SignupSurvey.tsx
 #: src/pages/Auth.tsx
 #: src/pages/Onboarding.tsx
+#: src/pages/shell/agent-import.tsx
 msgid "Continue"
 msgstr "続行"
+
+#: src/components/ConversationQueue.tsx
+msgid "Continue editing here"
+msgstr ""
 
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Continue in Background"
@@ -1534,15 +2054,49 @@ msgstr "{0}で続行"
 msgid "Continue with credits"
 msgstr "クレジットで続行"
 
+#: src/pages/Auth.tsx
+#~ msgid "Continue with email"
+#~ msgstr "メールで続行"
+
+#: src/pages/HostComputerPrompt.tsx
+msgid "Continue without computer access"
+msgstr "Continue without computer access"
+
+#: src/components/SidebarContribution.tsx
+msgid "Contribute compute"
+msgstr ""
+
+#: src/components/SidebarContribution.tsx
+msgid "Contribute in browser"
+msgstr ""
+
+#: src/pages/AccountSettingsOverlay.tsx
+msgid "Controls how dates and times are shown and which time zone is used for scheduled tasks."
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Conversation history search"
+msgstr ""
+
 #: src/pages/MessagingSettingsOverlay.tsx
 msgid "Conversations"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Coordinating with another agent…"
 msgstr ""
 
 #: src/components/ComputersUnavailableHint.tsx
 #: src/pages/model-settings/connection-controls.tsx
 #: src/pages/Onboarding.tsx
+#: src/pages/RunLogsSettingsPanel.tsx
+#: src/pages/shell/agent-import.tsx
 msgid "Copied"
 msgstr "コピーしました"
+
+#: src/components/MicoTaskWorkspace.tsx
+msgid "Copied history. Workspace files keep their current state."
+msgstr ""
 
 #: src/pages/model-settings/connection-controls.tsx
 #: src/pages/Onboarding.tsx
@@ -1554,13 +2108,21 @@ msgstr "コピー"
 msgid "Copy .env example"
 msgstr ".env の例をコピー"
 
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Copy diagnostic details"
+msgstr ""
+
+#: src/components/MobileInstallOffer.tsx
+msgid "Copy mobile link"
+msgstr ""
+
 #: src/pages/shell/agent-import.tsx
 msgid "Copy prompt"
 msgstr "プロンプトをコピー"
 
 #: src/pages/AccountSettingsOverlay.tsx
-msgid "Cost"
-msgstr "コスト"
+#~ msgid "Cost"
+#~ msgstr "コスト"
 
 #: src/pages/ScratchpadSection.tsx
 msgid "Could not add"
@@ -1574,13 +2136,29 @@ msgstr "MCPサーバーを追加できませんでした"
 msgid "Could not approve this server"
 msgstr "このサーバーを承認できませんでした"
 
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Could not attach the preview. Remove an attachment from the chat draft and try again. Your comment and selection are still here."
+msgstr ""
+
 #: src/pages/shell/message-cards.tsx
 msgid "Could not authorize this app"
 msgstr "このアプリを承認できませんでした"
 
+#: src/pages/shell/agent-engine-settings.tsx
+msgid "Could not change agent engine"
+msgstr "Could not change agent engine"
+
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Could not change password"
 msgstr "パスワードを変更できませんでした"
+
+#: src/pages/model-settings/use-model-settings.ts
+#~ msgid "Could not change the default model"
+#~ msgstr "デフォルトモデルを変更できませんでした"
+
+#: src/pages/shell/agent-engine-settings.tsx
+msgid "Could not check agent engines"
+msgstr "Could not check agent engines"
 
 #: src/lib/model-connection-preflight.ts
 msgid "Could not check stored credentials."
@@ -1606,6 +2184,10 @@ msgstr "OAuthを完了できませんでした"
 msgid "Could not complete the update. Try again."
 msgstr "アップデートを完了できませんでした。もう一度お試しください。"
 
+#: src/components/SidebarContribution.tsx
+msgid "Could not confirm contribution. Try again or open the dashboard."
+msgstr ""
+
 #: src/components/integrations/IntegrationSetup.tsx
 #: src/pages/PluginsOverlay.tsx
 msgid "Could not connect"
@@ -1615,6 +2197,14 @@ msgstr "接続できませんでした"
 #: src/pages/MemorySettingsOverlay.tsx
 msgid "Could not connect {0}"
 msgstr "{0}に接続できませんでした"
+
+#: src/lib/native-computer-execution.ts
+msgid "Could not connect Desktop. Check your connection and try again. Your message was not sent."
+msgstr ""
+
+#: src/pages/model-settings/mycellios-provider.tsx
+msgid "Could not connect Mycellios. Try again. No credits were spent."
+msgstr ""
 
 #: src/pages/model-settings/use-model-settings.ts
 msgid "Could not connect this provider"
@@ -1628,7 +2218,12 @@ msgstr "この音声プロバイダーに接続できませんでした"
 msgid "Could not connect to the computer screen"
 msgstr "コンピューターの画面に接続できませんでした"
 
+#: src/pages/Onboarding.tsx
+msgid "Could not connect your Mycellios credits. Try again later. No credits were spent."
+msgstr ""
+
 #: src/components/AccountAccess.tsx
+#: src/components/LocalProject.tsx
 #: src/components/PasskeyOffer.tsx
 #: src/components/PasskeySettings.tsx
 #: src/lib/account-security.ts
@@ -1639,6 +2234,15 @@ msgstr "コンピューターの画面に接続できませんでした"
 msgid "Could not continue"
 msgstr "続行できませんでした"
 
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Could not copy details. Select the execution ID instead."
+msgstr ""
+
+#: src/components/MobileInstallOffer.tsx
+msgid "Could not copy. Open the link above or type it on your phone."
+msgstr ""
+
+#: src/pages/shell/agent-import.tsx
 #: src/pages/shell/create-bot-dialog.tsx
 msgid "Could not create bot"
 msgstr "ボットを作成できませんでした"
@@ -1654,6 +2258,10 @@ msgstr "セクションを作成できませんでした"
 #: src/pages/shell/dialogs.tsx
 msgid "Could not create space"
 msgstr "スペースを作成できませんでした"
+
+#: src/components/MicoTaskTabs.tsx
+msgid "Could not create the task."
+msgstr ""
 
 #: src/pages/Onboarding.tsx
 msgid "Could not create your bot"
@@ -1738,6 +2346,10 @@ msgstr "読み込めませんでした"
 msgid "Could not load activity"
 msgstr "アクティビティを読み込めませんでした"
 
+#: src/pages/AgentUsageSettings.tsx
+msgid "Could not load agent usage"
+msgstr ""
+
 #: src/components/ApprovalRulesSettings.tsx
 msgid "Could not load approval rules"
 msgstr "承認ルールを読み込めませんでした"
@@ -1745,6 +2357,10 @@ msgstr "承認ルールを読み込めませんでした"
 #: src/pages/Artifacts.tsx
 msgid "Could not load artifacts."
 msgstr "アーティファクトを読み込めませんでした。"
+
+#: src/pages/ModelBackupsSettings.tsx
+#~ msgid "Could not load backup models"
+#~ msgstr "バックアップモデルを読み込めませんでした"
 
 #: src/pages/BillingSettingsPanel.tsx
 msgid "Could not load billing"
@@ -1781,8 +2397,17 @@ msgid "Could not load sign-in options"
 msgstr "ログイン方法を読み込めませんでした"
 
 #: src/pages/KnowledgeSection.tsx
+#: src/pages/SkillLibrarySettings.tsx
 msgid "Could not load skill"
 msgstr "スキルを読み込めませんでした"
+
+#: src/pages/SkillLibrarySettings.tsx
+msgid "Could not load skills"
+msgstr "Could not load skills"
+
+#: src/pages/TaskControls.tsx
+msgid "Could not load task controls"
+msgstr "Could not load task controls"
 
 #: src/pages/Artifacts.tsx
 msgid "Could not load this artifact."
@@ -1795,6 +2420,18 @@ msgstr "このチャットを読み込めませんでした。"
 #: src/components/ArtifactFileCard.tsx
 msgid "Could not load this file."
 msgstr "このファイルを読み込めませんでした。"
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Could not load this file. Refresh to retry."
+msgstr ""
+
+#: src/components/LanguageEntry.tsx
+msgid "Could not load this language. Try again."
+msgstr ""
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Could not load this page. Check its URL and server."
+msgstr ""
 
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Could not load voice settings"
@@ -1811,9 +2448,29 @@ msgstr "ログアウトできませんでした。もう一度お試しくださ
 msgid "Could not open billing"
 msgstr "請求ページを開けませんでした"
 
+#: src/components/NativeProjectPreview.tsx
+msgid "Could not open this page. Check the URL and try again."
+msgstr ""
+
+#: src/components/ReviewPdfViewer.tsx
+msgid "Could not open this PDF. It may be encrypted or damaged."
+msgstr ""
+
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Could not play a test clip"
 msgstr "テスト音声を再生できませんでした"
+
+#: src/components/DesktopDevelopment.tsx
+msgid "Could not prepare development. Check the connection and try again when the agent is idle."
+msgstr ""
+
+#: src/components/MicoTaskTabs.tsx
+msgid "Could not prepare the local workspace."
+msgstr ""
+
+#: src/lib/native-computer-workspace.ts
+msgid "Could not prepare this agent. Your message has been kept."
+msgstr ""
 
 #: src/lib/model-connection-preflight.ts
 msgid "Could not reach the model server."
@@ -1832,6 +2489,14 @@ msgstr "サーバーに接続できませんでした"
 msgid "Could not read these files"
 msgstr "これらのファイルを読み込めませんでした"
 
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Could not read this file. Try again."
+msgstr ""
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Could not refresh logs. Try again."
+msgstr ""
+
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/ScratchpadSection.tsx
 msgid "Could not remove"
@@ -1849,6 +2514,7 @@ msgstr "ルールを削除できませんでした"
 msgid "Could not remove the credential"
 msgstr "認証情報を削除できませんでした"
 
+#: src/pages/model-settings/providers-section.tsx
 #: src/pages/PluginsOverlay.tsx
 msgid "Could not rename connection"
 msgstr "接続の名前を変更できませんでした"
@@ -1857,13 +2523,17 @@ msgstr "接続の名前を変更できませんでした"
 msgid "Could not rename section"
 msgstr "セクションの名前を変更できませんでした"
 
-#: src/pages/shell/dialogs.tsx
+#: src/pages/SpaceSettingsPanel.tsx
 msgid "Could not rename space"
 msgstr "スペースの名前を変更できませんでした"
 
 #: src/pages/shell/message-cards.tsx
 msgid "Could not render chart"
 msgstr "チャートを表示できませんでした"
+
+#: src/components/ReviewPdfViewer.tsx
+msgid "Could not render this PDF page."
+msgstr ""
 
 #: src/pages/Auth.tsx
 msgid "Could not reset password"
@@ -1877,16 +2547,29 @@ msgstr "接続を取り消せませんでした"
 msgid "Could not run routine"
 msgstr "ルーティンを実行できませんでした"
 
+#: src/components/ProjectRunControls.tsx
+msgid "Could not run the project."
+msgstr ""
+
 #: src/pages/ExternalConversationSettings.tsx
 #: src/pages/KnowledgeSection.tsx
+#: src/pages/McpServersOverlay.tsx
 #: src/pages/Shell.tsx
 #: src/pages/shell/bot-panel.tsx
 msgid "Could not save"
 msgstr "保存できませんでした"
 
+#: src/pages/SkillLibrarySettings.tsx
+msgid "Could not save agent skill version"
+msgstr "Could not save agent skill version"
+
 #: src/components/ApprovalRulesSettings.tsx
 msgid "Could not save Auto Review"
 msgstr "自動レビューを保存できませんでした"
+
+#: src/pages/ModelBackupsSettings.tsx
+#~ msgid "Could not save backup models"
+#~ msgstr "バックアップモデルを保存できませんでした"
 
 #: src/pages/GroupPanel.tsx
 msgid "Could not save group"
@@ -1905,6 +2588,7 @@ msgid "Could not save rule"
 msgstr "ルールを保存できませんでした"
 
 #: src/pages/KnowledgeSection.tsx
+#: src/pages/SkillLibrarySettings.tsx
 msgid "Could not save skill"
 msgstr "スキルを保存できませんでした"
 
@@ -1932,6 +2616,14 @@ msgstr "この選択を保存できませんでした"
 msgid "Could not search catalog"
 msgstr "カタログを検索できませんでした"
 
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Could not select an element. Refresh the page and retry."
+msgstr ""
+
+#: src/pages/ModelRoleSettings.tsx
+msgid "Could not select this model. Try again."
+msgstr ""
+
 #: src/pages/Auth.tsx
 msgid "Could not send reset email"
 msgstr "リセット用メールを送信できませんでした"
@@ -1951,6 +2643,10 @@ msgstr "ティーチングを開始できませんでした"
 
 #: src/components/ComputerMaintenanceActions.tsx
 msgid "Could not stop computer"
+msgstr ""
+
+#: src/components/ProjectRunControls.tsx
+msgid "Could not stop the project."
 msgstr ""
 
 #: src/components/AskCard.tsx
@@ -1997,6 +2693,10 @@ msgstr "名前を更新できませんでした"
 msgid "Could not update reaction"
 msgstr "リアクションを更新できませんでした"
 
+#: src/pages/TaskControls.tsx
+msgid "Could not update task"
+msgstr "Could not update task"
+
 #: src/pages/MemorySettingsOverlay.tsx
 msgid "Could not update the default memory scope"
 msgstr "デフォルトのメモリ範囲を更新できませんでした"
@@ -2018,11 +2718,16 @@ msgid "Couldn't update your timezone"
 msgstr "タイムゾーンを更新できませんでした"
 
 #: src/pages/Board.tsx
+#: src/pages/shell/agent-import.tsx
 #: src/pages/shell/create-bot-dialog.tsx
 #: src/pages/shell/dialogs.tsx
 #: src/pages/shell/sidebar-header.tsx
 msgid "Create"
 msgstr "作成"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Create a project or open an existing Git repository. Its tasks stay on this computer."
+msgstr "Create a project or open an existing Git repository. Its tasks stay on this computer."
 
 #. placeholder {0}: bot.name
 #: src/pages/shell/dialogs.tsx
@@ -2037,6 +2742,24 @@ msgstr "アカウントを作成"
 msgid "Create group"
 msgstr "グループを作成"
 
+#: src/pages/Shell.tsx
+#: src/pages/shell/bot-picker.tsx
+#: src/pages/shell/create-bot-dialog.tsx
+#~ msgid "Create new Bot"
+#~ msgstr "新しいボットを作成"
+
+#: src/pages/shell/bot-picker.tsx
+#~ msgid "Create new Group"
+#~ msgstr "新しいグループを作成"
+
+#: src/pages/shell/bot-picker.tsx
+#~ msgid "Create new Space"
+#~ msgstr "新しいスペースを作成"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Create project"
+msgstr "Create project"
+
 #: src/pages/RoutineEditor.tsx
 msgid "Create Routine"
 msgstr "ルーティンを作成"
@@ -2046,15 +2769,25 @@ msgstr "ルーティンを作成"
 msgid "Create space"
 msgstr "スペースを作成"
 
+#: src/pages/DevelopmentProjects.tsx
+msgid "Create task"
+msgstr "Create task"
+
 #: src/pages/Auth.tsx
-msgid "Create your Rakazo"
-msgstr "Rakazoを作成"
+msgid "Create your Mycellios account"
+msgstr ""
+
+#: src/pages/Auth.tsx
+#~ msgid "Create your Rakazo"
+#~ msgstr "Rakazoを作成"
 
 #: src/components/AskCard.tsx
+#: src/pages/RunLogsSettingsPanel.tsx
 msgid "Created"
 msgstr "作成済み"
 
 #: src/pages/GroupPanel.tsx
+#: src/pages/shell/agent-import.tsx
 #: src/pages/shell/dialogs.tsx
 msgid "Creating…"
 msgstr "作成中…"
@@ -2084,6 +2817,19 @@ msgstr "認証情報: {names}"
 msgid "Credit amount"
 msgstr "クレジット額"
 
+#: src/components/ModelCredits.tsx
+#: src/components/MycelliosCredits.tsx
+msgid "Credits"
+msgstr ""
+
+#: src/components/SidebarContribution.tsx
+msgid "Credits are added after the network verifies your work."
+msgstr ""
+
+#: src/components/MycelliosCredits.tsx
+msgid "Credits are your internal Mycellios balance. Adding 10 USD gives you 10 credits. Spore is a separate token."
+msgstr ""
+
 #: src/pages/RoutineSchedule.tsx
 msgid "Cron"
 msgstr "Cron"
@@ -2091,6 +2837,10 @@ msgstr "Cron"
 #: src/pages/RoutineSchedule.tsx
 msgid "Cron expression"
 msgstr "Cron式"
+
+#: src/pages/SkillLibrarySettings.tsx
+msgid "Current"
+msgstr "Current"
 
 #: src/components/AccountAccess.tsx
 #: src/pages/AccountSettingsOverlay.tsx
@@ -2100,6 +2850,11 @@ msgstr "現在のパスワード"
 #: src/pages/shell/bot-credentials.tsx
 msgid "Custom header"
 msgstr "カスタムヘッダー"
+
+#. placeholder {0}: modelLabel(primary)
+#: src/pages/ModelRoleSettings.tsx
+msgid "Custom model: {0}"
+msgstr ""
 
 #: src/pages/shell/dialogs.tsx
 msgid "Customer support"
@@ -2116,6 +2871,10 @@ msgstr "{label}をカスタマイズ"
 #: src/pages/shell/avatar-studio-popover.tsx
 msgid "Customize bot avatar"
 msgstr "ボットのアバターをカスタマイズ"
+
+#: src/pages/SpaceSettingOverrides.tsx
+msgid "Customize changes this setting only for this space. Use defaults makes it follow your account settings again."
+msgstr ""
 
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Dark"
@@ -2140,16 +2899,18 @@ msgid "Decline"
 msgstr "拒否"
 
 #: src/pages/model-settings/compatible-model-fields.tsx
+#: src/pages/model-settings/role-model-picker.tsx
+#: src/pages/ModelRoleSettings.tsx
 #: src/pages/Onboarding.tsx
 #: src/pages/shell/avatar-studio-popover.tsx
 msgid "Default"
 msgstr "デフォルト"
 
-#. js-lingui-explicit-id
-#. placeholder {0}: thinkingLevelLabel("medium")
-#: src/pages/model-settings/catalog-model-fields.tsx
+#. placeholder {0}: thinkingLevelLabel(defaultThinkingLevel)
+#: src/pages/RoutineEditor.tsx
+#: src/pages/shell/bot-panel.tsx
 msgid "Default ({0})"
-msgstr "デフォルト（{0}）"
+msgstr ""
 
 #: src/pages/shell/agent-import.tsx
 msgid "Default from Hermes"
@@ -2212,6 +2973,7 @@ msgid "Delete section"
 msgstr "セクションを削除"
 
 #: src/pages/Shell.tsx
+#: src/pages/SpaceSettingsPanel.tsx
 msgid "Delete space"
 msgstr "スペースを削除"
 
@@ -2237,10 +2999,27 @@ msgstr "拒否済み"
 msgid "Deny"
 msgstr "拒否"
 
+#: src/pages/ModelSettingsOverlay.tsx
+#~ msgid "Deployment default"
+#~ msgstr "デプロイのデフォルト"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Describe a change or comment on the preview…"
+msgstr "Describe a change or comment on the preview…"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Describe this task. The agent prepares an isolated copy of the current local code before editing. Existing changes in the original project are preserved."
+msgstr "Describe this task. The agent prepares an isolated copy of the current local code before editing. Existing changes in the original project are preserved."
+
 #: src/pages/Board.tsx
+#: src/pages/shell/agent-import.tsx
 #: src/pages/shell/bot-panel.tsx
 msgid "Description"
 msgstr "説明"
+
+#: src/lib/native-computer-execution.ts
+msgid "Desktop access was refused. Check your account and computer permissions. Your message was not sent."
+msgstr ""
 
 #: src/components/DesktopUpdates.tsx
 msgid "Desktop app"
@@ -2254,6 +3033,22 @@ msgstr "デスクトップの更新"
 #: src/pages/shell/composer-error.tsx
 msgid "Details"
 msgstr "詳細"
+
+#: src/pages/AccountSettingsOverlay.tsx
+msgid "Developer mode"
+msgstr ""
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Development projects"
+msgstr "Development projects"
+
+#: src/components/DesktopDevelopment.tsx
+msgid "Development window"
+msgstr ""
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Diagnostic details"
+msgstr ""
 
 #: src/pages/shell/bot-panel.tsx
 msgid "Disable a tool"
@@ -2269,6 +3064,7 @@ msgstr "録音を破棄"
 
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/MemorySettingsOverlay.tsx
+#: src/pages/MessagingSettingsOverlay.tsx
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Disconnect"
@@ -2281,6 +3077,11 @@ msgstr "{disconnectName}を切断しますか？"
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Disconnect Self-hosted"
 msgstr ""
+
+#. placeholder {0}: selected.providerName ?? selected.provider
+#: src/pages/model-settings/use-model-settings.ts
+#~ msgid "Disconnected {0}."
+#~ msgstr "{0}を切断しました。"
 
 #: src/pages/model-settings/use-model-settings.ts
 msgid "Disconnected {disconnectName}."
@@ -2296,6 +3097,7 @@ msgstr "切断中…"
 #: src/components/ComputerUpdateProgress.tsx
 #: src/components/PasskeyOffer.tsx
 #: src/components/teach/TeachComputerOverlay.tsx
+#: src/pages/DevelopmentProjects.tsx
 #: src/pages/shell/message-cards.tsx
 msgid "Dismiss"
 msgstr "閉じる"
@@ -2303,6 +3105,10 @@ msgstr "閉じる"
 #: src/pages/shell/composer-error.tsx
 msgid "Dismiss error"
 msgstr "エラーを閉じる"
+
+#: src/components/MobileInstallOffer.tsx
+msgid "Dismiss mobile invitation"
+msgstr ""
 
 #: src/components/AskCard.tsx
 msgid "Dismissed"
@@ -2329,8 +3135,8 @@ msgid "Docker limits access to your computer for added security. Using {hostLabe
 msgstr "Dockerはセキュリティ強化のため、コンピューターへのアクセスを制限します。{hostLabel}を使用すると、ボットがローカルのファイルやツールを扱えるようになります。"
 
 #: src/components/SidebarFooter.tsx
-msgid "Docs"
-msgstr "ドキュメント"
+#~ msgid "Docs"
+#~ msgstr "ドキュメント"
 
 #: src/pages/KnowledgeSection.tsx
 msgid "Document changed. Reopen to edit the latest version."
@@ -2340,9 +3146,12 @@ msgstr "ドキュメントが変更されました。最新版を編集するに
 msgid "Don’t have an account?"
 msgstr "アカウントをお持ちでないですか？"
 
+#: src/components/ToolActivityDisclosure.tsx
 #: src/lib/ticket-status.ts
 #: src/pages/ActivityList.tsx
+#: src/pages/DevelopmentProjects.tsx
 #: src/pages/shell/avatar-studio-popover.tsx
+#: src/pages/shell/import-setup-card.tsx
 msgid "Done"
 msgstr "完了"
 
@@ -2365,6 +3174,10 @@ msgid "Download {name}"
 msgstr "{name}をダウンロード"
 
 #: src/components/DesktopUpdates.tsx
+msgid "Download progress"
+msgstr ""
+
+#: src/components/DesktopUpdates.tsx
 msgid "Downloading…"
 msgstr "ダウンロード中…"
 
@@ -2380,12 +3193,19 @@ msgstr "画像をドラッグ＆ドロップまたは貼り付け"
 msgid "Duplicate"
 msgstr "複製"
 
+#: src/components/RunExecutionDetails.tsx
+msgid "Duration"
+msgstr ""
+
 #: src/pages/McpServersOverlay.tsx
 msgid "Each name can be used once."
 msgstr "各名前は一度だけ使用できます。"
 
 #: src/components/AskCard.tsx
+#: src/components/ConversationQueue.tsx
 #: src/pages/AccountSettingsOverlay.tsx
+#: src/pages/McpServersOverlay.tsx
+#: src/pages/SpaceSettingsPanel.tsx
 msgid "Edit"
 msgstr "編集"
 
@@ -2405,6 +3225,23 @@ msgstr "名前を編集"
 msgid "Edit Profile"
 msgstr "プロフィールを編集"
 
+#: src/components/ConversationQueue.tsx
+msgid "Edit waiting message"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Editing files…"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Elapsed"
+msgstr ""
+
+#: src/components/MicoTaskBrowser.tsx
+#: src/pages/DevelopmentProjects.tsx
+msgid "Element comment"
+msgstr "Element comment"
+
 #: src/pages/Auth.tsx
 msgid "Email"
 msgstr "メールアドレス"
@@ -2422,6 +3259,18 @@ msgstr "メールアドレスの確認が必要です"
 msgid "Enable {0}"
 msgstr "{0}を有効にする"
 
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Enable live element selection"
+msgstr ""
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Enable local computer access before starting a task."
+msgstr "Enable local computer access before starting a task."
+
+#: src/pages/model-settings/compatible-model-fields.tsx
+msgid "Enabled only"
+msgstr ""
+
 #: src/pages/shell/bot-credentials.tsx
 msgid "Encrypted and never shown again"
 msgstr "暗号化され、再表示されません"
@@ -2434,9 +3283,25 @@ msgstr "{day}に終了"
 msgid "Engage when... Ignore..."
 msgstr "対応する場合… 無視する場合…"
 
+#: src/pages/shell/agent-engine-settings.tsx
+msgid "Engine on the server computer"
+msgstr "Engine on the server computer"
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Enter a complete page URL from a separate preview server."
+msgstr ""
+
+#: src/components/LocalProject.tsx
+msgid "Enter a local preview URL."
+msgstr ""
+
 #: src/lib/user-error.ts
 msgid "Enter a password"
 msgstr "パスワードを入力してください"
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Enter a URL to open a page beside this chat."
+msgstr ""
 
 #: src/pages/shell/bot-credentials.tsx
 msgid "Enter a username and password"
@@ -2465,6 +3330,14 @@ msgstr "画像の上限には1〜1000の整数を入力してください。"
 msgid "Enter an API key before testing."
 msgstr "テストする前にAPIキーを入力してください。"
 
+#: src/pages/DevelopmentProjects.tsx
+msgid "Enter an HTTP or HTTPS URL"
+msgstr "Enter an HTTP or HTTPS URL"
+
+#: src/components/MicoTaskBrowser.tsx
+msgid "Enter an HTTP or HTTPS URL."
+msgstr ""
+
 #: src/pages/McpServersOverlay.tsx
 msgid "Environment variables"
 msgstr "環境変数"
@@ -2478,9 +3351,19 @@ msgstr "環境変数: {names}"
 msgid "Error"
 msgstr "エラー"
 
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Error code"
+msgstr ""
+
 #: src/components/McpServerHealthLine.tsx
 msgid "Error details"
 msgstr "エラーの詳細"
+
+#: src/pages/AgentUsageSettings.tsx
+#: src/pages/shell/agent-cost-summary.tsx
+#: src/pages/shell/task-cost-footer.tsx
+msgid "Estimated AI cost"
+msgstr ""
 
 #: src/pages/ExternalConversationSettings.tsx
 #: src/pages/RoutineSchedule.tsx
@@ -2519,15 +3402,53 @@ msgstr "毎月"
 msgid "Every week"
 msgstr "毎週"
 
+#: src/pages/model-settings/model-picker.tsx
+#: src/pages/model-settings/role-model-picker.tsx
+msgid "Exact model ID"
+msgstr ""
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Execution attempts"
+msgstr ""
+
+#: src/pages/DevelopmentProjects.tsx
+#: src/pages/shell/transcript.tsx
+msgid "Execution details"
+msgstr "Execution details"
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Execution failed. Copy the diagnostic details to report it."
+msgstr ""
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Execution ID"
+msgstr ""
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Execution logs"
+msgstr ""
+
+#: src/components/RunExecutionDetails.tsx
+msgid "Execution model"
+msgstr ""
+
 #: src/pages/PluginsOverlay.tsx
 msgid "Executor token"
 msgstr "実行トークン"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Existing repository path (optional)"
+msgstr "Existing repository path (optional)"
+
+#: src/components/RunActivityStatus.tsx
+msgid "Exit code"
+msgstr ""
 
 #: src/pages/shell/message-cards.tsx
 msgid "Expand"
 msgstr "展開"
 
-#. placeholder {0}: group.title
+#. placeholder {0}: headerName(group)
 #: src/pages/shell/sidebar-roster.tsx
 msgid "Expand {0}"
 msgstr "{0}を展開"
@@ -2553,6 +3474,11 @@ msgstr "今週のリストをCRMからエクスポートして共有フォルダ
 msgid "External conversation"
 msgstr "外部の会話"
 
+#: src/pages/model-settings/compatible-model-fields.tsx
+#: src/pages/Onboarding.tsx
+msgid "Extra high"
+msgstr ""
+
 #. js-lingui-explicit-id
 #: src/lib/model-catalog.ts
 msgid "Extra high"
@@ -2564,6 +3490,7 @@ msgstr "失敗"
 
 #: src/components/SubagentCard.tsx
 #: src/pages/ActivityList.tsx
+#: src/pages/RunLogsSettingsPanel.tsx
 msgid "Failed"
 msgstr "失敗"
 
@@ -2596,6 +3523,10 @@ msgstr "比較するフィールド（例: id, modifiedTime）（任意）"
 msgid "File"
 msgstr "ファイル"
 
+#: src/components/RunActivityStatus.tsx
+msgid "Files"
+msgstr ""
+
 #: src/pages/RoutineEditor.tsx
 msgid "Files or folders on the computer"
 msgstr "コンピューター上のファイルまたはフォルダ"
@@ -2612,10 +3543,18 @@ msgstr "ボットを絞り込む"
 msgid "Filter by date"
 msgstr "日付で絞り込む"
 
+#: src/pages/model-settings/compatible-model-fields.tsx
+msgid "Filter models"
+msgstr ""
+
 #: src/pages/Artifacts.tsx
 #: src/pages/Shell.tsx
 msgid "Filters"
 msgstr "フィルター"
+
+#: src/pages/model-settings/local-model-discovery.tsx
+msgid "Find local servers"
+msgstr "Find local servers"
 
 #: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/Onboarding.tsx
@@ -2631,6 +3570,11 @@ msgstr "検索中…"
 msgid "Finish setting up"
 msgstr "セットアップを完了"
 
+#. placeholder {0}: new URL(oauth.verificationUri).hostname
+#: src/pages/Onboarding.tsx
+msgid "Finish signing in at <0>{0}</0>. The final page may not load; paste its URL or code here."
+msgstr "<0>{0}</0>でログインを完了してください。最後のページが読み込まれない場合は、そのURLまたはコードをここに貼り付けてください。"
+
 #: src/lib/model-connection-preflight.ts
 msgid "Finish subscription sign-in, then test again."
 msgstr "サブスクリプションのログインを完了してから、もう一度テストしてください。"
@@ -2638,6 +3582,11 @@ msgstr "サブスクリプションのログインを完了してから、もう
 #: src/components/CloudAgentCard.tsx
 msgid "finished"
 msgstr "完了"
+
+#: src/components/RunActivityStatus.tsx
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Finished"
+msgstr ""
 
 #. js-lingui-explicit-id
 #: src/lib/browser-notifications.ts
@@ -2648,9 +3597,25 @@ msgstr "完了しました。"
 msgid "Finishing MCP connection…"
 msgstr "MCP接続を完了しています…"
 
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "First response"
+msgstr ""
+
+#: src/components/ApprovalRulesSettings.tsx
+#~ msgid "Flag unexpected actions"
+#~ msgstr "想定外の操作を警告"
+
+#: src/pages/SkillLibrarySettings.tsx
+msgid "Follow latest"
+msgstr "Follow latest"
+
 #: src/pages/Auth.tsx
 msgid "Forgot password?"
 msgstr "パスワードをお忘れですか？"
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Forward"
+msgstr ""
 
 #: src/components/ModelCredits.tsx
 #: src/pages/model-settings/model-picker.tsx
@@ -2666,6 +3631,10 @@ msgstr "開始日"
 msgid "From {0}"
 msgstr "{0}から"
 
+#: src/pages/AgentUsageSettings.tsx
+msgid "Full history in the current space. Gas and external services are separate."
+msgstr ""
+
 #: src/pages/WindowChrome.tsx
 msgid "Fullscreen"
 msgstr "フルスクリーン"
@@ -2675,13 +3644,26 @@ msgstr "フルスクリーン"
 msgid "Gateway ID"
 msgstr "ゲートウェイID"
 
+#: src/pages/model-settings/compatible-model-fields.tsx
+#: src/pages/Onboarding.tsx
+msgid "Gateway URL"
+msgstr ""
+
 #: src/pages/SettingsOverlay.tsx
 msgid "General"
 msgstr "一般"
 
+#: src/components/DesktopDownloadLink.tsx
+msgid "Get Mycellios Desktop"
+msgstr ""
+
+#: src/pages/Welcome.tsx
+msgid "Get started"
+msgstr ""
+
 #: src/components/SidebarFooter.tsx
-msgid "Get the mobile app"
-msgstr "モバイルアプリを入手"
+#~ msgid "Get the mobile app"
+#~ msgstr "モバイルアプリを入手"
 
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Getting ready"
@@ -2690,6 +3672,10 @@ msgstr "準備中"
 #: src/pages/RoutineEditor.tsx
 msgid "Git event"
 msgstr "Gitイベント"
+
+#: src/components/ReleaseNotes.tsx
+msgid "Got it"
+msgstr ""
 
 #: src/lib/identity-display.ts
 #: src/pages/MessagingSettingsOverlay.tsx
@@ -2704,6 +3690,10 @@ msgstr "グループ設定"
 #: src/pages/ExternalConversationSettings.tsx
 msgid "Group updates"
 msgstr "更新をまとめる"
+
+#: src/pages/shell/dialogs.tsx
+#~ msgid "Groups"
+#~ msgstr "グループ"
 
 #: src/components/call/CallCard.tsx
 msgid "Hang up"
@@ -2749,6 +3739,10 @@ msgstr "サンプルを再生"
 msgid "Hi, this is how I'll sound when I read replies out loud."
 msgstr "こんにちは。返信を読み上げるときは、このような声になります。"
 
+#: src/pages/shell/concise-message.tsx
+msgid "Hide details"
+msgstr ""
+
 #: src/components/I18nBootstrap.tsx
 msgid "Hide password"
 msgstr "パスワードを非表示"
@@ -2756,6 +3750,12 @@ msgstr "パスワードを非表示"
 #: src/components/call/VoiceChatCard.tsx
 msgid "Hide transcript"
 msgstr "文字起こしを非表示"
+
+#: src/lib/ticket-priority.ts
+#: src/pages/model-settings/compatible-model-fields.tsx
+#: src/pages/Onboarding.tsx
+msgid "High"
+msgstr ""
 
 #. js-lingui-explicit-id
 #: src/lib/model-catalog.ts
@@ -2787,6 +3787,10 @@ msgstr "チームの規模は？"
 msgid "How did you hear about us?"
 msgstr "Rakazoを何で知りましたか？"
 
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "How many times a worker took responsibility for this task. This does not mean the model was called or that you were charged each time."
+msgstr ""
+
 #: src/pages/RoutineSchedule.tsx
 msgid "How often"
 msgstr "頻度"
@@ -2799,9 +3803,17 @@ msgstr "他のボットからの見え方"
 msgid "How to check"
 msgstr "確認方法"
 
+#: src/components/MobileInstallOffer.tsx
+msgid "How to install"
+msgstr ""
+
 #: src/components/SignupSurvey.tsx
-msgid "How will you use Rakazo?"
-msgstr "Rakazoをどのように使いますか？"
+msgid "How will you use Mycellios?"
+msgstr ""
+
+#: src/components/SignupSurvey.tsx
+#~ msgid "How will you use Rakazo?"
+#~ msgstr "Rakazoをどのように使いますか？"
 
 #: src/pages/shell/computer-release-actions.tsx
 msgid "I’m done"
@@ -2838,7 +3850,16 @@ msgstr "OpenAPI JSONをインポート"
 msgid "Import this agent as a bot?"
 msgstr "このエージェントをボットとしてインポートしますか？"
 
+#: src/components/ReleaseNotes.tsx
+msgid "Improved"
+msgstr ""
+
+#: src/pages/ModelRoleSettings.tsx
+msgid "In Auto mode, this model checks that actions match what you asked for. For example, searching for flights can continue, but buying a ticket should ask for permission. These checks can use additional tokens."
+msgstr ""
+
 #: src/lib/ticket-status.ts
+#: src/pages/DevelopmentProjects.tsx
 msgid "In progress"
 msgstr "進行中"
 
@@ -2858,6 +3879,14 @@ msgstr "受信トレイとメール"
 msgid "Include API keys"
 msgstr "APIキーを含める"
 
+#: src/pages/shell/task-cost-footer.tsx
+msgid "Includes all model calls for this task. Gas and external services are separate."
+msgstr ""
+
+#: src/pages/shell/agent-cost-summary.tsx
+msgid "Includes model calls attributed to this agent. Gas and external services are separate."
+msgstr ""
+
 #: src/components/call/VoiceChatCard.tsx
 msgid "Incoming call"
 msgstr "着信"
@@ -2867,13 +3896,22 @@ msgid "Inherit default"
 msgstr "デフォルトを継承"
 
 #: src/pages/AccountSettingsOverlay.tsx
-msgid "Input"
-msgstr "入力"
+#~ msgid "Input"
+#~ msgstr "入力"
+
+#: src/pages/AgentUsageSettings.tsx
+msgid "Input tokens"
+msgstr ""
 
 #: src/components/teach/SkillDraftCard.tsx
 msgid "Inputs"
 msgstr "入力"
 
+#: src/pages/shell/agent-engine-settings.tsx
+msgid "Install and sign in to an agent on the computer running this server first."
+msgstr "Install and sign in to an agent on the computer running this server first."
+
+#: src/components/DesktopUpdates.tsx
 #: src/components/SidebarFooter.tsx
 msgid "Install update"
 msgstr "アップデートをインストール"
@@ -2896,6 +3934,7 @@ msgstr "指示の履歴"
 
 #: src/components/AskCard.tsx
 #: src/components/InstructionSettings.tsx
+#: src/pages/shell/agent-import.tsx
 msgid "Instructions"
 msgstr "指示"
 
@@ -2942,6 +3981,10 @@ msgstr "無効なコード"
 msgid "Isolated"
 msgstr "分離"
 
+#: src/pages/MemorySettingsOverlay.tsx
+msgid "Isolated keeps each agent's memory separate. Shared lets agents in this space use shared facts."
+msgstr ""
+
 #: src/pages/Artifacts.tsx
 msgid "Isolated preview — no access to your account"
 msgstr "分離されたプレビュー — アカウントにはアクセスできません"
@@ -2986,6 +4029,10 @@ msgstr "返信元のメッセージへ移動: {excerpt}"
 msgid "just now"
 msgstr "たった今"
 
+#: src/pages/DevelopmentProjects.tsx
+msgid "Keep a responsible agent for each project. Each task gets its own conversation and Git worktree; review its changes before applying them."
+msgstr "Keep a responsible agent for each project. Each task gets its own conversation and Git worktree; review its changes before applying them."
+
 #: src/pages/shell/agent-import.tsx
 msgid "Keep its instructions"
 msgstr "既存の指示を残す"
@@ -2993,6 +4040,10 @@ msgstr "既存の指示を残す"
 #: src/pages/shell/dialogs.tsx
 msgid "Keep memories"
 msgstr "メモリを保持"
+
+#: src/components/MobileInstallOffer.tsx
+msgid "Keep Open as Web App enabled if shown, then tap Add."
+msgstr ""
 
 #: src/pages/shell/agent-import-undo.tsx
 msgid "Kept"
@@ -3002,9 +4053,14 @@ msgstr "保持"
 msgid "key"
 msgstr "キー"
 
+#: src/components/LanguageEntry.tsx
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Language"
 msgstr "言語"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Large diffs are shortened. Inspect the task folder before applying."
+msgstr "Large diffs are shortened. Inspect the task folder before applying."
 
 #. placeholder {0}: new Date(state.checkedAt).toLocaleString()
 #: src/pages/RoutineEditor.tsx
@@ -3016,6 +4072,10 @@ msgstr "前回の確認 {0}: 変更あり"
 msgid "Last check {0}: no changes"
 msgstr "前回の確認 {0}: 変更なし"
 
+#: src/components/MycelliosCredits.tsx
+msgid "Last verified balance. Retrying automatically."
+msgstr ""
+
 #: src/components/DesktopUpdates.tsx
 msgid "Later"
 msgstr "後で"
@@ -3023,6 +4083,14 @@ msgstr "後で"
 #: src/pages/MessagingSettingsOverlay.tsx
 msgid "Leave"
 msgstr "退出"
+
+#: src/components/MicoProjectPicker.tsx
+msgid "Leave empty to create a workspace on this computer. Existing tasks keep their project."
+msgstr ""
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Leave the path empty to create a local project automatically. Existing repositories keep their current files and changes."
+msgstr "Leave the path empty to create a local project automatically. Existing repositories keep their current files and changes."
 
 #: src/pages/MemorySettingsOverlay.tsx
 msgid "Lets bots save and recall facts by meaning, alongside MEMORY.md."
@@ -3037,8 +4105,24 @@ msgid "Linear issue"
 msgstr "Linear課題"
 
 #: src/pages/MessagingSettingsOverlay.tsx
+#~ msgid "Link a chat app"
+#~ msgstr "チャットアプリを連携"
+
+#: src/components/MobileInstallOffer.tsx
+msgid "Link copied"
+msgstr ""
+
+#: src/pages/MessagingSettingsOverlay.tsx
 msgid "Link DMs"
 msgstr "DMを連携"
+
+#: src/components/MicoProjectPicker.tsx
+msgid "Link local project"
+msgstr ""
+
+#: src/components/MicoProjectPicker.tsx
+msgid "Link project"
+msgstr ""
 
 #: src/components/AccountAccess.tsx
 msgid "Link SSO"
@@ -3069,6 +4153,10 @@ msgstr "以前のメッセージを読み込む"
 msgid "Load more"
 msgstr "さらに読み込む"
 
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Load older logs"
+msgstr ""
+
 #: src/pages/RoutineRunHistory.tsx
 msgid "Load older runs"
 msgstr "過去の実行を読み込む"
@@ -3085,38 +4173,103 @@ msgstr "アクティビティを読み込み中…"
 msgid "Loading integrations…"
 msgstr "連携を読み込み中…"
 
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Loading logs"
+msgstr ""
+
 #: src/pages/MemorySettingsOverlay.tsx
 msgid "Loading memory settings…"
 msgstr "メモリ設定を読み込み中…"
 
+#: src/pages/ModelRoleSettings.tsx
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Loading model catalog…"
 msgstr "モデルカタログを読み込み中…"
+
+#: src/pages/model-settings/model-picker.tsx
+#: src/pages/model-settings/role-model-picker.tsx
+msgid "Loading models…"
+msgstr ""
 
 #: src/components/ArtifactFileCard.tsx
 msgid "Loading preview…"
 msgstr "プレビューを読み込み中…"
 
+#: src/pages/DevelopmentProjects.tsx
+msgid "Loading projects…"
+msgstr "Loading projects…"
+
+#: src/components/ApprovalRulesSettings.tsx
+#~ msgid "Loading rules…"
+#~ msgstr "ルールを読み込み中…"
+
+#: src/pages/Shell.tsx
+msgid "Loading task…"
+msgstr ""
+
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Loading voice providers…"
 msgstr "音声プロバイダーを読み込み中…"
 
+#: src/components/PageLoading.tsx
+#: src/pages/AgentUsageSettings.tsx
 #: src/pages/Artifacts.tsx
 #: src/pages/IntegrationSetup.tsx
-#: src/pages/Onboarding.tsx
 #: src/pages/PeerMessagesOverlay.tsx
 #: src/pages/RoutineRunHistory.tsx
 #: src/pages/shell/transcript.tsx
+#: src/pages/SkillLibrarySettings.tsx
 msgid "Loading…"
 msgstr "読み込み中…"
+
+#: src/pages/AccountSettingsOverlay.tsx
+msgid "Loads images from websites in the conversation. Turn this off if you prefer to load them only when you choose."
+msgstr ""
+
+#: src/pages/memory-providers/ConnectionModeFields.tsx
+#~ msgid "Local"
+#~ msgstr "ローカル"
 
 #: src/pages/HostComputerPrompt.tsx
 msgid "Local access lets bots run commands without asking. Avoid it on shared or public servers."
 msgstr "ローカルアクセスでは、ボットが確認なしでコマンドを実行できます。共有サーバーや公開サーバーでは使用しないでください。"
 
+#: src/pages/DevelopmentProjects.tsx
+#~ msgid "Local coding engine"
+#~ msgstr "Local coding engine"
+
+#: src/components/ProjectRunControls.tsx
+msgid "Local computer access is unavailable."
+msgstr ""
+
 #: src/pages/HostComputerPrompt.tsx
 msgid "Local computer access requires the latest desktop app."
 msgstr "ローカルコンピューターへのアクセスには最新のデスクトップアプリが必要です。"
+
+#: src/pages/model-settings/local-model-discovery.tsx
+msgid "Local discovery is available to the server owner on the computer running the server."
+msgstr "Local discovery is available to the server owner on the computer running the server."
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Local files stay in this browser until you send them. Adding a comment includes the file in your chat draft."
+msgstr ""
+
+#: src/components/MicoProjectPicker.tsx
+msgid "Local folder (optional)"
+msgstr ""
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Local on this computer"
+msgstr "Local on this computer"
+
+#: src/components/LocalProject.tsx
+#: src/components/MicoProjectPicker.tsx
+msgid "Local project"
+msgstr ""
+
+#: src/components/MicoTaskWorkspace.tsx
+msgid "Local workspace"
+msgstr ""
 
 #: src/components/ModelCredits.tsx
 #: src/components/SidebarFooter.tsx
@@ -3124,9 +4277,19 @@ msgstr "ローカルコンピューターへのアクセスには最新のデス
 msgid "Log out"
 msgstr "ログアウト"
 
+#: src/pages/SettingsOverlay.tsx
+msgid "Logs"
+msgstr ""
+
 #: src/pages/shell/agent-import.tsx
 msgid "Looks like it contains a key"
 msgstr "キーが含まれているようです"
+
+#: src/lib/ticket-priority.ts
+#: src/pages/model-settings/compatible-model-fields.tsx
+#: src/pages/Onboarding.tsx
+msgid "Low"
+msgstr ""
 
 #. js-lingui-explicit-id
 #: src/lib/model-catalog.ts
@@ -3137,10 +4300,15 @@ msgstr "低"
 msgid "Lowercase letters, numbers, hyphens and underscores, starting with a letter."
 msgstr "小文字、数字、ハイフン、アンダースコアのみ使用でき、先頭は文字にしてください。"
 
+#: src/components/MicoTaskTabs.tsx
+msgid "Main"
+msgstr ""
+
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Main model"
 msgstr "メインモデル"
 
+#: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/BillingSettingsPanel.tsx
 msgid "Manage"
 msgstr "管理"
@@ -3159,9 +4327,17 @@ msgstr "請求を管理"
 msgid "Manage MCP servers"
 msgstr "MCPサーバーを管理"
 
+#: src/pages/AccountSettingsOverlay.tsx
+#~ msgid "Manage messaging settings"
+#~ msgstr "メッセージ設定を管理"
+
 #: src/pages/shell/bot-panel.tsx
 msgid "Manage the bots it creates"
 msgstr "作成したボットを管理"
+
+#: src/components/RunActivityStatus.tsx
+msgid "Managing a routine…"
+msgstr ""
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Manual"
@@ -3183,6 +4359,11 @@ msgstr "未読にする"
 msgid "Mark as Unread"
 msgstr "未読にする"
 
+#: src/pages/model-settings/compatible-model-fields.tsx
+#: src/pages/Onboarding.tsx
+msgid "Max"
+msgstr ""
+
 #. js-lingui-explicit-id
 #: src/lib/model-catalog.ts
 msgid "Max"
@@ -3197,8 +4378,8 @@ msgstr "最大化"
 msgid "Maximum images per request"
 msgstr "リクエストあたりの最大画像数"
 
-#: src/pages/model-settings/catalog-model-fields.tsx
 #: src/pages/model-settings/compatible-model-fields.tsx
+#: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
 msgid "Maximum output tokens"
 msgstr "最大出力トークン数"
@@ -3209,13 +4390,23 @@ msgstr "MCPエンドポイント"
 
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/PluginsOverlay.tsx
+#: src/pages/shell/agent-import.tsx
 msgid "MCP servers"
 msgstr "MCPサーバー"
+
+#: src/pages/model-settings/compatible-model-fields.tsx
+#: src/pages/Onboarding.tsx
+msgid "Medium"
+msgstr ""
 
 #. js-lingui-explicit-id
 #: src/lib/model-catalog.ts
 msgid "Medium"
 msgstr "中"
+
+#: src/pages/Welcome.tsx
+msgid "Meet your Micos: assistants to think, create, and get things done."
+msgstr ""
 
 #: src/lib/identity-display.ts
 msgid "Member"
@@ -3229,6 +4420,7 @@ msgstr "メンバー（{0}）"
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/MemorySettingsOverlay.tsx
 #: src/pages/SettingsOverlay.tsx
+#: src/pages/shell/agent-import.tsx
 msgid "Memory"
 msgstr "メモリ"
 
@@ -3239,6 +4431,10 @@ msgstr "メモリ {position}"
 #: src/pages/shell/agent-import.tsx
 msgid "Memory for {title}"
 msgstr "{title}のメモリ"
+
+#: src/pages/MemorySettingsOverlay.tsx
+msgid "Memory provider"
+msgstr ""
 
 #: src/pages/shell/bot-panel.tsx
 msgid "Memory scope"
@@ -3259,6 +4455,11 @@ msgstr "OpenClawの機能に言及しています"
 #: src/pages/shell/agent-import.tsx
 msgid "Mentions: {mentions}"
 msgstr "言及: {mentions}"
+
+#: src/pages/shell/chat-shared.ts
+#: src/pages/shell/composer.tsx
+msgid "Message"
+msgstr ""
 
 #. js-lingui-explicit-id
 #: src/lib/browser-notifications.ts
@@ -3285,6 +4486,10 @@ msgstr "{peer}からのメッセージ"
 msgid "Message from another agent"
 msgstr "他のエージェントからのメッセージ"
 
+#: src/components/ConversationQueue.tsx
+msgid "Message queue"
+msgstr ""
+
 #: src/pages/shell/composer.tsx
 msgid "Message…"
 msgstr "メッセージ…"
@@ -3298,9 +4503,18 @@ msgstr "{peer}にメッセージを送信しました"
 msgid "Messaging"
 msgstr "メッセージ"
 
+#: src/components/MicoTaskTabs.tsx
+msgid "Mico conversations"
+msgstr ""
+
 #: src/lib/call-session.ts
 msgid "Microphone failed"
 msgstr "マイクのエラー"
+
+#: src/pages/model-settings/compatible-model-fields.tsx
+#: src/pages/Onboarding.tsx
+msgid "Minimal"
+msgstr ""
 
 #. js-lingui-explicit-id
 #: src/lib/model-catalog.ts
@@ -3336,11 +4550,12 @@ msgstr "不在着信"
 msgid "Mode"
 msgstr "モード"
 
-#: src/pages/model-settings/catalog-model-fields.tsx
 #: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/model-settings/model-picker.tsx
 #: src/pages/Onboarding.tsx
 #: src/pages/RoutineEditor.tsx
+#: src/pages/RunLogsSettingsPanel.tsx
+#: src/pages/shell/agent-import.tsx
 #: src/pages/shell/bot-panel.tsx
 msgid "Model"
 msgstr "モデル"
@@ -3353,17 +4568,34 @@ msgstr "モデル「{modelId}」は一覧にありませんでした。"
 msgid "Model connections"
 msgstr "モデル接続"
 
-#: src/pages/model-settings/compatible-model-fields.tsx
+#: src/pages/shell/bot-panel.tsx
+msgid "Model for this agent"
+msgstr ""
+
 #: src/pages/Onboarding.tsx
 msgid "Model id"
 msgstr "モデルID"
 
 #: src/pages/model-settings/model-picker.tsx
+#: src/pages/model-settings/role-model-picker.tsx
 msgid "Model options"
 msgstr "モデルのオプション"
 
+#: src/components/RunExecutionDetails.tsx
+msgid "Model provider"
+msgstr ""
+
+#: src/pages/AccountSettingsOverlay.tsx
+#~ msgid "Model spend uses your provider keys."
+#~ msgstr "モデルの利用料金はあなたのプロバイダーキーで支払われます。"
+
+#: src/pages/model-settings/use-model-settings.ts
+#~ msgid "Model updated."
+#~ msgstr "モデルを更新しました。"
+
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/SettingsOverlay.tsx
+#: src/pages/SpaceSettingOverrides.tsx
 msgid "Models"
 msgstr "モデル"
 
@@ -3371,7 +4603,6 @@ msgstr "モデル"
 msgid "Models at provider cost"
 msgstr "プロバイダー原価でのモデル利用"
 
-#: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/Onboarding.tsx
 msgid "Models from server"
 msgstr "サーバーのモデル"
@@ -3404,6 +4635,15 @@ msgstr "その他"
 msgid "More computer actions"
 msgstr "コンピューターのその他の操作"
 
+#: src/pages/ModelBackupsSettings.tsx
+#~ msgid "Move {full} down"
+#~ msgstr "{full}を下へ移動"
+
+#: src/pages/ModelBackupsSettings.tsx
+#~ msgid "Move {full} up"
+#~ msgstr "{full}を上へ移動"
+
+#: src/components/ConversationQueue.tsx
 #: src/pages/ModelRoleSettings.tsx
 msgid "Move down"
 msgstr "下へ移動"
@@ -3416,6 +4656,7 @@ msgstr "共有メモリに移動します。"
 msgid "Move to"
 msgstr "移動先"
 
+#: src/components/ConversationQueue.tsx
 #: src/pages/ModelRoleSettings.tsx
 msgid "Move up"
 msgstr "上へ移動"
@@ -3428,16 +4669,37 @@ msgstr "ミュート"
 msgid "Muted"
 msgstr "ミュート中"
 
+#: src/pages/model-settings/connection-controls.tsx
+#: src/pages/Onboarding.tsx
+msgid "Mycellios API key"
+msgstr ""
+
+#: src/pages/Onboarding.tsx
+msgid "Mycellios credits are temporarily unavailable. Try again later or use AntSeed."
+msgstr ""
+
+#: src/components/MobileInstallOffer.tsx
+msgid "Mycellios for mobile"
+msgstr ""
+
+#: src/components/MobileInstallOffer.tsx
+#: src/components/SidebarFooter.tsx
+msgid "Mycellios on your phone"
+msgstr ""
+
 #: src/components/teach/SkillDraftCard.tsx
 #: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/Auth.tsx
 #: src/pages/GroupPanel.tsx
 #: src/pages/McpServersOverlay.tsx
+#: src/pages/model-settings/providers-section.tsx
 #: src/pages/RoutineEditor.tsx
+#: src/pages/shell/agent-import.tsx
 #: src/pages/shell/bot-credentials.tsx
 #: src/pages/shell/bot-panel.tsx
 #: src/pages/shell/create-bot-dialog.tsx
 #: src/pages/shell/dialogs.tsx
+#: src/pages/SpaceSettingsPanel.tsx
 msgid "Name"
 msgstr "名前"
 
@@ -3487,6 +4749,11 @@ msgstr "確認しない"
 msgid "New"
 msgstr "新規"
 
+#: src/components/ReleaseNotes.tsx
+msgctxt "release-notes"
+msgid "New"
+msgstr ""
+
 #: src/pages/Shell.tsx
 #: src/pages/shell/agent-import.tsx
 #: src/pages/shell/bot-picker.tsx
@@ -3510,6 +4777,10 @@ msgstr "新着メッセージ"
 msgid "New open-work item"
 msgstr "新しい未完了の作業"
 
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "New page"
+msgstr ""
+
 #: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/Auth.tsx
 msgid "New password"
@@ -3519,12 +4790,17 @@ msgstr "新しいパスワード"
 msgid "New private space"
 msgstr "新しいプライベートスペース"
 
+#: src/pages/DevelopmentProjects.tsx
+msgid "New project"
+msgstr "New project"
+
 #: src/pages/BotContextMenu.tsx
 #: src/pages/shell/dialogs.tsx
 msgid "New section"
 msgstr "新しいセクション"
 
 #: src/pages/KnowledgeSection.tsx
+#: src/pages/SkillLibrarySettings.tsx
 msgid "New skill"
 msgstr "新しいスキル"
 
@@ -3532,13 +4808,35 @@ msgstr "新しいスキル"
 msgid "New space"
 msgstr "新しいスペース"
 
+#: src/components/MicoTaskTabs.tsx
+#: src/components/MicoTaskWorkspace.tsx
+#: src/pages/DevelopmentProjects.tsx
+msgid "New task"
+msgstr "New task"
+
 #: src/pages/Board.tsx
 msgid "New ticket"
 msgstr "新しいチケット"
 
+#: src/components/WebUpdates.tsx
+msgid "New version available"
+msgstr ""
+
+#: src/components/ReviewPdfViewer.tsx
+msgid "Next page"
+msgstr ""
+
 #: src/pages/SettingsOverlay.tsx
 msgid "Next settings sections"
 msgstr "次の設定セクション"
+
+#: src/pages/MessagingSettingsOverlay.tsx
+#~ msgid "No agent connections yet."
+#~ msgstr "エージェント接続はまだありません。"
+
+#: src/pages/AgentUsageSettings.tsx
+msgid "No agent usage yet"
+msgstr ""
 
 #: src/pages/PluginsOverlay.tsx
 msgid "No apps match your search."
@@ -3565,6 +4863,30 @@ msgstr "ボットなし"
 msgid "No bots match"
 msgstr "一致するボットはありません"
 
+#: src/pages/DevelopmentProjects.tsx
+msgid "No changes to apply."
+msgstr "No changes to apply."
+
+#: src/components/MicoTaskWorkspace.tsx
+msgid "No changes to review."
+msgstr ""
+
+#: src/pages/MessagingSettingsOverlay.tsx
+#~ msgid "No chat apps linked yet."
+#~ msgstr "連携済みのチャットアプリはまだありません。"
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "No executions yet. Activity will appear here after you send a message."
+msgstr ""
+
+#: src/pages/MessagingSettingsOverlay.tsx
+#~ msgid "No group chats yet."
+#~ msgstr "グループチャットはまだありません。"
+
+#: src/pages/model-settings/local-model-discovery.tsx
+msgid "No local servers found on the computer running the server."
+msgstr "No local servers found on the computer running the server."
+
 #: src/components/AskCard.tsx
 msgid "No longer active"
 msgstr "現在は無効"
@@ -3573,11 +4895,21 @@ msgstr "現在は無効"
 msgid "No managed app catalog is configured on this deployment."
 msgstr "このデプロイでは管理対象のアプリカタログが設定されていません。"
 
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "No matches in loaded logs. Clear the filters or load older logs."
+msgstr ""
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "No matches in recent activity."
+msgstr ""
+
 #: src/pages/Artifacts.tsx
 msgid "No matching artifacts on this page."
 msgstr "このページに一致するアーティファクトはありません。"
 
+#: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/model-settings/model-picker.tsx
+#: src/pages/model-settings/role-model-picker.tsx
 #: src/pages/shell/chat-model-picker.tsx
 msgid "No matching models"
 msgstr "一致するモデルはありません"
@@ -3602,18 +4934,40 @@ msgstr "{peerBotName}とのメッセージはまだありません。"
 msgid "No model catalog is available."
 msgstr "利用できるモデルカタログがありません。"
 
+#: src/components/RunActivityStatus.tsx
+msgid "No model has started. Configure a virtual computer to continue."
+msgstr ""
+
+#: src/pages/Onboarding.tsx
+msgid "No models are available with this key. Check your AntSeed account or try another key."
+msgstr ""
+
 #: src/lib/model-connection-preflight.ts
 msgid "No models listed."
 msgstr "モデルが一覧にありません。"
+
+#. placeholder {0}: duration(health.outputAgeMs ?? health.elapsedMs)
+#: src/components/RunActivityStatus.tsx
+msgid "No new activity for {0}. This does not confirm a failure; the executor has not reported a new step."
+msgstr ""
 
 #: src/pages/shell/agent-import.tsx
 msgid "No OpenClaw, Hermes or agent document found."
 msgstr "OpenClaw、Hermes、またはエージェントのドキュメントが見つかりません。"
 
+#: src/components/RunActivityStatus.tsx
+msgid "No output yet."
+msgstr ""
+
+#: src/pages/model-settings/provider-list.tsx
+#~ msgid "No providers found."
+#~ msgstr "プロバイダーが見つかりません。"
+
 #: src/components/integrations/IntegrationSetup.tsx
 msgid "No remote MCP servers found"
 msgstr "リモートMCPサーバーが見つかりません"
 
+#: src/pages/model-settings/providers-section.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/SpaceSearch.tsx
 msgid "No results"
@@ -3627,9 +4981,25 @@ msgstr "このフィルターに一致する実行はありません。"
 msgid "No runs yet"
 msgstr "実行はまだありません"
 
+#: src/components/ProjectRunControls.tsx
+msgid "No service output yet."
+msgstr ""
+
 #: src/pages/KnowledgeSection.tsx
 msgid "No skills yet"
 msgstr "スキルはまだありません"
+
+#: src/components/RunActivityStatus.tsx
+msgid "No steps reported yet."
+msgstr ""
+
+#: src/components/MobileInstallOffer.tsx
+msgid "No store download is needed. Micos that work on your computer still need that computer to stay on."
+msgstr ""
+
+#: src/pages/MessagingSettingsOverlay.tsx
+#~ msgid "No team conversations yet."
+#~ msgstr "チームの会話はまだありません。"
 
 #: src/pages/Board.tsx
 msgid "No tickets yet"
@@ -3638,6 +5008,10 @@ msgstr "チケットはまだありません"
 #: src/pages/RoutineEditor.tsx
 msgid "No trigger"
 msgstr "トリガーなし"
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "No virtual computer is assigned. This execution cannot start."
+msgstr ""
 
 #: src/lib/ticket-priority.ts
 msgid "Normal"
@@ -3651,6 +5025,10 @@ msgstr "有効なスキルではありません"
 msgid "Not checked yet"
 msgstr "未確認"
 
+#: src/pages/ModelBackupsSettings.tsx
+#~ msgid "Not connected"
+#~ msgstr "未接続"
+
 #: src/pages/shell/agent-import.tsx
 msgid "Not imported"
 msgstr "インポートされていません"
@@ -3663,9 +5041,22 @@ msgstr "Rakazoのカタログにありません"
 msgid "Not in the plugin catalog"
 msgstr "プラグインカタログにありません"
 
+#: src/pages/DevelopmentProjects.tsx
+#~ msgid "Not installed"
+#~ msgstr "Not installed"
+
+#: src/components/WebUpdates.tsx
 #: src/pages/shell/message-cards.tsx
 msgid "Not now"
 msgstr "今はしない"
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Not recorded"
+msgstr ""
+
+#: src/components/RunExecutionDetails.tsx
+msgid "Not reported yet"
+msgstr ""
 
 #: src/pages/shell/agent-import.tsx
 #: src/pages/shell/import-status.ts
@@ -3691,6 +5082,11 @@ msgstr "通知"
 #: src/pages/ActivityList.tsx
 msgid "Now"
 msgstr "現在"
+
+#. placeholder {0}: selected.label
+#: src/pages/model-settings/use-model-settings.ts
+#~ msgid "Now using {0}."
+#~ msgstr "{0}を使用中です。"
 
 #: src/pages/McpOAuthCallback.tsx
 msgid "OAuth authorization was cancelled."
@@ -3723,7 +5119,7 @@ msgstr "OAuthの有効期限切れ"
 msgid "Ollama API key"
 msgstr "OllamaのAPIキー"
 
-#: src/pages/model-settings/provider-list.tsx
+#: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
 msgid "Ollama Cloud"
 msgstr "Ollama Cloud"
@@ -3737,17 +5133,40 @@ msgstr "スケジュール"
 msgid "on the 1st at {0}"
 msgstr "毎月1日 {0}"
 
+#: src/pages/DevelopmentProjects.tsx
+msgid "One project, independent tasks"
+msgstr "One project, independent tasks"
+
 #: src/components/ModelCredits.tsx
 msgid "One-time purchase. Credits do not expire."
 msgstr "1回限りの購入です。クレジットは失効しません。"
 
+#: src/pages/shell/bot-panel.tsx
+msgid "Only affects this agent. Choose the space default to use the general model."
+msgstr ""
+
+#: src/pages/Shell.tsx
+#~ msgid "Only empty spaces can be deleted. Delete its bots and groups first."
+#~ msgstr "削除できるのは空のスペースのみです。先にボットとグループを削除してください。"
+
+#: src/components/RunActivityStatus.tsx
+msgid "Only tool summaries are available for earlier activity; individual results were not reported to this view."
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Only tool-call metadata is available; the command result has not been received."
+msgstr ""
+
 #: src/components/markdown-link-prompt.tsx
+#: src/components/MicoTaskBrowser.tsx
+#: src/pages/DevelopmentProjects.tsx
 #: src/pages/shell/computer-panel.tsx
+#: src/pages/shell/import-setup-card.tsx
 #: src/pages/shell/message-view.tsx
 msgid "Open"
 msgstr "開く"
 
-#. placeholder {0}: group.title
+#. placeholder {0}: headerName(group)
 #: src/pages/shell/sidebar-roster.tsx
 msgid "Open {0}"
 msgstr "{0}を開く"
@@ -3762,6 +5181,19 @@ msgstr "{name}を開く"
 msgid "Open <0>{0}</0> and enter this code:"
 msgstr "<0>{0}</0>を開いて、このコードを入力してください:"
 
+#. placeholder {0}: new URL(oauth.verificationUri).hostname
+#: src/pages/Onboarding.tsx
+msgid "Open <0>{0}</0> to finish signing in."
+msgstr "<0>{0}</0>を開いてログインを完了してください。"
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Open a file or a page beside your conversation."
+msgstr ""
+
+#: src/pages/Shell.tsx
+msgid "Open browser"
+msgstr ""
+
 #: src/pages/Shell.tsx
 msgid "Open call"
 msgstr "通話を開く"
@@ -3775,9 +5207,25 @@ msgstr "{0}とのチャットを開く"
 msgid "Open computer settings"
 msgstr "コンピューター設定を開く"
 
+#: src/components/SidebarContribution.tsx
+msgid "Open dashboard"
+msgstr ""
+
+#: src/components/DesktopDevelopment.tsx
+msgid "Open development"
+msgstr ""
+
 #: src/components/markdown-link-prompt.tsx
 msgid "Open external link?"
 msgstr "外部リンクを開きますか？"
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Open file"
+msgstr ""
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Open in browser"
+msgstr ""
 
 #: src/pages/shell/computer-panel.tsx
 msgid "Open in full window"
@@ -3786,6 +5234,43 @@ msgstr "フルウィンドウで開く"
 #: src/pages/Shell.tsx
 msgid "Open navigation"
 msgstr "ナビゲーションを開く"
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Open page"
+msgstr ""
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Open previews"
+msgstr ""
+
+#: src/components/LocalProject.tsx
+msgid "Open project"
+msgstr ""
+
+#: src/components/MicoTaskWorkspace.tsx
+#: src/pages/DevelopmentProjects.tsx
+msgid "Open task folder"
+msgstr "Open task folder"
+
+#: src/components/MobileInstallOffer.tsx
+msgid "Open the link in Chrome on your Android phone."
+msgstr ""
+
+#: src/components/MobileInstallOffer.tsx
+msgid "Open the link in Safari on your iPhone or iPad."
+msgstr ""
+
+#: src/pages/Shell.tsx
+msgid "Open the project's agent chat first."
+msgstr ""
+
+#: src/components/MobileInstallOffer.tsx
+msgid "Open the three-dot menu and choose Install and create shortcut, then Install. It may appear as Add to Home Screen."
+msgstr ""
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Open the updated desktop app to work with local files and isolated tasks."
+msgstr "Open the updated desktop app to work with local files and isolated tasks."
 
 #: src/pages/ScratchpadSection.tsx
 msgid "Open work"
@@ -3803,6 +5288,22 @@ msgstr "OpenAI互換サーバーのURL"
 #: src/pages/shell/agent-import.tsx
 msgid "OpenClaw or Hermes"
 msgstr "OpenClawまたはHermes"
+
+#: src/pages/shell/message-view.tsx
+#~ msgid "Opened its thread."
+#~ msgstr "スレッドを開きました。"
+
+#: src/pages/Onboarding.tsx
+#~ msgid "Opening chat…"
+#~ msgstr "チャットを開いています…"
+
+#: src/components/MicoTaskWorkspace.tsx
+msgid "Opening conversation…"
+msgstr ""
+
+#: src/App.tsx
+#~ msgid "Opening your Space…"
+#~ msgstr "スペースを開いています…"
 
 #: src/components/SignupSurvey.tsx
 #: src/pages/model-settings/connection-controls.tsx
@@ -3828,23 +5329,38 @@ msgstr "組織のAPIキー"
 msgid "Original message unavailable"
 msgstr "元のメッセージを表示できません"
 
-#: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/Onboarding.tsx
 msgid "Other model…"
 msgstr "その他のモデル…"
 
-#: src/pages/AccountSettingsOverlay.tsx
+#: src/pages/Onboarding.tsx
+msgid "Other options"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
 msgid "Output"
 msgstr "出力"
+
+#: src/pages/AgentUsageSettings.tsx
+msgid "Output tokens"
+msgstr ""
 
 #: src/lib/identity-display.ts
 #: src/pages/Board.tsx
 msgid "Owner"
 msgstr "オーナー"
 
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Page URL"
+msgstr ""
+
 #: src/pages/RoutineEditor.tsx
 msgid "PagerDuty incident"
 msgstr "PagerDutyインシデント"
+
+#: src/pages/AgentUsageSettings.tsx
+msgid "Partial"
+msgstr ""
 
 #: src/components/PasskeySettings.tsx
 msgid "Passkey"
@@ -3893,12 +5409,16 @@ msgid "Paste a replacement key"
 msgstr "新しいキーを貼り付け"
 
 #: src/pages/model-settings/compatible-model-fields.tsx
-msgid "Paste the OpenAI-compatible address from your server. Rakazo adds /v1 if needed."
-msgstr "サーバーのOpenAI互換アドレスを貼り付けてください。必要に応じてRakazoが/v1を追加します。"
+#~ msgid "Paste the OpenAI-compatible address from your server. Rakazo adds /v1 if needed."
+#~ msgstr "サーバーのOpenAI互換アドレスを貼り付けてください。必要に応じてRakazoが/v1を追加します。"
 
 #: src/pages/shell/agent-import.tsx
 msgid "Paste the reply"
 msgstr "返信を貼り付け"
+
+#: src/pages/Onboarding.tsx
+msgid "Paste your AntSeed key to see the available models."
+msgstr ""
 
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Paste your API key"
@@ -3908,7 +5428,25 @@ msgstr "APIキーを貼り付け"
 msgid "Paste your API key, then test again."
 msgstr "APIキーを貼り付けてから、もう一度テストしてください。"
 
+#: src/pages/Onboarding.tsx
+msgid "Paste your key"
+msgstr ""
+
+#: src/pages/model-settings/compatible-model-fields.tsx
+msgid "Paste your model server address. /v1 is added if needed."
+msgstr ""
+
+#: src/components/ConversationQueue.tsx
+#: src/pages/TaskControls.tsx
+msgid "Pause"
+msgstr "Pause"
+
+#: src/components/SidebarContribution.tsx
+msgid "Pause contribution"
+msgstr ""
+
 #: src/pages/RoutineEditor.tsx
+#: src/pages/shell/import-status.ts
 msgid "Paused"
 msgstr "一時停止中"
 
@@ -3931,6 +5469,10 @@ msgstr "個人"
 #: src/components/call/VoiceChatCard.tsx
 msgid "Phone call"
 msgstr "電話"
+
+#: src/components/MobileInstallOffer.tsx
+msgid "Phone type"
+msgstr ""
 
 #: src/pages/shell/chat-context.tsx
 #: src/pages/shell/chat-shared.ts
@@ -3961,6 +5503,11 @@ msgstr "ピン留め"
 msgid "Pinned"
 msgstr "ピン留め済み"
 
+#: src/components/MicoTaskBrowser.tsx
+#: src/pages/DevelopmentProjects.tsx
+msgid "Play"
+msgstr "Play"
+
 #: src/components/ArtifactFileCard.tsx
 msgid "Play {name}"
 msgstr "{name}を再生"
@@ -3985,6 +5532,39 @@ msgstr "POST先"
 msgid "Preferences"
 msgstr "環境設定"
 
+#: src/components/RunActivityStatus.tsx
+msgid "Preparing an image…"
+msgstr ""
+
+#: src/components/ProjectRunControls.tsx
+msgid "Preparing configuration"
+msgstr ""
+
+#: src/components/MicoTaskBrowser.tsx
+#: src/pages/DevelopmentProjects.tsx
+msgid "Preparing configuration…"
+msgstr "Preparing configuration…"
+
+#: src/components/DesktopDevelopment.tsx
+msgid "Preparing development…"
+msgstr ""
+
+#: src/components/ProjectRunControls.tsx
+msgid "Preparing…"
+msgstr ""
+
+#: src/components/MicoTaskBrowser.tsx
+msgid "Press Play to open the project here."
+msgstr ""
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Press Play to start the project here. The first run prepares its service configuration in this task."
+msgstr "Press Play to start the project here. The first run prepares its service configuration in this task."
+
+#: src/components/LocalProject.tsx
+msgid "Preview"
+msgstr ""
+
 #. placeholder {0}: props.name
 #: src/components/ArtifactFileCard.tsx
 msgid "Preview {0}"
@@ -3993,6 +5573,24 @@ msgstr "{0}をプレビュー"
 #: src/pages/Artifacts.tsx
 msgid "Preview isn't available for this file type — download it to view it."
 msgstr "このファイル形式はプレビューできません。ダウンロードして表示してください。"
+
+#: src/components/LocalProject.tsx
+#: src/components/MicoTaskBrowser.tsx
+#: src/pages/DevelopmentProjects.tsx
+msgid "Preview URL"
+msgstr "Preview URL"
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Preview workspace"
+msgstr ""
+
+#: src/components/RunExecutionDetails.tsx
+msgid "Previous models observed in this view"
+msgstr ""
+
+#: src/components/ReviewPdfViewer.tsx
+msgid "Previous page"
+msgstr ""
 
 #: src/pages/SettingsOverlay.tsx
 msgid "Previous settings sections"
@@ -4006,13 +5604,47 @@ msgstr "優先度"
 msgid "Private"
 msgstr "非公開"
 
-#: src/pages/shell/dialogs.tsx
+#: src/pages/shell/bot-picker.tsx
 msgid "Private workspace with its own bots and groups."
 msgstr "専用のボットとグループを持つ非公開のワークスペースです。"
 
 #: src/pages/shell/import-status.ts
 msgid "Program: {name}"
 msgstr "プログラム: {name}"
+
+#: src/components/LocalProject.tsx
+msgid "Project and preview"
+msgstr ""
+
+#: src/components/MicoTaskBrowser.tsx
+#: src/pages/DevelopmentProjects.tsx
+msgid "Project browser"
+msgstr "Project browser"
+
+#: src/components/NativeProjectPreview.tsx
+msgid "Project browser page"
+msgstr ""
+
+#: src/components/MicoProjectPicker.tsx
+msgid "Project for new tasks"
+msgstr ""
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Project instructions"
+msgstr "Project instructions"
+
+#: src/components/MicoProjectPicker.tsx
+#: src/pages/DevelopmentProjects.tsx
+msgid "Project name"
+msgstr "Project name"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Projects"
+msgstr "Projects"
+
+#: src/components/MycelliosCredits.tsx
+msgid "Promotional grant, separate from earned credits"
+msgstr "獲得クレジットとは別のプロモーションクレジット"
 
 #: src/components/teach/TeachRecordingChrome.tsx
 msgid "Protected input"
@@ -4024,7 +5656,7 @@ msgstr "保護された入力"
 msgid "Provider"
 msgstr "プロバイダー"
 
-#: src/pages/model-settings/provider-list.tsx
+#: src/pages/model-settings/providers-section.tsx
 msgid "Providers"
 msgstr "プロバイダー"
 
@@ -4032,17 +5664,22 @@ msgstr "プロバイダー"
 msgid "Pull request"
 msgstr "プルリクエスト"
 
+#: src/components/RunActivityStatus.tsx
 #: src/pages/ActivityList.tsx
 msgid "Queued"
 msgstr "待機中"
 
-#: src/components/ModelCredits.tsx
+#: src/pages/shell/quote-selection-button.tsx
+#~ msgid "Quote"
+#~ msgstr "引用"
+
+#: src/pages/Onboarding.tsx
 msgid "Rakazo credits"
 msgstr "Rakazoクレジット"
 
 #: src/pages/memory-providers/HonchoSettingsForm.tsx
-msgid "rakazo-shared and IDs starting with bot- are reserved for Rakazo."
-msgstr "rakazo-sharedおよびbot-で始まるIDはRakazo用に予約されています。"
+#~ msgid "rakazo-shared and IDs starting with bot- are reserved for Rakazo."
+#~ msgstr "rakazo-sharedおよびbot-で始まるIDはRakazo用に予約されています。"
 
 #: src/pages/shell/message-hover-actions.tsx
 msgid "React"
@@ -4065,6 +5702,10 @@ msgstr "準備完了"
 msgid "Reasoning effort"
 msgstr "推論レベル"
 
+#: src/pages/TaskControls.tsx
+msgid "Reassign and resume"
+msgstr "Reassign and resume"
+
 #: src/pages/memory-providers/SerenitySettingsForm.tsx
 msgid "Recall and write"
 msgstr "参照と書き込み"
@@ -4073,9 +5714,17 @@ msgstr "参照と書き込み"
 msgid "Recall only"
 msgstr "参照のみ"
 
+#: src/components/RunActivityStatus.tsx
+msgid "Receiving activity · task status not confirmed"
+msgstr ""
+
 #: src/pages/ActivityList.tsx
 msgid "Recent"
 msgstr "最近"
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Recent attempts"
+msgstr ""
 
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Reconnect"
@@ -4089,6 +5738,10 @@ msgstr "OAuthを再接続"
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Reconnecting"
 msgstr "再接続中"
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Recorded attempts to run this task. A retry is another attempt, not necessarily another message from you."
+msgstr ""
 
 #: src/components/teach/TeachComputerOverlay.tsx
 msgid "Recording may have started, but the view could not refresh"
@@ -4161,10 +5814,23 @@ msgstr "更新"
 msgid "Refresh credits"
 msgstr "クレジットを更新"
 
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Refresh logs"
+msgstr ""
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Refresh preview"
+msgstr ""
+
 #: src/components/teach/TeachComputerOverlay.tsx
 msgid "Refresh view"
 msgstr "表示を更新"
 
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Refreshes every 15 seconds while active"
+msgstr ""
+
+#: src/components/MycelliosCredits.tsx
 #: src/components/teach/TeachComputerOverlay.tsx
 msgid "Refreshing…"
 msgstr "更新中…"
@@ -4182,7 +5848,9 @@ msgid "Reload"
 msgstr "再読み込み"
 
 #: src/components/ApprovalRulesSettings.tsx
+#: src/components/ConversationQueue.tsx
 #: src/pages/McpServersOverlay.tsx
+#: src/pages/ModelRoleSettings.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/ScratchpadSection.tsx
 #: src/pages/shell/bot-credentials.tsx
@@ -4198,6 +5866,10 @@ msgstr "{0}を削除"
 #: src/pages/GroupPanel.tsx
 msgid "Remove {0} from the group"
 msgstr "{0}をグループから外す"
+
+#: src/pages/ModelBackupsSettings.tsx
+#~ msgid "Remove {full}"
+#~ msgstr "{full}を削除"
 
 #: src/pages/shell/bot-credentials.tsx
 msgid "Remove {secretName}? This bot will no longer be able to use it."
@@ -4241,6 +5913,10 @@ msgstr "Webhookを削除"
 msgid "Removed"
 msgstr "削除済み"
 
+#: src/pages/shell/message-view.tsx
+#~ msgid "Removed with chat, computer, and memory."
+#~ msgstr "チャット、コンピューター、メモリと一緒に削除されました。"
+
 #: src/pages/ScratchpadSection.tsx
 msgid "Removed, but list refresh failed"
 msgstr "削除しましたが、一覧を更新できませんでした"
@@ -4259,10 +5935,13 @@ msgstr "名前を変更"
 msgid "Rename section"
 msgstr "セクション名を変更"
 
-#: src/pages/Shell.tsx
-#: src/pages/shell/dialogs.tsx
+#: src/pages/SpaceSettingsPanel.tsx
 msgid "Rename space"
 msgstr "スペース名を変更"
+
+#: src/components/MicoTaskTabs.tsx
+msgid "Rename task"
+msgstr ""
 
 #: src/pages/BillingSettingsPanel.tsx
 msgid "Renews {day}"
@@ -4290,6 +5969,7 @@ msgid "Replace value"
 msgstr "値を置き換え"
 
 #: src/pages/shell/message-hover-actions.tsx
+#: src/pages/shell/quote-selection-button.tsx
 msgid "Reply"
 msgstr "返信"
 
@@ -4301,6 +5981,14 @@ msgstr "返信をキャンセルしました"
 #: src/pages/shell/composer.tsx
 msgid "Replying to {0}"
 msgstr "{0}に返信中"
+
+#: src/components/RunActivityStatus.tsx
+msgid "Reported an error"
+msgstr ""
+
+#: src/pages/AgentUsageSettings.tsx
+msgid "Reported or estimated model cost. This is separate from your credit balance. Gas and other external services are not included."
+msgstr ""
 
 #: src/lib/user-error.ts
 msgid "Request a new code"
@@ -4351,12 +6039,21 @@ msgstr "ボットサイドバーのサイズを変更"
 msgid "Resize panel"
 msgstr "パネルのサイズを変更"
 
+#: src/pages/DevelopmentProjects.tsx
+#~ msgid "Responsible agent"
+#~ msgstr "Responsible agent"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Responsible Mico"
+msgstr ""
+
 #: src/components/DesktopUpdates.tsx
 msgid "Restart to update"
 msgstr "再起動してアップデート"
 
 #: src/components/InstructionSettings.tsx
 #: src/pages/shell/archived-chats.tsx
+#: src/pages/SkillLibrarySettings.tsx
 msgid "Restore"
 msgstr "復元"
 
@@ -4376,14 +6073,27 @@ msgstr "復元しました"
 msgid "Restoring your workspace"
 msgstr "ワークスペースを復元中"
 
+#: src/components/ConversationQueue.tsx
+#: src/pages/TaskControls.tsx
+msgid "Resume"
+msgstr "Resume"
+
 #: src/components/AccountAccess.tsx
+#: src/components/MicoTaskWorkspace.tsx
 #: src/components/PasskeySettings.tsx
+#: src/pages/AgentUsageSettings.tsx
 #: src/pages/Auth.tsx
-#: src/pages/ModelBackupsSettings.tsx
+#: src/pages/ModelRoleSettings.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/SettingsOverlay.tsx
+#: src/pages/shell/composer-error.tsx
+#: src/pages/SpaceSettingOverrides.tsx
 msgid "Retry"
 msgstr "再試行"
+
+#: src/pages/model-settings/mycellios-provider.tsx
+msgid "Retry connection"
+msgstr ""
 
 #: src/App.tsx
 #: src/pages/PeerMessagesOverlay.tsx
@@ -4394,18 +6104,48 @@ msgstr "今すぐ再試行"
 msgid "Retry screen"
 msgstr "画面を再試行"
 
+#: src/components/MycelliosCredits.tsx
+#: src/pages/shell/composer-error.tsx
+msgid "Retrying…"
+msgstr ""
+
 #. placeholder {0}: call.botName
 #: src/components/call/CallCard.tsx
 msgid "Return to call with {0}"
 msgstr "{0}との通話に戻る"
 
 #: src/pages/McpOAuthCallback.tsx
-msgid "Return to Rakazo"
-msgstr "Rakazoに戻る"
+msgid "Return to Mycellios"
+msgstr ""
+
+#: src/pages/McpOAuthCallback.tsx
+#~ msgid "Return to Rakazo"
+#~ msgstr "Rakazoに戻る"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Review"
+msgstr "Review"
+
+#: src/components/MicoTaskWorkspace.tsx
+#: src/pages/DevelopmentProjects.tsx
+msgid "Review changes"
+msgstr "Review changes"
 
 #: src/lib/model-connection-preflight.ts
 msgid "Review provider settings and test again."
 msgstr "プロバイダー設定を確認して、もう一度テストしてください。"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Review task changes"
+msgstr "Review task changes"
+
+#: src/components/RunActivityStatus.tsx
+msgid "Reviewing changes…"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Reviewing files…"
+msgstr ""
 
 #: src/pages/MessagingSettingsOverlay.tsx
 msgid "Revoke"
@@ -4426,12 +6166,17 @@ msgid "Routine"
 msgstr "ルーティン"
 
 #: src/pages/RoutineEditor.tsx
+#: src/pages/shell/agent-import.tsx
 msgid "Routines"
 msgstr "ルーティン"
 
 #: src/pages/Paywall.tsx
 msgid "Routines that run while you're away"
 msgstr "不在中に実行されるルーティン"
+
+#: src/components/ProjectRunControls.tsx
+msgid "Run"
+msgstr ""
 
 #: src/pages/RoutineEditor.tsx
 msgid "Run at"
@@ -4440,6 +6185,14 @@ msgstr "実行日時"
 #: src/pages/RoutineRunHistory.tsx
 msgid "Run history"
 msgstr "実行履歴"
+
+#: src/components/ProjectRunControls.tsx
+msgid "Run profile"
+msgstr ""
+
+#: src/components/ProjectRunControls.tsx
+msgid "Run project"
+msgstr ""
 
 #: src/pages/shell/use-routine-editor.ts
 msgid "Run time must be in the future."
@@ -4450,24 +6203,40 @@ msgid "running"
 msgstr "実行中"
 
 #: src/components/McpServerHealthLine.tsx
+#: src/components/ProjectRunControls.tsx
+#: src/components/RunActivityStatus.tsx
 #: src/components/SubagentCard.tsx
 #: src/pages/ActivityList.tsx
+#: src/pages/RoutineEditor.tsx
 msgid "Running"
 msgstr "実行中"
+
+#: src/pages/RoutineEditor.tsx
+#~ msgid "Running · Stop"
+#~ msgstr "実行中 · 停止"
+
+#: src/components/RunActivityStatus.tsx
+msgid "Running a command…"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Running tests…"
+msgstr ""
 
 #: src/pages/RoutineEditor.tsx
 msgid "Running…"
 msgstr "実行中…"
 
 #: src/pages/AccountSettingsOverlay.tsx
-msgid "Runs"
-msgstr "実行"
+#~ msgid "Runs"
+#~ msgstr "実行"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Runs when this bot receives a verified message from this provider."
 msgstr "このボットがこのプロバイダーから検証済みのメッセージを受信したときに実行されます。"
 
 #: src/components/AskCard.tsx
+#: src/components/ConversationQueue.tsx
 #: src/components/PasskeySettings.tsx
 #: src/components/teach/SkillDraftCard.tsx
 #: src/pages/AccountSettingsOverlay.tsx
@@ -4475,12 +6244,25 @@ msgstr "このボットがこのプロバイダーから検証済みのメッセ
 #: src/pages/ExternalConversationSettings.tsx
 #: src/pages/GroupPanel.tsx
 #: src/pages/KnowledgeSection.tsx
+#: src/pages/McpServersOverlay.tsx
 #: src/pages/model-settings/connection-controls.tsx
+#: src/pages/model-settings/providers-section.tsx
+#: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/RoutineEditor.tsx
 #: src/pages/shell/bot-panel.tsx
 #: src/pages/shell/dialogs.tsx
+#: src/pages/SkillLibrarySettings.tsx
+#: src/pages/SpaceSettingsPanel.tsx
 msgid "Save"
 msgstr "保存"
+
+#: src/pages/DevelopmentProjects.tsx
+#~ msgid "Save agent"
+#~ msgstr "Save agent"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Save assignment"
+msgstr ""
 
 #: src/pages/shell/bot-credentials.tsx
 msgid "Save credential"
@@ -4499,6 +6281,10 @@ msgstr "ワークスペースを保存して、最新のソフトウェアをイ
 #: src/pages/ExternalConversationSettings.tsx
 msgid "Saved"
 msgstr "保存しました"
+
+#: src/components/ConversationQueue.tsx
+msgid "Saved on this device. Sent in order while this conversation is open."
+msgstr ""
 
 #: src/pages/ScratchpadSection.tsx
 msgid "Saved, but list refresh failed"
@@ -4523,7 +6309,10 @@ msgstr "保存中..."
 #: src/components/AskCard.tsx
 #: src/components/teach/SkillDraftCard.tsx
 #: src/pages/GroupPanel.tsx
+#: src/pages/McpServersOverlay.tsx
 #: src/pages/model-settings/connection-controls.tsx
+#: src/pages/model-settings/providers-section.tsx
+#: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/RoutineEditor.tsx
 #: src/pages/shell/bot-credentials.tsx
 #: src/pages/shell/dialogs.tsx
@@ -4542,12 +6331,19 @@ msgstr "スケジュール済みのルーティン"
 msgid "Scopes (optional)"
 msgstr "スコープ（任意）"
 
+#: src/pages/Shell.tsx
+msgid "Screen not connected"
+msgstr "画面が接続されていません"
+
 #: src/pages/model-settings/model-picker.tsx
+#: src/pages/model-settings/providers-section.tsx
+#: src/pages/model-settings/role-model-picker.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/Shell.tsx
 #: src/pages/shell/bot-picker.tsx
 #: src/pages/shell/chat-model-picker.tsx
 #: src/pages/shell/command-palette.tsx
+#: src/pages/shell/sidebar-header.tsx
 msgid "Search"
 msgstr "検索"
 
@@ -4572,10 +6368,24 @@ msgstr "ドメインで検索"
 msgid "Search integrations.sh"
 msgstr "integrations.shを検索"
 
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Search loaded logs"
+msgstr ""
+
+#: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/model-settings/model-picker.tsx
+#: src/pages/model-settings/role-model-picker.tsx
 #: src/pages/shell/chat-model-picker.tsx
 msgid "Search models"
 msgstr "モデルを検索"
+
+#: src/pages/model-settings/model-picker.tsx
+msgid "Search or enter an exact model ID"
+msgstr ""
+
+#: src/pages/model-settings/provider-list.tsx
+#~ msgid "Search providers"
+#~ msgstr "プロバイダーを検索"
 
 #: src/pages/Shell.tsx
 msgid "Search runs"
@@ -4586,6 +6396,15 @@ msgstr "実行を検索"
 msgid "Search: {0}"
 msgstr "検索: {0}"
 
+#: src/components/RunActivityStatus.tsx
+msgid "Searching conversation history…"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Searching the web…"
+msgstr ""
+
+#: src/pages/model-settings/local-model-discovery.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/SpaceSearch.tsx
 msgid "Searching…"
@@ -4595,9 +6414,34 @@ msgstr "検索中…"
 msgid "Security"
 msgstr "セキュリティ"
 
+#: src/components/ReleaseNotes.tsx
+msgid "See a short summary of what changed after an update. Reopen it anytime from your account menu."
+msgstr ""
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Select"
+msgstr ""
+
 #: src/pages/Shell.tsx
 msgid "Select a bot"
 msgstr "ボットを選択"
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Select a region of the visible PDF"
+msgstr ""
+
+#: src/components/MicoTaskBrowser.tsx
+#: src/pages/DevelopmentProjects.tsx
+msgid "Select an element"
+msgstr "Select an element"
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Select area"
+msgstr ""
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Selected element"
+msgstr ""
 
 #: src/pages/memory-providers/ConnectionModeFields.tsx
 msgid "Self-hosted"
@@ -4614,6 +6458,10 @@ msgstr ""
 #: src/pages/MessagingSettingsOverlay.tsx
 msgid "Send <0>{linkCode}</0> to <1>{linkAddress}</1> from {linkApp} within 10 minutes."
 msgstr ""
+
+#: src/pages/MessagingSettingsOverlay.tsx
+#~ msgid "Send <0>{linkCode}</0> to the line from your chat app within 10 minutes. You'll get a confirmation reply once linked."
+#~ msgstr "10分以内にチャットアプリから<0>{linkCode}</0>をこの番号に送信してください。連携が完了すると確認の返信が届きます。"
 
 #: src/components/AskCard.tsx
 msgid "Send answer"
@@ -4635,9 +6483,17 @@ msgstr "録音を送信"
 msgid "Send reset link"
 msgstr "リセットリンクを送信"
 
+#: src/pages/DevelopmentProjects.tsx
+msgid "Send to agent"
+msgstr "Send to agent"
+
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Send with Enter"
 msgstr "Enterで送信"
+
+#: src/components/WebUpdates.tsx
+msgid "Send your draft and attachments, finish any call or recording, and close edited forms before updating. If it still fails, try again when connected."
+msgstr ""
 
 #: src/components/AskCard.tsx
 msgid "Sending…"
@@ -4663,6 +6519,33 @@ msgstr "サーバー名"
 msgid "Server URL"
 msgstr "サーバーURL"
 
+#: src/components/MicoTaskBrowser.tsx
+#: src/components/ProjectRunControls.tsx
+#: src/pages/DevelopmentProjects.tsx
+msgid "Service logs"
+msgstr "Service logs"
+
+#: src/components/MicoTaskBrowser.tsx
+#: src/pages/DevelopmentProjects.tsx
+msgid "Services profile"
+msgstr "Services profile"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Services running"
+msgstr "Services running"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Services stopped"
+msgstr "Services stopped"
+
+#: src/pages/Onboarding.tsx
+msgid "Set up your assistant"
+msgstr ""
+
+#: src/components/SidebarContribution.tsx
+msgid "Setting up contribution…"
+msgstr ""
+
 #: src/components/call/CallCard.tsx
 #: src/components/SidebarFooter.tsx
 #: src/pages/MessagingSettingsOverlay.tsx
@@ -4684,8 +6567,8 @@ msgid "Setup complete"
 msgstr "セットアップ完了"
 
 #: src/pages/model-settings/compatible-model-fields.tsx
-msgid "Setup help"
-msgstr "設定ヘルプ"
+#~ msgid "Setup help"
+#~ msgstr "設定ヘルプ"
 
 #: src/pages/shell/avatar-studio-popover.tsx
 msgid "Shape"
@@ -4696,10 +6579,22 @@ msgstr "形"
 msgid "Shape {0}"
 msgstr "形 {0}"
 
+#: src/components/SidebarContribution.tsx
+msgid "Share this computer’s resources and earn credits for verified work."
+msgstr ""
+
 #: src/pages/MemorySettingsOverlay.tsx
 #: src/pages/shell/bot-panel.tsx
 msgid "Shared"
 msgstr "共有"
+
+#: src/pages/shell/dialogs.tsx
+#~ msgid "Shared chat with {GROUP_MEMBER_MIN}-{GROUP_MEMBER_MAX} bots. They all reply in the same thread."
+#~ msgstr "{GROUP_MEMBER_MIN}〜{GROUP_MEMBER_MAX}個のボットとの共有チャットです。全員が同じスレッドで返信します。"
+
+#: src/pages/KnowledgeSection.tsx
+#~ msgid "Shared documents"
+#~ msgstr "共有ドキュメント"
 
 #: src/pages/KnowledgeSection.tsx
 msgid "Shared memory"
@@ -4716,6 +6611,18 @@ msgstr "ボットを表示"
 #: src/pages/Shell.tsx
 msgid "Show computer"
 msgstr "コンピューターを表示"
+
+#: src/pages/AgentUsageSettings.tsx
+msgid "Show cost on each response"
+msgstr ""
+
+#: src/pages/shell/concise-message.tsx
+msgid "Show details"
+msgstr ""
+
+#: src/pages/AccountSettingsOverlay.tsx
+msgid "Show execution logs on this browser."
+msgstr ""
 
 #: src/pages/Artifacts.tsx
 msgid "Show list"
@@ -4739,6 +6646,10 @@ msgstr "選択中を表示"
 msgid "Show settings"
 msgstr "設定を表示"
 
+#: src/components/RunActivityStatus.tsx
+msgid "Show task activity"
+msgstr ""
+
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Show tool activity"
 msgstr "ツールのアクティビティを表示"
@@ -4746,6 +6657,30 @@ msgstr "ツールのアクティビティを表示"
 #: src/components/call/VoiceChatCard.tsx
 msgid "Show transcript"
 msgstr "文字起こしを表示"
+
+#: src/components/RunActivityStatus.tsx
+msgid "Showing the last 12000 characters of output."
+msgstr ""
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Showing the latest 10 attempts."
+msgstr ""
+
+#: src/pages/AccountSettingsOverlay.tsx
+msgid "Shows technical execution logs on this browser. It does not change permissions or enable extra tools."
+msgstr ""
+
+#: src/pages/AccountSettingsOverlay.tsx
+msgid "Shows the answer as the model writes it. When disabled, the text appears after the reply is ready. This changes how you see the reply, not its quality."
+msgstr ""
+
+#: src/pages/AgentUsageSettings.tsx
+msgid "Shows the cost below each reply when pricing is available. Hiding it does not change what you pay or remove usage from this page."
+msgstr ""
+
+#: src/pages/AccountSettingsOverlay.tsx
+msgid "Shows the steps taken with tools, such as searching the web or reading a file. Hiding this activity does not stop the tools from running."
+msgstr ""
 
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Sidebar density"
@@ -4766,19 +6701,38 @@ msgstr "ログイン"
 msgid "Sign in again"
 msgstr "再度ログイン"
 
+#: src/lib/native-computer-execution.ts
+msgid "Sign in again to connect this computer. Your message was not sent."
+msgstr ""
+
+#: src/lib/native-computer-workspace.ts
+msgid "Sign in again to prepare this agent. Your message has been kept."
+msgstr ""
+
+#: src/components/MycelliosCredits.tsx
+msgid "Sign in again to see your credits."
+msgstr ""
+
 #. placeholder {0}: new URL(oauth.verificationUri).hostname
 #: src/pages/model-settings/connection-controls.tsx
-#: src/pages/Onboarding.tsx
 msgid "Sign in at <0>{0}</0>, then paste the code here."
 msgstr "<0>{0}</0> でサインインし、表示されたコードをここに貼り付けてください。"
 
 #: src/pages/Auth.tsx
-msgid "Sign in to Rakazo"
-msgstr "Rakazoにログイン"
+msgid "Sign in to Mycellios"
+msgstr ""
+
+#: src/pages/Auth.tsx
+#~ msgid "Sign in to Rakazo"
+#~ msgstr "Rakazoにログイン"
 
 #: src/lib/user-error.ts
 msgid "Sign in to your existing account to link SSO"
 msgstr "SSOを連携するには既存のアカウントにログインしてください"
+
+#: src/pages/model-settings/mycellios-provider.tsx
+msgid "Sign in with Mycellios to use your credits."
+msgstr ""
 
 #: src/components/PasskeySignIn.tsx
 msgid "Sign in with passkey"
@@ -4789,7 +6743,6 @@ msgid "Sign in with the subscription, or test the API key instead."
 msgstr "サブスクリプションでログインするか、代わりにAPIキーをテストしてください。"
 
 #: src/pages/Auth.tsx
-#: src/pages/Welcome.tsx
 msgid "Sign up"
 msgstr "新規登録"
 
@@ -4806,7 +6759,17 @@ msgstr "スキル{0}"
 msgid "Skill {position}"
 msgstr "スキル {position}"
 
+#: src/pages/SkillLibrarySettings.tsx
+msgid "Skill version for an agent"
+msgstr "Skill version for an agent"
+
+#: src/pages/SkillLibrarySettings.tsx
+msgid "SKILL.md"
+msgstr "SKILL.md"
+
 #: src/pages/KnowledgeSection.tsx
+#: src/pages/shell/agent-import.tsx
+#: src/pages/SkillLibrarySettings.tsx
 msgid "Skills"
 msgstr "スキル"
 
@@ -4839,6 +6802,10 @@ msgstr "Slackが有効になっていません"
 msgid "Slide up to lock"
 msgstr "上にスライドしてロック"
 
+#: src/pages/ModelRoleSettings.tsx
+msgid "Some model catalogs could not be loaded. Close and reopen the selector to retry."
+msgstr ""
+
 #: src/pages/shell/agent-import.tsx
 msgid "Some settings are not imported"
 msgstr "一部の設定はインポートされません"
@@ -4861,21 +6828,33 @@ msgstr "選択した項目の一部はここでは使えません。チェック
 msgid "Space"
 msgstr "スペース"
 
+#: src/pages/ModelBackupsSettings.tsx
+#~ msgid "Space changed. Reopen Models to load its backup list."
+#~ msgstr "スペースが変更されました。バックアップ一覧を読み込むには、モデルを開き直してください。"
+
+#: src/pages/ModelBackupsSettings.tsx
+#~ msgid "Space changed. Reopen Models to save its backup list."
+#~ msgstr "スペースが変更されました。バックアップ一覧を保存するには、モデルを開き直してください。"
+
 #: src/pages/shell/bot-panel.tsx
-msgid "Space default"
-msgstr "スペースのデフォルト"
+#~ msgid "Space default"
+#~ msgstr "スペースのデフォルト"
+
+#: src/pages/shell/dialogs.tsx
+#~ msgid "Spaces"
+#~ msgstr "スペース"
 
 #: src/pages/shell/message-view.tsx
-msgid "Speak"
-msgstr "読み上げ"
+#~ msgid "Speak"
+#~ msgstr "読み上げ"
 
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Speak only"
 msgstr "読み上げのみ"
 
 #: src/pages/shell/message-view.tsx
-msgid "Speak this reply"
-msgstr "この返信を読み上げ"
+#~ msgid "Speak this reply"
+#~ msgstr "この返信を読み上げ"
 
 #: src/components/call/CallCard.tsx
 msgid "Speaking"
@@ -4897,14 +6876,32 @@ msgstr ""
 msgid "Start {trialDays}-day free trial"
 msgstr "{trialDays}日間の無料トライアルを開始"
 
+#: src/pages/Onboarding.tsx
+msgid "Start chatting"
+msgstr ""
+
 #: src/components/teach/TeachComputerOverlay.tsx
 msgid "Start recording"
 msgstr "録画を開始"
+
+#: src/pages/shell/transcript.tsx
+msgid "Start with a question, an idea, or something you want to get done."
+msgstr ""
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Started"
+msgstr ""
 
 #: src/pages/ActivityList.tsx
 msgid "Starting"
 msgstr "開始中"
 
+#: src/components/MicoTaskBrowser.tsx
+#: src/pages/DevelopmentProjects.tsx
+msgid "Starting services…"
+msgstr "Starting services…"
+
+#: src/components/ProjectRunControls.tsx
 #: src/components/teach/TeachComputerOverlay.tsx
 #: src/lib/roster-status.ts
 #: src/pages/model-settings/connection-controls.tsx
@@ -4917,27 +6914,49 @@ msgstr "開始中…"
 msgid "Status"
 msgstr "ステータス"
 
+#: src/components/RunActivityStatus.tsx
+msgid "Status not confirmed"
+msgstr ""
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Status of loaded logs"
+msgstr ""
+
 #: src/components/teach/SkillDraftCard.tsx
 msgid "Steps"
 msgstr "手順"
 
+#: src/components/MicoTaskBrowser.tsx
+#: src/pages/DevelopmentProjects.tsx
+#: src/pages/RoutineEditor.tsx
 #: src/pages/shell/composer.tsx
 #: src/pages/shell/computer-overlay.tsx
-#: src/pages/shell/message-view.tsx
 msgid "Stop"
 msgstr "停止"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Stop agent"
+msgstr "Stop agent"
 
 #: src/components/ComputerMaintenanceActions.tsx
 msgid "Stop computer"
 msgstr ""
 
+#: src/components/ProjectRunControls.tsx
+msgid "Stop project"
+msgstr ""
+
 #: src/pages/shell/message-view.tsx
-msgid "Stop speaking"
-msgstr "読み上げを停止"
+#~ msgid "Stop speaking"
+#~ msgstr "読み上げを停止"
 
 #: src/components/teach/TeachRecordingChrome.tsx
 msgid "Stop teaching"
 msgstr "ティーチングを停止"
+
+#: src/components/ProjectRunControls.tsx
+msgid "Stopped"
+msgstr ""
 
 #. js-lingui-explicit-id
 #: src/lib/browser-notifications.ts
@@ -4992,7 +7011,6 @@ msgstr "切り替え"
 msgid "Switch bot"
 msgstr "ボットを切り替え"
 
-#: src/pages/model-settings/connection-controls.tsx
 #: src/pages/model-settings/space-bots-model.tsx
 msgid "Switching…"
 msgstr "切り替え中…"
@@ -5004,6 +7022,39 @@ msgstr "システム"
 #: src/pages/shell/computer-overlay.tsx
 msgid "Take control"
 msgstr "操作を引き継ぐ"
+
+#: src/components/MobileInstallOffer.tsx
+msgid "Tap Share, then Add to Home Screen. You may find Share inside the page menu."
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Task activity"
+msgstr ""
+
+#: src/pages/TaskControls.tsx
+msgid "Task controls"
+msgstr "Task controls"
+
+#: src/components/MicoTaskWorkspace.tsx
+#: src/pages/DevelopmentProjects.tsx
+msgid "Task conversation"
+msgstr "Task conversation"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Task message"
+msgstr "Task message"
+
+#: src/components/MicoTaskTabs.tsx
+msgid "Task name"
+msgstr ""
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Task status"
+msgstr "Task status"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Task title"
+msgstr "Task title"
 
 #: src/components/teach/TeachComputerOverlay.tsx
 msgid "Teach a task"
@@ -5021,6 +7072,10 @@ msgstr "チーム"
 msgid "Team Computer"
 msgstr "チームのコンピューター"
 
+#: src/pages/MessagingSettingsOverlay.tsx
+#~ msgid "Team conversations"
+#~ msgstr "チームの会話"
+
 #: src/pages/RoutineEditor.tsx
 msgid "Teams message"
 msgstr "Teamsメッセージ"
@@ -5028,6 +7083,11 @@ msgstr "Teamsメッセージ"
 #: src/pages/RoutineEditor.tsx
 msgid "Teams not enabled"
 msgstr "Teamsが有効になっていません"
+
+#: src/components/ComputersUnavailableHint.tsx
+#: src/components/RunActivityStatus.tsx
+msgid "Technical details"
+msgstr ""
 
 #: src/components/teach/SkillDraftCard.tsx
 msgid "Test"
@@ -5042,6 +7102,10 @@ msgstr "APIキーをテスト"
 msgid "Test connection"
 msgstr "接続をテスト"
 
+#: src/components/MycelliosCredits.tsx
+msgid "Test credits"
+msgstr ""
+
 #: src/pages/RoutineEditor.tsx
 msgid "Test run"
 msgstr "テスト実行"
@@ -5051,13 +7115,51 @@ msgstr "テスト実行"
 msgid "Testing…"
 msgstr "テスト中…"
 
+#: src/components/RunActivityStatus.tsx
+msgid "Tests"
+msgstr ""
+
+#: src/pages/Shell.tsx
+msgid "The active chat changed."
+msgstr ""
+
+#: src/pages/VoiceSettingsOverlay.tsx
+msgid "The address of the voice service you want to connect. Use the address supplied by that service."
+msgstr ""
+
+#: src/pages/AccountSettingsOverlay.tsx
+msgid "The agent's virtual computer runs tools and works with files. It is separate from the device you use to open Mycellios."
+msgstr ""
+
 #: src/pages/shell/agent-import-undo.tsx
 msgid "The bot and what its import added will be removed."
 msgstr "ボットと、そのインポートで追加されたものが削除されます。"
 
+#: src/components/RunActivityStatus.tsx
+msgid "The command produced no text output."
+msgstr ""
+
 #: src/lib/model-connection-preflight.ts
 msgid "The connection timed out."
 msgstr "接続がタイムアウトしました。"
+
+#. js-lingui-explicit-id
+#: src/lib/run-error.ts
+msgid "The execution computer service is not configured on this server. Your model connection is not the cause."
+msgstr ""
+
+#: src/components/DesktopDevelopment.tsx
+msgid "The first launch prepares the source and downloads development tools automatically."
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/lib/run-error.ts
+msgid "The model hit its output limit before finishing its reply."
+msgstr "モデルが返信を書き終える前に出力上限に達しました。"
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "The model is unavailable. Check Models in settings."
+msgstr ""
 
 #. js-lingui-explicit-id
 #: src/lib/run-error.ts
@@ -5069,13 +7171,78 @@ msgstr "モデルプロバイダーがエラーを返しました。"
 msgid "The model returned an unusable response. Try again."
 msgstr "モデルが利用できない応答を返しました。もう一度お試しください。"
 
+#: src/pages/VoiceSettingsOverlay.tsx
+msgid "The model that turns written text into spoken audio. Use a model supported by your voice service."
+msgstr ""
+
+#: src/pages/VoiceSettingsOverlay.tsx
+msgid "The model that turns your microphone recording into written text for dictation."
+msgstr ""
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "The model's context limit was reached."
+msgstr ""
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "The original project changed. Resolve overlapping files before applying:"
+msgstr "The original project changed. Resolve overlapping files before applying:"
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "The page must allow embedding. For pages you develop, include this script; then refresh the preview. Pages that block embedding must open in a separate browser."
+msgstr ""
+
 #: src/lib/model-connection-preflight.ts
 msgid "The provider is rate-limiting requests."
 msgstr "プロバイダーがリクエストを制限しています。"
 
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "The provider rejected the credential. Check Models in settings."
+msgstr ""
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "The provider's request limit was reached."
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/lib/run-error.ts
+msgid "The request did not fit the model's context. Retry or choose a model with a larger context."
+msgstr ""
+
+#~ msgid "The request did not fit the model's context. Retry or choose a model with a larger context."
+#~ msgstr "リクエストがモデルのコンテキストに収まりませんでした。再試行するか、より大きなコンテキストのモデルを選択してください。"
+
+#: src/lib/computer-screen.ts
+msgid "The screen connection closed."
+msgstr "画面の接続が閉じられました。"
+
+#: src/lib/computer-screen.ts
+msgid "The screen did not respond."
+msgstr "画面から応答がありませんでした。"
+
+#: src/lib/computer-screen.ts
+msgid "The screen link expired."
+msgstr "画面リンクの有効期限が切れました。"
+
 #: src/pages/MemorySettingsOverlay.tsx
 msgid "The selected memory provider is not available in this build."
 msgstr "選択したメモリプロバイダーはこのビルドでは利用できません。"
+
+#: src/components/MicoTaskConversation.tsx
+#: src/components/MicoTaskWorkspace.tsx
+msgid "The server did not confirm this task conversation."
+msgstr ""
+
+#: src/pages/VoiceSettingsOverlay.tsx
+msgid "The service used for speaking and dictation. Available voices and features depend on the provider you connect."
+msgstr ""
+
+#: src/pages/memory-providers/HonchoSettingsForm.tsx
+msgid "The shared peer and IDs starting with bot- are reserved for the agent."
+msgstr ""
+
+#: src/pages/Shell.tsx
+msgid "The task state changed. The chat has been refreshed."
+msgstr ""
 
 #: src/pages/model-settings/space-bots-model.tsx
 msgid "Their own model is cleared. You can pick one again in each bot."
@@ -5094,7 +7261,7 @@ msgid "These saved settings can't be read. Remove it and add it again."
 msgstr "保存された設定を読み取れません。削除してから再度追加してください。"
 
 #: src/components/call/CallCard.tsx
-#: src/pages/model-settings/catalog-model-fields.tsx
+#: src/pages/ModelRoleSettings.tsx
 #: src/pages/RoutineEditor.tsx
 #: src/pages/shell/bot-panel.tsx
 msgid "Thinking"
@@ -5104,6 +7271,23 @@ msgstr "思考"
 #: src/pages/ModelRoleSettings.tsx
 msgid "Thinking: {0}"
 msgstr "思考: {0}"
+
+#: src/pages/ModelSettingsOverlay.tsx
+#~ msgid "Thinking: {activeThinkingLabel}"
+#~ msgstr "思考: {activeThinkingLabel}"
+
+#: src/lib/native-computer-workspace.ts
+msgid "This account cannot prepare this agent. Your message has been kept."
+msgstr ""
+
+#: src/lib/native-computer-workspace.ts
+msgid "This agent changed while preparing it. Try again; your message has been kept."
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/lib/run-error.ts
+msgid "This agent has no virtual computer. Open Computer settings to configure it."
+msgstr ""
 
 #: src/pages/shell/agent-import.tsx
 msgid "This backup could not be read."
@@ -5142,10 +7326,18 @@ msgstr "このチャットは閲覧のみです"
 msgid "this computer"
 msgstr "このコンピューター"
 
-#. js-lingui-explicit-id
-#: src/lib/run-error.ts
-msgid "This conversation is too long for the model. Retrying won't help. Start a new chat or shorten your message."
-msgstr "この会話はモデルにとって長すぎます。再試行しても解決しません。新しいチャットを開始するか、メッセージを短くしてください。"
+#: src/components/LocalProject.tsx
+msgid "This computer"
+msgstr ""
+
+#: src/pages/ModelRoleSettings.tsx
+#: src/pages/shell/bot-panel.tsx
+msgid "This connection has reached its enabled model limit."
+msgstr ""
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "This copies the reviewed task changes into the original local repository. Concurrent changes in the same files block integration. It does not commit or publish."
+msgstr "This copies the reviewed task changes into the original local repository. Concurrent changes in the same files block integration. It does not commit or publish."
 
 #. placeholder {0}: pendingDelete.versionCount
 #: src/pages/Artifacts.tsx
@@ -5167,6 +7359,10 @@ msgstr "このインポートはすでに使用されています。もう一度
 #: src/pages/HostComputerPrompt.tsx
 msgid "this Mac"
 msgstr "このMac"
+
+#: src/pages/ModelRoleSettings.tsx
+msgid "This model answers your messages and carries out tasks. Fallback models are tried in order if the selected model fails."
+msgstr ""
 
 #. js-lingui-explicit-id
 #: src/lib/run-error.ts
@@ -5197,6 +7393,10 @@ msgstr "このプロバイダーはまだ接続されていません。"
 msgid "This removes the connection from every space."
 msgstr "すべてのスペースからこの接続が削除されます。"
 
+#: src/lib/retry-error.ts
+msgid "This request stopped after producing results or actions. Send a new message to continue; retrying it could repeat actions."
+msgstr ""
+
 #: src/pages/Auth.tsx
 msgid "This reset link is invalid or expired"
 msgstr "このリセットリンクは無効か期限切れです"
@@ -5204,6 +7404,10 @@ msgstr "このリセットリンクは無効か期限切れです"
 #: src/pages/shell/message-cards.tsx
 msgid "This server cannot be assigned without a bot."
 msgstr "このサーバーはボットなしでは割り当てられません。"
+
+#: src/lib/native-computer-execution.ts
+msgid "This server cannot connect Desktop. Check the server address and Desktop relay configuration."
+msgstr ""
 
 #: src/pages/McpServersOverlay.tsx
 msgid "This server did not request browser authorization."
@@ -5213,9 +7417,29 @@ msgstr "このサーバーはブラウザでの認可を要求しませんでし
 msgid "This server is already connected. Disconnect it first to authorize again."
 msgstr "このサーバーはすでに接続されています。再度認可するには、先に切断してください。"
 
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "This server provides recent activity only. Detailed execution logs are not available yet."
+msgstr ""
+
 #: src/pages/model-settings/connection-controls.tsx
-msgid "This subscription sign-in is not available in Rakazo yet. Use a deployment credential or choose another provider."
-msgstr "このサブスクリプションでのログインはRakazoではまだ利用できません。デプロイメントの認証情報を使用するか、別のプロバイダーを選択してください。"
+#~ msgid "This subscription sign-in is not available in Rakazo yet. Use a deployment credential or choose another provider."
+#~ msgstr "このサブスクリプションでのログインはRakazoではまだ利用できません。デプロイメントの認証情報を使用するか、別のプロバイダーを選択してください。"
+
+#: src/pages/model-settings/connection-controls.tsx
+msgid "This subscription sign-in is not available yet. Use a deployment credential or choose another provider."
+msgstr ""
+
+#: src/pages/Shell.tsx
+msgid "This task cannot be retried. Continue in the chat."
+msgstr ""
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "This task has an independent conversation and worktree. Its responsible agent shares the project's instructions."
+msgstr "This task has an independent conversation and worktree. Its responsible agent shares the project's instructions."
+
+#: src/pages/Shell.tsx
+msgid "This task is not available on this computer. Open Main or link its local project."
+msgstr ""
 
 #: src/pages/Artifacts.tsx
 msgid "This week"
@@ -5248,6 +7472,7 @@ msgid "To {0}"
 msgstr "{0}まで"
 
 #: src/lib/ticket-status.ts
+#: src/pages/DevelopmentProjects.tsx
 msgid "To do"
 msgstr "未着手"
 
@@ -5260,9 +7485,17 @@ msgstr "宛先:"
 msgid "Today"
 msgstr "今日"
 
-#: src/pages/AccountSettingsOverlay.tsx
+#: src/pages/AgentUsageSettings.tsx
 msgid "Tokens"
 msgstr "トークン"
+
+#: src/pages/AgentUsageSettings.tsx
+msgid "Tokens are small pieces of text processed by a model. Input is what it reads; output is what it writes."
+msgstr ""
+
+#: src/components/MicoTaskWorkspace.tsx
+msgid "Too many attachments."
+msgstr ""
 
 #: src/pages/RoutineEditor.tsx
 msgid "Tool arguments (JSON)"
@@ -5276,9 +7509,17 @@ msgstr "ツールの引数はJSONオブジェクトである必要がありま�
 msgid "Tool arguments must be JSON"
 msgstr "ツールの引数はJSONである必要があります"
 
+#: src/components/RunActivityStatus.tsx
+msgid "Tool call"
+msgstr ""
+
 #: src/pages/RoutineEditor.tsx
 msgid "Tool name"
 msgstr "ツール名"
+
+#: src/components/RunActivityStatus.tsx
+msgid "Tool returned"
+msgstr ""
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Tool sources"
@@ -5292,6 +7533,26 @@ msgstr "ツール"
 #: src/components/ModelCredits.tsx
 msgid "Top up anytime"
 msgstr "いつでもチャージ可能"
+
+#: src/components/RunActivityStatus.tsx
+msgid "Total"
+msgstr ""
+
+#: src/pages/shell/agent-cost-summary.tsx
+msgid "Total AI cost"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Total time also includes the time between actions."
+msgstr ""
+
+#: src/pages/AgentUsageSettings.tsx
+msgid "Total tokens"
+msgstr ""
+
+#: src/pages/AgentUsageSettings.tsx
+msgid "Total usage"
+msgstr ""
 
 #: src/components/composer/HoldToTalk.tsx
 msgid "Transcribing…"
@@ -5321,6 +7582,10 @@ msgstr "トライアル"
 msgid "Trial ends {day}"
 msgstr "トライアル終了: {day}"
 
+#: src/pages/ModelBackupsSettings.tsx
+#~ msgid "Tried in order if the active model fails."
+#~ msgstr "使用中のモデルが失敗した場合に順番に試行します。"
+
 #: src/pages/ActivityList.tsx
 #: src/pages/Onboarding.tsx
 msgid "Try again"
@@ -5346,6 +7611,14 @@ msgstr "回答を入力"
 #: src/pages/Shell.tsx
 msgid "Unassigned"
 msgstr "未割り当て"
+
+#: src/pages/AgentUsageSettings.tsx
+msgid "Unassigned usage"
+msgstr ""
+
+#: src/components/MycelliosCredits.tsx
+msgid "Unavailable"
+msgstr ""
 
 #: src/components/AskCard.tsx
 msgid "Undo"
@@ -5376,15 +7649,21 @@ msgid "Unpin"
 msgstr "ピン留めを解除"
 
 #. placeholder {0}: pending.file.name
+#: src/components/MicoTaskWorkspace.tsx
 #: src/pages/Shell.tsx
 msgid "Unsupported file type: {0}"
 msgstr "サポートされていないファイル形式です: {0}"
+
+#: src/components/MicoTaskWorkspace.tsx
+msgid "Unsupported file type."
+msgstr ""
 
 #: src/components/DesktopUpdates.tsx
 msgid "Up to date"
 msgstr "最新です"
 
 #: src/components/ModelCredits.tsx
+#: src/components/WebUpdates.tsx
 msgid "Update"
 msgstr "更新"
 
@@ -5408,9 +7687,18 @@ msgstr "{name}からの更新: {text}"
 msgid "Update instructions?"
 msgstr "指示を更新しますか？"
 
+#: src/components/ReleaseNotes.tsx
+msgid "Update notices are easier to find in the sidebar."
+msgstr ""
+
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Update progress"
 msgstr "更新の進行状況"
+
+#: src/components/ReleaseNotes.tsx
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Updated"
+msgstr ""
 
 #: src/pages/shell/bot-credentials.tsx
 msgid "Updated {updated}"
@@ -5425,11 +7713,16 @@ msgstr "アップデート"
 msgid "Updating {0}’s Computer"
 msgstr "{0}のコンピューターを更新中"
 
+#: src/components/ReleaseNotes.tsx
+msgid "Updating keeps your saved chats and waits for unsent drafts, attachments and calls."
+msgstr ""
+
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Updating Team Computer"
 msgstr "チームのコンピューターを更新中"
 
 #: src/components/ComputerMaintenanceActions.tsx
+#: src/components/WebUpdates.tsx
 msgid "Updating…"
 msgstr "更新中…"
 
@@ -5446,10 +7739,13 @@ msgid "Urgent"
 msgstr "緊急"
 
 #: src/components/SidebarFooter.tsx
-#: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/SettingsOverlay.tsx
 msgid "Usage"
 msgstr "使用量"
+
+#: src/pages/AgentUsageSettings.tsx
+msgid "Usage by agent"
+msgstr ""
 
 #. Switches the saved timezone to this device's, e.g. 'Use Pacific/Auckland'
 #. placeholder {0}: deviceTimezone.replaceAll("_", " ")
@@ -5465,14 +7761,21 @@ msgstr "{hostLabel}を使用"
 msgid "Use {oauthEnvReference} for the access token."
 msgstr "アクセストークンには{oauthEnvReference}を使用してください。"
 
-#: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/Onboarding.tsx
 msgid "Use a found model"
 msgstr "見つかったモデルを使用"
 
+#: src/pages/shell/agent-engine-settings.tsx
+msgid "Use an installed agent"
+msgstr "Use an installed agent"
+
 #: src/lib/model-connection-preflight.ts
 msgid "Use Connect to verify the key."
 msgstr "「接続」でキーを確認してください。"
+
+#: src/pages/SkillLibrarySettings.tsx
+msgid "Use current version"
+msgstr "Use current version"
 
 #: src/pages/ExternalConversationSettings.tsx
 msgid "Use default guidance"
@@ -5486,9 +7789,54 @@ msgstr "デフォルトを使用"
 msgid "Use defaults for {label}"
 msgstr "{label}でデフォルトを使用"
 
+#: src/pages/Auth.tsx
+#~ msgid "Use email code"
+#~ msgstr "メールのコードを使用"
+
+#: src/pages/DevelopmentProjects.tsx
+#~ msgid "Use engine default"
+#~ msgstr "Use engine default"
+
+#. placeholder {0}: customOption.id
+#. placeholder {0}: option.id
+#: src/pages/model-settings/model-picker.tsx
+#: src/pages/model-settings/role-model-picker.tsx
+msgid "Use exact ID: {0}"
+msgstr ""
+
+#: src/pages/SkillLibrarySettings.tsx
+msgid "Use for agent"
+msgstr "Use for agent"
+
+#: src/pages/shell/bot-panel.tsx
+msgid "Use general model"
+msgstr ""
+
+#: src/pages/Onboarding.tsx
+msgid "Use hosted credits"
+msgstr ""
+
+#: src/components/ModelCredits.tsx
+msgid "Use hosted credits (USD)"
+msgstr ""
+
+#: src/pages/ModelRoleSettings.tsx
+#: src/pages/ModelSettingsOverlay.tsx
+msgid "Use main model"
+msgstr ""
+
+#: src/pages/model-settings/mycellios-provider.tsx
+#: src/pages/Onboarding.tsx
+msgid "Use my Mycellios credits"
+msgstr ""
+
 #: src/components/ModelCredits.tsx
 msgid "Use my subscription or API key"
 msgstr "自分のサブスクリプションまたはAPIキーを使用"
+
+#: src/pages/Auth.tsx
+#~ msgid "Use password"
+#~ msgstr "パスワードを使用"
 
 #: src/components/teach/TeachRecordingChrome.tsx
 msgid "Use Protected input for passwords."
@@ -5496,16 +7844,52 @@ msgstr "パスワードには保護された入力を使用してください。
 
 #: src/components/ModelCredits.tsx
 #: src/pages/Onboarding.tsx
-msgid "Use Rakazo credits"
-msgstr "Rakazoクレジットを使用"
+#~ msgid "Use Rakazo credits"
+#~ msgstr "Rakazoクレジットを使用"
+
+#: src/pages/model-settings/local-model-discovery.tsx
+msgid "Use server"
+msgstr "Use server"
 
 #: src/pages/model-settings/space-bots-model.tsx
 msgid "Use space default"
 msgstr "スペースのデフォルトを使用"
 
+#: src/pages/model-settings/compatible-model-fields.tsx
+msgid "Use the gateway URL from your AntSeed console. AntSeed manages its own balance and limits."
+msgstr ""
+
+#: src/components/SidebarContribution.tsx
+msgid "Use this browser to contribute while the page stays open."
+msgstr ""
+
+#: src/components/LocalProject.tsx
+msgid "Use this computer"
+msgstr ""
+
+#: src/pages/model-settings/connection-controls.tsx
+#~ msgid "Use this model"
+#~ msgstr "このモデルを使用"
+
 #: src/pages/memory-providers/HonchoSettingsForm.tsx
 msgid "Use up to 512 letters, digits, _ or -."
 msgstr "英数字、_、-のみで512文字以内で入力してください。"
+
+#: src/pages/model-settings/mycellios-provider.tsx
+msgid "Use your credits on the Mycellios network. Choose a model above. No API key needed."
+msgstr ""
+
+#: src/pages/Onboarding.tsx
+msgid "Use your Mycellios credits to chat. No setup needed."
+msgstr ""
+
+#: src/pages/ModelSettingsOverlay.tsx
+#~ msgid "Use your own key"
+#~ msgstr "自分のキーを使用"
+
+#: src/components/MobileInstallOffer.tsx
+msgid "Use your same account and Micos. Add the web app to your Home Screen."
+msgstr ""
 
 #: src/pages/memory-providers/HonchoSettingsForm.tsx
 msgid "User peer"
@@ -5524,9 +7908,29 @@ msgstr "インポートされないファイルを使用しています"
 msgid "Uses paths on your computer"
 msgstr "お使いのコンピューター上のパスを使用しています"
 
+#: src/pages/ModelRoleSettings.tsx
+msgid "Uses the main model automatically"
+msgstr ""
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Uses the Mico's existing model, instructions and connections. New tasks use this assignment; existing tasks keep their Mico."
+msgstr ""
+
+#: src/pages/DevelopmentProjects.tsx
+#~ msgid "Uses this computer's existing CLI sign-in. Credentials are not copied into the project."
+#~ msgstr "Uses this computer's existing CLI sign-in. Credentials are not copied into the project."
+
+#: src/pages/shell/agent-engine-settings.tsx
+msgid "Uses this engine’s local sign-in and default model."
+msgstr "Uses this engine’s local sign-in and default model."
+
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Uses this server's own {hostCredentialSource} credentials to access {selectedProviderName}."
 msgstr "このサーバー自身の{hostCredentialSource}認証情報を使用して{selectedProviderName}にアクセスします。"
+
+#: src/components/RunActivityStatus.tsx
+msgid "Using a tool…"
+msgstr ""
 
 #: src/components/ModelCredits.tsx
 msgid "Using your API key"
@@ -5549,23 +7953,98 @@ msgstr "確認中…"
 msgid "Version"
 msgstr "バージョン"
 
+#. placeholder {0}: version.revision
+#: src/pages/SkillLibrarySettings.tsx
+msgid "Version {0}"
+msgstr "Version {0}"
+
+#: src/pages/SkillLibrarySettings.tsx
+msgid "Version history"
+msgstr "Version history"
+
+#: src/pages/SkillLibrarySettings.tsx
+msgid "Version saved for this agent"
+msgstr "Version saved for this agent"
+
 #: src/pages/RoutineRunHistory.tsx
 msgid "View chat"
 msgstr "チャットを表示"
 
+#: src/components/RunActivityStatus.tsx
+msgid "View computer"
+msgstr ""
+
+#: src/components/AskCard.tsx
+msgid "View question"
+msgstr ""
+
+#: src/components/MicoTaskWorkspace.tsx
+msgid "View source conversation"
+msgstr ""
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Virtual computers are unavailable on this server."
+msgstr ""
+
 #: src/pages/SettingsOverlay.tsx
 #: src/pages/shell/bot-panel.tsx
+#: src/pages/SpaceSettingOverrides.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Voice"
 msgstr "音声"
+
+#: src/pages/VoiceSettingsOverlay.tsx
+msgid "Voice provider"
+msgstr ""
 
 #: src/lib/model-connection-preflight.ts
 msgid "Wait a moment and test again."
 msgstr "しばらく待ってから再度テストしてください。"
 
+#: src/pages/Shell.tsx
+msgid "Wait for the current task to finish before retrying."
+msgstr ""
+
+#: src/components/ProjectRunControls.tsx
+#: src/components/RunActivityStatus.tsx
+msgid "Waiting"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Waiting for an activity update…"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Waiting for execution metadata. Reported activity does not confirm success or failure."
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Waiting for input"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Waiting for result"
+msgstr ""
+
+#: src/components/SidebarContribution.tsx
+msgid "Waiting for this computer…"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Waiting for your response"
+msgstr ""
+
 #: src/lib/roster-status.ts
 msgid "Waiting in line…"
 msgstr "順番待ち…"
+
+#: src/components/ConversationQueue.tsx
+msgid "Waiting messages"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Waiting to start"
+msgstr ""
 
 #: src/pages/shell/message-cards.tsx
 msgid "Waiting…"
@@ -5597,16 +8076,20 @@ msgid "Weekdays"
 msgstr "平日"
 
 #: src/components/SignupSurvey.tsx
-msgid "Welcome to Rakazo"
-msgstr "Rakazoへようこそ"
+msgid "Welcome to Mycellios"
+msgstr ""
+
+#: src/components/SignupSurvey.tsx
+#~ msgid "Welcome to Rakazo"
+#~ msgstr "Rakazoへようこそ"
 
 #: src/pages/shell/dialogs.tsx
 msgid "What about its memories?"
 msgstr "メモリはどうしますか？"
 
 #: src/components/SignupSurvey.tsx
-msgid "What do you most want Rakazo to help with?"
-msgstr "Rakazoに最も手伝ってほしいことは何ですか？"
+#~ msgid "What do you most want Rakazo to help with?"
+#~ msgstr "Rakazoに最も手伝ってほしいことは何ですか？"
 
 #: src/pages/shell/message-cards.tsx
 msgid "What do you want me on first?"
@@ -5615,6 +8098,15 @@ msgstr "まず何から取りかかりましょうか？"
 #: src/components/teach/TeachComputerOverlay.tsx
 msgid "What result will you demonstrate?"
 msgstr "どんな結果を実演しますか？"
+
+#: src/pages/shell/transcript.tsx
+msgid "What shall we work on?"
+msgstr ""
+
+#: src/components/MicoTaskBrowser.tsx
+#: src/pages/DevelopmentProjects.tsx
+msgid "What should change here?"
+msgstr "What should change here?"
 
 #: src/pages/RoutineEditor.tsx
 msgid "What should this routine do each time it runs?"
@@ -5636,9 +8128,25 @@ msgstr "返す内容"
 msgid "What to watch"
 msgstr "監視する対象"
 
+#: src/components/SignupSurvey.tsx
+msgid "What would you like help with?"
+msgstr ""
+
+#: src/components/SidebarFooter.tsx
+msgid "What's new"
+msgstr ""
+
+#: src/components/ReleaseNotes.tsx
+msgid "What's new in Mycellios"
+msgstr ""
+
 #: src/pages/RoutineEditor.tsx
 msgid "When a webhook fires"
 msgstr "Webhookが呼び出されたとき"
+
+#: src/pages/AccountSettingsOverlay.tsx
+msgid "When enabled, Enter sends your message and Shift+Enter starts a new line. When disabled, use the send button."
+msgstr ""
 
 #: src/pages/shell/bot-panel.tsx
 msgid "When it finishes or needs input"
@@ -5672,13 +8180,46 @@ msgstr "対応しない"
 msgid "Work"
 msgstr "仕事"
 
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Worker claims"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Worker connected · no recent output"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Worker status is not available for this task."
+msgstr ""
+
+#: src/components/MicoTaskTabs.tsx
+msgid "Working"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Working · last action finished"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Working directory"
+msgstr ""
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Working in the task workspace…"
+msgstr "Working in the task workspace…"
+
 #: src/pages/shell/agent-import.tsx
 msgid "Working instructions"
 msgstr "作業の指示"
 
+#: src/components/RunActivityStatus.tsx
+msgid "Working on the server…"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
 #: src/lib/roster-status.ts
 #: src/pages/Auth.tsx
-#: src/pages/shell/transcript.tsx
+#: src/pages/DevelopmentProjects.tsx
 msgid "Working…"
 msgstr "処理中…"
 
@@ -5696,6 +8237,7 @@ msgid "Yesterday"
 msgstr "昨日"
 
 #: src/pages/AccountSettingsOverlay.tsx
+#: src/pages/DevelopmentProjects.tsx
 #: src/pages/Shell.tsx
 #: src/pages/shell/message-view.tsx
 msgid "You"
@@ -5722,6 +8264,10 @@ msgstr "あなたが操作中"
 #: src/lib/run-error.ts
 msgid "Your Anthropic"
 msgstr "お使いのAnthropic"
+
+#: src/components/WebUpdates.tsx
+msgid "Your chats stay saved. Tasks running on the server will continue while Mycellios refreshes."
+msgstr ""
 
 #: src/pages/SpaceSettingOverrides.tsx
 msgid "Your defaults"
@@ -5763,8 +8309,8 @@ msgid "Your subscription or API key"
 msgstr "自分のサブスクリプションまたはAPIキー"
 
 #: src/pages/Welcome.tsx
-msgid "Your team of always-on agents<0/>that you can give real work to."
-msgstr "実際の仕事を任せられる、<0/>常時稼働のエージェントチーム。"
+#~ msgid "Your team of always-on agents<0/>that you can give real work to."
+#~ msgstr "実際の仕事を任せられる、<0/>常時稼働のエージェントチーム。"
 
 #: src/lib/user-error.ts
 msgid "Your voice provider is out of credit."
@@ -5773,535 +8319,3 @@ msgstr "音声プロバイダーのクレジットが不足しています。"
 #: src/lib/user-error.ts
 msgid "Your voice provider key was rejected."
 msgstr "音声プロバイダーのキーが拒否されました。"
-
-#. placeholder {0}: health.toolCount
-#: src/components/McpServerHealthLine.tsx
-msgid "{0, plural, one {Running · # tool} other {Running · # tools}}"
-msgstr "{0, plural, one {実行中 · #個のツール} other {実行中 · #個のツール}}"
-
-#. placeholder {0}: usage.runs
-#. placeholder {1}: usage.totalTokens ?? "—"
-#: src/pages/AccountSettingsOverlay.tsx
-msgid "{0} runs · {1} tokens"
-msgstr "{0}回の実行 · {1}トークン"
-
-#: src/components/teach/TeachRecordingChrome.tsx
-msgid "{remaining} left · bot is watching, not acting"
-msgstr "残り{remaining} · ボットは見ているだけで操作しません"
-
-#: src/components/ToolActivityDisclosure.tsx
-msgid "{stepCount, plural, one {Done · # tool} other {Done · # tools}}"
-msgstr "{stepCount, plural, one {完了 · #個のツール} other {完了 · #個のツール}}"
-
-#: src/components/ToolActivityDisclosure.tsx
-msgid "{stepCount, plural, one {Working… · # tool} other {Working… · # tools}}"
-msgstr "{stepCount, plural, one {作業中… · #個のツール} other {作業中… · #個のツール}}"
-
-#: src/pages/shell/bot-picker.tsx
-msgid "About groups"
-msgstr "グループについて"
-
-#: src/pages/shell/bot-picker.tsx
-msgid "About spaces"
-msgstr "スペースについて"
-
-#: src/pages/ModelSettingsOverlay.tsx
-msgid "Active model"
-msgstr "使用中のモデル"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Add backup model"
-msgstr "バックアップモデルを追加"
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Agent connections"
-msgstr "エージェントの接続"
-
-#: src/pages/model-settings/provider-list.tsx
-msgid "All providers"
-msgstr "すべてのプロバイダー"
-
-#. placeholder {0}: rule.matchValue
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Allow {0} actions without asking"
-msgstr "{0}の操作を確認なしで許可"
-
-#. placeholder {0}: rule.matchValue
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Allow {0} connector without asking"
-msgstr "{0}コネクタを確認なしで許可"
-
-#. placeholder {0}: rule.matchValue
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Allow {0} without asking"
-msgstr "{0}を確認なしで許可"
-
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Allow email actions without asking"
-msgstr "メールの操作を確認なしで許可"
-
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Allow purchase actions without asking"
-msgstr "購入の操作を確認なしで許可"
-
-#: src/pages/shell/message-view.tsx
-msgid "Archived. Chat, memory, and files kept."
-msgstr "アーカイブしました。チャット、メモリ、ファイルは保持されます。"
-
-#. placeholder {0}: rule.matchValue
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Ask before {0}"
-msgstr "{0}の前に確認"
-
-#. placeholder {0}: rule.matchValue
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Ask before {0} actions"
-msgstr "{0}の操作の前に確認"
-
-#. placeholder {0}: rule.matchValue
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Ask before {0} connector"
-msgstr "{0}コネクタの前に確認"
-
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Ask before email actions"
-msgstr "メールの操作の前に確認"
-
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Ask before purchase actions"
-msgstr "購入の操作の前に確認"
-
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Ask before purchases"
-msgstr "購入の前に確認"
-
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Ask before sending external email"
-msgstr "外部へのメール送信の前に確認"
-
-#: src/pages/model-settings/connection-controls.tsx
-#: src/pages/Onboarding.tsx
-msgid "Authorization code or callback URL"
-msgstr "認証コードまたはコールバックURL"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Backup models"
-msgstr "バックアップモデル"
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Bot to link"
-msgstr "リンクするボット"
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Channels"
-msgstr "チャンネル"
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Chat apps"
-msgstr "チャットアプリ"
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Choose a bot…"
-msgstr "ボットを選択…"
-
-#: src/pages/ModelSettingsOverlay.tsx
-msgid "Configured by deployment"
-msgstr "デプロイ設定で構成済み"
-
-#: src/pages/SettingsOverlay.tsx
-msgid "Confirmations"
-msgstr "確認"
-
-#: src/pages/shell/message-cards.tsx
-msgid "Connected. Its tools are available from your next message."
-msgstr "接続しました。次のメッセージからツールを使用できます。"
-
-#: src/pages/Auth.tsx
-msgid "Continue with email"
-msgstr "メールで続行"
-
-#: src/pages/model-settings/use-model-settings.ts
-msgid "Could not change the default model"
-msgstr "デフォルトモデルを変更できませんでした"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Could not load backup models"
-msgstr "バックアップモデルを読み込めませんでした"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Could not save backup models"
-msgstr "バックアップモデルを保存できませんでした"
-
-#: src/pages/Shell.tsx
-#: src/pages/shell/bot-picker.tsx
-#: src/pages/shell/create-bot-dialog.tsx
-msgid "Create new Bot"
-msgstr "新しいボットを作成"
-
-#: src/pages/shell/bot-picker.tsx
-msgid "Create new Group"
-msgstr "新しいグループを作成"
-
-#: src/pages/shell/bot-picker.tsx
-msgid "Create new Space"
-msgstr "新しいスペースを作成"
-
-#: src/pages/ModelSettingsOverlay.tsx
-msgid "Deployment default"
-msgstr "デプロイのデフォルト"
-
-#. placeholder {0}: selected.providerName ?? selected.provider
-#: src/pages/model-settings/use-model-settings.ts
-msgid "Disconnected {0}."
-msgstr "{0}を切断しました。"
-
-#. placeholder {0}: new URL(oauth.verificationUri).hostname
-#: src/pages/model-settings/connection-controls.tsx
-#: src/pages/Onboarding.tsx
-msgid "Finish signing in at <0>{0}</0>. The final page may not load; paste its URL or code here."
-msgstr "<0>{0}</0>でログインを完了してください。最後のページが読み込まれない場合は、そのURLまたはコードをここに貼り付けてください。"
-
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Flag unexpected actions"
-msgstr "想定外の操作を警告"
-
-#: src/pages/shell/dialogs.tsx
-msgid "Groups"
-msgstr "グループ"
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Link a chat app"
-msgstr "チャットアプリを連携"
-
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Loading rules…"
-msgstr "ルールを読み込み中…"
-
-#: src/pages/memory-providers/ConnectionModeFields.tsx
-msgid "Local"
-msgstr "ローカル"
-
-#: src/pages/AccountSettingsOverlay.tsx
-msgid "Manage messaging settings"
-msgstr "メッセージ設定を管理"
-
-#: src/pages/AccountSettingsOverlay.tsx
-msgid "Model spend uses your provider keys."
-msgstr "モデルの利用料金はあなたのプロバイダーキーで支払われます。"
-
-#: src/pages/model-settings/use-model-settings.ts
-msgid "Model updated."
-msgstr "モデルを更新しました。"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Move {full} down"
-msgstr "{full}を下へ移動"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Move {full} up"
-msgstr "{full}を上へ移動"
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "No agent connections yet."
-msgstr "エージェント接続はまだありません。"
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "No chat apps linked yet."
-msgstr "連携済みのチャットアプリはまだありません。"
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "No group chats yet."
-msgstr "グループチャットはまだありません。"
-
-#: src/pages/model-settings/provider-list.tsx
-msgid "No providers found."
-msgstr "プロバイダーが見つかりません。"
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "No team conversations yet."
-msgstr "チームの会話はまだありません。"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Not connected"
-msgstr "未接続"
-
-#. placeholder {0}: selected.label
-#: src/pages/model-settings/use-model-settings.ts
-msgid "Now using {0}."
-msgstr "{0}を使用中です。"
-
-#: src/pages/Shell.tsx
-msgid "Only empty spaces can be deleted. Delete its bots and groups first."
-msgstr "削除できるのは空のスペースのみです。先にボットとグループを削除してください。"
-
-#. placeholder {0}: new URL(oauth.verificationUri).hostname
-#: src/pages/model-settings/connection-controls.tsx
-#: src/pages/Onboarding.tsx
-msgid "Open <0>{0}</0> to finish signing in."
-msgstr "<0>{0}</0>を開いてログインを完了してください。"
-
-#: src/pages/shell/message-view.tsx
-msgid "Opened its thread."
-msgstr "スレッドを開きました。"
-
-#: src/pages/Onboarding.tsx
-msgid "Opening chat…"
-msgstr "チャットを開いています…"
-
-#: src/App.tsx
-msgid "Opening your Space…"
-msgstr "スペースを開いています…"
-
-#: src/pages/shell/quote-selection-button.tsx
-msgid "Quote"
-msgstr "引用"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Remove {full}"
-msgstr "{full}を削除"
-
-#: src/pages/shell/message-view.tsx
-msgid "Removed with chat, computer, and memory."
-msgstr "チャット、コンピューター、メモリと一緒に削除されました。"
-
-#: src/pages/RoutineEditor.tsx
-msgid "Running · Stop"
-msgstr "実行中 · 停止"
-
-#: src/pages/model-settings/provider-list.tsx
-msgid "Search providers"
-msgstr "プロバイダーを検索"
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Send <0>{linkCode}</0> to the line from your chat app within 10 minutes. You'll get a confirmation reply once linked."
-msgstr "10分以内にチャットアプリから<0>{linkCode}</0>をこの番号に送信してください。連携が完了すると確認の返信が届きます。"
-
-#: src/pages/shell/dialogs.tsx
-msgid "Shared chat with {GROUP_MEMBER_MIN}-{GROUP_MEMBER_MAX} bots. They all reply in the same thread."
-msgstr "{GROUP_MEMBER_MIN}〜{GROUP_MEMBER_MAX}個のボットとの共有チャットです。全員が同じスレッドで返信します。"
-
-#: src/pages/KnowledgeSection.tsx
-msgid "Shared documents"
-msgstr "共有ドキュメント"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Space changed. Reopen Models to load its backup list."
-msgstr "スペースが変更されました。バックアップ一覧を読み込むには、モデルを開き直してください。"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Space changed. Reopen Models to save its backup list."
-msgstr "スペースが変更されました。バックアップ一覧を保存するには、モデルを開き直してください。"
-
-#: src/pages/shell/dialogs.tsx
-msgid "Spaces"
-msgstr "スペース"
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Team conversations"
-msgstr "チームの会話"
-
-#: src/pages/ModelSettingsOverlay.tsx
-msgid "Thinking: {activeThinkingLabel}"
-msgstr "思考: {activeThinkingLabel}"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Tried in order if the active model fails."
-msgstr "使用中のモデルが失敗した場合に順番に試行します。"
-
-#: src/pages/Auth.tsx
-msgid "Use email code"
-msgstr "メールのコードを使用"
-
-#: src/pages/Auth.tsx
-msgid "Use password"
-msgstr "パスワードを使用"
-
-#: src/pages/model-settings/connection-controls.tsx
-msgid "Use this model"
-msgstr "このモデルを使用"
-
-#: src/pages/ModelSettingsOverlay.tsx
-msgid "Use your own key"
-msgstr "自分のキーを使用"
-
-
-#: src/components/MycelliosCredits.tsx
-msgid "Promotional grant, separate from earned credits"
-msgstr "獲得クレジットとは別のプロモーションクレジット"
-
-
-#. js-lingui-explicit-id
-#: src/lib/run-error.ts
-msgid "The model hit its output limit before finishing its reply."
-msgstr "モデルが返信を書き終える前に出力上限に達しました。"
-
-
-#: src/pages/shell/use-computer.tsx
-msgid "Screen not connected"
-msgstr "画面が接続されていません"
-
-
-#: src/lib/computer-screen.ts
-msgid "The screen connection closed."
-msgstr "画面の接続が閉じられました。"
-
-
-#: src/lib/computer-screen.ts
-msgid "The screen did not respond."
-msgstr "画面から応答がありませんでした。"
-
-
-#: src/lib/computer-screen.ts
-msgid "The screen link expired."
-msgstr "画面リンクの有効期限が切れました。"
-
-
-#: src/pages/model-settings/compatible-model-fields.tsx
-#: src/pages/Onboarding.tsx
-msgid "Automatic"
-msgstr "自動"
-
-#. js-lingui-explicit-id
-#: src/lib/run-error.ts
-msgid "{provider} could not find the requested model."
-msgstr "{provider}で指定されたモデルが見つかりませんでした。"
-
-#: src/pages/shell/agent-engine-settings.tsx
-msgid " (not installed)"
-msgstr " (not installed)"
-
-#: src/pages/shell/agent-engine-settings.tsx
-msgid "Agent engine"
-msgstr "Agent engine"
-
-#: src/pages/SkillLibrarySettings.tsx
-msgid "Agent follows the latest version"
-msgstr "Agent follows the latest version"
-
-#: src/pages/HostComputerPrompt.tsx
-msgid "Allow bots to work with your local files and tools, or continue with chat only."
-msgstr "Allow bots to work with your local files and tools, or continue with chat only."
-
-#: src/pages/TaskControls.tsx
-msgid "Assign to agent"
-msgstr "Assign to agent"
-
-#: src/pages/SkillLibrarySettings.tsx
-msgid "Choose an agent"
-msgstr "Choose an agent"
-
-#: src/pages/HostComputerPrompt.tsx
-msgid "Continue without computer access"
-msgstr "Continue without computer access"
-
-#: src/pages/shell/agent-engine-settings.tsx
-msgid "Could not change agent engine"
-msgstr "Could not change agent engine"
-
-#: src/pages/shell/agent-engine-settings.tsx
-msgid "Could not check agent engines"
-msgstr "Could not check agent engines"
-
-#: src/pages/SkillLibrarySettings.tsx
-msgid "Could not load skills"
-msgstr "Could not load skills"
-
-#: src/pages/TaskControls.tsx
-msgid "Could not load task controls"
-msgstr "Could not load task controls"
-
-#: src/pages/SkillLibrarySettings.tsx
-msgid "Could not save agent skill version"
-msgstr "Could not save agent skill version"
-
-#: src/pages/TaskControls.tsx
-msgid "Could not update task"
-msgstr "Could not update task"
-
-#: src/pages/SkillLibrarySettings.tsx
-msgid "Current"
-msgstr "Current"
-
-#: src/pages/shell/agent-engine-settings.tsx
-msgid "Engine on the server computer"
-msgstr "Engine on the server computer"
-
-#: src/pages/model-settings/local-model-discovery.tsx
-msgid "Find local servers"
-msgstr "Find local servers"
-
-#: src/pages/SkillLibrarySettings.tsx
-msgid "Follow latest"
-msgstr "Follow latest"
-
-#: src/pages/shell/agent-engine-settings.tsx
-msgid "Install and sign in to an agent on the computer running this server first."
-msgstr "Install and sign in to an agent on the computer running this server first."
-
-#: src/pages/model-settings/local-model-discovery.tsx
-msgid "Local discovery is available to the server owner on the computer running the server."
-msgstr "Local discovery is available to the server owner on the computer running the server."
-
-#: src/pages/model-settings/local-model-discovery.tsx
-msgid "No local servers found on the computer running the server."
-msgstr "No local servers found on the computer running the server."
-
-#: src/pages/TaskControls.tsx
-msgid "Pause"
-msgstr "Pause"
-
-#: src/pages/TaskControls.tsx
-msgid "Reassign and resume"
-msgstr "Reassign and resume"
-
-#: src/pages/TaskControls.tsx
-msgid "Resume"
-msgstr "Resume"
-
-#: src/pages/SkillLibrarySettings.tsx
-msgid "Skill version for an agent"
-msgstr "Skill version for an agent"
-
-#: src/pages/SkillLibrarySettings.tsx
-msgid "SKILL.md"
-msgstr "SKILL.md"
-
-#: src/pages/TaskControls.tsx
-msgid "Task controls"
-msgstr "Task controls"
-
-#: src/pages/shell/agent-engine-settings.tsx
-msgid "Use an installed agent"
-msgstr "Use an installed agent"
-
-#: src/pages/SkillLibrarySettings.tsx
-msgid "Use current version"
-msgstr "Use current version"
-
-#: src/pages/SkillLibrarySettings.tsx
-msgid "Use for agent"
-msgstr "Use for agent"
-
-#: src/pages/model-settings/local-model-discovery.tsx
-msgid "Use server"
-msgstr "Use server"
-
-#: src/pages/shell/agent-engine-settings.tsx
-msgid "Uses this engine’s local sign-in and default model."
-msgstr "Uses this engine’s local sign-in and default model."
-
-#. placeholder {0}: version.revision
-#: src/pages/SkillLibrarySettings.tsx
-msgid "Version {0}"
-msgstr "Version {0}"
-
-#: src/pages/SkillLibrarySettings.tsx
-msgid "Version history"
-msgstr "Version history"
-
-#: src/pages/SkillLibrarySettings.tsx
-msgid "Version saved for this agent"
-msgstr "Version saved for this agent"
-
-msgid "The request did not fit the model's context. Retry or choose a model with a larger context."
-msgstr "リクエストがモデルのコンテキストに収まりませんでした。再試行するか、より大きなコンテキストのモデルを選択してください。"

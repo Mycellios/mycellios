@@ -1,4 +1,5 @@
 export function initialBootstrapTarget(pathname: string, desktop: boolean) {
+  if (pathname === "/app/projects" || pathname.startsWith("/app/projects/")) return null;
   const appRoute = pathname === "/app" || pathname.startsWith("/app/");
   if (!appRoute && !(desktop && pathname === "/")) return null;
   return { botId: appRoute ? botIdFromPath(pathname) : undefined };
@@ -6,7 +7,7 @@ export function initialBootstrapTarget(pathname: string, desktop: boolean) {
 
 function botIdFromPath(pathname: string) {
   const segments = pathname.split("/");
-  if (segments[2] === "g" || segments[2] === "artifacts" || segments[2] === "board")
+  if (["g", "artifacts", "board", "projects"].includes(segments[2] ?? ""))
     return undefined;
   const encoded = segments[2];
   if (!encoded) return undefined;

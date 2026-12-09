@@ -18,6 +18,9 @@ import {
   progressMessageId,
   QUEUE_HOLDING_RUN_STATUSES,
   reduceLiveMessageBlocks,
+  observeToolEvent,
+  observedTools,
+  withObservedTools,
   replyMetadata,
   runFailureError,
   settleRunSubagents,
@@ -152,7 +155,24 @@ export function mergeThreadSnapshot(
   // A threads.get started before SSE caught up must not wipe newer live state
   // (e.g. ask cards applied after send's post-refresh request was already in flight).
   if (prev && prev.threadId === next.threadId && prev.cursor > next.cursor) return prev;
-  return mergeThreadHistory(prev, next, preserveLoadedHistory);
+  const merged = mergeThreadHistory(prev, next, preserveLoadedHistory);
+  if (!prev || prev.threadId !== next.threadId) return merged;
+  // Older servers project tool names but omit completion audit metadata in snapshots.
+  // Retain only observations belonging to a live row that the server still includes.
+  return { ...merged, messages: merged.messages.map(message => {
+    if (!message.id.startsWith("progress:")) return message;
+    const before = prev.messages.find(item => item.id === message.id && item.runId === message.runId);
+    if (!before) return message;
+    const prior = observedTools(before.blocks), current = observedTools(message.blocks);
+    if (!prior.length) return message;
+    const tools = new Map(prior.map(tool => [tool.id, tool]));
+    for (const tool of current) {
+      const old = tools.get(tool.id);
+      if (!old || Date.parse(tool.updatedAt ?? "") >= Date.parse(old.updatedAt ?? "")) tools.set(tool.id, tool);
+    }
+    return { ...message, blocks: withObservedTools(message.blocks, [...tools.values()].slice(-16)),
+      createdAt: Date.parse(before.createdAt) > Date.parse(message.createdAt) ? before.createdAt : message.createdAt };
+  }) };
 }
 
 /**
@@ -253,6 +273,7 @@ export function isThreadSnapshotEvent(event: ProductEvent): boolean {
     event.type === "thread.cloud_agent" ||
     event.type === "agent.tool.called" ||
     event.type === "agent.tool.completed" ||
+    event.type === "computer.command" ||
     event.type === "thread.message.created" ||
     event.type === "thread.message.updated" ||
     event.type === "thread.message.reaction" ||
@@ -456,12 +477,13 @@ export function reduceThreadSnapshot(
       type: "progress",
       payload: event.payload,
     });
+    const observedBlocks = observeToolEvent(blocks, event);
     const streaming: ThreadMessage = {
       id: liveId,
       threadId: event.threadId,
       seq: event.seq,
       role: "bot",
-      blocks,
+      blocks: observedBlocks,
       botId: event.botId,
       runId: event.runId,
       createdAt: event.createdAt,
@@ -475,20 +497,29 @@ export function reduceThreadSnapshot(
       type: "tool",
       name: String(event.payload.name ?? ""),
     });
+    const observedBlocks = observeToolEvent(blocks, event);
     const next: ThreadMessage = {
       id: liveId,
       threadId: event.threadId,
       seq: event.seq,
       role: "bot",
-      blocks,
+      blocks: observedBlocks,
       botId: event.botId,
       runId: event.runId,
       createdAt: event.createdAt,
     };
     return { ...prev, cursor: event.seq, messages: [...remaining, next] };
   }
-  if (event.type === "agent.tool.completed") {
-    return { ...prev, cursor: event.seq };
+  if (event.type === "agent.tool.completed" || event.type === "computer.command") {
+    if (typeof event.payload.executionId !== "string" || !event.payload.executionId) return { ...prev, cursor: event.seq };
+    if (event.type === "computer.command" && (!event.runId || ![prev.run, ...(prev.activeRuns ?? [])].some(run => run !== null && run.id === event.runId && !["completed", "failed", "cancelled"].includes(run.status)))) return { ...prev, cursor: event.seq };
+    const liveId = progressMessageId(event);
+    const { previous, remaining } = takeLiveMessage(prev.messages, liveId);
+    const blocks = observeToolEvent(previous?.blocks ?? [], event);
+    return { ...prev, cursor: event.seq, messages: [...remaining, {
+      id: liveId, threadId: event.threadId, seq: event.seq, role: "bot", blocks,
+      botId: event.botId, runId: event.runId, createdAt: event.createdAt,
+    }] };
   }
   if (event.type === "thread.subagent") {
     const block = subagentBlockFromPayload(event.payload);

@@ -1,3 +1,4 @@
+export * from "./conversation-queue.js";
 export * from "./agent-import.js";
 export * from "./agent-import-setup.js";
 export * from "./ai-consent.js";
@@ -13,6 +14,7 @@ export * from "./builtin-tools.js";
 export * from "./client-build.js";
 export * from "./cloudflare-ai-gateway.js";
 export * from "./desktop.js";
+export * from "./development-projects.js";
 export * from "./domain.js";
 export * from "./events.js";
 export * from "./history.js";

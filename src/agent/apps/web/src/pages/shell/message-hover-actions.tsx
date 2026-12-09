@@ -11,7 +11,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@rakazo/ui-web";
-import { Copy, MessageSquareDot, MoreHorizontal, Reply, Smile } from "lucide-react";
+import { Copy, MessageSquareDot, MoreHorizontal, Reply, Smile, GitBranch } from "lucide-react";
 import { useState } from "react";
 import { MessageHoverMetadata } from "../../components/MessageHoverMetadata";
 import { copyableMessageText } from "../../lib/message-text";
@@ -20,6 +20,7 @@ export function MessageHoverActions({
   message,
   side,
   onReply,
+  onBranch,
   onMarkUnread,
   markedUnread = false,
   onReact,
@@ -27,6 +28,7 @@ export function MessageHoverActions({
   message: ThreadMessage;
   side: "start" | "end";
   onReply: (message: ThreadMessage) => void;
+  onBranch?: (message: ThreadMessage) => void;
   onMarkUnread: (message: ThreadMessage) => void;
   markedUnread?: boolean;
   onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
@@ -114,6 +116,10 @@ export function MessageHoverActions({
               <Copy size={14} strokeWidth={1.7} />
               <Trans>Copy</Trans>
             </DropdownMenuItem>
+            {onBranch && <DropdownMenuItem onClick={() => {setMoreOpen(false);onBranch(message);}}>
+              <GitBranch size={14} strokeWidth={1.7}/>
+              <Trans>Branch into a new task</Trans>
+            </DropdownMenuItem>}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>

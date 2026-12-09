@@ -1,5 +1,6 @@
 import type { DesktopRuntimeBridge } from "../../../../contracts/desktop-runtime.js";
 import type { ProjectRunnerBridge } from "../../../../contracts/project-runner.js";
+import type { DevelopmentProjectsBridge } from "./development-projects.js";
 export type { ProjectRunState, ProjectRunConfig, ProjectRunnerBridge } from "../../../../contracts/project-runner.js";
 
 /**
@@ -41,6 +42,7 @@ export interface RakazoDesktopOAuthCallback {
 }
 
 export interface RakazoDesktop {
+  projects?: DevelopmentProjectsBridge;
   projectRunner?: ProjectRunnerBridge;
   /** Isolated native browser displayed inside the conversation's preview panel. */
   preview?: {

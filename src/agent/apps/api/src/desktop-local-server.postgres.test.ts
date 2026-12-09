@@ -10,7 +10,11 @@ import { describeRowSecurity, runAsSystem, runAsTenant } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createAgentSkillsService } from "./agent-skills.js";
 import { freeLocalPort, startDesktopLocalServer } from "./desktop-local-server.js";
+import { resolveThreadTarget, sendThreadMessage } from "./thread-target.js";
+import { randomUUID } from "node:crypto";
 import { createTaskControls } from "./task-controls.js";
+import { branchConversation } from "./conversation-branch.js";
+import { createThreadMessage } from "@rakazo/db";
 
 const local = process.env.VERIFY_DESKTOP_LOCAL === "1" ? describe.sequential : describe.skip;
 local("desktop local database lifecycle", () => {
@@ -102,6 +106,61 @@ local("desktop local database lifecycle", () => {
       });
     });
   }, 180000);
+  it("keeps Mico task conversations independent on the real local database",async()=>{
+    await runAsTenant(actor,async()=>{
+      const db=handles.prisma;
+      const primary=await db.thread.create({data:{spaceId:actor.spaceId,userId:actor.userId,botId:"agent-a"}});
+      const projectKey=randomUUID();
+      const one=await db.thread.create({data:{spaceId:actor.spaceId,userId:actor.userId,taskBotId:"agent-a",projectKey,taskKey:randomUUID(),title:"First task"}});
+      const two=await db.thread.create({data:{spaceId:actor.spaceId,userId:actor.userId,taskBotId:"agent-a",projectKey,taskKey:randomUUID(),title:"Second task"}});
+      const before=await db.bot.findUniqueOrThrow({where:{id:"agent-a"}});
+      const target=await resolveThreadTarget(db,actor,{botId:"agent-a",taskThreadId:one.id});
+      const sent=await sendThreadMessage({prisma:db,events:{notify:vi.fn(async()=>{})}as never,jobs:{enqueue:vi.fn(async()=>{})}as never},actor,target,{text:"Modify only the first task",taskInstructions:"Use this task's isolated working directory.",clientNonce:randomUUID()});
+      expect(await db.message.count({where:{threadId:primary.id}})).toBe(0);
+      expect(await db.message.count({where:{threadId:two.id}})).toBe(0);
+      expect(await db.message.count({where:{threadId:one.id,role:"user"}})).toBe(1);
+      const run=await db.run.findUniqueOrThrow({where:{id:sent.runId},include:{task:true}});
+      expect(run.botId).toBe("agent-a");expect(run.threadId).toBe(one.id);expect(run.task.prompt).toContain("isolated working directory");
+      const message=await db.message.findFirstOrThrow({where:{threadId:one.id,role:"user"}});expect(JSON.stringify(message.blocks)).not.toContain("isolated working directory");
+      await expect(resolveThreadTarget(db,actor,{botId:"agent-b",taskThreadId:one.id})).rejects.toThrow();
+      const after=await db.bot.findUniqueOrThrow({where:{id:"agent-a"}});expect([after.modelId,after.modelProvider,after.instructions]).toEqual([before.modelId,before.modelProvider,before.instructions]);
+    });
+  },30000);
+
+  it("branches encrypted owned history atomically without copying runs or approval cards", async () => {
+    await runAsTenant(actor, async () => {
+      const db=handles.prisma, projectKey=randomUUID();
+      await db.thread.create({data:{spaceId:actor.spaceId,userId:actor.userId,botId:"agent-b"}});
+      const source=await db.thread.create({data:{spaceId:actor.spaceId,userId:actor.userId,taskBotId:"agent-b",projectKey,taskKey:randomUUID(),title:"Source"}});
+      const target=await resolveThreadTarget(db,actor,{botId:"agent-b",taskThreadId:source.id});
+      const deps={prisma:db,events:{notify:vi.fn(async()=>{})}as never,jobs:{enqueue:vi.fn(async()=>{})}as never};
+      const sent=await sendThreadMessage(deps,actor,target,{text:"A private project request",clientNonce:randomUUID()});
+      const user=await db.message.findFirstOrThrow({where:{threadId:source.id,role:"user"}});
+      await db.run.update({where:{id:sent.runId},data:{status:"completed",completedAt:new Date()}});
+      const artifact=await db.artifact.create({data:{spaceId:actor.spaceId,userId:actor.userId,botId:"agent-b",name:"fixture.txt",mimeType:"text/plain",size:1,hash:"a".repeat(64),storageKey:"branch-fixture"}});
+      const file={kind:"file"as const,artifactId:artifact.id,mimeType:"text/plain",name:"fixture.txt",size:1};
+      const reply=await createThreadMessage(db,{threadId:source.id,role:"bot",botId:"agent-b",runId:sent.runId,replyToMessageId:user.id,blocks:[{kind:"text",text:"The change is ready."},file,{kind:"ask",text:"Sensitive approval",status:"pending",approvalEffectId:"must-not-copy"}]});
+      const input={botId:"agent-b",taskThreadId:source.id,messageId:reply.id,projectKey,taskKey:randomUUID(),title:"Branched task"};
+      const [branch,concurrent]=await Promise.all([branchConversation(db,actor,input),branchConversation(db,actor,input)]);
+      expect(concurrent).toEqual(branch);
+      expect(await branchConversation(db,actor,input)).toEqual(branch);
+      const messages=await db.message.findMany({where:{threadId:branch.threadId},orderBy:{seq:"asc"}});
+      expect(messages).toHaveLength(3);expect(messages[0]!.id).not.toBe(user.id);expect(messages[1]!.replyToMessageId).toBe(messages[0]!.id);
+      expect(messages[1]!.blocks).toEqual([{kind:"text",text:"The change is ready."},file]);expect(messages.every((m)=>!m.runId&&!m.clientNonce)).toBe(true);
+      expect(await db.run.count({where:{threadId:branch.threadId}})).toBe(0);expect(await db.message.count({where:{threadId:source.id}})).toBe(2);
+      const raw=await db.$queryRaw<Array<{blocks:unknown}>>`SELECT blocks FROM messages WHERE id=${messages[0]!.id}`;
+      expect(JSON.stringify(raw)).not.toContain("A private project request");
+      await expect(branchConversation(db,actor,{...input,botId:"agent-a"})).rejects.toThrow();
+      await expect(branchConversation(db,actor,{...input,messageId:user.id,taskKey:randomUUID()})).rejects.toThrow("completed Mico reply");
+      await db.artifact.delete({where:{id:artifact.id}});
+      await expect(branchConversation(db,actor,{...input,taskKey:randomUUID()})).rejects.toThrow("attachment is no longer available");
+      await sendThreadMessage(deps,actor,target,{text:"Another turn",clientNonce:randomUUID()});
+      await expect(branchConversation(db,actor,{...input,taskKey:randomUUID()})).rejects.toThrow("finishes");
+      const count=await db.message.count({where:{threadId:source.id}});
+      await expect(sendThreadMessage(deps,actor,target,{text:"Wait, do not steer",clientNonce:randomUUID(),queueOnlyWhenIdle:true})).rejects.toThrow("MICO_QUEUE_BUSY");
+      expect(await db.message.count({where:{threadId:source.id}})).toBe(count);
+    });
+  },30000);
   afterAll(async () => {
     await handles?.close();
     for (const key of Object.keys(process.env)) if (!(key in initialEnv)) delete process.env[key];

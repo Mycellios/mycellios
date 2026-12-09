@@ -1,3 +1,4 @@
+import { LanguageEntry } from "../components/LanguageEntry";
 import { Trans, useLingui } from "@lingui/react/macro";
 import {
   credentialIssue,
@@ -548,7 +549,7 @@ export function AuthFrame({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex min-h-full items-center justify-center bg-background px-6 py-16 text-foreground">
+    <div className="flex min-h-full flex-col items-center justify-center bg-background px-6 py-16 text-foreground">
       <form onSubmit={onSubmit} className="flex w-full min-w-0 max-w-[460px] flex-col items-center">
         <AuthMushroom />
         <h1 aria-live="polite" className="mb-9 mt-7 w-full break-words text-center text-3xl font-medium tracking-tight text-balance sm:text-4xl">
@@ -556,6 +557,7 @@ export function AuthFrame({
         </h1>
         {children}
       </form>
+      <LanguageEntry />
     </div>
   );
 }

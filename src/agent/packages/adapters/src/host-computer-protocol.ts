@@ -27,8 +27,17 @@ const directories = z.discriminatedUnion("action", [
     names: z.array(z.string().max(256)).max(256),
   }),
 ]);
-const base = { botId: z.string().min(1).max(256), runId: z.string().min(1).max(256).optional() };
+const base = { projectSessionId: z.string().min(1).max(256).optional(), botId: z.string().min(1).max(256), runId: z.string().min(1).max(256).optional() };
 export const hostComputerRequest = z.discriminatedUnion("method", [
+  z.object({ ...base, method: z.literal("pageBrowser"), userId: z.string().min(1).max(256), spaceId: z.string().min(1).max(256), request: z.discriminatedUnion("command", [
+    z.object({command:z.literal("navigate"),url:z.string().max(8192)}),
+    z.object({command:z.literal("snapshot")}),
+    z.object({command:z.literal("act"),actions:z.array(z.discriminatedUnion("kind",[
+      z.object({kind:z.literal("click"),ref:z.string().max(256)}),
+      z.object({kind:z.enum(["fill","type"]),ref:z.string().max(256),text:z.string().max(32000),origin:z.string().max(8192).optional(),field:z.enum(["username","password"]).optional()}),
+      z.object({kind:z.literal("upload"),ref:z.string().max(256),paths:z.array(z.string().max(4096)).max(10),roots:z.array(z.string().max(4096)).max(10).optional()}),
+    ])).min(1).max(20)}),
+  ]) }),
   z.object({
     ...base,
     method: z.enum([
@@ -66,6 +75,7 @@ export interface HostComputerEnvironment {
   runtimeExecutable?: string;
   projectPath?: string;
   projectRoot?:boolean;
+  projectSessionId?:string;
 }
 export type HostComputerFrame<T> =
   | { value: T }
@@ -75,6 +85,7 @@ export type HostComputerFrame<T> =
 
 /** Leave time for the command timeout event and final response to cross the bridge. */
 export function hostComputerDeadlineMs(request: HostComputerRequest) {
+  if (request.method === "pageBrowser") return 45000;
   return request.method === "execute"
     ? boundedSandboxCommandTimeoutMs(request.command.timeoutMs) + 30_000
     : 10 * 60_000;

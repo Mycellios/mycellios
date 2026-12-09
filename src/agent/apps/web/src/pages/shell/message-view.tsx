@@ -1,3 +1,4 @@
+import { ConciseMessage } from "./concise-message";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown, LinkifiedText, withBlockMentions } from "@rakazo/chat-ui/web";
 import type { MessageReaction, ThreadMessage } from "@rakazo/contracts";
@@ -64,6 +65,7 @@ export const MessageView = memo(function MessageView({
   onOpenImport,
   showToolActivity,
   onReply,
+  onBranch,
   onMarkUnread,
   markedUnread = false,
   onReact,
@@ -102,6 +104,7 @@ export const MessageView = memo(function MessageView({
   onOpenImport?: () => void;
   showToolActivity: boolean;
   onReply: (message: ThreadMessage) => void;
+  onBranch?: (message: ThreadMessage) => void;
   onMarkUnread: (message: ThreadMessage) => void;
   markedUnread?: boolean;
   onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
@@ -183,6 +186,7 @@ export const MessageView = memo(function MessageView({
       message={message}
       side={message.role === "user" ? "start" : "end"}
       onReply={onReply}
+      onBranch={onBranch}
       onMarkUnread={onMarkUnread}
       markedUnread={markedUnread}
       onReact={onReact}
@@ -234,9 +238,9 @@ export const MessageView = memo(function MessageView({
                       key={i}
                       data-quote-message-id={block.kind === "text" ? quoteMessageId : undefined}
                     >
-                      <ChatMarkdown streaming={block.kind === "progress"} renderMention={renderMention}>
+                      <ConciseMessage text={block.text} live={isLive || block.kind === "progress"}><ChatMarkdown streaming={block.kind === "progress"} renderMention={renderMention}>
                         {block.text}
-                      </ChatMarkdown>
+                      </ChatMarkdown></ConciseMessage>
                     </div>
                   );
                 }
@@ -486,7 +490,7 @@ export const MessageView = memo(function MessageView({
                   dir="auto"
                 >
                   <div data-quote-message-id={quoteMessageId}>
-                    <ChatMarkdown renderMention={renderMention}>{block.text}</ChatMarkdown>
+                    <ConciseMessage text={block.text} live={isLive}><ChatMarkdown renderMention={renderMention}>{block.text}</ChatMarkdown></ConciseMessage>
                   </div>
 
                 </div>

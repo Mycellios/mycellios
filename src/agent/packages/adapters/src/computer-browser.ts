@@ -79,7 +79,7 @@ export class ComputerBrowserProvider implements BrowserProvider {
       return {
         url: request.url,
         title: "",
-        fallback: "computer_act",
+        ...(live.surface === "shared" ? {} : {fallback: "computer_act" as const}),
         error: live?.error || DETACHED_MESSAGE,
       };
     }
@@ -104,7 +104,7 @@ export class ComputerBrowserProvider implements BrowserProvider {
         title: "",
         tree: "",
         elements: [],
-        fallback: "computer_act",
+        ...(live.surface === "shared" ? {} : {fallback: "computer_act" as const}),
         error: live?.error || DETACHED_MESSAGE,
       };
     }
@@ -132,6 +132,10 @@ export class ComputerBrowserProvider implements BrowserProvider {
       context,
     );
     const elements = Array.isArray(live?.elements) ? live.elements : undefined;
+    if (live.surface === "shared" && live.ok === false) return {
+      ok:false,completed:live.completed ?? 0,uncertain:live.uncertain ?? true,
+      url:live.url ?? "",title:live.title ?? "",error:live.error ?? "Observe the shared browser before continuing.",
+    };
     // The helper refused a step before changing the page: settled, and fixable without desktop tools.
     if (live?.ok === false && live.uncertain === false && live.fallback === undefined) {
       // A page snapshot sent with the refusal is kept, so the bot can pick the right field.

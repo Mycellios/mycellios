@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "project": {
+    "name": "mycellios",
+    "productType": null,
+    "stack": [
+      "react",
+      "vite"
+    ]
+  },
+  "sources": {
+    "tokens": ["src/agent/packages/ui-tokens/src/tokens.css"],
+    "components": ["src/agent/packages/ui-web"],
+    "assets": [
+      "assets"
+    ],
+    "instructions": [
+      "DESIGN.md",
+      "PRODUCT.md",
+      "AGENTS.md"
+    ]
+  },
+  "design": {
+    "colorMode": "unknown",
+    "colors": {},
+    "typography": {},
+    "spacing": {},
+    "radius": {},
+    "shadows": {},
+    "motion": {},
+    "density": "unknown"
+  },
+  "components": {
+    "installed": [],
+    "preferredPrimitives": ["@rakazo/ui-web Button", "native details/summary", "existing Transcript and Composer"],
+    "patterns": []
+  },
+  "constraints": {
+    "must": ["Use existing semantic tokens and Mico identity colors", "Keep drafts and controls scoped to account, Space, Mico and task", "Keep chat messages brief by default with explicit details disclosure"],
+    "avoid": ["A separate development identity or chat", "Technical progress logs in ordinary messages", "New decorative surfaces or color systems"]
+  },
+  "decisions": ["Long completed Mico replies disclose full content on request; live output and actionable cards remain visible.", "Conversation queue uses compact controls beside the existing composer."] ,
+  "evidence": [
+    {
+      "fact": "project.instructions",
+      "source": "AGENTS.md"
+    },
+    {
+      "fact": "project.instructions",
+      "source": "DESIGN.md"
+    },
+    {
+      "fact": "project.instructions",
+      "source": "PRODUCT.md"
+    },
+    {
+      "fact": "project.stack:react",
+      "source": "package.json"
+    },
+    {
+      "fact": "project.stack:vite",
+      "source": "package.json"
+    }
+  ],
+  "generatedAt": "2026-11-04T06:32:36.384Z"
+}

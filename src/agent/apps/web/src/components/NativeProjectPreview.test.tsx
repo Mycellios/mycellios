@@ -10,7 +10,9 @@ it("keeps the native rectangle under app dialogs and detaches it on unmount",asy
   vi.stubGlobal("ResizeObserver",class{observe(){}disconnect(){}});
   vi.stubGlobal("requestAnimationFrame",(fn:()=>void)=>setTimeout(fn,0));
   vi.stubGlobal("cancelAnimationFrame",clearTimeout);
-  vi.spyOn(HTMLElement.prototype,"getBoundingClientRect").mockReturnValue({x:600,y:110,width:500,height:500} as DOMRect);
+  vi.stubGlobal("innerWidth",1200);
+  vi.stubGlobal("innerHeight",800);
+  vi.spyOn(HTMLElement.prototype,"getBoundingClientRect").mockReturnValue(new DOMRect(600,110,500,500));
   vi.spyOn(HTMLElement.prototype,"getClientRects").mockReturnValue([{}] as any);
   const preview={show:vi.fn(async()=>{}),layout:vi.fn(async()=>{}),onChanged:vi.fn(()=>()=>{})};
   window.rakazoDesktop={preview} as any;
@@ -24,6 +26,9 @@ it("keeps the native rectangle under app dialogs and detaches it on unmount",asy
   expect(preview.layout).toHaveBeenLastCalledWith({id:"page",bounds:null});
   await act(async()=>{modal.remove();await settle();});
   expect(preview.layout).toHaveBeenLastCalledWith({id:"page",bounds:{x:600,y:110,width:500,height:500}});
+  vi.stubGlobal("innerWidth",900);
+  await act(async()=>{window.dispatchEvent(new Event("resize"));await settle();});
+  expect(preview.layout).toHaveBeenLastCalledWith({id:"page",bounds:{x:600,y:110,width:300,height:500}});
   await act(async()=>root.unmount());
   expect(preview.layout).toHaveBeenLastCalledWith({id:"page",bounds:null});
 });

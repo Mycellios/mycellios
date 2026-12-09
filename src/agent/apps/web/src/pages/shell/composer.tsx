@@ -121,6 +121,8 @@ export const Composer = memo(function Composer({
 }) {
   const { t } = useLingui();
   const [draft, setDraft] = useState(() => readComposerDraft(draftKey));
+  const draftValue = useRef(draft);
+  draftValue.current = draft;
   const review = useReviewWorkspace();
   const lastReviewDraft = useRef(0);
   useEffect(() => {
@@ -131,9 +133,14 @@ export const Composer = memo(function Composer({
       return;
     }
     lastReviewDraft.current = review.draft.id;
-    setDraft(current => current ? `${current}\n\n${text}` : text);
+    const next = draftValue.current ? `${draftValue.current}\n\n${text}` : text;
+    draftValue.current = next;
+    writeComposerDraft(draftKey, next);
+    editRevision.current += 1;
+    retryNonce.current = null;
+    setDraft(next);
     review.consumeDraft(review.draft.id);
-  }, [review?.draft]);
+  }, [review?.draft, draftKey]);
   const [mentionQuery, setMentionQuery] = useState<string | null>(() => {
     const mentionMatch = /(?:^|\s)@([\w-]*)$/.exec(draft);
     return mentionMatch ? (mentionMatch[1] ?? "") : null;

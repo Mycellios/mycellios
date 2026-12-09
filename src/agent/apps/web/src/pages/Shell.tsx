@@ -99,6 +99,7 @@ import { ComputerMaintenanceActions } from "../components/ComputerMaintenanceAct
 import { computersAreUnavailable } from "../components/ComputersUnavailableHint";
 import { ComputerUpdateProgress } from "../components/ComputerUpdateProgress";
 import { CallCard, CallReturnBar } from "../components/call/CallCard";
+import { RtcVoiceMvp } from "../components/call/RtcVoiceMvp";
 import { IncomingCall } from "../components/call/IncomingCall";
 import { lazyOverlay } from "../components/ErrorBoundary";
 import { IconTooltip } from "../components/IconTooltip";
@@ -114,7 +115,13 @@ import { appPath } from "../lib/app-path";
 import type { ArtifactTarget } from "../lib/artifact-open";
 import { localProjectLink, ReviewWorkspaceProvider, useReviewWorkspace } from "../lib/review-workspace";
 import { desktopBridge } from "../lib/desktop";
+import { isLocalLaunchCommand } from "../lib/local-launch";
 import { ReviewWorkspacePanel } from "../components/ReviewWorkspacePanel";
+import { MicoTaskTabs, useMicoTaskTabs } from "../components/MicoTaskTabs";
+import { MicoTaskWorkspace } from "../components/MicoTaskWorkspace";
+import { createMicoBranch } from "../lib/mico-branch";
+import { useConversationQueue } from "../lib/use-conversation-queue";
+import { ConversationQueue } from "../components/ConversationQueue";
 import { PanelRightOpen } from "lucide-react";
 import { authClient } from "../lib/auth";
 import { autoReadStillWanted } from "../lib/auto-read";
@@ -191,6 +198,7 @@ import {
   writeRightPanelState,
 } from "../lib/right-panel-state";
 import { clearSpaceSelection, createSpaceRpc, selectedSpaceId, selectSpace } from "../lib/rpc";
+import { canRetryThreadRun, retryOriginalThreadRun } from "../lib/retry-thread-run";
 import { readSeenRunErrorIds, rememberSeenRunErrorId } from "../lib/run-error-storage";
 import { useSignOut } from "../lib/sign-out";
 import {
@@ -223,6 +231,7 @@ import { transcriptCanSnapAfterFrame, transcriptIsNearEnd } from "../lib/transcr
 import { speaker } from "../lib/tts";
 import { useDesktopBadge } from "../lib/use-desktop-badge";
 import { errorText } from "../lib/user-error";
+import { unsafeRunRetryText } from "../lib/retry-error";
 import { ActivityList } from "./ActivityList";
 import { CreateGroupForm, GroupSettings, memberName } from "./GroupPanel";
 import { HostComputerPrompt } from "./HostComputerPrompt";
@@ -369,6 +378,35 @@ function SpaceShell() {
     [],
   );
   const [searchParams, setSearchParams] = useSearchParams();
+  const micoTasks = useMicoTaskTabs(userId ?? "", shellSpaceId, groupId ? undefined : botId);
+  const micoTaskId = groupId ? null : searchParams.get("task");
+  const micoTaskRequested = Boolean(micoTaskId);
+  const selectedMicoTask = micoTasks.tasks.find((task) => task.id === micoTaskId && !task.archived);
+  const selectedMicoProject = micoTasks.snapshot?.projects.find((project) => project.id === selectedMicoTask?.projectId && !project.archived);
+  const branching = useRef(false);
+  const branchMessage = async (message: ThreadMessage, taskThreadId?: string) => {
+    if (!botId || groupId || !micoTasks.bridge || branching.current) return;
+    const originBot = botId, originTask = micoTaskId;
+    branching.current = true;
+    micoTasks.setBusy(true);
+    micoTasks.setError("");
+    try {
+      const result = await createMicoBranch({ bridge: micoTasks.bridge, owner: userId ?? "", botId,
+        botName: active?.name ?? "Mico", messageId: message.id, taskThreadId,
+        sourceTaskId: originTask ?? undefined, title: t`Branched conversation` });
+      if (activeBotId.current === originBot && searchParamsRef.current.get("task") === originTask) {
+        micoTasks.setSnapshot(result.state);
+        const next = new URLSearchParams(searchParamsRef.current); next.set("task", result.taskId); next.delete("m"); setSearchParams(next);
+      }
+    } catch (error) {
+      if (activeBotId.current === originBot) micoTasks.setError(error instanceof Error ? error.message : String(error));
+    } finally { branching.current = false; micoTasks.setBusy(false); }
+  };
+  const [micoBrowserOpen, setMicoBrowserOpen] = useState(true);
+  const [micoPreviewRequest, setMicoPreviewRequest] = useState<{ taskId: string; id: number; url: string }>();
+  const [micoAttachments, setMicoAttachments] = useState<Record<string, PendingAttachment[]>>({});
+  const allMicoAttachments = Object.values(micoAttachments).flat();
+  usePendingAttachmentPreviewCleanup(allMicoAttachments);
   // Mirrors searchParams for effects that only need to read it once on run,
   // not re-run on every unrelated query-param change (e.g. the SSE subscribe
   // effect below, which should only restart when the active bot changes).
@@ -433,10 +471,13 @@ function SpaceShell() {
   const [replyQuote, setReplyQuote] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [retryingRunId, setRetryingRunId] = useState<string | null>(null);
+  const retryInFlight = useRef<string | null>(null);
+  const [unretryableRunIds, setUnretryableRunIds] = useState<Set<string>>(() => new Set());
+  useEffect(() => () => { retryInFlight.current = null; }, []);
   useEffect(() => {
-    setComposerUnsavedWork(sending || pendingAttachments.length > 0);
+    setComposerUnsavedWork(sending || pendingAttachments.length > 0 || allMicoAttachments.length > 0);
     return () => setComposerUnsavedWork(false);
-  }, [sending, pendingAttachments.length]);
+  }, [sending, pendingAttachments.length, allMicoAttachments.length]);
   const sendingRef = useRef(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [logOutError, setLogOutError] = useState<string | null>(null);
@@ -2181,6 +2222,21 @@ function SpaceShell() {
   const workingRuns = currentRuns.filter((run) => isRunWorking(run.status));
   const transcriptRunning = workingRuns.length > 0;
   const composerRunning = currentRuns.some((run) => isActive(run.status));
+  const messageQueue = useConversationQueue({
+    scope: userId && botId && !groupId && !micoTaskRequested ? JSON.stringify([location.origin,userId,shellSpaceId,botId,"main"]) : null,
+    canDispatch: async () => {
+      if (!botId || activeBotId.current !== botId || activeGroupId.current) return false;
+      await rpc.development.capabilities();
+      const fresh = await rpc.threads.get({botId});
+      return fresh.botId === botId && !activeThreadRuns(fresh).some((run) => isActive(run.status));
+    },
+    dispatch: async (payload) => {
+      if (!botId || activeBotId.current !== botId || activeGroupId.current) throw new Error("Conversation changed.");
+      await rpc.threads.send({...payload,botId,queueOnlyWhenIdle:true});
+      void refreshThreadRef.current(botId).catch(() => undefined);
+      void refreshBots().catch(() => undefined);
+    },
+  });
   const runError = threadRunError(activeSnapshot, dismissedRunErrorIds);
   const displayedRunError = !sendError ? runError : null;
   const displayedRunErrorId = displayedRunError ? (activeSnapshot?.run?.id ?? null) : null;
@@ -2516,8 +2572,11 @@ function SpaceShell() {
       );
       const groupTarget = plan.rerouteGroupId ?? initialGroupTarget;
       const botTarget = reroutedToGroup ? undefined : initialBotTarget;
+      const nativeLocalLaunch = Boolean(botTarget && reviewWorkspace && desktopBridge()?.projectRunner &&
+        isLocalLaunchCommand({ text, group: Boolean(groupTarget), attachments: attachments.length > 0,
+          mentions: mentions.length > 0, reply: Boolean(activeReplyTarget) }));
       if (
-        plan.shouldSend &&
+        !nativeLocalLaunch && plan.shouldSend &&
         (groupTarget || botsRef.current.find((bot) => bot.id === botTarget)?.notifyOnFinish)
       ) {
         const permissionRequest = requestBrowserNotificationPermission();
@@ -2537,6 +2596,12 @@ function SpaceShell() {
       // Keep the draft cleared once any part of the submission is confirmed accepted.
       let accepted = false;
       try {
+        if (nativeLocalLaunch && botTarget && reviewWorkspace) {
+          // Native lifecycle owner, same path as Execute; no duplicate model task.
+          accepted = await reviewWorkspace.requestLaunch(botTarget);
+          if (accepted) dropDelayedSetup();
+          return accepted;
+        }
         if (plan.shouldRunRoutines) {
           // Settle every run first so one that was accepted is never repeated.
           const runs = await Promise.allSettled(
@@ -2596,7 +2661,7 @@ function SpaceShell() {
           });
           accepted = true;
         } else if (botTarget) {
-          const sent = await rpc.threads.send({
+          const payload = {
             botId: botTarget,
             clientNonce,
             text: trimmed || undefined,
@@ -2604,20 +2669,28 @@ function SpaceShell() {
             artifactIds: artifactIds.length ? artifactIds : undefined,
             replyToMessageId: activeReplyTarget?.id,
             replyQuote: activeReplyQuote ?? undefined,
-          });
-          accepted = true;
-          if (activeBotId.current === botTarget) {
-            updateSnapshot((current) =>
-              applyThreadSendReceipt(
-                current,
-                {
-                  botId: botTarget,
-                  runId: sent.runId,
-                  taskId: sent.taskId,
-                },
-                terminalRunReceipts.current,
-              ),
-            );
+          };
+          const shouldQueue =
+            !plan.shouldRunRoutines && !reroutedToGroup && botTarget === botId &&
+            (workingRuns.length > 0 ||
+              currentRuns.some((run) => run.status === "waiting_takeover") ||
+              messageQueue.state.entries.length > 0 || messageQueue.state.paused);
+          if (shouldQueue) {
+            const { botId: _target, ...waiting } = payload;
+            await messageQueue.enqueue(waiting);
+            accepted = true;
+          } else {
+            const sent = await rpc.threads.send(payload);
+            accepted = true;
+            if (activeBotId.current === botTarget) {
+              updateSnapshot((current) =>
+                applyThreadSendReceipt(
+                  current,
+                  { botId: botTarget, runId: sent.runId, taskId: sent.taskId },
+                  terminalRunReceipts.current,
+                ),
+              );
+            }
           }
         }
         dropDelayedSetup();
@@ -2658,12 +2731,15 @@ function SpaceShell() {
       flushPendingBrowserNotifications,
       navigate,
       pendingAttachments,
+      reviewWorkspace,
       sending,
+      botId, composerRunning, messageQueue, currentRuns,
       t,
     ],
   );
   const stopRun = useCallback(async () => {
     if (sending) return;
+    if (messageQueue.state.entries.length && !messageQueue.state.paused) await messageQueue.pauseForStop();
     sendingRef.current = true;
     setSending(true);
     try {
@@ -2715,7 +2791,7 @@ function SpaceShell() {
       sendingRef.current = false;
       setSending(false);
     }
-  }, [sending, t]);
+  }, [sending, t, messageQueue]);
   const stopTeaching = useCallback(async () => {
     const id = activeBotId.current;
     if (!id || teachBusy) return;
@@ -3223,20 +3299,46 @@ function SpaceShell() {
 
   async function retryFailedRun() {
     const runId = displayedRunErrorId;
-    if (!runId || retryingRunId || !activeSnapshot) return;
+    if (!runId || retryInFlight.current || !activeSnapshot) return;
     const target: { groupId: string } | { botId: string } = inGroup
       ? { groupId: groupId! } : { botId: active!.id };
+    const epoch = historyEpoch.current;
+    const isCurrent = () => retryInFlight.current === runId && epoch === historyEpoch.current &&
+      ("groupId" in target ? activeGroupId.current === target.groupId : activeBotId.current === target.botId);
+    const refresh = () => "groupId" in target ? refreshGroupThread(target.groupId) : refreshThread(target.botId);
+    retryInFlight.current = runId;
     setRetryingRunId(runId);
     try {
-      await rpc.threads.retry({ ...target, runId });
-      // Keep the draft and its pending attachments; retry references the saved original turn.
-      if ("groupId" in target) await refreshGroupThread(target.groupId);
-      else await refreshThread(target.botId);
-      setDismissedRunErrorIds((current) => new Set(current).add(runId));
+      const outcome = await retryOriginalThreadRun({runId, threadId: activeSnapshot.threadId,
+        refresh, retry: () => rpc.threads.retry({ ...target, runId }), isCurrent});
+      if (!isCurrent() || outcome === "inactive") return;
+      if (outcome === "not_retryable" || outcome === "unsafe") {
+        setUnretryableRunIds(current => new Set(current).add(runId));
+      }
+      if (outcome === "unsafe") {
+        rememberSeenRunErrorId(runId);
+        setDismissedRunErrorIds(current => new Set(current).add(runId));
+      }
+      if (outcome === "retried") {
+        setSendError(null);
+        setDismissedRunErrorIds(current => new Set(current).add(runId));
+      } else if (outcome === "not_retryable") {
+        setSendError(t`This task cannot be retried. Continue in the chat.`);
+      } else if (outcome === "changed") {
+        setSendError(null);
+        toast.info(t`The task state changed. The chat has been refreshed.`);
+      } else {
+        setSendError(outcome === "unsafe"
+          ? unsafeRunRetryText()
+          : t`Wait for the current task to finish before retrying.`);
+      }
     } catch (error) {
-      setSendError(error instanceof Error ? error.message : t`Could not continue`);
+      if (isCurrent()) setSendError(errorText(error, t`Could not continue`));
     } finally {
-      setRetryingRunId(null);
+      if (retryInFlight.current === runId) {
+        retryInFlight.current = null;
+        setRetryingRunId(null);
+      }
     }
   }
 
@@ -3437,6 +3539,7 @@ function SpaceShell() {
         if (!destination) return;
         event.preventDefault(); event.stopPropagation();
         setPanel(null);
+        if (micoTaskId) { setMicoPreviewRequest({ taskId: micoTaskId, id: Date.now(), url: destination }); setMicoBrowserOpen(true); return; }
         reviewWorkspace.add({ id: crypto.randomUUID(), url: destination, name: new URL(destination).host, mimeType: "text/uri-list" });
       }}
       onPreviewCollapsedChange={setBotsSidebarCollapsed}
@@ -3808,7 +3911,7 @@ function SpaceShell() {
                 </IconTooltip>
               ) : null}
               {(active || activeGroup) && <IconTooltip label={t`Open browser`}>
-                <Button variant="floating" size="icon-lg" aria-label={t`Open browser`} aria-pressed={reviewWorkspace?.open} onClick={() => { setPanel(null); reviewWorkspace?.show(); }} className="app-no-drag"><PanelRightOpen size={18}/></Button>
+                <Button variant="floating" size="icon-lg" aria-label={t`Open browser`} aria-pressed={micoTaskRequested ? micoBrowserOpen : reviewWorkspace?.open} onClick={() => { setPanel(null); if (micoTaskRequested) setMicoBrowserOpen((open) => !open); else reviewWorkspace?.show(); }} className="app-no-drag"><PanelRightOpen size={18}/></Button>
               </IconTooltip>}
               {!inGroup && active ? (
                 <IconTooltip label={t`Agent computer`}>
@@ -3833,7 +3936,24 @@ function SpaceShell() {
               ) : null}
             </div>
           </div>
-          {!active && !activeGroup && initialBotsLoaded ? (
+          {active && !inGroup && micoTasks.bridge && <MicoTaskTabs key={active.id} botId={active.id} botName={active.name} owner={userId ?? ""} space={shellSpaceId} selected={micoTaskId} state={micoTasks} onSelect={(id) => {
+            const next = new URLSearchParams(searchParams); if (id) next.set("task", id); else next.delete("task");
+            next.delete("m"); next.delete("routine"); setSearchParams(next); setPanel(null); setMicoBrowserOpen(true);
+          }} />}
+          {micoTasks.error && <p role="alert" className="px-4 py-2 text-sm text-destructive">{micoTasks.error}</p>}
+          {active && !inGroup && userId && (!micoTaskRequested || selectedMicoTask?.threadId) && <RtcVoiceMvp
+            key={JSON.stringify([userId, shellSpaceId, active.id, selectedMicoTask?.threadId ?? "main"])}
+            botId={active.id} botName={active.name} spaceId={shellSpaceId}
+            taskThreadId={selectedMicoTask?.threadId} ordinaryCallActive={Boolean(call)}
+          />}
+          {micoTaskRequested ? selectedMicoTask && selectedMicoProject && micoTasks.bridge && active ? <MicoTaskWorkspace
+            key={selectedMicoTask.id} task={selectedMicoTask} project={selectedMicoProject} bridge={micoTasks.bridge}
+            mico={active} owner={userId ?? ""} browserOpen={micoBrowserOpen} onBrowserClose={() => setMicoBrowserOpen(false)}
+            enterToSend={enterToSend} previewRequest={micoPreviewRequest?.taskId === selectedMicoTask.id ? micoPreviewRequest : undefined}
+            onState={micoTasks.setSnapshot} onSettings={() => setPanel("settings")}
+            onBranch={branchMessage}
+            attachments={micoAttachments[selectedMicoTask.id] ?? []} onAttachments={(attachments) => setMicoAttachments((previous) => ({ ...previous, [selectedMicoTask.id]: attachments }))}
+          /> : <div className="grid flex-1 place-content-center p-6 text-center text-sm text-muted-foreground" role="status">{!micoTasks.snapshot && micoTasks.bridge ? t`Loading task…` : t`This task is not available on this computer. Open Main or link its local project.`}</div> : !active && !activeGroup && initialBotsLoaded ? (
             <div className="grid flex-1 place-items-center">
               <Button onClick={() => setCreateBotOpen(true)}>
                 <Plus size={16} aria-hidden="true" />
@@ -3842,6 +3962,8 @@ function SpaceShell() {
             </div>
           ) : (
             <Transcript
+              embedded={Boolean(active && !inGroup && micoTasks.bridge)}
+              panelId={active && !inGroup && micoTasks.bridge ? "mico-conversation-panel" : undefined}
               key={activeSnapshot?.threadId}
               scrollRef={messageScroll}
               scrollRequest={scrollRequest}
@@ -3865,6 +3987,7 @@ function SpaceShell() {
               running={transcriptRunning}
               workingBots={workingBots}
               activeRun={workingRuns.find((run) => Boolean(run.startedAt)) ?? workingRuns[0]}
+              lastRun={activeSnapshot?.run}
               missingComputer={
                 !inGroup &&
                 Boolean(activeSnapshot?.computer && activeSnapshot.computer.homeRevision === null)
@@ -3878,6 +4001,7 @@ function SpaceShell() {
               onLoadOlder={loadOlder}
               onOpenBot={openBot}
               onAnswer={answerMessage}
+              onBranch={micoTasks.bridge && !inGroup ? branchMessage : undefined}
               onReply={(message) => {
                 setReplyTarget(message);
                 setReplyQuote(null);
@@ -3942,7 +4066,7 @@ function SpaceShell() {
             />
           )}
         </div>
-        {active || activeGroup ? (
+        {!micoTaskRequested && (active || activeGroup) ? (
           // Let messages continue behind the composer's rounded top corners.
           <div className="pointer-events-none relative z-30 -mt-7">
             {recordingSkill ? (
@@ -3950,6 +4074,7 @@ function SpaceShell() {
                 <Trans>Teaching in progress. Stop teaching before sending a new message.</Trans>
               </div>
             ) : null}
+            <ConversationQueue key={messageQueue.key} queue={messageQueue} />
             <Composer
               key={inGroup ? `group:${groupId}` : `bot:${active?.id}`}
               draftKey={inGroup ? `group:${groupId}` : `bot:${active?.id}`}
@@ -3983,7 +4108,7 @@ function SpaceShell() {
               runErrorId={displayedRunErrorId}
               onRunErrorPresented={handleRunErrorPresented}
               onDismissError={dismissComposerError}
-              onRetryError={() => void retryFailedRun()}
+              onRetryError={displayedRunErrorId && !unretryableRunIds.has(displayedRunErrorId) && canRetryThreadRun(activeSnapshot) ? () => void retryFailedRun() : undefined}
               retrying={retryingRunId === displayedRunErrorId && retryingRunId !== null}
               sending={sending}
               fileInputRef={fileInputRef}
@@ -4025,7 +4150,7 @@ function SpaceShell() {
         onAnswered={(botId) => navigate(`/app/${botId}`)}
       />
 
-      <ReviewWorkspacePanel botId={inGroup ? undefined : active?.id} prepareProject={async (prompt, id) => {
+      {!micoTaskRequested && <ReviewWorkspacePanel botId={inGroup ? undefined : active?.id} prepareProject={async (prompt, id) => {
         const botId = active?.id;
         if (!botId || activeBotId.current !== botId || activeGroupId.current) throw new Error(t`Open the project's agent chat first.`);
         await rpc.bots.setComputer({ botId, mode: "dedicated" });
@@ -4034,7 +4159,7 @@ function SpaceShell() {
         void refreshBots().catch(() => undefined);
         return sent.runId;
       }} inspectPreparation={runId => rpc.threads.projectPreparation({ botId: active!.id, runId })}
-      cancelPreparation={runId => rpc.threads.stopProjectPreparation({ botId: active!.id, runId })} />
+      cancelPreparation={runId => rpc.threads.stopProjectPreparation({ botId: active!.id, runId })} />}
       <ResizableSidePanel
         open={Boolean(!reviewWorkspace?.open && panel && (active || activeGroup || panel === "import-agent"))}
         panel={panel ?? "closed"}

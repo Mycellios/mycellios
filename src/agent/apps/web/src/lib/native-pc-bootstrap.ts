@@ -24,6 +24,7 @@ if (computer?.connect && computer.connected && computer.projectAvailable) {
       const path = window.location.pathname;
       if (!path.startsWith(prefix)) return;
       const id = path.slice(prefix.length);
+      if (id === "projects") return;
       if (!/^[a-zA-Z0-9_-]{1,256}$/.test(id)) return;
       // Opening another owned chat binds its workspace; no project folder is required.
       // A declined prompt remains enforced again before any message can be submitted.

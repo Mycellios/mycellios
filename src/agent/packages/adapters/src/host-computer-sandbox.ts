@@ -1,5 +1,7 @@
 import type {
   AdapterContext,
+  PageBrowserCommand,
+  PageBrowserResult,
   CommandRequest,
   ComputerFileEntry,
   ComputerRef,
@@ -33,7 +35,7 @@ export class HostComputerSandbox implements SandboxProvider {
   }
 
   private async *request<T>(input: HostComputerRequest, context: AdapterContext): AsyncIterable<T> {
-    input = { ...input, botId: context.botId ?? input.botId };
+    input = { ...input, botId: context.botId ?? input.botId, ...(context.projectSessionId?{projectSessionId:context.projectSessionId}:{}) };
     if ((!this.url || !this.token) && !this.transport)
       throw new Error("Local computer access requires the desktop app. Enable it in the app menu.");
     const body = JSON.stringify({ ...input, runId: context.runId });
@@ -120,6 +122,15 @@ export class HostComputerSandbox implements SandboxProvider {
       { method: "environment", botId: computer.botId },
       context,
     );
+  }
+  async pageBrowser(computer: ComputerRef, request: PageBrowserCommand, context: AdapterContext): Promise<PageBrowserResult> {
+    try {
+      return {...await this.one<PageBrowserResult>({ method: "pageBrowser", botId: computer.botId,
+        userId: context.userId, spaceId: context.spaceId, request }, context),surface:"shared"};
+    } catch {
+      context.signal.throwIfAborted();
+      return {ok:false,surface:"shared",uncertain:request.command!=="snapshot",completed:0,url:"",title:"",error:"The shared browser is unavailable. Open the owning Mico and lateral browser in Desktop, then observe before continuing."};
+    }
   }
   provision(input: { botId: string; homePath: string }, context: AdapterContext) {
     return this.one<ComputerRef>({ method: "provision", botId: input.botId }, context);

@@ -1,4 +1,5 @@
 import { normalizeContext } from "@earendil-works/pi-ai";
+import { DEFAULT_RESPONSE_STYLE } from "./response-style.js";
 import type { MessageBlock } from "@rakazo/contracts";
 import {
   CLOUDFLARE_AI_GATEWAY_CONFIG_MESSAGE,
@@ -1353,6 +1354,7 @@ describe("userTurnInstructions", () => {
 
     expect(instructions).toEqual([
       "Bot instructions",
+      DEFAULT_RESPONSE_STYLE,
       computerLine,
       "This entire computer workspace is your private home.",
       "Agent environment",
@@ -1388,6 +1390,7 @@ describe("userTurnInstructions", () => {
 
     expect(instructions).toEqual([
       "Bot instructions",
+      DEFAULT_RESPONSE_STYLE,
       computerLine,
       "This entire computer workspace is your private home.",
       ...stableMiddle,
@@ -1416,6 +1419,7 @@ describe("userTurnInstructions", () => {
 
     expect(instructions).toEqual([
       "Bot instructions",
+      DEFAULT_RESPONSE_STYLE,
       computerLine,
       "Catalog guidance",
       "This entire computer workspace is your private home.",

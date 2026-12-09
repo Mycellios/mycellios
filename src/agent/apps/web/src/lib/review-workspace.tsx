@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ArtifactTarget } from "./artifact-open";
 
 export type ReviewDocument = {
@@ -85,6 +85,9 @@ export function reviewComment(
 }
 
 type ReviewState = {
+  launch: { id: number; botId: string } | null;
+  requestLaunch: (botId: string) => Promise<boolean>;
+  settleLaunch: (id: number, accepted: boolean) => void;
   open: boolean;
   documents: ReviewDocument[];
   selectedId: string | null;
@@ -113,6 +116,23 @@ export function ReviewWorkspaceProvider({
   children: ReactNode;
   scope?: string;
 }) {
+  const [launch, setLaunch] = useState<ReviewState["launch"]>(null);
+  const launchSequence = useRef(0);
+  const pendingLaunch = useRef<{ id: number; resolve: (accepted: boolean) => void } | null>(null);
+  const settleLaunch = useCallback((id: number, accepted: boolean) => {
+    if (pendingLaunch.current?.id !== id) return;
+    pendingLaunch.current.resolve(accepted);
+    pendingLaunch.current = null;
+    setLaunch(null);
+  }, []);
+  const requestLaunch = useCallback((botId: string) => {
+    if (pendingLaunch.current) return Promise.resolve(false);
+    const id = ++launchSequence.current;
+    const result = new Promise<boolean>((resolve) => { pendingLaunch.current = { id, resolve }; });
+    setLaunch({ id, botId });
+    setOpen(true);
+    return result;
+  }, []);
   const [open, setOpen] = useState(false);
   const [documents, setDocuments] = useState<ReviewDocument[]>([]);
   const [selectedId, select] = useState<string | null>(null);
@@ -122,6 +142,9 @@ export function ReviewWorkspaceProvider({
   const draftSequence = useRef(0);
   const [notes, setNotes] = useState<Record<string, string>>({});
   useLayoutEffect(() => {
+    pendingLaunch.current?.resolve(false);
+    pendingLaunch.current = null;
+    setLaunch(null);
     setOpen(false);
     setDocuments([]);
     select(null);
@@ -129,6 +152,10 @@ export function ReviewWorkspaceProvider({
     setOutcome(null);
     setSelections({});
     setNotes({});
+    return () => {
+      pendingLaunch.current?.resolve(false);
+      pendingLaunch.current = null;
+    };
   }, [scope]);
   useEffect(() => {
     const ids = new Set(documents.map((item) => item.id));
@@ -146,6 +173,9 @@ export function ReviewWorkspaceProvider({
   return (
     <ReviewContext
       value={{
+        launch,
+        requestLaunch,
+        settleLaunch,
         open,
         documents,
         selectedId,
@@ -156,7 +186,10 @@ export function ReviewWorkspaceProvider({
         notes,
         setNote: (id, text) => setNotes((current) => ({ ...current, [id]: text })),
         show: () => setOpen(true),
-        hide: () => setOpen(false),
+        hide: () => {
+          if (pendingLaunch.current) settleLaunch(pendingLaunch.current.id, false);
+          setOpen(false);
+        },
         select,
         add: (document) => {
           setDocuments((current) =>

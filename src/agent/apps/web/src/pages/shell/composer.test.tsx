@@ -121,6 +121,10 @@ it("adds review comments and local files once to an editable draft without sendi
   act(() => review!.comment("Make the button clearer"));
   expect(container!.querySelector("textarea")?.value).toBe("Shorten this heading\n\nMake the button clearer");
   expect(send).not.toHaveBeenCalled();
+  expect(localStorage.getItem(`rakazo.composerDraft.${composerProps.draftKey}`)).toBe("Shorten this heading\n\nMake the button clearer");
+  act(() => root!.render(null));
+  act(() => root!.render(<View/>));
+  expect(container!.querySelector("textarea")?.value).toBe("Shorten this heading\n\nMake the button clearer");
 });
 
 it("keeps a refused preview attachment retryable without sending or duplicating the annotation", () => {

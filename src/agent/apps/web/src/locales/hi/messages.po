@@ -13,6 +13,26 @@ msgstr ""
 "Language-Team: \n"
 "Plural-Forms: \n"
 
+#. placeholder {0}: thinkingLevelLabel("medium")
+#. js-lingui-explicit-id
+#: src/pages/model-settings/catalog-model-fields.tsx
+#~ msgid "Default ({0})"
+#~ msgstr ""
+
+#. js-lingui-explicit-id
+#: src/lib/run-error.ts
+#~ msgid "This conversation is too long for the model. Retrying won't help. Start a new chat or shorten your message."
+#~ msgstr "यह बातचीत मॉडल के लिए बहुत लंबी है। फिर कोशिश करने से मदद नहीं मिलेगी। नई चैट शुरू करें या अपना संदेश छोटा करें।"
+
+#. js-lingui-explicit-id
+#: src/lib/run-error.ts
+#~ msgid "{provider} could not find the requested model."
+#~ msgstr "{provider} को अनुरोधित मॉडल नहीं मिला।"
+
+#: src/pages/shell/agent-engine-settings.tsx
+msgid " (not installed)"
+msgstr " (not installed)"
+
 #: src/pages/shell/sidebar-roster.tsx
 msgid " (unread)"
 msgstr " (अपठित)"
@@ -21,6 +41,11 @@ msgstr " (अपठित)"
 #: src/pages/model-settings/space-bots-model.tsx
 msgid "{0, plural, one {# bot has its own model:} other {# bots have their own model:}}"
 msgstr ""
+
+#. placeholder {0}: health.toolCount
+#: src/components/McpServerHealthLine.tsx
+#~ msgid "{0, plural, one {Running · # tool} other {Running · # tools}}"
+#~ msgstr "{0, plural, one {चल रहा है · # टूल} other {चल रहा है · # टूल}}"
 
 #. placeholder {0}: pinned.length
 #: src/pages/model-settings/space-bots-model.tsx
@@ -99,6 +124,12 @@ msgstr "{0} MB"
 #: src/pages/ExternalConversationSettings.tsx
 msgid "{0} rollup hours"
 msgstr ""
+
+#. placeholder {0}: usage.runs
+#. placeholder {1}: usage.totalTokens ?? "—"
+#: src/pages/AccountSettingsOverlay.tsx
+#~ msgid "{0} runs · {1} tokens"
+#~ msgstr "{0} रन · {1} टोकन"
 
 #. placeholder {0}: bot.name
 #: src/pages/ExternalConversationSettings.tsx
@@ -288,6 +319,10 @@ msgstr "{provider} ने जवाब देने में बहुत स�
 msgid "{remaining} left"
 msgstr "{remaining} शेष"
 
+#: src/components/teach/TeachRecordingChrome.tsx
+#~ msgid "{remaining} left · bot is watching, not acting"
+#~ msgstr "{remaining} शेष · बॉट देख रहा है, कार्रवाई नहीं कर रहा"
+
 #: src/pages/BillingSettingsPanel.tsx
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr ""
@@ -295,6 +330,14 @@ msgstr ""
 #: src/components/ArtifactFileCard.tsx
 msgid "{size} B"
 msgstr "{size} B"
+
+#: src/components/ToolActivityDisclosure.tsx
+#~ msgid "{stepCount, plural, one {Done · # tool} other {Done · # tools}}"
+#~ msgstr ""
+
+#: src/components/ToolActivityDisclosure.tsx
+#~ msgid "{stepCount, plural, one {Working… · # tool} other {Working… · # tools}}"
+#~ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/lib/run-error.ts
@@ -324,6 +367,8 @@ msgstr "{title}, {label}"
 msgid "{title}, saved as {savedAs}"
 msgstr "{title}, {savedAs} नाम से सेव होगा"
 
+#: src/components/McpServerHealthLine.tsx
+#: src/components/ToolActivityDisclosure.tsx
 #: src/pages/PluginsOverlay.tsx
 msgid "{toolCount, plural, one {# tool} other {# tools}}"
 msgstr ""
@@ -351,19 +396,59 @@ msgstr ""
 msgid "A command's output"
 msgstr "कमांड का आउटपुट"
 
+#: src/pages/Welcome.tsx
+msgid "A little help. A lot of possibility."
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "A long task is not stopped just because it has not produced new output."
+msgstr ""
+
+#: src/pages/VoiceSettingsOverlay.tsx
+msgid "A secret key supplied by your voice provider to connect this account. Never share it in a conversation."
+msgstr ""
+
+#: src/components/DesktopDevelopment.tsx
+msgid "A separate local copy with live interface updates. The stable window stays open. Changes stay on this computer."
+msgstr ""
+
 #. placeholder {0}: oauth.verificationUri.replace(/^https:\/\//, "")
 #: src/pages/model-settings/connection-controls.tsx
 #: src/pages/Onboarding.tsx
 msgid "A sign-in tab opened at <0>{0}</0>. Enter this code there — this window keeps waiting:"
 msgstr ""
 
+#: src/pages/SpaceSettingsPanel.tsx
+msgid "A space groups your agents and conversations. You can give it its own model, voice and approval settings. Until you customize them, it uses your account settings."
+msgstr ""
+
 #: src/pages/model-settings/use-model-settings.ts
 msgid "A subscription credential is stored securely."
 msgstr "एक सब्सक्रिप्शन क्रेडेंशियल सुरक्षित रूप से संग्रहीत है।"
 
+#: src/components/RunActivityStatus.tsx
+msgid "A tool is waiting for input"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "A tool reported an error"
+msgstr ""
+
 #: src/components/InfoTooltip.tsx
 msgid "About {label}"
 msgstr "{label} के बारे में"
+
+#: src/pages/shell/bot-picker.tsx
+#~ msgid "About groups"
+#~ msgstr ""
+
+#: src/pages/shell/bot-picker.tsx
+#~ msgid "About spaces"
+#~ msgstr ""
+
+#: src/components/WebUpdates.tsx
+msgid "About this update"
+msgstr ""
 
 #: src/pages/McpServersOverlay.tsx
 msgid "Access token (optional)"
@@ -404,9 +489,15 @@ msgstr ""
 
 #: src/pages/BillingSettingsPanel.tsx
 #: src/pages/RoutineEditor.tsx
+#: src/pages/RunLogsSettingsPanel.tsx
 msgid "Active"
 msgstr ""
 
+#: src/pages/ModelSettingsOverlay.tsx
+#~ msgid "Active model"
+#~ msgstr "सक्रिय मॉडल"
+
+#: src/components/ToolActivityDisclosure.tsx
 #: src/pages/shell/sidebar-header.tsx
 msgid "Activity"
 msgstr "गतिविधि"
@@ -414,6 +505,7 @@ msgstr "गतिविधि"
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/ScratchpadSection.tsx
+#: src/pages/shell/agent-import.tsx
 msgid "Add"
 msgstr "जोड़ें"
 
@@ -467,6 +559,10 @@ msgstr "एक HTTPS सर्वर URL दर्ज करें।"
 msgid "Add another"
 msgstr ""
 
+#: src/pages/ModelBackupsSettings.tsx
+#~ msgid "Add backup model"
+#~ msgstr "बैकअप मॉडल जोड़ें"
+
 #: src/pages/shell/bot-credentials.tsx
 msgid "Add credential"
 msgstr ""
@@ -504,6 +600,14 @@ msgstr "आइटम जोड़ें"
 msgid "Add MCP server"
 msgstr "MCP सर्वर जोड़ें"
 
+#: src/components/MobileInstallOffer.tsx
+msgid "Add Mycellios to your Home Screen on iPhone or Android."
+msgstr ""
+
+#: src/components/ReleaseNotes.tsx
+msgid "Add Mycellios to your phone from the sidebar, with simple steps for iPhone and Android."
+msgstr ""
+
 #: src/pages/ScratchpadSection.tsx
 msgid "Add open work"
 msgstr "खुला कार्य जोड़ें"
@@ -537,6 +641,15 @@ msgstr ""
 msgid "Add to an existing bot"
 msgstr "मौजूदा बॉट में जोड़ें"
 
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Add to chat draft"
+msgstr ""
+
+#: src/components/MicoTaskBrowser.tsx
+#: src/pages/DevelopmentProjects.tsx
+msgid "Add to draft"
+msgstr "Add to draft"
+
 #: src/components/teach/SkillDraftCard.tsx
 msgid "Add to routine"
 msgstr "रूटीन में जोड़ें"
@@ -553,6 +666,10 @@ msgstr ""
 msgid "Added"
 msgstr ""
 
+#: src/components/ModelCredits.tsx
+msgid "Adding 10 USD gives you 10 credits. Spore is a separate token."
+msgstr ""
+
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/PluginsOverlay.tsx
 msgid "Adding…"
@@ -560,8 +677,7 @@ msgstr "जोड़ा जा रहा है…"
 
 #: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/McpServersOverlay.tsx
-#: src/pages/model-settings/catalog-model-fields.tsx
-#: src/pages/model-settings/compatible-model-fields.tsx
+#: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/RoutineEditor.tsx
@@ -570,23 +686,78 @@ msgstr "जोड़ा जा रहा है…"
 msgid "Advanced"
 msgstr "उन्नत"
 
+#: src/pages/model-settings/compatible-model-fields.tsx
+msgid "Advanced settings"
+msgstr ""
+
+#: src/pages/Onboarding.tsx
+msgid "Advanced setup"
+msgstr ""
+
 #: src/pages/RoutineEditor.tsx
 msgid "Advanced..."
+msgstr ""
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Agent"
 msgstr ""
 
 #: src/pages/Shell.tsx
 msgid "Agent computer"
 msgstr "एजेंट कंप्यूटर"
 
+#: src/pages/MessagingSettingsOverlay.tsx
+#~ msgid "Agent connections"
+#~ msgstr ""
+
+#: src/pages/shell/agent-engine-settings.tsx
+msgid "Agent engine"
+msgstr "Agent engine"
+
+#: src/pages/SkillLibrarySettings.tsx
+msgid "Agent follows the latest version"
+msgstr "Agent follows the latest version"
+
 #: src/pages/McpServersOverlay.tsx
 msgid "Agents:"
 msgstr "एजेंट:"
 
+#: src/pages/AgentUsageSettings.tsx
+#: src/pages/shell/task-cost-footer.tsx
+msgid "AI cost"
+msgstr ""
+
+#: src/pages/AgentUsageSettings.tsx
+#: src/pages/shell/agent-cost-summary.tsx
+#: src/pages/shell/task-cost-footer.tsx
+msgid "AI cost pending"
+msgstr ""
+
+#: src/pages/AgentUsageSettings.tsx
+#: src/pages/shell/agent-cost-summary.tsx
+#: src/pages/shell/task-cost-footer.tsx
+msgid "AI cost unavailable"
+msgstr ""
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "All agents"
+msgstr ""
+
 #: src/pages/Artifacts.tsx
+#: src/pages/shell/agent-import.tsx
 msgid "All bots"
 msgstr ""
 
+#: src/components/MicoTaskTabs.tsx
+msgid "All conversations"
+msgstr ""
+
+#: src/pages/model-settings/provider-list.tsx
+#~ msgid "All providers"
+#~ msgstr ""
+
 #: src/pages/ActivityList.tsx
+#: src/pages/RunLogsSettingsPanel.tsx
 msgid "All statuses"
 msgstr ""
 
@@ -598,13 +769,40 @@ msgstr ""
 msgid "Allow"
 msgstr "अनुमति दें"
 
+#. placeholder {0}: rule.matchValue
+#: src/components/ApprovalRulesSettings.tsx
+#~ msgid "Allow {0} actions without asking"
+#~ msgstr "{0} कार्रवाइयों को बिना पूछे अनुमति दें"
+
+#. placeholder {0}: rule.matchValue
+#: src/components/ApprovalRulesSettings.tsx
+#~ msgid "Allow {0} connector without asking"
+#~ msgstr "{0} कनेक्टर को बिना पूछे अनुमति दें"
+
+#. placeholder {0}: rule.matchValue
+#: src/components/ApprovalRulesSettings.tsx
+#~ msgid "Allow {0} without asking"
+#~ msgstr "{0} को बिना पूछे अनुमति दें"
+
+#: src/pages/HostComputerPrompt.tsx
+msgid "Allow bots to work with your local files and tools, or continue with chat only."
+msgstr "Allow bots to work with your local files and tools, or continue with chat only."
+
 #: src/pages/shell/bot-panel.tsx
 msgid "Allow cross-space bot communication"
 msgstr ""
 
+#: src/components/ApprovalRulesSettings.tsx
+#~ msgid "Allow email actions without asking"
+#~ msgstr "ईमेल कार्रवाइयों को बिना पूछे अनुमति दें"
+
 #: src/components/AskCard.tsx
 msgid "Allow once"
 msgstr "एक बार अनुमति दें"
+
+#: src/components/ApprovalRulesSettings.tsx
+#~ msgid "Allow purchase actions without asking"
+#~ msgstr "खरीद कार्रवाइयों को बिना पूछे अनुमति दें"
 
 #: src/pages/memory-providers/SerenitySettingsForm.tsx
 msgid "Allow writing"
@@ -643,8 +841,12 @@ msgid "An API key is stored for this provider, not a subscription sign-in."
 msgstr "इस प्रोवाइडर के लिए API कुंजी संग्रहीत है, सब्सक्रिप्शन साइन-इन नहीं।"
 
 #: src/pages/memory-providers/HonchoSettingsForm.tsx
-msgid "An existing Honcho peer to read from. Rakazo never writes to it."
-msgstr "पढ़ने के लिए एक मौजूदा Honcho पीयर। Rakazo इसमें कभी नहीं लिखता।"
+msgid "An existing Honcho peer to read from. Mycellios never writes to it."
+msgstr ""
+
+#: src/pages/memory-providers/HonchoSettingsForm.tsx
+#~ msgid "An existing Honcho peer to read from. Rakazo never writes to it."
+#~ msgstr "पढ़ने के लिए एक मौजूदा Honcho पीयर। Rakazo इसमें कभी नहीं लिखता।"
 
 #: src/lib/agent-import-errors.ts
 msgid "An imported API key could not be checked. Try again."
@@ -657,6 +859,10 @@ msgstr "इंपोर्ट की गई एक API कुंजी इस्
 #: src/pages/RoutineEditor.tsx
 msgid "An integration tool"
 msgstr "एक इंटीग्रेशन टूल"
+
+#: src/pages/MemorySettingsOverlay.tsx
+msgid "An optional service that helps agents find saved information by meaning. Connecting it can send memory content to that provider."
+msgstr ""
 
 #: src/lib/activity-list-filters.ts
 msgid "Another agent"
@@ -692,6 +898,20 @@ msgstr "उत्तर: {answer}"
 msgid "Anthropic API"
 msgstr ""
 
+#: src/pages/model-settings/connection-controls.tsx
+#: src/pages/Onboarding.tsx
+msgid "AntSeed API key"
+msgstr ""
+
+#: src/pages/model-settings/compatible-model-fields.tsx
+#: src/pages/Onboarding.tsx
+msgid "AntSeed gateway URL"
+msgstr ""
+
+#: src/pages/Onboarding.tsx
+msgid "AntSeed key"
+msgstr ""
+
 #: src/pages/Paywall.tsx
 msgid "Any model, with your own key"
 msgstr ""
@@ -714,6 +934,10 @@ msgstr "{provider} के लिए API कुंजी"
 msgid "API key header"
 msgstr "API कुंजी हेडर"
 
+#: src/pages/model-settings/connection-controls.tsx
+msgid "API key saved"
+msgstr ""
+
 #: src/pages/shell/agent-import.tsx
 msgid "API keys"
 msgstr "API कुंजियाँ"
@@ -730,9 +954,26 @@ msgstr "रूप"
 msgid "Apply"
 msgstr "लागू करें"
 
+#: src/components/MicoTaskWorkspace.tsx
+#: src/pages/DevelopmentProjects.tsx
+msgid "Apply reviewed changes"
+msgstr "Apply reviewed changes"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Apply reviewed changes?"
+msgstr "Apply reviewed changes?"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Apply to original project"
+msgstr "Apply to original project"
+
 #: src/components/teach/SkillDraftCard.tsx
 msgid "Approval boundaries"
 msgstr "अनुमोदन सीमाएं"
+
+#: src/components/ApprovalRulesSettings.tsx
+msgid "Approval mode"
+msgstr ""
 
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Approval model"
@@ -756,13 +997,22 @@ msgstr "अपने एजेंट को इसके टूल उपयो�
 msgid "Archive"
 msgstr "आर्काइव करें"
 
+#: src/components/MicoTaskTabs.tsx
+msgid "Archive task"
+msgstr ""
+
 #: src/pages/shell/message-view.tsx
 msgid "archived"
 msgstr "आर्काइव किया गया"
 
+#: src/pages/AgentUsageSettings.tsx
 #: src/pages/shell/archived-chats.tsx
 msgid "Archived"
 msgstr "आर्काइव किया गया"
+
+#: src/pages/shell/message-view.tsx
+#~ msgid "Archived. Chat, memory, and files kept."
+#~ msgstr "आर्काइव किया गया। चैट, मेमोरी और फ़ाइलें सुरक्षित रखी गईं।"
 
 #: src/pages/McpServersOverlay.tsx
 msgid "Arguments"
@@ -776,6 +1026,45 @@ msgstr ""
 #: src/components/ApprovalRulesSettings.tsx
 msgid "Ask"
 msgstr "पूछें"
+
+#. placeholder {0}: rule.matchValue
+#: src/components/ApprovalRulesSettings.tsx
+#~ msgid "Ask before {0}"
+#~ msgstr "{0} से पहले पूछें"
+
+#. placeholder {0}: rule.matchValue
+#: src/components/ApprovalRulesSettings.tsx
+#~ msgid "Ask before {0} actions"
+#~ msgstr "{0} कार्रवाइयों से पहले पूछें"
+
+#. placeholder {0}: rule.matchValue
+#: src/components/ApprovalRulesSettings.tsx
+#~ msgid "Ask before {0} connector"
+#~ msgstr "{0} कनेक्टर से पहले पूछें"
+
+#: src/components/ApprovalRulesSettings.tsx
+#~ msgid "Ask before email actions"
+#~ msgstr "ईमेल कार्रवाइयों से पहले पूछें"
+
+#: src/components/ApprovalRulesSettings.tsx
+#~ msgid "Ask before purchase actions"
+#~ msgstr "खरीद कार्रवाइयों से पहले पूछें"
+
+#: src/components/ApprovalRulesSettings.tsx
+#~ msgid "Ask before purchases"
+#~ msgstr "खरीद से पहले पूछें"
+
+#: src/components/ApprovalRulesSettings.tsx
+#~ msgid "Ask before sending external email"
+#~ msgstr "बाहरी ईमेल भेजने से पहले पूछें"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Assign a Mico"
+msgstr ""
+
+#: src/pages/TaskControls.tsx
+msgid "Assign to agent"
+msgstr "Assign to agent"
 
 #. placeholder {0}: preset.time
 #: src/pages/RoutineSchedule.tsx
@@ -799,14 +1088,21 @@ msgstr "फ़ाइल संलग्न करें"
 msgid "Attachment"
 msgstr "अटैचमेंट"
 
+#: src/components/ConversationQueue.tsx
+msgid "Attachments"
+msgstr ""
+
 #: src/lib/model-connection-preflight.ts
 msgid "Authentication failed."
 msgstr "प्रमाणीकरण विफल रहा।"
 
 #: src/pages/model-settings/connection-controls.tsx
-#: src/pages/Onboarding.tsx
 msgid "Authorization code"
 msgstr "प्राधिकरण कोड"
+
+#: src/pages/Onboarding.tsx
+msgid "Authorization code or callback URL"
+msgstr "ऑथराइज़ेशन कोड या कॉलबैक URL"
 
 #: src/pages/McpServersOverlay.tsx
 msgid "Authorization parameters (optional)"
@@ -832,6 +1128,10 @@ msgstr "एजेंटों को इसके टूल का उपयो�
 msgid "Auto"
 msgstr "ऑटो"
 
+#: src/components/ApprovalRulesSettings.tsx
+msgid "Auto reviews actions against your request. Ask requests your permission before changes. Never ask skips these approval questions; tool and service limits still apply."
+msgstr ""
+
 #: src/pages/ExternalConversationSettings.tsx
 msgid "Automated senders"
 msgstr ""
@@ -840,12 +1140,21 @@ msgstr ""
 msgid "Automated senders will appear after they post here."
 msgstr ""
 
+#: src/pages/model-settings/compatible-model-fields.tsx
+#: src/pages/Onboarding.tsx
+msgid "Automatic"
+msgstr "स्वचालित"
+
 #: src/pages/RoutineEditor.tsx
 msgid "Available after the routine is saved"
 msgstr ""
 
 #: src/components/ModelCredits.tsx
 msgid "Available credits"
+msgstr ""
+
+#: src/pages/model-settings/compatible-model-fields.tsx
+msgid "Available models · {enabledCount} enabled"
 msgstr ""
 
 #: src/pages/shell/bot-credentials.tsx
@@ -856,16 +1165,34 @@ msgstr "इस बॉट के शेल कमांड के लिए {comm
 msgid "Avatar Studio"
 msgstr "अवतार स्टूडियो"
 
+#: src/components/ReviewWorkspacePanel.tsx
 #: src/pages/Auth.tsx
 #: src/pages/Board.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/RoutineEditor.tsx
+#: src/pages/shell/agent-import.tsx
 msgid "Back"
 msgstr "वापस"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Back to chats"
+msgstr "Back to chats"
 
 #: src/pages/Auth.tsx
 msgid "Back to sign in"
 msgstr "साइन इन पर वापस जाएँ"
+
+#: src/pages/Onboarding.tsx
+msgid "Back to simple setup"
+msgstr ""
+
+#: src/pages/ModelBackupsSettings.tsx
+#~ msgid "Backup models"
+#~ msgstr "बैकअप मॉडल"
+
+#: src/components/MycelliosCredits.tsx
+msgid "Balance temporarily unavailable. Retrying automatically."
+msgstr ""
 
 #: src/pages/memory-providers/ConnectionModeFields.tsx
 msgid "Base URL"
@@ -894,6 +1221,7 @@ msgid "Block"
 msgstr "ब्लॉक करें"
 
 #: src/lib/ticket-status.ts
+#: src/pages/RunLogsSettingsPanel.tsx
 msgid "Blocked"
 msgstr ""
 
@@ -910,6 +1238,16 @@ msgstr "लाइव डेस्कटॉप शुरू हो रहा ह�
 #: src/pages/shell/message-view.tsx
 msgid "bot"
 msgstr "बॉट"
+
+#: src/lib/identity-display.ts
+#: src/pages/IntegrationSetup.tsx
+#: src/pages/MessagingSettingsOverlay.tsx
+#: src/pages/Shell.tsx
+#: src/pages/shell/agent-import.tsx
+#: src/pages/shell/avatar-studio-popover.tsx
+#: src/pages/shell/message-view.tsx
+msgid "Bot"
+msgstr ""
 
 #. js-lingui-explicit-id
 #: src/lib/browser-notifications.ts
@@ -931,6 +1269,10 @@ msgstr "बॉट स्क्रीन"
 #: src/pages/shell/computer-panel.tsx
 msgid "Bot screen preview"
 msgstr "बॉट स्क्रीन प्रीव्यू"
+
+#: src/pages/MessagingSettingsOverlay.tsx
+#~ msgid "Bot to link"
+#~ msgstr ""
 
 #: src/pages/RoutineEditor.tsx
 msgid "Bot's model"
@@ -956,11 +1298,34 @@ msgstr ""
 msgid "Brain label"
 msgstr ""
 
+#: src/pages/shell/message-hover-actions.tsx
+msgid "Branch into a new task"
+msgstr ""
+
+#: src/pages/Shell.tsx
+msgid "Branched conversation"
+msgstr ""
+
+#: src/components/MicoProjectPicker.tsx
+msgid "Browse"
+msgstr ""
+
 #: src/pages/PluginsOverlay.tsx
 msgid "Browse MCP servers"
 msgstr ""
 
+#: src/components/MicoTaskBrowser.tsx
+#: src/components/ReviewWorkspacePanel.tsx
+#: src/pages/DevelopmentProjects.tsx
+msgid "Browser"
+msgstr "Browser"
+
+#: src/components/RunActivityStatus.tsx
+msgid "Building the project…"
+msgstr ""
+
 #: src/pages/KnowledgeSection.tsx
+#: src/pages/shell/agent-import.tsx
 msgid "Built-in"
 msgstr "अंतर्निहित"
 
@@ -986,8 +1351,8 @@ msgid "Calling…"
 msgstr "कॉल हो रही है…"
 
 #: src/pages/AccountSettingsOverlay.tsx
-msgid "Calls"
-msgstr "कॉल"
+#~ msgid "Calls"
+#~ msgstr "कॉल"
 
 #: src/pages/shell/bot-panel.tsx
 msgid "Can edit and organise bots it creates"
@@ -1011,16 +1376,23 @@ msgstr "तस्वीरें नहीं पढ़ सकता"
 #: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/Artifacts.tsx
 #: src/pages/KnowledgeSection.tsx
+#: src/pages/McpServersOverlay.tsx
 #: src/pages/model-settings/connection-controls.tsx
 #: src/pages/model-settings/space-bots-model.tsx
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
 #: src/pages/PluginsOverlay.tsx
+#: src/pages/shell/agent-import-undo.tsx
 #: src/pages/shell/bot-credentials.tsx
 #: src/pages/shell/create-bot-dialog.tsx
 #: src/pages/shell/dialogs.tsx
+#: src/pages/SpaceSettingsPanel.tsx
 msgid "Cancel"
 msgstr "रद्द करें"
+
+#: src/components/ConversationQueue.tsx
+msgid "Cancel edit"
+msgstr ""
 
 #: src/pages/shell/agent-import.tsx
 msgid "Cancel new bot"
@@ -1044,8 +1416,13 @@ msgstr "रद्द"
 
 #: src/components/AskCard.tsx
 #: src/pages/ActivityList.tsx
+#: src/pages/RunLogsSettingsPanel.tsx
 msgid "Cancelled"
 msgstr "रद्द किया गया"
+
+#: src/components/RunActivityStatus.tsx
+msgid "Cannot start: virtual computer unavailable"
+msgstr ""
 
 #: src/pages/Artifacts.tsx
 msgid "Card view"
@@ -1063,13 +1440,25 @@ msgstr "{title} बदलें"
 msgid "Change password"
 msgstr "पासवर्ड बदलें"
 
+#: src/components/MicoTaskWorkspace.tsx
+msgid "Changes in this branch are reviewed into the source task."
+msgstr ""
+
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Changing…"
 msgstr "बदला जा रहा है…"
 
+#: src/pages/MessagingSettingsOverlay.tsx
+#~ msgid "Channels"
+#~ msgstr ""
+
 #: src/pages/shell/message-cards.tsx
 msgid "Chart failed to render: {error}"
 msgstr "चार्ट रेंडर नहीं हो सका: {error}"
+
+#: src/pages/MessagingSettingsOverlay.tsx
+#~ msgid "Chat apps"
+#~ msgstr ""
 
 #: src/pages/shell/composer-mentions.tsx
 msgid "Chat Settings"
@@ -1084,12 +1473,17 @@ msgid "ChatGPT, Claude, or any model provider."
 msgstr ""
 
 #: src/lib/identity-display.ts
+#: src/pages/DevelopmentProjects.tsx
 msgid "Chats"
 msgstr "चैट"
 
 #: src/components/ComputersUnavailableHint.tsx
 #: src/pages/HostComputerPrompt.tsx
 msgid "Check again"
+msgstr ""
+
+#: src/components/ConversationQueue.tsx
+msgid "Check and retry"
 msgstr ""
 
 #: src/pages/RoutineEditor.tsx
@@ -1134,12 +1528,15 @@ msgid "Checking computer setup…"
 msgstr ""
 
 #: src/components/McpServerHealthLine.tsx
+#: src/components/RunActivityStatus.tsx
+#: src/pages/model-settings/compatible-model-fields.tsx
 msgid "Checking connection…"
 msgstr "कनेक्शन जाँचा जा रहा है…"
 
 #: src/components/ComputersUnavailableHint.tsx
 #: src/components/DesktopUpdates.tsx
 #: src/pages/HostComputerPrompt.tsx
+#: src/pages/Onboarding.tsx
 msgid "Checking…"
 msgstr ""
 
@@ -1151,7 +1548,17 @@ msgstr "बॉट चुनें"
 msgid "Choose a bot shape, color, or upload an image"
 msgstr "बॉट का आकार और रंग चुनें, या छवि अपलोड करें"
 
+#: src/pages/MessagingSettingsOverlay.tsx
+#~ msgid "Choose a bot…"
+#~ msgstr ""
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Choose a file smaller than 20 MB."
+msgstr ""
+
+#: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/ModelSettingsOverlay.tsx
+#: src/pages/Onboarding.tsx
 #: src/pages/shell/composer-error.tsx
 msgid "Choose a model"
 msgstr "मॉडल चुनें"
@@ -1160,24 +1567,42 @@ msgstr "मॉडल चुनें"
 msgid "Choose a new password"
 msgstr "नया पासवर्ड चुनें"
 
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Choose a PDF, HTML, Markdown or text file."
+msgstr ""
+
 #: src/pages/Onboarding.tsx
 msgid "Choose a provider"
+msgstr ""
+
+#: src/pages/SkillLibrarySettings.tsx
+msgid "Choose an agent"
+msgstr "Choose an agent"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Choose an existing Mico"
 msgstr ""
 
 #: src/pages/shell/agent-import.tsx
 msgid "Choose backup"
 msgstr "बैकअप चुनें"
 
+#: src/pages/shell/agent-import.tsx
 #: src/pages/shell/avatar-studio-popover.tsx
 msgid "Choose file"
 msgstr "फ़ाइल चुनें"
 
+#: src/pages/DevelopmentProjects.tsx
 #: src/pages/shell/agent-import.tsx
 msgid "Choose folder"
 msgstr "फ़ोल्डर चुनें"
 
 #: src/components/ModelCredits.tsx
-msgid "Choose how to use Rakazo"
+#~ msgid "Choose how to use Rakazo"
+#~ msgstr ""
+
+#: src/components/ModelCredits.tsx
+msgid "Choose your model connection"
 msgstr ""
 
 #: src/lib/localized-provider-hint.ts
@@ -1202,19 +1627,37 @@ msgstr "बातचीत साफ़ करें"
 msgid "Clear filter {label}"
 msgstr ""
 
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Clear selection"
+msgstr ""
+
 #: src/pages/shell/dialogs.tsx
 msgid "Clearing…"
 msgstr "साफ़ किया जा रहा है…"
 
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Click an element in the page."
+msgstr ""
+
 #: src/components/ErrorBoundary.tsx
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/MessagingSettingsOverlay.tsx
+#: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/PeerMessagesOverlay.tsx
 #: src/pages/RoutineEditor.tsx
 #: src/pages/shell/avatar-studio-popover.tsx
 #: src/pages/WindowChrome.tsx
 msgid "Close"
 msgstr "बंद करें"
+
+#. placeholder {0}: item.name
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Close {0}"
+msgstr ""
+
+#: src/components/MicoTaskBrowser.tsx
+msgid "Close browser"
+msgstr ""
 
 #: src/pages/shell/message-cards.tsx
 msgid "Close chart"
@@ -1260,8 +1703,14 @@ msgid "Close panel"
 msgstr "पैनल बंद करें"
 
 #: src/components/ArtifactFileCard.tsx
+#: src/components/ReviewWorkspacePanel.tsx
 msgid "Close preview"
 msgstr "प्रीव्यू बंद करें"
+
+#. placeholder {0}: task.title
+#: src/components/MicoTaskTabs.tsx
+msgid "Close tab: {0}"
+msgstr ""
 
 #: src/pages/SettingsOverlay.tsx
 msgid "Close user settings"
@@ -1285,7 +1734,7 @@ msgctxt "email sign-in"
 msgid "Code"
 msgstr "कोड"
 
-#. placeholder {0}: group.title
+#. placeholder {0}: headerName(group)
 #: src/pages/shell/sidebar-roster.tsx
 msgid "Collapse {0}"
 msgstr ""
@@ -1310,10 +1759,19 @@ msgstr ""
 msgid "Coming soon"
 msgstr ""
 
+#: src/components/RunActivityStatus.tsx
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/RoutineEditor.tsx
 msgid "Command"
 msgstr "कमांड"
+
+#: src/components/RunActivityStatus.tsx
+msgid "Command duration unavailable: its start was not observed."
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Command time"
+msgstr ""
 
 #: src/components/AskCard.tsx
 #: src/pages/shell/bot-credentials.tsx
@@ -1324,8 +1782,16 @@ msgstr "कमांड वेरिएबल"
 msgid "Comment"
 msgstr ""
 
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Comment for the agent"
+msgstr ""
+
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Compact"
+msgstr ""
+
+#: src/pages/AccountSettingsOverlay.tsx
+msgid "Compact fits more conversations in the sidebar. Comfortable leaves more space between them. Your conversations stay the same."
 msgstr ""
 
 #: src/pages/ScratchpadSection.tsx
@@ -1333,6 +1799,7 @@ msgid "Complete"
 msgstr "पूर्ण"
 
 #: src/components/SubagentCard.tsx
+#: src/pages/RunLogsSettingsPanel.tsx
 msgid "Completed"
 msgstr "पूर्ण"
 
@@ -1355,9 +1822,22 @@ msgstr "कंप्यूटर निष्क्रिय है"
 msgid "Computer is asleep. Open it to wake."
 msgstr ""
 
+#: src/pages/shell/computer-overlay.tsx
 #: src/pages/shell/computer-view.tsx
 msgid "Computer is stopped"
 msgstr "कंप्यूटर रुका हुआ है"
+
+#: src/components/SidebarContribution.tsx
+msgid "Computer offline. Waiting for reconnection."
+msgstr ""
+
+#: src/pages/shell/composer-error.tsx
+msgid "Computer settings"
+msgstr ""
+
+#: src/components/ComputersUnavailableHint.tsx
+msgid "Computer tools are unavailable. Chat and connected apps still work."
+msgstr ""
 
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Computers"
@@ -1371,9 +1851,21 @@ msgstr ""
 msgid "Computers are off. Set SANDBOX_PROVIDER=docker with SANDBOX_SUPERVISOR_TOKEN, or set SANDBOX_PROVIDER to e2b, daytona, or boat with its API key. Recreate the stack after changing .env."
 msgstr "कंप्यूटर बंद हैं। SANDBOX_PROVIDER=docker और SANDBOX_SUPERVISOR_TOKEN सेट करें, या SANDBOX_PROVIDER को e2b, daytona, या boat पर सेट कर उसका API key दें। .env बदलने के बाद स्टैक फिर बनाएँ।"
 
+#: src/pages/DevelopmentProjects.tsx
+msgid "Configuration needed. Play prepares it in this task."
+msgstr "Configuration needed. Play prepares it in this task."
+
+#: src/components/ProjectRunControls.tsx
+msgid "Configuration was not prepared. Open the details to see the result."
+msgstr ""
+
 #: src/pages/PluginsOverlay.tsx
 msgid "Configure a plugin catalog on the server to connect apps."
 msgstr ""
+
+#: src/pages/ModelSettingsOverlay.tsx
+#~ msgid "Configured by deployment"
+#~ msgstr "डिप्लॉयमेंट द्वारा कॉन्फ़िगर"
 
 #: src/pages/McpServersOverlay.tsx
 msgid "Configured servers"
@@ -1393,10 +1885,19 @@ msgstr "पासवर्ड की पुष्टि करें"
 msgid "Confirm the URL is reachable from this browser session, then test again."
 msgstr "पुष्टि करें कि यह URL इस ब्राउज़र सत्र से पहुँच योग्य है, फिर फिर से परीक्षण करें।"
 
+#: src/components/MobileInstallOffer.tsx
+msgid "Confirm, then open Mycellios from your Home Screen."
+msgstr ""
+
+#: src/pages/SettingsOverlay.tsx
+#~ msgid "Confirmations"
+#~ msgstr ""
+
 #: src/components/integrations/IntegrationSetup.tsx
 #: src/pages/memory-providers/HonchoSettingsForm.tsx
 #: src/pages/memory-providers/SerenitySettingsForm.tsx
 #: src/pages/memory-providers/SupermemorySettingsForm.tsx
+#: src/pages/model-settings/role-model-picker.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Connect"
 msgstr "कनेक्ट करें"
@@ -1409,7 +1910,6 @@ msgstr "{selectedProviderName} कनेक्ट करें"
 msgid "Connect a chat app"
 msgstr ""
 
-#: src/pages/Onboarding.tsx
 #: src/pages/shell/composer-error.tsx
 msgid "Connect a model"
 msgstr "एक मॉडल कनेक्ट करें"
@@ -1451,6 +1951,10 @@ msgstr "OAuth कनेक्ट करें"
 msgid "Connect Slack"
 msgstr "Slack कनेक्ट करें"
 
+#: src/pages/DevelopmentProjects.tsx
+msgid "Connect this computer"
+msgstr "Connect this computer"
+
 #: src/lib/agent-import-errors.ts
 msgid "Connect this model's provider first."
 msgstr "पहले इस मॉडल का प्रदाता कनेक्ट करें।"
@@ -1465,9 +1969,9 @@ msgid "Connect your own API key in Models or choose Rakazo credits in Billing."
 msgstr "मॉडल्स में अपनी API कुंजी कनेक्ट करें या बिलिंग में Rakazo क्रेडिट चुनें।"
 
 #: src/components/integrations/IntegrationSetup.tsx
+#: src/components/LocalProject.tsx
 #: src/pages/McpOAuthCallback.tsx
 #: src/pages/MemorySettingsOverlay.tsx
-#: src/pages/model-settings/provider-list.tsx
 #: src/pages/shell/message-cards.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Connected"
@@ -1478,10 +1982,21 @@ msgstr "कनेक्टेड"
 msgid "Connected {0}."
 msgstr "{0} कनेक्ट किया गया।"
 
+#: src/pages/model-settings/mycellios-provider.tsx
+msgid "Connected with your account"
+msgstr ""
+
+#: src/pages/shell/message-cards.tsx
+#~ msgid "Connected. Its tools are available from your next message."
+#~ msgstr "कनेक्टेड। इसके टूल आपके अगले संदेश से उपलब्ध हैं।"
+
+#: src/components/LocalProject.tsx
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/memory-providers/HonchoSettingsForm.tsx
 #: src/pages/memory-providers/SerenitySettingsForm.tsx
 #: src/pages/memory-providers/SupermemorySettingsForm.tsx
+#: src/pages/model-settings/mycellios-provider.tsx
+#: src/pages/Onboarding.tsx
 #: src/pages/shell/message-cards.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Connecting…"
@@ -1514,8 +2029,13 @@ msgstr "कॉन्टेक्स्ट सीमा"
 #: src/components/SignupSurvey.tsx
 #: src/pages/Auth.tsx
 #: src/pages/Onboarding.tsx
+#: src/pages/shell/agent-import.tsx
 msgid "Continue"
 msgstr "जारी रखें"
+
+#: src/components/ConversationQueue.tsx
+msgid "Continue editing here"
+msgstr ""
 
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Continue in Background"
@@ -1534,14 +2054,48 @@ msgstr "{0} के साथ जारी रखें"
 msgid "Continue with credits"
 msgstr ""
 
+#: src/pages/Auth.tsx
+#~ msgid "Continue with email"
+#~ msgstr "ईमेल से जारी रखें"
+
+#: src/pages/HostComputerPrompt.tsx
+msgid "Continue without computer access"
+msgstr "Continue without computer access"
+
+#: src/components/SidebarContribution.tsx
+msgid "Contribute compute"
+msgstr ""
+
+#: src/components/SidebarContribution.tsx
+msgid "Contribute in browser"
+msgstr ""
+
+#: src/pages/AccountSettingsOverlay.tsx
+msgid "Controls how dates and times are shown and which time zone is used for scheduled tasks."
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Conversation history search"
+msgstr ""
+
 #: src/pages/MessagingSettingsOverlay.tsx
 msgid "Conversations"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Coordinating with another agent…"
 msgstr ""
 
 #: src/components/ComputersUnavailableHint.tsx
 #: src/pages/model-settings/connection-controls.tsx
 #: src/pages/Onboarding.tsx
+#: src/pages/RunLogsSettingsPanel.tsx
+#: src/pages/shell/agent-import.tsx
 msgid "Copied"
+msgstr ""
+
+#: src/components/MicoTaskWorkspace.tsx
+msgid "Copied history. Workspace files keep their current state."
 msgstr ""
 
 #: src/pages/model-settings/connection-controls.tsx
@@ -1554,13 +2108,21 @@ msgstr "कॉपी करें"
 msgid "Copy .env example"
 msgstr ""
 
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Copy diagnostic details"
+msgstr ""
+
+#: src/components/MobileInstallOffer.tsx
+msgid "Copy mobile link"
+msgstr ""
+
 #: src/pages/shell/agent-import.tsx
 msgid "Copy prompt"
 msgstr "प्रॉम्प्ट कॉपी करें"
 
 #: src/pages/AccountSettingsOverlay.tsx
-msgid "Cost"
-msgstr "लागत"
+#~ msgid "Cost"
+#~ msgstr "लागत"
 
 #: src/pages/ScratchpadSection.tsx
 msgid "Could not add"
@@ -1574,13 +2136,29 @@ msgstr "MCP सर्वर जोड़ा नहीं जा सका"
 msgid "Could not approve this server"
 msgstr "इस सर्वर को अनुमोदित नहीं किया जा सका"
 
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Could not attach the preview. Remove an attachment from the chat draft and try again. Your comment and selection are still here."
+msgstr ""
+
 #: src/pages/shell/message-cards.tsx
 msgid "Could not authorize this app"
 msgstr "इस ऐप को ऑथराइज़ नहीं किया जा सका"
 
+#: src/pages/shell/agent-engine-settings.tsx
+msgid "Could not change agent engine"
+msgstr "Could not change agent engine"
+
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Could not change password"
 msgstr "पासवर्ड बदला नहीं जा सका"
+
+#: src/pages/model-settings/use-model-settings.ts
+#~ msgid "Could not change the default model"
+#~ msgstr "डिफ़ॉल्ट मॉडल बदला नहीं जा सका"
+
+#: src/pages/shell/agent-engine-settings.tsx
+msgid "Could not check agent engines"
+msgstr "Could not check agent engines"
 
 #: src/lib/model-connection-preflight.ts
 msgid "Could not check stored credentials."
@@ -1606,6 +2184,10 @@ msgstr "OAuth पूरा नहीं हो सका"
 msgid "Could not complete the update. Try again."
 msgstr ""
 
+#: src/components/SidebarContribution.tsx
+msgid "Could not confirm contribution. Try again or open the dashboard."
+msgstr ""
+
 #: src/components/integrations/IntegrationSetup.tsx
 #: src/pages/PluginsOverlay.tsx
 msgid "Could not connect"
@@ -1615,6 +2197,14 @@ msgstr "कनेक्ट नहीं हो सका"
 #: src/pages/MemorySettingsOverlay.tsx
 msgid "Could not connect {0}"
 msgstr "{0} कनेक्ट नहीं हो सका"
+
+#: src/lib/native-computer-execution.ts
+msgid "Could not connect Desktop. Check your connection and try again. Your message was not sent."
+msgstr ""
+
+#: src/pages/model-settings/mycellios-provider.tsx
+msgid "Could not connect Mycellios. Try again. No credits were spent."
+msgstr ""
 
 #: src/pages/model-settings/use-model-settings.ts
 msgid "Could not connect this provider"
@@ -1628,7 +2218,12 @@ msgstr "यह आवाज़ प्रोवाइडर कनेक्ट �
 msgid "Could not connect to the computer screen"
 msgstr ""
 
+#: src/pages/Onboarding.tsx
+msgid "Could not connect your Mycellios credits. Try again later. No credits were spent."
+msgstr ""
+
 #: src/components/AccountAccess.tsx
+#: src/components/LocalProject.tsx
 #: src/components/PasskeyOffer.tsx
 #: src/components/PasskeySettings.tsx
 #: src/lib/account-security.ts
@@ -1639,6 +2234,15 @@ msgstr ""
 msgid "Could not continue"
 msgstr "जारी नहीं रखा जा सका"
 
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Could not copy details. Select the execution ID instead."
+msgstr ""
+
+#: src/components/MobileInstallOffer.tsx
+msgid "Could not copy. Open the link above or type it on your phone."
+msgstr ""
+
+#: src/pages/shell/agent-import.tsx
 #: src/pages/shell/create-bot-dialog.tsx
 msgid "Could not create bot"
 msgstr "बॉट नहीं बनाया जा सका"
@@ -1653,6 +2257,10 @@ msgstr "सेक्शन नहीं बनाया जा सका"
 
 #: src/pages/shell/dialogs.tsx
 msgid "Could not create space"
+msgstr ""
+
+#: src/components/MicoTaskTabs.tsx
+msgid "Could not create the task."
 msgstr ""
 
 #: src/pages/Onboarding.tsx
@@ -1738,6 +2346,10 @@ msgstr "लोड नहीं हो सका"
 msgid "Could not load activity"
 msgstr ""
 
+#: src/pages/AgentUsageSettings.tsx
+msgid "Could not load agent usage"
+msgstr ""
+
 #: src/components/ApprovalRulesSettings.tsx
 msgid "Could not load approval rules"
 msgstr "अनुमोदन नियम लोड नहीं हो सके"
@@ -1745,6 +2357,10 @@ msgstr "अनुमोदन नियम लोड नहीं हो सक�
 #: src/pages/Artifacts.tsx
 msgid "Could not load artifacts."
 msgstr ""
+
+#: src/pages/ModelBackupsSettings.tsx
+#~ msgid "Could not load backup models"
+#~ msgstr "बैकअप मॉडल लोड नहीं हो सके।"
 
 #: src/pages/BillingSettingsPanel.tsx
 msgid "Could not load billing"
@@ -1781,8 +2397,17 @@ msgid "Could not load sign-in options"
 msgstr "साइन इन के विकल्प लोड नहीं हो सके"
 
 #: src/pages/KnowledgeSection.tsx
+#: src/pages/SkillLibrarySettings.tsx
 msgid "Could not load skill"
 msgstr "स्किल लोड नहीं हो सकी"
+
+#: src/pages/SkillLibrarySettings.tsx
+msgid "Could not load skills"
+msgstr "Could not load skills"
+
+#: src/pages/TaskControls.tsx
+msgid "Could not load task controls"
+msgstr "Could not load task controls"
 
 #: src/pages/Artifacts.tsx
 msgid "Could not load this artifact."
@@ -1795,6 +2420,18 @@ msgstr "यह चैट लोड नहीं हो सकी."
 #: src/components/ArtifactFileCard.tsx
 msgid "Could not load this file."
 msgstr "यह फ़ाइल लोड नहीं हो सकी।"
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Could not load this file. Refresh to retry."
+msgstr ""
+
+#: src/components/LanguageEntry.tsx
+msgid "Could not load this language. Try again."
+msgstr ""
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Could not load this page. Check its URL and server."
+msgstr ""
 
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Could not load voice settings"
@@ -1811,9 +2448,29 @@ msgstr "लॉग आउट नहीं हो सका। फिर से �
 msgid "Could not open billing"
 msgstr ""
 
+#: src/components/NativeProjectPreview.tsx
+msgid "Could not open this page. Check the URL and try again."
+msgstr ""
+
+#: src/components/ReviewPdfViewer.tsx
+msgid "Could not open this PDF. It may be encrypted or damaged."
+msgstr ""
+
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Could not play a test clip"
 msgstr "टेस्ट क्लिप नहीं चलाई जा सकी"
+
+#: src/components/DesktopDevelopment.tsx
+msgid "Could not prepare development. Check the connection and try again when the agent is idle."
+msgstr ""
+
+#: src/components/MicoTaskTabs.tsx
+msgid "Could not prepare the local workspace."
+msgstr ""
+
+#: src/lib/native-computer-workspace.ts
+msgid "Could not prepare this agent. Your message has been kept."
+msgstr ""
 
 #: src/lib/model-connection-preflight.ts
 msgid "Could not reach the model server."
@@ -1832,6 +2489,14 @@ msgstr "सर्वर से संपर्क नहीं हो सका"
 msgid "Could not read these files"
 msgstr "ये फ़ाइलें पढ़ी नहीं जा सकीं"
 
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Could not read this file. Try again."
+msgstr ""
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Could not refresh logs. Try again."
+msgstr ""
+
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/ScratchpadSection.tsx
 msgid "Could not remove"
@@ -1849,6 +2514,7 @@ msgstr "नियम हटाया नहीं जा सका"
 msgid "Could not remove the credential"
 msgstr ""
 
+#: src/pages/model-settings/providers-section.tsx
 #: src/pages/PluginsOverlay.tsx
 msgid "Could not rename connection"
 msgstr ""
@@ -1857,13 +2523,17 @@ msgstr ""
 msgid "Could not rename section"
 msgstr "अनुभाग का नाम नहीं बदला जा सका"
 
-#: src/pages/shell/dialogs.tsx
+#: src/pages/SpaceSettingsPanel.tsx
 msgid "Could not rename space"
 msgstr "स्पेस का नाम नहीं बदला जा सका"
 
 #: src/pages/shell/message-cards.tsx
 msgid "Could not render chart"
 msgstr "चार्ट रेंडर नहीं हो सका"
+
+#: src/components/ReviewPdfViewer.tsx
+msgid "Could not render this PDF page."
+msgstr ""
 
 #: src/pages/Auth.tsx
 msgid "Could not reset password"
@@ -1877,16 +2547,29 @@ msgstr "कनेक्शन रद्द नहीं किया जा स�
 msgid "Could not run routine"
 msgstr ""
 
+#: src/components/ProjectRunControls.tsx
+msgid "Could not run the project."
+msgstr ""
+
 #: src/pages/ExternalConversationSettings.tsx
 #: src/pages/KnowledgeSection.tsx
+#: src/pages/McpServersOverlay.tsx
 #: src/pages/Shell.tsx
 #: src/pages/shell/bot-panel.tsx
 msgid "Could not save"
 msgstr "सहेजा नहीं जा सका"
 
+#: src/pages/SkillLibrarySettings.tsx
+msgid "Could not save agent skill version"
+msgstr "Could not save agent skill version"
+
 #: src/components/ApprovalRulesSettings.tsx
 msgid "Could not save Auto Review"
 msgstr ""
+
+#: src/pages/ModelBackupsSettings.tsx
+#~ msgid "Could not save backup models"
+#~ msgstr "बैकअप मॉडल सहेजे नहीं जा सके।"
 
 #: src/pages/GroupPanel.tsx
 msgid "Could not save group"
@@ -1905,6 +2588,7 @@ msgid "Could not save rule"
 msgstr "नियम सहेजा नहीं जा सका"
 
 #: src/pages/KnowledgeSection.tsx
+#: src/pages/SkillLibrarySettings.tsx
 msgid "Could not save skill"
 msgstr "स्किल सहेजी नहीं जा सकी"
 
@@ -1932,6 +2616,14 @@ msgstr "यह विकल्प सहेजा नहीं जा सका"
 msgid "Could not search catalog"
 msgstr ""
 
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Could not select an element. Refresh the page and retry."
+msgstr ""
+
+#: src/pages/ModelRoleSettings.tsx
+msgid "Could not select this model. Try again."
+msgstr ""
+
 #: src/pages/Auth.tsx
 msgid "Could not send reset email"
 msgstr "रीसेट ईमेल नहीं भेजा जा सका"
@@ -1951,6 +2643,10 @@ msgstr ""
 
 #: src/components/ComputerMaintenanceActions.tsx
 msgid "Could not stop computer"
+msgstr ""
+
+#: src/components/ProjectRunControls.tsx
+msgid "Could not stop the project."
 msgstr ""
 
 #: src/components/AskCard.tsx
@@ -1997,6 +2693,10 @@ msgstr "नाम अपडेट नहीं किया जा सका"
 msgid "Could not update reaction"
 msgstr ""
 
+#: src/pages/TaskControls.tsx
+msgid "Could not update task"
+msgstr "Could not update task"
+
 #: src/pages/MemorySettingsOverlay.tsx
 msgid "Could not update the default memory scope"
 msgstr "डिफ़ॉल्ट मेमोरी स्कोप अपडेट नहीं हो सका"
@@ -2018,11 +2718,16 @@ msgid "Couldn't update your timezone"
 msgstr ""
 
 #: src/pages/Board.tsx
+#: src/pages/shell/agent-import.tsx
 #: src/pages/shell/create-bot-dialog.tsx
 #: src/pages/shell/dialogs.tsx
 #: src/pages/shell/sidebar-header.tsx
 msgid "Create"
 msgstr "बनाएं"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Create a project or open an existing Git repository. Its tasks stay on this computer."
+msgstr "Create a project or open an existing Git repository. Its tasks stay on this computer."
 
 #. placeholder {0}: bot.name
 #: src/pages/shell/dialogs.tsx
@@ -2037,6 +2742,24 @@ msgstr "खाता बनाएं"
 msgid "Create group"
 msgstr "समूह बनाएं"
 
+#: src/pages/Shell.tsx
+#: src/pages/shell/bot-picker.tsx
+#: src/pages/shell/create-bot-dialog.tsx
+#~ msgid "Create new Bot"
+#~ msgstr "नया बॉट बनाएं"
+
+#: src/pages/shell/bot-picker.tsx
+#~ msgid "Create new Group"
+#~ msgstr "नया समूह बनाएं"
+
+#: src/pages/shell/bot-picker.tsx
+#~ msgid "Create new Space"
+#~ msgstr "नया स्पेस बनाएं"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Create project"
+msgstr "Create project"
+
 #: src/pages/RoutineEditor.tsx
 msgid "Create Routine"
 msgstr ""
@@ -2046,15 +2769,25 @@ msgstr ""
 msgid "Create space"
 msgstr ""
 
+#: src/pages/DevelopmentProjects.tsx
+msgid "Create task"
+msgstr "Create task"
+
 #: src/pages/Auth.tsx
-msgid "Create your Rakazo"
-msgstr "अपना Rakazo बनाएं"
+msgid "Create your Mycellios account"
+msgstr ""
+
+#: src/pages/Auth.tsx
+#~ msgid "Create your Rakazo"
+#~ msgstr "अपना Rakazo बनाएं"
 
 #: src/components/AskCard.tsx
+#: src/pages/RunLogsSettingsPanel.tsx
 msgid "Created"
 msgstr ""
 
 #: src/pages/GroupPanel.tsx
+#: src/pages/shell/agent-import.tsx
 #: src/pages/shell/dialogs.tsx
 msgid "Creating…"
 msgstr "बनाया जा रहा है…"
@@ -2084,6 +2817,19 @@ msgstr "क्रेडेंशियल: {names}"
 msgid "Credit amount"
 msgstr ""
 
+#: src/components/ModelCredits.tsx
+#: src/components/MycelliosCredits.tsx
+msgid "Credits"
+msgstr ""
+
+#: src/components/SidebarContribution.tsx
+msgid "Credits are added after the network verifies your work."
+msgstr ""
+
+#: src/components/MycelliosCredits.tsx
+msgid "Credits are your internal Mycellios balance. Adding 10 USD gives you 10 credits. Spore is a separate token."
+msgstr ""
+
 #: src/pages/RoutineSchedule.tsx
 msgid "Cron"
 msgstr "Cron"
@@ -2092,6 +2838,10 @@ msgstr "Cron"
 msgid "Cron expression"
 msgstr "Cron एक्सप्रेशन"
 
+#: src/pages/SkillLibrarySettings.tsx
+msgid "Current"
+msgstr "Current"
+
 #: src/components/AccountAccess.tsx
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Current password"
@@ -2099,6 +2849,11 @@ msgstr "वर्तमान पासवर्ड"
 
 #: src/pages/shell/bot-credentials.tsx
 msgid "Custom header"
+msgstr ""
+
+#. placeholder {0}: modelLabel(primary)
+#: src/pages/ModelRoleSettings.tsx
+msgid "Custom model: {0}"
 msgstr ""
 
 #: src/pages/shell/dialogs.tsx
@@ -2116,6 +2871,10 @@ msgstr "{label} अनुकूलित करें"
 #: src/pages/shell/avatar-studio-popover.tsx
 msgid "Customize bot avatar"
 msgstr "बॉट अवतार अनुकूलित करें"
+
+#: src/pages/SpaceSettingOverrides.tsx
+msgid "Customize changes this setting only for this space. Use defaults makes it follow your account settings again."
+msgstr ""
 
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Dark"
@@ -2140,14 +2899,16 @@ msgid "Decline"
 msgstr "अस्वीकार करें"
 
 #: src/pages/model-settings/compatible-model-fields.tsx
+#: src/pages/model-settings/role-model-picker.tsx
+#: src/pages/ModelRoleSettings.tsx
 #: src/pages/Onboarding.tsx
 #: src/pages/shell/avatar-studio-popover.tsx
 msgid "Default"
 msgstr "डिफ़ॉल्ट"
 
-#. js-lingui-explicit-id
-#. placeholder {0}: thinkingLevelLabel("medium")
-#: src/pages/model-settings/catalog-model-fields.tsx
+#. placeholder {0}: thinkingLevelLabel(defaultThinkingLevel)
+#: src/pages/RoutineEditor.tsx
+#: src/pages/shell/bot-panel.tsx
 msgid "Default ({0})"
 msgstr ""
 
@@ -2212,6 +2973,7 @@ msgid "Delete section"
 msgstr "अनुभाग हटाएँ"
 
 #: src/pages/Shell.tsx
+#: src/pages/SpaceSettingsPanel.tsx
 msgid "Delete space"
 msgstr ""
 
@@ -2237,10 +2999,27 @@ msgstr "अस्वीकृत"
 msgid "Deny"
 msgstr "अस्वीकार करें"
 
+#: src/pages/ModelSettingsOverlay.tsx
+#~ msgid "Deployment default"
+#~ msgstr "डिप्लॉयमेंट डिफ़ॉल्ट"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Describe a change or comment on the preview…"
+msgstr "Describe a change or comment on the preview…"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Describe this task. The agent prepares an isolated copy of the current local code before editing. Existing changes in the original project are preserved."
+msgstr "Describe this task. The agent prepares an isolated copy of the current local code before editing. Existing changes in the original project are preserved."
+
 #: src/pages/Board.tsx
+#: src/pages/shell/agent-import.tsx
 #: src/pages/shell/bot-panel.tsx
 msgid "Description"
 msgstr "विवरण"
+
+#: src/lib/native-computer-execution.ts
+msgid "Desktop access was refused. Check your account and computer permissions. Your message was not sent."
+msgstr ""
 
 #: src/components/DesktopUpdates.tsx
 msgid "Desktop app"
@@ -2254,6 +3033,22 @@ msgstr ""
 #: src/pages/shell/composer-error.tsx
 msgid "Details"
 msgstr "विवरण"
+
+#: src/pages/AccountSettingsOverlay.tsx
+msgid "Developer mode"
+msgstr ""
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Development projects"
+msgstr "Development projects"
+
+#: src/components/DesktopDevelopment.tsx
+msgid "Development window"
+msgstr ""
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Diagnostic details"
+msgstr ""
 
 #: src/pages/shell/bot-panel.tsx
 msgid "Disable a tool"
@@ -2269,6 +3064,7 @@ msgstr "रिकॉर्डिंग हटाएँ"
 
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/MemorySettingsOverlay.tsx
+#: src/pages/MessagingSettingsOverlay.tsx
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Disconnect"
@@ -2281,6 +3077,11 @@ msgstr ""
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Disconnect Self-hosted"
 msgstr ""
+
+#. placeholder {0}: selected.providerName ?? selected.provider
+#: src/pages/model-settings/use-model-settings.ts
+#~ msgid "Disconnected {0}."
+#~ msgstr ""
 
 #: src/pages/model-settings/use-model-settings.ts
 msgid "Disconnected {disconnectName}."
@@ -2296,12 +3097,17 @@ msgstr "डिस्कनेक्ट हो रहा है…"
 #: src/components/ComputerUpdateProgress.tsx
 #: src/components/PasskeyOffer.tsx
 #: src/components/teach/TeachComputerOverlay.tsx
+#: src/pages/DevelopmentProjects.tsx
 #: src/pages/shell/message-cards.tsx
 msgid "Dismiss"
 msgstr "खारिज करें"
 
 #: src/pages/shell/composer-error.tsx
 msgid "Dismiss error"
+msgstr ""
+
+#: src/components/MobileInstallOffer.tsx
+msgid "Dismiss mobile invitation"
 msgstr ""
 
 #: src/components/AskCard.tsx
@@ -2329,8 +3135,8 @@ msgid "Docker limits access to your computer for added security. Using {hostLabe
 msgstr "Docker अतिरिक्त सुरक्षा के लिए आपके कंप्यूटर तक पहुँच सीमित करता है। {hostLabel} चुनने पर बॉट्स आपकी स्थानीय फ़ाइलों और टूल्स के साथ काम कर सकते हैं।"
 
 #: src/components/SidebarFooter.tsx
-msgid "Docs"
-msgstr "दस्तावेज़"
+#~ msgid "Docs"
+#~ msgstr "दस्तावेज़"
 
 #: src/pages/KnowledgeSection.tsx
 msgid "Document changed. Reopen to edit the latest version."
@@ -2340,9 +3146,12 @@ msgstr "दस्तावेज़ बदल गया है। नवीन�
 msgid "Don’t have an account?"
 msgstr "खाता नहीं है?"
 
+#: src/components/ToolActivityDisclosure.tsx
 #: src/lib/ticket-status.ts
 #: src/pages/ActivityList.tsx
+#: src/pages/DevelopmentProjects.tsx
 #: src/pages/shell/avatar-studio-popover.tsx
+#: src/pages/shell/import-setup-card.tsx
 msgid "Done"
 msgstr "पूर्ण"
 
@@ -2365,6 +3174,10 @@ msgid "Download {name}"
 msgstr "{name} डाउनलोड करें"
 
 #: src/components/DesktopUpdates.tsx
+msgid "Download progress"
+msgstr ""
+
+#: src/components/DesktopUpdates.tsx
 msgid "Downloading…"
 msgstr ""
 
@@ -2380,12 +3193,19 @@ msgstr "छवि खींचें, छोड़ें या पेस्ट 
 msgid "Duplicate"
 msgstr "डुप्लिकेट"
 
+#: src/components/RunExecutionDetails.tsx
+msgid "Duration"
+msgstr ""
+
 #: src/pages/McpServersOverlay.tsx
 msgid "Each name can be used once."
 msgstr "हर नाम का उपयोग केवल एक बार किया जा सकता है।"
 
 #: src/components/AskCard.tsx
+#: src/components/ConversationQueue.tsx
 #: src/pages/AccountSettingsOverlay.tsx
+#: src/pages/McpServersOverlay.tsx
+#: src/pages/SpaceSettingsPanel.tsx
 msgid "Edit"
 msgstr "संपादित करें"
 
@@ -2405,6 +3225,23 @@ msgstr "नाम संपादित करें"
 msgid "Edit Profile"
 msgstr "प्रोफ़ाइल संपादित करें"
 
+#: src/components/ConversationQueue.tsx
+msgid "Edit waiting message"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Editing files…"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Elapsed"
+msgstr ""
+
+#: src/components/MicoTaskBrowser.tsx
+#: src/pages/DevelopmentProjects.tsx
+msgid "Element comment"
+msgstr "Element comment"
+
 #: src/pages/Auth.tsx
 msgid "Email"
 msgstr "ईमेल"
@@ -2422,6 +3259,18 @@ msgstr "ईमेल सत्यापन आवश्यक है"
 msgid "Enable {0}"
 msgstr "{0} सक्षम करें"
 
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Enable live element selection"
+msgstr ""
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Enable local computer access before starting a task."
+msgstr "Enable local computer access before starting a task."
+
+#: src/pages/model-settings/compatible-model-fields.tsx
+msgid "Enabled only"
+msgstr ""
+
 #: src/pages/shell/bot-credentials.tsx
 msgid "Encrypted and never shown again"
 msgstr "एन्क्रिप्ट किया गया और फिर कभी नहीं दिखाया जाता"
@@ -2434,9 +3283,25 @@ msgstr ""
 msgid "Engage when... Ignore..."
 msgstr ""
 
+#: src/pages/shell/agent-engine-settings.tsx
+msgid "Engine on the server computer"
+msgstr "Engine on the server computer"
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Enter a complete page URL from a separate preview server."
+msgstr ""
+
+#: src/components/LocalProject.tsx
+msgid "Enter a local preview URL."
+msgstr ""
+
 #: src/lib/user-error.ts
 msgid "Enter a password"
 msgstr "पासवर्ड दर्ज करें"
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Enter a URL to open a page beside this chat."
+msgstr ""
 
 #: src/pages/shell/bot-credentials.tsx
 msgid "Enter a username and password"
@@ -2465,6 +3330,14 @@ msgstr "इमेज सीमा के लिए 1 से 1000 के बी�
 msgid "Enter an API key before testing."
 msgstr "परीक्षण से पहले API कुंजी दर्ज करें।"
 
+#: src/pages/DevelopmentProjects.tsx
+msgid "Enter an HTTP or HTTPS URL"
+msgstr "Enter an HTTP or HTTPS URL"
+
+#: src/components/MicoTaskBrowser.tsx
+msgid "Enter an HTTP or HTTPS URL."
+msgstr ""
+
 #: src/pages/McpServersOverlay.tsx
 msgid "Environment variables"
 msgstr "एनवायरनमेंट वेरिएबल"
@@ -2478,9 +3351,19 @@ msgstr "एनवायरनमेंट वेरिएबल: {names}"
 msgid "Error"
 msgstr ""
 
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Error code"
+msgstr ""
+
 #: src/components/McpServerHealthLine.tsx
 msgid "Error details"
 msgstr "त्रुटि का विवरण"
+
+#: src/pages/AgentUsageSettings.tsx
+#: src/pages/shell/agent-cost-summary.tsx
+#: src/pages/shell/task-cost-footer.tsx
+msgid "Estimated AI cost"
+msgstr ""
 
 #: src/pages/ExternalConversationSettings.tsx
 #: src/pages/RoutineSchedule.tsx
@@ -2519,15 +3402,53 @@ msgstr "हर महीने"
 msgid "Every week"
 msgstr "हर सप्ताह"
 
+#: src/pages/model-settings/model-picker.tsx
+#: src/pages/model-settings/role-model-picker.tsx
+msgid "Exact model ID"
+msgstr ""
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Execution attempts"
+msgstr ""
+
+#: src/pages/DevelopmentProjects.tsx
+#: src/pages/shell/transcript.tsx
+msgid "Execution details"
+msgstr "Execution details"
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Execution failed. Copy the diagnostic details to report it."
+msgstr ""
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Execution ID"
+msgstr ""
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Execution logs"
+msgstr ""
+
+#: src/components/RunExecutionDetails.tsx
+msgid "Execution model"
+msgstr ""
+
 #: src/pages/PluginsOverlay.tsx
 msgid "Executor token"
 msgstr "Executor टोकन"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Existing repository path (optional)"
+msgstr "Existing repository path (optional)"
+
+#: src/components/RunActivityStatus.tsx
+msgid "Exit code"
+msgstr ""
 
 #: src/pages/shell/message-cards.tsx
 msgid "Expand"
 msgstr "विस्तृत करें"
 
-#. placeholder {0}: group.title
+#. placeholder {0}: headerName(group)
 #: src/pages/shell/sidebar-roster.tsx
 msgid "Expand {0}"
 msgstr ""
@@ -2553,6 +3474,11 @@ msgstr "CRM से इस सप्ताह की सूची एक्सप
 msgid "External conversation"
 msgstr ""
 
+#: src/pages/model-settings/compatible-model-fields.tsx
+#: src/pages/Onboarding.tsx
+msgid "Extra high"
+msgstr ""
+
 #. js-lingui-explicit-id
 #: src/lib/model-catalog.ts
 msgid "Extra high"
@@ -2564,6 +3490,7 @@ msgstr "असफल"
 
 #: src/components/SubagentCard.tsx
 #: src/pages/ActivityList.tsx
+#: src/pages/RunLogsSettingsPanel.tsx
 msgid "Failed"
 msgstr "विफल"
 
@@ -2596,6 +3523,10 @@ msgstr "तुलना के लिए फ़ील्ड, जैसे id, mo
 msgid "File"
 msgstr "फ़ाइल"
 
+#: src/components/RunActivityStatus.tsx
+msgid "Files"
+msgstr ""
+
 #: src/pages/RoutineEditor.tsx
 msgid "Files or folders on the computer"
 msgstr "कंप्यूटर पर फ़ाइलें या फ़ोल्डर"
@@ -2612,10 +3543,18 @@ msgstr ""
 msgid "Filter by date"
 msgstr ""
 
+#: src/pages/model-settings/compatible-model-fields.tsx
+msgid "Filter models"
+msgstr ""
+
 #: src/pages/Artifacts.tsx
 #: src/pages/Shell.tsx
 msgid "Filters"
 msgstr "फ़िल्टर"
+
+#: src/pages/model-settings/local-model-discovery.tsx
+msgid "Find local servers"
+msgstr "Find local servers"
 
 #: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/Onboarding.tsx
@@ -2631,6 +3570,11 @@ msgstr "खोजा जा रहा है…"
 msgid "Finish setting up"
 msgstr "सेटअप पूरा करें"
 
+#. placeholder {0}: new URL(oauth.verificationUri).hostname
+#: src/pages/Onboarding.tsx
+msgid "Finish signing in at <0>{0}</0>. The final page may not load; paste its URL or code here."
+msgstr "<0>{0}</0> पर साइन इन पूरा करें। अंतिम पेज शायद लोड न हो; उसका URL या कोड यहां पेस्ट करें।"
+
 #: src/lib/model-connection-preflight.ts
 msgid "Finish subscription sign-in, then test again."
 msgstr "सब्सक्रिप्शन साइन-इन पूरा करें, फिर फिर से परीक्षण करें।"
@@ -2638,6 +3582,11 @@ msgstr "सब्सक्रिप्शन साइन-इन पूरा �
 #: src/components/CloudAgentCard.tsx
 msgid "finished"
 msgstr "पूर्ण"
+
+#: src/components/RunActivityStatus.tsx
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Finished"
+msgstr ""
 
 #. js-lingui-explicit-id
 #: src/lib/browser-notifications.ts
@@ -2648,9 +3597,25 @@ msgstr "पूरा हुआ।"
 msgid "Finishing MCP connection…"
 msgstr "MCP कनेक्शन पूरा हो रहा है…"
 
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "First response"
+msgstr ""
+
+#: src/components/ApprovalRulesSettings.tsx
+#~ msgid "Flag unexpected actions"
+#~ msgstr ""
+
+#: src/pages/SkillLibrarySettings.tsx
+msgid "Follow latest"
+msgstr "Follow latest"
+
 #: src/pages/Auth.tsx
 msgid "Forgot password?"
 msgstr "पासवर्ड भूल गए?"
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Forward"
+msgstr ""
 
 #: src/components/ModelCredits.tsx
 #: src/pages/model-settings/model-picker.tsx
@@ -2666,6 +3631,10 @@ msgstr ""
 msgid "From {0}"
 msgstr ""
 
+#: src/pages/AgentUsageSettings.tsx
+msgid "Full history in the current space. Gas and external services are separate."
+msgstr ""
+
 #: src/pages/WindowChrome.tsx
 msgid "Fullscreen"
 msgstr "फ़ुलस्क्रीन"
@@ -2675,13 +3644,26 @@ msgstr "फ़ुलस्क्रीन"
 msgid "Gateway ID"
 msgstr "गेटवे आईडी"
 
+#: src/pages/model-settings/compatible-model-fields.tsx
+#: src/pages/Onboarding.tsx
+msgid "Gateway URL"
+msgstr ""
+
 #: src/pages/SettingsOverlay.tsx
 msgid "General"
 msgstr "सामान्य"
 
+#: src/components/DesktopDownloadLink.tsx
+msgid "Get Mycellios Desktop"
+msgstr ""
+
+#: src/pages/Welcome.tsx
+msgid "Get started"
+msgstr ""
+
 #: src/components/SidebarFooter.tsx
-msgid "Get the mobile app"
-msgstr "मोबाइल ऐप पाएँ"
+#~ msgid "Get the mobile app"
+#~ msgstr "मोबाइल ऐप पाएँ"
 
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Getting ready"
@@ -2689,6 +3671,10 @@ msgstr ""
 
 #: src/pages/RoutineEditor.tsx
 msgid "Git event"
+msgstr ""
+
+#: src/components/ReleaseNotes.tsx
+msgid "Got it"
 msgstr ""
 
 #: src/lib/identity-display.ts
@@ -2704,6 +3690,10 @@ msgstr "समूह सेटिंग्स"
 #: src/pages/ExternalConversationSettings.tsx
 msgid "Group updates"
 msgstr ""
+
+#: src/pages/shell/dialogs.tsx
+#~ msgid "Groups"
+#~ msgstr ""
 
 #: src/components/call/CallCard.tsx
 msgid "Hang up"
@@ -2749,6 +3739,10 @@ msgstr "एक नमूना सुनें"
 msgid "Hi, this is how I'll sound when I read replies out loud."
 msgstr "नमस्ते, उत्तर पढ़कर सुनाते समय मेरी आवाज़ ऐसी होगी।"
 
+#: src/pages/shell/concise-message.tsx
+msgid "Hide details"
+msgstr ""
+
 #: src/components/I18nBootstrap.tsx
 msgid "Hide password"
 msgstr ""
@@ -2756,6 +3750,12 @@ msgstr ""
 #: src/components/call/VoiceChatCard.tsx
 msgid "Hide transcript"
 msgstr "ट्रांसक्रिप्ट छिपाएँ"
+
+#: src/lib/ticket-priority.ts
+#: src/pages/model-settings/compatible-model-fields.tsx
+#: src/pages/Onboarding.tsx
+msgid "High"
+msgstr ""
 
 #. js-lingui-explicit-id
 #: src/lib/model-catalog.ts
@@ -2787,6 +3787,10 @@ msgstr ""
 msgid "How did you hear about us?"
 msgstr ""
 
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "How many times a worker took responsibility for this task. This does not mean the model was called or that you were charged each time."
+msgstr ""
+
 #: src/pages/RoutineSchedule.tsx
 msgid "How often"
 msgstr "कितनी बार"
@@ -2799,9 +3803,17 @@ msgstr "दूसरे बॉट इसे कैसे देखते है�
 msgid "How to check"
 msgstr "जांच कैसे करें"
 
-#: src/components/SignupSurvey.tsx
-msgid "How will you use Rakazo?"
+#: src/components/MobileInstallOffer.tsx
+msgid "How to install"
 msgstr ""
+
+#: src/components/SignupSurvey.tsx
+msgid "How will you use Mycellios?"
+msgstr ""
+
+#: src/components/SignupSurvey.tsx
+#~ msgid "How will you use Rakazo?"
+#~ msgstr ""
 
 #: src/pages/shell/computer-release-actions.tsx
 msgid "I’m done"
@@ -2838,7 +3850,16 @@ msgstr "OpenAPI JSON इम्पोर्ट करें"
 msgid "Import this agent as a bot?"
 msgstr "इस एजेंट को बॉट के रूप में इंपोर्ट करें?"
 
+#: src/components/ReleaseNotes.tsx
+msgid "Improved"
+msgstr ""
+
+#: src/pages/ModelRoleSettings.tsx
+msgid "In Auto mode, this model checks that actions match what you asked for. For example, searching for flights can continue, but buying a ticket should ask for permission. These checks can use additional tokens."
+msgstr ""
+
 #: src/lib/ticket-status.ts
+#: src/pages/DevelopmentProjects.tsx
 msgid "In progress"
 msgstr ""
 
@@ -2858,6 +3879,14 @@ msgstr ""
 msgid "Include API keys"
 msgstr "API कुंजियाँ शामिल करें"
 
+#: src/pages/shell/task-cost-footer.tsx
+msgid "Includes all model calls for this task. Gas and external services are separate."
+msgstr ""
+
+#: src/pages/shell/agent-cost-summary.tsx
+msgid "Includes model calls attributed to this agent. Gas and external services are separate."
+msgstr ""
+
 #: src/components/call/VoiceChatCard.tsx
 msgid "Incoming call"
 msgstr "आने वाली कॉल"
@@ -2867,13 +3896,22 @@ msgid "Inherit default"
 msgstr "डिफ़ॉल्ट का पालन करें"
 
 #: src/pages/AccountSettingsOverlay.tsx
-msgid "Input"
-msgstr "इनपुट"
+#~ msgid "Input"
+#~ msgstr "इनपुट"
+
+#: src/pages/AgentUsageSettings.tsx
+msgid "Input tokens"
+msgstr ""
 
 #: src/components/teach/SkillDraftCard.tsx
 msgid "Inputs"
 msgstr "इनपुट"
 
+#: src/pages/shell/agent-engine-settings.tsx
+msgid "Install and sign in to an agent on the computer running this server first."
+msgstr "Install and sign in to an agent on the computer running this server first."
+
+#: src/components/DesktopUpdates.tsx
 #: src/components/SidebarFooter.tsx
 msgid "Install update"
 msgstr "अपडेट इंस्टॉल करें"
@@ -2896,6 +3934,7 @@ msgstr "निर्देशों का इतिहास"
 
 #: src/components/AskCard.tsx
 #: src/components/InstructionSettings.tsx
+#: src/pages/shell/agent-import.tsx
 msgid "Instructions"
 msgstr "निर्देश"
 
@@ -2942,6 +3981,10 @@ msgstr "अमान्य कोड"
 msgid "Isolated"
 msgstr "पृथक"
 
+#: src/pages/MemorySettingsOverlay.tsx
+msgid "Isolated keeps each agent's memory separate. Shared lets agents in this space use shared facts."
+msgstr ""
+
 #: src/pages/Artifacts.tsx
 msgid "Isolated preview — no access to your account"
 msgstr ""
@@ -2986,6 +4029,10 @@ msgstr "उत्तर दिए गए संदेश पर जाएँ: {e
 msgid "just now"
 msgstr "अभी-अभी"
 
+#: src/pages/DevelopmentProjects.tsx
+msgid "Keep a responsible agent for each project. Each task gets its own conversation and Git worktree; review its changes before applying them."
+msgstr "Keep a responsible agent for each project. Each task gets its own conversation and Git worktree; review its changes before applying them."
+
 #: src/pages/shell/agent-import.tsx
 msgid "Keep its instructions"
 msgstr "इसके निर्देश रखें"
@@ -2993,6 +4040,10 @@ msgstr "इसके निर्देश रखें"
 #: src/pages/shell/dialogs.tsx
 msgid "Keep memories"
 msgstr "मेमोरी रखें"
+
+#: src/components/MobileInstallOffer.tsx
+msgid "Keep Open as Web App enabled if shown, then tap Add."
+msgstr ""
 
 #: src/pages/shell/agent-import-undo.tsx
 msgid "Kept"
@@ -3002,9 +4053,14 @@ msgstr "रखा जाएगा"
 msgid "key"
 msgstr ""
 
+#: src/components/LanguageEntry.tsx
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Language"
 msgstr "भाषा"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Large diffs are shortened. Inspect the task folder before applying."
+msgstr "Large diffs are shortened. Inspect the task folder before applying."
 
 #. placeholder {0}: new Date(state.checkedAt).toLocaleString()
 #: src/pages/RoutineEditor.tsx
@@ -3016,6 +4072,10 @@ msgstr "पिछली जाँच {0}: बदलाव हुए"
 msgid "Last check {0}: no changes"
 msgstr "पिछली जाँच {0}: कोई बदलाव नहीं"
 
+#: src/components/MycelliosCredits.tsx
+msgid "Last verified balance. Retrying automatically."
+msgstr ""
+
 #: src/components/DesktopUpdates.tsx
 msgid "Later"
 msgstr ""
@@ -3023,6 +4083,14 @@ msgstr ""
 #: src/pages/MessagingSettingsOverlay.tsx
 msgid "Leave"
 msgstr ""
+
+#: src/components/MicoProjectPicker.tsx
+msgid "Leave empty to create a workspace on this computer. Existing tasks keep their project."
+msgstr ""
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Leave the path empty to create a local project automatically. Existing repositories keep their current files and changes."
+msgstr "Leave the path empty to create a local project automatically. Existing repositories keep their current files and changes."
 
 #: src/pages/MemorySettingsOverlay.tsx
 msgid "Lets bots save and recall facts by meaning, alongside MEMORY.md."
@@ -3037,8 +4105,24 @@ msgid "Linear issue"
 msgstr ""
 
 #: src/pages/MessagingSettingsOverlay.tsx
+#~ msgid "Link a chat app"
+#~ msgstr ""
+
+#: src/components/MobileInstallOffer.tsx
+msgid "Link copied"
+msgstr ""
+
+#: src/pages/MessagingSettingsOverlay.tsx
 msgid "Link DMs"
 msgstr "निजी संदेश लिंक करें"
+
+#: src/components/MicoProjectPicker.tsx
+msgid "Link local project"
+msgstr ""
+
+#: src/components/MicoProjectPicker.tsx
+msgid "Link project"
+msgstr ""
 
 #: src/components/AccountAccess.tsx
 msgid "Link SSO"
@@ -3069,6 +4153,10 @@ msgstr "पुराने संदेश लोड करें"
 msgid "Load more"
 msgstr ""
 
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Load older logs"
+msgstr ""
+
 #: src/pages/RoutineRunHistory.tsx
 msgid "Load older runs"
 msgstr "पुराने रन लोड करें"
@@ -3085,37 +4173,102 @@ msgstr "गतिविधि लोड हो रही है…"
 msgid "Loading integrations…"
 msgstr "इंटीग्रेशन लोड हो रहे हैं…"
 
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Loading logs"
+msgstr ""
+
 #: src/pages/MemorySettingsOverlay.tsx
 msgid "Loading memory settings…"
 msgstr "मेमोरी सेटिंग्स लोड हो रही हैं…"
 
+#: src/pages/ModelRoleSettings.tsx
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Loading model catalog…"
 msgstr "मॉडल कैटलॉग लोड हो रहा है…"
+
+#: src/pages/model-settings/model-picker.tsx
+#: src/pages/model-settings/role-model-picker.tsx
+msgid "Loading models…"
+msgstr ""
 
 #: src/components/ArtifactFileCard.tsx
 msgid "Loading preview…"
 msgstr "प्रीव्यू लोड हो रहा है…"
 
+#: src/pages/DevelopmentProjects.tsx
+msgid "Loading projects…"
+msgstr "Loading projects…"
+
+#: src/components/ApprovalRulesSettings.tsx
+#~ msgid "Loading rules…"
+#~ msgstr "नियम लोड हो रहे हैं…"
+
+#: src/pages/Shell.tsx
+msgid "Loading task…"
+msgstr ""
+
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Loading voice providers…"
 msgstr "आवाज़ प्रोवाइडर्स लोड हो रहे हैं…"
 
+#: src/components/PageLoading.tsx
+#: src/pages/AgentUsageSettings.tsx
 #: src/pages/Artifacts.tsx
 #: src/pages/IntegrationSetup.tsx
-#: src/pages/Onboarding.tsx
 #: src/pages/PeerMessagesOverlay.tsx
 #: src/pages/RoutineRunHistory.tsx
 #: src/pages/shell/transcript.tsx
+#: src/pages/SkillLibrarySettings.tsx
 msgid "Loading…"
 msgstr "लोड हो रहा है…"
+
+#: src/pages/AccountSettingsOverlay.tsx
+msgid "Loads images from websites in the conversation. Turn this off if you prefer to load them only when you choose."
+msgstr ""
+
+#: src/pages/memory-providers/ConnectionModeFields.tsx
+#~ msgid "Local"
+#~ msgstr "लोकल"
 
 #: src/pages/HostComputerPrompt.tsx
 msgid "Local access lets bots run commands without asking. Avoid it on shared or public servers."
 msgstr "स्थानीय पहुँच मिलने पर बॉट्स बिना पूछे कमांड चला सकते हैं। साझा या सार्वजनिक सर्वर पर इससे बचें।"
 
+#: src/pages/DevelopmentProjects.tsx
+#~ msgid "Local coding engine"
+#~ msgstr "Local coding engine"
+
+#: src/components/ProjectRunControls.tsx
+msgid "Local computer access is unavailable."
+msgstr ""
+
 #: src/pages/HostComputerPrompt.tsx
 msgid "Local computer access requires the latest desktop app."
+msgstr ""
+
+#: src/pages/model-settings/local-model-discovery.tsx
+msgid "Local discovery is available to the server owner on the computer running the server."
+msgstr "Local discovery is available to the server owner on the computer running the server."
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Local files stay in this browser until you send them. Adding a comment includes the file in your chat draft."
+msgstr ""
+
+#: src/components/MicoProjectPicker.tsx
+msgid "Local folder (optional)"
+msgstr ""
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Local on this computer"
+msgstr "Local on this computer"
+
+#: src/components/LocalProject.tsx
+#: src/components/MicoProjectPicker.tsx
+msgid "Local project"
+msgstr ""
+
+#: src/components/MicoTaskWorkspace.tsx
+msgid "Local workspace"
 msgstr ""
 
 #: src/components/ModelCredits.tsx
@@ -3124,9 +4277,19 @@ msgstr ""
 msgid "Log out"
 msgstr "लॉग आउट"
 
+#: src/pages/SettingsOverlay.tsx
+msgid "Logs"
+msgstr ""
+
 #: src/pages/shell/agent-import.tsx
 msgid "Looks like it contains a key"
 msgstr "लगता है कि इसमें कोई कुंजी है"
+
+#: src/lib/ticket-priority.ts
+#: src/pages/model-settings/compatible-model-fields.tsx
+#: src/pages/Onboarding.tsx
+msgid "Low"
+msgstr ""
 
 #. js-lingui-explicit-id
 #: src/lib/model-catalog.ts
@@ -3137,10 +4300,15 @@ msgstr ""
 msgid "Lowercase letters, numbers, hyphens and underscores, starting with a letter."
 msgstr ""
 
+#: src/components/MicoTaskTabs.tsx
+msgid "Main"
+msgstr ""
+
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Main model"
 msgstr "मुख्य मॉडल"
 
+#: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/BillingSettingsPanel.tsx
 msgid "Manage"
 msgstr ""
@@ -3159,9 +4327,17 @@ msgstr ""
 msgid "Manage MCP servers"
 msgstr "MCP सर्वर प्रबंधित करें"
 
+#: src/pages/AccountSettingsOverlay.tsx
+#~ msgid "Manage messaging settings"
+#~ msgstr ""
+
 #: src/pages/shell/bot-panel.tsx
 msgid "Manage the bots it creates"
 msgstr "इसके बनाए बॉट प्रबंधित करें"
+
+#: src/components/RunActivityStatus.tsx
+msgid "Managing a routine…"
+msgstr ""
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Manual"
@@ -3183,6 +4359,11 @@ msgstr "अपठित चिह्नित करें"
 msgid "Mark as Unread"
 msgstr "अपठित चिह्नित करें"
 
+#: src/pages/model-settings/compatible-model-fields.tsx
+#: src/pages/Onboarding.tsx
+msgid "Max"
+msgstr ""
+
 #. js-lingui-explicit-id
 #: src/lib/model-catalog.ts
 msgid "Max"
@@ -3197,8 +4378,8 @@ msgstr ""
 msgid "Maximum images per request"
 msgstr "प्रति अनुरोध अधिकतम इमेज"
 
-#: src/pages/model-settings/catalog-model-fields.tsx
 #: src/pages/model-settings/compatible-model-fields.tsx
+#: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
 msgid "Maximum output tokens"
 msgstr "अधिकतम आउटपुट टोकन"
@@ -3209,12 +4390,22 @@ msgstr ""
 
 #: src/pages/McpServersOverlay.tsx
 #: src/pages/PluginsOverlay.tsx
+#: src/pages/shell/agent-import.tsx
 msgid "MCP servers"
 msgstr "MCP सर्वर"
+
+#: src/pages/model-settings/compatible-model-fields.tsx
+#: src/pages/Onboarding.tsx
+msgid "Medium"
+msgstr ""
 
 #. js-lingui-explicit-id
 #: src/lib/model-catalog.ts
 msgid "Medium"
+msgstr ""
+
+#: src/pages/Welcome.tsx
+msgid "Meet your Micos: assistants to think, create, and get things done."
 msgstr ""
 
 #: src/lib/identity-display.ts
@@ -3229,6 +4420,7 @@ msgstr ""
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/MemorySettingsOverlay.tsx
 #: src/pages/SettingsOverlay.tsx
+#: src/pages/shell/agent-import.tsx
 msgid "Memory"
 msgstr "मेमोरी"
 
@@ -3239,6 +4431,10 @@ msgstr "मेमोरी {position}"
 #: src/pages/shell/agent-import.tsx
 msgid "Memory for {title}"
 msgstr "{title} के लिए मेमोरी"
+
+#: src/pages/MemorySettingsOverlay.tsx
+msgid "Memory provider"
+msgstr ""
 
 #: src/pages/shell/bot-panel.tsx
 msgid "Memory scope"
@@ -3259,6 +4455,11 @@ msgstr "OpenClaw की सुविधाओं का ज़िक्र ह�
 #: src/pages/shell/agent-import.tsx
 msgid "Mentions: {mentions}"
 msgstr "ज़िक्र: {mentions}"
+
+#: src/pages/shell/chat-shared.ts
+#: src/pages/shell/composer.tsx
+msgid "Message"
+msgstr ""
 
 #. js-lingui-explicit-id
 #: src/lib/browser-notifications.ts
@@ -3285,6 +4486,10 @@ msgstr "{peer} का संदेश"
 msgid "Message from another agent"
 msgstr "दूसरे एजेंट का संदेश"
 
+#: src/components/ConversationQueue.tsx
+msgid "Message queue"
+msgstr ""
+
 #: src/pages/shell/composer.tsx
 msgid "Message…"
 msgstr "संदेश…"
@@ -3298,9 +4503,18 @@ msgstr "{peer} को संदेश भेजा"
 msgid "Messaging"
 msgstr ""
 
+#: src/components/MicoTaskTabs.tsx
+msgid "Mico conversations"
+msgstr ""
+
 #: src/lib/call-session.ts
 msgid "Microphone failed"
 msgstr "माइक्रोफ़ोन विफल"
+
+#: src/pages/model-settings/compatible-model-fields.tsx
+#: src/pages/Onboarding.tsx
+msgid "Minimal"
+msgstr ""
 
 #. js-lingui-explicit-id
 #: src/lib/model-catalog.ts
@@ -3336,11 +4550,12 @@ msgstr "मिस्ड कॉल"
 msgid "Mode"
 msgstr "मोड"
 
-#: src/pages/model-settings/catalog-model-fields.tsx
 #: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/model-settings/model-picker.tsx
 #: src/pages/Onboarding.tsx
 #: src/pages/RoutineEditor.tsx
+#: src/pages/RunLogsSettingsPanel.tsx
+#: src/pages/shell/agent-import.tsx
 #: src/pages/shell/bot-panel.tsx
 msgid "Model"
 msgstr "मॉडल"
@@ -3353,17 +4568,34 @@ msgstr "मॉडल \"{modelId}\" सूची में नहीं था।
 msgid "Model connections"
 msgstr "मॉडल कनेक्शन"
 
-#: src/pages/model-settings/compatible-model-fields.tsx
+#: src/pages/shell/bot-panel.tsx
+msgid "Model for this agent"
+msgstr ""
+
 #: src/pages/Onboarding.tsx
 msgid "Model id"
 msgstr "मॉडल आईडी"
 
 #: src/pages/model-settings/model-picker.tsx
+#: src/pages/model-settings/role-model-picker.tsx
 msgid "Model options"
 msgstr "मॉडल विकल्प"
 
+#: src/components/RunExecutionDetails.tsx
+msgid "Model provider"
+msgstr ""
+
+#: src/pages/AccountSettingsOverlay.tsx
+#~ msgid "Model spend uses your provider keys."
+#~ msgstr "मॉडल का खर्च आपकी प्रोवाइडर कुंजियों से होता है।"
+
+#: src/pages/model-settings/use-model-settings.ts
+#~ msgid "Model updated."
+#~ msgstr "मॉडल अपडेट किया गया।"
+
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/SettingsOverlay.tsx
+#: src/pages/SpaceSettingOverrides.tsx
 msgid "Models"
 msgstr "मॉडल्स"
 
@@ -3371,7 +4603,6 @@ msgstr "मॉडल्स"
 msgid "Models at provider cost"
 msgstr ""
 
-#: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/Onboarding.tsx
 msgid "Models from server"
 msgstr "सर्वर से मॉडल"
@@ -3404,6 +4635,15 @@ msgstr ""
 msgid "More computer actions"
 msgstr ""
 
+#: src/pages/ModelBackupsSettings.tsx
+#~ msgid "Move {full} down"
+#~ msgstr "{full} को नीचे ले जाएँ"
+
+#: src/pages/ModelBackupsSettings.tsx
+#~ msgid "Move {full} up"
+#~ msgstr "{full} को ऊपर ले जाएँ"
+
+#: src/components/ConversationQueue.tsx
 #: src/pages/ModelRoleSettings.tsx
 msgid "Move down"
 msgstr "नीचे ले जाएँ"
@@ -3416,6 +4656,7 @@ msgstr "उन्हें अपनी साझा मेमोरी मे�
 msgid "Move to"
 msgstr "यहां ले जाएं"
 
+#: src/components/ConversationQueue.tsx
 #: src/pages/ModelRoleSettings.tsx
 msgid "Move up"
 msgstr "ऊपर ले जाएँ"
@@ -3428,16 +4669,37 @@ msgstr "म्यूट करें"
 msgid "Muted"
 msgstr "माइक बंद है"
 
+#: src/pages/model-settings/connection-controls.tsx
+#: src/pages/Onboarding.tsx
+msgid "Mycellios API key"
+msgstr ""
+
+#: src/pages/Onboarding.tsx
+msgid "Mycellios credits are temporarily unavailable. Try again later or use AntSeed."
+msgstr ""
+
+#: src/components/MobileInstallOffer.tsx
+msgid "Mycellios for mobile"
+msgstr ""
+
+#: src/components/MobileInstallOffer.tsx
+#: src/components/SidebarFooter.tsx
+msgid "Mycellios on your phone"
+msgstr ""
+
 #: src/components/teach/SkillDraftCard.tsx
 #: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/Auth.tsx
 #: src/pages/GroupPanel.tsx
 #: src/pages/McpServersOverlay.tsx
+#: src/pages/model-settings/providers-section.tsx
 #: src/pages/RoutineEditor.tsx
+#: src/pages/shell/agent-import.tsx
 #: src/pages/shell/bot-credentials.tsx
 #: src/pages/shell/bot-panel.tsx
 #: src/pages/shell/create-bot-dialog.tsx
 #: src/pages/shell/dialogs.tsx
+#: src/pages/SpaceSettingsPanel.tsx
 msgid "Name"
 msgstr "नाम"
 
@@ -3487,6 +4749,11 @@ msgstr "कभी न पूछें"
 msgid "New"
 msgstr ""
 
+#: src/components/ReleaseNotes.tsx
+msgctxt "release-notes"
+msgid "New"
+msgstr ""
+
 #: src/pages/Shell.tsx
 #: src/pages/shell/agent-import.tsx
 #: src/pages/shell/bot-picker.tsx
@@ -3510,6 +4777,10 @@ msgstr ""
 msgid "New open-work item"
 msgstr "नया खुला-कार्य आइटम"
 
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "New page"
+msgstr ""
+
 #: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/Auth.tsx
 msgid "New password"
@@ -3519,12 +4790,17 @@ msgstr "नया पासवर्ड"
 msgid "New private space"
 msgstr "नया निजी स्पेस"
 
+#: src/pages/DevelopmentProjects.tsx
+msgid "New project"
+msgstr "New project"
+
 #: src/pages/BotContextMenu.tsx
 #: src/pages/shell/dialogs.tsx
 msgid "New section"
 msgstr "नया अनुभाग"
 
 #: src/pages/KnowledgeSection.tsx
+#: src/pages/SkillLibrarySettings.tsx
 msgid "New skill"
 msgstr "नई स्किल"
 
@@ -3532,12 +4808,34 @@ msgstr "नई स्किल"
 msgid "New space"
 msgstr ""
 
+#: src/components/MicoTaskTabs.tsx
+#: src/components/MicoTaskWorkspace.tsx
+#: src/pages/DevelopmentProjects.tsx
+msgid "New task"
+msgstr "New task"
+
 #: src/pages/Board.tsx
 msgid "New ticket"
 msgstr ""
 
+#: src/components/WebUpdates.tsx
+msgid "New version available"
+msgstr ""
+
+#: src/components/ReviewPdfViewer.tsx
+msgid "Next page"
+msgstr ""
+
 #: src/pages/SettingsOverlay.tsx
 msgid "Next settings sections"
+msgstr ""
+
+#: src/pages/MessagingSettingsOverlay.tsx
+#~ msgid "No agent connections yet."
+#~ msgstr ""
+
+#: src/pages/AgentUsageSettings.tsx
+msgid "No agent usage yet"
 msgstr ""
 
 #: src/pages/PluginsOverlay.tsx
@@ -3565,6 +4863,30 @@ msgstr ""
 msgid "No bots match"
 msgstr ""
 
+#: src/pages/DevelopmentProjects.tsx
+msgid "No changes to apply."
+msgstr "No changes to apply."
+
+#: src/components/MicoTaskWorkspace.tsx
+msgid "No changes to review."
+msgstr ""
+
+#: src/pages/MessagingSettingsOverlay.tsx
+#~ msgid "No chat apps linked yet."
+#~ msgstr ""
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "No executions yet. Activity will appear here after you send a message."
+msgstr ""
+
+#: src/pages/MessagingSettingsOverlay.tsx
+#~ msgid "No group chats yet."
+#~ msgstr ""
+
+#: src/pages/model-settings/local-model-discovery.tsx
+msgid "No local servers found on the computer running the server."
+msgstr "No local servers found on the computer running the server."
+
 #: src/components/AskCard.tsx
 msgid "No longer active"
 msgstr "अब सक्रिय नहीं"
@@ -3573,11 +4895,21 @@ msgstr "अब सक्रिय नहीं"
 msgid "No managed app catalog is configured on this deployment."
 msgstr "इस डिप्लॉयमेंट पर कोई प्रबंधित ऐप कैटलॉग कॉन्फ़िगर नहीं है।"
 
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "No matches in loaded logs. Clear the filters or load older logs."
+msgstr ""
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "No matches in recent activity."
+msgstr ""
+
 #: src/pages/Artifacts.tsx
 msgid "No matching artifacts on this page."
 msgstr ""
 
+#: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/model-settings/model-picker.tsx
+#: src/pages/model-settings/role-model-picker.tsx
 #: src/pages/shell/chat-model-picker.tsx
 msgid "No matching models"
 msgstr ""
@@ -3602,18 +4934,40 @@ msgstr "{peerBotName} के साथ अभी कोई संदेश न�
 msgid "No model catalog is available."
 msgstr "कोई मॉडल कैटलॉग उपलब्ध नहीं है।"
 
+#: src/components/RunActivityStatus.tsx
+msgid "No model has started. Configure a virtual computer to continue."
+msgstr ""
+
+#: src/pages/Onboarding.tsx
+msgid "No models are available with this key. Check your AntSeed account or try another key."
+msgstr ""
+
 #: src/lib/model-connection-preflight.ts
 msgid "No models listed."
 msgstr "कोई मॉडल सूचीबद्ध नहीं।"
+
+#. placeholder {0}: duration(health.outputAgeMs ?? health.elapsedMs)
+#: src/components/RunActivityStatus.tsx
+msgid "No new activity for {0}. This does not confirm a failure; the executor has not reported a new step."
+msgstr ""
 
 #: src/pages/shell/agent-import.tsx
 msgid "No OpenClaw, Hermes or agent document found."
 msgstr "कोई OpenClaw, Hermes या एजेंट दस्तावेज़ नहीं मिला।"
 
+#: src/components/RunActivityStatus.tsx
+msgid "No output yet."
+msgstr ""
+
+#: src/pages/model-settings/provider-list.tsx
+#~ msgid "No providers found."
+#~ msgstr "कोई प्रोवाइडर नहीं मिला।"
+
 #: src/components/integrations/IntegrationSetup.tsx
 msgid "No remote MCP servers found"
 msgstr ""
 
+#: src/pages/model-settings/providers-section.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/SpaceSearch.tsx
 msgid "No results"
@@ -3627,9 +4981,25 @@ msgstr ""
 msgid "No runs yet"
 msgstr ""
 
+#: src/components/ProjectRunControls.tsx
+msgid "No service output yet."
+msgstr ""
+
 #: src/pages/KnowledgeSection.tsx
 msgid "No skills yet"
 msgstr "अभी तक कोई स्किल नहीं"
+
+#: src/components/RunActivityStatus.tsx
+msgid "No steps reported yet."
+msgstr ""
+
+#: src/components/MobileInstallOffer.tsx
+msgid "No store download is needed. Micos that work on your computer still need that computer to stay on."
+msgstr ""
+
+#: src/pages/MessagingSettingsOverlay.tsx
+#~ msgid "No team conversations yet."
+#~ msgstr ""
 
 #: src/pages/Board.tsx
 msgid "No tickets yet"
@@ -3637,6 +5007,10 @@ msgstr ""
 
 #: src/pages/RoutineEditor.tsx
 msgid "No trigger"
+msgstr ""
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "No virtual computer is assigned. This execution cannot start."
 msgstr ""
 
 #: src/lib/ticket-priority.ts
@@ -3651,6 +5025,10 @@ msgstr "मान्य स्किल नहीं"
 msgid "Not checked yet"
 msgstr "अभी तक जाँच नहीं हुई"
 
+#: src/pages/ModelBackupsSettings.tsx
+#~ msgid "Not connected"
+#~ msgstr "कनेक्ट नहीं है"
+
 #: src/pages/shell/agent-import.tsx
 msgid "Not imported"
 msgstr "इंपोर्ट नहीं हुआ"
@@ -3663,9 +5041,22 @@ msgstr "Rakazo के कैटलॉग में नहीं"
 msgid "Not in the plugin catalog"
 msgstr ""
 
+#: src/pages/DevelopmentProjects.tsx
+#~ msgid "Not installed"
+#~ msgstr "Not installed"
+
+#: src/components/WebUpdates.tsx
 #: src/pages/shell/message-cards.tsx
 msgid "Not now"
 msgstr "अभी नहीं"
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Not recorded"
+msgstr ""
+
+#: src/components/RunExecutionDetails.tsx
+msgid "Not reported yet"
+msgstr ""
 
 #: src/pages/shell/agent-import.tsx
 #: src/pages/shell/import-status.ts
@@ -3691,6 +5082,11 @@ msgstr "सूचनाएं"
 #: src/pages/ActivityList.tsx
 msgid "Now"
 msgstr "अभी"
+
+#. placeholder {0}: selected.label
+#: src/pages/model-settings/use-model-settings.ts
+#~ msgid "Now using {0}."
+#~ msgstr "अब {0} उपयोग में है।"
 
 #: src/pages/McpOAuthCallback.tsx
 msgid "OAuth authorization was cancelled."
@@ -3723,7 +5119,7 @@ msgstr "OAuth की समय-सीमा समाप्त हो गई"
 msgid "Ollama API key"
 msgstr ""
 
-#: src/pages/model-settings/provider-list.tsx
+#: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
 msgid "Ollama Cloud"
 msgstr ""
@@ -3737,17 +5133,40 @@ msgstr ""
 msgid "on the 1st at {0}"
 msgstr "1 तारीख को {0} बजे"
 
+#: src/pages/DevelopmentProjects.tsx
+msgid "One project, independent tasks"
+msgstr "One project, independent tasks"
+
 #: src/components/ModelCredits.tsx
 msgid "One-time purchase. Credits do not expire."
 msgstr ""
 
+#: src/pages/shell/bot-panel.tsx
+msgid "Only affects this agent. Choose the space default to use the general model."
+msgstr ""
+
+#: src/pages/Shell.tsx
+#~ msgid "Only empty spaces can be deleted. Delete its bots and groups first."
+#~ msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Only tool summaries are available for earlier activity; individual results were not reported to this view."
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Only tool-call metadata is available; the command result has not been received."
+msgstr ""
+
 #: src/components/markdown-link-prompt.tsx
+#: src/components/MicoTaskBrowser.tsx
+#: src/pages/DevelopmentProjects.tsx
 #: src/pages/shell/computer-panel.tsx
+#: src/pages/shell/import-setup-card.tsx
 #: src/pages/shell/message-view.tsx
 msgid "Open"
 msgstr "खोलें"
 
-#. placeholder {0}: group.title
+#. placeholder {0}: headerName(group)
 #: src/pages/shell/sidebar-roster.tsx
 msgid "Open {0}"
 msgstr ""
@@ -3760,6 +5179,19 @@ msgstr "{name} खोलें"
 #: src/pages/model-settings/connection-controls.tsx
 #: src/pages/Onboarding.tsx
 msgid "Open <0>{0}</0> and enter this code:"
+msgstr ""
+
+#. placeholder {0}: new URL(oauth.verificationUri).hostname
+#: src/pages/Onboarding.tsx
+msgid "Open <0>{0}</0> to finish signing in."
+msgstr ""
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Open a file or a page beside your conversation."
+msgstr ""
+
+#: src/pages/Shell.tsx
+msgid "Open browser"
 msgstr ""
 
 #: src/pages/Shell.tsx
@@ -3775,9 +5207,25 @@ msgstr "{0} के साथ चैट खोलें"
 msgid "Open computer settings"
 msgstr ""
 
+#: src/components/SidebarContribution.tsx
+msgid "Open dashboard"
+msgstr ""
+
+#: src/components/DesktopDevelopment.tsx
+msgid "Open development"
+msgstr ""
+
 #: src/components/markdown-link-prompt.tsx
 msgid "Open external link?"
 msgstr "बाहरी लिंक खोलें?"
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Open file"
+msgstr ""
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Open in browser"
+msgstr ""
 
 #: src/pages/shell/computer-panel.tsx
 msgid "Open in full window"
@@ -3786,6 +5234,43 @@ msgstr "पूरी विंडो में खोलें"
 #: src/pages/Shell.tsx
 msgid "Open navigation"
 msgstr "नेविगेशन खोलें"
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Open page"
+msgstr ""
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Open previews"
+msgstr ""
+
+#: src/components/LocalProject.tsx
+msgid "Open project"
+msgstr ""
+
+#: src/components/MicoTaskWorkspace.tsx
+#: src/pages/DevelopmentProjects.tsx
+msgid "Open task folder"
+msgstr "Open task folder"
+
+#: src/components/MobileInstallOffer.tsx
+msgid "Open the link in Chrome on your Android phone."
+msgstr ""
+
+#: src/components/MobileInstallOffer.tsx
+msgid "Open the link in Safari on your iPhone or iPad."
+msgstr ""
+
+#: src/pages/Shell.tsx
+msgid "Open the project's agent chat first."
+msgstr ""
+
+#: src/components/MobileInstallOffer.tsx
+msgid "Open the three-dot menu and choose Install and create shortcut, then Install. It may appear as Add to Home Screen."
+msgstr ""
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Open the updated desktop app to work with local files and isolated tasks."
+msgstr "Open the updated desktop app to work with local files and isolated tasks."
 
 #: src/pages/ScratchpadSection.tsx
 msgid "Open work"
@@ -3803,6 +5288,22 @@ msgstr "OpenAI-संगत सर्वर URL"
 #: src/pages/shell/agent-import.tsx
 msgid "OpenClaw or Hermes"
 msgstr "OpenClaw या Hermes"
+
+#: src/pages/shell/message-view.tsx
+#~ msgid "Opened its thread."
+#~ msgstr "इसका थ्रेड खोला।"
+
+#: src/pages/Onboarding.tsx
+#~ msgid "Opening chat…"
+#~ msgstr "चैट खुल रही है…"
+
+#: src/components/MicoTaskWorkspace.tsx
+msgid "Opening conversation…"
+msgstr ""
+
+#: src/App.tsx
+#~ msgid "Opening your Space…"
+#~ msgstr "आपका वर्कस्पेस खुल रहा है…"
 
 #: src/components/SignupSurvey.tsx
 #: src/pages/model-settings/connection-controls.tsx
@@ -3828,22 +5329,37 @@ msgstr "संगठन API कुंजी"
 msgid "Original message unavailable"
 msgstr "मूल संदेश उपलब्ध नहीं है"
 
-#: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/Onboarding.tsx
 msgid "Other model…"
 msgstr "अन्य मॉडल…"
 
-#: src/pages/AccountSettingsOverlay.tsx
+#: src/pages/Onboarding.tsx
+msgid "Other options"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
 msgid "Output"
 msgstr "आउटपुट"
+
+#: src/pages/AgentUsageSettings.tsx
+msgid "Output tokens"
+msgstr ""
 
 #: src/lib/identity-display.ts
 #: src/pages/Board.tsx
 msgid "Owner"
 msgstr "मालिक"
 
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Page URL"
+msgstr ""
+
 #: src/pages/RoutineEditor.tsx
 msgid "PagerDuty incident"
+msgstr ""
+
+#: src/pages/AgentUsageSettings.tsx
+msgid "Partial"
 msgstr ""
 
 #: src/components/PasskeySettings.tsx
@@ -3893,12 +5409,16 @@ msgid "Paste a replacement key"
 msgstr "बदलने के लिए नई कुंजी पेस्ट करें"
 
 #: src/pages/model-settings/compatible-model-fields.tsx
-msgid "Paste the OpenAI-compatible address from your server. Rakazo adds /v1 if needed."
-msgstr "अपने सर्वर से OpenAI-संगत पता पेस्ट करें। ज़रूरत होने पर Rakazo /v1 जोड़ देता है।"
+#~ msgid "Paste the OpenAI-compatible address from your server. Rakazo adds /v1 if needed."
+#~ msgstr "अपने सर्वर से OpenAI-संगत पता पेस्ट करें। ज़रूरत होने पर Rakazo /v1 जोड़ देता है।"
 
 #: src/pages/shell/agent-import.tsx
 msgid "Paste the reply"
 msgstr "जवाब पेस्ट करें"
+
+#: src/pages/Onboarding.tsx
+msgid "Paste your AntSeed key to see the available models."
+msgstr ""
 
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Paste your API key"
@@ -3908,7 +5428,25 @@ msgstr "अपनी API कुंजी पेस्ट करें"
 msgid "Paste your API key, then test again."
 msgstr "अपनी API कुंजी पेस्ट करें, फिर फिर से परीक्षण करें।"
 
+#: src/pages/Onboarding.tsx
+msgid "Paste your key"
+msgstr ""
+
+#: src/pages/model-settings/compatible-model-fields.tsx
+msgid "Paste your model server address. /v1 is added if needed."
+msgstr ""
+
+#: src/components/ConversationQueue.tsx
+#: src/pages/TaskControls.tsx
+msgid "Pause"
+msgstr "Pause"
+
+#: src/components/SidebarContribution.tsx
+msgid "Pause contribution"
+msgstr ""
+
 #: src/pages/RoutineEditor.tsx
+#: src/pages/shell/import-status.ts
 msgid "Paused"
 msgstr ""
 
@@ -3931,6 +5469,10 @@ msgstr ""
 #: src/components/call/VoiceChatCard.tsx
 msgid "Phone call"
 msgstr "फ़ोन कॉल"
+
+#: src/components/MobileInstallOffer.tsx
+msgid "Phone type"
+msgstr ""
 
 #: src/pages/shell/chat-context.tsx
 #: src/pages/shell/chat-shared.ts
@@ -3961,6 +5503,11 @@ msgstr "पिन करें"
 msgid "Pinned"
 msgstr "पिन किए गए"
 
+#: src/components/MicoTaskBrowser.tsx
+#: src/pages/DevelopmentProjects.tsx
+msgid "Play"
+msgstr "Play"
+
 #: src/components/ArtifactFileCard.tsx
 msgid "Play {name}"
 msgstr "{name} चलाएँ"
@@ -3985,6 +5532,39 @@ msgstr ""
 msgid "Preferences"
 msgstr "प्राथमिकताएँ"
 
+#: src/components/RunActivityStatus.tsx
+msgid "Preparing an image…"
+msgstr ""
+
+#: src/components/ProjectRunControls.tsx
+msgid "Preparing configuration"
+msgstr ""
+
+#: src/components/MicoTaskBrowser.tsx
+#: src/pages/DevelopmentProjects.tsx
+msgid "Preparing configuration…"
+msgstr "Preparing configuration…"
+
+#: src/components/DesktopDevelopment.tsx
+msgid "Preparing development…"
+msgstr ""
+
+#: src/components/ProjectRunControls.tsx
+msgid "Preparing…"
+msgstr ""
+
+#: src/components/MicoTaskBrowser.tsx
+msgid "Press Play to open the project here."
+msgstr ""
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Press Play to start the project here. The first run prepares its service configuration in this task."
+msgstr "Press Play to start the project here. The first run prepares its service configuration in this task."
+
+#: src/components/LocalProject.tsx
+msgid "Preview"
+msgstr ""
+
 #. placeholder {0}: props.name
 #: src/components/ArtifactFileCard.tsx
 msgid "Preview {0}"
@@ -3992,6 +5572,24 @@ msgstr "{0} का प्रीव्यू"
 
 #: src/pages/Artifacts.tsx
 msgid "Preview isn't available for this file type — download it to view it."
+msgstr ""
+
+#: src/components/LocalProject.tsx
+#: src/components/MicoTaskBrowser.tsx
+#: src/pages/DevelopmentProjects.tsx
+msgid "Preview URL"
+msgstr "Preview URL"
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Preview workspace"
+msgstr ""
+
+#: src/components/RunExecutionDetails.tsx
+msgid "Previous models observed in this view"
+msgstr ""
+
+#: src/components/ReviewPdfViewer.tsx
+msgid "Previous page"
 msgstr ""
 
 #: src/pages/SettingsOverlay.tsx
@@ -4006,13 +5604,47 @@ msgstr ""
 msgid "Private"
 msgstr "निजी"
 
-#: src/pages/shell/dialogs.tsx
+#: src/pages/shell/bot-picker.tsx
 msgid "Private workspace with its own bots and groups."
 msgstr ""
 
 #: src/pages/shell/import-status.ts
 msgid "Program: {name}"
 msgstr "प्रोग्राम: {name}"
+
+#: src/components/LocalProject.tsx
+msgid "Project and preview"
+msgstr ""
+
+#: src/components/MicoTaskBrowser.tsx
+#: src/pages/DevelopmentProjects.tsx
+msgid "Project browser"
+msgstr "Project browser"
+
+#: src/components/NativeProjectPreview.tsx
+msgid "Project browser page"
+msgstr ""
+
+#: src/components/MicoProjectPicker.tsx
+msgid "Project for new tasks"
+msgstr ""
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Project instructions"
+msgstr "Project instructions"
+
+#: src/components/MicoProjectPicker.tsx
+#: src/pages/DevelopmentProjects.tsx
+msgid "Project name"
+msgstr "Project name"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Projects"
+msgstr "Projects"
+
+#: src/components/MycelliosCredits.tsx
+msgid "Promotional grant, separate from earned credits"
+msgstr "अर्जित क्रेडिट से अलग प्रचार क्रेडिट"
 
 #: src/components/teach/TeachRecordingChrome.tsx
 msgid "Protected input"
@@ -4024,7 +5656,7 @@ msgstr ""
 msgid "Provider"
 msgstr "प्रोवाइडर"
 
-#: src/pages/model-settings/provider-list.tsx
+#: src/pages/model-settings/providers-section.tsx
 msgid "Providers"
 msgstr "प्रोवाइडर्स"
 
@@ -4032,17 +5664,22 @@ msgstr "प्रोवाइडर्स"
 msgid "Pull request"
 msgstr "पुल अनुरोध"
 
+#: src/components/RunActivityStatus.tsx
 #: src/pages/ActivityList.tsx
 msgid "Queued"
 msgstr "कतार में"
 
-#: src/components/ModelCredits.tsx
+#: src/pages/shell/quote-selection-button.tsx
+#~ msgid "Quote"
+#~ msgstr ""
+
+#: src/pages/Onboarding.tsx
 msgid "Rakazo credits"
 msgstr ""
 
 #: src/pages/memory-providers/HonchoSettingsForm.tsx
-msgid "rakazo-shared and IDs starting with bot- are reserved for Rakazo."
-msgstr ""
+#~ msgid "rakazo-shared and IDs starting with bot- are reserved for Rakazo."
+#~ msgstr ""
 
 #: src/pages/shell/message-hover-actions.tsx
 msgid "React"
@@ -4065,6 +5702,10 @@ msgstr "तैयार"
 msgid "Reasoning effort"
 msgstr "रीज़निंग प्रयास"
 
+#: src/pages/TaskControls.tsx
+msgid "Reassign and resume"
+msgstr "Reassign and resume"
+
 #: src/pages/memory-providers/SerenitySettingsForm.tsx
 msgid "Recall and write"
 msgstr ""
@@ -4073,9 +5714,17 @@ msgstr ""
 msgid "Recall only"
 msgstr ""
 
+#: src/components/RunActivityStatus.tsx
+msgid "Receiving activity · task status not confirmed"
+msgstr ""
+
 #: src/pages/ActivityList.tsx
 msgid "Recent"
 msgstr "हाल के"
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Recent attempts"
+msgstr ""
 
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Reconnect"
@@ -4089,6 +5738,10 @@ msgstr "OAuth पुनः कनेक्ट करें"
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Reconnecting"
 msgstr "पुनः कनेक्ट हो रहा है"
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Recorded attempts to run this task. A retry is another attempt, not necessarily another message from you."
+msgstr ""
 
 #: src/components/teach/TeachComputerOverlay.tsx
 msgid "Recording may have started, but the view could not refresh"
@@ -4161,10 +5814,23 @@ msgstr "रीफ़्रेश करें"
 msgid "Refresh credits"
 msgstr ""
 
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Refresh logs"
+msgstr ""
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Refresh preview"
+msgstr ""
+
 #: src/components/teach/TeachComputerOverlay.tsx
 msgid "Refresh view"
 msgstr ""
 
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Refreshes every 15 seconds while active"
+msgstr ""
+
+#: src/components/MycelliosCredits.tsx
 #: src/components/teach/TeachComputerOverlay.tsx
 msgid "Refreshing…"
 msgstr ""
@@ -4182,7 +5848,9 @@ msgid "Reload"
 msgstr "फिर से लोड करें"
 
 #: src/components/ApprovalRulesSettings.tsx
+#: src/components/ConversationQueue.tsx
 #: src/pages/McpServersOverlay.tsx
+#: src/pages/ModelRoleSettings.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/ScratchpadSection.tsx
 #: src/pages/shell/bot-credentials.tsx
@@ -4198,6 +5866,10 @@ msgstr "{0} हटाएं"
 #: src/pages/GroupPanel.tsx
 msgid "Remove {0} from the group"
 msgstr ""
+
+#: src/pages/ModelBackupsSettings.tsx
+#~ msgid "Remove {full}"
+#~ msgstr "{full} हटाएँ"
 
 #: src/pages/shell/bot-credentials.tsx
 msgid "Remove {secretName}? This bot will no longer be able to use it."
@@ -4241,6 +5913,10 @@ msgstr ""
 msgid "Removed"
 msgstr "हटाया जाएगा"
 
+#: src/pages/shell/message-view.tsx
+#~ msgid "Removed with chat, computer, and memory."
+#~ msgstr "चैट, कंप्यूटर और मेमोरी सहित हटाया गया।"
+
 #: src/pages/ScratchpadSection.tsx
 msgid "Removed, but list refresh failed"
 msgstr "हटाया गया, लेकिन सूची रिफ़्रेश विफल रही"
@@ -4259,10 +5935,13 @@ msgstr "नाम बदलें"
 msgid "Rename section"
 msgstr "अनुभाग का नाम बदलें"
 
-#: src/pages/Shell.tsx
-#: src/pages/shell/dialogs.tsx
+#: src/pages/SpaceSettingsPanel.tsx
 msgid "Rename space"
 msgstr "स्पेस का नाम बदलें"
+
+#: src/components/MicoTaskTabs.tsx
+msgid "Rename task"
+msgstr ""
 
 #: src/pages/BillingSettingsPanel.tsx
 msgid "Renews {day}"
@@ -4290,6 +5969,7 @@ msgid "Replace value"
 msgstr ""
 
 #: src/pages/shell/message-hover-actions.tsx
+#: src/pages/shell/quote-selection-button.tsx
 msgid "Reply"
 msgstr "उत्तर दें"
 
@@ -4300,6 +5980,14 @@ msgstr ""
 #. placeholder {0}: replyNameRef.current
 #: src/pages/shell/composer.tsx
 msgid "Replying to {0}"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Reported an error"
+msgstr ""
+
+#: src/pages/AgentUsageSettings.tsx
+msgid "Reported or estimated model cost. This is separate from your credit balance. Gas and other external services are not included."
 msgstr ""
 
 #: src/lib/user-error.ts
@@ -4351,12 +6039,21 @@ msgstr ""
 msgid "Resize panel"
 msgstr "पैनल का आकार बदलें"
 
+#: src/pages/DevelopmentProjects.tsx
+#~ msgid "Responsible agent"
+#~ msgstr "Responsible agent"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Responsible Mico"
+msgstr ""
+
 #: src/components/DesktopUpdates.tsx
 msgid "Restart to update"
 msgstr ""
 
 #: src/components/InstructionSettings.tsx
 #: src/pages/shell/archived-chats.tsx
+#: src/pages/SkillLibrarySettings.tsx
 msgid "Restore"
 msgstr "बहाल करें"
 
@@ -4376,14 +6073,27 @@ msgstr "बहाल किया गया"
 msgid "Restoring your workspace"
 msgstr ""
 
+#: src/components/ConversationQueue.tsx
+#: src/pages/TaskControls.tsx
+msgid "Resume"
+msgstr "Resume"
+
 #: src/components/AccountAccess.tsx
+#: src/components/MicoTaskWorkspace.tsx
 #: src/components/PasskeySettings.tsx
+#: src/pages/AgentUsageSettings.tsx
 #: src/pages/Auth.tsx
-#: src/pages/ModelBackupsSettings.tsx
+#: src/pages/ModelRoleSettings.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/SettingsOverlay.tsx
+#: src/pages/shell/composer-error.tsx
+#: src/pages/SpaceSettingOverrides.tsx
 msgid "Retry"
 msgstr "फिर कोशिश करें"
+
+#: src/pages/model-settings/mycellios-provider.tsx
+msgid "Retry connection"
+msgstr ""
 
 #: src/App.tsx
 #: src/pages/PeerMessagesOverlay.tsx
@@ -4394,18 +6104,48 @@ msgstr "अभी पुनः प्रयास करें"
 msgid "Retry screen"
 msgstr ""
 
+#: src/components/MycelliosCredits.tsx
+#: src/pages/shell/composer-error.tsx
+msgid "Retrying…"
+msgstr ""
+
 #. placeholder {0}: call.botName
 #: src/components/call/CallCard.tsx
 msgid "Return to call with {0}"
 msgstr "{0} के साथ कॉल पर लौटें"
 
 #: src/pages/McpOAuthCallback.tsx
-msgid "Return to Rakazo"
-msgstr "Rakazo पर लौटें"
+msgid "Return to Mycellios"
+msgstr ""
+
+#: src/pages/McpOAuthCallback.tsx
+#~ msgid "Return to Rakazo"
+#~ msgstr "Rakazo पर लौटें"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Review"
+msgstr "Review"
+
+#: src/components/MicoTaskWorkspace.tsx
+#: src/pages/DevelopmentProjects.tsx
+msgid "Review changes"
+msgstr "Review changes"
 
 #: src/lib/model-connection-preflight.ts
 msgid "Review provider settings and test again."
 msgstr "प्रोवाइडर सेटिंग्स की समीक्षा करें और फिर से परीक्षण करें।"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Review task changes"
+msgstr "Review task changes"
+
+#: src/components/RunActivityStatus.tsx
+msgid "Reviewing changes…"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Reviewing files…"
+msgstr ""
 
 #: src/pages/MessagingSettingsOverlay.tsx
 msgid "Revoke"
@@ -4426,11 +6166,16 @@ msgid "Routine"
 msgstr "रूटीन"
 
 #: src/pages/RoutineEditor.tsx
+#: src/pages/shell/agent-import.tsx
 msgid "Routines"
 msgstr "रूटीन्स"
 
 #: src/pages/Paywall.tsx
 msgid "Routines that run while you're away"
+msgstr ""
+
+#: src/components/ProjectRunControls.tsx
+msgid "Run"
 msgstr ""
 
 #: src/pages/RoutineEditor.tsx
@@ -4439,6 +6184,14 @@ msgstr ""
 
 #: src/pages/RoutineRunHistory.tsx
 msgid "Run history"
+msgstr ""
+
+#: src/components/ProjectRunControls.tsx
+msgid "Run profile"
+msgstr ""
+
+#: src/components/ProjectRunControls.tsx
+msgid "Run project"
 msgstr ""
 
 #: src/pages/shell/use-routine-editor.ts
@@ -4450,24 +6203,40 @@ msgid "running"
 msgstr "चल रहा है"
 
 #: src/components/McpServerHealthLine.tsx
+#: src/components/ProjectRunControls.tsx
+#: src/components/RunActivityStatus.tsx
 #: src/components/SubagentCard.tsx
 #: src/pages/ActivityList.tsx
+#: src/pages/RoutineEditor.tsx
 msgid "Running"
 msgstr "चल रहा है"
+
+#: src/pages/RoutineEditor.tsx
+#~ msgid "Running · Stop"
+#~ msgstr "चल रहा है · रोकें"
+
+#: src/components/RunActivityStatus.tsx
+msgid "Running a command…"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Running tests…"
+msgstr ""
 
 #: src/pages/RoutineEditor.tsx
 msgid "Running…"
 msgstr "चल रहा है…"
 
 #: src/pages/AccountSettingsOverlay.tsx
-msgid "Runs"
-msgstr "रन"
+#~ msgid "Runs"
+#~ msgstr "रन"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Runs when this bot receives a verified message from this provider."
 msgstr ""
 
 #: src/components/AskCard.tsx
+#: src/components/ConversationQueue.tsx
 #: src/components/PasskeySettings.tsx
 #: src/components/teach/SkillDraftCard.tsx
 #: src/pages/AccountSettingsOverlay.tsx
@@ -4475,12 +6244,25 @@ msgstr ""
 #: src/pages/ExternalConversationSettings.tsx
 #: src/pages/GroupPanel.tsx
 #: src/pages/KnowledgeSection.tsx
+#: src/pages/McpServersOverlay.tsx
 #: src/pages/model-settings/connection-controls.tsx
+#: src/pages/model-settings/providers-section.tsx
+#: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/RoutineEditor.tsx
 #: src/pages/shell/bot-panel.tsx
 #: src/pages/shell/dialogs.tsx
+#: src/pages/SkillLibrarySettings.tsx
+#: src/pages/SpaceSettingsPanel.tsx
 msgid "Save"
 msgstr "सहेजें"
+
+#: src/pages/DevelopmentProjects.tsx
+#~ msgid "Save agent"
+#~ msgstr "Save agent"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Save assignment"
+msgstr ""
 
 #: src/pages/shell/bot-credentials.tsx
 msgid "Save credential"
@@ -4499,6 +6281,10 @@ msgstr "कार्यक्षेत्र सहेजें और नवी
 #: src/pages/ExternalConversationSettings.tsx
 msgid "Saved"
 msgstr "सहेजा गया"
+
+#: src/components/ConversationQueue.tsx
+msgid "Saved on this device. Sent in order while this conversation is open."
+msgstr ""
 
 #: src/pages/ScratchpadSection.tsx
 msgid "Saved, but list refresh failed"
@@ -4523,7 +6309,10 @@ msgstr ""
 #: src/components/AskCard.tsx
 #: src/components/teach/SkillDraftCard.tsx
 #: src/pages/GroupPanel.tsx
+#: src/pages/McpServersOverlay.tsx
 #: src/pages/model-settings/connection-controls.tsx
+#: src/pages/model-settings/providers-section.tsx
+#: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/RoutineEditor.tsx
 #: src/pages/shell/bot-credentials.tsx
 #: src/pages/shell/dialogs.tsx
@@ -4542,12 +6331,19 @@ msgstr ""
 msgid "Scopes (optional)"
 msgstr "स्कोप (वैकल्पिक)"
 
+#: src/pages/Shell.tsx
+msgid "Screen not connected"
+msgstr "स्क्रीन कनेक्ट नहीं है"
+
 #: src/pages/model-settings/model-picker.tsx
+#: src/pages/model-settings/providers-section.tsx
+#: src/pages/model-settings/role-model-picker.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/Shell.tsx
 #: src/pages/shell/bot-picker.tsx
 #: src/pages/shell/chat-model-picker.tsx
 #: src/pages/shell/command-palette.tsx
+#: src/pages/shell/sidebar-header.tsx
 msgid "Search"
 msgstr "खोजें"
 
@@ -4572,10 +6368,24 @@ msgstr ""
 msgid "Search integrations.sh"
 msgstr ""
 
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Search loaded logs"
+msgstr ""
+
+#: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/model-settings/model-picker.tsx
+#: src/pages/model-settings/role-model-picker.tsx
 #: src/pages/shell/chat-model-picker.tsx
 msgid "Search models"
 msgstr ""
+
+#: src/pages/model-settings/model-picker.tsx
+msgid "Search or enter an exact model ID"
+msgstr ""
+
+#: src/pages/model-settings/provider-list.tsx
+#~ msgid "Search providers"
+#~ msgstr "प्रोवाइडर्स खोजें"
 
 #: src/pages/Shell.tsx
 msgid "Search runs"
@@ -4586,6 +6396,15 @@ msgstr "रन खोजें"
 msgid "Search: {0}"
 msgstr ""
 
+#: src/components/RunActivityStatus.tsx
+msgid "Searching conversation history…"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Searching the web…"
+msgstr ""
+
+#: src/pages/model-settings/local-model-discovery.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/SpaceSearch.tsx
 msgid "Searching…"
@@ -4595,9 +6414,34 @@ msgstr "खोजा जा रहा है…"
 msgid "Security"
 msgstr "सुरक्षा"
 
+#: src/components/ReleaseNotes.tsx
+msgid "See a short summary of what changed after an update. Reopen it anytime from your account menu."
+msgstr ""
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Select"
+msgstr ""
+
 #: src/pages/Shell.tsx
 msgid "Select a bot"
 msgstr "एक बॉट चुनें"
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Select a region of the visible PDF"
+msgstr ""
+
+#: src/components/MicoTaskBrowser.tsx
+#: src/pages/DevelopmentProjects.tsx
+msgid "Select an element"
+msgstr "Select an element"
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Select area"
+msgstr ""
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "Selected element"
+msgstr ""
 
 #: src/pages/memory-providers/ConnectionModeFields.tsx
 msgid "Self-hosted"
@@ -4614,6 +6458,10 @@ msgstr ""
 #: src/pages/MessagingSettingsOverlay.tsx
 msgid "Send <0>{linkCode}</0> to <1>{linkAddress}</1> from {linkApp} within 10 minutes."
 msgstr ""
+
+#: src/pages/MessagingSettingsOverlay.tsx
+#~ msgid "Send <0>{linkCode}</0> to the line from your chat app within 10 minutes. You'll get a confirmation reply once linked."
+#~ msgstr ""
 
 #: src/components/AskCard.tsx
 msgid "Send answer"
@@ -4635,9 +6483,17 @@ msgstr "रिकॉर्डिंग भेजें"
 msgid "Send reset link"
 msgstr "रीसेट लिंक भेजें"
 
+#: src/pages/DevelopmentProjects.tsx
+msgid "Send to agent"
+msgstr "Send to agent"
+
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Send with Enter"
 msgstr "Enter से भेजें"
+
+#: src/components/WebUpdates.tsx
+msgid "Send your draft and attachments, finish any call or recording, and close edited forms before updating. If it still fails, try again when connected."
+msgstr ""
 
 #: src/components/AskCard.tsx
 msgid "Sending…"
@@ -4663,6 +6519,33 @@ msgstr "सर्वर का नाम"
 msgid "Server URL"
 msgstr "सर्वर URL"
 
+#: src/components/MicoTaskBrowser.tsx
+#: src/components/ProjectRunControls.tsx
+#: src/pages/DevelopmentProjects.tsx
+msgid "Service logs"
+msgstr "Service logs"
+
+#: src/components/MicoTaskBrowser.tsx
+#: src/pages/DevelopmentProjects.tsx
+msgid "Services profile"
+msgstr "Services profile"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Services running"
+msgstr "Services running"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Services stopped"
+msgstr "Services stopped"
+
+#: src/pages/Onboarding.tsx
+msgid "Set up your assistant"
+msgstr ""
+
+#: src/components/SidebarContribution.tsx
+msgid "Setting up contribution…"
+msgstr ""
+
 #: src/components/call/CallCard.tsx
 #: src/components/SidebarFooter.tsx
 #: src/pages/MessagingSettingsOverlay.tsx
@@ -4684,8 +6567,8 @@ msgid "Setup complete"
 msgstr "सेटअप पूरा हुआ"
 
 #: src/pages/model-settings/compatible-model-fields.tsx
-msgid "Setup help"
-msgstr "सेटअप सहायता"
+#~ msgid "Setup help"
+#~ msgstr "सेटअप सहायता"
 
 #: src/pages/shell/avatar-studio-popover.tsx
 msgid "Shape"
@@ -4696,10 +6579,22 @@ msgstr "आकार"
 msgid "Shape {0}"
 msgstr ""
 
+#: src/components/SidebarContribution.tsx
+msgid "Share this computer’s resources and earn credits for verified work."
+msgstr ""
+
 #: src/pages/MemorySettingsOverlay.tsx
 #: src/pages/shell/bot-panel.tsx
 msgid "Shared"
 msgstr "साझा"
+
+#: src/pages/shell/dialogs.tsx
+#~ msgid "Shared chat with {GROUP_MEMBER_MIN}-{GROUP_MEMBER_MAX} bots. They all reply in the same thread."
+#~ msgstr ""
+
+#: src/pages/KnowledgeSection.tsx
+#~ msgid "Shared documents"
+#~ msgstr "साझा दस्तावेज़"
 
 #: src/pages/KnowledgeSection.tsx
 msgid "Shared memory"
@@ -4715,6 +6610,18 @@ msgstr ""
 
 #: src/pages/Shell.tsx
 msgid "Show computer"
+msgstr ""
+
+#: src/pages/AgentUsageSettings.tsx
+msgid "Show cost on each response"
+msgstr ""
+
+#: src/pages/shell/concise-message.tsx
+msgid "Show details"
+msgstr ""
+
+#: src/pages/AccountSettingsOverlay.tsx
+msgid "Show execution logs on this browser."
 msgstr ""
 
 #: src/pages/Artifacts.tsx
@@ -4739,6 +6646,10 @@ msgstr ""
 msgid "Show settings"
 msgstr "सेटिंग्स दिखाएं"
 
+#: src/components/RunActivityStatus.tsx
+msgid "Show task activity"
+msgstr ""
+
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Show tool activity"
 msgstr ""
@@ -4746,6 +6657,30 @@ msgstr ""
 #: src/components/call/VoiceChatCard.tsx
 msgid "Show transcript"
 msgstr "ट्रांसक्रिप्ट दिखाएँ"
+
+#: src/components/RunActivityStatus.tsx
+msgid "Showing the last 12000 characters of output."
+msgstr ""
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Showing the latest 10 attempts."
+msgstr ""
+
+#: src/pages/AccountSettingsOverlay.tsx
+msgid "Shows technical execution logs on this browser. It does not change permissions or enable extra tools."
+msgstr ""
+
+#: src/pages/AccountSettingsOverlay.tsx
+msgid "Shows the answer as the model writes it. When disabled, the text appears after the reply is ready. This changes how you see the reply, not its quality."
+msgstr ""
+
+#: src/pages/AgentUsageSettings.tsx
+msgid "Shows the cost below each reply when pricing is available. Hiding it does not change what you pay or remove usage from this page."
+msgstr ""
+
+#: src/pages/AccountSettingsOverlay.tsx
+msgid "Shows the steps taken with tools, such as searching the web or reading a file. Hiding this activity does not stop the tools from running."
+msgstr ""
 
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Sidebar density"
@@ -4766,19 +6701,38 @@ msgstr "साइन इन करें"
 msgid "Sign in again"
 msgstr "फिर से साइन इन करें"
 
+#: src/lib/native-computer-execution.ts
+msgid "Sign in again to connect this computer. Your message was not sent."
+msgstr ""
+
+#: src/lib/native-computer-workspace.ts
+msgid "Sign in again to prepare this agent. Your message has been kept."
+msgstr ""
+
+#: src/components/MycelliosCredits.tsx
+msgid "Sign in again to see your credits."
+msgstr ""
+
 #. placeholder {0}: new URL(oauth.verificationUri).hostname
 #: src/pages/model-settings/connection-controls.tsx
-#: src/pages/Onboarding.tsx
 msgid "Sign in at <0>{0}</0>, then paste the code here."
 msgstr "<0>{0}</0> पर साइन इन करें, फिर कोड यहाँ पेस्ट करें।"
 
 #: src/pages/Auth.tsx
-msgid "Sign in to Rakazo"
-msgstr "Rakazo में साइन इन करें"
+msgid "Sign in to Mycellios"
+msgstr ""
+
+#: src/pages/Auth.tsx
+#~ msgid "Sign in to Rakazo"
+#~ msgstr "Rakazo में साइन इन करें"
 
 #: src/lib/user-error.ts
 msgid "Sign in to your existing account to link SSO"
 msgstr "SSO लिंक करने के लिए अपने मौजूदा खाते में साइन इन करें"
+
+#: src/pages/model-settings/mycellios-provider.tsx
+msgid "Sign in with Mycellios to use your credits."
+msgstr ""
 
 #: src/components/PasskeySignIn.tsx
 msgid "Sign in with passkey"
@@ -4789,7 +6743,6 @@ msgid "Sign in with the subscription, or test the API key instead."
 msgstr "सब्सक्रिप्शन से साइन इन करें, या इसके बजाय API कुंजी का परीक्षण करें।"
 
 #: src/pages/Auth.tsx
-#: src/pages/Welcome.tsx
 msgid "Sign up"
 msgstr "साइन अप करें"
 
@@ -4806,7 +6759,17 @@ msgstr "स्किल {0}"
 msgid "Skill {position}"
 msgstr "स्किल {position}"
 
+#: src/pages/SkillLibrarySettings.tsx
+msgid "Skill version for an agent"
+msgstr "Skill version for an agent"
+
+#: src/pages/SkillLibrarySettings.tsx
+msgid "SKILL.md"
+msgstr "SKILL.md"
+
 #: src/pages/KnowledgeSection.tsx
+#: src/pages/shell/agent-import.tsx
+#: src/pages/SkillLibrarySettings.tsx
 msgid "Skills"
 msgstr "स्किल्स"
 
@@ -4839,6 +6802,10 @@ msgstr ""
 msgid "Slide up to lock"
 msgstr "लॉक करने के लिए ऊपर खिसकाएँ"
 
+#: src/pages/ModelRoleSettings.tsx
+msgid "Some model catalogs could not be loaded. Close and reopen the selector to retry."
+msgstr ""
+
 #: src/pages/shell/agent-import.tsx
 msgid "Some settings are not imported"
 msgstr "कुछ सेटिंग्स इंपोर्ट नहीं होतीं"
@@ -4861,21 +6828,33 @@ msgstr "आपका चुना हुआ कुछ यहाँ काम न
 msgid "Space"
 msgstr "कार्यस्थान"
 
+#: src/pages/ModelBackupsSettings.tsx
+#~ msgid "Space changed. Reopen Models to load its backup list."
+#~ msgstr "स्पेस बदल गया। बैकअप सूची लोड करने के लिए मॉडल फिर खोलें।"
+
+#: src/pages/ModelBackupsSettings.tsx
+#~ msgid "Space changed. Reopen Models to save its backup list."
+#~ msgstr "स्पेस बदल गया। बैकअप सूची सहेजने के लिए मॉडल फिर खोलें।"
+
 #: src/pages/shell/bot-panel.tsx
-msgid "Space default"
-msgstr "स्पेस डिफ़ॉल्ट"
+#~ msgid "Space default"
+#~ msgstr "स्पेस डिफ़ॉल्ट"
+
+#: src/pages/shell/dialogs.tsx
+#~ msgid "Spaces"
+#~ msgstr ""
 
 #: src/pages/shell/message-view.tsx
-msgid "Speak"
-msgstr "बोलें"
+#~ msgid "Speak"
+#~ msgstr "बोलें"
 
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Speak only"
 msgstr "केवल बोलें"
 
 #: src/pages/shell/message-view.tsx
-msgid "Speak this reply"
-msgstr "यह उत्तर बोलकर सुनाएं"
+#~ msgid "Speak this reply"
+#~ msgstr "यह उत्तर बोलकर सुनाएं"
 
 #: src/components/call/CallCard.tsx
 msgid "Speaking"
@@ -4897,14 +6876,32 @@ msgstr ""
 msgid "Start {trialDays}-day free trial"
 msgstr ""
 
+#: src/pages/Onboarding.tsx
+msgid "Start chatting"
+msgstr ""
+
 #: src/components/teach/TeachComputerOverlay.tsx
 msgid "Start recording"
 msgstr "रिकॉर्डिंग शुरू करें"
+
+#: src/pages/shell/transcript.tsx
+msgid "Start with a question, an idea, or something you want to get done."
+msgstr ""
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Started"
+msgstr ""
 
 #: src/pages/ActivityList.tsx
 msgid "Starting"
 msgstr "शुरू हो रहा है"
 
+#: src/components/MicoTaskBrowser.tsx
+#: src/pages/DevelopmentProjects.tsx
+msgid "Starting services…"
+msgstr "Starting services…"
+
+#: src/components/ProjectRunControls.tsx
 #: src/components/teach/TeachComputerOverlay.tsx
 #: src/lib/roster-status.ts
 #: src/pages/model-settings/connection-controls.tsx
@@ -4917,27 +6914,49 @@ msgstr "शुरू हो रहा है…"
 msgid "Status"
 msgstr ""
 
+#: src/components/RunActivityStatus.tsx
+msgid "Status not confirmed"
+msgstr ""
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Status of loaded logs"
+msgstr ""
+
 #: src/components/teach/SkillDraftCard.tsx
 msgid "Steps"
 msgstr "चरण"
 
+#: src/components/MicoTaskBrowser.tsx
+#: src/pages/DevelopmentProjects.tsx
+#: src/pages/RoutineEditor.tsx
 #: src/pages/shell/composer.tsx
 #: src/pages/shell/computer-overlay.tsx
-#: src/pages/shell/message-view.tsx
 msgid "Stop"
 msgstr "रोकें"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Stop agent"
+msgstr "Stop agent"
 
 #: src/components/ComputerMaintenanceActions.tsx
 msgid "Stop computer"
 msgstr ""
 
+#: src/components/ProjectRunControls.tsx
+msgid "Stop project"
+msgstr ""
+
 #: src/pages/shell/message-view.tsx
-msgid "Stop speaking"
-msgstr "बोलना रोकें"
+#~ msgid "Stop speaking"
+#~ msgstr "बोलना रोकें"
 
 #: src/components/teach/TeachRecordingChrome.tsx
 msgid "Stop teaching"
 msgstr "सिखाना रोकें"
+
+#: src/components/ProjectRunControls.tsx
+msgid "Stopped"
+msgstr ""
 
 #. js-lingui-explicit-id
 #: src/lib/browser-notifications.ts
@@ -4992,7 +7011,6 @@ msgstr ""
 msgid "Switch bot"
 msgstr ""
 
-#: src/pages/model-settings/connection-controls.tsx
 #: src/pages/model-settings/space-bots-model.tsx
 msgid "Switching…"
 msgstr "बदला जा रहा है…"
@@ -5004,6 +7022,39 @@ msgstr "सिस्टम"
 #: src/pages/shell/computer-overlay.tsx
 msgid "Take control"
 msgstr "नियंत्रण लें"
+
+#: src/components/MobileInstallOffer.tsx
+msgid "Tap Share, then Add to Home Screen. You may find Share inside the page menu."
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Task activity"
+msgstr ""
+
+#: src/pages/TaskControls.tsx
+msgid "Task controls"
+msgstr "Task controls"
+
+#: src/components/MicoTaskWorkspace.tsx
+#: src/pages/DevelopmentProjects.tsx
+msgid "Task conversation"
+msgstr "Task conversation"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Task message"
+msgstr "Task message"
+
+#: src/components/MicoTaskTabs.tsx
+msgid "Task name"
+msgstr ""
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Task status"
+msgstr "Task status"
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Task title"
+msgstr "Task title"
 
 #: src/components/teach/TeachComputerOverlay.tsx
 msgid "Teach a task"
@@ -5021,12 +7072,21 @@ msgstr "टीम"
 msgid "Team Computer"
 msgstr "टीम कंप्यूटर"
 
+#: src/pages/MessagingSettingsOverlay.tsx
+#~ msgid "Team conversations"
+#~ msgstr ""
+
 #: src/pages/RoutineEditor.tsx
 msgid "Teams message"
 msgstr ""
 
 #: src/pages/RoutineEditor.tsx
 msgid "Teams not enabled"
+msgstr ""
+
+#: src/components/ComputersUnavailableHint.tsx
+#: src/components/RunActivityStatus.tsx
+msgid "Technical details"
 msgstr ""
 
 #: src/components/teach/SkillDraftCard.tsx
@@ -5042,6 +7102,10 @@ msgstr "API कुंजी का परीक्षण करें"
 msgid "Test connection"
 msgstr "कनेक्शन का परीक्षण करें"
 
+#: src/components/MycelliosCredits.tsx
+msgid "Test credits"
+msgstr ""
+
 #: src/pages/RoutineEditor.tsx
 msgid "Test run"
 msgstr ""
@@ -5051,13 +7115,51 @@ msgstr ""
 msgid "Testing…"
 msgstr "परीक्षण हो रहा है…"
 
+#: src/components/RunActivityStatus.tsx
+msgid "Tests"
+msgstr ""
+
+#: src/pages/Shell.tsx
+msgid "The active chat changed."
+msgstr ""
+
+#: src/pages/VoiceSettingsOverlay.tsx
+msgid "The address of the voice service you want to connect. Use the address supplied by that service."
+msgstr ""
+
+#: src/pages/AccountSettingsOverlay.tsx
+msgid "The agent's virtual computer runs tools and works with files. It is separate from the device you use to open Mycellios."
+msgstr ""
+
 #: src/pages/shell/agent-import-undo.tsx
 msgid "The bot and what its import added will be removed."
 msgstr "बॉट और उसके इंपोर्ट से जोड़ी गई चीज़ें हटा दी जाएँगी।"
 
+#: src/components/RunActivityStatus.tsx
+msgid "The command produced no text output."
+msgstr ""
+
 #: src/lib/model-connection-preflight.ts
 msgid "The connection timed out."
 msgstr "कनेक्शन का समय समाप्त हो गया।"
+
+#. js-lingui-explicit-id
+#: src/lib/run-error.ts
+msgid "The execution computer service is not configured on this server. Your model connection is not the cause."
+msgstr ""
+
+#: src/components/DesktopDevelopment.tsx
+msgid "The first launch prepares the source and downloads development tools automatically."
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/lib/run-error.ts
+msgid "The model hit its output limit before finishing its reply."
+msgstr "मॉडल अपना जवाब पूरा करने से पहले अपनी आउटपुट सीमा तक पहुँच गया।"
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "The model is unavailable. Check Models in settings."
+msgstr ""
 
 #. js-lingui-explicit-id
 #: src/lib/run-error.ts
@@ -5069,13 +7171,78 @@ msgstr "मॉडल प्रदाता ने एक त्रुटि ल�
 msgid "The model returned an unusable response. Try again."
 msgstr "मॉडल ने ऐसा जवाब दिया जिसका उपयोग नहीं हो सकता। फिर से कोशिश करें।"
 
+#: src/pages/VoiceSettingsOverlay.tsx
+msgid "The model that turns written text into spoken audio. Use a model supported by your voice service."
+msgstr ""
+
+#: src/pages/VoiceSettingsOverlay.tsx
+msgid "The model that turns your microphone recording into written text for dictation."
+msgstr ""
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "The model's context limit was reached."
+msgstr ""
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "The original project changed. Resolve overlapping files before applying:"
+msgstr "The original project changed. Resolve overlapping files before applying:"
+
+#: src/components/ReviewWorkspacePanel.tsx
+msgid "The page must allow embedding. For pages you develop, include this script; then refresh the preview. Pages that block embedding must open in a separate browser."
+msgstr ""
+
 #: src/lib/model-connection-preflight.ts
 msgid "The provider is rate-limiting requests."
 msgstr "प्रोवाइडर अनुरोधों की दर सीमित कर रहा है।"
 
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "The provider rejected the credential. Check Models in settings."
+msgstr ""
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "The provider's request limit was reached."
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/lib/run-error.ts
+msgid "The request did not fit the model's context. Retry or choose a model with a larger context."
+msgstr ""
+
+#~ msgid "The request did not fit the model's context. Retry or choose a model with a larger context."
+#~ msgstr "अनुरोध मॉडल के संदर्भ में नहीं समाया। फिर से प्रयास करें या बड़े संदर्भ वाला मॉडल चुनें।"
+
+#: src/lib/computer-screen.ts
+msgid "The screen connection closed."
+msgstr "स्क्रीन का कनेक्शन बंद हो गया।"
+
+#: src/lib/computer-screen.ts
+msgid "The screen did not respond."
+msgstr "स्क्रीन ने जवाब नहीं दिया।"
+
+#: src/lib/computer-screen.ts
+msgid "The screen link expired."
+msgstr "स्क्रीन लिंक की समय सीमा समाप्त हो गई।"
+
 #: src/pages/MemorySettingsOverlay.tsx
 msgid "The selected memory provider is not available in this build."
 msgstr "चयनित मेमोरी प्रोवाइडर इस बिल्ड में उपलब्ध नहीं है।"
+
+#: src/components/MicoTaskConversation.tsx
+#: src/components/MicoTaskWorkspace.tsx
+msgid "The server did not confirm this task conversation."
+msgstr ""
+
+#: src/pages/VoiceSettingsOverlay.tsx
+msgid "The service used for speaking and dictation. Available voices and features depend on the provider you connect."
+msgstr ""
+
+#: src/pages/memory-providers/HonchoSettingsForm.tsx
+msgid "The shared peer and IDs starting with bot- are reserved for the agent."
+msgstr ""
+
+#: src/pages/Shell.tsx
+msgid "The task state changed. The chat has been refreshed."
+msgstr ""
 
 #: src/pages/model-settings/space-bots-model.tsx
 msgid "Their own model is cleared. You can pick one again in each bot."
@@ -5094,7 +7261,7 @@ msgid "These saved settings can't be read. Remove it and add it again."
 msgstr ""
 
 #: src/components/call/CallCard.tsx
-#: src/pages/model-settings/catalog-model-fields.tsx
+#: src/pages/ModelRoleSettings.tsx
 #: src/pages/RoutineEditor.tsx
 #: src/pages/shell/bot-panel.tsx
 msgid "Thinking"
@@ -5104,6 +7271,23 @@ msgstr "सोच रहा है"
 #: src/pages/ModelRoleSettings.tsx
 msgid "Thinking: {0}"
 msgstr "सोच: {0}"
+
+#: src/pages/ModelSettingsOverlay.tsx
+#~ msgid "Thinking: {activeThinkingLabel}"
+#~ msgstr ""
+
+#: src/lib/native-computer-workspace.ts
+msgid "This account cannot prepare this agent. Your message has been kept."
+msgstr ""
+
+#: src/lib/native-computer-workspace.ts
+msgid "This agent changed while preparing it. Try again; your message has been kept."
+msgstr ""
+
+#. js-lingui-explicit-id
+#: src/lib/run-error.ts
+msgid "This agent has no virtual computer. Open Computer settings to configure it."
+msgstr ""
 
 #: src/pages/shell/agent-import.tsx
 msgid "This backup could not be read."
@@ -5142,10 +7326,18 @@ msgstr "यह चैट केवल देखने के लिए है"
 msgid "this computer"
 msgstr "यह कंप्यूटर"
 
-#. js-lingui-explicit-id
-#: src/lib/run-error.ts
-msgid "This conversation is too long for the model. Retrying won't help. Start a new chat or shorten your message."
-msgstr "यह बातचीत मॉडल के लिए बहुत लंबी है। फिर कोशिश करने से मदद नहीं मिलेगी। नई चैट शुरू करें या अपना संदेश छोटा करें।"
+#: src/components/LocalProject.tsx
+msgid "This computer"
+msgstr ""
+
+#: src/pages/ModelRoleSettings.tsx
+#: src/pages/shell/bot-panel.tsx
+msgid "This connection has reached its enabled model limit."
+msgstr ""
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "This copies the reviewed task changes into the original local repository. Concurrent changes in the same files block integration. It does not commit or publish."
+msgstr "This copies the reviewed task changes into the original local repository. Concurrent changes in the same files block integration. It does not commit or publish."
 
 #. placeholder {0}: pendingDelete.versionCount
 #: src/pages/Artifacts.tsx
@@ -5167,6 +7359,10 @@ msgstr "यह इंपोर्ट पहले ही इस्तेमा�
 #: src/pages/HostComputerPrompt.tsx
 msgid "this Mac"
 msgstr "यह Mac"
+
+#: src/pages/ModelRoleSettings.tsx
+msgid "This model answers your messages and carries out tasks. Fallback models are tried in order if the selected model fails."
+msgstr ""
 
 #. js-lingui-explicit-id
 #: src/lib/run-error.ts
@@ -5197,6 +7393,10 @@ msgstr "यह प्रोवाइडर अभी कनेक्ट नह�
 msgid "This removes the connection from every space."
 msgstr ""
 
+#: src/lib/retry-error.ts
+msgid "This request stopped after producing results or actions. Send a new message to continue; retrying it could repeat actions."
+msgstr ""
+
 #: src/pages/Auth.tsx
 msgid "This reset link is invalid or expired"
 msgstr "यह रीसेट लिंक अमान्य है या इसकी समय-सीमा समाप्त हो गई है"
@@ -5204,6 +7404,10 @@ msgstr "यह रीसेट लिंक अमान्य है या इ
 #: src/pages/shell/message-cards.tsx
 msgid "This server cannot be assigned without a bot."
 msgstr "बॉट के बिना यह सर्वर असाइन नहीं किया जा सकता।"
+
+#: src/lib/native-computer-execution.ts
+msgid "This server cannot connect Desktop. Check the server address and Desktop relay configuration."
+msgstr ""
 
 #: src/pages/McpServersOverlay.tsx
 msgid "This server did not request browser authorization."
@@ -5213,9 +7417,29 @@ msgstr "इस सर्वर ने ब्राउज़र ऑथराइ�
 msgid "This server is already connected. Disconnect it first to authorize again."
 msgstr "यह सर्वर पहले से कनेक्टेड है। पुनः ऑथराइज़ करने के लिए पहले इसे डिस्कनेक्ट करें।"
 
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "This server provides recent activity only. Detailed execution logs are not available yet."
+msgstr ""
+
 #: src/pages/model-settings/connection-controls.tsx
-msgid "This subscription sign-in is not available in Rakazo yet. Use a deployment credential or choose another provider."
-msgstr "यह सब्सक्रिप्शन साइन-इन अभी Rakazo में उपलब्ध नहीं है। किसी डिप्लॉयमेंट क्रेडेंशियल का उपयोग करें या दूसरा प्रोवाइडर चुनें।"
+#~ msgid "This subscription sign-in is not available in Rakazo yet. Use a deployment credential or choose another provider."
+#~ msgstr "यह सब्सक्रिप्शन साइन-इन अभी Rakazo में उपलब्ध नहीं है। किसी डिप्लॉयमेंट क्रेडेंशियल का उपयोग करें या दूसरा प्रोवाइडर चुनें।"
+
+#: src/pages/model-settings/connection-controls.tsx
+msgid "This subscription sign-in is not available yet. Use a deployment credential or choose another provider."
+msgstr ""
+
+#: src/pages/Shell.tsx
+msgid "This task cannot be retried. Continue in the chat."
+msgstr ""
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "This task has an independent conversation and worktree. Its responsible agent shares the project's instructions."
+msgstr "This task has an independent conversation and worktree. Its responsible agent shares the project's instructions."
+
+#: src/pages/Shell.tsx
+msgid "This task is not available on this computer. Open Main or link its local project."
+msgstr ""
 
 #: src/pages/Artifacts.tsx
 msgid "This week"
@@ -5248,6 +7472,7 @@ msgid "To {0}"
 msgstr ""
 
 #: src/lib/ticket-status.ts
+#: src/pages/DevelopmentProjects.tsx
 msgid "To do"
 msgstr ""
 
@@ -5260,9 +7485,17 @@ msgstr "प्रति:"
 msgid "Today"
 msgstr "आज"
 
-#: src/pages/AccountSettingsOverlay.tsx
+#: src/pages/AgentUsageSettings.tsx
 msgid "Tokens"
 msgstr "टोकन"
+
+#: src/pages/AgentUsageSettings.tsx
+msgid "Tokens are small pieces of text processed by a model. Input is what it reads; output is what it writes."
+msgstr ""
+
+#: src/components/MicoTaskWorkspace.tsx
+msgid "Too many attachments."
+msgstr ""
 
 #: src/pages/RoutineEditor.tsx
 msgid "Tool arguments (JSON)"
@@ -5276,9 +7509,17 @@ msgstr "टूल आर्ग्युमेंट JSON ऑब्जेक्�
 msgid "Tool arguments must be JSON"
 msgstr "टूल आर्ग्युमेंट JSON होने चाहिए"
 
+#: src/components/RunActivityStatus.tsx
+msgid "Tool call"
+msgstr ""
+
 #: src/pages/RoutineEditor.tsx
 msgid "Tool name"
 msgstr "टूल का नाम"
+
+#: src/components/RunActivityStatus.tsx
+msgid "Tool returned"
+msgstr ""
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Tool sources"
@@ -5291,6 +7532,26 @@ msgstr ""
 
 #: src/components/ModelCredits.tsx
 msgid "Top up anytime"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Total"
+msgstr ""
+
+#: src/pages/shell/agent-cost-summary.tsx
+msgid "Total AI cost"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Total time also includes the time between actions."
+msgstr ""
+
+#: src/pages/AgentUsageSettings.tsx
+msgid "Total tokens"
+msgstr ""
+
+#: src/pages/AgentUsageSettings.tsx
+msgid "Total usage"
 msgstr ""
 
 #: src/components/composer/HoldToTalk.tsx
@@ -5321,6 +7582,10 @@ msgstr ""
 msgid "Trial ends {day}"
 msgstr ""
 
+#: src/pages/ModelBackupsSettings.tsx
+#~ msgid "Tried in order if the active model fails."
+#~ msgstr "सक्रिय मॉडल विफल होने पर क्रम से आज़माए जाते हैं।"
+
 #: src/pages/ActivityList.tsx
 #: src/pages/Onboarding.tsx
 msgid "Try again"
@@ -5346,6 +7611,14 @@ msgstr "अपना उत्तर लिखें"
 #: src/pages/Shell.tsx
 msgid "Unassigned"
 msgstr "असाइन नहीं किया गया"
+
+#: src/pages/AgentUsageSettings.tsx
+msgid "Unassigned usage"
+msgstr ""
+
+#: src/components/MycelliosCredits.tsx
+msgid "Unavailable"
+msgstr ""
 
 #: src/components/AskCard.tsx
 msgid "Undo"
@@ -5376,15 +7649,21 @@ msgid "Unpin"
 msgstr "पिन हटाएं"
 
 #. placeholder {0}: pending.file.name
+#: src/components/MicoTaskWorkspace.tsx
 #: src/pages/Shell.tsx
 msgid "Unsupported file type: {0}"
 msgstr "असमर्थित फ़ाइल प्रकार: {0}"
+
+#: src/components/MicoTaskWorkspace.tsx
+msgid "Unsupported file type."
+msgstr ""
 
 #: src/components/DesktopUpdates.tsx
 msgid "Up to date"
 msgstr ""
 
 #: src/components/ModelCredits.tsx
+#: src/components/WebUpdates.tsx
 msgid "Update"
 msgstr ""
 
@@ -5408,8 +7687,17 @@ msgstr "{name} से अपडेट: {text}"
 msgid "Update instructions?"
 msgstr "निर्देश अपडेट करें?"
 
+#: src/components/ReleaseNotes.tsx
+msgid "Update notices are easier to find in the sidebar."
+msgstr ""
+
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Update progress"
+msgstr ""
+
+#: src/components/ReleaseNotes.tsx
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Updated"
 msgstr ""
 
 #: src/pages/shell/bot-credentials.tsx
@@ -5425,11 +7713,16 @@ msgstr "अपडेट"
 msgid "Updating {0}’s Computer"
 msgstr ""
 
+#: src/components/ReleaseNotes.tsx
+msgid "Updating keeps your saved chats and waits for unsent drafts, attachments and calls."
+msgstr ""
+
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Updating Team Computer"
 msgstr ""
 
 #: src/components/ComputerMaintenanceActions.tsx
+#: src/components/WebUpdates.tsx
 msgid "Updating…"
 msgstr "अपडेट हो रहा है…"
 
@@ -5446,10 +7739,13 @@ msgid "Urgent"
 msgstr ""
 
 #: src/components/SidebarFooter.tsx
-#: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/SettingsOverlay.tsx
 msgid "Usage"
 msgstr "उपयोग"
+
+#: src/pages/AgentUsageSettings.tsx
+msgid "Usage by agent"
+msgstr ""
 
 #. Switches the saved timezone to this device's, e.g. 'Use Pacific/Auckland'
 #. placeholder {0}: deviceTimezone.replaceAll("_", " ")
@@ -5465,14 +7761,21 @@ msgstr "{hostLabel} का उपयोग करें"
 msgid "Use {oauthEnvReference} for the access token."
 msgstr "एक्सेस टोकन के लिए {oauthEnvReference} का उपयोग करें।"
 
-#: src/pages/model-settings/compatible-model-fields.tsx
 #: src/pages/Onboarding.tsx
 msgid "Use a found model"
 msgstr "मिला हुआ मॉडल उपयोग करें"
 
+#: src/pages/shell/agent-engine-settings.tsx
+msgid "Use an installed agent"
+msgstr "Use an installed agent"
+
 #: src/lib/model-connection-preflight.ts
 msgid "Use Connect to verify the key."
 msgstr "कुंजी जाँचने के लिए कनेक्ट करें का उपयोग करें।"
+
+#: src/pages/SkillLibrarySettings.tsx
+msgid "Use current version"
+msgstr "Use current version"
 
 #: src/pages/ExternalConversationSettings.tsx
 msgid "Use default guidance"
@@ -5486,9 +7789,54 @@ msgstr "अपने डिफ़ॉल्ट इस्तेमाल करे
 msgid "Use defaults for {label}"
 msgstr "{label} के लिए अपने डिफ़ॉल्ट इस्तेमाल करें"
 
+#: src/pages/Auth.tsx
+#~ msgid "Use email code"
+#~ msgstr "ईमेल कोड का उपयोग करें"
+
+#: src/pages/DevelopmentProjects.tsx
+#~ msgid "Use engine default"
+#~ msgstr "Use engine default"
+
+#. placeholder {0}: customOption.id
+#. placeholder {0}: option.id
+#: src/pages/model-settings/model-picker.tsx
+#: src/pages/model-settings/role-model-picker.tsx
+msgid "Use exact ID: {0}"
+msgstr ""
+
+#: src/pages/SkillLibrarySettings.tsx
+msgid "Use for agent"
+msgstr "Use for agent"
+
+#: src/pages/shell/bot-panel.tsx
+msgid "Use general model"
+msgstr ""
+
+#: src/pages/Onboarding.tsx
+msgid "Use hosted credits"
+msgstr ""
+
+#: src/components/ModelCredits.tsx
+msgid "Use hosted credits (USD)"
+msgstr ""
+
+#: src/pages/ModelRoleSettings.tsx
+#: src/pages/ModelSettingsOverlay.tsx
+msgid "Use main model"
+msgstr ""
+
+#: src/pages/model-settings/mycellios-provider.tsx
+#: src/pages/Onboarding.tsx
+msgid "Use my Mycellios credits"
+msgstr ""
+
 #: src/components/ModelCredits.tsx
 msgid "Use my subscription or API key"
 msgstr ""
+
+#: src/pages/Auth.tsx
+#~ msgid "Use password"
+#~ msgstr "पासवर्ड का उपयोग करें"
 
 #: src/components/teach/TeachRecordingChrome.tsx
 msgid "Use Protected input for passwords."
@@ -5496,15 +7844,51 @@ msgstr ""
 
 #: src/components/ModelCredits.tsx
 #: src/pages/Onboarding.tsx
-msgid "Use Rakazo credits"
-msgstr ""
+#~ msgid "Use Rakazo credits"
+#~ msgstr ""
+
+#: src/pages/model-settings/local-model-discovery.tsx
+msgid "Use server"
+msgstr "Use server"
 
 #: src/pages/model-settings/space-bots-model.tsx
 msgid "Use space default"
 msgstr ""
 
+#: src/pages/model-settings/compatible-model-fields.tsx
+msgid "Use the gateway URL from your AntSeed console. AntSeed manages its own balance and limits."
+msgstr ""
+
+#: src/components/SidebarContribution.tsx
+msgid "Use this browser to contribute while the page stays open."
+msgstr ""
+
+#: src/components/LocalProject.tsx
+msgid "Use this computer"
+msgstr ""
+
+#: src/pages/model-settings/connection-controls.tsx
+#~ msgid "Use this model"
+#~ msgstr "यह मॉडल उपयोग करें"
+
 #: src/pages/memory-providers/HonchoSettingsForm.tsx
 msgid "Use up to 512 letters, digits, _ or -."
+msgstr ""
+
+#: src/pages/model-settings/mycellios-provider.tsx
+msgid "Use your credits on the Mycellios network. Choose a model above. No API key needed."
+msgstr ""
+
+#: src/pages/Onboarding.tsx
+msgid "Use your Mycellios credits to chat. No setup needed."
+msgstr ""
+
+#: src/pages/ModelSettingsOverlay.tsx
+#~ msgid "Use your own key"
+#~ msgstr "अपनी कुंजी इस्तेमाल करें"
+
+#: src/components/MobileInstallOffer.tsx
+msgid "Use your same account and Micos. Add the web app to your Home Screen."
 msgstr ""
 
 #: src/pages/memory-providers/HonchoSettingsForm.tsx
@@ -5524,9 +7908,29 @@ msgstr "ऐसी फ़ाइलें इस्तेमाल करता �
 msgid "Uses paths on your computer"
 msgstr "आपके कंप्यूटर के पाथ इस्तेमाल करता है"
 
+#: src/pages/ModelRoleSettings.tsx
+msgid "Uses the main model automatically"
+msgstr ""
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Uses the Mico's existing model, instructions and connections. New tasks use this assignment; existing tasks keep their Mico."
+msgstr ""
+
+#: src/pages/DevelopmentProjects.tsx
+#~ msgid "Uses this computer's existing CLI sign-in. Credentials are not copied into the project."
+#~ msgstr "Uses this computer's existing CLI sign-in. Credentials are not copied into the project."
+
+#: src/pages/shell/agent-engine-settings.tsx
+msgid "Uses this engine’s local sign-in and default model."
+msgstr "Uses this engine’s local sign-in and default model."
+
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Uses this server's own {hostCredentialSource} credentials to access {selectedProviderName}."
 msgstr "{selectedProviderName} तक पहुँचने के लिए इस सर्वर के अपने {hostCredentialSource} क्रेडेंशियल का उपयोग करता है।"
+
+#: src/components/RunActivityStatus.tsx
+msgid "Using a tool…"
+msgstr ""
 
 #: src/components/ModelCredits.tsx
 msgid "Using your API key"
@@ -5549,23 +7953,98 @@ msgstr "पुष्टि की जा रही है…"
 msgid "Version"
 msgstr ""
 
+#. placeholder {0}: version.revision
+#: src/pages/SkillLibrarySettings.tsx
+msgid "Version {0}"
+msgstr "Version {0}"
+
+#: src/pages/SkillLibrarySettings.tsx
+msgid "Version history"
+msgstr "Version history"
+
+#: src/pages/SkillLibrarySettings.tsx
+msgid "Version saved for this agent"
+msgstr "Version saved for this agent"
+
 #: src/pages/RoutineRunHistory.tsx
 msgid "View chat"
 msgstr "चैट देखें"
 
+#: src/components/RunActivityStatus.tsx
+msgid "View computer"
+msgstr ""
+
+#: src/components/AskCard.tsx
+msgid "View question"
+msgstr ""
+
+#: src/components/MicoTaskWorkspace.tsx
+msgid "View source conversation"
+msgstr ""
+
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Virtual computers are unavailable on this server."
+msgstr ""
+
 #: src/pages/SettingsOverlay.tsx
 #: src/pages/shell/bot-panel.tsx
+#: src/pages/SpaceSettingOverrides.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Voice"
 msgstr "आवाज़"
+
+#: src/pages/VoiceSettingsOverlay.tsx
+msgid "Voice provider"
+msgstr ""
 
 #: src/lib/model-connection-preflight.ts
 msgid "Wait a moment and test again."
 msgstr "थोड़ी देर रुकें और फिर से परीक्षण करें।"
 
+#: src/pages/Shell.tsx
+msgid "Wait for the current task to finish before retrying."
+msgstr ""
+
+#: src/components/ProjectRunControls.tsx
+#: src/components/RunActivityStatus.tsx
+msgid "Waiting"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Waiting for an activity update…"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Waiting for execution metadata. Reported activity does not confirm success or failure."
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Waiting for input"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Waiting for result"
+msgstr ""
+
+#: src/components/SidebarContribution.tsx
+msgid "Waiting for this computer…"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Waiting for your response"
+msgstr ""
+
 #: src/lib/roster-status.ts
 msgid "Waiting in line…"
 msgstr "कतार में प्रतीक्षा…"
+
+#: src/components/ConversationQueue.tsx
+msgid "Waiting messages"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Waiting to start"
+msgstr ""
 
 #: src/pages/shell/message-cards.tsx
 msgid "Waiting…"
@@ -5597,16 +8076,20 @@ msgid "Weekdays"
 msgstr "कार्यदिवस"
 
 #: src/components/SignupSurvey.tsx
-msgid "Welcome to Rakazo"
+msgid "Welcome to Mycellios"
 msgstr ""
+
+#: src/components/SignupSurvey.tsx
+#~ msgid "Welcome to Rakazo"
+#~ msgstr ""
 
 #: src/pages/shell/dialogs.tsx
 msgid "What about its memories?"
 msgstr "इसकी मेमोरी का क्या करें?"
 
 #: src/components/SignupSurvey.tsx
-msgid "What do you most want Rakazo to help with?"
-msgstr ""
+#~ msgid "What do you most want Rakazo to help with?"
+#~ msgstr ""
 
 #: src/pages/shell/message-cards.tsx
 msgid "What do you want me on first?"
@@ -5615,6 +8098,15 @@ msgstr ""
 #: src/components/teach/TeachComputerOverlay.tsx
 msgid "What result will you demonstrate?"
 msgstr "आप कौन-सा परिणाम दिखाकर बताएंगे?"
+
+#: src/pages/shell/transcript.tsx
+msgid "What shall we work on?"
+msgstr ""
+
+#: src/components/MicoTaskBrowser.tsx
+#: src/pages/DevelopmentProjects.tsx
+msgid "What should change here?"
+msgstr "What should change here?"
 
 #: src/pages/RoutineEditor.tsx
 msgid "What should this routine do each time it runs?"
@@ -5636,8 +8128,24 @@ msgstr "क्या लौटाना है"
 msgid "What to watch"
 msgstr "किसकी निगरानी करें"
 
+#: src/components/SignupSurvey.tsx
+msgid "What would you like help with?"
+msgstr ""
+
+#: src/components/SidebarFooter.tsx
+msgid "What's new"
+msgstr ""
+
+#: src/components/ReleaseNotes.tsx
+msgid "What's new in Mycellios"
+msgstr ""
+
 #: src/pages/RoutineEditor.tsx
 msgid "When a webhook fires"
+msgstr ""
+
+#: src/pages/AccountSettingsOverlay.tsx
+msgid "When enabled, Enter sends your message and Shift+Enter starts a new line. When disabled, use the send button."
 msgstr ""
 
 #: src/pages/shell/bot-panel.tsx
@@ -5672,13 +8180,46 @@ msgstr ""
 msgid "Work"
 msgstr ""
 
+#: src/pages/RunLogsSettingsPanel.tsx
+msgid "Worker claims"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Worker connected · no recent output"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Worker status is not available for this task."
+msgstr ""
+
+#: src/components/MicoTaskTabs.tsx
+msgid "Working"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Working · last action finished"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
+msgid "Working directory"
+msgstr ""
+
+#: src/pages/DevelopmentProjects.tsx
+msgid "Working in the task workspace…"
+msgstr "Working in the task workspace…"
+
 #: src/pages/shell/agent-import.tsx
 msgid "Working instructions"
 msgstr "काम के निर्देश"
 
+#: src/components/RunActivityStatus.tsx
+msgid "Working on the server…"
+msgstr ""
+
+#: src/components/RunActivityStatus.tsx
 #: src/lib/roster-status.ts
 #: src/pages/Auth.tsx
-#: src/pages/shell/transcript.tsx
+#: src/pages/DevelopmentProjects.tsx
 msgid "Working…"
 msgstr "काम चल रहा है…"
 
@@ -5696,6 +8237,7 @@ msgid "Yesterday"
 msgstr "कल"
 
 #: src/pages/AccountSettingsOverlay.tsx
+#: src/pages/DevelopmentProjects.tsx
 #: src/pages/Shell.tsx
 #: src/pages/shell/message-view.tsx
 msgid "You"
@@ -5722,6 +8264,10 @@ msgstr "नियंत्रण आपके पास है"
 #: src/lib/run-error.ts
 msgid "Your Anthropic"
 msgstr "आपका Anthropic"
+
+#: src/components/WebUpdates.tsx
+msgid "Your chats stay saved. Tasks running on the server will continue while Mycellios refreshes."
+msgstr ""
 
 #: src/pages/SpaceSettingOverrides.tsx
 msgid "Your defaults"
@@ -5763,8 +8309,8 @@ msgid "Your subscription or API key"
 msgstr ""
 
 #: src/pages/Welcome.tsx
-msgid "Your team of always-on agents<0/>that you can give real work to."
-msgstr "हमेशा चालू रहने वाले एजेंटों की आपकी टीम<0/>जिन्हें आप असली काम सौंप सकते हैं।"
+#~ msgid "Your team of always-on agents<0/>that you can give real work to."
+#~ msgstr "हमेशा चालू रहने वाले एजेंटों की आपकी टीम<0/>जिन्हें आप असली काम सौंप सकते हैं।"
 
 #: src/lib/user-error.ts
 msgid "Your voice provider is out of credit."
@@ -5773,535 +8319,3 @@ msgstr "आपके आवाज़ प्रोवाइडर का क्�
 #: src/lib/user-error.ts
 msgid "Your voice provider key was rejected."
 msgstr "आपके आवाज़ प्रोवाइडर ने कुंजी अस्वीकार कर दी।"
-
-#. placeholder {0}: health.toolCount
-#: src/components/McpServerHealthLine.tsx
-msgid "{0, plural, one {Running · # tool} other {Running · # tools}}"
-msgstr "{0, plural, one {चल रहा है · # टूल} other {चल रहा है · # टूल}}"
-
-#. placeholder {0}: usage.runs
-#. placeholder {1}: usage.totalTokens ?? "—"
-#: src/pages/AccountSettingsOverlay.tsx
-msgid "{0} runs · {1} tokens"
-msgstr "{0} रन · {1} टोकन"
-
-#: src/components/teach/TeachRecordingChrome.tsx
-msgid "{remaining} left · bot is watching, not acting"
-msgstr "{remaining} शेष · बॉट देख रहा है, कार्रवाई नहीं कर रहा"
-
-#: src/components/ToolActivityDisclosure.tsx
-msgid "{stepCount, plural, one {Done · # tool} other {Done · # tools}}"
-msgstr ""
-
-#: src/components/ToolActivityDisclosure.tsx
-msgid "{stepCount, plural, one {Working… · # tool} other {Working… · # tools}}"
-msgstr ""
-
-#: src/pages/shell/bot-picker.tsx
-msgid "About groups"
-msgstr ""
-
-#: src/pages/shell/bot-picker.tsx
-msgid "About spaces"
-msgstr ""
-
-#: src/pages/ModelSettingsOverlay.tsx
-msgid "Active model"
-msgstr "सक्रिय मॉडल"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Add backup model"
-msgstr "बैकअप मॉडल जोड़ें"
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Agent connections"
-msgstr ""
-
-#: src/pages/model-settings/provider-list.tsx
-msgid "All providers"
-msgstr ""
-
-#. placeholder {0}: rule.matchValue
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Allow {0} actions without asking"
-msgstr "{0} कार्रवाइयों को बिना पूछे अनुमति दें"
-
-#. placeholder {0}: rule.matchValue
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Allow {0} connector without asking"
-msgstr "{0} कनेक्टर को बिना पूछे अनुमति दें"
-
-#. placeholder {0}: rule.matchValue
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Allow {0} without asking"
-msgstr "{0} को बिना पूछे अनुमति दें"
-
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Allow email actions without asking"
-msgstr "ईमेल कार्रवाइयों को बिना पूछे अनुमति दें"
-
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Allow purchase actions without asking"
-msgstr "खरीद कार्रवाइयों को बिना पूछे अनुमति दें"
-
-#: src/pages/shell/message-view.tsx
-msgid "Archived. Chat, memory, and files kept."
-msgstr "आर्काइव किया गया। चैट, मेमोरी और फ़ाइलें सुरक्षित रखी गईं।"
-
-#. placeholder {0}: rule.matchValue
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Ask before {0}"
-msgstr "{0} से पहले पूछें"
-
-#. placeholder {0}: rule.matchValue
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Ask before {0} actions"
-msgstr "{0} कार्रवाइयों से पहले पूछें"
-
-#. placeholder {0}: rule.matchValue
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Ask before {0} connector"
-msgstr "{0} कनेक्टर से पहले पूछें"
-
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Ask before email actions"
-msgstr "ईमेल कार्रवाइयों से पहले पूछें"
-
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Ask before purchase actions"
-msgstr "खरीद कार्रवाइयों से पहले पूछें"
-
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Ask before purchases"
-msgstr "खरीद से पहले पूछें"
-
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Ask before sending external email"
-msgstr "बाहरी ईमेल भेजने से पहले पूछें"
-
-#: src/pages/model-settings/connection-controls.tsx
-#: src/pages/Onboarding.tsx
-msgid "Authorization code or callback URL"
-msgstr "ऑथराइज़ेशन कोड या कॉलबैक URL"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Backup models"
-msgstr "बैकअप मॉडल"
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Bot to link"
-msgstr ""
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Channels"
-msgstr ""
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Chat apps"
-msgstr ""
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Choose a bot…"
-msgstr ""
-
-#: src/pages/ModelSettingsOverlay.tsx
-msgid "Configured by deployment"
-msgstr "डिप्लॉयमेंट द्वारा कॉन्फ़िगर"
-
-#: src/pages/SettingsOverlay.tsx
-msgid "Confirmations"
-msgstr ""
-
-#: src/pages/shell/message-cards.tsx
-msgid "Connected. Its tools are available from your next message."
-msgstr "कनेक्टेड। इसके टूल आपके अगले संदेश से उपलब्ध हैं।"
-
-#: src/pages/Auth.tsx
-msgid "Continue with email"
-msgstr "ईमेल से जारी रखें"
-
-#: src/pages/model-settings/use-model-settings.ts
-msgid "Could not change the default model"
-msgstr "डिफ़ॉल्ट मॉडल बदला नहीं जा सका"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Could not load backup models"
-msgstr "बैकअप मॉडल लोड नहीं हो सके।"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Could not save backup models"
-msgstr "बैकअप मॉडल सहेजे नहीं जा सके।"
-
-#: src/pages/Shell.tsx
-#: src/pages/shell/bot-picker.tsx
-#: src/pages/shell/create-bot-dialog.tsx
-msgid "Create new Bot"
-msgstr "नया बॉट बनाएं"
-
-#: src/pages/shell/bot-picker.tsx
-msgid "Create new Group"
-msgstr "नया समूह बनाएं"
-
-#: src/pages/shell/bot-picker.tsx
-msgid "Create new Space"
-msgstr "नया स्पेस बनाएं"
-
-#: src/pages/ModelSettingsOverlay.tsx
-msgid "Deployment default"
-msgstr "डिप्लॉयमेंट डिफ़ॉल्ट"
-
-#. placeholder {0}: selected.providerName ?? selected.provider
-#: src/pages/model-settings/use-model-settings.ts
-msgid "Disconnected {0}."
-msgstr ""
-
-#. placeholder {0}: new URL(oauth.verificationUri).hostname
-#: src/pages/model-settings/connection-controls.tsx
-#: src/pages/Onboarding.tsx
-msgid "Finish signing in at <0>{0}</0>. The final page may not load; paste its URL or code here."
-msgstr "<0>{0}</0> पर साइन इन पूरा करें। अंतिम पेज शायद लोड न हो; उसका URL या कोड यहां पेस्ट करें।"
-
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Flag unexpected actions"
-msgstr ""
-
-#: src/pages/shell/dialogs.tsx
-msgid "Groups"
-msgstr ""
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Link a chat app"
-msgstr ""
-
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Loading rules…"
-msgstr "नियम लोड हो रहे हैं…"
-
-#: src/pages/memory-providers/ConnectionModeFields.tsx
-msgid "Local"
-msgstr "लोकल"
-
-#: src/pages/AccountSettingsOverlay.tsx
-msgid "Manage messaging settings"
-msgstr ""
-
-#: src/pages/AccountSettingsOverlay.tsx
-msgid "Model spend uses your provider keys."
-msgstr "मॉडल का खर्च आपकी प्रोवाइडर कुंजियों से होता है।"
-
-#: src/pages/model-settings/use-model-settings.ts
-msgid "Model updated."
-msgstr "मॉडल अपडेट किया गया।"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Move {full} down"
-msgstr "{full} को नीचे ले जाएँ"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Move {full} up"
-msgstr "{full} को ऊपर ले जाएँ"
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "No agent connections yet."
-msgstr ""
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "No chat apps linked yet."
-msgstr ""
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "No group chats yet."
-msgstr ""
-
-#: src/pages/model-settings/provider-list.tsx
-msgid "No providers found."
-msgstr "कोई प्रोवाइडर नहीं मिला।"
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "No team conversations yet."
-msgstr ""
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Not connected"
-msgstr "कनेक्ट नहीं है"
-
-#. placeholder {0}: selected.label
-#: src/pages/model-settings/use-model-settings.ts
-msgid "Now using {0}."
-msgstr "अब {0} उपयोग में है।"
-
-#: src/pages/Shell.tsx
-msgid "Only empty spaces can be deleted. Delete its bots and groups first."
-msgstr ""
-
-#. placeholder {0}: new URL(oauth.verificationUri).hostname
-#: src/pages/model-settings/connection-controls.tsx
-#: src/pages/Onboarding.tsx
-msgid "Open <0>{0}</0> to finish signing in."
-msgstr ""
-
-#: src/pages/shell/message-view.tsx
-msgid "Opened its thread."
-msgstr "इसका थ्रेड खोला।"
-
-#: src/pages/Onboarding.tsx
-msgid "Opening chat…"
-msgstr "चैट खुल रही है…"
-
-#: src/App.tsx
-msgid "Opening your Space…"
-msgstr "आपका वर्कस्पेस खुल रहा है…"
-
-#: src/pages/shell/quote-selection-button.tsx
-msgid "Quote"
-msgstr ""
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Remove {full}"
-msgstr "{full} हटाएँ"
-
-#: src/pages/shell/message-view.tsx
-msgid "Removed with chat, computer, and memory."
-msgstr "चैट, कंप्यूटर और मेमोरी सहित हटाया गया।"
-
-#: src/pages/RoutineEditor.tsx
-msgid "Running · Stop"
-msgstr "चल रहा है · रोकें"
-
-#: src/pages/model-settings/provider-list.tsx
-msgid "Search providers"
-msgstr "प्रोवाइडर्स खोजें"
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Send <0>{linkCode}</0> to the line from your chat app within 10 minutes. You'll get a confirmation reply once linked."
-msgstr ""
-
-#: src/pages/shell/dialogs.tsx
-msgid "Shared chat with {GROUP_MEMBER_MIN}-{GROUP_MEMBER_MAX} bots. They all reply in the same thread."
-msgstr ""
-
-#: src/pages/KnowledgeSection.tsx
-msgid "Shared documents"
-msgstr "साझा दस्तावेज़"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Space changed. Reopen Models to load its backup list."
-msgstr "स्पेस बदल गया। बैकअप सूची लोड करने के लिए मॉडल फिर खोलें।"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Space changed. Reopen Models to save its backup list."
-msgstr "स्पेस बदल गया। बैकअप सूची सहेजने के लिए मॉडल फिर खोलें।"
-
-#: src/pages/shell/dialogs.tsx
-msgid "Spaces"
-msgstr ""
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Team conversations"
-msgstr ""
-
-#: src/pages/ModelSettingsOverlay.tsx
-msgid "Thinking: {activeThinkingLabel}"
-msgstr ""
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Tried in order if the active model fails."
-msgstr "सक्रिय मॉडल विफल होने पर क्रम से आज़माए जाते हैं।"
-
-#: src/pages/Auth.tsx
-msgid "Use email code"
-msgstr "ईमेल कोड का उपयोग करें"
-
-#: src/pages/Auth.tsx
-msgid "Use password"
-msgstr "पासवर्ड का उपयोग करें"
-
-#: src/pages/model-settings/connection-controls.tsx
-msgid "Use this model"
-msgstr "यह मॉडल उपयोग करें"
-
-#: src/pages/ModelSettingsOverlay.tsx
-msgid "Use your own key"
-msgstr "अपनी कुंजी इस्तेमाल करें"
-
-
-#: src/components/MycelliosCredits.tsx
-msgid "Promotional grant, separate from earned credits"
-msgstr "अर्जित क्रेडिट से अलग प्रचार क्रेडिट"
-
-
-#. js-lingui-explicit-id
-#: src/lib/run-error.ts
-msgid "The model hit its output limit before finishing its reply."
-msgstr "मॉडल अपना जवाब पूरा करने से पहले अपनी आउटपुट सीमा तक पहुँच गया।"
-
-
-#: src/pages/shell/use-computer.tsx
-msgid "Screen not connected"
-msgstr "स्क्रीन कनेक्ट नहीं है"
-
-
-#: src/lib/computer-screen.ts
-msgid "The screen connection closed."
-msgstr "स्क्रीन का कनेक्शन बंद हो गया।"
-
-
-#: src/lib/computer-screen.ts
-msgid "The screen did not respond."
-msgstr "स्क्रीन ने जवाब नहीं दिया।"
-
-
-#: src/lib/computer-screen.ts
-msgid "The screen link expired."
-msgstr "स्क्रीन लिंक की समय सीमा समाप्त हो गई।"
-
-
-#: src/pages/model-settings/compatible-model-fields.tsx
-#: src/pages/Onboarding.tsx
-msgid "Automatic"
-msgstr "स्वचालित"
-
-#. js-lingui-explicit-id
-#: src/lib/run-error.ts
-msgid "{provider} could not find the requested model."
-msgstr "{provider} को अनुरोधित मॉडल नहीं मिला।"
-
-#: src/pages/shell/agent-engine-settings.tsx
-msgid " (not installed)"
-msgstr " (not installed)"
-
-#: src/pages/shell/agent-engine-settings.tsx
-msgid "Agent engine"
-msgstr "Agent engine"
-
-#: src/pages/SkillLibrarySettings.tsx
-msgid "Agent follows the latest version"
-msgstr "Agent follows the latest version"
-
-#: src/pages/HostComputerPrompt.tsx
-msgid "Allow bots to work with your local files and tools, or continue with chat only."
-msgstr "Allow bots to work with your local files and tools, or continue with chat only."
-
-#: src/pages/TaskControls.tsx
-msgid "Assign to agent"
-msgstr "Assign to agent"
-
-#: src/pages/SkillLibrarySettings.tsx
-msgid "Choose an agent"
-msgstr "Choose an agent"
-
-#: src/pages/HostComputerPrompt.tsx
-msgid "Continue without computer access"
-msgstr "Continue without computer access"
-
-#: src/pages/shell/agent-engine-settings.tsx
-msgid "Could not change agent engine"
-msgstr "Could not change agent engine"
-
-#: src/pages/shell/agent-engine-settings.tsx
-msgid "Could not check agent engines"
-msgstr "Could not check agent engines"
-
-#: src/pages/SkillLibrarySettings.tsx
-msgid "Could not load skills"
-msgstr "Could not load skills"
-
-#: src/pages/TaskControls.tsx
-msgid "Could not load task controls"
-msgstr "Could not load task controls"
-
-#: src/pages/SkillLibrarySettings.tsx
-msgid "Could not save agent skill version"
-msgstr "Could not save agent skill version"
-
-#: src/pages/TaskControls.tsx
-msgid "Could not update task"
-msgstr "Could not update task"
-
-#: src/pages/SkillLibrarySettings.tsx
-msgid "Current"
-msgstr "Current"
-
-#: src/pages/shell/agent-engine-settings.tsx
-msgid "Engine on the server computer"
-msgstr "Engine on the server computer"
-
-#: src/pages/model-settings/local-model-discovery.tsx
-msgid "Find local servers"
-msgstr "Find local servers"
-
-#: src/pages/SkillLibrarySettings.tsx
-msgid "Follow latest"
-msgstr "Follow latest"
-
-#: src/pages/shell/agent-engine-settings.tsx
-msgid "Install and sign in to an agent on the computer running this server first."
-msgstr "Install and sign in to an agent on the computer running this server first."
-
-#: src/pages/model-settings/local-model-discovery.tsx
-msgid "Local discovery is available to the server owner on the computer running the server."
-msgstr "Local discovery is available to the server owner on the computer running the server."
-
-#: src/pages/model-settings/local-model-discovery.tsx
-msgid "No local servers found on the computer running the server."
-msgstr "No local servers found on the computer running the server."
-
-#: src/pages/TaskControls.tsx
-msgid "Pause"
-msgstr "Pause"
-
-#: src/pages/TaskControls.tsx
-msgid "Reassign and resume"
-msgstr "Reassign and resume"
-
-#: src/pages/TaskControls.tsx
-msgid "Resume"
-msgstr "Resume"
-
-#: src/pages/SkillLibrarySettings.tsx
-msgid "Skill version for an agent"
-msgstr "Skill version for an agent"
-
-#: src/pages/SkillLibrarySettings.tsx
-msgid "SKILL.md"
-msgstr "SKILL.md"
-
-#: src/pages/TaskControls.tsx
-msgid "Task controls"
-msgstr "Task controls"
-
-#: src/pages/shell/agent-engine-settings.tsx
-msgid "Use an installed agent"
-msgstr "Use an installed agent"
-
-#: src/pages/SkillLibrarySettings.tsx
-msgid "Use current version"
-msgstr "Use current version"
-
-#: src/pages/SkillLibrarySettings.tsx
-msgid "Use for agent"
-msgstr "Use for agent"
-
-#: src/pages/model-settings/local-model-discovery.tsx
-msgid "Use server"
-msgstr "Use server"
-
-#: src/pages/shell/agent-engine-settings.tsx
-msgid "Uses this engine’s local sign-in and default model."
-msgstr "Uses this engine’s local sign-in and default model."
-
-#. placeholder {0}: version.revision
-#: src/pages/SkillLibrarySettings.tsx
-msgid "Version {0}"
-msgstr "Version {0}"
-
-#: src/pages/SkillLibrarySettings.tsx
-msgid "Version history"
-msgstr "Version history"
-
-#: src/pages/SkillLibrarySettings.tsx
-msgid "Version saved for this agent"
-msgstr "Version saved for this agent"
-
-msgid "The request did not fit the model's context. Retry or choose a model with a larger context."
-msgstr "अनुरोध मॉडल के संदर्भ में नहीं समाया। फिर से प्रयास करें या बड़े संदर्भ वाला मॉडल चुनें।"

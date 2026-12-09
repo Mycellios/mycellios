@@ -1,5 +1,13 @@
 # Third-party software
 
+## OpenBOT development workflow
+
+The local Agent project/card/conversation model adapts OpenBOT's MIT-licensed
+organization from https://github.com/ashhart/OpenBot at revision
+`b544cb743986193fdc3d234ae66c8e44ef68fc00`. Its attribution and license are retained
+in `src/agent/licenses/OpenBOT-MIT.txt`. Mycellios owns the native integration and
+the additional Git worktree and source-preservation workflow.
+
 ## Mycellios Agent
 
 The Agent under `src/agent` incorporates Rakazo, originally published at

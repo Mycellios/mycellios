@@ -145,12 +145,26 @@ export function ProjectRunControls({
       clearInterval(timer);
     };
   }, [botId, runner]);
+  const launch = review?.launch;
+  const settleLaunch = review?.settleLaunch;
+  const claimedLaunch = useRef<number | null>(null);
+  const playRef = useRef(play);
+  playRef.current = play;
+  useEffect(() => {
+    if (!launch || launch.botId !== botId || !runner || !bridge?.computer || !settleLaunch) return;
+    if (claimedLaunch.current === launch.id) return;
+    claimedLaunch.current = launch.id;
+    void playRef.current().then((accepted) => settleLaunch(launch.id, accepted));
+  }, [launch, botId, runner, bridge?.computer, settleLaunch]);
   if (!runner || !bridge?.computer || !review) return null;
   const active = state?.phase === "starting" || state?.phase === "running";
   const preparing =
     state?.phase === "preparing" && intent.current && (!error || retryingStatus.current);
   const auxiliaryActive = Boolean(preparationRun.current && !preparationEnded.current);
-  async function play() {
+  async function play(): Promise<boolean> {
+    if (!runner || !bridge?.computer || submitting.current) return false;
+    // An already-owned start/preparation is observed, never submitted a second time.
+    if (intent.current && preparationRun.current && !preparationEnded.current) return true;
     submitting.current = true;
     retryingStatus.current = false;
     setBusy(true);
@@ -163,21 +177,25 @@ export function ProjectRunControls({
     try {
       if (!(await bridge!.computer!.requestAccess())) {
         intent.current = false;
-        return;
+        setError(t`Local computer access is unavailable.`);
+        return false;
       }
-      if (!current.current) return;
+      if (!current.current) return false;
       await bridge!.computer!.connect!(botId);
-      if (!current.current || !intent.current) return;
+      if (!current.current || !intent.current) return false;
       const next = await runner!.play({ botId, profile: profile || undefined });
-      if (!current.current || !intent.current) return;
+      if (!current.current || !intent.current) return false;
       receive(next);
+      if (next.phase === "error") return false;
       if (next.preparation && !submitted.current.has(next.preparation.id)) {
         preparationRun.current = await prepare(next.preparation.prompt, next.preparation.id);
         if (current.current) submitted.current.add(next.preparation.id);
       }
+      return true;
     } catch (cause) {
       if (current.current)
         setError(cause instanceof Error ? cause.message : t`Could not run the project.`);
+      return false;
     } finally {
       submitting.current = false;
       if (current.current) setBusy(false);
@@ -216,7 +234,7 @@ export function ProjectRunControls({
           onClick={() => void play()}
         >
           <Play size={14} />
-          {preparing ? t`Preparing…` : state?.phase === "starting" ? t`Starting…` : t`Run`}
+          {preparing ? t`Preparing…` : submitting.current || state?.phase === "starting" ? t`Starting…` : t`Run`}
         </Button>
         <Button
           size="icon-sm"

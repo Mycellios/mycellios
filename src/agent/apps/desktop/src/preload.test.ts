@@ -59,6 +59,7 @@ describe("desktop preload bridge", () => {
       "platform",
       "preview",
       "projectRunner",
+      "projects",
       "runtime",
       "update",
       "window",

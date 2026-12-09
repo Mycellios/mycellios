@@ -54,6 +54,7 @@ const ArtifactsPage = lazyComponent(() =>
   import("./pages/Artifacts").then((module) => module.ArtifactsPage),
 );
 const BoardPage = lazyComponent(() => import("./pages/Board").then((module) => module.BoardPage));
+const DevelopmentProjectsPage = lazyComponent(() => import("./pages/DevelopmentProjects").then((module) => module.DevelopmentProjectsPage));
 
 function SsoCallbackPage() {
   useEffect(() => {
@@ -203,6 +204,7 @@ function SessionApp() {
             >
               <Route path="/onboarding/:step?" element={<OnboardingPage />} />
               <Route path="/app" element={<ShellPage />} />
+              <Route path="/app/projects/:projectId?/:taskId?" element={<DevelopmentProjectsPage />} />
               <Route path="/app/g/:groupId" element={<ShellPage />} />
               <Route path="/app/artifacts" element={<ArtifactsPage />} />
               <Route path="/app/artifacts/:artifactId" element={<ArtifactsPage />} />

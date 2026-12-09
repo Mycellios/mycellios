@@ -3,6 +3,8 @@ import path from "node:path";
 import type { PreviewBounds, ProjectBrowserState } from "@rakazo/contracts";
 import type { BrowserWindow, IpcMainInvokeEvent } from "electron";
 import { ipcMain, session, WebContentsView } from "electron";
+import type { PageBrowserCommand } from "@rakazo/adapter-kit";
+import { driveSharedPage } from "./shared-page-browser.js";
 
 export function projectBrowserUrl(value: unknown): string {
   if (typeof value !== "string" || value.length > 8192) throw new Error("Invalid preview URL");
@@ -35,6 +37,7 @@ type Entry = {
   scope: string;
   generation: string;
   selecting: boolean;
+  visible: boolean;
   error?: string;
 };
 
@@ -45,6 +48,7 @@ export function installProjectBrowser(options: {
   scope(): Promise<string>;
 }) {
   let active: Entry | undefined;
+  let agentBusy = false;
   const entries = new Map<string, Entry>();
   const partitions = new Map<string, string>();
   const watched = new WeakSet<BrowserWindow>();
@@ -107,6 +111,7 @@ export function installProjectBrowser(options: {
   };
   function layout(entry: Entry, bounds: PreviewBounds | null) {
     if (bounds === null) {
+      entry.visible = false;
       if (entry.selecting) {
         invalidate(entry);
         emit(entry);
@@ -125,6 +130,7 @@ export function installProjectBrowser(options: {
       invalidate(entry, true);
     entry.view.setBounds(rect);
     entry.view.setVisible(rect.width > 0 && rect.height > 0);
+    entry.visible = rect.width > 0 && rect.height > 0;
   }
   function create(id: string, win: BrowserWindow, scope: string) {
     if (!watched.has(win)) {
@@ -170,6 +176,7 @@ export function installProjectBrowser(options: {
       view,
       generation: randomUUID(),
       selecting: false,
+      visible: false,
     };
     entries.set(id, entry);
     view.setVisible(false);
@@ -365,5 +372,39 @@ export function installProjectBrowser(options: {
     const entry = entries.get(idOf(value));
     if (entry) close(entry);
   });
-  return { dispose: reset };
+  return {
+    dispose: reset,
+    async operate(request: PageBrowserCommand, signal: AbortSignal, authorize: (scope: string) => Promise<void>) {
+      if (agentBusy) throw new Error("The shared browser is busy. Observe before continuing.");
+      const entry = active;
+      if (!entry) throw new Error("Open the lateral browser in this conversation first.");
+      signal = AbortSignal.any([signal, AbortSignal.timeout(30000)]);
+      const abort = () => close(entry);
+      signal.addEventListener("abort", abort, {once:true});
+      agentBusy = true;
+      let generation = entry.generation;
+      const validate = async () => {
+        signal.throwIfAborted();
+        const scope = await options.scope();
+        await authorize(scope);
+        if (scope !== await options.scope()) throw new Error("The owning conversation changed.");
+        if (active !== entry || entry.scope !== scope || entry.generation !== generation ||
+            !entry.visible || entry.selecting || entry.owner !== options.getWindow() ||
+            entry.owner.isDestroyed() || entry.view.webContents.isDestroyed())
+          throw new Error("The shared page or conversation changed.");
+      };
+      try {
+        return await driveSharedPage({
+          validate, version: () => entry.generation,
+          execute: (code) => entry.view.webContents.executeJavaScriptInIsolatedWorld(1004, [{ code }]),
+          navigate: async (url) => {
+            await entry.view.webContents.loadURL(projectBrowserUrl(url));
+            generation = entry.generation;
+          },
+          url: () => entry.view.webContents.getURL(), title: () => entry.view.webContents.getTitle(),
+          loading: () => entry.view.webContents.isLoading(),
+        }, request, signal);
+      } finally { signal.removeEventListener("abort", abort); agentBusy = false; }
+    },
+  };
 }

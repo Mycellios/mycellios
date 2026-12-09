@@ -1,5 +1,15 @@
 import type { BrowserWindow } from "electron";
 
+export function nativePreviewScope(
+  server: string | null | undefined,
+  address: string,
+  context: [string | null, string | null],
+) {
+  const url = new URL(address);
+  const task = url.searchParams.get("task");
+  return JSON.stringify([server, url.pathname, task, context]);
+}
+
 export async function nativeProjectSpace(stable: BrowserWindow): Promise<string | null> {
   const value: unknown = await stable.webContents.executeJavaScript(
     'localStorage.getItem("rakazo:space-id")',

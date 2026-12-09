@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("rakazoDesktop", {
   platform: process.platform,
   nativeWindowFrame: process.platform !== "darwin",
+  projects: Object.fromEntries(["state", "micos", "engines", "chooseDirectory", "createProject", "updateProject", "saveAgent", "createTask", "updateTask", "send", "prepare", "stop", "review", "integrate", "services", "reveal"].map(method => [method, value => ipcRenderer.invoke(`desktop.projects.${method}`, value)])),
   projectRunner: {
     state: botId => ipcRenderer.invoke("desktop.projectRunner.state", botId),
     play: request => ipcRenderer.invoke("desktop.projectRunner.play", request),

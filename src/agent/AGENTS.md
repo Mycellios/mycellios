@@ -1,5 +1,54 @@
 # AGENTS.md
 
+- The shared PWA WebRTC voice MVP is opt-in (`MYCELLIOS_VOICE_RTC_MVP=1`) and mounts
+  only with a loopback database. Reuse the authenticated Mico/task send route with
+  atomic idle admission; never answer secret/approval cards by this transport or
+  copy production credentials into a local fixture. Scope capture to account/Space/
+  Mico/task and release media on hangup or scope change. Hidden pages and mobile
+  viewports do not qualify physical lock-screen support. See specs/pwa-webrtc-voice/
+  spec.md at the repository root; record verified status in docs/STATUS_AND_EVIDENCE.md.
+
+- Conversation forks copy completed owned history without starting runs or copying
+  approval cards; their origin is retained. Forked task worktrees inherit current
+  source-task files and review back into that task with conflict checks.
+- Waiting messages persist locally before clearing drafts. Keep edit holds, scoped
+  window locks, fixed retry nonces and API idle admission; unknown sends pause.
+  Stop pauses pending messages. A closed conversation does not dispatch its outbox.
+- Desktop page tools target the actual lateral browser for the same owner, Space,
+  Mico and task. Never fall back from a shared-page failure to another browser.
+  Keep fixed isolated-world code, stale-ref/focus/origin guards and cancellation.
+- Mico responses default to brief, outcome-first language. Keep technical evidence
+  under execution details or supply it on request; retain meaningful blockers and
+  honest validation/deployment status. Long completed text discloses full content
+  without changing stored history, copying, replies, live output or approval cards.
+
+- Desktop task conversations live as tabs in the existing Mico Shell, with the normal
+  transcript/composer and adjacent native browser. Retained project bookmarks resolve
+  to their Mico/task; never recreate records or change a task's captured assignment.
+  Closing a tab preserves its task and services; archive is a separate action. Scope
+  drafts/attachments by owner, Space, Mico and task, and native previews by task as well
+  as chat/account. The main-workspace runner refuses task routes. New tasks can create
+  their default native project automatically; folder selection is optional. Stop must
+  retain a native task binding until cancellation is acknowledged and allow a retry.
+  This UI requires the task API/worker capability; an older shared API must fail
+  explicitly, never redirect a task send to the primary chat. Qualify locally first.
+
+- Desktop projects assign existing Micos from the authenticated server/account/Space.
+  The API owns independent task threads through Thread.taskBotId; keep the unique
+  primary bot chat unchanged. Runs reuse the Mico's live model, instructions, memory,
+  credentials and approval pipeline. Never create a replacement coding agent, copy
+  credentials or fall back to the primary chat on an older server. Native worktree
+  bindings use the owned task thread ID and are admitted only by the native client.
+  Missing/inactive bindings refuse file work; old workers cannot fall back to the
+  Mico's default workspace while a task is active. Stop targets that task's runs and
+  native processes. Only one local task per Mico uses its computer at a time.
+  Preserve historical local developer records; new projects and tasks select Micos.
+  Review/apply retain source preimage checks and refuse collaborator conflicts.
+  Play/Stop reuses ProjectServices, auxiliary task preparation and the isolated browser.
+  Model settings stay on the Mico; no separate CLI/model editor belongs in projects.
+  Deploy migration and worker support before enabling the API/client capability.
+  Qualification and limits belong in specs/agent-development-projects/spec.md.
+
 - Project browsing belongs beside any chat in the shared review workspace. Desktop
   uses an isolated, sandboxed native WebContentsView with its own ephemeral session
   and inspector preload; webpages receive no application bridge, account cookies or

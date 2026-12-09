@@ -73,7 +73,9 @@ import { oauthPopupSessionPreferences, shouldOpenInAppPopup } from "./window-ope
 import { installWindowChrome } from "./window-chrome.js";
 import { installProjectBrowser } from "./project-browser.js";
 import { installProjectRunner } from "./project-runner-ipc.js";
-import { nativePreviewContext, nativeProjectSpace } from "./project-session.js";
+import { MicoDevelopmentExecutor } from "./development-micos.js";
+import { installDevelopmentProjects } from "./development-projects-ipc.js";
+import { nativePreviewContext, nativePreviewScope, nativeProjectSpace } from "./project-session.js";
 import { assertProjectGrant } from "./project-grant.js";
 import {
   browserWindowOptions,
@@ -1354,10 +1356,23 @@ app.whenReady().then(async () => {
       if (!captured || captured.isDestroyed()) throw new Error("Open the application first.");
       const context = await nativePreviewContext(captured);
       if (mainWindow !== captured) throw new Error("The application changed.");
-      return JSON.stringify([projectServer(), new URL(captured.webContents.getURL()).pathname, context]);
+      return nativePreviewScope(projectServer(), captured.webContents.getURL(), context);
     },
   });
   app.once("before-quit", () => projectBrowser.dispose());
+  hostComputer?.setPageBrowser(async (input, signal) => {
+    const identity = await getCloudComputer().identity();
+    return projectBrowser.operate(input.request, signal, async (scope) => {
+      const [base, pathname, task, context] = JSON.parse(scope) as [string,string,string|null,[string|null,string|null]];
+      const win = mainWindow;
+      if (!win || !hostComputer?.isEnabled() || base !== projectServer() || context[0] !== input.userId ||
+          (context[1] ?? identity.spaceId) !== input.spaceId || decodeURIComponent(pathname.split("/").at(-1) ?? "") !== input.botId)
+        throw new Error("Open the owning Mico, account and Space before using its shared browser.");
+      const thread = await win.webContents.executeJavaScript('document.documentElement.getAttribute("data-preview-thread")');
+      if (Boolean(task) !== Boolean(input.projectSessionId) || (task && thread !== input.projectSessionId))
+        throw new Error("Open the owning task before using its shared browser.");
+    });
+  });
   projectRunner = installProjectRunner({
     storage: path.join(userDataDir, "project-runs"),
     leaseValid: () => hostComputer?.isEnabled() === true && (currentSetup?.mode === "new" || Boolean(cloudComputerOwner)),
@@ -1366,6 +1381,7 @@ app.whenReady().then(async () => {
         throw new Error("Connect this agent to the local computer first.");
       const captured = mainWindow;
       const pathname = new URL(captured.webContents.getURL()).pathname;
+      if (new URL(captured.webContents.getURL()).searchParams.has("task")) throw new Error("Use this task's project runner, not the Mico's main workspace.");
       if (pathname.split("/").filter(Boolean).at(-1) !== botId) throw new Error("Open this agent's chat first.");
       let owner: string;
       if (isCloudComputerRequest(event)) {
@@ -1382,6 +1398,32 @@ app.whenReady().then(async () => {
     },
   });
   app.once("before-quit", () => projectRunner?.dispose());
+  const developmentProjects = installDevelopmentProjects({
+    storage: path.join(userDataDir, "development-projects"),
+    micos:new MicoDevelopmentExecutor(async(scope,method,input,signal)=>{
+      const [base,owner,space]=JSON.parse(scope);
+      if(!mainWindow||projectServer()!==base||JSON.stringify(await getCloudComputer().identity())!==owner||await nativeProjectSpace(mainWindow)!==space)throw new Error("The Mico account or Space changed.");
+      const headers=new Headers({"content-type":"application/json"});if(space)headers.set("x-rakazo-space-id",space);
+      const response=await mainWindow.webContents.session.fetch(desktopServerEndpoint(base,"/rpc/"+method),{method:"POST",headers,body:JSON.stringify({json:input??{}}),credentials:"include",redirect:"error",signal:signal??AbortSignal.timeout(30000),bypassCustomProtocolHandlers:true});
+      if(!response.ok)throw new Error(response.status===404?"The server does not support independent Mico tasks yet.":"Mico request failed ("+response.status+").");
+      return (await response.json() as {json:unknown}).json;
+    },async(_scope,threadId,botId,cwd,validate,scheduler)=>{
+      await validate();if(!hostComputer)throw new Error("Local computer unavailable");
+      return hostComputer.bindTaskProject(threadId,botId,cwd,validate,scheduler);
+    }),
+    context: async (event) => {
+      if ((!isCloudComputerRequest(event) && !isManagedComputerRequest(event)) || !mainWindow)
+        throw new Error("Open the configured Mycellios application first.");
+      const captured = mainWindow, base = projectServer();
+      const owner = JSON.stringify(await getCloudComputer().identity());
+      const space = await nativeProjectSpace(captured);
+      if (mainWindow !== captured || captured.isDestroyed() || captured.webContents.getURL() !== event.senderFrame?.url || projectServer() !== base)
+        throw new Error("The application session changed.");
+      const managed = currentSetup?.mode === "new" && await localStack.matchesDesiredStack();
+      return { scope: JSON.stringify([base, owner, space]), canExecute: hostComputer?.isEnabled() === true && (managed || owner === cloudComputerOwner) };
+    },
+  });
+  app.once("before-quit", () => { void developmentProjects.dispose(); });
   const connectLocalComputer = async (botId: unknown) => {
     if (typeof botId !== "string" || !botId || botId.length > 256) throw new Error("Invalid agent");
     if (!hostComputer?.isEnabled()) throw new Error("Enable local computer access first.");

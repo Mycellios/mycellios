@@ -39,7 +39,26 @@ export function NativeProjectPreview({
         [...overlays].some((item) => item.getClientRects().length > 0)
       )
         return null;
-      return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+      let left = Math.max(0, rect.left),
+        top = Math.max(0, rect.top);
+      let right = Math.min(window.innerWidth, rect.right),
+        bottom = Math.min(window.innerHeight, rect.bottom);
+      // Native child views must respect clipped/scrolling app panes as well as dialogs.
+      for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+        const style = getComputedStyle(parent),
+          clip = parent.getBoundingClientRect();
+        if (/(auto|scroll|hidden|clip)/.test(style.overflowX)) {
+          left = Math.max(left, clip.left);
+          right = Math.min(right, clip.right);
+        }
+        if (/(auto|scroll|hidden|clip)/.test(style.overflowY)) {
+          top = Math.max(top, clip.top);
+          bottom = Math.min(bottom, clip.bottom);
+        }
+      }
+      return right - left >= 1 && bottom - top >= 1
+        ? { x: left, y: top, width: right - left, height: bottom - top }
+        : null;
     };
     const sync = async () => {
       if (!current) return;

@@ -7,7 +7,6 @@ import { useEffect, useState } from "react";
 import { bootstrapI18n, getActiveUiLocale } from "../lib/i18n";
 import { resolveUiLocale } from "../lib/ui-locale";
 import { MarkdownLinkPrompt } from "./markdown-link-prompt";
-import { LanguageEntry } from "./LanguageEntry";
 import { StartupScreen } from "./StartupScreen";
 
 export function I18nBootstrap({ children }: { children: ReactNode }) {
@@ -31,7 +30,7 @@ export function I18nBootstrap({ children }: { children: ReactNode }) {
   return (
     <I18nProvider i18n={i18n}>
       <KitLabels>
-        <MarkdownLinkPrompt><LanguageEntry>{children}</LanguageEntry></MarkdownLinkPrompt>
+        <MarkdownLinkPrompt>{children}</MarkdownLinkPrompt>
       </KitLabels>
     </I18nProvider>
   );
