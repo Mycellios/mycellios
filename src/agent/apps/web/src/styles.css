@@ -303,16 +303,22 @@ html[data-theme-sweep]::view-transition-new(rk-theme-spore) {
   box-shadow: 0 0 0 1px var(--rk-floating-edge), var(--rk-floating-shadow) !important;
 }
 
-/* A working Mico: a light passes along the activity text and dots rise over the avatar. */
+/* A working Mico: a soft light passes along the activity text, and its avatar carries no extra
+   marks. The light is the bright copy of the text seen through a feathered window, so it has no
+   hard edge; the window starts and ends fully outside the text, then rests before the next pass. */
 .rk-activity-label { position: relative; display: inline-block; color: var(--muted-foreground); }
 .rk-activity-label::after {
   content: attr(data-text); position: absolute; inset: 0; color: var(--foreground); pointer-events: none;
-  clip-path: inset(0 100% 0 0); animation: rk-activity-shine 2.4s ease-in-out infinite;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 40%, #000 60%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 40%, #000 60%, transparent 100%);
+  -webkit-mask-size: 60% 100%; mask-size: 60% 100%;
+  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+  -webkit-mask-position: -150% 0; mask-position: -150% 0;
+  animation: rk-activity-shine 2.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
 }
 @keyframes rk-activity-shine {
-  0% { clip-path: inset(0 100% 0 0); }
-  50% { clip-path: inset(0 35% 0 35%); }
-  100% { clip-path: inset(0 0 0 100%); }
+  0% { -webkit-mask-position: -150% 0; mask-position: -150% 0; }
+  75%, 100% { -webkit-mask-position: 250% 0; mask-position: 250% 0; }
 }
 /* Each new thinking phrase rises into place. */
 .rk-activity-label[data-swap] { animation: rk-activity-swap 280ms ease-out both; }
