@@ -404,7 +404,13 @@
 
 - Desktop navigation keeps server connections in the narrow rail footer and the
   active workspace in the sidebar header. Keep server management out of the
-  desktop workspace picker; mobile retains server access in its navigation menu.
+  desktop workspace picker. On mobile, that picker lists Spaces and creation only.
+  Space settings and eligible channels live in the roster’s More menu. Manage connections
+  under Settings → Servers, with a quick switch in More when multiple servers are saved.
+- Product ratings are user-initiated under Help on web and Account on native mobile.
+  Configure `VITE_MYCELLIOS_PLAY_PACKAGE` / `VITE_MYCELLIOS_APP_STORE_ID` or their
+  `EXPO_PUBLIC_` counterparts only after the corresponding listing is public.
+  Private scores travel only in an optional email draft, and never gate store links.
 
 - Instructions for all Micos are owner-written account Mico defaults
   (accountInstructions, at most 4,000 characters, JSON column, no migration), never
@@ -621,7 +627,7 @@
   PostgreSQL and the actual Mico connector. Never run its fixtures on production.
   Headscale transport evidence does not certify Tailscale SaaS browser consent.
 
-- The workspace selector opens Space settings independently of personal Settings.
+- Space settings open independently of personal Settings, via the workspace selector on desktop and the roster More menu on mobile.
   Bind each Space panel and its writes to the Space being edited, even when the
   open conversation belongs to another Space. Preserve account model credentials
   and per-Space inheritance for model, voice and approval preferences.
@@ -2825,15 +2831,21 @@
   with the same actions, without reserving a row between bubbles. Verify
   message-hover-actions.spec.ts at the panel-width boundary.
 - Narrow workspace navigation fills the viewport and keeps search at the bottom.
+  The roster header combines the product and Space in one picker and aligns the
+  drawer, create, overflow and close actions in one row with 44px touch targets.
   Keep account tools behind the overflow and folder expansion scoped to the
-  mobile layout. Verify mobile-sidebar-swipe.spec.ts.
+  mobile layout. Verify mobile-sidebar-swipe.spec.ts. A focused phone chat handles Android
+  Back by opening the inbox. The web shell uses a single CloseWatcher while the chat is visible,
+  so this also works on a direct link without inserting browser history entries.
   On desktop, keep search visible below the expanded sidebar header. The search
   icon in the collapsed sidebar expands it and focuses the same field.
   The desktop rail footer follows the reference app, top to bottom: usage, Hifa Store,
   Help, Settings and the server menu last. It has no account avatar or app
   marks; sign-out lives in Settings > Profile, integrations in Hifa Store, and
-  the account footer remains in the mobile navigation. Place credits and compute
-  contribution at the foot of the chat sidebar.
+  the account footer remains in the mobile navigation. On mobile, place Settings
+  in the drawer header and put the authenticated credit balance and explicit
+  contribution control above the account footer. Keep the wallet and worker
+  mounted while the drawer is closed. Desktop keeps the wallet in the chat sidebar.
 - The full-viewport Settings panel owns its current section. Keep the roster,
   transcript and side panel frozen behind it (FrozenWhileCovered) so section
   changes do not re-render the hidden app; they catch up on close.

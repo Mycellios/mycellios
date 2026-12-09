@@ -17,6 +17,7 @@ const settingsScreens = new Set([
   "messaging",
   "language",
   "models",
+  "review",
   "skills",
   "signup-survey",
   "space",

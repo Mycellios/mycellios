@@ -219,7 +219,7 @@ export function SidebarRoster({
                   group.title && hasSpaceActions
                     ? "grid"
                     : `flex items-center${group.title ? "" : " justify-end"}`
-                } sticky top-0 z-10 pb-0.5 ${section ? folderDepth > 0 ? "pt-0" : "pt-2" : "pt-3"} ${mobile ? "" : "rounded-lg"} ${rosterDropKey === headerDropKey ? "bg-sidebar-accent" : mobile ? "bg-background" : "bg-sidebar"}`}
+                } sticky top-0 z-10 pb-0.5 ${mobile && groupIndex === 0 ? "pt-0" : section ? folderDepth > 0 ? "pt-0" : "pt-2" : "pt-3"} ${mobile ? "" : "rounded-lg"} ${rosterDropKey === headerDropKey ? "bg-sidebar-accent" : mobile ? "bg-background" : "bg-sidebar"}`}
                 onDragOver={(event) => {
                   if (!headerDropTarget || !rosterDropAction(headerDropTarget, false)) return;
                   event.preventDefault();
@@ -243,7 +243,7 @@ export function SidebarRoster({
                       render={
                         group.emptySpaceId ? <button type="button" /> : <CollapsibleTrigger />
                       }
-                      className={`flex min-w-0 items-center gap-2 rounded-lg px-2.5 ${mobile ? "min-h-10 justify-start text-[13px] font-semibold tracking-tight text-muted-foreground" : `justify-between py-1 text-xs ${section ? "font-medium text-foreground" : "font-normal text-muted-foreground"}`} ${hasSpaceActions ? "col-start-1 row-start-1 w-full" : "flex-1"}`}
+                      className={`flex min-w-0 items-center gap-2 rounded-lg px-2.5 ${mobile ? "min-h-10 justify-start text-sm font-semibold text-muted-foreground" : `justify-between py-1 text-xs ${section ? "font-medium text-foreground" : "font-normal text-muted-foreground"}`} ${hasSpaceActions ? "col-start-1 row-start-1 w-full" : "flex-1"}`}
                       onClick={() => {
                         if (group.emptySpaceId) {
                           openSpaceChat(group.emptySpaceId, "/onboarding");
@@ -417,7 +417,7 @@ export function SidebarRoster({
                     <BotAvatar
                       color={item.chat.color}
                       identity={item.chat.id}
-                      size={mini ? 46 : compact ? 38 : mobile ? 46 : 52}
+                      size={mini ? 46 : compact ? 38 : mobile ? 50 : 52}
                       status={item.chat.status}
                       unread={Boolean(item.chat.unread)}
                     />
@@ -428,7 +428,7 @@ export function SidebarRoster({
                           ? (activeSnapshot.members ?? item.chat.members)
                           : item.chat.members
                       }
-                      size={mini ? 40 : compact ? 28 : 38}
+                      size={mini ? 40 : compact ? 28 : mobile ? 46 : 38}
                     />
                   );
                 const chatTrigger = (
@@ -521,7 +521,7 @@ export function SidebarRoster({
                         ? "mx-auto size-12 justify-center rounded-xl"
                         : compact
                           ? "w-full min-h-11 gap-2 rounded-xl px-2.5 py-1.5"
-                          : mobile ? "w-full min-h-[62px] gap-3 rounded-2xl px-2 py-1.5"
+                          : mobile ? "w-full min-h-[66px] gap-3 rounded-2xl px-2 py-2"
                           : "w-full min-h-[66px] gap-3 rounded-xl px-2.5 py-[7px]"
                     } text-start ${
                       item.kind === "bot" && sidebarChatOrder === "manual" ? "cursor-grab active:cursor-grabbing" : ""
@@ -570,7 +570,7 @@ export function SidebarRoster({
                         ) : null}
                       </span>
                     ) : (
-                      <span className="relative shrink-0">{avatar}{item.kind === "bot" ? <RosterReplyIndicator status={item.chat.status} avatar /> : null}</span>
+                      <span className={`relative shrink-0${mobile ? " grid size-[50px] place-items-center" : ""}`}>{avatar}{item.kind === "bot" ? <RosterReplyIndicator status={item.chat.status} avatar /> : null}</span>
                     )}
                     {!mini ? (
                       <div className="min-w-0 flex-1">
@@ -579,7 +579,7 @@ export function SidebarRoster({
                             <span
                               dir="auto"
                               data-roster-bot-name={item.kind === "bot" ? "" : undefined}
-                              className={`min-w-0 truncate text-foreground ${mobile ? "text-[15px]" : "text-body2"} ${
+                              className={`min-w-0 truncate text-foreground ${mobile ? "text-[17px] leading-snug" : "text-body2"} ${
                                 mobile || item.chat.unread ? "font-semibold" : "font-medium"
                               }`}
                             >
@@ -597,7 +597,7 @@ export function SidebarRoster({
                             {item.kind === "bot" && item.chat.status === "waiting_input" ? <RosterReplyIndicator status={item.chat.status} /> : !compact ? (
                               <span
                                 data-roster-time
-                                className={`tabular-nums ${mobile ? "text-xs text-muted-foreground" : "text-label text-faint-foreground"}`}
+                                className={`tabular-nums ${mobile ? "text-[13px] text-muted-foreground" : "text-label text-faint-foreground"}`}
                               >
                                 {formatRosterTime(item.chat.updatedAt)}
                               </span>
@@ -655,7 +655,7 @@ export function SidebarRoster({
                             dir="auto"
                             data-roster-preview={!workStatusLabel && !conversationLabel ? "true" : undefined}
                             data-roster-conversation-status={conversationLabel ? "true" : undefined}
-                            className={`truncate ${expandable ? "pe-6" : ""} ${mobile ? "mt-0.5 text-sm" : "mt-1 text-label"} ${
+                            className={`truncate ${expandable ? "pe-6" : ""} ${mobile ? "mt-0.5 text-[15px] leading-snug" : "mt-1 text-label"} ${
                               workStatusLabel
                                 ? "font-semibold text-status-working"
                                 : conversationLabel

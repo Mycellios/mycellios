@@ -97,6 +97,7 @@ import {
   ActivityIndicator,
   Alert,
   AppState,
+  BackHandler,
   FlatList,
   Image,
   Linking,
@@ -506,6 +507,14 @@ function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId: string
   const router = useRouter();
   // Beside the chat list on a wide window, the chat has only the width the list leaves.
   const { inboxShown, contentWidth: windowWidth } = useSplitView();
+  useFocusEffect(useCallback(() => {
+    if (Platform.OS !== "android" || inboxShown) return;
+    const back = BackHandler.addEventListener("hardwareBackPress", () => {
+      router.dismissTo("/");
+      return true;
+    });
+    return () => back.remove();
+  }, [inboxShown, router]));
   const nativeHeaderHeight = useHeaderHeight();
   const headerHeight = threadHeaderFloats() ? nativeHeaderHeight : 0;
   const headerClearance = threadHeaderClearance(headerHeight);

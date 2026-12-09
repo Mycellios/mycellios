@@ -10,7 +10,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 vi.mock("@lingui/react/macro", () => ({
   useLingui: () => ({ t: (parts: TemplateStringsArray) => parts.join("") }),
 }));
-vi.mock("../../components/ServerConnections", () => ({ ServerConnections: () => null }));
 vi.mock("../../components/IconTooltip", () => ({
   IconTooltip: ({ children }: { children: ReactNode }) => children,
 }));
@@ -123,6 +122,31 @@ it("lists Spaces shared with the account by name and owner, opening their people
   await act(async () => shared!.click());
   expect(onSharedSpace).toHaveBeenCalledWith("space-launch");
   expect(onSpace).not.toHaveBeenCalled();
+});
+
+it("keeps only spaces and creation in the mobile workspace picker", async () => {
+  const onSpace = vi.fn();
+  const create = vi.fn();
+  await show({
+    mobileMenu: <button type="button">More</button>,
+    spaces: [personal, { ...personal, id: "finance", name: "Finance" }],
+    onChannels: vi.fn(),
+    onSpace,
+    setNewSpaceOpen: create,
+  });
+  expect(container.querySelector('[aria-current="true"]')?.textContent).toBe("Personal");
+  expect(container.textContent).not.toContain("Space settings");
+  expect(container.textContent).not.toContain("Channels");
+  const createSpace = [...container.querySelectorAll("button")].find(button => button.textContent === "Create space");
+  expect(createSpace).toBeDefined();
+  await act(async () => createSpace!.click());
+  expect(create).toHaveBeenCalledWith(true);
+  expect(container.textContent).not.toContain("Finance");
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Switch workspace"]')!.click());
+  const finance = [...container.querySelectorAll("button")].find(button => button.textContent === "Finance");
+  await act(async () => finance!.click());
+  expect(onSpace).toHaveBeenCalledWith("finance", "/onboarding");
+  expect(container.textContent).not.toContain("Create space");
 });
 
 it("shows no shared Spaces while the deployment keeps Space members off", async () => {

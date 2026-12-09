@@ -2095,7 +2095,7 @@ msgstr "Crear rutina"
 #: src/components/AskCard.tsx
 #: src/pages/shell/dialogs.tsx
 msgid "Create space"
-msgstr "Crear space"
+msgstr "Crear espacio"
 
 #: src/pages/Auth.tsx
 msgid "Create your Mycellios"
@@ -18546,3 +18546,44 @@ msgstr "Mover también el otro Mico que espera a {homeName}"
 #: src/components/MicoHomePc.tsx
 msgid "Also move the other {waitingCount} Micos waiting for {homeName}"
 msgstr "Mover también los otros {waitingCount} Micos que esperan a {homeName}"
+
+#: src/components/ServerConnections.tsx
+msgid "Switch server"
+msgstr "Cambiar servidor"
+
+#: src/components/ProductReviewDialog.tsx
+msgid "Rate Mycellios"
+msgstr "Valorar Mycellios"
+
+#: src/components/ProductReviewDialog.tsx
+msgid "Tell us how Mycellios is working for you."
+msgstr "Cuéntanos cómo te va con Mycellios."
+
+#: src/components/ProductReviewDialog.tsx
+msgid "Private rating (optional)"
+msgstr "Valoración privada (opcional)"
+
+#: src/components/ProductReviewDialog.tsx
+msgid "My rating: {rating}/5."
+msgstr "Mi valoración: {rating}/5."
+
+#: src/components/ProductReviewDialog.tsx
+msgid "Rate on Google Play"
+msgstr "Valorar en Google Play"
+
+#: src/components/ProductReviewDialog.tsx
+msgid "Rate on the App Store"
+msgstr "Valorar en App Store"
+
+#: src/components/ProductReviewDialog.tsx
+msgid "Send feedback by email"
+msgstr "Enviar opinión por correo"
+
+#: src/components/ProductReviewDialog.tsx
+msgid "Share on X"
+msgstr "Compartir en X"
+
+#: src/pages/Shell.tsx
+#: src/pages/shell/chat-tools-panel.tsx
+msgid "Mico information"
+msgstr "Información del Mico"

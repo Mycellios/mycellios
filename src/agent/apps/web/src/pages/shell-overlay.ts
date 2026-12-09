@@ -1,6 +1,7 @@
 const SETTINGS_SECTIONS = [
   "general",
   "profile",
+  "servers",
   "notifications",
   "app-behavior",
   "dynamic-island",

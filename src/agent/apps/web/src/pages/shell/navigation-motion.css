@@ -11,20 +11,35 @@
   animation-duration: 120ms;
 }
 
+:root {
+  --rk-mobile-navigation-width: min(82vw, 22rem);
+  --rk-mobile-navigation-duration: 240ms;
+  --rk-mobile-navigation-easing: cubic-bezier(.22, .78, .24, 1);
+}
+
 .rk-mobile-navigation[data-slot="sheet-content"] {
-  width: 80vw;
-  max-width: 80vw;
+  width: var(--rk-mobile-navigation-width);
+  max-width: var(--rk-mobile-navigation-width);
   gap: 0;
   border: 0;
   background: var(--background);
-  padding: max(12px, env(safe-area-inset-top)) 14px max(12px, env(safe-area-inset-bottom));
-  transition: transform 260ms cubic-bezier(.16, 1, .3, 1), opacity 180ms ease-out;
+  padding: max(12px, env(safe-area-inset-top)) 14px max(8px, env(safe-area-inset-bottom));
+  translate: none;
+  opacity: 1;
+  transition: transform var(--rk-mobile-navigation-duration) var(--rk-mobile-navigation-easing);
 }
 .rk-mobile-navigation[data-side="left"]:is([data-starting-style], [data-ending-style]) { transform: translateX(-100%); }
 .rk-mobile-navigation[data-side="right"]:is([data-starting-style], [data-ending-style]) { transform: translateX(100%); }
-.rk-mobile-navigation[data-ending-style] { transition-duration: 180ms; }
-[data-slot="sheet-overlay"]:has(~ .rk-mobile-navigation) { backdrop-filter: none; }
-.rk-mobile-workspace-menu { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.rk-mobile-navigation[data-slot="sheet-content"]:is([data-starting-style], [data-ending-style]) { opacity: 1; }
+[data-slot="sheet-overlay"]:has(~ .rk-mobile-navigation) {
+  backdrop-filter: none;
+  transition: opacity var(--rk-mobile-navigation-duration) var(--rk-mobile-navigation-easing);
+}
+.rk-mobile-workspace-menu { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 10px; }
+.rk-mobile-workspace-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 0 8px 8px; }
+.rk-mobile-workspace-footer { flex-shrink: 0; max-block-size: 58%; overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--border); padding-block-start: 10px; }
+.rk-mobile-workspace-footer .rk-wallet-card { margin: 0; }
+.rk-mobile-workspace-footer .rk-wallet-card .rk-contribution-button { min-height: 44px; }
 .rk-mobile-workspace-links { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .rk-mobile-workspace-links > button {
   justify-content: flex-start; gap: 10px; width: 100%; min-height: 44px;
@@ -35,18 +50,20 @@
 .rk-mobile-workspace-links > button[aria-current="page"] { background: var(--muted); font-weight: 500; }
 
 @media (max-width: 767px) {
-  [data-testid="bots-sidebar"] {
-    transition: transform 260ms cubic-bezier(.16, 1, .3, 1), border-radius 260ms ease-out;
+  [data-testid="shell-root"] [data-testid="bots-sidebar"] {
+    overflow: clip;
+    transition: transform var(--rk-mobile-navigation-duration) var(--rk-mobile-navigation-easing),
+      border-radius var(--rk-mobile-navigation-duration) var(--rk-mobile-navigation-easing),
+      translate 200ms ease-out;
   }
   [data-mobile-navigation-open] [data-testid="bots-sidebar"] {
-    transform: translateX(80vw);
-    border-start-start-radius: 32px;
-    border-end-start-radius: 32px;
-    overflow: hidden;
+    transform: translateX(var(--rk-mobile-navigation-width));
+    border-start-start-radius: 24px;
+    border-end-start-radius: 24px;
   }
-  [dir="rtl"] [data-mobile-navigation-open] [data-testid="bots-sidebar"] { transform: translateX(-80vw); }
+  [dir="rtl"] [data-mobile-navigation-open] [data-testid="bots-sidebar"] { transform: translateX(calc(-1 * var(--rk-mobile-navigation-width))); }
 }
 @media (prefers-reduced-motion: reduce) {
   [data-slot="popover-content"], [data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"] { animation: none; }
-  .rk-mobile-navigation[data-slot="sheet-content"], [data-testid="bots-sidebar"], [data-slot="sheet-overlay"] { transition: none; }
+  .rk-mobile-navigation[data-slot="sheet-content"], [data-testid="shell-root"] [data-testid="bots-sidebar"], [data-slot="sheet-overlay"] { transition: none; }
 }

@@ -112,6 +112,7 @@ import {
   ArrowLeft,
   Bell,
   Globe,
+  Hash,
   Menu,
   Monitor,
   Phone,
@@ -154,6 +155,7 @@ import { createReplySoundGate, createRunCueGate, playActionSound, playReplySound
 import { createGroupNoticeGate, createTeammateRunTracker, groupWorkStillRunning } from "../lib/notification-gates";
 import { ReleaseNotes } from "../components/ReleaseNotes";
 import { SidebarFooter } from "../components/SidebarFooter";
+import { ServerConnections } from "../components/ServerConnections";
 import { ServerConnectionDialogs } from "../components/ServerConnectionDialogs";
 import { DesktopSidebarUpdate } from "../components/DesktopUpdates";
 import { WebUpdateSlot } from "../components/web-update-slot";
@@ -295,6 +297,7 @@ import { marketplaceTab, type MarketplaceTab } from "./marketplace/catalog";
 import { WorkspaceRail } from "./shell/workspace-rail";
 import { FrozenWhileCovered } from "./shell/frozen-while-covered";
 import { useChatHistory } from "./shell/use-chat-history";
+import { useMobileChatBack } from "./shell/use-mobile-chat-back";
 import { ChatHeaderModel, type ChatModelPatch } from "./shell/chat-header-model";
 import { EngineUpdateToasts } from "./shell/engine-update-toasts";
 import { ChatHeaderTools, ChatToolsPanel, MobileChatActions } from "./shell/chat-tools-panel";
@@ -4777,12 +4780,12 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
     /> : null}
     </>
   );
-  const renderToolsExtras = (dismiss: () => void) => {
+  const renderToolsExtras = (dismiss: () => void, includeConversations = true) => {
           const closeTools = () => { dismiss(); };
           return <>
             {active && !inGroup && !desktopBridge()?.chatWindow ? <FloatingChatButton userId={userId} spaceId={currentSpaceId} botId={active.id} inMenu onOpened={closeTools} /> : null}
             {active && !inGroup && !taskScope && !activeProject ? <OpenMycelliosDev key={`dev:${userId}:${shellSpaceId}:${active.id}`} botId={active.id} /> : null}
-            {isMobileSidebar ? renderTaskTabs(closeTools) : null}
+            {isMobileSidebar && includeConversations ? renderTaskTabs(closeTools) : null}
             {isMobileSidebar && activeSnapshot && !newConversation ? <>
               {pinTarget ? <Button variant="ghost" data-mobile-chat-action onClick={() => { closeTools(); setMobileMessageTool("search"); }}>
                 <Search size={16} aria-hidden />{t`Search messages`}
@@ -4936,15 +4939,18 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
     />
   );
   const chromeCardMico = active ?? bots[0];
-  const sidebarCredits = (
+  const sidebarExtras = (
     <>
     {guestMode ? <GuestSidebarCard /> : null}
     <ChromeExtensionCard mico={chromeCardMico ? { id: chromeCardMico.id, color: chromeCardMico.color } : undefined} />
-    <SidebarCredits key={userId} ownerId={userId ?? ""} onConnect={() => openSettings("models")} />
     </>
   );
+  const openCurrentChannels = bootstrapMe?.spaceMembersEnabled && currentSpaceId &&
+    spaces.some((space) => space.id === currentSpaceId && !space.isDefault)
+    ? () => openSettings("space-channels", currentSpaceId) : undefined;
+  const openCurrentSpaceSettings = () => currentSpaceId ? openSpaceSettings(currentSpaceId) : openSettings("general");
   const mobileRosterMenu = (
-    <MobileChatActions label={t`More`} onDismiss={() => setMenuOpen(false)}>
+    <MobileChatActions label={t`More`}>
       {close => (
         <>
           <Button variant="ghost" data-mobile-chat-action disabled={!storeAvailable} onClick={() => { close(); openApps(); }}><LayoutGrid />Hifa Store{!storeAvailable ? <span className="ms-auto text-xs font-normal text-muted-foreground">{t`Coming soon`}</span> : null}</Button>
@@ -4954,24 +4960,37 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
           <Button variant="ghost" data-mobile-chat-action aria-pressed={activityMode} onClick={() => { close(); toggleActivityMode(); }}>
             <Bell />{t`Activity`}
           </Button>
+          {currentSpaceId ? <Button variant="ghost" data-mobile-chat-action onClick={() => { close(); openCurrentSpaceSettings(); }}><Settings />{t`Space settings`}</Button> : null}
+          {openCurrentChannels ? <Button variant="ghost" data-mobile-chat-action onClick={() => { close(); openCurrentChannels(); }}><Hash />{t`Channels`}</Button> : null}
+          <ServerConnections mode="switch" onSwitch={close} />
           <ProviderQuota scope={JSON.stringify([userId, currentSpaceId])} onModels={() => { close(); openSettings("models"); }} onUsage={() => { close(); showUsage(); }} compact={false} />
           <HelpMenu compact={false} onWhatsNew={() => { close(); setReleaseNotesOpen(true); }} />
           <PasskeyOffer />
-          {sidebarCredits}
-          {sidebarFooter(close)}
+          {sidebarExtras}
         </>
       )}
     </MobileChatActions>
   );
+  const changeMobileNavigation = (open: boolean) => {
+    setMobileNavigationOpen(open);
+    if (!open) setMenuOpen(false);
+  };
+  const closeMobileNavigation = () => changeMobileNavigation(false);
   const workspaceNavigation = (mobile = false) => <WorkspaceRail
     mobile={mobile}
-    header={mobile ? <div className="mb-5 flex items-start justify-between gap-2">
+    header={mobile ? <div className="rk-mobile-workspace-header">
       <div className="min-w-0"><SheetTitle className="text-2xl font-semibold">Mycellios</SheetTitle>
         <p className="mt-1 truncate text-sm text-muted-foreground">{spaces.find(space => space.id === currentSpaceId)?.name}</p></div>
-      <Button variant="ghost" size="icon-lg" className="-me-2 -mt-1 size-11 shrink-0" aria-label={t`Close navigation`} onClick={() => setMobileNavigationOpen(false)}><X aria-hidden /></Button>
+      <div className="flex shrink-0 items-center gap-1">
+        <Button variant="secondary" size="icon-lg" className="size-11" aria-label={t`Settings`} onClick={() => { closeMobileNavigation(); openSettings("general"); }}><Settings aria-hidden /></Button>
+        <Button variant="ghost" size="icon-lg" className="size-11" aria-label={t`Close navigation`} onClick={closeMobileNavigation}><X aria-hidden /></Button>
+      </div>
     </div> : undefined}
-    footer={mobile ? sidebarFooter(() => setMobileNavigationOpen(false)) : undefined}
-    onNavigate={mobile ? () => setMobileNavigationOpen(false) : undefined}
+    footer={mobile ? <>
+      <SidebarCredits key={userId} ownerId={userId ?? ""} showContribution onConnect={() => { closeMobileNavigation(); openSettings("models"); }} />
+      {sidebarFooter(closeMobileNavigation)}
+    </> : undefined}
+    onNavigate={mobile ? closeMobileNavigation : undefined}
     apps={appsOpen} library={libraryView} memory={memoryView} onMemory={() => showMemory()} onApps={openApps}
     marketplace={marketplaceView && !appsOpen} scope={JSON.stringify([userId, currentSpaceId])}
     activeBotId={inGroup ? undefined : active?.id}
@@ -4987,6 +5006,13 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
     onPrivate={privateMicosBridge() ? () => setOverlay({ kind: "private" }) : undefined}
     onBoard={bootstrapMe?.ticketBoardEnabled ? () => navigate("/app/board") : undefined}
   />;
+  const openMobileInbox = useCallback(() => setMobileSidebarOpen(true), []);
+  useMobileChatBack(
+    isMobileSidebar && Boolean(active || activeGroup) && !floatingChat && !searchParams.has("view") &&
+      !mobileSidebarOpen && !mobileNavigationOpen && !panel && !overlay && !reviewWorkspace?.open &&
+      !voiceConversation && !mobileMessageTool && !newSpaceOpen && !createBotOpen && !commandPaletteOpen && !releaseNotesOpen,
+    openMobileInbox,
+  );
   const shell = (
     <>
     <ServerConnectionDialogs ownerId={userId ?? null} />
@@ -4997,9 +5023,10 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
       onOpen={id => openSpaceChat(currentSpaceId, `/app/${encodeURIComponent(id)}`)} onCreate={() => setCreateBotOpen(true)} /> : null}
     <ReleaseNotes open={releaseNotesOpen} onOpenChange={setReleaseNotesOpen} />
     {userId && shellReady && !floatingChat && !isMobileSidebar ? <GitHubStarPrompt /> : null}
-    {isMobileSidebar && !floatingChat ? <Sheet open={mobileNavigationOpen} onOpenChange={setMobileNavigationOpen}>
+    {isMobileSidebar && !floatingChat ? <Sheet open={mobileNavigationOpen} onOpenChange={changeMobileNavigation}>
+      {/* Closing the menu must not unmount its active browser worker. */}
       <SheetContent side={document.documentElement.dir === "rtl" ? "right" : "left"}
-        showCloseButton={false} className="rk-mobile-navigation" aria-describedby={undefined}>
+        keepMounted showCloseButton={false} className="rk-mobile-navigation" aria-describedby={undefined}>
         {workspaceNavigation(true)}
       </SheetContent>
     </Sheet> : null}
@@ -5097,15 +5124,13 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
           spaces={spaces} spaceId={currentSpaceId} onSpace={openRosterChat}
           sharedSpaces={bootstrapMe?.spaceMembersEnabled ? sharedSpaces : undefined}
           onSharedSpace={(spaceId) => openSettings("space-channels", spaceId)}
-          onChannels={bootstrapMe?.spaceMembersEnabled && currentSpaceId &&
-            spaces.some((space) => space.id === currentSpaceId && !space.isDefault)
-            ? () => openSettings("space-channels", currentSpaceId) : undefined}
-          onSpaceSettings={() => currentSpaceId ? openSpaceSettings(currentSpaceId) : openSettings("general")}
+          onChannels={openCurrentChannels}
+          onSpaceSettings={openCurrentSpaceSettings}
           history={chatHistory} onRoutines={showRoutines} onWorkflows={showWorkflows}
           onTasks={showTasks} onSchedule={showSchedule} onUsage={showUsage}
           mini={miniSidebar}
           mobileMenu={isMobileSidebar ? mobileRosterMenu : undefined}
-          onOpenNavigation={isMobileSidebar ? () => setMobileNavigationOpen(true) : undefined}
+          onOpenNavigation={isMobileSidebar ? () => changeMobileNavigation(true) : undefined}
           search={!isMobileSidebar ? sidebarSearch : undefined}
           onCreateFolder={() => { const spaceId = currentSpaceId ?? bootstrapMe?.spaceId; if (spaceId) setNewSectionTarget({ kind: "folder", parentId: null, spaceId }); }}
           createMenuOpen={createMenuOpen}
@@ -5241,7 +5266,10 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
         {!isMobileSidebar ? <>
           <div className={miniSidebar ? "hidden" : "contents"}><PasskeyOffer /></div>
           {!miniSidebar ? <><WebUpdateSlot /><DesktopSidebarUpdate /></> : null}
-          {miniSidebar ? <SidebarContribution mini /> : sidebarCredits}
+          {miniSidebar ? <SidebarContribution mini /> : <>
+            {sidebarExtras}
+            <SidebarCredits key={userId} ownerId={userId ?? ""} onConnect={() => openSettings("models")} />
+          </>}
         </> : mobileSidebarOpen ? <><WebUpdateSlot /><DesktopSidebarUpdate /></> : null}
         {isMobileSidebar && guestMode ? <GuestSidebarCard /> : null}
         {isMobileSidebar ? sidebarSearch : null}
@@ -5288,7 +5316,7 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
                 size="icon-lg"
                 aria-label={t`Open navigation`}
                 data-guest-allowed
-                onClick={() => setMobileSidebarOpen(true)}
+                onClick={openMobileInbox}
                 className="app-no-drag size-12 shrink-0 rounded-full md:hidden"
               >
                 {active || activeGroup ? <ArrowLeft className="size-6" /> : <Menu strokeWidth={1.7} className="size-6" />}
@@ -5614,9 +5642,14 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
       <ResizableSidePanel
         open={Boolean(!reviewWorkspace?.open && panel && (active || activeGroup || panel === "import-agent"))}
         panel={panel ?? "closed"}
+        mobileSheet={isMobileSidebar && (panel === "tools" || panel === "settings") ? {
+          title: panel === "settings" ? t`Mico information` : t`Chat tools`,
+          tall: panel === "settings",
+          onClose: () => { setPanel(null); requestAnimationFrame(() => mobileBrowserTrigger.current?.focus({ preventScroll: true })); },
+        } : undefined}
       >
         {panel && (active || activeGroup || panel === "import-agent") ? (
-          <div className={(panel === "computer" || panel === "tools" || panel === "conversations") ? "rk-scroll flex h-full w-full flex-col overflow-y-auto" : "rk-scroll h-full w-full overflow-y-auto px-5 py-[17px]"}>
+          <div className={(panel === "computer" || panel === "tools" || panel === "conversations") ? "rk-scroll flex h-full min-h-0 w-full flex-col overflow-y-auto" : "rk-scroll h-full min-h-0 w-full overflow-y-auto px-5 py-[17px]"}>
             {panel === "conversations" && active && !inGroup && conversationScope ? <ConversationsPane
               botName={active.name}
               rows={conversationRows}
@@ -5640,15 +5673,17 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
                 onClose={() => updateBeside(conversationScope, state => closeBeside(state, row.threadId))}
                 onRead={() => writeConversationRows(conversationScope, rows => rows.map(item => item.threadId === row.threadId && item.unread ? { ...item, unread: false } : item))} />}
             /> : null}
-            {panel === "tools" ? <ChatToolsPanel {...chatTools}
+            {panel === "tools" ? <ChatToolsPanel {...chatTools} mobile={isMobileSidebar}
+              settingsLabel={isMobileSidebar && inGroup ? t`Group settings` : undefined}
               onConversations={active && !inGroup && !activeProject ? () => setPanel("conversations") : undefined}
               conversationsWaiting={conversationsWaiting}
               onBrowser={reviewWorkspace ? chatTools.onBrowser : openComputerWorkspace}
               onClose={() => { setPanel(null); requestAnimationFrame(() => mobileBrowserTrigger.current?.focus({ preventScroll: true })); }}>
-              {renderToolsExtras}
+              {dismiss => renderToolsExtras(dismiss, false)}
             </ChatToolsPanel> : null}
             {panel === "computer" && workAreaHeader("computer")}
             {panel !== "tools" && panel !== "computer" && panel !== "routine" && panel !== "conversations" &&
+            !(isMobileSidebar && panel === "settings") &&
             panel !== "create-group" &&
             panel !== "group-settings" &&
             panel !== "import-agent" ? (
@@ -5786,6 +5821,7 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
             {panel === "settings" && active ? (
               <BotSettings
                 key={active.id}
+                mobile={isMobileSidebar}
                 bot={active}
                 threadId={taskScope?.taskThreadId ?? activeSnapshot?.threadId}
                 focusModel={modelFocusRequest}

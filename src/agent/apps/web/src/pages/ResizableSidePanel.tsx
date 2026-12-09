@@ -1,4 +1,6 @@
 import { t } from "@lingui/core/macro";
+import { Button, Sheet, SheetContent, SheetTitle } from "@mycellios/ui-web";
+import { X } from "lucide-react";
 import type { CSSProperties, PointerEvent, ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { useBotsSidebarWidth } from "./shell/sidebar-layout";
@@ -31,11 +33,13 @@ export function ResizableSidePanel({
   panel,
   children,
   expanded = false,
+  mobileSheet,
 }: {
   open: boolean;
   panel: string;
   children: ReactNode;
   expanded?: boolean;
+  mobileSheet?: { title: string; tall?: boolean; onClose: () => void };
 }) {
   const reservedLeadingPx = useBotsSidebarWidth();
   const storageKey = panel === "review" ? `${STORAGE_KEY}:browser` : STORAGE_KEY;
@@ -75,6 +79,23 @@ export function ResizableSidePanel({
 
   function setWidthFromUser(next: number) {
     setPreferredWidth(Math.max(MIN_WIDTH, Math.min(maximumWidth(reservedLeadingPx), next)));
+  }
+
+  if (mobileSheet) {
+    return (
+      <Sheet open={open} onOpenChange={next => { if (!next) mobileSheet.onClose(); }}>
+        <SheetContent side="bottom" showCloseButton={false} data-testid="mobile-chat-sheet"
+          className={`max-h-[86dvh] gap-0 overflow-hidden rounded-t-2xl bg-background pb-[env(safe-area-inset-bottom)] motion-reduce:transition-none ${mobileSheet.tall ? "data-[side=bottom]:h-[86dvh]" : ""}`}>
+          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-5 py-2">
+            <SheetTitle>{mobileSheet.title}</SheetTitle>
+            <Button variant="ghost" size="icon-lg" className="size-11" aria-label={t`Close panel`} onClick={mobileSheet.onClose}>
+              <X size={18} aria-hidden />
+            </Button>
+          </div>
+          {children}
+        </SheetContent>
+      </Sheet>
+    );
   }
 
   return (

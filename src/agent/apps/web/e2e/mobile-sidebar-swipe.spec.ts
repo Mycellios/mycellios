@@ -81,7 +81,18 @@ test("swiping inward from the mobile edge opens the bots sidebar", async ({ page
   await expect(edge).toHaveCount(0);
   const roster = page.getByTestId("bots-sidebar");
   await expect(roster).toContainText("Chief");
-  await expect(roster.getByRole("heading", { name: "Mycellios" })).toBeVisible();
+  const header = roster.getByTestId("sidebar-topbar");
+  await expect(header.getByRole("heading", { name: "Mycellios" })).toBeVisible();
+  const actions = ["Workspace navigation", "Switch workspace", "Create", "More", "Close navigation"];
+  const actionBoxes = await Promise.all(actions.map(name => header.getByRole("button", { name, exact: true }).boundingBox()));
+  for (const [index, box] of actionBoxes.entries()) {
+    expect(box?.height).toBeGreaterThanOrEqual(44);
+    if (index > 0) expect(box!.x).toBeGreaterThan(actionBoxes[index - 1]!.x);
+  }
+  expect((await header.boundingBox())?.height).toBeLessThan(64);
+  const firstChat = roster.locator("[data-roster-bot-id]").first();
+  await expect(firstChat.locator("[data-roster-bot-name]")).toHaveCSS("font-size", "17px");
+  expect((await firstChat.boundingBox())?.height).toBeGreaterThanOrEqual(66);
   await expect(roster.getByRole("textbox", { name: "Search", exact: true })).toBeInViewport();
   await expect(roster.getByTestId("help-menu-trigger")).toHaveCount(0);
   await expect.poll(() => roster.evaluate(element => {

@@ -25,11 +25,13 @@ import {
   Mail,
   MessagesSquare,
   Sparkles,
+  Star,
 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { collectDiagnosticReport } from "../lib/diagnostic-report";
 import { LATEST_RELEASE } from "../lib/release-notes";
+import { ProductReviewDialog } from "./ProductReviewDialog";
 
 /** Shared by the desktop rail and mobile sidebar; no second release feed. */
 export function HelpMenu({
@@ -42,6 +44,7 @@ export function HelpMenu({
   const { t } = useLingui();
   const [open, setOpen] = useState(false);
   const [guides, setGuides] = useState(false);
+  const [review, setReview] = useState(false);
   async function copyDiagnosticReport() {
     const pending = toast.loading(t`Preparing the diagnostic report…`);
     try {
@@ -186,6 +189,10 @@ export function HelpMenu({
               </span>
               <ArrowUpRight className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
             </DropdownMenuItem>
+            <DropdownMenuItem className={row} onClick={() => { setOpen(false); setReview(true); }}>
+              <Star className="mt-0.5 size-4 shrink-0" aria-hidden />
+              <span className={copy}>{t`Rate Mycellios`}</span>
+            </DropdownMenuItem>
             <DropdownMenuItem className={row} onClick={() => void copyDiagnosticReport()}>
               <ClipboardCopy className="mt-0.5 size-4 shrink-0" />
               <span className={copy}>
@@ -213,6 +220,7 @@ export function HelpMenu({
           </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
+      {review ? <ProductReviewDialog onClose={() => setReview(false)} /> : null}
       <Dialog open={guides} onOpenChange={setGuides}>
         <DialogContent
           data-testid="help-guides"

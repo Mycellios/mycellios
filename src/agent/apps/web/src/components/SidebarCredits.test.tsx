@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { Sheet, SheetContent, SheetTitle } from "@mycellios/ui-web";
 import { expect, it, vi } from "vitest";
 import { SidebarCredits } from "./SidebarCredits";
 
@@ -33,6 +34,40 @@ it("starts folded, keeps the balance visible, and opens without starting contrib
     await act(async () => disclosure.click());
     expect(content.hidden).toBe(true);
     expect(content.firstElementChild).toBe(contribution);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("shows the mobile start action immediately and keeps it mounted across navigation", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  mock.start.mockClear();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const render = (open: boolean) => act(async () => root.render(
+    <Sheet open={open}>
+      <SheetContent keepMounted aria-describedby={undefined}>
+        <SheetTitle>Mycellios</SheetTitle>
+        <SidebarCredits ownerId="owner" showContribution />
+      </SheetContent>
+    </Sheet>,
+  ));
+  try {
+    await render(true);
+    const card = document.querySelector<HTMLElement>('[data-testid="sidebar-credits"]')!;
+    const start = Array.from(card.querySelectorAll("button")).find(button => button.textContent === "Earn credits")!;
+    expect(card.textContent).toContain("Credits 0.33");
+    expect(start.closest("[hidden]")).toBeNull();
+    expect(mock.start).not.toHaveBeenCalled();
+    await act(async () => start.click());
+    await render(false);
+    expect(start.isConnected).toBe(true);
+    await render(true);
+    expect(card.querySelector("button")).toBe(start);
+    expect(mock.start).toHaveBeenCalledOnce();
   } finally {
     await act(async () => root.unmount());
     host.remove();

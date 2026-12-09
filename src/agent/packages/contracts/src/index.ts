@@ -42,6 +42,7 @@ export * from "./spore-rewards.js";
 export * from "./model-roles.js";
 export * from "./openai-compatible-ui.js";
 export * from "./product-brand.js";
+export * from "./product-review.js";
 export * from "./product-url.js";
 export * from "./reactions.js";
 export * from "./routine-watch.js";

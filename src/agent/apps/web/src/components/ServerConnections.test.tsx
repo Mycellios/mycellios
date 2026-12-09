@@ -80,3 +80,26 @@ it("preserves the open dialog and its unsaved draft when responsive navigation u
 it("closes another account's open server dialog immediately on account change",async()=>{
  await render();await click("Server settings");f.owner="bob";await render();expect(host.querySelector('[role=dialog]')).toBeNull();
 });
+
+it("shows a mobile switch only when there is another saved connection", async () => {
+ await render(<ServerConnections mode="switch" />);
+ expect(host.textContent).not.toContain("Switch server");
+ localStorage.setItem("mycellios.servers.v1", JSON.stringify([{serverUrl:"https://b.test/agent", name:"B"}]));
+ const open = vi.spyOn(window, "open").mockReturnValue(null);
+ const onSwitch = vi.fn();
+ await render(<ServerConnections mode="switch" onSwitch={onSwitch} />);
+ await act(async () => window.dispatchEvent(new Event("focus")));
+ expect(host.textContent).toContain("Switch server");
+ expect(host.textContent).not.toContain("Add a server");
+ await click("B");
+ expect(open).toHaveBeenCalledWith("https://b.test/agent/app", "_blank", "noopener,noreferrer");
+ expect(onSwitch).toHaveBeenCalledOnce();
+});
+
+it("keeps adding and managing servers available in Settings", async () => {
+ await render(<ServerConnections mode="settings" />);
+ expect(host.textContent).toContain("Add a server");
+ expect(host.textContent).not.toContain("Server view");
+ await click("Server settings");
+ expect(host.querySelector('[role=dialog]')).not.toBeNull();
+});

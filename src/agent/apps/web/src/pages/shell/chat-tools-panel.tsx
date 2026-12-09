@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Popover, PopoverContent, PopoverTrigger } from "@mycellios/ui-web";
-import { AudioLines, Ellipsis, FolderOpen, MessageSquareText, Monitor, PanelRightOpen, Settings, X } from "lucide-react";
+import { AudioLines, EllipsisVertical, FolderOpen, MessageSquareText, Monitor, PanelRightOpen, Settings, X } from "lucide-react";
 import { WaitingForYouBadge } from "../../components/ConversationsPane";
 
 import type { ReactNode, Ref } from "react";
@@ -55,10 +55,10 @@ export function MobileChatActions({ children, label, onDismiss }: {
   return (
     <Popover open={open} onOpenChange={next => { setOpen(next); if (!next) onDismiss?.(); }}>
       <PopoverTrigger
-        render={<Button variant="floating" size="icon-lg" className="size-11 shrink-0 rounded-full" />}
+        render={<Button variant="secondary" size="icon-lg" className="app-no-drag size-11 rounded-xl" />}
         aria-label={label ?? t`Chat tools`}
       >
-        <Ellipsis className="size-6" aria-hidden />
+        <EllipsisVertical className="size-6" aria-hidden />
       </PopoverTrigger>
       <PopoverContent
         align="end"
@@ -88,8 +88,10 @@ export function MobileChatToolLinks({ onFiles, onSettings, onVoice, close }: Omi
   );
 }
 
-export function ChatToolsPanel({ onBrowser, onFiles, onSettings, onVoice, onClose, children, onConversations, conversationsWaiting = 0 }: ChatToolsActions & {
+export function ChatToolsPanel({ onBrowser, onFiles, onSettings, onVoice, onClose, children, onConversations, conversationsWaiting = 0, mobile = false, settingsLabel }: ChatToolsActions & {
   onClose: () => void;
+  mobile?: boolean;
+  settingsLabel?: string;
   children?: (close: () => void) => ReactNode;
   /** Opens the Mico's Conversations pane; groups have none. */
   onConversations?: () => void;
@@ -99,20 +101,20 @@ export function ChatToolsPanel({ onBrowser, onFiles, onSettings, onVoice, onClos
   const actions = [
     { label: t`Open browser`, icon: Monitor, onClick: onBrowser },
     { label: t`Open library`, icon: FolderOpen, onClick: onFiles },
-    { label: t`Agent settings`, icon: Settings, onClick: onSettings },
+    { label: settingsLabel ?? (mobile ? t`Mico information` : t`Agent settings`), icon: Settings, onClick: onSettings },
     ...(onVoice ? [{ label: t`Open voice`, icon: AudioLines, onClick: onVoice }] : []),
   ];
   return (
     <section id="chat-tools-sidebar" data-testid="chat-tools-panel" className="flex h-full min-h-0 w-full flex-col" aria-label={t`Chat tools`}>
-      <div className={`${desktopDragClass()} flex h-[51px] shrink-0 items-center justify-end px-2`}>
+      {!mobile && <div className={`${desktopDragClass()} flex h-[51px] shrink-0 items-center justify-end px-2`}>
         <Button variant="ghost" size="icon-sm" className="app-no-drag" aria-label={t`Close tools`} onClick={onClose}><X size={15} /></Button>
-      </div>
-      <div className="flex min-h-0 flex-1 flex-col justify-center gap-1.5 px-6 pb-[51px]">
-        {onConversations ? <Button variant="ghost" className="h-9 justify-start gap-3 rounded-md bg-muted/50 text-sm font-normal" onClick={onConversations}>
+      </div>}
+      <div className={mobile ? "flex flex-col gap-1 px-3 py-2" : "flex min-h-0 flex-1 flex-col justify-center gap-1.5 px-6 pb-[51px]"}>
+        {onConversations ? <Button variant="ghost" className={mobile ? "min-h-11 justify-start gap-3 rounded-md text-sm font-normal" : "h-9 justify-start gap-3 rounded-md bg-muted/50 text-sm font-normal"} onClick={onConversations}>
           <MessageSquareText size={15} strokeWidth={1.6} className="text-muted-foreground" />{t`Conversations`}
           <WaitingForYouBadge count={conversationsWaiting} className="ms-auto" />
         </Button> : null}
-        {actions.map(({ label, icon: Icon, onClick }) => <Button key={label} variant="ghost" className="h-9 justify-start gap-3 rounded-md bg-muted/50 text-sm font-normal" onClick={onClick}><Icon size={15} strokeWidth={1.6} className="text-muted-foreground" />{label}</Button>)}
+        {actions.map(({ label, icon: Icon, onClick }) => <Button key={label} variant="ghost" className={mobile ? "min-h-11 justify-start gap-3 rounded-md text-sm font-normal" : "h-9 justify-start gap-3 rounded-md bg-muted/50 text-sm font-normal"} onClick={onClick}><Icon size={15} strokeWidth={1.6} className="text-muted-foreground" />{label}</Button>)}
         {children ? <div className="mt-3 space-y-1.5 border-t border-border pt-3 [&_[data-mobile-chat-action]]:h-9 [&_[data-mobile-chat-action]]:w-full [&_[data-mobile-chat-action]]:max-w-none [&_[data-mobile-chat-action]]:justify-start [&_[data-mobile-chat-action]]:gap-3 [&_[data-mobile-chat-action]]:rounded-md [&_[data-mobile-chat-action]]:px-3 [&_[data-mobile-chat-action]]:text-sm [&_[data-mobile-chat-action]]:font-normal">{children(onClose)}</div> : null}
       </div>
     </section>

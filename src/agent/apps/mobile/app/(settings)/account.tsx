@@ -756,6 +756,10 @@ export default function Account() {
           </SettingsGroup>
         ) : null}
 
+        <SettingsGroup>
+          <SettingsRow accessibilityRole="button" chevron="right"
+            title={t("Rate Mycellios")} onPress={() => router.push("/(settings)/review")} />
+        </SettingsGroup>
         <View style={styles.about}>
           <AppMark />
           {versionInfo.nativeLabel || updateLabel ? (

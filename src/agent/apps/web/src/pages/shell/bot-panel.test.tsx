@@ -162,11 +162,13 @@ async function render(
   memoryProviderConfigured = false,
   focusModel = 0,
   onUseThisComputer?: () => Promise<void>,
+  mobile = false,
 ) {
   await act(async () => {
     root.render(
       <QueryClientProvider client={queryClient}>
         <BotSettings
+          mobile={mobile}
           onOpenConnections={() => undefined}
           focusModel={focusModel}
           bot={bot(description, overrides)}
@@ -185,6 +187,26 @@ async function render(
 async function openSettingsPage(page: string) {
   await act(async () => container.querySelector<HTMLButtonElement>(`[data-settings-page="${page}"]`)!.click());
 }
+
+it("shows the Mico’s editable profile fields together on phones", async () => {
+  await render("Billing", { title: "Finance" }, false, 0, undefined, true);
+  const profile = container.querySelector('[data-testid="bot-profile-header"]');
+  expect(profile?.querySelectorAll("input").length).toBe(2);
+  expect(profile?.querySelectorAll("label").length).toBe(3);
+  expect(profile?.querySelector<HTMLTextAreaElement>('textarea[aria-label="Description"]')?.value).toBe("Billing");
+  expect(profile?.textContent).toContain("Name");
+  expect(profile?.textContent).toContain("Title");
+
+  const name = profile?.querySelector("input");
+  expect(name).toBeDefined();
+  await act(async () => name!.focus());
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(name, "Ada mobile");
+    name!.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => name!.blur());
+  expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ name: "Ada mobile" }));
+});
 
 it("keeps server isolation selectable without granting this PC access", async () => {
   await act(async () => root.render(<>

@@ -23,13 +23,25 @@ test("mobile navigation retains the roster, dismisses the keyboard and respects 
   const drawer = page.getByRole("dialog", { name: "Mycellios", exact: true });
   await expect(drawer).toBeVisible();
   await expect(drawer.getByRole("button", { name: "Tasks", exact: true })).toBeVisible();
-  await expect.poll(async () => (await roster.boundingBox())?.x ?? 0).toBeGreaterThan(300);
+  const settings = drawer.getByRole("button", { name: "Settings", exact: true });
+  const credits = drawer.getByTestId("sidebar-credits");
+  await expect(settings).toBeVisible();
+  await expect(credits.getByTestId("mycellios-micos")).toBeInViewport();
+  const contribute = credits.getByRole("button", { name: "Earn credits", exact: true });
+  await expect(contribute).toBeInViewport();
+  await expect(contribute).toHaveAttribute("aria-pressed", "false");
+  await expect(drawer).toHaveCSS("transition-property", "transform");
+  await expect.poll(async () => {
+    const [rosterBounds, drawerBounds] = await Promise.all([roster.boundingBox(), drawer.boundingBox()]);
+    return Boolean(rosterBounds && drawerBounds && Math.abs(rosterBounds.x - drawerBounds.width) < 1);
+  }).toBe(true);
   const bounds = await drawer.boundingBox();
   expect(bounds!.width).toBeLessThan(350);
   await captureScreenshot(page, testInfo, "mobile-workspace-navigation");
   // The visible strip dismisses the sheet, retaining the list and the draft.
   await page.touchscreen.tap(375, 400);
   await expect(drawer).not.toBeVisible();
+  await expect.poll(async () => (await roster.boundingBox())?.x).toBe(0);
   await roster.getByRole("button", { name: "Close navigation", exact: true }).tap();
   await expect(composer).toHaveValue("Keep this draft");
   await expect(composer).not.toBeFocused();
@@ -43,8 +55,9 @@ test("mobile navigation retains the roster, dismisses the keyboard and respects 
   await roster.getByRole("button", { name: "Workspace navigation", exact: true }).tap();
   await expect(drawer).toBeVisible();
   expect(await drawer.evaluate(element => getComputedStyle(element).transitionDuration)).toBe("0s");
-  await page.keyboard.press("Escape");
+  await settings.tap();
   await expect(drawer).not.toBeVisible();
+  await expect(page.getByTestId("user-settings")).toBeVisible();
 });
 
 test("chat tools can open message search and pins on a narrow touch screen", async ({ page }) => {

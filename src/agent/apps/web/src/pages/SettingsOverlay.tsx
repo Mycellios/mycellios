@@ -44,6 +44,7 @@ import {
   MousePointer2,
   Receipt,
   Search,
+  Server,
   Settings,
   ShieldCheck,
   Smartphone,
@@ -57,6 +58,7 @@ import type { ComponentType } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ApprovalRulesSettings } from "../components/ApprovalRulesSettings";
 import { LoadingSkeleton } from "../components/LoadingSkeleton";
+import { ServerConnections } from "../components/ServerConnections";
 import { useDeveloperMode } from "../lib/developer-mode";
 import { spaceQueries, useQueryUserId, writeSaved } from "../lib/query";
 import { SpaceRpcProvider } from "../lib/space-rpc";
@@ -354,6 +356,7 @@ export function SettingsOverlay({
     { id: "space-approvals", label: t`Approvals`, icon: ShieldCheck },
   ] : [
     { id: "general", label: t`General`, icon: Settings },
+    { id: "servers", label: t`Servers`, icon: Server },
     { id: "agents", label: t`Micos`, icon: BotIcon },
     { id: "models", label: t`Models`, icon: Cpu },
     { id: "notifications", label: t`Notifications`, icon: Bell },
@@ -674,6 +677,7 @@ export function SettingsOverlay({
                   />
                 ) : null}
                 {section === "mobile" ? <MobileSettingsPanel accountId={userId ?? undefined} /> : null}
+                {section === "servers" ? <ServerConnections mode="settings" /> : null}
                 {section === "api-keys" ? <ApiKeysSettingsPanel key={userId ?? "signed-out"} accountId={userId ?? undefined} /> : null}
                 {section === "api-plan" ? <ApiPlanSettingsPanel key={userId ?? "signed-out"} accountId={userId ?? undefined} /> : null}
                 {section === "api-usage" ? <ApiUsageSettingsPanel key={userId ?? "signed-out"} accountId={userId ?? undefined} /> : null}

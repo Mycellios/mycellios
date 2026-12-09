@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { NOTIFICATIONS_PAUSED_UNTIL_RESUMED_MS, type NotificationSettings } from "@mycellios/contracts";
 import { Button, Popover, PopoverContent, PopoverTrigger, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "@mycellios/ui-web";
-import { Bell, BellOff, Check, ChevronRight, ChevronsUpDown, ExternalLink, PanelLeft, PlusCircle, Settings, Trash2 } from "lucide-react";
+import { Bell, BellOff, Check, ChevronRight, ChevronsUpDown, ExternalLink, PanelLeft, PlusCircle, Server, Settings, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { desktopBridge } from "../lib/desktop";
 import { appPath } from "../lib/app-path";
@@ -34,13 +34,18 @@ function useServers() {
 }
 
 /** A saved connection never transfers authentication, grants access or buys hosting. */
-export function ServerConnections({ rail = false }: { rail?: boolean }) {
+export function ServerConnections({ rail = false, mode = "full", onSwitch }: {
+  rail?: boolean;
+  mode?: "full" | "settings" | "switch";
+  onSwitch?: () => void;
+}) {
   const { t } = useLingui(), userId = useQueryUserId();
   const { bridge, data, error: loadError, retry } = useServers();
   const [view, setView] = useState(readServerView), [error, setError] = useState("");
   const [busy, setBusy] = useState(false), lock = useRef(false), alive = useRef(true);
   const owner = useRef(userId); owner.current = userId;
   const [hover, setHover] = useState<string | null>(null);
+  const [switchOpen, setSwitchOpen] = useState(false);
   useEffect(() => {
     const sync = () => setView(readServerView());
     window.addEventListener(SERVER_VIEW_CHANGED, sync); window.addEventListener("storage", sync);
@@ -109,9 +114,40 @@ export function ServerConnections({ rail = false }: { rail?: boolean }) {
     </>;
   }
   const current = data?.servers.find(entry => entry.serverUrl === data.current);
+  if (mode === "switch") {
+    if (loadError || !data || data.servers.length < 2) return null;
+    return (
+      <Popover open={switchOpen} onOpenChange={setSwitchOpen}>
+        <PopoverTrigger render={<Button variant="ghost" data-mobile-chat-action />}>
+          <Server aria-hidden />{t`Switch server`}<ChevronRight className="ms-auto" aria-hidden />
+        </PopoverTrigger>
+        <PopoverContent align="start" className="max-h-[var(--available-height)] w-64 overflow-y-auto p-1">
+          {data.servers.map(entry => {
+            const active = data.current === entry.serverUrl;
+            return (
+              <Button key={entry.serverUrl} variant="ghost" className="min-h-11 w-full justify-start font-normal"
+                aria-current={active || undefined} disabled={active || busy}
+                onClick={() => void action(async () => {
+                  await manage(entry.serverUrl);
+                  if (!alive.current) return;
+                  setSwitchOpen(false);
+                  onSwitch?.();
+                })}>
+                <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden>
+                  {active ? <Check size={15} /> : null}
+                </span>
+                <span className="min-w-0 truncate">{serverDisplayName(entry)}</span>
+              </Button>
+            );
+          })}
+          {error ? <p role="alert" className="px-3 py-2 text-xs text-destructive">{error}</p> : null}
+        </PopoverContent>
+      </Popover>
+    );
+  }
   if (rail && view === "menu") return <Popover><PopoverTrigger className="flex size-9 items-center justify-center rounded-lg hover:bg-accent" aria-label={t`Servers`} title={current ? serverDisplayName(current) : t`Servers`}><span className="rk-server-mark" style={{ backgroundColor: current?.color ?? "#476b5c" }}/></PopoverTrigger><PopoverContent side="right" align="end" className="w-64 p-1"><ServerConnections/></PopoverContent></Popover>;
   return <section data-testid="desktop-server-menu" className={rail ? "rk-server-strip app-no-drag col-span-full" : "flex flex-col gap-0.5 border-b border-border pb-1 [&_button]:font-normal"}>
-    {!rail && <p className="px-3 py-1 text-xs text-muted-foreground">{t`Servers`}</p>}
+    {!rail && mode === "full" && <p className="px-3 py-1 text-xs text-muted-foreground">{t`Servers`}</p>}
     {loadError ? <div role="alert" className="px-3 py-2 text-xs text-destructive">{t`Could not load servers.`} <button type="button" className="underline" onClick={retry}>{t`Retry`}</button></div> : !data ? <p role="status" className="px-3 py-2 text-xs">{t`Loading…`}</p> : data.servers.map(entry => <DropdownMenu key={entry.serverUrl} open={hover === entry.serverUrl} onOpenChange={open => setHover(open ? entry.serverUrl : null)}>
       <DropdownMenuTrigger className={rail ? "flex size-8 items-center justify-center rounded-lg hover:bg-accent" : "flex h-8 w-full items-center gap-2 rounded-md px-3 text-sm hover:bg-accent"} aria-label={serverDisplayName(entry)} title={serverDisplayName(entry)} openOnHover={!rail} delay={150} closeDelay={200} onClick={event => { if (!rail && entry.serverUrl !== data.current) { event.preventDefault(); void action(() => manage(entry.serverUrl)); } }} onKeyDown={event => { if (!rail && (event.key === "Enter" || event.key === " ") && entry.serverUrl !== data.current) { event.preventDefault(); void action(() => manage(entry.serverUrl)); } }}>
         {!rail && <span className="flex size-4 items-center justify-center">{data.current === entry.serverUrl && <Check size={13}/>}</span>}
@@ -121,11 +157,11 @@ export function ServerConnections({ rail = false }: { rail?: boolean }) {
     <Button variant="ghost" className={rail ? "size-8 p-0" : "justify-start px-3 text-sm font-normal"} aria-label={t`Add a server`} disabled={busy} onClick={() => void action(() => manage())}><PlusCircle size={15}/>{!rail && t`Add a server`}</Button>
     {!rail && <><div className="my-1 border-t border-border"/>
       <Button variant="ghost" className="justify-start px-3 text-sm font-normal" disabled={loadError || !current} onClick={() => { if (current) openSettings(current, "general"); }}><Settings size={15}/>{t`Server settings`}</Button>
-      <DropdownMenu><DropdownMenuTrigger className="flex h-8 items-center gap-2 rounded-md px-3 text-sm hover:bg-accent"><PanelLeft size={15}/>{t`Server view`}<span className="ms-auto text-xs text-muted-foreground">{view === "rail" ? t`Bar` : t`Menu`}</span><ChevronRight size={13}/></DropdownMenuTrigger>
+      {mode === "full" && <DropdownMenu><DropdownMenuTrigger className="flex h-8 items-center gap-2 rounded-md px-3 text-sm hover:bg-accent"><PanelLeft size={15}/>{t`Server view`}<span className="ms-auto text-xs text-muted-foreground">{view === "rail" ? t`Bar` : t`Menu`}</span><ChevronRight size={13}/></DropdownMenuTrigger>
         <DropdownMenuContent side="right" className="rk-server-menu w-40"><DropdownMenuRadioGroup value={view} onValueChange={value => { try { saveServerView(value === "rail" ? "rail" : "menu"); } catch { setError(t`Could not save this preference.`); } }}>
           <DropdownMenuRadioItem value="rail"><PanelLeft size={15}/>{t`Bar`}</DropdownMenuRadioItem><DropdownMenuRadioItem value="menu"><ChevronsUpDown size={15}/>{t`Menu`}</DropdownMenuRadioItem>
         </DropdownMenuRadioGroup></DropdownMenuContent>
-      </DropdownMenu>
+      </DropdownMenu>}
     </>}
     {error && <p role="alert" className="px-3 py-2 text-xs text-destructive">{error}</p>}
   </section>;

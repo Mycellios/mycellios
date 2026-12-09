@@ -5,7 +5,11 @@ import { useId, useState } from "react";
 import { MycelliosCredits } from "./MycelliosCredits";
 import { SidebarContribution } from "./SidebarContribution";
 
-export function SidebarCredits({ ownerId, onConnect }: { ownerId: string; onConnect?: () => void }) {
+export function SidebarCredits({ ownerId, onConnect, showContribution = false }: {
+  ownerId: string;
+  onConnect?: () => void;
+  showContribution?: boolean;
+}) {
   const { t } = useLingui();
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -14,14 +18,14 @@ export function SidebarCredits({ ownerId, onConnect }: { ownerId: string; onConn
     <div className="rk-wallet-card mx-3 mb-2 mt-1 flex shrink-0 flex-col" data-testid="sidebar-credits">
       <div className="flex min-w-0 items-center gap-2">
         <MycelliosCredits key={ownerId} ownerId={ownerId} onConnect={onConnect} />
-        <Button type="button" variant="ghost" size="icon" className="size-8 shrink-0 text-muted-foreground"
+        {!showContribution && <Button type="button" variant="ghost" size="icon" className="size-8 shrink-0 text-muted-foreground"
           aria-label={t`Contribution controls`} title={t`Contribution controls`} aria-controls={id} aria-expanded={open}
           onClick={() => setOpen(value => !value)}>
           <ChevronDown aria-hidden className={open ? "rotate-180" : undefined} />
-        </Button>
+        </Button>}
       </div>
       {/* Keep the contributor mounted so closing the card leaves its status checks and setup running. */}
-      <div id={id} hidden={!open}>
+      <div id={id} hidden={!showContribution && !open}>
         <SidebarContribution />
       </div>
     </div>

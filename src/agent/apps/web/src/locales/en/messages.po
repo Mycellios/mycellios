@@ -18188,3 +18188,44 @@ msgstr "Also move the other Mico waiting for {homeName}"
 #: src/components/MicoHomePc.tsx
 msgid "Also move the other {waitingCount} Micos waiting for {homeName}"
 msgstr "Also move the other {waitingCount} Micos waiting for {homeName}"
+
+#: src/components/ServerConnections.tsx
+msgid "Switch server"
+msgstr "Switch server"
+
+#: src/components/ProductReviewDialog.tsx
+msgid "Rate Mycellios"
+msgstr "Rate Mycellios"
+
+#: src/components/ProductReviewDialog.tsx
+msgid "Tell us how Mycellios is working for you."
+msgstr "Tell us how Mycellios is working for you."
+
+#: src/components/ProductReviewDialog.tsx
+msgid "Private rating (optional)"
+msgstr "Private rating (optional)"
+
+#: src/components/ProductReviewDialog.tsx
+msgid "My rating: {rating}/5."
+msgstr "My rating: {rating}/5."
+
+#: src/components/ProductReviewDialog.tsx
+msgid "Rate on Google Play"
+msgstr "Rate on Google Play"
+
+#: src/components/ProductReviewDialog.tsx
+msgid "Rate on the App Store"
+msgstr "Rate on the App Store"
+
+#: src/components/ProductReviewDialog.tsx
+msgid "Send feedback by email"
+msgstr "Send feedback by email"
+
+#: src/components/ProductReviewDialog.tsx
+msgid "Share on X"
+msgstr "Share on X"
+
+#: src/pages/Shell.tsx
+#: src/pages/shell/chat-tools-panel.tsx
+msgid "Mico information"
+msgstr "Mico information"

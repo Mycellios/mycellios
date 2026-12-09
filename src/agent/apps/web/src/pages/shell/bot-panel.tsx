@@ -178,6 +178,7 @@ export function ComputerModeNote({ mode, desktopAvailable }: { mode: ComputerMod
 
 export function BotSettings({
   bot,
+  mobile = false,
   memoryProviderConfigured,
   threadId,
   onSave,
@@ -194,6 +195,7 @@ export function BotSettings({
   onMovedToPrivate,
 }: {
   bot: Bot;
+  mobile?: boolean;
   threadId?: string;
   focusModel?: number;
   /** A new value shows the Mico's PC choice (a Mico waiting for its PC). */
@@ -697,7 +699,7 @@ export function BotSettings({
       <div ref={overviewRef} hidden={page !== null}>
         <div
           data-testid="bot-profile-header"
-          className="flex flex-col items-center pb-6 pt-2 text-center"
+          className={mobile ? "space-y-4 pb-3 pt-2" : "flex flex-col items-center pb-6 pt-2 text-center"}
         >
           <div className="flex justify-center pb-4">
             <AvatarStudioPopover
@@ -713,6 +715,7 @@ export function BotSettings({
           </div>
           <InlineProfileField
             label={t`Name`}
+            mobile={mobile}
             editLabel={t`Edit name`}
             value={name}
             maxLength={BOT_NAME_MAX_LENGTH}
@@ -725,6 +728,7 @@ export function BotSettings({
           />
           <InlineProfileField
             label={t`Title`}
+            mobile={mobile}
             editLabel={t`Edit label`}
             placeholder={t`Add a label`}
             value={title}
@@ -735,6 +739,8 @@ export function BotSettings({
               void enqueueSave({ title: value });
             }}
           />
+          <label className="block w-full">
+          {mobile ? <span className="mb-1.5 block text-sm text-muted-foreground">{t`Description`}</span> : null}
           <Textarea
             aria-label={t`Description`}
             value={description}
@@ -743,8 +749,9 @@ export function BotSettings({
             onBlur={() => void enqueueSave()}
             placeholder={t`What this agent does`}
             rows={2}
-            className="mt-2 min-h-10 w-full resize-none border-0 bg-transparent p-0 text-center text-sm text-muted-foreground shadow-none field-sizing-content"
+            className={mobile ? "min-h-24 w-full resize-none rounded-lg bg-muted/50 p-3 text-base shadow-none" : "mt-2 min-h-10 w-full resize-none border-0 bg-transparent p-0 text-center text-sm text-muted-foreground shadow-none field-sizing-content"}
           />
+          </label>
         </div>
         {!bot.agentEngine || bot.agentEngine === "pi" ? (
           <section ref={modelRef} className="mt-6" data-testid="bot-model-settings">
@@ -1123,6 +1130,7 @@ function sameStringList(left: readonly string[], right: readonly string[]) {
 function InlineProfileField({
   label,
   editLabel,
+  mobile = false,
   value,
   placeholder,
   maxLength,
@@ -1131,6 +1139,7 @@ function InlineProfileField({
 }: {
   label: string;
   editLabel: string;
+  mobile?: boolean;
   value: string;
   placeholder?: string;
   maxLength: number;
@@ -1141,9 +1150,31 @@ function InlineProfileField({
   const [draft, setDraft] = useState(value);
   const cancelled = useRef(false);
   function commit() {
-    if (cancelled.current) return;
     setEditing(false);
+    if (cancelled.current) return;
     if (draft.trim() !== value.trim()) onCommit(draft);
+  }
+  if (mobile) {
+    return (
+      <label className="block space-y-1.5">
+        <span className="block text-sm text-muted-foreground">{label}</span>
+        <Input value={editing ? draft : value} placeholder={placeholder} maxLength={maxLength}
+          className="min-h-11 rounded-lg bg-muted/50 px-3 text-base shadow-none"
+          onFocus={() => { cancelled.current = false; setDraft(value); setEditing(true); }}
+          onChange={event => setDraft(event.target.value)}
+          onBlur={commit}
+          onKeyDown={event => {
+            if (event.key === "Escape") {
+              event.stopPropagation();
+              cancelled.current = true;
+              event.currentTarget.blur();
+            } else if (event.key === "Enter") {
+              event.preventDefault();
+              event.currentTarget.blur();
+            }
+          }} />
+      </label>
+    );
   }
   return editing ? (
     <Input
