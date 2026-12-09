@@ -7,6 +7,7 @@
 //   --out <dir>       Output folder (default: runtime/demo-video/<slug>)
 //   --fps <n>         Frames per second (default: screenplay.fps or 30)
 //   --gif             Also render a looped GIF
+//   --formats <list>  Comma list of 16x9, 9x16, 1x1 (default: 16x9)
 //   --workers <n>     Parallel render pages (default: half the CPUs, max 4)
 //   --no-audio        Skip the generated soundtrack
 //   --ffmpeg <path>   ffmpeg binary (default: ffmpeg on PATH)
@@ -16,7 +17,7 @@ import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {parseScreenplay, slugify} from './schema.mjs';
 import {captureScreenplay} from './capture.mjs';
-import {renderVideo} from './render.mjs';
+import {FORMATS, renderVideo} from './render.mjs';
 import {repoRoot} from './lib.mjs';
 
 function parseArgs(argv) {
@@ -32,6 +33,7 @@ function parseArgs(argv) {
       case '--grain': args.grain = Number(argv[++i]); break;
       case '--ffmpeg': args.ffmpeg = argv[++i]; break;
       case '--workers': args.workers = Number(argv[++i]); break;
+      case '--formats': args.formats = argv[++i].split(',').map((f) => f.trim()).filter(Boolean); break;
       case '--gif': args.gif = true; break;
       case '--no-audio': args.audio = false; break;
       case '--capture-only': args.captureOnly = true; break;
@@ -69,14 +71,26 @@ async function main() {
   }
 
   const fps = args.fps ?? screenplay.fps;
-  const rendered = await renderVideo(outDir, {fps, gif: args.gif, ffmpeg: args.ffmpeg, width: args.width, grain: args.grain, audio: args.audio, workers: args.workers});
-  process.stdout.write(JSON.stringify({
-    mp4: rendered.mp4,
-    gif: rendered.gif,
-    frames: rendered.frames,
-    seconds: Math.round(rendered.durationMs / 100) / 10,
-    fps,
-  }, null, 2) + '\n');
+  const formats = args.formats ?? ['16x9'];
+  for (const format of formats) {
+    if (!FORMATS.includes(format)) throw new Error(`unknown format ${format}; use ${FORMATS.join(', ')}`);
+  }
+  const results = [];
+  for (const format of formats) {
+    process.stdout.write(`Rendering ${format}\n`);
+    const rendered = await renderVideo(outDir, {
+      fps, format, gif: args.gif, ffmpeg: args.ffmpeg, width: args.width, grain: args.grain, audio: args.audio, workers: args.workers,
+    });
+    results.push({
+      format,
+      mp4: rendered.mp4,
+      gif: rendered.gif,
+      size: `${rendered.width}x${rendered.height}`,
+      frames: rendered.frames,
+      seconds: Math.round(rendered.durationMs / 100) / 10,
+    });
+  }
+  process.stdout.write(JSON.stringify({fps, subtitles: path.join(outDir, 'demo.srt'), results}, null, 2) + '\n');
 }
 
 main().catch((error) => {

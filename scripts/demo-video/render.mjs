@@ -9,15 +9,43 @@ import {renderAudio} from './audio.mjs';
 
 const pad5 = (n) => String(n).padStart(5, '0');
 
+export const FORMATS = ['16x9', '9x16', '1x1'];
+// Default output width per format: 1080p for 16:9, 1080 wide for the rest.
+const DEFAULT_WIDTH = {'16x9': 1920, '9x16': 1080, '1x1': 1080};
+
+const srtTime = (ms) => {
+  const t = Math.max(0, Math.round(ms));
+  const h = String(Math.floor(t / 3600000)).padStart(2, '0');
+  const m = String(Math.floor((t % 3600000) / 60000)).padStart(2, '0');
+  const sec = String(Math.floor((t % 60000) / 1000)).padStart(2, '0');
+  return `${h}:${m}:${sec},${String(t % 1000).padStart(3, '0')}`;
+};
+
+// Sidecar subtitles from the captions, for players and platforms that read them.
+export async function writeSubtitles(outDir, stageData) {
+  const cues = [];
+  let acc = stageData.introMs;
+  for (const scene of stageData.scenes) {
+    if (scene.caption) cues.push({start: acc + 200, end: acc + scene.durationMs - 80, text: scene.caption});
+    acc += scene.durationMs;
+  }
+  const body = cues.map((c, i) => `${i + 1}\n${srtTime(c.start)} --> ${srtTime(c.end)}\n${c.text}\n`).join('\n');
+  const file = path.join(outDir, 'demo.srt');
+  await writeFile(file, body);
+  return file;
+}
+
 export async function renderVideo(outDir, options = {}) {
   const fps = options.fps ?? 30;
   const ffmpeg = options.ffmpeg ?? 'ffmpeg';
   const stageData = JSON.parse(await readFile(path.join(outDir, 'stage-data.json'), 'utf8'));
-  const world = stageData.world;
-  const outputWidth = options.width ?? 1920;
-  const outputHeight = Math.round((outputWidth * world.height) / world.width);
-  const scale = outputWidth / world.width;
-  const framesDir = path.join(outDir, 'video-frames');
+  const format = options.format ?? '16x9';
+  if (!FORMATS.includes(format)) throw new Error(`unknown format ${format}; use ${FORMATS.join(', ')}`);
+  const suffix = format === '16x9' ? '' : `-${format}`;
+  const outputWidth = options.width ?? DEFAULT_WIDTH[format];
+  let outputHeight = outputWidth;
+  let scale = 1;
+  const framesDir = path.join(outDir, `video-frames${suffix}`);
   await rm(framesDir, {recursive: true, force: true});
   await ensureDir(framesDir);
 
@@ -38,10 +66,15 @@ export async function renderVideo(outDir, options = {}) {
       const page = await context.newPage();
       page.setDefaultTimeout(60000);
       page.on('pageerror', (error) => errors.push(error.message));
-      await page.goto(host.origin + '/stage.html', {waitUntil: 'load'});
+      await page.goto(`${host.origin}/stage.html?format=${format}`, {waitUntil: 'load'});
       await page.waitForFunction(() => window.__ready === true || window.__error, null, {timeout: 30000});
       const failure = await page.evaluate(() => window.__error || null);
       if (failure) throw new Error('stage failed: ' + failure);
+      // The stage owns each format's canvas; size the page to it exactly.
+      const canvas = await page.evaluate(() => window.__canvas);
+      scale = outputWidth / canvas.w;
+      outputHeight = Math.round((canvas.h * scale) / 2) * 2;
+      await page.setViewportSize({width: outputWidth, height: outputHeight});
       await page.evaluate((f) => window.__scale(f), scale);
       const cdp = await context.newCDPSession(page);
       return {page, cdp};
@@ -69,7 +102,8 @@ export async function renderVideo(outDir, options = {}) {
 
     const grain = options.grain ?? 0;
     const audio = options.audio === false ? null : await renderAudio(outDir, stageData);
-    const mp4 = path.join(outDir, 'demo.mp4');
+    await writeSubtitles(outDir, stageData);
+    const mp4 = path.join(outDir, `demo${suffix}.mp4`);
     const encode = [
       '-y', '-framerate', String(fps),
       '-i', path.join(framesDir, 'frame-%05d.jpg'),
@@ -85,15 +119,16 @@ export async function renderVideo(outDir, options = {}) {
 
     let gif = null;
     if (options.gif) {
-      gif = path.join(outDir, 'demo.gif');
+      gif = path.join(outDir, `demo${suffix}.gif`);
       await run(ffmpeg, [
         '-y', '-i', mp4,
         '-filter_complex',
-        'fps=15,scale=960:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=256:stats_mode=diff[p];[s1][p]paletteuse=dither=sierra2_4a',
+        `fps=15,scale=${format === '16x9' ? 960 : 540}:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=256:stats_mode=diff[p];[s1][p]paletteuse=dither=sierra2_4a`,
         '-loop', '0', gif,
       ], {stdio: 'ignore'});
     }
-    return {mp4, gif, frames: total, durationMs};
+    await rm(framesDir, {recursive: true, force: true});
+    return {format, mp4, gif, frames: total, durationMs, width: outputWidth, height: outputHeight};
   } finally {
     await browser.close();
     await host.close();

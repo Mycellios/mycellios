@@ -136,6 +136,22 @@
   .cardFooter { position: absolute; bottom: 7%; display: flex; align-items: center; gap: 10px; font-family: var(--mono); font-size: 12px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--muted); }
   .footerDot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); display: inline-block; }
 
+  /* Vertical and square: caption sits under the window, full width. */
+  #stage[data-format="9x16"] .caption, #stage[data-format="1x1"] .caption {
+    left: 5%; right: 5%; max-width: none; bottom: auto; padding: 20px 26px;
+  }
+  #stage[data-format="9x16"] .caption { top: 80%; }
+  #stage[data-format="1x1"] .caption { top: 79.5%; padding: 14px 22px; }
+  #stage[data-format="9x16"] .capText { font-size: 30px; }
+  #stage[data-format="1x1"] .capText { font-size: 26px; }
+  #stage[data-format="9x16"] .capDots { margin-left: auto; }
+  #stage[data-format="1x1"] .capDots { margin-left: auto; }
+  #stage[data-format="9x16"] .cardTitle { font-size: 76px; max-width: 92%; }
+  #stage[data-format="9x16"] .cardSub { font-size: 28px; max-width: 86%; }
+  #stage[data-format="1x1"] .cardSub { max-width: 80%; }
+  #stage[data-format="9x16"] .compare { flex-direction: column; padding: 70px 44px 420px; }
+  #stage[data-format="1x1"] .compare { padding: 44px 44px 250px; }
+  #stage[data-format="9x16"] .pane, #stage[data-format="1x1"] .pane { flex: 0 1 auto; width: 100%; }
   .progress { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; z-index: 30; background: rgba(240, 236, 224, 0.07); }
   .progress > span { display: block; height: 100%; width: 0; background: var(--accent); }
 </style>
@@ -234,7 +250,18 @@ const intro = $('intro');
 const outro = $('outro');
 const progressFill = $('progressFill');
 
-const BASE = 0.9; // the app window occupies 90% of the frame
+// Output formats. The app window keeps the page's aspect in 16:9; vertical and
+// square formats show a camera crop of the page (cover), so the follow camera
+// keeps the action in frame, the way auto-reframing tools do.
+const FORMATS = {
+  '16x9': {canvas: null, window: {x: 0.05, y: 0.05, w: 0.9, h: 0.9}},
+  '9x16': {canvas: {w: 900, h: 1600}, window: {x: 0.05, y: 0.075, w: 0.9, h: 0.7}},
+  '1x1': {canvas: {w: 1080, h: 1080}, window: {x: 0.05, y: 0.05, w: 0.9, h: 0.72}},
+};
+const formatName = new URLSearchParams(location.search).get('format') || '16x9';
+const format = FORMATS[formatName] || FORMATS['16x9'];
+let canvas = {w: 1440, h: 810};
+let BASE = 0.9; // page px → stage px at camera scale 1
 let data;
 let world = {width: 1440, height: 810};
 let view = {x: 0, y: 0, w: 1, h: 1};
@@ -275,19 +302,26 @@ function preload(src) {
   return new Promise((resolve) => { const img = new Image(); img.onload = resolve; img.onerror = resolve; img.src = src; });
 }
 
-const homeCam = () => ({cx: world.width / 2, cy: world.height / 2, scale: 1});
+// Keep the camera inside the page for the visible window at that zoom.
+function clampCam(cam) {
+  const halfW = view.w / (2 * BASE * cam.scale);
+  const halfH = view.h / (2 * BASE * cam.scale);
+  const cx = halfW * 2 >= world.width ? world.width / 2 : Math.min(Math.max(cam.cx, halfW), world.width - halfW);
+  const cy = halfH * 2 >= world.height ? world.height / 2 : Math.min(Math.max(cam.cy, halfH), world.height - halfH);
+  return {cx, cy, scale: cam.scale};
+}
+const homeCam = () => clampCam({cx: world.width / 2, cy: world.height / 2, scale: 1});
 
 function focusCam(s) {
   if (!s.focus) return homeCam();
-  const padX = world.width * 0.1;
-  const padY = world.height * 0.14;
-  let scale = Math.min(world.width / (s.focus.w + padX * 2), world.height / (s.focus.h + padY * 2));
+  const visW = view.w / BASE;
+  const visH = view.h / BASE;
+  const padX = visW * 0.1;
+  const padY = visH * 0.14;
+  let scale = Math.min(visW / (s.focus.w + padX * 2), visH / (s.focus.h + padY * 2));
   scale = Math.max(1, Math.min(s.zoom || 1.9, scale));
   if (!s.zoom && scale < 1.25) return homeCam();
-  const halfW = world.width / (2 * scale);
-  const halfH = world.height / (2 * scale);
-  const cx = Math.min(Math.max(s.focus.x + s.focus.w / 2, halfW), world.width - halfW);
-  const cy = Math.min(Math.max(s.focus.y + s.focus.h / 2, halfH), world.height - halfH);
+  const {cx, cy} = clampCam({cx: s.focus.x + s.focus.w / 2, cy: s.focus.y + s.focus.h / 2, scale});
   return {cx, cy, scale};
 }
 
@@ -440,11 +474,44 @@ function renderScene(s, p, total, from) {
 
 // Where a scene's camera ends, so the next scene can start from there.
 function endCam(s) {
-  if (s.motion && s.motion.cam) {
-    const c = s.motion.cam[s.motion.cam.length - 1];
+  if (s.motion && s.motion.path) {
+    const c = s.motion.path[s.motion.path.length - 1];
     return {cx: c.cx, cy: c.cy, scale: s.motion.follow};
   }
   return targetCam(s);
+}
+// Camera that follows the pointer like a calm operator: it anticipates where
+// the pointer is heading, leans towards the focus area and stays critically
+// damped. Computed once per format, since the visible area differs.
+function followPath(s) {
+  const m = s.motion;
+  const zoom = m.follow;
+  const ahead = Math.round(m.fps * 0.35);
+  const anchor = s.focus ? {x: s.focus.x + s.focus.w / 2, y: s.focus.y + s.focus.h / 2} : null;
+  // Narrow formats follow the pointer more closely.
+  const lean = view.w / view.h < 1.2 ? 0.85 : 0.7;
+  const goal = (i) => {
+    const p = m.cursor[Math.min(m.cursor.length - 1, i + ahead)];
+    const c = p.l ? {x: p.l[0], y: p.l[1]} : p;
+    const x = anchor ? c.x * lean + anchor.x * (1 - lean) : c.x;
+    const y = anchor ? c.y * lean + anchor.y * (1 - lean) : c.y;
+    return clampCam({cx: x, cy: y, scale: zoom});
+  };
+  const dt = 1 / m.fps;
+  const omega = 3.1;
+  const start = goal(0);
+  let cx = start.cx, cy = start.cy, vx = 0, vy = 0;
+  const out = [];
+  for (let i = 0; i < m.cursor.length; i++) {
+    const g = goal(i);
+    vx += (omega * omega * (g.cx - cx) - 2 * omega * vx) * dt;
+    vy += (omega * omega * (g.cy - cy) - 2 * omega * vy) * dt;
+    cx += vx * dt;
+    cy += vy * dt;
+    const c = clampCam({cx, cy, scale: zoom});
+    out.push({cx: c.cx, cy: c.cy});
+  }
+  return out;
 }
 function motionIndex(m, local) {
   return Math.max(0, Math.min(m.frames.length - 1, Math.floor((local * m.fps) / 1000 + 1e-6)));
@@ -452,8 +519,8 @@ function motionIndex(m, local) {
 function motionCam(s, tMs, from) {
   const m = s.motion;
   const i = motionIndex(m, tMs - m.leadMs);
-  const goal = m.cam ? {cx: m.cam[i].cx, cy: m.cam[i].cy, scale: m.follow} : targetCam(s);
-  return lerpCam(from, goal, spring(clamp01((tMs - 40) / 950)));
+  const goal = m.path ? {cx: m.path[i].cx, cy: m.path[i].cy, scale: m.follow} : targetCam(s);
+  return clampCam(lerpCam(from, goal, spring(clamp01((tMs - 40) / 950))));
 }
 async function renderMotion(s, tMs, total, from) {
   const m = s.motion;
@@ -477,7 +544,7 @@ async function renderMotion(s, tMs, total, from) {
   const probe = {x: cam.cx, y: cam.cy};
   const a1 = project(probe, cam);
   const a2 = project(probe, before);
-  const zoomSpeed = Math.abs(cam.scale - before.scale) * world.width * 0.5;
+  const zoomSpeed = Math.abs(cam.scale - before.scale) * view.w * 0.5;
   const camBlur = Math.min(1.2, (Math.hypot(a1.x - a2.x, a1.y - a2.y) + zoomSpeed) / 70);
   const blur = Math.max(camBlur, crossfade ? (1 - q) * 1.4 : 0);
   const src = m.frames[i];
@@ -489,7 +556,7 @@ async function renderMotion(s, tMs, total, from) {
   frameCur.style.filter = blur > 0.12 ? `blur(${blur.toFixed(2)}px)` : 'none';
   if (crossfade) { place(framePrev, cam, 1); framePrev.style.filter = frameCur.style.filter; }
   else { framePrev.style.opacity = '0'; framePrev.style.filter = 'none'; }
-  if (m.cam) focus.style.opacity = '0'; else renderFocus(s, cam, p);
+  if (m.path) focus.style.opacity = '0'; else renderFocus(s, cam, p);
   // Pointer: the recorded path, projected through the live camera.
   const c = m.cursor[i];
   const sp = project(c, cam);
@@ -600,23 +667,29 @@ function setTime(t) {
 
 function applyScale(f) {
   stage.style.transform = 'scale(' + f + ')';
-  document.documentElement.style.width = (world.width * f) + 'px';
-  document.documentElement.style.height = (world.height * f) + 'px';
-  document.body.style.width = (world.width * f) + 'px';
-  document.body.style.height = (world.height * f) + 'px';
+  document.documentElement.style.width = (canvas.w * f) + 'px';
+  document.documentElement.style.height = (canvas.h * f) + 'px';
+  document.body.style.width = (canvas.w * f) + 'px';
+  document.body.style.height = (canvas.h * f) + 'px';
 }
 
 async function init() {
   data = await (await fetch('stage-data.json')).json();
   world = data.world;
-  stage.style.width = world.width + 'px';
-  stage.style.height = world.height + 'px';
-  view = {x: (world.width - world.width * BASE) / 2, y: (world.height - world.height * BASE) / 2, w: world.width * BASE, h: world.height * BASE};
+  canvas = format.canvas || {w: world.width, h: world.height};
+  stage.style.width = canvas.w + 'px';
+  stage.style.height = canvas.h + 'px';
+  stage.dataset.format = formatName;
+  const win = format.window;
+  view = {x: canvas.w * win.x, y: canvas.h * win.y, w: canvas.w * win.w, h: canvas.h * win.h};
+  // Cover: the page fills the window; narrow formats crop it horizontally.
+  BASE = Math.max(view.w / world.width, view.h / world.height);
   viewport.style.left = view.x + 'px';
   viewport.style.top = view.y + 'px';
   viewport.style.width = view.w + 'px';
   viewport.style.height = view.h + 'px';
   for (const pane of document.querySelectorAll('.compare .pane')) pane.style.aspectRatio = world.width + ' / ' + world.height;
+  for (const sc of data.scenes) if (sc.motion && sc.motion.follow) sc.motion.path = followPath(sc);
   applyBrand(data.brand || {});
   setWords($('introTitle'), data.title);
   setWords($('outroTitle'), data.tagline || data.title);
@@ -632,6 +705,7 @@ async function init() {
   totalDuration = data.introMs + data.scenes.reduce((s, x) => s + x.durationMs, 0) + data.outroMs;
   window.__duration = totalDuration;
   window.__scale = applyScale;
+  window.__canvas = canvas;
   window.__setTime = setTime;
   setTime(0);
   window.__ready = true;
