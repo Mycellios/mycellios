@@ -5,7 +5,7 @@
 import {writeFile, copyFile} from 'node:fs/promises';
 import path from 'node:path';
 import {ensureDir, here, loadChromium, serveDirectory, stageAssets} from './lib.mjs';
-import {captureMotionScene, followCamera} from './motion.mjs';
+import {captureMotionScene} from './motion.mjs';
 
 const pad = (n) => String(n).padStart(2, '0');
 
@@ -205,7 +205,6 @@ export async function captureScreenplay(screenplay, options = {}) {
           cursor: clip.cursor,
           events: clip.events,
           follow: scene.follow ?? null,
-          cam: scene.follow ? followCamera(clip.cursor, world, scene.follow, fps, data.focus) : null,
         };
         data.frame = clip.frames[clip.frames.length - 1];
         data.firstFrame = clip.frames[0];

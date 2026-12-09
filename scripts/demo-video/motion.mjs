@@ -40,7 +40,7 @@ const PAGE_HELPER = `(() => {
   function caretFor(el) {
     const c = ensureCaret();
     const isField = el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') && !el.readOnly;
-    if (!isField) { c.style.display = 'none'; return; }
+    if (!isField) { c.style.display = 'none'; return null; }
     const cs = getComputedStyle(el);
     const r = el.getBoundingClientRect();
     mirror.style.cssText = 'position:fixed;visibility:hidden;white-space:pre;left:-9999px;top:0;';
@@ -62,6 +62,8 @@ const PAGE_HELPER = `(() => {
     const idle = elapsed - lastKey;
     const on = idle < 500 || Math.floor((idle - 500) / 530) % 2 === 1;
     c.style.display = on ? 'block' : 'none';
+    // Where the eye goes while typing: the caret, for a recent keystroke only.
+    return idle < 1200 ? {x: parseFloat(c.style.left), y: r.top + r.height / 2} : null;
   }
   window.__dvMotion = {
     begin() {
@@ -87,7 +89,7 @@ const PAGE_HELPER = `(() => {
           a.currentTime = (elapsed - born.get(a)) * (a.playbackRate || 1);
         } catch {}
       }
-      caretFor(document.activeElement);
+      return caretFor(document.activeElement);
     },
     end() {
       for (const a of born.keys()) { try { if (a.playState === 'paused') a.play(); } catch {} }
@@ -133,6 +135,7 @@ export async function captureMotionScene(page, scene, ctx) {
   const cursor = [];
   const events = [];
   let down = false;
+  let look = null;
   // Enter from just below-right of the first target, like a hand arriving.
   let pointer = ctx.pointer;
   if (!pointer) {
@@ -160,13 +163,16 @@ export async function captureMotionScene(page, scene, ctx) {
     const shot = await cdp.send('Page.captureScreenshot', {format: 'jpeg', quality, optimizeForSpeed: true});
     await writeFile(path.join(framesDir, file), Buffer.from(shot.data, 'base64'));
     frames.push(`frames/${file}`);
-    cursor.push({x: Math.round(pointer.x * 10) / 10, y: Math.round(pointer.y * 10) / 10, d: down ? 1 : 0});
+    const point = {x: Math.round(pointer.x * 10) / 10, y: Math.round(pointer.y * 10) / 10, d: down ? 1 : 0};
+    // `l` is where the camera should look when it differs from the pointer.
+    if (look) point.l = [Math.round(look.x), Math.round(look.y)];
+    cursor.push(point);
   }
 
   async function tick() {
     await shoot();
     await page.clock.runFor(frameMs);
-    await page.evaluate((ms) => window.__dvMotion.step(ms), frameMs);
+    look = await page.evaluate((ms) => window.__dvMotion.step(ms), frameMs);
   }
 
   async function hold(ms) {
@@ -289,39 +295,4 @@ export async function captureMotionScene(page, scene, ctx) {
   await cdp.detach();
 
   return {frames, cursor, events, pointer};
-}
-
-// Camera that follows the pointer like a calm operator: it anticipates where
-// the pointer is heading, leans towards the focus area, stays critically
-// damped and clamped to the page. Computed here so the stage stays pure.
-export function followCamera(cursor, world, zoom, fps, focus) {
-  const halfW = world.width / (2 * zoom);
-  const halfH = world.height / (2 * zoom);
-  const clampX = (x) => Math.min(Math.max(x, halfW), world.width - halfW);
-  const clampY = (y) => Math.min(Math.max(y, halfH), world.height - halfH);
-  const ahead = Math.round(fps * 0.35);
-  const anchor = focus ? {x: focus.x + focus.w / 2, y: focus.y + focus.h / 2} : null;
-  const goal = (i) => {
-    const c = cursor[Math.min(cursor.length - 1, i + ahead)];
-    const x = anchor ? c.x * 0.7 + anchor.x * 0.3 : c.x;
-    const y = anchor ? c.y * 0.7 + anchor.y * 0.3 : c.y;
-    return {x: clampX(x), y: clampY(y)};
-  };
-  const dt = 1 / fps;
-  const omega = 3.1;
-  const start = goal(0);
-  let cx = start.x;
-  let cy = start.y;
-  let vx = 0;
-  let vy = 0;
-  const out = [];
-  for (let i = 0; i < cursor.length; i++) {
-    const g = goal(i);
-    vx += (omega * omega * (g.x - cx) - 2 * omega * vx) * dt;
-    vy += (omega * omega * (g.y - cy) - 2 * omega * vy) * dt;
-    cx += vx * dt;
-    cy += vy * dt;
-    out.push({cx: Math.round(clampX(cx) * 10) / 10, cy: Math.round(clampY(cy) * 10) / 10});
-  }
-  return out;
 }
