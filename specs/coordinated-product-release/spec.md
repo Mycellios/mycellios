@@ -4,7 +4,8 @@ Coordinated releases give Agent web, the coordinator and the public Desktop
 installers one product version and an exact source revision. The Desktop manifest remains the version
 source. A protected main commit that increases it is the release candidate.
 Other commits can still pass CI or build self-host images without producing a
-public product release. The existing Android version mapping and signer stay in
+public product release. Android shows the same visible version as Desktop while
+its separate increasing versionCode keeps upgrades monotonic; the signer stays in
 place.
 
 ## Delivery

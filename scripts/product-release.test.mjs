@@ -129,7 +129,7 @@ test('replacement requires the exact failed deployment and verified split public
       coordinator: { status: 'ready', draining: false, revision: previous.revision },
       desktop: { version: release.version },
     },
-    android: { revision: release.revision, version: '1.78.0', versionCode: 178000 },
+    android: { revision: release.revision, version: '0.78.0', versionCode: 178000 },
     run: {
       path: '.github/workflows/deploy.yml', event: 'push', head_branch: 'main',
       head_repository: { full_name: 'Mycellios/mycellios' }, head_sha: release.revision,
@@ -167,7 +167,7 @@ test('a stalled release can only be replaced before its installer and Jarvis job
       coordinator: { status: 'ready', draining: false, revision: baseline.revision },
       desktop: { version: baseline.version },
     },
-    android: { revision: baseline.revision, version: '1.79.1', versionCode: 179001 },
+    android: { revision: baseline.revision, version: '0.79.1', versionCode: 179001 },
     run: {
       id: 123,
       path: '.github/workflows/installer-release.yml',
