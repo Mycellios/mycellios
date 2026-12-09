@@ -6,6 +6,7 @@ import type { ViewProps } from "react-native";
 import { Linking, Text, View } from "react-native";
 import { rpc } from "../lib/api";
 import { appConnectPresentation } from "../lib/app-connect";
+import { requireExternalHttpUrl } from "../lib/external-link";
 import { useI18n } from "../lib/i18n";
 import { native, useMobileTokens } from "../lib/native";
 import { useThreadReadOnly } from "../lib/thread-read-only";
@@ -58,7 +59,7 @@ export function AppConnectCard({
         { signal: controller.signal },
       );
       if (controller.signal.aborted) return;
-      if (started.authorizationUrl) await Linking.openURL(started.authorizationUrl);
+      if (started.authorizationUrl) await Linking.openURL(requireExternalHttpUrl(started.authorizationUrl));
       const result = await waitForConnection(
         started.connectionId,
         (input) =>

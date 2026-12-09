@@ -3,6 +3,7 @@ import * as Clipboard from "expo-clipboard";
 import { useState } from "react";
 import { Linking, StyleSheet, Text, TextInput, View } from "react-native";
 import { rpc } from "../lib/api";
+import { externalHttpUrl } from "../lib/external-link";
 import { useI18n } from "../lib/i18n";
 import { native, useThemedStyles } from "../lib/native";
 import { MenuPicker } from "./menu-picker";
@@ -133,7 +134,10 @@ export function DiscordBotSettings({
               {action(copied === connection.interactionsUrl ? t("Copied") : t("Copy"), () =>
                 copy(connection.interactionsUrl),
               )}
-              {action(t("Add to a server"), () => void Linking.openURL(connection.inviteUrl))}
+              {action(t("Add to a server"), () => {
+                const inviteUrl = externalHttpUrl(connection.inviteUrl);
+                if (inviteUrl) void Linking.openURL(inviteUrl);
+              })}
             </View>
           </View>
         </View>

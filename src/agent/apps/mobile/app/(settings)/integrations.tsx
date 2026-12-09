@@ -35,6 +35,7 @@ import { ConnectorIcon } from "../../components/connector-icon";
 import { NativeActionButton } from "../../components/native-action-button";
 import { Chevron } from "../../components/row-accessories";
 import { rpc } from "../../lib/api";
+import { requireExternalHttpUrl } from "../../lib/external-link";
 import { mobileTokens } from "../../lib/appearance";
 import { useI18n } from "../../lib/i18n";
 import type { IntegrationsCacheScope, IntegrationsSnapshot } from "../../lib/integrations-cache";
@@ -408,7 +409,7 @@ export default function Integrations() {
             input,
           ),
         complete: (input) => rpc<Connection>("connections/complete", input),
-        openUrl: (url) => Linking.openURL(url),
+        openUrl: (url) => Linking.openURL(requireExternalHttpUrl(url)),
         signal: controller.signal,
         isCurrent,
       });

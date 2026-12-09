@@ -18,6 +18,7 @@ import { NativeActionButton } from "../../components/native-action-button";
 import { NativeSymbol } from "../../components/native-symbol";
 import { SettingsGroup, SettingsRow } from "../../components/settings-group";
 import { rpc } from "../../lib/api";
+import { requireExternalHttpUrl } from "../../lib/external-link";
 import { mobileTokens } from "../../lib/appearance";
 import { useI18n } from "../../lib/i18n";
 import { native, useThemedStyles } from "../../lib/native";
@@ -170,7 +171,7 @@ export default function MessagingSettings() {
     if (key === SLACK_WORKSPACE) {
       void act(async () => {
         const { url } = await rpc<{ url: string }>("messaging/installations/start", { botId });
-        await Linking.openURL(url);
+        await Linking.openURL(requireExternalHttpUrl(url));
       });
       return;
     }
