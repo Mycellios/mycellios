@@ -502,7 +502,12 @@ These rules apply to the complete repository.
   module tracked by the size ratchet.
 - Physical tests that cannot run must be reported as skipped or unavailable,
   never as passing.
-- Do not commit or push unless the user explicitly requests it.
+- Commit policy, in three levels. Commit on the thread's own branch is expected at
+  the end of a code task (WIP is fine), so work never lives only in the working
+  tree. Push to that branch or open a PR when the task is done. Push or merge to
+  `main`, release, deploy, force-push or rewrite published history only on an
+  explicit request. Never commit secrets, `.env` files or production data; inspect
+  `git status` and the staged diff first, and preserve unrelated worktree changes.
 
 ## Execution route admission
 
