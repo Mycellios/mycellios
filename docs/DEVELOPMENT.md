@@ -1096,4 +1096,3 @@ and binds its local executor strictly to `127.0.0.1`.
   `headless-server.test.ts`, `desktop-relay.test.ts`, and `PcDevices.test.tsx`.
   Live VPS enrollment and systemd service verification on Debian 13/Ubuntu 24.04
   remain a separate physical acceptance step.
-
