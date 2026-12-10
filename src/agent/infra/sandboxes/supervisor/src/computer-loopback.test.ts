@@ -2069,7 +2069,8 @@ describe("computer network reclaim", () => {
 
     it.each([
       ["running", ["another-container"]],
-      ["stopped", []],
+      // Without a reported State the container may be running, so the network stays.
+      ["unreported-state", []],
     ])(
       "keeps a network that a %s container other than a screen peer uses",
       async (_state, running) => {
@@ -2120,6 +2121,98 @@ describe("computer network reclaim", () => {
 
       expect((await stop()).status).toBe(200);
       expect(mocks.docker.getNetwork).not.toHaveBeenCalled();
+    });
+
+    it("gives the network back when the browser checkpoint fails but the computer stops", async () => {
+      const container = computer();
+      container.exec.mockImplementation(async () => ({
+        start: async () => Readable.from([]),
+        inspect: async () => ({ ExitCode: 1 }),
+      }));
+      const network = botNetwork();
+      mocks.docker.getNetwork.mockReturnValue(network);
+
+      expect((await stop()).status).toBe(500);
+      expect(container.stop).toHaveBeenCalledOnce();
+      expect(network.disconnect).toHaveBeenCalledExactlyOnceWith({
+        Container: "computer-full-id",
+      });
+      expect(network.remove).toHaveBeenCalledOnce();
+    });
+
+    it("disconnects stopped retired containers instead of keeping the network", async () => {
+      computer();
+      mocks.docker.listContainers.mockImplementation(
+        async ({ filters }: { filters: { network?: string[] } }) =>
+          filters.network
+            ? [
+                { Id: "computer-full-id", State: "exited" },
+                { Id: "retired-supervisor", State: "exited" },
+              ]
+            : [],
+      );
+      const network = botNetwork();
+      mocks.docker.getNetwork.mockReturnValue(network);
+
+      expect((await stop()).status).toBe(200);
+      expect(network.disconnect.mock.calls).toEqual([
+        [{ Container: "computer-full-id" }],
+        [{ Container: "retired-supervisor" }],
+      ]);
+      expect(network.remove).toHaveBeenCalledOnce();
+    });
+
+    it("tolerates containers already detached and a network already removed", async () => {
+      computer();
+      mocks.docker.listContainers.mockImplementation(
+        async ({ filters }: { filters: { network?: string[] } }) =>
+          filters.network
+            ? [
+                { Id: "computer-full-id", State: "exited" },
+                { Id: "detached", State: "exited" },
+              ]
+            : [],
+      );
+      const network = botNetwork();
+      network.disconnect.mockImplementation(async ({ Container }: { Container: string }) => {
+        if (Container === "detached") throw new Error("container detached is not connected");
+      });
+      network.remove.mockRejectedValue(
+        Object.assign(new Error("no such network"), { statusCode: 404 }),
+      );
+      mocks.docker.getNetwork.mockReturnValue(network);
+      const { getLogger } = await import("@mycellios/logging");
+      const logError = vi.spyOn(getLogger(), "error").mockImplementation(() => undefined);
+
+      expect((await stop()).status).toBe(200);
+      expect(network.disconnect).toHaveBeenCalledTimes(2);
+      expect(network.remove).toHaveBeenCalledOnce();
+      expect(logError).not.toHaveBeenCalled();
+    });
+
+    it("keeps and reports a network another running container still uses", async () => {
+      computer();
+      mocks.docker.listContainers.mockImplementation(
+        async ({ filters }: { filters: { network?: string[] } }) =>
+          filters.network
+            ? [
+                { Id: "computer-full-id", State: "exited" },
+                { Id: "stranger", State: "running", Names: ["/stranger"] },
+              ]
+            : [],
+      );
+      const network = botNetwork();
+      mocks.docker.getNetwork.mockReturnValue(network);
+      const { getLogger } = await import("@mycellios/logging");
+      const logWarn = vi.spyOn(getLogger(), "warn").mockImplementation(() => undefined);
+
+      expect((await stop()).status).toBe(200);
+      expect(network.disconnect).not.toHaveBeenCalled();
+      expect(network.remove).not.toHaveBeenCalled();
+      expect(logWarn).toHaveBeenCalledWith("computer network kept by another container", {
+        "docker.network": botNet,
+        "docker.containers": "/stranger",
+      });
     });
 
     it("does not reclaim the network of a computer that failed to stop", async () => {
@@ -2243,6 +2336,34 @@ describe("computer network reclaim", () => {
       expect(networks[computerNetworkNameFor("stopped")]!.remove).not.toHaveBeenCalled();
       expect(networks[computerNetworkNameFor("stopped")]!.disconnect).not.toHaveBeenCalled();
       expect(mocks.docker.getNetwork).not.toHaveBeenCalledWith(computerNetworkNameFor("renamed"));
+    });
+
+    it("gives back the network of a stopped computer and keeps a running one's", async () => {
+      const networks: Record<string, ReturnType<typeof botNetwork>> = {
+        [computerNetworkNameFor("stopped")]: botNetwork(),
+        [computerNetworkNameFor("running")]: botNetwork(),
+      };
+      mocks.docker.listNetworks.mockResolvedValue([
+        { Name: computerNetworkNameFor("stopped"), Labels: { "rakazo.botId": "stopped" } },
+        { Name: computerNetworkNameFor("running"), Labels: { "rakazo.botId": "running" } },
+      ]);
+      mocks.docker.getNetwork.mockImplementation((name: string) => networks[name]);
+      const managed = { "rakazo.managed": "true" };
+      mocks.docker.listContainers.mockImplementation(
+        async ({ filters }: { filters: { network: string[] } }) =>
+          filters.network[0] === computerNetworkNameFor("stopped")
+            ? [{ Id: "stopped-id", State: "exited", Labels: managed }]
+            : [{ Id: "running-id", State: "running", Labels: managed }],
+      );
+      const { getLogger } = await import("@mycellios/logging");
+      const logWarn = vi.spyOn(getLogger(), "warn").mockImplementation(() => undefined);
+
+      await reclaim();
+      const stopped = networks[computerNetworkNameFor("stopped")]!;
+      expect(stopped.disconnect).toHaveBeenCalledExactlyOnceWith({ Container: "stopped-id" });
+      expect(stopped.remove).toHaveBeenCalledOnce();
+      expect(networks[computerNetworkNameFor("running")]!.remove).not.toHaveBeenCalled();
+      expect(logWarn).not.toHaveBeenCalled();
     });
 
     it("disconnects the Compose screen peers from an orphaned isolated network", async () => {
