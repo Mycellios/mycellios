@@ -1062,3 +1062,36 @@ and development resources stay bundled for offline startup and project work.
 
 Qualify native release packages separately from offline fixture tests. Do not
 claim reduced build/download times until a real package and upgrade are measured.
+
+## Headless Linux server execution host
+
+Mycellios Agent can run as a headless execution host on Linux servers (Debian 13
+trixie and Ubuntu 24.04+, `x86_64`, `systemd`) with no display and no Electron
+(`specs/headless-linux-server/spec.md`). The host connects outbound to the
+existing Desktop relay (`POST /api/desktop-relay/*`), exposes no public ports,
+and binds its local executor strictly to `127.0.0.1`.
+
+- **Enrollment and credentials:** `computer.createServerClaim` issues a
+  single-use, 15-minute claim stored only as a SHA-256 hash in
+  `desktop_enrollment_claims`. The Settings UI renders a copyable command that
+  delivers the claim over stdin (`{ echo MYCELLIOS_CLAIM=<claim>; curl -fsSL <url>; } | sudo bash -s`)
+  so `sudo` logs and `ps` never observe it. `POST /api/desktop-relay/claim/redeem`
+  atomically consumes the claim and issues a revocable `mcs_dev_*` credential
+  bound to `(userId, deviceKey)` stored as a SHA-256 hash in
+  `desktop_device_credentials` and at `/var/lib/mycellios-server/device-credential.json`
+  (`0600`, owned by the unprivileged `mycellios-server` user). Device
+  credentials are accepted only on `/api/desktop-relay/:action` and rejected on
+  `/rpc/*`, `/api/auth/*`, and `/api/desktop-relay/private-model`.
+- **Bundle and package:** From `src/agent`, run
+  `npm run build:headless-server --workspace @mycellios/desktop` to produce
+  `apps/desktop/dist/mycellios-server.mjs`, or
+  `npm run pack:headless-server --workspace @mycellios/desktop` to stage the
+  tarball (`mycellios-server-<version>-linux-x64.tar.gz`) and its `.sha256`
+  alongside `deploy/systemd/mycellios-server.service` and
+  `deploy/linux/install-server.sh`. Keep `/opt/mycellios-server` separate from
+  `/opt/mycellios` (reserved for the contribution node).
+- **Verification:** Run `desktop-server-enrollment.test.ts`,
+  `headless-server.test.ts`, `desktop-relay.test.ts`, and `PcDevices.test.tsx`.
+  Live VPS enrollment and systemd service verification on Debian 13/Ubuntu 24.04
+  remain a separate physical acceptance step.
+
