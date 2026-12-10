@@ -82,6 +82,9 @@ export const screenplaySchema = z.object({
   title: z.string().min(1),
   // localStorage entries set on the app origin before every page load.
   storage: z.record(z.string(), z.string()).default({}),
+  // How the pointer is drawn: a desktop arrow, or a fingertip dot for screenplays
+  // recorded in a phone-sized viewport.
+  pointer: z.enum(['arrow', 'touch']).default('arrow'),
   subtitle: z.string().optional(),
   tagline: z.string().optional(),
   base: z.string().optional(),
@@ -92,6 +95,9 @@ export const screenplaySchema = z.object({
       lang: z.enum(['en', 'es']).default('en'),
       sid: z.number().int().min(0).default(0),
       speed: z.number().min(0.5).max(2).default(1.04),
+      // Spoken respellings for words the voice misreads, e.g. {"Mico": "Meeko"}.
+      // Whole words only; captions keep the written form.
+      pronounce: z.record(z.string().min(1), z.string().min(1)).default({}),
     }),
   ]).default(false),
   brand,

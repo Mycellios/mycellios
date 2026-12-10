@@ -1,0 +1,116 @@
+{
+  "title": "Mycellios, in motion",
+  "subtitle": "Your Micos, their chats and your team, recorded in the real app.",
+  "tagline": "Hand it to a Mico. Pick it up later.",
+  "base": "/",
+  "voice": {
+    "enabled": true,
+    "lang": "en",
+    "speed": 1.04,
+    "pronounce": {
+      "Mico": "Meeko",
+      "Micos": "Meekos"
+    }
+  },
+  "storage": {
+    "mycellios.uiLocale": "en",
+    "mycellios.uiLocaleConfirmed": "en",
+    "mycellios.chrome-extension-card.dismissed": "true"
+  },
+  "pointer": "touch",
+  "viewport": {
+    "width": 400,
+    "height": 640
+  },
+  "deviceScaleFactor": 3,
+  "introMs": 1500,
+  "outroMs": 1800,
+  "fps": 60,
+  "scenes": [
+    {
+      "url": "app",
+      "motion": true,
+      "settleMs": 2500,
+      "caption": "Each Mico keeps its own conversation.",
+      "durationMs": 1000,
+      "actions": [
+        {
+          "click": "button[aria-label='Open navigation']:visible",
+          "ms": 700,
+          "after": 600
+        },
+        {
+          "click": "[data-roster-bot-name]:text-is('Nora')",
+          "ms": 800,
+          "after": 1600
+        }
+      ]
+    },
+    {
+      "motion": true,
+      "caption": "Your team works together in one group.",
+      "durationMs": 1000,
+      "actions": [
+        {
+          "click": "button[aria-label='Open navigation']:visible",
+          "ms": 700,
+          "after": 600
+        },
+        {
+          "click": "button:visible:has-text('Equipo de lanzamiento')",
+          "ms": 800,
+          "after": 1800
+        }
+      ]
+    },
+    {
+      "motion": true,
+      "caption": "Find any Mico as you type.",
+      "durationMs": 1000,
+      "actions": [
+        {
+          "click": "button[aria-label='Open navigation']:visible",
+          "ms": 700,
+          "after": 600
+        },
+        {
+          "type": {
+            "selector": "input[aria-label='Search']:visible",
+            "text": "Bruno"
+          },
+          "after": 1100
+        },
+        {
+          "type": {
+            "selector": "input[aria-label='Search']:visible",
+            "text": ""
+          },
+          "after": 400
+        }
+      ]
+    },
+    {
+      "motion": true,
+      "caption": "Set up a routine once. Your Mico takes it from there.",
+      "durationMs": 1000,
+      "holdMs": 1200,
+      "actions": [
+        {
+          "click": "button[aria-label='Workspace navigation']:visible",
+          "ms": 700,
+          "after": 600
+        },
+        {
+          "click": "button:visible:has-text('Routines')",
+          "ms": 700,
+          "after": 700
+        },
+        {
+          "click": "button[aria-label='Close navigation']:not([role=dialog] button):visible",
+          "ms": 600,
+          "after": 1800
+        }
+      ]
+    }
+  ]
+}

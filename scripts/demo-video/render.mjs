@@ -10,8 +10,10 @@ import {loadChromium, run, serveDirectory} from './lib.mjs';
 import {renderAudio} from './audio.mjs';
 
 export const FORMATS = ['16x9', '9x16', '1x1'];
-// Default output width per format: 1080p for 16:9, 1080 wide for the rest.
-const DEFAULT_WIDTH = {'16x9': 1920, '9x16': 1080, '1x1': 1080};
+// Default output width per format. 16:9 masters at 1440p: captures run at
+// device scale 2, so the extra pixels are real detail, and YouTube serves
+// 1440p uploads with a higher-quality encode. Social formats stay 1080 wide.
+const DEFAULT_WIDTH = {'16x9': 2560, '9x16': 1080, '1x1': 1080};
 
 const cueTime = (ms, sep) => {
   const t = Math.max(0, Math.round(ms));

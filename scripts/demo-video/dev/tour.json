@@ -6,7 +6,11 @@
   "voice": {
     "enabled": true,
     "lang": "en",
-    "speed": 1.04
+    "speed": 1.04,
+    "pronounce": {
+      "Mico": "Meeko",
+      "Micos": "Meekos"
+    }
   },
   "storage": {
     "mycellios.uiLocale": "en",
@@ -55,7 +59,6 @@
     {
       "motion": true,
       "follow": 1.4,
-      "focus": "main",
       "caption": "Find any Mico as you type.",
       "durationMs": 1000,
       "actions": [
@@ -64,12 +67,14 @@
             "selector": "input[aria-label='Search']",
             "text": "Lía"
           },
-          "after": 500
+          "after": 1300
         },
         {
-          "click": "button:has-text('Lía')",
-          "ms": 900,
-          "after": 1500
+          "type": {
+            "selector": "input[aria-label='Search']",
+            "text": ""
+          },
+          "after": 400
         }
       ]
     },
@@ -82,9 +87,22 @@
       "holdMs": 1200,
       "actions": [
         {
+          "click": "[data-roster-bot-name]:text-is('Lía')",
+          "ms": 800,
+          "after": 500
+        },
+        {
           "click": "button[aria-label='Routines']",
-          "ms": 900,
-          "after": 1800
+          "ms": 800,
+          "after": 700
+        },
+        {
+          "move": {
+            "x": 900,
+            "y": 430
+          },
+          "ms": 800,
+          "after": 1300
         }
       ]
     }
