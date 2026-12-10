@@ -1,0 +1,15 @@
+[Unit]
+Description=Deja en el journal el fallo del publicador de instaladores
+After=mycellios-installer-publisher.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/mycellios-installer-publisher-alert.sh mycellios-installer-publisher.service
+TimeoutStartSec=2min
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX
