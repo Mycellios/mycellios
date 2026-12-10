@@ -1,7 +1,6 @@
 import type { SendMotion, SendOrigin } from "../../lib/pending-thread-sends";
 
 export const MESSAGE_ENTRANCE_MS = 500;
-const SENT_MESSAGE_FLIGHT_MS = 220;
 
 export function animateMessageEntrance(
   row: Element | null | undefined,
@@ -32,8 +31,8 @@ export function animateSentMessage(bubble: HTMLElement | null | undefined, send:
     return;
   }
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const deadline = (startedAt ?? performance.now()) + SENT_MESSAGE_FLIGHT_MS;
-  if (motion.matches || document.hidden || performance.now() >= deadline) return;
+  if (motion.matches || document.hidden ||
+      (startedAt !== undefined && performance.now() - startedAt >= MESSAGE_ENTRANCE_MS)) return;
 
   const bounds = bubble.getBoundingClientRect();
   if (!bounds.width || !bounds.height) return;
@@ -70,7 +69,7 @@ export function animateSentMessage(bubble: HTMLElement | null | undefined, send:
   let frame: number | undefined;
   let animation: Animation | undefined;
   let destination: SendOrigin | undefined;
-  let legStart = initial;
+  let deadline = 0;
   let target = bubble;
   let viewport: Element | null = null;
   const schedule = () => {
@@ -109,10 +108,9 @@ export function animateSentMessage(bubble: HTMLElement | null | undefined, send:
   const onPreferenceChange = () => {
     if (motion.matches || document.hidden) finish();
   };
-  function update() {
+  function update(now: number) {
     frame = undefined;
-    const now = performance.now();
-    if (!target.isConnected || motion.matches || document.hidden || now >= deadline) {
+    if (!target.isConnected || motion.matches || document.hidden) {
       finish();
       return;
     }
@@ -124,22 +122,26 @@ export function animateSentMessage(bubble: HTMLElement | null | undefined, send:
     }
     if (destination && Math.hypot(destination.x - rect.left, destination.y - rect.top) <= 1) return;
 
-    const correction = destination !== undefined;
-    if (destination && animation) {
-      // Sample the compositor's progress without forcing layout on the overlay.
-      const progress = animation.effect?.getComputedTiming().progress ?? 0;
-      legStart = {
-        x: legStart.x + (destination.x - legStart.x) * progress,
-        y: legStart.y + (destination.y - legStart.y) * progress,
-      };
+    let from = initial;
+    if (!destination) {
+      deadline = now + MESSAGE_ENTRANCE_MS;
+    } else {
+      // Keep the original deadline and start the correction at the painted
+      // position. Restarting an ease or extending each leg makes the bubble hop.
+      const painted = visual.getBoundingClientRect();
+      from = { x: painted.left, y: painted.top };
+    }
+    if (now >= deadline) {
+      finish();
+      return;
     }
     destination = { x: rect.left, y: rect.top };
-    const start = transform(legStart);
+    const start = transform(from);
     visual.style.transform = start;
     animation?.cancel();
     const active = visual.animate(
       [{ transform: start }, { transform: transform(destination) }],
-      { duration: deadline - now, easing: correction ? "linear" : "cubic-bezier(.2,.36,.4,1)", fill: "forwards" },
+      { duration: deadline - now, easing: "linear", fill: "forwards" },
     );
     animation = active;
     active.onfinish = () => {

@@ -616,10 +616,10 @@
   Coalesce only progress presentation to animation frames; reduce all events in
   order and update the authoritative reference immediately. Flush structural,
   terminal, navigation and preference changes without waiting for a frame.
-  Sent bubbles ease from the composer to their right-aligned destination within
-  220 ms of sending. Use compositor transforms and remeasure only when the target
-  or geometry changes. If confirmation moves the target, continue the same bubble
-  from its current animation progress and keep the original deadline.
+  Sent bubbles travel from the composer text to their right-aligned destination.
+  Use compositor transforms and remeasure only when the target or geometry changes.
+  The same moving bubble follows the confirmed row with linear motion and the
+  original deadline if it arrives mid-transition.
   New replies ease into view over 500 ms and keep their progress on confirmation;
   opening another conversation in the same view shows its history without motion.
   Preserve reduced motion and history scroll ownership. Loading an earlier page
@@ -2487,8 +2487,9 @@
   Version the icon URLs when refreshing branding so installed browsers detect it.
 
 - Web and installed PWA updates share the server-verified client update tracker.
-  Render that single prompt in the sidebar slot when expanded, with a floating
-  fallback where no slot is mounted. Keep the same guarded update action and
+  Render the single prompt in the expanded sidebar, or beneath the chat header
+  in the mobile layout so it leaves the composer free. Use the floating
+  fallback where neither slot is mounted. Keep the same guarded update action and
   dismissal state; never manufacture a download percentage for web refreshes.
   Native download percentages come only from the Desktop bridge's observations.
   Manual reloads may restore already-persisted composer text. Keep guards for unsaved work
