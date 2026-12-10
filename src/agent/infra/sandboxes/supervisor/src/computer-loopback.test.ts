@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   COMPUTER_IMAGE,
   computerBridgeNameFor,
+  computerNetworkCreateOptions,
   computerNetworkNameFor,
   computerNetworkOwnerFor,
   containerNameFor,
@@ -2301,6 +2302,12 @@ describe("computer network reclaim", () => {
       return reclaimIdleComputerNetworks();
     }
 
+    // The bot label exactly as the supervisor writes it on its networks.
+    function botLabels(botId: string) {
+      const { Labels } = computerNetworkCreateOptions(botId, ownerLabel());
+      return Object.fromEntries(Object.entries(Labels).filter(([, value]) => value === botId));
+    }
+
     function ownerLabel() {
       return computerNetworkOwnerFor(process.env.DATA_DIR!, undefined);
     }
@@ -2344,16 +2351,15 @@ describe("computer network reclaim", () => {
         [computerNetworkNameFor("running")]: botNetwork(),
       };
       mocks.docker.listNetworks.mockResolvedValue([
-        { Name: computerNetworkNameFor("stopped"), Labels: { "rakazo.botId": "stopped" } },
-        { Name: computerNetworkNameFor("running"), Labels: { "rakazo.botId": "running" } },
+        { Name: computerNetworkNameFor("stopped"), Labels: botLabels("stopped") },
+        { Name: computerNetworkNameFor("running"), Labels: botLabels("running") },
       ]);
       mocks.docker.getNetwork.mockImplementation((name: string) => networks[name]);
-      const managed = { "rakazo.managed": "true" };
       mocks.docker.listContainers.mockImplementation(
         async ({ filters }: { filters: { network: string[] } }) =>
           filters.network[0] === computerNetworkNameFor("stopped")
-            ? [{ Id: "stopped-id", State: "exited", Labels: managed }]
-            : [{ Id: "running-id", State: "running", Labels: managed }],
+            ? [{ Id: "stopped-id", State: "exited", Image: COMPUTER_IMAGE }]
+            : [{ Id: "running-id", State: "running", Image: COMPUTER_IMAGE }],
       );
       const { getLogger } = await import("@mycellios/logging");
       const logWarn = vi.spyOn(getLogger(), "warn").mockImplementation(() => undefined);

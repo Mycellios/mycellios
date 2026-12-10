@@ -1416,7 +1416,7 @@ async function isManagedSpaceContainer(
     const listedSpaceId = labels["rakazo.spaceId"] ?? labels["rakazo.workspaceId"];
     // Labeled for another space (or no space identity) cannot count toward this cap.
     if (listedSpaceId !== spaceId) return false;
-    if (labels["rakazo.managed"] === "true" || item.Image === COMPUTER_IMAGE) return true;
+    if (isManagedListedContainer(item)) return true;
     // Space matches but Image may be an ID after the tag moved — confirm via inspect.
   }
   // Missing list Labels: inspect with the same managed rule as isManagedComputerContainer.
@@ -1910,6 +1910,11 @@ async function screenPeerIds() {
 // Docker reports a container that never ran or has exited as holding no endpoint.
 const IDLE_CONTAINER_STATES = new Set(["created", "exited", "dead"]);
 
+// Legacy computers carry only the image, without the managed label.
+function isManagedListedContainer(item: Docker.ContainerInfo) {
+  return item.Labels?.["rakazo.managed"] === "true" || item.Image === COMPUTER_IMAGE;
+}
+
 function isGoneError(error: unknown, message: RegExp) {
   return (error as { statusCode?: number })?.statusCode === 404 || message.test(String(error));
 }
@@ -1929,9 +1934,8 @@ async function removeUnusedComputerNetwork(name: string, computerId?: string) {
   );
   if (holders.length > 0) {
     // A running computer keeps its network; anything else holding it is a leak to report.
-    // Legacy computers carry only the image, as in isManagedComputerContainer.
     const others = holders.filter(
-      (user) => user.Labels?.["rakazo.managed"] !== "true" && user.Image !== COMPUTER_IMAGE,
+      (user) => !isManagedListedContainer(user),
     );
     if (others.length > 0) {
       getLogger().warn("computer network kept by another container", {
