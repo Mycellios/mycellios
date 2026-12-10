@@ -52,7 +52,7 @@ def validate_manifest(m):
     if a['buildReceipt']['fileName'] != 'android-build.json' or a['buildReceipt']['bytes'] > 4_000_000:
         raise ValueError('Invalid Android web receipt')
     if a.get('applicationId') != 'com.mycellios.android' or a.get('minSdk') != 26 \
-       or a.get('version') != f'{major+1}.{minor}.{patch}' \
+       or a.get('version') != m['version'] \
        or a.get('versionCode') != 100_000 + major * 1_000_000 + minor * 1000 + patch \
        or a.get('signerSha256') != SIGNER or a['input']['fileName'] != 'android-build-input.apk':
         raise ValueError('Android identity or signing continuity differs')

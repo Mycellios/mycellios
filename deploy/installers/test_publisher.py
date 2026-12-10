@@ -9,7 +9,7 @@ def manifest():
     return {'schema':'mycellios-installer-release/1','version':version,'revision':revision,'tree':'c'*40,'workflowRun':1,'automaticUpdates':False,
             'platforms':[dict(item('Mycellios-Desktop-'+version+'-'+suffix),id=identity,format=fmt,version=version) for identity,(fmt,suffix) in p.IDS.items()],
             'source':item('Mycellios-Desktop-'+version+'-source-'+revision[:8]+'.tar.gz'),
-            'android':{'version':'1.3.48','versionCode':103048,'applicationId':'com.mycellios.android','minSdk':26,'signerSha256':p.SIGNER,'input':item('android-build-input.apk'),'buildReceipt':item('android-build.json')}}
+            'android':{'version':'0.3.48','versionCode':103048,'applicationId':'com.mycellios.android','minSdk':26,'signerSha256':p.SIGNER,'input':item('android-build-input.apk'),'buildReceipt':item('android-build.json')}}
 
 def catalogs():
     windows={'id':'windows-x64','version':'0.3.47','operatorMetadata':'retained'}
@@ -102,7 +102,7 @@ class PublisherTests(unittest.TestCase):
             root=Path(tmp);jar=root/'apksigner.jar';jar.write_bytes(b'synthetic tool')
             keys=root/'keys';keys.mkdir()
             for n in ['release.p12','password']:(keys/n).write_text('synthetic');(keys/n).chmod(0o600)
-            stage=root/'stage';stage.mkdir();(stage/'signed').mkdir();(stage/'signed/Mycellios-Android-1.3.48.apk').write_bytes(b'synthetic apk')
+            stage=root/'stage';stage.mkdir();(stage/'signed').mkdir();(stage/'signed/Mycellios-Android-0.3.48.apk').write_bytes(b'synthetic apk')
             config={'signerJar':str(jar),'signerJarSha256':p.digest(jar),'signingKeys':str(keys),'signerImage':'fixture@sha256:'+'a'*64}
             text='Signer #1 certificate SHA-256 digest: '+'f'*64+'\nVerified using v2 scheme (APK Signature Scheme v2): true\nVerified using v3 scheme (APK Signature Scheme v3): true'
             with patch.object(p.subprocess,'check_output',return_value=text):
