@@ -95,7 +95,7 @@ test("jumping to the last message keeps the header and composer in place", async
   page,
 }, testInfo) => {
   const stamp = Date.now();
-  await signup(page, `jump-end-${stamp}@rakazo.test`, "password12", "Jump End Tester");
+  await signup(page, `jump-end-${stamp}@mycellios.test`, "password12", "Jump End Tester");
   await completeOnboarding(page);
 
   const botId = activeBotId(page);
