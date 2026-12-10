@@ -1,0 +1,92 @@
+{
+  "title": "Mycellios, in motion",
+  "subtitle": "Your Micos, their chats and your team, recorded in the real app.",
+  "tagline": "Hand it to a Mico. Pick it up later.",
+  "base": "/",
+  "voice": {
+    "enabled": true,
+    "lang": "en",
+    "speed": 1.04
+  },
+  "storage": {
+    "mycellios.uiLocale": "en",
+    "mycellios.uiLocaleConfirmed": "en",
+    "mycellios.chrome-extension-card.dismissed": "true"
+  },
+  "viewport": {
+    "width": 1440,
+    "height": 810
+  },
+  "deviceScaleFactor": 2,
+  "introMs": 1500,
+  "outroMs": 1800,
+  "fps": 60,
+  "scenes": [
+    {
+      "url": "app",
+      "motion": true,
+      "follow": 1.35,
+      "settleMs": 2500,
+      "focus": "main",
+      "caption": "Each Mico keeps its own conversation.",
+      "durationMs": 1000,
+      "actions": [
+        {
+          "click": "[data-roster-bot-name]:text-is('Nora')",
+          "ms": 900,
+          "after": 1400
+        }
+      ]
+    },
+    {
+      "motion": true,
+      "follow": 1.3,
+      "focus": "main",
+      "caption": "Your team works together in one group.",
+      "durationMs": 1000,
+      "actions": [
+        {
+          "click": "button:has-text('Equipo de lanzamiento')",
+          "ms": 900,
+          "after": 1600
+        }
+      ]
+    },
+    {
+      "motion": true,
+      "follow": 1.4,
+      "focus": "main",
+      "caption": "Find any Mico as you type.",
+      "durationMs": 1000,
+      "actions": [
+        {
+          "type": {
+            "selector": "input[aria-label='Search']",
+            "text": "Lía"
+          },
+          "after": 500
+        },
+        {
+          "click": "button:has-text('Lía')",
+          "ms": 900,
+          "after": 1500
+        }
+      ]
+    },
+    {
+      "motion": true,
+      "follow": 1.25,
+      "focus": "main",
+      "caption": "Set up a routine once. Your Mico takes it from there.",
+      "durationMs": 1000,
+      "holdMs": 1200,
+      "actions": [
+        {
+          "click": "button[aria-label='Routines']",
+          "ms": 900,
+          "after": 1800
+        }
+      ]
+    }
+  ]
+}
