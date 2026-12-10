@@ -399,7 +399,12 @@ describe("headless Linux server enrollment and device credentials", () => {
 
     // Probe confirms Alice's agent device is available.
     const probe = async (scope: { userId: string; spaceId: string }, botId: string) => {
-      const body = JSON.stringify({ probe: botId, agentExecution: 1, scope, nonce: randomUUID() });
+      const body = JSON.stringify({
+        probe: botId,
+        agentExecution: 1,
+        scope: { userId: scope.userId, spaceId: scope.spaceId },
+        nonce: randomUUID(),
+      });
       const time = String(Date.now());
       return app.request("/api/desktop-relay/internal", {
         method: "POST",

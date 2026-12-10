@@ -283,7 +283,9 @@ async function handleName(args: readonly string[], io: CliIo): Promise<number> {
   }
   await writeHeadlessCredential(stateDir, { ...credential, name: nextName });
   const runtime = await readRuntimeStatus(stateDir);
-  if (runtime && isProcessAlive(runtime.pid)) {
+  // The recorded pid may belong to a daemon in this same process (tests or an embedded run):
+  // never signal ourselves, the next heartbeat or an explicit reload picks the name up.
+  if (runtime && runtime.pid !== process.pid && isProcessAlive(runtime.pid)) {
     try {
       process.kill(runtime.pid, "SIGHUP");
     } catch {

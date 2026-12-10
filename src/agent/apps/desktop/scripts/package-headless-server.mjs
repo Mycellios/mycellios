@@ -1,6 +1,7 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, copyFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,6 +10,7 @@ const desktopRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 const repoRoot = path.resolve(desktopRoot, "../../../..");
 const pkg = JSON.parse(await readFile(path.join(desktopRoot, "package.json"), "utf8"));
 const version = pkg.version;
+const require = createRequire(path.join(desktopRoot, "package.json"));
 
 execFileSync(process.execPath, [path.join(desktopRoot, "scripts/build-headless-server.mjs")], {
   stdio: "inherit",
@@ -30,6 +32,15 @@ try {
   );
   await chmod(path.join(stage, "lib/mycellios-server.mjs"), 0o755);
 
+  // The host executor loads Koffi for its process and file-handle helpers. Its native binding
+  // must travel with the bundle: a server install has no node_modules to resolve it from.
+  const koffiRoot = path.dirname(require.resolve("@koromix/koffi-linux-x64/package.json"));
+  const koffiTarget = path.join(stage, "lib/node_modules/@koromix/koffi-linux-x64");
+  await mkdir(koffiTarget, { recursive: true });
+  for (const entry of ["package.json", "index.js", "linux_x64", "musl_x64"]) {
+    await cp(path.join(koffiRoot, entry), path.join(koffiTarget, entry), { recursive: true });
+  }
+
   const wrapper = [
     "#!/usr/bin/env bash",
     "set -euo pipefail",
@@ -49,8 +60,25 @@ try {
     path.join(stage, "systemd/mycellios-server.service"),
   );
 
+  // Start the staged bundle in isolation: its own directory tree must satisfy every import,
+  // including the native module, without the repository's node_modules nearby.
+  const probe = spawnSync(
+    process.execPath,
+    [path.join(stage, "lib/mycellios-server.mjs"), "--help"],
+    {
+      cwd: stage,
+      env: { ...process.env, NODE_PATH: "" },
+      encoding: "utf8",
+    },
+  );
+  if (probe.status !== 0) {
+    throw new Error(`Staged headless server failed to start:\n${probe.stderr || probe.stdout}`);
+  }
+
   execFileSync("tar", ["-czf", tarballPath, "-C", stage, "."], { stdio: "inherit" });
-  const digest = createHash("sha256").update(await readFile(tarballPath)).digest("hex");
+  const digest = createHash("sha256")
+    .update(await readFile(tarballPath))
+    .digest("hex");
   await writeFile(`${tarballPath}.sha256`, `${digest}  ${tarballName}\n`, "utf8");
   console.log(`Packaged ${tarballPath} (sha256: ${digest})`);
 } finally {

@@ -1088,8 +1088,10 @@ and binds its local executor strictly to `127.0.0.1`.
   `npm run pack:headless-server --workspace @mycellios/desktop` to stage the
   tarball (`mycellios-server-<version>-linux-x64.tar.gz`) and its `.sha256`
   alongside `deploy/systemd/mycellios-server.service` and
-  `deploy/linux/install-server.sh`. Keep `/opt/mycellios-server` separate from
-  `/opt/mycellios` (reserved for the contribution node).
+  `deploy/linux/install-server.sh`. The tarball also carries the Koffi native
+  binding the bundle loads at startup, and packaging starts the staged bundle
+  from its own directory before archiving. Keep `/opt/mycellios-server` separate
+  from `/opt/mycellios` (reserved for the contribution node).
 - **Verification:** Run `desktop-server-enrollment.test.ts`,
   `headless-server.test.ts`, `desktop-relay.test.ts`, and `PcDevices.test.tsx`.
   Live VPS enrollment and systemd service verification on Debian 13/Ubuntu 24.04

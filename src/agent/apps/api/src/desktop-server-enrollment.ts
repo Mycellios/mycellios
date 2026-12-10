@@ -6,7 +6,7 @@ import type { Actor, ServerEnrollmentClaim } from "@mycellios/contracts";
 import { productAppUrl } from "@mycellios/contracts";
 import { type PrismaClient, runAsSystem } from "@mycellios/db";
 import { getLogger } from "@mycellios/logging";
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 import { DESKTOP_PLATFORMS, type DesktopPlatform } from "../../../../contracts/desktop-executor.js";
 import { desktopDeviceKey } from "../../../packages/adapters/src/desktop-relay.js";
 import { minuteRateLimit } from "./hosted-webs/viewer-home.js";
@@ -443,7 +443,7 @@ export function mountDesktopServerEnrollment(
   deps: {
     enabled: boolean;
     service: DesktopServerEnrollmentService;
-    clientIp(c: Parameters<Parameters<Hono["post"]>[1]>[0]): string;
+    clientIp(c: Context): string | undefined;
     readInstallScript?: () => Promise<string | null>;
   },
 ) {
@@ -473,7 +473,7 @@ export function mountDesktopServerEnrollment(
       return c.json({ error: "Invalid enrollment request." }, 400);
     }
     try {
-      const result = await deps.service.redeemClaim(parsed, deps.clientIp(c));
+      const result = await deps.service.redeemClaim(parsed, deps.clientIp(c) ?? "");
       return c.json(result, 200);
     } catch (error) {
       if (error instanceof ServerEnrollmentError) {

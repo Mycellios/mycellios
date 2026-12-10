@@ -63,7 +63,7 @@ No existing tables, columns, constraints, or triggers are modified, so the servi
   - Public, read-only script endpoint returning `deploy/linux/install-server.sh` with `content-type: text/x-shellscript; charset=utf-8` and `cache-control: no-store`.
 - **Device credential authentication on `/api/desktop-relay/:action`**:
   - Accepted ONLY when `Authorization: Bearer mcs_dev_...` is sent with `x-mycellios-desktop: 1` and no `Origin` header.
-  - Looks up `tokenHash` with `revokedAt IS NULL`, resolves the requested Space (`x-rakazo-space-id` or default Space), and requires `spaceRole === "owner"`.
+  - Looks up `tokenHash` with `revokedAt IS NULL`, resolves the requested Space (the request's Space header, or the default Space), and requires `spaceRole === "owner"`.
   - Sets `sessionId = "device-cred:" + credential.id` and carries `deviceKey = credential.deviceKey`.
   - On every relay action carrying `deviceId` (`account`, `bind`, `poll`, `channel`, `result`, `release`, `upcoming`, `revoke`), verifies `desktopDeviceKey(deviceId) === session.deviceKey`, failing closed with `403` on mismatch.
   - On `POST /api/desktop-relay/revoke` authenticated by a device credential, also revokes that `DesktopDeviceCredential` row in PostgreSQL so `mycellios-server logout` permanently invalidates the token server-side.
@@ -96,7 +96,7 @@ Bundled as a self-contained Node ESM file (`dist/mycellios-server.mjs`) with zer
 ## Packaging and release integration
 
 - `apps/desktop/scripts/build-headless-server.mjs` bundles `apps/desktop/src/headless/cli.ts` with `esbuild` into `apps/desktop/dist/mycellios-server.mjs` (plain Node 24 ESM, zero Electron externals) and verifies syntax (`node --check`) and zero `electron` references.
-- `apps/desktop/scripts/package-headless-server.mjs` produces `mycellios-server-<version>-linux-x64.tar.gz` and its `.sha256` checksum containing `lib/mycellios-server.mjs`, `bin/mycellios-server`, and `systemd/mycellios-server.service`.
+- `apps/desktop/scripts/package-headless-server.mjs` produces `mycellios-server-<version>-linux-x64.tar.gz` and its `.sha256` checksum containing `lib/mycellios-server.mjs`, `lib/node_modules/@koromix/koffi-linux-x64` (the native process/file-handle binding the bundle loads at startup), `bin/mycellios-server`, and `systemd/mycellios-server.service`. It starts the staged bundle from its own directory before archiving, so a missing runtime import fails packaging instead of the server.
 - `deploy/linux/install-server.sh` pins the release version/source (configurable via `MYCELLIOS_SERVER_TARBALL_URL` + `MYCELLIOS_SERVER_TARBALL_SHA256`, or `--tarball <path>` for local/offline installs) until the unified Linux release workflow publishes the tarball to the release mirror.
 
 ## Verification plan

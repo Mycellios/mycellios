@@ -170,6 +170,7 @@ import { mountDesktopRelay } from "./desktop-relay.js";
 import {
   createDesktopServerEnrollmentService,
   createPrismaServerEnrollmentStore,
+  extractDeviceBearer,
   mountDesktopServerEnrollment,
 } from "./desktop-server-enrollment.js";
 import { createPrivateModelService } from "./desktop-private-model.js";
@@ -1028,8 +1029,11 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     clientIp: requestClientIp,
   });
   const relayAuthenticate = async (request: Request) => {
-    const device = await serverEnrollment.authenticateDeviceRequest(request);
-    if (device) {
+    // A device credential is never mixed with cookie auth: an invalid, revoked or wrong-Space
+    // credential fails closed instead of falling back to a browser session on the same request.
+    if (extractDeviceBearer(request)) {
+      const device = await serverEnrollment.authenticateDeviceRequest(request);
+      if (!device) return null;
       const membership = await actorFromMembership(
         requireMembershipWithRole(
           prisma,

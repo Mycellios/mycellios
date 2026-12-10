@@ -243,8 +243,15 @@ describe("headless Linux server host and CLI", () => {
       traceId: "headless-op-1",
       signal: AbortSignal.timeout(15_000),
     };
-    await sandbox.writeFile(computer, "hello.txt", "hello from headless linux", ctx);
-    expect(await sandbox.readFile(computer, "hello.txt", ctx)).toBe("hello from headless linux");
+    await sandbox.provision({ botId: computer.botId, homePath: "" }, ctx);
+    await sandbox.writeFile(
+      computer,
+      { path: "hello.txt", content: Buffer.from("hello from headless linux") },
+      ctx,
+    );
+    expect(Buffer.from(await sandbox.readFile(computer, "hello.txt", ctx)).toString("utf8")).toBe(
+      "hello from headless linux",
+    );
 
     // Rename server via CLI and reload name on the running daemon.
     const renameCode = await runCli(["name", "prod-debian-13", "--state-dir", stateDir], {
@@ -276,11 +283,21 @@ describe("headless Linux server host and CLI", () => {
 
     const { stderr } = await execFileAsync("bash", ["-n", installScript]);
     expect(stderr).toBe("");
+    const { stdout: help } = await execFileAsync("bash", [installScript, "--help"]);
+    expect(help).toContain("--tarball <path>");
 
     const scriptText = await readFile(installScript, "utf8");
     expect(scriptText).toContain("unset MYCELLIOS_CLAIM");
     expect(scriptText).toContain("Refusing to install into /opt/mycellios");
     expect(scriptText).toContain("--claim-stdin");
+    // The bundle loads Koffi at startup, so its native package must be installed beside it.
+    expect(scriptText).toContain("lib/node_modules");
+    const packageScript = await readFile(
+      path.join(here, "../../scripts/package-headless-server.mjs"),
+      "utf8",
+    );
+    expect(packageScript).toContain("@koromix/koffi-linux-x64");
+    expect(packageScript).toContain("--help");
 
     const unitText = await readFile(unitFile, "utf8");
     expect(unitText).toContain("User=mycellios-server");

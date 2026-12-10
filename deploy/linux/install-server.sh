@@ -220,6 +220,12 @@ install_files() {
 
   mkdir -p "${INSTALL_DIR}/lib" "${INSTALL_DIR}/bin" "${INSTALL_DIR}/systemd" "${BIN_DIR}"
   install -m 0755 "${TMP_DIR}/stage/lib/mycellios-server.mjs" "${INSTALL_DIR}/lib/mycellios-server.mjs"
+  if [ -d "${TMP_DIR}/stage/lib/node_modules" ]; then
+    # Native modules the bundle loads at startup (Koffi); a fresh install has no repo nearby.
+    rm -rf "${INSTALL_DIR}/lib/node_modules"
+    cp -a "${TMP_DIR}/stage/lib/node_modules" "${INSTALL_DIR}/lib/node_modules"
+    chmod -R a+rX "${INSTALL_DIR}/lib/node_modules"
+  fi
   if [ -f "${TMP_DIR}/stage/systemd/mycellios-server.service" ]; then
     install -m 0644 "${TMP_DIR}/stage/systemd/mycellios-server.service" "${INSTALL_DIR}/systemd/mycellios-server.service"
   fi
@@ -284,7 +290,7 @@ fi
 
 if [ "$USE_SYSTEMD" -eq 1 ]; then
   [ -f "${INSTALL_DIR}/systemd/mycellios-server.service" ] || die "Missing systemd unit file."
-  log "Installing and starting mycellios-server.service"
+  log "Installing mycellios-server.service"
   sed \
     -e "s|User=mycellios-server|User=${SERVICE_USER}|g" \
     -e "s|Group=mycellios-server|Group=${SERVICE_USER}|g" \
@@ -293,6 +299,14 @@ if [ "$USE_SYSTEMD" -eq 1 ]; then
     "${INSTALL_DIR}/systemd/mycellios-server.service" > "${SYSTEMD_DIR}/mycellios-server.service"
   chmod 0644 "${SYSTEMD_DIR}/mycellios-server.service"
   systemctl daemon-reload
+  # A unit that starts without an enrollment would restart forever: enroll first, then enable.
+  if [ ! -f "${STATE_DIR}/device-credential.json" ]; then
+    log "Installed, but this server is not enrolled yet. Start it after enrolling:"
+    log "  sudo systemctl enable --now mycellios-server.service"
+    log "Run the one-time command from Settings > Computer use > Your PCs first."
+    exit 0
+  fi
+  log "Starting mycellios-server.service"
   systemctl enable mycellios-server.service
   systemctl restart mycellios-server.service
 

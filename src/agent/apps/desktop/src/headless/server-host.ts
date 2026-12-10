@@ -109,7 +109,7 @@ export async function startHeadlessServer(options: HeadlessServerOptions): Promi
   const localUrl = hostComputer.connection.url.replace("host.docker.internal", "127.0.0.1");
   const hostPort = Number(new URL(localUrl).port);
 
-  const listeners = new Set<(status: HeadlessRuntimeStatus) => void>();
+  const listeners = new Set<(status: HeadlessRuntimeStatus, written: Promise<void>) => void>();
   let statusWrite: Promise<void> = Promise.resolve();
 
   const emitStatus = (state: HeadlessDaemonState, errorText?: string) => {
@@ -123,12 +123,15 @@ export async function startHeadlessServer(options: HeadlessServerOptions): Promi
       updatedAt: new Date().toISOString(),
       ...(errorText ? { lastError: errorText } : {}),
     };
-    options.onStatus?.(currentStatus);
-    for (const listener of listeners) listener(currentStatus);
+    // Queue the write before notifying, so `status` readers (and `--wait-online`) observe the
+    // state they were told about instead of the previous status file.
     statusWrite = statusWrite
       .catch(() => undefined)
       .then(() => writeRuntimeStatus(stateDir, currentStatus))
       .catch(() => undefined);
+    const written = statusWrite;
+    options.onStatus?.(currentStatus);
+    for (const listener of listeners) listener(currentStatus, written);
   };
 
   emitStatus("starting");
@@ -223,9 +226,9 @@ export async function startHeadlessServer(options: HeadlessServerOptions): Promi
           listeners.delete(onUpdate);
           resolve(online);
         };
-        const onUpdate = (next: HeadlessRuntimeStatus) => {
-          if (next.state === "online") done(true);
-          else if (next.state === "revoked" || next.state === "stopped") done(false);
+        const onUpdate = (next: HeadlessRuntimeStatus, written: Promise<void>) => {
+          if (next.state === "online") void written.then(() => done(true));
+          else if (next.state === "revoked" || next.state === "stopped") void written.then(() => done(false));
         };
         const timer = setTimeout(() => done(false), timeoutMs);
         timer.unref?.();
