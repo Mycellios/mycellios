@@ -1,0 +1,1 @@
+- El selector de espacios es más simple: sin cabecera redundante y sin lista cuando solo tienes un espacio.

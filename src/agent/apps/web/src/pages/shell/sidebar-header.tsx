@@ -167,13 +167,14 @@ export function SidebarHeader({
             setWorkspaceOpen(true);
           }}
         >
-          <span className="truncate">{spaceName ?? t`Workspaces`}</span><ChevronsUpDown size={mobile ? 20 : 12} className="shrink-0 text-muted-foreground" />
+          <span className="truncate">{spaceName ?? t`Spaces`}</span><ChevronsUpDown size={mobile ? 20 : 12} className="shrink-0 text-muted-foreground" />
         </PopoverTrigger>
         {workspaceOpen ? <PopoverContent align="start" className={`app-no-drag max-h-[var(--available-height)] w-64 gap-1 overflow-y-auto p-1 [&_button]:font-normal ${mobile ? "[&_button]:min-h-11" : ""}`}>
-          <p className="px-3 py-2 text-xs text-muted-foreground">{t`Workspaces`}</p>
+          {spaces.length + (onSharedSpace ? sharedSpaces.length : 0) > 1 ? <>
           {spaces.map(space => <Button key={space.id} variant="ghost" className="justify-start" aria-current={space.id === spaceId ? "true" : undefined} onClick={() => { setWorkspaceOpen(false); const first = space.bots[0]; const group = space.groups[0]; onSpace(space.id, first ? `/app/${first.id}` : group ? `/app/g/${group.id}` : "/onboarding"); }}><span className="min-w-0 flex-1 truncate text-start">{spaceLabel(space.name)}</span>{space.id === spaceId ? <Check size={15} aria-hidden="true" className="shrink-0" /> : null}</Button>)}
           {onSharedSpace ? sharedSpaces.map(space => <Button key={space.id} variant="ghost" className="justify-start gap-2" data-testid="shared-space" onClick={() => { setWorkspaceOpen(false); onSharedSpace(space.id); }}><span className="min-w-0 truncate">{spaceLabel(space.name)}</span>{space.ownerName ? <span className="ms-auto min-w-0 shrink truncate text-xs text-muted-foreground">{space.ownerName}</span> : null}</Button>) : null}
           <div className="my-1 border-t border-border" />
+          </> : null}
           {onChannels ? <Button variant="ghost" className="justify-start" onClick={() => { setWorkspaceOpen(false); onChannels(); }}><Hash size={15} />{t`Channels`}</Button> : null}
           {spaceId ? <Button variant="ghost" className="justify-start" onClick={() => { setWorkspaceOpen(false); onSpaceSettings(); }}><Settings size={15} />{t`Space settings`}</Button> : null}
           <Button variant="ghost" className="justify-start" onClick={() => { setWorkspaceOpen(false); setNewSpaceOpen(true); }}><Plus size={15} />{t`New space`}</Button>
