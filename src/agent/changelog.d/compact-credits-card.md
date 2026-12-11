@@ -4,3 +4,4 @@
   the exact amount). Invite friends now has its own gift button in the left icon bar.
 - The sidebar search field uses the same warm tone as the rest of the sidebar in light mode.
 - Text fields have the same clean background as dropdowns instead of a grey fill.
+- Space headers in the sidebar no longer show a padlock that suggested every folder was private.
