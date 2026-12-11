@@ -350,6 +350,7 @@ import { HostComputerPrompt } from "./HostComputerPrompt";
 import { ResizableSidePanel } from "./ResizableSidePanel";
 import { RoutineEditor } from "./RoutineEditor";
 import { SpaceSearchResults } from "./SpaceSearch";
+import { settingsKeywords } from "./settings/navigation";
 import { AgentImportForm } from "./shell/agent-import";
 import { ArchivedChats } from "./shell/archived-chats";
 import { BotSettings } from "./shell/bot-panel";
@@ -2620,6 +2621,30 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
       window.clearTimeout(timer);
     };
   }, [showSpaceSearch, spaceQuery, searchFilter]);
+
+  const searchSpace = useCallback(
+    (q: string, filter: SearchFilter) =>
+      rpc.search.query({ q, ...(filter === "all" ? {} : { filter }) }).then((result) => result.hits),
+    [],
+  );
+  const globalSearchSettings = useMemo(
+    () =>
+      ([
+        ["general", t`General`],
+        ["agents", t`Micos`],
+        ["models", t`Models`],
+        ["notifications", t`Notifications`],
+        ["voice", t`Voice`],
+        ["confirmations", t`Approvals`],
+        ["space-mcp", "MCP"],
+        ["profile", t`Profile`],
+        ["billing", t`Billing`],
+        ["usage", t`Usage`],
+        ["api-keys", t`API keys`],
+        ["mobile", t`Mobile connection`],
+      ] as const).map(([id, label]) => ({ id, label: `${t`Settings`} · ${label}`, keywords: settingsKeywords[id] })),
+    [t],
+  );
 
   async function jumpToSearchHit(hit: SearchHit) {
     setQuery("");
@@ -4933,7 +4958,20 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
         }} /> : null}
     </>
   );
-  const sidebarSearch = miniSidebar ? null : (
+  const sidebarSearch = miniSidebar ? null : !activityMode ? (
+    <button
+      type="button"
+      data-testid="sidebar-search"
+      aria-haspopup="dialog"
+      onClick={() => setCommandPaletteOpen(true)}
+      className={isMobileSidebar
+        ? "rk-sidebar-search mx-4 mb-[max(1rem,env(safe-area-inset-bottom))] mt-2 flex min-h-12 w-auto shrink-0 items-center gap-2 rounded-full border border-border px-3 text-start text-muted-foreground"
+        : "rk-sidebar-search flex h-[34px] min-w-0 flex-1 items-center gap-2 rounded-full px-3 text-start text-sm text-muted-foreground"}
+    >
+      <Search size={16} strokeWidth={1.8} aria-hidden="true" />
+      <span className="truncate">{t`Search`}</span>
+    </button>
+  ) : (
     <InputGroup
       data-testid="sidebar-search"
       className={isMobileSidebar
@@ -5232,14 +5270,7 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
           onSearch={
             isMobileSidebar || !miniSidebar
               ? undefined
-              : () => {
-                  setBotsSidebarCollapsedPref(false);
-                  requestAnimationFrame(() =>
-                    document
-                      .querySelector<HTMLInputElement>('input[name="sidebar-search"]')
-                      ?.focus(),
-                  );
-                }
+              : () => setCommandPaletteOpen(true)
           }
           setBotsSidebarCollapsedPref={setBotsSidebarCollapsedPref}
           bots={bots}
@@ -6140,6 +6171,13 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
             setMobileSidebarOpen(false);
             navigate(`/app/${id}`);
           }}
+          search={searchSpace}
+          onSelectHit={(hit) => {
+            setMobileSidebarOpen(false);
+            void jumpToSearchHit(hit);
+          }}
+          settings={globalSearchSettings}
+          onSelectSetting={(id) => openSettings(id as SettingsSection)}
         />
 
         {sharedContent.content ? (

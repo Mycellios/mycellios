@@ -19922,3 +19922,15 @@ msgstr "¿Permitir que {title} grabe vídeos de demostración con tus Créditos?
 #: src/pages/marketplace/hosted-app-consent.tsx
 msgid "Each recording is shown to you with its price first and is paid from your own Credits. The app never sees your account, balance or payment details."
 msgstr "Cada grabación se te muestra primero con su precio y se paga con tus propios Créditos. La app nunca ve tu cuenta, tu saldo ni tus datos de pago."
+
+#: src/pages/shell/command-palette.tsx
+msgid "Search failed"
+msgstr "La búsqueda falló"
+
+#: src/pages/shell/command-palette.tsx
+msgid "Search Micos, messages, files, routines and settings"
+msgstr "Busca Micos, mensajes, archivos, rutinas y ajustes"
+
+#: src/pages/shell/command-palette.tsx
+msgid "Tab to switch between kinds of results"
+msgstr "Tab para cambiar el tipo de resultados"
