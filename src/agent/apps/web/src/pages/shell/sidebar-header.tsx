@@ -143,6 +143,9 @@ export function SidebarHeader({
           ) : null}
         </Popover>
   );
+  // With one Space the switcher is noise on desktop: Space settings live in Settings and
+  // New space in the create menu. Mobile keeps it as the page title.
+  const multipleSpaces = spaces.length + (onSharedSpace ? sharedSpaces.length : 0) > 1;
   return (
     <>
     <div
@@ -154,7 +157,7 @@ export function SidebarHeader({
         : `${hiddenTitleBar ? "app-drag" : ""} rk-sidebar-topbar shrink-0 items-center gap-1 ${mini ? "flex flex-col px-1 py-2" : "grid grid-cols-[minmax(0,1fr)_auto] px-2"}`}
     >
       {mobile ? <Button variant="floating" size="icon-lg" className="size-11 shrink-0 rounded-full" aria-label={onOpenNavigation ? t`Workspace navigation` : t`Close navigation`} onClick={onOpenNavigation ?? (() => setMobileSidebarOpen(false))}><PanelLeftOpen size={22} /></Button> : null}
-      {!mini ? <div className={mobile ? "order-last mt-3 min-w-0 basis-full" : "flex min-w-0 items-center"}>
+      {!mini && (mobile || multipleSpaces) ? <div className={mobile ? "order-last mt-3 min-w-0 basis-full" : "flex min-w-0 items-center"}>
         <Popover open={workspaceOpen} onOpenChange={setWorkspaceOpen}>
         <PopoverTrigger
           className={`app-no-drag flex min-w-0 max-w-full items-center gap-2 rounded-md text-sm font-normal outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring ${mobile ? "-ms-1 min-h-11 max-w-full px-1 text-start text-[28px] font-semibold leading-9 text-foreground" : "h-8 w-fit justify-start px-1.5"}`}
@@ -170,7 +173,7 @@ export function SidebarHeader({
           <span className="truncate">{spaceName ?? t`Spaces`}</span><ChevronsUpDown size={mobile ? 20 : 12} className="shrink-0 text-muted-foreground" />
         </PopoverTrigger>
         {workspaceOpen ? <PopoverContent align="start" className={`app-no-drag max-h-[var(--available-height)] w-64 gap-1 overflow-y-auto p-1 [&_button]:font-normal ${mobile ? "[&_button]:min-h-11" : ""}`}>
-          {spaces.length + (onSharedSpace ? sharedSpaces.length : 0) > 1 ? <>
+          {multipleSpaces ? <>
           {spaces.map(space => <Button key={space.id} variant="ghost" className="justify-start" aria-current={space.id === spaceId ? "true" : undefined} onClick={() => { setWorkspaceOpen(false); const first = space.bots[0]; const group = space.groups[0]; onSpace(space.id, first ? `/app/${first.id}` : group ? `/app/g/${group.id}` : "/onboarding"); }}><span className="min-w-0 flex-1 truncate text-start">{spaceLabel(space.name)}</span>{space.id === spaceId ? <Check size={15} aria-hidden="true" className="shrink-0" /> : null}</Button>)}
           {onSharedSpace ? sharedSpaces.map(space => <Button key={space.id} variant="ghost" className="justify-start gap-2" data-testid="shared-space" onClick={() => { setWorkspaceOpen(false); onSharedSpace(space.id); }}><span className="min-w-0 truncate">{spaceLabel(space.name)}</span>{space.ownerName ? <span className="ms-auto min-w-0 shrink truncate text-xs text-muted-foreground">{space.ownerName}</span> : null}</Button>) : null}
           <div className="my-1 border-t border-border" />
