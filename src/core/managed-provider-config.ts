@@ -22,6 +22,8 @@ export interface ManagedProviderConfig {
   antseedEditControlSecret?:string;
   antseedVideo?: { key: string; model: string; requestLimitMicrounits: number; imageToVideo?: boolean };
   textRoutes?:import("../contracts/managed-provider.js").ManagedTextRoute[];
+  /** The external demo-video render service. Off unless its URL, token file and tenant secret exist. */
+  demoVideo?: { baseUrl: string; token: string; tenantSecret: string };
 }
 /** Operator-only opt-in. Never infer credentials from a user's BYOK connection. */
 export function readManagedProviderConfig(env: NodeJS.ProcessEnv): ManagedProviderConfig | undefined {
@@ -74,6 +76,7 @@ export function readManagedProviderConfig(env: NodeJS.ProcessEnv): ManagedProvid
     antseedVideo = { key: videoKey, model: videoModel, requestLimitMicrounits,
       ...(env.MYCELLIOS_MANAGED_ANTSEED_IMAGE_VIDEO_ENABLED === "true" ? { imageToVideo: true } : {}) };
   }
+  const demoVideo = readDemoVideoConfig(env);
   if (upstream === "antseed-gateway" && (!env.MYCELLIOS_MANAGED_ANTSEED_GATEWAY_BASE_URL
     || !["deepseek-bounded-v1", "token-bounded-v2"].includes(env.MYCELLIOS_MANAGED_ANTSEED_GATEWAY_CONTRACT ?? ""))) throw new Error("managed_antseed_gateway_configuration_invalid");
   return { upstream, ...(upstream === "openrouter" ? {openRouterKey:key} : upstream === "antseed-gateway" ? {
@@ -83,6 +86,7 @@ export function readManagedProviderConfig(env: NodeJS.ProcessEnv): ManagedProvid
     ...(total === undefined ? {} : {totalLimitMicrounits: total}),
     ...(free === undefined ? {} : {freeDailyRequests: free}),
     ...(textRoutes?{textRoutes}:{}), ...(antseedVideo ? { antseedVideo } : {}),
+    ...(demoVideo ? { demoVideo } : {}),
     ...(env.MYCELLIOS_MANAGED_ANTSEED_EDIT_ENABLED==="true"?{antseedEditControlSecret:requiredControl(env)}:{}) };
 }
 function requiredControl(env:NodeJS.ProcessEnv){const value=env.MYCELLIOS_MANAGED_ANTSEED_CONTROL_SECRET;if(!value||value.length<24)throw new Error("managed_antseed_control_required");return value;}
@@ -96,4 +100,25 @@ function gatewayKey(env:NodeJS.ProcessEnv) {
   }
   if (!value || !/^antseed_[A-Za-z0-9_-]{24,200}$/.test(value)) throw new Error("managed_antseed_gateway_key_required");
   return value;
+}
+
+/** The render service token comes only from a file (never an environment value); the tenant secret may be either. */
+function readDemoVideoConfig(env: NodeJS.ProcessEnv): ManagedProviderConfig["demoVideo"] {
+  const url = env.MYCELLIOS_MANAGED_DEMO_VIDEO_URL;
+  if (url === undefined || url === "") return undefined;
+  const tokenFile = env.MYCELLIOS_MANAGED_DEMO_VIDEO_TOKEN_FILE;
+  if (!tokenFile || (env.MYCELLIOS_DEMO_VIDEO_TENANT_SECRET && env.MYCELLIOS_DEMO_VIDEO_TENANT_SECRET_FILE))
+    throw new Error("managed_demo_video_configuration_invalid");
+  try {
+    const parsed = new URL(url);
+    if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash)
+      throw new Error("invalid");
+    const token = readFileSync(tokenFile, "utf8").trim();
+    const tenantSecret = (env.MYCELLIOS_DEMO_VIDEO_TENANT_SECRET_FILE
+      ? readFileSync(env.MYCELLIOS_DEMO_VIDEO_TENANT_SECRET_FILE, "utf8") : env.MYCELLIOS_DEMO_VIDEO_TENANT_SECRET ?? "").trim();
+    if (token.length < 32 || tenantSecret.length < 32) throw new Error("invalid");
+    return { baseUrl: parsed.href.replace(/\/$/, ""), token, tenantSecret };
+  } catch {
+    throw new Error("managed_demo_video_configuration_invalid");
+  }
 }

@@ -757,6 +757,25 @@ These rules apply to the complete repository.
   SDK at `ANTSEED_PROOF_MODULES` (as for speech proofs). Importing it must not
   announce a seller. Its isolated probe is `node scripts/check-antseed-jev-provider.mjs`;
   this verifies SDK transport/free configuration only, never real buyer delivery.
+- The Mico demo-video recorder (`src/coordinator/managed-demo-video*.ts`, routes
+  `/v1/managed/demo-video/*`) bills through the managed gateway and wallet and stays off
+  unless `MYCELLIOS_MANAGED_DEMO_VIDEO_URL`, `MYCELLIOS_MANAGED_DEMO_VIDEO_TOKEN_FILE` and
+  `MYCELLIOS_DEMO_VIDEO_TENANT_SECRET` (or `_FILE`) exist; the render token is read only from a file.
+  Its price is the owner-approved constant `DEMO_VIDEO_USD_PER_SECOND_PER_FORMAT` (0.005 upstream per
+  output second per format PLUS the standard 4% managed fee, 0.0052 effective, shown as the
+  fee-inclusive ceiling and as `serviceFeeBasisPoints: 400` in `/info`; quoted as a conservative
+  maximum that rejects recordings over 180 s, settled per rounded-up rendered second and never above
+  the quote); never move it to configuration or change it without the owner. The purchase key is the
+  render service's `Idempotency-Key`; only a submission with no saved job id may be repeated, only
+  under that key, and only once the purchase is `uncertain` (never while `submitted`, i.e. in flight, unless that is over 5 minutes old).
+  Only 400/413/415/422 and 401/403 (generic "unavailable") on the first POST, and 429 on any, prove
+  nothing was created; every other status stays uncertain. Nothing settles before each requested MP4 is
+  reported with `bytes` > 0 and within `maxBytes`. The quote is sent to the service as `maxDurationMs`
+  (a hard bound: a longer recording fails and releases the hold). Serving `/content` never deletes the
+  job; only the Agent's acknowledgement `/done`, sent after the artifact is stored, does (best effort),
+  and a failed render's job is deleted after its hold is released. A failed render releases the hold uncharged. Tenants are an
+  HMAC of the user id; always request `quality: "web"` within the chat attachment size.
+  Run `npx vitest run tests/managed-demo-video.test.ts`.
 - Optional managed Mycellios billing uses `specs/managed-provider/spec.md`.
   AntSeed is the default operator upstream; keep its buyer identity separate
   from customer BYOK providers. Use signed attributed spend, durable credit holds
