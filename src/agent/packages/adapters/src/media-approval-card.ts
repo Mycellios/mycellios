@@ -4,6 +4,7 @@ import type {
   DemoVideoRequest,
   MediaPricing,
 } from "@mycellios/adapter-kit";
+import { MediaGenerationError } from "@mycellios/adapter-kit";
 import { CREDIT_MICROUNITS, DEMO_VIDEO_MODEL_ID, MediaApprovalCard } from "@mycellios/contracts";
 import { describeDemoVideo } from "./demo-video-tool.js";
 
@@ -65,6 +66,7 @@ export async function buildMediaApprovalCard(
  * The price card of a demo-video recording: what will be recorded and a real quote for exactly
  * that recording. The card cannot be re-quoted, so without a verifiable quote there is no card
  * (and nothing is asked, submitted or charged). An unreadable balance is shown as unknown, never zero.
+ * A quote the recorder refuses outright (a recording over its time limit) throws its own message.
  */
 export async function buildDemoVideoApprovalCard(
   demo: DemoVideoProvider,
@@ -72,7 +74,12 @@ export async function buildDemoVideoApprovalCard(
   context: AdapterContext,
 ): Promise<MediaApprovalCard | null> {
   const [quote, available] = await Promise.all([
-    demo.quote(request, context).catch(() => undefined),
+    demo.quote(request, context).catch((error) => {
+      // A recording the recorder refuses for a reason the model can fix (too long) is said, not hidden
+      // as a missing price. Every other failure just means there is no verifiable quote.
+      if (error instanceof MediaGenerationError && error.notSubmitted) throw error;
+      return undefined;
+    }),
     demo.availableMicrounits(context).catch(() => null),
   ]);
   context.signal.throwIfAborted();

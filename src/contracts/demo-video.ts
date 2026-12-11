@@ -59,7 +59,7 @@ export type DemoVideoScreenplay=z.infer<typeof DemoVideoScreenplaySchema>;
 
 const PRIVATE_IPV4:ReadonlyArray<readonly [number,number]>=[
  [0x00000000,8],[0x0a000000,8],[0x64400000,10],[0x7f000000,8],[0xa9fe0000,16],[0xac100000,12],[0xc0000000,24],
- [0xc0000200,24],[0xc0a80000,16],[0xc6120000,15],[0xc6336400,24],[0xcb007100,24],[0xe0000000,4],[0xf0000000,4],
+ [0xc0000200,24],[0xc0586300,24],[0xc0a80000,16],[0xc6120000,15],[0xc6336400,24],[0xcb007100,24],[0xe0000000,4],[0xf0000000,4],
 ];
 /**
  * A host a recorder may be pointed at: never localhost, an internal name, or an IP literal that is not
@@ -79,6 +79,7 @@ export function isPublicSiteHost(hostname:string):boolean {
   const [first=0,second=0]=host.split(":").map(part=>parseInt(part||"0",16));
   if(first<0x2000||first>0x3fff||first===0x2002)return false;
   if(first===0x2001&&(second<0x200||second===0xdb8))return false;
+  if(first===0x3fff&&second<0x1000)return false;
   return true;
  }
  return true;

@@ -32,41 +32,78 @@ export function demoVideoTenantId(secret:string,userId:string):string {
  return ("u_"+createHmac("sha256",secret).update(userId).digest("base64url")).slice(0,64);
 }
 
-type Timed={ms?:number;after?:number;wait?:number;scroll?:unknown;type?:{text:string};click?:unknown;hover?:unknown;move?:unknown;press?:unknown};
+type Timed={ms?:number;after?:number;wait?:number;scroll?:unknown;type?:{text:string;submit?:boolean;replace?:boolean};click?:unknown;hover?:unknown;move?:unknown;press?:unknown};
 /** Pointer travel of one motion action: its own duration, else the engine's longest default. */
 const travel=(a:Timed,max:number)=>a.ms??max;
+/** Time the engine waits for a target to be uncovered and re-aims the pointer at it, both at their worst. */
+const POINTER_SLACK_MS=1000;
+/** The engine types a character in at most 110 ms, 180 ms for a space and 310 ms after punctuation. */
+const typingMs=(text:string)=>Array.from(text).reduce((sum,ch)=>sum+(/[,.!?;:]/.test(ch)?310:ch===" "?180:110),0);
 /**
  * Upper bound of what one motion action takes in the engine (`src/engine/motion.mjs`): pointer travel
- * (at most 1050 ms, scrolling 1400 ms), the press and its settle, typing at most 110 ms per character
- * plus 400 ms of clearing/submitting, then the pause after it (at most 420 ms by default).
+ * (at most 1050 ms, scrolling 1400 ms), waiting and re-aiming, the press, the exact holds of typing
+ * (140 ms, 180 ms to replace, 260 ms to submit), every typed character at its own worst, then the
+ * pause after the action (at most 420 ms by default).
  */
 function motionActionMs(a:Timed):number {
  if(a.wait!==undefined)return a.wait;
  const after=a.after??420;
- if(a.type)return travel(a,1050)+200+400+a.type.text.length*110+after;
+ if(a.type)return travel(a,1050)+POINTER_SLACK_MS+200+140+(a.type.replace===false?0:180)+typingMs(a.type.text)+(a.type.submit?260:0)+after;
  if(a.scroll!==undefined)return travel(a,1400)+after;
- if(a.click!==undefined)return travel(a,1050)+200+after;
- if(a.hover!==undefined||a.move!==undefined)return travel(a,1050)+after;
+ if(a.click!==undefined)return travel(a,1050)+POINTER_SLACK_MS+200+after;
+ if(a.hover!==undefined||a.move!==undefined)return travel(a,1050)+POINTER_SLACK_MS/2+after;
  return after;
 }
 
+/** Whole-word, case-insensitive respelling, longest word first, exactly as the voice engine does it. */
+function respell(text:string,pronounce:Record<string,string>|undefined):string {
+ const words=Object.keys(pronounce??{}).sort((a,b)=>b.length-a.length);
+ if(!words.length)return text;
+ const pattern=new RegExp(`(?<![\\p{L}\\p{N}])(?:${words.map(w=>w.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("|")})(?![\\p{L}\\p{N}])`,"giu");
+ const lookup=new Map(words.map(w=>[w.toLowerCase(),pronounce![w]!]));
+ return text.replace(pattern,match=>lookup.get(match.toLowerCase())??match);
+}
 /**
- * Conservative (never low) duration of the finished video, in milliseconds, from the screenplay
- * alone, following the engine: a scene lasts at least its duration (4200 ms by default), with a
- * voice at least as long as the speech needs (the voiceover, else the caption: 240 ms lead-in,
- * speech and 420 ms tail), and a motion scene at least as long as its 650/250 ms lead and tail
- * (900 ms), its 160 ms lead-in, its actions and its 900 ms hold.
+ * What speaking costs, per character, at its worst: acronyms, digits and symbols are read out in many
+ * words, so they weigh far more than lowercase letters (measured against the real voice).
  */
-export function demoVideoMilliseconds(screenplay:DemoVideoScreenplay,voice:boolean):number {
+function speechMs(text:string):number {
+ let ms=0;
+ for(const ch of Array.from(text)) {
+  if(/\p{Ll}/u.test(ch))ms+=80;
+  else if(ch===" ")ms+=40;
+  else if(/[,.!?;:\-]/.test(ch))ms+=150;
+  else if(/[\p{Lu}\p{N}]/u.test(ch))ms+=250;
+  else ms+=300;
+ }
+ return ms;
+}
+
+/** Margin over the sum of worst cases, for what the engine does that this model does not see. */
+const SAFETY_MARGIN=1.25;
+
+function screenplayMilliseconds(screenplay:DemoVideoScreenplay,voice:boolean):number {
  let total=(screenplay.introMs??1500)+(screenplay.outroMs??1800);
  for(const scene of screenplay.scenes) {
   let ms=scene.durationMs??4200;
-  const spoken=voice?(scene.voiceover??scene.caption)?.trim():undefined;
-  if(spoken)ms=Math.max(ms,240+spoken.length*80+420);
+  const spoken=voice?respell((scene.voiceover??scene.caption??"").trim(),screenplay.voice?.pronounce):"";
+  if(spoken)ms=Math.max(ms,240+speechMs(spoken)+420);
   if(scene.motion)ms=Math.max(ms,900+160+(scene.actions??[]).reduce((sum,a)=>sum+motionActionMs(a as Timed),0)+900);
   total+=ms;
  }
  return total;
+}
+
+/**
+ * Conservative (never low) duration of the finished video in milliseconds, from the screenplay alone,
+ * following the engine: a scene lasts at least its duration (4200 ms by default), with a voice at least
+ * as long as the speech needs (the voiceover, else the caption, respelled; 240 ms lead-in, speech and
+ * 420 ms tail), and a motion scene at least as long as its 650/250 ms lead and tail (900 ms), its 160 ms
+ * lead-in, its actions and its 900 ms hold. The sum of those worst cases carries a 25% margin. The
+ * render service is told this number as a hard bound and fails the job if the recording exceeds it.
+ */
+export function demoVideoMilliseconds(screenplay:DemoVideoScreenplay,voice:boolean):number {
+ return Math.ceil(screenplayMilliseconds(screenplay,voice)*SAFETY_MARGIN);
 }
 
 /** The estimate in whole seconds, never above the service's own limit. See `demoVideoMilliseconds`. */
@@ -96,12 +133,15 @@ export class ManagedDemoVideo {
  quote(raw:ManagedDemoVideoRequest):DemoVideoQuote {
   const request=ManagedDemoVideoRequestSchema.parse(raw);
   // A recording the service would cut at its limit is refused up front, never quoted as if it fit.
-  if(demoVideoMilliseconds(request.screenplay,request.voice)>DEMO_VIDEO_MAX_SECONDS*1000)throw new DemoVideoRefused("demo_video_too_long");
+  // (Judged on the worst cases without the margin: the margin only widens the bound the service enforces.)
+  if(screenplayMilliseconds(request.screenplay,request.voice)>DEMO_VIDEO_MAX_SECONDS*1000)throw new DemoVideoRefused("demo_video_too_long");
   const seconds=estimateDemoVideoSeconds(request.screenplay,request.voice);
   const maximumUsd=unitCost(DEMO_VIDEO_USD_PER_SECOND_PER_FORMAT,seconds*request.formats.length);
   return {maximumUsd,maximumMicrounits:managedCharge(maximumUsd).totalMicrounits,expiresAt:Date.now()+60_000,seconds,request,
    // The recorder always encodes for the web, within what a chat attachment can hold.
-   body:{url:request.url,screenplay:request.screenplay,formats:request.formats,voice:request.voice,quality:"web",maxBytes:request.maxBytes}};
+   body:{url:request.url,screenplay:request.screenplay,formats:request.formats,voice:request.voice,quality:"web",maxBytes:request.maxBytes,
+    // What was quoted is the most the service may record: it fails the job instead of rendering more.
+    maxDurationMs:seconds*1000}};
  }
 
  private async call(path:string,tenant:string,init:{body?:unknown;key?:string;method?:string}={}):Promise<Response> {
@@ -129,17 +169,20 @@ export class ManagedDemoVideo {
   }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
  }
  /**
-  * Only answers that prove the service created nothing are refusals: a payload it rejected (400, 413,
-  * 415, 422) and a full queue (429, checked after the key lookup, so a known key never gets one).
+  * Only answers that prove the service created nothing are refusals: on the first submission a payload it
+  * rejected (400, 413, 415, 422) and a full queue (429, checked after the key lookup, so a known key never gets one).
   * On the first submission 401/403 prove nothing was created either, but they are the operator's
-  * problem, so they carry no upstream text. On a repeated submission they, like 404, 405, 409 and
-  * every 5xx, stay uncertain: an earlier attempt may have created the job.
+  * problem, so they carry no upstream text. On a repeated submission only 429 refuses; everything else
+  * (401, 403, 404, 405, 409, 5xx and even 400/413/415/422) stays uncertain: an earlier attempt may have
+  * created the job.
   */
  private async refusal(response:Response,initial:boolean):Promise<DemoVideoRefused|null> {
   const status=response.status;
   if(status===429){await response.body?.cancel().catch(()=>{});return new DemoVideoRefused("demo_video_busy");}
   if(initial&&(status===401||status===403)){await response.body?.cancel().catch(()=>{});return new DemoVideoRefused("demo_video_unavailable");}
-  if(![400,413,415,422].includes(status)){await response.body?.cancel().catch(()=>{});return null;}
+  // A repeated submission is checked against more than the payload (the site's DNS, for one), so a
+  // payload refusal then proves nothing about the job the first attempt may have created.
+  if(!initial||![400,413,415,422].includes(status)){await response.body?.cancel().catch(()=>{});return null;}
   let detail:string|undefined;
   try {
    const body=await this.json(response,20_000);

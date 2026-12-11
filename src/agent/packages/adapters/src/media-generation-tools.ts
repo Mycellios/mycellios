@@ -227,11 +227,19 @@ export async function generateMediaFromTool(options: {
             return { status: "completed", artifactId: saved.data.artifactId };
           reservation = prior;
         } else {
-          if (video && saved.success && saved.data.jobId)
+          if (video && saved.success && saved.data.jobId) {
+            // The call that was submitting is gone: its saved key is read back like any pending job, so the
+            // model's next poll does not wait for the stale-submission window.
+            if (demo && prior.status === "media_submitting")
+              await prisma.externalEffect.updateMany({
+                where: { id: prior.id, status: "media_submitting" },
+                data: { status: "media_pending" },
+              });
             return {
               jobId: prior.id,
               status: prior.status === "media_failed" ? "failed" : "queued",
             };
+          }
           // The earlier attempt never finished here: its card cannot keep spinning.
           card = cardFor(prior, saved.success ? saved.data.messageId : undefined);
           await settleCard("interrupted");
@@ -344,6 +352,8 @@ export async function generateMediaFromTool(options: {
         artifact.id,
         card?.messageId,
       );
+      // A lost acknowledgement is repeated here, on the next look at the finished recording.
+      if (demo) await demoVideo!.done(mediaPurchaseKey(reservation.id), context).catch(() => undefined);
       return { status: "completed", artifactId: artifact.id };
     }
     if (video && typeof args.jobId === "string") {
@@ -411,7 +421,8 @@ export async function generateMediaFromTool(options: {
       await prisma.externalEffect.updateMany({
         where: {
           id: reservation.id,
-          status: { not: "media_completed" },
+          // A late submission answer never overwrites what a poll or a refusal has since decided.
+          status: demo && submitting ? "media_submitting" : { not: "media_completed" },
           result: { equals: saved },
         },
         data: {
@@ -447,6 +458,8 @@ export async function generateMediaFromTool(options: {
         },
       },
     );
+    // The artifact is stored: the recorder may free its copy. Best effort, repeated on any later retry.
+    if (demo) await demoVideo!.done(mediaPurchaseKey(reservation.id), context).catch(() => undefined);
     const size = video ? null : pngPixelSize(output.output.bytes);
     await options.publish(
       card && attached.block.kind === "image"

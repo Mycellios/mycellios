@@ -70,10 +70,13 @@ const scene = z
 export function isPublicSiteHost(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (isBlockedHostname(host)) return false;
+  // 192.88.99.0/24 (6to4 relay anycast) is not a site either.
+  if (isIP(host) === 4 && host.startsWith("192.88.99.")) return false;
   if (isIP(host) === 6) {
     const [first = 0, second = 0] = host.split(":").map((part) => Number.parseInt(part || "0", 16));
     if (first < 0x2000 || first > 0x3fff || first === 0x2002) return false;
     if (first === 0x2001 && (second < 0x200 || second === 0xdb8)) return false;
+    if (first === 0x3fff && second < 0x1000) return false;
   }
   return true;
 }

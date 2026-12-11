@@ -68,6 +68,7 @@ import type {
 import {
   DEFAULT_CONTEXT_STRATEGY,
   historyCompactJob,
+  MediaGenerationError,
   MEMORY_REVISION_CONFLICT_ERROR,
   ModelAccountError,
   ModelOutputError,
@@ -7289,12 +7290,18 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
                     .map(issue => `${issue.path.join(".") || "input"}: ${issue.message}`)
                     .join("; ")}). Nothing was submitted or charged.`,
                 };
-              mediaCard =
-                (await buildDemoVideoApprovalCard(
-                  mediaGeneration!.demoVideo!,
-                  demoVideoRequestFromInput(input.data),
-                  context,
-                )) ?? undefined;
+              try {
+                mediaCard =
+                  (await buildDemoVideoApprovalCard(
+                    mediaGeneration!.demoVideo!,
+                    demoVideoRequestFromInput(input.data),
+                    context,
+                  )) ?? undefined;
+              } catch (error) {
+                if (error instanceof MediaGenerationError && error.notSubmitted)
+                  return { error: error.message };
+                throw error;
+              }
               if (!mediaCard)
                 return {
                   error:

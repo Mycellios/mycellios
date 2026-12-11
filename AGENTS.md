@@ -759,10 +759,12 @@ These rules apply to the complete repository.
   the quote); never move it to configuration or change it without the owner. The purchase key is the
   render service's `Idempotency-Key`; only a submission with no saved job id may be repeated, only
   under that key, and only once the purchase is `uncertain` (never while `submitted`, i.e. in flight, unless that is over 5 minutes old).
-  Only 400/413/415/422/429 (and 401/403 on the first POST, as a generic "unavailable") prove nothing
-  was created; every other status stays uncertain. Nothing settles before each requested MP4 is
-  reported with `bytes` > 0 and within `maxBytes`; after the content is served the job is deleted on
-  the service (best effort). A failed render releases the hold uncharged. Tenants are an
+  Only 400/413/415/422 and 401/403 (generic "unavailable") on the first POST, and 429 on any, prove
+  nothing was created; every other status stays uncertain. Nothing settles before each requested MP4 is
+  reported with `bytes` > 0 and within `maxBytes`. The quote is sent to the service as `maxDurationMs`
+  (a hard bound: a longer recording fails and releases the hold). Serving `/content` never deletes the
+  job; only the Agent's acknowledgement `/done`, sent after the artifact is stored, does (best effort),
+  and a failed render's job is deleted after its hold is released. A failed render releases the hold uncharged. Tenants are an
   HMAC of the user id; always request `quality: "web"` within the chat attachment size.
   Run `npx vitest run tests/managed-demo-video.test.ts`.
 - Optional managed Mycellios billing uses `specs/managed-provider/spec.md`.

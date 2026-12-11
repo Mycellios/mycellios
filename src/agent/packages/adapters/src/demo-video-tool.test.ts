@@ -180,6 +180,7 @@ function fakeDemo(over: Partial<DemoVideoProvider> = {}) {
           output: { bytes: MP4, mimeType: "video/mp4" },
         })),
     ),
+    done: vi.fn<DemoVideoProvider["done"]>(over.done ?? (async () => undefined)),
   };
   const provider: MediaGenerationProvider = {
     id: "mycellios-credits",
@@ -247,6 +248,17 @@ describe("demo video price card", () => {
     const { demo } = fakeDemo({ quote: vi.fn().mockRejectedValue(new Error("down")) });
     const request = demoVideoRequestFromInput(demoVideoToolInputSchema.parse(input));
     expect(await buildDemoVideoApprovalCard(demo, request, context)).toBeNull();
+  });
+
+  it("says why a too long recording has no price instead of hiding it as an unavailable price", async () => {
+    const refused = new MediaGenerationError("invalid_input");
+    refused.message = "The recording would run longer than the 180 second limit.";
+    refused.notSubmitted = true;
+    const { demo } = fakeDemo({ quote: vi.fn().mockRejectedValue(refused) });
+    const request = demoVideoRequestFromInput(demoVideoToolInputSchema.parse(input));
+    await expect(buildDemoVideoApprovalCard(demo, request, context)).rejects.toMatchObject({
+      message: expect.stringContaining("180 second"),
+    });
   });
 
   it("shows an unreadable balance as unknown, never zero", async () => {
@@ -515,6 +527,89 @@ describe("demo video job state machine", () => {
     }
   });
 
+  it("hands the finished recording back to the recorder only after the artifact is attached", async () => {
+    const { options, demo, externalEffect, reservation, attach } = machine();
+    externalEffect.findFirst.mockResolvedValue({
+      ...reservation,
+      status: "media_pending",
+      request: { tool: "make_demo_video" },
+      result: { provider: "mycellios-credits", jobId: "mico-media-local-job" },
+    });
+    demo.done.mockRejectedValueOnce(new Error("recorder down"));
+    expect(await generateMediaFromTool({ ...options, args: { jobId: "local-job" } })).toEqual({
+      status: "completed",
+      artifactId: "artifact",
+    });
+    expect(demo.done).toHaveBeenCalledTimes(1);
+    expect(demo.done).toHaveBeenCalledWith("mico-media-local-job", context);
+    expect(attach.mock.invocationCallOrder[0]).toBeLessThan(demo.done.mock.invocationCallOrder[0]!);
+  });
+
+  it("does not hand anything back while the recording is still running or after an attach failure", async () => {
+    const { options, demo, externalEffect, reservation, attach } = machine();
+    externalEffect.findFirst.mockResolvedValue({
+      ...reservation,
+      status: "media_pending",
+      request: { tool: "make_demo_video" },
+      result: { provider: "mycellios-credits", jobId: "mico-media-local-job" },
+    });
+    demo.poll.mockResolvedValueOnce({ id: "mico-media-local-job", status: "running" });
+    await generateMediaFromTool({ ...options, args: { jobId: "local-job" } });
+    attach.mockRejectedValueOnce(new Error("disk full"));
+    await generateMediaFromTool({ ...options, args: { jobId: "local-job" } });
+    expect(demo.done).not.toHaveBeenCalled();
+  });
+
+  it("repeats a lost hand-back when an already attached recording is looked at again", async () => {
+    const { options, demo, externalEffect, reservation } = machine();
+    externalEffect.findFirst.mockResolvedValue({
+      ...reservation,
+      status: "media_polling",
+      request: { tool: "make_demo_video" },
+      result: {
+        provider: "mycellios-credits",
+        jobId: "mico-media-local-job",
+        artifactId: "artifact",
+      },
+    });
+    (options.prisma as unknown as { artifact: { findFirst: Mock } }).artifact.findFirst.mockResolvedValue({
+      id: "artifact",
+      name: "demo.mp4",
+      mimeType: "video/mp4",
+      size: 10,
+    });
+    await generateMediaFromTool({ ...options, args: { jobId: "local-job" } }).catch(() => undefined);
+    expect(demo.done).toHaveBeenCalledWith("mico-media-local-job", context);
+  });
+
+  it("after a crash, the recovered job is pollable at once, and a late submit answer cannot overwrite a later state", async () => {
+    const { options, demo, externalEffect, reservation } = machine();
+    externalEffect.findFirst.mockResolvedValue({
+      ...reservation,
+      status: "media_submitting",
+      result: { provider: "mycellios-credits", jobId: "mico-media-local-job" },
+    });
+    expect(await generateMediaFromTool({ ...options, recoverOnly: true })).toEqual({
+      jobId: "local-job",
+      status: "queued",
+    });
+    expect(externalEffect.updateMany).toHaveBeenCalledWith({
+      where: { id: "local-job", status: "media_submitting" },
+      data: { status: "media_pending" },
+    });
+    expect(demo.submit).not.toHaveBeenCalled();
+  });
+
+  it("writes the submission answer only while the effect is still submitting", async () => {
+    const { options, externalEffect } = machine();
+    await generateMediaFromTool(options);
+    const answer = externalEffect.updateMany.mock.calls.find(
+      ([call]) =>
+        (call as { data: { status?: string } }).data.status === "media_pending",
+    )![0] as { where: { status: unknown } };
+    expect(answer.where.status).toBe("media_submitting");
+  });
+
   it("never reserves or submits in recovery-only mode", async () => {
     const { options, demo, externalEffect } = machine();
     expect(await generateMediaFromTool({ ...options, recoverOnly: true })).toBeUndefined();
@@ -718,6 +813,29 @@ describe("demo video refusals through the service client", () => {
   });
 });
 
+describe("demo video hand-back through the service client", () => {
+  it("tells the coordinator the result is stored, and never fails when it cannot", async () => {
+    const BASE = productBrand.apiBaseUrl;
+    const calls: Array<{ path: string; body: unknown }> = [];
+    let status = 200;
+    const fetch = vi.fn<typeof globalThis.fetch>(async (url, init = {}) => {
+      calls.push({
+        path: String(url).slice(`${BASE}/managed/`.length),
+        body: typeof init.body === "string" ? JSON.parse(init.body) : undefined,
+      });
+      if (status === 0) throw new TypeError("offline");
+      return new Response(null, { status });
+    });
+    const demo = new MycelliosCreditMediaProvider({ apiKey: "k", fetch, demoVideo: true }).demoVideo!;
+    await demo.done("mico-media-local-job", context);
+    expect(calls).toEqual([{ path: "demo-video/done", body: { idempotencyKey: "mico-media-local-job" } }]);
+    status = 404;
+    await expect(demo.done("mico-media-local-job", context)).resolves.toBeUndefined();
+    status = 0;
+    await expect(demo.done("mico-media-local-job", context)).resolves.toBeUndefined();
+  });
+});
+
 describe("demo video site and path limits", () => {
   const parse = (value: unknown) => demoVideoToolInputSchema.safeParse(value).success;
   const scenes = [{ caption: "Hi" }];
@@ -756,6 +874,8 @@ describe("demo video site and path limits", () => {
       "https://[::ffff:127.0.0.1]/",
       "https://[2001:db8::1]/",
       "https://metadata.google.internal/",
+      "https://192.88.99.1/",
+      "https://[3fff::1]/",
       "https://u:p@app.example.com/",
     ])
       expect(parse({ url, scenes }), url).toBe(false);

@@ -14,8 +14,7 @@ export function mountManagedDemoVideo(app:FastifyInstance,provider:ManagedDemoVi
  gateway:ManagedGateway<ManagedDemoVideoRequest,DemoVideoQuote,ReturnType<ManagedDemoVideo["catalog"]>[number]>,
  purchases:ManagedPurchases,account:(req:FastifyRequest)=>{userId:string;apiKeyId:string|null}) {
  const bodyLimit=300_000;
- // Formats already served per purchase, so a finished job is deleted once all of them were fetched.
- const served=new Map<string,Set<DemoVideoFormat>>();
+
  const ownRow=async(req:FastifyRequest,key:unknown)=>{
   if(typeof key!=="string"||!SERVICE_KEY.test(key))return null;
   const row=await purchases.find(account(req).userId,key);
@@ -73,6 +72,9 @@ export function mountManagedDemoVideo(app:FastifyInstance,provider:ManagedDemoVi
     // The service proved it has nothing billable: release the hold with no charge.
     if(error instanceof DemoVideoRefused){
      await gateway.failKnown(id,owner.userId,error.code);
+     // A failed job holds no output but still counts against the tenant's stored jobs: free it, best effort.
+     const failedJob=JSON.parse(row.remote_job_json) as ManagedDemoVideoJob;
+     if(error.code!=="demo_video_job_missing"&&failedJob.id)void provider.remove(failedJob);
      return {status:"failed",requestId:id,code:error.code,...(error.detail?{message:error.detail}:{})};
     }
     throw error;
@@ -93,16 +95,17 @@ export function mountManagedDemoVideo(app:FastifyInstance,provider:ManagedDemoVi
   const format=body.format===undefined?undefined:(DEMO_VIDEO_FORMATS as readonly unknown[]).includes(body.format)?body.format as DemoVideoFormat:null;
   if(format===null)return reply.code(400).send({error:{code:"managed_request_invalid"}});
   try {
-   const job=JSON.parse(row.remote_job_json) as ManagedDemoVideoJob;
-   const bytes=await provider.content(job,format);
-   const done=served.get(String(row.usage_id))??new Set<DemoVideoFormat>();
-   if(served.size>1000)served.clear();
-   done.add(format??job.formats[0]!);served.set(String(row.usage_id),done);
-   const finished=job.formats.every(f=>done.has(f));
-   reply.type("video/mp4").header("cache-control","private, no-store").send(bytes);
-   // The output is in the caller's hands: free the service's per-tenant stored-jobs slot.
-   if(finished){served.delete(String(row.usage_id));void provider.remove(job);}
-   return reply;
+   const bytes=await provider.content(JSON.parse(row.remote_job_json) as ManagedDemoVideoJob,format);
+   // The job stays on the service (24 h retention) until the caller says it holds the result: a dropped
+   // download or a crashed caller can fetch it again.
+   return reply.type("video/mp4").header("cache-control","private, no-store").send(bytes);
   }catch{return reply.code(404).send({error:{code:"managed_result_unavailable"}});}
+ });
+ /** The caller holds every requested file: free the service's copy. Idempotent, settled purchases only. */
+ app.post("/v1/managed/demo-video/done",async(req,reply)=>{
+  const row=await ownRow(req,(req.body as {idempotencyKey?:unknown})?.idempotencyKey);
+  if(!row||row.state!=="settled"||typeof row.remote_job_json!=="string")return reply.code(404).send({error:{code:"managed_result_unavailable"}});
+  await provider.remove(JSON.parse(row.remote_job_json) as ManagedDemoVideoJob);
+  return {status:"done"};
  });
 }

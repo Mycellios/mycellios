@@ -116,6 +116,17 @@ export class MycelliosCreditMediaProvider implements MediaGenerationProvider {
         availableMicrounits: (context) => this.pricing.availableMicrounits(context),
         submit: (request, approval, context) => this.submitDemo(request, approval, context),
         poll: (id, context) => this.pollDemo(id, context),
+        done: async (id, context) => {
+          try {
+            const response = await this.call("demo-video/done", context, {
+              body: { idempotencyKey: id },
+              timeoutMs: 15_000,
+            });
+            await response.body?.cancel().catch(() => undefined);
+          } catch {
+            // The recorder frees the copy on its own after its retention window.
+          }
+        },
       };
     }
   }

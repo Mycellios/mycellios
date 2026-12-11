@@ -61,6 +61,11 @@ export interface DemoVideoProvider {
     context: AdapterContext,
   ): Promise<MediaVideoJob>;
   poll(id: string, context: AdapterContext): Promise<MediaVideoJob>;
+  /**
+   * Best effort: tells the recorder the finished video is safely stored, so it can free its copy.
+   * Called only after the artifact is persisted; never throws, safe to repeat.
+   */
+  done(id: string, context: AdapterContext): Promise<void>;
 }
 export interface MediaGenerationProvider {
   readonly id: string;
