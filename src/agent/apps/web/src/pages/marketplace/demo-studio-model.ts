@@ -73,7 +73,9 @@ const timingOk = (action: Record<string, unknown>) =>
 export function actionOk(action: unknown): boolean {
   if (!isRecord(action)) return false;
   if ("wait" in action) return Object.keys(action).length === 1 && inRange(action.wait, 0, 15_000);
-  const [primary, ...rest] = Object.keys(action).filter(name => !TIMING.has(name));
+  // The verb decides the shape, whatever the key order: `selector` is only ever press's companion.
+  const keys = Object.keys(action).filter(name => !TIMING.has(name));
+  const primary = "press" in action ? "press" : keys[0], rest = keys.filter(name => name !== primary);
   if (!primary || !timingOk(action)) return false;
   const value = action[primary];
   switch (primary) {

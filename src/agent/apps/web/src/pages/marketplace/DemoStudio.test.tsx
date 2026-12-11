@@ -407,6 +407,7 @@ it("finishing is not dropped by a top-up in flight, and saved is only set once d
   await click("Finish");
   expect(actions().filter(action => action === "done")).toHaveLength(2);
   expect(sessionStorage.getItem("demo-studio-alice")).toBeNull();
+  expect(node.textContent).not.toContain("Press Finish to try again");
   await act(async () => { release({ url: "https://checkout.stripe.com/c/1" }); });
 });
 

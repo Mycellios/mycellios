@@ -146,7 +146,7 @@ export function DemoStudio({ onBack }: { onBack: () => void }) {
 
   async function fetchVideo(response: Reply["response"]) {
     if (fetching.current) return;
-    fetching.current = true; setLoadingVideo(true); setVideoGone(false);
+    fetching.current = true; setLoadingVideo(true); setVideoGone(false); setError("");
     const format = DEMO_FORMATS.find(item => item === response?.formats?.[0]);
     try {
       const value = await call("content", { idempotencyKey: key.current, ...(format ? { format } : {}) });
@@ -314,7 +314,7 @@ export function DemoStudio({ onBack }: { onBack: () => void }) {
   /** Tells the service the file is held. Its own guard: nothing else in flight may drop it, and it is only marked saved once done succeeded. */
   async function finish() {
     if (doneInFlight.current || finished || !key.current) return;
-    doneInFlight.current = true; setFinishing(true);
+    doneInFlight.current = true; setFinishing(true); setError("");
     try {
       try { await call("done", { idempotencyKey: key.current }); }
       catch (cause) { if (errorCode(cause) !== "NOT_FOUND") throw cause; }

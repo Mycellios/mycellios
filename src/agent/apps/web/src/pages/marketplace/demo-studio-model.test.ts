@@ -48,3 +48,12 @@ it("every screenplay the editor accepts is one the service schema accepts", () =
     }
   }
 });
+
+it("accepts a press action whatever the order of its keys, like the service", () => {
+  const scene = (action: Record<string, unknown>) => JSON.stringify({ url: "https://example.com", scenes: [{ caption: "Search", actions: [action] }] });
+  for (const action of [{ selector: "#q", press: "Enter" }, { press: "Enter", selector: "#q" }]) {
+    const read = fromJson(scene(action));
+    expect(read).not.toHaveProperty("error");
+    expect(demoVideoToolInputSchema.safeParse(JSON.parse(scene(action))).success).toBe(true);
+  }
+});
