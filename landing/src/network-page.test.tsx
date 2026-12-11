@@ -344,13 +344,13 @@ describe("network observatory", () => {
     expect(dashboardRule).toContain("transform: translateX(-50%)");
   });
 
-  it("uses three visual rows and keeps the globe to one grid cell", () => {
+  it("gives the live globe a full-width row above the history charts", () => {
     const css = readFileSync(new URL("./network-page.css", import.meta.url), "utf8");
     const visualsRule = css.match(/\.net-dashboard-visuals\s*\{([\s\S]*?)\}/)?.[1] ?? "";
     const globeRule = css.match(/\.net-globe-card\s*\{([\s\S]*?)\}/)?.[1] ?? "";
     expect(visualsRule).toContain("grid-template-columns: repeat(2");
-    expect(visualsRule).toContain("grid-template-rows: repeat(3");
-    expect(globeRule).toContain("grid-row: auto");
+    expect(visualsRule).toContain("grid-template-rows: auto repeat(3");
+    expect(globeRule).toContain("grid-column: 1 / -1");
   });
 
   it("offers one overview and one immersive globe mode without duplicating routes", () => {
