@@ -467,25 +467,34 @@ function liveState(state: string, run: { status: string } | null): AwaitingReply
 export const OPEN_BOT_REQUEST_WAIT_MS = 24 * 60 * 60 * 1000;
 
 /**
- * How many requests this Mico sent from its main chat still wait for an answer. The request
- * whose answer woke the current turn is already settled, so the count is only other work.
+ * Teammates that still owe this Mico an answer to requests sent from its main chat, by name.
+ * Only teammates actually working count: one queued for a PC that is away, or waiting for the
+ * person, must not keep the sender from reporting what it already has. The request whose answer
+ * woke the current turn is already settled, so these are only other pieces of work.
  */
-export async function openBotMessageRequestCount(
+export async function openBotMessageRequestRecipients(
   prisma: PrismaClient,
   scope: Scope & { botId: string; threadId: string },
   now = new Date(),
-): Promise<number> {
-  return prisma.botMessageRequest.count({
+): Promise<string[]> {
+  const rows = await prisma.botMessageRecipient.findMany({
     where: {
       spaceId: scope.spaceId,
       userId: scope.userId,
-      senderBotId: scope.botId,
-      senderThreadId: scope.threadId,
-      settledAt: null,
-      createdAt: { gte: new Date(now.getTime() - OPEN_BOT_REQUEST_WAIT_MS) },
-      recipients: { some: { state: "asked" } },
+      state: "asked",
+      request: {
+        senderBotId: scope.botId,
+        senderThreadId: scope.threadId,
+        settledAt: null,
+        createdAt: { gte: new Date(now.getTime() - OPEN_BOT_REQUEST_WAIT_MS) },
+      },
+      run: { status: { in: ["queued", "leased", "running"] }, waitingForDevice: null },
     },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    take: 20,
+    select: { bot: { select: { name: true } } },
   });
+  return [...new Set(rows.map((row) => row.bot.name))];
 }
 
 /**

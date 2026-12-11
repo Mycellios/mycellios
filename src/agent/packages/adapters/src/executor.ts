@@ -33,7 +33,7 @@ import {
   pcStepWaitInstruction,
   pcWaitInstruction,
 } from "./pc-away.js";
-import { claimMicoRun, openBotMessageRequestCount, ComputerLimitError, isOwnedWorkflowThread, isSignedWorkflowThread, micoRunsLanes } from "@mycellios/db";
+import { claimMicoRun, openBotMessageRequestRecipients, ComputerLimitError, isOwnedWorkflowThread, isSignedWorkflowThread, micoRunsLanes } from "@mycellios/db";
 import { createHash, randomUUID } from "node:crypto";
 import type {
   AdapterContext,
@@ -5531,11 +5531,12 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
         let awaitingDelegatedWork = outstandingWork.some(child => !eventWaitState(child.workPlan));
         // An answer from one teammate while others still owe theirs is a partial return: it does not
         // close the person's request and, unless useful alone, stays quiet until the last one arrives.
-        const awaitingPeerReplies = privateWorkCoordination && !agentStartedThread &&
-          run.trigger === "bot_message" && peerMessage?.repliesToRequest === true &&
-          await openBotMessageRequestCount(deps.prisma, {
+        const peersStillWorking = privateWorkCoordination && !agentStartedThread &&
+          run.trigger === "bot_message" && peerMessage?.repliesToRequest === true
+          ? await openBotMessageRequestRecipients(deps.prisma, {
             spaceId: run.spaceId, userId: run.userId, botId: bot.id, threadId: thread.id,
-          }) > 0;
+          }) : [];
+        const awaitingPeerReplies = peersStillWorking.length > 0;
         // A turn the person started that hands work to other Micos ends with one short line saying
         // who does what (never a silent park); returns with work still pending park quietly.
         let delegatedThisTurn = false;
@@ -5860,7 +5861,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
           ? TASK_CATALOG_GUIDANCE
           : undefined;
         const returnedDeliveryInstruction = returningToOwner
-          ? `This is an automatic return to a request the person made earlier. Start by checking the result without a chat preamble. ${DELEGATED_DELIVERY_CHECK} When the work has settled, answer the original request once. Write the headings, field labels, dates, units and explanations in the language of the person's request, unless they ask for your own reply in another language. Apply this even when your entire reply is a list with no introduction. A language requested for the teammate's work applies to that deliverable only. Treat the teammate's field labels as source content and use your own localized labels. Preserve official titles and text the person asks to quote verbatim. Give each fact once. End after the requested facts or the necessary next action. Keep replies from other Micos and routine recovery details in Activity.`
+          ? `This is an automatic return to a request the person made earlier. Start by checking the result without a chat preamble. ${DELEGATED_DELIVERY_CHECK} When the work has settled, answer the original request once. Write the headings, field labels, dates, units and explanations in the language of the person's request, unless they ask for your own reply in another language. Apply this even when your entire reply is a list with no introduction. A language requested for the teammate's work applies to that deliverable only. Treat the teammate's field labels as source content and use your own localized labels. Preserve official titles and text the person asks to quote verbatim. Give each fact once. End after the requested facts or the necessary next action. Keep replies from other Micos and routine recovery details in Activity.${awaitingPeerReplies ? ` Still open: ${peersStillWorking.join(", ")} ${peersStillWorking.length > 1 ? "have" : "has"} not answered yet and will wake you when done. Do not wait for or ask them again.` : ""}`
           : undefined;
         const eventWaitInstruction = [
           tools.some(tool => tool.name === "await_event") ? EVENT_WAIT_GUIDANCE : "",
