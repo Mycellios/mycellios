@@ -791,3 +791,6 @@ body:has(.net) { margin: 0; }
   .net-globe { transition: none; }
 }
 .net .marketing-mobile-nav { color:#16221b; }
+
+/* Inside Mycellios Agent the site navigation is hidden, so the page starts at the top. */
+.net-embedded .net-stage { margin-top: -80px; }
