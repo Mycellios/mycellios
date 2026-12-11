@@ -5631,7 +5631,7 @@ async function dashboardWorkers(store: MeshStore, hub: WorkerHub, mobileHub: Mob
       id: worker.id,
       status: worker.status,
       connected: hub.isConnected(worker.id),
-      region: worker.capabilities.region,
+      region: worker.capabilities.region, country: hub.workerCountry(worker.id),
       agentVersion: worker.capabilities.agentVersion,
       buildIdentity: worker.capabilities.buildIdentity,
       offeredVramMb: worker.capabilities.gpus.reduce(

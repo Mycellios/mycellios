@@ -1,5 +1,5 @@
 import { runtimeChallengeIdentity } from "./worker-runtime-challenge.js";
-import { connectionIsReady, connectedWorkerIdentifiers, authenticatedConnectionAuthority, workerHeartbeatArrival, workerConnectionIsHeartbeatStale, releaseConnectionsForHandoff, type AuthorizedWorkerSession, type ConnectionState, type WorkerDisconnectDetails } from "./worker-connection-state.js";
+import { edgeCountry, connectionIsReady, connectedWorkerIdentifiers, authenticatedConnectionAuthority, workerHeartbeatArrival, workerConnectionIsHeartbeatStale, releaseConnectionsForHandoff, type AuthorizedWorkerSession, type ConnectionState, type WorkerDisconnectDetails } from "./worker-connection-state.js";
 import { WorkerEventDelivery, WorkerInboundQueue, type WorkerEventConsumer, type WorkerDisconnectObserver } from "./worker-event-delivery.js";
 import { AsyncTaskScope } from "../core/async-task-scope.js";
 export type { AuthorizedWorkerSession, WorkerDisconnectDetails } from "./worker-connection-state.js";
@@ -291,7 +291,7 @@ export class WorkerHub extends EventEmitter<HubEvents> {
         messageWindowStartedAt: Date.now(),
         messagesInWindow: 0,
         sessionId: `session-${randomUUID()}`,
-        networkAddress: options.clientAddress?.(request) ?? null,
+        networkAddress: options.clientAddress?.(request) ?? null, country: edgeCountry(request.headers["cf-ipcountry"]),
       };
       this.pendingConnections += 1;
       this.allConnections.add(state);
@@ -336,7 +336,7 @@ export class WorkerHub extends EventEmitter<HubEvents> {
   connectedWorkerIds(): ReadonlySet<string> { return connectedWorkerIdentifiers(this.connections); }
   beginHandoff(): void { this.handoff = true; }
   releaseForHandoff(busy: ReadonlySet<string>, all = false): number { return releaseConnectionsForHandoff(this.allConnections, this.runtimeStreams.values(), this.handoffReleased, busy, all); }
-  workerNetworkAddress(workerId: string): string | null { return this.connections.get(workerId)?.networkAddress ?? null; }
+  workerNetworkAddress(workerId: string): string | null { return this.connections.get(workerId)?.networkAddress ?? null; } workerCountry(workerId: string): string | null { return this.connections.get(workerId)?.country ?? null; }
   workerSealingKey(workerId: string): string | null { return this.connections.get(workerId)?.sealingPublicKey ?? null; }
 
   isConnected(workerId: string): boolean { return connectionIsReady(this.connections.get(workerId)); }
@@ -2718,4 +2718,3 @@ function evidenceChallengeKey(
 function normalizeDeviceName(value: string): string {
   return value.trim().toLowerCase().replace(/\s+/g, " ");
 }
-

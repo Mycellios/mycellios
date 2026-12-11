@@ -159,7 +159,7 @@ describe("Content Hub blog integration", () => {
     expect(listing.body).toContain(`src="/marketing-navigation.js?v=20261104"`);
     expect(listing.body).toContain(`href="https://www.mycellios.com/agent">Agent</a>`);
     expect(listing.body).toContain(`href="/blog" aria-current="page">Journal</a>`);
-    expect(listing.body).toContain(`href="/stats">Stats</a>`);
+    expect(listing.body).toContain(`href="/network">Stats</a>`);
     expect(listing.body).not.toContain(`href="/create"`);
     expect(listing.body).not.toContain(`>Login</a>`);
     expect(listing.body).toContain(`src="/assets/brand/favicon.png"`);
