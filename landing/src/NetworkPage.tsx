@@ -379,7 +379,7 @@ export function NetworkPage({
   }), [snapshot.workers]);
 
   const unlocatedWorkers = snapshot.workers.length - nodes.length;
-  // Real machines without a reported city orbit the globe instead of being placed on invented locations.
+  // Connected machines without any location are counted, never placed on an invented spot.
   const orbitWorkers = useMemo(() => {
     const located = new Set(nodes.map((node) => node.worker.id));
     return snapshot.workers.filter((worker) => worker.connected && !located.has(worker.id));
@@ -397,8 +397,6 @@ export function NetworkPage({
   const selectedRef = useRef<string | null>(selectedId);
   const hoveredRef = useRef<string | null>(null);
   nodesRef.current = nodes;
-  const orbitRef = useRef(orbitWorkers);
-  orbitRef.current = orbitWorkers;
   const busyRef = useRef(busyWorkerIds);
   busyRef.current = busyWorkerIds;
   selectedRef.current = selectedId;
@@ -546,34 +544,6 @@ export function NetworkPage({
           context.fillStyle = selected ? `rgba(${ink.serving},0.95)` : `rgba(${ink.standby},0.85)`;
           context.fillText(label, textX, iy);
         }
-      }
-
-      // Machines without a reported city: a ring around the globe, never a guessed position.
-      const orbit = orbitRef.current;
-      if (orbit.length) {
-        const ringX = radius * 1.12;
-        const ringY = radius * 0.16;
-        const ringCenterY = centerY - radius * (viewMode === "globe" ? 0 : 0.5);
-        context.strokeStyle = `rgba(${ink.standby},0.08)`;
-        context.lineWidth = 1;
-        context.beginPath();
-        context.ellipse(centerX, ringCenterY, ringX, ringY, 0, 0, Math.PI * 2);
-        context.stroke();
-        orbit.forEach((worker, index) => {
-          const angle = view.yaw * 1.4 + (index / orbit.length) * Math.PI * 2;
-          const depth = Math.sin(angle);
-          const x = (centerX + Math.cos(angle) * ringX) | 0;
-          const y = (ringCenterY + depth * ringY) | 0;
-          const busy = busyRef.current.has(worker.id);
-          const tone = busy ? ink.serving : worker.connected ? CONNECTED_INK : ink.standby;
-          const alpha = (busy || worker.connected ? 1 : 0.28) * (depth < 0 ? 0.45 : 1);
-          if (busy || worker.connected) {
-            context.fillStyle = `rgba(${tone},${(0.22 * alpha).toFixed(2)})`;
-            context.fillRect(x - 5, y - 5, 10, 10);
-          }
-          context.fillStyle = `rgba(${tone},${alpha.toFixed(2)})`;
-          context.fillRect(x - 2, y - 2, 5, 5);
-        });
       }
     };
 
@@ -746,7 +716,7 @@ export function NetworkPage({
     };
   }, [animate, viewMode, reduceMotion]);
 
-  useEffect(() => { drawRef.current?.(); }, [nodes, orbitWorkers, busyWorkerIds, selectedId]);
+  useEffect(() => { drawRef.current?.(); }, [nodes, busyWorkerIds, selectedId]);
 
   const selectedNode = nodes.find((node) => node.worker.id === selectedId) ?? null;
   const hasData = snapshot.capturedAt !== EMPTY_SNAPSHOT.capturedAt;
@@ -825,7 +795,7 @@ export function NetworkPage({
               aria-label={hasData ? `Interactive globe showing ${nodes.length} Mycellios worker records with reported regional locations` : "Interactive globe awaiting network snapshot"}
               role="img"
             />
-            <div className="net-globe-key" aria-label="Machine states"><span><i className="busy" />running inference</span><span><i className="connected" />connected</span>{orbitWorkers.length > 0 && <span>{orbitWorkers.length} in orbit · country not reported</span>}</div>
+            <div className="net-globe-key" aria-label="Machine states"><span><i className="busy" />running inference</span><span><i className="connected" />connected</span>{orbitWorkers.length > 0 && <span>{orbitWorkers.length} connected · country not reported</span>}</div>
             <header><span>REPORTED REGIONS</span><strong>{hasData ? `${snapshot.summary.online} online · ${metrics.regions ? `${metrics.regions} ${metrics.regions === 1 ? "region" : "regions"}` : "locations not reported"}` : "Awaiting snapshot"}</strong></header>
             <UiButton type="button" onClick={() => selectViewMode("globe")} aria-label="Open full-screen globe"><ArrowRight /></UiButton>
           </UiCard>
@@ -840,7 +810,7 @@ export function NetworkPage({
       {viewMode === "overview" && <UiLink className="net-hud net-scroll-cue" href="#network-evidence"><span>SCROLL</span>Historical telemetry · node ledger · methodology <b aria-hidden="true">↓</b></UiLink>}
 
       <div className="net-hud net-legend" role="list" aria-label="Node state legend">
-        {orbitWorkers.length > 0 && <span role="listitem">{orbitWorkers.length} in orbit · country not reported</span>}
+        {orbitWorkers.length > 0 && <span role="listitem">{orbitWorkers.length} connected · country not reported</span>}
         <span role="listitem"><i style={{ background: "#22c55e" }} />running inference</span>
         <span role="listitem"><i style={{ background: "rgb(234, 179, 8)" }} />connected</span>
         <span role="listitem"><i style={{ background: "rgba(255,255,255,0.28)" }} />offline</span>
