@@ -22,6 +22,9 @@ import {ManagedMediaCatalog} from "./managed-media-catalog.js";
 import {ManagedAntseedText} from "./managed-antseed-text.js";
 import {ManagedAntseedGateway} from "./managed-antseed-gateway.js";
 import {ANTSEED_IMAGE_VIDEO_MODEL_ID,ManagedAntseedVideo} from "./managed-antseed-video.js";
+import {ManagedDemoVideo,type DemoVideoQuote} from "./managed-demo-video.js";
+import {mountManagedDemoVideo} from "./managed-demo-video-routes.js";
+import type {ManagedDemoVideoRequest} from "../contracts/demo-video.js";
 
 type Principal = { kind: "system" } | { kind: "user"; userId: string } | { kind: "api_key"; userId: string; apiKeyId: string };
 const payer = (principal: Principal) => {
@@ -89,6 +92,9 @@ export async function initializeManagedProvider(config: CoordinatorConfig, datab
   const topups=config.managedProvider.walletTopups ? new WalletTopups(database):null;
   const edit=config.managedProvider.antseedEditControlSecret?new ManagedAntseedEdit(config.managedProvider.antseedEditControlSecret):null;
   const editGateway=edit?new ManagedGateway<ManagedEditRequest,EditQuote,ReturnType<ManagedAntseedEdit["catalog"]>[number]>(database,purchases,api,edit,config.managedProvider.requestLimitMicrounits):null;
+  // First-party recording: its own provider, gateway and Credit-priced contract; off without its three settings.
+  const demo=settings.demoVideo?new ManagedDemoVideo({baseUrl:settings.demoVideo.baseUrl,token:settings.demoVideo.token,tenantSecret:settings.demoVideo.tenantSecret}):null;
+  const demoGateway=demo?new ManagedGateway<ManagedDemoVideoRequest,DemoVideoQuote,ReturnType<ManagedDemoVideo["catalog"]>[number]>(database,purchases,api,demo,config.managedProvider.requestLimitMicrounits):null;
   if(topups) {
     if(!config.stripeCheckout || !config.stripeWebhookSecrets?.length)throw new Error("wallet_checkout_configuration_required");
     await topups.initialize();
@@ -104,6 +110,7 @@ export async function initializeManagedProvider(config: CoordinatorConfig, datab
       if (video && videoGateway) mountManagedMediaRoutes(app,video,videoGateway,purchases,account);
       else mountManagedMediaRoutes(app,media,mediaGateway,purchases,account);
       if(edit&&editGateway)mountManagedVideoEdit(app,edit,editGateway,purchases,database,wallet,account);
+      if(demo&&demoGateway)mountManagedDemoVideo(app,demo,demoGateway,purchases,account);
       if(topups && config.stripeCheckout)mountWalletTopups(app,topups,{...config.stripeCheckout,
         webhookSecrets:config.stripeWebhookSecrets!,livemode:config.stripeWebhookLivemode??false},account);
     },

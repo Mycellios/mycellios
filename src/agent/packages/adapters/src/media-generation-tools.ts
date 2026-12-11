@@ -6,10 +6,15 @@ import type {
 } from "@mycellios/adapter-kit";
 import { MediaGenerationError } from "@mycellios/adapter-kit";
 import type { ImageAspectRatio, MessageBlock } from "@mycellios/contracts";
-import { MediaApprovalChoice } from "@mycellios/contracts";
+import { DEMO_VIDEO_MODEL_ID, MediaApprovalChoice } from "@mycellios/contracts";
 import { messageBlockForArtifact } from "@mycellios/core";
 import type { ExternalEffect, PrismaClient } from "@mycellios/db";
 import { z } from "zod";
+import {
+  demoVideoPollInputSchema,
+  demoVideoRequestFromInput,
+  demoVideoToolInputSchema,
+} from "./demo-video-tool.js";
 import { imageAspectRatioOf, pngPixelSize } from "./image-generation-card.js";
 import {
   mediaPromptSchema,
@@ -59,6 +64,17 @@ export function approvedMediaChoice(
   return parsed.data;
 }
 
+/**
+ * The approval a demo-video recording runs: the one demo-video model chosen on its price card,
+ * with no duration, at the ceiling the person saw quoted.
+ */
+export function approvedDemoVideoChoice(args: Record<string, unknown>): MediaApprovalChoice | null {
+  const parsed = MediaApprovalChoice.safeParse(args.mediaApproval);
+  if (!parsed.success || parsed.data.duration !== undefined || parsed.data.model !== DEMO_VIDEO_MODEL_ID)
+    return null;
+  return parsed.data;
+}
+
 /** A provider error worth showing on the card; generic codes stay localized in the client. */
 function cardError(error: unknown): string | undefined {
   if (!(error instanceof MediaGenerationError) || error.message.startsWith("Media generation:"))
@@ -66,7 +82,7 @@ function cardError(error: unknown): string | undefined {
   return error.message.slice(0, 500);
 }
 export async function generateMediaFromTool(options: {
-  name: "generate_image" | "generate_video";
+  name: "generate_image" | "generate_video" | "make_demo_video";
   args: Record<string, unknown>;
   executionId: string;
   /** Recover only persisted state; never submit a new billed generation. */
@@ -95,13 +111,23 @@ export async function generateMediaFromTool(options: {
   };
 }) {
   const { provider, prisma, context, run, args } = options;
-  const video = options.name === "generate_video";
-  if (!(video ? provider.capabilities.video : provider.capabilities.images))
+  // The approved ceiling comes only from the price card, never from what the model wrote.
+  const { mediaApproval: _approval, ...modelArgs } = args;
+  // A demo video is a job like a generated video: submitted once, polled by job id, attached as MP4.
+  const demo = options.name === "make_demo_video";
+  const video = options.name !== "generate_image";
+  const demoVideo = demo ? provider.demoVideo : undefined;
+  if (demo ? !demoVideo : !(video ? provider.capabilities.video : provider.capabilities.images))
     return { error: "Media generation is unavailable." };
+  const priced = demo ? Boolean(demoVideo) : Boolean(provider.pricing);
   // A Credit-priced submission runs only with the price the person approved on its card.
   const approval =
-    provider.pricing && args.jobId === undefined ? approvedMediaChoice(args, video) : null;
-  if (provider.pricing && args.jobId === undefined && !approval && !options.recoverOnly)
+    priced && args.jobId === undefined
+      ? demo
+        ? approvedDemoVideoChoice(args)
+        : approvedMediaChoice(args, video)
+      : null;
+  if (priced && args.jobId === undefined && !approval && !options.recoverOnly)
     return {
       error:
         "This generation spends Credits and needs the person to approve its price first. Nothing was submitted or charged.",
@@ -146,9 +172,13 @@ export async function generateMediaFromTool(options: {
         typeof args.jobId !== "string" ||
         !args.jobId ||
         args.jobId.length > 200 ||
-        args.prompt !== undefined)
+        (demo ? !demoVideoPollInputSchema.safeParse(modelArgs).success : args.prompt !== undefined))
     ) {
-      return { error: "Use a prompt to submit or jobId alone to poll a video." };
+      return {
+        error: demo
+          ? "Use url and scenes to record, or jobId alone to poll a recording."
+          : "Use a prompt to submit or jobId alone to poll a video.",
+      };
     }
     let reservation: ExternalEffect | null = null;
     let polling = false;
@@ -162,6 +192,10 @@ export async function generateMediaFromTool(options: {
         },
       });
       if (!reservation) return { error: "Video job is unavailable." };
+      // A job is polled only by the tool that submitted it: each uses its own service route.
+      const submittedBy = (reservation.request as { tool?: unknown } | null)?.tool;
+      if (typeof submittedBy === "string" && submittedBy !== options.name)
+        return { error: "Video job is unavailable." };
       const saved = savedJob.safeParse(reservation.result);
       if (!saved.success || saved.data.provider !== provider.id)
         return {
@@ -205,12 +239,32 @@ export async function generateMediaFromTool(options: {
       }
       if (!reservation) {
         if (options.recoverOnly) return undefined;
-        const input = mediaToolInputSchema.safeParse(args);
-        if (!input.success)
-          return {
-            error:
-              "A prompt of 1–4000 characters is required; aspect_ratio is square, portrait or landscape.",
+        let submitted: Record<string, unknown>;
+        let image: { prompt: string; aspectRatio: ImageAspectRatio } | undefined;
+        if (demo) {
+          const demoInput = demoVideoToolInputSchema.safeParse(modelArgs);
+          if (!demoInput.success)
+            return {
+              error: `The recording request is not valid (${demoInput.error.issues
+                .slice(0, 3)
+                .map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`)
+                .join("; ")}). Nothing was submitted or charged.`,
+            };
+          submitted = { url: demoInput.data.url, format: demoInput.data.format ?? "16x9" };
+        } else {
+          const input = mediaToolInputSchema.safeParse(args);
+          if (!input.success)
+            return {
+              error:
+                "A prompt of 1–4000 characters is required; aspect_ratio is square, portrait or landscape.",
+            };
+          submitted = {
+            prompt: input.data.prompt,
+            ...(video ? {} : { aspectRatio: input.data.aspectRatio ?? "square" }),
           };
+          if (!video)
+            image = { prompt: input.data.prompt, aspectRatio: input.data.aspectRatio ?? "square" };
+        }
         // A unique slot makes the per-run cap durable even across concurrent calls/restarts.
         for (let slot = 0; slot < 2; slot++) {
           try {
@@ -223,8 +277,7 @@ export async function generateMediaFromTool(options: {
                 status: "media_submitting",
                 request: {
                   tool: options.name,
-                  prompt: input.data.prompt,
-                  ...(video ? {} : { aspectRatio: input.data.aspectRatio ?? "square" }),
+                  ...submitted,
                   ...(approval ? { approval } : {}),
                   executionId: options.executionId,
                 },
@@ -239,12 +292,12 @@ export async function generateMediaFromTool(options: {
         }
         if (!reservation)
           return { error: "Media generation limit reached (two submissions per run)." };
-        if (!video && options.card) {
+        if (image && options.card) {
           const messageId = await options.card.start({
             kind: "image_generation",
             status: "generating",
-            aspectRatio: input.data.aspectRatio ?? "square",
-            prompt: input.data.prompt,
+            aspectRatio: image.aspectRatio,
+            prompt: image.prompt,
           });
           // Remember the card with the reservation so recovery settles the same message.
           const result = { provider: provider.id, messageId };
@@ -301,7 +354,15 @@ export async function generateMediaFromTool(options: {
     // One stable purchase key per reservation: a recovered call can only read the same purchase.
     const paid = approval ? { approval: { ...approval, idempotencyKey: `mico-media-${reservation.id}` } } : {};
     try {
-      output = video
+      output = demo
+        ? saved.jobId
+          ? await demoVideo!.poll(saved.jobId, context)
+          : await demoVideo!.submit(
+              demoVideoRequestFromInput(demoVideoToolInputSchema.parse(modelArgs)),
+              (paid as { approval: MediaApprovalChoice & { idempotencyKey: string } }).approval,
+              context,
+            )
+        : video
         ? saved.jobId
           ? await provider.pollVideo(saved.jobId, context)
           : await provider.generateVideo({ ...mediaPromptSchema.parse(args), ...paid,
@@ -311,7 +372,10 @@ export async function generateMediaFromTool(options: {
             output: await provider.generateImage({ ...mediaToolInputSchema.parse(args), ...paid }, context),
           };
     } catch (error) {
-      if (error instanceof MediaGenerationError && NOT_SUBMITTED[error.code])
+      if (
+        error instanceof MediaGenerationError &&
+        (NOT_SUBMITTED[error.code] || (demo && error.code === "invalid_input"))
+      )
         await prisma.externalEffect.updateMany({
           where: { id: reservation.id, status: "media_submitting" },
           data: { status: "media_failed" },
@@ -353,7 +417,7 @@ export async function generateMediaFromTool(options: {
     context.signal.throwIfAborted();
     const attached = await options.attach(
       output.output,
-      `generated-${reservation.id}.${extension}`,
+      `${demo ? "demo" : "generated"}-${reservation.id}.${extension}`,
       {
         id: reservation.id,
         result: {

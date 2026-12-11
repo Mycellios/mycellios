@@ -1,5 +1,11 @@
-import type { AdapterContext, MediaPricing } from "@mycellios/adapter-kit";
-import { CREDIT_MICROUNITS, MediaApprovalCard } from "@mycellios/contracts";
+import type {
+  AdapterContext,
+  DemoVideoProvider,
+  DemoVideoRequest,
+  MediaPricing,
+} from "@mycellios/adapter-kit";
+import { CREDIT_MICROUNITS, DEMO_VIDEO_MODEL_ID, MediaApprovalCard } from "@mycellios/contracts";
+import { describeDemoVideo } from "./demo-video-tool.js";
 
 /** Credits as plain text, e.g. 0.04; exact to the microunit. */
 export function formatCreditMicrounits(microunits: number): string {
@@ -55,10 +61,44 @@ export async function buildMediaApprovalCard(
   return card.success ? card.data : null;
 }
 
+/**
+ * The price card of a demo-video recording: what will be recorded and a real quote for exactly
+ * that recording. The card cannot be re-quoted, so without a verifiable quote there is no card
+ * (and nothing is asked, submitted or charged). An unreadable balance is shown as unknown, never zero.
+ */
+export async function buildDemoVideoApprovalCard(
+  demo: DemoVideoProvider,
+  request: DemoVideoRequest,
+  context: AdapterContext,
+): Promise<MediaApprovalCard | null> {
+  const [quote, available] = await Promise.all([
+    demo.quote(request, context).catch(() => undefined),
+    demo.availableMicrounits(context).catch(() => null),
+  ]);
+  context.signal.throwIfAborted();
+  if (!quote) return null;
+  const card = MediaApprovalCard.safeParse({
+    kind: "demo_video",
+    prompt: describeDemoVideo(request),
+    models: [
+      {
+        id: DEMO_VIDEO_MODEL_ID,
+        name: "Demo video",
+        durations: [],
+        maximumCreditsMicrounits: quote.maximumMicrounits,
+      },
+    ],
+    model: DEMO_VIDEO_MODEL_ID,
+    quote: { maximumMicrounits: quote.maximumMicrounits },
+    ...(available !== null ? { availableMicrounits: available } : {}),
+  });
+  return card.success ? card.data : null;
+}
+
 /** The card's lines for surfaces that show only text (messaging, notifications). */
 export function mediaApprovalDetail(card: MediaApprovalCard): string {
   const model = card.models.find((item) => item.id === card.model);
-  const lines = [`Model: ${model?.name ?? card.model}`];
+  const lines = card.kind === "demo_video" ? [] : [`Model: ${model?.name ?? card.model}`];
   if (card.duration !== undefined) lines.push(`Duration: ${card.duration} s`);
   lines.push(
     card.quote
@@ -73,6 +113,6 @@ export function mediaApprovalDetail(card: MediaApprovalCard): string {
     card.availableMicrounits < card.quote.maximumMicrounits
   )
     lines.push(`Not enough Credits: ${formatCreditMicrounits(card.availableMicrounits)} available`);
-  lines.push(`Prompt: ${card.prompt}`);
+  lines.push(card.kind === "demo_video" ? card.prompt : `Prompt: ${card.prompt}`);
   return lines.join("\n");
 }

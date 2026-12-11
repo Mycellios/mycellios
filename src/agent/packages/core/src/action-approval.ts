@@ -63,6 +63,7 @@ const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set([
   "chrome_act",
   "generate_image",
   "generate_video",
+  "make_demo_video",
   "delete_bot",
   "archive_bot",
   "secret_request",

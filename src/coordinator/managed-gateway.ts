@@ -111,6 +111,12 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
         await this.usage.failUsage(reservation.id, "managed_free_tier_exhausted");
         throw error;
       }
+      // A provider that proved its service accepted nothing (a definitive refusal) did no billable work.
+      if (error instanceof Error && (error as { notSubmitted?: unknown }).notSubmitted === true) {
+        await this.purchases.release(reservation.id, accountId, true);
+        await this.usage.failUsage(reservation.id, error.message.slice(0, 80));
+        throw error;
+      }
       // Timeout, rejected response or missing actual-cost receipt: retain the hold for reconciliation.
       // Never retry a paid POST, invent usage, or mark this account's pending purchase as refunded.
       await this.purchases.uncertain(reservation.id);
@@ -120,6 +126,11 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
   async completeKnown(id:string,accountId:string,result:ManagedTextResult) {
     await this.purchases.recordReceipt(id,accountId,result.receiptId,result);
     return await this.finish(id,accountId,result);
+  }
+  /** A purchase the provider proved did no billable work: release its hold without any charge. */
+  async failKnown(id:string,accountId:string,code:string) {
+    await this.purchases.release(id,accountId,true);
+    await this.usage.failUsage(id,code.slice(0,80));
   }
   /** Recovery consumes only a previously stored server receipt, never another inference POST. */
   async reconcile(accountId: string, key: string) {
