@@ -156,7 +156,9 @@ export function planChecks(files, availableAgentTests) {
       add('sidecars/demo-video', 'npm', ['exec', '--', 'playwright', 'install', '--with-deps', 'chromium'], 'demo-video recorder Chromium');
       add('.', 'sudo', ['apt-get', 'install', '-y', '--no-install-recommends', 'ffmpeg'], 'demo-video recorder ffmpeg');
     }
-    add('sidecars/demo-video', 'npm', ['test'], 'demo-video recorder tests');
+    // GitHub's Ubuntu runners forbid the unprivileged user namespaces Chromium's
+    // own sandbox needs; the production container keeps it, behind its seccomp profile.
+    add('sidecars/demo-video', 'env', [...(process.env.CI === 'true' ? ['DEMO_VIDEO_CHROMIUM_SANDBOX=0'] : []), 'npm', 'test'], 'demo-video recorder tests');
   }
   // Agent's browser contribution imports the root-owned mobile runtime and its WebGPU types.
   if (root || agentWeb) add('.', 'npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], 'root locked dependencies');
