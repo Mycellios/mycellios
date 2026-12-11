@@ -2,4 +2,4 @@ demo-video-out/
 *.tmp
 node_modules
 # The repository ignores sidecars/**/bin/ (build output of other sidecars); here bin/ is source.
-!bin/
+!/bin/

@@ -56,7 +56,8 @@ export function parseArgs(argv) {
 export async function main(argv, env = process.env, deps = {}) {
   const args = parseArgs(argv);
   const screenplayPath = args.positional[0];
-  if (!screenplayPath) throw new Error('usage: demo-video <screenplay.json> [--base url | --serve dir | --dev] [--out dir]');
+  if (!screenplayPath) throw new Error('usage: demo-video <screenplay.json> [--base url | --serve dir | --dev] [--out dir] (see README.md for every option)');
+  if (args.dev && (args.base || args.serve)) throw new Error('--dev cannot be combined with --base or --serve');
 
   const screenplay = parseScreenplay(JSON.parse(await readFile(path.resolve(screenplayPath), 'utf8')));
   const outDir = path.resolve(args.out ?? path.join(env.DEMO_VIDEO_OUT_DIR || 'demo-video-out', slugify(screenplay.title)));

@@ -31,7 +31,7 @@ npm --prefix sidecars/demo-video run example   # renders examples/task-board
 
 From this folder, `node bin/demo-video.mjs my-screenplay.json --base
 https://app.example.com --formats 16x9,9x16` renders any screenplay. Outputs go
-to `demo-video-out/<title>/`. Run it with no arguments to see every option. The
+to `demo-video-out/<title>/`. The options are listed below. The
 screenplay format is defined in `src/engine/schema.mjs`;
 `examples/task-board/screenplay.json` is a complete example.
 

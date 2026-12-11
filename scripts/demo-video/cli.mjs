@@ -12,15 +12,16 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 const sidecar = path.join(repoRoot, 'sidecars', 'demo-video');
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 
-function run(command, args, env = process.env) {
-  const result = spawnSync(command, args, {stdio: 'inherit', env, shell: process.platform === 'win32' && command === npm});
+function run(command, args, env = process.env, cwd = undefined) {
+  // On Windows npm.cmd needs a shell, so no path ever goes into its arguments.
+  const result = spawnSync(command, args, {stdio: 'inherit', env, cwd, shell: process.platform === 'win32' && command === npm});
   if (result.error) throw result.error;
   return result.status ?? 1;
 }
 
 if (!existsSync(path.join(sidecar, 'node_modules', 'playwright'))) {
   process.stderr.write('Installing the demo-video recorder dependencies (sidecars/demo-video, locked)...\n');
-  const status = run(npm, ['--prefix', sidecar, 'ci', '--ignore-scripts', '--no-audit', '--no-fund']);
+  const status = run(npm, ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], process.env, sidecar);
   if (status !== 0) process.exit(status);
 }
 
