@@ -440,7 +440,7 @@ describe("live transcription over a real socket", () => {
 
   async function boot(connectionLimit?: number) {
     const sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    installLogger(createLogger({ service: "api", sinks: [sink] }));
     const opened: Array<{ input: { apiKey: string; model: string; vocabulary: string[] }; session: { audio: number; ended: number } }> = [];
     const createProvider = (() => ({
       describe: () => ({}),
@@ -500,7 +500,7 @@ describe("live transcription over a real socket", () => {
     await vi.waitFor(() => expect(JSON.stringify(sink.events)).toContain("voice.live_transcription.closed"));
     const logged = JSON.stringify(sink.events);
     for (const secret of [KEY, "hello there", "generativelanguage"]) expect(logged).not.toContain(secret);
-    installLogger(createLogger({ service: "rakazo-api", level: "off", sinks: [] }));
+    installLogger(createLogger({ service: "api", level: "off", sinks: [] }));
   });
 
   it("rejects an untrusted Origin during the real handshake", async () => {
