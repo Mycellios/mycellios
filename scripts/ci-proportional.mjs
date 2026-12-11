@@ -144,8 +144,14 @@ export function planChecks(files, availableAgentTests) {
     add('.', 'node', ['--check', file], `syntax: ${file}`);
     if (/\.test\.[cm]js$/.test(file) && file !== 'scripts/ci-fast-delivery.test.mjs' && file !== desktopDownloadBrowserTest) {
       if (file.startsWith('src/agent/')) agentScriptTests.push(file);
-      else add('.', 'node', ['--test', file], `test: ${file}`);
+      else if (!file.startsWith('sidecars/demo-video/')) add('.', 'node', ['--test', file], `test: ${file}`);
     }
+  }
+  // The demo-video recorder is an isolated sidecar with its own lockfile; its
+  // node tests need only its own locked dependencies (no browser or ffmpeg).
+  if (files.some(f => f.startsWith('sidecars/demo-video/'))) {
+    add('sidecars/demo-video', 'npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], 'demo-video recorder locked dependencies');
+    add('sidecars/demo-video', 'npm', ['test'], 'demo-video recorder tests');
   }
   // Agent's browser contribution imports the root-owned mobile runtime and its WebGPU types.
   if (root || agentWeb) add('.', 'npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], 'root locked dependencies');
