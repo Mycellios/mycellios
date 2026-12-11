@@ -595,7 +595,9 @@
   first-party catalog app, not a sandboxed bundle, over `models.mycelliosDemoVideo`, which is on
   only when `MYCELLIOS_MANAGED_APPS_ENABLED` and `MYCELLIOS_DEMO_VIDEO_ENABLED` are both `true`. It
   validates with the Agent's `make_demo_video` schema, quotes the fee-inclusive ceiling, executes once
-  under a `crypto.randomUUID()` key saved in sessionStorage, recovers by status reads only and
+  under a `crypto.randomUUID()` key saved in sessionStorage with its exact request and quote token; a
+  missing status re-sends that same execute once while the quote is valid, then keeps reading status for 3 min
+  before treating it as not submitted. It never creates a second key or purchase, and
   calls `done` only after a download or Finish, never on fetch (the service keeps the job 24 h).
   Verify DemoStudio and mycellios-demo-video tests.
 

@@ -14,11 +14,23 @@ import "./demo-studio.css";
 type Action = "info" | "quote" | "execute" | "status" | "content" | "done";
 type Reply = {
   status?: string; code?: string; message?: string; viewer?: string; maxSeconds?: number; serviceFeeBasisPoints?: number;
-  maximumMicrounits?: number; token?: string; url?: string; data?: string;
+  maximumMicrounits?: number; expiresAt?: number; token?: string; url?: string; data?: string;
   response?: { formats?: string[]; seconds?: number; mycellios?: { creditsMicrounits?: number } };
 };
 type CatalogIssue = "" | "disabled" | "connection" | "unavailable";
-type Quote = { maximumMicrounits: number; token: string; input: DemoInput; format: DemoFormat; voice: boolean };
+type Quote = { maximumMicrounits: number; token: string; expiresAt: number; input: DemoInput; format: DemoFormat; voice: boolean };
+/** Everything needed to re-send the one purchase unchanged. Saved before execute, so a reload can recover it. */
+type Purchase = { key: string; input: DemoInput; quoteToken: string; expiresAt: number; savedAt: number };
+/** How long a missing purchase keeps being re-read before it counts as never submitted (an execute may still be in flight). */
+const MISSING_GRACE_MS = 3 * 60_000;
+function readPurchase(raw: string | null): Purchase | null {
+  try {
+    const value = JSON.parse(raw ?? "") as Partial<Purchase>;
+    if (typeof value.key !== "string" || !KEY_SHAPE.test(value.key) || typeof value.quoteToken !== "string" || !value.input || typeof value.input !== "object"
+      || !Number.isFinite(value.expiresAt) || !Number.isFinite(value.savedAt)) return null;
+    return value as Purchase;
+  } catch { return null; }
+}
 const KEY_SHAPE = /^[a-f0-9-]{36}$/;
 const POLL_DELAYS_MS = [2000, 4000, 6000, 10_000, 15_000];
 /** Errors the API raises before anything reaches the service: no purchase can exist. */
@@ -51,6 +63,8 @@ export function DemoStudio({ onBack }: { onBack: () => void }) {
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [payment, setPayment] = useState("");
   const key = useRef("");
+  const purchase = useRef<Purchase | null>(null);
+  const resent = useRef(false);
   const checkoutKey = useRef("");
   const viewer = useRef("");
   const recoveryKey = useRef("");
@@ -70,7 +84,7 @@ export function DemoStudio({ onBack }: { onBack: () => void }) {
     catch { if (alive.current) setError(t`Something went wrong. If a recording is already in progress, do not send it again; check its status instead.`); }
     finally { lock.current = false; if (alive.current) setBusy(false); }
   }
-  const forgetKey = () => { if (recoveryKey.current) sessionStorage.removeItem(recoveryKey.current); key.current = ""; };
+  const forgetKey = () => { if (recoveryKey.current) sessionStorage.removeItem(recoveryKey.current); key.current = ""; purchase.current = null; resent.current = false; };
   const dropVideo = () => { if (blobUrl.current) URL.revokeObjectURL(blobUrl.current); blobUrl.current = ""; setVideoUrl(""); };
 
   const refusalText = (code?: string, detail?: string) => {
@@ -98,6 +112,25 @@ export function DemoStudio({ onBack }: { onBack: () => void }) {
       return;
     }
     setPending(reply.status === "running" ? "running" : "reconciling");
+  }
+
+  /**
+   * A status read. "Not found" is not proof of anything while the execute that created the purchase may
+   * still be in flight (or its answer was lost): the same key, request and quote are sent again, which the
+   * service answers with the same purchase and never a second one. Once the quote has expired that is no
+   * longer possible, so status keeps being read for a bounded window before it counts as never submitted.
+   */
+  async function onStatus(reply: Reply) {
+    const saved = purchase.current;
+    if (reply.status !== "not_submitted" || !saved) { accept(reply); return; }
+    if (Date.now() < saved.expiresAt && !resent.current) {
+      resent.current = true; setPending("reconciling");
+      try { const again = await call("execute", { input: saved.input, quoteToken: saved.quoteToken }, true); if (alive.current) accept(again); }
+      catch { /* stays pending; status keeps being read */ }
+      return;
+    }
+    if (Date.now() > Math.max(saved.expiresAt, saved.savedAt) + MISSING_GRACE_MS) { accept(reply); return; }
+    setPending("reconciling");
   }
 
   async function fetchVideo(response: Reply["response"]) {
@@ -129,11 +162,11 @@ export function DemoStudio({ onBack }: { onBack: () => void }) {
       if (!reply.viewer) { setCatalog("unavailable"); return; }
       viewer.current = reply.viewer; recoveryKey.current = "demo-studio-" + reply.viewer; setReady(true);
       // A purchase started before a reload is only ever read back, never submitted again.
-      const savedKey = sessionStorage.getItem(recoveryKey.current);
-      if (savedKey && KEY_SHAPE.test(savedKey)) {
-        key.current = savedKey; setPending("reconciling");
-        const status = await call("status", { idempotencyKey: savedKey });
-        if (alive.current) accept(status);
+      const saved = readPurchase(sessionStorage.getItem(recoveryKey.current));
+      if (saved) {
+        purchase.current = saved; key.current = saved.key; setPending("reconciling");
+        const status = await call("status", { idempotencyKey: saved.key });
+        if (alive.current) await onStatus(status);
       }
     });
   }
@@ -149,7 +182,7 @@ export function DemoStudio({ onBack }: { onBack: () => void }) {
     let attempt = 0; let timer: ReturnType<typeof setTimeout>;
     const next = () => {
       timer = setTimeout(async () => {
-        if (!document.hidden) await act(async () => { const reply = await call("status", { idempotencyKey: key.current }); if (alive.current) accept(reply); });
+        if (!document.hidden) await act(async () => { const reply = await call("status", { idempotencyKey: key.current }); if (alive.current) await onStatus(reply); });
         attempt += 1; if (alive.current) next();
       }, POLL_DELAYS_MS[Math.min(attempt, POLL_DELAYS_MS.length - 1)]);
     };
@@ -221,7 +254,7 @@ export function DemoStudio({ onBack }: { onBack: () => void }) {
       if (!alive.current) return;
       if (reply.status === "refused") { setRefusal(refusalText(reply.code, reply.message)); return; }
       if (!Number.isSafeInteger(reply.maximumMicrounits) || !reply.token) { setError(t`The price is unavailable right now. Nothing was charged.`); return; }
-      setQuote({ maximumMicrounits: reply.maximumMicrounits!, token: reply.token, input, format: form.format, voice: form.voice });
+      setQuote({ maximumMicrounits: reply.maximumMicrounits!, token: reply.token, expiresAt: Number(reply.expiresAt) || 0, input, format: form.format, voice: form.voice });
     });
   }
 
@@ -230,7 +263,9 @@ export function DemoStudio({ onBack }: { onBack: () => void }) {
     void act(async () => {
       // The key is saved before the purchase is sent; a reload then only reads this key's status.
       key.current ||= crypto.randomUUID();
-      sessionStorage.setItem(recoveryKey.current, key.current);
+      purchase.current = { key: key.current, input: quote.input, quoteToken: quote.token, expiresAt: quote.expiresAt, savedAt: Date.now() };
+      resent.current = false;
+      sessionStorage.setItem(recoveryKey.current, JSON.stringify(purchase.current));
       setPending("submitting"); setResult(undefined); setFailure(""); dropVideo(); setSaved(false);
       let reply: Reply;
       try { reply = await call("execute", { input: quote.input, quoteToken: quote.token }, true); }
@@ -346,7 +381,7 @@ export function DemoStudio({ onBack }: { onBack: () => void }) {
 
       {pending ? <div className="space-y-2">
         <p role="status" className="text-sm">{pendingText}</p>
-        {pending !== "submitting" ? <Button variant="ghost" disabled={busy} onClick={() => void act(async () => { const reply = await call("status", { idempotencyKey: key.current }); if (alive.current) accept(reply); })}>{t`Check status`}</Button> : null}
+        {pending !== "submitting" ? <Button variant="ghost" disabled={busy} onClick={() => void act(async () => { const reply = await call("status", { idempotencyKey: key.current }); if (alive.current) await onStatus(reply); })}>{t`Check status`}</Button> : null}
       </div> : null}
       {failure ? <div className="demo-studio-failure" role="alert"><p>{failure}</p><p className="text-sm"><Trans>No Credits were charged. Your screenplay is still here.</Trans></p></div> : null}
 

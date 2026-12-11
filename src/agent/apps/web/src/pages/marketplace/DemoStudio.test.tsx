@@ -44,6 +44,13 @@ async function fill(label: string, value: string, index = 0) {
   });
 }
 async function fillValid() { await fill("Site to record", "https://example.com"); await fill("Caption", "Welcome"); }
+const SAVED = "11111111-2222-3333-4444-555555555555";
+const stored = () => JSON.parse(sessionStorage.getItem("demo-studio-alice") ?? "null");
+const INPUT = { url: "https://example.com", format: "16x9", voice: false, scenes: [{ caption: "Welcome" }] };
+/** A purchase as the page saves it before execute: the exact input and quote token under one key. */
+function savePurchase(over: Partial<{ expiresAt: number; savedAt: number }> = {}) {
+  sessionStorage.setItem("demo-studio-alice", JSON.stringify({ key: SAVED, input: INPUT, quoteToken: "signed-quote", expiresAt: Date.now() - 1000, savedAt: Date.now() - 600_000, ...over }));
+}
 const completed = { status: "completed", response: { formats: ["16x9"], seconds: 12, mycellios: { creditsMicrounits: 62400 } } };
 
 function service(overrides: Partial<Record<string, unknown>> = {}) {
@@ -63,7 +70,7 @@ it("quotes, shows the fee-inclusive ceiling, executes once under a saved key, po
   vi.useFakeTimers();
   let status = 0; let savedAtExecute: string | null = null;
   service({
-    execute: () => { savedAtExecute = sessionStorage.getItem("demo-studio-alice"); return { status: "running" }; },
+    execute: () => { savedAtExecute = stored()?.key; return { status: "running" }; },
     status: () => (++status < 2 ? { status: "running" } : completed),
   });
   await mount(); await fillValid();
@@ -87,12 +94,11 @@ it("quotes, shows the fee-inclusive ceiling, executes once under a saved key, po
   expect(node.textContent).toContain("0.0624 Credits used");
   expect(actions().filter(action => action === "execute")).toHaveLength(1);
   expect(actions()).not.toContain("done");
-  expect(sessionStorage.getItem("demo-studio-alice")).toBe(execute.key);
+  expect(stored()).toMatchObject({ key: execute.key, quoteToken: "signed-quote", input: quoted });
 });
 
 it("recovers a purchase after a reload from status reads only, never a second execute", async () => {
-  const saved = "11111111-2222-3333-4444-555555555555";
-  sessionStorage.setItem("demo-studio-alice", saved);
+  const saved = SAVED; savePurchase();
   service(); await mount();
   expect(actions()).toEqual(["info", "status", "content"]);
   expect(JSON.parse(demo.mock.calls[1]![0].payload)).toEqual({ idempotencyKey: saved });
@@ -108,7 +114,7 @@ it("does not replay execute when its answer is lost; it reads the same key's sta
   await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
   expect(actions().filter(action => action === "execute")).toHaveLength(1);
   expect(actions()).toContain("status");
-  expect(sessionStorage.getItem("demo-studio-alice")).toMatch(/^[a-f0-9-]{36}$/);
+  expect(stored().key).toMatch(/^[a-f0-9-]{36}$/);
 });
 
 it("explains a refused price with the specific reason and no charge", async () => {
@@ -136,8 +142,7 @@ it("keeps validation on the page and names what to fix without asking the servic
 });
 
 it("calls done only after the person downloads the video or presses Finish", async () => {
-  const saved = "11111111-2222-3333-4444-555555555555";
-  sessionStorage.setItem("demo-studio-alice", saved);
+  const saved = SAVED; savePurchase();
   service(); await mount();
   expect(actions()).not.toContain("done");
   const link = node.querySelector("a[download]") as HTMLAnchorElement;
@@ -150,13 +155,13 @@ it("calls done only after the person downloads the video or presses Finish", asy
 });
 
 it("finishes without downloading when asked", async () => {
-  sessionStorage.setItem("demo-studio-alice", "11111111-2222-3333-4444-555555555555");
+  savePurchase();
   service(); await mount(); await click("Finish");
   expect(actions().filter(action => action === "done")).toHaveLength(1);
 });
 
-it("explains a recording that never started: nothing was charged", async () => {
-  sessionStorage.setItem("demo-studio-alice", "11111111-2222-3333-4444-555555555555");
+it("explains a recording that never started once the grace window is long over: nothing was charged", async () => {
+  savePurchase({ expiresAt: Date.now() - 400_000 });
   service({ status: { status: "not_submitted" } }); await mount();
   expect(node.textContent).toContain("No Credits were charged");
   expect(sessionStorage.getItem("demo-studio-alice")).toBeNull();
@@ -164,7 +169,7 @@ it("explains a recording that never started: nothing was charged", async () => {
 });
 
 it("reports a failed render as uncharged", async () => {
-  sessionStorage.setItem("demo-studio-alice", "11111111-2222-3333-4444-555555555555");
+  savePurchase();
   service({ status: { status: "failed" } }); await mount();
   expect(node.textContent).toContain("could not be completed. No Credits were charged");
 });
@@ -231,4 +236,56 @@ it("offers a top-up only once the service answered", async () => {
   await mount(); await click("Add 5 Credits · 5 USD");
   expect(media.mock.calls[0]![0]).toMatchObject({ action: "checkout", expectedUserId: "alice" });
   expect(node.querySelector('a[href^="https://checkout.stripe.com/"]')).not.toBeNull();
+});
+
+it("after a reload with an execute still in flight, re-sends the same purchase once and resumes polling", async () => {
+  vi.useFakeTimers();
+  savePurchase({ expiresAt: Date.now() + 30_000, savedAt: Date.now() - 5000 });
+  let reads = 0;
+  service({ status: () => (++reads === 1 ? { status: "not_submitted" } : reads < 4 ? { status: "running" } : completed), execute: { status: "running" } });
+  await mount();
+  const executes = demo.mock.calls.filter(([value]) => value.action === "execute");
+  expect(executes).toHaveLength(1);
+  expect(executes[0]![0].key).toBe(SAVED);
+  expect(JSON.parse(executes[0]![0].payload)).toEqual({ input: INPUT, quoteToken: "signed-quote" });
+  expect(stored().key).toBe(SAVED);
+  expect(node.textContent).not.toContain("No Credits were charged");
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+  expect(node.querySelector("video")).not.toBeNull();
+  // One purchase only: the saved key, no new quote and no second execute.
+  expect(actions().filter(action => action === "execute")).toHaveLength(1);
+  expect(actions()).not.toContain("quote");
+  expect(new Set(demo.mock.calls.map(([value]) => value.key).filter(Boolean))).toEqual(new Set([SAVED]));
+});
+
+it("with an expired quote keeps reading status for the grace window before calling it not submitted", async () => {
+  vi.useFakeTimers();
+  savePurchase({ expiresAt: Date.now() - 1000, savedAt: Date.now() - 61_000 });
+  service({ status: { status: "not_submitted" } });
+  await mount();
+  expect(actions()).not.toContain("execute");
+  expect(node.textContent).not.toContain("No Credits were charged");
+  expect(stored().key).toBe(SAVED);
+  for (let elapsed = 0; elapsed < 150_000; elapsed += 15_000) await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+  expect(node.textContent).not.toContain("No Credits were charged");
+  expect(stored().key).toBe(SAVED);
+  const readsBefore = actions().filter(action => action === "status").length;
+  expect(readsBefore).toBeGreaterThan(5);
+  for (let elapsed = 0; elapsed < 60_000; elapsed += 15_000) await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+  expect(node.textContent).toContain("The recording was not started. No Credits were charged.");
+  expect(sessionStorage.getItem("demo-studio-alice")).toBeNull();
+  expect(actions()).not.toContain("execute"); expect(actions()).not.toContain("quote"); expect(actions()).not.toContain("content");
+});
+
+it("settles into the purchase when status turns up during the grace window", async () => {
+  vi.useFakeTimers();
+  savePurchase({ expiresAt: Date.now() - 1000, savedAt: Date.now() - 61_000 });
+  let reads = 0;
+  service({ status: () => (++reads < 3 ? { status: "not_submitted" } : completed) });
+  await mount();
+  await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+  expect(node.querySelector("video")).not.toBeNull();
+  expect(actions()).not.toContain("execute");
 });
