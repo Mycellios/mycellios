@@ -1,5 +1,6 @@
 import { legacyAccountRedirect } from "../contracts/agent-account-links.js";
 import { MARKETING_GUIDE_PATHS } from "../contracts/marketing-guides.js";
+import { MARKETING_INTEGRATION_PATHS } from "../contracts/marketing-integrations.js";
 import type { FastifyInstance } from "fastify";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
@@ -25,6 +26,7 @@ const CANONICAL_LANDING_PATHS = new Set([
   "/llms.txt",
   "/llms-full.txt",
   ...MARKETING_GUIDE_PATHS,
+  ...MARKETING_INTEGRATION_PATHS,
   "/admin",
   "/dashboard",
   "/account",
@@ -96,7 +98,7 @@ export function registerLandingEntryRoutes(app: FastifyInstance, assetsRoot: str
       return reply.sendFile(document);
     });
   }
-  for (const path of MARKETING_GUIDE_PATHS) {
+  for (const path of [...MARKETING_GUIDE_PATHS, ...MARKETING_INTEGRATION_PATHS]) {
     const documentName = `${path.slice(1)}/index.html`;
     app.get(path, async (request, reply) => existsSync(resolve(assetsRoot, documentName)) ? reply.sendFile(documentName) : sendNotFound(request, reply, "Page not published"));
     app.get(`${path}/`, async (request, reply) => reply.redirect(`${path}${request.url.includes("?") ? request.url.slice(request.url.indexOf("?")) : ""}`, 308));

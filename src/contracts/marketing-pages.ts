@@ -1,4 +1,5 @@
 import { MARKETING_GUIDE_PATHS } from "./marketing-guides.js";
+import { MARKETING_INTEGRATION_PATHS } from "./marketing-integrations.js";
 export const STATS_HOST = "stats.mycellios.com";
 export const MARKETING_COMPARISONS = [
   ["grok-bot", "Grok Bot"], ["hermes-agent", "Hermes Agent"], ["muse", "Muse"],
@@ -11,6 +12,7 @@ export const MARKETING_INDEXABLE_PATHS = [
   "/", "/network", "/earn", "/downloads", "/browser/", "/pricing", "/compare", "/stats", "/changelog",
   ...MARKETING_COMPARISONS.map(([slug]) => `/compare/${slug}`),
   ...MARKETING_GUIDE_PATHS,
+  ...MARKETING_INTEGRATION_PATHS,
 ] as const;
 
 export const RETIRED_MARKETING_PAGES: Readonly<Record<string, string>> = {
