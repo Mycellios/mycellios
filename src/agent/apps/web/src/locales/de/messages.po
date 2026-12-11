@@ -8470,7 +8470,7 @@ msgstr "Video herunterladen"
 
 #: src/pages/marketplace/DemoStudio.tsx
 msgid "Finish"
-msgstr "Fertig"
+msgstr ""
 
 #: src/pages/marketplace/DemoStudio.tsx
 msgid "The service's copy was removed. Keep this page open to use the video, or create another demo."
@@ -8679,3 +8679,8 @@ msgstr "Wird geöffnet …"
 #: src/components/MediaApprovalCard.tsx
 msgid "Only the person who started this chat can approve spending their Credits."
 msgstr "Nur die Person, die diesen Chat gestartet hat, kann die Ausgabe ihrer Credits genehmigen."
+
+#: src/pages/marketplace/DemoStudio.tsx
+msgctxt "demo studio action"
+msgid "Finish"
+msgstr "Fertigstellen"

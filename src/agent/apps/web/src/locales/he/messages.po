@@ -8468,7 +8468,7 @@ msgstr "הורד סרטון"
 
 #: src/pages/marketplace/DemoStudio.tsx
 msgid "Finish"
-msgstr "סיום"
+msgstr ""
 
 #: src/pages/marketplace/DemoStudio.tsx
 msgid "The service's copy was removed. Keep this page open to use the video, or create another demo."
@@ -8677,3 +8677,8 @@ msgstr "פותח…"
 #: src/components/MediaApprovalCard.tsx
 msgid "Only the person who started this chat can approve spending their Credits."
 msgstr "רק מי שהתחיל את הצ'אט הזה יכול לאשר הוצאת הקרדיטים שלו."
+
+#: src/pages/marketplace/DemoStudio.tsx
+msgctxt "demo studio action"
+msgid "Finish"
+msgstr "סיום"

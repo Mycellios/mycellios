@@ -8469,7 +8469,7 @@ msgstr "Videoyu indir"
 
 #: src/pages/marketplace/DemoStudio.tsx
 msgid "Finish"
-msgstr "Bitir"
+msgstr ""
 
 #: src/pages/marketplace/DemoStudio.tsx
 msgid "The service's copy was removed. Keep this page open to use the video, or create another demo."
@@ -8678,3 +8678,8 @@ msgstr "Açılıyor…"
 #: src/components/MediaApprovalCard.tsx
 msgid "Only the person who started this chat can approve spending their Credits."
 msgstr "Kredilerinin harcanmasını yalnızca bu sohbeti başlatan kişi onaylayabilir."
+
+#: src/pages/marketplace/DemoStudio.tsx
+msgctxt "demo studio action"
+msgid "Finish"
+msgstr "Bitir"

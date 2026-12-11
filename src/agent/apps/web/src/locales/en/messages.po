@@ -19771,7 +19771,7 @@ msgstr "Your demo video is ready"
 msgid "Download video"
 msgstr "Download video"
 
-#: src/pages/marketplace/DemoStudio.tsx
+#: src/pages/shell/avatar-studio-popover.tsx
 msgid "Finish"
 msgstr "Finish"
 
@@ -19918,3 +19918,8 @@ msgstr "The recording could not be completed."
 #: src/pages/marketplace/DemoStudio.tsx
 msgid "The recorder cannot use this screenplay as written. Check the site and scenes. No Credits were charged."
 msgstr "The recorder cannot use this screenplay as written. Check the site and scenes. No Credits were charged."
+
+#: src/pages/marketplace/DemoStudio.tsx
+msgctxt "demo studio action"
+msgid "Finish"
+msgstr "Finish"

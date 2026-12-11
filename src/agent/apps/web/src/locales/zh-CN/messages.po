@@ -8469,7 +8469,7 @@ msgstr "下载视频"
 
 #: src/pages/marketplace/DemoStudio.tsx
 msgid "Finish"
-msgstr "完成"
+msgstr ""
 
 #: src/pages/marketplace/DemoStudio.tsx
 msgid "The service's copy was removed. Keep this page open to use the video, or create another demo."
@@ -8678,3 +8678,8 @@ msgstr "正在打开…"
 #: src/components/MediaApprovalCard.tsx
 msgid "Only the person who started this chat can approve spending their Credits."
 msgstr "只有发起此聊天的人才能批准花费其额度。"
+
+#: src/pages/marketplace/DemoStudio.tsx
+msgctxt "demo studio action"
+msgid "Finish"
+msgstr "完成"

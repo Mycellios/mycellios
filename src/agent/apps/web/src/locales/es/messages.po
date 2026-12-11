@@ -20258,3 +20258,8 @@ msgstr "No se pudo completar la grabación."
 #: src/pages/marketplace/DemoStudio.tsx
 msgid "The recorder cannot use this screenplay as written. Check the site and scenes. No Credits were charged."
 msgstr "El grabador no puede usar este guion tal como está. Revisa el sitio y las escenas. No se cobraron Créditos."
+
+#: src/pages/marketplace/DemoStudio.tsx
+msgctxt "demo studio action"
+msgid "Finish"
+msgstr "Finalizar"
