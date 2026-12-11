@@ -463,6 +463,31 @@ function liveState(state: string, run: { status: string } | null): AwaitingReply
   }
 }
 
+/** Requests older than this no longer count as work a Mico is still waiting on. */
+export const OPEN_BOT_REQUEST_WAIT_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * How many requests this Mico sent from its main chat still wait for an answer. The request
+ * whose answer woke the current turn is already settled, so the count is only other work.
+ */
+export async function openBotMessageRequestCount(
+  prisma: PrismaClient,
+  scope: Scope & { botId: string; threadId: string },
+  now = new Date(),
+): Promise<number> {
+  return prisma.botMessageRequest.count({
+    where: {
+      spaceId: scope.spaceId,
+      userId: scope.userId,
+      senderBotId: scope.botId,
+      senderThreadId: scope.threadId,
+      settledAt: null,
+      createdAt: { gte: new Date(now.getTime() - OPEN_BOT_REQUEST_WAIT_MS) },
+      recipients: { some: { state: "asked" } },
+    },
+  });
+}
+
 /**
  * The "Waiting for replies" list of a Mico main chat: its open requests (and settled ones the
  * person has not hidden, for a day), plus tasks it delegated that have not finished.

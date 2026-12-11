@@ -33,7 +33,7 @@ import {
   pcStepWaitInstruction,
   pcWaitInstruction,
 } from "./pc-away.js";
-import { claimMicoRun, ComputerLimitError, isOwnedWorkflowThread, isSignedWorkflowThread, micoRunsLanes } from "@mycellios/db";
+import { claimMicoRun, openBotMessageRequestCount, ComputerLimitError, isOwnedWorkflowThread, isSignedWorkflowThread, micoRunsLanes } from "@mycellios/db";
 import { createHash, randomUUID } from "node:crypto";
 import type {
   AdapterContext,
@@ -5529,18 +5529,25 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
         // A workflow started from this chat reports back by itself; the turn ends without a reply.
         let awaitingSilentEvent = outstandingWork.some(child => eventWaitState(child.workPlan)?.workflowExecutionId);
         let awaitingDelegatedWork = outstandingWork.some(child => !eventWaitState(child.workPlan));
+        // An answer from one teammate while others still owe theirs is a partial return: it does not
+        // close the person's request and, unless useful alone, stays quiet until the last one arrives.
+        const awaitingPeerReplies = privateWorkCoordination && !agentStartedThread &&
+          run.trigger === "bot_message" && peerMessage?.repliesToRequest === true &&
+          await openBotMessageRequestCount(deps.prisma, {
+            spaceId: run.spaceId, userId: run.userId, botId: bot.id, threadId: thread.id,
+          }) > 0;
         // A turn the person started that hands work to other Micos ends with one short line saying
         // who does what (never a silent park); returns with work still pending park quietly.
         let delegatedThisTurn = false;
         const delegatedTo: string[] = [];
         const announcesDelegation = () => privateWorkCoordination && ownerStartedRun && delegatedThisTurn && !awaitingSilentEvent;
         const parkWithoutReply = () => privateWorkCoordination &&
-          (awaitingSilentEvent || (awaitingDelegatedWork && !announcesDelegation()));
+          (awaitingSilentEvent || ((awaitingDelegatedWork || awaitingPeerReplies) && !announcesDelegation()));
         // The work came back to a person who requested it. Only the last return closes and notifies.
         const returningToOwner = privateWorkCoordination && !agentStartedThread && thread.startedBy !== "delegation" &&
           ((run.trigger === "task_return" && !task.parentTaskId) ||
             (run.trigger === "bot_message" && peerMessage?.repliesToRequest === true));
-        const closesOwnerRequest = () => returningToOwner && !awaitingDelegatedWork && !awaitingEvent;
+        const closesOwnerRequest = () => returningToOwner && !awaitingDelegatedWork && !awaitingEvent && !awaitingPeerReplies;
         const ownerRequestText = personMessageText(currentTurnMessage) ||
           (returningToOwner && run.trigger === "bot_message" ? peerReplyRequestText(historyMessages.toReversed(), run.sourceMessageId ?? null)
             : returningToOwner && run.trigger === "task_return" ? ownWords(task.prompt) : "");
@@ -9767,7 +9774,8 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
             await flushProgress();
             await publishMidTurnNarration();
             // A return that brings one result while other delegated work is pending may share it at once.
-            const partialReturn = run.trigger === "task_return" && returningToOwner && awaitingDelegatedWork;
+            const partialReturn = returningToOwner && (awaitingDelegatedWork || awaitingPeerReplies) &&
+              (run.trigger === "task_return" || run.trigger === "bot_message");
             if ((returningToOwner && midTurnProgressCount > 0) || !canPublishDurableProgress(partialReturn)) {
               return finish({
                 ok: true,
@@ -10757,7 +10765,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
               runId,
               routineId: run.routineId,
               workState: task.workPlan,
-              waitingForTasks: awaitingDelegatedWork || awaitingEvent,
+              waitingForTasks: awaitingDelegatedWork || awaitingEvent || awaitingPeerReplies,
               finishCheck,
               ...(closesOwnerRequest() ? { closingReport: true as const } : {}),
               saveWorkState: (state) => saveWorkState(deps.prisma, { ...run, leaseOwner: workerId, leaseFence: fence },
