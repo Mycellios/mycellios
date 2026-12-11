@@ -1,0 +1,24 @@
+{
+  "title": "Before / after",
+  "subtitle": "Same page, same viewport. Only the filter changes.",
+  "tagline": "Review the change, not the branch.",
+  "base": "/",
+  "viewport": { "width": 1440, "height": 810 },
+  "deviceScaleFactor": 2,
+  "introMs": 1300,
+  "outroMs": 1600,
+  "fps": 30,
+  "scenes": [
+    {
+      "compare": {
+        "before": { "url": "app.html" },
+        "after": { "url": "app.html", "actions": [{ "click": "[data-filter=\"open\"]" }] },
+        "leftLabel": "Before",
+        "rightLabel": "After"
+      },
+      "caption": "Open hides the closed tasks and keeps the two in progress.",
+      "durationMs": 5200,
+      "settleMs": 350
+    }
+  ]
+}

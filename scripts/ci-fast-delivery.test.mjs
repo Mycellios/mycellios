@@ -508,3 +508,12 @@ test("primary account SQL changes retain the isolated identity migration gate", 
     assert.ok(checks.some((check) => check.args.includes("scripts/verify-signup-invite-db.ts")));
   }
 });
+
+test('the demo-video recorder sidecar runs its own tests on its own lockfile', () => {
+  const plan = planChecks(['sidecars/demo-video/src/service/server.mjs', 'sidecars/demo-video/test/service.test.mjs']);
+  const labels = plan.map(c => c.label);
+  assert.ok(labels.includes('demo-video recorder locked dependencies'));
+  assert.ok(labels.includes('demo-video recorder tests'));
+  assert.ok(plan.filter(c => c.label === 'demo-video recorder tests').every(c => c.cwd === 'sidecars/demo-video'));
+  assert.ok(!labels.includes('test: sidecars/demo-video/test/service.test.mjs'));
+});
