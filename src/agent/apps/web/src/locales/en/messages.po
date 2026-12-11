@@ -19528,6 +19528,7 @@ msgstr "Leave phone view"
 #: src/components/DevMobilePreview.tsx
 msgid "Phone view"
 msgstr "Phone view"
+
 #: src/pages/marketplace/DemoStudio.tsx
 msgid "Something went wrong. If a recording is already in progress, do not send it again; check its status instead."
 msgstr "Something went wrong. If a recording is already in progress, do not send it again; check its status instead."
