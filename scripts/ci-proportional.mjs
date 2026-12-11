@@ -144,8 +144,21 @@ export function planChecks(files, availableAgentTests) {
     add('.', 'node', ['--check', file], `syntax: ${file}`);
     if (/\.test\.[cm]js$/.test(file) && file !== 'scripts/ci-fast-delivery.test.mjs' && file !== desktopDownloadBrowserTest) {
       if (file.startsWith('src/agent/')) agentScriptTests.push(file);
-      else add('.', 'node', ['--test', file], `test: ${file}`);
+      else if (!file.startsWith('sidecars/demo-video/')) add('.', 'node', ['--test', file], `test: ${file}`);
     }
+  }
+  // The demo-video recorder is an isolated sidecar with its own lockfile. Its
+  // end-to-end tests render a real video, so CI installs the pinned Chromium
+  // and the system ffmpeg its container image also uses.
+  if (files.some(f => f.startsWith('sidecars/demo-video/'))) {
+    add('sidecars/demo-video', 'npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], 'demo-video recorder locked dependencies');
+    if (process.env.CI === 'true') {
+      add('sidecars/demo-video', 'npm', ['exec', '--', 'playwright', 'install', '--with-deps', 'chromium'], 'demo-video recorder Chromium');
+      add('.', 'sudo', ['apt-get', 'install', '-y', '--no-install-recommends', 'ffmpeg'], 'demo-video recorder ffmpeg');
+    }
+    // GitHub's Ubuntu runners forbid the unprivileged user namespaces Chromium's
+    // own sandbox needs; the production container keeps it, behind its seccomp profile.
+    add('sidecars/demo-video', 'env', [...(process.env.CI === 'true' ? ['DEMO_VIDEO_CHROMIUM_SANDBOX=0'] : []), 'npm', 'test'], 'demo-video recorder tests');
   }
   // Agent's browser contribution imports the root-owned mobile runtime and its WebGPU types.
   if (root || agentWeb) add('.', 'npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], 'root locked dependencies');

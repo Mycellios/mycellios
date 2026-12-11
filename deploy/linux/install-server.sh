@@ -226,9 +226,11 @@ install_files() {
     cp -a "${TMP_DIR}/stage/lib/node_modules" "${INSTALL_DIR}/lib/node_modules"
     chmod -R a+rX "${INSTALL_DIR}/lib/node_modules"
   fi
-  if [ -f "${TMP_DIR}/stage/systemd/mycellios-server.service" ]; then
-    install -m 0644 "${TMP_DIR}/stage/systemd/mycellios-server.service" "${INSTALL_DIR}/systemd/mycellios-server.service"
-  fi
+  for unit in mycellios-server.service mycellios-t3-bridge@.socket mycellios-t3-bridge@.service; do
+    if [ -f "${TMP_DIR}/stage/systemd/${unit}" ]; then
+      install -m 0644 "${TMP_DIR}/stage/systemd/${unit}" "${INSTALL_DIR}/systemd/${unit}"
+    fi
+  done
 
   cat > "${INSTALL_DIR}/bin/mycellios-server" <<EOF
 #!/usr/bin/env bash
@@ -298,6 +300,16 @@ if [ "$USE_SYSTEMD" -eq 1 ]; then
     -e "s|/var/lib/mycellios-server|${STATE_DIR}|g" \
     "${INSTALL_DIR}/systemd/mycellios-server.service" > "${SYSTEMD_DIR}/mycellios-server.service"
   chmod 0644 "${SYSTEMD_DIR}/mycellios-server.service"
+  # The optional T3 Code bridge (specs/agent-t3-code-threads/spec.md): installed, never enabled.
+  for unit in mycellios-t3-bridge@.socket mycellios-t3-bridge@.service; do
+    if [ -f "${INSTALL_DIR}/systemd/${unit}" ]; then
+      sed \
+        -e "s|SocketGroup=mycellios-server|SocketGroup=${SERVICE_USER}|g" \
+        -e "s|/usr/local/bin/mycellios-server|${BIN_DIR}/mycellios-server|g" \
+        "${INSTALL_DIR}/systemd/${unit}" > "${SYSTEMD_DIR}/${unit}"
+      chmod 0644 "${SYSTEMD_DIR}/${unit}"
+    fi
+  done
   systemctl daemon-reload
   # A unit that starts without an enrollment would restart forever: enroll first, then enable.
   if [ ! -f "${STATE_DIR}/device-credential.json" ]; then
