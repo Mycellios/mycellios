@@ -125,7 +125,11 @@ describe.skipIf(!existsSync(join(folder, "index.html")))("Demo Studio bundle beh
 
   it("after a lost answer finds the recording through the host's list instead of recording again", async () => {
     video.quote.mockResolvedValue({ maximumCredits: 0.52, seconds: 180 });
-    video.record.mockRejectedValue(Object.assign(new Error("no answer"), { code: "timeout" }));
+    // The recording exists only once record() was sent; an older one must never be mistaken for it.
+    video.record.mockImplementation(async () => {
+      video.list.mockResolvedValue([{ id: "99999999-2222-4333-8444-555555555555", startedAt: 0, format: "16x9" }, { id: ID, startedAt: 1, format: "16x9" }]);
+      throw Object.assign(new Error("no answer"), { code: "timeout" });
+    });
     video.status.mockResolvedValue({ status: "recording" });
     await boot();
     byId("f-url").value = "https://example.com";
@@ -134,7 +138,7 @@ describe.skipIf(!existsSync(join(folder, "index.html")))("Demo Studio bundle beh
     byId("scenes").querySelectorAll("input")[1]!.dispatchEvent(new Event("input"));
     byId("see-price").click();
     await settle();
-    video.list.mockResolvedValue([{ id: ID, startedAt: 1, format: "16x9" }]);
+    video.list.mockResolvedValue([{ id: "99999999-2222-4333-8444-555555555555", startedAt: 0, format: "16x9" }]);
     byId("record").click();
     await settle();
     expect(video.record).toHaveBeenCalledOnce();

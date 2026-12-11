@@ -5,6 +5,10 @@ const state = vi.hoisted(() => ({
   minimum: "" as string,
   capability: "" as string,
 }));
+vi.mock("@mycellios/db", async (original) => ({
+  ...(await original<typeof import("@mycellios/db")>()),
+  resolveHostedWebAccess: async () => ({ site: { liveRevisionId: "r1" }, access: { role: "interact", identified: true } }),
+}));
 vi.mock("./data.js", async (original) => ({
   ...(await original<typeof import("./data.js")>()),
   requireAppCapability: async (_db: unknown, _actor: unknown, _target: unknown, capability: string, minimum: string) => {
@@ -45,7 +49,21 @@ function fakeDb() {
     },
     aggregate: async () => ({ _count: { _all: rows.length }, _sum: { bytes: 0 } }),
   };
-  return { db: { hostedWebData } as never, rows };
+  const db = {
+    hostedWebData,
+    spaceMember: { findUnique: async () => ({ spaceId: "space-1", userId: "viewer" }) },
+    $queryRaw: async () => [{ bundle: { capabilities: ["video", "storage"] } }],
+    transactions: 0,
+    tail: Promise.resolve() as Promise<unknown>,
+    // One transaction at a time, like the advisory lock the real one takes.
+    $transaction: (work: (tx: unknown) => Promise<unknown>) => {
+      db.transactions++;
+      const run = db.tail.then(() => work(db));
+      db.tail = run.catch(() => undefined);
+      return run;
+    },
+  };
+  return { db: db as never, rows, raw: db };
 }
 
 /** A recorder whose answers the test scripts; every call is kept in order. */
@@ -70,11 +88,11 @@ function recorder(rows: unknown[]) {
 const QUOTE = { maximumMicrounits: 520_000, expiresAt: 1_000_000 + 60_000, token: "signed", serviceFeeBasisPoints: 400 };
 
 function setup(over: { available?: boolean } = {}) {
-  const { db, rows } = fakeDb();
+  const { db, rows, raw } = fakeDb();
   const rec = recorder(rows);
   const clock = { at: 1_000_000 };
   const service = hostedWebVideoService(db, { available: over.available ?? true, call: rec.call, now: () => clock.at });
-  return { service, rows, clock, ...rec };
+  return { service, rows, raw, clock, ...rec };
 }
 async function started(f: ReturnType<typeof setup>) {
   f.script("execute", { status: "running" });
@@ -133,7 +151,7 @@ describe("hosted web video (capability)", () => {
     f.script("quote", QUOTE);
     expect(await f.service.quote(caller, { ...target, screenplay })).toEqual({
       ok: true,
-      result: { maximumMicrounits: 520_000, expiresAt: QUOTE.expiresAt, token: "signed", seconds: 180, serviceFeeBasisPoints: 400 },
+      result: { maximumMicrounits: 520_000, expiresAt: QUOTE.expiresAt, token: "signed", ttlMs: 60_000, seconds: 180, serviceFeeBasisPoints: 400 },
     });
     for (const url of ["https://localhost/", "https://10.0.0.5/", "http://example.com/", "https://user:pw@example.com/", "https://169.254.169.254/"]) {
       const bad = JSON.stringify({ url, scenes: [{ caption: "x" }] });
@@ -212,6 +230,41 @@ describe("hosted web video (capability)", () => {
       error: "rate_limited",
     });
     expect(f.rows).toHaveLength(HOSTED_WEB_VIDEO_LIMITS.recordings);
+  });
+
+  it("writes the record in one locked transaction, never a bare delete then create", async () => {
+    const f = setup();
+    await started(f);
+    expect(f.raw.transactions).toBeGreaterThan(0);
+  });
+
+  it("lets exactly one of two concurrent status reads repeat the execute", async () => {
+    const f = setup();
+    f.script("execute", new Error("socket closed"));
+    const answer = await f.service.start(caller, { ...target, screenplay, quoteToken: "signed", expiresAt: QUOTE.expiresAt });
+    const id = (answer as { result: { id: string } }).result.id;
+    f.script("status", new Response(null, { status: 404 }));
+    f.script("execute", { status: "running" });
+    f.clock.at += 5_000;
+    await Promise.all([1, 2, 3].map(() => f.service.poll(caller, { ...target, recording: id })));
+    expect(f.calls.filter((call) => call.action === "execute")).toHaveLength(2);
+    expect((f.rows[0]!.value as { v: { resent: boolean } }).v.resent).toBe(true);
+  });
+
+  it("reports the service's own fee when it gives one, and a relative deadline", async () => {
+    const f = setup();
+    f.script("quote", { ...QUOTE, serviceFeeBasisPoints: 250 });
+    expect(await f.service.quote(caller, { ...target, screenplay })).toMatchObject({
+      ok: true,
+      result: { serviceFeeBasisPoints: 250, ttlMs: 60_000 },
+    });
+  });
+
+  it("rate-limits status reads", async () => {
+    const f = setup();
+    f.script("info", { maxSeconds: 180, serviceFeeBasisPoints: 400 });
+    for (let i = 0; i < HOSTED_WEB_VIDEO_LIMITS.readsPerMinute; i++) await f.service.status(caller, target);
+    expect((await f.service.status(caller, target)).available).toBe(false);
   });
 
   describe("recovery by status only", () => {
@@ -361,7 +414,26 @@ describe("reserved host keys", () => {
     const { db } = fakeDb();
     const data = hostedWebDataService(db);
     await expect(data.set(viewer, { ...target, key: "_mycellios/video/x", value: 1 })).rejects.toMatchObject({ code: "BAD_REQUEST" });
-    await expect(data.get(viewer, { ...target, key: "_mycellios/video/x" })).rejects.toBeTruthy();
-    await expect(data.delete(viewer, { ...target, key: "_mycellios/video/x" })).rejects.toBeTruthy();
+    await expect(data.get(viewer, { ...target, key: "_mycellios/video/x" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(data.delete(viewer, { ...target, key: "_mycellios/video/x" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
+  it("hide the rows from the page's own listing and quota", async () => {
+    const f = setup();
+    await started(f);
+    const aggregates: unknown[] = [];
+    const db = f.raw as unknown as { hostedWebData: { aggregate: (args: unknown) => Promise<unknown>; findMany: (args: { where: Record<string, unknown> }) => Promise<unknown[]> } };
+    const original = db.hostedWebData.findMany;
+    // The fake ignores NOT; the service-side filter must still hide the host's rows.
+    db.hostedWebData.findMany = async (args) => original({ where: Object.fromEntries(Object.entries(args.where).filter(([k]) => k !== "NOT")) });
+    db.hostedWebData.aggregate = async (args) => {
+      aggregates.push(args);
+      return { _count: { _all: 0 }, _sum: { bytes: 0 } };
+    };
+    const data = hostedWebDataService(f.raw as never);
+    const listed = await data.list(viewer, { ...target, prefix: "" });
+    expect(listed.entries).toEqual([]);
+    expect(JSON.stringify(aggregates)).toContain("_mycellios/");
+    expect(JSON.stringify(aggregates)).toContain("NOT");
   });
 });

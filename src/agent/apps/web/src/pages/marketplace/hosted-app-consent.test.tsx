@@ -76,3 +76,16 @@ it("shows the price card for every recording and never remembers it", async () =
   await press("Not now");
   expect(await declined).toBe(false);
 });
+
+it("removes a price card when its signal aborts, answering no", async () => {
+  await act(async () => root.render(<Harness />));
+  const abort = new AbortController();
+  let answer!: Promise<boolean>;
+  await act(async () => {
+    answer = current.confirmRecording!({ maximumMicrounits: 520_000, seconds: 180, serviceFeeBasisPoints: 400 }, abort.signal);
+  });
+  expect(dialogText()).toContain("Record this demo with Demo Studio?");
+  await act(async () => abort.abort());
+  expect(await answer).toBe(false);
+  expect(dialogText()).toBe("");
+});

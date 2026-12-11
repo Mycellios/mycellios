@@ -127,7 +127,8 @@ reject with an `Error` when they fail; show its message next to a retry action.
   `onText` receives the whole answer once. Usually unavailable.
 - `video`: narrated demo videos of a public website, recorded by Mycellios and
   paid from the viewer's own Credits. Needs the `interact` role and a signed-in
-  viewer; `null` for public visitors and when the operator leaves it off. The
+  viewer; `null` for public visitors, in the editor preview (it cannot show the
+  price card) and when the operator leaves it off. The
   screenplay is an object: `{ url: "https://example.com", title?, format?
   ("16x9", "9x16" or "1x1"), voice? (true adds an English voiceover), scenes: [{
   url? (a path such as "/pricing"), caption?, voiceover?, focus? (CSS selector to

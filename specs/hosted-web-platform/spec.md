@@ -318,7 +318,7 @@ every paid capability. Withdrawal and role removal take effect on the next call.
    `make_demo_video` is untouched). Unavailable unless `MYCELLIOS_HOSTED_WEB_VIDEO_ENABLED`,
    `MYCELLIOS_DEMO_VIDEO_ENABLED` and Credit media (`MYCELLIOS_MANAGED_APPS_ENABLED` or
    `MYCELLIOS_MEDIA_STUDIO_ENABLED`) are `true`; the revision must declare `video`; the viewer needs
-   `interact` and must be known (never public-only visitors; previews only for the owner). Runtime:
+   `interact` and must be known (never public-only visitors); the editor preview has no recording, because it cannot show the price card, so `use("video")` is `null` there. Runtime:
    `video.quote(screenplay)` resolves `{ maximumCredits, seconds }` (`seconds` is the recorder's length
    limit), `video.record(screenplay)` resolves `{ id }` only after the host asked the viewer (once per app,
    consent key `video`) and showed its own price card for that recording, `video.status(id)` resolves

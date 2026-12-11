@@ -96,6 +96,8 @@ export async function requireAppCapability(
  */
 export const HOSTED_WEB_RESERVED_DATA_PREFIX = "_mycellios/";
 const reserved = (key: string) => key.startsWith(HOSTED_WEB_RESERVED_DATA_PREFIX);
+/** Host rows never count against the page's own quota. */
+const ownKeys = { NOT: { key: { startsWith: HOSTED_WEB_RESERVED_DATA_PREFIX } } };
 const refuseReserved = (key: string) => {
   if (reserved(key)) throw new ORPCError("BAD_REQUEST", { message: "Esa clave está reservada." });
 };
@@ -126,16 +128,16 @@ export function hostedWebDataService(db: PrismaClient) {
     });
   const usage = async (actor: Actor, target: Target) => {
     const total = await db.hostedWebData.aggregate({
-      where: scope(actor, target),
+      where: { ...scope(actor, target), ...ownKeys },
       _count: { _all: true },
       _sum: { bytes: true },
     });
     return { keys: total._count._all, bytes: total._sum.bytes ?? 0 };
   };
   return {
-    get: (actor: Actor, target: Target & { key: string }) =>
-      scoped(actor, target, async () => {
-        refuseReserved(target.key);
+    get: async (actor: Actor, target: Target & { key: string }) => {
+      refuseReserved(target.key);
+      return scoped(actor, target, async () => {
         const row = await db.hostedWebData.findFirst({
           where: { ...scope(actor, target), key: target.key },
           select: { id: true, userId: true, spaceId: true, value: true },
@@ -143,7 +145,8 @@ export function hostedWebDataService(db: PrismaClient) {
         return row
           ? { found: true, value: ((row.value as Stored | null)?.v ?? null) as never }
           : { found: false, value: null };
-      }),
+      });
+    },
     set: async (actor: Actor, target: Target & { key: string; value: unknown }) => {
       refuseReserved(target.key);
       const bytes = Buffer.byteLength(JSON.stringify(target.value), "utf8");
@@ -159,7 +162,7 @@ export function hostedWebDataService(db: PrismaClient) {
             select: { bytes: true },
           });
           const total = await tx.hostedWebData.aggregate({
-            where,
+            where: { ...where, ...ownKeys },
             _count: { _all: true },
             _sum: { bytes: true },
           });
@@ -186,17 +189,18 @@ export function hostedWebDataService(db: PrismaClient) {
         }),
       );
     },
-    delete: (actor: Actor, target: Target & { key: string }) =>
-      scoped(actor, target, async () => {
-        refuseReserved(target.key);
+    delete: async (actor: Actor, target: Target & { key: string }) => {
+      refuseReserved(target.key);
+      return scoped(actor, target, async () => {
         await db.hostedWebData.deleteMany({ where: { ...scope(actor, target), key: target.key } });
         return usage(actor, target);
-      }),
+      });
+    },
     list: (actor: Actor, target: Target & { prefix: string }) =>
       scoped(actor, target, async () => {
         // At most 1,000 small rows: filter in memory so "_" and "%" stay literal.
         const rows = await db.hostedWebData.findMany({
-          where: scope(actor, target),
+          where: { ...scope(actor, target), ...ownKeys },
           select: { key: true, bytes: true, updatedAt: true },
           orderBy: { key: "asc" },
         });

@@ -82,9 +82,21 @@ export function useHostedAppConsent(
         new Promise<boolean>((resolve) => {
           update([...queued.current, { name, connector, resolve }]);
         }),
-      confirmRecording: (card) =>
+      confirmRecording: (card, signal) =>
         new Promise<boolean>((resolve) => {
-          update([...queued.current, { name: "video", card, resolve }]);
+          if (signal?.aborted) return resolve(false);
+          const pending: Pending = { name: "video", card, resolve };
+          // The app stopped listening (reload, unmount, deadline): the card goes and nothing is charged.
+          signal?.addEventListener(
+            "abort",
+            () => {
+              if (!queued.current.includes(pending)) return;
+              update(queued.current.filter((item) => item !== pending));
+              resolve(false);
+            },
+            { once: true },
+          );
+          update([...queued.current, pending]);
         }),
     }),
     [siteId, userId],

@@ -113,6 +113,11 @@ it("returns the MP4 as base64 within the size bound and refuses more", async () 
   f.upstream.mockResolvedValueOnce(new Response("nope", { headers: { "content-type": "text/html" } }));
   await expect(f.run("content", { payload: { idempotencyKey: KEY } })).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
 });
+it("refuses a declared oversize file before reading it", async () => {
+  const f = setup();
+  f.upstream.mockResolvedValueOnce(new Response(new Uint8Array(4), { headers: { "content-type": "video/mp4", "content-length": String(20 * 1024 * 1024) } }));
+  await expect(f.run("content", { payload: { idempotencyKey: KEY } })).rejects.toThrow(/larger/);
+});
 it("tells the service the file is held only on done", async () => {
   const f = setup();
   f.upstream.mockResolvedValue(Response.json({ status: "done" }));

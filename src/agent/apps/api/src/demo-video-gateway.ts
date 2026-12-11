@@ -123,10 +123,21 @@ export function demoVideoGateway(deps: DemoVideoGatewayDeps) {
         await response.body?.cancel();
         throw new ORPCError("SERVICE_UNAVAILABLE");
       }
+      // Fail fast on a declared size, and never wait on a body past the deadline or the caller's abort.
+      if (Number(response.headers.get("content-length")) > DEMO_VIDEO_FILE_MAX_BYTES) {
+        await response.body?.cancel();
+        throw new Error("The video is larger than the allowed download.");
+      }
+      const aborted = new Promise<never>((_, reject) => {
+        const fail = () => reject(signal.reason ?? new Error("aborted"));
+        if (signal.aborted) fail();
+        else signal.addEventListener("abort", fail, { once: true });
+      });
+      aborted.catch(() => undefined);
       const bytes = await readBoundedResponseBytes(response, {
         maxBytes: DEMO_VIDEO_FILE_MAX_BYTES,
         tooLargeMessage: "The video is larger than the allowed download.",
-        read: (operation) => operation(),
+        read: (operation) => Promise.race([operation(), aborted]),
       });
       return { data: Buffer.from(bytes).toString("base64"), mediaType: "video/mp4" };
     }

@@ -598,10 +598,10 @@
   the `video` capability (`apps/api/src/hosted-webs/video.ts`, `webs.video.*`), which is on only when
   `MYCELLIOS_HOSTED_WEB_VIDEO_ENABLED` and `MYCELLIOS_DEMO_VIDEO_ENABLED` are `true` and Credit media is on
   (`MYCELLIOS_MANAGED_APPS_ENABLED` or `MYCELLIOS_MEDIA_STUDIO_ENABLED`); otherwise `use("video")` is `null`.
-  Rules for `video`: viewer role `interact` or more and a known viewer (never public-only visitors; an editor's
-  preview only for the owner and only with consent); every request is validated with the Mico
+  Rules for `video`: viewer role `interact` or more and a known viewer (never public-only visitors; the editor's
+  preview never offers it: `use("video")` is `null` without the host's price-card handler); every request is validated with the Mico
   `make_demo_video` schema (`demo-video-gateway.ts`, the one door to `/managed/demo-video/*`, called with the
-  viewer's own Mycellios key) before a credential is read; the page can quote, record, read status, fetch the
+  viewer's own Mycellios key) before a credential is read; a price card whose app stopped listening (reload, unmount, deadline) is dismissed and never charges later; status reads are rate-limited; the page can quote, record, read status, fetch the
   MP4 (at most 11 MiB), list and release, never choose or see a purchase key or quote token. The host asks
   once per app (consent key `video`) and then shows its OWN price card for EVERY recording, never remembered
   and never drawn by the app (`confirmRecording`); a quote that expired while the viewer decided is renewed and

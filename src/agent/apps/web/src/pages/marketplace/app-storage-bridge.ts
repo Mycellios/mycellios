@@ -200,9 +200,10 @@ export type CapabilityConsent = {
   ask: (name: ConsentKey, connector?: HostedWebConnectorDescription) => Promise<boolean>;
   /**
    * The per-recording price card of `video`: shown by the host for every recording, never
-   * remembered, never drawn by the app. Resolves true only when the viewer confirms this price.
+   * remembered, never drawn by the app. Resolves true only when the viewer confirms this price;
+   * aborting the signal (the app stopped listening) dismisses the card and resolves false.
    */
-  confirmRecording?: (card: RecordingCard) => Promise<boolean>;
+  confirmRecording?: (card: RecordingCard, signal?: AbortSignal) => Promise<boolean>;
 };
 /** What the viewer is asked to pay for one recording: the fee-inclusive ceiling. */
 export type RecordingCard = { maximumMicrounits: number; seconds: number; serviceFeeBasisPoints: number };
@@ -289,8 +290,13 @@ export function useAppStorageBridge(
     };
     const fresh = (): Load => ({ refused: new Set(), accepted: new Set(), asking: new Map() });
     let load = fresh();
+    // Price cards still open for a recording; a reload, an unmount or the runtime's own deadline dismisses them.
+    const cards = new Set<AbortController>();
+    let videoOffered: Promise<boolean> | null = null;
     const onLoad = () => {
       load = fresh();
+      videoOffered = null;
+      for (const card of cards) card.abort();
     };
     const element = frame.current;
     element?.addEventListener("load", onLoad);
@@ -307,11 +313,19 @@ export function useAppStorageBridge(
           .status({ id: siteId!, preview: preview! })
           .then((status) => status.available)
           .catch(() => false);
-      if (name === "video")
-        return latest.current.video
+      if (name === "video") {
+        // Recording always needs the host's price card, so without a consent handler (editor
+        // previews) there is nothing to offer.
+        if (!asksConsent || !latestConsent.current?.confirmRecording) return Promise.resolve(false);
+        videoOffered ??= latest.current.video
           .status({ id: siteId!, preview: preview! })
           .then((status) => status.available)
-          .catch(() => false);
+          .catch(() => {
+            videoOffered = null;
+            return false;
+          });
+        return videoOffered;
+      }
       if (name === "assets")
         return latest.current.assets.status().then(({ available }) => available).catch(() => false);
       if (name !== "files") return Promise.resolve(true);
@@ -563,7 +577,7 @@ export function useAppStorageBridge(
       const quoteOnce = async (screenplay: Record<string, unknown>) => {
         const answer = await video.quote({ ...where, screenplay: JSON.stringify(screenplay) });
         if (!answer.ok) return { refusal: answer };
-        const result = answer.result as { maximumMicrounits?: unknown; seconds?: unknown; expiresAt?: unknown; token?: unknown; serviceFeeBasisPoints?: unknown };
+        const result = answer.result as { maximumMicrounits?: unknown; seconds?: unknown; expiresAt?: unknown; ttlMs?: unknown; token?: unknown; serviceFeeBasisPoints?: unknown };
         if (!Number.isSafeInteger(result.maximumMicrounits) || typeof result.token !== "string")
           return { refusal: { error: "failed", message: "The price is unavailable right now. Nothing was charged." } };
         return {
@@ -571,6 +585,8 @@ export function useAppStorageBridge(
             maximumMicrounits: result.maximumMicrounits as number,
             seconds: Number(result.seconds) || 0,
             expiresAt: Number(result.expiresAt) || 0,
+            // The server's clock decides how long a quote lives; the deadline is measured on this one.
+            deadline: Date.now() + (Number(result.ttlMs) || 0),
             token: result.token,
             serviceFeeBasisPoints: Number(result.serviceFeeBasisPoints) || 0,
           },
@@ -592,38 +608,57 @@ export function useAppStorageBridge(
           const asked = () => reply({ state: "asking" });
           if (!(await decideOnce(decide, "video", asked)))
             return reply({ ok: false, error: "The viewer declined this permission.", code: "refused" });
-          let quoted = await quoteOnce(request.screenplay);
-          if (quoted.refusal) return fail(quoted.refusal);
-          let quote = quoted.quote!;
-          let accepted = 0;
-          // The price card is shown for this exact quote; a quote that expires while the viewer decides
-          // is renewed, and the viewer is asked again only when the new ceiling is higher.
-          for (let round = 0; ; round++) {
-            if (quote.maximumMicrounits > accepted) {
-              asked();
-              const confirmed = await decide.confirmRecording({
-                maximumMicrounits: quote.maximumMicrounits,
-                seconds: quote.seconds,
-                serviceFeeBasisPoints: quote.serviceFeeBasisPoints,
-              }).catch(() => false);
-              if (!confirmed) return reply({ ok: false, error: "The viewer declined this recording.", code: "refused" });
-              accepted = quote.maximumMicrounits;
-            }
-            if (Date.now() < quote.expiresAt - 5000) break;
-            if (round >= 3) return fail({ error: "failed", message: "The price expired. See the price again to continue." });
-            quoted = await quoteOnce(request.screenplay);
+          // Everything below is for this page load only: a reload or unmount must not leave a card that charges later.
+          const mine = load;
+          const card = new AbortController();
+          cards.add(card);
+          // The runtime gives up after 10 minutes of asking; the card goes first.
+          const deadline = setTimeout(() => card.abort(), 570_000);
+          const stale = () => !alive || load !== mine || card.signal.aborted;
+          const gone = () => reply({ ok: false, error: "The viewer declined this recording.", code: "refused" });
+          try {
+            let quoted = await quoteOnce(request.screenplay);
             if (quoted.refusal) return fail(quoted.refusal);
-            quote = quoted.quote!;
+            let quote = quoted.quote!;
+            let accepted = -1;
+            // The price card is shown for this exact quote; a quote that expires while the viewer decides
+            // is renewed, and the viewer is asked again only when the new ceiling is higher.
+            for (let round = 0; ; round++) {
+              if (stale()) return gone();
+              if (quote.maximumMicrounits > accepted) {
+                asked();
+                const confirmed = await decide
+                  .confirmRecording({
+                    maximumMicrounits: quote.maximumMicrounits,
+                    seconds: quote.seconds,
+                    serviceFeeBasisPoints: quote.serviceFeeBasisPoints,
+                  }, card.signal)
+                  .catch(() => false);
+                if (!confirmed || stale()) return gone();
+                accepted = quote.maximumMicrounits;
+              }
+              if (Date.now() < quote.deadline - 5000) break;
+              if (round >= 3) return fail({ error: "failed", message: "The price expired. See the price again to continue." });
+              quoted = await quoteOnce(request.screenplay);
+              if (quoted.refusal) return fail(quoted.refusal);
+              quote = quoted.quote!;
+            }
+            if (stale()) return gone();
+            // Start can take a while; tell the runtime we are still working.
+            asked();
+            const started = await video.start({
+              ...where,
+              screenplay: JSON.stringify(request.screenplay),
+              quoteToken: quote.token,
+              expiresAt: quote.expiresAt,
+            });
+            if (!started.ok) return fail(started);
+            const { id } = started.result as { id: string };
+            return reply({ ok: true, result: { id } });
+          } finally {
+            clearTimeout(deadline);
+            cards.delete(card);
           }
-          const started = await video.start({
-            ...where,
-            screenplay: JSON.stringify(request.screenplay),
-            quoteToken: quote.token,
-            expiresAt: quote.expiresAt,
-          });
-          if (!started.ok) return fail(started);
-          const { id } = started.result as { id: string };
-          return reply({ ok: true, result: { id } });
         }
         case "video.status": {
           const answer = await video.poll({ ...where, recording: request.recording });
@@ -732,6 +767,7 @@ export function useAppStorageBridge(
     return () => {
       alive = false;
       element?.removeEventListener("load", onLoad);
+      for (const card of cards) card.abort();
       window.removeEventListener("message", onMessage);
     };
   }, [frame, siteId, preview, revision, storage, files, downloads, user, dbGranted, connectors, model, selfGranted, roomGranted, assetsGranted, videoGranted, asksConsent]);

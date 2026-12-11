@@ -51,7 +51,7 @@ const op = (name: string, id: string, extra: Record<string, unknown> = {}) => ({
 const RECORDING = "11111111-2222-4333-8444-555555555555";
 const goodQuote = (over: Record<string, unknown> = {}) => ({
   ok: true,
-  result: { maximumMicrounits: 520_000, seconds: 180, expiresAt: Date.now() + 60_000, token: "signed", serviceFeeBasisPoints: 400, ...over },
+  result: { maximumMicrounits: 520_000, seconds: 180, expiresAt: Date.now() + 60_000, ttlMs: 60_000, token: "signed", serviceFeeBasisPoints: 400, ...over },
 });
 const consentWith = (answer: boolean, card = true) => {
   const remembered = new Set<string>();
@@ -66,15 +66,18 @@ const consentWith = (answer: boolean, card = true) => {
 };
 
 it("offers video only when declared and the server reports it available", async () => {
-  const { frame, replies } = await mount(site());
+  const consent = consentWith(true);
+  const { frame, replies } = await mount(site(), consent);
   await send(frame, { type: APP_USE_MESSAGE, id: "u0", name: "video" });
   expect(replies.at(-1)).toMatchObject({ id: "u0", ok: true, available: false });
   expect(video.status).not.toHaveBeenCalled();
-  await act(async () => root.render(<Frame target={site({ video: true })} />));
+  await act(async () => root.render(<Frame target={site({ video: true })} consent={consent} />));
   video.status.mockResolvedValue({ available: false, maxSeconds: 180, serviceFeeBasisPoints: 400 });
   await send(frame, { type: APP_USE_MESSAGE, id: "u1", name: "video" });
   expect(replies.at(-1)).toMatchObject({ id: "u1", available: false });
   video.status.mockResolvedValue({ available: true, maxSeconds: 180, serviceFeeBasisPoints: 400 });
+  // The answer is kept for this page load; a reload asks again.
+  await act(async () => host.querySelector("iframe")!.dispatchEvent(new Event("load")));
   await send(frame, { type: APP_USE_MESSAGE, id: "u2", name: "video" });
   expect(replies.at(-1)).toMatchObject({ id: "u2", available: true });
 });
@@ -144,7 +147,7 @@ it("shows the price card for every recording and starts only after confirmation,
   // The capability is asked once; the card is shown for each recording.
   expect(consent.ask.mock.calls.filter(([name]) => name === "video")).toHaveLength(1);
   expect(consent.confirmRecording).toHaveBeenCalledTimes(2);
-  expect(consent.confirmRecording).toHaveBeenCalledWith({ maximumMicrounits: 520_000, seconds: 180, serviceFeeBasisPoints: 400 });
+  expect(consent.confirmRecording).toHaveBeenCalledWith({ maximumMicrounits: 520_000, seconds: 180, serviceFeeBasisPoints: 400 }, expect.any(AbortSignal));
   expect(replies).toContainEqual({ type: APP_STORAGE_MESSAGE, id: "r1", state: "asking" });
   expect(replies.filter((reply) => reply.id === "r1").at(-1)).toEqual({ type: APP_STORAGE_MESSAGE, id: "r1", ok: true, result: { id: RECORDING } });
   expect(video.start).toHaveBeenCalledWith({
@@ -168,7 +171,7 @@ it("quotes in Credits for the app without any consent", async () => {
 
 it("renews a quote that expired while the viewer decided and asks again only if it got dearer", async () => {
   video.quote
-    .mockResolvedValueOnce(goodQuote({ expiresAt: Date.now() - 1000 }))
+    .mockResolvedValueOnce(goodQuote({ expiresAt: Date.now() - 1000, ttlMs: 0 }))
     .mockResolvedValueOnce(goodQuote({ maximumMicrounits: 520_000 }));
   video.start.mockResolvedValue({ ok: true, result: { id: RECORDING, status: "recording" } });
   const consent = consentWith(true);
@@ -178,7 +181,7 @@ it("renews a quote that expired while the viewer decided and asks again only if 
   expect(consent.confirmRecording).toHaveBeenCalledTimes(1);
   expect(video.start).toHaveBeenCalledWith(expect.objectContaining({ quoteToken: "signed" }));
   video.quote
-    .mockResolvedValueOnce(goodQuote({ expiresAt: Date.now() - 1000 }))
+    .mockResolvedValueOnce(goodQuote({ expiresAt: Date.now() - 1000, ttlMs: 0 }))
     .mockResolvedValueOnce(goodQuote({ maximumMicrounits: 900_000 }));
   await send(frame, op("video.record", "r2", { screenplay }));
   expect(consent.confirmRecording).toHaveBeenCalledTimes(3);
@@ -209,4 +212,69 @@ it("returns the recording's status, file and list as plain data and releases on 
   // A recording id is a UUID; anything else never leaves the host.
   await send(frame, op("video.status", "s2", { recording: "../../etc" }));
   expect(video.poll).toHaveBeenCalledTimes(1);
+});
+
+it("is not offered where the host cannot show a price card (editor previews)", async () => {
+  video.status.mockResolvedValue({ available: true, maxSeconds: 180, serviceFeeBasisPoints: 400 });
+  const { frame, replies } = await mount(site({ video: true }));
+  await send(frame, { type: APP_USE_MESSAGE, id: "u1", name: "video" });
+  expect(replies.at(-1)).toMatchObject({ id: "u1", available: false });
+  expect(video.status).not.toHaveBeenCalled();
+});
+
+it("asks the server about availability once per page load", async () => {
+  video.status.mockResolvedValue({ available: true, maxSeconds: 180, serviceFeeBasisPoints: 400 });
+  const { frame } = await mount(site({ video: true }), consentWith(true));
+  await send(frame, { type: APP_USE_MESSAGE, id: "u1", name: "video" });
+  await send(frame, { type: APP_USE_MESSAGE, id: "u2", name: "video" });
+  expect(video.status).toHaveBeenCalledTimes(1);
+});
+
+it("measures the quote on its own clock, so a skewed server time does not break recording", async () => {
+  // The server's absolute expiry is long past for this browser, but it lives another minute.
+  video.quote.mockResolvedValue(goodQuote({ expiresAt: Date.now() - 3_600_000, ttlMs: 60_000 }));
+  video.start.mockResolvedValue({ ok: true, result: { id: RECORDING, status: "recording" } });
+  const { frame } = await mount(site({ video: true }), consentWith(true));
+  await send(frame, op("video.record", "r1", { screenplay }));
+  expect(video.quote).toHaveBeenCalledTimes(1);
+  expect(video.start).toHaveBeenCalledOnce();
+});
+
+it("dismisses an open price card when the app reloads and never starts afterwards", async () => {
+  video.quote.mockResolvedValue(goodQuote({ ttlMs: 60_000 }));
+  let signal: AbortSignal | undefined;
+  let answer!: (value: boolean) => void;
+  const consent = consentWith(true);
+  consent.confirmRecording = vi.fn((_card: unknown, abort?: AbortSignal) => {
+    signal = abort;
+    return new Promise<boolean>((resolve) => {
+      answer = resolve;
+      abort?.addEventListener("abort", () => resolve(false));
+    });
+  });
+  const { frame, replies } = await mount(site({ video: true }), consent);
+  await send(frame, op("video.record", "r1", { screenplay }));
+  expect(signal?.aborted).toBe(false);
+  await act(async () => host.querySelector("iframe")!.dispatchEvent(new Event("load")));
+  expect(signal?.aborted).toBe(true);
+  // Even a late "yes" cannot start anything.
+  answer(true);
+  await send(frame, { type: "noop" });
+  expect(video.start).not.toHaveBeenCalled();
+  expect(replies.filter((reply) => reply.id === "r1").at(-1)).toMatchObject({ ok: false, code: "refused" });
+});
+
+it("dismisses an open price card when the bridge unmounts", async () => {
+  video.quote.mockResolvedValue(goodQuote({ ttlMs: 60_000 }));
+  let signal: AbortSignal | undefined;
+  const consent = consentWith(true);
+  consent.confirmRecording = vi.fn((_card: unknown, abort?: AbortSignal) => {
+    signal = abort;
+    return new Promise<boolean>(() => undefined);
+  });
+  const { frame } = await mount(site({ video: true }), consent);
+  await send(frame, op("video.record", "r1", { screenplay }));
+  await act(async () => root.render(<div />));
+  expect(signal?.aborted).toBe(true);
+  expect(video.start).not.toHaveBeenCalled();
 });

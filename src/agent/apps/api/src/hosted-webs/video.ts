@@ -87,6 +87,7 @@ export function hostedWebVideoService(db: PrismaClient, deps: HostedWebVideoDeps
   const starts = minuteRateLimit(HOSTED_WEB_VIDEO_LIMITS.startsPerMinute, deps.now);
   const reads = minuteRateLimit(HOSTED_WEB_VIDEO_LIMITS.readsPerMinute, deps.now);
   const files = minuteRateLimit(HOSTED_WEB_VIDEO_LIMITS.filesPerMinute, deps.now);
+  const statuses = minuteRateLimit(HOSTED_WEB_VIDEO_LIMITS.readsPerMinute, deps.now);
   /** Purchases whose execute is in flight in this process: status never repeats those. */
   const sending = new Set<string>();
   const starting = new Set<string>();
@@ -131,6 +132,25 @@ export function hostedWebVideoService(db: PrismaClient, deps: HostedWebVideoDeps
       return null;
     return stored as Recording;
   };
+  type Tx = Pick<PrismaClient, "hostedWebData" | "$queryRaw">;
+  const write = async (tx: Tx, actor: Actor, target: AppTarget, record: Recording) => {
+    const value = { v: record };
+    await tx.hostedWebData.deleteMany({ where: { ...scope(actor, target), key: PREFIX + record.key } });
+    await tx.hostedWebData.create({
+      data: {
+        id: randomUUID(),
+        ...scope(actor, target),
+        key: PREFIX + record.key,
+        value: value as never,
+        bytes: Buffer.byteLength(JSON.stringify(value), "utf8"),
+      },
+    });
+  };
+  const locked = <T,>(actor: Actor, target: AppTarget, id: string, work: (tx: Tx) => Promise<T>): Promise<T> =>
+    db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`web-video:${target.id}:${actor.spaceId}:${actor.userId}:${id}`}, 0))::text`;
+      return work(tx as Tx);
+    });
   const records = (actor: Actor, target: AppTarget) => ({
     async get(id: string): Promise<Recording | null> {
       const row = await db.hostedWebData.findFirst({
@@ -139,17 +159,24 @@ export function hostedWebVideoService(db: PrismaClient, deps: HostedWebVideoDeps
       });
       return row ? read(row.value) : null;
     },
+    /** Replaces the row atomically under the same advisory lock `data.set` uses: a reader sees the old or the new record, never a gap. */
     async put(record: Recording) {
-      const value = { v: record };
-      await db.hostedWebData.deleteMany({ where: { ...scope(actor, target), key: PREFIX + record.key } });
-      await db.hostedWebData.create({
-        data: {
-          id: randomUUID(),
-          ...scope(actor, target),
-          key: PREFIX + record.key,
-          value: value as never,
-          bytes: Buffer.byteLength(JSON.stringify(value), "utf8"),
-        },
+      await locked(actor, target, record.key, (tx) => write(tx, actor, target, record));
+    },
+    /**
+     * The one-time right to repeat the execute: re-reads the row under the lock and flips `resent`
+     * only if nobody has yet. True for the single winner, who alone may send it.
+     */
+    async claimResend(id: string): Promise<boolean> {
+      return locked(actor, target, id, async (tx) => {
+        const row = await tx.hostedWebData.findFirst({
+          where: { ...scope(actor, target), key: PREFIX + id },
+          select: { value: true },
+        });
+        const current = row ? read(row.value) : null;
+        if (!current || current.resent) return false;
+        await write(tx, actor, target, { ...current, resent: true });
+        return true;
       });
     },
     async drop(id: string) {
@@ -203,6 +230,7 @@ export function hostedWebVideoService(db: PrismaClient, deps: HostedWebVideoDeps
     /** Whether `use("video")` may answer, and the recorder's own limits for the host's price card. */
     async status(caller: VideoCaller, target: AppTarget): Promise<HostedWebVideoStatus> {
       const off = { available: false, ...info };
+      if (!statuses(`${target.id}:${caller.actor.userId}`)) return off;
       if (!(await admit(caller.actor, target))) return off;
       const answer = await gateway(caller, { action: "info" });
       if (!answer.reply) return off;
@@ -234,8 +262,13 @@ export function hostedWebVideoService(db: PrismaClient, deps: HostedWebVideoDeps
         maximumMicrounits: reply.maximumMicrounits as number,
         expiresAt: Number(reply.expiresAt) || 0,
         token: reply.token,
+        // Relative, so a browser whose clock differs from the server's still gets a true deadline.
+        ttlMs: Math.max(0, (Number(reply.expiresAt) || 0) - now()),
         seconds: info.maxSeconds,
-        serviceFeeBasisPoints: info.serviceFeeBasisPoints,
+        serviceFeeBasisPoints:
+          typeof reply.serviceFeeBasisPoints === "number" && Number.isInteger(reply.serviceFeeBasisPoints) && reply.serviceFeeBasisPoints >= 0
+            ? reply.serviceFeeBasisPoints
+            : info.serviceFeeBasisPoints,
       });
     },
 
@@ -264,6 +297,8 @@ export function hostedWebVideoService(db: PrismaClient, deps: HostedWebVideoDeps
           if ((await store.all()).length >= HOSTED_WEB_VIDEO_LIMITS.recordings) return refuse("rate_limited");
           const key = randomUUID();
           const saved = now();
+          // Guard first: a status read that sees the saved row must also see the send in flight.
+          sending.add(key);
           const record: Recording = {
             key,
             input,
@@ -274,13 +309,17 @@ export function hostedWebVideoService(db: PrismaClient, deps: HostedWebVideoDeps
             resent: false,
             format: typeof input.format === "string" ? input.format : "16x9",
           };
-          await store.put(record);
-          sending.add(key);
-          // Not tied to the viewer's connection: a closed tab must not cancel a purchase in flight.
-          const answer = await gateway(
-            { ...caller, signal: undefined },
-            { action: "execute", payload: { input, quoteToken: target.quoteToken }, key },
-          ).finally(() => sending.delete(key));
+          let answer: Awaited<ReturnType<typeof gateway>>;
+          try {
+            await store.put(record);
+            // Not tied to the viewer's connection: a closed tab must not cancel a purchase in flight.
+            answer = await gateway(
+              { ...caller, signal: undefined },
+              { action: "execute", payload: { input, quoteToken: target.quoteToken }, key },
+            );
+          } finally {
+            sending.delete(key);
+          }
           if (!answer.reply) {
             if (NOTHING_SENT.has(answer.error ?? "")) {
               await store.drop(key);
@@ -336,13 +375,18 @@ export function hostedWebVideoService(db: PrismaClient, deps: HostedWebVideoDeps
         // A status the service could not answer is not an answer: keep waiting.
         if (!answer.reply) return done({ status: "recording" });
         if (answer.reply.status !== "not_submitted") return present(answer.reply, record.key, store);
-        if (now() < record.expiresAt && !record.resent) {
-          await store.put({ ...record, resent: true });
+        if (now() < record.expiresAt && !record.resent && !sending.has(record.key) && (await store.claimResend(record.key))) {
+          // Only the winner of the claim sends; the guard goes up before any await.
           sending.add(record.key);
-          const again = await gateway(
-            { ...caller, signal: undefined },
-            { action: "execute", payload: { input: record.input, quoteToken: record.quoteToken }, key: record.key },
-          ).finally(() => sending.delete(record.key));
+          let again: Awaited<ReturnType<typeof gateway>>;
+          try {
+            again = await gateway(
+              { ...caller, signal: undefined },
+              { action: "execute", payload: { input: record.input, quoteToken: record.quoteToken }, key: record.key },
+            );
+          } finally {
+            sending.delete(record.key);
+          }
           // Only a purchase the service can show leaves the window early: "not submitted" here can
           // still be a race with the first execute (or an expired quote), so it never clears the key.
           if (again.reply && again.reply.status !== "not_submitted") return present(again.reply, record.key, store);
