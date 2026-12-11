@@ -86,9 +86,12 @@ if (["inference", "chat"].includes(retiredChatUrl.searchParams.get("view") ?? ""
   retiredChatUrl.searchParams.set("view", "overview");
   window.history.replaceState({}, "", `${retiredChatUrl.pathname}${retiredChatUrl.search}${retiredChatUrl.hash}`);
 }
+// Stats and the network overview are one page: /network opens Stats, the globe stays at /network?view=globe.
+const unifiedNetworkUrl = window.location.pathname.replace(/\/+$/, "") === "/network" && !new URLSearchParams(window.location.search).has("view");
+if (unifiedNetworkUrl) window.history.replaceState({}, "", `/stats${window.location.hash}`);
 // Public production routes already ship their own metadata and content as HTML.
 // Keep the complete editorial catalog off the initial application bundle.
-if (import.meta.env.DEV || ["stats.mycellios.com", "stats.localhost"].includes(window.location.hostname) || new URLSearchParams(window.location.search).has("view")) {
+if (import.meta.env.DEV || unifiedNetworkUrl || ["stats.mycellios.com", "stats.localhost"].includes(window.location.hostname) || new URLSearchParams(window.location.search).has("view")) {
   void import("./seo").then(({ applySeoMetadata }) => applySeoMetadata());
 }
 
