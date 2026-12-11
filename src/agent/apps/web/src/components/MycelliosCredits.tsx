@@ -157,7 +157,7 @@ export function MycelliosCredits({ ownerId, onConnect }: { ownerId: string; onCo
         <span className="rk-wallet-label truncate">{account?.environment === "sandbox" ? t`Test credits` : t`Credits`}</span>
         {!loading && !unavailable && !account ? <button type="button" className="self-start text-xs text-foreground hover:underline" onClick={onConnect} disabled={!onConnect} title={t`Credits are not enabled in this installation.`}>{t`Not enabled`}</button>
           : amount ? <span className="rk-wallet-amount min-w-0 truncate tabular-nums text-foreground" title={statusLabel}>
-            <span className="rk-wallet-amount-lead">{amount.lead}</span>{amount.tail ? <span className="rk-wallet-amount-tail">{amount.tail}</span> : null}
+            <span className="rk-wallet-amount-lead">{amount.lead}</span>{amount.tail ? <span className="rk-wallet-amount-tail"><span className="rk-wallet-amount-extra">{amount.tail.slice(0, 2)}</span>{amount.tail.slice(2)}</span> : null}
           </span>
           : <span className="min-w-0 truncate tabular-nums text-muted-foreground">{statusLabel}</span>}
       </div>

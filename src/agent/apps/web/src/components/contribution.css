@@ -15,7 +15,11 @@ body[data-mycellios-contributing="true"]::before { content:""; position:fixed; p
 .rk-wallet-label { font-size:12px; font-weight:400; color:var(--muted-foreground); }
 .rk-wallet-amount { line-height:1; }
 .rk-wallet-amount-lead { font-size:15px; font-weight:600; letter-spacing:-.01em; }
-.rk-wallet-amount-tail { display:none; }
+.rk-wallet-amount-tail { font-size:0; }
+/* Open, the card shows two more decimals beside the balance; the rest stays in the title. */
+.rk-wallet-amount-extra { display:inline-block; max-width:0; overflow:hidden; vertical-align:baseline; margin-inline-start:1px; font-size:11px; font-weight:500; color:var(--muted-foreground); opacity:0; transition:max-width 260ms cubic-bezier(.2,.8,.2,1), opacity 180ms ease; }
+.rk-wallet-card[data-open="true"] .rk-wallet-amount-extra { max-width:2.5ch; opacity:1; }
+@media (prefers-reduced-motion: reduce) { .rk-wallet-amount-extra { transition:none; } }
 .rk-contribution-control { width:100%; }
 .rk-contribution-button { display:flex; align-items:center; width:100%; height:auto; min-height:56px; padding-block:8px; border:0; border-radius:8px; background:transparent; color:var(--foreground); font-weight:400; }
 .rk-contribution-button > span:not(.rk-contribution-play):not(.rk-wallet-live) { display:flex; flex-direction:column; justify-content:center; gap:2px; line-height:1.25; }
