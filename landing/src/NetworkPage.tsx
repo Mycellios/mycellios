@@ -423,8 +423,14 @@ export function NetworkPage({
       context.setTransform(ratio, 0, 0, ratio, 0, 0);
       context.imageSmoothingEnabled = false;
       centerX = width / 2;
-      centerY = height / 2 + (viewMode === "globe" ? 20 : 0);
-      radius = Math.min(width, height) * (viewMode === "globe" ? 0.4 : 0.44);
+      if (viewMode === "globe") {
+        centerY = height / 2 + 20;
+        radius = Math.min(width, height) * 0.4;
+      } else {
+        // Overview shows the upper half of a large globe, as a horizon.
+        radius = Math.min(width * 0.42, height * 0.9);
+        centerY = height * 0.08 + radius;
+      }
     };
 
     const draw = () => {
@@ -553,9 +559,12 @@ export function NetworkPage({
           && Math.abs(targetTilt - view.tilt) < 0.01) {
           view.easing = false;
         }
+      } else if (viewMode === "overview") {
+        // A slow idle spin keeps the overview globe visibly live.
+        view.yaw += 0.0016 * frames;
       }
       draw();
-      if (!dragRef.current && (view.easing || Math.abs(view.velocity) > 0.0003)) {
+      if (!dragRef.current && (viewMode === "overview" || view.easing || Math.abs(view.velocity) > 0.0003)) {
         frame = window.requestAnimationFrame(tick);
       } else previous = 0;
     };
