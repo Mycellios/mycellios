@@ -23,8 +23,9 @@ prompts are our own.
 
 - Phase 1 is implemented for the headless Linux server (`mycellios-server`): the account gate,
   the four tools and the bridge described below.
-- Phase 2 has started with the Desktop switch (Settings → Computer → "T3 Code on this PC") for
-  Windows, macOS and Linux Desktop. Finish notices and calls are not done yet.
+- Phase 2: the Desktop switch (Settings → Computer → "T3 Code on this PC") for Windows, macOS
+  and Linux Desktop, and finish notices that wake the Mico. Calls need nothing new: the Mico
+  uses the tools from `ask_mico`, and call notices announce the wake.
 - Realtime calls with a Mico already exist (OpenAI transport behind a flag). Their speech model
   only has `ask_mico`, `read_conversation`, `answer_request` and `end_call`.
 
@@ -80,12 +81,25 @@ Robustness, not limits:
 
 ## Finish notices
 
-- After `t3_send` or `t3_start`, the PC watches that thread (`t3 thread show --json` every
-  15 s, for up to 2 h).
-- When it settles (finished, waiting or failed) the PC reports it once and the API posts a notice
-  in the Mico's conversation with the title, status and link. In a live call, the existing call
-  notices (`call-notices.ts`) read it out.
-- Watches end with Desktop; a restart ends them without a notice.
+The owner chose to wake the Mico, so it reads the result and tells the owner, rather than a
+plain card.
+
+- After a `t3_send` or `t3_start` that T3 Code accepted, the server records a watch
+  (`t3_code_watches`: conversation, T3 thread, the run the CLI reported) and asks the Mico's PC
+  for that thread through the relay every 15 s, for up to 2 h. A new message to the same thread
+  from the same conversation restarts it.
+- It settles when the thread is no longer running and its latest run is the one that was sent;
+  a queued message keeps it waiting while an older run shows. A PC on an older version reports
+  no run: then the thread must have been seen running, or 45 s must have passed.
+- Then it wakes the Mico once in that conversation (a run with the `t3_code` trigger, as cloud
+  agents do). The prompt holds only the thread id and a known status phrase ("finished", "is
+  waiting for an answer", "was interrupted", ...), never T3 Code's text; the Mico reads the
+  thread with `t3_read` and tells the owner. In a live call, the existing call notices
+  (`call-notices.ts`) announce that run.
+- A PC that is away or busy is retried with backoff until the deadline. The watch ends quietly
+  when T3 Code is turned off on the PC, the thread is gone, the Mico or its owner's membership or
+  the conversation is gone, the Mico leaves the PC, or 2 h pass.
+- Checks are serialized by a fenced lease like cloud agents; the table has row-level security.
 
 ## Calls
 
@@ -107,7 +121,7 @@ Robustness, not limits:
   against the relay binding; cleared when the PC is unlinked.
 - `apps/desktop/src/main.ts`: finds the CLI, the native confirmation and the
   `desktop.computer.t3Code` / `setT3Code` IPC; `ComputerUseSettings.tsx` shows the switch.
-- Finish notices: phase 2.
+- `packages/adapters/src/t3-code-watch.ts`: the watch, its `t3_code.poll` job and the wake.
 
 ### Desktop
 
@@ -144,8 +158,8 @@ owner's `t3`. The owner's T3 Code is reached through a small bridge instead:
    codes, behavior when the T3 Code server is not running, status values, minimum CLI version.
    Project discovery: whether the CLI can list projects, or Desktop asks for project folders.
 1. Account gate, the four tools, the headless server bridge. Done; installed acceptance pending.
-2. Desktop switch (done; installed acceptance on the owner's Windows PC pending), finish notices
-   and calls.
+2. Desktop switch and finish notices (done; installed acceptance on the owner's Windows PC and
+   the server pending), calls (no new code).
 3. Later: Private Micos.
 
 ## Verification
