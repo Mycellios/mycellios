@@ -1,3 +1,3 @@
 ### Changed
 
-- The space switcher is simpler: with only one space it is hidden on desktop (Space settings stay in Settings and New space in the + menu), and the menu no longer repeats a heading.
+- Spaces are out of the way: the space switcher and New private space are gone from the sidebar (it only appears for spaces other people share with you), and MCP servers have their own entry in Settings.

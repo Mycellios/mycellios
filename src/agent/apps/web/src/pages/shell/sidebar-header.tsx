@@ -132,19 +132,16 @@ export function SidebarHeader({
                   setMobileSidebarOpen(false);
                   setPanel("create-group");
                 }}
-                onCreateSpace={() => {
-                  setCreateMenuOpen(false);
-                  setMobileSidebarOpen(false);
-                  setNewSpaceOpen(true);
-                }}
               />
               {onCreateProject ? <Button variant="ghost" className="w-full justify-start rounded-none" onClick={() => { setCreateMenuOpen(false); onCreateProject(); }}><FolderPlus size={16} />{t`New project`}</Button> : null}
             </PopoverContent>
           ) : null}
         </Popover>
   );
-  // With one Space the switcher is noise on desktop: Space settings live in Settings and
-  // New space in the create menu. Mobile keeps it as the page title.
+  // Spaces stay a data boundary but are hidden in the interface; the switcher only remains
+  // for Spaces shared with the account (and on mobile for several own Spaces). Space settings live in Settings.
+  // Spaces shared by other people are only reachable here.
+  const sharedVisible = Boolean(onSharedSpace) && sharedSpaces.length > 0;
   const multipleSpaces = spaces.length + (onSharedSpace ? sharedSpaces.length : 0) > 1;
   return (
     <>
@@ -157,7 +154,7 @@ export function SidebarHeader({
         : `${hiddenTitleBar ? "app-drag" : ""} rk-sidebar-topbar shrink-0 items-center gap-1 ${mini ? "flex flex-col px-1 py-2" : "grid grid-cols-[minmax(0,1fr)_auto] px-2"}`}
     >
       {mobile ? <Button variant="floating" size="icon-lg" className="size-11 shrink-0 rounded-full" aria-label={onOpenNavigation ? t`Workspace navigation` : t`Close navigation`} onClick={onOpenNavigation ?? (() => setMobileSidebarOpen(false))}><PanelLeftOpen size={22} /></Button> : null}
-      {!mini && (mobile || multipleSpaces) ? <div className={mobile ? "order-last mt-3 min-w-0 basis-full" : "flex min-w-0 items-center"}>
+      {!mini && (mobile ? multipleSpaces : sharedVisible) ? <div className={mobile ? "order-last mt-3 min-w-0 basis-full" : "flex min-w-0 items-center"}>
         <Popover open={workspaceOpen} onOpenChange={setWorkspaceOpen}>
         <PopoverTrigger
           className={`app-no-drag flex min-w-0 max-w-full items-center gap-2 rounded-md text-sm font-normal outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring ${mobile ? "-ms-1 min-h-11 max-w-full px-1 text-start text-[28px] font-semibold leading-9 text-foreground" : "h-8 w-fit justify-start px-1.5"}`}
