@@ -591,6 +591,13 @@
   site:<file> delegation resources serialise teammates on the same file. Reuse thread streaming and TaskComposer; preview follows saved draft
   versions without overwriting dirty manual edits.
   Local qualification is not public production publication.
+- Demo Studio (`?app=demo-studio`, `VITE_MYCELLIOS_DEMO_STUDIO=false` hides its card) is a trusted
+  first-party catalog app, not a sandboxed bundle, over `models.mycelliosDemoVideo`, which is on
+  only when `MYCELLIOS_MANAGED_APPS_ENABLED` and `MYCELLIOS_DEMO_VIDEO_ENABLED` are both `true`. It
+  validates with the Agent's `make_demo_video` schema, quotes the fee-inclusive ceiling, executes once
+  under a `crypto.randomUUID()` key saved in sessionStorage, recovers by status reads only and
+  calls `done` only after a download or Finish, never on fetch (the service keeps the job 24 h).
+  Verify DemoStudio and mycellios-demo-video tests.
 
 - Contribution-funded network speech uses deployment-owned
   MYCELLIOS_NETWORK_SPEECH_IDENTITIES and the scheduler's authenticated pinned-edge
