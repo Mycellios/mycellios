@@ -775,6 +775,8 @@ These rules apply to the complete repository.
   job; only the Agent's acknowledgement `/done`, sent after the artifact is stored, does (best effort),
   and a failed render's job is deleted after its hold is released. A failed render releases the hold uncharged. Tenants are an
   HMAC of the user id; always request `quality: "web"` within the chat attachment size.
+  Hifa apps reach it only through the platform `video` capability (`src/agent/apps/api/src/hosted-webs/video.ts`,
+  rules in `src/agent/AGENTS.md`); the Agent holds the purchase key and recovers by status reads alone.
   Run `npx vitest run tests/managed-demo-video.test.ts`.
 - Optional managed Mycellios billing uses `specs/managed-provider/spec.md`.
   AntSeed is the default operator upstream; keep its buyer identity separate
