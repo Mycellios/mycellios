@@ -147,10 +147,15 @@ export function planChecks(files, availableAgentTests) {
       else if (!file.startsWith('sidecars/demo-video/')) add('.', 'node', ['--test', file], `test: ${file}`);
     }
   }
-  // The demo-video recorder is an isolated sidecar with its own lockfile; its
-  // node tests need only its own locked dependencies (no browser or ffmpeg).
+  // The demo-video recorder is an isolated sidecar with its own lockfile. Its
+  // end-to-end tests render a real video, so CI installs the pinned Chromium
+  // and the system ffmpeg its container image also uses.
   if (files.some(f => f.startsWith('sidecars/demo-video/'))) {
     add('sidecars/demo-video', 'npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], 'demo-video recorder locked dependencies');
+    if (process.env.CI === 'true') {
+      add('sidecars/demo-video', 'npm', ['exec', '--', 'playwright', 'install', '--with-deps', 'chromium'], 'demo-video recorder Chromium');
+      add('.', 'sudo', ['apt-get', 'install', '-y', '--no-install-recommends', 'ffmpeg'], 'demo-video recorder ffmpeg');
+    }
     add('sidecars/demo-video', 'npm', ['test'], 'demo-video recorder tests');
   }
   // Agent's browser contribution imports the root-owned mobile runtime and its WebGPU types.
