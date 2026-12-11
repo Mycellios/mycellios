@@ -39,6 +39,16 @@ Each public page below has a Markdown version linked beside it. Spanish guides a
 - [Modelos, proveedores y Créditos de Mycellios | Mycellios](https://www.mycellios.com/es/guias/modelos-y-creditos): Entiende los Créditos, el proveedor opcional Mycellios y tus propias conexiones de modelos. Conoce los costes y la diferencia con Spore. [Markdown](https://www.mycellios.com/es/guias/modelos-y-creditos.md).
 - [Contribute compute and earn AI Credits with Mycellios | Mycellios](https://www.mycellios.com/guides/contribute-compute): Learn how to activate and pause browser contribution, check real earnings and use verified-work Credits for eligible AI models in Mycellios. [Markdown](https://www.mycellios.com/guides/contribute-compute.md).
 - [Aporta potencia y gana Créditos para IA en Mycellios | Mycellios](https://www.mycellios.com/es/guias/aportar-potencia): Aprende a activar y pausar la contribución desde el navegador, comprobar las ganancias reales y usar Créditos de trabajo verificado para IA. [Markdown](https://www.mycellios.com/es/guias/aportar-potencia.md).
+- [Integrations for your Mico | Mycellios](https://www.mycellios.com/integrations): Connect Composio and social posting apps to your Mycellios Micos. Each guide lists the server address, setup steps and sources. [Markdown](https://www.mycellios.com/integrations.md).
+- [Composio integration for AI agents | Mycellios](https://www.mycellios.com/integrations/composio-connect): Connect Composio to your Mico with Mycellios. Server address, setup steps, what it can do, common questions and sources. [Markdown](https://www.mycellios.com/integrations/composio-connect.md).
+- [Postiz integration for AI agents | Mycellios](https://www.mycellios.com/integrations/postiz): Connect Postiz to your Mico with Mycellios. Server address, setup steps, what it can do, common questions and sources. [Markdown](https://www.mycellios.com/integrations/postiz.md).
+- [Typefully integration for AI agents | Mycellios](https://www.mycellios.com/integrations/typefully): Connect Typefully to your Mico with Mycellios. Server address, setup steps, what it can do, common questions and sources. [Markdown](https://www.mycellios.com/integrations/typefully.md).
+- [Buffer integration for AI agents | Mycellios](https://www.mycellios.com/integrations/buffer): Connect Buffer to your Mico with Mycellios. Server address, setup steps, what it can do, common questions and sources. [Markdown](https://www.mycellios.com/integrations/buffer.md).
+- [Blotato integration for AI agents | Mycellios](https://www.mycellios.com/integrations/blotato): Connect Blotato to your Mico with Mycellios. Server address, setup steps, what it can do, common questions and sources. [Markdown](https://www.mycellios.com/integrations/blotato.md).
+- [TryPost integration for AI agents | Mycellios](https://www.mycellios.com/integrations/trypost): Connect TryPost to your Mico with Mycellios. Server address, setup steps, what it can do, common questions and sources. [Markdown](https://www.mycellios.com/integrations/trypost.md).
+- [BulkPublish integration for AI agents | Mycellios](https://www.mycellios.com/integrations/bulkpublish): Connect BulkPublish to your Mico with Mycellios. Server address, setup steps, what it can do, common questions and sources. [Markdown](https://www.mycellios.com/integrations/bulkpublish.md).
+- [Metricool integration for AI agents | Mycellios](https://www.mycellios.com/integrations/metricool): Connect Metricool to your Mico with Mycellios. Server address, setup steps, what it can do, common questions and sources. [Markdown](https://www.mycellios.com/integrations/metricool.md).
+- [Restream integration for AI agents | Mycellios](https://www.mycellios.com/integrations/restream): Connect Restream to your Mico with Mycellios. Server address, setup steps, what it can do, common questions and sources. [Markdown](https://www.mycellios.com/integrations/restream.md).
 - [Desktop downloads](https://www.mycellios.com/downloads/desktop): Published platform installers and current availability.
 - [Journal](https://www.mycellios.com/blog): Published project notes.
 
@@ -830,3 +840,582 @@ La página pública de la red muestra datos observados cuando están disponibles
 - [Descargar la aplicación](https://www.mycellios.com/downloads/desktop)
 
 Source: https://www.mycellios.com/es/guias/aportar-potencia
+
+---
+
+# Integrations for your Mico
+
+Connect the apps your Micos work with. Every guide gives the MCP server address, the steps to connect it, what a Mico can do and where the text was checked.
+
+Connecting an app never gives a Mico access to it. You choose which Micos may use each one.
+
+## Available guides
+
+Composio: Connects your Mico to Gmail, Slack, GitHub and more than 1,000 other apps. Sign in with your Composio account; when a Mico needs an app, it will ask you to connect it.
+
+Postiz: Lets a Mico work with your Postiz account to prepare and schedule posts.
+
+Typefully: Lets a Mico work with your Typefully account to prepare and schedule posts.
+
+Buffer: Lets a Mico work with your Buffer account to prepare and schedule posts.
+
+Blotato: Lets a Mico work with your Blotato account to prepare and schedule posts.
+
+TryPost: Lets a Mico work with your TryPost account to prepare and schedule posts.
+
+BulkPublish: Lets a Mico work with your BulkPublish account to prepare and schedule posts.
+
+Metricool: Lets a Mico work with your Metricool account to prepare and schedule posts.
+
+Restream: Lets a Mico work with your Restream account to prepare and schedule posts.
+
+## Links
+
+- [Composio integration](https://www.mycellios.com/integrations/composio-connect)
+- [Postiz integration](https://www.mycellios.com/integrations/postiz)
+- [Typefully integration](https://www.mycellios.com/integrations/typefully)
+- [Buffer integration](https://www.mycellios.com/integrations/buffer)
+- [Blotato integration](https://www.mycellios.com/integrations/blotato)
+- [TryPost integration](https://www.mycellios.com/integrations/trypost)
+- [BulkPublish integration](https://www.mycellios.com/integrations/bulkpublish)
+- [Metricool integration](https://www.mycellios.com/integrations/metricool)
+- [Restream integration](https://www.mycellios.com/integrations/restream)
+- [Open Mycellios](https://www.mycellios.com/agent)
+
+Source: https://www.mycellios.com/integrations
+
+---
+
+# Composio for your Mico
+
+Composio Connect is a remote MCP server run by Composio. It lets an assistant search a catalog of app actions, read how each one works and call it with your own account.
+
+Connects your Mico to Gmail, Slack, GitHub and more than 1,000 other apps. Sign in with your Composio account; when a Mico needs an app, it will ask you to connect it.
+
+## What a Mico can do with Composio
+
+Finds the right action. Composio gives the Mico tools to search its catalog and read how each action works, so it can pick the right one for your request without you naming it.
+
+Works across your apps. One request can use several connected apps in turn, such as reading an email and then posting a summary in a channel.
+
+Connects apps when needed. If an app is not connected yet, the Mico sends you a link. You approve it in your browser and the Mico carries on.
+
+Processes data in a sandbox. For bigger jobs, the Mico can run code in a remote sandbox run by Composio to sort, filter or combine results.
+
+## MCP server address
+
+https://connect.composio.dev/mcp
+
+Composio connects with its own sign-in in your browser, or with a personal API key.
+
+## How to connect Composio
+
+1. Open Integrations in Mycellios Agent and choose Composio.
+
+2. Select Sign in with Composio and approve access in your browser. If you prefer a key, open “Use an API key instead” and paste your personal ck_ key.
+
+3. Switch on the Micos that may use Composio under Mico access. Connecting never gives a Mico access by itself.
+
+4. Ask a Mico for something. If an app is not connected yet, it sends you a link to approve it and carries on.
+
+## Example requests
+
+Summarize my unread email and draft replies to the urgent ones.
+
+Post a summary of this pull request to the team channel.
+
+Which apps and actions can you use through Composio?
+
+## Common questions
+
+Do I need a key? No. Choose Sign in with Composio and approve access in your browser. A key is only an alternative.
+
+Where do I find my ck_ key? In Composio, open Settings → Sessions & API Key and copy the consumer key that starts with ck_. Project keys that start with ak_ do not work here. Generating a new key stops the old one, so paste the new one here as well.
+
+Which apps can I use? More than 1,000. Apps you connected as a developer in the Composio dashboard must be connected again through this flow. A connection belongs to whoever authorized it, so connect with the account you want the Mico to act as.
+
+Is this official? Yes. Connect is a service run by Composio. Mycellios only talks to it with the sign-in or key you provide.
+
+What does Composio receive? The tool calls your Micos make and the inputs they send. Your app connections stay in your own Composio account, and your Composio plan limits apply.
+
+Can I connect more than one Composio account? Yes. Add another account from the app's page in Mycellios Agent, give each one a label and choose which Micos may use which account.
+
+Does Mycellios pay for my Composio usage? No. Calls, connections and credits belong to your own Composio account, not to Mycellios.
+
+## Sources
+
+Written from Composio Connect guide and Composio documentation. Last compared on December 11, 2026.
+
+## Links
+
+- [Open Composio in Mycellios](https://www.mycellios.com/agent/app?view=marketplace&market=apps&integration=composio-connect)
+- [All integrations](https://www.mycellios.com/integrations)
+- [Composio website](https://composio.dev/)
+- [Composio privacy policy](https://composio.dev/privacy)
+- [Composio terms](https://composio.dev/terms)
+
+Source: https://www.mycellios.com/integrations/composio-connect
+
+---
+
+# Postiz for your Mico
+
+Postiz is a social media scheduling platform. Its remote MCP server lets an assistant plan, schedule and publish posts to the channels connected in your account.
+
+Lets a Mico work with your Postiz account to prepare and schedule posts.
+
+## What a Mico can do with Postiz
+
+Drafts and schedules. A Mico can write posts and queue them in Postiz for the channels you have set up there.
+
+Stays in your account. Everything happens in your own Postiz account, so its channels, limits and approvals still apply.
+
+## MCP server address
+
+https://mcp.postiz.com/mcp-oauth-dynamic
+
+Postiz connects with its own sign-in in your browser, or with a personal API key.
+
+## How to connect Postiz
+
+1. Open Integrations in Mycellios Agent and choose Postiz.
+
+2. Select Sign in with Postiz and approve access in your browser. If you prefer a key, open “Use an API key instead” and paste it.
+
+3. Switch on the Micos that may use Postiz under Mico access. Connecting never gives a Mico access by itself.
+
+4. Ask a Mico to draft or schedule a post. It appears in your Postiz account, where its usual review still applies.
+
+## Example requests
+
+Draft three posts about this week's update and schedule them in Postiz.
+
+## Common questions
+
+Does a Mico post by itself? Adding Postiz here does not give any Mico access. You choose which Micos may use it.
+
+Which networks can a Mico post to? The channels you have connected inside Postiz. Check Postiz's own site for the networks it supports today.
+
+Where do my posts and channels live? In your own Postiz account. Mycellios only sends the tool calls your Micos make and does not keep a copy of your channels.
+
+What happens to Postiz's own limits? They still apply. A Mico works inside your plan, queue and approvals, so anything Postiz refuses is refused for the Mico too.
+
+## Sources
+
+Written from Postiz website. Last compared on December 11, 2026.
+
+## Links
+
+- [Open Postiz in Mycellios](https://www.mycellios.com/agent/app?view=marketplace&market=apps&integration=postiz)
+- [All integrations](https://www.mycellios.com/integrations)
+- [Postiz website](https://postiz.com/)
+- [Postiz privacy policy](https://postiz.com/privacy-policy)
+- [Postiz terms](https://postiz.com/terms-of-service)
+
+Source: https://www.mycellios.com/integrations/postiz
+
+---
+
+# Typefully for your Mico
+
+Typefully is a tool for writing, scheduling and publishing social media posts. Its remote MCP server lets an assistant prepare drafts in your account.
+
+Lets a Mico work with your Typefully account to prepare and schedule posts.
+
+## What a Mico can do with Typefully
+
+Drafts and schedules. A Mico can write posts and queue them in Typefully for the channels you have set up there.
+
+Stays in your account. Everything happens in your own Typefully account, so its channels, limits and approvals still apply.
+
+## MCP server address
+
+https://mcp.typefully.com/mcp
+
+Typefully connects with its own sign-in in your browser.
+
+## How to connect Typefully
+
+1. Open Integrations in Mycellios Agent and choose Typefully.
+
+2. Select Connect and sign in with Typefully in your browser.
+
+3. Switch on the Micos that may use Typefully under Mico access. Connecting never gives a Mico access by itself.
+
+4. Ask a Mico to draft or schedule a post. It appears in your Typefully account, where its usual review still applies.
+
+## Example requests
+
+Draft three posts about this week's update and schedule them in Typefully.
+
+## Common questions
+
+Does a Mico post by itself? Adding Typefully here does not give any Mico access. You choose which Micos may use it.
+
+Which networks can a Mico post to? The channels you have connected inside Typefully. Check Typefully's own site for the networks it supports today.
+
+Where do my posts and channels live? In your own Typefully account. Mycellios only sends the tool calls your Micos make and does not keep a copy of your channels.
+
+What happens to Typefully's own limits? They still apply. A Mico works inside your plan, queue and approvals, so anything Typefully refuses is refused for the Mico too.
+
+## Sources
+
+Written from Typefully website. Last compared on December 11, 2026.
+
+## Links
+
+- [Open Typefully in Mycellios](https://www.mycellios.com/agent/app?view=marketplace&market=apps&integration=typefully)
+- [All integrations](https://www.mycellios.com/integrations)
+- [Typefully website](https://typefully.com/)
+- [Typefully privacy policy](https://support.typefully.com/en/articles/8718444-privacy-policy)
+- [Typefully terms](https://support.typefully.com/en/articles/8718440-terms-of-service)
+
+Source: https://www.mycellios.com/integrations/typefully
+
+---
+
+# Buffer for your Mico
+
+Buffer is a social media management tool for creating, scheduling and sharing content. Its remote MCP server lets an assistant work with the channels and queue of your account.
+
+Lets a Mico work with your Buffer account to prepare and schedule posts.
+
+## What a Mico can do with Buffer
+
+Drafts and schedules. A Mico can write posts and queue them in Buffer for the channels you have set up there.
+
+Stays in your account. Everything happens in your own Buffer account, so its channels, limits and approvals still apply.
+
+## MCP server address
+
+https://mcp.buffer.com/mcp
+
+Buffer connects with its own sign-in in your browser.
+
+## How to connect Buffer
+
+1. Open Integrations in Mycellios Agent and choose Buffer.
+
+2. Select Connect and sign in with Buffer in your browser.
+
+3. Switch on the Micos that may use Buffer under Mico access. Connecting never gives a Mico access by itself.
+
+4. Ask a Mico to draft or schedule a post. It appears in your Buffer account, where its usual review still applies.
+
+## Example requests
+
+Draft three posts about this week's update and schedule them in Buffer.
+
+## Common questions
+
+Does a Mico post by itself? Adding Buffer here does not give any Mico access. You choose which Micos may use it.
+
+Which networks can a Mico post to? The channels you have connected inside Buffer. Check Buffer's own site for the networks it supports today.
+
+Where do my posts and channels live? In your own Buffer account. Mycellios only sends the tool calls your Micos make and does not keep a copy of your channels.
+
+What happens to Buffer's own limits? They still apply. A Mico works inside your plan, queue and approvals, so anything Buffer refuses is refused for the Mico too.
+
+## Sources
+
+Written from Buffer website. Last compared on December 11, 2026.
+
+## Links
+
+- [Open Buffer in Mycellios](https://www.mycellios.com/agent/app?view=marketplace&market=apps&integration=buffer)
+- [All integrations](https://www.mycellios.com/integrations)
+- [Buffer website](https://buffer.com/)
+- [Buffer privacy policy](https://buffer.com/legal#privacy-policy)
+- [Buffer terms](https://buffer.com/legal#terms)
+
+Source: https://www.mycellios.com/integrations/buffer
+
+---
+
+# Blotato for your Mico
+
+Blotato offers a social media API and an MCP server for AI assistants. Through it, an assistant can publish to the platforms you connected and read their analytics.
+
+Lets a Mico work with your Blotato account to prepare and schedule posts.
+
+## What a Mico can do with Blotato
+
+Drafts and schedules. A Mico can write posts and queue them in Blotato for the channels you have set up there.
+
+Stays in your account. Everything happens in your own Blotato account, so its channels, limits and approvals still apply.
+
+## MCP server address
+
+https://mcp.blotato.com/mcp
+
+Blotato connects with its own sign-in in your browser.
+
+## How to connect Blotato
+
+1. Open Integrations in Mycellios Agent and choose Blotato.
+
+2. Select Connect and sign in with Blotato in your browser.
+
+3. Switch on the Micos that may use Blotato under Mico access. Connecting never gives a Mico access by itself.
+
+4. Ask a Mico to draft or schedule a post. It appears in your Blotato account, where its usual review still applies.
+
+## Example requests
+
+Draft three posts about this week's update and schedule them in Blotato.
+
+## Common questions
+
+Does a Mico post by itself? Adding Blotato here does not give any Mico access. You choose which Micos may use it.
+
+Which networks can a Mico post to? The channels you have connected inside Blotato. Check Blotato's own site for the networks it supports today.
+
+Where do my posts and channels live? In your own Blotato account. Mycellios only sends the tool calls your Micos make and does not keep a copy of your channels.
+
+What happens to Blotato's own limits? They still apply. A Mico works inside your plan, queue and approvals, so anything Blotato refuses is refused for the Mico too.
+
+## Sources
+
+Written from Blotato website. Last compared on December 11, 2026.
+
+## Links
+
+- [Open Blotato in Mycellios](https://www.mycellios.com/agent/app?view=marketplace&market=apps&integration=blotato)
+- [All integrations](https://www.mycellios.com/integrations)
+- [Blotato website](https://www.blotato.com/)
+- [Blotato privacy policy](https://www.blotato.com/privacy-policy)
+- [Blotato terms](https://www.blotato.com/terms-of-service)
+
+Source: https://www.mycellios.com/integrations/blotato
+
+---
+
+# TryPost for your Mico
+
+TryPost is a social media scheduling tool with an MCP server, so an assistant can plan and post to the networks you connected from one calendar.
+
+Lets a Mico work with your TryPost account to prepare and schedule posts.
+
+## What a Mico can do with TryPost
+
+Drafts and schedules. A Mico can write posts and queue them in TryPost for the channels you have set up there.
+
+Stays in your account. Everything happens in your own TryPost account, so its channels, limits and approvals still apply.
+
+## MCP server address
+
+https://app.trypost.it/mcp/trypost
+
+TryPost connects with its own sign-in in your browser.
+
+## How to connect TryPost
+
+1. Open Integrations in Mycellios Agent and choose TryPost.
+
+2. Select Connect and sign in with TryPost in your browser.
+
+3. Switch on the Micos that may use TryPost under Mico access. Connecting never gives a Mico access by itself.
+
+4. Ask a Mico to draft or schedule a post. It appears in your TryPost account, where its usual review still applies.
+
+## Example requests
+
+Draft three posts about this week's update and schedule them in TryPost.
+
+## Common questions
+
+Does a Mico post by itself? Adding TryPost here does not give any Mico access. You choose which Micos may use it.
+
+Which networks can a Mico post to? The channels you have connected inside TryPost. Check TryPost's own site for the networks it supports today.
+
+Where do my posts and channels live? In your own TryPost account. Mycellios only sends the tool calls your Micos make and does not keep a copy of your channels.
+
+What happens to TryPost's own limits? They still apply. A Mico works inside your plan, queue and approvals, so anything TryPost refuses is refused for the Mico too.
+
+## Sources
+
+Written from TryPost website. Last compared on December 11, 2026.
+
+## Links
+
+- [Open TryPost in Mycellios](https://www.mycellios.com/agent/app?view=marketplace&market=apps&integration=trypost)
+- [All integrations](https://www.mycellios.com/integrations)
+- [TryPost website](https://trypost.it/)
+- [TryPost privacy policy](https://trypost.it/en/legal/privacy-policy)
+- [TryPost terms](https://trypost.it/en/legal/terms-of-service)
+
+Source: https://www.mycellios.com/integrations/trypost
+
+---
+
+# BulkPublish for your Mico
+
+BulkPublish posts to several social accounts at once from one dashboard. Its remote MCP server lets an assistant schedule and publish for the accounts you manage there.
+
+Lets a Mico work with your BulkPublish account to prepare and schedule posts.
+
+## What a Mico can do with BulkPublish
+
+Drafts and schedules. A Mico can write posts and queue them in BulkPublish for the channels you have set up there.
+
+Stays in your account. Everything happens in your own BulkPublish account, so its channels, limits and approvals still apply.
+
+## MCP server address
+
+https://mcp.bulkpublish.com/mcp
+
+BulkPublish connects with its own sign-in in your browser.
+
+## How to connect BulkPublish
+
+1. Open Integrations in Mycellios Agent and choose BulkPublish.
+
+2. Select Connect and sign in with BulkPublish in your browser.
+
+3. Switch on the Micos that may use BulkPublish under Mico access. Connecting never gives a Mico access by itself.
+
+4. Ask a Mico to draft or schedule a post. It appears in your BulkPublish account, where its usual review still applies.
+
+## Example requests
+
+Draft three posts about this week's update and schedule them in BulkPublish.
+
+## Common questions
+
+Does a Mico post by itself? Adding BulkPublish here does not give any Mico access. You choose which Micos may use it.
+
+Which networks can a Mico post to? The channels you have connected inside BulkPublish. Check BulkPublish's own site for the networks it supports today.
+
+Where do my posts and channels live? In your own BulkPublish account. Mycellios only sends the tool calls your Micos make and does not keep a copy of your channels.
+
+What happens to BulkPublish's own limits? They still apply. A Mico works inside your plan, queue and approvals, so anything BulkPublish refuses is refused for the Mico too.
+
+## Sources
+
+Written from BulkPublish website. Last compared on December 11, 2026.
+
+## Links
+
+- [Open BulkPublish in Mycellios](https://www.mycellios.com/agent/app?view=marketplace&market=apps&integration=bulkpublish)
+- [All integrations](https://www.mycellios.com/integrations)
+- [BulkPublish website](https://www.bulkpublish.com/)
+- [BulkPublish privacy policy](https://www.bulkpublish.com/privacy/)
+- [BulkPublish terms](https://www.bulkpublish.com/terms/)
+
+Source: https://www.mycellios.com/integrations/bulkpublish
+
+---
+
+# Metricool for your Mico
+
+Metricool helps you schedule, analyze and manage social media and ad content. Its remote MCP server lets an assistant work with the brands and channels of your account.
+
+Lets a Mico work with your Metricool account to prepare and schedule posts.
+
+## What a Mico can do with Metricool
+
+Drafts and schedules. A Mico can write posts and queue them in Metricool for the channels you have set up there.
+
+Stays in your account. Everything happens in your own Metricool account, so its channels, limits and approvals still apply.
+
+## MCP server address
+
+https://ai.metricool.com/mcp
+
+Metricool connects with its own sign-in in your browser.
+
+## How to connect Metricool
+
+1. Open Integrations in Mycellios Agent and choose Metricool.
+
+2. Select Connect and sign in with Metricool in your browser.
+
+3. Switch on the Micos that may use Metricool under Mico access. Connecting never gives a Mico access by itself.
+
+4. Ask a Mico to draft or schedule a post. It appears in your Metricool account, where its usual review still applies.
+
+## Example requests
+
+Draft three posts about this week's update and schedule them in Metricool.
+
+## Common questions
+
+Does a Mico post by itself? Adding Metricool here does not give any Mico access. You choose which Micos may use it.
+
+Which networks can a Mico post to? The channels you have connected inside Metricool. Check Metricool's own site for the networks it supports today.
+
+Where do my posts and channels live? In your own Metricool account. Mycellios only sends the tool calls your Micos make and does not keep a copy of your channels.
+
+What happens to Metricool's own limits? They still apply. A Mico works inside your plan, queue and approvals, so anything Metricool refuses is refused for the Mico too.
+
+## Sources
+
+Written from Metricool website. Last compared on December 11, 2026.
+
+## Links
+
+- [Open Metricool in Mycellios](https://www.mycellios.com/agent/app?view=marketplace&market=apps&integration=metricool)
+- [All integrations](https://www.mycellios.com/integrations)
+- [Metricool website](https://metricool.com/)
+- [Metricool privacy policy](https://metricool.com/privacy-policy/)
+- [Metricool terms](https://metricool.com/legal-terms/)
+
+Source: https://www.mycellios.com/integrations/metricool
+
+---
+
+# Restream for your Mico
+
+Restream is live streaming software for creators and businesses. Its remote MCP server lets an assistant work with the streams and channels of your account.
+
+Lets a Mico work with your Restream account to prepare and schedule posts.
+
+## What a Mico can do with Restream
+
+Drafts and schedules. A Mico can write posts and queue them in Restream for the channels you have set up there.
+
+Stays in your account. Everything happens in your own Restream account, so its channels, limits and approvals still apply.
+
+## MCP server address
+
+https://mcp.restream.io/mcp
+
+Restream connects with its own sign-in in your browser.
+
+## How to connect Restream
+
+1. Open Integrations in Mycellios Agent and choose Restream.
+
+2. Select Connect and sign in with Restream in your browser.
+
+3. Switch on the Micos that may use Restream under Mico access. Connecting never gives a Mico access by itself.
+
+4. Ask a Mico to draft or schedule a post. It appears in your Restream account, where its usual review still applies.
+
+## Example requests
+
+Draft three posts about this week's update and schedule them in Restream.
+
+## Common questions
+
+Does a Mico post by itself? Adding Restream here does not give any Mico access. You choose which Micos may use it.
+
+Which networks can a Mico post to? The channels you have connected inside Restream. Check Restream's own site for the networks it supports today.
+
+Where do my posts and channels live? In your own Restream account. Mycellios only sends the tool calls your Micos make and does not keep a copy of your channels.
+
+What happens to Restream's own limits? They still apply. A Mico works inside your plan, queue and approvals, so anything Restream refuses is refused for the Mico too.
+
+## Sources
+
+Written from Restream website. Last compared on December 11, 2026.
+
+## Links
+
+- [Open Restream in Mycellios](https://www.mycellios.com/agent/app?view=marketplace&market=apps&integration=restream)
+- [All integrations](https://www.mycellios.com/integrations)
+- [Restream website](https://restream.io/)
+- [Restream privacy policy](https://restream.io/privacy-policy)
+- [Restream terms](https://restream.io/terms-of-service)
+
+Source: https://www.mycellios.com/integrations/restream

@@ -1,7 +1,8 @@
 import { marketingPageRedirect } from "../../src/contracts/marketing-pages.js";
 import { MARKETING_GUIDE_PATHS } from "../../src/contracts/marketing-guides.js";
+import { MARKETING_INTEGRATION_PATHS } from "../../src/contracts/marketing-integrations.js";
 
-export type LandingSurface = "landing" | "network" | "panel" | "stats" | "pricing" | "compare" | "changelog" | "guide" | "terms" | "privacy" | "downloads";
+export type LandingSurface = "landing" | "network" | "panel" | "stats" | "pricing" | "compare" | "changelog" | "guide" | "integration" | "terms" | "privacy" | "downloads";
 
 export type PanelView =
   | "overview"
@@ -94,6 +95,7 @@ export function retiredMarketingDestination(pathname: string): string | null {
 
 export function resolveLandingSurface(pathname: string, search: string, hostname = ""): LandingSurface {
   if (MARKETING_GUIDE_PATHS.includes(pathname)) return "guide";
+  if (MARKETING_INTEGRATION_PATHS.includes(pathname)) return "integration";
   const view = new URLSearchParams(search).get("view");
   if ((["stats.mycellios.com", "stats.localhost"].includes(hostname) && pathname === "/") || pathname === "/stats" || (pathname === "/dashboard" && view === null)) return "stats";
   if (pathname === "/pricing") return "pricing";
