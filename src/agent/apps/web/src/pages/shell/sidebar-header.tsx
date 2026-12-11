@@ -143,6 +143,7 @@ export function SidebarHeader({
   // Spaces shared by other people are only reachable here.
   const sharedVisible = Boolean(onSharedSpace) && sharedSpaces.length > 0;
   const multipleSpaces = spaces.length + (onSharedSpace ? sharedSpaces.length : 0) > 1;
+  const showSwitcher = mobile ? multipleSpaces : sharedVisible;
   return (
     <>
     <div
@@ -154,7 +155,7 @@ export function SidebarHeader({
         : `${hiddenTitleBar ? "app-drag" : ""} rk-sidebar-topbar shrink-0 items-center gap-1 ${mini ? "flex flex-col px-1 py-2" : "grid grid-cols-[minmax(0,1fr)_auto] px-2"}`}
     >
       {mobile ? <Button variant="floating" size="icon-lg" className="size-11 shrink-0 rounded-full" aria-label={onOpenNavigation ? t`Workspace navigation` : t`Close navigation`} onClick={onOpenNavigation ?? (() => setMobileSidebarOpen(false))}><PanelLeftOpen size={22} /></Button> : null}
-      {!mini && (mobile ? multipleSpaces : sharedVisible) ? <div className={mobile ? "order-last mt-3 min-w-0 basis-full" : "flex min-w-0 items-center"}>
+      {!mini && showSwitcher ? <div className={mobile ? "order-last mt-3 min-w-0 basis-full" : "flex min-w-0 items-center"}>
         <Popover open={workspaceOpen} onOpenChange={setWorkspaceOpen}>
         <PopoverTrigger
           className={`app-no-drag flex min-w-0 max-w-full items-center gap-2 rounded-md text-sm font-normal outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring ${mobile ? "-ms-1 min-h-11 max-w-full px-1 text-start text-[28px] font-semibold leading-9 text-foreground" : "h-8 w-fit justify-start px-1.5"}`}
@@ -181,8 +182,8 @@ export function SidebarHeader({
           {mobile ? <div className="mt-1 border-t border-border pt-1"><ServerConnections /></div> : null}
         </PopoverContent> : null}
       </Popover></div> : null}
-      <div className={`relative flex shrink-0 items-center ${mobile ? "gap-2" : "gap-0.5"} ${mini ? "flex-col" : "ms-auto"}`}>
-        {!mini ? <div className="hidden items-center md:flex" data-guest-allowed>
+      <div className={`relative flex shrink-0 items-center ${mobile ? "gap-2" : "gap-0.5"} ${mini ? "flex-col" : showSwitcher ? "ms-auto" : "col-span-2 w-full"}`}>
+        {!mini ? <div className={`hidden items-center md:flex ${showSwitcher ? "" : "me-auto"}`} data-guest-allowed>
           <IconTooltip label={t`Back`}><Button variant="ghost" size="icon-sm" className="app-no-drag size-7" aria-label={t`Back`} disabled={!history.canBack} onClick={history.back}><ArrowLeft size={15} /></Button></IconTooltip>
           <IconTooltip label={t`Forward`}><Button variant="ghost" size="icon-sm" className="app-no-drag size-7" aria-label={t`Forward`} disabled={!history.canForward} onClick={history.forward}><ArrowRight size={15} /></Button></IconTooltip>
         </div> : null}
