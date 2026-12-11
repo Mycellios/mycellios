@@ -183,7 +183,8 @@ import {
 } from "./content-hub.js";
 import { registerPublicDownloadRoutes } from "./public-download-routes.js";
 import { registerCanonicalLandingHostRedirect, registerLandingEntryRoutes } from "./landing-entry-routes.js";
-import { ContentSecurityPolicyHeader } from "./content-security-policy.js";
+import { allowAgentFraming, ContentSecurityPolicyHeader, EMBEDDABLE_PUBLIC_PATHS } from "./content-security-policy.js";
+import { registerSiteAnalyticsRoutes, SiteAnalytics } from "./site-analytics.js";
 import { SupabaseAuthService } from "./supabase-auth.js";
 import {
   DeploymentControlPlane,
@@ -488,12 +489,12 @@ export async function createCoordinator(
     // The public UI and mobile worker must never be embeddable as drive-by
     // compute or run injected scripts. Apply the policy to every response so it
     // remains true even when a reverse proxy does not add security headers.
-    reply.header("Content-Security-Policy", contentSecurityPolicy.header());
-    reply.header("X-Frame-Options", "DENY");
+    const path = request.url.split("?", 1)[0] ?? request.url, embeddable = EMBEDDABLE_PUBLIC_PATHS.has(path);
+    reply.header("Content-Security-Policy", embeddable ? allowAgentFraming(contentSecurityPolicy.header()) : contentSecurityPolicy.header());
+    if (!embeddable) reply.header("X-Frame-Options", "DENY");
     reply.header("X-Content-Type-Options", "nosniff");
     reply.header("Referrer-Policy", "strict-origin-when-cross-origin");
     reply.header("Strict-Transport-Security", "max-age=31536000"); // ignored on plain HTTP
-    const path = request.url.split("?", 1)[0] ?? request.url;
     if (path.startsWith("/v1/") || path.startsWith("/public/v1/")) {
       reply.header("Access-Control-Allow-Origin", "*");
       reply.header("Access-Control-Allow-Methods", "GET,POST,PATCH,DELETE,OPTIONS");
@@ -1558,7 +1559,8 @@ export async function createCoordinator(
     ),
   }));
   const fleetContribution = new FleetContributionController(store, hub);
-  const trustedProxies = new Set(config.rateLimitTrustedProxies ?? []);
+  const trustedProxies = new Set(config.rateLimitTrustedProxies ?? []), siteAnalytics = new SiteAnalytics(database); await siteAnalytics.initialize();
+  registerSiteAnalyticsRoutes(app, { analytics: siteAnalytics, adminToken: config.modelAdminToken, clientAddress: (request) => rateLimitClientKey(request.ip, request.headers["x-forwarded-for"], trustedProxies) });
   hub.attach(app, {
     clientAddress: (request) => rateLimitClientKey(request.ip, request.headers["x-forwarded-for"], trustedProxies),
     authorizedWorkerId: (request) => workerSessionPrincipals.get(request) ?? null,
@@ -2434,9 +2436,7 @@ export async function createCoordinator(
       capturedAt,
       (await store.countFailedJobs()),
     )));
-    (await store.pruneNetworkTelemetrySamples(
-      now - NETWORK_TELEMETRY_RETENTION_DAYS * 24 * 60 * 60_000,
-    ));
+    (await siteAnalytics.recordPresence([...hub.connectedWorkerIds()].map((id) => ({ id, country: hub.workerCountry(id) })))); // history is kept without limit
     return snapshot;
   };
   if (handoff.singletonActive()) (await captureNetworkTelemetry());
