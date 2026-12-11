@@ -1,0 +1,15 @@
+.integration-page .integration-actions { display:flex; flex-wrap:wrap; gap:12px; margin-top:28px; }
+.integration-page .integration-actions a { text-decoration:none; }
+.integration-page .integration-uses { display:grid; gap:12px; margin:0; padding:0; list-style:none; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); }
+.integration-page .integration-uses li { display:grid; gap:6px; padding:16px; border-radius:12px; background:#efede7; font-size:15px; line-height:1.6; }
+.integration-page .integration-uses span { color:#526057; }
+.integration-page .integration-address { display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-bottom:12px; }
+.integration-page .integration-address code { padding:10px 14px; border-radius:10px; background:#efede7; font-size:14px; overflow-wrap:anywhere; }
+.integration-page .integration-steps { display:grid; gap:10px; margin:0; padding-inline-start:22px; font-size:16px; line-height:1.7; }
+.integration-page .integration-prompts { display:grid; gap:8px; margin:0; padding:0; list-style:none; }
+.integration-page .integration-prompts li { padding:12px 16px; border-radius:12px; background:#efede7; font-size:15px; line-height:1.6; }
+.integration-page .integration-faq { display:grid; gap:18px; margin:0; }
+.integration-page .integration-faq dt { font-weight:600; line-height:1.5; }
+.integration-page .integration-faq dd { margin:4px 0 0; color:#526057; line-height:1.7; }
+.integration-page .integration-legal { font-size:14px; color:#526057; }
+.integration-page section a:not([data-ui]) { color:inherit; text-decoration:underline; text-underline-offset:3px; }

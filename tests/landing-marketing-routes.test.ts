@@ -16,6 +16,9 @@ async function site() {
   writeFileSync(join(root, "stats", "index.html"), "<h1>Mycellios Stats</h1>");
   writeFileSync(join(root, "changelog", "index.html"), "<h1>Mycellios Changelog</h1>");
   writeFileSync(join(root, "compare", "grok-bot", "index.html"), "<h1>Mycellios vs Grok Bot</h1>");
+  mkdirSync(join(root, "integrations", "postiz"), { recursive: true });
+  writeFileSync(join(root, "integrations", "postiz", "index.html"), "<h1>Postiz for your Mico</h1>");
+  writeFileSync(join(root, "integrations", "postiz.md"), "# Postiz for your Mico");
   mkdirSync(join(root, "es", "guias", "empezar"), { recursive: true });
   writeFileSync(join(root, "es", "guias", "empezar", "index.html"), '<html lang="es"><h1>Tu primer Mico</h1></html>');
   writeFileSync(join(root, "es", "guias", "empezar.md"), "# Tu primer Mico\nContenido en español");
@@ -59,6 +62,17 @@ describe("marketing route entries", () => {
     const app = await site();
     const response = await app.inject("/compare/grok-bot");
     expect(response.statusCode).toBe(200); expect(response.body).toContain("Mycellios vs Grok Bot");
+  });
+  it("serves an integration's own document and Markdown copy, and 404s unpublished ones", async () => {
+    const app = await site();
+    const page = await app.inject("/integrations/postiz");
+    expect(page.statusCode).toBe(200); expect(page.body).toContain("Postiz for your Mico");
+    expect((await app.inject("/integrations/postiz/?from=footer")).headers.location).toBe("/integrations/postiz?from=footer");
+    const markdown = await app.inject("/integrations/postiz.md");
+    expect(markdown.statusCode).toBe(200);
+    expect(markdown.headers.link).toContain("https://www.mycellios.com/integrations/postiz");
+    expect((await app.inject("/integrations/buffer")).statusCode).toBe(404); // A missing build never falls back to the marketing home.
+    expect((await app.inject("/integrations/not-published")).statusCode).toBe(404);
   });
   it("serves the changelog document and retains product filters in slash redirects", async () => {
     const app = await site();

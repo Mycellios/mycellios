@@ -81,6 +81,9 @@ describe("panel information architecture", () => {
     expect(resolveLandingSurface("/pricing", "")).toBe("pricing");
     expect(resolveLandingSurface("/changelog", "?product=desktop")).toBe("changelog");
     expect(resolveLandingSurface("/compare/chatgpt-dots", "")).toBe("compare");
+    expect(resolveLandingSurface("/integrations", "")).toBe("integration");
+    expect(resolveLandingSurface("/integrations/composio-connect", "")).toBe("integration");
+    expect(resolveLandingSurface("/integrations/unknown", "")).toBe("landing");
   });
 
   it("routes browser worker entries to the contribution panel", () => {

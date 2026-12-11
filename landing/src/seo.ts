@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 import { MARKETING_COMPARISONS, MARKETING_INDEXABLE_PATHS } from "../../src/contracts/marketing-pages.js";
 import { MARKETING_GUIDES, GUIDE_INDEXES } from "../../src/contracts/marketing-guides.js";
+import { MARKETING_INTEGRATIONS, MARKETING_INTEGRATIONS_PATH, agentIntegrationUrl, integrationPath, integrationText, publicIntegrationFaq } from "../../src/contracts/marketing-integrations.js";
 import { comparisons } from "./rebrand/comparison-data.js";
 
 const SITE_ORIGIN = "https://www.mycellios.com";
@@ -108,8 +109,51 @@ const guidePages = Object.fromEntries([...GUIDE_INDEXES, ...MARKETING_GUIDES].ma
   return [guide.path, { ...page, language: guide.language, alternatePath: guide.alternate, structuredData: { "@context": "https://schema.org", "@graph": [webPage(guide.title, guide.description, guide.path, guide.language), { "@type": "BreadcrumbList", itemListElement: [{ "@type": "ListItem", position: 1, name: "Mycellios", item: `${SITE_ORIGIN}/` }, { "@type": "ListItem", position: 2, name: guide.title, item: new URL(guide.path, SITE_ORIGIN).href }] }] } }];
 })) as Record<string, SeoPage>;
 
+/** Public page per integration, from the contract the Agent also reads. English only. */
+const integrationPages = Object.fromEntries([
+  [MARKETING_INTEGRATIONS_PATH, ((): SeoPage => {
+    const title = "Integrations for your Mico | Mycellios";
+    const description = "Connect Composio and social posting apps to your Mycellios Micos. Each guide lists the server address, setup steps and sources.";
+    const page = extraPage(title, description, MARKETING_INTEGRATIONS_PATH, {
+      heading: "Integrations for your Mico",
+      paragraphs: ["Connect the apps your Micos work with. Every guide gives the MCP server address, the steps to connect it, what a Mico can do and where the text was checked.", "Connecting an app never gives a Mico access to it. You choose which Micos may use each one."],
+      sections: [{ title: "Available guides", paragraphs: MARKETING_INTEGRATIONS.map(item => `${item.name}: ${integrationText(item.summary, item.name)}`) }],
+      links: [...MARKETING_INTEGRATIONS.map(item => ({ href: integrationPath(item.slug), label: `${item.name} integration` })), { href: "https://www.mycellios.com/agent", label: "Open Mycellios" }],
+    });
+    return { ...page, structuredData: { "@context": "https://schema.org", "@graph": [webPage(title, description, MARKETING_INTEGRATIONS_PATH), { "@type": "BreadcrumbList", itemListElement: [{ "@type": "ListItem", position: 1, name: "Mycellios", item: `${SITE_ORIGIN}/` }, { "@type": "ListItem", position: 2, name: "Integrations", item: new URL(MARKETING_INTEGRATIONS_PATH, SITE_ORIGIN).href }] }] } };
+  })()],
+  ...MARKETING_INTEGRATIONS.map(item => {
+    const path = integrationPath(item.slug);
+    const name = item.name;
+    const text = (value: string) => integrationText(value, name);
+    const title = `${name} integration for AI agents | Mycellios`;
+    const description = `Connect ${name} to your Mico with Mycellios. Server address, setup steps, what it can do, common questions and sources.`;
+    const faq = publicIntegrationFaq(item);
+    const checked = new Date(`${item.checkedAt}T00:00:00Z`).toLocaleDateString("en", { dateStyle: "long", timeZone: "UTC" });
+    const page = extraPage(title, description, path, {
+      heading: `${name} for your Mico`,
+      paragraphs: [text(item.about), text(item.summary)],
+      sections: [
+        { title: `What a Mico can do with ${name}`, paragraphs: item.uses.map(use => `${text(use.title)}. ${text(use.text)}`) },
+        { title: "MCP server address", paragraphs: [item.endpoint, item.auth === "key" ? `${name} connects with your own API key.` : item.auth === "oauth" ? `${name} connects with its own sign-in in your browser.` : `${name} connects with its own sign-in in your browser, or with a personal API key.`] },
+        { title: `How to connect ${name}`, paragraphs: item.steps.map((step, index) => `${index + 1}. ${text(step)}`) },
+        { title: "Example requests", paragraphs: item.prompts.map(text) },
+        { title: "Common questions", paragraphs: faq.map(entry => `${entry.question} ${entry.answer}`) },
+        { title: "Sources", paragraphs: [`Written from ${item.sources.map(source => text(source.label)).join(" and ")}. Last compared on ${checked}.`] },
+      ],
+      links: [{ href: agentIntegrationUrl(item.slug), label: `Open ${name} in Mycellios` }, { href: MARKETING_INTEGRATIONS_PATH, label: "All integrations" }, { href: item.website, label: `${name} website` }, { href: item.privacyUrl, label: `${name} privacy policy` }, { href: item.termsUrl, label: `${name} terms` }],
+    });
+    return [path, { ...page, structuredData: { "@context": "https://schema.org", "@graph": [
+      webPage(title, description, path),
+      { "@type": "BreadcrumbList", itemListElement: [{ "@type": "ListItem", position: 1, name: "Mycellios", item: `${SITE_ORIGIN}/` }, { "@type": "ListItem", position: 2, name: "Integrations", item: new URL(MARKETING_INTEGRATIONS_PATH, SITE_ORIGIN).href }, { "@type": "ListItem", position: 3, name, item: new URL(path, SITE_ORIGIN).href }] },
+      { "@type": "FAQPage", mainEntity: faq.map(entry => ({ "@type": "Question", name: entry.question, acceptedAnswer: { "@type": "Answer", text: entry.answer } })) },
+    ] } }];
+  }),
+]) as Record<string, SeoPage>;
+
 const basePages = {
   ...guidePages,
+  ...integrationPages,
   // Draft legal pages stay out of search results until legal review.
   "/terms": privatePage("Terms of Service | Mycellios", "The terms that govern your use of Mycellios.", "/terms", "Terms of Service"),
   "/privacy": privatePage("Privacy Policy | Mycellios", "How Mycellios processes your personal data and the choices you have.", "/privacy", "Privacy Policy"),
@@ -253,6 +297,7 @@ export const LANDING_SEO_PATHS = [
   "/compare",
   ...comparisonPaths,
   ...Object.keys(guidePages),
+  ...Object.keys(integrationPages),
   "/downloads",
   "/admin",
   "/dashboard",

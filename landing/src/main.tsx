@@ -22,6 +22,7 @@ const StatsDashboard = lazy(() => import("./StatsDashboard").then((module) => ({
 const PricingPage = lazy(() => import("./rebrand/PricingPage").then((module) => ({ default: module.PricingPage })));
 const ComparePage = lazy(() => import("./rebrand/ComparePage").then((module) => ({ default: module.ComparePage })));
 const GuidePage = lazy(() => import("./rebrand/GuidePage").then((module) => ({ default: module.GuidePage })));
+const IntegrationPage = lazy(() => import("./rebrand/IntegrationPage").then((module) => ({ default: module.IntegrationPage })));
 const LegalPage = lazy(() => import("./rebrand/LegalPage").then((module) => ({ default: module.LegalPage })));
 const ChangelogPage = lazy(() => import("./rebrand/ChangelogPage").then((module) => ({ default: module.ChangelogPage })));
 const EarnStudio = lazy(() => import("./rebrand/EarnStudio").then((module) => ({ default: module.EarnStudio })));
@@ -111,6 +112,7 @@ const referenceLanding = new URLSearchParams(window.location.search).get("landin
 
 const page = surface === "stats" ? <StatsDashboard />
   : surface === "guide" ? <GuidePage />
+  : surface === "integration" ? <IntegrationPage />
   : surface === "pricing" ? <PricingPage />
   : surface === "compare" ? <ComparePage />
   : surface === "changelog" ? <ChangelogPage />
