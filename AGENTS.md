@@ -778,6 +778,11 @@ These rules apply to the complete repository.
   Hifa apps reach it only through the platform `video` capability (`src/agent/apps/api/src/hosted-webs/video.ts`,
   rules in `src/agent/AGENTS.md`); the Agent holds the purchase key and recovers by status reads alone.
   Run `npx vitest run tests/managed-demo-video.test.ts`.
+- The recorder itself is `sidecars/demo-video`: an isolated internal service with its own
+  `package.json` and lockfile (not a workspace member), deployed as a container
+  (`docker build sidecars/demo-video`). Product code never imports it; the coordinator reaches it over
+  HTTP only. Its engine is a newer, separate copy of `scripts/demo-video`, which keeps its `--dev` mode.
+  Run its tests with `npm --prefix sidecars/demo-video test` (`node --test`; root vitest excludes it).
 - Optional managed Mycellios billing uses `specs/managed-provider/spec.md`.
   AntSeed is the default operator upstream; keep its buyer identity separate
   from customer BYOK providers. Use signed attributed spend, durable credit holds

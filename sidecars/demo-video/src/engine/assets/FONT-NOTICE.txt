@@ -1,0 +1,11 @@
+Fonts bundled for the demo-video render stage:
+
+- Fraunces (latin subset) - Copyright 2018 The Fraunces Project Authors,
+  licensed under the SIL Open Font License 1.1.
+  https://github.com/undercasetype/Fraunces
+- Manrope (variable, latin) - Copyright 2018 The Manrope Project Authors,
+  licensed under the SIL Open Font License 1.1.
+  https://github.com/sharanda/manrope
+
+Fraunces was fetched from Google Fonts; Manrope was copied from the
+@fontsource-variable/manrope 5.3.0 package (manrope.woff2). See the OFL 1.1 for full terms.

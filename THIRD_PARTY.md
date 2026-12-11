@@ -90,6 +90,14 @@ The web Agent bundles Geist Variable 5.3.0 from `@fontsource-variable/geist`.
 Copyright 2024 The Geist Project Authors. Its SIL Open Font License 1.1 is
 shipped at `src/agent/apps/web/public/licenses/geist-OFL.txt`.
 
+## Demo-video recorder fonts
+
+`sidecars/demo-video` bundles Fraunces (latin subset) and Manrope
+(variable, latin), both under the SIL Open Font License 1.1 (`scripts/demo-video` bundles Fraunces). Copyright holders and sources are
+in `sidecars/demo-video/src/engine/assets/FONT-NOTICE.txt`. The sidecar's seccomp profile
+(`deploy/seccomp-chromium.json`) is Docker's default profile from `moby/profiles` (Apache-2.0)
+with `clone`, `unshare` and `setns` allowed.
+
 ## Word document preview
 
 The web Agent previews Word (.docx) files with mammoth (BSD-2-Clause) and its JSZip

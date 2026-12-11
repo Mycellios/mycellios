@@ -1,0 +1,25 @@
+{
+  "name": "@mycellios/demo-video-sidecar",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Internal Mycellios render service: records product demo videos from a screenplay in an isolated container.",
+  "type": "module",
+  "license": "SEE LICENSE IN ../../LICENSE",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "demo-video": "bin/demo-video.mjs"
+  },
+  "scripts": {
+    "start": "node bin/server.mjs",
+    "test": "node --test --test-concurrency=1 test/*.test.mjs",
+    "example": "node bin/demo-video.mjs examples/task-board/screenplay.json --serve examples/task-board",
+    "tts:fetch": "node -e \"import('./src/engine/voice.mjs').then((v) => v.ensureTtsModels())\""
+  },
+  "dependencies": {
+    "playwright": "1.64.1",
+    "sherpa-onnx-node": "2.0.1",
+    "zod": "4.6.7"
+  }
+}
