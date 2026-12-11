@@ -88,6 +88,15 @@ These rules apply to the complete repository.
   qualified; Linux CUDA has no pinned artifacts. Every backend still passes the FP16
   probe. Check `tests/accelerator-selection.test.ts` with the accelerator-runtime tests.
 - Generated output, model caches and runtime state are not source.
+- Product demo videos come from `scripts/demo-video`, not screen recordings.
+  When asked for a demo, promo or social video of the app, start Mycellios Dev
+  (`npm --prefix src/agent run dev:desktop -- --headless`), then run
+  `npm run demo:dev`. It writes 16x9, 1x1 and 9x16 MP4s with voiceover under
+  `runtime/demo-video/`. For a new video, copy `scripts/demo-video/dev/tour.json`
+  (desktop) or `tour.mobile.json` (vertical) and run
+  `npm run demo:video -- <screenplay> --dev --formats <list>`; `schema.mjs`
+  defines the screenplay. Check the last frame of each scene before you share
+  a video.
 
 ## Documentation
 
