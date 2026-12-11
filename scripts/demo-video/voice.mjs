@@ -81,7 +81,24 @@ export function resolveVoiceConfig(screenplayVoice, overrideVoice) {
     lang: cfg.lang ?? 'en',
     sid: cfg.sid ?? 0,
     speed: cfg.speed ?? 1.04,
+    pronounce: cfg.pronounce ?? {},
   };
+}
+
+// Applies spoken respellings to whole words, longest first so "Micos" wins over
+// "Mico". Matching ignores case; the spoken word follows the written word's
+// initial case.
+export function applyPronunciations(text, pronounce = {}) {
+  const words = Object.keys(pronounce).sort((a, b) => b.length - a.length);
+  if (!words.length) return text;
+  const escape = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = new RegExp(`(?<![\\p{L}\\p{N}])(?:${words.map(escape).join('|')})(?![\\p{L}\\p{N}])`, 'giu');
+  const lookup = new Map(words.map((w) => [w.toLowerCase(), pronounce[w]]));
+  return text.replace(pattern, (match) => {
+    const spoken = lookup.get(match.toLowerCase());
+    const first = /^\p{Lu}/u.test(match) ? spoken.charAt(0).toUpperCase() : spoken.charAt(0).toLowerCase();
+    return first + spoken.slice(1);
+  });
 }
 
 function resampleTo48k(sherpa, samples, inputRate) {
@@ -200,7 +217,7 @@ export async function synthesizeVoiceovers(screenplay, options = {}) {
       continue;
     }
     const generated = tts.generate({
-      text,
+      text: applyPronunciations(text, config.pronounce),
       generationConfig: new sherpa.GenerationConfig({
         sid: config.sid,
         speed: config.speed,

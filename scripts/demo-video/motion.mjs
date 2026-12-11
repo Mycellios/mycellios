@@ -25,6 +25,7 @@ function rng(seed) {
 const PAGE_HELPER = `(() => {
   if (window.__dvMotion) return;
   const born = new Map();
+  let done = new WeakSet();
   let elapsed = 0;
   let lastKey = -1e9;
   let caret = null;
@@ -76,6 +77,7 @@ const PAGE_HELPER = `(() => {
       elapsed = 0;
       lastKey = -1e9;
       born.clear();
+      done = new WeakSet();
       for (const a of document.getAnimations()) born.set(a, -(a.currentTime || 0));
       this.step(0);
     },
@@ -84,9 +86,17 @@ const PAGE_HELPER = `(() => {
       elapsed += ms;
       for (const a of document.getAnimations()) {
         if (!born.has(a)) born.set(a, elapsed);
+        if (done.has(a) || !a.playbackRate) continue;
         try {
+          const t = (elapsed - born.get(a)) * a.playbackRate;
+          const end = a.effect?.getComputedTiming?.().endTime;
+          // A paused animation never reports "finished", even past its end, so
+          // code that awaits it (exit animations before a popover or sheet
+          // unmounts) would wait forever. Finish it at its boundary (the end, or
+          // the start when it plays backward) instead of seeking past it.
+          if (Number.isFinite(end) && (a.playbackRate > 0 ? t >= end : t <= 0)) { a.finish(); done.add(a); continue; }
           a.pause();
-          a.currentTime = (elapsed - born.get(a)) * (a.playbackRate || 1);
+          a.currentTime = t;
         } catch {}
       }
       return caretFor(document.activeElement);
@@ -224,8 +234,88 @@ export async function captureMotionScene(page, scene, ctx) {
       }
       pointer = to;
       lastPointerMoveMs = elapsedMs();
+      // The target was measured before the move. A drawer still sliding in or a
+      // layout settling after the previous click moves it, and the press would
+      // land on a neighbor. Re-aim, as a hand does, until the target holds still.
+      if (typeof target === 'string') {
+        for (let tries = 0; tries < 8; tries++) {
+          const now = await pointOf(page, target);
+          if (Math.hypot(now.x - pointer.x, now.y - pointer.y) < 1.5) break;
+          const start = {...pointer};
+          const steps = 6;
+          for (let i = 1; i <= steps; i++) {
+            pointer = arcPoint(start, now, easeInOutCubic(i / steps), 0);
+            lastPointerMoveMs = elapsedMs();
+            await page.mouse.move(pointer.x, pointer.y);
+            await tick();
+          }
+          pointer = now;
+        }
+        const last = await pointOf(page, target);
+        if (Math.hypot(last.x - pointer.x, last.y - pointer.y) >= 1.5) {
+          process.stderr.write(`warning: ${target} kept moving; the pointer may rest off target\n`);
+        }
+      }
     } finally {
       moving = false;
+    }
+  }
+
+  // Before pressing, make sure the target itself is under the pointer. A
+  // tooltip opened on the way (or a popover still closing) can sit on top of
+  // it, and a raw mouse press would land on that overlay. Dwell a few frames
+  // for it to clear, then shift to a visible part of the target, the way a
+  // person nudges the mouse. Fails loudly rather than record a missed click.
+  async function waitUntilHittable(target, maxMs = 2000) {
+    if (typeof target !== 'string') return;
+    let handle = await page.locator(target).first().elementHandle();
+    if (!handle) throw new Error(`click target not found: ${target}`);
+    try {
+      for (let waited = 0; ;) {
+        const hit = await handle.evaluate((el, [x, y, probe]) => {
+          if (!el.isConnected) return {ok: false, detached: true};
+          if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return {ok: false, top: 'nothing (the target is off-screen)'};
+          const owns = (px, py) => { const top = document.elementFromPoint(px, py); return !!top && (top === el || el.contains(top)); };
+          if (owns(x, y)) return {ok: true};
+          const top = document.elementFromPoint(x, y);
+          let free = null;
+          if (probe) {
+            const r = el.getBoundingClientRect();
+            let best = Infinity;
+            for (let i = 1; i <= 5; i++) for (let j = 1; j <= 5; j++) {
+              const px = r.left + (r.width * i) / 6, py = r.top + (r.height * j) / 6;
+              const d = Math.hypot(px - x, py - y);
+              if (d < best && owns(px, py)) { best = d; free = {x: px, y: py}; }
+            }
+          }
+          return {ok: false, free, top: top ? top.outerHTML.slice(0, 100) : 'nothing'};
+        }, [pointer.x, pointer.y, waited >= 300]);
+        if (hit.ok) return;
+        if (hit.detached) {
+          // The app re-rendered the target; aim at the new node instead.
+          await handle.dispose();
+          handle = await page.locator(target).first().elementHandle();
+          if (!handle) throw new Error(`click target disappeared: ${target}`);
+          continue;
+        }
+        if (waited >= maxMs) throw new Error(`click target ${target} stayed covered by ${hit.top}`);
+        if (hit.free) {
+          const start = {...pointer};
+          for (let i = 1; i <= 6; i++) {
+            pointer = arcPoint(start, hit.free, easeInOutCubic(i / 6), 0);
+            lastPointerMoveMs = elapsedMs();
+            await page.mouse.move(pointer.x, pointer.y);
+            await tick();
+            waited += frameMs;
+          }
+          pointer = hit.free;
+          continue;
+        }
+        await tick();
+        waited += frameMs;
+      }
+    } finally {
+      await handle.dispose();
     }
   }
 
@@ -282,12 +372,14 @@ export async function captureMotionScene(page, scene, ctx) {
       await hold(action.after ?? 140);
     } else if ('click' in action) {
       await moveTo(action.click, action.ms);
+      await waitUntilHittable(action.click);
       await press();
       await refreshFocus(action.focus);
       await hold(action.after ?? 360);
     } else if ('type' in action) {
       const spec = action.type;
       await moveTo(spec.selector, action.ms);
+      await waitUntilHittable(spec.selector);
       await press();
       await hold(140);
       const current = await page.locator(spec.selector).first().inputValue().catch(() => '');

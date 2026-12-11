@@ -93,6 +93,13 @@
     position: absolute; left: -6px; top: -6px; width: 28px; height: 28px; border-radius: 50%;
     border: 1px solid rgba(201, 160, 106, 0.38); background: rgba(201, 160, 106, 0.06);
   }
+  /* Touch: a fingertip dot centered on the hotspot instead of an arrow. */
+  .cursor.touch svg { display: none; }
+  .cursor.touch .halo {
+    left: -15px; top: -16px; width: 38px; height: 38px;
+    border: 2px solid rgba(255, 255, 255, 0.85); background: rgba(255, 255, 255, 0.32);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+  }
   .cursor svg { position: relative; display: block; width: 24px; height: 24px; filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.5)); }
   .ripple {
     position: absolute; z-index: 7; width: 18px; height: 18px; border-radius: 50%;
@@ -715,8 +722,18 @@ async function init() {
   stage.dataset.format = formatName;
   const win = format.window;
   view = {x: canvas.w * win.x, y: canvas.h * win.y, w: canvas.w * win.w, h: canvas.h * win.h};
-  // Cover: the page fills the window; narrow formats crop it horizontally.
+  if (world.height > world.width && formatName !== '16x9') {
+    // A phone-sized capture is shown whole: the window takes the page's own
+    // aspect inside the format's box, centered, so nothing is cropped. The
+    // vertical box grows into the space a landscape crop leaves for the caption.
+    if (formatName === '9x16') view = {x: canvas.w * 0.05, y: canvas.h * 0.045, w: canvas.w * 0.9, h: canvas.h * 0.74};
+    const fit = Math.min(view.w / world.width, view.h / world.height);
+    const w = world.width * fit, h = world.height * fit;
+    view = {x: view.x + (view.w - w) / 2, y: view.y + (view.h - h) / 2, w, h};
+  }
+  // Cover: the page fills the window; narrow formats crop a landscape page.
   BASE = Math.max(view.w / world.width, view.h / world.height);
+  cursor.classList.toggle('touch', data.pointer === 'touch');
   viewport.style.left = view.x + 'px';
   viewport.style.top = view.y + 'px';
   viewport.style.width = view.w + 'px';

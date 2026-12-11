@@ -263,6 +263,7 @@ export async function captureScreenplay(screenplay, options = {}) {
       subtitle: screenplay.subtitle ?? null,
       tagline: screenplay.tagline ?? null,
       brand: screenplay.brand,
+      pointer: screenplay.pointer,
       world,
       introMs: screenplay.introMs,
       outroMs: screenplay.outroMs,
