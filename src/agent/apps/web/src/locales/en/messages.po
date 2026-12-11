@@ -19560,13 +19560,7 @@ msgstr "You do not have enough Credits. Add Credits and see the price again."
 msgid "The price changed or expired. See the price again to continue."
 msgstr "The price changed or expired. See the price again to continue."
 
-#: src/pages/marketplace/DemoStudio.tsx
-msgid "The recording was not started. No Credits were charged."
-msgstr "The recording was not started. No Credits were charged."
 
-#: src/pages/marketplace/DemoStudio.tsx
-msgid "The recording could not be completed. No Credits were charged."
-msgstr "The recording could not be completed. No Credits were charged."
 
 #: src/pages/marketplace/DemoStudio.tsx
 msgid "The video could not be loaded. Try again."
@@ -19883,3 +19877,43 @@ msgstr "In this browser"
 #: src/pages/marketplace/FirstPartyApps.tsx
 msgid "Open Demo Studio"
 msgstr "Open Demo Studio"
+
+#: src/pages/marketplace/DemoStudio.tsx
+msgid "Scene fields can only be url, caption, voiceover, focus, actions, motion (true or false) and zoom (1 to 4)."
+msgstr "Scene fields can only be url, caption, voiceover, focus, actions, motion (true or false) and zoom (1 to 4)."
+
+#: src/pages/marketplace/DemoStudio.tsx
+msgid "Your account changed. Reopen Demo Studio to continue. No Credits were charged."
+msgstr "Your account changed. Reopen Demo Studio to continue. No Credits were charged."
+
+#: src/pages/marketplace/DemoStudio.tsx
+msgid "The price could not be checked right now. Try again. No Credits were charged."
+msgstr "The price could not be checked right now. Try again. No Credits were charged."
+
+#: src/pages/marketplace/DemoStudio.tsx
+msgid "Voice must be true or false."
+msgstr "Voice must be true or false."
+
+#: src/pages/marketplace/DemoStudio.tsx
+msgid "The service's copy could not be released yet. Press Finish to try again."
+msgstr "The service's copy could not be released yet. Press Finish to try again."
+
+#: src/pages/marketplace/DemoStudio.tsx
+msgid "Each action must be a click, hover, move, scroll, type, press or wait with the fields the recorder expects, up to 24 per scene."
+msgstr "Each action must be a click, hover, move, scroll, type, press or wait with the fields the recorder expects, up to 24 per scene."
+
+#: src/pages/marketplace/DemoStudio.tsx
+msgid "The recording was not started."
+msgstr "The recording was not started."
+
+#: src/pages/marketplace/DemoStudio.tsx
+msgid "The recording failed: {detail}"
+msgstr "The recording failed: {detail}"
+
+#: src/pages/marketplace/DemoStudio.tsx
+msgid "The recording could not be completed."
+msgstr "The recording could not be completed."
+
+#: src/pages/marketplace/DemoStudio.tsx
+msgid "The recorder cannot use this screenplay as written. Check the site and scenes. No Credits were charged."
+msgstr "The recorder cannot use this screenplay as written. Check the site and scenes. No Credits were charged."

@@ -57,6 +57,8 @@ export function DemoStudio({ onBack }: { onBack: () => void }) {
   const [videoUrl, setVideoUrl] = useState("");
   const [videoGone, setVideoGone] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [loadingVideo, setLoadingVideo] = useState(false);
+  const [finishing, setFinishing] = useState(false);
   const [finished, setFinished] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -65,6 +67,8 @@ export function DemoStudio({ onBack }: { onBack: () => void }) {
   const key = useRef("");
   const purchase = useRef<Purchase | null>(null);
   const resent = useRef(false);
+  const fetching = useRef(false);
+  const doneInFlight = useRef(false);
   const checkoutKey = useRef("");
   const viewer = useRef("");
   const recoveryKey = useRef("");
@@ -93,6 +97,8 @@ export function DemoStudio({ onBack }: { onBack: () => void }) {
       case "demo_video_rejected": return detail ? t`The recorder could not use this site or screenplay: ${detail}` : t`The recorder could not use this site or screenplay.`;
       case "demo_video_busy": return t`The recorder is busy right now. Try again in a few minutes.`;
       case "demo_video_unavailable": return t`The recorder is unavailable right now. Try again later.`;
+      case "demo_video_failed": return detail ? t`The recording failed: ${detail}` : t`The recording could not be completed.`;
+      case "demo_video_job_missing": return t`The recording could not be completed.`;
       case "insufficient_contribution_credits": return t`You do not have enough Credits. Add Credits and see the price again.`;
       default: return t`The price changed or expired. See the price again to continue.`;
     }
@@ -103,12 +109,12 @@ export function DemoStudio({ onBack }: { onBack: () => void }) {
     if (reply.status === "completed") { setPending(""); setResult(reply.response ?? {}); void fetchVideo(reply.response); return; }
     if (reply.status === "not_submitted") {
       forgetKey(); setPending(""); setQuote(undefined);
-      setFailure(reply.code ? refusalText(reply.code, reply.message) : t`The recording was not started. No Credits were charged.`);
+      setFailure(reply.code ? refusalText(reply.code, reply.message) : t`The recording was not started.`);
       return;
     }
     if (reply.status === "failed") {
       forgetKey(); setPending("");
-      setFailure(t`The recording could not be completed. No Credits were charged.`);
+      setFailure(reply.code ? refusalText(reply.code, reply.message) : t`The recording could not be completed.`);
       return;
     }
     setPending(reply.status === "running" ? "running" : "reconciling");
@@ -125,7 +131,12 @@ export function DemoStudio({ onBack }: { onBack: () => void }) {
     if (reply.status !== "not_submitted" || !saved) { accept(reply); return; }
     if (Date.now() < saved.expiresAt && !resent.current) {
       resent.current = true; setPending("reconciling");
-      try { const again = await call("execute", { input: saved.input, quoteToken: saved.quoteToken }, true); if (alive.current) accept(again); }
+      try {
+        const again = await call("execute", { input: saved.input, quoteToken: saved.quoteToken }, true);
+        // Only a purchase the service can show leaves the window early. "Not submitted" here can still be
+        // a race with the first execute (or an expired quote), so it never clears the key.
+        if (alive.current && again.status !== "not_submitted") accept(again);
+      }
       catch { /* stays pending; status keeps being read */ }
       return;
     }
@@ -134,7 +145,8 @@ export function DemoStudio({ onBack }: { onBack: () => void }) {
   }
 
   async function fetchVideo(response: Reply["response"]) {
-    setVideoGone(false);
+    if (fetching.current) return;
+    fetching.current = true; setLoadingVideo(true); setVideoGone(false);
     const format = DEMO_FORMATS.find(item => item === response?.formats?.[0]);
     try {
       const value = await call("content", { idempotencyKey: key.current, ...(format ? { format } : {}) });
@@ -143,8 +155,11 @@ export function DemoStudio({ onBack }: { onBack: () => void }) {
       blobUrl.current = URL.createObjectURL(new Blob([bytesOf(value.data) as BlobPart], { type: "video/mp4" }));
       setVideoUrl(blobUrl.current);
     } catch (cause) {
-      if (alive.current) { if (errorCode(cause) === "NOT_FOUND") setVideoGone(true); else setError(t`The video could not be loaded. Try again.`); }
-    }
+      if (alive.current) {
+        // The service no longer has it: the purchase is over, so its key must never serve another demo.
+        if (errorCode(cause) === "NOT_FOUND") { setVideoGone(true); forgetKey(); } else setError(t`The video could not be loaded. Try again.`);
+      }
+    } finally { fetching.current = false; if (alive.current) setLoadingVideo(false); }
   }
 
   async function loadInfo() {
@@ -234,11 +249,16 @@ export function DemoStudio({ onBack }: { onBack: () => void }) {
   }
   function editJson(text: string) {
     setJsonText(text);
+    // Any edit, valid or not, invalidates the price the person saw.
+    setQuote(undefined); setRefusal("");
     const parsed = fromJson(text);
     if ("error" in parsed) {
       setJsonError(parsed.error === "syntax" ? t`This is not valid JSON.` : parsed.error === "unknown_field"
         ? t`Only url, title, format, voice and scenes are allowed at the top level.` : parsed.error === "format"
-          ? t`The format must be 16x9, 9x16 or 1x1.` : t`The screenplay needs a scenes list, and every scene must be an object with text fields.`);
+          ? t`The format must be 16x9, 9x16 or 1x1.` : parsed.error === "scene_field"
+            ? t`Scene fields can only be url, caption, voiceover, focus, actions, motion (true or false) and zoom (1 to 4).` : parsed.error === "actions"
+              ? t`Each action must be a click, hover, move, scroll, type, press or wait with the fields the recorder expects, up to 24 per scene.` : parsed.error === "voice"
+                ? t`Voice must be true or false.` : t`The screenplay needs a scenes list, and every scene must be an object with text fields.`);
       return;
     }
     setJsonError(""); setForm(parsed.form);
@@ -250,7 +270,16 @@ export function DemoStudio({ onBack }: { onBack: () => void }) {
     const input = toInput(form);
     void act(async () => {
       setRefusal(""); setFailure("");
-      const reply = await call("quote", input);
+      let reply: Reply;
+      try { reply = await call("quote", input); }
+      catch (cause) {
+        if (!alive.current) return;
+        const code = errorCode(cause);
+        setError(code === "BAD_REQUEST" ? t`The recorder cannot use this screenplay as written. Check the site and scenes. No Credits were charged.`
+          : code === "FORBIDDEN" || code === "UNAUTHORIZED" ? t`Your account changed. Reopen Demo Studio to continue. No Credits were charged.`
+            : t`The price could not be checked right now. Try again. No Credits were charged.`);
+        return;
+      }
       if (!alive.current) return;
       if (reply.status === "refused") { setRefusal(refusalText(reply.code, reply.message)); return; }
       if (!Number.isSafeInteger(reply.maximumMicrounits) || !reply.token) { setError(t`The price is unavailable right now. Nothing was charged.`); return; }
@@ -260,34 +289,46 @@ export function DemoStudio({ onBack }: { onBack: () => void }) {
 
   function create() {
     if (!quote) return;
+    const accepted = quote;
+    // The price card goes away the moment it is used; no later outcome can bring a stale one back.
+    setQuote(undefined);
     void act(async () => {
       // The key is saved before the purchase is sent; a reload then only reads this key's status.
       key.current ||= crypto.randomUUID();
-      purchase.current = { key: key.current, input: quote.input, quoteToken: quote.token, expiresAt: quote.expiresAt, savedAt: Date.now() };
+      purchase.current = { key: key.current, input: accepted.input, quoteToken: accepted.token, expiresAt: accepted.expiresAt, savedAt: Date.now() };
       resent.current = false;
       sessionStorage.setItem(recoveryKey.current, JSON.stringify(purchase.current));
       setPending("submitting"); setResult(undefined); setFailure(""); dropVideo(); setSaved(false);
       let reply: Reply;
-      try { reply = await call("execute", { input: quote.input, quoteToken: quote.token }, true); }
+      try { reply = await call("execute", { input: accepted.input, quoteToken: accepted.token }, true); }
       catch (cause) {
         if (!alive.current) return;
         if (NOTHING_SENT.has(errorCode(cause))) { forgetKey(); setPending(""); setError(t`The recording was not started. Nothing was sent and no Credits were charged. See the price again to continue.`); return; }
         // The service may have accepted it: only its status under the same key can say.
         setPending("reconciling"); return;
       }
-      if (alive.current) { accept(reply); setQuote(undefined); }
+      if (alive.current) accept(reply);
     });
   }
 
+  /** Tells the service the file is held. Its own guard: nothing else in flight may drop it, and it is only marked saved once done succeeded. */
   async function finish() {
-    await act(async () => {
+    if (doneInFlight.current || finished || !key.current) return;
+    doneInFlight.current = true; setFinishing(true);
+    try {
       try { await call("done", { idempotencyKey: key.current }); }
       catch (cause) { if (errorCode(cause) !== "NOT_FOUND") throw cause; }
       if (!alive.current) return;
       forgetKey(); setSaved(true); setFinished(true);
-    });
+    } catch {
+      if (alive.current) setError(t`The service's copy could not be released yet. Press Finish to try again.`);
+    } finally { doneInFlight.current = false; if (alive.current) setFinishing(false); }
   }
-  function startOver() { dropVideo(); setForm(emptyForm()); setResult(undefined); setFinished(false); setSaved(false); setFailure(""); setVideoGone(false); setShowIssues(false); setJsonMode(false); setJsonError(""); }
+  function startOver() {
+    // A new demo is a new purchase: the old key (and its settled purchase) never carries over.
+    forgetKey(); dropVideo(); setForm(emptyForm()); setResult(undefined); setFinished(false); setSaved(false); setFailure("");
+    setVideoGone(false); setShowIssues(false); setJsonMode(false); setJsonError(""); setError(""); setConfirmLeave(false); setQuote(undefined); setRefusal("");
+  }
 
   const creditsUsed = new Intl.NumberFormat(i18n.locale || "en", { maximumFractionDigits: 6 }).format((result?.mycellios?.creditsMicrounits ?? 0) / 1_000_000);
   const seconds = result?.seconds ?? 0;
@@ -375,7 +416,7 @@ export function DemoStudio({ onBack }: { onBack: () => void }) {
         {quote ? <div className="studio-ia-quote">
           <p><strong><Trans>Up to {price} Credits</Trans></strong></p>
           <p className="text-xs text-muted-foreground">{t`Includes the ${feePercent}% Mycellios service fee. Processed by an external recorder. You pay for the seconds actually recorded, never more than this price.`}</p>
-          <Button disabled={busy} onClick={create}>{t`Create and use Credits`}</Button>
+          <Button disabled={busy || Boolean(jsonError)} onClick={create}>{t`Create and use Credits`}</Button>
         </div> : null}
       </> : null}
 
@@ -391,14 +432,14 @@ export function DemoStudio({ onBack }: { onBack: () => void }) {
           <video controls src={videoUrl} className="w-full rounded-lg" />
           <div className="demo-studio-row">
             <a className="text-sm underline" href={videoUrl} download={`demo-${result.formats?.[0] ?? form.format}.mp4`}
-              onClick={() => { setSaved(true); void finish(); }}>{t`Download video`}</a>
-            {!finished ? <Button variant="secondary" disabled={busy} onClick={() => void finish()}>{t`Finish`}</Button> : null}
+              onClick={() => void finish()}>{t`Download video`}</a>
+            {!finished ? <Button variant="secondary" disabled={finishing} onClick={() => void finish()}>{t`Finish`}</Button> : null}
           </div>
           <p className="text-xs text-muted-foreground">{finished ? t`The service's copy was removed. Keep this page open to use the video, or create another demo.`
             : t`The service keeps your video for 24 hours until you download it or press Finish.`}</p>
         </> : videoGone ? <p role="alert" className="text-sm"><Trans>The video is no longer available. It was either saved already or expired.</Trans></p>
-          : <p role="status" className="text-sm text-muted-foreground"><Trans>Loading your video…</Trans></p>}
-        {!videoUrl && !videoGone ? <Button variant="secondary" disabled={busy} onClick={() => void fetchVideo(result)}>{t`Load video`}</Button> : null}
+          : loadingVideo ? <p role="status" className="text-sm text-muted-foreground"><Trans>Loading your video…</Trans></p> : null}
+        {!videoUrl && !videoGone && !loadingVideo ? <Button variant="secondary" disabled={busy} onClick={() => void fetchVideo(result)}>{t`Load video`}</Button> : null}
         <p className="text-xs text-muted-foreground">{t`${creditsUsed} Credits used`}{seconds ? <>{" · "}{t`${seconds} s recorded`}</> : null}</p>
         {finished || videoGone ? <Button variant="secondary" onClick={startOver}>{t`Create another demo`}</Button> : null}
       </div> : null}

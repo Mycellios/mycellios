@@ -171,7 +171,8 @@ it("explains a recording that never started once the grace window is long over: 
 it("reports a failed render as uncharged", async () => {
   savePurchase();
   service({ status: { status: "failed" } }); await mount();
-  expect(node.textContent).toContain("could not be completed. No Credits were charged");
+  expect(node.textContent).toContain("The recording could not be completed.");
+  expect(node.textContent).toContain("No Credits were charged");
 });
 
 it("guards Back while there is unsaved work", async () => {
@@ -274,7 +275,8 @@ it("with an expired quote keeps reading status for the grace window before calli
   const readsBefore = actions().filter(action => action === "status").length;
   expect(readsBefore).toBeGreaterThan(5);
   for (let elapsed = 0; elapsed < 60_000; elapsed += 15_000) await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
-  expect(node.textContent).toContain("The recording was not started. No Credits were charged.");
+  expect(node.textContent).toContain("The recording was not started.");
+  expect(node.textContent).toContain("No Credits were charged");
   expect(sessionStorage.getItem("demo-studio-alice")).toBeNull();
   expect(actions()).not.toContain("execute"); expect(actions()).not.toContain("quote"); expect(actions()).not.toContain("content");
 });
@@ -288,4 +290,133 @@ it("settles into the purchase when status turns up during the grace window", asy
   await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
   expect(node.querySelector("video")).not.toBeNull();
   expect(actions()).not.toContain("execute");
+});
+
+it("a re-sent execute that answers not_submitted inside the grace window keeps the key and keeps polling", async () => {
+  vi.useFakeTimers();
+  savePurchase({ expiresAt: Date.now() + 5000, savedAt: Date.now() - 5000 });
+  let reads = 0;
+  service({
+    execute: { status: "not_submitted", code: "managed_quote_expired_or_changed" },
+    status: () => (++reads < 6 ? { status: "not_submitted" } : completed),
+  });
+  await mount();
+  expect(actions().filter(action => action === "execute")).toHaveLength(1);
+  expect(stored().key).toBe(SAVED);
+  expect(node.textContent).not.toContain("No Credits were charged");
+  expect(node.textContent).not.toContain("price changed");
+  for (let elapsed = 0; elapsed < 40_000; elapsed += 5000) await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+  expect(node.querySelector("video")).not.toBeNull();
+  expect(actions().filter(action => action === "execute")).toHaveLength(1);
+  expect(new Set(demo.mock.calls.map(([value]) => value.key).filter(Boolean))).toEqual(new Set([SAVED]));
+});
+
+it("shows the recorder's reason when a status read says failed", async () => {
+  savePurchase();
+  service({ status: { status: "failed", code: "demo_video_failed", message: "The page never finished loading" } });
+  await mount();
+  expect(node.textContent).toContain("The recording failed: The page never finished loading");
+  expect(node.textContent).toContain("No Credits were charged");
+  expect(sessionStorage.getItem("demo-studio-alice")).toBeNull();
+});
+
+it("never reuses a finished purchase key for the next demo, and startOver clears stale errors and prompts", async () => {
+  savePurchase();
+  service({ content: Object.assign(new Error("gone"), { code: "NOT_FOUND" }), quote: { maximumMicrounits: 500_000, token: "new-quote", expiresAt: Date.now() + 60_000 } });
+  await mount();
+  expect(node.textContent).toContain("no longer available");
+  expect(sessionStorage.getItem("demo-studio-alice")).toBeNull();
+  await click("Create another demo");
+  await fillValid(); await click("See price"); await click("Create and use Credits");
+  const execute = demo.mock.calls.find(([value]) => value.action === "execute")![0];
+  expect(execute.key).toMatch(/^[a-f0-9-]{36}$/);
+  expect(execute.key).not.toBe(SAVED);
+  expect(stored().key).toBe(execute.key);
+});
+
+it("startOver after Finish uses a fresh key and clears the leave prompt and errors", async () => {
+  savePurchase();
+  service({ quote: { maximumMicrounits: 500_000, token: "new-quote", expiresAt: Date.now() + 60_000 } });
+  await mount(); await click("Finish");
+  expect(sessionStorage.getItem("demo-studio-alice")).toBeNull();
+  await click("Create another demo");
+  expect(node.querySelector('[role="alertdialog"]')).toBeNull(); expect(node.querySelector('[role="alert"]')).toBeNull();
+  await fillValid(); await click("See price"); await click("Create and use Credits");
+  expect(demo.mock.calls.find(([value]) => value.action === "execute")![0].key).not.toBe(SAVED);
+});
+
+async function editJsonText(text: string) {
+  const area = node.querySelector("textarea") as HTMLTextAreaElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(area, text);
+    area.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+it("any JSON edit, even an invalid one, removes the price card so a stale price cannot be used", async () => {
+  service(); await mount(); await fillValid(); await click("See price");
+  expect(button("Create and use Credits")).toBeDefined();
+  await click("Advanced: edit JSON");
+  expect(button("Create and use Credits")).toBeDefined();
+  await editJsonText('{"url": "https://other.example"');
+  expect(button("Create and use Credits")).toBeUndefined();
+  await editJsonText(JSON.stringify({ url: "https://other.example", scenes: [{ caption: "x" }] }));
+  expect(button("Create and use Credits")).toBeUndefined();
+  expect(actions()).not.toContain("execute");
+});
+
+it("the price card never comes back after a failed or uncertain purchase", async () => {
+  vi.useFakeTimers();
+  service({ execute: new Error("socket closed"), status: { status: "failed" } });
+  await mount(); await fillValid(); await click("See price"); await click("Create and use Credits");
+  expect(button("Create and use Credits")).toBeUndefined();
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+  expect(button("Create and use Credits")).toBeUndefined();
+  expect(node.textContent).toContain("The recording could not be completed.");
+});
+
+it("the price card is gone after the API refuses before anything was sent", async () => {
+  service({ execute: Object.assign(new Error("bad"), { code: "BAD_REQUEST" }) });
+  await mount(); await fillValid(); await click("See price"); await click("Create and use Credits");
+  expect(button("Create and use Credits")).toBeUndefined();
+  expect(node.textContent).toContain("Nothing was sent and no Credits were charged");
+  expect(sessionStorage.getItem("demo-studio-alice")).toBeNull();
+});
+
+it("says a rejected screenplay is invalid and that nothing was charged when the price check fails", async () => {
+  service({ quote: Object.assign(new Error("This demo is not valid."), { code: "BAD_REQUEST" }) });
+  await mount(); await fillValid(); await click("See price");
+  expect(node.querySelector('[role="alert"]')?.textContent).toContain("cannot use this screenplay");
+  expect(node.querySelector('[role="alert"]')?.textContent).toContain("No Credits were charged");
+});
+
+it("finishing is not dropped by a top-up in flight, and saved is only set once done succeeded", async () => {
+  savePurchase();
+  let release!: (value: unknown) => void;
+  media.mockImplementation(() => new Promise(resolve => { release = resolve; }));
+  let failDone = true;
+  service({ done: () => { if (failDone) throw new Error("offline"); return { status: "done" }; } });
+  await mount();
+  act(() => { button("Add 5 Credits · 5 USD")!.click(); });
+  const link = node.querySelector("a[download]") as HTMLAnchorElement;
+  link.addEventListener("click", event => event.preventDefault());
+  await act(async () => link.click());
+  expect(actions().filter(action => action === "done")).toHaveLength(1);
+  expect(node.textContent).toContain("Press Finish to try again");
+  expect(stored().key).toBe(SAVED);
+  failDone = false;
+  await click("Finish");
+  expect(actions().filter(action => action === "done")).toHaveLength(2);
+  expect(sessionStorage.getItem("demo-studio-alice")).toBeNull();
+  await act(async () => { release({ url: "https://checkout.stripe.com/c/1" }); });
+});
+
+it("hides Load video while the video is being fetched", async () => {
+  savePurchase();
+  let release!: (value: unknown) => void;
+  service({ content: () => new Promise(resolve => { release = resolve; }) });
+  await mount();
+  expect(button("Load video")).toBeUndefined();
+  expect(node.textContent).toContain("Loading your video");
+  await act(async () => { release(VIDEO); });
+  expect(node.querySelector("video")).not.toBeNull();
 });
