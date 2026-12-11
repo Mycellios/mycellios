@@ -2,7 +2,8 @@
 
 Status: OpenAI transport implemented behind an operator flag and a device switch; not yet
 qualified with a real provider session, microphone or measured latency. Gemini Live is not
-implemented.
+implemented. Live transcription for the turn-based call (Gemini Transcribe Live, the
+person's own key) is implemented behind its own operator flag and not yet qualified.
 
 ## Outcome
 
@@ -110,7 +111,40 @@ The realtime speech model is the *voice* of the call, not the Mico's brain.
 - The Mycellios network route (Whisper + Kokoro) keeps the turn-based call; it is not a
   realtime transport and must not be presented as one.
 
+## Live transcription in turn-based calls (Gemini)
+
+Phase 1 of streaming speech-to-text for the turn-based call and the turn-based voice
+pill. It does not change the realtime transport above.
+
+- Operator: `MYCELLIOS_LIVE_TRANSCRIPTION=gemini` (any other non-empty value fails startup);
+  optional `MYCELLIOS_LIVE_TRANSCRIPTION_MODEL` (default `gemini-transcribe-live-1`).
+- Payer: the person's own Gemini API key, connected in Settings → Voice. It is stored as a
+  `UserVoiceCredential` with provider `gemini` but is not in `VOICE_CATALOG`: it never becomes
+  the default voice, a speech-synthesis choice or a call's payer. No Credits in this phase.
+- Shape: `GET /api/voice/live-transcription/status` reports `{ enabled, provider, connected }`.
+  The browser opens a same-origin WebSocket to `/api/voice/live-transcription?v=1&bot=&space=`;
+  the API checks the exact trusted Origin, the session, the Mico in that Space, the key and the
+  per-user/process caps before upgrading, then relays to Google's Live API
+  (`BidiGenerateContent`, `VERBATIM`, custom vocabulary from the Mico hints, automatic VAD plus
+  the client's `audioStreamEnd`). CSP stays `connect-src 'self'`; the key never leaves the server.
+- Protocol v1: binary PCM s16le mono 16 kHz frames (100 ms); text `{"type":"end"}`; server
+  `ready`, `partial`, exactly one `final` per `end`, `error` + close code, `keepalive`.
+- Client: an AudioWorklet (`public/audio/pcm16-capture-v1.js`) downsamples to 16 kHz while
+  MediaRecorder keeps recording. Partials drive the caption and interim barge-in only; sends,
+  spoken approval and farewells act on the final text. Any live failure (refused key, quota,
+  network, timeout, session limit) falls back to the recorded clip on `/api/voice/transcribe`
+  and blocks live transcription for a while.
+- Limits: 570 s per session, 15 s idle, frame and rate bounds, 2 sessions per person and
+  100 per process. Audio and text are never stored or logged.
+- Price: Google bills the key about $0.0064 per minute ($2.50/M audio input, $15/M text
+  output, December 2026). Google's free tier may use the audio to improve its products; the
+  Settings copy says so.
+
 ## Not done yet
+
+- Live transcription: a real Gemini session, real microphone and measured latency; whether
+  the hosted `/agent/api` proxy passes WebSocket upgrades (outside this repository); reuse of
+  one session across turns; language hints; Credits; composer dictation and mobile hosts.
 
 - Credits calls (default `gpt-realtime-2.1-mini`; `gpt-realtime-mini` retires on 2027-01-20 at
   the same list price) are not qualified with a real OpenAI session: control-socket usage
