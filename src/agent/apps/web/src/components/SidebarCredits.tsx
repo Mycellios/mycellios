@@ -11,7 +11,7 @@ export function SidebarCredits({ ownerId, onConnect }: { ownerId: string; onConn
   const [open, setOpen] = useState(false);
 
   return (
-    <div className="rk-wallet-card mx-3 mb-2 mt-1 flex shrink-0 flex-col" data-testid="sidebar-credits">
+    <div className="rk-wallet-card mx-3 mb-2 mt-1 flex shrink-0 flex-col" data-open={open} data-testid="sidebar-credits">
       <div className="flex min-w-0 items-center gap-2">
         <MycelliosCredits key={ownerId} ownerId={ownerId} onConnect={onConnect} />
         <Button type="button" variant="ghost" size="icon" className="size-7 shrink-0 text-muted-foreground"
@@ -22,8 +22,11 @@ export function SidebarCredits({ ownerId, onConnect }: { ownerId: string; onConn
         </Button>
       </div>
       {/* Keep the contributor mounted so closing the card leaves its status checks and setup running. */}
-      <div id={id} hidden={!open}>
-        <SidebarContribution />
+      {/* Closed, it collapses to zero height (animated through grid rows) and leaves the tab order. */}
+      <div id={id} className="rk-wallet-drawer" data-open={open} aria-hidden={!open} inert={!open}>
+        <div className="rk-wallet-drawer-inner">
+          <SidebarContribution />
+        </div>
       </div>
     </div>
   );
