@@ -230,7 +230,7 @@ describe("network observatory", () => {
     expect(html).toContain("serving");
     expect(html).toContain("56.0");
     expect(html).toContain("Interactive globe showing 2 Mycellios worker records with reported regional locations");
-    expect(html).toContain("1 without a reported city");
+    expect(html).toContain("1 in orbit · city not reported");
     // The reference page's simulated figures must never appear here.
     expect(html).not.toContain("1,248");
     expect(html).not.toContain("4,230,781");

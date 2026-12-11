@@ -467,6 +467,11 @@ body:has(.net) { margin: 0; }
 .net-globe-card header strong { font-family: var(--rb-font-display, Fraunces, serif); font-size: 22px; font-weight: 400; }
 .net-globe-card > button { position: absolute; z-index: 3; right: 16px; top: 16px; display: grid; place-items: center; width: 38px; height: 38px; border: 1px solid rgba(173,122,72,.48); border-radius: 50%; background: color-mix(in srgb, var(--dark-surface) 68%, transparent); color: var(--rb-ivory, #eee9e2); cursor: pointer; transition: background 160ms var(--net-ease), color 160ms var(--net-ease), transform 160ms var(--net-ease); }
 .net-globe-card > button svg { width: 14px; }
+.net-globe-key { position: absolute; z-index: 2; top: 22px; left: 20px; display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--net-dim); font-family: var(--net-mono); font-size: 10px; letter-spacing: .06em; text-transform: uppercase; pointer-events: none; }
+.net-globe-key span { display: inline-flex; align-items: center; gap: 6px; }
+.net-globe-key i { display: inline-block; flex: none; width: 7px; height: 7px; background: rgba(255,255,255,.28); }
+.net-globe-key i.connected { background: rgb(234, 179, 8); }
+.net-globe-key i.busy { background: #22c55e; }
 .net-globe-card > button:hover, .net-globe-card > button:focus-visible { background: var(--rb-ivory, #eee9e2); color: var(--rb-forest, #142019); transform: translateX(2px); }
 
 .net-dashboard-chart { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; padding: 14px 16px; }
