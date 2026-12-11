@@ -19932,5 +19932,29 @@ msgid "Search Micos, messages, files, routines and settings"
 msgstr "Busca Micos, mensajes, archivos, rutinas y ajustes"
 
 #: src/pages/shell/command-palette.tsx
-msgid "Tab to switch between kinds of results"
-msgstr "Tab para cambiar el tipo de resultados"
+msgid "Actions"
+msgstr "Acciones"
+
+#: src/pages/shell/command-palette.tsx
+msgid "Results"
+msgstr "Resultados"
+
+#: src/pages/shell/command-palette.tsx
+msgid "Type to search messages"
+msgstr "Escribe para buscar mensajes"
+
+#: src/pages/shell/command-palette.tsx
+msgid "Navigate"
+msgstr "Navegar"
+
+#: src/pages/shell/command-palette.tsx
+msgid "Filter"
+msgstr "Filtrar"
+
+#: src/pages/shell/command-palette.tsx
+msgid "Open marketplace"
+msgstr "Abrir la tienda"
+
+#: src/pages/shell/command-palette.tsx
+msgid "Open schedule"
+msgstr "Abrir el calendario"

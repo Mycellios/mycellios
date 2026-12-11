@@ -19592,5 +19592,29 @@ msgid "Search Micos, messages, files, routines and settings"
 msgstr "Search Micos, messages, files, routines and settings"
 
 #: src/pages/shell/command-palette.tsx
-msgid "Tab to switch between kinds of results"
-msgstr "Tab to switch between kinds of results"
+msgid "Actions"
+msgstr "Actions"
+
+#: src/pages/shell/command-palette.tsx
+msgid "Results"
+msgstr "Results"
+
+#: src/pages/shell/command-palette.tsx
+msgid "Type to search messages"
+msgstr "Type to search messages"
+
+#: src/pages/shell/command-palette.tsx
+msgid "Navigate"
+msgstr "Navigate"
+
+#: src/pages/shell/command-palette.tsx
+msgid "Filter"
+msgstr "Filter"
+
+#: src/pages/shell/command-palette.tsx
+msgid "Open marketplace"
+msgstr "Open marketplace"
+
+#: src/pages/shell/command-palette.tsx
+msgid "Open schedule"
+msgstr "Open schedule"

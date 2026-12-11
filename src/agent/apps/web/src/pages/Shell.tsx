@@ -27,7 +27,7 @@ import { ShareToMicoDialog } from "./shell/share-to-mico";
 import { useSharedContent } from "./shell/use-shared-content";
 import { sharedDraftText } from "../lib/shared-content";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { Archive, LayoutGrid, Pin, Minimize2, RotateCcw } from "lucide-react";
+import { Archive, CalendarClock, LayoutGrid, Pin, Minimize2, RotateCcw, Store, Users } from "lucide-react";
 import { ArtifactsPage } from "./Artifacts";
 import { MemoryWorkspace } from "./MemoryWorkspace";
 import { MemoryRecallGate } from "../components/memory/MemoryRecall";
@@ -2623,8 +2623,8 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
   }, [showSpaceSearch, spaceQuery, searchFilter]);
 
   const searchSpace = useCallback(
-    (q: string, filter: SearchFilter) =>
-      rpc.search.query({ q, ...(filter === "all" ? {} : { filter }) }).then((result) => result.hits),
+    (q: string, filter: SearchFilter, offset?: number) =>
+      rpc.search.query({ q, ...(filter === "all" ? {} : { filter }), ...(offset ? { offset } : {}) }),
     [],
   );
   const globalSearchSettings = useMemo(
@@ -2637,12 +2637,21 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
         ["voice", t`Voice`],
         ["confirmations", t`Approvals`],
         ["space-mcp", "MCP"],
+        ["memory", t`Memory`],
         ["profile", t`Profile`],
         ["billing", t`Billing`],
         ["usage", t`Usage`],
         ["api-keys", t`API keys`],
+        ["api-plan", t`API subscription`],
+        ["api-usage", t`API usage`],
+        ["transfer", t`Transfer`],
         ["mobile", t`Mobile connection`],
-      ] as const).map(([id, label]) => ({ id, label: `${t`Settings`} · ${label}`, keywords: settingsKeywords[id] })),
+        ["app-behavior", t`Application behavior`],
+        ["dynamic-island", t`Mycellios Island`],
+        ["agent-dock", t`Mico dock`],
+        ["computer", t`Computer use`],
+        ["updates", t`Updates`],
+      ] as const).map(([id, label]) => ({ id, label, keywords: settingsKeywords[id] })),
     [t],
   );
 
@@ -6178,6 +6187,17 @@ function SpaceShell({ taskScope, newConversation = false, spaceId: initialSpaceI
           }}
           settings={globalSearchSettings}
           onSelectSetting={(id) => openSettings(id as SettingsSection)}
+          groups={groups.filter((group) => !currentSpaceId || group.spaceId === currentSpaceId)}
+          onSelectGroup={(id) => {
+            setMobileSidebarOpen(false);
+            navigate(`/app/g/${id}`);
+          }}
+          actions={[
+            { id: "new-mico", label: t`New Mico`, icon: Plus, keywords: "create bot agent crear nuevo", run: () => setCreateBotOpen(true) },
+            { id: "new-group", label: t`New group chat`, icon: Users, keywords: "create new group crear nuevo grupo", run: () => setPanel("create-group") },
+            { id: "marketplace", label: t`Open marketplace`, icon: Store, keywords: "apps plugins integrations store tienda abrir", run: () => showMarketplace() },
+            { id: "schedule", label: t`Open schedule`, icon: CalendarClock, keywords: "calendar routines calendario rutinas abrir", run: showSchedule },
+          ]}
         />
 
         {sharedContent.content ? (

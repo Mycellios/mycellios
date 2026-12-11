@@ -1,30 +1,41 @@
+import { i18n } from "@lingui/core";
 import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
-import type { Bot, SearchFilter, SearchHit } from "@mycellios/contracts";
+import type { Bot, Group, SearchFilter, SearchHit } from "@mycellios/contracts";
 import { searchHitListKey } from "@mycellios/core";
 import {
-  Badge,
   BotAvatar,
   Command,
   CommandDialog,
-  CommandEmpty,
   CommandGroup,
   CommandInput,
   CommandItem,
   CommandList,
-  CommandShortcut,
   Kbd,
 } from "@mycellios/ui-web";
-import { Settings } from "lucide-react";
-import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useMemo, useState } from "react";
-import { Highlighted, ownerName, ResultIcon, searchHitDetail, searchHitSection } from "../SpaceSearch";
+import { ArrowDown, ArrowRightToLine, ArrowUp, CornerDownLeft, LoaderCircle, type LucideIcon, Search, Settings, Users } from "lucide-react";
+import {
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+  type UIEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { Highlighted, ResultIcon, searchHitSection } from "../SpaceSearch";
 
 /** Server results wait this long after the last keystroke; local results show at once. */
 const SEARCH_DEBOUNCE_MS = 150;
 /** "All" previews a few results of each kind; a tab shows every result of its kind. */
 const ALL_SECTION_LIMIT = 5;
+/** Pixels from the bottom of the list at which the next page of a kind loads. */
+const LOAD_MORE_MARGIN = 120;
 
-export type GlobalSearchSetting = { id: string; label: string; keywords?: string };
+export type GlobalSearchPage = { hits: SearchHit[]; more?: boolean };
+export type GlobalSearchSetting = { id: string; label: string; detail?: string; keywords?: string };
+export type GlobalSearchAction = { id: string; label: string; detail?: string; keywords?: string; icon: LucideIcon; run: () => void };
 
 function isApplePlatform() {
   if (typeof navigator === "undefined") return false;
@@ -36,11 +47,7 @@ function fold(value: string) {
   return value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLocaleLowerCase().trim();
 }
 
-function botSearchText(bot: Bot) {
-  return fold(`${bot.name} ${bot.title} ${bot.description} ${bot.preview}`);
-}
-
-/** Exact name first, then names that start with the text, a word that does, the name, then the rest. */
+/** Exact name first, then names that start with the text, a word that does, the name, title, then the rest. */
 export function botRank(bot: Bot, query: string): number | null {
   const needle = fold(query);
   if (!needle) return 0;
@@ -50,24 +57,31 @@ export function botRank(bot: Bot, query: string): number | null {
   if (name.split(/[\s\-_]+/u).some((word) => word.startsWith(needle))) return 2;
   if (name.includes(needle)) return 3;
   if (fold(bot.title).includes(needle)) return 4;
-  return botSearchText(bot).includes(needle) ? 5 : null;
+  if (fold(bot.description).includes(needle)) return 5;
+  return fold(`${bot.name} ${bot.title} ${bot.description} ${bot.preview}`).includes(needle) ? 6 : null;
 }
 
-function botSubtitle(bot: Bot) {
-  return bot.description.trim() || bot.preview.trim() || bot.title.trim();
+function textMatches(text: string, query: string) {
+  const content = fold(text);
+  return fold(query).split(/\s+/).every((word) => content.includes(word));
 }
 
-function botTitleTag(bot: Bot) {
-  const title = bot.title.trim();
-  if (!title) return null;
-  // Title is already the subtitle when there is no description/preview.
-  if (!(bot.description.trim() || bot.preview.trim())) return null;
-  return title;
+/** Today shows the time; other days the date. */
+export function searchResultTime(iso: string | undefined, now = new Date()): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const locale = i18n.locale || "en";
+  const sameDay = date.toDateString() === now.toDateString();
+  if (sameDay) return new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(date);
+  const sameYear = date.getFullYear() === now.getFullYear();
+  return new Intl.DateTimeFormat(locale, sameYear ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" }).format(date);
 }
 
-const TABS: SearchFilter[] = ["all", "micos", "groups", "messages", "files", "routines"];
+type Tab = "all" | "micos" | "groups" | "messages" | "files" | "routines";
+const TABS: Tab[] = ["all", "micos", "groups", "messages", "files", "routines"];
 
-function tabLabel(tab: SearchFilter) {
+function tabLabel(tab: Tab) {
   switch (tab) {
     case "all":
       return t`All`;
@@ -84,11 +98,18 @@ function tabLabel(tab: SearchFilter) {
   }
 }
 
-type ServerSection = "groups" | "messages" | "files" | "links" | "routines";
-const SERVER_SECTIONS: ServerSection[] = ["groups", "messages", "files", "links", "routines"];
+/** The server kind a tab asks for; Micos and groups are matched here instead. */
+function serverFilter(tab: Tab): SearchFilter | null {
+  if (tab === "micos" || tab === "groups") return null;
+  return tab;
+}
 
-function serverSectionLabel(key: ServerSection) {
+type SectionKey = "micos" | "groups" | "messages" | "files" | "links" | "routines" | "actions" | "settings";
+
+function sectionLabel(key: SectionKey) {
   switch (key) {
+    case "micos":
+      return t`Micos`;
     case "groups":
       return t`Groups`;
     case "messages":
@@ -99,49 +120,91 @@ function serverSectionLabel(key: ServerSection) {
       return t`Links`;
     case "routines":
       return t`Routines`;
+    case "actions":
+      return t`Actions`;
+    case "settings":
+      return t`Settings`;
   }
 }
 
-function SectionHeading({ label, count }: { label: string; count: number }) {
+type Row = { key: string; run: () => void; content: ReactNode };
+type Section = { key: SectionKey; total: number; more: boolean; rows: Row[] };
+
+function NamedRow({ name, detail, time, query, extra }: { name: string; detail?: string; time?: string; query: string; extra?: ReactNode }) {
   return (
-    <span className="flex w-full items-baseline justify-between">
-      <span>{label}</span>
-      <span className="tabular-nums">{count}</span>
+    <>
+      <span className="max-w-[45%] shrink-0 truncate font-medium text-foreground" dir="auto">
+        <Highlighted text={name} query={query} />
+      </span>
+      {extra}
+      {detail ? (
+        <span className="min-w-0 flex-1 truncate text-muted-foreground" dir="auto">
+          <Highlighted text={detail} query={query} />
+        </span>
+      ) : (
+        <span className="flex-1" />
+      )}
+      {time ? <span className="shrink-0 text-[12px] tabular-nums text-muted-foreground">{time}</span> : null}
+    </>
+  );
+}
+
+function IconBox({ icon: Icon }: { icon: LucideIcon }) {
+  return (
+    <span className="flex size-5 shrink-0 items-center justify-center text-muted-foreground" aria-hidden>
+      <Icon size={15} />
     </span>
   );
 }
 
+function hitOwner(hit: SearchHit) {
+  return hit.groupName ?? hit.botName ?? "";
+}
+
 /**
- * Global search: Micos, groups, messages, files, routines and settings in one place.
- * Micos and settings match instantly here; everything else comes from the server.
+ * Global search: one window that finds Micos, groups, messages, files, routines, actions and
+ * settings. Micos, groups, actions and settings match here at once; messages, files and
+ * routines come from the server a moment after typing stops, and page as the list scrolls.
  */
 export function CommandPalette({
   open,
   onOpenChange,
   bots,
+  groups = [],
   onSelectBot,
+  onSelectGroup,
   search,
   onSelectHit,
   settings = [],
   onSelectSetting,
+  actions = [],
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   bots: Bot[];
+  groups?: Group[];
   onSelectBot: (botId: string) => void;
-  search?: (q: string, filter: SearchFilter) => Promise<SearchHit[]>;
+  onSelectGroup?: (groupId: string) => void;
+  search?: (q: string, filter: SearchFilter, offset?: number) => Promise<GlobalSearchPage>;
   onSelectHit?: (hit: SearchHit) => void;
   settings?: GlobalSearchSetting[];
   onSelectSetting?: (id: string) => void;
+  actions?: GlobalSearchAction[];
 }) {
   const [query, setQuery] = useState("");
-  const [tab, setTab] = useState<SearchFilter>("all");
+  const [tab, setTab] = useState<Tab>("all");
   const [hits, setHits] = useState<SearchHit[]>([]);
+  const [more, setMore] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
   const [modKey, setModKey] = useState("⌘");
+  const [selected, setSelected] = useState("");
+  const request = useRef(0);
+  const listRef = useRef<HTMLDivElement>(null);
   const needle = query.trim();
+  const visibleTabs = search ? TABS : (["all", "micos", "groups"] as Tab[]);
 
   useEffect(() => {
     setModKey(isApplePlatform() ? "⌘" : "Ctrl");
@@ -153,95 +216,240 @@ export function CommandPalette({
     setTab("all");
   }, [open]);
 
-  const wantsServer = Boolean(search) && open && needle.length > 0 && tab !== "micos";
+  const filter = serverFilter(tab);
+  // Messages and the mixed list need text; files and routines also list without it.
+  const wantsServer = Boolean(search) && open && filter !== null && (needle.length > 0 || filter === "files" || filter === "routines");
   useEffect(() => {
+    const current = ++request.current;
     setFailed(false);
-    if (!wantsServer || !search) {
+    setMore(false);
+    setLoadingMore(false);
+    if (!wantsServer || !search || !filter) {
       setHits([]);
       setLoading(false);
       return;
     }
-    let current = true;
     setLoading(true);
     const timer = window.setTimeout(() => {
-      search(needle, tab).then(
-        (result) => {
-          if (!current) return;
-          setHits(result);
+      search(needle, filter).then(
+        (page) => {
+          if (current !== request.current) return;
+          setHits(page.hits);
+          setMore(filter !== "all" && Boolean(page.more));
           setLoading(false);
         },
         () => {
-          if (!current) return;
+          if (current !== request.current) return;
           setHits([]);
           setLoading(false);
           setFailed(true);
         },
       );
     }, SEARCH_DEBOUNCE_MS);
-    return () => {
-      current = false;
-      window.clearTimeout(timer);
-    };
-  }, [wantsServer, search, needle, tab, retry]);
+    return () => window.clearTimeout(timer);
+  }, [wantsServer, search, needle, filter, retry]);
 
-  const showBots = tab === "all" || tab === "micos";
-  const rankedBots = useMemo(() => {
-    if (!showBots) return [];
-    if (!needle) return bots;
-    return bots
-      .map((bot) => ({ bot, rank: botRank(bot, needle) }))
-      .filter((entry): entry is { bot: Bot; rank: number } => entry.rank !== null)
-      .sort((left, right) => left.rank - right.rank)
-      .map((entry) => entry.bot);
-  }, [bots, needle, showBots]);
-  const shownBots = needle && tab === "all" ? rankedBots.slice(0, ALL_SECTION_LIMIT) : rankedBots;
+  const loadMore = useCallback(() => {
+    if (!search || !filter || filter === "all" || !more || loading || loadingMore) return;
+    const current = request.current;
+    setLoadingMore(true);
+    search(needle, filter, hits.length).then(
+      (page) => {
+        if (current !== request.current) return;
+        setHits((previous) => {
+          const seen = new Set(previous.map(searchHitListKey));
+          return [...previous, ...page.hits.filter((hit) => !seen.has(searchHitListKey(hit)))];
+        });
+        setMore(Boolean(page.more));
+        setLoadingMore(false);
+      },
+      () => {
+        if (current !== request.current) return;
+        setLoadingMore(false);
+        setFailed(true);
+      },
+    );
+  }, [search, filter, more, loading, loadingMore, needle, hits.length]);
 
-  const matchingSettings = useMemo(() => {
-    if (tab !== "all" || !needle) return [];
-    const words = fold(needle).split(/\s+/);
-    return settings.filter((setting) => {
-      const text = fold(`${setting.label} ${setting.keywords ?? ""}`);
-      return words.every((word) => text.includes(word));
-    });
-  }, [settings, needle, tab]);
+  function onListScroll(event: UIEvent<HTMLDivElement>) {
+    const list = event.currentTarget;
+    if (list.scrollHeight - list.scrollTop - list.clientHeight < LOAD_MORE_MARGIN) loadMore();
+  }
 
-  // Micos come from the list above, so the server's Mico name matches would repeat them.
-  const serverSections = SERVER_SECTIONS.map((key) => {
-    const items = hits.filter((hit) => searchHitSection(hit) === key);
-    return { key, total: items.length, items: tab === "all" ? items.slice(0, ALL_SECTION_LIMIT) : items };
-  }).filter((section) => section.items.length);
+  const close = useCallback(() => onOpenChange(false), [onOpenChange]);
+  const botColor = useCallback((id: string) => bots.find((bot) => bot.id === id)?.color, [bots]);
 
-  useEffect(() => {
-    if (!open || needle) return;
-    function onKey(event: KeyboardEvent) {
-      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.repeat) {
-        return;
-      }
-      if (!/^[1-9]$/.test(event.key)) return;
-      const bot = shownBots[Number(event.key) - 1];
-      if (!bot) return;
-      event.preventDefault();
-      onSelectBot(bot.id);
-      onOpenChange(false);
+  const sections = useMemo<Section[]>(() => {
+    const preview = tab === "all" && needle.length > 0;
+    const cap = <T,>(items: T[]) => (preview ? items.slice(0, ALL_SECTION_LIMIT) : items);
+    const list: Section[] = [];
+
+    if (tab === "all" || tab === "micos") {
+      const ranked = !needle
+        ? bots
+        : bots
+            .map((bot) => ({ bot, rank: botRank(bot, needle) }))
+            .filter((entry): entry is { bot: Bot; rank: number } => entry.rank !== null)
+            .sort((left, right) => left.rank - right.rank)
+            .map((entry) => entry.bot);
+      list.push({
+        key: "micos",
+        total: ranked.length,
+        more: false,
+        rows: cap(ranked).map((bot) => ({
+          key: `bot:${bot.id}`,
+          run: () => onSelectBot(bot.id),
+          content: (
+            <>
+              <BotAvatar color={bot.color} identity={bot.id} size={20} status={bot.status} />
+              <NamedRow name={bot.name} detail={bot.title.trim() || bot.preview.trim()} query={needle} />
+            </>
+          ),
+        })),
+      });
     }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [shownBots, needle, onOpenChange, onSelectBot, open]);
+
+    if ((tab === "all" || tab === "groups") && onSelectGroup) {
+      const matched = groups.filter((group) => !group.archivedAt && (!needle || textMatches(`${group.name} ${group.purpose ?? ""}`, needle)));
+      list.push({
+        key: "groups",
+        total: matched.length,
+        more: false,
+        rows: cap(matched).map((group) => ({
+          key: `group:${group.id}`,
+          run: () => onSelectGroup(group.id),
+          content: (
+            <>
+              <IconBox icon={Users} />
+              <NamedRow name={group.name} detail={group.purpose?.trim() || group.preview.trim()} query={needle} />
+            </>
+          ),
+        })),
+      });
+    }
+
+    // Micos and groups are listed above, so the server's name matches would repeat them.
+    const serverHits = hits.filter((hit) => hit.kind !== "conversation");
+    for (const key of ["messages", "files", "links", "routines"] as const) {
+      const items = serverHits.filter((hit) => searchHitSection(hit) === key);
+      list.push({
+        key,
+        total: items.length,
+        more: tab !== "all" && more,
+        rows: cap(items).map((hit) => ({
+          key: `hit:${searchHitListKey(hit)}`,
+          run: () => onSelectHit?.(hit),
+          content:
+            hit.kind === "message" ? (
+              <>
+                <ResultIcon hit={hit} colorFor={botColor} />
+                <span className="max-w-[30%] shrink-0 truncate font-medium text-foreground" dir="auto">
+                  {hitOwner(hit) || hit.title}
+                </span>
+                {hit.fromUser ? (
+                  <span className="shrink-0 rounded-full bg-muted px-1.5 text-[11px] text-muted-foreground">{t`You`}</span>
+                ) : null}
+                <span className="min-w-0 flex-1 truncate text-muted-foreground" dir="auto">
+                  <Highlighted text={hit.snippet} query={needle} />
+                </span>
+                <span className="shrink-0 text-[12px] tabular-nums text-muted-foreground">{searchResultTime(hit.at)}</span>
+              </>
+            ) : hit.kind === "file" ? (
+              <>
+                <ResultIcon hit={hit} colorFor={botColor} />
+                <NamedRow name={hit.title} detail={hitOwner(hit)} time={searchResultTime(hit.at)} query={needle} />
+              </>
+            ) : hit.kind === "routine" && hit.botId ? (
+              <>
+                <BotAvatar color={botColor(hit.botId) ?? bots[0]?.color ?? ""} identity={hit.botId} size={20} />
+                <NamedRow name={hit.title} detail={hitOwner(hit)} query={needle} />
+              </>
+            ) : (
+              <>
+                <ResultIcon hit={hit} colorFor={botColor} />
+                <NamedRow name={hit.title} detail={hitOwner(hit)} query={needle} />
+              </>
+            ),
+        })),
+      });
+    }
+
+    if (tab === "all" && needle) {
+      const matchedActions = actions.filter((action) => textMatches(`${action.label} ${action.detail ?? ""} ${action.keywords ?? ""}`, needle));
+      list.push({
+        key: "actions",
+        total: matchedActions.length,
+        more: false,
+        rows: matchedActions.map((action) => ({
+          key: `action:${action.id}`,
+          run: action.run,
+          content: (
+            <>
+              <IconBox icon={action.icon} />
+              <NamedRow name={action.label} detail={action.detail} query={needle} />
+            </>
+          ),
+        })),
+      });
+      const matchedSettings = settings.filter((setting) => textMatches(`${setting.label} ${setting.detail ?? ""} ${setting.keywords ?? ""}`, needle));
+      list.push({
+        key: "settings",
+        total: matchedSettings.length,
+        more: false,
+        rows: matchedSettings.map((setting) => ({
+          key: `setting:${setting.id}`,
+          run: () => onSelectSetting?.(setting.id),
+          content: (
+            <>
+              <IconBox icon={Settings} />
+              <NamedRow name={setting.label} detail={setting.detail ?? t`Settings`} query={needle} />
+            </>
+          ),
+        })),
+      });
+    }
+    return list.filter((section) => section.rows.length > 0);
+  }, [tab, needle, bots, groups, hits, more, actions, settings, botColor, onSelectBot, onSelectGroup, onSelectHit, onSelectSetting]);
+
+  const flatRows = useMemo(() => sections.flatMap((section) => section.rows), [sections]);
+
+  // Keep the first result selected as the list changes, like typing into a command palette.
+  useEffect(() => {
+    setSelected(flatRows[0]?.key ?? "");
+    if (listRef.current) listRef.current.scrollTop = 0;
+  }, [tab, needle]);
+  useEffect(() => {
+    if (!flatRows.some((row) => row.key === selected)) setSelected(flatRows[0]?.key ?? "");
+  }, [flatRows, selected]);
+
+  function activate(row: Row) {
+    row.run();
+    close();
+  }
 
   function cycleTab(step: 1 | -1) {
-    const tabs = search ? TABS : (["all", "micos"] as SearchFilter[]);
-    const index = tabs.indexOf(tab);
-    setTab(tabs[(index + step + tabs.length) % tabs.length] ?? "all");
+    const index = visibleTabs.indexOf(tab);
+    setTab(visibleTabs[(index + step + visibleTabs.length) % visibleTabs.length] ?? "all");
   }
 
   function onInputKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
-    if (event.key !== "Tab" || event.metaKey || event.ctrlKey || event.altKey) return;
-    event.preventDefault();
-    cycleTab(event.shiftKey ? -1 : 1);
+    if (event.key === "Tab" && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      event.preventDefault();
+      cycleTab(event.shiftKey ? -1 : 1);
+      return;
+    }
+    // Cmd/Ctrl+1–9 opens that result.
+    if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && /^[1-9]$/.test(event.key)) {
+      const row = flatRows[Number(event.key) - 1];
+      if (!row) return;
+      event.preventDefault();
+      activate(row);
+    }
   }
 
-  const nothing =
-    !loading && !failed && shownBots.length === 0 && matchingSettings.length === 0 && serverSections.length === 0;
+  const searching = loading && flatRows.length === 0;
+  const nothing = !loading && !failed && flatRows.length === 0 && (needle.length > 0 || tab !== "all");
+  const typeToSearch = tab === "messages" && !needle;
 
   return (
     <CommandDialog
@@ -249,163 +457,107 @@ export function CommandPalette({
       onOpenChange={onOpenChange}
       title={t`Search`}
       description={t`Search Micos, messages, files, routines and settings`}
-      className="sm:max-w-xl"
+      className="sm:max-w-2xl"
     >
-      <Command shouldFilter={false} className="rounded-xl! bg-popover" data-testid="command-palette">
+      <Command
+        shouldFilter={false}
+        loop
+        value={selected}
+        onValueChange={setSelected}
+        className="rounded-xl! bg-popover"
+        data-testid="command-palette"
+      >
         <CommandInput
           value={query}
           onValueChange={setQuery}
           onKeyDown={onInputKeyDown}
           placeholder={t`Search`}
+          autoCapitalize="none"
+          spellCheck={false}
           data-testid="command-palette-search"
         />
-        {search ? (
-          <div role="tablist" aria-label={t`Show results`} data-testid="search-filters" className="flex flex-wrap gap-1 px-3 pt-2 pb-1">
-            {TABS.map((value) => (
-              <button
-                key={value}
-                type="button"
-                role="tab"
-                aria-selected={tab === value}
-                tabIndex={-1}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => setTab(value)}
-                className={`rounded-full px-2.5 py-1 text-[12px] ${
-                  tab === value ? "bg-foreground text-background" : "text-muted-foreground hover:bg-accent hover:text-foreground"
-                }`}
-              >
-                {tabLabel(value)}
-              </button>
-            ))}
-          </div>
-        ) : null}
-        <CommandList className="max-h-[26rem]" data-testid="command-palette-list">
-          {nothing ? (
-            <CommandEmpty>{needle ? <Trans>No results</Trans> : <Trans>No bots</Trans>}</CommandEmpty>
-          ) : null}
-          {shownBots.length ? (
-            <CommandGroup heading={needle || tab !== "all" ? <SectionHeading label={t`Micos`} count={rankedBots.length} /> : undefined}>
-              {shownBots.map((bot, index) => {
-                const subtitle = botSubtitle(bot);
-                const titleTag = botTitleTag(bot);
-                const shortcut = !needle && index < 9 ? `${modKey}${index + 1}` : null;
-                return (
-                  <CommandItem
-                    key={bot.id}
-                    value={`bot:${bot.id}`}
-                    data-testid={`command-palette-bot-${bot.id}`}
-                    onSelect={() => {
-                      onSelectBot(bot.id);
-                      onOpenChange(false);
-                    }}
-                    className="items-center gap-3 rounded-xl! px-2.5 py-2.5"
-                  >
-                    <BotAvatar color={bot.color} identity={bot.id} size={32} status={bot.status} />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <span className="truncate font-medium text-foreground" dir="auto">
-                          <Highlighted text={bot.name} query={needle} />
-                        </span>
-                        {titleTag ? (
-                          <Badge
-                            variant="secondary"
-                            className="max-w-[40%] truncate rounded-full px-1.5 py-0 text-[11px] font-normal text-muted-foreground"
-                          >
-                            {titleTag}
-                          </Badge>
-                        ) : null}
-                      </div>
-                      {subtitle ? (
-                        <div className="mt-0.5 truncate text-[13px] text-muted-foreground" dir="auto">
-                          {subtitle}
-                        </div>
-                      ) : null}
-                    </div>
-                    {shortcut ? (
-                      <CommandShortcut className="tracking-normal">
-                        <Kbd>{shortcut}</Kbd>
-                      </CommandShortcut>
-                    ) : null}
-                  </CommandItem>
-                );
-              })}
-            </CommandGroup>
-          ) : null}
-          {serverSections.map((section) => (
+        <div role="tablist" aria-label={t`Show results`} data-testid="search-filters" className="flex flex-wrap gap-1 border-b border-border px-3 py-2">
+          {visibleTabs.map((value) => (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              aria-selected={tab === value}
+              tabIndex={-1}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => setTab(value)}
+              className={`rounded-full px-2.5 py-1 text-[12px] transition-colors ${
+                tab === value ? "bg-foreground text-background" : "text-muted-foreground hover:bg-accent hover:text-foreground"
+              }`}
+            >
+              {tabLabel(value)}
+            </button>
+          ))}
+        </div>
+        <CommandList ref={listRef} onScroll={onListScroll} className="max-h-[26rem]" aria-label={t`Results`} data-testid="command-palette-list">
+          {sections.map((section) => (
             <CommandGroup
               key={section.key}
-              heading={<SectionHeading label={serverSectionLabel(section.key)} count={section.total} />}
               data-testid={`search-section-${section.key}`}
+              heading={
+                <span className="flex w-full items-baseline justify-between">
+                  <span>{sectionLabel(section.key)}</span>
+                  <span className="tabular-nums">{section.more ? `${section.total}+` : section.total}</span>
+                </span>
+              }
             >
-              {section.items.map((hit) => {
-                const detail = searchHitDetail(hit);
-                return (
-                  <CommandItem
-                    key={searchHitListKey(hit)}
-                    value={`hit:${searchHitListKey(hit)}`}
-                    onSelect={() => {
-                      onSelectHit?.(hit);
-                      onOpenChange(false);
-                    }}
-                    className="items-center gap-3 rounded-xl! px-2.5 py-2"
-                  >
-                    <ResultIcon hit={hit} colorFor={(id) => bots.find((bot) => bot.id === id)?.color} />
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate font-medium text-foreground" dir="auto">
-                        {hit.kind === "message" ? ownerName(hit) || hit.title : <Highlighted text={hit.title} query={needle} />}
-                      </div>
-                      {detail ? (
-                        <div className="mt-0.5 truncate text-[13px] text-muted-foreground" dir="auto">
-                          <Highlighted text={detail} query={needle} />
-                        </div>
-                      ) : null}
-                    </div>
-                  </CommandItem>
-                );
-              })}
-            </CommandGroup>
-          ))}
-          {matchingSettings.length ? (
-            <CommandGroup heading={<SectionHeading label={t`Settings`} count={matchingSettings.length} />}>
-              {matchingSettings.map((setting) => (
+              {section.rows.map((row, index) => (
                 <CommandItem
-                  key={setting.id}
-                  value={`setting:${setting.id}`}
-                  onSelect={() => {
-                    onSelectSetting?.(setting.id);
-                    onOpenChange(false);
-                  }}
-                  className="items-center gap-3 rounded-xl! px-2.5 py-2"
+                  key={row.key}
+                  value={row.key}
+                  onSelect={() => activate(row)}
+                  data-search-row
+                  className="group/row items-center gap-2.5 rounded-lg px-2.5 py-2 text-[14px]"
                 >
-                  <span className="flex size-5 shrink-0 items-center justify-center text-muted-foreground" aria-hidden>
-                    <Settings size={15} />
-                  </span>
-                  <span className="truncate text-foreground">
-                    <Highlighted text={setting.label} query={needle} />
-                  </span>
+                  {row.content}
+                  <Kbd className="hidden shrink-0 group-data-[selected=true]/row:inline-flex" aria-hidden>
+                    <CornerDownLeft size={12} />
+                  </Kbd>
+                  {!needle && section.key === "micos" && index < 9 && tab === "all" ? (
+                    <Kbd className="shrink-0 group-data-[selected=true]/row:hidden" aria-hidden>{`${modKey}${index + 1}`}</Kbd>
+                  ) : null}
                 </CommandItem>
               ))}
             </CommandGroup>
-          ) : null}
-          {loading ? (
-            <div className="px-3 py-3 text-[13px] text-muted-foreground" aria-live="polite">
+          ))}
+          {searching || loadingMore ? (
+            <div className="flex items-center gap-2 px-3 py-3 text-[13px] text-muted-foreground" aria-live="polite">
+              <LoaderCircle size={14} className="animate-spin" aria-hidden />
               <Trans>Searching…</Trans>
             </div>
           ) : null}
-          {failed ? (
+          {failed && !loading ? (
             <div className="flex items-center justify-between gap-2 px-3 py-3 text-[13px] text-muted-foreground" role="alert">
               <Trans>Search failed</Trans>
-              <button type="button" className="underline" onClick={() => setRetry((value) => value + 1)}>
+              <button type="button" className="rounded-md px-2 py-1 hover:bg-accent hover:text-foreground" onClick={() => setRetry((value) => value + 1)}>
                 <Trans>Retry</Trans>
               </button>
             </div>
           ) : null}
+          {typeToSearch ? (
+            <div className="flex flex-col items-center gap-2 px-3 py-8 text-[13px] text-muted-foreground">
+              <Search size={20} aria-hidden />
+              <Trans>Type to search messages</Trans>
+            </div>
+          ) : nothing && !searching ? (
+            <div className="flex flex-col items-center gap-2 px-3 py-8 text-[13px] text-muted-foreground" data-testid="search-empty">
+              <Search size={20} aria-hidden />
+              <Trans>No results</Trans>
+            </div>
+          ) : null}
         </CommandList>
-        {search ? (
-          <div className="border-t border-border px-3 py-2 text-[12px] text-muted-foreground">
-            <Trans>Tab to switch between kinds of results</Trans>
-          </div>
-        ) : null}
+        <div className="hidden flex-wrap items-center gap-x-4 gap-y-1 border-t border-border px-3 py-2 text-[12px] text-muted-foreground md:flex" aria-hidden>
+          <span className="flex items-center gap-1"><Kbd><ArrowUp size={12} /></Kbd><Kbd><ArrowDown size={12} /></Kbd><Trans>Navigate</Trans></span>
+          <span className="flex items-center gap-1"><Kbd><CornerDownLeft size={12} /></Kbd><Trans>Open</Trans></span>
+          <span className="flex items-center gap-1"><Kbd><ArrowRightToLine size={12} /></Kbd><Trans>Filter</Trans></span>
+          <span className="flex items-center gap-1"><Kbd>{modKey}</Kbd><Kbd>1–9</Kbd><Trans>Jump</Trans></span>
+          <span className="flex items-center gap-1"><Kbd>Esc</Kbd><Trans>Close</Trans></span>
+        </div>
       </Command>
     </CommandDialog>
   );
