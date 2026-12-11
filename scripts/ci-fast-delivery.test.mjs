@@ -517,3 +517,8 @@ test('the demo-video recorder sidecar runs its own tests on its own lockfile', (
   assert.ok(plan.filter(c => c.label === 'demo-video recorder tests').every(c => c.cwd === 'sidecars/demo-video'));
   assert.ok(!labels.includes('test: sidecars/demo-video/test/service.test.mjs'));
 });
+
+test('a change to either Dev profile formula runs the promo CLI identity guard', () => {
+  for (const file of ['sidecars/demo-video/cli/dev-stack.mjs', 'src/agent/scripts/desktop-dev-state.mjs'])
+    assert.ok(planChecks([file]).some(c => c.args.includes('scripts/demo-video/dev-identity.test.mjs')), file);
+});

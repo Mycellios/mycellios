@@ -3,6 +3,7 @@
   "subtitle": "Your Micos, their chats and your team, recorded in the real app.",
   "tagline": "Hand it to a Mico. Pick it up later.",
   "base": "/",
+  "brand": {"name": "mycellios"},
   "voice": {
     "enabled": true,
     "lang": "en",

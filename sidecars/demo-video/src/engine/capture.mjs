@@ -188,6 +188,10 @@ export async function captureScreenplay(screenplay, options = {}) {
         return url.origin === baseOrigin || url.protocol === 'data:' || url.protocol === 'blob:' ? route.continue() : route.abort();
       });
     }
+    // CLI-only extension point (never set by the render service, whose job
+    // runner passes no such option and whose request body has no such field):
+    // lets a local caller prepare the context, e.g. sign in to a dev stack.
+    if (options.prepareContext) await options.prepareContext(context, baseOrigin);
     // Screenplay-owned page state (dismissed prompts, chosen language) is set
     // before any app script runs, so first-run cards never reach a frame.
     if (Object.keys(screenplay.storage).length) {

@@ -150,6 +150,10 @@ export function planChecks(files, availableAgentTests) {
   // The demo-video recorder is an isolated sidecar with its own lockfile. Its
   // end-to-end tests render a real video, so CI installs the pinned Chromium
   // and the system ffmpeg its container image also uses.
+  // The promo CLI's dev mode recomputes Desktop Dev's profile id; keep the two formulas in step.
+  const devIdentityTest = 'scripts/demo-video/dev-identity.test.mjs';
+  if (!code.includes(devIdentityTest) && files.some(f => f === 'sidecars/demo-video/cli/dev-stack.mjs' || f === 'src/agent/scripts/desktop-dev-state.mjs'))
+    add('.', 'node', ['--test', devIdentityTest], `test: ${devIdentityTest}`);
   if (files.some(f => f.startsWith('sidecars/demo-video/'))) {
     add('sidecars/demo-video', 'npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], 'demo-video recorder locked dependencies');
     if (process.env.CI === 'true') {

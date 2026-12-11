@@ -15,8 +15,11 @@ ships as a container image.
 
 The service queues jobs, renders each one in its own process with a time
 limit, and only lets the browser reach public internet addresses. The
-`bin/demo-video.mjs` script runs one screenplay locally, for development of
-the engine itself. Product promo videos come from `scripts/demo-video`.
+`bin/demo-video.mjs` CLI runs one screenplay locally. It is also the engine
+behind the repository's promo videos: `npm run demo:*` at the repo root runs it
+through `scripts/demo-video/cli.mjs`, which installs this folder's locked
+dependencies on first use and writes to `runtime/demo-video/`. There is no
+second copy of the engine.
 
 ## Local run
 
@@ -28,9 +31,31 @@ npm --prefix sidecars/demo-video run example   # renders examples/task-board
 
 From this folder, `node bin/demo-video.mjs my-screenplay.json --base
 https://app.example.com --formats 16x9,9x16` renders any screenplay. Outputs go
-to `demo-video-out/<title>/`. Run it with no arguments to see every option. The
+to `demo-video-out/<title>/`. The options are listed below. The
 screenplay format is defined in `src/engine/schema.mjs`;
 `examples/task-board/screenplay.json` is a complete example.
+
+CLI options: `--base <url>`, `--serve <dir>`, `--dev`, `--out <dir>` (default
+`$DEMO_VIDEO_OUT_DIR` or `./demo-video-out`, then the title's slug), `--fps`,
+`--gif`, `--formats`, `--workers`, `--width`, `--grain`, `--voice` /
+`--no-voice`, `--no-audio`, `--ffmpeg`, `--capture-only`, `--render-only`.
+The voice model cache is `$DEMO_VIDEO_TTS_DIR` (default `~/.cache/demo-video/tts`).
+
+### Dev mode (`--dev`)
+
+`--dev` records this checkout's running Mycellios Dev (start it with
+`npm --prefix src/agent run dev:desktop -- --headless`). It reads that stack's
+loopback URL and throwaway `@mycellios.invalid` account from
+`~/.mycellios/development/<profile>/` (`MYCELLIOS_DEV_HOME` overrides the
+folder), then signs the capture browser in before the first page loads.
+
+The dev code is `cli/dev-stack.mjs`, imported only by `cli/main.mjs` and only for
+`--dev`. It reaches the engine through the generic `prepareContext` capture
+option, which the render service never sets: `src/service/run-job.mjs` passes a
+fixed option list, the request schema has no matching field (unknown fields are
+dropped before a job is stored), and the image build excludes `cli/`.
+Third-party blocking and scene-URL limits stay on in `--dev`; the tours need
+no relaxation. `test/dev-path.test.mjs` covers all of this.
 
 ## Render service
 
