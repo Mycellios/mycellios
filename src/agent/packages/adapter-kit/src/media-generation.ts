@@ -87,6 +87,8 @@ export type MediaGenerationErrorCode =
   /** No verifiable quote is available; nothing was submitted or charged. */
   | "price_unavailable";
 export class MediaGenerationError extends Error {
+  /** Set when the provider proved nothing was submitted, so the reservation may be closed. */
+  notSubmitted?: boolean;
   constructor(public readonly code: MediaGenerationErrorCode) {
     super(`Media generation: ${code}`);
     this.name = "MediaGenerationError";

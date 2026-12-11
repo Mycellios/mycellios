@@ -415,6 +415,7 @@ describe("demo video job state machine", () => {
     const error = new MediaGenerationError("invalid_input");
     error.message =
       "The recorder refused this recording: the address is not a public site. Nothing was submitted or charged.";
+    error.notSubmitted = true;
     const { options, externalEffect } = machine({ submit: vi.fn().mockRejectedValue(error) });
     expect(await generateMediaFromTool(options)).toEqual({ error: error.message });
     expect(externalEffect.updateMany).toHaveBeenCalledWith({
@@ -436,6 +437,82 @@ describe("demo video job state machine", () => {
       error: expect.stringContaining("already attempted"),
     });
     expect(demo.submit).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves the purchase key as the job id before submitting, so a crash never orphans the recording", async () => {
+    const { options, demo, externalEffect } = machine();
+    expect(await generateMediaFromTool(options)).toEqual({ jobId: "local-job", status: "queued" });
+    const saveCall = externalEffect.updateMany.mock.calls.findIndex(
+      ([call]) => (call as { data: { result?: { jobId?: string } } }).data.result?.jobId,
+    );
+    expect(externalEffect.updateMany.mock.calls[saveCall]![0]).toEqual({
+      where: { id: "local-job", result: { equals: { provider: "mycellios-credits" } } },
+      data: { result: { provider: "mycellios-credits", jobId: "mico-media-local-job" } },
+    });
+    expect(externalEffect.updateMany.mock.invocationCallOrder[saveCall]).toBeLessThan(
+      demo.submit.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it("after a crash during submit, a retry of the same call returns the job to poll and never submits again", async () => {
+    const crash = new Error("agent restarted");
+    const { options, demo, externalEffect, reservation } = machine({
+      submit: vi.fn().mockRejectedValue(crash),
+    });
+    const prior = {
+      ...reservation,
+      status: "media_submitting",
+      result: { provider: "mycellios-credits", jobId: "mico-media-local-job" },
+    };
+    externalEffect.findFirst.mockResolvedValue(prior);
+    expect(await generateMediaFromTool({ ...options, recoverOnly: true })).toEqual({
+      jobId: "local-job",
+      status: "queued",
+    });
+    expect(await generateMediaFromTool(options)).toEqual({ jobId: "local-job", status: "queued" });
+    expect(demo.submit).not.toHaveBeenCalled();
+    expect(externalEffect.create).not.toHaveBeenCalled();
+  });
+
+  it("polls a recording whose submitting call died by its saved key, without resubmitting", async () => {
+    const { options, demo, externalEffect, reservation } = machine();
+    const saved = {
+      ...reservation,
+      status: "media_submitting",
+      request: { tool: "make_demo_video" },
+      result: { provider: "mycellios-credits", jobId: "mico-media-local-job" },
+      updatedAt: new Date(Date.now() - 10 * 60_000),
+    };
+    externalEffect.findFirst.mockResolvedValue(saved);
+    expect(await generateMediaFromTool({ ...options, args: { jobId: "local-job" } })).toEqual({
+      status: "completed",
+      artifactId: "artifact",
+    });
+    expect(demo.poll).toHaveBeenCalledWith("mico-media-local-job", context);
+    expect(demo.submit).not.toHaveBeenCalled();
+    expect(externalEffect.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          OR: expect.arrayContaining([
+            { status: "media_submitting", updatedAt: { lt: expect.any(Date) } },
+          ]),
+        }),
+      }),
+    );
+  });
+
+  it("closes a busy or unavailable recorder as not submitted, with a clear message to the model", async () => {
+    for (const code of ["rate_limit", "provider_failure"] as const) {
+      const error = new MediaGenerationError(code);
+      error.message = "The recorder is busy right now. Nothing was submitted or charged.";
+      error.notSubmitted = true;
+      const { options, externalEffect } = machine({ submit: vi.fn().mockRejectedValue(error) });
+      expect(await generateMediaFromTool(options)).toEqual({ error: error.message });
+      expect(externalEffect.updateMany).toHaveBeenCalledWith({
+        where: { id: "local-job", status: "media_submitting" },
+        data: { status: "media_failed" },
+      });
+    }
   });
 
   it("never reserves or submits in recovery-only mode", async () => {
@@ -583,5 +660,104 @@ describe("demo video through the Credit media service client", () => {
     await expect(fake.demo.poll(key, context)).rejects.toMatchObject({ code: "provider_failure" });
     const unknown = service({ "demo-video/status": () => new Response(null, { status: 404 }) });
     expect(await unknown.demo.poll(key, context)).toEqual({ id: key, status: "failed" });
+  });
+});
+
+describe("demo video refusals through the service client", () => {
+  const BASE = productBrand.apiBaseUrl;
+  const key = "mico-media-local-job";
+  const request = demoVideoRequestFromInput(demoVideoToolInputSchema.parse(input));
+  function provider(execute: () => Response, quoteResponse?: () => Response) {
+    const fetch = vi.fn<typeof globalThis.fetch>(async (url) => {
+      const path = String(url).slice(`${BASE}/managed/`.length);
+      if (path === "demo-video/quote")
+        return (
+          quoteResponse?.() ??
+          Response.json({ maximumMicrounits: 52_000, token: "signed.quote", expiresAt: Date.now() + 60_000 })
+        );
+      if (path === "demo-video/execute") return execute();
+      return new Response(null, { status: 404 });
+    });
+    return new MycelliosCreditMediaProvider({ apiKey: "k", fetch, demoVideo: true }).demoVideo!;
+  }
+  const submit = (demo: DemoVideoProvider) =>
+    demo.submit(request, { ...approval, idempotencyKey: key }, context);
+
+  it("maps a busy recorder to a rate limit that was never submitted", async () => {
+    const error = (await submit(
+      provider(() => Response.json({ status: "not_submitted", code: "demo_video_busy" })),
+    ).catch((caught) => caught)) as MediaGenerationError;
+    expect(error).toMatchObject({ code: "rate_limit", notSubmitted: true });
+    expect(error.message).toMatch(/busy/);
+    expect(error.message).toMatch(/try again later/);
+  });
+
+  it("maps an operator-side refusal to a generic unavailable error without upstream text", async () => {
+    const error = (await submit(
+      provider(() =>
+        Response.json({
+          status: "not_submitted",
+          code: "demo_video_unavailable",
+          message: "missing or invalid token",
+        }),
+      ),
+    ).catch((caught) => caught)) as MediaGenerationError;
+    expect(error).toMatchObject({ code: "provider_failure", notSubmitted: true });
+    expect(error.message).not.toMatch(/token|invalid/);
+  });
+
+  it("tells the model a too long recording was refused at the quote, not that no price exists", async () => {
+    const demo = provider(
+      () => new Response(null, { status: 500 }),
+      () => Response.json({ error: { code: "demo_video_too_long" } }, { status: 422 }),
+    );
+    await expect(demo.quote(request, context)).rejects.toMatchObject({
+      code: "invalid_input",
+      message: expect.stringContaining("180 second"),
+    });
+  });
+});
+
+describe("demo video site and path limits", () => {
+  const parse = (value: unknown) => demoVideoToolInputSchema.safeParse(value).success;
+  const scenes = [{ caption: "Hi" }];
+  it("accepts only same-origin paths as scene urls", () => {
+    for (const url of ["/", "/pricing", "/a/b?x=1#y"])
+      expect(parse({ url: "https://app.example.com/", scenes: [{ url }] }), url).toBe(true);
+    for (const url of ["https://evil.example/", "//evil.example/x", "pricing", "/a b", "/a\\b"])
+      expect(parse({ url: "https://app.example.com/", scenes: [{ url }] }), url).toBe(false);
+  });
+
+  it("rejects explicit ports, localhost and non-public IP literals as the recorded site", () => {
+    for (const url of [
+      "https://app.example.com/",
+      "https://app.example.com:443/",
+      "https://93.184.216.34/",
+      "https://[2606:4700::1111]/",
+    ])
+      expect(parse({ url, scenes }), url).toBe(true);
+    for (const url of [
+      "https://app.example.com:8443/",
+      "https://app.example.com:80/",
+      "http://app.example.com/",
+      "https://localhost/",
+      "https://app.localhost/",
+      "https://127.0.0.1/",
+      "https://10.1.2.3/",
+      "https://172.16.0.1/",
+      "https://192.168.1.1/",
+      "https://169.254.169.254/",
+      "https://100.64.0.1/",
+      "https://0.0.0.0/",
+      "https://2130706433/",
+      "https://[::1]/",
+      "https://[fe80::1]/",
+      "https://[fd00::1]/",
+      "https://[::ffff:127.0.0.1]/",
+      "https://[2001:db8::1]/",
+      "https://metadata.google.internal/",
+      "https://u:p@app.example.com/",
+    ])
+      expect(parse({ url, scenes }), url).toBe(false);
   });
 });

@@ -1,3 +1,4 @@
+import {isIP} from "node:net";
 import {z} from "zod";
 
 /** Mico demo videos: a public website recorded by the external render service, billed in Credits. */
@@ -26,7 +27,8 @@ const action=z.union([
  z.object({wait:ms(15000)}).strict(),
 ]);
 const scene=z.object({
- url:text(500).optional(),
+ /** A page of the recorded site: a path on the same origin, never another site. */
+ url:text(500).regex(/^\/(?!\/)[^\s\\]*$/,"a path on the same site, starting with a single /").optional(),
  caption:text(300).optional(),
  voiceover:text(600).min(1).optional(),
  actions:z.array(action).max(24).optional(),
@@ -55,8 +57,40 @@ export const DemoVideoScreenplaySchema=z.object({
 }).strict();
 export type DemoVideoScreenplay=z.infer<typeof DemoVideoScreenplaySchema>;
 
+const PRIVATE_IPV4:ReadonlyArray<readonly [number,number]>=[
+ [0x00000000,8],[0x0a000000,8],[0x64400000,10],[0x7f000000,8],[0xa9fe0000,16],[0xac100000,12],[0xc0000000,24],
+ [0xc0000200,24],[0xc0a80000,16],[0xc6120000,15],[0xc6336400,24],[0xcb007100,24],[0xe0000000,4],[0xf0000000,4],
+];
+/**
+ * A host a recorder may be pointed at: never localhost, an internal name, or an IP literal that is not
+ * public. The render service checks again after DNS; this keeps an obvious request off the wire.
+ */
+export function isPublicSiteHost(hostname:string):boolean {
+ const host=hostname.toLowerCase().replace(/^\[|\]$/g,"").replace(/\.$/,"");
+ if(!host||host==="localhost"||host.endsWith(".localhost")||host.endsWith(".local")||host.endsWith(".internal"))return false;
+ const kind=isIP(host);
+ if(kind===4){
+  const [a,b,c,d]=host.split(".").map(Number) as [number,number,number,number];
+  const value=((a<<24)|(b<<16)|(c<<8)|d)>>>0;
+  return !PRIVATE_IPV4.some(([base,bits])=>(value>>>(32-bits))===(base>>>(32-bits)));
+ }
+ if(kind===6){
+  // Global unicast is 2000::/3; documentation (2001:db8::/32) and the IETF block (2001::/23) are not public.
+  const [first=0,second=0]=host.split(":").map(part=>parseInt(part||"0",16));
+  if(first<0x2000||first>0x3fff||first===0x2002)return false;
+  if(first===0x2001&&(second<0x200||second===0xdb8))return false;
+  return true;
+ }
+ return true;
+}
+
+/** An https site on its default port, without credentials, that is not a private or local address. */
 const publicUrl=z.string().max(2000).refine(value=>{
- try{const url=new URL(value);return url.protocol==="https:"&&!url.username&&!url.password&&!url.hash;}catch{return false;}
+ try{
+  const url=new URL(value);
+  // The default port is dropped by the parser, so any port left is an explicit non-default one.
+  return url.protocol==="https:"&&!url.username&&!url.password&&!url.hash&&url.port===""&&isPublicSiteHost(url.hostname);
+ }catch{return false;}
 },"demo_video_url_invalid");
 
 export const ManagedDemoVideoRequestSchema=z.object({

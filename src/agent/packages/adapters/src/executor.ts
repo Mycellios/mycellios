@@ -151,6 +151,7 @@ import {
   resolveActionApprovalForTools,
   siteAlwaysAllowed,
   TAKEOVER_COMPUTER_PENDING_STATE,
+  isMediaJobPoll,
   toolRequiresApproval,
   toolRequiresExplicitApproval,
   toolResultTaintsRun,
@@ -6667,8 +6668,11 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
             requiresUnattendedApproval ||
             siteGate === "new" ||
             unidentifiedAction ||
-            approvalToolNames.some((toolName) =>
-              toolRequiresApproval(toolName, viaConnector, declaredReadOnlyFor(toolName)),
+            approvalToolNames.some(
+              (toolName) =>
+                // Polling a recording or video the person already approved spends nothing.
+                !(toolName === name && isMediaJobPoll(name, args)) &&
+                toolRequiresApproval(toolName, viaConnector, declaredReadOnlyFor(toolName)),
             );
           // A gated read still fails closed when its review errors, and keeps its approval key.
           const gated = requiresApprovalByDefault || connectorReadGated;

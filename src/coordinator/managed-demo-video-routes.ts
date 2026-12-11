@@ -6,6 +6,7 @@ import {DEMO_VIDEO_USD_PER_SECOND_PER_FORMAT,DemoVideoRefused,type DemoVideoQuot
 import type {ManagedPurchases} from "../economy/managed-purchases.js";
 
 const SERVICE_KEY=/^[A-Za-z0-9_.:-]{8,128}$/;
+const STALE_SUBMISSION_MS=5*60_000;
 const NOT_SUBMITTED=["insufficient_contribution_credits","managed_quote_expired_or_changed","managed_price_changed","managed_operator_budget_exceeded"];
 
 /** /v1/managed/demo-video/{info,quote,execute,status,content}: recording billed on the person's Credits. */
@@ -13,6 +14,8 @@ export function mountManagedDemoVideo(app:FastifyInstance,provider:ManagedDemoVi
  gateway:ManagedGateway<ManagedDemoVideoRequest,DemoVideoQuote,ReturnType<ManagedDemoVideo["catalog"]>[number]>,
  purchases:ManagedPurchases,account:(req:FastifyRequest)=>{userId:string;apiKeyId:string|null}) {
  const bodyLimit=300_000;
+ // Formats already served per purchase, so a finished job is deleted once all of them were fetched.
+ const served=new Map<string,Set<DemoVideoFormat>>();
  const ownRow=async(req:FastifyRequest,key:unknown)=>{
   if(typeof key!=="string"||!SERVICE_KEY.test(key))return null;
   const row=await purchases.find(account(req).userId,key);
@@ -21,10 +24,18 @@ export function mountManagedDemoVideo(app:FastifyInstance,provider:ManagedDemoVi
  app.get("/v1/managed/demo-video/info",async req=>{
   account(req);
   return {enabled:true,provider:"Mycellios",model:DEMO_VIDEO_MODEL_ID,formats:DEMO_VIDEO_FORMATS,maxSeconds:DEMO_VIDEO_MAX_SECONDS,
-   usdPerSecondPerFormat:DEMO_VIDEO_USD_PER_SECOND_PER_FORMAT,estimate:"maximum"};
+   // Upstream price per output second per format; the standard managed service fee comes on top
+   // of it, and quotes and the price card show the fee-inclusive ceiling.
+   usdPerSecondPerFormat:DEMO_VIDEO_USD_PER_SECOND_PER_FORMAT,serviceFeeBasisPoints:400,estimate:"maximum"};
  });
- app.post("/v1/managed/demo-video/quote",{bodyLimit},async req=>{
-  return await gateway.quote(account(req).userId,ManagedDemoVideoRequestSchema.parse(req.body));
+ app.post("/v1/managed/demo-video/quote",{bodyLimit},async(req,reply)=>{
+  const request=ManagedDemoVideoRequestSchema.parse(req.body);
+  try{return await gateway.quote(account(req).userId,request);}
+  catch(error){
+   // A recording the service would cut at its limit is refused before anything is quoted.
+   if(error instanceof DemoVideoRefused)return reply.code(422).send({error:{code:error.code}});
+   throw error;
+  }
  });
  app.post("/v1/managed/demo-video/execute",{bodyLimit},async(req,reply)=>{
   const owner=account(req),input=req.body as {request?:unknown;quoteToken?:unknown},key=req.headers["idempotency-key"];
@@ -54,7 +65,10 @@ export function mountManagedDemoVideo(app:FastifyInstance,provider:ManagedDemoVi
   try {
    let result;
    try {
-    result=await provider.poll(JSON.parse(row.remote_job_json) as ManagedDemoVideoJob,job=>purchases.savePollJob(id,owner.userId,lease,job));
+    // A submission whose answer was lost may be repeated, but never while the first one is still in
+    // flight (state "submitted"), unless that one is long dead (its own requests time out in 30 s).
+    const recover=row.state==="uncertain"||(row.state==="submitted"&&Date.now()-Number(row.created_at)>STALE_SUBMISSION_MS);
+    result=await provider.poll(JSON.parse(row.remote_job_json) as ManagedDemoVideoJob,job=>purchases.savePollJob(id,owner.userId,lease,job),{recover});
    }catch(error){
     // The service proved it has nothing billable: release the hold with no charge.
     if(error instanceof DemoVideoRefused){
@@ -79,8 +93,16 @@ export function mountManagedDemoVideo(app:FastifyInstance,provider:ManagedDemoVi
   const format=body.format===undefined?undefined:(DEMO_VIDEO_FORMATS as readonly unknown[]).includes(body.format)?body.format as DemoVideoFormat:null;
   if(format===null)return reply.code(400).send({error:{code:"managed_request_invalid"}});
   try {
-   const bytes=await provider.content(JSON.parse(row.remote_job_json) as ManagedDemoVideoJob,format);
-   return reply.type("video/mp4").header("cache-control","private, no-store").send(bytes);
+   const job=JSON.parse(row.remote_job_json) as ManagedDemoVideoJob;
+   const bytes=await provider.content(job,format);
+   const done=served.get(String(row.usage_id))??new Set<DemoVideoFormat>();
+   if(served.size>1000)served.clear();
+   done.add(format??job.formats[0]!);served.set(String(row.usage_id),done);
+   const finished=job.formats.every(f=>done.has(f));
+   reply.type("video/mp4").header("cache-control","private, no-store").send(bytes);
+   // The output is in the caller's hands: free the service's per-tenant stored-jobs slot.
+   if(finished){served.delete(String(row.usage_id));void provider.remove(job);}
+   return reply;
   }catch{return reply.code(404).send({error:{code:"managed_result_unavailable"}});}
  });
 }

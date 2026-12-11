@@ -1,6 +1,8 @@
 import type { DemoVideoFormat, DemoVideoRequest } from "@mycellios/adapter-kit";
 import { ATTACHMENT_MAX_BYTES } from "@mycellios/contracts";
+import { isIP } from "node:net";
 import { z } from "zod";
+import { isBlockedHostname } from "./web-ssrf.js";
 
 /** Spoken respellings the voice needs; captions keep the written name. */
 const PRONUNCIATIONS = { Mico: "Meeko" } as const;
@@ -60,6 +62,22 @@ const scene = z
   })
   .strict();
 
+/**
+ * A host the recorder may be pointed at: never localhost or an internal name, and no IP literal that
+ * is not public (private, loopback, link-local, CGNAT, metadata, or outside IPv6 global unicast).
+ * The render service checks again after DNS; this keeps an obvious request off the wire.
+ */
+export function isPublicSiteHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (isBlockedHostname(host)) return false;
+  if (isIP(host) === 6) {
+    const [first = 0, second = 0] = host.split(":").map((part) => Number.parseInt(part || "0", 16));
+    if (first < 0x2000 || first > 0x3fff || first === 0x2002) return false;
+    if (first === 0x2001 && (second < 0x200 || second === 0xdb8)) return false;
+  }
+  return true;
+}
+
 const publicSite = z
   .string()
   .trim()
@@ -67,11 +85,19 @@ const publicSite = z
   .refine((value) => {
     try {
       const url = new URL(value);
-      return url.protocol === "https:" && !url.username && !url.password && !url.hash;
+      // The parser drops the default port, so a port left is an explicit non-default one.
+      return (
+        url.protocol === "https:" &&
+        !url.username &&
+        !url.password &&
+        !url.hash &&
+        url.port === "" &&
+        isPublicSiteHost(url.hostname)
+      );
     } catch {
       return false;
     }
-  }, "a public https address without credentials");
+  }, "a public https address on the default port, without credentials");
 
 /** The model-facing make_demo_video arguments for a new recording. */
 export const demoVideoToolInputSchema = z

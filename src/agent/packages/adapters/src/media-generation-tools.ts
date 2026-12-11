@@ -51,6 +51,9 @@ const IMAGE_EXTENSIONS: Record<string, string> = {
   "image/webp": "webp",
 };
 
+/** The purchase key of one reservation: the managed purchase key, the recorder's Idempotency-Key and the job id polled. */
+const mediaPurchaseKey = (reservationId: string) => `mico-media-${reservationId}`;
+
 /**
  * The approval a Credit-priced provider runs: only what the person chose on the price card
  * (stored on the approved request), for this tool kind.
@@ -182,6 +185,8 @@ export async function generateMediaFromTool(options: {
     }
     let reservation: ExternalEffect | null = null;
     let polling = false;
+    // True only in the call that just reserved a demo recording: the one call that submits it.
+    let submitting = false;
     if (video && typeof args.jobId === "string") {
       reservation = await prisma.externalEffect.findFirst({
         where: {
@@ -292,6 +297,17 @@ export async function generateMediaFromTool(options: {
         }
         if (!reservation)
           return { error: "Media generation limit reached (two submissions per run)." };
+        if (demo) {
+          // The purchase key is deterministic, so it is saved before anything is sent: after a crash the
+          // recording is read back by that key, never resubmitted and never orphaned.
+          const result = { provider: provider.id, jobId: mediaPurchaseKey(reservation.id) };
+          await prisma.externalEffect.updateMany({
+            where: { id: reservation.id, result: { equals: { provider: provider.id } } },
+            data: { result },
+          });
+          reservation = { ...reservation, result };
+          submitting = true;
+        }
         if (image && options.card) {
           const messageId = await options.card.start({
             kind: "image_generation",
@@ -337,6 +353,10 @@ export async function generateMediaFromTool(options: {
           OR: [
             { status: "media_pending" },
             { status: "media_polling", updatedAt: { lt: new Date(Date.now() - 5 * 60_000) } },
+            // A recording whose submitting call died: its key is saved, so the status can say what happened.
+            ...(demo
+              ? [{ status: "media_submitting", updatedAt: { lt: new Date(Date.now() - 3 * 60_000) } }]
+              : []),
           ],
         },
         data: { status: "media_polling" },
@@ -352,10 +372,10 @@ export async function generateMediaFromTool(options: {
     }
     let output: MediaVideoJob | { status: "completed"; output: GeneratedMedia };
     // One stable purchase key per reservation: a recovered call can only read the same purchase.
-    const paid = approval ? { approval: { ...approval, idempotencyKey: `mico-media-${reservation.id}` } } : {};
+    const paid = approval ? { approval: { ...approval, idempotencyKey: mediaPurchaseKey(reservation.id) } } : {};
     try {
       output = demo
-        ? saved.jobId
+        ? saved.jobId && !submitting
           ? await demoVideo!.poll(saved.jobId, context)
           : await demoVideo!.submit(
               demoVideoRequestFromInput(demoVideoToolInputSchema.parse(modelArgs)),
@@ -374,7 +394,7 @@ export async function generateMediaFromTool(options: {
     } catch (error) {
       if (
         error instanceof MediaGenerationError &&
-        (NOT_SUBMITTED[error.code] || (demo && error.code === "invalid_input"))
+        (NOT_SUBMITTED[error.code] || (demo && error.notSubmitted))
       )
         await prisma.externalEffect.updateMany({
           where: { id: reservation.id, status: "media_submitting" },

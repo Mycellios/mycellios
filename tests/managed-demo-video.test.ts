@@ -5,7 +5,7 @@ import path from "node:path";
 import {createServer,type IncomingMessage,type Server,type ServerResponse} from "node:http";
 import {randomUUID} from "node:crypto";
 import Fastify from "fastify";
-import {DEMO_VIDEO_MODEL_ID,type ManagedDemoVideoJob,type ManagedDemoVideoRequest} from "../src/contracts/demo-video.js";
+import {DEMO_VIDEO_MODEL_ID,ManagedDemoVideoRequestSchema,type ManagedDemoVideoJob,type ManagedDemoVideoRequest} from "../src/contracts/demo-video.js";
 import {DEMO_VIDEO_USD_PER_SECOND_PER_FORMAT,DemoVideoRefused,ManagedDemoVideo,demoVideoTenantId,estimateDemoVideoSeconds} from "../src/coordinator/managed-demo-video.js";
 import {mountManagedDemoVideo} from "../src/coordinator/managed-demo-video-routes.js";
 import {ManagedGateway} from "../src/coordinator/managed-gateway.js";
@@ -29,8 +29,28 @@ describe("demo video quote and tenant identity",()=>{
   expect(estimateDemoVideoSeconds(screenplay(),false)).toBe(10);
   expect(provider.quote(request())).toMatchObject({seconds:10,maximumUsd:"0.05",maximumMicrounits:managedCharge("0.05").totalMicrounits});
   expect(provider.quote(request({formats:["16x9","9x16","1x1"]})).maximumUsd).toBe("0.15");
-  const long=provider.quote(request({screenplay:screenplay("Long",16,30000),formats:["16x9","9x16"]}));
-  expect(long.seconds).toBe(180);expect(long.maximumUsd).toBe("1.8");
+  // 12 x 15 s + 1 s + 1 s = 182 s would be cut by the service, so it is refused instead of quoted.
+  expect(()=>provider.quote(request({screenplay:screenplay("Long",12,15000),formats:["16x9","9x16"]}))).toThrow(DemoVideoRefused);
+  expect(estimateDemoVideoSeconds(screenplay("Long",16,30000),false)).toBe(180);
+  const edge=provider.quote(request({screenplay:{...screenplay("Edge",11,15000),introMs:2000,outroMs:2000},formats:["16x9","9x16"]}));
+  expect(edge.seconds).toBe(169);expect(edge.maximumUsd).toBe("1.69");
+ });
+ it("never quotes below what the engine renders: spoken captions, typing and motion lead and tail",()=>{
+  const bare={title:"T",introMs:0,outroMs:0};
+  // A caption is spoken when there is no voiceover: 240 + 100 x 80 + 420 ms beats the 4200 ms default.
+  expect(estimateDemoVideoSeconds({...bare,scenes:[{caption:"x".repeat(100)}]},true)).toBe(9);
+  expect(estimateDemoVideoSeconds({...bare,scenes:[{caption:"x".repeat(100)}]},false)).toBe(5);
+  // The voiceover wins over the caption.
+  expect(estimateDemoVideoSeconds({...bare,scenes:[{caption:"x".repeat(100),voiceover:"hi"}]},true)).toBe(5);
+  // Motion typing: 900 lead/tail + 160 lead-in + travel 1050 + press 200 + 400 + 2000 x 110 + 420 + 900 hold.
+  const typing={...bare,scenes:[{motion:true,durationMs:1000,actions:[{type:{selector:"#q",text:"y".repeat(2000)}}]}]};
+  expect(estimateDemoVideoSeconds(typing,false)).toBe(180);
+  const short={...bare,scenes:[{motion:true,durationMs:1000,actions:[{type:{selector:"#q",text:"y".repeat(20)}}]}]};
+  // 900+160+1050+200+400+2200+420+900 = 6230 ms.
+  expect(estimateDemoVideoSeconds(short,false)).toBe(7);
+  // Default pauses count when an action gives no `after`.
+  const clicks={...bare,scenes:[{motion:true,durationMs:1000,actions:[{click:"#a"},{click:"#b"},{wait:1000}]}]};
+  expect(estimateDemoVideoSeconds(clicks,false)).toBe(Math.ceil((900+160+2*(1050+200+420)+1000+900)/1000));
  });
  it("sends only the quality and size the chat attachment needs, with no storage or third-party loading",()=>{
   const provider=new ManagedDemoVideo({baseUrl:"http://render.local",token:TOKEN,tenantSecret:SECRET,fetch:vi.fn()});
@@ -91,14 +111,17 @@ describe("demo video submission",()=>{
   const p=provider(fetcher);let saved!:ManagedDemoVideoJob;
   await expect(p.execute(p.quote(request()),undefined,async job=>{saved=job as ManagedDemoVideoJob;},{key:KEY,userId:"user-1"})).rejects.toThrow("demo_video_submission_uncertain");
   expect(saved.id).toBe("");
-  expect(await p.poll(saved,async job=>{saved=job;})).toBeNull();
+  // Without `recover` a poll never repeats a submission that may still be in flight.
+  expect(await p.poll(saved,async()=>{})).toBeNull();
+  expect(fetcher.mock.calls.filter(([,init])=>init?.method==="POST")).toHaveLength(1);
+  expect(await p.poll(saved,async job=>{saved=job;},{recover:true})).toBeNull();
   expect(saved.id).toBe(id);
   const posts=()=>fetcher.mock.calls.filter(([,init])=>init?.method==="POST");
   expect(posts()).toHaveLength(2);
   expect(posts()[1]![1]!.body).toBe(posts()[0]![1]!.body);
   expect(posts().map(([,init])=>(init?.headers as Record<string,string>)["idempotency-key"])).toEqual([KEY,KEY]);
   // Once an id is saved, polling only reads.
-  await p.poll(saved,async()=>{});
+  await p.poll(saved,async()=>{},{recover:true});
   expect(posts()).toHaveLength(2);
  });
  it("does not guess on a 5xx: it stays uncertain",async()=>{
@@ -110,7 +133,7 @@ describe("demo video submission",()=>{
 describe("demo video settlement",()=>{
  const job=(over:Partial<ManagedDemoVideoJob>={}):ManagedDemoVideoJob=>({id:jobId(),key:KEY,tenant:"u_x",formats:["16x9"],maxBytes:10*1024*1024,maximumUsd:"0.05",body:{},...over});
  const reading=(view:unknown,status=200)=>new ManagedDemoVideo({baseUrl:"http://render.local",token:TOKEN,tenantSecret:SECRET,fetch:vi.fn<typeof fetch>(async()=>response(view,status))});
- const file=(format:string,seconds:number)=>({name:`video-${format}.mp4`,format,width:1920,height:1080,seconds,url:"/x"});
+ const file=(format:string,seconds:number,bytes=2_000_000)=>({name:`video-${format}.mp4`,format,width:1920,height:1080,seconds,bytes,url:"/x"});
  it("stays pending while the render is queued or running",async()=>{
   for(const status of ["queued","running"])expect(await reading({status,phase:"capturing",files:[]}).poll(job(),async()=>{})).toBeNull();
  });
@@ -224,7 +247,7 @@ function renderService() {
   job.reads++;
   if(job.title==="FAIL")return send(200,{id:match[1],status:job.reads<2?"running":"failed",error:"the site could not be reached from the recorder",files:[]});
   if(job.reads<2)return send(200,{id:match[1],status:job.reads===1?"running":"queued",phase:"capturing",files:[]});
-  return send(200,{id:match[1],status:"succeeded",files:job.formats.map(format=>({name:`video-${format}.mp4`,format,width:1920,height:1080,seconds:8.2,url:"/x"}))});
+  return send(200,{id:match[1],status:"succeeded",files:job.formats.map(format=>({name:`video-${format}.mp4`,format,width:1920,height:1080,seconds:8.2,bytes:mp4.length,url:"/x"}))});
  };
  const server:Server=createServer((req,res)=>{void handler(req,res).catch(()=>{res.writeHead(500).end();});});
  return {server,posts,listen:()=>new Promise<string>(resolve=>server.listen(0,"127.0.0.1",()=>{const a=server.address() as {port:number};resolve(`http://127.0.0.1:${a.port}`);})),
@@ -254,7 +277,8 @@ describe("demo video through the coordinator against a fake render service",()=>
  it("quotes, submits once, polls through running to succeeded, settles per second and serves the MP4",async()=>{
   const env=await setup();
   const info=await env.app.inject({method:"GET",url:"/v1/managed/demo-video/info"});
-  expect(info.json()).toMatchObject({enabled:true,model:DEMO_VIDEO_MODEL_ID,usdPerSecondPerFormat:"0.005",maxSeconds:180});
+  // 0.005 upstream per second per format plus the standard 4 percent managed fee.
+  expect(info.json()).toMatchObject({enabled:true,model:DEMO_VIDEO_MODEL_ID,usdPerSecondPerFormat:"0.005",serviceFeeBasisPoints:400,maxSeconds:180});
   const {body,quote,execute}=await run(env,KEY,"Demo");
   expect(quote.maximumMicrounits).toBe(managedCharge("0.05").totalMicrounits);
   expect(execute.statusCode).toBe(202);expect(execute.json()).toMatchObject({status:"pending_reconciliation"});
@@ -317,5 +341,207 @@ describe("demo video through the coordinator against a fake render service",()=>
   const quote=(await env.post("quote",body)).json() as {token:string};
   expect((await env.post("execute",{request:body,quoteToken:quote.token},{"idempotency-key":"bad key!"})).statusCode).toBe(400);
   expect(env.ledger.purchases.rows.size).toBe(0);expect(env.service.posts).toHaveLength(0);
+ });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Review fixes: races, refusals, queue limits, verified output, input limits.
+// ---------------------------------------------------------------------------------------------
+type Scripted=(req:{method:string;path:string;key:string;n:number;body:any})=>Promise<[number,unknown,string?]>|[number,unknown,string?];
+function scriptedService(script:Scripted) {
+ const calls:Array<{method:string;path:string;key:string}>=[];
+ const server:Server=createServer((req,res)=>{void(async()=>{
+  const chunks:Buffer[]=[];for await(const c of req)chunks.push(c as Buffer);
+  const url=new URL(req.url!,"http://x"),key=String(req.headers["idempotency-key"]);
+  calls.push({method:req.method!,path:url.pathname,key});
+  const text=Buffer.concat(chunks).toString("utf8");
+  const [status,body,type="application/json"]=await script({method:req.method!,path:url.pathname,key,n:calls.length,body:text?JSON.parse(text):undefined});
+  res.writeHead(status,{"content-type":type});res.end(typeof body==="string"||Buffer.isBuffer(body)?body:JSON.stringify(body));
+ })().catch(()=>{res.writeHead(500).end();});});
+ return {calls,posts:()=>calls.filter(c=>c.method==="POST"),
+  listen:()=>new Promise<string>(resolve=>server.listen(0,"127.0.0.1",()=>resolve(`http://127.0.0.1:${(server.address() as {port:number}).port}`))),
+  close:()=>new Promise<void>(resolve=>{server.closeAllConnections();server.close(()=>resolve());})};
+}
+
+describe("demo video hardening",()=>{
+ const cleanup:Array<()=>Promise<unknown>>=[];
+ afterEach(async()=>{while(cleanup.length)await cleanup.pop()!();});
+ async function setupWith(script:Scripted) {
+  const service=scriptedService(script),baseUrl=await service.listen();cleanup.push(service.close);
+  const ledger=fakeLedger(),provider=new ManagedDemoVideo({baseUrl,token:TOKEN,tenantSecret:SECRET});
+  const gateway=new ManagedGateway(ledger.db as never,ledger.purchases as never,ledger.usage,provider as never,10_000_000);
+  const app=Fastify();cleanup.push(()=>app.close());
+  mountManagedDemoVideo(app,provider,gateway as never,ledger.purchases as never,()=>({userId:"user-1",apiKeyId:null}));
+  await app.ready();
+  const post=(url:string,payload:unknown,headers:Record<string,string>={})=>app.inject({method:"POST",url:"/v1/managed/demo-video/"+url,payload:payload as never,headers});
+  const execute=async(key=KEY,body=request())=>{
+   const quote=(await post("quote",body)).json() as {token:string};
+   return post("execute",{request:body,quoteToken:quote.token},{"idempotency-key":key});
+  };
+  const row=(key=KEY)=>ledger.purchases.rows.get("user-1|"+key)!;
+  return {service,ledger,app,post,execute,row,status:(key=KEY)=>post("status",{idempotencyKey:key}),provider};
+ }
+ const ID="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+ const succeeded=(over:Record<string,unknown>={})=>({id:ID,status:"succeeded",files:[{name:"video-16x9.mp4",format:"16x9",width:1920,height:1080,seconds:8.2,bytes:mp4.length,url:"/x"}],...over});
+
+ it("never replays the submission while it is still in flight: a slow 'storing' submit and a concurrent status read",async()=>{
+  const stored=new Set<string>();
+  const env=await setupWith(async r=>{
+   if(r.method==="POST"){
+    if(stored.has(r.key))return [200,{id:ID,status:"storing"}];
+    stored.add(r.key);await new Promise(resolve=>setTimeout(resolve,150));return [202,{id:ID,status:"queued"}];
+   }
+   // The service hides a job that is still being stored.
+   if(!stored.has(KEY))return [404,{error:{code:"not_found"}}];
+   return [200,{id:ID,status:"queued",files:[]}];
+  });
+  const executing=env.execute();
+  await new Promise(resolve=>setTimeout(resolve,50));
+  expect(env.row().state).toBe("submitted");
+  const during=await env.status();
+  expect(during.json()).toMatchObject({status:"running"});
+  expect(env.service.posts()).toHaveLength(1);
+  expect(env.ledger.released).toHaveLength(0);
+  expect((await executing).statusCode).toBe(202);
+  // The answer arrived with the job id, so later reads only read.
+  expect(env.row().state).toBe("uncertain");expect(JSON.parse(env.row().remote_job_json).id).toBe(ID);
+  expect((await env.status()).json()).toMatchObject({status:"running"});
+  expect(env.ledger.released).toHaveLength(0);expect(env.service.posts()).toHaveLength(1);
+ });
+ it("recovers a submission whose process died long ago in state 'submitted'",async()=>{
+  const env=await setupWith(r=>r.method==="POST"?[202,{id:ID,status:"queued"}]:[200,{id:ID,status:"queued",files:[]}]);
+  await env.execute();
+  env.row().state="submitted";env.row().remote_job_json=JSON.stringify({...JSON.parse(env.row().remote_job_json),id:""});
+  expect((await env.status()).json()).toMatchObject({status:"running"});
+  expect(env.service.posts()).toHaveLength(1);
+  env.row().created_at=Date.now()-10*60_000;
+  expect((await env.status()).json()).toMatchObject({status:"running"});
+  expect(env.service.posts()).toHaveLength(2);
+  expect(env.service.posts().map(c=>c.key)).toEqual([KEY,KEY]);
+ });
+
+ it("after a lost answer, one repeated submission under the same key; a still-storing or not-yet-readable job stays pending",async()=>{
+  for(const second of [{id:ID,status:"storing"},{id:ID,status:"queued"}]) {
+   let first=true;
+   const env=await setupWith(async r=>{
+    if(r.method==="POST"){if(first){first=false;return [500,{error:{code:"internal"}}];}return [200,second];}
+    return [404,{error:{code:"not_found"}}];
+   });
+   const key="mico-media-"+second.status+"-recovery1";
+   expect((await env.execute(key)).json()).toMatchObject({status:"pending_reconciliation"});
+   expect(env.row(key).state).toBe("uncertain");
+   expect((await env.status(key)).json()).toMatchObject({status:"running"});
+   expect(JSON.parse(env.row(key).remote_job_json).id).toBe(ID);
+   expect(env.ledger.released).toHaveLength(0);
+   // The job is now known: a later 404 really is a missing job, and only then is the hold released.
+   expect((await env.status(key)).json()).toMatchObject({status:"failed",code:"demo_video_job_missing"});
+   expect(env.service.posts()).toHaveLength(2);
+   await cleanup.pop()!();await cleanup.pop()!();
+  }
+ });
+
+ it("maps 401 and 403 on the first submission to a generic unavailable refusal, hold released, no upstream text",async()=>{
+  for(const status of [401,403]) {
+   const env=await setupWith(()=>[status,{error:{code:"unauthorized",message:"missing or invalid token"}}]);
+   const result=await env.execute("mico-media-auth-"+status+"-0001");
+   expect(result.json()).toEqual({status:"not_submitted",code:"demo_video_unavailable"});
+   expect(result.body).not.toMatch(/token|invalid/);
+   expect(env.ledger.released).toHaveLength(1);
+   await cleanup.pop()!();await cleanup.pop()!();
+  }
+ });
+
+ it("keeps 401, 403, 404, 405 and 409 uncertain on a repeated submission and on a first 409/404/405, never a user refusal",async()=>{
+  for(const status of [401,403,404,405,409]) {
+   let first=true;
+   const env=await setupWith(r=>{
+    if(r.method==="POST"&&first&&status>=404){first=false;return [status,{error:{code:"x",message:"this idempotency key was used for a different request"}}];}
+    if(r.method==="POST"&&first){first=false;return [500,{}];}
+    return [status,{error:{code:"x",message:"missing or invalid token"}}];
+   });
+   const key="mico-media-uncertain-"+status;
+   const executed=await env.execute(key);
+   // A first 401/403 is handled above; here the first answer is a 5xx (401/403) or 404/405/409 itself.
+   expect(executed.json()).toMatchObject({status:"pending_reconciliation"});
+   expect(env.row(key).state).toBe("uncertain");
+   const polled=await env.status(key);
+   expect(polled.statusCode).toBeGreaterThanOrEqual(500);
+   expect(polled.body).not.toMatch(/token|idempotency|invalid/);
+   expect(env.row(key).state).toBe("uncertain");expect(env.ledger.released).toHaveLength(0);
+   await cleanup.pop()!();await cleanup.pop()!();
+  }
+ });
+
+ it("treats a full queue (429) as nothing created: busy refusal, hold released, no later resubmission",async()=>{
+  const env=await setupWith(()=>[429,{error:{code:"queue_full",message:"the render queue is full; try again later"}}]);
+  const result=await env.execute();
+  expect(result.json()).toEqual({status:"not_submitted",code:"demo_video_busy"});
+  expect(env.ledger.released).toHaveLength(1);expect(env.row().state).toBe("released");
+  expect((await env.status()).json()).toMatchObject({status:"failed"});
+  expect(env.service.posts()).toHaveLength(1);
+ });
+
+ it("deletes the finished job from the service once its only format was fetched, and ignores a failing delete",async()=>{
+  const env=await setupWith(r=>{
+   if(r.method==="POST")return [202,{id:ID,status:"queued"}];
+   if(r.method==="DELETE")return [500,{}];
+   if(r.path.endsWith(".mp4"))return [200,mp4,"video/mp4"];
+   return [200,succeeded()];
+  });
+  await env.execute();
+  expect((await env.status()).json()).toMatchObject({status:"completed"});
+  const deletes=()=>env.service.calls.filter(c=>c.method==="DELETE");
+  expect(deletes()).toHaveLength(0);
+  const content=await env.post("content",{idempotencyKey:KEY});
+  expect(content.statusCode).toBe(200);
+  await vi.waitFor(()=>expect(deletes()).toHaveLength(1));
+  expect(deletes()[0]!.path).toBe("/v1/jobs/"+ID);
+ });
+
+ it("with several formats, deletes only after every requested format was fetched",async()=>{
+  const env=await setupWith(r=>{
+   if(r.method==="POST")return [202,{id:ID,status:"queued"}];
+   if(r.method==="DELETE")return [204,""];
+   if(r.path.endsWith(".mp4"))return [200,mp4,"video/mp4"];
+   return [200,succeeded({files:["16x9","9x16"].map(f=>({name:`video-${f}.mp4`,format:f,seconds:5,bytes:mp4.length}))})];
+  });
+  await env.execute(KEY,request({formats:["16x9","9x16"]}));
+  await env.status();
+  const deletes=()=>env.service.calls.filter(c=>c.method==="DELETE");
+  await env.post("content",{idempotencyKey:KEY,format:"16x9"});
+  await new Promise(resolve=>setTimeout(resolve,50));expect(deletes()).toHaveLength(0);
+  await env.post("content",{idempotencyKey:KEY,format:"9x16"});
+  await vi.waitFor(()=>expect(deletes()).toHaveLength(1));
+ });
+
+ it("refuses to settle before the output is verified: missing, empty or oversized files release the hold",async()=>{
+  const cases:Array<[string,unknown]>=[["no bytes",{...succeeded().files[0],bytes:undefined}],["zero bytes",{...succeeded().files[0],bytes:0}],
+   ["oversized",{...succeeded().files[0],bytes:10*1024*1024+1}]];
+  for(const [index,[,fileView]] of cases.entries()) {
+   const env=await setupWith(r=>r.method==="POST"?[202,{id:ID,status:"queued"}]:[200,succeeded({files:[fileView]})]);
+   const key="mico-media-verify-"+index+"-0001";
+   await env.execute(key);
+   expect((await env.status(key)).json()).toMatchObject({status:"failed",code:"demo_video_failed"});
+   expect(env.ledger.settled).toHaveLength(0);expect(env.ledger.released).toHaveLength(1);
+   await cleanup.pop()!();await cleanup.pop()!();
+  }
+ });
+});
+
+describe("demo video request limits",()=>{
+ const withUrl=(url:string)=>({...request(),url});
+ it("accepts only same-origin paths as scene urls",()=>{
+  const scene=(url:string)=>request({screenplay:{title:"T",scenes:[{url}]}});
+  for(const ok of ["/","/pricing","/a/b?x=1#y"])expect(ManagedDemoVideoRequestSchema.safeParse(scene(ok)).success,ok).toBe(true);
+  for(const bad of ["https://evil.example/","//evil.example/x","pricing","/a b","\\evil","/a\\b","http://127.0.0.1/"])
+   expect(ManagedDemoVideoRequestSchema.safeParse(scene(bad)).success,bad).toBe(false);
+ });
+ it("rejects explicit ports, localhost and non-public IP literals as the recorded site",()=>{
+  for(const ok of ["https://app.example.com/","https://app.example.com:443/","https://93.184.216.34/","https://[2606:4700::1111]/"])
+   expect(ManagedDemoVideoRequestSchema.safeParse(withUrl(ok)).success,ok).toBe(true);
+  for(const bad of ["https://app.example.com:8443/","https://app.example.com:80/","http://app.example.com/","https://localhost/","https://app.localhost/",
+   "https://127.0.0.1/","https://10.1.2.3/","https://172.16.0.1/","https://192.168.1.1/","https://169.254.169.254/","https://100.64.0.1/","https://0.0.0.0/",
+   "https://2130706433/","https://[::1]/","https://[fe80::1]/","https://[fd00::1]/","https://[::ffff:127.0.0.1]/","https://[2001:db8::1]/","https://printer.local/","https://u:p@app.example.com/"])
+   expect(ManagedDemoVideoRequestSchema.safeParse(withUrl(bad)).success,bad).toBe(false);
  });
 });

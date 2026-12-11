@@ -178,6 +178,16 @@ export function watchToolRefusal(input: {
   return null;
 }
 
+/**
+ * Reading back a video job already submitted (and already approved at its price card) spends nothing:
+ * `{ jobId }` and nothing else. Submissions never qualify. Explicit rules still apply to it.
+ */
+export function isMediaJobPoll(toolName: string, args: Record<string, unknown>): boolean {
+  if (toolName !== "generate_video" && toolName !== "make_demo_video") return false;
+  const keys = Object.keys(args);
+  return typeof args.jobId === "string" && keys.length === 1;
+}
+
 export function toolRequiresApproval(
   toolName: string,
   viaConnector: boolean,

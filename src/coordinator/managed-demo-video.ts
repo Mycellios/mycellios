@@ -6,8 +6,10 @@ import type {ManagedTextResult} from "./managed-openrouter.js";
 
 /**
  * Owner-approved first-party cost contract (2026-12-11): 0.005 Credits (= USD) per output second
- * per format. It is defined here, never read from configuration. The quote is a maximum; the
- * settlement bills the seconds actually rendered.
+ * per format upstream, PLUS the standard 4% managed service fee every managed purchase carries
+ * (0.0052 Credits per second per format effective; the price card shows the fee-inclusive ceiling).
+ * It is defined here, never read from configuration. The quote is a maximum; the settlement bills
+ * the seconds actually rendered.
  */
 export const DEMO_VIDEO_USD_PER_SECOND_PER_FORMAT="0.005";
 
@@ -30,27 +32,52 @@ export function demoVideoTenantId(secret:string,userId:string):string {
  return ("u_"+createHmac("sha256",secret).update(userId).digest("base64url")).slice(0,64);
 }
 
+type Timed={ms?:number;after?:number;wait?:number;scroll?:unknown;type?:{text:string};click?:unknown;hover?:unknown;move?:unknown;press?:unknown};
+/** Pointer travel of one motion action: its own duration, else the engine's longest default. */
+const travel=(a:Timed,max:number)=>a.ms??max;
 /**
- * Conservative duration of the finished video, from the screenplay alone. A scene lasts at least
- * its duration and, with a voiceover, as long as the speech needs; motion scenes add their actions.
- * Never above the service's own limit, so a quote can never promise more than it renders.
+ * Upper bound of what one motion action takes in the engine (`src/engine/motion.mjs`): pointer travel
+ * (at most 1050 ms, scrolling 1400 ms), the press and its settle, typing at most 110 ms per character
+ * plus 400 ms of clearing/submitting, then the pause after it (at most 420 ms by default).
  */
-export function estimateDemoVideoSeconds(screenplay:DemoVideoScreenplay,voice:boolean):number {
+function motionActionMs(a:Timed):number {
+ if(a.wait!==undefined)return a.wait;
+ const after=a.after??420;
+ if(a.type)return travel(a,1050)+200+400+a.type.text.length*110+after;
+ if(a.scroll!==undefined)return travel(a,1400)+after;
+ if(a.click!==undefined)return travel(a,1050)+200+after;
+ if(a.hover!==undefined||a.move!==undefined)return travel(a,1050)+after;
+ return after;
+}
+
+/**
+ * Conservative (never low) duration of the finished video, in milliseconds, from the screenplay
+ * alone, following the engine: a scene lasts at least its duration (4200 ms by default), with a
+ * voice at least as long as the speech needs (the voiceover, else the caption: 240 ms lead-in,
+ * speech and 420 ms tail), and a motion scene at least as long as its 650/250 ms lead and tail
+ * (900 ms), its 160 ms lead-in, its actions and its 900 ms hold.
+ */
+export function demoVideoMilliseconds(screenplay:DemoVideoScreenplay,voice:boolean):number {
  let total=(screenplay.introMs??1500)+(screenplay.outroMs??1800);
  for(const scene of screenplay.scenes) {
   let ms=scene.durationMs??4200;
-  if(voice&&scene.voiceover)ms=Math.max(ms,240+scene.voiceover.length*80+420);
-  if(scene.motion)ms=Math.max(ms,160+(scene.actions??[]).reduce((sum,a)=>{
-   const timed=a as {ms?:number;after?:number;wait?:number};
-   return sum+(timed.wait??(timed.ms??800)+(timed.after??0));
-  },0)+900);
+  const spoken=voice?(scene.voiceover??scene.caption)?.trim():undefined;
+  if(spoken)ms=Math.max(ms,240+spoken.length*80+420);
+  if(scene.motion)ms=Math.max(ms,900+160+(scene.actions??[]).reduce((sum,a)=>sum+motionActionMs(a as Timed),0)+900);
   total+=ms;
  }
- return Math.min(DEMO_VIDEO_MAX_SECONDS,Math.max(1,Math.ceil(total/1000)));
+ return total;
+}
+
+/** The estimate in whole seconds, never above the service's own limit. See `demoVideoMilliseconds`. */
+export function estimateDemoVideoSeconds(screenplay:DemoVideoScreenplay,voice:boolean):number {
+ return Math.min(DEMO_VIDEO_MAX_SECONDS,Math.max(1,Math.ceil(demoVideoMilliseconds(screenplay,voice)/1000)));
 }
 
 type Settings={baseUrl:string;token:string;tenantSecret:string;fetch?:typeof fetch};
 type View={status?:unknown;error?:unknown;files?:unknown};
+/** Jobs the service has accepted but not finished: only reading them says more. */
+const IN_PROGRESS=new Set(["storing","queued","running"]);
 
 /** Records a public website through the external render service. The token never leaves this class. */
 export class ManagedDemoVideo {
@@ -68,6 +95,8 @@ export class ManagedDemoVideo {
 
  quote(raw:ManagedDemoVideoRequest):DemoVideoQuote {
   const request=ManagedDemoVideoRequestSchema.parse(raw);
+  // A recording the service would cut at its limit is refused up front, never quoted as if it fit.
+  if(demoVideoMilliseconds(request.screenplay,request.voice)>DEMO_VIDEO_MAX_SECONDS*1000)throw new DemoVideoRefused("demo_video_too_long");
   const seconds=estimateDemoVideoSeconds(request.screenplay,request.voice);
   const maximumUsd=unitCost(DEMO_VIDEO_USD_PER_SECOND_PER_FORMAT,seconds*request.formats.length);
   return {maximumUsd,maximumMicrounits:managedCharge(maximumUsd).totalMicrounits,expiresAt:Date.now()+60_000,seconds,request,
@@ -99,9 +128,18 @@ export class ManagedDemoVideo {
    return Buffer.concat(parts);
   }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
  }
- /** A definitive 4xx means the service accepted nothing; anything else is uncertain and never a refusal. */
- private async refusal(response:Response):Promise<DemoVideoRefused|null> {
-  if(response.status<400||response.status>=500||response.status===408||response.status===429){await response.body?.cancel().catch(()=>{});return null;}
+ /**
+  * Only answers that prove the service created nothing are refusals: a payload it rejected (400, 413,
+  * 415, 422) and a full queue (429, checked after the key lookup, so a known key never gets one).
+  * On the first submission 401/403 prove nothing was created either, but they are the operator's
+  * problem, so they carry no upstream text. On a repeated submission they, like 404, 405, 409 and
+  * every 5xx, stay uncertain: an earlier attempt may have created the job.
+  */
+ private async refusal(response:Response,initial:boolean):Promise<DemoVideoRefused|null> {
+  const status=response.status;
+  if(status===429){await response.body?.cancel().catch(()=>{});return new DemoVideoRefused("demo_video_busy");}
+  if(initial&&(status===401||status===403)){await response.body?.cancel().catch(()=>{});return new DemoVideoRefused("demo_video_unavailable");}
+  if(![400,413,415,422].includes(status)){await response.body?.cancel().catch(()=>{});return null;}
   let detail:string|undefined;
   try {
    const body=await this.json(response,20_000);
@@ -111,16 +149,16 @@ export class ManagedDemoVideo {
   return new DemoVideoRefused("demo_video_rejected",detail);
  }
  /** One POST per purchase key. The service answers a repeated key with the same job, never a second render. */
- private async submit(job:ManagedDemoVideoJob):Promise<string> {
+ private async submit(job:ManagedDemoVideoJob,initial:boolean):Promise<{id:string;status:unknown}> {
   let response:Response;
   try{response=await this.call("/v1/jobs",job.tenant,{body:job.body,key:job.key});}
   catch{throw new Error("demo_video_submission_uncertain");}
-  const refused=response.ok?null:await this.refusal(response);
+  const refused=response.ok?null:await this.refusal(response,initial);
   if(refused)throw refused;
   if(!response.ok||![200,202].includes(response.status)){await response.body?.cancel().catch(()=>{});throw new Error("demo_video_submission_uncertain");}
   const view=await this.json(response).catch(()=>{throw new Error("demo_video_submission_uncertain");});
   if(typeof view.id!=="string"||!SERVICE_JOB_ID.test(view.id))throw new Error("demo_video_submission_uncertain");
-  return view.id;
+  return {id:view.id,status:view.status};
  }
 
  /**
@@ -134,35 +172,47 @@ export class ManagedDemoVideo {
   const job:ManagedDemoVideoJob={id:"",key:input.key,tenant:this.tenant(input.userId),formats:q.request.formats,
    maxBytes:q.request.maxBytes,maximumUsd:q.maximumUsd,body:q.body};
   await save(job);
-  const id=await this.submit(job);
+  const {id}=await this.submit(job,true);
   await save({...job,id});
   throw new Error("demo_video_pending");
  }
 
  /**
   * Reads the job. Only reads, except for a submission whose response was lost before an id was
-  * saved: that one is repeated under its own Idempotency-Key and so returns the same job.
+  * saved: that one is repeated under its own Idempotency-Key, and so returns the same job, but only
+  * when the caller knows no submission is still in flight (`recover`). A job the repeated
+  * submission just returned is not yet readable while the service stores it: that is pending.
   */
- async poll(value:ManagedDemoVideoJob,save:(job:ManagedDemoVideoJob)=>Promise<void>):Promise<ManagedTextResult|null> {
-  let job=value;
+ async poll(value:ManagedDemoVideoJob,save:(job:ManagedDemoVideoJob)=>Promise<void>,options:{recover?:boolean}={}):Promise<ManagedTextResult|null> {
+  let job=value,fresh=false;
   if(!SERVICE_KEY.test(job.key))throw new Error("demo_video_job_invalid");
-  if(!job.id){job={...job,id:await this.submit(job)};await save(job);}
+  if(!job.id){
+   if(!options.recover)return null;
+   const submitted=await this.submit(job,false);
+   job={...job,id:submitted.id};await save(job);
+   if(typeof submitted.status==="string"&&IN_PROGRESS.has(submitted.status))return null;
+   fresh=true;
+  }
   if(!SERVICE_JOB_ID.test(job.id))throw new Error("demo_video_job_invalid");
   let response:Response;
   try{response=await this.call("/v1/jobs/"+job.id,job.tenant);}
   catch{return null;}
-  // Finished jobs expire after the service's retention window. A missing job renders nothing billable.
-  if(response.status===404){await response.body?.cancel().catch(()=>{});throw new DemoVideoRefused("demo_video_job_missing");}
+  // Finished jobs expire after the service's retention window. A missing job renders nothing billable,
+  // except right after a repeated submission, whose job the service may still be storing.
+  if(response.status===404){await response.body?.cancel().catch(()=>{});if(fresh)return null;throw new DemoVideoRefused("demo_video_job_missing");}
   if(!response.ok){await response.body?.cancel().catch(()=>{});return null;}
   const view=await this.json(response,200_000) as View;
-  if(view.status==="queued"||view.status==="running")return null;
+  if(typeof view.status==="string"&&IN_PROGRESS.has(view.status))return null;
   if(view.status==="failed")
    throw new DemoVideoRefused("demo_video_failed",typeof view.error==="string"?view.error.slice(0,300):undefined);
   if(view.status!=="succeeded"||!Array.isArray(view.files))return null;
   let seconds=0;
   for(const format of job.formats) {
-   const file=view.files.find((f:any)=>f?.name===`video-${format}.mp4`&&f.format===format) as {seconds?:unknown}|undefined;
+   const file=view.files.find((f:any)=>f?.name===`video-${format}.mp4`&&f.format===format) as {seconds?:unknown;bytes?:unknown}|undefined;
    if(!file||typeof file.seconds!=="number"||!Number.isFinite(file.seconds)||file.seconds<=0||file.seconds>DEMO_VIDEO_MAX_SECONDS)
+    throw new DemoVideoRefused("demo_video_failed","the recording has no usable video");
+   // Never settle before the output is verified: every requested file exists and fits the attachment size.
+   if(typeof file.bytes!=="number"||!Number.isSafeInteger(file.bytes)||file.bytes<=0||file.bytes>job.maxBytes)
     throw new DemoVideoRefused("demo_video_failed","the recording has no usable video");
    seconds+=Math.ceil(file.seconds);
   }
@@ -182,5 +232,16 @@ export class ManagedDemoVideo {
   const bytes=await this.bytes(response,job.maxBytes);
   if(bytes.length<12||bytes.toString("ascii",4,8)!=="ftyp")throw new Error("demo_video_result_invalid");
   return bytes;
+ }
+ /**
+  * Deletes a finished job from the service so it stops counting against the tenant's stored-jobs cap.
+  * Best effort: a failure only leaves the job to the service's own retention window. The service
+  * keeps outputs for 24 h by default, far longer than any status poll; deleting is done only after
+  * every requested format was fetched.
+  */
+ async remove(job:ManagedDemoVideoJob):Promise<void> {
+  if(!SERVICE_JOB_ID.test(job.id))return;
+  try{const response=await this.call("/v1/jobs/"+job.id,job.tenant,{method:"DELETE"});await response.body?.cancel().catch(()=>{});}
+  catch{/* retention removes it */}
  }
 }

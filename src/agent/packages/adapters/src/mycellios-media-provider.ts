@@ -58,6 +58,14 @@ function signatureMatches(bytes: Uint8Array, type: ImageType | "video/mp4"): boo
  * generation the person approved on the price card, never above the approved ceiling, and it
  * never resubmits: recovery reads the same purchase key's status.
  */
+function tooLongRecording(): MediaGenerationError {
+  const error = new MediaGenerationError("invalid_input");
+  error.message =
+    "The recording would run longer than the 180 second limit. Nothing was submitted or charged. Shorten the scenes, actions or voiceover.";
+  error.notSubmitted = true;
+  return error;
+}
+
 export class MycelliosCreditMediaProvider implements MediaGenerationProvider {
   readonly id = "mycellios-credits";
   readonly capabilities = { images: true, video: true, offline: false };
@@ -319,10 +327,19 @@ export class MycelliosCreditMediaProvider implements MediaGenerationProvider {
 
   private async quoteDemo(request: DemoVideoRequest, context: AdapterContext) {
     try {
-      const reply = await this.json(
-        await this.call("demo-video/quote", context, { body: this.demoBody(request), timeoutMs: 30_000 }),
-        context,
-      );
+      const response = await this.call("demo-video/quote", context, {
+        body: this.demoBody(request),
+        timeoutMs: 30_000,
+      });
+      if (response.status === 422) {
+        const refusal = await readBoundedJsonResponse<{ error?: { code?: unknown } }>(
+          response,
+          20_000,
+          context.signal,
+        ).catch(() => undefined);
+        if (refusal?.error?.code === "demo_video_too_long") throw tooLongRecording();
+      }
+      const reply = await this.json(response, context);
       if (
         !Number.isSafeInteger(reply.maximumMicrounits) ||
         (reply.maximumMicrounits as number) < 0 ||
@@ -334,7 +351,8 @@ export class MycelliosCreditMediaProvider implements MediaGenerationProvider {
       return { maximumMicrounits: reply.maximumMicrounits as number, token: reply.token };
     } catch (error) {
       context.signal.throwIfAborted();
-      if (error instanceof MediaGenerationError && error.code === "authentication") throw error;
+      if (error instanceof MediaGenerationError && (error.code === "authentication" || error.notSubmitted))
+        throw error;
       throw new MediaGenerationError("price_unavailable");
     }
   }
@@ -369,12 +387,31 @@ export class MycelliosCreditMediaProvider implements MediaGenerationProvider {
       return { id: key, status: "queued" };
     }
     if (reply.status === "not_submitted") {
+      const refused = (code: MediaGenerationError["code"], message?: string) => {
+        const error = new MediaGenerationError(code);
+        if (message) error.message = message;
+        error.notSubmitted = true;
+        return error;
+      };
       if (reply.code === "demo_video_rejected") {
-        const error = new MediaGenerationError("invalid_input");
         const detail = typeof reply.message === "string" ? reply.message.slice(0, 300) : "";
-        error.message = `The recorder refused this recording${detail ? `: ${detail}` : ""}. Nothing was submitted or charged. Fix the request or tell the person; do not retry automatically.`;
-        throw error;
+        throw refused(
+          "invalid_input",
+          `The recorder refused this recording${detail ? `: ${detail}` : ""}. Nothing was submitted or charged. Fix the request or tell the person; do not retry automatically.`,
+        );
       }
+      if (reply.code === "demo_video_busy")
+        throw refused(
+          "rate_limit",
+          "The recorder is busy right now. Nothing was submitted or charged. Tell the person to try again later; do not retry automatically.",
+        );
+      if (reply.code === "demo_video_unavailable")
+        throw refused(
+          "provider_failure",
+          "The recorder is unavailable right now. Nothing was submitted or charged. Tell the person to try again later; do not retry automatically.",
+        );
+      if (reply.code === "demo_video_too_long")
+        throw tooLongRecording();
       throw new MediaGenerationError(
         reply.code === "insufficient_contribution_credits" ? "insufficient_credits" : "price_changed",
       );
