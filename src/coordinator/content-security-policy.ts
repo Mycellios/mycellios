@@ -114,3 +114,11 @@ export class ContentSecurityPolicyHeader {
     return this.value;
   }
 }
+
+/** The public, read-only network page may be shown inside Mycellios Agent (web and Desktop); nothing else may be framed. */
+export const EMBEDDABLE_PUBLIC_PATHS = new Set(["/network"]);
+const AGENT_FRAME_ANCESTORS = "frame-ancestors 'self' http://127.0.0.1:* http://localhost:*";
+
+export function allowAgentFraming(policy: string): string {
+  return policy.replace("frame-ancestors 'none'", AGENT_FRAME_ANCESTORS);
+}

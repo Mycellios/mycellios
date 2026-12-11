@@ -461,6 +461,18 @@ describe("public coordinator security boundaries", () => {
     expect(response.headers["strict-transport-security"]).toBe("max-age=31536000");
   });
 
+  it("lets only the public network page be framed by Mycellios Agent", async () => {
+    const runtime = await coordinator();
+    const network = await runtime.app.inject({ method: "GET", url: "/network?view=globe" });
+    expect(network.headers["x-frame-options"]).toBeUndefined();
+    expect(network.headers["content-security-policy"]).toContain("frame-ancestors 'self' http://127.0.0.1:* http://localhost:*");
+    for (const url of ["/", "/dashboard", "/network/", "/networks"]) {
+      const other = await runtime.app.inject({ method: "GET", url });
+      expect(other.headers["x-frame-options"]).toBe("DENY");
+      expect(other.headers["content-security-policy"]).toContain("frame-ancestors 'none'");
+    }
+  });
+
   it("limits proxied clients separately only behind a declared proxy", async () => {
     const runtime = await createCoordinator({
       host: "127.0.0.1",
