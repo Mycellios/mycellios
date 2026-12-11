@@ -14,7 +14,8 @@ import {
   type Vec3,
 } from "./network-globe";
 import { publicHardwareLabel, publicRegionLabel } from "./network-labels";
-import { publicModelLabel } from "./overview-stats";
+import { isTestModel, publicModelLabel } from "./overview-stats";
+import { statsOverview } from "./stats-model";
 import "./network-page.css";
 import "./ui/dark-theme.css";
 
@@ -242,11 +243,6 @@ export function NetworkPage({
   const historyRequest = useRef<AbortController | null>(null);
 
   const selectViewMode = useCallback((next: NetworkViewMode) => {
-    // The overview lives on the unified Stats page.
-    if (next === "overview" && typeof window !== "undefined" && window.location.pathname.startsWith("/network")) {
-      window.location.assign("/stats");
-      return;
-    }
     setViewMode(next);
     setSelectedId(null);
     if (typeof window !== "undefined") {
@@ -697,6 +693,10 @@ export function NetworkPage({
 
   const selectedNode = nodes.find((node) => node.worker.id === selectedId) ?? null;
   const hasData = snapshot.capturedAt !== EMPTY_SNAPSHOT.capturedAt;
+  // Models in service, merged from the former Stats page: public models first, tests last.
+  // Every worker record, online first, as the former Stats ledger listed them.
+  const ledgerWorkers = useMemo(() => snapshot.workers.slice().sort((a, b) => Number(b.connected) - Number(a.connected) || b.jobsCompleted - a.jobsCompleted), [snapshot]);
+  const modelRows = useMemo(() => statsOverview(snapshot).modelRows.slice().sort((a, b) => Number(isTestModel(a.id)) - Number(isTestModel(b.id)) || b.replicas - a.replicas || b.recentTokens - a.recentTokens), [snapshot]);
   const stale = hasData && Date.now() - Date.parse(snapshot.capturedAt) > 60_000;
   const observed = (value: string | number) => hasData ? String(value) : "—";
 
@@ -997,6 +997,23 @@ export function NetworkPage({
           </div>
         </section>
 
+        <section className="net-ledger" id="models" aria-labelledby="net-models-title">
+          <header className="net-section-head">
+            <div><span className="net-kicker">MODELS</span><UiHeading as="h2" id="net-models-title">Models in service.</UiHeading></div>
+          </header>
+          <div className="net-ledger-table" role="table" aria-label="Models in service">
+            <div className="net-ledger-row head" role="row"><span>Model</span><span>Replicas</span><span>Pipelines</span><span>Recent tokens</span><span /></div>
+            {modelRows.slice(0, 16).map((model) => <div className="net-ledger-row" role="row" key={model.id}>
+              <span><strong>{publicModelLabel(model.id)}</strong><small>{model.id}</small></span>
+              <span>{model.replicas.toLocaleString("en-US")}</span>
+              <span>{model.pipelines.toLocaleString("en-US")}</span>
+              <span>{model.recentTokens.toLocaleString("en-US")}</span>
+              <span />
+            </div>)}
+            {modelRows.length === 0 && <div className="net-ledger-empty">{hasData ? "No models are listed in the current snapshot." : "Awaiting network snapshot."}</div>}
+          </div>
+        </section>
+
         <section className="net-ledger" aria-labelledby="net-ledger-title">
           <header className="net-section-head">
             <div><span className="net-kicker">CURRENT SUPPLY</span><UiHeading as="h2" id="net-ledger-title">Nodes behind the snapshot.</UiHeading></div>
@@ -1004,14 +1021,14 @@ export function NetworkPage({
           </header>
           <div className="net-ledger-table" role="table" aria-label="Public node ledger">
             <div className="net-ledger-row head" role="row"><span>Node</span><span>State</span><span>Hardware</span><span>Work</span><span>Last seen</span></div>
-            {metrics.activeWorkers.slice(0, 12).map((worker) => <div className="net-ledger-row" role="row" key={worker.id}>
+            {ledgerWorkers.slice(0, 16).map((worker) => <div className="net-ledger-row" role="row" key={worker.id}>
               <span><strong>{publicNodeName(worker)}</strong><small>{worker.kind === "cell" ? "pipeline cell" : worker.kind}{publicRegionLabel(worker.region) ? ` · ${shortId(worker.id)}` : ""}</small></span>
               <span><i className={`net-state-dot ${nodeState(worker)}`} />{nodeState(worker)}</span>
               <span><strong>{describeHardware(worker)}</strong><small>{formatMemory(worker.offeredVramMb / 1024)}</small></span>
               <span><strong>{worker.jobsCompleted.toLocaleString("en-US")}</strong><small>completed jobs</small></span>
               <span>{relativeTime(worker.lastSeenAt)}</span>
             </div>)}
-            {metrics.activeWorkers.length === 0 && <div className="net-ledger-empty">{hasData ? "No online nodes are present in the current snapshot." : "Awaiting network snapshot."}</div>}
+            {ledgerWorkers.length === 0 && <div className="net-ledger-empty">{hasData ? "No nodes are present in the current snapshot." : "Awaiting network snapshot."}</div>}
           </div>
         </section>
 

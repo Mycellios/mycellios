@@ -18,7 +18,6 @@ const RootedLanding = lazy(() => import("./rebrand/RootedLanding").then((module)
 const AssemblageLanding = lazy(() => import("./rebrand/AssemblageLanding").then((module) => ({ default: module.AssemblageLanding })));
 const ReferenceLanding = lazy(() => import("./rebrand/ReferenceLanding").then((module) => ({ default: module.ReferenceLanding })));
 const HomeLanding = lazy(() => import("./rebrand/HomeLanding").then((module) => ({ default: module.HomeLanding })));
-const StatsDashboard = lazy(() => import("./StatsDashboard").then((module) => ({ default: module.StatsDashboard })));
 const PricingPage = lazy(() => import("./rebrand/PricingPage").then((module) => ({ default: module.PricingPage })));
 const ComparePage = lazy(() => import("./rebrand/ComparePage").then((module) => ({ default: module.ComparePage })));
 const GuidePage = lazy(() => import("./rebrand/GuidePage").then((module) => ({ default: module.GuidePage })));
@@ -86,9 +85,9 @@ if (["inference", "chat"].includes(retiredChatUrl.searchParams.get("view") ?? ""
   retiredChatUrl.searchParams.set("view", "overview");
   window.history.replaceState({}, "", `${retiredChatUrl.pathname}${retiredChatUrl.search}${retiredChatUrl.hash}`);
 }
-// Stats and the network overview are one page: /network opens Stats, the globe stays at /network?view=globe.
-const unifiedNetworkUrl = window.location.pathname.replace(/\/+$/, "") === "/network" && !new URLSearchParams(window.location.search).has("view");
-if (unifiedNetworkUrl) window.history.replaceState({}, "", `/stats${window.location.hash}`);
+// Stats and the network page are one page: /stats opens the network page with its globe.
+const unifiedNetworkUrl = window.location.pathname.replace(/\/+$/, "") === "/stats";
+if (unifiedNetworkUrl) window.history.replaceState({}, "", `/network${window.location.search}${window.location.hash}`);
 // Public production routes already ship their own metadata and content as HTML.
 // Keep the complete editorial catalog off the initial application bundle.
 if (import.meta.env.DEV || unifiedNetworkUrl || ["stats.mycellios.com", "stats.localhost"].includes(window.location.hostname) || new URLSearchParams(window.location.search).has("view")) {
@@ -113,7 +112,7 @@ const assemblageLanding = new URLSearchParams(window.location.search).get("landi
 const referenceLanding = new URLSearchParams(window.location.search).get("landing") === "reference"
   || new URLSearchParams(window.location.search).get("intro") === "forest";
 
-const page = surface === "stats" ? <StatsDashboard />
+const page = surface === "stats" ? <NetworkPage />
   : surface === "guide" ? <GuidePage />
   : surface === "integration" ? <IntegrationPage />
   : surface === "pricing" ? <PricingPage />
