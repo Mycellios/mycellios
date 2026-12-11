@@ -88,14 +88,19 @@ These rules apply to the complete repository.
   qualified; Linux CUDA has no pinned artifacts. Every backend still passes the FP16
   probe. Check `tests/accelerator-selection.test.ts` with the accelerator-runtime tests.
 - Generated output, model caches and runtime state are not source.
-- Product demo videos come from `scripts/demo-video`, not screen recordings.
+- Product demo videos come from the `sidecars/demo-video` engine (run through the
+  `scripts/demo-video` wrapper), not screen recordings.
   When asked for a demo, promo or social video of the app, start Mycellios Dev
   (`npm --prefix src/agent run dev:desktop -- --headless`), then run
   `npm run demo:dev`. It writes 16x9, 1x1 and 9x16 MP4s with voiceover under
   `runtime/demo-video/`. For a new video, copy `scripts/demo-video/dev/tour.json`
   (desktop) or `tour.mobile.json` (vertical) and run
-  `npm run demo:video -- <screenplay> --dev --formats <list>`; `schema.mjs`
-  defines the screenplay. Check the last frame of each scene before you share
+  `npm run demo:video -- <screenplay> --dev --formats <list>`;
+  `sidecars/demo-video/src/engine/schema.mjs` defines the screenplay. The first run
+  installs the sidecar's locked dependencies; Chromium comes from
+  `npx --prefix sidecars/demo-video playwright install chromium`. There is one engine:
+  `--dev` and its sign-in live in the CLI-only `sidecars/demo-video/cli/`, which the
+  render service never imports. Check the last frame of each scene before you share
   a video.
 
 ## Documentation
@@ -781,7 +786,9 @@ These rules apply to the complete repository.
 - The recorder itself is `sidecars/demo-video`: an isolated internal service with its own
   `package.json` and lockfile (not a workspace member), deployed as a container
   (`docker build sidecars/demo-video`). Product code never imports it; the coordinator reaches it over
-  HTTP only. Its engine is a newer, separate copy of `scripts/demo-video`, which keeps its `--dev` mode.
+  HTTP only. It is the only demo-video engine: `scripts/demo-video` keeps just the `npm run demo:*`
+  wrapper and the Mycellios Dev tours, and the CLI (`cli/`, with `--dev`)
+  is not in the image. The repo `.gitignore` hides `sidecars/**/bin/`; the sidecar re-includes its own `bin/`.
   Run its tests with `npm --prefix sidecars/demo-video test` (`node --test`; root vitest excludes it).
 - Optional managed Mycellios billing uses `specs/managed-provider/spec.md`.
   AntSeed is the default operator upstream; keep its buyer identity separate
