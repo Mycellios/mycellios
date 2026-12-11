@@ -19,10 +19,11 @@ Behavior reference: the public MIT project `javiersgjavi/ade-call`, which drives
 threads through the `t3` CLI from a voice line. Its design is a reference only; our code and
 prompts are our own.
 
-## Current state (checked 2026-12-11)
+## Current state (2026-12-11)
 
-- No T3 Code integration exists in this repository. Branches named `t3/*` are branches created
-  from T3 Code threads, not an integration.
+- Phase 1 is implemented for the headless Linux server (`mycellios-server`): the account gate,
+  the four tools and the bridge described below. The Desktop switch on Windows and macOS is not
+  wired yet.
 - Realtime calls with a Mico already exist (OpenAI transport behind a flag). Their speech model
   only has `ask_mico`, `read_conversation`, `answer_request` and `end_call`.
 
@@ -32,9 +33,10 @@ The `t3` CLI talks to the T3 Code server on the same machine with the OS user's 
 credentials, so whoever reaches it controls every project and thread there. Mycellios is
 multi-user, so the line that matters is between accounts:
 
-1. It is turned on in Desktop on that PC (Settings → Computer → "T3 Code on this PC", off by
-   default, one native confirmation). Turning it on binds it to the account signed in to that
-   Desktop. The server, the web app and the phone cannot turn it on.
+1. It is turned on on that machine, off by default. On a headless server the machine's
+   administrator runs `mycellios-server t3 on --user <os-user>`; on Desktop it will be a switch
+   (Settings → Computer → "T3 Code on this PC"). Turning it on binds it to the account signed in
+   to that host. The server, the web app and the phone cannot turn it on.
 2. The server offers the tools only to a run that belongs to that account: the Mico is owned by
    that account (`bot.userId`), the run is that account's (`run.userId`), and the Mico's home
    PC is that PC.
@@ -44,8 +46,8 @@ multi-user, so the line that matters is between accounts:
 Excluded, because another person starts or writes the turn:
 
 - Member turns in a shared Space (`memberRun`), including the owner's Micos shared with others.
-- Messaging channel turns (`messagingChannelRun`: WhatsApp, Discord and similar), where the
-  text comes from third parties.
+- Messaging turns (`messagingChannelRun` and every run with the `messaging` trigger: WhatsApp,
+  Discord, team chats and similar), where the text comes from third parties.
 - Guest and event-demo sessions, which never reach a PC anyway.
 
 Everything else that runs as the owner keeps the tools: the owner's chats, calls, routines,
@@ -92,28 +94,43 @@ Robustness, not limits:
 
 ## Contracts and code
 
-- `src/contracts/desktop-executor.ts`: the PC advertises `t3Code: 1` while it is on, and strict
-  request/result schemas for `threads`, `read`, `send` and `start`.
-- `packages/adapters/src/t3-code.ts`: tool names, request schema, result formatting and activity
-  labels (`pi-runtime.ts`).
+- `packages/adapters/src/t3-code.ts`: tool names, the strict request schema (`threads`, `read`,
+  `send`, `start`), the CLI runner, project discovery and the bridge server and client.
+- `packages/adapters/src/host-computer-protocol.ts`: the `t3Code` host method; the host
+  advertises `t3Code: 1` in its environment only while it is on.
 - `packages/adapters/src/builtin-tools.ts`, `executor.ts`: definitions, the account gate above
-  and dispatch next to the app control tools.
-- `packages/adapters/src/host-computer-server.ts`: the `t3Code` host method, the account check
-  and the watch loop.
-- `apps/desktop/src/t3-code-settings.ts`: the switch, bound to the signed-in account; cleared on
-  sign-out and when another account signs in on the PC.
-- API: watch results reuse the Desktop agent channel and become a conversation notice.
-- New strings in all 13 languages and a changelog entry under `src/agent/changelog.d/`.
+  and dispatch next to the app control tools. The four tools follow the Mico's normal approval
+  settings without an extra pause (`action-approval.ts`).
+- `apps/desktop/src/host-computer.ts`: the opt-in, stored with the account scope and re-checked
+  against the relay binding; cleared when the PC is unlinked.
+- Desktop switch, finish notices and their strings: phase 2.
+
+### Headless server bridge
+
+`mycellios-server` runs as its own system user with a read-only home, so it cannot run the
+owner's `t3`. The owner's T3 Code is reached through a small bridge instead:
+
+- `mycellios-t3-bridge@<user>.socket` listens on `/run/mycellios-t3/<user>.sock`, owned by that
+  user and readable only by the `mycellios-server` group. systemd starts
+  `mycellios-t3-bridge@<user>.service` as that user on the first connection.
+- The bridge (`mycellios-server t3-bridge`) accepts one validated request per connection and
+  turns it into a fixed `t3 thread …` argument list. It cannot run anything else.
+- Projects are the folders under `~/projects` that T3 Code knows; the CLI has no project list.
+- If the connection drops after a send or start was written, the result is uncertain and is
+  not retried.
+- The installer copies the units but never enables them. To turn it on:
+  `systemctl enable --now mycellios-t3-bridge@<user>.socket`, then
+  `mycellios-server t3 on --user <user>` as the service user. `t3 status` shows whether the
+  bridge answers; `t3 off` turns it off.
 
 ## Phases
 
 0. CLI contract on a real T3 Code: `thread list`, `show`, `send`, `start` with `--json`, exit
    codes, behavior when the T3 Code server is not running, status values, minimum CLI version.
    Project discovery: whether the CLI can list projects, or Desktop asks for project folders.
-1. Switch, account gate, the four tools.
-2. Finish notices and calls.
-3. Later: a headless Linux server whose T3 Code runs as the same OS user as `mycellios-server`;
-   Private Micos.
+1. Account gate, the four tools, the headless server bridge. Done; installed acceptance pending.
+2. Desktop switch on Windows and macOS, finish notices and calls.
+3. Later: Private Micos.
 
 ## Verification
 
@@ -124,7 +141,9 @@ Robustness, not limits:
 - Installed acceptance on a physical PC with a real T3 Code: list, read, send, start, finish
   notice, then a real call. Fixtures do not qualify any of these.
 
-## Open decision
+Phase 0 result (T3 Code CLI 0.1.15): `thread list` and `show` need a project; `start --json`
+prints the new thread with its `threadId`; `send --json` prints `threadId`, `runId` and
+`delivery` (`started`, `queued`, `steered` or `restarted`). A stopped T3 Code server is reported
+as `T3_NOT_RUNNING`.
 
-Which machine comes first for acceptance: the owner's Windows PC with T3 Code, or a Linux server
-with a headless Mycellios host and T3 Code under the same OS user.
+Acceptance runs first on the Linux server (nc-agents-01), then on the owner's Windows PC.
