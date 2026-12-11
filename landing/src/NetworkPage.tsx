@@ -15,7 +15,7 @@ import {
 } from "./network-globe";
 import { publicHardwareLabel, publicRegionLabel } from "./network-labels";
 import { isTestModel, publicModelLabel } from "./overview-stats";
-import { statsOverview } from "./stats-model";
+import { placeByCountry } from "./network-country";
 import "./network-page.css";
 import "./ui/dark-theme.css";
 
@@ -39,6 +39,8 @@ export interface NetworkWorker {
   status: "online" | "suspect" | "offline" | "draining";
   connected: boolean;
   region: string;
+  /** Coarse ISO country from the coordinator's edge; absent when unknown. */
+  country?: string | null;
   offeredVramMb: number;
   reliability: number;
   jobsCompleted: number;
@@ -360,7 +362,9 @@ export function NetworkPage({
     .slice(0, 8), [snapshot.jobs]);
 
   const nodes = useMemo<GlobeNode[]>(() => snapshot.workers.flatMap((worker) => {
-    const placement = placeWorker(worker.region);
+    const city = placeWorker(worker.region);
+    const near = city ? null : placeByCountry(worker.country, worker.id);
+    const placement = city ?? (near ? { ...near, located: false, country: worker.country ?? null } : null);
     if (!placement) return [];
     return [{
       worker,
@@ -378,7 +382,7 @@ export function NetworkPage({
   // Real machines without a reported city orbit the globe instead of being placed on invented locations.
   const orbitWorkers = useMemo(() => {
     const located = new Set(nodes.map((node) => node.worker.id));
-    return snapshot.workers.filter((worker) => !located.has(worker.id));
+    return snapshot.workers.filter((worker) => worker.connected && !located.has(worker.id));
   }, [snapshot.workers, nodes]);
   const busyWorkerIds = useMemo(() => new Set(snapshot.jobs
     .filter((job) => job.workerId && ["leasing", "running", "streaming"].includes(job.status))
@@ -749,7 +753,11 @@ export function NetworkPage({
   // Models in service, merged from the former Stats page: public models first, tests last.
   // Every worker record, online first, as the former Stats ledger listed them.
   const ledgerWorkers = useMemo(() => snapshot.workers.slice().sort((a, b) => Number(b.connected) - Number(a.connected) || b.jobsCompleted - a.jobsCompleted), [snapshot]);
-  const modelRows = useMemo(() => statsOverview(snapshot).modelRows.slice().sort((a, b) => Number(isTestModel(a.id)) - Number(isTestModel(b.id)) || b.replicas - a.replicas || b.recentTokens - a.recentTokens), [snapshot]);
+  const modelRows = useMemo(() => {
+    const recentTokens = new Map<string, number>();
+    snapshot.jobs.forEach((job) => recentTokens.set(job.model, (recentTokens.get(job.model) ?? 0) + job.inputTokens + job.outputTokens));
+    return snapshot.models.map((model) => ({ ...model, recentTokens: recentTokens.get(model.id) ?? 0 })).sort((a, b) => Number(isTestModel(a.id)) - Number(isTestModel(b.id)) || b.replicas - a.replicas || b.recentTokens - a.recentTokens);
+  }, [snapshot]);
   const stale = hasData && Date.now() - Date.parse(snapshot.capturedAt) > 60_000;
   const observed = (value: string | number) => hasData ? String(value) : "—";
 
@@ -817,7 +825,7 @@ export function NetworkPage({
               aria-label={hasData ? `Interactive globe showing ${nodes.length} Mycellios worker records with reported regional locations` : "Interactive globe awaiting network snapshot"}
               role="img"
             />
-            <div className="net-globe-key" aria-label="Machine states"><span><i className="busy" />running inference</span><span><i className="connected" />connected</span><span><i />offline</span>{unlocatedWorkers > 0 && <span>{unlocatedWorkers} in orbit · city not reported</span>}</div>
+            <div className="net-globe-key" aria-label="Machine states"><span><i className="busy" />running inference</span><span><i className="connected" />connected</span>{orbitWorkers.length > 0 && <span>{orbitWorkers.length} in orbit · country not reported</span>}</div>
             <header><span>REPORTED REGIONS</span><strong>{hasData ? `${snapshot.summary.online} online · ${metrics.regions ? `${metrics.regions} ${metrics.regions === 1 ? "region" : "regions"}` : "locations not reported"}` : "Awaiting snapshot"}</strong></header>
             <UiButton type="button" onClick={() => selectViewMode("globe")} aria-label="Open full-screen globe"><ArrowRight /></UiButton>
           </UiCard>
@@ -832,7 +840,7 @@ export function NetworkPage({
       {viewMode === "overview" && <UiLink className="net-hud net-scroll-cue" href="#network-evidence"><span>SCROLL</span>Historical telemetry · node ledger · methodology <b aria-hidden="true">↓</b></UiLink>}
 
       <div className="net-hud net-legend" role="list" aria-label="Node state legend">
-        {unlocatedWorkers > 0 && <span role="listitem">{unlocatedWorkers} in orbit · city not reported</span>}
+        {orbitWorkers.length > 0 && <span role="listitem">{orbitWorkers.length} in orbit · country not reported</span>}
         <span role="listitem"><i style={{ background: "#22c55e" }} />running inference</span>
         <span role="listitem"><i style={{ background: "rgb(234, 179, 8)" }} />connected</span>
         <span role="listitem"><i style={{ background: "rgba(255,255,255,0.28)" }} />offline</span>
