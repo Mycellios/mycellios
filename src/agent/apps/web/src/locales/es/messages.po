@@ -19858,3 +19858,15 @@ msgstr "Todavía no tienes ningún Mico."
 #: src/pages/marketplace/integration-guide.ts
 msgid "{name} website"
 msgstr "Sitio web de {name}"
+
+#: src/components/PcDevices.tsx
+msgid "Hide"
+msgstr "Ocultar"
+
+#: src/components/DevMobilePreview.tsx
+msgid "Leave phone view"
+msgstr "Salir de la vista de teléfono"
+
+#: src/components/DevMobilePreview.tsx
+msgid "Phone view"
+msgstr "Vista de teléfono"
