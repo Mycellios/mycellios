@@ -218,7 +218,8 @@ function fakeLedger() {
  const byId=(id:string)=>[...rows.values()].find(r=>r.usage_id===id)!;
  const purchases={
   rows,released,
-  find:async(account:string,key:string)=>rows.get(account+"|"+key),
+  // A snapshot, like a database read: later writes do not show through a row already read.
+  find:async(account:string,key:string)=>{const r=rows.get(account+"|"+key);return r&&{...r};},
   assertAdmitting:async()=>{},assertFreeAllowance:async()=>{},
   reserve:async(i:Row)=>{rows.set(i.accountId+"|"+i.key,{usage_id:i.usageId,account_id:i.accountId,request_digest:i.digest,provider:i.provider,model:i.model,
    maximum_usd:i.maximumUsd,state:"reserved",remote_job_json:null,pending_receipt_json:null,response_json:null,poll_until:0});},
@@ -535,6 +536,21 @@ describe("demo video hardening",()=>{
   expect(env.ledger.released).toHaveLength(1);
   await vi.waitFor(()=>expect(env.service.calls.filter(c=>c.method==="DELETE")).toHaveLength(1));
   expect(env.service.calls.find(c=>c.method==="DELETE")!.path).toBe("/v1/jobs/"+ID);
+ });
+
+ it("deletes a failed job whose id was only learned by a recovering status poll",async()=>{
+  let first=true;
+  const env=await setupWith(r=>{
+   if(r.method==="POST"&&first){first=false;return [500,{}];}
+   if(r.method==="POST")return [200,{id:ID,status:"failed"}];
+   if(r.method==="DELETE")return [204,""];
+   return [200,{id:ID,status:"failed",error:"the recording ran longer than quoted",files:[]}];
+  });
+  const key="mico-media-recovered-failed-0001";
+  expect((await env.execute(key)).json()).toMatchObject({status:"pending_reconciliation"});
+  expect((await env.status(key)).json()).toMatchObject({status:"failed"});
+  expect(env.ledger.released).toHaveLength(1);
+  await vi.waitFor(()=>expect(env.service.calls.filter(c=>c.method==="DELETE").map(c=>c.path)).toEqual(["/v1/jobs/"+ID]));
  });
 
  it("keeps a repeated submission uncertain on 400, 413, 415 and 422: the site's DNS is checked before the key",async()=>{

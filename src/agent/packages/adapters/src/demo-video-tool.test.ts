@@ -545,6 +545,22 @@ describe("demo video job state machine", () => {
     expect(attach.mock.invocationCallOrder[0]).toBeLessThan(demo.done.mock.invocationCallOrder[0]!);
   });
 
+  it("after an attach failure, the paid recording is pollable again at once", async () => {
+    const { options, externalEffect, reservation, attach } = machine();
+    externalEffect.findFirst.mockResolvedValue({
+      ...reservation,
+      status: "media_pending",
+      request: { tool: "make_demo_video" },
+      result: { provider: "mycellios-credits", jobId: "mico-media-local-job" },
+    });
+    attach.mockRejectedValueOnce(new Error("disk full"));
+    expect(await generateMediaFromTool({ ...options, args: { jobId: "local-job" } })).toHaveProperty("error");
+    expect(externalEffect.updateMany).toHaveBeenCalledWith({
+      where: { id: "local-job", status: "media_polling" },
+      data: { status: "media_pending" },
+    });
+  });
+
   it("does not hand anything back while the recording is still running or after an attach failure", async () => {
     const { options, demo, externalEffect, reservation, attach } = machine();
     externalEffect.findFirst.mockResolvedValue({

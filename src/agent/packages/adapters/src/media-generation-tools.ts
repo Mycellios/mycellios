@@ -444,20 +444,32 @@ export async function generateMediaFromTool(options: {
       };
     const extension = video ? "mp4" : IMAGE_EXTENSIONS[output.output.mimeType];
     if (!extension) throw new MediaGenerationError("provider_failure");
-    validateGeneratedMedia(output.output, video ? "video/mp4" : output.output.mimeType);
-    context.signal.throwIfAborted();
-    const attached = await options.attach(
-      output.output,
-      `${demo ? "demo" : "generated"}-${reservation.id}.${extension}`,
-      {
-        id: reservation.id,
-        result: {
-          provider: provider.id,
-          ...("id" in output ? { jobId: output.id } : {}),
-          ...(saved.messageId ? { messageId: saved.messageId } : {}),
+    let attached: Awaited<ReturnType<typeof options.attach>>;
+    try {
+      validateGeneratedMedia(output.output, video ? "video/mp4" : output.output.mimeType);
+      context.signal.throwIfAborted();
+      attached = await options.attach(
+        output.output,
+        `${demo ? "demo" : "generated"}-${reservation.id}.${extension}`,
+        {
+          id: reservation.id,
+          result: {
+            provider: provider.id,
+            ...("id" in output ? { jobId: output.id } : {}),
+            ...(saved.messageId ? { messageId: saved.messageId } : {}),
+          },
         },
-      },
-    );
+      );
+    } catch (error) {
+      // The paid recording stays on the recorder until acknowledged: let the next poll fetch it again
+      // at once instead of waiting out the polling claim.
+      if (demo)
+        await prisma.externalEffect.updateMany({
+          where: { id: reservation.id, status: "media_polling" },
+          data: { status: "media_pending" },
+        });
+      throw error;
+    }
     // The artifact is stored: the recorder may free its copy. Best effort, repeated on any later retry.
     if (demo) await demoVideo!.done(mediaPurchaseKey(reservation.id), context).catch(() => undefined);
     const size = video ? null : pngPixelSize(output.output.bytes);

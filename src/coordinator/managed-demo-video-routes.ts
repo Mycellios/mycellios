@@ -63,18 +63,19 @@ export function mountManagedDemoVideo(app:FastifyInstance,provider:ManagedDemoVi
   if(lease===null)return {status:"running",requestId:id};
   try {
    let result;
+   // The job as last saved: a recovered submission learns its id during this poll.
+   let latestJob=JSON.parse(row.remote_job_json) as ManagedDemoVideoJob;
    try {
     // A submission whose answer was lost may be repeated, but never while the first one is still in
     // flight (state "submitted"), unless that one is long dead (its own requests time out in 30 s).
     const recover=row.state==="uncertain"||(row.state==="submitted"&&Date.now()-Number(row.created_at)>STALE_SUBMISSION_MS);
-    result=await provider.poll(JSON.parse(row.remote_job_json) as ManagedDemoVideoJob,job=>purchases.savePollJob(id,owner.userId,lease,job),{recover});
+    result=await provider.poll(latestJob,job=>{latestJob=job;return purchases.savePollJob(id,owner.userId,lease,job);},{recover});
    }catch(error){
     // The service proved it has nothing billable: release the hold with no charge.
     if(error instanceof DemoVideoRefused){
      await gateway.failKnown(id,owner.userId,error.code);
      // A failed job holds no output but still counts against the tenant's stored jobs: free it, best effort.
-     const failedJob=JSON.parse(row.remote_job_json) as ManagedDemoVideoJob;
-     if(error.code!=="demo_video_job_missing"&&failedJob.id)void provider.remove(failedJob);
+     if(error.code!=="demo_video_job_missing"&&latestJob.id)void provider.remove(latestJob);
      return {status:"failed",requestId:id,code:error.code,...(error.detail?{message:error.detail}:{})};
     }
     throw error;
