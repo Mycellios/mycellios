@@ -184,6 +184,7 @@ import {
 import { registerPublicDownloadRoutes } from "./public-download-routes.js";
 import { registerCanonicalLandingHostRedirect, registerLandingEntryRoutes } from "./landing-entry-routes.js";
 import { allowAgentFraming, ContentSecurityPolicyHeader, EMBEDDABLE_PUBLIC_PATHS } from "./content-security-policy.js";
+import { registerSiteAnalyticsRoutes, SiteAnalytics } from "./site-analytics.js";
 import { SupabaseAuthService } from "./supabase-auth.js";
 import {
   DeploymentControlPlane,
@@ -1558,7 +1559,8 @@ export async function createCoordinator(
     ),
   }));
   const fleetContribution = new FleetContributionController(store, hub);
-  const trustedProxies = new Set(config.rateLimitTrustedProxies ?? []);
+  const trustedProxies = new Set(config.rateLimitTrustedProxies ?? []), siteAnalytics = new SiteAnalytics(database); await siteAnalytics.initialize();
+  registerSiteAnalyticsRoutes(app, { analytics: siteAnalytics, adminToken: config.modelAdminToken, clientAddress: (request) => rateLimitClientKey(request.ip, request.headers["x-forwarded-for"], trustedProxies) });
   hub.attach(app, {
     clientAddress: (request) => rateLimitClientKey(request.ip, request.headers["x-forwarded-for"], trustedProxies),
     authorizedWorkerId: (request) => workerSessionPrincipals.get(request) ?? null,
@@ -2434,9 +2436,7 @@ export async function createCoordinator(
       capturedAt,
       (await store.countFailedJobs()),
     )));
-    (await store.pruneNetworkTelemetrySamples(
-      now - NETWORK_TELEMETRY_RETENTION_DAYS * 24 * 60 * 60_000,
-    ));
+    (await siteAnalytics.recordPresence([...hub.connectedWorkerIds()].map((id) => ({ id, country: hub.workerCountry(id) })))); // history is kept without limit
     return snapshot;
   };
   if (handoff.singletonActive()) (await captureNetworkTelemetry());
