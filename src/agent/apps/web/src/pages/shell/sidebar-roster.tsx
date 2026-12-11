@@ -803,7 +803,7 @@ function formatRosterTime(isoDate?: string | null): string {
 }
 
 const ROSTER_TIME_OPTIONS = {
-  time: { hour: "numeric", minute: "2-digit" },
+  time: { hour: "2-digit", minute: "2-digit", hourCycle: "h23" },
   weekday: { weekday: "short" },
   date: { month: "short", day: "numeric" },
 } satisfies Record<string, Intl.DateTimeFormatOptions>;
