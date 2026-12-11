@@ -3,7 +3,9 @@
   "subtitle": "Your Micos, their chats and your team, recorded in the real app.",
   "tagline": "Hand it to a Mico. Pick it up later.",
   "base": "/",
-  "brand": {"name": "mycellios"},
+  "brand": {
+    "name": "mycellios"
+  },
   "voice": {
     "enabled": true,
     "lang": "en",
@@ -64,18 +66,20 @@
       "durationMs": 1000,
       "actions": [
         {
+          "click": "[data-testid='sidebar-search']",
+          "ms": 700,
+          "after": 500
+        },
+        {
           "type": {
-            "selector": "input[aria-label='Search']",
+            "selector": "[data-testid='command-palette-search']",
             "text": "Lía"
           },
           "after": 1300
         },
         {
-          "type": {
-            "selector": "input[aria-label='Search']",
-            "text": ""
-          },
-          "after": 400
+          "press": "Escape",
+          "after": 500
         }
       ]
     },
