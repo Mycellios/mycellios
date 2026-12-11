@@ -242,6 +242,11 @@ export function NetworkPage({
   const historyRequest = useRef<AbortController | null>(null);
 
   const selectViewMode = useCallback((next: NetworkViewMode) => {
+    // The overview lives on the unified Stats page.
+    if (next === "overview" && typeof window !== "undefined" && window.location.pathname.startsWith("/network")) {
+      window.location.assign("/stats");
+      return;
+    }
     setViewMode(next);
     setSelectedId(null);
     if (typeof window !== "undefined") {
