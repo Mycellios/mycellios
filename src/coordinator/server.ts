@@ -183,7 +183,7 @@ import {
 } from "./content-hub.js";
 import { registerPublicDownloadRoutes } from "./public-download-routes.js";
 import { registerCanonicalLandingHostRedirect, registerLandingEntryRoutes } from "./landing-entry-routes.js";
-import { ContentSecurityPolicyHeader } from "./content-security-policy.js";
+import { allowAgentFraming, ContentSecurityPolicyHeader, EMBEDDABLE_PUBLIC_PATHS } from "./content-security-policy.js";
 import { SupabaseAuthService } from "./supabase-auth.js";
 import {
   DeploymentControlPlane,
@@ -488,12 +488,12 @@ export async function createCoordinator(
     // The public UI and mobile worker must never be embeddable as drive-by
     // compute or run injected scripts. Apply the policy to every response so it
     // remains true even when a reverse proxy does not add security headers.
-    reply.header("Content-Security-Policy", contentSecurityPolicy.header());
-    reply.header("X-Frame-Options", "DENY");
+    const path = request.url.split("?", 1)[0] ?? request.url, embeddable = EMBEDDABLE_PUBLIC_PATHS.has(path);
+    reply.header("Content-Security-Policy", embeddable ? allowAgentFraming(contentSecurityPolicy.header()) : contentSecurityPolicy.header());
+    if (!embeddable) reply.header("X-Frame-Options", "DENY");
     reply.header("X-Content-Type-Options", "nosniff");
     reply.header("Referrer-Policy", "strict-origin-when-cross-origin");
     reply.header("Strict-Transport-Security", "max-age=31536000"); // ignored on plain HTTP
-    const path = request.url.split("?", 1)[0] ?? request.url;
     if (path.startsWith("/v1/") || path.startsWith("/public/v1/")) {
       reply.header("Access-Control-Allow-Origin", "*");
       reply.header("Access-Control-Allow-Methods", "GET,POST,PATCH,DELETE,OPTIONS");

@@ -727,7 +727,7 @@ export function NetworkPage({
     done();
   }, []);
 
-  return <><LandingHeader active="network" tone="dark" /><main className={`net net-view-${viewMode}`} data-qa="network">
+  return <>{!embeddedInAgent() && <LandingHeader active="network" tone="dark" />}<main className={`net net-view-${viewMode}`} data-qa="network">
     <div className="net-stage">
       {viewMode === "globe" && <canvas
         ref={canvasRef}
@@ -1422,6 +1422,11 @@ function describeHardware(worker: NetworkWorker): string {
 }
 
 /** A located node shows its place; everything else shows its short id, never a raw region tag. */
+/** Inside Mycellios Agent the page shows only the network, without the site navigation. */
+function embeddedInAgent(): boolean {
+  try { return typeof window !== "undefined" && window.self !== window.top; } catch { return true; }
+}
+
 export function publicNodeName(worker: NetworkWorker): string {
   return publicRegionLabel(worker.region) ?? shortId(worker.id);
 }
