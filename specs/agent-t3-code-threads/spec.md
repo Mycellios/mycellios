@@ -22,8 +22,9 @@ prompts are our own.
 ## Current state (2026-12-11)
 
 - Phase 1 is implemented for the headless Linux server (`mycellios-server`): the account gate,
-  the four tools and the bridge described below. The Desktop switch on Windows and macOS is not
-  wired yet.
+  the four tools and the bridge described below.
+- Phase 2 has started with the Desktop switch (Settings → Computer → "T3 Code on this PC") for
+  Windows, macOS and Linux Desktop. Finish notices and calls are not done yet.
 - Realtime calls with a Mico already exist (OpenAI transport behind a flag). Their speech model
   only has `ask_mico`, `read_conversation`, `answer_request` and `end_call`.
 
@@ -34,8 +35,9 @@ credentials, so whoever reaches it controls every project and thread there. Myce
 multi-user, so the line that matters is between accounts:
 
 1. It is turned on on that machine, off by default. On a headless server the machine's
-   administrator runs `mycellios-server t3 on --user <os-user>`; on Desktop it will be a switch
-   (Settings → Computer → "T3 Code on this PC"). Turning it on binds it to the account signed in
+   administrator runs `mycellios-server t3 on --user <os-user>`; on Desktop it is a switch
+   (Settings → Computer → "T3 Code on this PC") with a native confirmation, shown only when the
+   T3 Code CLI is installed. Turning it on binds it to the account signed in
    to that host. The server, the web app and the phone cannot turn it on.
 2. The server offers the tools only to a run that belongs to that account: the Mico is owned by
    that account (`bot.userId`), the run is that account's (`run.userId`), and the Mico's home
@@ -103,7 +105,20 @@ Robustness, not limits:
   settings without an extra pause (`action-approval.ts`).
 - `apps/desktop/src/host-computer.ts`: the opt-in, stored with the account scope and re-checked
   against the relay binding; cleared when the PC is unlinked.
-- Desktop switch, finish notices and their strings: phase 2.
+- `apps/desktop/src/main.ts`: finds the CLI, the native confirmation and the
+  `desktop.computer.t3Code` / `setT3Code` IPC; `ComputerUseSettings.tsx` shows the switch.
+- Finish notices: phase 2.
+
+### Desktop
+
+- The CLI is `t3` on PATH. On Windows the `t3` on PATH is a `.cmd` launcher, which cannot be
+  started without a shell, so Desktop uses the newest
+  `%USERPROFILE%\.t3\runtime\versions\<version>\t3.exe` instead (checked on T3 Code 0.1.15).
+- Projects are the T3 Code projects among the folders in the home `projects` and `Github`
+  folders.
+- Thread ids are UUIDs or ids such as `mcp:launch:<hash>`; an id never starts with `-`.
+- The switch's text exists in English and Spanish, like the rest of this settings panel; other
+  languages show English.
 
 ### Headless server bridge
 
@@ -129,7 +144,8 @@ owner's `t3`. The owner's T3 Code is reached through a small bridge instead:
    codes, behavior when the T3 Code server is not running, status values, minimum CLI version.
    Project discovery: whether the CLI can list projects, or Desktop asks for project folders.
 1. Account gate, the four tools, the headless server bridge. Done; installed acceptance pending.
-2. Desktop switch on Windows and macOS, finish notices and calls.
+2. Desktop switch (done; installed acceptance on the owner's Windows PC pending), finish notices
+   and calls.
 3. Later: Private Micos.
 
 ## Verification
