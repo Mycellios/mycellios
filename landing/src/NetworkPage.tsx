@@ -14,7 +14,8 @@ import {
   type Vec3,
 } from "./network-globe";
 import { publicHardwareLabel, publicRegionLabel } from "./network-labels";
-import { publicModelLabel } from "./overview-stats";
+import { isTestModel, publicModelLabel } from "./overview-stats";
+import { placeByCountry } from "./network-country";
 import "./network-page.css";
 import "./ui/dark-theme.css";
 
@@ -38,6 +39,8 @@ export interface NetworkWorker {
   status: "online" | "suspect" | "offline" | "draining";
   connected: boolean;
   region: string;
+  /** Coarse ISO country from the coordinator's edge; absent when unknown. */
+  country?: string | null;
   offeredVramMb: number;
   reliability: number;
   jobsCompleted: number;
@@ -213,6 +216,8 @@ interface GlobeNode {
 }
 
 const INK = { serving: "34, 197, 94", standby: "255, 255, 255" };
+/** Connected machines are yellow; machines running inference right now are green. */
+const CONNECTED_INK = "234, 179, 8";
 
 export function NetworkPage({
   initialSnapshot,
@@ -242,11 +247,6 @@ export function NetworkPage({
   const historyRequest = useRef<AbortController | null>(null);
 
   const selectViewMode = useCallback((next: NetworkViewMode) => {
-    // The overview lives on the unified Stats page.
-    if (next === "overview" && typeof window !== "undefined" && window.location.pathname.startsWith("/network")) {
-      window.location.assign("/stats");
-      return;
-    }
     setViewMode(next);
     setSelectedId(null);
     if (typeof window !== "undefined") {
@@ -362,7 +362,9 @@ export function NetworkPage({
     .slice(0, 8), [snapshot.jobs]);
 
   const nodes = useMemo<GlobeNode[]>(() => snapshot.workers.flatMap((worker) => {
-    const placement = placeWorker(worker.region);
+    const city = placeWorker(worker.region);
+    const near = city ? null : placeByCountry(worker.country, worker.id);
+    const placement = city ?? (near ? { ...near, located: false, country: worker.country ?? null } : null);
     if (!placement) return [];
     return [{
       worker,
@@ -377,6 +379,14 @@ export function NetworkPage({
   }), [snapshot.workers]);
 
   const unlocatedWorkers = snapshot.workers.length - nodes.length;
+  // Connected machines without any location are counted, never placed on an invented spot.
+  const orbitWorkers = useMemo(() => {
+    const located = new Set(nodes.map((node) => node.worker.id));
+    return snapshot.workers.filter((worker) => worker.connected && !located.has(worker.id));
+  }, [snapshot.workers, nodes]);
+  const busyWorkerIds = useMemo(() => new Set(snapshot.jobs
+    .filter((job) => job.workerId && ["leasing", "running", "streaming"].includes(job.status))
+    .map((job) => job.workerId as string)), [snapshot.jobs]);
 
   // Refs mirror the render inputs so the animation loop never re-subscribes and
   // never forces a React render per frame.
@@ -387,6 +397,8 @@ export function NetworkPage({
   const selectedRef = useRef<string | null>(selectedId);
   const hoveredRef = useRef<string | null>(null);
   nodesRef.current = nodes;
+  const busyRef = useRef(busyWorkerIds);
+  busyRef.current = busyWorkerIds;
   selectedRef.current = selectedId;
 
   useEffect(() => {
@@ -427,8 +439,14 @@ export function NetworkPage({
       context.setTransform(ratio, 0, 0, ratio, 0, 0);
       context.imageSmoothingEnabled = false;
       centerX = width / 2;
-      centerY = height / 2 + (viewMode === "globe" ? 20 : 0);
-      radius = Math.min(width, height) * (viewMode === "globe" ? 0.4 : 0.44);
+      if (viewMode === "globe") {
+        centerY = height / 2 + 20;
+        radius = Math.min(width, height) * 0.4;
+      } else {
+        // Overview shows the upper half of a large globe, as a horizon.
+        radius = Math.min(width * 0.42, height * 0.9);
+        centerY = height * 0.08 + radius;
+      }
     };
 
     const draw = () => {
@@ -503,10 +521,12 @@ export function NetworkPage({
         const selected = node.worker.id === selectedRef.current;
         const hovered = node.worker.id === hoveredRef.current;
 
-        if (node.state === "serving") {
-          context.fillStyle = `rgba(${ink.serving},${(0.2 * edge).toFixed(2)})`;
+        const busy = busyRef.current.has(node.worker.id);
+        if (busy || node.worker.connected) {
+          const tone = busy ? ink.serving : CONNECTED_INK;
+          context.fillStyle = `rgba(${tone},${(0.2 * edge).toFixed(2)})`;
           context.fillRect(ix - 4, iy - 4, 8, 8);
-          context.fillStyle = `rgba(${ink.serving},${edge.toFixed(2)})`;
+          context.fillStyle = `rgba(${tone},${edge.toFixed(2)})`;
           context.fillRect(ix - 2, iy - 2, 4, 4);
         } else {
           const alpha = (node.state === "standby" ? 0.8 : 0.34) * edge;
@@ -557,9 +577,12 @@ export function NetworkPage({
           && Math.abs(targetTilt - view.tilt) < 0.01) {
           view.easing = false;
         }
+      } else if (viewMode === "overview") {
+        // A slow idle spin keeps the overview globe visibly live.
+        view.yaw += 0.0016 * frames;
       }
       draw();
-      if (!dragRef.current && (view.easing || Math.abs(view.velocity) > 0.0003)) {
+      if (!dragRef.current && (viewMode === "overview" || view.easing || Math.abs(view.velocity) > 0.0003)) {
         frame = window.requestAnimationFrame(tick);
       } else previous = 0;
     };
@@ -693,10 +716,18 @@ export function NetworkPage({
     };
   }, [animate, viewMode, reduceMotion]);
 
-  useEffect(() => { drawRef.current?.(); }, [nodes, selectedId]);
+  useEffect(() => { drawRef.current?.(); }, [nodes, busyWorkerIds, selectedId]);
 
   const selectedNode = nodes.find((node) => node.worker.id === selectedId) ?? null;
   const hasData = snapshot.capturedAt !== EMPTY_SNAPSHOT.capturedAt;
+  // Models in service, merged from the former Stats page: public models first, tests last.
+  // Every worker record, online first, as the former Stats ledger listed them.
+  const ledgerWorkers = useMemo(() => snapshot.workers.slice().sort((a, b) => Number(b.connected) - Number(a.connected) || b.jobsCompleted - a.jobsCompleted), [snapshot]);
+  const modelRows = useMemo(() => {
+    const recentTokens = new Map<string, number>();
+    snapshot.jobs.forEach((job) => recentTokens.set(job.model, (recentTokens.get(job.model) ?? 0) + job.inputTokens + job.outputTokens));
+    return snapshot.models.map((model) => ({ ...model, recentTokens: recentTokens.get(model.id) ?? 0 })).sort((a, b) => Number(isTestModel(a.id)) - Number(isTestModel(b.id)) || b.replicas - a.replicas || b.recentTokens - a.recentTokens);
+  }, [snapshot]);
   const stale = hasData && Date.now() - Date.parse(snapshot.capturedAt) > 60_000;
   const observed = (value: string | number) => hasData ? String(value) : "—";
 
@@ -764,6 +795,7 @@ export function NetworkPage({
               aria-label={hasData ? `Interactive globe showing ${nodes.length} Mycellios worker records with reported regional locations` : "Interactive globe awaiting network snapshot"}
               role="img"
             />
+            <div className="net-globe-key" aria-label="Machine states"><span><i className="busy" />running inference</span><span><i className="connected" />connected</span>{orbitWorkers.length > 0 && <span>{orbitWorkers.length} connected · country not reported</span>}</div>
             <header><span>REPORTED REGIONS</span><strong>{hasData ? `${snapshot.summary.online} online · ${metrics.regions ? `${metrics.regions} ${metrics.regions === 1 ? "region" : "regions"}` : "locations not reported"}` : "Awaiting snapshot"}</strong></header>
             <UiButton type="button" onClick={() => selectViewMode("globe")} aria-label="Open full-screen globe"><ArrowRight /></UiButton>
           </UiCard>
@@ -778,11 +810,10 @@ export function NetworkPage({
       {viewMode === "overview" && <UiLink className="net-hud net-scroll-cue" href="#network-evidence"><span>SCROLL</span>Historical telemetry · node ledger · methodology <b aria-hidden="true">↓</b></UiLink>}
 
       <div className="net-hud net-legend" role="list" aria-label="Node state legend">
-        {unlocatedWorkers > 0 && <span role="listitem">{unlocatedWorkers} without a reported city</span>}
-        <span role="listitem"><i style={{ background: "#22c55e" }} />serving</span>
-        <span role="listitem"><i style={{ background: "rgba(255,255,255,0.82)" }} />standby</span>
-        <span role="listitem"><i style={{ background: "rgba(255,255,255,0.32)" }} />joining</span>
-        <span role="listitem"><i style={{ background: "rgba(255,255,255,0.16)" }} />offline</span>
+        {orbitWorkers.length > 0 && <span role="listitem">{orbitWorkers.length} connected · country not reported</span>}
+        <span role="listitem"><i style={{ background: "#22c55e" }} />running inference</span>
+        <span role="listitem"><i style={{ background: "rgb(234, 179, 8)" }} />connected</span>
+        <span role="listitem"><i style={{ background: "rgba(255,255,255,0.28)" }} />offline</span>
       </div>
 
       <div className="net-hud net-stats net-stats-left" aria-label="Network capacity">
@@ -997,6 +1028,23 @@ export function NetworkPage({
           </div>
         </section>
 
+        <section className="net-ledger" id="models" aria-labelledby="net-models-title">
+          <header className="net-section-head">
+            <div><span className="net-kicker">MODELS</span><UiHeading as="h2" id="net-models-title">Models in service.</UiHeading></div>
+          </header>
+          <div className="net-ledger-table" role="table" aria-label="Models in service">
+            <div className="net-ledger-row head" role="row"><span>Model</span><span>Replicas</span><span>Pipelines</span><span>Recent tokens</span><span /></div>
+            {modelRows.slice(0, 16).map((model) => <div className="net-ledger-row" role="row" key={model.id}>
+              <span><strong>{publicModelLabel(model.id)}</strong><small>{model.id}</small></span>
+              <span>{model.replicas.toLocaleString("en-US")}</span>
+              <span>{model.pipelines.toLocaleString("en-US")}</span>
+              <span>{model.recentTokens.toLocaleString("en-US")}</span>
+              <span />
+            </div>)}
+            {modelRows.length === 0 && <div className="net-ledger-empty">{hasData ? "No models are listed in the current snapshot." : "Awaiting network snapshot."}</div>}
+          </div>
+        </section>
+
         <section className="net-ledger" aria-labelledby="net-ledger-title">
           <header className="net-section-head">
             <div><span className="net-kicker">CURRENT SUPPLY</span><UiHeading as="h2" id="net-ledger-title">Nodes behind the snapshot.</UiHeading></div>
@@ -1004,14 +1052,14 @@ export function NetworkPage({
           </header>
           <div className="net-ledger-table" role="table" aria-label="Public node ledger">
             <div className="net-ledger-row head" role="row"><span>Node</span><span>State</span><span>Hardware</span><span>Work</span><span>Last seen</span></div>
-            {metrics.activeWorkers.slice(0, 12).map((worker) => <div className="net-ledger-row" role="row" key={worker.id}>
+            {ledgerWorkers.slice(0, 16).map((worker) => <div className="net-ledger-row" role="row" key={worker.id}>
               <span><strong>{publicNodeName(worker)}</strong><small>{worker.kind === "cell" ? "pipeline cell" : worker.kind}{publicRegionLabel(worker.region) ? ` · ${shortId(worker.id)}` : ""}</small></span>
               <span><i className={`net-state-dot ${nodeState(worker)}`} />{nodeState(worker)}</span>
               <span><strong>{describeHardware(worker)}</strong><small>{formatMemory(worker.offeredVramMb / 1024)}</small></span>
               <span><strong>{worker.jobsCompleted.toLocaleString("en-US")}</strong><small>completed jobs</small></span>
               <span>{relativeTime(worker.lastSeenAt)}</span>
             </div>)}
-            {metrics.activeWorkers.length === 0 && <div className="net-ledger-empty">{hasData ? "No online nodes are present in the current snapshot." : "Awaiting network snapshot."}</div>}
+            {ledgerWorkers.length === 0 && <div className="net-ledger-empty">{hasData ? "No nodes are present in the current snapshot." : "Awaiting network snapshot."}</div>}
           </div>
         </section>
 

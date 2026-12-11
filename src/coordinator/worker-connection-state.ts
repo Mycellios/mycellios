@@ -25,6 +25,8 @@ export interface ConnectionState {
   sessionId: string;
   /** Client address of the socket, for chunk dispersion by network. */
   networkAddress?: string | null;
+  /** Coarse ISO country from the edge (Cloudflare), shown publicly instead of a city or address. */
+  country?: string | null;
   /** X25519 key this connection announced for sealed lease offers. */
   sealingPublicKey?: string | null;
 }
@@ -106,3 +108,4 @@ export function releaseConnectionsForHandoff(
   }
   return count;
 }
+export { edgeCountry } from "./worker-edge-country.js";
