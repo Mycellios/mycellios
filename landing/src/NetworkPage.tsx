@@ -922,7 +922,7 @@ export function NetworkPage({
               <div className="net-signal-cards">
                 <SignalCard label="Completed jobs" value={observed(snapshot.summary.completedJobs.toLocaleString("en-US"))} />
                 <SignalCard label="Samples stored" value={visibleHistory?.samples.length.toLocaleString("en-US") ?? "—"} />
-                <SignalCard label="Retention" value={visibleHistory ? `${visibleHistory.retentionDays}d` : "—"} />
+                <SignalCard label="Retention" value={visibleHistory ? "Forever" : "—"} />
                 <SignalCard label="Sampling" value={visibleHistory ? `${visibleHistory.intervalMinutes}m` : "—"} />
               </div>
             </UiCard>

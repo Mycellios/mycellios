@@ -98,6 +98,10 @@ const path = window.location.pathname.length > 1
   ? window.location.pathname.replace(/\/+$/, "")
   : window.location.pathname;
 const surface = resolveLandingSurface(path, window.location.search, window.location.hostname);
+// Cookie-free visit count for the public site; never in development (it proxies to production) or inside Agent.
+if (!import.meta.env.DEV && surface !== "panel" && window.self === window.top && typeof navigator.sendBeacon === "function") {
+  try { navigator.sendBeacon("/public/v1/visit", new Blob([JSON.stringify({ path })], { type: "application/json" })); } catch { /* best effort */ }
+}
 
 const isEarn = path === "/earn";
 const isSpore = path.startsWith("/spore");
