@@ -33,7 +33,7 @@ import {
   pcStepWaitInstruction,
   pcWaitInstruction,
 } from "./pc-away.js";
-import { claimMicoRun, openBotMessageRequestRecipients, ComputerLimitError, isOwnedWorkflowThread, isSignedWorkflowThread, micoRunsLanes } from "@mycellios/db";
+import { claimMicoRun, stillWorkingBotRequestRecipients, ComputerLimitError, isOwnedWorkflowThread, isSignedWorkflowThread, micoRunsLanes } from "@mycellios/db";
 import { createHash, randomUUID } from "node:crypto";
 import type {
   AdapterContext,
@@ -5533,7 +5533,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
         // close the person's request and, unless useful alone, stays quiet until the last one arrives.
         const peersStillWorking = privateWorkCoordination && !agentStartedThread &&
           run.trigger === "bot_message" && peerMessage?.repliesToRequest === true
-          ? await openBotMessageRequestRecipients(deps.prisma, {
+          ? await stillWorkingBotRequestRecipients(deps.prisma, {
             spaceId: run.spaceId, userId: run.userId, botId: bot.id, threadId: thread.id,
           }) : [];
         const awaitingPeerReplies = peersStillWorking.length > 0;

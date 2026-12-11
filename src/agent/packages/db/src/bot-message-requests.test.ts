@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { OPEN_BOT_REQUEST_WAIT_MS, openBotMessageRequestRecipients } from "./bot-message-requests.js";
+import { OPEN_BOT_REQUEST_WAIT_MS, stillWorkingBotRequestRecipients } from "./bot-message-requests.js";
 import type { PrismaClient } from "./client.js";
 
-describe("openBotMessageRequestRecipients", () => {
+describe("stillWorkingBotRequestRecipients", () => {
   it("names only teammates actually working on this Mico's unsettled, recent requests", async () => {
     const findMany = vi.fn().mockResolvedValue([
       { bot: { name: "Álvaro" } },
@@ -12,7 +12,7 @@ describe("openBotMessageRequestRecipients", () => {
     const prisma = { botMessageRecipient: { findMany } } as unknown as PrismaClient;
     const now = new Date("2026-12-11T10:00:00Z");
 
-    const names = await openBotMessageRequestRecipients(
+    const names = await stillWorkingBotRequestRecipients(
       prisma,
       { spaceId: "s", userId: "u", botId: "b", threadId: "t" },
       now,

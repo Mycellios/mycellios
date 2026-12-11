@@ -472,7 +472,7 @@ export const OPEN_BOT_REQUEST_WAIT_MS = 24 * 60 * 60 * 1000;
  * person, must not keep the sender from reporting what it already has. The request whose answer
  * woke the current turn is already settled, so these are only other pieces of work.
  */
-export async function openBotMessageRequestRecipients(
+export async function stillWorkingBotRequestRecipients(
   prisma: PrismaClient,
   scope: Scope & { botId: string; threadId: string },
   now = new Date(),
