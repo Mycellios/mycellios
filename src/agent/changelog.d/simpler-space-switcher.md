@@ -1,1 +1,3 @@
-- El selector de espacios es más simple: sin cabecera redundante y sin lista cuando solo tienes un espacio.
+### Changed
+
+- The space switcher is simpler: no redundant heading, and no list when you only have one space.
