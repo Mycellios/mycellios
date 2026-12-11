@@ -92,6 +92,7 @@ every paid capability. Withdrawal and role removal take effect on the next call.
 | `desktop` | Install as app (window, icon, OS shortcut) | 5 |
 | `connectors` | Call the viewer's connected MCP/Composio tools server-side (deployment opt-in) | exists |
 | `model` | Ask the default Mycellios model; billed in Credits to the viewer, daily allowance (deployment opt-in) | exists |
+| `video` | Quote, record and fetch a narrated demo video of a public site; priced per recording on a host price card, billed in Credits to the viewer (deployment opt-in) | exists |
 | `room` | Presence and live messages among current viewers | 7 |
 | `assets` | Upload images/media to the app | 7 |
 
@@ -310,7 +311,28 @@ every paid capability. Withdrawal and role removal take effect on the next call.
    The runtime exposes `connectors.call(server, tool, input)` and `model.ask(input, { onText })`
    (whole answer, no streaming yet); errors carry `error.code`. The owner cannot change the
    allowance from the UI yet (the column keeps its default).
-7. **`room`, `assets`** and other additions after usage shows the need.
+7. **`video`.** A Credit-billed recording capability, designed like `model`: the page asks, the
+   host and server keep the money. `webs.video.status/quote/start/list/poll/file/release`
+   (`apps/api/src/hosted-webs/video.ts`) sit on the one gateway to the coordinator's
+   `/managed/demo-video/*` (`demo-video-gateway.ts`, the viewer's own Mycellios key; the Mico tool
+   `make_demo_video` is untouched). Unavailable unless `MYCELLIOS_HOSTED_WEB_VIDEO_ENABLED`,
+   `MYCELLIOS_DEMO_VIDEO_ENABLED` and Credit media (`MYCELLIOS_MANAGED_APPS_ENABLED` or
+   `MYCELLIOS_MEDIA_STUDIO_ENABLED`) are `true`; the revision must declare `video`; the viewer needs
+   `interact` and must be known (never public-only visitors; previews only for the owner). Runtime:
+   `video.quote(screenplay)` resolves `{ maximumCredits, seconds }` (`seconds` is the recorder's length
+   limit), `video.record(screenplay)` resolves `{ id }` only after the host asked the viewer (once per app,
+   consent key `video`) and showed its own price card for that recording, `video.status(id)` resolves
+   `{ status: "recording" | "ready" | "failed" | "not_started", reason?, seconds?, credits? }`,
+   `video.file(id)` a `Blob` (MP4, at most 10 MiB), `video.list()` this viewer's unreleased recordings for the
+   app (`[{ id, startedAt, format }]`) and `video.release(id)` tells the service the file is held. The screenplay is
+   the Mico tool's JSON (`url` public https, `scenes`, optional `title`, `format`, `voice`). The page never
+   names or sees the purchase key: the server mints one per recording and saves it with the exact request and
+   quote token before executing (`hosted_web_data` rows under the reserved `_mycellios/` prefix, refused to
+   the page's own `storage`), recovers by status only, repeats the identical execute once while the quote is
+   valid and never creates a second key or purchase. Errors carry `error.code`: `refused`, `invalid`,
+   `insufficient_credits`, `rate_limited`, `unavailable`, `not_found`, `timeout`, `failed`. Demo Studio is
+   the first app on it, published as an ordinary bundle.
+8. **`room`, `assets`** and other additions after usage shows the need.
 
 Each phase ships on its own and keeps existing apps working.
 
@@ -339,6 +361,8 @@ Each phase ships on its own and keeps existing apps working.
   are `true`. Connector tools need an explicit per-revision allowlist; model
   calls use the default model only, with a per-person daily allowance of
   1 Credit (1,000,000 microunits) per app, like `MicoShare`.
+- `video` is off unless `MYCELLIOS_HOSTED_WEB_VIDEO_ENABLED` is `true` and the demo-video recorder and
+  Credit media are on (see phase 7).
 - `room` and `assets` are off unless `MYCELLIOS_HOSTED_WEB_ROOM_ENABLED` /
   `MYCELLIOS_HOSTED_WEB_ASSETS_ENABLED` are `true`.
 

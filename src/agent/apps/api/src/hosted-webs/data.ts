@@ -30,6 +30,7 @@ const DENIED: Record<HostedWebCapability, string> = {
   self: "Esta app no puede guardar una nueva versión de sí misma.",
   room: "Esta app no tiene sala.",
   assets: "Esta app no tiene permiso para alojar imágenes.",
+  video: "Esta app no tiene permiso para grabar vídeos.",
 };
 
 /**
@@ -89,6 +90,15 @@ export async function requireAppCapability(
   // The frozen bundle, for grants that carry settings (`db` rules, `connectors`).
   return { ...allowed, bundle: frozen.bundle };
 }
+/**
+ * `_mycellios/` keys belong to the host (for example the `video` capability's purchase records):
+ * a page's own `storage` can neither read, write, delete nor list them.
+ */
+export const HOSTED_WEB_RESERVED_DATA_PREFIX = "_mycellios/";
+const reserved = (key: string) => key.startsWith(HOSTED_WEB_RESERVED_DATA_PREFIX);
+const refuseReserved = (key: string) => {
+  if (reserved(key)) throw new ORPCError("BAD_REQUEST", { message: "Esa clave está reservada." });
+};
 /** Stored as `{ v }` so arrays, null and primitives seal as one encrypted value. */
 type Stored = { v: unknown };
 
@@ -125,6 +135,7 @@ export function hostedWebDataService(db: PrismaClient) {
   return {
     get: (actor: Actor, target: Target & { key: string }) =>
       scoped(actor, target, async () => {
+        refuseReserved(target.key);
         const row = await db.hostedWebData.findFirst({
           where: { ...scope(actor, target), key: target.key },
           select: { id: true, userId: true, spaceId: true, value: true },
@@ -134,6 +145,7 @@ export function hostedWebDataService(db: PrismaClient) {
           : { found: false, value: null };
       }),
     set: async (actor: Actor, target: Target & { key: string; value: unknown }) => {
+      refuseReserved(target.key);
       const bytes = Buffer.byteLength(JSON.stringify(target.value), "utf8");
       if (bytes > HOSTED_WEB_DATA_LIMITS.valueBytes)
         throw new ORPCError("BAD_REQUEST", { message: "El valor supera 1 MB." });
@@ -176,6 +188,7 @@ export function hostedWebDataService(db: PrismaClient) {
     },
     delete: (actor: Actor, target: Target & { key: string }) =>
       scoped(actor, target, async () => {
+        refuseReserved(target.key);
         await db.hostedWebData.deleteMany({ where: { ...scope(actor, target), key: target.key } });
         return usage(actor, target);
       }),
@@ -189,7 +202,7 @@ export function hostedWebDataService(db: PrismaClient) {
         });
         return {
           entries: rows
-            .filter((row) => row.key.startsWith(target.prefix))
+            .filter((row) => !reserved(row.key) && row.key.startsWith(target.prefix))
             .slice(0, HOSTED_WEB_DATA_LIMITS.listPage)
             .map((row) => ({ ...row, updatedAt: row.updatedAt.toISOString() })),
           usage: await usage(actor, target),
