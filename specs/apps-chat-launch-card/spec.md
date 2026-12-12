@@ -1,8 +1,9 @@
 # Apps chat launch card
 
-The contract, card component and opt-in chat integration support a built-in video
-demo and a free local animation engine. The general app host, live quotes at
-execution and paid animation remain future work.
+The built-in video studio supports free local rendering on a connected Desktop
+and a separate option to request a managed AI video price. General app hosting
+and pricing of arbitrary app launches remain outside this integration.
+
 Step 1 lives in `src/agent/packages/contracts/src/app-{manifest,validation}.ts`
 (`launch` block, optional, same strict schema) and `src/agent/scripts/apps/bundle.ts`
 (thumbnail size and format). This step validates definitions only.
@@ -13,29 +14,47 @@ Verify it with `npx vitest run apps/web/src/components/AppLaunchCard.test.tsx` a
 `node scripts/verify-app-launch-card-ui.mjs` from `src/agent`. Chromium checks the actual
 offer and chat component in Spanish and English on desktop and mobile. Only the answer
 transport is stubbed for the studio. Synthetic cards cover additional quote states.
-Step 3 demo (off unless `MYCELLIOS_APP_LAUNCH_CARDS=true`): the pausing Mico tool `offer_app`
-(`packages/adapters/src/app-launch-offers.ts`) offers only the built-in sample "Estudio de
-vídeo", offered to the person's own chat turns like `ask_location`. The ask block carries
-`appLaunch` (`packages/contracts/src/app-launch-ask.ts`): the frozen declaration, a digest,
-the model's suggestions (filtered to card fields) and a fixed demo rate per second. The
-server answers only with `resolveAppLaunchAnswer`: valid values and a ceiling exactly equal
-to the quote, from the run's own user; anything else is refused and the card stays waiting
-(`packages/db/src/events.ts`). The resumed turn is told that nothing was launched or
-charged; `AppLaunchAskCard` shows the demo note. The demo price is a sample, not a quote,
-and no Credits move. Replacing it with a real host quote and execution (`price_changed`,
-idempotent launch, digest re-check) is the remaining step 3 work.
-Local engine (second part of step 3, off unless `MYCELLIOS_ANIMATION_ENGINE_DIR` points at
-`scripts/animation-video`): plan validation (`plan.mjs`), twelve looks based on four
-drawing styles rendered in headless Chromium (`stage.js`), the pinned local
-voice (Natural, Grave and Suave map to speakers chosen by measured pitch) and ffmpeg
-(`render.mjs`). The MP4 uses H.264 video with Rec. 709 color and AAC audio at 48 kHz
+
+## Private chat and execution
+
+The owner's private chat can open the studio directly with `/video [topic]` or by
+asking to open it by name. The Mico can also suggest a look and offer the card with
+`offer_app`. Both routes pause the same run. Only its owner may answer through
+`answerRunInput`. The server builds the declaration and checks the values and
+exact maximum. The most recent card wins, including a dismissal.
+
+A connected Desktop advertises `animationVideo: 1` and an opaque identity derived
+from the authenticated host session. The offer digest binds this identity and the
+declaration. A different computer or a restarted connection requires fresh review.
+Exclude shared, group, project, messaging, background, webhook and call contexts.
+Set `MYCELLIOS_APP_LAUNCH_CARDS=false` to disable the studio. Without a capable
+Desktop, `true` explicitly enables an illustrative demo with no execution or charge.
+Developers may combine that flag with `MYCELLIOS_ANIMATION_ENGINE_DIR` set to the
+absolute path of `scripts/animation-video` for local CLI rendering.
+
+The Desktop build stages the engine, fonts, licenses and Three.js. On first approved
+use Desktop prepares its local voice and downloads the standalone encoder for its
+platform. Verify both the compressed stream and the decoded binary against
+`apps/desktop/src/animation-encoders.json`, and recheck the cached file on reuse.
+The hidden, sandboxed Chromium window has no preload, accepts only the built-in
+stage resources and receives scene data as JSON. Only a validated plan goes to
+Desktop and only the finished MP4 and its receipt come back. A cancellation stops
+the render. The local voice offers Natural, Grave and Suave. The MP4 uses H.264 video with Rec. 709 color and AAC audio at 48 kHz
 with or without the film finish. The requested length is a ceiling (voice sped up at most 1.3x, otherwise
 `too_long`) and the file is capped under the chat attachment limit. The offer then carries
 `engine: "local-animation"` with a zero price, and `render_animation` (adapters
 `animation-launch.ts`) reads the approval stored on the run's card, re-checks its digest, takes
 every setting from it and only the scenes (and the style, if they chose Automatic) from the
-model, renders once per run and attaches the MP4. Nothing is billed; a Credit price, cloud
-rendering and the person's own voice provider remain undecided.
+model, and attaches one MP4 per run using a unique artifact nonce. Local rendering
+costs zero Credits. Usual model charges for the chat still apply.
+
+The optional AI price button appears only for the run user's own managed connection
+with a live text-to-video offer. A `requestVideoQuote` answer carries a zero ceiling
+and allows only a separate price request using the topic and style. The managed
+media card handles the model, duration and price approval. Its existing bounded
+purchase, idempotent receipt and recovery rules apply. A dismissal, a local choice,
+an unavailable provider or a failed render cannot authorize paid work.
+
 Scene pictures: each scene may carry `art`, an SVG the Mico draws itself (no image model, no
 cost). `art.mjs` validates it before any process starts: fixed root and `viewBox` (1000x1000),
 an element and attribute allowlist (shapes, gradients, clip paths; no text, styles, images,
@@ -49,8 +68,8 @@ fixture page is the visual catalog for this card until the two kits are unified.
 (`mycellios.app/1`) and reuses the approval pattern of
 `specs/agent-media-price-approval/spec.md`.
 
-Three.js stage: when the repository's `three` package is installed the picture window is rendered
-with Three.js (software WebGL in headless Chromium, no GPU needed) and drawn into the 2D stage.
+Desktop renders the picture with Three.js where WebGL is available. The CLI uses
+headless Chromium. Both compose the picture into the 2D stage.
 Depth layers become textured planes under a perspective camera (real dolly and parallax) with
 floating light motes, and in the 3D style a scene without a picture gets one of six lit motifs (crystal
 with rings, ring of cubes, iridescent torus knot, spiral galaxy, synthwave terrain, atom), rotating from
@@ -206,34 +225,23 @@ The card shows `topic`, `style` (including Automatic), `format` (portrait, squar
 landscape) and `seconds` (10–90 whole seconds, default 30, buttons adjust by 5).
 More settings groups `voice`, `music`, `subtitles` and `finish`. The server validates
 the same bounds and only accepts a zero rate for a local engine.
-The existing owner-approved demo-video constant is for recording a website and
-**does not apply** to this app; the animation render price needs its own owner decision and
-must not be guessed. The cloud render service does not yet accept an animation mode or
-pre-made audio; that is a separate prerequisite.
+The website recorder has its own approval and price. The AI option creates a
+separate text-to-video job. Voice, music, subtitles and finish apply only to the
+local animation.
 
-## Delivery plan
-
-1. Contract: `launch` schema, semantic validator rules, JSON schema export, tests (bounds,
-   defaults, Automatic, thumbnails hashes, unknown keys, immutability of the digest).
-2. Web: card renderer in the shared UI kit with Storybook stories (empty, prefilled, quote
-   loading/failed, insufficient Credits, Automatic, narrow screen, Spanish/English).
-3. Agent: `offer_app` tool, answer commit bound to the digest, re-quote at execution,
-   tests following the media approval ones.
-4. Hosted webs: optional block and per-capability quote/submit mapping.
-5. First app and its render prerequisites.
-
-Each step ships separately. Apps v1 stays out of live services until the host boundaries in
-the Apps standard are qualified.
+The built-in studio uses one fixed host capability. Apps v1 stays out of live
+services until the general host boundaries in the Apps standard are qualified.
 
 ## Verification
 
 Check the contract and bundle tests, the offer, answer commit and local animation tests,
 and the Chromium verification above. From the root run
-`node --test scripts/animation-video/animation-video.test.mjs`. A future paid launch
-needs separate qualification for price changes, idempotency and settlement.
+`node --test scripts/animation-video/animation-video.test.mjs`. From `src/agent`
+verify animation-host, animation-encoder, animation-launch, media-approval,
+mycellios-media-provider and media-generation-tools. Qualify a real Desktop render
+and its attachment separately from fixtures and payment simulations.
 
 ## Not decided
 
-- Price of the animation render and whether it is per second, per format or per scene.
 - Whether the full app screen reuses the card component or only its declaration.
 - Locale handling beyond `es`/`en`.

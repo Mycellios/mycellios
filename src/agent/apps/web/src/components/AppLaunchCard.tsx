@@ -425,9 +425,9 @@ export function AppLaunchCard({
           {outcome.kind === "dismissed" ? (
             <Trans>Dismissed</Trans>
           ) : outcome.requestVideoQuote ? (
-            <Trans>Price requested. No Credits have been spent.</Trans>
+            <Trans>Price requested. No video has been purchased.</Trans>
           ) : local ? (
-            <Trans>Approved for creation on this computer. No Credits are charged.</Trans>
+            <Trans>Approved for creation on this computer. Local rendering is free.</Trans>
           ) : studio && demo ? (
             <Trans>Demo complete. No video was created or Credits charged.</Trans>
           ) : demo ? (
@@ -494,7 +494,7 @@ export function AppLaunchCard({
               </p>
               {local && quote.state === "ready" && total === 0 ? (
                 <p data-testid="app-launch-local" className="mt-0.5 text-label text-muted-foreground">
-                  <Trans>Made on this computer. No Credits are charged.</Trans>{" "}
+                  <Trans>Local rendering is free. Your usual chat rates apply.</Trans>{" "}
                   <Trans>First use may download up to 175 MB for voice and video.</Trans>
                 </p>
               ) : demo ? (

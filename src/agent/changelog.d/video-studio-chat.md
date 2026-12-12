@@ -1,8 +1,11 @@
 ### Added
 
-- When video cards are enabled, compare twelve animated styles in the format you choose
-  and listen to three Spanish voices before confirming a video in chat. The card tells
-  you whether you can create it on your computer for free or try a demo.
+- Open the video studio in a private chat with your Mico by typing `/video` or asking
+  for an animation. Compare twelve animated styles in three formats and listen to
+  three Spanish voices. Your connected computer can create the MP4 and attach it
+  to the chat. Local rendering is free. Usual chat rates apply.
+- Where available, you can check the price of an AI video separately in More settings.
+  You choose the model and duration and approve the price in Credits before purchase.
 
 ### Changed
 

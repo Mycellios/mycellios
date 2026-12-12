@@ -169,24 +169,28 @@ These rules apply to the complete repository.
   bundle PNG/WebP files ≤ 200 KB, every required input is on the card or has a default,
   and the priced step lists every input that feeds its quote. The validator and the
   `AppLaunchCard` component exist (props in, values and approved ceiling out, no RPC). The
-  `offer_app` Mico tool exists only as a demo behind `MYCELLIOS_APP_LAUNCH_CARDS=true`: one
-  built-in sample app, a fixed illustrative price, the answer checked server-side against the
-  exact quote, nothing launched or charged; the real host, quotes and execution do not.
-  With `MYCELLIOS_ANIMATION_ENGINE_DIR` (absolute path of `scripts/animation-video`, which needs
-  headless Chromium, ffmpeg and the pinned local voice) the offer carries `engine:
-  "local-animation"` at an exact zero price and the Mico gets `render_animation`: settings come
-  only from the approved card (digest re-checked, one render per run), the story from the model,
-  the MP4 stays under the attachment limit and nothing is billed. Scenes may carry a Mico-drawn SVG
-  (`art`), validated by `scripts/animation-video/art.mjs`'s allowlist (no text, styles, images,
-  filters or external references); keep it an image drawn into a bitmap, never inserted as page markup. The `subtitles` and `finish` (film finish: motion blur, grain, glow, vignette) switches are plain booleans from the card. The picture window is drawn with Three.js from the repo's `three` dependency when installed (2D fallback otherwise).
+  built-in video studio opens with `/video [topic]` or `offer_app` in an owner's private
+  chat on a connected Desktop advertising `animationVideo: 1`. Keep admission and the
+  PC-bound digest checks on the server. `MYCELLIOS_APP_LAUNCH_CARDS=false` disables it.
+  Without Desktop, `true` opts into a fixed-price demo with no purchase or execution,
+  or a local developer render if `MYCELLIOS_ANIMATION_ENGINE_DIR` points to the absolute
+  `scripts/animation-video` directory with Chromium, FFmpeg and the pinned voice available.
+  `render_animation` takes settings only from the approved zero-price card and the story
+  from the model. Keep the unique per-run attachment receipt and the MP4 limit. Desktop
+  stages the locked Three.js modules and fonts, uses isolated Chromium (2D fallback),
+  the shared local voice and a hash-checked FFmpeg download on first use. Keep SVGs in
+  the `art.mjs` allowlist and decode into bitmaps only. Preserve the subtitle and film
+  finish switches. The optional AI video price request uses the owner's managed catalog
+  and a separate media approval for the actual model, duration and Credit ceiling.
+  Never use a shared key or fall back to paid media after a local choice.
   Keep video and voice samples on the host's fixed list, loaded on request. Apps v1 still
   admits only PNG/WebP thumbnails. Regenerate the built-in previews with
   `node scripts/animation-video/make-look-thumbnails.mjs` (three ratios per style) and
   `node scripts/animation-video/make-voice-samples.mjs` (local Spanish voices). Check
-  `node --test scripts/animation-video/animation-video.test.mjs` and
-  `npx vitest run packages/adapters/src/animation-launch.test.ts` from `src/agent`. A Credit price,
-  cloud rendering and ElevenLabs voices are not built. Check the app-validation, app-bundle and AppLaunchCard tests and
-  `node scripts/verify-app-launch-card-ui.mjs`.
+  `node --test scripts/animation-video/animation-video.test.mjs` at the repository root.
+  From `src/agent`, check the animation-host, animation-launch, animation-encoder,
+  app-launch-offers, app-validation, app-bundle, AppLaunchCard, AppLaunchAskCard,
+  media-generation-tools and media-approval tests and `node scripts/verify-app-launch-card-ui.mjs`.
   The first private Apps surface uses a fixed local Desktop video driver, not a
   public marketplace or arbitrary app executor. Preserve native account/Space/PC
   admission and revision-bound review; qualify the real local artifacts separately.

@@ -73,14 +73,14 @@ export function desktopAnimationRenderer(dist: string, userData: string, voice: 
   const load = (name: string) => import(pathToFileURL(join(root, name + ".mjs")).href);
   let busy = false;
   return async ({ plan, maxBytes }, cancelled) => {
-    if (busy) throw new Error("Another video is being rendered on this PC.");
+    if (busy) return { failure: "busy" };
     busy = true;
     const signal = AbortSignal.any([cancelled, AbortSignal.timeout(29 * 60_000)]);
     let work: string | undefined;
     try {
       signal.throwIfAborted();
       const [validation, engine, runtime] = await Promise.all([load("plan"), load("render"), load("runtime")]);
-      if (!validation.validatePlan(plan).ok) throw new Error("The animation plan or artwork is invalid.");
+      if (!validation.validatePlan(plan).ok) return { failure: "invalid_plan" };
       const encoderPath = await prepareAnimationEncoder(userData, signal);
       work = await mkdtemp(join(tmpdir(), "mycellios-animation-"));
       const outFile = join(work, "animation.mp4");
@@ -89,14 +89,15 @@ export function desktopAnimationRenderer(dist: string, userData: string, voice: 
         openStage: (config: unknown) => openStage(join(root, "stage"), runtime.stageAsset, config, signal),
       });
       signal.throwIfAborted();
-      if (bytes > maxBytes) throw new Error("The video exceeds the attachment limit.");
+      if (bytes > maxBytes) return { failure: "too_large" };
       return { bytes, seconds, sha256, content: await readFile(outFile, { encoding: "base64", signal }) };
     } catch (error) {
       if (signal.aborted) throw new Error("Local video creation was cancelled.");
-      if (error instanceof Error && "code" in error && error.code === "too_long")
-        throw new Error("The narration exceeds the selected duration. Shorten the story.");
       // Never relay native paths, stack traces or the contents of a drawing to the model.
-      throw new Error("The PC could not prepare or render the animation. Check storage, the local voice and first-use downloads.");
+      if (error instanceof Error && "code" in error &&
+          (error.code === "too_long" || error.code === "invalid_plan" || error.code === "too_large"))
+        return { failure: error.code };
+      return { failure: "unavailable" };
     } finally {
       if (work) await rm(work, { force: true, recursive: true, maxRetries: 3 }).catch(() => {});
       busy = false;

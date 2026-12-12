@@ -113,7 +113,7 @@ it("keeps launching for the person whose turn asked and marks old cards inactive
 it("for the local engine says it is made on this computer, free, and never calls it a demo", async () => {
   const local = { ...offer, engine: "local-animation" as const, demo: { priceInput: "seconds", perUnitMicrounits: 0 } };
   const onAnswer = await render(block({ appLaunch: local }));
-  expect(q("app-launch-local")?.textContent).toContain("No Credits are charged");
+  expect(q("app-launch-local")?.textContent).toContain("Local rendering is free. Your usual chat rates apply.");
   expect(q("app-launch-demo")).toBeNull();
   expect(q("app-launch-price")?.textContent).toContain("Free");
   await click(button("Create video"));

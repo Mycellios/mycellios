@@ -6295,7 +6295,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
           // Whatever the model asks for, a member's turn runs only the tools offered to it.
           if (memberRun && !MEMBER_RUN_TOOL_NAMES.has(name))
             return { error: "This tool is not available in a conversation shared with you." };
-          if (args.jobId === undefined && (name === "generate_video" || name === "make_demo_video" || name === "generate_image")) {
+          if (name === "generate_video" || name === "make_demo_video" || name === "generate_image") {
             const studio = studioMediaRequest(
               await latestStudioCard(deps.prisma, { threadId: run.threadId, runId }),
               studioOffer(), name, Boolean(studioPricing),
@@ -6303,7 +6303,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
             if (studio && "error" in studio) return studio;
             // Only the reviewed topic and style feed the separate price card. The model
             // cannot replace them, choose a seller or authorize spending on this path.
-            if (studio) args = { prompt: studio.prompt };
+            if (studio) args = args.jobId === undefined ? { prompt: studio.prompt } : { jobId: args.jobId };
           }
           if (restartingTurn && pendingCommands.size && name !== "command_status" && (!READ_ONLY_AGENT_TOOLS.has(name) || name === "run_subagent"))
             return {error:"Inspect command_status for the interrupted commands before starting another action.",commandIds:[...pendingCommands]};
@@ -8111,7 +8111,11 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
             });
             if ("error" in made) return finish({ error: made.error });
             await publishMessage(deps, run, "bot", [made.block]);
-            return finish({ ok: true, artifactId: made.artifactId, seconds: made.seconds, bytes: made.bytes });
+            return finish({
+              ok: true, attached: true, artifactId: made.artifactId, seconds: made.seconds, bytes: made.bytes,
+              renderCostMicrounits: 0,
+              message: "Completed and attached. The duration is within the approved maximum. Confirm delivery and stop.",
+            });
           }
           if (name === "command_status") {
             const computer = await getRunComputer("tool", name);

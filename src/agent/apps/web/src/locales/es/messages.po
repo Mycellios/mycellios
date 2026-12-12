@@ -20007,8 +20007,8 @@ msgid "Approved {appName}. Making it on this computer…"
 msgstr "Aprobado {appName}. Se está creando en este ordenador…"
 
 #: src/components/AppLaunchCard.tsx
-msgid "Made on this computer. No Credits are charged."
-msgstr "Se crea en este ordenador. No se cobran Créditos."
+msgid "Local rendering is free. Your usual chat rates apply."
+msgstr "El vídeo se crea gratis en tu equipo. El chat mantiene su tarifa habitual."
 
 #: src/components/AppLaunchAskCard.tsx
 msgid "Video studio"
@@ -20075,8 +20075,8 @@ msgid "{voice} voice"
 msgstr "Voz {voice}"
 
 #: src/components/AppLaunchCard.tsx
-msgid "Approved for creation on this computer. No Credits are charged."
-msgstr "Has aprobado la creación en este ordenador. No se cobran Créditos."
+msgid "Approved for creation on this computer. Local rendering is free."
+msgstr "Has aprobado la creación gratuita del vídeo en tu equipo."
 
 #: src/components/AppLaunchCard.tsx
 msgid "Demo complete. No video was created or Credits charged."
@@ -20123,8 +20123,8 @@ msgid "Check AI video price"
 msgstr "Ver precio con IA"
 
 #: src/components/AppLaunchCard.tsx
-msgid "Price requested. No Credits have been spent."
-msgstr "Precio solicitado. No se han gastado Créditos."
+msgid "Price requested. No video has been purchased."
+msgstr "Precio solicitado. No has comprado ningún vídeo."
 
 #: src/components/AppLaunchCard.tsx
 msgid "First use may download up to 175 MB for voice and video."

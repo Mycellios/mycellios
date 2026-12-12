@@ -136,6 +136,16 @@ describe("renderApprovedAnimation", () => {
     expect(await run({}, "again")).toMatchObject({ ok: true });
   });
 
+  it("keeps private Desktop diagnostics out of chat and recommends a local correction", async () => {
+    for (const [failure, advice] of [["invalid_plan", "SVG"], ["too_long", "Shorten"], ["too_large", "attachment"],
+      ["busy", "in progress"], ["private native error", "Do not switch"]] as const) {
+      const result = await run({ renderOnComputer: async () => ({ failure, detail: "private native error" }) });
+      expect(result).toMatchObject({ error: expect.stringContaining(advice) });
+      expect(JSON.stringify(result)).not.toContain("private native error");
+    }
+    expect(attachWorkspaceFileToThread).not.toHaveBeenCalled();
+  });
+
   it("is unavailable when the engine directory is not configured", async () => {
     vi.stubEnv("MYCELLIOS_ANIMATION_ENGINE_DIR", "");
     expect(await run()).toMatchObject({ error: expect.stringContaining("not available") });

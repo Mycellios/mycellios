@@ -3735,6 +3735,14 @@
   Verify MycelliosCreate and mycellios-media tests. Local synthetic UI results
   do not qualify live supplier inference, actual Credits or real payments.
 
+- The built-in video studio (`specs/apps-chat-launch-card/spec.md`) opens in the owner's
+  private chat with a connected, capable Desktop. Keep the latest encrypted card scoped
+  to the run, the PC-bound approval, the unique MP4 receipt and the local zero price.
+  Requesting an AI video price may use only the owner's managed connection. Require
+  the separate media price approval before spending. Never switch providers on failure.
+  Verify animation-host, animation-launch, animation-encoder, app-launch-offers,
+  app-launch-answer, AppLaunchAskCard and `node scripts/verify-app-launch-card-ui.mjs`.
+
 - The Mico tool `make_demo_video` records a public https site through the coordinator's
   `/managed/demo-video/*` routes with the run user's own Mycellios key. It is offered only when
   Credit media is enabled and `MYCELLIOS_DEMO_VIDEO_ENABLED=true`, never to background triggers or

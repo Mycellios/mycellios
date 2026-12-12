@@ -202,6 +202,17 @@ export async function renderApprovedAnimation(input: {
       ? await input.renderOnComputer({ plan: planned.plan, maxBytes })
       : await renderLocally(dir!, planned.plan, maxBytes, input.signal);
     input.signal?.throwIfAborted();
+    // Native errors can include paths and untrusted scene text. Only relay fixed
+    // advice for a small set of recoverable failures on the authorized PC.
+    if (output && typeof output === "object" && "failure" in output) {
+      switch (output.failure) {
+        case "too_long": return { error: "Shorten the narration to fit the approved duration and use the local renderer." };
+        case "too_large": return { error: "The video exceeds the chat attachment limit. Ask for a shorter local video." };
+        case "invalid_plan": return { error: "Check the scene lengths and SVG allowlist. Simplify the offending illustration or omit its art and use the local renderer." };
+        case "busy": return { error: "Another local render is in progress. Wait until it finishes before trying again." };
+        default: return { error: "Check local storage and the first-use voice and video downloads. Do not switch to a paid service." };
+      }
+    }
     const result = readAnimationResult(output, maxBytes, Number(planned.plan.seconds));
     if (!result) return { error: "The animation failed verification. No video was attached." };
     const attached = await attachWorkspaceFileToThread(
