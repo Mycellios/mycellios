@@ -1300,7 +1300,9 @@
   checked, per-start key file, random loopback port, idle unload) and runs Pi with a small
   eager tool budget, Pi `light` mode (short style, no turn-style reminder, no work-plan loop)
   and no fallbacks; the executor's `lightRun` drops the long instruction sections and uses
-  formatCurrentTimeNote. Opening such a chat warms the model; loads restore the slot saved
+  formatCurrentTimeNote. After studio approval, the device model only drafts scenes in
+  a tool-free, ephemeral pass. The executor validates them, renders and confirms delivery
+  only on the actual attachment receipt. Opening such a chat warms the model; loads restore the slot saved
   on unload and after turns (slot files live in the profile, deleted with the model). The default model is the fastest that meets the speed
   floor measured on that PC (after a warm-up request), never the largest that fits. Verify
   local-models, device-model-runtime, local-models-panel and preload tests, plus

@@ -49,10 +49,16 @@ model, and attaches one MP4 per run using a unique artifact nonce. Local renderi
 costs zero Credits. Usual model charges for the chat still apply.
 
 Device models can use the two local tools on video turns within their twelve-tool
-budget. They receive shorter drawing instructions and no paid option.
+budget. They have no paid option. On approval, the device model receives only the
+approved brief and writes a JSON storyboard in a temporary turn without tools,
+history or cloud fallback. The executor validates the completed response, uses
+the studio's own animated motifs for 3D and calls the renderer itself. It confirms
+delivery only after the MP4 is attached. A malformed or interrupted draft never
+appears in chat and cannot trigger a render.
 The optional AI price button appears only for the run user's own managed connection
 with a live text-to-video offer. A `requestVideoQuote` answer carries a zero ceiling
-and allows only a separate price request using the topic and style. The managed
+and allows only a separate price request using the topic and style. Opening
+the card directly and requesting a price both bypass model inference. The managed
 media card handles the model, duration and price approval. Its existing bounded
 purchase, idempotent receipt and recovery rules apply. A dismissal, a local choice,
 an unavailable provider or a failed render cannot authorize paid work.

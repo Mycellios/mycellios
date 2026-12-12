@@ -101,7 +101,7 @@ export async function latestStudioCard(prisma: PrismaClient, where: { threadId: 
         const card = block.appLaunch;
         const choice = block.status === "answered" && card.approved
           ? resolveAppLaunchAnswer(card, JSON.stringify({ appLaunch: card.approved })) : null;
-        return { card, choice };
+        return { card, choice, newestAsk: message === messages[0] };
       }
     }
   }
@@ -118,7 +118,7 @@ export async function approvedLaunchOfRun(prisma: PrismaClient, where: { threadI
 /** A local approval and a request for an AI quote are mutually exclusive. A quote
  * never approves payment. The regular managed media price card is still mandatory. */
 export function studioMediaRequest(
-  latest: Awaited<ReturnType<typeof latestStudioCard>>,
+  latest: { card: AppLaunchAsk; choice: AppLaunchChoice | null } | null,
   current: AppLaunchAsk | null,
   name: string,
   managed: boolean,

@@ -239,6 +239,8 @@ import {
 import { RENDER_ANIMATION_TOOL, animationEngineDir, latestStudioCard, renderApprovedAnimation, studioMediaRequest } from "./animation-launch.js";
 import { DEMO_VIDEO_APP_ID, OFFER_APP_TOOL, appLaunchCardsEnabled, resolveAppLaunchOffer, studioCommand } from "./app-launch-offers.js";
 import { isStudioTurn, studioTurnHint } from "./ask-user-questionnaire.js";
+import { deviceDraftRequest, readDeviceDraft } from "./animation-draft.js";
+import { APP_LAUNCH_MARKER } from "@mycellios/contracts";
 import type { FleetCardSummary } from "./approval-ask.js";
 import {
   buildApprovalAskBlock,
@@ -11139,6 +11141,49 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
             if (card) {
               yield { type: "ask" as const, text: card.launch.summary, appLaunch: card };
               return;
+            }
+            // A marker alone grants nothing. Only the most recent stored answer can start
+            // this step. Later price approvals keep the normal media replay and settlement.
+            if (privateStudio && !scripted && !turnCheckpoint && runtimeRequest.executeTool &&
+                task.prompt.startsWith(APP_LAUNCH_MARKER) && !approvedEffects.length) {
+              const latest = await latestStudioCard(deps.prisma, { threadId: thread.id, runId });
+              const choice = latest?.choice;
+              if (latest?.newestAsk && latest.card.engine === "local-animation" && choice &&
+                  (choice.requestVideoQuote || lightRun)) {
+                const es = ownerRequestSpanish || requestReadsSpanish(String(choice.values.topic));
+                const name = choice.requestVideoQuote ? "generate_video" : RENDER_ANIMATION_TOOL;
+                if (latest.card.digest !== studioOffer()?.digest || !tools.some(tool => tool.name === name) ||
+                    (choice.requestVideoQuote && !studioPricing)) {
+                  yield { type: "done" as const, text: es ? "El estudio ya no está disponible en este equipo. Vuelve a abrirlo con /video." :
+                    "This studio is no longer available. Open it again with /video." };
+                  return;
+                }
+                const args = choice.requestVideoQuote ? { prompt: choice.values.topic } :
+                  yield* readDeviceDraft(deps.runtime.run(deviceDraftRequest(runtimeRequest, choice), context), choice);
+                context.signal.throwIfAborted();
+                if (!args) {
+                  yield { type: "done" as const, text: es ? "El modelo local no pudo preparar las escenas. Prueba con una idea más breve en /video." :
+                    "The local model could not prepare the scenes. Try a shorter brief in /video." };
+                  return;
+                }
+                const executionId = randomUUID();
+                yield { type: "tool" as const, name, args, executionId };
+                const started = Date.now();
+                const result = await runtimeRequest.executeTool(name, args, executionId);
+                await runtimeRequest.onToolCompleted?.(toolCompletionFromResult({ name, executionId, durationMs: Date.now() - started }, result));
+                if (isToolPauseResult(result)) return;
+                const seconds = !choice.requestVideoQuote && result && typeof result === "object" &&
+                  "attached" in result && result.attached === true && "seconds" in result && typeof result.seconds === "number"
+                  ? result.seconds : null;
+                const text = seconds !== null
+                  ? (es ? "Vídeo adjunto" : "Video attached") + " · " + seconds.toLocaleString(es ? "es" : "en", { maximumFractionDigits: 1 }) + " s"
+                  : choice.requestVideoQuote
+                    ? (es ? "No he podido consultar el precio. No se ha comprado ningún vídeo." : "No price was available. No video was purchased.")
+                    : (es ? "No he podido crear el vídeo en el equipo. Revisa la conexión y la descarga inicial." :
+                      "The local video could not be created. Check your connection and the first-use downloads.");
+                yield { type: "done" as const, text };
+                return;
+              }
             }
             let imageCount: number | undefined;
             const compatibleBackup = async (provider: string, id: string, connectionId?: string) => {

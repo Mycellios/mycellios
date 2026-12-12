@@ -150,6 +150,7 @@ postgres("Video Studio approvals in a private chat", () => {
       expect(await answer(launch.messageId, { appLaunch: { values, requestVideoQuote: true, maximumMicrounits: 0 } })).toBe(true);
       await resume();
       const priced = await card();
+      expect(modelCalls).toBe(0);
       const approvedPrompt = topic + "\nVisual style: Noir";
       expect(priced.media).toMatchObject({ kind: "video", prompt: approvedPrompt, model: id, duration: 4, quote: { maximumMicrounits: price } });
       expect(calls).not.toContain("execute");
