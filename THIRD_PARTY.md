@@ -98,6 +98,17 @@ in `sidecars/demo-video/src/engine/assets/FONT-NOTICE.txt`. The sidecar's seccom
 (`deploy/seccomp-chromium.json`) is Docker's default profile from `moby/profiles` (Apache-2.0)
 with `clone`, `unshare` and `setns` allowed.
 
+## Desktop video studio
+
+Desktop includes Three.js 0.187.0 and its selected examples (MIT, copyright
+2010–2026 Three.js authors), plus the Latin variable fonts Fraunces and Manrope
+(SIL Open Font License 1.1). The build copies the licenses and copyright notices
+alongside the graphics modules and fonts in `dist/animation/stage`.
+On the first approved local render, Desktop downloads a separate FFmpeg executable
+from the [ffmpeg-static b6.1.1 release](https://github.com/eugeneware/ffmpeg-static/releases/tag/b6.1.1).
+The platform, lengths and SHA-256 checksums are pinned in
+`src/agent/apps/desktop/src/animation-encoders.json`.
+
 ## Word document preview
 
 The web Agent previews Word (.docx) files with mammoth (BSD-2-Clause) and its JSZip

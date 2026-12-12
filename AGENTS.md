@@ -164,6 +164,33 @@ These rules apply to the complete repository.
   `node scripts/apps/verify-local-preview.mjs` from `src/agent` through the queue
   after building and preparing it. This checks the actual browser bundle against
   the preserved host styles; component fixtures alone do not qualify the addon.
+  The optional `launch` block (`specs/apps-chat-launch-card/spec.md`) only describes how
+  existing inputs appear on a chat card: no markup or code, thumbnails are hash-bound
+  bundle PNG/WebP files ≤ 200 KB, every required input is on the card or has a default,
+  and the priced step lists every input that feeds its quote. The validator and the
+  `AppLaunchCard` component exist (props in, values and approved ceiling out, no RPC). The
+  built-in video studio opens with `/video [topic]` or `offer_app` in an owner's private
+  chat on a connected Desktop advertising `animationVideo: 1`. Keep admission and the
+  PC-bound digest checks on the server. `MYCELLIOS_APP_LAUNCH_CARDS=false` disables it.
+  Without Desktop, `true` opts into a fixed-price demo with no purchase or execution,
+  or a local developer render if `MYCELLIOS_ANIMATION_ENGINE_DIR` points to the absolute
+  `scripts/animation-video` directory with Chromium, FFmpeg and the pinned voice available.
+  `render_animation` takes settings only from the approved zero-price card and the story
+  from the model. Keep the unique per-run attachment receipt and the MP4 limit. Desktop
+  stages the locked Three.js modules and fonts, uses isolated Chromium (2D fallback),
+  the shared local voice and a hash-checked FFmpeg download on first use. Keep SVGs in
+  the `art.mjs` allowlist and decode into bitmaps only. Preserve the subtitle and film
+  finish switches. The optional AI video price request uses the owner's managed catalog
+  and a separate media approval for the actual model, duration and Credit ceiling.
+  Never use a shared key or fall back to paid media after a local choice.
+  Keep video and voice samples on the host's fixed list, loaded on request. Apps v1 still
+  admits only PNG/WebP thumbnails. Regenerate the built-in previews with
+  `node scripts/animation-video/make-look-thumbnails.mjs` (three ratios per style) and
+  `node scripts/animation-video/make-voice-samples.mjs` (local Spanish voices). Check
+  `node --test scripts/animation-video/animation-video.test.mjs` at the repository root.
+  From `src/agent`, check the animation-host, animation-launch, animation-encoder,
+  app-launch-offers, app-validation, app-bundle, AppLaunchCard, AppLaunchAskCard,
+  media-generation-tools and media-approval tests and `node scripts/verify-app-launch-card-ui.mjs`.
   The first private Apps surface uses a fixed local Desktop video driver, not a
   public marketplace or arbitrary app executor. Preserve native account/Space/PC
   admission and revision-bound review; qualify the real local artifacts separately.
