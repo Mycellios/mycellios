@@ -343,6 +343,9 @@ test('deployments are requested only from main pushes after the exact commit pas
   assert.ok(images.includes('runs-on: ubuntu-latest') && images.includes('packages: write'));
   assert.ok(images.includes(':sha-${{ github.sha }}'));
   assert.ok(images.includes('org.opencontainers.image.revision=${{ github.sha }}'));
+  // A commit's published image is reused, never rebuilt with a new digest (ci_evidence_image_conflict).
+  assert.ok(images.indexOf('docker buildx imagetools inspect') < images.indexOf('docker/build-push-action'));
+  assert.ok(images.includes("if: steps.existing.outputs.published != 'true'\n        uses: docker/build-push-action"));
   for (const image of ['coordinator', 'agent', 'computer']) assert.ok(images.includes(`- image: ${image}\n`), image);
   assert.ok(images.includes('context: src/agent/infra/sandboxes/computer'));
   const request = deploy.slice(deploy.indexOf('  request-deployment:'));
