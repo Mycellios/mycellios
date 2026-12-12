@@ -179,7 +179,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "@webgpu/types": "^0.1.74",
     "pe-library": "1.0.1",
-    "storybook": "10.6.10",
+    "storybook": "11.0.3",
     "tsx": "4.23.15",
     "typescript": "7.0.2",
     "vite": "8.4.1",
