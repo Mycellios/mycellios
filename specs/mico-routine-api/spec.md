@@ -1,6 +1,12 @@
 # Create and manage Mico routines from a script or agent
 
-Status: proposed. Nothing here is implemented.
+Status: phase 1 is implemented behind `MYCELLIOS_MICO_ROUTINE_API_ENABLED=true` (off by default):
+`mycr_` tokens, their owner limits, the routes below, provenance and audit, revoke and kill-switch pausing,
+owner-edit conflicts, the owner settings section and the `mycellios-cli routine` commands. Verified in
+isolation with `scripts/verify-mico-routine-api-db.ts`. Not yet built: the stdio MCP server, the OpenAPI
+file and docs page, the expiry reminder and automatic pause on expiry, a push notification per change,
+showing "Created by script" on the routine card, the Jarvis client, and phase 2 (signed outbound events).
+Hosted delivery is unverified.
 
 Phase 3 of `specs/mico-automation/spec.md` lets a script message a Mico, run its existing
 routines and read the outcome. It cannot create a routine: a script message is untrusted data,
@@ -82,7 +88,7 @@ limit of 60 an hour per Mico.
 - `GET routines`: the routines this credential created (id, name, schedule, status, last run).
   It does not list the owner's own routines, so least privilege holds.
 - `PUT routines/by-name/<name>`: create or update by name, idempotent. Body: `prompt`, `schedule`
-  (same shape as `schedule_create`), optional `timezone`, `runIn` (`own` default or `chat`), optional
+  (same shape as `schedule_create`), optional `timezone`, `runIn` (`thread` for its own conversation, the default, or `chat`), optional
   `paused`. Replaying the same body changes nothing and returns the same routine. The `expectedVersion`
   header guards concurrent edits.
 - `POST routines/<id>/pause` and `POST routines/<id>/resume`.
