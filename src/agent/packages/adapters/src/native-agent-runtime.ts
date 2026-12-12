@@ -152,6 +152,12 @@ function hostAllowsScope(
   );
 }
 
+/**
+ * Codex 0.177 and later refuse to start when the config defines a permissions profile but no
+ * default one, so every launch that passes the profile also selects it.
+ */
+export const CODEX_DEFAULT_PERMISSIONS = 'default_permissions="rakazo-runtime"';
+
 export function codexPermissionProfile(cwd: string, platformName = platform()) {
   // Codex's elevated Windows sandbox wrapper refuses to start unless the profile
   // grants root read; writes stay denied and the workspace stays read-only.
@@ -624,6 +630,7 @@ function startCodexProcess(command: NativeCommand, cwd: string, args: string[], 
         "-c", "mcp_servers={}",
         "-c", codexPermissionProfile(cwd),
         "-c", "permissions.rakazo-runtime.network.enabled=false",
+        "-c", CODEX_DEFAULT_PERMISSIONS,
         ...args,
       ],
       cwd,
