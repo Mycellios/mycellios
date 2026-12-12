@@ -93,7 +93,22 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      # A commit's image is immutable: a recovery dispatch or a rerun of the same commit reuses
+      # the published tag instead of rebuilding it. A rebuild gets a new digest, and Jarvis
+      # refuses evidence for the same commit with another image (ci_evidence_image_conflict).
+      - name: Reuse an image already published for this commit
+        id: existing
+        env:
+          IMAGE: ${{ steps.name.outputs.repository }}:sha-${{ github.sha }}
+        run: |
+          if digest="$(docker buildx imagetools inspect "$IMAGE" --format '{{json .Manifest.Digest}}' 2>/dev/null)"; then
+            echo "Reusing $IMAGE ($digest)"
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.existing.outputs.published != 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
