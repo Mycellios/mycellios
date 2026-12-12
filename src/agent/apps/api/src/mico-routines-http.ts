@@ -290,4 +290,3 @@ export function mountMicoRoutinesHttp(app: Hono, deps: Deps) {
     });
   });
 }
-
