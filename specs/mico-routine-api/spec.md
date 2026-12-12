@@ -11,6 +11,22 @@ or another agent, even when the person wants it to be fully automatic.
 This spec adds an optional, owner-granted way to create and manage routines over HTTPS, without
 letting any script or Mico give itself authority.
 
+## Product scope
+
+This is a general Mycellios capability, not a Jarvis feature. Any user must be able to connect their
+Micos with other systems (CI, a home server, an internal tool, another agent platform) and manage them
+from there, and to receive what their Micos do. Jarvis is only the first client.
+
+- One versioned public contract under `/api/v1/micos/<id>/`, covering messages and runs (phase 3 of
+  `specs/mico-automation/spec.md`), routines (this spec) and, next, outbound events. It is documented
+  with an OpenAPI file served next to the API and a docs page, and changes are additive within `v1`.
+- Inbound (other systems manage Micos): script token `mycs_` for messages and runs, routine manager
+  token `mycr_` for routines. Both are owner-issued, scoped and revocable.
+- Outbound (Micos reach other systems): signed event callbacks, the "optional callbacks" still
+  proposed in `specs/mico-automation/spec.md`, are phase 2 of this spec (see below). Until then a
+  Mico only reaches other systems through the tools and integrations the owner has connected.
+- No client is privileged. Jarvis uses the same tokens, routes, CLI and MCP as everyone else.
+
 ## Existing behavior (what must not change)
 
 - A Mico creates timed routines and change watches from a person's chat with `schedule_create`,
@@ -51,8 +67,8 @@ trusted automation runs without asking again.
 | --- | --- | --- |
 | Routines it may own | 5 | Hard cap, up to 25. |
 | Name prefix | none | Optional, e.g. `ops-`; names outside it are refused. |
-| Shortest interval | 60 minutes | A cron or `every` faster than this is refused. |
-| Trigger types | timed only | Cron, interval and one-off. Change watches and webhook routines need an explicit owner choice. Webhook routines are out of scope (they carry secrets). |
+| Shortest interval | 60 minutes | The owner may choose 15, 30 or 60 minutes. A cron or `every` faster than this is refused. |
+| Trigger types | timed only | Cron, interval and one-off. Change watches are a separate opt-in checkbox when issuing the token. Webhook routines are out of scope (they carry secrets). |
 | Prompt length | 8,000 characters | Same bound as the editor. |
 
 The routine inherits the Mico's current tools and permissions at run time. The API can neither
@@ -100,10 +116,19 @@ redacted from logs and from every response.
   (`MYCELLIOS_MICO_ROUTINE_BINDINGS`, `mycr_` tokens). Expose them through the owner API tool, which
   already requires a real owner message, so only an owner-authored request can create work. Routine
   content from mail, web or other agents is never an owner instruction.
-- MCP: a small stdio server wraps the CLI routes (`mico_routine_list`, `mico_routine_apply`,
-  `mico_routine_delete`) for agent hosts. It is optional and follows the shared MCP gateway rules.
+- MCP: Mycellios ships a small stdio MCP server with the CLI (`mico_run`, `mico_status`,
+  `mico_routine_list`, `mico_routine_apply`, `mico_routine_delete`) so any agent host can use a Mico
+  without custom code. It reads its token from the environment or a file, never from tool arguments.
 
-### 6. First use
+### 6. Phase 2: signed outbound events
+
+A Mico or routine run ends, fails or waits, and the owner may register up to 5 HTTPS callback URLs per
+Mico. Mycellios sends a Standard Webhooks signed POST (event id, type `run.completed`, `run.failed` or
+`run.waiting`, redacted answer, never a secret) with retries and a delivery log. URLs must be public
+HTTPS; private ranges, redirects and DNS rebinding are refused. A callback never carries authority
+back: it is data for the receiver. This lets other systems react without polling `GET deliveries`.
+
+### 7. First use
 
 The nightly read-only review (`deploy/ops-scan` in the Jarvis repo): create the routine
 `ops-nightly-review` (04:30 UTC, own conversation) by API, then confirm its first run ends with an
@@ -127,12 +152,16 @@ The nightly read-only review (`deploy/ops-scan` in the Jarvis repo): create the 
 - Creating or editing routines the owner made by hand.
 - Any path where a Mico or routine run mints credentials for itself or another Mico.
 
-## Open decisions
+## Decisions
 
-1. Revoking the credential pauses its routines (proposed) or leaves them running.
-2. Minimum interval default: 60 minutes (proposed) or lower.
-3. Whether change watches may be allowed at all through this credential.
-4. Whether the MCP server ships with the CLI or only in the Jarvis repository.
+1. Revoking the credential pauses every routine it created. A forgotten token must not leave unattended
+   work running.
+2. The default shortest interval is 60 minutes, and the owner can lower it to 15.
+3. Change watches are off unless the owner ticks them when issuing the token.
+4. The MCP server ships with the CLI in Mycellios, for every user.
+
+These were chosen by the owner delegating the recommendation (12/12/2026). Open: the retention of
+callback delivery logs and whether callbacks need per-event filters in the first release.
 
 ## Verification plan
 
