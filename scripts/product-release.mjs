@@ -103,15 +103,22 @@ export function recoveryWebBaseline(blockedRevision, servedRevision) {
   return baseline;
 }
 
+// Jarvis refused or ended the deployment, the public web never verified it, or Jarvis rolled it
+// back after the web briefly served it. The public checks below still require an earlier web release.
+function blockedDeployment(stepConclusion) {
+  const request = stepConclusion('Request the deployment of this revision');
+  return request === 'failure' || (request === 'success' &&
+    (stepConclusion('Verify the public web and coordinator revision') === 'failure' ||
+      stepConclusion('Wait for Jarvis to finish the deployment') === 'failure'));
+}
+
 export function canReplaceBlockedProductRelease({ publicState, android, run, job }, release, baseline) {
   const versions = platformVersions(release.version);
   const stepConclusion = name => job?.steps?.find(step => step.name === name)?.conclusion;
   return run.path === '.github/workflows/deploy.yml' && run.event === 'push' &&
     run.head_branch === 'main' && run.head_repository?.full_name.toLowerCase() === 'mycellios/mycellios' &&
     run.head_sha === release.revision && run.status === 'completed' && run.conclusion === 'failure' &&
-    job?.conclusion === 'failure' &&
-    stepConclusion('Request the deployment of this revision') === 'success' &&
-    stepConclusion('Verify the public web and coordinator revision') === 'failure' &&
+    job?.conclusion === 'failure' && blockedDeployment(stepConclusion) &&
     publicProductMatches(publicState, baseline) && publicState.desktop?.version === release.version &&
     android?.revision === release.revision && android.version === versions.android &&
     android.versionCode === versions.androidVersionCode;

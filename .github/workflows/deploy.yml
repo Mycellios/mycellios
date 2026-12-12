@@ -202,3 +202,27 @@ jobs:
       - name: Verify the hosted revision
         if: needs.release-plan.outputs.hosted_version != ''
         run: node scripts/product-release.mjs verify-hosted
+      # The public web can serve the candidate before Jarvis finishes: a later target or its
+      # health check can still roll the release back. Only a deployed intent completes it.
+      - name: Wait for Jarvis to finish the deployment
+        env:
+          JARVIS_DEPLOY_URL: ${{ vars.JARVIS_DEPLOY_URL }}
+          AUDIENCE: ${{ vars.JARVIS_DEPLOY_AUDIENCE || 'nucleus-deployments' }}
+        run: |
+          set -euo pipefail
+          deadline=$(( $(date +%s) + 45 * 60 ))
+          while :; do
+            token="$(curl -fsS --max-time 20 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+              "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$AUDIENCE" | jq -r '.value')"
+            echo "::add-mask::$token"
+            # The request is idempotent per commit and answers with the intent's current status.
+            code="$(curl -sS --max-time 60 --retry 3 --retry-delay 15 --retry-connrefused -o response.json -w '%{http_code}' -X POST \
+              -H "Authorization: Bearer $token" "${JARVIS_DEPLOY_URL%/}/api/v1/deployments/github")" || code=000
+            status="$(jq -r --arg sha "$GITHUB_SHA" 'if .sha == $sha then .status else "" end' response.json 2>/dev/null || true)"
+            case "$code:$status" in
+              2??:deployed) echo "Jarvis deployed $GITHUB_SHA"; break ;;
+              2??:failed|2??:rolled_back|2??:superseded) cat response.json; echo; echo "Jarvis did not complete the deployment ($status)" >&2; exit 1 ;;
+            esac
+            if [ "$(date +%s)" -ge "$deadline" ]; then echo "Jarvis did not finish the deployment in time ($code ${status:-unknown})" >&2; exit 1; fi
+            sleep 30
+          done

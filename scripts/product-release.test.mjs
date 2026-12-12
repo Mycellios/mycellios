@@ -144,6 +144,18 @@ test('replacement requires the exact failed deployment and verified split public
     },
   };
   assert.equal(canReplaceBlockedProductRelease(evidence, release, previous), true);
+  const steps = (request, verify, finish) => ({ job: { conclusion: 'failure', steps: [
+    { name: 'Request the deployment of this revision', conclusion: request },
+    { name: 'Verify the public web and coordinator revision', conclusion: verify },
+    { name: 'Wait for Jarvis to finish the deployment', conclusion: finish },
+  ] } });
+  // Rolled back after the web briefly served it, or refused as a terminal intent on a rerun.
+  for (const accepted of [steps('success', 'success', 'failure'), steps('failure', 'skipped', 'skipped')]) {
+    assert.equal(canReplaceBlockedProductRelease({ ...evidence, ...accepted }, release, previous), true);
+  }
+  assert.equal(canReplaceBlockedProductRelease({ ...evidence, ...steps('success', 'success', 'success') }, release, previous), false);
+  assert.equal(canReplaceBlockedProductRelease({ ...evidence, ...steps('failure', 'skipped', 'skipped'),
+    publicState: { ...evidence.publicState, agent: { ok: true, ...release } } }, release, previous), false);
   for (const changed of [
     { run: { ...evidence.run, event: 'workflow_dispatch' } },
     { run: { ...evidence.run, head_branch: 'test' } },

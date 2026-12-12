@@ -77,7 +77,9 @@ merge the correction first. Confirm in Jarvis that the failed intent is held
 or stopped and no promotion attempt for it is active. Then dispatch
 `desktop-auto-release.yml` on `main` with `failed_deploy_run` set to the original
 failed deploy run ID. Admission requires that the original run waited for verified
-installers and was accepted by Jarvis, then failed public web verification. It
+installers, then Jarvis refused or ended its intent, the public web never verified
+it, or Jarvis rolled it back after the web briefly served it (the deploy job waits
+for Jarvis to report the intent deployed). It
 also checks that the current installers match the blocked release and both web
 services serve the same earlier version commit or eligible hosted revision from main. This
 allows recovery when several consecutive releases were discarded. The normal
