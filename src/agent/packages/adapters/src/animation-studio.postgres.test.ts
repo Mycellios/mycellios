@@ -31,7 +31,8 @@ postgres("Video Studio approvals in a private chat", () => {
   it("keeps the local card, the price request and the actual purchase separate across resumes", async () => {
     vi.stubEnv("MYCELLIOS_APP_LAUNCH_CARDS", undefined);
     vi.stubEnv("MYCELLIOS_ANIMATION_ENGINE_DIR", undefined);
-    vi.stubEnv("MEDIA_GENERATION_PROVIDER", "disabled");
+    // A configured shared provider must not take precedence over the owner.
+    vi.stubEnv("MEDIA_GENERATION_PROVIDER", "fake");
     vi.stubEnv("MYCELLIOS_MEDIA_STUDIO_ENABLED", "true");
     vi.stubEnv("PI_DEFAULT_PROVIDER", "openrouter");
     vi.stubEnv("PI_DEFAULT_MODEL", "qwen/qwen3-30b-a3b-instruct-2507");

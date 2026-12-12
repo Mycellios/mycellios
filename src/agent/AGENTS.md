@@ -1292,7 +1292,8 @@
 - Models on the person's PC (specs/local-models/spec.md) are the one exception to cloud-owned
   model requests. The provider `device` carries only a model id: no connection, key, endpoint
   or Credits. The server accepts it for a Mico (never routines or account roles), offers light
-  mode (DEVICE_MODEL_TOOL_NAMES) and never runs such a turn: DesktopAgentRuntime refuses every
+  mode (DEVICE_MODEL_TOOL_NAMES, plus only the two local studio tools on video turns
+  with a capable Desktop) and never runs such a turn. DesktopAgentRuntime refuses every
   server route with DEVICE_MODEL_OFFLINE_ERROR, piFallback skips it, server Pi refuses it, and
   shared-member turns fail as unpayable. Desktop's DeviceModelRuntime maps the id to
   LocalModels' loopback `llama-server` (pinned b12613 build and GGUF files, size and SHA-256
@@ -3742,6 +3743,8 @@
   the separate media price approval before spending. Never switch providers on failure.
   Verify animation-host, animation-launch, animation-encoder, app-launch-offers,
   app-launch-answer, AppLaunchAskCard and `node scripts/verify-app-launch-card-ui.mjs`.
+  Run animation-studio.postgres.test.ts with `VERIFY_DATABASE=1` against isolated
+  PostgreSQL to check the encrypted card, wallet binding and price approval.
 
 - The Mico tool `make_demo_video` records a public https site through the coordinator's
   `/managed/demo-video/*` routes with the run user's own Mycellios key. It is offered only when

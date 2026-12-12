@@ -21,7 +21,7 @@ export type AppLaunchChoice = z.infer<typeof AppLaunchChoice>;
 /**
  * A pause card that offers one app (specs/apps-chat-launch-card). It carries the frozen declaration
  * the card draws, the price source and, once answered, the approval. Demo cards price by a fixed
- * rate per unit of one number input and start nothing: no app host exists yet to quote or run.
+ * rate per unit of one number input and start nothing. The local studio uses a zero rate.
  */
 export const AppLaunchAsk = z.object({
   appId: z.string().min(1).max(160),

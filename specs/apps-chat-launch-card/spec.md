@@ -48,6 +48,8 @@ every setting from it and only the scenes (and the style, if they chose Automati
 model, and attaches one MP4 per run using a unique artifact nonce. Local rendering
 costs zero Credits. Usual model charges for the chat still apply.
 
+Device models can use the two local tools on video turns within their twelve-tool
+budget. They receive shorter drawing instructions and no paid option.
 The optional AI price button appears only for the run user's own managed connection
 with a live text-to-video offer. A `requestVideoQuote` answer carries a zero ceiling
 and allows only a separate price request using the topic and style. The managed

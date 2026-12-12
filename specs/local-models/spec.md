@@ -313,8 +313,9 @@ projector present).
 - **Turns.** The Mico stores provider `device` and the model id. The worker sends the turn to the
   Mico's PC with only that id; Desktop's `DeviceModelRuntime` resolves it to the loopback
   server and runs Pi with at most 12 tool schemas up front and no fallback models. The server
-  offers only `DEVICE_MODEL_TOOL_NAMES` (10 built-in tools), which also drops their
-  instructions. If the PC is offline, the turn fails with a clear message; it never moves to
+  offers the ten `DEVICE_MODEL_TOOL_NAMES` and, on video turns in eligible private chats,
+  the two compact local studio tools. The studio cannot request a paid video under a
+  device model. If the PC is offline, the turn fails with a clear message. It never moves to
   the server, and no Credits are charged.
 - **Not yet:** prefix warm-up when a chat opens, the tool-call check after install, the
   generated catalog, CUDA on demand and the measured-speed feedback in real turns.

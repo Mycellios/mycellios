@@ -1,13 +1,18 @@
-import { AgentQuestions, LOCATION_REASON_MAX_LENGTH } from "@mycellios/contracts";
+import { APP_LAUNCH_MARKER, AgentQuestions, LOCATION_REASON_MAX_LENGTH } from "@mycellios/contracts";
 import { ASK_LOCATION_TOOL, PLAN_CARD_TOOL } from "@mycellios/core";
 import { OFFER_APP_TOOL, resolveAppLaunchOffer } from "./app-launch-offers.js";
 import { planCardQuestionnaire } from "./plan-card.js";
 
+/** Scope the tool budget and avoid shared vendor keys. A keyword cannot authorize a render. */
+export function isStudioTurn(prompt: string) {
+  return prompt.startsWith(APP_LAUNCH_MARKER) ||
+    /\b(?:videos?|vídeos?|animaci[oó]n|animation|reels?|shorts?)\b/iu.test(prompt);
+}
+
 /** Prioritize the visual picker without making natural-language matches an
  * authorization decision. Only an actual tool call can ask for the card. */
 export function studioTurnHint(prompt: string, tools: readonly { name: string }[]) {
-  if (!tools.some(tool => tool.name === OFFER_APP_TOOL) ||
-      !/\b(?:videos?|vídeos?|animaci[oó]n|animation|reels?|shorts?)\b/iu.test(prompt)) return null;
+  if (!tools.some(tool => tool.name === OFFER_APP_TOOL) || !isStudioTurn(prompt)) return null;
   return "<mycellios_turn_style>For a request to make an animated video or open the video studio, call offer_app directly with appId io.mycellios.demo.video-studio and suggestions. Do not preface it or promise to open it. If the card was already answered, follow that decision and do not offer it again. For other tasks answer normally.</mycellios_turn_style>";
 }
 

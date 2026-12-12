@@ -238,7 +238,7 @@ import {
 } from "./agent-environment.js";
 import { RENDER_ANIMATION_TOOL, animationEngineDir, latestStudioCard, renderApprovedAnimation, studioMediaRequest } from "./animation-launch.js";
 import { DEMO_VIDEO_APP_ID, OFFER_APP_TOOL, appLaunchCardsEnabled, resolveAppLaunchOffer, studioCommand } from "./app-launch-offers.js";
-import { studioTurnHint } from "./ask-user-questionnaire.js";
+import { isStudioTurn, studioTurnHint } from "./ask-user-questionnaire.js";
 import type { FleetCardSummary } from "./approval-ask.js";
 import {
   buildApprovalAskBlock,
@@ -5310,31 +5310,6 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
             },
           );
         };
-        // Images can use the admitted PC while paid video uses the owner's saved Mycellios connection.
-        const media = await resolveRunMediaGeneration(
-          {
-            configured: configuredMediaGeneration,
-            computerAvailable,
-            computerKind,
-            sandbox: deps.sandbox,
-            computer: () => getRunComputer("tool", "generate_image"),
-          },
-          async () => {
-            if (!mycelliosCreditMediaEnabled() || isBackgroundRunTrigger(run.trigger)) return undefined;
-            try {
-              const apiKey = await ownedMycelliosApiKey(deps, run.userId);
-              // Demo videos need their own flag on top of Credit media.
-              return apiKey
-                ? new MycelliosCreditMediaProvider({ apiKey, demoVideo: mycelliosDemoVideoEnabled() })
-                : undefined;
-            } catch (error: unknown) {
-              getLogger().warn("credit media connection unavailable", {
-                reason: error instanceof Error ? error.name : "unknown",
-              });
-              return undefined;
-            }
-          },
-        );
         let currentTurnFiles: Awaited<ReturnType<typeof listCurrentTurnFiles>> = [];
         let recentThreadFiles: Awaited<ReturnType<typeof listRecentThreadFiles>> = [];
         try {
@@ -5460,7 +5435,15 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
         // everyday tools, which also leaves out the instructions written for the others.
         const lightRun = isDeviceModelProvider(runModelProvider);
         if (lightRun) {
-          for (const name of BUILTIN_TOOL_NAMES) if (!DEVICE_MODEL_TOOL_NAMES.has(name)) disabledBuiltinTools.add(name);
+          // Spend two of the twelve light-mode tool slots only on video turns.
+          // Keep all paid generation tools off, including after a card answer.
+          const video = computerKind === "desktop" && hostEnvironment?.animationVideo === 1 &&
+            Boolean(deps.sandbox.renderAnimation) && process.env.MYCELLIOS_APP_LAUNCH_CARDS !== "false" &&
+            isStudioTurn(task.prompt);
+          for (const name of BUILTIN_TOOL_NAMES) {
+            if (video && (name === OFFER_APP_TOOL || name === RENDER_ANIMATION_TOOL)) continue;
+            if (!DEVICE_MODEL_TOOL_NAMES.has(name)) disabledBuiltinTools.add(name);
+          }
         }
         // App control needs the owner's separate consent on the connected PC (reported by
         // its environment). Never offer it to unattended, channel or isolated work: snapshots
@@ -5496,9 +5479,36 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
         const animationHostId = privateStudio && computerKind === "desktop" && hostEnvironment?.animationVideo === 1 &&
           deps.sandbox.renderAnimation && hostEnvironment.animationHostId?.match(/^[a-f0-9]{64}$/) &&
           process.env.MYCELLIOS_APP_LAUNCH_CARDS !== "false" ? hostEnvironment.animationHostId : undefined;
+        // Even before the card is answered, a Studio turn must never inherit a shared vendor key.
+        const configuredForTurn = animationHostId && isStudioTurn(task.prompt) ? undefined : configuredMediaGeneration;
+        // Images can use the admitted PC while paid video uses the owner's saved Mycellios connection.
+        const media = await resolveRunMediaGeneration(
+          {
+            configured: configuredForTurn,
+            computerAvailable,
+            computerKind,
+            sandbox: deps.sandbox,
+            computer: () => getRunComputer("tool", "generate_image"),
+          },
+          async () => {
+            if (lightRun || !mycelliosCreditMediaEnabled() || isBackgroundRunTrigger(run.trigger)) return undefined;
+            try {
+              const apiKey = await ownedMycelliosApiKey(deps, run.userId);
+              // Demo videos need their own flag on top of Credit media.
+              return apiKey
+                ? new MycelliosCreditMediaProvider({ apiKey, demoVideo: mycelliosDemoVideoEnabled() })
+                : undefined;
+            } catch (error: unknown) {
+              getLogger().warn("credit media connection unavailable", {
+                reason: error instanceof Error ? error.name : "unknown",
+              });
+              return undefined;
+            }
+          },
+        );
         // Only the run user's own wallet connection can quote a Studio video.
         // A server-wide API key must never be a fallback for this workflow.
-        const studioPricing = animationHostId && !configuredMediaGeneration && !disabledBuiltinTools.has("generate_video") &&
+        const studioPricing = animationHostId && !configuredForTurn && !disabledBuiltinTools.has("generate_video") &&
           !turnBlocks?.some((block) => block.kind === "image") ? media.video?.pricing : undefined;
         const studioOffer = (suggestions?: unknown, creditVideo = false) => privateStudio
           ? resolveAppLaunchOffer(DEMO_VIDEO_APP_ID, suggestions, process.env, animationHostId ? { id: animationHostId, creditVideo } : undefined)
