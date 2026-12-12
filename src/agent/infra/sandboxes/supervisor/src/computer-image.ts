@@ -23,7 +23,7 @@ export interface ComputerImageEnsurerDeps {
 
 /**
  * Whether an image reference names a registry (`ghcr.io/org/name:tag`, `localhost:5000/x`)
- * rather than a locally built name such as `rakazo/computer:local`.
+ * rather than a locally built name such as `example/computer:local`.
  */
 export function isRegistryImage(image: string): boolean {
   const slash = image.indexOf("/");

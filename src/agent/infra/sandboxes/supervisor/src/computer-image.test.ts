@@ -113,10 +113,10 @@ describe("createComputerImageEnsurer with a registry pull", () => {
 describe("isRegistryImage", () => {
   it("accepts registry-qualified names and rejects local ones", () => {
     expect(isRegistryImage("ghcr.io/mycellios/mycellios/computer:sha-abc")).toBe(true);
-    expect(isRegistryImage("registry.example.com/mirror/rakazo/computer")).toBe(true);
+    expect(isRegistryImage("registry.example.com/mirror/example/computer")).toBe(true);
     expect(isRegistryImage("localhost:5000/computer:edge")).toBe(true);
-    expect(isRegistryImage("rakazo/computer:local")).toBe(false);
-    expect(isRegistryImage("rakazo-computer-brave")).toBe(false);
+    expect(isRegistryImage("example/computer:local")).toBe(false);
+    expect(isRegistryImage("custom-computer-brave")).toBe(false);
   });
 });
 
