@@ -1,5 +1,6 @@
 import { AgentQuestions, LOCATION_REASON_MAX_LENGTH } from "@mycellios/contracts";
 import { ASK_LOCATION_TOOL, PLAN_CARD_TOOL } from "@mycellios/core";
+import { OFFER_APP_TOOL, resolveAppLaunchOffer } from "./app-launch-offers.js";
 import { planCardQuestionnaire } from "./plan-card.js";
 
 /** Same form payload for API and native models; old string choices remain compatible. */
@@ -37,7 +38,7 @@ function normalizeOptions(value: unknown) {
   });
 }
 
-const PAUSING_ASK_TOOLS = new Set(["ask_user", ASK_LOCATION_TOOL, PLAN_CARD_TOOL]);
+const PAUSING_ASK_TOOLS = new Set(["ask_user", ASK_LOCATION_TOOL, PLAN_CARD_TOOL, OFFER_APP_TOOL]);
 
 /** Tools that pause the turn on a card until the user answers. */
 export function isPausingAskTool(name: string): boolean {
@@ -51,9 +52,18 @@ export function askLocationQuestionnaire(args: Record<string, unknown>) {
   return { text: reason.slice(0, LOCATION_REASON_MAX_LENGTH), location: true as const };
 }
 
+/** The card offer_app pauses on: the offered app's frozen declaration, never the model's own markup. */
+export function offerAppQuestionnaire(args: Record<string, unknown>) {
+  const appId = typeof args.appId === "string" ? args.appId.trim() : "";
+  const offer = resolveAppLaunchOffer(appId, args.suggestions);
+  if (!offer) throw new Error(`offer_app cannot offer "${appId.slice(0, 80)}": unknown app or cards are off`);
+  return { text: offer.launch.summary, appLaunch: offer };
+}
+
 /** The ask event for a pausing tool: an ask_user form, a location card or a plan card. */
 export function pausingQuestionnaire(name: string, args: Record<string, unknown>) {
   if (name === PLAN_CARD_TOOL) return planCardQuestionnaire(args);
   if (name === ASK_LOCATION_TOOL) return askLocationQuestionnaire(args);
+  if (name === OFFER_APP_TOOL) return offerAppQuestionnaire(args);
   return askUserQuestionnaire(args);
 }

@@ -1227,7 +1227,7 @@ export class PiAgentRuntime implements AgentRuntime {
               unresolvedCalls.some(
                 (call) =>
                   call.id === restored.pendingToolCallId &&
-                  (call.name === "ask_user" || call.name === "ask_location"),
+                  (call.name === "ask_user" || call.name === "ask_location" || call.name === "offer_app"),
               )
             ) {
               // The executor only resumes an ask_user checkpoint after the answer is

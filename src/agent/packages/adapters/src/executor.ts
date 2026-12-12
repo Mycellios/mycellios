@@ -236,6 +236,8 @@ import {
   formatAgentEnvironmentInstruction,
   redactShellStreams,
 } from "./agent-environment.js";
+import { RENDER_ANIMATION_TOOL, animationEngineDir, renderApprovedAnimation } from "./animation-launch.js";
+import { DEMO_VIDEO_APP_ID, OFFER_APP_TOOL, appLaunchCardsEnabled, resolveAppLaunchOffer } from "./app-launch-offers.js";
 import type { FleetCardSummary } from "./approval-ask.js";
 import {
   buildApprovalAskBlock,
@@ -8055,6 +8057,28 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
               return failAttach(error instanceof Error ? error.message : "could not attach file");
             }
           }
+          if (name === RENDER_ANIMATION_TOOL) {
+            if (!deps.artifacts) return finish({ error: "artifact storage unavailable" });
+            const current = resolveAppLaunchOffer(DEMO_VIDEO_APP_ID, undefined);
+            const made = await renderApprovedAnimation({
+              prisma: deps.prisma,
+              artifacts: deps.artifacts,
+              maxUploadSizeBytes: deps.maxUploadSizeBytes,
+              spaceId: run.spaceId,
+              userId: run.userId,
+              botId: bot.id,
+              groupId: thread.groupId ?? undefined,
+              threadId: run.threadId,
+              runId: run.id,
+              executionId,
+              args,
+              signal: context.signal,
+              currentDigest: current?.digest ?? null,
+            });
+            if ("error" in made) return finish({ error: made.error });
+            await publishMessage(deps, run, "bot", [made.block]);
+            return finish({ ok: true, artifactId: made.artifactId, seconds: made.seconds, bytes: made.bytes });
+          }
           if (name === "command_status") {
             const computer = await getRunComputer("tool", name);
             if (!deps.sandbox.commandStatus) return finish({ error: "This computer does not support durable command recovery. Inspect existing work before retrying." });
@@ -11351,6 +11375,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
                     ...(safeQuestions ? { questions: safeQuestions } : {}),
                     ...(safePlan ? { plan: safePlan } : {}),
                     ...(event.location ? { location: {} } : {}),
+                    ...(event.appLaunch ? { appLaunch: event.appLaunch } : {}),
                   },
                 ],
                 // Keep unredacted labels on the run for resume; message blocks stay redacted.
@@ -12863,6 +12888,21 @@ export function selectBuiltinToolsForRun(options: {
       // or Mico-started work, outside chats or calls.
       (tool.name !== ASK_LOCATION_TOOL ||
         (fleetToolsAllowed &&
+          options.trigger !== "call_end" &&
+          !options.messagingChannelRun &&
+          !options.voiceCall)) &&
+      // An app card (demo, behind its own switch) needs the person in this chat, like a location card.
+      (tool.name !== OFFER_APP_TOOL ||
+        (appLaunchCardsEnabled() &&
+          fleetToolsAllowed &&
+          options.trigger !== "call_end" &&
+          !options.messagingChannelRun &&
+          !options.voiceCall)) &&
+      // The local animation engine runs only where an operator installed it, for the person's own turns.
+      (tool.name !== RENDER_ANIMATION_TOOL ||
+        (appLaunchCardsEnabled() &&
+          animationEngineDir() !== null &&
+          fleetToolsAllowed &&
           options.trigger !== "call_end" &&
           !options.messagingChannelRun &&
           !options.voiceCall)) &&

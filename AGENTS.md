@@ -164,6 +164,29 @@ These rules apply to the complete repository.
   `node scripts/apps/verify-local-preview.mjs` from `src/agent` through the queue
   after building and preparing it. This checks the actual browser bundle against
   the preserved host styles; component fixtures alone do not qualify the addon.
+  The optional `launch` block (`specs/apps-chat-launch-card/spec.md`) only describes how
+  existing inputs appear on a chat card: no markup or code, thumbnails are hash-bound
+  bundle PNG/WebP files ≤ 200 KB, every required input is on the card or has a default,
+  and the priced step lists every input that feeds its quote. The validator and the
+  `AppLaunchCard` component exist (props in, values and approved ceiling out, no RPC). The
+  `offer_app` Mico tool exists only as a demo behind `MYCELLIOS_APP_LAUNCH_CARDS=true`: one
+  built-in sample app, a fixed illustrative price, the answer checked server-side against the
+  exact quote, nothing launched or charged; the real host, quotes and execution do not.
+  With `MYCELLIOS_ANIMATION_ENGINE_DIR` (absolute path of `scripts/animation-video`, which needs
+  headless Chromium, ffmpeg and the pinned local voice) the offer carries `engine:
+  "local-animation"` at an exact zero price and the Mico gets `render_animation`: settings come
+  only from the approved card (digest re-checked, one render per run), the story from the model,
+  the MP4 stays under the attachment limit and nothing is billed. Scenes may carry a Mico-drawn SVG
+  (`art`), validated by `scripts/animation-video/art.mjs`'s allowlist (no text, styles, images,
+  filters or external references); keep it an image drawn into a bitmap, never inserted as page markup. The `subtitles` and `finish` (film finish: motion blur, grain, glow, vignette) switches are plain booleans from the card. The picture window is drawn with Three.js from the repo's `three` dependency when installed (2D fallback otherwise).
+  Keep video and voice samples on the host's fixed list, loaded on request. Apps v1 still
+  admits only PNG/WebP thumbnails. Regenerate the built-in previews with
+  `node scripts/animation-video/make-look-thumbnails.mjs` (three ratios per style) and
+  `node scripts/animation-video/make-voice-samples.mjs` (local Spanish voices). Check
+  `node --test scripts/animation-video/animation-video.test.mjs` and
+  `npx vitest run packages/adapters/src/animation-launch.test.ts` from `src/agent`. A Credit price,
+  cloud rendering and ElevenLabs voices are not built. Check the app-validation, app-bundle and AppLaunchCard tests and
+  `node scripts/verify-app-launch-card-ui.mjs`.
   The first private Apps surface uses a fixed local Desktop video driver, not a
   public marketplace or arbitrary app executor. Preserve native account/Space/PC
   admission and revision-bound review; qualify the real local artifacts separately.
