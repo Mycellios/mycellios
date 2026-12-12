@@ -25,6 +25,15 @@ const DEMO_MICROUNITS_PER_SECOND = 5_200;
 
 export const DEMO_VIDEO_APP_ID = VIDEO_STUDIO_APP_ID;
 
+/** Exact chat command or an explicit request to open the named studio. Ordinary
+ * video questions stay with the model. This shortcut only opens a review card. */
+export function studioCommand(message: string): { topic?: string } | null {
+  const text = message.trim();
+  const match = /^(?:\/v[ií]deo(?:\s+([\s\S]+))?|(?:abre(?: el)? estudio de v[ií]deo|open (?:the )?video studio)[.!]?)$/iu.exec(text);
+  if (!match || (match[1]?.length ?? 0) > 1000) return null;
+  return match[1] ? { topic: match[1] } : {};
+}
+
 /** Style tile pictures, made by the engine itself; the web app ships the files by these ids. */
 export const DEMO_VIDEO_STYLES = [
   { id: "2d", label: "2D", description: "Formas sencillas y tonos pastel", en: "Simple shapes and warm pastels" },
@@ -112,8 +121,10 @@ export function resolveAppLaunchOffer(
   appId: string,
   suggestions: unknown,
   env: Record<string, string | undefined> = process.env,
+  host?: { id: string; creditVideo?: boolean },
 ): AppLaunchAsk | null {
-  if (!appLaunchCardsEnabled(env) || appId !== DEMO_VIDEO_APP_ID) return null;
+  if (appId !== DEMO_VIDEO_APP_ID || env.MYCELLIOS_APP_LAUNCH_CARDS === "false") return null;
+  if (!host && !appLaunchCardsEnabled(env)) return null;
   const onCard = new Set(launchFieldIds(DEMO_VIDEO_LAUNCH));
   const kept: NonNullable<AppLaunchAsk["suggestions"]> = {};
   // One malformed suggestion should not erase an otherwise valid topic or choice.
@@ -127,17 +138,18 @@ export function resolveAppLaunchOffer(
     }
   }
   // With the local engine the video is made on this computer, so the price is exactly zero.
-  const local = animationEngineDir(env) !== null;
+  const local = Boolean(host) || animationEngineDir(env) !== null;
   const perUnit = local ? 0 : DEMO_MICROUNITS_PER_SECOND;
   return {
     appId: DEMO_VIDEO_APP_ID,
     version: VERSION,
-    digest: digestOf({ id: DEMO_VIDEO_APP_ID, version: VERSION, inputs: DEMO_VIDEO_INPUTS, launch: DEMO_VIDEO_LAUNCH, perUnit, ...(local ? { engine: "local-animation" } : {}) }),
+    digest: digestOf({ id: DEMO_VIDEO_APP_ID, version: VERSION, inputs: DEMO_VIDEO_INPUTS, launch: DEMO_VIDEO_LAUNCH, perUnit, ...(local ? { engine: host ? "desktop-animation:" + host.id : "local-animation" } : {}) }),
     name: "Estudio de vídeo",
     launch: DEMO_VIDEO_LAUNCH,
     inputs: DEMO_VIDEO_INPUTS,
     ...(Object.keys(kept).length ? { suggestions: kept } : {}),
     demo: { priceInput: "seconds", perUnitMicrounits: perUnit },
     ...(local ? { engine: "local-animation" as const } : {}),
+    ...(host?.creditVideo ? { creditVideo: true as const } : {}),
   };
 }

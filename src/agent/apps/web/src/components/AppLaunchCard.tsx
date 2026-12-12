@@ -34,7 +34,7 @@ export type LaunchQuote =
   | { state: "checking" }
   | { state: "unavailable" };
 
-export type LaunchOutcome = { kind: "launched"; maximumMicrounits: number; values?: LaunchValues } | { kind: "dismissed" };
+export type LaunchOutcome = { kind: "launched"; maximumMicrounits: number; requestVideoQuote?: true; values?: LaunchValues } | { kind: "dismissed" };
 
 const AUTO = "@auto";
 /** Up to this many options show as tiles or chips; longer lists fall back to a select. */
@@ -62,6 +62,7 @@ export function AppLaunchCard({
   demo = false,
   local = false,
   onQuoteRequest,
+  onVideoQuote,
   onLaunch,
   onDismiss,
 }: {
@@ -84,6 +85,8 @@ export function AppLaunchCard({
   demo?: boolean;
   /** The video is made on this computer: free, and approving starts it. */
   local?: boolean;
+  /** Only offered when the managed video catalog can quote a text prompt. */
+  onVideoQuote?: (values: LaunchValues) => Promise<void>;
   onQuoteRequest: (values: LaunchValues) => void;
   onLaunch: (values: LaunchValues, maximumMicrounits: number) => void | Promise<void>;
   onDismiss: () => void | Promise<void>;
@@ -92,7 +95,7 @@ export function AppLaunchCard({
   const instance = useId();
   const studio = appId === VIDEO_STUDIO_APP_ID;
   const [values, setValues] = useState<LaunchValues>(() => initialLaunchValues(launch, inputs, suggestions, appId));
-  const [pending, setPending] = useState<"launch" | "dismiss" | null>(null);
+  const [pending, setPending] = useState<"launch" | "dismiss" | "quote" | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const byId = useMemo(() => new Map(inputs.map((field) => [field.id, field])), [inputs]);
   const text = useMemo(() => localizer(launch, i18n.locale || "en"), [launch, i18n.locale]);
@@ -119,11 +122,12 @@ export function AppLaunchCard({
 
   const set = (id: string, value: LaunchValue | undefined) => setValues((current) => ({ ...current, [id]: value }));
 
-  async function run(action: "launch" | "dismiss") {
-    if (action === "launch" ? !canStart : !editable) return;
+  async function run(action: "launch" | "dismiss" | "quote") {
+    if (action === "dismiss" ? !editable : !canStart) return;
     setPending(action);
     try {
       if (action === "launch") await onLaunch(values, total);
+      else if (action === "quote") await onVideoQuote?.(values);
       else await onDismiss();
     } finally {
       setPending(null);
@@ -333,7 +337,7 @@ export function AppLaunchCard({
   }
 
   const approvedPrice = outcome?.kind === "launched" ? credits(outcome.maximumMicrounits) : "";
-  const approved = studio && outcome?.kind === "launched" ? outcome.values : undefined;
+  const approved = studio && outcome?.kind === "launched" && !outcome.requestVideoQuote ? outcome.values : undefined;
   const seconds = approved?.seconds;
   const approvedSummary = approved && [
     isAuto(approved.style) ? t`Automatic` : typeof approved.style === "string" ? text.option("style", approved.style) : null,
@@ -392,6 +396,16 @@ export function AppLaunchCard({
         contentClassName="pt-2"
       >
         {body}
+        {settings && local && onVideoQuote ? (
+          <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-border pt-3" data-testid="app-launch-ai">
+            <p className="min-w-0 flex-1 basis-52 text-label text-muted-foreground">
+              <Trans>AI video uses only your topic and style. Choose a model and duration before approving the price in Credits.</Trans>
+            </p>
+            <Button variant="outline" className="min-h-11 whitespace-normal focus-visible:underline" disabled={!canStart} onClick={() => void run("quote")}>
+              <Trans>Check AI video price</Trans>
+            </Button>
+          </div>
+        ) : null}
       </Disclosure>
     );
   }
@@ -410,6 +424,8 @@ export function AppLaunchCard({
           {approvedSummary ? <span className="mb-1 block font-medium text-foreground">{approvedSummary}</span> : null}
           {outcome.kind === "dismissed" ? (
             <Trans>Dismissed</Trans>
+          ) : outcome.requestVideoQuote ? (
+            <Trans>Price requested. No Credits have been spent.</Trans>
           ) : local ? (
             <Trans>Approved for creation on this computer. No Credits are charged.</Trans>
           ) : studio && demo ? (
@@ -478,7 +494,8 @@ export function AppLaunchCard({
               </p>
               {local && quote.state === "ready" && total === 0 ? (
                 <p data-testid="app-launch-local" className="mt-0.5 text-label text-muted-foreground">
-                  <Trans>Made on this computer. No Credits are charged.</Trans>
+                  <Trans>Made on this computer. No Credits are charged.</Trans>{" "}
+                  <Trans>First use may download up to 175 MB for voice and video.</Trans>
                 </p>
               ) : demo ? (
                 <p data-testid="app-launch-demo" className="mt-0.5 text-label text-muted-foreground">

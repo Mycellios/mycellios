@@ -4,7 +4,7 @@ import {mkdir, mkdtemp, rm, stat, writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {synthesizeVoiceovers} from '../demo-video/voice.mjs';
+import {synthesizeVoiceovers} from './voice.mjs';
 import {VOICES} from './plan.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));

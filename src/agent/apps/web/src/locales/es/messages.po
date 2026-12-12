@@ -20113,3 +20113,19 @@ msgstr "Detener muestra"
 #: src/components/VideoLaunchControls.tsx
 msgid "Listen in Spanish"
 msgstr "Escuchar voz"
+
+#: src/components/AppLaunchCard.tsx
+msgid "AI video uses only your topic and style. Choose a model and duration before approving the price in Credits."
+msgstr "El vídeo con IA solo usa el tema y el estilo. Elige modelo y duración antes de aprobar el precio en Créditos."
+
+#: src/components/AppLaunchCard.tsx
+msgid "Check AI video price"
+msgstr "Ver precio con IA"
+
+#: src/components/AppLaunchCard.tsx
+msgid "Price requested. No Credits have been spent."
+msgstr "Precio solicitado. No se han gastado Créditos."
+
+#: src/components/AppLaunchCard.tsx
+msgid "First use may download up to 175 MB for voice and video."
+msgstr "El primer uso puede descargar hasta 175 MB para la voz y el vídeo."

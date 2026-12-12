@@ -159,3 +159,21 @@ it("shows the built-in style pictures by id and never loads a picture the offer 
   await render(block({ appLaunch: foreign }));
   expect(container.querySelector("img")).toBeNull();
 });
+
+it("requests a price without treating it as a purchase or a local render", async () => {
+  const local = {
+    ...offer, engine: "local-animation" as const, creditVideo: true as const,
+    launch: { ...offer.launch, sections: [{ id: "more", label: "More settings", collapsed: true, fields: ["seconds"] }] },
+    demo: { priceInput: "seconds", perUnitMicrounits: 0 },
+  };
+  const onAnswer = await render(block({ appLaunch: local }));
+  await click(q("launch-section-more")?.querySelector("button") ?? undefined);
+  const quote = button("Check AI video price");
+  expect(quote?.disabled).toBe(false);
+  await click(quote);
+  expect(JSON.parse(onAnswer.mock.calls[0]![0])).toEqual({
+    appLaunch: { values: { topic: "A lighthouse", seconds: 30 }, maximumMicrounits: 0, requestVideoQuote: true },
+  });
+  expect(q("app-launch-outcome")?.textContent).toContain("Price requested");
+  expect(q("app-launch-outcome")?.textContent).not.toContain("Approved");
+});

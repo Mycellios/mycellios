@@ -2,13 +2,12 @@
 // Chromium, one pure function of time) -> MP4 (ffmpeg). It runs on the machine that calls it,
 // uses no network after the pinned voice models are cached, and starts no paid service.
 import {createHash} from 'node:crypto';
-import {copyFile, mkdir, readFile, stat, writeFile} from 'node:fs/promises';
+import {mkdir, readFile, stat} from 'node:fs/promises';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
-import {createRequire} from 'node:module';
-import {fileURLToPath} from 'node:url';
-import {loadChromium, serveDirectory, stageAssets} from '../demo-video/lib.mjs';
-import {synthesizeVoiceovers} from '../demo-video/voice.mjs';
+import {stageAssets, stageEngine, openBrowserStage} from './runtime.mjs';
+import {synthesizeVoiceovers} from './voice.mjs';
+export {stageEngine} from './runtime.mjs';
 import {FORMATS, LIMITS, VOICES, validatePlan} from './plan.mjs';
 import {resolveLook} from './looks.mjs';
 
@@ -20,30 +19,6 @@ export function lookConfig(id, motif) {
   return {style: look.base, look: {style: look.style ?? {}, motif: look.motif ?? null, pick: motif ?? null, bloom: look.bloom ?? null}};
 }
 
-const own = path.dirname(fileURLToPath(import.meta.url));
-// Headless Chromium falls back to software WebGL on its own; forcing a flag made every frame slower.
-const BROWSER_ARGS = [];
-const require = createRequire(import.meta.url);
-const ADDONS = [
-  'postprocessing/EffectComposer.js', 'postprocessing/RenderPass.js', 'postprocessing/ShaderPass.js', 'postprocessing/UnrealBloomPass.js',
-  'postprocessing/OutputPass.js', 'postprocessing/Pass.js', 'postprocessing/MaskPass.js', 'environments/RoomEnvironment.js',
-  'shaders/CopyShader.js', 'shaders/LuminosityHighPassShader.js', 'shaders/OutputShader.js',
-];
-/** The stage page, and Three.js from the repo's own dependency when it is installed (else the 2D stage is used). */
-export async function stageEngine(workDir) {
-  for (const file of ['stage.html', 'stage.js', 'text-layout.mjs']) await copyFile(path.join(own, file), path.join(workDir, file));
-  try {
-    const module = require.resolve('three'); // the package only exports its entry points; the build files sit beside it
-    for (const file of ['three.module.js', 'three.core.js']) await copyFile(path.join(path.dirname(module), file), path.join(workDir, file));
-    // The few official add-ons the stage uses (bloom, output pass, room reflections), kept in their own folders.
-    const addons = path.resolve(path.dirname(module), '..', 'examples', 'jsm');
-    for (const file of ADDONS) {
-      await mkdir(path.dirname(path.join(workDir, 'jsm', file)), {recursive: true});
-      await copyFile(path.join(addons, file), path.join(workDir, 'jsm', file));
-    }
-    return true;
-  } catch { return false; }
-}
 const LEAD = 0.5, TAIL = 0.6, END_TAIL = 1.8;
 // The film finish, applied by ffmpeg to the finished frames: a gentle grade, a glow on the
 // highlights only, a vignette and grain that changes every frame (it keeps flat artwork from
@@ -83,8 +58,8 @@ function schedule(plan, clips, speedUp) {
 }
 const totalOf = (items) => items.reduce((sum, item) => sum + item.dur, 0);
 
-function ffmpeg(args, stdin = 'ignore') {
-  const child = spawn('ffmpeg', args, {stdio: [stdin, 'ignore', 'pipe'], windowsHide: true});
+function ffmpeg(executable, args) {
+  const child = spawn(executable, args, {stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true});
   let tail = '';
   child.stderr.on('data', (chunk) => { tail = (tail + chunk).slice(-4000); });
   const done = new Promise((resolve, reject) => {
@@ -99,20 +74,17 @@ function ffmpeg(args, stdin = 'ignore') {
  * sped up to LIMITS.maxSpeedUp to fit, and a story that still does not fit fails with `too_long`
  * instead of producing a longer (more expensive) video.
  */
-export async function renderAnimation(raw, {outFile, workDir, synthesize = synthesizeVoiceovers, log = () => {}, signal, maxBytes = 9 * 1024 * 1024} = {}) {
+export async function renderAnimation(raw, {outFile, workDir, synthesize = synthesizeVoiceovers, localVoice, openStage, encoderPath = 'ffmpeg', log = () => {}, signal, maxBytes = 8 * 1024 * 1024} = {}) {
   const checked = validatePlan(raw);
   if (!checked.ok) throw new AnimationError('invalid_plan', checked.issues.join(' '));
   const plan = checked.plan;
   const {width, height} = FORMATS[plan.format];
   await mkdir(workDir, {recursive: true});
-  await stageAssets(workDir);
-  const three = await stageEngine(workDir);
-  log(three ? 'stage: Three.js' : 'stage: 2D fallback (three is not installed)');
-
+  signal?.throwIfAborted();
   const voice = VOICES[plan.voice];
   const speak = (speed) => synthesize(
     {voice: {enabled: true, lang: 'es', sid: voice.sid, speed}, scenes: plan.scenes.map((scene) => ({voiceover: scene.narration}))},
-    {outDir: workDir},
+    {outDir: workDir, signal, localVoice},
   );
   let speedUp = 1, clips = await speak(voice.speed);
   if (!clips || clips.some((clip) => !clip)) throw new AnimationError('voice_failed', 'The narration could not be synthesized.');
@@ -166,10 +138,25 @@ export async function renderAnimation(raw, {outFile, workDir, synthesize = synth
     '-r', String(fps), '-c:a', 'aac', '-ar', '48000', '-b:a', '192k', '-t', total.toFixed(2), '-movflags', '+faststart', outFile);
   await mkdir(path.dirname(outFile), {recursive: true});
 
-  const server = await serveDirectory(workDir);
-  const chromium = await loadChromium();
-  const browser = await chromium.launch({args: BROWSER_ARGS});
-  const encoder = ffmpeg(args, 'pipe');
+  signal?.throwIfAborted();
+  if (!openStage) await stageAssets(workDir);
+  const three = openStage ? true : await stageEngine(workDir);
+  log(three ? 'stage: Three.js' : 'stage: 2D fallback (three is not installed)');
+  const config = {...lookConfig(plan.style), width, height, finish: plan.finish, subtitles: plan.subtitles, three,
+    scenes: timeline.map(({title, narration, art, layers, lead, speech, dur}) => ({title, narration, art, layers, lead, speech, dur}))};
+  const stage = await (openStage ? openStage(config, signal) : openBrowserStage(workDir, config, signal, log));
+  try {
+    await encode(stage, encoderPath, args, frames, fps, signal, log);
+  } finally { await stage.close(); }
+  const bytes = (await stat(outFile)).size;
+  if (bytes > maxBytes) throw new AnimationError('too_large', `The video is ${bytes} bytes, over the ${maxBytes} limit.`);
+  const sha256 = createHash('sha256').update(await readFile(outFile)).digest('hex');
+  return {file: outFile, bytes, sha256, seconds: Number(total.toFixed(2)), scenes: timeline.length, speedUp: Number(speedUp.toFixed(2))};
+}
+
+async function encode(stage, encoderPath, args, frames, fps, signal, log) {
+  signal?.throwIfAborted();
+  const encoder = ffmpeg(encoderPath, args);
   // A killed ffmpeg closes its stdin: swallow the EPIPE so cleanup below always runs.
   encoder.child.stdin.on('error', () => {});
   encoder.done.catch(() => {}); // awaited below on success; never an unhandled rejection after an abort
@@ -177,14 +164,13 @@ export async function renderAnimation(raw, {outFile, workDir, synthesize = synth
   const abort = () => { encoder.child.kill('SIGKILL'); };
   signal?.addEventListener('abort', abort, {once: true});
   try {
-    const page = await browser.newPage({viewport: {width, height}});
-    page.on('console', (message) => { if (message.type() === 'error') log(`stage: ${message.text().slice(0, 200)}`); });
-    await page.goto(`${server.origin}/stage.html`);
-    await page.evaluate(() => window.ready);
-    await page.evaluate((cfg) => window.setup(cfg), {...lookConfig(plan.style), width, height, finish: plan.finish, subtitles: plan.subtitles, three, scenes: timeline.map(({title, narration, art, layers, lead, speech, dur}) => ({title, narration, art, layers, lead, speech, dur}))});
     for (let i = 0; i < frames; i++) {
       if (signal?.aborted) throw new AnimationError('cancelled', 'Cancelled.');
-      const url = await page.evaluate((t) => window.frame(t), i / fps);
+      if (encoder.child.stdin.destroyed) {
+        await encoder.done;
+        throw new AnimationError('ffmpeg_failed', 'Encoder stopped before the last frame.');
+      }
+      const url = await stage.frame(i / fps);
       const buffer = Buffer.from(url.split(',')[1], 'base64');
       if (!encoder.child.stdin.write(buffer)) await Promise.race([new Promise((resolve) => encoder.child.stdin.once('drain', resolve)), closed]);
       if (i % 150 === 0) log(`frame ${i}/${frames}`);
@@ -196,13 +182,8 @@ export async function renderAnimation(raw, {outFile, workDir, synthesize = synth
     throw error;
   } finally {
     signal?.removeEventListener('abort', abort);
-    await browser.close();
-    await server.close();
+    await closed;
   }
-  const bytes = (await stat(outFile)).size;
-  if (bytes > maxBytes) throw new AnimationError('too_large', `The video is ${bytes} bytes, over the ${maxBytes} limit.`);
-  const sha256 = createHash('sha256').update(await readFile(outFile)).digest('hex');
-  return {file: outFile, bytes, sha256, seconds: Number(total.toFixed(2)), scenes: timeline.length, speedUp: Number(speedUp.toFixed(2))};
 }
 
 export async function frameAt(rawPlan, seconds, outPng, workDir, {motif} = {}) {
@@ -212,13 +193,11 @@ export async function frameAt(rawPlan, seconds, outPng, workDir, {motif} = {}) {
   const plan = checked.plan, {width, height} = FORMATS[plan.format];
   await mkdir(workDir, {recursive: true}); await stageAssets(workDir);
   const three = await stageEngine(workDir);
-  const server = await serveDirectory(workDir), browser = await (await loadChromium()).launch({args: BROWSER_ARGS});
+  const per = plan.seconds / plan.scenes.length;
+  const stage = await openBrowserStage(workDir, {...lookConfig(plan.style, motif), width, height, finish: plan.finish,
+    subtitles: plan.subtitles, three, scenes: plan.scenes.map((s) => ({...s, lead: LEAD, speech: Math.max(0, per - 1), dur: per}))});
   try {
-    const page = await browser.newPage({viewport: {width, height}});
-    await page.goto(`${server.origin}/stage.html`); await page.evaluate(() => window.ready);
-    const per = plan.seconds / plan.scenes.length;
-    await page.evaluate((cfg) => window.setup(cfg), {...lookConfig(plan.style, motif), width, height, finish: plan.finish, subtitles: plan.subtitles, three, scenes: plan.scenes.map((s) => ({...s, lead: LEAD, speech: Math.max(0, per - 1), dur: per}))});
-    await page.evaluate((t) => window.frame(t), seconds);
-    await page.locator('canvas').screenshot({path: outPng});
-  } finally { await browser.close(); await server.close(); }
+    await stage.frame(seconds);
+    await stage.screenshot(outPng);
+  } finally { await stage.close(); }
 }

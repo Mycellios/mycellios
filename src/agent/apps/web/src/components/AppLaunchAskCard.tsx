@@ -77,6 +77,10 @@ export function AppLaunchAskCard({
         const price = appLaunchQuote(offer, values);
         setQuote(price === undefined ? { state: "unavailable" } : { state: "ready", maximumMicrounits: price });
       }}
+      onVideoQuote={offer.engine === "local-animation" && offer.creditVideo ? (values) => {
+        const request = { values, maximumMicrounits: 0, requestVideoQuote: true as const };
+        return send(JSON.stringify({ appLaunch: request }), { kind: "launched", ...request });
+      } : undefined}
       onLaunch={(values, maximumMicrounits) =>
         send(JSON.stringify({ appLaunch: { values, maximumMicrounits } }), { kind: "launched", values, maximumMicrounits })
       }

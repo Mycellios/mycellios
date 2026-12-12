@@ -19777,3 +19777,19 @@ msgstr "Stop sample"
 #: src/components/VideoLaunchControls.tsx
 msgid "Listen in Spanish"
 msgstr "Listen in Spanish"
+
+#: src/components/AppLaunchCard.tsx
+msgid "AI video uses only your topic and style. Choose a model and duration before approving the price in Credits."
+msgstr "AI video uses only your topic and style. Choose a model and duration before approving the price in Credits."
+
+#: src/components/AppLaunchCard.tsx
+msgid "Check AI video price"
+msgstr "Check AI video price"
+
+#: src/components/AppLaunchCard.tsx
+msgid "Price requested. No Credits have been spent."
+msgstr "Price requested. No Credits have been spent."
+
+#: src/components/AppLaunchCard.tsx
+msgid "First use may download up to 175 MB for voice and video."
+msgstr "First use may download up to 175 MB for voice and video."

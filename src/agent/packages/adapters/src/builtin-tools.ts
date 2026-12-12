@@ -24,7 +24,7 @@ import { BROWSER_ACT_KINDS as CHROME_ACT_KINDS } from "../../../../contracts/bro
 import { BROWSER_ACT_KINDS } from "./browser-tools.js";
 import { messageUserMaxLength } from "./user-progress.js";
 import { RENDER_ANIMATION_TOOL } from "./animation-launch.js";
-import { OFFER_APP_TOOL } from "./app-launch-offers.js";
+import { DEMO_VIDEO_APP_ID, DEMO_VIDEO_STYLES, OFFER_APP_TOOL } from "./app-launch-offers.js";
 import { QUICK_CHAT_REACTION_EMOJIS, QUICK_CHAT_REACTION_TOOL } from "./quick-chat-reaction.js";
 
 // The owner flag can land in process.env after static imports run (loadRootEnv
@@ -913,15 +913,25 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: OFFER_APP_TOOL,
     description:
-      "Offer an app as a visual card in the chat when the person wants something it makes (for example a short animated video): they adjust the prompt, style, length and other settings on the card and see the price before approving. Shows a card and waits. Offer it as soon as the person talks about making a video, even if they have not asked for this app: say in one short sentence that you can make it and why a look fits, then show the card. The card shows a gallery of looks with pictures; preselect the one that suits their topic through suggestions.style and name it in your sentence. Looks (use the exact label): 2D (flat warm pastels, friendly explainers), 3D (neon volumes, tech and science), Cartoon (bright outlined fun, kids and humor), Noir (black and white with red, mystery), Synthwave (retro neon, music and gaming), Galaxy (space and big ideas), Glass (light, clean, elegant products), Paper (handmade cut paper, stories and crafts), Pop art (comic dots and primary colors, bold announcements), VHS (80s nostalgia), Forest (nature, calm, wellbeing), Red noir (dramatic crimson, thrillers). Pass the app id and, optionally, values you can already infer from the conversation as suggestions; never invent values. This is a demo card: nothing is launched or charged yet. Do not use it for tasks you can do yourself.",
+      "Offer an app as a visual card in the chat when the person wants something it makes (for example a short animated video): they adjust the prompt, style, length and other settings on the card and see the price before approving. Shows a card and waits. When the user requests an animated video, call this tool immediately. The card itself presents the recommendation. The card shows a gallery of looks with pictures; preselect the one that suits their topic through suggestions.style and supply the topic. Looks (use the exact label): 2D (flat warm pastels, friendly explainers), 3D (neon volumes, tech and science), Cartoon (bright outlined fun, kids and humor), Noir (black and white with red, mystery), Synthwave (retro neon, music and gaming), Galaxy (space and big ideas), Glass (light, clean, elegant products), Paper (handmade cut paper, stories and crafts), Pop art (comic dots and primary colors, bold announcements), VHS (80s nostalgia), Forest (nature, calm, wellbeing), Red noir (dramatic crimson, thrillers). Pass the app id and, optionally, values you can already infer from the conversation as suggestions; never invent values. For an animated video or one with narration, offer this before any paid generator. Only render_animation may fulfill a local approval. If the person instead requests an AI video price, a separate price card is required. Never substitute a paid provider for a failed local render.",
     inputSchema: {
       type: "object",
       properties: {
-        appId: { type: "string", minLength: 1, maxLength: 160, description: "The app to offer, for example io.mycellios.demo.video-studio." },
+        appId: { type: "string", enum: [DEMO_VIDEO_APP_ID] },
         suggestions: {
           type: "object",
-          description: "Optional starting values by field id (topic, style, seconds, format, voice, music, subtitles, finish).",
-          additionalProperties: true,
+          description: "Suggest a concise topic and a matching style. Include other settings only when the user specified them.",
+          properties: {
+            topic: { type: "string", minLength: 1, maxLength: 1000 },
+            style: { type: "string", enum: DEMO_VIDEO_STYLES.map((style) => style.label) },
+            seconds: { type: "integer", minimum: 10, maximum: 90 },
+            format: { type: "string", enum: ["9:16", "1:1", "16:9"] },
+            voice: { type: "string", enum: ["Natural", "Grave", "Suave"] },
+            music: { type: "boolean" },
+            subtitles: { type: "boolean" },
+            finish: { type: "boolean" },
+          },
+          additionalProperties: false,
         },
       },
       required: ["appId"],

@@ -9,9 +9,10 @@ import {
   DEMO_VIDEO_THUMBNAILS,
   DEMO_VIDEO_LAUNCH,
   appLaunchCardsEnabled,
+  studioCommand,
   resolveAppLaunchOffer,
 } from "./app-launch-offers.js";
-import { isPausingAskTool, pausingQuestionnaire } from "./ask-user-questionnaire.js";
+import { isPausingAskTool, pausingQuestionnaire, studioTurnHint } from "./ask-user-questionnaire.js";
 import { builtinAgentTools } from "./builtin-tools.js";
 import { selectBuiltinToolsForRun } from "./executor.js";
 
@@ -126,6 +127,19 @@ describe("offer_app tool", () => {
     expect(isPausingAskTool("offer_app")).toBe(true);
   });
 
+  it("opens an explicitly requested studio and leaves ordinary video questions to the Mico", () => {
+    expect(studioCommand(" /video La luz del faro ")).toEqual({ topic: "La luz del faro" });
+    expect(studioCommand("Abre el estudio de vídeo.")).toEqual({});
+    expect(studioCommand("Open video studio")).toEqual({});
+    expect(studioCommand("How do I open video studio?")).toBeNull();
+    expect(studioCommand("Do not open video studio")).toBeNull();
+    expect(studioCommand("/videos")).toBeNull();
+    expect(studioCommand("/video " + "a".repeat(1001))).toBeNull();
+    expect(studioTurnHint("Crea un vídeo", [])).toBeNull();
+    expect(studioTurnHint("Crea un vídeo", [{ name: "offer_app" }])).toContain("offer_app");
+    expect(studioTurnHint("Resume el artículo", [{ name: "offer_app" }])).toBeNull();
+  });
+
   it("is hidden without the switch and offered only to the person's own chat turns with it", () => {
     expect(offered()).toBe(false);
     vi.stubEnv("MYCELLIOS_APP_LAUNCH_CARDS", "true");
@@ -134,6 +148,14 @@ describe("offer_app tool", () => {
     expect(offered({ messagingChannelRun: true })).toBe(false);
     expect(offered({ voiceCall: true })).toBe(false);
     expect(offered({ disabledBuiltinTools: ["offer_app"] })).toBe(false);
+  });
+
+  it("opens automatically only on supported Desktops for a direct owner chat", () => {
+    vi.stubEnv("MYCELLIOS_APP_LAUNCH_CARDS", "");
+    expect(offered({ desktopAnimation: true })).toBe(true);
+    for (const denied of [{ memberRun: true }, { groupId: "g" }, { voiceCall: true }, { trigger: "webhook" }, { messagingChannelRun: true }, { disabledBuiltinTools: ["render_animation"] }])
+      expect(offered({ desktopAnimation: true, ...denied })).toBe(false);
+    expect(pausingQuestionnaire("offer_app", { appId: DEMO_VIDEO_APP_ID }, true)).toMatchObject({ appLaunch: { engine: "local-animation" } });
   });
 
   it("pauses on the resolved card and never on the model's own declaration", () => {

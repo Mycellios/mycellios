@@ -5,7 +5,7 @@ import {mkdir, mkdtemp, readFile, rm, stat} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {loadChromium, serveDirectory, stageAssets} from '../demo-video/lib.mjs';
+import {loadChromium, loadStage, stageAssets} from './runtime.mjs';
 import {LOOK_IDS} from './looks.mjs';
 import {FORMATS, validatePlan} from './plan.mjs';
 import {finishFilter, lookConfig, stageEngine} from './render.mjs';
@@ -15,15 +15,14 @@ const out = path.resolve(process.argv[2] ?? path.join(here, '../../src/agent/app
 const fps = 24;
 const limit = 200 * 1024;
 
-async function sample(browser, origin, id, format, art) {
+async function sample(browser, directory, id, format, art) {
   const checked = validatePlan({style: id, format, seconds: 10, music: false, subtitles: false,
     scenes: [{title: 'Aurora', narration: 'Una escena de muestra para ver el estilo.', art}]});
   if (!checked.ok) throw new Error(checked.issues.join(' '));
   const viewport = FORMATS[format];
   const page = await browser.newPage({viewport});
   try {
-    await page.goto(`${origin}/stage.html`);
-    await page.evaluate(() => window.ready);
+    await loadStage(page, directory);
     await page.evaluate(async (config) => {
       await window.setup(config);
       if (!scenes[0].three || !scenes[0].artLayers) throw new Error('The sample requires its artwork and Three.js.');
@@ -69,18 +68,16 @@ async function sample(browser, origin, id, format, art) {
 
 await mkdir(out, {recursive: true});
 const work = await mkdtemp(path.join(os.tmpdir(), 'look-thumbs-'));
-let server, browser;
+let browser;
 try {
   await stageAssets(work);
   if (!await stageEngine(work)) throw new Error('Install the pinned Three.js dependency before generating samples.');
-  server = await serveDirectory(work);
   browser = await (await loadChromium()).launch();
   for (const id of LOOK_IDS) {
     const art = await readFile(path.join(here, 'look-samples', `${id}.svg`), 'utf8');
-    for (const format of Object.keys(FORMATS)) await sample(browser, server.origin, id, format, art);
+    for (const format of Object.keys(FORMATS)) await sample(browser, work, id, format, art);
   }
 } finally {
   await browser?.close();
-  await server?.close();
   await rm(work, {recursive: true, force: true});
 }

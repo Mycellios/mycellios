@@ -190,6 +190,19 @@ try {
   await snapshot(gallery, "desktop-es-approved");
   await gallery.close();
 
+  // A second card, never the free local approval, authorizes the provider.
+  const managed = resolveAppLaunchOffer(DEMO_VIDEO_APP_ID, proposed, {}, { id: "test-host", creditVideo: true });
+  const prices = await open(phone, "lang=es", managed, { isMobile: true, hasTouch: true });
+  await prices.getByText("Más ajustes", { exact: true }).tap();
+  await snapshot(prices, "mobile-es-price-request");
+  await button(prices, "Ver precio con IA").tap();
+  await prices.getByTestId("app-launch-outcome").filter({ hasText: "Precio solicitado" }).waitFor();
+  const [request] = await answers(prices);
+  assert.equal(resolveAppLaunchAnswer(managed, request).requestVideoQuote, true);
+  assert.equal(resolveAppLaunchAnswer(managed, request).maximumMicrounits, 0);
+  assert.equal(resolveAppLaunchAnswer(offer, request), null);
+  await prices.close();
+
   const galleryMobile = await open(phone, "lang=es&dark=1", offer, { isMobile: true, hasTouch: true });
   await snapshot(galleryMobile, "mobile-es-gallery");
   assert((await button(galleryMobile, "Crear vídeo").boundingBox()).y + 44 < phone.height);

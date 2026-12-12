@@ -236,8 +236,9 @@ import {
   formatAgentEnvironmentInstruction,
   redactShellStreams,
 } from "./agent-environment.js";
-import { RENDER_ANIMATION_TOOL, animationEngineDir, renderApprovedAnimation } from "./animation-launch.js";
-import { DEMO_VIDEO_APP_ID, OFFER_APP_TOOL, appLaunchCardsEnabled, resolveAppLaunchOffer } from "./app-launch-offers.js";
+import { RENDER_ANIMATION_TOOL, animationEngineDir, latestStudioCard, renderApprovedAnimation, studioMediaRequest } from "./animation-launch.js";
+import { DEMO_VIDEO_APP_ID, OFFER_APP_TOOL, appLaunchCardsEnabled, resolveAppLaunchOffer, studioCommand } from "./app-launch-offers.js";
+import { studioTurnHint } from "./ask-user-questionnaire.js";
 import type { FleetCardSummary } from "./approval-ask.js";
 import {
   buildApprovalAskBlock,
@@ -5487,6 +5488,25 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
           computerKind === "desktop" && hostEnvironment?.t3Code === 1 && !restrictedRun &&
           run.trigger !== "messaging" && run.userId === bot.userId;
         if (!t3CodeAllowed) for (const name of T3_CODE_TOOL_NAMES) disabledBuiltinTools.add(name);
+        const privateStudio = Boolean(deps.artifacts && ownerStartedRun && run.userId === bot.userId &&
+          !restrictedRun && !messagingChannelRun && !routineConversation && !isolatedProjectRun && !voiceCall &&
+          !heldForTakeover && !context.projectSessionId && !thread.groupId && !thread.taskBotId && !hostEnvironment?.projectPath &&
+          run.trigger !== "webhook" && !isBackgroundRunTrigger(run.trigger) &&
+          !disabledBuiltinTools.has(OFFER_APP_TOOL) && !disabledBuiltinTools.has(RENDER_ANIMATION_TOOL));
+        const animationHostId = privateStudio && computerKind === "desktop" && hostEnvironment?.animationVideo === 1 &&
+          deps.sandbox.renderAnimation && hostEnvironment.animationHostId?.match(/^[a-f0-9]{64}$/) &&
+          process.env.MYCELLIOS_APP_LAUNCH_CARDS !== "false" ? hostEnvironment.animationHostId : undefined;
+        // Only the run user's own wallet connection can quote a Studio video.
+        // A server-wide API key must never be a fallback for this workflow.
+        const studioPricing = animationHostId && !configuredMediaGeneration && !disabledBuiltinTools.has("generate_video") &&
+          !turnBlocks?.some((block) => block.kind === "image") ? media.video?.pricing : undefined;
+        const studioOffer = (suggestions?: unknown, creditVideo = false) => privateStudio
+          ? resolveAppLaunchOffer(DEMO_VIDEO_APP_ID, suggestions, process.env, animationHostId ? { id: animationHostId, creditVideo } : undefined)
+          : null;
+        if (!privateStudio) {
+          disabledBuiltinTools.add(OFFER_APP_TOOL);
+          disabledBuiltinTools.add(RENDER_ANIMATION_TOOL);
+        }
         // Chrome tabs (specs/agent-chrome-tabs): only the owner's own turn, started from the
         // browser that shares its tabs right now. Never unattended, channel, member, routine,
         // background, task, group, project or isolated work.
@@ -5657,6 +5677,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
           ...(effectiveMicoSettings(micoOwner.micoDefaults, bot.micoPreferences).showPlan && planWaitSeconds !== 0 &&
             run.trigger === "user" && thread.botId === bot.id && !thread.groupId ? [planCardTool] : []),
           ...selectBuiltinToolsForRun({
+            desktopAnimation: Boolean(animationHostId),
             ticketBoardEnabled: deps.ticketBoardEnabled,
             phoneCallsEnabled: deps.phoneCallsEnabled,
             historyRetrievalEnabled: contextStrategy !== "current",
@@ -6274,6 +6295,16 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
           // Whatever the model asks for, a member's turn runs only the tools offered to it.
           if (memberRun && !MEMBER_RUN_TOOL_NAMES.has(name))
             return { error: "This tool is not available in a conversation shared with you." };
+          if (args.jobId === undefined && (name === "generate_video" || name === "make_demo_video" || name === "generate_image")) {
+            const studio = studioMediaRequest(
+              await latestStudioCard(deps.prisma, { threadId: run.threadId, runId }),
+              studioOffer(), name, Boolean(studioPricing),
+            );
+            if (studio && "error" in studio) return studio;
+            // Only the reviewed topic and style feed the separate price card. The model
+            // cannot replace them, choose a seller or authorize spending on this path.
+            if (studio) args = { prompt: studio.prompt };
+          }
           if (restartingTurn && pendingCommands.size && name !== "command_status" && (!READ_ONLY_AGENT_TOOLS.has(name) || name === "run_subagent"))
             return {error:"Inspect command_status for the interrupted commands before starting another action.",commandIds:[...pendingCommands]};
           if ((awaitingEvent || awaitingDelegatedWork) && name !== "work_status" && name !== "command_status" &&
@@ -8059,7 +8090,8 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
           }
           if (name === RENDER_ANIMATION_TOOL) {
             if (!deps.artifacts) return finish({ error: "artifact storage unavailable" });
-            const current = resolveAppLaunchOffer(DEMO_VIDEO_APP_ID, undefined);
+            if (!privateStudio || !tools.some(tool => tool.name === RENDER_ANIMATION_TOOL))
+              return finish({ error: "The video studio requires a private chat with the owner." });
             const made = await renderApprovedAnimation({
               prisma: deps.prisma,
               artifacts: deps.artifacts,
@@ -8073,7 +8105,9 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
               executionId,
               args,
               signal: context.signal,
-              currentDigest: current?.digest ?? null,
+              currentOffer: studioOffer(),
+              renderOnComputer: animationHostId ? async (request) =>
+                deps.sandbox.renderAnimation!(await getRunComputer("tool", name), { ...request, hostId: animationHostId }, context) : undefined,
             });
             if ("error" in made) return finish({ error: made.error });
             await publishMessage(deps, run, "bot", [made.block]);
@@ -10830,6 +10864,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
               currentTurnImages,
               tools,
               eagerToolNames: [
+                ...(studioTurnHint(basePrompt, tools) ? [OFFER_APP_TOOL, RENDER_ANIMATION_TOOL] : []),
                 ...(privateWorkCoordination ? ["list_agents", "delegate_task", "work_status"] : []),
                 ...(workflowReadAllowed ? ["list_workflows"] : []),
                 ...(workflowReadAllowed && run.trigger === "task_return" ? ["read_workflow_run", "run_workflow"] : []),
@@ -11081,6 +11116,16 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
             },
           );
           async function* runWithProviderBackup(runtimeRequest: AgentRunRequest) {
+            // An explicit request opens the same reviewed card without spending a
+            // model turn. A resumed turn has an answer, never the original command.
+            const direct = privateStudio && !turnCheckpoint && !invokedSkill && run?.trigger === "user" &&
+              turnBlocks?.length === 1 && turnBlocks[0]?.kind === "text" && turnBlocks[0].text.trim() === task.prompt.trim() &&
+              tools.some(tool => tool.name === OFFER_APP_TOOL) ? studioCommand(task.prompt) : null;
+            const card = direct && studioOffer(direct);
+            if (card) {
+              yield { type: "ask" as const, text: card.launch.summary, appLaunch: card };
+              return;
+            }
             let imageCount: number | undefined;
             const compatibleBackup = async (provider: string, id: string, connectionId?: string) => {
               context.signal.throwIfAborted();
@@ -11325,6 +11370,25 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
               if (!(await renewRunLease(deps, runId, workerId, fence))) return;
               // Ask cards and their notifications are kept: hide a location card answer there too.
               const safeAskText = (text: string) => hideLocation(redactSecrets(text, runSecrets));
+              let studioCard;
+              if (event.appLaunch) {
+                if (event.appLaunch.appId !== DEMO_VIDEO_APP_ID || !tools.some(tool => tool.name === OFFER_APP_TOOL) ||
+                    event.plan || event.actions || event.questions || event.location)
+                  throw new Error("Invalid video studio proposal.");
+                const suggestions = Object.fromEntries(Object.entries(event.appLaunch.suggestions ?? {}).map(([key, value]) =>
+                  [key, typeof value === "string" ? safeAskText(value) : value]));
+                // A small model may open the right card with an empty draft. Keep
+                // the owner's original brief editable, without inserting history.
+                if (!suggestions.topic && !studioCommand(task.prompt) && turnBlocks?.length === 1 &&
+                    turnBlocks[0]?.kind === "text" && turnBlocks[0].text.trim() === task.prompt.trim() &&
+                    task.prompt.length <= 1000) suggestions.topic = safeAskText(task.prompt.trim());
+                const priced = studioPricing && await studioPricing.catalog("video", context)
+                  .then(models => models.some(model => !model.requiresFirstFrame && model.durations.length > 0))
+                  .catch(() => false);
+                context.signal.throwIfAborted();
+                studioCard = studioOffer(suggestions, Boolean(priced));
+                if (!studioCard) throw new Error("The video studio is unavailable for this chat.");
+              }
               const safeText = safeAskText(event.text);
               const safeDetail = event.detail
                 ? safeAskText(event.detail)
@@ -11375,7 +11439,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
                     ...(safeQuestions ? { questions: safeQuestions } : {}),
                     ...(safePlan ? { plan: safePlan } : {}),
                     ...(event.location ? { location: {} } : {}),
-                    ...(event.appLaunch ? { appLaunch: event.appLaunch } : {}),
+                    ...(studioCard ? { appLaunch: studioCard } : {}),
                   },
                 ],
                 // Keep unredacted labels on the run for resume; message blocks stay redacted.
@@ -12806,6 +12870,7 @@ export const MEMBER_RUN_TOOL_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 export function selectBuiltinToolsForRun(options: {
+  desktopAnimation?: boolean;
   ticketBoardEnabled?: boolean;
   phoneCallsEnabled?: boolean;
   historyRetrievalEnabled?: boolean;
@@ -12891,17 +12956,17 @@ export function selectBuiltinToolsForRun(options: {
           options.trigger !== "call_end" &&
           !options.messagingChannelRun &&
           !options.voiceCall)) &&
-      // An app card (demo, behind its own switch) needs the person in this chat, like a location card.
+      // Legacy CLI and sample cards remain opt-in. A capable Desktop needs no operator setup.
       (tool.name !== OFFER_APP_TOOL ||
-        (appLaunchCardsEnabled() &&
+        ((options.desktopAnimation || appLaunchCardsEnabled()) && !options.groupId &&
+          !disabled.has(RENDER_ANIMATION_TOOL) &&
           fleetToolsAllowed &&
           options.trigger !== "call_end" &&
           !options.messagingChannelRun &&
           !options.voiceCall)) &&
-      // The local animation engine runs only where an operator installed it, for the person's own turns.
       (tool.name !== RENDER_ANIMATION_TOOL ||
-        (appLaunchCardsEnabled() &&
-          animationEngineDir() !== null &&
+        ((options.desktopAnimation || (appLaunchCardsEnabled() && animationEngineDir() !== null)) &&
+          !options.groupId && !disabled.has(OFFER_APP_TOOL) &&
           fleetToolsAllowed &&
           options.trigger !== "call_end" &&
           !options.messagingChannelRun &&

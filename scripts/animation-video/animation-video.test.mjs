@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mkdtemp} from 'node:fs/promises';
+import {mkdtemp, rm} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -7,6 +7,8 @@ import {FORMATS, LIMITS, VOICES, speechBudget, validatePlan} from './plan.mjs';
 import {validateArt} from './art.mjs';
 import {fitTitle, planCaptions} from './text-layout.mjs';
 import {existsSync} from 'node:fs';
+import {narrationWav} from './voice.mjs';
+import {stageAsset} from './runtime.mjs';
 import {AnimationError, finishFilter, renderAnimation, stageEngine} from './render.mjs';
 
 const scene = (title = 'Título', narration = 'Una frase corta para la escena.') => ({title, narration});
@@ -246,4 +248,43 @@ test('looks: the art direction text covers every card label, and unknown looks a
   assert.deepEqual(keys, labels);
   const {lookConfig} = await import('./render.mjs');
   assert.throws(() => lookConfig('__proto__'), /Unknown style/);
+});
+
+test('local narration rejects silence and malformed samples, trims silence and writes bounded mono PCM', () => {
+  for (const samples of [new Float32Array(4), Float32Array.from([0.2, NaN]), new Float32Array()])
+    assert.throws(() => narrationWav({samples, sampleRate: 24000}));
+  const samples = new Float32Array(24000);
+  samples.fill(-0.66, 6000, 18000);
+  const {wav, durationMs} = narrationWav({samples, sampleRate: 24000});
+  assert.equal(durationMs, 580);
+  assert.equal(wav.toString('ascii', 8, 12), 'WAVE');
+  assert.equal(wav.readUInt32LE(24), 24000);
+  assert.equal(wav.length, 44 + 2 * 13920);
+  assert.equal(wav.readInt16LE(44), 0);
+  assert.equal(wav.readInt16LE(wav.length - 2), 0);
+});
+
+test('the isolated stage cannot serve local inputs, other origins or arbitrary paths', async () => {
+  for (const url of ['https://elsewhere.invalid/stage.js', 'file:///stage.html', 'https://animation.invalid/../plan.json',
+    'https://animation.invalid/voice/speech-0.wav', 'https://animation.invalid/animation.mp4',
+    'https://animation.invalid/stage.js?other', 'https://animation.invalid/%2e%2e/plan.json'])
+    assert.equal(await stageAsset('.', url), null);
+});
+
+test('cancel and encoder startup failure always release the supplied stage', async () => {
+  const workDir = await mkdtemp(path.join(os.tmpdir(), 'animation-abort-'));
+  let closed = 0;
+  const options = {
+    workDir, outFile: path.join(workDir, 'test.mp4'), encoderPath: path.join(workDir, 'absent'),
+    synthesize: async () => [{durationMs: 300, relativeFile: 'one.wav'}, {durationMs: 300, relativeFile: 'two.wav'}],
+    openStage: async () => ({
+      frame: async () => 'data:image/jpeg;base64,b25l', close: async () => { closed++; },
+    }),
+  };
+  try {
+    await assert.rejects(renderAnimation(plan(), {...options, signal: AbortSignal.abort()}), {name: 'AbortError'});
+    assert.equal(closed, 0);
+    await assert.rejects(renderAnimation(plan(), options), {code: 'ffmpeg_missing'});
+    assert.equal(closed, 1);
+  } finally { await rm(workDir, {recursive: true, force: true}); }
 });

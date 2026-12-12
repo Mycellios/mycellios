@@ -1,10 +1,14 @@
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import {
+  type AppLaunchAsk,
   type AppLaunchChoice,
+  resolveAppLaunchAnswer,
+  VIDEO_STUDIO_APP_ID,
   ATTACHMENT_MAX_BYTES,
   type LaunchValues,
   type MessageBlock,
@@ -18,11 +22,7 @@ import type { ArtifactStore } from "@mycellios/adapter-kit";
 /** The model tool that turns an approved animation card into a video made on this computer. */
 export const RENDER_ANIMATION_TOOL = "render_animation";
 
-/**
- * The local animation engine (`scripts/animation-video`) is not part of this workspace: it needs
- * headless Chromium, ffmpeg and the pinned local voice. It exists only where an operator points
- * this variable at a checkout that has them; otherwise cards stay demos and the tool is hidden.
- */
+/** Explicit CLI/development route. Installed Desktops use their authenticated PC transport. */
 export function animationEngineDir(env: Record<string, string | undefined> = process.env): string | null {
   const dir = env.MYCELLIOS_ANIMATION_ENGINE_DIR?.trim();
   if (!dir || !path.isAbsolute(dir) || !existsSync(path.join(dir, "render.mjs"))) return null;
@@ -73,43 +73,93 @@ export function planFromApproval(
       format: values.format,
       seconds: values.seconds,
       voice: typeof values.voice === "string" ? values.voice.toLowerCase() : undefined,
-      music: values.music,
-      subtitles: values.subtitles,
-      finish: values.finish,
+      music: values.music ?? true,
+      subtitles: values.subtitles ?? true,
+      finish: values.finish ?? true,
       scenes,
     },
   };
 }
 
-/** The newest approved launch card this run asked for, or null. */
-export async function approvedLaunchOfRun(
-  prisma: PrismaClient,
-  where: { threadId: string; runId: string },
-): Promise<{ appId: string; digest: string; choice: AppLaunchChoice; engine?: "local-animation" } | null> {
+/** The most recent card wins, including when dismissed. Never revive an earlier approval. */
+export async function latestStudioCard(prisma: PrismaClient, where: { threadId: string; runId: string }) {
   const messages = await prisma.message.findMany({
-    where: { threadId: where.threadId, runId: where.runId, role: "bot" },
+    where: {
+      threadId: where.threadId, runId: where.runId, role: "bot",
+      // Only structural keys are plaintext. appLaunch is decrypted by the DB
+      // client, and a separate media approval can follow the original card.
+      blocks: { array_contains: [{ kind: "ask" }] },
+    },
     orderBy: { seq: "desc" },
-    take: 50,
     select: { blocks: true },
   });
   for (const message of messages) {
     const parsed = MessageBlockSchema.array().safeParse(message.blocks);
-    if (!parsed.success) continue;
-    for (const block of parsed.data) {
-      if (block.kind === "ask" && block.appLaunch?.approved)
-        return {
-          appId: block.appLaunch.appId,
-          digest: block.appLaunch.digest,
-          choice: block.appLaunch.approved,
-          ...(block.appLaunch.engine ? { engine: block.appLaunch.engine } : {}),
-        };
+    if (!parsed.success) throw new Error("The prior studio card cannot be verified.");
+    for (const block of parsed.data.reverse()) {
+      if (block.kind === "ask" && block.appLaunch?.appId === VIDEO_STUDIO_APP_ID) {
+        const card = block.appLaunch;
+        const choice = block.status === "answered" && card.approved
+          ? resolveAppLaunchAnswer(card, JSON.stringify({ appLaunch: card.approved })) : null;
+        return { card, choice };
+      }
     }
   }
   return null;
 }
 
-/** One render per run: a looping model must not keep a computer busy. */
-const rendered = new Set<string>();
+export async function approvedLaunchOfRun(prisma: PrismaClient, where: { threadId: string; runId: string }) {
+  const current = await latestStudioCard(prisma, where);
+  if (!current?.choice) return null;
+  const { card, choice } = current;
+  return { appId: card.appId, digest: card.digest, choice, engine: card.engine };
+}
+
+/** A local approval and a request for an AI quote are mutually exclusive. A quote
+ * never approves payment. The regular managed media price card is still mandatory. */
+export function studioMediaRequest(
+  latest: Awaited<ReturnType<typeof latestStudioCard>>,
+  current: AppLaunchAsk | null,
+  name: string,
+  managed: boolean,
+): { error: string } | { prompt: string } | null {
+  if (!latest) return null;
+  const { card, choice } = latest;
+  if (!choice?.requestVideoQuote || !card.creditVideo || card.engine !== "local-animation" ||
+      current?.digest !== card.digest || name !== "generate_video" || !managed)
+    return { error: "No AI video price was requested for this card or the managed service is unavailable. Do not try a different service." };
+  const { topic, style } = choice.values;
+  return { prompt: String(topic).trim() + (typeof style === "string" ? "\nVisual style: " + style : "") };
+}
+
+type RenderOnComputer = (request: { plan: Record<string, unknown>; maxBytes: number }) => Promise<unknown>;
+
+async function renderLocally(dir: string, plan: Record<string, unknown>, maxBytes: number, signal?: AbortSignal) {
+  const engine = await loadAnimationEngine(dir);
+  const work = await mkdtemp(path.join(os.tmpdir(), "mycellios-animation-"));
+  try {
+    const outFile = path.join(work, "video.mp4");
+    const { seconds, bytes, sha256 } = await engine.renderAnimation(plan, { outFile, workDir: path.join(work, "stage"), signal, maxBytes });
+    return { seconds, bytes, sha256, content: await readFile(outFile, "base64") };
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+}
+
+export function readAnimationResult(value: unknown, maxBytes: number, seconds: number) {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.content !== "string" || raw.content.length > 4 * Math.ceil(maxBytes / 3) ||
+      typeof raw.seconds !== "number" || !Number.isFinite(raw.seconds) || raw.seconds <= 0 || raw.seconds > seconds + 0.05) return null;
+  const bytes = Buffer.from(raw.content, "base64");
+  if (bytes.length !== raw.bytes || bytes.length < 16 || bytes.length > maxBytes ||
+      bytes.toString("ascii", 4, 8) !== "ftyp" || bytes.toString("base64") !== raw.content ||
+      createHash("sha256").update(bytes).digest("hex") !== raw.sha256) return null;
+  return { bytes, seconds: raw.seconds };
+}
+
+// Run leases serialize workers. The unique artifact receipt below also survives restarts.
+const rendering = new Set<string>();
 
 export async function renderApprovedAnimation(input: {
   prisma: PrismaClient;
@@ -124,40 +174,53 @@ export async function renderApprovedAnimation(input: {
   executionId: string;
   args: Record<string, unknown>;
   signal?: AbortSignal;
-  currentDigest: string | null;
+  currentOffer: AppLaunchAsk | null;
+  renderOnComputer?: RenderOnComputer;
 }): Promise<{ error: string } | { ok: true; artifactId: string; seconds: number; bytes: number; block: Extract<MessageBlock, { kind: "image" | "file" }> }> {
-  const dir = animationEngineDir();
-  if (!dir) return { error: "The local animation engine is not available on this computer." };
+  const dir = input.renderOnComputer ? null : animationEngineDir();
+  if ((!dir && !input.renderOnComputer) || input.groupId) return { error: "The local animation engine is not available on this computer." };
   const approval = await approvedLaunchOfRun(input.prisma, input);
-  if (!approval || approval.engine !== "local-animation")
+  if (!approval || approval.engine !== "local-animation" || approval.choice.requestVideoQuote || approval.choice.maximumMicrounits !== 0)
     return { error: "There is no approved animation card in this request. Offer the app first and wait for the approval." };
-  if (input.currentDigest === null || approval.digest !== input.currentDigest)
+  if (!input.currentOffer || input.currentOffer.engine !== "local-animation" || approval.digest !== input.currentOffer.digest ||
+      !resolveAppLaunchAnswer(input.currentOffer, JSON.stringify({ appLaunch: approval.choice })))
     return { error: "The approved card is out of date. Offer the app again." };
-  if (rendered.has(input.runId)) return { error: "This request already made its video." };
   const planned = planFromApproval(approval.choice, input.args);
   if (!planned.ok) return { error: planned.error };
-  rendered.add(input.runId);
-  if (rendered.size > 500) rendered.delete(rendered.values().next().value as string);
-  const engine = await loadAnimationEngine(dir);
-  const work = await mkdtemp(path.join(os.tmpdir(), "mycellios-animation-"));
+  const duplicate = { error: "This request already made its video." };
+  if (rendering.has(input.runId)) return duplicate;
+  rendering.add(input.runId);
   try {
-    const maxBytes = Math.min((input.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES) - 64 * 1024, 9 * 1024 * 1024);
-    const out = path.join(work, "video.mp4");
-    const result = await engine.renderAnimation(planned.plan, { outFile: out, workDir: path.join(work, "stage"), signal: input.signal, maxBytes });
+    const clientNonce = "animation:" + createHash("sha256").update(input.runId).digest("hex");
+    const { spaceId, userId } = input;
+    if (await input.prisma.artifact.findUnique({ where: { spaceId_userId_clientNonce: { spaceId, userId, clientNonce } }, select: { id: true } }))
+      return duplicate;
+    const maxBytes = Math.min((input.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES) - 64 * 1024, 8 * 1024 * 1024);
+    if (maxBytes <= 0) return { error: "The video cannot fit the attachment limit." };
+    input.signal?.throwIfAborted();
+    const output = input.renderOnComputer
+      ? await input.renderOnComputer({ plan: planned.plan, maxBytes })
+      : await renderLocally(dir!, planned.plan, maxBytes, input.signal);
+    input.signal?.throwIfAborted();
+    const result = readAnimationResult(output, maxBytes, Number(planned.plan.seconds));
+    if (!result) return { error: "The animation failed verification. No video was attached." };
     const attached = await attachWorkspaceFileToThread(
       { prisma: input.prisma, artifacts: input.artifacts, maxUploadSizeBytes: input.maxUploadSizeBytes },
       {
-        spaceId: input.spaceId, userId: input.userId, botId: input.botId, groupId: input.groupId, runId: input.runId,
-        filePath: "video.mp4", bytes: await readFile(out), operationId: input.executionId, name: "video.mp4",
+        spaceId, userId, botId: input.botId, runId: input.runId,
+        filePath: "video.mp4", bytes: result.bytes, operationId: input.executionId, name: "video.mp4",
+        onAttached: async (tx, artifact) => {
+          await tx.artifact.update({ where: { id: artifact.id }, data: { clientNonce } });
+        },
       },
     );
-    return { ok: true, artifactId: attached.artifactId, seconds: result.seconds, bytes: result.bytes, block: attached.block };
+    return { ok: true, artifactId: attached.artifactId, seconds: result.seconds, bytes: result.bytes.length, block: attached.block };
   } catch (error) {
-    // Let the person ask again: a failed render is not a finished one.
-    rendered.delete(input.runId);
+    input.signal?.throwIfAborted();
     const code = (error as { code?: string }).code;
-    return { error: code ? `${code}: ${(error as Error).message}` : "The video could not be made on this computer." };
+    return { error: code === "too_long" || code === "invalid_plan" ? `${code}: ${(error as Error).message}` :
+      "The video could not be made on this computer. Do not switch to a paid service." };
   } finally {
-    await rm(work, { recursive: true, force: true });
+    rendering.delete(input.runId);
   }
 }

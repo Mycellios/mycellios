@@ -1,7 +1,7 @@
 // node scripts/animation-video/cli.mjs <plan.json> [--out file.mp4] [--work dir] [--frame <seconds>]
 import {readFile} from 'node:fs/promises';
 import path from 'node:path';
-import {repoRoot} from '../demo-video/lib.mjs';
+import {repoRoot} from './runtime.mjs';
 import {AnimationError, frameAt, renderAnimation} from './render.mjs';
 
 const [planFile, ...rest] = process.argv.slice(2);
