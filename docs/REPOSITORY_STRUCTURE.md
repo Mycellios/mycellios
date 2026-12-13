@@ -1,14 +1,16 @@
 # Repository structure
 
-Mycellios is currently a **single versioned npm workspace with several product
-surfaces**, not a collection of independently released packages. This is
-intentional while the runtime, applications and release tooling still share
-contracts and one release identity.
+Mycellios Engine owns distributed inference, the public site, shared contracts
+and coordinated delivery. [Mycellios Agent](https://github.com/Mycellios/agent)
+owns the application in a separate repository with its own npm workspace and CI.
+The [pinned release copy](DEVELOPMENT.md#agent-source-and-releases) retains the
+paths used by existing installers and the hosted release.
 
 ## Owned areas
 
 | Area | Owner and purpose |
 | --- | --- |
+| `src/agent` | Verified release copy from Mycellios/agent, isolated from the root npm graph |
 | `src/contracts` | Stable schemas, identities and protocol types shared by all TypeScript surfaces |
 | `src/coordinator` | API, persistence, admission and route lifecycle |
 | `src/distribution` | Profiling, planning, manifests, launch and physical gates |

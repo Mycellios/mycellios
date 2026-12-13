@@ -1,5 +1,59 @@
 # Development
 
+## Engine-only checkout
+
+Use Node.js 24, npm and Git. For the distributed runtime and public website,
+a sparse checkout keeps only the release history and Mico artwork from Agent.
+Run these commands from the parent directory of the new checkout.
+
+```bash
+git clone --filter=blob:none --no-checkout https://github.com/Mycellios/mycellios.git
+cd mycellios
+git sparse-checkout set --no-cone '/*' '!/src/agent/*' '/src/agent/CHANGELOG.md' '/src/agent/packages/core/assets/micos-mycelium-eyeless.png'
+git checkout
+npm ci --ignore-scripts
+npm run demo
+```
+
+Use `git sparse-checkout disable` in a clean checkout before working on a
+coordinated release, installer or cross-product test. The application has its
+own [source checkout and build guide](https://github.com/Mycellios/agent).
+
+## Agent source and releases
+
+Develop Micos, Agent web, API, worker and Desktop in
+[Mycellios/agent](https://github.com/Mycellios/agent). Add a new release note
+for visible changes. Agent CI verifies a pinned snapshot of Engine inputs and
+builds the app. Engine owns the shared contracts, so land contract changes
+here first and keep them compatible with the previous app during rollout.
+
+Once the Agent pull request has passed CI and merged, use its **full main
+commit SHA** in a clean, complete Engine checkout on a new branch.
+
+```bash
+node scripts/agent-source.mjs --sync <agent-main-sha>
+git diff --cached --stat
+node scripts/agent-source.mjs
+node --test scripts/agent-source.test.mjs
+```
+
+The sync stages the application under `src/agent` and its commit and Git tree
+in `config/agent-source.json`. Review the staged changes before committing.
+It imports new note fragments once and preserves notes from Engine changes.
+Version preparation owns `CHANGELOG.md`, consumes pending fragments and writes
+the Desktop version in both npm manifests. CI verifies the remaining files
+and modes against the pinned Agent tree, including every dependency.
+Keep the release copy in Git so old self-host install URLs, revocation data
+and exact-revision archives continue to work. Production builds consume that
+copy from the reviewed Engine commit. A later push to Agent cannot change it.
+
+For a branch started before the split, port its application changes to Agent
+first, then import the merged revision here. Keep Engine changes on the
+original branch and review the combined diff against current main.
+Release and rollback follow the [coordinated product procedure](../specs/coordinated-product-release/spec.md).
+An app rollback goes through a revert in Agent and a new reviewed import.
+Keep the last verified hosted images and installer receipts available during promotion.
+
 ## Model readiness diagnostics
 
 The network panel's Models screen presents each requested model's readiness and

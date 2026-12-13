@@ -93,6 +93,9 @@ export function planChecks(files, availableAgentTests) {
     add('.', 'python3', ['-I', '-B', 'deploy/linux/test_renew_hosted_assets_session.py'],
       'hosted assets credential replacement and failed-probe rollback (simulated storage)');
   }
+  // Verify the pinned release copy before running any build scripts from it.
+  if (files.some(f => f.startsWith('src/agent/') || f === 'config/agent-source.json' || f === 'scripts/agent-source.mjs'))
+    add('.', 'node', ['scripts/agent-source.mjs'], 'Agent source matches reviewed main revision');
   // Private names (people, companies, retired products) never return; see the script.
   add('.', 'node', ['scripts/verify-private-terms.mjs'], 'private terms');
   // Nucleus skips the pre-deploy database copy unless these paths change; DDL elsewhere would bypass it.

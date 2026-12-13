@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <strong>Open-source AI inference, built around connected devices.</strong><br />
+  <strong>Mycellios Engine · Distributed AI inference across connected devices.</strong><br />
   Phones, laptops, PCs and servers — a network of contributing compute nodes.
 </p>
 
@@ -11,7 +11,8 @@
   <a href="#try-it-locally"><strong>Get started</strong></a> ·
   <a href="docs/ARCHITECTURE.md">Architecture</a> ·
   <a href="docs/STATUS_AND_EVIDENCE.md">Project status</a> ·
-  <a href="CONTRIBUTING.md">Contribute</a>
+  <a href="CONTRIBUTING.md">Contribute</a> ·
+  <a href="https://github.com/Mycellios/agent">Mycellios Agent</a>
 </p>
 
 <p align="center">
@@ -19,6 +20,12 @@
   <a href="docs/DEVELOPMENT.md"><img src="https://img.shields.io/badge/Node.js-24%2B-3b4d35?style=flat" alt="Node.js 24 or newer" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-PolyForm%20Shield%201.0.0-ad7a48?style=flat" alt="PolyForm Shield 1.0.0 license" /></a>
 </p>
+
+## Mycellios Engine
+
+Build on the coordinator API, contribute a compute node or explore how one model
+can run across multiple devices. For Micos, personal AI agents and the desktop
+app, visit [Mycellios Agent](https://github.com/Mycellios/agent).
 
 ## One model. Shared compute.
 
@@ -78,6 +85,11 @@ npm run demo
 The demo uses a **mock worker on your computer**. It demonstrates the coordinator
 and API flow; it does not run a model across GPUs or measure network performance.
 
+To download the runtime without the application workspace, use the
+[Engine-only checkout](docs/DEVELOPMENT.md#engine-only-checkout). The full
+checkout includes a [pinned Agent release copy](config/agent-source.json) for
+coordinated builds and compatibility with installed clients.
+
 **Ready to work with two computers?** Follow the
 [two-host quickstart](docs/TWO_HOST_QUICKSTART.md). It covers prerequisites,
 private connectivity, configuration, preflight checks and the native route.
@@ -135,4 +147,3 @@ you may use, modify and share it, but not to build a product that competes with
 Mycellios. Versions published before this change remain under their original
 licenses. Code that came from other projects keeps its own license; see
 [third-party notices](THIRD_PARTY.md).
-See [third-party notices](THIRD_PARTY.md) for source attribution.
