@@ -224,7 +224,7 @@ test('Agent image inputs build and boot the image once before the workspace inst
 });
 
 test('Agent changes verify the exact upstream tree before builds, including release overlays', () => {
-  const verifies = check => check.args.includes('scripts/agent-source.mjs');
+  const verifies = check => check.args[0] === 'scripts/agent-source.mjs';
   for (const file of ['src/agent/CHANGELOG.md', 'src/agent/apps/web/src/App.tsx', 'src/agent/package-lock.json',
     'scripts/agent-source.mjs', 'config/agent-source.json']) {
     const plan = planChecks([file], []);
