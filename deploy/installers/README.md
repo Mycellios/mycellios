@@ -1,6 +1,17 @@
 # Publicador de instaladores
 
 `mycellios-installer-publisher.service` promueve los instaladores cualificados y conserva la firma Android.
+En cada ciclo lee la versión de `src/agent/apps/desktop/package.json` en `main` y consulta directamente
+la etiqueta `desktop-v<versión>-windows-preview`. El orden de las publicaciones de GitHub es irrelevante.
+Si la etiqueta aún no es pública o falta la confirmación del trabajo `publish`, mantiene el catálogo
+anterior y vuelve a comprobarlo en el siguiente ciclo. Antes de cambiar los catálogos verifica de
+nuevo la versión. Los commits posteriores que mantienen esa versión permiten continuar la publicación.
+
+En un servidor ya configurado, el servicio lee `/opt/mycellios-installer-publisher/publisher.py` en cada
+ejecución. Para actualizar el selector sustituye solo ese archivo de forma atómica, conservando una copia
+de la revisión anterior. El mensaje `Installers <versión> already published` en el journal identifica
+la versión resuelta cuando ya existe su comprobante.
+
 El aviso de fallo lo lanza systemd (`OnFailure=`) y deja en el journal el resultado y las últimas líneas de la
 ejecución fallida.
 
