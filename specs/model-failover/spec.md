@@ -122,7 +122,11 @@ changing quotas or prices; running paid inference to test.
   naming the model and its cost, after recording the route and `failover.approval` on the run.
   Answering stores `model_switch_approved:<hash>`; the next execution starts on that route
   only with that approval, consumes it and replies with the usual switch notice. The card
-  itself is left out of the model's history. "Allow paid backups" is still not built.
+  itself is left out of the model's history.
+- "Allow paid backups" (`paidBackup`, Settings → Micos, account default off, per-Mico override
+  like `automaticBackup`) skips that card: an automatic route that bills is used at once and the
+  reply notice states the cost, which also lets routines and other unattended turns fail over.
+  It is stored only when on, so older servers that reject unknown keys keep reading the row.
 - Route holds (phase 2b) are the Prisma table `model_route_holds` (migration
   `20261213150000_model_route_holds`, additive, applied with the other Agent migrations at
   deploy; without it every hold call is a no-op). A failed route rests per cause (balance 5 h
