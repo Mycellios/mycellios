@@ -10,13 +10,13 @@ import EmbeddedPostgres from "embedded-postgres";
 import { Hono } from "hono";
 import pg from "pg";
 import { MessageBlock } from "@mycellios/contracts";
-import { userTurnMessageForRun } from "@mycellios/core";
+import { historyAcrossAllowed, nativeWorkProjectSession, userTurnMessageForRun } from "@mycellios/core";
 import { createArtifactStore, loadCurrentTurnImages } from "@mycellios/adapters";
 import { mountMicoScriptsHttp } from "../apps/api/src/mico-scripts-http.js";
 
 process.env.NODE_ENV = "test";
 const {
-  asSystem, createDb, createThreadEvents, findMicoScriptCredential, issueMicoScriptToken,
+  asSystem, createDb, LocalKeyProvider, createThreadEvents, findMicoScriptCredential, issueMicoScriptToken,
   readMicoScriptsSettings, revokeMicoScriptToken, setMicoScriptsEnabled,
 } = await import("@mycellios/db");
 const socket = createServer();
@@ -54,7 +54,7 @@ try {
   } finally {
     await sql.end();
   }
-  db = createDb(url, { encryptContent: false, applicationName: "synthetic-script-credentials" });
+  db = createDb(url, { encryptContent: true, keyProvider: new LocalKeyProvider([{ id: "synthetic", key: randomBytes(32) }]), applicationName: "synthetic-script-credentials" });
   const prisma = asSystem(db.prisma, "isolated Mico Scripts credential fixtures");
   const org = await prisma.organization.create({ data: { id: "scripts-org", name: "Synthetic", slug: "scripts-check", createdAt: new Date() } });
   const space = await prisma.space.create({ data: { id: "scripts-space", name: "Synthetic", organizationId: org.id } });
@@ -122,6 +122,12 @@ try {
   assert.equal(await prisma.micoScriptDelivery.count({ where: scope }), 1);
   const run = await prisma.run.findFirstOrThrow({ where: scope });
   assert.equal(run.trigger, "webhook");
+  const verifyPrivate = async (id: string) => {
+    const thread = await prisma.thread.findFirstOrThrow({ where: { id, taskBotId: bot.id, userId: user.id, spaceId: space.id } });
+    assert.equal(nativeWorkProjectSession(thread, {}), undefined, "Script requires a local project");
+    assert.equal(historyAcrossAllowed(run, thread, { messagingChannelRun: false }), false);
+  };
+  await verifyPrivate(run.threadId);
   const question = await prisma.message.create({
     data: { threadId: run.threadId, seq: 40, role: "bot", runId: run.id,
       blocks: [{ kind: "ask", text: "Which notes?", input: "text", status: "pending" }] },
@@ -236,6 +242,7 @@ try {
   const named = (clientMessageId: string) => post({ ...request, clientMessageId, conversation: { name: "Orders" } });
   const firstNamed = await (await named("named-first")).json();
   assert.ok(firstNamed.conversationId);
+  await verifyPrivate(firstNamed.conversationId);
   assert.notEqual(firstNamed.conversationId, other.conversationId);
   assert.equal((await (await named("named-next")).json()).conversationId, firstNamed.conversationId);
   await prisma.micoScriptDelivery.createMany({
