@@ -1,6 +1,6 @@
 # One API key list with permissions
 
-Status: proposed design, nothing built. Needs the owner's decision on the open points below.
+Status: option C chosen by the owner (13/12/2026). Nothing built yet; phases below.
 
 Today an owner holds three unrelated credentials in different places:
 
@@ -51,9 +51,20 @@ C. **The Agent server owns scoped keys, the network keeps `models.use`.** New ta
    in the Agent database with permissions and Mico list; `mycr_` and `mycs_` migrate into it. The account
    key stays a separate string. Works offline and self-hosted; the owner still sees one list.
 
-Recommendation: do A now (done for routines), then C for routines and scripts, and leave `models.use`
-in the network. B is only worth it if the owner wants one literal string for everything, because it
-couples Agent routines to the network being reachable.
+Decision (owner, 13/12/2026): **C**. The Agent server owns scoped keys for messages and routines; the
+network keeps `models.use`, shown in the same list. Reason: access control stays where routines run,
+so desktop and self-hosted Agents work without the network, and the permission model is identical to
+what B would need, so verification could move to the network later without changing any key.
+
+Phases (each shippable alone, additive, no rotation of existing tokens):
+
+1. **One list.** Settings, API keys shows account keys, script tokens and routine tokens together, each
+   with its permission label, Mico, last use and expiry, and revoke. Reads the existing tables; no schema
+   change. Creation keeps the two current flows.
+2. **One create flow.** A single "Create key" form: permissions, Mico, limits, expiry. Writes the existing
+   tables behind one RPC, so old tokens and new keys are the same rows.
+3. **`scoped_api_keys` table** (append-only migration) when a permission appears that does not fit the two
+   existing tables; existing rows migrate in place, keeping prefix and digest.
 
 ## Migration
 
@@ -75,7 +86,7 @@ couples Agent routines to the network being reachable.
 
 ## Open points for the owner
 
-1. Option A+C (recommended) or B?
+1. ~~Option A+C or B~~: decided, C.
 2. Should `micos.message` and `micos.routines` be merged into one "manage this Mico" permission, or stay
    separate? Separate is safer; merged is simpler.
 3. Keep per-Mico creation of Scripts in the Mico settings, or move it to the list at once?
