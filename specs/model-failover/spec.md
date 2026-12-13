@@ -109,6 +109,17 @@ account, cause, `until`, `failures`.
 Native engine (Claude Code/Codex) to Pi fallback beyond today's quota approvals;
 changing quotas or prices; running paid inference to test.
 
+## Implementation notes
+
+- Server-side failover (phase 2a, no migration) lives in the run executor: when a turn that
+  produced nothing fails for a provider reason, the run is requeued on the next route and
+  records `failover` (routes tried, where it started, reason, cost class) in `modelExecution`.
+  The next execution tells the person with the `model_switch` notice.
+- A route the person put in their own list is used whatever it costs and the notice says so
+  (a turn that has not started cannot pause for an approval card yet); a route added
+  automatically is used only when it is `included`. The approval card for those stays open work.
+- Route holds (`model_route_holds`) are phase 2b and need the owner-applied migration.
+
 ## Phases
 
 1. Cost classes, notices and the badge/suggested order in Settings (executor side).
