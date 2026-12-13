@@ -115,9 +115,14 @@ changing quotas or prices; running paid inference to test.
   produced nothing fails for a provider reason, the run is requeued on the next route and
   records `failover` (routes tried, where it started, reason, cost class) in `modelExecution`.
   The next execution tells the person with the `model_switch` notice.
-- A route the person put in their own list is used whatever it costs and the notice says so
-  (a turn that has not started cannot pause for an approval card yet); a route added
-  automatically is used only when it is `included`. The approval card for those stays open work.
+- A route the person put in their own list is used whatever it costs and the notice says so.
+  A route added automatically is used without asking only when it is `included`. When the only
+  way forward is such a route that bills (`metered`/`credits`) and the turn is the owner's own
+  (not a routine or a messaging channel), the run pauses with the existing `allow-backup` card
+  naming the model and its cost, after recording the route and `failover.approval` on the run.
+  Answering stores `model_switch_approved:<hash>`; the next execution starts on that route
+  only with that approval, consumes it and replies with the usual switch notice. The card
+  itself is left out of the model's history. "Allow paid backups" is still not built.
 - Route holds (phase 2b) are the Prisma table `model_route_holds` (migration
   `20261213150000_model_route_holds`, additive, applied with the other Agent migrations at
   deploy; without it every hold call is a no-op). A failed route rests per cause (balance 5 h
