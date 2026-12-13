@@ -223,6 +223,18 @@ test('Agent image inputs build and boot the image once before the workspace inst
   assert.doesNotMatch(readFileSync('src/agent/infra/compose/check-image-boot.sh', 'utf8'), /docker (?:push|login)|--push/);
 });
 
+test('Agent changes verify the exact upstream tree before builds, including release overlays', () => {
+  const verifies = check => check.args[0] === 'scripts/agent-source.mjs';
+  for (const file of ['src/agent/CHANGELOG.md', 'src/agent/apps/web/src/App.tsx', 'src/agent/package-lock.json',
+    'scripts/agent-source.mjs', 'config/agent-source.json']) {
+    const plan = planChecks([file], []);
+    assert.equal(plan.filter(verifies).length, 1, file);
+    const build = plan.findIndex(check => check.bin === 'npm' || check.args.includes('src/agent/infra/compose/check-image-boot.sh'));
+    assert.ok(build === -1 || plan.findIndex(verifies) < build, file);
+  }
+  assert.equal(planChecks(['docs/DEVELOPMENT.md'], []).some(verifies), false);
+});
+
 test('workflow validates merge candidates read-only and preserves evidence', () => {
   const workflow = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
   assert.match(workflow, /pull_request:/);

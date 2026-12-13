@@ -48,10 +48,13 @@ These rules apply to the complete repository.
 
 ## Repository structure
 
-- Mycellios Agent source is being integrated under `src/agent`; its nested npm
-  workspace is isolated from the native runtime's TypeScript build. Follow
-  `specs/agent-integration/spec.md` until that migration is qualified. Do not
-  treat the former standalone clone or its upstream remote as the release source.
+- Develop Agent in https://github.com/Mycellios/agent. This Engine repository
+  keeps a pinned release copy in `src/agent` for existing clients and builds.
+  Import a merged Agent main SHA with `node scripts/agent-source.mjs --sync <sha>`
+  and verify it with `node scripts/agent-source.mjs`. Only the release changelog,
+  note fragments and the two Desktop version fields are managed here.
+  See `docs/DEVELOPMENT.md#agent-source-and-releases`. Keep the nested npm
+  workspace isolated from the native runtime's TypeScript build.
   Agent is a Control surface in the component boundary checker; the inference
   runtime consumes shared contracts and must not depend on Agent UI or Desktop.
   The native architecture gate follows that compiler boundary; Agent uses its

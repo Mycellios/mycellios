@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readEngineWorkflow } from '../../../scripts/engine-workflow.mjs';
 import { windowsSigningConfiguration, assertWindowsSignatureReceipt } from './windows-signing.mjs';
 
 const azure = {MYCELLIOS_WINDOWS_SIGNING: 'azure', MYCELLIOS_WINDOWS_PUBLISHER: 'Verified publisher fixture',
@@ -43,7 +43,7 @@ test('receipts reject substituted, wrong-publisher, unsigned and untimestamped r
 });
 
 test('the release workflow keeps signing opt-in and never prints credentials', () => {
-  const workflow = readFileSync(new URL('../../../../../.github/workflows/desktop-windows-release.yml', import.meta.url), 'utf8');
+  const workflow = readEngineWorkflow('desktop-windows-release.yml');
   assert.match(workflow, /vars\.WINDOWS_SIGNING_ENABLED == 'true' && 'azure' \|\| ''/);
   assert.match(workflow, /vars\.WINDOWS_SIGNING_ENABLED == 'true' && 'windows-signing' \|\| ''/);
   assert.match(workflow, /azure\/login@[0-9a-f]{40}/);

@@ -1,6 +1,7 @@
 import { workerConfigSchema } from "./contracts/schemas.js";
 import { createCoordinator } from "./coordinator/server.js";
 import { WorkerAgent } from "./worker/agent.js";
+import { generateWorkerAdmissionCredential, workerAdmissionSigner } from "./worker/admission-credential.js";
 
 const runtime = await createCoordinator(
   {
@@ -47,6 +48,9 @@ try {
     coordinatorUrl: address,
     heartbeatIntervalMs: 250,
     reconnect: false,
+    // The in-memory coordinator requires signed routing edges even on loopback.
+    identity: { kind: "cell", id: "local-demo-worker" },
+    admissionSigner: workerAdmissionSigner(generateWorkerAdmissionCredential()),
     logger: console,
   });
   agentRun = agent.start();
