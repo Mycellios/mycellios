@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   MICO_SCRIPT_DELIVERY_DAYS,
   MICO_SCRIPT_RETRY_KEY_HOURS,
@@ -168,9 +168,10 @@ export async function admitMicoScriptRun(
       if (taskKey && await tx.thread.findFirst({ where: { ...tenant, taskKey }, select: { id: true } })) {
         throw new MicoScriptAdmission("unavailable");
       }
+      const key = taskKey ?? `script:${randomUUID()}`;
       thread = await tx.thread.create({
         data: {
-          ...tenant, taskBotId: botId, taskKey, startedBy: "user",
+          ...tenant, taskBotId: botId, taskKey: key, projectKey: key, startedBy: "user",
           ...(name ? { title: name, titleSource: "user" } : {}),
         },
         select: { id: true },

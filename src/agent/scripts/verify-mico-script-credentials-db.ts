@@ -44,6 +44,11 @@ try {
     await sql.query('DROP TABLE "mico_script_deliveries", "mico_script_tokens", "mico_script_settings"');
     await sql.query(await readFile("packages/db/prisma/migrations/20261125180000_mico_script_credentials/migration.sql", "utf8"));
     await sql.query(await readFile("packages/db/prisma/migrations/20261125190000_mico_script_deliveries/migration.sql", "utf8"));
+    // db push omits SQL-only checks. Exercise the same thread invariant as migrated databases.
+    const migration = await readFile("packages/db/prisma/migrations/20261103170000_mico_project_conversations/migration.sql", "utf8");
+    const check = migration.split("\n").find(line => line.includes('ADD CONSTRAINT "threads_task_project_chk"'));
+    assert.ok(check);
+    await sql.query(check);
     const policies = await sql.query("SELECT count(*)::int AS n FROM pg_policies WHERE tablename LIKE 'mico_script_%'");
     assert.equal(policies.rows[0].n, 6);
   } finally {
@@ -56,7 +61,7 @@ try {
   const user = await prisma.user.create({ data: { id: "scripts-owner", name: "Owner", email: "owner@example.invalid" } });
   const bot = await prisma.bot.create({ data: { spaceId: space.id, userId: user.id, name: "Synthetic", color: "#10B981" } });
   const scope = { botId: bot.id, spaceId: space.id, userId: user.id };
-  await prisma.thread.create({ data: scope });
+  const main = await prisma.thread.create({ data: scope });
   assert.deepEqual(await readMicoScriptsSettings(prisma, scope), {
     enabled: false, requestsPerHour: 60, tokens: [], path: `/api/v1/micos/${bot.id}`,
   });
@@ -222,8 +227,19 @@ try {
   assert.equal(routineRun.trigger, "webhook");
   assert.match(routineRun.task.prompt, /Owner instructions/);
   assert.equal((routineRun.task.prompt.match(/<\/untrusted_delivery_payload>/g) ?? []).length, 1);
+  const isolated = await post({ ...request, clientMessageId: "other-private" });
+  assert.equal(isolated.status, 202);
+  const other = await isolated.json();
+  assert.notEqual(other.conversationId, bodies[0].conversationId);
+  assert.notEqual(other.conversationId, main.id);
+  assert.notEqual(bodies[0].conversationId, main.id);
+  const named = (clientMessageId: string) => post({ ...request, clientMessageId, conversation: { name: "Orders" } });
+  const firstNamed = await (await named("named-first")).json();
+  assert.ok(firstNamed.conversationId);
+  assert.notEqual(firstNamed.conversationId, other.conversationId);
+  assert.equal((await (await named("named-next")).json()).conversationId, firstNamed.conversationId);
   await prisma.micoScriptDelivery.createMany({
-    data: Array.from({ length: 57 }, () => ({
+    data: Array.from({ length: 54 }, () => ({
       ...scope, tokenId: record.id, kind: "message", requestDigest: "synthetic",
       threadId: run.threadId,
     })),

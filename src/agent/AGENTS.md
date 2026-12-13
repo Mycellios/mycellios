@@ -2167,6 +2167,7 @@
   hashes and delivery receipts bound to the Mico, Space and owner. A token only
   reads and answers ordinary questions for its own deliveries. Retried deliveries
   reuse their receipt, and every accepted run keeps the unattended webhook policy.
+  New and named script threads must set both taskKey and projectKey. Keep new threads isolated and reuse named threads only within the same Mico and tenant.
   A terminal run exposes USD usage only when the ledger for that same Mico,
   owner, Space and run has a complete price. To attach a file, send its bytes to
   `POST /api/v1/micos/:botId/attachments` with its Content-Type, URI-encoded
