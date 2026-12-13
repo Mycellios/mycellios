@@ -1,15 +1,25 @@
-import copy, json, tempfile, unittest
+import base64, copy, json, tempfile, unittest
 from pathlib import Path
 from unittest.mock import patch, MagicMock
+from urllib.error import HTTPError
 import publisher as p
 
-def manifest():
-    version='0.3.48'; revision='a'*40
+def manifest(version='0.3.48', revision='a'*40):
+    major, minor, patch_number = map(int, version.split('.'))
     def item(name): return {'fileName':name,'bytes':100,'sha256':'b'*64}
     return {'schema':'mycellios-installer-release/1','version':version,'revision':revision,'tree':'c'*40,'workflowRun':1,'automaticUpdates':False,
             'platforms':[dict(item('Mycellios-Desktop-'+version+'-'+suffix),id=identity,format=fmt,version=version) for identity,(fmt,suffix) in p.IDS.items()],
             'source':item('Mycellios-Desktop-'+version+'-source-'+revision[:8]+'.tar.gz'),
-            'android':{'version':'0.3.48','versionCode':103048,'applicationId':'com.mycellios.android','minSdk':26,'signerSha256':p.SIGNER,'input':item('android-build-input.apk'),'buildReceipt':item('android-build.json')}}
+            'android':{'version':version,'versionCode':100000+major*1000000+minor*1000+patch_number,'applicationId':'com.mycellios.android','minSdk':26,'signerSha256':p.SIGNER,'input':item('android-build-input.apk'),'buildReceipt':item('android-build.json')}}
+
+def desktop_package(value):
+    data = json.dumps({'name':'@mycellios/desktop', 'version':value}).encode()
+    return {'type':'file', 'path':'src/agent/apps/desktop/package.json',
+            'encoding':'base64', 'content':base64.encodebytes(data).decode()}
+
+def release(value):
+    return {'tag_name':f'desktop-v{value}-windows-preview', 'draft':False, 'prerelease':True,
+            'author':{'login':'github-actions[bot]'}, 'assets':[{'name':'installer-release.json', 'state':'uploaded'}]}
 
 def catalogs():
     windows={'id':'windows-x64','version':'0.3.47','operatorMetadata':'retained'}
@@ -21,6 +31,116 @@ def catalogs():
     return dict(zip(['catalog.json','catalog-macos.json','catalog-macos-all.json'],[base,mac,allmac]))
 
 class PublisherTests(unittest.TestCase):
+    def test_waits_for_the_exact_public_release_without_falling_back(self):
+        current = release('0.101.1')
+        for unavailable in [
+            HTTPError('https://api.github.com',404,'Not found',{},None),
+            dict(current,draft=True),
+            dict(current,author={'login':'someone-else'}),
+            dict(current,assets=[]),
+            dict(current,assets=[{'name':'installer-release.json','state':'starter'}]),
+        ]:
+            with self.subTest(unavailable=unavailable), patch.object(p,'json_url',side_effect=[
+                desktop_package('0.101.1'),unavailable
+            ]) as read:
+                self.assertIsNone(p.current_release())
+                self.assertEqual(read.call_count,2)
+
+    def test_lookup_errors_and_substituted_versions_are_not_treated_as_pending_builds(self):
+        missing = HTTPError('https://api.github.com',404,'Missing main package',{},None)
+        denied = HTTPError('https://api.github.com',403,'Denied',{},None)
+        source = desktop_package('0.101.1')
+        for responses,error in [
+            ([missing],HTTPError), ([source,denied],HTTPError),
+            ([dict(source,path='other/package.json')],ValueError),
+            ([dict(source,content='!')],ValueError),
+            ([desktop_package('0.101.1/other')],ValueError),
+            ([desktop_package('0.0101.1')],ValueError),
+            ([source,release('0.99.0')],ValueError),
+        ]:
+            with self.subTest(responses=responses), patch.object(p,'json_url',side_effect=responses):
+                with self.assertRaises(error):
+                    p.current_release()
+
+    def test_current_release_is_found_even_when_an_older_receipt_comes_first(self):
+        api = 'https://api.github.com/repos/Mycellios/mycellios'
+        downloads = 'https://github.com/Mycellios/mycellios/releases/download'
+        old = manifest('0.99.0', 'd'*40)
+        current = manifest('0.101.1')
+        responses = {
+            api+'/releases?per_page=5': [release(f'0.{n}.0') for n in range(99,94,-1)],
+            downloads+'/desktop-v0.99.0-windows-preview/installer-release.json': old,
+            api+'/contents/src/agent/apps/desktop/package.json?ref=main': desktop_package('0.101.1'),
+            api+'/releases/tags/desktop-v0.101.1-windows-preview': release('0.101.1'),
+            downloads+'/desktop-v0.101.1-windows-preview/installer-release.json': current,
+            api+'/actions/runs/1': {'path':'.github/workflows/installer-release.yml',
+                'head_sha':current['revision'], 'head_repository':{'full_name':p.REPO}},
+            api+'/actions/runs/1/jobs?per_page=100': {'jobs':[{'name':'publish','conclusion':None}]},
+        }
+        with tempfile.TemporaryDirectory() as tmp, patch.object(p,'json_url',side_effect=responses.__getitem__) as read:
+            config = {'state':tmp,'desktopRoot':tmp,'androidRoot':tmp,'promotionLock':Path(tmp)/'lock'}
+            (Path(tmp)/(old['revision']+'.json')).write_text('{}')
+            p.once(config)
+            read.assert_any_call(api+'/actions/runs/1/jobs?per_page=100')
+            self.assertFalse((Path(tmp)/'promotion.json').exists())
+            read.reset_mock()
+            (Path(tmp)/(current['revision']+'.json')).write_text('{}')
+            with patch('builtins.print') as logged:
+                p.once(config)
+                logged.assert_called_once_with('Installers 0.101.1 already published')
+            self.assertEqual(read.call_args.args, (downloads+'/desktop-v0.101.1-windows-preview/installer-release.json',))
+
+    def test_catalog_switch_requires_the_same_product_version_after_staging(self):
+        m = manifest()
+        candidate = release(m['version'])
+        inputs = m['platforms']+[m['source'],m['android']['input'],m['android']['buildReceipt']]
+        candidate['assets'].extend({'name':f['fileName'],'size':f['bytes'],'digest':'sha256:'+f['sha256']} for f in inputs)
+        previous = {'version':'0.3.47','versionCode':103047,'revision':'d'*40,'tree':'e'*40,'signerSha256':p.SIGNER}
+        api = 'https://api.github.com/repos/'+p.REPO
+        tag = candidate['tag_name']
+        responses = {
+            api+'/releases/tags/'+tag:candidate,
+            f'https://github.com/{p.REPO}/releases/download/{tag}/installer-release.json':m,
+            api+'/actions/runs/1':{'head_sha':m['revision'],'path':'.github/workflows/installer-release.yml',
+                                    'head_repository':{'full_name':p.REPO}},
+            api+'/actions/runs/1/jobs?per_page=100':{'jobs':[{'name':'publish','conclusion':'success'}]},
+            api+'/git/ref/tags/'+tag:{'object':{'type':'commit','sha':m['revision']}},
+            api+'/compare/'+m['revision']+'...main':{'status':'ahead'},
+            api+'/compare/'+previous['revision']+'...'+m['revision']:{
+                'status':'ahead','base_commit':{'commit':{'tree':{'sha':previous['tree']}}}},
+        }
+        desktop = 'https://www.mycellios.com/public/v1/desktop-downloads'
+        pointers = {desktop:'catalog.json', desktop+'?include=macos-arm64':'catalog-macos.json',
+                    desktop+'?include=macos-all':'catalog-macos-all.json',
+                    'https://www.mycellios.com/downloads/android/latest.json':'latest.json'}
+        for recheck in ['0.3.49','0.3.48']:
+            with self.subTest(recheck=recheck), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                config = {'state':root/'state','desktopRoot':root,'androidRoot':root,'promotionLock':root/'lock'}
+                (root/'releases').mkdir()
+                before = {**catalogs(),'latest.json':previous}
+                for name,data in before.items():
+                    p.atomic_json(root/name,data)
+                def lookup(url):
+                    return json.loads((root/pointers[url]).read_text()) if url in pointers else responses[url]
+                apk = root/'signed.apk'
+                apk.write_bytes(b'fixture')
+                with (patch.object(p,'current_desktop_version',side_effect=[m['version'],recheck]),
+                      patch.object(p,'json_url',side_effect=lookup),
+                      patch.object(p,'download',side_effect=lambda url,target,expected: target.write_text('{}')),
+                      patch.object(p,'verify_android_web'), patch.object(p,'sign_android',return_value=apk),
+                      patch.object(p,'probe_public'), patch('builtins.print')):
+                    p.once(config)
+                after = {name:json.loads((root/name).read_text()) for name in before}
+                receipt = root/'state'/(m['revision']+'.json')
+                if recheck != m['version']:
+                    self.assertEqual(after,before)
+                    self.assertFalse((root/'state'/'promotion.json').exists())
+                    self.assertFalse(receipt.exists())
+                else:
+                    self.assertEqual({c['version'] for c in after.values()},{m['version']})
+                    self.assertTrue(json.loads(receipt.read_text())['published'])
+
     def test_cold_range_is_closed_and_retried_without_weakening_byte_checks(self):
         with tempfile.TemporaryDirectory() as tmp:
             original=Path(tmp)/'installer';original.write_bytes(b'x'*4096)

@@ -439,8 +439,11 @@ These rules apply to the complete repository.
   `installer-version.mjs`. Native receipts, immutable assets and current-main
   comparison precede publication: main must still contain the qualified revision
   and carry the same Desktop version (later commits ship with the next version),
-  so busy main branches cannot starve a release. `deploy/installers/publisher.py` promotes the
-  verified public release with the original host-side Android signer, a shared
+  so busy main branches cannot starve a release. `deploy/installers/publisher.py`
+  reads the Desktop version on main and looks up its exact release tag. Keep
+  the current catalog while that tag is pending and recheck the version before
+  switching catalogs. GitHub's release list order does not determine eligibility.
+  The publisher promotes the verified release with the original host-side Android signer, a shared
   promotion lock, a recoverable pointer journal and real public download probes.
   Keep publisher staging on the mounted data volume; the legacy state path may
   remain a compatibility symlink. Match its configured state directory in the

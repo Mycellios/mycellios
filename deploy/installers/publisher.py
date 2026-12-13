@@ -1,8 +1,10 @@
 """Promote qualified first-party installers; the Android key stays on its host."""
 import argparse, base64, copy, errno, fcntl, hashlib, json, os, re, shutil, subprocess, tempfile, time, urllib.request, zipfile
 from pathlib import Path
+from urllib.error import HTTPError
 
 REPO = 'Mycellios/mycellios'
+DESKTOP_PACKAGE = 'src/agent/apps/desktop/package.json'
 SIGNER = '55121c1851944597566e2ccd0f87590cf2fa7e36acded7c8003627edcb39016c'
 IDS = {'windows-x64': ('EXE', 'windows-x64-pilot.exe'), 'linux-x64': ('DEB', 'linux-x64-pilot.deb'),
        'fedora-x64': ('RPM', 'fedora-x86_64.rpm'), 'macos-arm64': ('DMG', 'macos-arm64-preview.dmg'),
@@ -13,7 +15,7 @@ def digest(path):
         return hashlib.file_digest(f, 'sha256').hexdigest()
 
 def version(value):
-    if not isinstance(value, str) or not re.fullmatch(r'(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)', value):
+    if not isinstance(value, str) or not re.fullmatch(r'(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)', value, re.ASCII):
         raise ValueError('Invalid release version')
     return tuple(map(int, value.split('.')))
 
@@ -146,6 +148,34 @@ def json_url(url):
         raise ValueError('Release metadata exceeds its limit')
     return json.loads(body)
 
+def current_desktop_version():
+    source = json_url(f'https://api.github.com/repos/{REPO}/contents/{DESKTOP_PACKAGE}?ref=main')
+    if source.get('type') != 'file' or source.get('path') != DESKTOP_PACKAGE or source.get('encoding') != 'base64':
+        raise ValueError('Unexpected Desktop package source')
+    package = json.loads(base64.b64decode(''.join(source['content'].split()), validate=True))
+    value = package.get('version')
+    version(value)
+    return value
+
+def current_release():
+    # The release list can put 0.99.0 ahead of 0.101.1, even across pages.
+    tag = f'desktop-v{current_desktop_version()}-windows-preview'
+    try:
+        release = json_url(f'https://api.github.com/repos/{REPO}/releases/tags/{tag}')
+    except HTTPError as error:
+        if error.code != 404:
+            raise
+        error.close()
+        return None  # The version bump precedes the native builds.
+    if release.get('tag_name') != tag:
+        raise ValueError('Release tag differs from the current Desktop version')
+    if release.get('draft') is not False or release.get('author', {}).get('login') != 'github-actions[bot]':
+        return None
+    if not any(a.get('name') == 'installer-release.json' and a.get('state') == 'uploaded'
+               for a in release.get('assets', [])):
+        return None
+    return release
+
 def download(url, target, expected):
     asset(expected)
     if target.exists():
@@ -258,24 +288,23 @@ def verify_android_web(apk, receipt, manifest):
 def once(config):
     state, desktop, android = (Path(config[k]) for k in ['state', 'desktopRoot', 'androidRoot'])
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
-    lock = Path(config['promotionLock']).open('a'); fcntl.flock(lock, fcntl.LOCK_EX|fcntl.LOCK_NB)
-    names = ['catalog.json', 'catalog-macos.json', 'catalog-macos-all.json']
-    allowed = {str(desktop/n) for n in names}|{str(android/'latest.json')}
-    recover_journal(state/'promotion.json', allowed)
-    releases = json_url(f'https://api.github.com/repos/{REPO}/releases?per_page=5')
-    for release in releases:
-        metadata = next((a for a in release.get('assets', []) if a['name']=='installer-release.json'), None)
-        if release.get('draft') or release.get('author', {}).get('login') != 'github-actions[bot]' or not metadata:
-            continue
+    with Path(config['promotionLock']).open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX|fcntl.LOCK_NB)
+        names = ['catalog.json', 'catalog-macos.json', 'catalog-macos-all.json']
+        allowed = {str(desktop/n) for n in names}|{str(android/'latest.json')}
+        recover_journal(state/'promotion.json', allowed)
+        release = current_release()
+        if release is None:
+            print('No new qualified installer set')
+            return
         tag = release['tag_name']
-        if not re.fullmatch(r'desktop-v\d+\.\d+\.\d+-windows-preview', tag):
-            continue
         base = f'https://github.com/{REPO}/releases/download/{tag}/'
         m = validate_manifest(json_url(base+'installer-release.json'))
         if tag != f"desktop-v{m['version']}-windows-preview":
             raise ValueError('Release tag differs from its manifest')
         completed = state/(m['revision']+'.json')
         if completed.exists():
+            print(f"Installers {m['version']} already published")
             return
         run = json_url(f"https://api.github.com/repos/{REPO}/actions/runs/{m['workflowRun']}")
         if run.get('conclusion') == 'cancelled':
@@ -337,6 +366,9 @@ def once(config):
             public_file(stage/m['source']['fileName'], android/'releases'/a['version']/'source.tar.gz')
             probe_public(f"https://www.mycellios.com/downloads/android/releases/{a['version']}/{apk.name}", apk)
             values[android/'latest.json'] = {'schema':'mycellios-android-download/1', 'version':a['version'], 'versionCode':a['versionCode'], 'applicationId':'com.mycellios.android', 'minSdk':26, 'fileName':apk.name, 'path':f"/downloads/android/releases/{a['version']}/{apk.name}", 'sourcePath':f"/downloads/android/releases/{a['version']}/source.tar.gz", 'sha256':digest(apk), 'bytes':apk.stat().st_size, 'signerSha256':SIGNER, 'revision':m['revision'], 'tree':m['tree'], 'automaticUpdates':False, 'sourceSha256':m['source']['sha256']}
+        if current_desktop_version() != m['version']:
+            print('Desktop version changed during staging; retaining the current catalog')
+            return
         # The shared promotion lock and durable CAS journal preserve other publishers.
         if original_bytes != {n:(desktop/n).read_bytes() for n in names} or (android/'latest.json').read_bytes() != android_before:
             raise ValueError('Catalog changed during staging')
@@ -355,8 +387,7 @@ def once(config):
         except BaseException:
             rollback_pointers(state/'promotion.json'); raise
         atomic_json(completed, {'published':True, 'revision':m['revision'], 'version':m['version'], 'androidVersion':a['version'], 'originalSignerPreserved':True, 'previousInstallersRetained':True, 'automaticUpdates':False})
-        print(json.dumps({'published':True, 'version':m['version'], 'revision':m['revision']})); return
-    print('No new qualified installer set')
+        print(json.dumps({'published':True, 'version':m['version'], 'revision':m['revision']}))
 
 if __name__ == '__main__':
     parser=argparse.ArgumentParser(); parser.add_argument('--config', required=True); args=parser.parse_args()
