@@ -1,10 +1,11 @@
 /**
  * The "Needs you" group at the top of the sidebar: Micos whose main chat waits for an answer or
  * a takeover, Micos with conversations that wait for the person, and PCs that have stayed away
- * long enough to need the person while their Micos depend on them. It is a shortcut list; the
+ * long enough to need the person while their Micos depend on them, plus Micos whose last turn in
+ * the main chat failed and was not dismissed. It is a shortcut list; the
  * rows stay in their folders and the saved order never changes.
  */
-export type NeedsYouAction = "answer" | "takeover" | "review" | "move";
+export type NeedsYouAction = "answer" | "takeover" | "review" | "move" | "error";
 
 /**
  * How long a home PC must have been away before "Needs you" lists it when the server sends no
@@ -68,12 +69,15 @@ type NeedsYouBot = {
   waitingQuestion?: string;
   waitingSince?: string;
   conversations?: { waiting: number } | null;
+  /** The main chat's latest turn, when it failed (roster runErrorId). */
+  runErrorId?: string | null;
 };
 
 export function needsYouEntries(
   spaces: readonly { bots: readonly NeedsYouBot[] }[],
   homeAlerts: readonly NeedsYouHomeAlert[] = [],
   now = Date.now(),
+  dismissedRunErrorIds: ReadonlySet<string> = new Set(),
 ): NeedsYouEntry[] {
   const entries: NeedsYouEntry[] = [];
   const seen = new Set<string>();
@@ -88,6 +92,9 @@ export function needsYouEntries(
         ...(bot.waitingQuestion ? { question: bot.waitingQuestion } : {}), ...(bot.waitingSince ? { since: bot.waitingSince } : {}) });
       else if (bot.status === "waiting_takeover") entries.push({ ...base, key: `${bot.id}:takeover`, action: "takeover", count: 0,
         ...(bot.waitingSince ? { since: bot.waitingSince } : {}) });
+      // A failed turn stops the Mico without a word anywhere else, so it is listed until the
+      // person dismisses it or the Mico's next turn replaces it.
+      if (bot.runErrorId && !dismissedRunErrorIds.has(bot.runErrorId)) entries.push({ ...base, key: `${bot.id}:error`, action: "error", count: 0 });
       const waiting = bot.conversations?.waiting ?? 0;
       if (waiting > 0) entries.push({ ...base, key: `${bot.id}:review`, action: "review", count: waiting });
       // One row per away PC, however many Micos live there: its first Mico opens the PC choice,
