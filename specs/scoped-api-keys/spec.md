@@ -1,6 +1,6 @@
 # One API key list with permissions
 
-Status: option C chosen by the owner (13/12/2026). Nothing built yet; phases below.
+Status: built in one go (13/12/2026), not yet released. Option C chosen by the owner; the phases below were collapsed into a single change: contract, table `mico_api_keys`, `micoApiKeys` RPC, `myck_` admission on both HTTP routes, unified Settings → API keys screen and CLI support. Legacy `mycs_`/`mycr_` tokens keep working and are listed and revocable from the same list.
 
 Today an owner holds three unrelated credentials in different places:
 
