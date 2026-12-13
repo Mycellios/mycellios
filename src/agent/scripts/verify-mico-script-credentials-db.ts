@@ -261,6 +261,7 @@ try {
     const question = await prisma.message.findFirstOrThrow({ where: { runId: receipt.runId, role: "bot" } });
     const block = MessageBlock.parse((question.blocks as unknown[])[0]);
     assert.ok(block.kind === "ask");
+    assert.equal(block.actions?.[0]?.label, "Continuar con Synthetic");
     assert.deepEqual(block.actions?.map(a => a.id), ["auto", "manual", "paused"]);
     const fake = await app.request(`${path}/questions/${question.id}/answer`, {
       method: "POST", headers, body: JSON.stringify({ answer }),

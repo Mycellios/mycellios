@@ -678,11 +678,14 @@ export async function sendUserMessage(
       if (request?.kind === "message" && request.leadflowDecision) {
         if (!run || !delivery || request.conversation !== "new" || !request.clientMessageId ||
             request.attachmentIds || request.text.length > 600) throw new IsolationError();
+        const agent = await tx.bot.findFirstOrThrow({
+          where: { id: run.botId, spaceId: run.spaceId, userId: input.userId }, select: { name: true },
+        });
         // A fixed owner card, committed before the run becomes visible to any executor.
         const card = MessageBlockSchema.parse({
-          kind: "ask", status: "pending", text: `Leadflow · LinkedIn · Nodecodex\n${request.text}`,
+          kind: "ask", status: "pending", text: `Leadflow · LinkedIn\n${request.text}`,
           actions: [
-            { id: "auto", label: "Continuar con Vera" },
+            { id: "auto", label: `Continuar con ${agent.name}` },
             { id: "manual", label: "Responder yo" },
             { id: "paused", label: "Pausar automatización" },
           ],

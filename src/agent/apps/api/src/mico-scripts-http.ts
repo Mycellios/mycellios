@@ -327,9 +327,9 @@ export function mountMicoScriptsHttp(app: Hono, deps: MicoScriptsDeps) {
         const delivery = sent.scriptDeliveryId ? await deliveryStatus(prisma, scope, sent.scriptDeliveryId) : null;
         if (card && delivery?.conversationId && delivery.runId && deps.notifications) {
           const bot = await prisma.bot.findFirst({ where: { id: botId, spaceId: scope.spaceId, userId: scope.userId },
-            select: { notifyOnFinish: true } });
+            select: { notifyOnFinish: true, name: true } });
           if (bot?.notifyOnFinish) await deps.notifications.send({
-            kind: "help", title: "Leadflow · Nodecodex", body: "Vera necesita tu decisión en LinkedIn.",
+            kind: "help", title: "Leadflow · LinkedIn", body: `${bot.name} necesita tu decisión.`,
             botId, threadId: delivery.conversationId, taskThreadId: delivery.conversationId, taskConversation: true,
           }, { operationId: "notify", traceId: botId, runId: delivery.runId, spaceId: scope.spaceId,
             userId: scope.userId, botId, signal: AbortSignal.timeout(3500) })
