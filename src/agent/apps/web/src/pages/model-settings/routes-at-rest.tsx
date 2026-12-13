@@ -1,7 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { Button } from "@mycellios/ui-web";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { spaceQueries } from "../../lib/query";
 import { useSpaceRpc } from "../../lib/space-rpc";
 
 type Cause = "billing" | "usage" | "rate" | "auth" | "unavailable";
@@ -22,16 +21,16 @@ export function RoutesAtRest({ userId, spaceId, nameOf, onChanged }: Props) {
   const { t } = useLingui();
   const rpc = useSpaceRpc();
   const queryClient = useQueryClient();
-  const queries = spaceQueries(userId, spaceId);
+  const queryKey = ["model-route-holds", userId, spaceId] as const;
   const holds = useQuery({
-    queryKey: queries.models.routeHolds.queryKey(),
+    queryKey,
     queryFn: () => rpc.models.routeHolds(undefined, { context: { spaceId } }),
     retry: false,
   });
   const retry = useMutation({
     mutationFn: () => rpc.models.retryRoutes(undefined, { context: { spaceId } }),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: queries.models.routeHolds.queryKey() });
+      await queryClient.invalidateQueries({ queryKey });
       onChanged?.();
     },
   });
