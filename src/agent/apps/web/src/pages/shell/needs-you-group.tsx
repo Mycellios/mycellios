@@ -8,7 +8,8 @@ import { useSidebarSectionCollapsed } from "../../lib/sidebar-sections";
 type RosterRow = {
   kind: "bot" | "group";
   chat: { id: string; spaceId: string; name: string; color?: string; status?: string; waitingTaskThreadId?: string;
-    waitingQuestion?: string; waitingSince?: string; conversations?: { waiting: number } | null; runErrorId?: string | null };
+    waitingQuestion?: string; waitingSince?: string; conversations?: { waiting: number } | null; runErrorId?: string | null;
+    failedWork?: { count: number; latestRunId: string; latestThreadId: string | null } | null };
 };
 
 /**
@@ -36,7 +37,7 @@ export function NeedsYouGroup({ groups, mobile = false, openSpaceChat, homeAlert
     bots: groups.flatMap(group => group.bots.flatMap(row => row.kind === "bot" ? [{
       id: row.chat.id, spaceId: row.chat.spaceId, name: row.chat.name, color: row.chat.color ?? "",
       status: row.chat.status ?? "idle", waitingTaskThreadId: row.chat.waitingTaskThreadId, conversations: row.chat.conversations,
-      waitingQuestion: row.chat.waitingQuestion, waitingSince: row.chat.waitingSince, runErrorId: row.chat.runErrorId,
+      waitingQuestion: row.chat.waitingQuestion, waitingSince: row.chat.waitingSince, runErrorId: row.chat.runErrorId, failedWork: row.chat.failedWork,
     }] : [])),
   }], openMicoPc ? homeAlerts : [], Date.now(), dismissedRunErrorIds);
   if (!entries.length) return null;
@@ -47,7 +48,7 @@ export function NeedsYouGroup({ groups, mobile = false, openSpaceChat, homeAlert
   const describe = (entry: NeedsYouEntry) => entry.question ? entry.question
     : entry.action === "answer" ? t`Waiting for your answer`
     : entry.action === "takeover" ? t`Waiting for you to take over`
-    : entry.action === "error" ? t`Its last turn failed and stopped`
+    : entry.action === "error" ? (entry.count > 1 ? t`${entry.count} turns failed` : t`A turn failed`)
     : entry.action === "move" ? (entry.count > 1 ? t`${entry.count} Micos depend on it. Turn it on or move them.`
       : t`One Mico depends on it. Turn it on or move it.`)
     : entry.count > 1 ? t`${entry.count} conversations wait for you` : t`A conversation waits for you`;
