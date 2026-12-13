@@ -60,11 +60,17 @@ function fixture(
     defaultModel: model.id,
     secretId: "fixture-key",
     userPreferences: [],
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
   };
   const task = { id: run.taskId, prompt: "Read evidence then complete the fixture." };
   const quotaRuns: { modelExecution: unknown }[] = [];
   const channel = { id: "", identityId: "verified-identity", approved: true };
   const connection = { available: true };
+  // Other connections and saved backups of the account, for failover tests.
+  const extraConnections: Array<typeof credential> = [];
+  const routeHolds: Array<Record<string, any>> = [];
+  const savedBackups: Array<{ provider: string; modelId: string; position: number; credentialId: string; thinkingLevel: null }> = [];
   const admission = { checkWakeAt: false };
   let attempts = 0;
   const effects: Record<string, unknown>[] = [];
@@ -176,12 +182,27 @@ function fixture(
       },
       userModelCredential: {
         ...empty,
-        findMany: async () => connection.available ? [credential] : [],
+        findMany: async () => connection.available ? [credential, ...extraConnections] : [],
         findFirst: async ({ where }: { where: { id?: string } }) =>
-          connection.available && where.id === credential.id ? credential : null,
+          connection.available ? [credential, ...extraConnections].find((entry) => entry.id === where.id) ?? null : null,
+      },
+      modelRouteHold: {
+        findMany: async () => routeHolds,
+        findUnique: async ({ where }: { where: { userId_provider_credentialId_modelId: Record<string, string> } }) => {
+          const key = where.userId_provider_credentialId_modelId;
+          return routeHolds.find((hold) => ["userId", "provider", "credentialId", "modelId"].every((field) => hold[field] === key[field])) ?? null;
+        },
+        upsert: async ({ where, create, update }: { where: { userId_provider_credentialId_modelId: Record<string, string> }; create: Record<string, unknown>; update: Record<string, unknown> }) => {
+          const key = where.userId_provider_credentialId_modelId;
+          const found = routeHolds.find((hold) => ["userId", "provider", "credentialId", "modelId"].every((field) => hold[field] === key[field]));
+          if (found) Object.assign(found, update, { updatedAt: new Date() });
+          else routeHolds.push({ ...create, updatedAt: new Date() });
+          return found ?? routeHolds.at(-1);
+        },
+        deleteMany: async () => { const count = routeHolds.length; routeHolds.length = 0; return { count }; },
       },
       userModelRoleChoice: {
-        findMany: async () => nativeQuota ? [{
+        findMany: async () => savedBackups.length ? savedBackups : nativeQuota ? [{
           provider: model.provider, modelId: model.id, position: 1,
           credentialId: credential.id, thinkingLevel: null,
         }] : [],
@@ -330,6 +351,7 @@ function fixture(
   } as unknown as Parameters<typeof createRunExecutor>[0]);
   return {
     executor,
+    credentialFixture: credential,
     botSettings,
     ownerDefaults,
     run,
@@ -342,6 +364,9 @@ function fixture(
     reads,
     channel,
     connection,
+    extraConnections,
+    savedBackups,
+    routeHolds,
     admission,
     quotaRuns,
     enqueue,
@@ -1278,4 +1303,104 @@ it("refuses a new mutation while a restarted run still has an uncertain command 
     expect(state.writes).not.toHaveBeenCalled();
     expect(state.effects.find(effect=>effect.id==="uncertain-shell")?.status).toBe("uncertain");
   } finally {await model.close();}
+});
+
+describe("server-side failover", () => {
+  const providerLimit = '402: {"type":"invalid_request_error","message":"Your OpenCode Go limit is used up. Use balance is on, but the workspace balance is empty."}';
+
+  async function setup(throwsOnce = true) {
+    const model = await startModelEmulator({ steps: [] });
+    const runtime = new PiAgentRuntime();
+    let first = true;
+    const calls = vi.spyOn(runtime, "run").mockImplementation(async function* (request) {
+      if (throwsOnce && first) {
+        first = false;
+        throw new ModelAccountError(providerLimit);
+      }
+      yield { type: "done", text: `Answered on ${request.model.id}.` };
+    });
+    const state = fixture(model.model, false, "read_file", false, runtime);
+    state.ownerDefaults.automaticBackup = true;
+    state.run.trigger = "user";
+    state.extraConnections.push({ ...state.credentialFixture, id: "backup-credential" });
+    state.savedBackups.push({ provider: model.model.provider, modelId: "backup-model", position: 1, credentialId: "backup-credential", thinkingLevel: null });
+    return { model, state, calls };
+  }
+
+  it("requeues a turn that produced nothing on the next backup and keeps each route once", async () => {
+    const { model, state, calls } = await setup();
+    try {
+      await state.executor.continueRun(state.run.id, "worker");
+      expect(state.run.status).toBe("queued");
+      expect(state.run.modelExecution).toMatchObject({
+        agentEngine: "pi", modelId: "backup-model", credentialId: "backup-credential",
+        failover: { reason: "limit", costClass: "metered" },
+      });
+      expect(state.finalizeRun).not.toHaveBeenCalled();
+      expect(state.enqueue).toHaveBeenCalledWith(expect.objectContaining({ name: expect.stringContaining("run") }));
+      expect(calls).toHaveBeenCalledTimes(1);
+    } finally {
+      await model.close();
+    }
+  });
+
+  it("answers on the backup next and tells the person where it continued", async () => {
+    const { model, state, calls } = await setup();
+    try {
+      await state.executor.continueRun(state.run.id, "worker");
+      expect(state.run.status).toBe("queued");
+      await state.executor.continueRun(state.run.id, "worker");
+      expect(state.run.status).toBe("completed");
+      expect(calls.mock.calls.at(-1)![0].model.id).toBe("backup-model");
+      const blocks = state.finalizeRun.mock.calls.at(-1)![0].blocks;
+      expect(blocks.at(-1)).toMatchObject({ kind: "model_switch", reason: "limit", costClass: "metered", toModel: expect.stringContaining("backup-model") });
+    } finally {
+      await model.close();
+    }
+  });
+
+  it("rests the failed route and starts the next turn straight on the backup", async () => {
+    const { model, state, calls } = await setup();
+    try {
+      await state.executor.continueRun(state.run.id, "worker");
+      expect(state.routeHolds).toHaveLength(1);
+      expect(state.routeHolds[0]).toMatchObject({ cause: "billing", modelId: "" });
+      // A new turn of the same Mico never calls the primary: it is resting.
+      Object.assign(state.run, { id: "next-turn", status: "queued", modelExecution: null });
+      const before = calls.mock.calls.length;
+      await state.executor.continueRun(state.run.id, "worker");
+      expect(calls.mock.calls.length).toBe(before);
+      expect(state.run.status).toBe("queued");
+      expect(state.run.modelExecution).toMatchObject({ modelId: "backup-model", failover: { reason: "limit" } });
+    } finally {
+      await model.close();
+    }
+  });
+
+  it("probes the primary again once its rest is over and forgets the hold when it answers", async () => {
+    const { model, state, calls } = await setup(false);
+    try {
+      state.routeHolds.push({
+        userId: "fixture-owner", provider: model.model.provider, credentialId: "", modelId: "",
+        cause: "billing", until: new Date(Date.now() - 1_000), failures: 1, updatedAt: new Date(0),
+      });
+      await state.executor.continueRun(state.run.id, "worker");
+      expect(state.run.status).toBe("completed");
+      expect(calls.mock.calls.at(-1)![0].model.id).toBe(model.model.id);
+      expect(state.routeHolds).toHaveLength(0);
+    } finally {
+      await model.close();
+    }
+  });
+
+  it("keeps the error when failover is off", async () => {
+    const { model, state } = await setup();
+    try {
+      state.ownerDefaults.automaticBackup = false;
+      await state.executor.continueRun(state.run.id, "worker");
+      expect(state.run.status).toBe("failed");
+    } finally {
+      await model.close();
+    }
+  });
 });

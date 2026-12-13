@@ -109,6 +109,24 @@ account, cause, `until`, `failures`.
 Native engine (Claude Code/Codex) to Pi fallback beyond today's quota approvals;
 changing quotas or prices; running paid inference to test.
 
+## Implementation notes
+
+- Server-side failover (phase 2a, no migration) lives in the run executor: when a turn that
+  produced nothing fails for a provider reason, the run is requeued on the next route and
+  records `failover` (routes tried, where it started, reason, cost class) in `modelExecution`.
+  The next execution tells the person with the `model_switch` notice.
+- A route the person put in their own list is used whatever it costs and the notice says so
+  (a turn that has not started cannot pause for an approval card yet); a route added
+  automatically is used only when it is `included`. The approval card for those stays open work.
+- Route holds (phase 2b) are the Prisma table `model_route_holds` (migration
+  `20261213150000_model_route_holds`, additive, applied with the other Agent migrations at
+  deploy; without it every hold call is a no-op). A failed route rests per cause (balance 5 h
+  doubling to 24 h, usage limit until its reset or 1 h, rate limit 5 min, outage 2 min doubling
+  to 30, sign-in 24 h or until the connection is saved again). Balance, usage and sign-in cover
+  the whole connection; an outage or rate limit only the model. A new turn whose primary rests
+  starts on the first healthy backup; with none healthy it runs on the primary as a probe, and a
+  route that answers has its holds cleared. "Try again now" in Settings is not built yet.
+
 ## Phases
 
 1. Cost classes, notices and the badge/suggested order in Settings (executor side).
