@@ -1,7 +1,10 @@
 # Headless server publication and automatic update
 
-Status: proposal for owner review (NOD-11694). Nothing here is implemented or
-active. No release, workflow or host has been changed by this document.
+Status: implemented and tested locally on branches, not merged, not active.
+Agent side (`apps/desktop/server-updater`, status fields, packaging) and Engine
+side (`headless-server-release.yml`, `scripts/sign-server-release.mjs`, installer)
+are committed locally. Nothing is published and no host has the updater yet.
+Not yet qualified on a real host or with a real release.
 
 ## Problem
 
@@ -42,9 +45,9 @@ so that default URL has never worked.
 
 ### 1. Separate server release
 
-A new workflow, `headless-server-release.yml`, runs after the coordinated
-installer release is published for a version, from the same exact revision
-(the one `config/agent-release.json` seals).
+A new workflow, `headless-server-release.yml`, runs when the coordinated
+installer release workflow succeeds for a main revision (or by hand for
+recovery), from that exact revision.
 
 - It rebuilds nothing new: it runs the existing
   `package-headless-server.mjs` from the sealed Agent tree, the same step CI
@@ -131,6 +134,19 @@ copied. Mycellios adopts these ideas:
 - **Launch gate during the swap.** While an update is `installing` or `failed`,
   the server refuses to start new Mico runs instead of racing the swap.
 - **No downgrades.** Only a strictly newer version is staged.
+
+Implementation notes (differences from the first draft):
+
+- The updater and its four units live in Agent (`apps/desktop/server-updater`), shipped in the
+  package as `bin/mycellios-server-update.mjs` and `systemd/`. The installer in Engine
+  installs and enables them and pins the public key.
+- Two timers instead of request files: an hourly `stage` as the service user and a
+  five-minute `install` as root. The server only publishes readiness in `status.json`.
+- Before copying the staged tree, root recomputes its digest and discards it if the
+  service user changed it after verification.
+- Not in v1: refusing new runs during the swap (the install is gated on a fresh idle
+  status and an unchanged activity counter, and Micos resume their sessions), and in-band
+  key rotation (an operator installs a new key).
 
 Flow:
 
