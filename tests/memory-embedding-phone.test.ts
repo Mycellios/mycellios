@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   MEMORY_EMBEDDING_CANARY_MIN_COSINE, MEMORY_EMBEDDING_CANARY_QUERY, MEMORY_EMBEDDING_DIMENSIONS, MEMORY_EMBEDDING_FILES,
@@ -8,7 +8,8 @@ import {
 } from "../src/contracts/memory-embedding.js";
 
 /** The Android host's copy of the contract; it must not drift. */
-const JAVA = readFileSync(new URL("../src/agent/apps/android/app/src/main/java/com/mycellios/android/embedding/MemoryEmbeddingPins.java", import.meta.url), "utf8");
+const assembled = existsSync(new URL("../src/agent/package-lock.json", import.meta.url));
+const JAVA = assembled ? readFileSync(new URL("../src/agent/apps/android/app/src/main/java/com/mycellios/android/embedding/MemoryEmbeddingPins.java", import.meta.url), "utf8") : "";
 const javaString = (name: string) => {
   const match = new RegExp(`static final String ${name} =\\s*"([^"]*)"`).exec(JAVA);
   if (!match) throw new Error(`missing ${name}`);
@@ -20,7 +21,7 @@ const javaNumber = (name: string) => {
   return Number(match[1]!.replaceAll("_", ""));
 };
 
-describe("Android memory-embedding pins", () => {
+describe.skipIf(!assembled)("Android memory-embedding pins", () => {
   it("mirror the model, revision and limits", () => {
     expect(javaString("MODEL")).toBe(MEMORY_EMBEDDING_MODEL);
     expect(javaString("UPSTREAM_MODEL")).toBe(MEMORY_EMBEDDING_UPSTREAM_MODEL);

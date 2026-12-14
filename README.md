@@ -85,10 +85,10 @@ npm run demo
 The demo uses a **mock worker on your computer**. It demonstrates the coordinator
 and API flow; it does not run a model across GPUs or measure network performance.
 
-To download the runtime without the application workspace, use the
-[Engine-only checkout](docs/DEVELOPMENT.md#engine-only-checkout). The full
-checkout includes a [pinned Agent release copy](config/agent-source.json) for
-coordinated builds and compatibility with installed clients.
+A normal clone builds the engine and public site independently. Develop the
+application in [Mycellios Agent](https://github.com/Mycellios/agent).
+[Coordinated builds](docs/DEVELOPMENT.md#agent-source-and-releases) fetch one
+reviewed Agent commit and verify the exact application tree before packaging.
 
 **Ready to work with two computers?** Follow the
 [two-host quickstart](docs/TWO_HOST_QUICKSTART.md). It covers prerequisites,

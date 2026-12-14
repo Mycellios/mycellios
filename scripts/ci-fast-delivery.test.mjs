@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { eventBase, planChecks, uncoveredNativeFiles, agentAffectedTestFiles } from './ci-proportional.mjs';
+import { affectsQualification } from './product-changes.mjs';
 import { ARCHES, DEPLOY_COMPUTER_JOB } from './self-host-images.mjs';
 
 test('isolated native revisions do not block newer builds and common publication stays serialized',()=>{
@@ -220,13 +221,19 @@ test('Agent image inputs build and boot the image once before the workspace inst
   // Building the image is read-only: CI never logs in to or pushes to a registry.
   const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
   assert.doesNotMatch(workflow, /docker\/login-action|packages: write|self-hosted/);
+  assert.match(workflow, /node scripts\/agent-source\.mjs --prepare/);
+});
+
+test('the assembled Agent image boot check cannot publish', {
+  skip: !existsSync('src/agent/package-lock.json') && !process.env.CI,
+}, () => {
   assert.doesNotMatch(readFileSync('src/agent/infra/compose/check-image-boot.sh', 'utf8'), /docker (?:push|login)|--push/);
 });
 
 test('Agent changes verify the exact upstream tree before builds, including release overlays', () => {
   const verifies = check => check.args[0] === 'scripts/agent-source.mjs';
   for (const file of ['src/agent/CHANGELOG.md', 'src/agent/apps/web/src/App.tsx', 'src/agent/package-lock.json',
-    'scripts/agent-source.mjs', 'config/agent-source.json']) {
+    'scripts/agent-source.mjs', 'config/agent-source.json', 'config/agent-release.json']) {
     const plan = planChecks([file], []);
     assert.equal(plan.filter(verifies).length, 1, file);
     const build = plan.findIndex(check => check.bin === 'npm' || check.args.includes('src/agent/infra/compose/check-image-boot.sh'));
@@ -536,4 +543,54 @@ test('the demo-video recorder sidecar runs its own tests on its own lockfile', (
 test('a change to either Dev profile formula runs the promo CLI identity guard', () => {
   for (const file of ['sidecars/demo-video/cli/dev-stack.mjs', 'src/agent/scripts/desktop-dev-state.mjs'])
     assert.ok(planChecks([file]).some(c => c.args.includes('scripts/demo-video/dev-identity.test.mjs')), file);
+});
+
+test('build jobs assemble the pinned app after checkout and before any workspace use', () => {
+  for (const name of ['ci', 'agent-release-artifact', 'changelog', 'desktop-auto-release', 'desktop-windows-release',
+    'desktop-macos', 'desktop-linux-release', 'android-release', 'deploy', 'self-host-images', 'agent-workspace-acceptance',
+    'agent-quality', 'ios-testflight', 'event-demo-paid-canary', 'node-build', 'public-quality']) {
+    const body = readFileSync('.github/workflows/' + name + '.yml', 'utf8');
+    const jobs = body.split(/^  [a-z0-9_-]+:\s*$/m).filter(job => job.includes('actions/checkout@') && job.includes('src/agent'));
+    const prepare = 'node scripts/agent-source.mjs --prepare';
+    assert.ok(body.includes(prepare), name);
+    for (const job of jobs) {
+      assert.ok(job.indexOf(prepare) > job.indexOf('actions/checkout@'), name);
+      if (job.includes('actions/setup-node@')) assert.ok(job.indexOf(prepare) < job.indexOf('actions/setup-node@'), name);
+    }
+  }
+  const tests = planChecks(['config/agent-source.json'], []).find(check => check.label === 'root changed tests');
+  for (const file of ['tests/memory-embedding-phone.test.ts', 'landing/src/rebrand/mico-avatar.test.tsx',
+    'landing/src/rebrand/forest-bootstrap.test.ts']) assert.ok(tests.args.includes(file));
+});
+
+test('the bot stages only release metadata and both publishers use the same combined archive', () => {
+  const bot = readFileSync('.github/workflows/desktop-auto-release.yml', 'utf8');
+  assert.ok(bot.indexOf('prepare-release.mjs auto') < bot.indexOf('agent-source.mjs --seal'));
+  assert.ok(bot.indexOf('agent-source.mjs --seal') < bot.indexOf('git add -A'));
+  assert.deepEqual(bot.match(/git add .+/g), ['git add -A -- config/agent-release.json src/agent/CHANGELOG.md src/agent/changelog.d']);
+  assert.match(readFileSync('.github/workflows/desktop-linux-release.yml', 'utf8'), /agent-source\.mjs --archive/);
+  assert.match(readFileSync('scripts/publish-installer-release.mjs', 'utf8'), /agentSource\(process.cwd\(\),'--archive'/);
+});
+
+test('platform qualification follows the Agent paths behind a pin and fails closed on unknown filters', () => {
+  const examples = {
+    'agent-isolated-computers': 'infra/sandboxes/computer/Dockerfile',
+    'android-push-qualification': 'apps/android/app/build.gradle',
+    'event-demo-qualification': 'apps/api/src/event-demo-agent.ts',
+    'native-engine-canary': 'packages/adapters/src/native-engines.blocklist.json',
+    'settings-release-qualification': 'packages/db/prisma/migrations/1_hosted_web_change/migration.sql',
+    'tailscale-gateway': 'infra/tailscale/README.md',
+    'unsigned-windows-installer-qualification': 'apps/desktop/src/manual-update.ts',
+  };
+  const pin = 'config/agent-source.json';
+  for (const [name, example] of Object.entries(examples)) {
+    const path = '.github/workflows/' + name + '.yml';
+    const source = readFileSync(path, 'utf8');
+    assert.ok(source.includes(pin) && source.includes('agent-qualification-scope.yml'), name);
+    assert.ok(source.includes('node scripts/agent-source.mjs --prepare'), name);
+    assert.ok(affectsQualification(source, [pin, path]), name);
+    assert.ok(affectsQualification(source, [pin, 'src/agent/' + example]), name);
+    assert.equal(affectsQualification(source, [pin, 'src/agent/apps/web/src/unrelated.ts']), false, name);
+  }
+  assert.ok(affectsQualification('unexpected syntax', []));
 });

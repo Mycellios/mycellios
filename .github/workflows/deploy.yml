@@ -85,6 +85,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Assemble the pinned Agent workspace
+        if: matrix.dockerfile != 'Dockerfile.coordinator'
         working-directory: .
         run: node scripts/agent-source.mjs --prepare
       - name: Name the GHCR repository

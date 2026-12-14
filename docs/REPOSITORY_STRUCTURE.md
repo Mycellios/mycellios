@@ -3,14 +3,15 @@
 Mycellios Engine owns distributed inference, the public site, shared contracts
 and coordinated delivery. [Mycellios Agent](https://github.com/Mycellios/agent)
 owns the application in a separate repository with its own npm workspace and CI.
-The [pinned release copy](DEVELOPMENT.md#agent-source-and-releases) retains the
-paths used by existing installers and the hosted release.
+[Coordinated builds](DEVELOPMENT.md#agent-source-and-releases) assemble a
+temporary application workspace from a reviewed Agent commit.
 
 ## Owned areas
 
 | Area | Owner and purpose |
 | --- | --- |
-| `src/agent` | Verified release copy from Mycellios/agent, isolated from the root npm graph |
+| `config/agent-source.json`, `config/agent-release.json` | Immutable Agent commit, product version and assembled application tree |
+| `src/agent` | Compatibility endpoints for existing installers, withdrawal notices and release history. Product builds add an ignored workspace here |
 | `src/contracts` | Stable schemas, identities and protocol types shared by all TypeScript surfaces |
 | `src/coordinator` | API, persistence, admission and route lifecycle |
 | `src/distribution` | Profiling, planning, manifests, launch and physical gates |

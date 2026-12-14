@@ -7,8 +7,8 @@ useful contribution must make clear which side of that boundary it changes.
 Work on distributed inference, the coordinator, shared contracts and the public
 website here. For Micos, Agent web, API, worker and Desktop, open issues and
 pull requests in [Mycellios Agent](https://github.com/Mycellios/agent).
-This repository [imports reviewed application revisions](docs/DEVELOPMENT.md#agent-source-and-releases)
-into `src/agent` to ship them with Engine.
+Engine [records the reviewed Agent revision](docs/DEVELOPMENT.md#agent-source-and-releases).
+Only integration checks and release builds need the application workspace.
 
 ## Before opening a pull request
 

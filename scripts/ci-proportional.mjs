@@ -80,7 +80,10 @@ export function agentAffectedTestFiles(sources, available) {
 export function planChecks(files, availableAgentTests) {
   const code = files.filter(f => /\.[cm]?[jt]sx?$/.test(f) && !f.endsWith('.d.ts'));
   const visual = f => /\.(md|png|svg|jpg|webp|css|po)$/.test(f);
-  const root = files.some(f => !visual(f) && /^(src\/(?!agent\/)|landing\/|mobile\/|tests\/|scripts\/.*\.ts$|tsconfig|vite\.|vitest\.|package(?:-lock)?\.json$)/.test(f))
+  const parity = files.some(f => ['config/agent-source.json', 'scripts/agent-source.mjs',
+    'src/agent/packages/core/src/compact-mico-avatar.ts', 'src/agent/apps/web/public/mycellios/loader.svg',
+    'src/agent/apps/android/app/src/main/java/com/mycellios/android/embedding/MemoryEmbeddingPins.java'].includes(f));
+  const root = parity || files.some(f => !visual(f) && /^(src\/(?!agent\/)|landing\/|mobile\/|tests\/|scripts\/.*\.ts$|tsconfig|vite\.|vitest\.|package(?:-lock)?\.json$)/.test(f))
     || files.some(f => /^scripts\/.*\.test\.[cm]?js$/.test(f) && f !== 'scripts/ci-fast-delivery.test.mjs');
   const primaryAccountMigration = /^deploy\/primary-account-(?:beta|public-signup|email-code)\.sql$/;
   const agent = files.some(f => primaryAccountMigration.test(f) || (f.startsWith('src/agent/') && !visual(f)));
@@ -180,6 +183,8 @@ export function planChecks(files, availableAgentTests) {
     }
     const related = code.filter(f => /^(src\/(?!agent\/)|landing\/|tests\/)/.test(f) && !/\.test\.[jt]sx?$/.test(f));
     const tests = code.filter(f => /^(tests\/|landing\/)/.test(f) && /\.test\.[jt]sx?$/.test(f));
+    if (parity) for (const file of ['tests/memory-embedding-phone.test.ts', 'landing/src/rebrand/mico-avatar.test.tsx',
+      'landing/src/rebrand/forest-bootstrap.test.ts']) if (!tests.includes(file)) tests.push(file);
     if (tests.length) add('.', 'node', ['node_modules/vitest/vitest.mjs', 'run', ...tests, '--maxWorkers', '2', '--no-file-parallelism'], 'root changed tests');
     if (related.length) add('.', 'node', ['node_modules/vitest/vitest.mjs', 'related', ...related, '--run', '--passWithNoTests', '--maxWorkers', '2', '--no-file-parallelism'], 'root affected tests');
     if (files.some(f => /^(src\/economy\/(managed-|promotional-credits|referrals|wallet-topups|contribution-credit-wallet)|src\/coordinator\/(managed-|referral-routes|wallet-topup-routes)|src\/core\/managed-provider-config|tests\/(managed-|referrals\.)|scripts\/test-referrals-postgres)/.test(f))) {
@@ -283,6 +288,7 @@ export function eventBase(name, event, head, git) {
 
 export function runCI() {
   const git = args => execFileSync('git', args, { encoding: 'utf8' });
+  if (!preparedAgentFiles().length) throw Error('Product CI requires node scripts/agent-source.mjs --prepare');
   const head = git(['rev-parse', 'HEAD']).trim();
   const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
   const base = eventBase(process.env.GITHUB_EVENT_NAME, event, head, git);

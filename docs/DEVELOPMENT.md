@@ -2,22 +2,19 @@
 
 ## Engine-only checkout
 
-Use Node.js 24, npm and Git. For the distributed runtime and public website,
-a sparse checkout keeps only the release history and Mico artwork from Agent.
-Run these commands from the parent directory of the new checkout.
+Use Node.js 24, npm and Git. A normal clone of Engine builds the distributed
+runtime and public website without downloading the Agent workspace.
 
 ```bash
-git clone --filter=blob:none --no-checkout https://github.com/Mycellios/mycellios.git
+git clone --filter=blob:none https://github.com/Mycellios/mycellios.git
 cd mycellios
-git sparse-checkout set --no-cone '/*' '!/src/agent/*' '/src/agent/CHANGELOG.md' '/src/agent/packages/core/assets/micos-mycelium-eyeless.png'
-git checkout
 npm ci --ignore-scripts
+npm run build
 npm run demo
 ```
 
-Use `git sparse-checkout disable` in a clean checkout before working on a
-coordinated release, installer or cross-product test. The application has its
-own [source checkout and build guide](https://github.com/Mycellios/agent).
+The application has its own [source checkout and build guide](https://github.com/Mycellios/agent).
+Commands below that use `src/agent` require a prepared integration checkout.
 
 ## Agent source and releases
 
@@ -27,25 +24,45 @@ for visible changes. Agent CI verifies a pinned snapshot of Engine inputs and
 builds the app. Engine owns the shared contracts, so land contract changes
 here first and keep them compatible with the previous app during rollout.
 
-Once the Agent pull request has passed CI and merged, use its **full main
-commit SHA** in a clean, complete Engine checkout on a new branch.
+After an Agent pull request has passed CI and merged, use its **full main
+commit SHA** in a clean Engine checkout on a new branch.
 
 ```bash
 node scripts/agent-source.mjs --sync <agent-main-sha>
 git diff --cached --stat
-node scripts/agent-source.mjs
 node --test scripts/agent-source.test.mjs
 ```
 
-The sync stages the application under `src/agent` and its commit and Git tree
-in `config/agent-source.json`. Review the staged changes before committing.
-It imports new note fragments once and preserves notes from Engine changes.
-Version preparation owns `CHANGELOG.md`, consumes pending fragments and writes
-the Desktop version in both npm manifests. CI verifies the remaining files
-and modes against the pinned Agent tree, including every dependency.
-Keep the release copy in Git so old self-host install URLs, revocation data
-and exact-revision archives continue to work. Production builds consume that
-copy from the reviewed Engine commit. A later push to Agent cannot change it.
+Review and commit the staged changes. Sync verifies the commit belongs to
+Agent main and advances `config/agent-source.json` and the sealed application
+tree in `config/agent-release.json`. It imports new note fragments once,
+preserves waiting notes and refreshes the landing artwork and public files.
+The existing raw URLs under `src/agent` serve the changelog, self-host setup
+files and the native runtime withdrawal list to installed clients.
+
+For product builds and cross-repository tests use a **disposable, clean clone**
+of the committed Engine candidate. The preparation step refuses to overwrite
+existing files. Run it once, before installing dependencies.
+
+```bash
+node scripts/agent-source.mjs --prepare
+npm ci --ignore-scripts
+npm ci --prefix src/agent --ignore-scripts
+npm --prefix src/agent run db:generate
+node scripts/agent-source.mjs --verify
+node --test scripts/ci-fast-delivery.test.mjs
+npm run verify:component-boundaries
+```
+
+Preparation fetches the pinned revision from the public Agent repository
+into temporary Git storage. It verifies files and executable bits, applies
+the released changelog and two Desktop version fields, and checks the complete
+tree against the release record. The workspace is ignored by Engine Git.
+Make application edits in the Agent repository. Use a fresh clone for each
+new candidate. CI compares both assembled trees to select affected checks,
+including migrations against the preceding Agent commit. The release bot
+seals the generated version and changelog. Source downloads contain both
+projects, their lockfiles, licenses and notices for that exact release.
 
 For a branch started before the split, port its application changes to Agent
 first, then import the merged revision here. Keep Engine changes on the
@@ -273,8 +290,8 @@ illustrations, music and social publishing are not connected in this first versi
 The [Apps v1 standard](../specs/apps-standard/spec.md) defines immutable bundles,
 typed screens/workflows, current-session ownership, scoped project persistence,
 local/Cloud admission, quotes and recovery requirements. Start with the
-[authoring guide](../src/agent/skills/create-mycellios-app/references/guide.md)
-and [builder skill](../src/agent/skills/create-mycellios-app/SKILL.md).
+[authoring guide](https://github.com/Mycellios/agent/blob/main/src/agent/skills/create-mycellios-app/references/guide.md)
+and [builder skill](https://github.com/Mycellios/agent/blob/main/src/agent/skills/create-mycellios-app/SKILL.md).
 Copy the entire template folder, not only its JSON manifest.
 
 From `src/agent`, run `npm run apps:validate -- <bundle/app.json> --json` or add
@@ -1005,9 +1022,8 @@ only its frontend. The Windows package contains the frontend, native host and
 local server from the same recorded source, plus the pinned contribution runtime.
 
 New versions are prepared automatically from the waiting release notes (see
-[Desktop release notes](#desktop-release-notes)). By hand, `npm run release:minor`
-(or `release:patch`, `release:major`) from `src/agent` prepares the Desktop
-package, lockfile, `CHANGELOG.md` and `changelog.d` changes and publishes nothing.
+[Desktop release notes](#desktop-release-notes)). The version workflow prepares
+Desktop in an isolated Agent workspace and records its complete tree in Engine.
 The `Desktop Windows release package` workflow builds `codex/desktop-release-*`
 branches or an explicitly selected manual ref. Its real builds, native boundary
 tests, installer archive check and isolated packaged startup produce one qualified
@@ -1032,8 +1048,8 @@ separately opt-in and must be qualified with the owner's signing credentials.
 
 ### Desktop release notes
 
-`src/agent/CHANGELOG.md` holds the Desktop and Agent release notes. Each pull
-request that changes `src/agent` writes its notes in its own file,
+`src/agent/CHANGELOG.md` holds the public Desktop and Agent release notes. Write
+notes in the repository that owns the change. Each pull request uses its own file,
 `src/agent/changelog.d/<branch>.md` with `-` for `/`, so two pull requests never
 change the same lines. The version bump moves the items of every file into
 `CHANGELOG.md`, in the order that the pull requests merged, under
@@ -1067,20 +1083,20 @@ the notes waiting in `changelog.d` and under `## [Unreleased]`:
 It runs `node apps/desktop/scripts/prepare-release.mjs auto` in `src/agent`, which
 checks the new section before it writes anything, then sets the version in
 `apps/desktop/package.json` and `package-lock.json`, writes the section and deletes
-the fragments. It stops and changes nothing when a note is malformed. The
-workflow merges that change to `main` through a `Release Desktop X.Y.Z` pull
+the fragments. A malformed note stops the release. Engine then runs
+`node scripts/agent-source.mjs --seal` and commits the release record,
+the changelog and the removal of consumed fragments. The workflow merges that change to `main` through a `Release Desktop X.Y.Z` pull
 request. In coordinated delivery, the protected main push starts the web and
 installer workflows for the same version commit. See the
 [coordinated release specification](../specs/coordinated-product-release/spec.md)
 for activation and recovery. In legacy delivery the version workflow dispatches
-`installer-release.yml` directly. `npm run release:patch`, `release:minor`
-and `release:major` do the same preparation by hand when one is needed.
+`installer-release.yml` directly.
 
 `installer-release.yml` also builds the release commit's self-host images through
 `self-host-images.yml`, which publishes `app`, `computer` and `updater` for every
 main commit. Once the Desktop release is public, it adds `v<version>` to those
 images and tags the commit `v<version>`, the self-host release of that version
-(`src/agent/docs/self-host.md`, Published images and tags).
+([published images and tags](https://github.com/Mycellios/agent/blob/main/src/agent/docs/self-host.md)).
 
 If the tagging job fails after public installer verification and GitHub cannot
 rerun that job, dispatch `self-host-release-recovery.yml` on `main` with
@@ -1088,7 +1104,7 @@ rerun that job, dispatch `self-host-release-recovery.yml` on `main` with
 checks that push and its public installer verification, finishes missing tags
 from the same published digests, and leaves existing version tags immutable.
 
-The `changelog` workflow fails a pull request that changes `src/agent` without a
+The `changelog` workflow fails a pull request that changes the Agent pin or a release surface without a
 `changelog.d` file or a `CHANGELOG.md` change, unless it has the `no-changelog`
 label or comes from Dependabot or Renovate. It checks each fragment, and the full
 section when the pull request changes the Desktop version.

@@ -230,7 +230,12 @@ function sync(context, current, next) {
     mkdirSync(dirname(join(root, file)), { recursive: true });
     writeFileSync(join(root, file), data);
   }
-  local(["add", "--", ...writes.keys()]);
+  // The compatibility endpoints are tracked inside otherwise ignored directories.
+  // Only the newly submitted fragments need adding to the index.
+  const paths = [...writes.keys()];
+  const submitted = paths.filter(file => file.startsWith(app + "/changelog.d/"));
+  local(["update-index", "--", ...paths.filter(file => !submitted.includes(file))]);
+  if (submitted.length) local(["add", "--", ...submitted]);
   delivery(context, local(["write-tree"]).toString().trim());
   return pin;
 }

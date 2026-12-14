@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -41,10 +41,13 @@ describe("forest bootstrap release safety", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it("uses Agent's current startup asset instead of the legacy line mushroom", () => {
-    expect(html).toContain('src="/brand/agent-loader.svg"');
+  it.skipIf(!existsSync("src/agent/package-lock.json"))("matches the pinned Agent loader", () => {
     expect(readFileSync("landing/public/brand/agent-loader.svg", "utf8"))
       .toBe(readFileSync("src/agent/apps/web/public/mycellios/loader.svg", "utf8"));
+  });
+
+  it("uses Agent's current startup asset instead of the legacy line mushroom", () => {
+    expect(html).toContain('src="/brand/agent-loader.svg"');
     expect(html).not.toContain("mycellios-loader__cap");
     expect(html).not.toContain("mycellios-cap-grow");
   });

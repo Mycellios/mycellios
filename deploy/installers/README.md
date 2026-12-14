@@ -1,7 +1,9 @@
 # Publicador de instaladores
 
 `mycellios-installer-publisher.service` promueve los instaladores cualificados y conserva la firma Android.
-En cada ciclo lee la versión de `src/agent/apps/desktop/package.json` en `main` y consulta directamente
+En cada ciclo lee la versión y valida la identidad del árbol de Agent en `config/agent-release.json`
+de `main`. Solo si GitHub devuelve 404 para ese archivo admite el manifiesto de escritorio de
+las revisiones anteriores a la separación. Con la versión obtenida consulta directamente
 la etiqueta `desktop-v<versión>-windows-preview`. El orden de las publicaciones de GitHub es irrelevante.
 Si la etiqueta aún no es pública o falta la confirmación del trabajo `publish`, mantiene el catálogo
 anterior y vuelve a comprobarlo en el siguiente ciclo. Antes de cambiar los catálogos verifica de
