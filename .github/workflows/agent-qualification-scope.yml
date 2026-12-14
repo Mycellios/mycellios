@@ -1,0 +1,44 @@
+name: Select affected Agent checks
+
+on:
+  workflow_call:
+    inputs:
+      workflow:
+        type: string
+        required: true
+    outputs:
+      affected:
+        value: ${{ jobs.scope.outputs.affected }}
+
+permissions:
+  contents: read
+
+jobs:
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      affected: ${{ steps.diff.outputs.affected }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Apply the caller's path filters to the actual Agent changes
+        id: diff
+        env:
+          CALLER: ${{ inputs.workflow }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync, readFileSync } from 'node:fs';
+          import { affectsQualification, productChanges } from './scripts/product-changes.mjs';
+          const { CALLER, GITHUB_EVENT_NAME, GITHUB_OUTPUT } = process.env;
+          if (!/^[a-z-]+\.yml$/.test(CALLER)) throw Error('Invalid qualification workflow');
+          const affected = GITHUB_EVENT_NAME !== 'pull_request' || affectsQualification(
+            readFileSync('.github/workflows/' + CALLER, 'utf8'), productChanges(process.cwd(), 'HEAD^1', 'HEAD'));
+          appendFileSync(GITHUB_OUTPUT, 'affected=' + affected + '\n');
+          NODE

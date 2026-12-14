@@ -57,6 +57,9 @@ jobs:
           fetch-depth: 0
           ref: ${{ inputs.revision || github.sha }}
           persist-credentials: false
+      - name: Assemble the pinned Agent workspace
+        working-directory: .
+        run: node scripts/agent-source.mjs --prepare
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24.22.2
@@ -189,6 +192,8 @@ jobs:
           if($LASTEXITCODE){exit $LASTEXITCODE}
           npm run build:local-server --workspace @mycellios/desktop
           exit $LASTEXITCODE
+      - name: Verify Agent inputs before signing
+        run: node scripts/agent-source.mjs --verify
       - name: Authenticate only the publisher signing stage
         if: env.MYCELLIOS_WINDOWS_SIGNING == 'azure'
         uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0; GitHub OIDC, no stored client secret

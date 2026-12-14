@@ -3,9 +3,12 @@ import { existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { boundaryViolation } from "../src/program/component-boundaries.js";
 
-const files = execFileSync("git", [
+import { preparedAgentFiles } from "./agent-source.mjs";
+
+const tracked = execFileSync("git", [
   "ls-files", "--cached", "--others", "--exclude-standard", "--", "*.ts", "*.tsx",
 ], { encoding: "utf8" }).trim().split("\n").filter((file) => Boolean(file) && existsSync(file));
+const files = [...new Set([...tracked, ...preparedAgentFiles().filter((file: string) => /\.tsx?$/.test(file))])];
 const importPattern = /(?:from\s+|import\s*\(|export\s+[^"']*from\s+)["']([^"']+)["']/gu;
 const violations: string[] = [];
 const debtDocument = JSON.parse(await readFile("config/component-boundary-debt.json", "utf8")) as {

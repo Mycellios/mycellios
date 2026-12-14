@@ -1,3 +1,4 @@
+import {agentSource} from './agent-source.mjs';
 import {publishRuntimeComponents} from './publish-runtime-components.mjs';
 import {assertMainStillAdmits,publishInstallerAssets} from './release-publication.mjs';
 import fs from 'node:fs/promises';
@@ -11,7 +12,7 @@ if(!input||process.env.GITHUB_REPOSITORY!=='Mycellios/mycellios')throw Error('Fi
 const git=(...args)=>execFileSync('git',args,{encoding:'utf8'}).trim();
 const gh=(...args)=>execFileSync('gh',args,{stdio:['ignore','pipe','pipe'],encoding:'utf8'});
 const revision=git('rev-parse','HEAD'),tree=git('rev-parse','HEAD^{tree}');
-const version=JSON.parse(await fs.readFile('src/agent/apps/desktop/package.json','utf8')).version;
+const version=JSON.parse(await fs.readFile('config/agent-release.json','utf8')).version;
 const tag=`desktop-v${version}-windows-preview`;
 if(!/^desktop-v\d+\.\d+\.\d+-windows-preview$/.test(tag))throw Error('Invalid version');
 const out=path.resolve('release-publish');await fs.mkdir(out,{recursive:true});
@@ -58,7 +59,7 @@ const apk=await stage(path.join(androidFolder,'android-build-input.apk'));
 if(apk.bytes>=499_000_000)throw Error('Android APK exceeds the public download contract');
 const androidReceipt=await stage(path.join(androidFolder,'android-build.json'));await stage(path.join(androidFolder,'apk-badging.txt'));
 const sourceName=`Mycellios-Desktop-${version}-source-${revision.slice(0,8)}.tar.gz`;
-git('archive','--format=tar.gz','--prefix=mycellios/',`--output=${path.join(out,sourceName)}`,'HEAD');
+agentSource(process.cwd(),'--archive',path.join(out,sourceName));
 const sourceStat=await fs.stat(path.join(out,sourceName)),source={fileName:sourceName,sha256:await digest(path.join(out,sourceName)),bytes:sourceStat.size};artifacts.push(source);
 const manifest={schema:'mycellios-installer-release/1',version,revision,tree,workflowRun:Number(process.env.GITHUB_RUN_ID),automaticUpdates:false,platforms,source,android:{version:android.version,versionCode:android.versionCode,applicationId:android.applicationId,minSdk:26,input:apk,buildReceipt:androidReceipt,signing:'original-host-required',signerSha256:'55121c1851944597566e2ccd0f87590cf2fa7e36acded7c8003627edcb39016c'},artifacts:[...artifacts]};
 await fs.writeFile(path.join(out,'installer-release.json'),JSON.stringify(manifest,null,2));
@@ -67,7 +68,7 @@ await fs.writeFile(path.join(out,'SHA256SUMS-all.txt'),artifacts.map(a=>`${a.sha
 // Never publish over a newer Desktop version or a revision main no longer contains.
 const checkMain=()=>{git('fetch','origin','main:refs/remotes/origin/main','--no-tags');const main=git('rev-parse','origin/main');
  let mainContainsRevision=true;try{execFileSync('git',['merge-base','--is-ancestor',revision,main],{stdio:'ignore'});}catch{mainContainsRevision=false;}
- const mainVersion=JSON.parse(git('show',`${main}:src/agent/apps/desktop/package.json`)).version;
+ const mainVersion=JSON.parse(git('show',`${main}:config/agent-release.json`)).version;
  assertMainStillAdmits({revision,version,main,mainContainsRevision,mainVersion});};
 checkMain();
 const api=async resource=>{const r=await fetch('https://api.github.com/repos/Mycellios/mycellios/'+resource,{redirect:'error',signal:AbortSignal.timeout(15000),headers:{authorization:'Bearer '+process.env.GH_TOKEN,accept:'application/vnd.github+json'}});if(r.status===404)return null;if(!r.ok)throw Error('Release API unavailable');return r.json();};

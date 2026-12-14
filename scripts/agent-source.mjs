@@ -46,7 +46,7 @@ function sourceTree(git, commit) {
 
 // The public CLI never accepts a URL, local path, branch or token from the pin.
 // The disposable repository and index never write Agent objects into Engine.
-function withAgent(root, origin, run) {
+export function withAgent(root, origin = repository, run) {
   const local = gitAt(root);
   const scratch = mkdtempSync(join(tmpdir(), "agent-source-"));
   const env = { ...process.env };
@@ -118,7 +118,7 @@ function assemble(git, source, version, changelog) {
   return git(["write-tree"]).toString().trim();
 }
 
-function delivery({ git, local }, ref) {
+export function delivery({ git, local }, ref) {
   const engine = local(["rev-parse", ref + ":" + app]).toString().trim();
   const tracked = entries(git, engine);
   for (const file of tracked.keys()) {
@@ -164,6 +164,7 @@ function workspaceFiles(root) {
 }
 
 function requireSparse(root, tracked) {
+  if (!lstatSync(join(root, "src")).isDirectory()) throw Error("Expected an ordinary source directory");
   for (const file of workspaceFiles(join(root, app))) {
     if (!tracked.has(file)) throw Error("Use a clean Engine checkout. Existing file: " + file);
   }
@@ -177,6 +178,20 @@ function verifyWorkspace({ git, root }, { tree, pending }) {
   if (modified.length || added.length) throw Error("Agent workspace differs from the pin: " + [...modified, ...added].join(", "));
 }
 
+function inventoryPath(git) {
+  return git(["rev-parse", "--path-format=absolute", "--git-path", "mycellios-agent-files.json"]).toString().trim();
+}
+
+export function preparedAgentFiles(root = process.cwd()) {
+  if (!existsSync(join(root, app, packages))) return [];
+  const inventory = inventoryPath(gitAt(root));
+  if (!existsSync(inventory)) throw Error("Run agent-source.mjs --prepare in a clean Engine checkout");
+  const { tree, files } = JSON.parse(readFileSync(inventory));
+  if (tree !== JSON.parse(readFileSync(join(root, release))).tree || !files.includes(packages))
+    throw Error("Prepared Agent inventory belongs to another release");
+  return files.map(file => app + "/" + file);
+}
+
 function prepare(context, current) {
   const { root, git } = context;
   requireSparse(root, current.tracked);
@@ -184,6 +199,8 @@ function prepare(context, current) {
   // Never overwrite a tracked endpoint, local change or previously generated file.
   git(["--work-tree=" + join(root, app), "checkout-index", "-z", "--stdin"], paths.join("\0") + "\0");
   verifyWorkspace(context, current);
+  // Keep discovery independent of generated files and dependency installations.
+  writeFileSync(inventoryPath(context.local), json({ tree: current.tree, files: [...current.files.keys()] }));
 }
 
 function sync(context, current, next) {
@@ -214,6 +231,7 @@ function sync(context, current, next) {
     writeFileSync(join(root, file), data);
   }
   local(["add", "--", ...writes.keys()]);
+  delivery(context, local(["write-tree"]).toString().trim());
   return pin;
 }
 
@@ -224,6 +242,9 @@ function seal(context, current) {
   const { version } = JSON.parse(readFileSync(join(root, app, desktop)));
   if (platformVersions(version).androidVersionCode <= platformVersions(current.version).androidVersionCode)
     throw Error("Expected a version increase");
+  for (const name of current.pending.keys()) {
+    if (fragment.test(name) && existsSync(join(root, app, name))) throw Error("Unconsumed release note: " + name);
+  }
   const changelog = readFileSync(join(root, app, "CHANGELOG.md"));
   const tree = assemble(git, current.pin.tree, version, changelog);
   verifyWorkspace(context, { tree, pending: new Map() });
@@ -235,7 +256,7 @@ function archive({ git, local }, current, destination) {
   const date = local(["show", "-s", "--format=%cI", head]).toString().trim();
   git(["read-tree", head]);
   git(["rm", "--cached", "--quiet", "-r", "--", app]);
-  git(["read-tree", "--prefix=" + app + "/", current.tree]);
+  git(["read-tree", "-i", "--prefix=" + app + "/", current.tree]);
   const tree = git(["write-tree"]).toString().trim();
   git(["archive", "--format=tar.gz", "--prefix=mycellios/", "--mtime=" + date, "--output=" + resolve(destination), tree]);
 }
@@ -250,9 +271,11 @@ export function agentSource(root, command, value, origin = repository) {
     if (command === "--sync") return sync(context, current, value);
     if (command === "--prepare") prepare(context, current);
     else if (command === "--seal") seal(context, current);
-    else if (command === "--archive") archive(context, current, value);
-    else if (command === "--verify" || existsSync(join(root, app, packages))) verifyWorkspace(context, current);
-    else requireSparse(root, current.tracked);
+    else {
+      if (command === "--verify" || existsSync(join(root, app, packages))) verifyWorkspace(context, current);
+      else requireSparse(root, current.tracked);
+      if (command === "--archive") archive(context, current, value);
+    }
     return current.pin;
   });
 }

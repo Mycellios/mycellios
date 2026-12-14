@@ -84,9 +84,13 @@ export function findTerms(text, terms = TERMS) {
   return hits;
 }
 
+import { preparedAgentFiles } from './agent-source.mjs';
+
 function trackedFiles() {
   const out = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, maxBuffer: 256 * 1024 * 1024 });
-  return out.toString('utf8').split('\0').filter(Boolean);
+  const agent = preparedAgentFiles(ROOT);
+  if (!agent.length) throw Error('The full baseline requires node scripts/agent-source.mjs --prepare');
+  return [...new Set([...out.toString('utf8').split('\0').filter(Boolean), ...agent])];
 }
 
 /** Baseline keys hash the file path so the baseline does not repeat names in paths. */

@@ -32,6 +32,9 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
+      - name: Assemble the pinned Agent workspace
+        working-directory: .
+        run: node scripts/agent-source.mjs --prepare
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24.22.2
@@ -53,7 +56,7 @@ jobs:
           BRANCH: ${{ github.head_ref }}
           UNIFIED_RELEASE: ${{ vars.MYCELLIOS_UNIFIED_RELEASE }}
         run: |
-          paths=(src/agent)
+          paths=(src/agent config/agent-source.json config/agent-release.json)
           if [[ "$UNIFIED_RELEASE" == enabled ]]; then
             paths+=(src landing mobile python deploy Dockerfile.coordinator package.json package-lock.json)
           fi
@@ -77,7 +80,7 @@ jobs:
       # A version bump publishes on merge, so its section must be ready first.
       - name: Check the release section
         run: |
-          before="$(git show HEAD^1:src/agent/apps/desktop/package.json | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version')"
+          before="$(cd ../.. && node --input-type=module -e 'import { versionAt } from "./scripts/product-release.mjs"; console.log(versionAt("HEAD^1"))')"
           after="$(node -p 'require("./apps/desktop/package.json").version')"
           if [[ "$before" != "$after" ]]; then
             node apps/desktop/scripts/check-release-notes.mjs

@@ -2,6 +2,7 @@ name: Published unsigned Windows installer qualification
 on:
   pull_request:
     paths:
+      - "config/agent-source.json"
       - '.github/workflows/unsigned-windows-installer-qualification.yml'
       - 'src/agent/apps/desktop/scripts/windows-installer.mjs'
       - 'src/agent/apps/desktop/scripts/qualify-windows-install.mjs'
@@ -23,7 +24,13 @@ concurrency:
   group: unsigned-installer-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: false
 jobs:
+  scope:
+    uses: ./.github/workflows/agent-qualification-scope.yml
+    with:
+      workflow: unsigned-windows-installer-qualification.yml
   install:
+    needs: scope
+    if: needs.scope.outputs.affected == 'true'
     runs-on: windows-2025
     timeout-minutes: 20
     env:
@@ -38,6 +45,9 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Assemble the pinned Agent workspace
+        working-directory: .
+        run: node scripts/agent-source.mjs --prepare
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24.22.2

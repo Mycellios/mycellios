@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile,stat} from 'node:fs/promises';
 import path from 'node:path';
-import {chromium} from '../src/agent/node_modules/@playwright/test/index.mjs';
+import {chromium} from '@playwright/test';
 import {ContentSecurityPolicyHeader} from '../src/coordinator/content-security-policy.ts';
 
 const root=path.resolve('landing-dist');

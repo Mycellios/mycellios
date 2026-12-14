@@ -3,6 +3,9 @@ import { existsSync, mkdirSync, readFileSync, appendFileSync, writeFileSync } fr
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { preparedAgentFiles } from './agent-source.mjs';
+import { productChanges, withMigrationHistory } from './product-changes.mjs';
+
 // This optional replica's boundary tests need only Python's standard library.
 // Every other Python/native surface still requires its own focused admission.
 const transcriptionPython = new Set(['python/distributed_runtime/transcription_engine.py',
@@ -94,7 +97,7 @@ export function planChecks(files, availableAgentTests) {
       'hosted assets credential replacement and failed-probe rollback (simulated storage)');
   }
   // Verify the pinned release copy before running any build scripts from it.
-  if (files.some(f => f.startsWith('src/agent/') || f === 'config/agent-source.json' || f === 'scripts/agent-source.mjs'))
+  if (files.some(f => f.startsWith('src/agent/') || f === 'config/agent-source.json' || f === 'config/agent-release.json' || f === 'scripts/agent-source.mjs'))
     add('.', 'node', ['scripts/agent-source.mjs'], 'Agent source matches reviewed main revision');
   // Private names (people, companies, retired products) never return; see the script.
   add('.', 'node', ['scripts/verify-private-terms.mjs'], 'private terms');
@@ -217,7 +220,7 @@ export function planChecks(files, availableAgentTests) {
     const tests = code.filter(f => f.startsWith('src/agent/') && /\.test\.[jt]sx?$/.test(f)).map(f => f.slice('src/agent/'.length)).filter(file => file !== webPushPostgres);
     if (tests.length) add('src/agent', 'node', ['node_modules/vitest/vitest.mjs', 'run', ...tests, '--maxWorkers', '2'], 'Agent changed tests');
     const related = code.filter(f => f.startsWith('src/agent/') && !/\.[cm]?js$/.test(f) && !/\.test\.[jt]sx?$/.test(f) && !f.includes('.config.')).map(f => f.slice('src/agent/'.length));
-    const available = availableAgentTests ?? execFileSync('git', ['ls-files', '-z', 'src/agent'], { encoding: 'utf8' }).split('\0').filter(f => /\.test\.[jt]sx?$/.test(f)).map(f => f.slice('src/agent/'.length));
+    const available = availableAgentTests ?? preparedAgentFiles().filter(f => /\.test\.[jt]sx?$/.test(f)).map(f => f.slice('src/agent/'.length));
     const affected = agentAffectedTestFiles(related, available).filter(file => file !== webPushPostgres && !tests.includes(file));
     if (affected.length) add('src/agent', 'node', ['node_modules/vitest/vitest.mjs', 'run', ...affected, '--maxWorkers', '2'], 'Agent affected tests');
     if (files.some(file => /^src\/agent\/(?:apps\/web\/(?:src\/components\/(?:MicoTaskTabs|ThreadMenu)\.tsx|e2e\/fixtures\/mico-task-preview\.tsx)|scripts\/verify-mico-tasks-ui\.mjs)$/.test(file))) {
@@ -283,8 +286,8 @@ export function runCI() {
   const head = git(['rev-parse', 'HEAD']).trim();
   const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
   const base = eventBase(process.env.GITHUB_EVENT_NAME, event, head, git);
-  const files = git(['diff', '--name-only', '-z', base, head]).split('\0').filter(Boolean);
-  const receipt = { head, base, files, status: 'running', checks: [], omitted: ['full suites and global transitive Agent test discovery', 'security scans', 'cross-platform packaging', 'physical device tests', 'live provider/database qualification', 'release build', 'deployment', 'production health verification'] };
+  const files = productChanges(process.cwd(), base, head, { check: true });
+  const receipt = { head, base, files, agent: JSON.parse(readFileSync('config/agent-release.json')), status: 'running', checks: [], omitted: ['full suites and global transitive Agent test discovery', 'security scans', 'cross-platform packaging', 'physical device tests', 'live provider/database qualification', 'release build', 'deployment', 'production health verification'] };
   mkdirSync('.ci', { recursive: true });
   const save = () => writeFileSync('.ci/proportional-receipt.json', JSON.stringify(receipt, null, 2) + '\n');
   save();
@@ -297,7 +300,9 @@ export function runCI() {
       // Removed sources still select their surface's types, but cannot be syntax-checked.
       if (/^(syntax|test): /.test(command.label) && !existsSync(command.args.at(-1))) continue;
       console.log(`\nChecking ${command.label}`);
-      const result = spawnSync(command.bin, command.args, { cwd: command.cwd, stdio: 'inherit', env: { ...process.env, CI: 'true', CI_BASE_SHA: base } });
+      const run = env => spawnSync(command.bin, command.args, { cwd: command.cwd, stdio: 'inherit', env: { ...env, CI: 'true' } });
+      const result = command.args.includes('scripts/verify-migration-compat-db.ts')
+        ? withMigrationHistory(process.cwd(), base, run) : run({ ...process.env, CI_BASE_SHA: base });
       receipt.checks.push({ ...command, status: result.status === 0 && !result.error ? 'passed' : 'failed' });
       save();
       if (result.status !== 0 || result.error) throw result.error || new Error(`${command.label} exited ${result.status}`);
