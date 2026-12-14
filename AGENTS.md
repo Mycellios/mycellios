@@ -692,6 +692,10 @@ These rules apply to the complete repository.
   `MYCELLIOS_NODE_COMPONENT_TRUST`; never generate, commit or print it. The
   installer and node-app share `stage-node-installer.mjs`'s app tree. Check
   component-update-node-release and node-installer-layout tests.
+  Run the staged Python import with `-I -B` to keep signed files immutable.
+  At startup, quarantine bytecode left by older canaries before repeating
+  the full pinned package check. Verify node-component-lifecycle and
+  component-update-manager tests.
 - Native embedding/speech qualification requires both operator credentials, three
   normal completed leases, validated outputs and current session/build/activation
   binding. Preserve zero generated-text tokens and strip worker-declared evidence.

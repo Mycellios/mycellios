@@ -109,6 +109,16 @@ The supervisor ships with the installer. It runs in a loop:
 
 Python-product rollback inside `main.ts` is unchanged.
 
+The staged Python import uses `-I -B`. Isolated mode ignores environment flags,
+so the explicit bytecode switch keeps the installed file list identical to
+the signed package. The updater that prepared the first launch can be older
+than the newly activated node. If a pinned Python component fails startup
+verification and the old import left only CPython bytecode in
+`distributed_runtime/__pycache__`, move that directory out of the component
+and repeat the full artifact and file verification before using it. Never
+import or exempt cached bytecode. Links, unexpected files, modified sources
+and corrupt artifacts still fail verification.
+
 ### Drain and leases (`src/node/command-applicator.ts`)
 
 An `update` command runs in this order:

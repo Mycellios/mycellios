@@ -228,6 +228,8 @@ export async function canaryPythonProduct(pythonExecutable: string, componentRoo
   try {
     const { stdout } = await execFileAsync(pythonExecutable, [
       "-I",
+      // Isolated mode ignores PYTHONDONTWRITEBYTECODE. Keep the signed tree intact.
+      "-B",
       "-c",
       "import sys; sys.path.insert(0, sys.argv[1]); import distributed_runtime; print('MYCELLIOS_COMPONENT_CANARY_OK')",
       componentRoot,

@@ -1,5 +1,6 @@
+import { execFileSync } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +13,37 @@ const cleanup: string[] = [];
 afterEach(async () => Promise.all(cleanup.splice(0).map((path) => rm(path, { recursive: true, force: true }))));
 
 describe("NodeComponentLifecycle", () => {
+  it("keeps the real Python canary read-only across activation and repeat checks", async () => {
+    const fixture = await setup();
+    fixture.config.runtime.pythonExecutable = execFileSync(
+      process.platform === "win32" ? "python" : "python3",
+      ["-I", "-c", "import sys; print(sys.executable)"],
+      { encoding: "utf8" },
+    ).trim();
+    const lifecycle = new NodeComponentLifecycle(fixture.config, "0.2.77", async () => true, async () => async () => undefined, fixture.fetch);
+    await expect(lifecycle.update("stable")).resolves.toMatchObject({ state: "applied" });
+    await expect(lifecycle.update("stable")).resolves.toMatchObject({ state: "up-to-date" });
+    const root = await resolveNodePythonProduct(fixture.config);
+    expect(root).toBeTruthy();
+    expect(await readdir(join(root!, "distributed_runtime"))).toEqual(["__init__.py"]);
+  });
+
+  it("recovers a package staged by an older canary without trusting cached bytecode", async () => {
+    const fixture = await setup();
+    const legacyCanary = async (root: string) => {
+      const cache = join(root, "distributed_runtime", "__pycache__");
+      await mkdir(cache);
+      await writeFile(join(cache, "__init__.cpython-312.pyc"), "untrusted");
+    };
+    const lifecycle = new NodeComponentLifecycle(fixture.config, "0.2.77", async () => true, async () => async () => undefined, fixture.fetch, legacyCanary);
+    await lifecycle.update("stable");
+    const root = await resolveNodePythonProduct(fixture.config);
+    expect(root).toBeTruthy();
+    expect(await readdir(join(root!, "distributed_runtime"))).toEqual(["__init__.py"]);
+    expect(await lifecycle.pendingActivationIsCurrent()).toBe(true);
+    await expect(lifecycle.update("stable")).resolves.toMatchObject({ state: "up-to-date" });
+  });
+
   it("pins an exact manifest, canaries staged Python and leaves a boot-health marker", async () => {
     const fixture = await setup();
     const canary = vi.fn(async () => undefined);
