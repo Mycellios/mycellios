@@ -12,9 +12,9 @@ def manifest(version='0.3.48', revision='a'*40):
             'source':item('Mycellios-Desktop-'+version+'-source-'+revision[:8]+'.tar.gz'),
             'android':{'version':version,'versionCode':100000+major*1000000+minor*1000+patch_number,'applicationId':'com.mycellios.android','minSdk':26,'signerSha256':p.SIGNER,'input':item('android-build-input.apk'),'buildReceipt':item('android-build.json')}}
 
-def desktop_package(value):
-    data = json.dumps({'name':'@mycellios/desktop', 'version':value}).encode()
-    return {'type':'file', 'path':'src/agent/apps/desktop/package.json',
+def desktop_package(value, path='config/agent-release.json', tree='e'*40):
+    data = json.dumps({'version':value, 'tree':tree}).encode()
+    return {'type':'file', 'path':path,
             'encoding':'base64', 'content':base64.encodebytes(data).decode()}
 
 def release(value):
@@ -31,6 +31,21 @@ def catalogs():
     return dict(zip(['catalog.json','catalog-macos.json','catalog-macos-all.json'],[base,mac,allmac]))
 
 class PublisherTests(unittest.TestCase):
+    def test_old_main_uses_legacy_metadata_only_on_missing_release_file(self):
+        api = 'https://api.github.com/repos/Mycellios/mycellios/contents/'
+        legacy = 'src/agent/apps/desktop/package.json'
+        missing = HTTPError(api,404,'No split release yet',{},None)
+        with patch.object(p,'json_url',side_effect=[missing,desktop_package('0.103.0',legacy,'')]) as read:
+            self.assertEqual(p.current_desktop_version(),'0.103.0')
+            self.assertEqual([call.args[0] for call in read.call_args_list],
+                             [api+'config/agent-release.json?ref=main', api+legacy+'?ref=main'])
+        for response, error in [(HTTPError(api,403,'Denied',{},None),HTTPError),
+                                (desktop_package('0.103.0',tree='bad'),ValueError),
+                                (desktop_package('0.103.0',legacy),ValueError)]:
+            with patch.object(p,'json_url',side_effect=[response]) as read, self.assertRaises(error):
+                p.current_desktop_version()
+            self.assertEqual(read.call_count,1)
+
     def test_waits_for_the_exact_public_release_without_falling_back(self):
         current = release('0.101.1')
         for unavailable in [
@@ -51,7 +66,7 @@ class PublisherTests(unittest.TestCase):
         denied = HTTPError('https://api.github.com',403,'Denied',{},None)
         source = desktop_package('0.101.1')
         for responses,error in [
-            ([missing],HTTPError), ([source,denied],HTTPError),
+            ([missing,missing],HTTPError), ([source,denied],HTTPError),
             ([dict(source,path='other/package.json')],ValueError),
             ([dict(source,content='!')],ValueError),
             ([desktop_package('0.101.1/other')],ValueError),
@@ -70,7 +85,7 @@ class PublisherTests(unittest.TestCase):
         responses = {
             api+'/releases?per_page=5': [release(f'0.{n}.0') for n in range(99,94,-1)],
             downloads+'/desktop-v0.99.0-windows-preview/installer-release.json': old,
-            api+'/contents/src/agent/apps/desktop/package.json?ref=main': desktop_package('0.101.1'),
+            api+'/contents/config/agent-release.json?ref=main': desktop_package('0.101.1'),
             api+'/releases/tags/desktop-v0.101.1-windows-preview': release('0.101.1'),
             downloads+'/desktop-v0.101.1-windows-preview/installer-release.json': current,
             api+'/actions/runs/1': {'path':'.github/workflows/installer-release.yml',
