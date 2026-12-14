@@ -94,6 +94,12 @@ notes workflow prepares a new version with the fix. It still needs protected-bra
 installers, Jarvis admission and QA, and exact public readiness. Keep the
 already published version and artifacts immutable.
 
+The same `failed_deploy_run` dispatch also admits a deploy whose image build failed, so Jarvis
+was never asked. It requires a completed failed push run of the exact version commit, a failed
+`Publish ... image` job, the skipped Jarvis request job, no Windows tag for the version, and web,
+catalogs and Android still serving the preceding release. Nothing of the failed version is public,
+so a replacement version is safe and passes the normal gates.
+
 If GitHub leaves the current version's installer push queued for at least an
 hour with no jobs and never creates its deploy run, dispatch the notes workflow
 on `main` with `stalled_installer_run` set to that original run ID. The
