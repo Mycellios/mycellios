@@ -618,3 +618,22 @@ test('failed installer recovery is explicit and rechecked on the current main be
   const merge = bot.indexOf('gh pr merge "$branch" --squash --delete-branch --match-head-commit "$head"');
   assert.ok(ancestry > 0 && recheck > ancestry && merge > recheck);
 });
+
+test('only an exact coordinated main build can request Windows signing and idle qualification', () => {
+  const windows = readFileSync('.github/workflows/desktop-windows-release.yml', 'utf8');
+  const installers = readFileSync('.github/workflows/installer-release.yml', 'utf8');
+  const legacy = readFileSync('.github/workflows/desktop-windows-promote.yml', 'utf8');
+  assert.doesNotMatch(windows.split('  workflow_call:')[0], /coordinated:/);
+  assert.match(windows, /workflow_call:[\s\S]*?coordinated:\s+type: boolean\s+required: true/);
+  const gate = windows.match(/\n  package:\n(?: +#.*\n)* +if: (.+)/)?.[1] ?? '';
+  for (const term of ["vars.WINDOWS_SIGNING_ENABLED != 'true'", "inputs.coordinated == true",
+    "github.repository == 'Mycellios/mycellios'", "github.ref == 'refs/heads/main'",
+    "inputs.revision == github.sha", "inputs.expedited != true"]) assert.ok(gate.includes(term), term);
+  assert.match(installers, /windows:\s+needs: \[admit, ci\][\s\S]*?coordinated: true/);
+  assert.match(installers, /CI summary\n +if: github.event_name == 'push' \|\| vars.WINDOWS_SIGNING_ENABLED == 'true'/);
+  for (const source of [windows,installers]) assert.ok(source.includes('vars.WINDOWS_SIGNING_IDLE_UPDATES_ENABLED'));
+  assert.ok(windows.includes('windows-update-policy.test.ts') && windows.includes('windows-signed-helpers.test.mjs'));
+  assert.ok(windows.includes('windows-sign*.test.mjs') && windows.includes('windows-publisher.ps1'));
+  assert.match(windows, /\n  publish:\s+if: .*vars.WINDOWS_SIGNING_ENABLED != 'true'/);
+  assert.match(legacy, /\[ "\$SIGNING_ENABLED" = true \]/);
+});

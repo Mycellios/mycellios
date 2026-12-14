@@ -1045,8 +1045,11 @@ ignore GitHub drafts, unrelated/headless tags and legacy packages without releas
 metadata. `RAKAZO_DISABLE_AUTO_UPDATE=1` suppresses background requests. An explicit
 install action waits for local work and renderer saving, normally quits Desktop,
 installs the staged package and reopens the same profile. There is no unattended
-installation of unsigned previews. The signed electron-updater channel remains
-separately opt-in and must be qualified with the owner's signing credentials.
+installation of unsigned previews. The [Windows release procedure](../specs/trusted-distribution/spec.md)
+uses the existing Desktop worker. The signed channel requires matching publisher
+signatures for the app, installer, helpers and uninstaller. Idle restarts have a
+second release setting and require physical upgrade qualification. A feed cannot
+grant permission to restart.
 
 ### Desktop release notes
 

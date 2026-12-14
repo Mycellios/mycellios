@@ -31,9 +31,10 @@ jobs:
       - name: Keep normal publication on the qualified cross-platform path
         env:
           RECOVERY_REQUESTED: ${{ inputs.windows_only_recovery }}
+          SIGNING_ENABLED: ${{ vars.WINDOWS_SIGNING_ENABLED }}
           RECOVERY_ENABLED: ${{ vars.MYCELLIOS_LEGACY_WINDOWS_ONLY_RELEASE }}
         run: |
-          if [ "$RECOVERY_REQUESTED" != true ] || [ "$RECOVERY_ENABLED" != true ]; then
+          if [ "$RECOVERY_REQUESTED" != true ] || [ "$RECOVERY_ENABLED" != true ] || [ "$SIGNING_ENABLED" = true ]; then
             echo 'Windows-only publication is recovery-only. Normal releases are published by installer-release.yml after all native platforms qualify.' >&2
             exit 1
           fi
