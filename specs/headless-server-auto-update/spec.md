@@ -87,36 +87,57 @@ key limits blast radius and is recommended.
 
 ### 3. Host updater
 
-A systemd timer plus a oneshot service (`mycellios-server-update.timer`,
-`mycellios-server-update.service`) shipped in the tarball's `systemd/`
-directory and enabled by the installer.
+Behaviour reference: OpenBot (`nightly-labs/openbot`, PolyForm Noncommercial)
+updates its hosted Linux servers in two steps and lets the running app say when
+a restart is safe. Only the behaviour is taken as a reference; no code is
+copied. Mycellios adopts these ideas:
 
-Each run (hourly with jitter):
+- **The server decides when it is safe, a privileged unit does the swap.** The
+  server (unprivileged) checks for a newer signed release and writes request
+  files; a root systemd `.path` unit reacts to them. Root never polls the
+  network on its own schedule and never decides about running work.
+- **Stage first, install later.** `update-stage` downloads, verifies and
+  extracts the new package and records the staged version in a marker. It can
+  run at any time and does not touch the running server. `update-install` only
+  runs once the server reports it is safe.
+- **Readiness lives in the server.** `status.json` already exists; it gains
+  `safeToRestart`, `idleSince`, an activity generation counter that increases
+  whenever a run starts or finishes, and a heartbeat timestamp.
+- **Idle grace and recheck.** The install request is accepted only after the
+  server has stayed continuously idle for a grace period (for example two
+  minutes), and the generation counter is checked again immediately before the
+  stop. Any new run resets the clock.
+- **Launch gate during the swap.** While an update is `installing` or `failed`,
+  the server refuses to start new Mico runs instead of racing the swap.
+- **No downgrades.** Only a strictly newer version is staged.
 
-1. Fetch the latest `server-v*` release metadata over HTTPS from the public
-   repository (no credentials). Stop if the signed version is not newer.
-2. Download tarball and signed document to a staging directory under the state
-   directory; verify signature, size and SHA-256; extract; run the packaged
-   bundle's own smoke check (import and `--help`) with the host's Node.
-3. Wait for a quiet window: no Mico run in flight (see open question below),
-   for at most a bounded time; otherwise try again at the next run. An update
-   is never forced mid-run.
-4. Swap atomically: keep the current `lib/` as `lib.previous`, move the new
-   one in, restart `mycellios-server`.
-5. Health gate: within a bounded time the service must be active and its
-   `status.json` must report `online` with the new version. Otherwise restore
-   `lib.previous`, restart, and record the failure.
-6. Log only content-free codes (versions, digests, outcome). Optionally call the
-   existing Telegram alert drop-in on failure.
+Flow:
 
-The updater runs as root only for the swap and restart; download, verification
-and extraction run as an unprivileged user. It refuses non-HTTPS URLs,
-unexpected hosts, archive paths outside the extraction root and symlinks, as
-the installer already does for its own download.
+1. Hourly (with jitter) the server fetches the latest `server-v*` metadata over
+   HTTPS from the public repository, without credentials. If the signed
+   version is not newer than the running one, stop.
+2. It writes `update-stage`. The root unit downloads to a staging directory
+   under the state directory, verifies signature, size and SHA-256, extracts,
+   runs the package's own smoke check with the host's Node, and writes the
+   staged-version marker. Download, verification and extraction run as an
+   unprivileged user; root only moves files.
+3. When the server is idle past the grace period it writes `update-install`.
+4. The root unit swaps atomically: current `lib/` becomes `lib.previous`, the
+   staged one moves in, and the service restarts.
+5. Health gate: within a bounded time the service must be active and
+   `status.json` must report `online` with the new version and a fresh
+   heartbeat. Otherwise restore `lib.previous`, restart and record the failure
+   as a content-free code. The Telegram alert drop-in already present on
+   nc-agents-01 is called on failure.
+6. Logs carry only versions, digests and outcomes.
+
+The updater refuses non-HTTPS URLs, unexpected hosts, archive paths outside the
+extraction root and symlinks, as the installer already does for its own
+download.
 
 An operator switch (`/etc/mycellios-server/update.conf`, `auto=off`) pauses
-automatic updates. A pinned version in the same file holds a host on a given
-release.
+automatic updates, and a pinned version in the same file holds a host on a
+given release.
 
 ### 4. Launch compatibility guard (defence in depth)
 
@@ -129,11 +150,11 @@ status (visible in the Agent) instead of surfacing "exited before completion
 
 ## Open questions
 
-1. **Idle detection.** The server handles SIGTERM, but it is not yet confirmed
-   whether it drains in-flight runs or cuts them (Claude Micos resume by
-   session; Codex runs may not). Before implementation, read `cli.ts` shutdown
-   and `server-host.ts`, and either expose an "active runs" count in
-   `status.json` or add a drain on SIGHUP/SIGUSR2 as the coordinator has.
+1. **What counts as a run in flight.** The design above needs the server to
+   report readiness. Confirm in `cli.ts` and `server-host.ts` what happens to
+   in-flight runs on SIGTERM today (drained or cut) and where to count them
+   (Claude Micos resume by session; Codex runs may not). The activity counter
+   must cover every engine.
 2. **Signing key** (see Trust).
 3. **Version source of truth for the Agent cloud.** Hosts should not run a
    server newer than the Agent API they connect to. Decide whether the signed
