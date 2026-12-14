@@ -100,7 +100,18 @@ release tag and healthy web, Desktop and Android on the preceding version. It
 checks those conditions again before merging the version PR. The new release
 builds and publishes through the normal main push and Jarvis gates.
 
-Retry failed jobs on the original push runs, since each version belongs to the
+If a platform package build fails deterministically before publication and
+Jarvis has promoted the version, merge the fix with a fresh release note. Run
+`desktop-auto-release.yml` on protected main with `failed_installer_run` set
+to the original installer push run ID. The workflow requires a single completed
+failed first attempt with a failed platform job and a skipped publish job,
+successful CI and Jarvis for the exact version commit, that version healthy on
+the web, and the preceding Desktop and Android catalogs sharing the same source.
+A release tag or installer draft blocks this route. It rechecks before merging
+the new version PR. The replacement goes through all regular CI, installer,
+Jarvis and QA gates. Never relabel the failed commit or replace an existing asset.
+
+Retry transiently failed jobs on the original push runs, since each version belongs to the
 commit that introduced it. A later main commit with the same version may coexist
 with an in-flight release. A newer version blocks an older candidate from
 publishing. For a failed or approval-pending Jarvis intent, use its existing

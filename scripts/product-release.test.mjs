@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { assertProductReleaseOnMain, canReplaceBlockedProductRelease, canReplaceStalledProductRelease, canStartNextProductRelease, currentProductRelease, hostedBaseline, hostedReleaseVersion, isHostedOnlyChange, nextProductVersion, productReleaseAt, publicProductMatches, recoveryWebBaseline } from './product-release.mjs';
+import { assertProductReleaseOnMain, canReplaceBlockedProductRelease, canReplaceFailedInstallerRelease, canReplaceStalledProductRelease, canStartNextProductRelease, currentProductRelease, hostedBaseline, hostedReleaseVersion, isHostedOnlyChange, nextProductVersion, productReleaseAt, publicProductMatches, recoveryWebBaseline } from './product-release.mjs';
 
 test('only a version increase opens a coordinated delivery', () => {
   assert.equal(nextProductVersion('0.60.0', '0.60.0'), '');
@@ -219,4 +219,56 @@ test('a stalled release can only be replaced before its installer and Jarvis job
   ]) {
     assert.equal(canReplaceStalledProductRelease({ ...evidence, ...changed }, release, baseline), false);
   }
+});
+
+test('installer recovery requires a failed platform build before publication, healthy web and intact earlier installers', () => {
+  const baseline = { version: '0.103.0', revision: 'a'.repeat(40) };
+  const release = { version: '0.104.0', revision: 'b'.repeat(40) };
+  const sourceSha256 = 'c'.repeat(64);
+  const run = {
+    id: 123, event: 'push', path: '.github/workflows/installer-release.yml', head_branch: 'main',
+    head_repository: { full_name: 'Mycellios/mycellios' }, head_sha: release.revision,
+    status: 'completed', run_attempt: 1, conclusion: 'failure',
+  };
+  const evidence = {
+    run, installerRunIds: [run.id], publishedRef: '', draft: false,
+    jobs: [
+      { name: 'admit', conclusion: 'success' }, { name: 'ci', conclusion: 'success' },
+      { name: 'linux / package', conclusion: 'failure' }, { name: 'publish', conclusion: 'skipped' },
+    ],
+    deploy: { ...run, id: 124, path: '.github/workflows/deploy.yml', conclusion: 'success' },
+    check: { name: 'CI summary', head_sha: release.revision, app: { slug: 'github-actions' },
+      status: 'completed', conclusion: 'success' },
+    publicState: {
+      agent: { ok: true, ...release },
+      coordinator: { status: 'ready', draining: false, revision: release.revision },
+      desktop: { version: baseline.version, source: { sha256: sourceSha256 } },
+    },
+    android: { ...baseline, versionCode: 203000, sourceSha256 },
+  };
+  const eligible = changes => canReplaceFailedInstallerRelease({ ...evidence, ...changes }, release, baseline);
+  assert.equal(eligible({}), true);
+  for (const name of ['windows / package', 'macos / package (x64, macos-26-intel, x86_64, mac)', 'android / package']) {
+    assert.equal(eligible({ jobs: evidence.jobs.map(job => job.name.startsWith('linux') ? { ...job, name } : job) }), true);
+  }
+  for (const change of [
+    { event: 'workflow_dispatch' }, { head_branch: 'branch' }, { head_repository: { full_name: 'fork/other' } },
+    { head_sha: baseline.revision }, { status: 'in_progress' }, { run_attempt: 2 },
+    { path: '.github/workflows/other.yml' }, { conclusion: 'cancelled' },
+  ]) assert.equal(eligible({ run: { ...run, ...change } }), false);
+  for (const job of evidence.jobs) {
+    assert.equal(eligible({ jobs: evidence.jobs.filter(other => other !== job) }), false);
+    assert.equal(eligible({ jobs: evidence.jobs.map(other => other === job ? { ...job, conclusion: 'cancelled' } : other) }), false);
+  }
+  const { deploy, check, android, publicState } = evidence;
+  for (const change of [
+    { installerRunIds: [456] }, { installerRunIds: [123, 456] }, { publishedRef: 'tag' }, { draft: true },
+    { deploy: { ...deploy, conclusion: 'failure' } }, { deploy: { ...deploy, head_sha: baseline.revision } },
+    { check: { ...check, conclusion: 'failure' } }, { check: { ...check, head_sha: baseline.revision } },
+    { check: { ...check, app: { slug: 'other' } } }, { publicState: { ...publicState, agent: null } },
+    { publicState: { ...publicState, coordinator: { ...publicState.coordinator, draining: true } } },
+    { publicState: { ...publicState, desktop: { ...publicState.desktop, version: release.version } } },
+    { android: { ...android, revision: release.revision } }, { android: { ...android, versionCode: 1 } },
+    { android: { ...android, sourceSha256: 'd'.repeat(64) } },
+  ]) assert.equal(eligible(change), false);
 });
