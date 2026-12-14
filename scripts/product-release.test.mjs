@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { assertProductReleaseOnMain, canReplaceBlockedProductRelease, canReplaceFailedInstallerRelease, canReplaceStalledProductRelease, canStartNextProductRelease, currentProductRelease, hostedBaseline, hostedReleaseVersion, isHostedOnlyChange, nextProductVersion, productReleaseAt, publicProductMatches, recoveryWebBaseline } from './product-release.mjs';
+import { assertProductReleaseOnMain, canReplaceBlockedProductRelease, canReplaceFailedInstallerRelease, canReplaceUnbuiltProductRelease, canReplaceStalledProductRelease, canStartNextProductRelease, currentProductRelease, hostedBaseline, hostedReleaseVersion, isHostedOnlyChange, nextProductVersion, productReleaseAt, publicProductMatches, recoveryWebBaseline } from './product-release.mjs';
 
 test('only a version increase opens a coordinated delivery', () => {
   assert.equal(nextProductVersion('0.60.0', '0.60.0'), '');
@@ -167,6 +167,44 @@ test('replacement requires the exact failed deployment and verified split public
     { android: { ...evidence.android, revision: previous.revision } },
   ]) {
     assert.equal(canReplaceBlockedProductRelease({ ...evidence, ...changed }, release, previous), false);
+  }
+});
+
+test('a release whose image build failed is replaced only while nothing is public', () => {
+  const release = { revision: 'a'.repeat(40), version: '0.80.0' };
+  const previous = { revision: 'b'.repeat(40), version: '0.79.9' };
+  const evidence = {
+    publicState: {
+      agent: { ok: true, ...previous },
+      coordinator: { status: 'ready', draining: false, revision: previous.revision },
+      desktop: { version: previous.version },
+    },
+    android: { revision: previous.revision, version: '0.79.9', versionCode: 179009 },
+    run: {
+      path: '.github/workflows/deploy.yml', event: 'push', head_branch: 'main',
+      head_repository: { full_name: 'Mycellios/mycellios' }, head_sha: release.revision,
+      status: 'completed', conclusion: 'failure',
+    },
+    jobs: [
+      { name: 'Publish agent image', conclusion: 'success' },
+      { name: 'Publish coordinator image', conclusion: 'failure' },
+      { name: 'Request Jarvis deployment', conclusion: 'skipped' },
+    ],
+    windowsTag: '',
+  };
+  assert.equal(canReplaceUnbuiltProductRelease(evidence, release, previous), true);
+  for (const changed of [
+    { jobs: evidence.jobs.map(job => ({ ...job, conclusion: job.conclusion === 'failure' ? 'success' : job.conclusion })) },
+    { jobs: evidence.jobs.map(job => job.name.startsWith('Request') ? { ...job, conclusion: 'failure' } : job) },
+    { run: { ...evidence.run, event: 'workflow_dispatch' } },
+    { run: { ...evidence.run, head_sha: previous.revision } },
+    { run: { ...evidence.run, conclusion: 'cancelled' } },
+    { windowsTag: 'abc\trefs/tags/desktop-v0.80.0-windows-preview' },
+    { publicState: { ...evidence.publicState, desktop: { version: release.version } } },
+    { publicState: { ...evidence.publicState, agent: { ok: true, ...release } } },
+    { android: { ...evidence.android, revision: release.revision } },
+  ]) {
+    assert.equal(canReplaceUnbuiltProductRelease({ ...evidence, ...changed }, release, previous), false);
   }
 });
 

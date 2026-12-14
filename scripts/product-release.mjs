@@ -131,6 +131,22 @@ export function canReplaceBlockedProductRelease({ publicState, android, run, job
     android.versionCode === versions.androidVersionCode;
 }
 
+// The coordinator, agent or computer image failed to build, so Jarvis was never asked and
+// nothing was published: web, catalogs and Android still serve the preceding release. The
+// version is not public anywhere, so a fresh one is safe. Never retry the same tree.
+export function canReplaceUnbuiltProductRelease({ publicState, android, run, jobs, windowsTag }, release, baseline) {
+  const baselineAndroid = platformVersions(baseline.version);
+  const job = name => jobs?.find(item => item.name === name)?.conclusion;
+  const imageFailed = jobs?.some(item => /^Publish .+ image$/.test(item.name) && item.conclusion === 'failure');
+  return run?.path === '.github/workflows/deploy.yml' && run.event === 'push' &&
+    run.head_branch === 'main' && run.head_repository?.full_name?.toLowerCase() === repository.toLowerCase() &&
+    run.head_sha === release.revision && run.status === 'completed' && run.conclusion === 'failure' &&
+    imageFailed === true && ['skipped', undefined].includes(job('Request Jarvis deployment')) &&
+    !windowsTag && canStartNextProductRelease(publicState, baseline) &&
+    android?.revision === (baseline.productRevision ?? baseline.revision) &&
+    android.version === baselineAndroid.android && android.versionCode === baselineAndroid.androidVersionCode;
+}
+
 export function canReplaceStalledProductRelease(
   { publicState, android, run, jobCount, deployCount, installerRunIds, check, windowsTag, now }, release, baseline,
 ) {
@@ -247,8 +263,15 @@ async function verifyBlockedProductRelease(runId, release, publicState) {
   for (let attempt = run.run_attempt; attempt >= 1 && !eligible; attempt -= 1) {
     eligible = canReplaceBlockedProductRelease({ publicState, android, run, job: requestJob(attempt) }, release, baseline);
   }
+  let unbuilt = false;
   if (!eligible) {
-    throw Error('Recovery requires a failed public web verification for the installed version and healthy web on an earlier main release');
+    const windowsTag = git('ls-remote', '--tags', '--refs', 'origin', `refs/tags/desktop-v${release.version}-windows-preview`);
+    const jobs = readGitHub(`${endpoint}/attempts/${run.run_attempt}/jobs?per_page=100`);
+    unbuilt = jobs.total_count === jobs.jobs.length &&
+      canReplaceUnbuiltProductRelease({ publicState, android, run, jobs: jobs.jobs, windowsTag }, release, baseline);
+  }
+  if (!eligible && !unbuilt) {
+    throw Error('Recovery requires a failed public web verification for the installed version, or a failed image build with nothing published, and healthy web on an earlier main release');
   }
   const receipt = `Replacing blocked product release ${release.version} (${release.revision}) after failed deploy run ${runId}. Web is healthy on ${baseline.version} (${baseline.revision}). The new version must pass normal release gates.\n`;
   console.log(receipt.trim());
