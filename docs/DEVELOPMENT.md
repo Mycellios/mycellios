@@ -63,6 +63,8 @@ new candidate. CI compares both assembled trees to select affected checks,
 including migrations against the preceding Agent commit. The release bot
 seals the generated version and changelog. Source downloads contain both
 projects, their lockfiles, licenses and notices for that exact release.
+The two Linux publishers use GNU tar and gzip to append the sealed app and
+preserve the release commit for `git get-tar-commit-id` after decompression.
 
 For a branch started before the split, port its application changes to Agent
 first, then import the merged revision here. Keep Engine changes on the

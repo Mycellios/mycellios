@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, openSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -256,14 +256,23 @@ function seal(context, current) {
   writeFileSync(join(root, release), json({ version, tree }));
 }
 
-function archive({ git, local }, current, destination) {
+function archive({ git, local, scratch }, current, destination) {
   const head = local(["rev-parse", "HEAD"]).toString().trim();
   const date = local(["show", "-s", "--format=%cI", head]).toString().trim();
-  git(["read-tree", head]);
-  git(["rm", "--cached", "--quiet", "-r", "--", app]);
-  git(["read-tree", "-i", "--prefix=" + app + "/", current.tree]);
-  const tree = git(["write-tree"]).toString().trim();
-  git(["archive", "--format=tar.gz", "--prefix=mycellios/", "--mtime=" + date, "--output=" + resolve(destination), tree]);
+  // Both publishers run on Linux. Start with the real Engine commit so the
+  // global PAX header and git get-tar-commit-id keep identifying the release.
+  // Append its sealed app tree once, without the compatibility directory.
+  const product = join(scratch, "product.tar");
+  const application = join(scratch, "application.tar");
+  local(["archive", "--format=tar", "--prefix=mycellios/", "--output=" + product, head, "--", ".", ":(exclude)" + app]);
+  git(["archive", "--format=tar", "--prefix=mycellios/" + app + "/", "--mtime=" + date, "--output=" + application, current.tree]);
+  execFileSync("tar", ["--concatenate", "--file", product, application]);
+  const fd = openSync(resolve(destination), "w");
+  try {
+    execFileSync("gzip", ["-nc", product], { stdio: ["ignore", fd, "pipe"] });
+  } finally {
+    closeSync(fd);
+  }
 }
 
 // Tests can supply a local, isolated origin. The command line always uses the

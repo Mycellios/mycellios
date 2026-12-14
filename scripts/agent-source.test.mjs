@@ -195,6 +195,8 @@ test("two source archives are identical and contain the sealed app and license, 
   run("--archive", files[1]);
   assert.deepEqual(readFileSync(files[0]), readFileSync(files[1]));
   const tar = (...args) => execFileSync("tar", args, { encoding: "utf8" });
+  const input = execFileSync("gzip", ["-dc", files[0]]);
+  assert.equal(execFileSync("git", ["get-tar-commit-id"], { input, encoding: "utf8" }).trim(), engine.git("rev-parse", "HEAD"));
   const names = tar("-tzf", files[0]).split("\n");
   for (const path of [code, log, lock, pkg, "src/agent/LICENSE", "src/agent/NOTICE"]) assert.ok(names.includes("mycellios/" + path));
   assert.ok(!names.includes("mycellios/src/agent/README") && !names.some(name => name.includes("node_modules")));
