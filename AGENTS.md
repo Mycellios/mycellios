@@ -220,8 +220,9 @@ These rules apply to the complete repository.
   Android packages can build alongside CI. Windows publisher signing and
   self-host image publication wait for CI. Installer publication requires its CI summary and
   image checks. The coordinated Jarvis request starts after CI and image
-  publication; public installer verification continues in parallel and still
-  gates release notes and the next version.
+  publication. Start public readiness checks after Jarvis reports the exact
+  revision deployed, allowing time for a full restore. Installer verification
+  continues in parallel and still gates release notes and the next version.
   API/worker-only revisions can use the hosted path at the current Desktop version.
   The hosted path uses the same CI, exact-revision images and Jarvis gates, and
   checks the serving revision without rebuilding the installers. Ordinary mixed

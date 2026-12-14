@@ -34,9 +34,11 @@ place.
    publication and verification continue in parallel in their own workflow.
    Jarvis owns promotion, approval, rollback and health checking. A manual image
    build cannot promote.
-4. The deployment run confirms the exact revision at the coordinator and both
-   the exact revision and shared version at Agent readiness. Installer
-   verification remains a separate completed stage; release notes still require
+4. The deployment run waits for Jarvis to report `deployed` for the exact commit.
+   A full database restore can exceed the public probe window. Start that
+   window after promotion, then confirm the exact revision at the coordinator
+   and both the revision and shared version at Agent readiness. Installer
+   verification runs separately. Release notes still require
    both web and Desktop readiness before preparing the next version. A web
    rollback leaves the installer result visible as a separate stage.
 
