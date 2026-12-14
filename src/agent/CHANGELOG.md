@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.105.0] - 2026-12-14
+
+### Added
+
+- When you reconnect a service that a routine needed, that routine runs again right away if its
+  latest run failed because of that connection in the last 24 hours. Before, it waited for its next
+  scheduled time.
+
+### Fixed
+
+- A routine that cannot finish now tells you why in plain words and with one button. If a
+  connection stopped working, the notice names the service you know (for example Google Calendar)
+  and offers "Reconnect Google Calendar", which opens Integrations. Before, the notice was a free
+  sentence from the Mico that could name internal tools, servers or error codes.
+
 ## [0.104.5] - 2026-12-14
 
 ### Fixed
