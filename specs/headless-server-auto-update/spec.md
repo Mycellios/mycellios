@@ -87,15 +87,20 @@ sign the other.
 
 Key handling:
 
-- The key pair is generated when the release workflow is implemented, never
-  before, and never committed or printed. The public half goes to the host
-  (`/etc/mycellios-server/update-key.pub`) and to a documented repository file.
-- The private half is stored as a protected GitHub environment secret limited
-  to `main`, with a backup item in the 1Password `IA` vault. This host's
-  1Password account is read-only; the write-capable service account lives on
-  the owner's PC (Jarvis memory `decision:1password-write-howto-20261210`).
-  The pair is therefore generated and written from that PC, so the private key
-  never crosses this host, the chat or a repository.
+- The key pair was generated on 2026-12-14 and stored in the 1Password `IA`
+  vault as "Mycellios headless server release signing key (Ed25519)". Local
+  copies were destroyed. It is never committed or printed. Public key (also to
+  be installed on the host at `/etc/mycellios-server/update-key.pub`):
+
+  ```
+  MCowBQYDK2VwAyEASnwZnstmOwAPXNBcJebWjcAmh0F6pgpMJijrA0yWoMw=
+  ```
+
+- When the release workflow is implemented, the private half is copied from
+  1Password into a protected GitHub environment secret limited to `main`
+  without passing through the chat or a repository. The write-capable
+  1Password service account is the owner's, delivered once through a private
+  secret card and deleted afterwards.
 - Rotation is cheap and supported: sign with the new key, ship the new public
   key in the package, and have the updater accept a key change only when the
   new key is signed by the old one. If the private key is lost before such a
@@ -171,7 +176,7 @@ status (visible in the Agent) instead of surfacing "exited before completion
    in-flight runs on SIGTERM today (drained or cut) and where to count them
    (Claude Micos resume by session; Codex runs may not). The activity counter
    must cover every engine.
-2. **Reaching the owner PC** to generate and store the key (see Trust): it must be online with a paired Jarvis workspace.
+2. **GitHub environment secret**: creating it needs repository admin rights; confirm the `gh` identity has them when the workflow lands.
 3. **Version source of truth for the Agent cloud.** Hosts should not run a
    server newer than the Agent API they connect to. Decide whether the signed
    document carries `minApiVersion` / `maxApiVersion`, or whether servers always
