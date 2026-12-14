@@ -38,6 +38,7 @@ function fixture(t) {
     };
     git("init", "-q", "-b", "main");
     git("config", "core.autocrlf", "false");
+    git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-qm", "base", "--no-gpg-sign");
     write(pkg, json({ version, name: "desktop" }));
     write(lock, json({ packages: { "apps/desktop": { version } } }));
     write(log, version + "\n");
@@ -136,8 +137,25 @@ test("API-only changes remain eligible and migration history reads Agent commits
     assert.equal(git("rev-parse", "--show-toplevel"), engine.cwd);
     assert.equal(git("show", start + ":" + migration), "SELECT 1;");
     assert.equal(git("-C", engine.cwd, "diff", "--name-only", start, "--", migration), "");
-  }, agent.cwd);
+  }, { origin: agent.cwd });
   assert.equal(engine.git("rev-parse", "HEAD"), head);
+});
+
+test("replay follows the original SQL additions through the repository move, then advances in Agent", t => {
+  const { agent, engine, previous, base, run } = fixture(t);
+  const latest = () => withMigrationHistory(engine.cwd, base, env => execFileSync("git", [
+    "log", "-1", "--diff-filter=A", "--format=%H", "--", "src/agent/packages/db/prisma/migrations/*/migration.sql",
+  ], { env, cwd: engine.cwd, encoding: "utf8" }).trim(), { origin: agent.cwd, replayLatest: true });
+  assert.equal(latest(), previous);
+  agent.write(migration, "SELECT 2;\n");
+  run("--sync", agent.commit());
+  engine.commit();
+  assert.throws(latest, /original migration history/);
+  agent.write(migration.replace("1_init", "2_new"), "SELECT 3;\n");
+  const next = agent.commit();
+  run("--sync", next);
+  engine.commit();
+  assert.equal(latest(), next);
 });
 
 test("release preparation checks code, dependency contents, notes and mode before sealing", t => {

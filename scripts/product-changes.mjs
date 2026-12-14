@@ -35,16 +35,33 @@ export function productChanges(root, base, head, { origin, check = false, includ
   });
 }
 
+const migrations = 'src/agent/packages/db/prisma/migrations';
+
+// The history import moved packages/ under src/agent/ in one commit. Until
+// Agent adds its first migration there, replay the actual last SQL addition
+// from Engine only if its complete migration tree is identical to the pin.
+function replayHistory({ git, local }, commit) {
+  const lastAddition = (repo, ref) => repo(['log', '-1', '--diff-filter=A', '--format=%H', ref, '--',
+    migrations + '/*/migration.sql']).toString().trim();
+  const latest = lastAddition(git, commit);
+  if (!latest) throw Error('Missing Agent migration history');
+  if (git(['ls-tree', latest + '^1', '--', migrations]).length) return commit;
+  const original = lastAddition(local, 'HEAD');
+  if (!original || !git(['rev-parse', commit + ':' + migrations]).equals(local(['rev-parse', original + ':' + migrations])))
+    throw Error('Cannot establish the original migration history for this Agent tree');
+  return original;
+}
+
 // The migration check reads old SQL from Git and compares it to the workspace.
 // Use Agent history in an isolated index, leaving the Engine checkout untouched.
-export function withMigrationHistory(root, base, run, origin) {
+export function withMigrationHistory(root, base, run, { origin, replayLatest = false } = {}) {
   return withAgent(root, origin, context => {
     const { git, local, env, scratch } = context;
     const { pin } = delivery(context, 'HEAD');
     const previous = JSON.parse(local(['show', base + ':' + source])).commit;
     git(['merge-base', '--is-ancestor', previous, pin.commit]);
     git(['read-tree', pin.commit]);
-    git(['update-ref', '--no-deref', 'HEAD', pin.commit]);
+    git(['update-ref', '--no-deref', 'HEAD', replayLatest ? replayHistory(context, pin.commit) : pin.commit]);
     return run({ ...env, GIT_DIR: scratch, GIT_WORK_TREE: root, CI_BASE_SHA: previous });
   });
 }

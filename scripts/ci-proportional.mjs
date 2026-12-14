@@ -308,7 +308,8 @@ export function runCI() {
       console.log(`\nChecking ${command.label}`);
       const run = env => spawnSync(command.bin, command.args, { cwd: command.cwd, stdio: 'inherit', env: { ...env, CI: 'true' } });
       const result = command.args.includes('scripts/verify-migration-compat-db.ts')
-        ? withMigrationHistory(process.cwd(), base, run) : run({ ...process.env, CI_BASE_SHA: base });
+        ? withMigrationHistory(process.cwd(), base, run, { replayLatest: command.args.includes('--replay-latest') })
+        : run({ ...process.env, CI_BASE_SHA: base });
       receipt.checks.push({ ...command, status: result.status === 0 && !result.error ? 'passed' : 'failed' });
       save();
       if (result.status !== 0 || result.error) throw result.error || new Error(`${command.label} exited ${result.status}`);
