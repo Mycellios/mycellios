@@ -1,3 +1,4 @@
+import { mountVoiceWallet } from "../src/coordinator/voice-wallet.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { generateKeyPairSync,createHmac,createHash } from "node:crypto";
@@ -68,6 +69,28 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
       .run(Date.now(), Date.now() + 600000);
   });
   afterAll(async () => { await db?.close(); await sql.unsafe(`DROP SCHEMA ${schema} CASCADE; DROP ROLE ${nativeRole}; DROP ROLE ${browserRole}`); await sql.end(); });
+  it("binds live voice to its payer and charges the final cost once without a markup", async () => {
+    const app = Fastify(), secret = "x".repeat(64), authorization = "Bearer fixture";
+    let userId = "alice";
+    mountVoiceWallet(app, db, wallet, purchases, api, () => ({userId, apiKeyId:null}), secret, 100000);
+    const id = crypto.randomUUID();
+    const request = (usd?:string, signingKey=secret) => {
+      const payload = JSON.stringify({id, time: Date.now(), usd});
+      return app.inject({method:"POST",url:"/v1/managed/voice",payload,headers:{authorization,
+        "content-type":"application/json","x-voice-signature":createHmac("sha256",signingKey).update(authorization+"\n"+payload).digest("hex")}});
+    };
+    try {
+      expect((await request(undefined,"wrong")).statusCode).toBe(403);
+      expect((await request()).json()).toEqual({micros:100000});
+      expect((await request()).statusCode).toBe(409);
+      userId = "bob";
+      expect((await request("0")).statusCode).toBe(409);
+      userId = "alice";
+      expect((await request("0.00055517")).json()).toEqual({micros:556});
+      expect((await request("0.00055517")).json()).toEqual({micros:556});
+      expect((await wallet.summary("account","alice")).availableMicrounits).toBe(1999444);
+    } finally { await app.close(); }
+  });
   it("grants welcome credit once only to an existing verified account under concurrent retries", async () => {
     expect(await grantWelcomeCredits(db, { userId: "bob", emailVerified: false })).toBe(false);
     expect(await grantWelcomeCredits(db, { userId: "missing", emailVerified: true })).toBe(false);

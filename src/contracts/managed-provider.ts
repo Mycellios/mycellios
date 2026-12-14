@@ -68,5 +68,5 @@ export interface ManagedCharge {
   fundingCostBasisPoints?: number;
   serviceFeeMicrounits: number;
   totalMicrounits: number;
-  serviceFeeBasisPoints: 400;
+  serviceFeeBasisPoints: 0 | 400;
 }
