@@ -94,6 +94,12 @@ notes workflow prepares a new version with the fix. It still needs protected-bra
 installers, Jarvis admission and QA, and exact public readiness. Keep the
 already published version and artifacts immutable.
 
+The same `failed_deploy_run` dispatch also admits a deploy whose image build failed, so Jarvis
+was never asked. It requires a completed failed push run of the exact version commit, a failed
+`Publish ... image` job, the skipped Jarvis request job, no Windows tag for the version, and web,
+catalogs and Android still serving the preceding release. Nothing of the failed version is public,
+so a replacement version is safe and passes the normal gates.
+
 If GitHub leaves the current version's installer push queued for at least an
 hour with no jobs and never creates its deploy run, dispatch the notes workflow
 on `main` with `stalled_installer_run` set to that original run ID. The
@@ -112,6 +118,13 @@ the web, and the preceding Desktop and Android catalogs sharing the same source.
 A release tag or installer draft blocks this route. It rechecks before merging
 the new version PR. The replacement goes through all regular CI, installer,
 Jarvis and QA gates. Never relabel the failed commit or replace an existing asset.
+
+For a deterministic image build failure before Jarvis and installer publication,
+merge the fix first. Use the same `failed_installer_run` input with the original
+installer push ID. Both first attempts must have failed on the version commit.
+The Docker build and installer image check must have failed, the Jarvis request
+and artifact publication must have been skipped, and web and installers must
+still match the preceding release. CI, tag, draft and pre-merge checks still apply.
 
 Retry transiently failed jobs on the original push runs, since each version belongs to the
 commit that introduced it. A later main commit with the same version may coexist

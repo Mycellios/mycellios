@@ -131,6 +131,22 @@ export function canReplaceBlockedProductRelease({ publicState, android, run, job
     android.versionCode === versions.androidVersionCode;
 }
 
+// The coordinator, agent or computer image failed to build, so Jarvis was never asked and
+// nothing was published: web, catalogs and Android still serve the preceding release. The
+// version is not public anywhere, so a fresh one is safe. Never retry the same tree.
+export function canReplaceUnbuiltProductRelease({ publicState, android, run, jobs, windowsTag }, release, baseline) {
+  const baselineAndroid = platformVersions(baseline.version);
+  const job = name => jobs?.find(item => item.name === name)?.conclusion;
+  const imageFailed = jobs?.some(item => /^Publish .+ image$/.test(item.name) && item.conclusion === 'failure');
+  return run?.path === '.github/workflows/deploy.yml' && run.event === 'push' &&
+    run.head_branch === 'main' && run.head_repository?.full_name?.toLowerCase() === repository.toLowerCase() &&
+    run.head_sha === release.revision && run.status === 'completed' && run.conclusion === 'failure' &&
+    imageFailed === true && ['skipped', undefined].includes(job('Request Jarvis deployment')) &&
+    !windowsTag && canStartNextProductRelease(publicState, baseline) &&
+    android?.revision === (baseline.productRevision ?? baseline.revision) &&
+    android.version === baselineAndroid.android && android.versionCode === baselineAndroid.androidVersionCode;
+}
+
 export function canReplaceStalledProductRelease(
   { publicState, android, run, jobCount, deployCount, installerRunIds, check, windowsTag, now }, release, baseline,
 ) {
@@ -150,7 +166,7 @@ export function canReplaceStalledProductRelease(
 // version is safe only while the old public artifacts are intact and the failed
 // workflow never entered publication. Never retry against a different tree.
 export function canReplaceFailedInstallerRelease(
-  { run, jobs, deploy, check, publicState, android, installerRunIds, publishedRef, draft }, release, baseline,
+  { run, jobs, deploy, deployJobs = [], check, publicState, android, installerRunIds, publishedRef, draft }, release, baseline,
 ) {
   const completedPush = (item, workflow) => item?.event === 'push' && item.head_branch === 'main' &&
     item.head_repository?.full_name?.toLowerCase() === repository.toLowerCase() &&
@@ -159,16 +175,28 @@ export function canReplaceFailedInstallerRelease(
   const job = name => jobs.find(item => item.name === name)?.conclusion;
   const desktop = publicState.desktop;
   const installed = platformVersions(baseline.version);
+  const failedPackage = deploy?.conclusion === 'success' && publicProductMatches(publicState, release) &&
+    job('publish') === 'skipped' &&
+    jobs.some(item => /^(linux|windows|android|macos) \/ package(?: |$)/.test(item.name) && item.conclusion === 'failure');
+  // Image failure precedes both Jarvis and installer publication. Require explicit
+  // skipped steps on the original runs and the previous release still serving.
+  const publish = jobs.find(item => item.name === 'publish');
+  const step = name => publish?.steps?.find(item => item.name === name)?.conclusion;
+  const failedImage = deploy?.conclusion === 'failure' && deploy.run_attempt === 1 &&
+    deployJobs.some(item => item.name === 'Request Jarvis deployment' && item.conclusion === 'skipped') &&
+    deployJobs.some(item => /^Publish (coordinator|agent|computer|supervisor) image$/.test(item.name) &&
+      item.conclusion === 'failure' && item.steps?.some(build =>
+        build.name.startsWith('Run docker/build-push-action@') && build.conclusion === 'failure')) &&
+    publish?.conclusion === 'failure' && step('Require images built from this version commit') === 'failure' &&
+    step('Publish only the exact qualified platform set') === 'skipped' && publicProductMatches(publicState, baseline);
   return completedPush(run, 'installer-release') && Number.isSafeInteger(run.id) && run.id > 0 &&
     run.conclusion === 'failure' && run.run_attempt === 1 &&
     installerRunIds.length === 1 && installerRunIds[0] === run.id &&
     job('admit') === 'success' && job('ci') === 'success' &&
-    jobs.some(item => /^(linux|windows|android|macos) \/ package(?: |$)/.test(item.name) && item.conclusion === 'failure') &&
-    job('publish') === 'skipped' && publishedRef === '' && draft === false &&
-    completedPush(deploy, 'deploy') && deploy.conclusion === 'success' &&
+    publishedRef === '' && draft === false && completedPush(deploy, 'deploy') && (failedPackage || failedImage) &&
     check?.name === 'CI summary' && check.head_sha === release.revision && check.app?.slug === 'github-actions' &&
     check.status === 'completed' && check.conclusion === 'success' &&
-    publicProductMatches(publicState, release) && desktop?.version === baseline.version &&
+    desktop?.version === baseline.version &&
     android?.revision === baseline.revision && android.version === installed.android &&
     android.versionCode === installed.androidVersionCode && /^[a-f0-9]{64}$/.test(android.sourceSha256) &&
     desktop.source?.sha256 === android.sourceSha256;
@@ -186,6 +214,9 @@ async function verifyFailedInstallerRelease(runId, release, publicState) {
   const deploys = readGitHub(`actions/workflows/deploy.yml/runs?${query}`);
   const run = readGitHub(`actions/runs/${runId}`);
   const jobs = readGitHub(`actions/runs/${runId}/jobs?filter=all&per_page=100`);
+  const deploy = deploys.workflow_runs[0];
+  const deployJobs = deploy?.conclusion === 'failure'
+    ? readGitHub(`actions/runs/${deploy.id}/jobs?filter=all&per_page=100`) : null;
   const checks = readGitHub(`commits/${release.revision}/check-runs?check_name=CI%20summary&per_page=100`);
   const check = checks.check_runs.filter(item => item.app?.slug === 'github-actions').sort((a, b) => b.id - a.id)[0];
   const tag = `desktop-v${release.version}-windows-preview`;
@@ -194,13 +225,14 @@ async function verifyFailedInstallerRelease(runId, release, publicState) {
   const drafts = execFileSync('gh', ['api', '--paginate', `repos/${repository}/releases?per_page=100`,
     '--jq', '.[] | select(.draft) | .tag_name'], { encoding: 'utf8' }).split(/\r?\n/);
   if (String(run.id) !== runId || installers.total_count !== 1 || deploys.total_count !== 1 ||
+      (deployJobs && deployJobs.total_count !== deployJobs.jobs.length) ||
       jobs.total_count !== jobs.jobs.length || !canReplaceFailedInstallerRelease({
-        run, jobs: jobs.jobs, deploy: deploys.workflow_runs[0], check, publicState, android,
+        run, jobs: jobs.jobs, deploy, deployJobs: deployJobs?.jobs, check, publicState, android,
         installerRunIds: installers.workflow_runs.map(item => item.id), publishedRef, draft: drafts.includes(tag),
       }, release, prior)) {
-    throw Error('Require a failed platform build before publication, no tags or draft, successful CI and Jarvis, current web and matching previous installers');
+    throw Error('Require a failed package or image build before publication, successful CI, matching web and installer evidence, and no tag or draft');
   }
-  const receipt = `Packaging run ${runId} failed before publishing ${release.version}. Jarvis serves ${release.revision} and the public installers remain on ${prior.version}. A new version must pass all release gates.\n`;
+  const receipt = `Installer run ${runId} failed before publishing ${release.version}. Jarvis serves ${publicState.agent.revision} and the public installers remain on ${prior.version}. A new version must pass all release gates.\n`;
   console.log(receipt.trim());
   await appendFile(process.env.GITHUB_STEP_SUMMARY, receipt);
 }
@@ -231,8 +263,15 @@ async function verifyBlockedProductRelease(runId, release, publicState) {
   for (let attempt = run.run_attempt; attempt >= 1 && !eligible; attempt -= 1) {
     eligible = canReplaceBlockedProductRelease({ publicState, android, run, job: requestJob(attempt) }, release, baseline);
   }
+  let unbuilt = false;
   if (!eligible) {
-    throw Error('Recovery requires a failed public web verification for the installed version and healthy web on an earlier main release');
+    const windowsTag = git('ls-remote', '--tags', '--refs', 'origin', `refs/tags/desktop-v${release.version}-windows-preview`);
+    const jobs = readGitHub(`${endpoint}/attempts/${run.run_attempt}/jobs?per_page=100`);
+    unbuilt = jobs.total_count === jobs.jobs.length &&
+      canReplaceUnbuiltProductRelease({ publicState, android, run, jobs: jobs.jobs, windowsTag }, release, baseline);
+  }
+  if (!eligible && !unbuilt) {
+    throw Error('Recovery requires a failed public web verification for the installed version, or a failed image build with nothing published, and healthy web on an earlier main release');
   }
   const receipt = `Replacing blocked product release ${release.version} (${release.revision}) after failed deploy run ${runId}. Web is healthy on ${baseline.version} (${baseline.revision}). The new version must pass normal release gates.\n`;
   console.log(receipt.trim());

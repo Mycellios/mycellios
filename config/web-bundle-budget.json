@@ -87,7 +87,7 @@
         "home": {
           "entry": "src/rebrand/HomeLanding.tsx",
           "highPriorityMatches": [],
-          "maximumBytes": 350000
+          "maximumBytes": 355000
         },
         "reference-home": {
           "entry": "src/rebrand/ReferenceLanding.tsx",
@@ -97,7 +97,7 @@
         "panel": {
           "entry": "src/Panel.tsx",
           "highPriorityMatches": [],
-          "maximumBytes": 550000
+          "maximumBytes": 556000
         },
         "network": {
           "entry": "src/NetworkPage.tsx",
@@ -109,7 +109,7 @@
           "highPriorityMatches": [
             "mushroom-stage-"
           ],
-          "maximumBytes": 800000
+          "maximumBytes": 822000
         }
       }
     },

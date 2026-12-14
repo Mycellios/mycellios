@@ -237,7 +237,7 @@ These rules apply to the complete repository.
   changes follow the coordinated path. Agent `/agent/ready` includes the packaged version for those
   releases. Keep the repository-scoped release credential, staged activation and recovery rules in
   `specs/coordinated-product-release/spec.md`. Use the recovery dispatch documented
-  there if the original push never starts, a package build fails before
+  there if the original push never starts, an image build fails before Jarvis and publication, a package build fails before
   publication after web promotion, or an immutable candidate is discarded
   after installer publication. A replacement version passes the same release gates. For hosted deploy requests,
   `.github/workflows/deploy.yml` builds the coordinator/agent images on GitHub-hosted

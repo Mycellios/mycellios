@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { assertProductReleaseOnMain, canReplaceBlockedProductRelease, canReplaceFailedInstallerRelease, canReplaceStalledProductRelease, canStartNextProductRelease, currentProductRelease, hostedBaseline, hostedReleaseVersion, isHostedOnlyChange, nextProductVersion, productReleaseAt, publicProductMatches, recoveryWebBaseline } from './product-release.mjs';
+import { assertProductReleaseOnMain, canReplaceBlockedProductRelease, canReplaceFailedInstallerRelease, canReplaceUnbuiltProductRelease, canReplaceStalledProductRelease, canStartNextProductRelease, currentProductRelease, hostedBaseline, hostedReleaseVersion, isHostedOnlyChange, nextProductVersion, productReleaseAt, publicProductMatches, recoveryWebBaseline } from './product-release.mjs';
 
 test('only a version increase opens a coordinated delivery', () => {
   assert.equal(nextProductVersion('0.60.0', '0.60.0'), '');
@@ -170,6 +170,44 @@ test('replacement requires the exact failed deployment and verified split public
   }
 });
 
+test('a release whose image build failed is replaced only while nothing is public', () => {
+  const release = { revision: 'a'.repeat(40), version: '0.80.0' };
+  const previous = { revision: 'b'.repeat(40), version: '0.79.9' };
+  const evidence = {
+    publicState: {
+      agent: { ok: true, ...previous },
+      coordinator: { status: 'ready', draining: false, revision: previous.revision },
+      desktop: { version: previous.version },
+    },
+    android: { revision: previous.revision, version: '0.79.9', versionCode: 179009 },
+    run: {
+      path: '.github/workflows/deploy.yml', event: 'push', head_branch: 'main',
+      head_repository: { full_name: 'Mycellios/mycellios' }, head_sha: release.revision,
+      status: 'completed', conclusion: 'failure',
+    },
+    jobs: [
+      { name: 'Publish agent image', conclusion: 'success' },
+      { name: 'Publish coordinator image', conclusion: 'failure' },
+      { name: 'Request Jarvis deployment', conclusion: 'skipped' },
+    ],
+    windowsTag: '',
+  };
+  assert.equal(canReplaceUnbuiltProductRelease(evidence, release, previous), true);
+  for (const changed of [
+    { jobs: evidence.jobs.map(job => ({ ...job, conclusion: job.conclusion === 'failure' ? 'success' : job.conclusion })) },
+    { jobs: evidence.jobs.map(job => job.name.startsWith('Request') ? { ...job, conclusion: 'failure' } : job) },
+    { run: { ...evidence.run, event: 'workflow_dispatch' } },
+    { run: { ...evidence.run, head_sha: previous.revision } },
+    { run: { ...evidence.run, conclusion: 'cancelled' } },
+    { windowsTag: 'abc\trefs/tags/desktop-v0.80.0-windows-preview' },
+    { publicState: { ...evidence.publicState, desktop: { version: release.version } } },
+    { publicState: { ...evidence.publicState, agent: { ok: true, ...release } } },
+    { android: { ...evidence.android, revision: release.revision } },
+  ]) {
+    assert.equal(canReplaceUnbuiltProductRelease({ ...evidence, ...changed }, release, previous), false);
+  }
+});
+
 test('a stalled release can only be replaced before its installer and Jarvis jobs have started', () => {
   const release = { revision: 'a'.repeat(40), version: '0.79.2' };
   const baseline = { revision: 'b'.repeat(40), version: '0.79.1' };
@@ -221,7 +259,7 @@ test('a stalled release can only be replaced before its installer and Jarvis job
   }
 });
 
-test('installer recovery requires a failed platform build before publication, healthy web and intact earlier installers', () => {
+test('installer recovery verifies platform or image failure before publication and the corresponding public state', () => {
   const baseline = { version: '0.103.0', revision: 'a'.repeat(40) };
   const release = { version: '0.104.0', revision: 'b'.repeat(40) };
   const sourceSha256 = 'c'.repeat(64);
@@ -246,6 +284,36 @@ test('installer recovery requires a failed platform build before publication, he
     },
     android: { ...baseline, versionCode: 203000, sourceSha256 },
   };
+  const image = {
+    ...evidence,
+    deploy: { ...evidence.deploy, conclusion: 'failure' },
+    deployJobs: [
+      { name: 'Request Jarvis deployment', conclusion: 'skipped' },
+      { name: 'Publish coordinator image', conclusion: 'failure',
+        steps: [{ name: 'Run docker/build-push-action@sha', conclusion: 'failure' }] },
+    ],
+    jobs: [...evidence.jobs.slice(0, 2), { name: 'publish', conclusion: 'failure', steps: [
+      { name: 'Require images built from this version commit', conclusion: 'failure' },
+      { name: 'Publish only the exact qualified platform set', conclusion: 'skipped' },
+    ] }],
+    publicState: {
+      ...evidence.publicState, agent: { ok: true, ...baseline },
+      coordinator: { ...evidence.publicState.coordinator, revision: baseline.revision },
+    },
+  };
+  assert.equal(canReplaceFailedInstallerRelease(image, release, baseline), true);
+  for (const change of [
+    { deployJobs: image.deployJobs.slice(1) }, { deployJobs: image.deployJobs.slice(0, 1) },
+    { deployJobs: [{ ...image.deployJobs[0], conclusion: 'success' }, image.deployJobs[1]] },
+    { deploy: { ...image.deploy, run_attempt: 2 } }, { deploy: { ...image.deploy, head_sha: baseline.revision } },
+    { publicState: evidence.publicState }, { draft: true }, { publishedRef: 'tag' },
+    { jobs: [...image.jobs.slice(0, 2), { ...image.jobs[2], steps: image.jobs[2].steps.slice(0, 1) }] },
+    { jobs: [...image.jobs.slice(0, 2), { ...image.jobs[2], steps: [
+      image.jobs[2].steps[0], { ...image.jobs[2].steps[1], conclusion: 'success' },
+    ] }] },
+  ]) {
+    assert.equal(canReplaceFailedInstallerRelease({ ...image, ...change }, release, baseline), false);
+  }
   const eligible = changes => canReplaceFailedInstallerRelease({ ...evidence, ...changes }, release, baseline);
   assert.equal(eligible({}), true);
   for (const name of ['windows / package', 'macos / package (x64, macos-26-intel, x86_64, mac)', 'android / package']) {
