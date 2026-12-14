@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.106.1] - 2026-12-14
+
+### Fixed
+
+- The headless Linux server now exits promptly when it is stopped or restarted, instead of waiting
+  for the service manager to kill it, so an update no longer ends with a failed-service alert.
+- The server updater no longer retries a release that did not come online on every run, and it
+  reports once when a verified release has stayed uninstalled for two days.
+
 ## [0.106.0] - 2026-12-14
 
 ### Added
