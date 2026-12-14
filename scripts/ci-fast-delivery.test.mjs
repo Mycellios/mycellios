@@ -428,10 +428,24 @@ test('all releases retain the common CI and Jarvis gates without waiting for ins
   const ci = request.indexOf('check_name=CI%20summary');
   const assertHosted = request.indexOf('node scripts/product-release.mjs assert-hosted');
   const call = request.indexOf('/api/v1/deployments/github');
+  const deployed = request.indexOf('2??:deployed)');
+  const verifyWeb = request.indexOf('node scripts/product-release.mjs verify-web');
   const verifyHosted = request.indexOf('node scripts/product-release.mjs verify-hosted');
-  assert.ok(ci >= 0 && ci < assertHosted && assertHosted < call && call < verifyHosted);
+  assert.ok(ci >= 0 && ci < assertHosted && assertHosted < call && call < deployed);
+  assert.ok(deployed < verifyWeb && deployed < verifyHosted, 'Readiness must start after Jarvis has finished its restore and promotion');
+  assert.match(request, /2\?\?:failed\|2\?\?:rolled_back\|2\?\?:superseded\).*exit 1/);
   assert.match(request, /\.sha == \$sha/);
   assert.match(request, /group: jarvis-production-deployment\s+cancel-in-progress: false\s+queue: max/);
+});
+
+test('the deployment budget covers a full database restore, promotion and public checks', () => {
+  const deploy = readFileSync('.github/workflows/deploy.yml', 'utf8');
+  const request = deploy.slice(deploy.indexOf('  request-deployment:'));
+  const jobMinutes = Number(request.match(/timeout-minutes: (\d+)/)?.[1]);
+  const jarvisMinutes = Number(request.match(/deadline=.*\+ (\d+) \* 60/)?.[1]);
+  assert.ok(jarvisMinutes >= 120 + 60, 'Jarvis can spend two hours preparing and one hour promoting');
+  assert.ok(jobMinutes >= 40 + 30 + jarvisMinutes + 30, 'CI, hosted admission and readiness each need their own time');
+  assert.doesNotMatch(readFileSync('scripts/product-release.mjs', 'utf8'), /installers verified/i);
 });
 
 test('only unified releases use the fine-grained secret or the release App', () => {

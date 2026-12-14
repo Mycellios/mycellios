@@ -345,14 +345,14 @@ async function verifyPublicProduct(revision, version, hosted = false) {
     if (publicProductMatches({ agent, coordinator }, { revision, version }) && (!hosted || desktop?.version === version)) {
       const receipt = hosted
         ? `Mycellios hosted revision ${revision}: web and coordinator ready; Desktop stays on ${version}.\n`
-        : `Mycellios ${version} (${revision}): web and coordinator ready; installers verified.\n`;
+        : `Mycellios ${version} (${revision}): web and coordinator ready.\n`;
       console.log(receipt.trim());
       await appendFile(process.env.GITHUB_STEP_SUMMARY, receipt);
       return;
     }
     await sleep(20_000);
   }
-  const prefix = hosted ? 'Hosted release' : 'Installers verified for';
+  const prefix = hosted ? 'Hosted release' : 'Product release';
   throw Error(`${prefix} ${version} (${revision}); web not verified. Agent: ${agent?.revision ?? 'unavailable'}, coordinator: ${coordinator?.revision ?? 'unavailable'}.`);
 }
 

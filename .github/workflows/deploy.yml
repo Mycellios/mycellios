@@ -140,8 +140,9 @@ jobs:
     needs: [release-plan, publish-images]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    # Images (60 min max) + CI wait (40 min) + rollout verification (30 min).
-    timeout-minutes: 90
+    # Image builds already finished. Allow for CI, hosted admission, a full
+    # Jarvis restore and promotion, then the independent public probes.
+    timeout-minutes: 330
     concurrency:
       group: jarvis-production-deployment
       cancel-in-progress: false
@@ -200,21 +201,16 @@ jobs:
           if [ -n "$PRODUCT_VERSION" ]; then
             jq -e --arg sha "$GITHUB_SHA" '.sha == $sha and (.status | IN("admitted","building","promoting","verifying","deployed"))' response.json
           fi
-      - name: Verify the public web and coordinator revision
-        if: needs.release-plan.outputs.version != ''
-        run: node scripts/product-release.mjs verify-web
-      - name: Verify the hosted revision
-        if: needs.release-plan.outputs.hosted_version != ''
-        run: node scripts/product-release.mjs verify-hosted
-      # The public web can serve the candidate before Jarvis finishes: a later target or its
-      # health check can still roll the release back. Only a deployed intent completes it.
+      # A database restore can outlast the public probe window. Wait for the
+      # final decision on this SHA before testing the public routes.
       - name: Wait for Jarvis to finish the deployment
         env:
           JARVIS_DEPLOY_URL: ${{ vars.JARVIS_DEPLOY_URL }}
           AUDIENCE: ${{ vars.JARVIS_DEPLOY_AUDIENCE || 'nucleus-deployments' }}
         run: |
           set -euo pipefail
-          deadline=$(( $(date +%s) + 45 * 60 ))
+          # Jarvis allows 120 minutes for preparation and 60 for promotion.
+          deadline=$(( $(date +%s) + 200 * 60 ))
           while :; do
             token="$(curl -fsS --max-time 20 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
               "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$AUDIENCE" | jq -r '.value')"
@@ -230,3 +226,9 @@ jobs:
             if [ "$(date +%s)" -ge "$deadline" ]; then echo "Jarvis did not finish the deployment in time ($code ${status:-unknown})" >&2; exit 1; fi
             sleep 30
           done
+      - name: Verify the public web and coordinator revision
+        if: needs.release-plan.outputs.version != ''
+        run: node scripts/product-release.mjs verify-web
+      - name: Verify the hosted revision
+        if: needs.release-plan.outputs.hosted_version != ''
+        run: node scripts/product-release.mjs verify-hosted
