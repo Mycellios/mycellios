@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.106.0] - 2026-12-14
+
+### Added
+
+- Where available, direct Mico calls now default to Qwen live voice and use Credits at cost for up to 15 minutes. You can switch to your device in Voice settings. Existing voice choices are preserved.
+- Headless Linux servers can now update themselves. The server package carries an updater that
+  installs a newer signed release only when no Mico run is active, and goes back to the previous
+  version if the new one does not come online. It stays off until a signed server package is
+  published for a release and the host trusts its key.
+
+### Fixed
+
+- Voice calls keep listening through quiet pauses and retry temporary recognition failures. Android uses your selected speech language and discards unfinished words when recognition is interrupted.
+- Direct calls can start speaking a saved reply while the Mico finishes its work. Live voice responds sooner and lets you keep talking during longer tasks. Find it in Voice settings when available.
+- Live calls wait for the Mico before speaking about tasks or appointments. Interrupting a lookup stops its delayed answer from talking over your next question.
+
 ## [0.105.0] - 2026-12-14
 
 ### Added
