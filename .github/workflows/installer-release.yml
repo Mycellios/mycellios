@@ -45,7 +45,7 @@ jobs:
       checks: read
     steps:
       - name: Require the exact admitted revision's CI summary
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || vars.WINDOWS_SIGNING_ENABLED == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           REVISION: ${{ needs.admit.outputs.revision }}
@@ -72,6 +72,7 @@ jobs:
       id-token: write
     uses: ./.github/workflows/desktop-windows-release.yml
     with:
+      coordinated: true
       revision: ${{ needs.admit.outputs.revision }}
       expedited: false
   linux:
@@ -153,6 +154,10 @@ jobs:
           echo "Version images were not verified for $GITHUB_SHA." >&2
           exit 1
       - name: Publish only the exact qualified platform set
+        env:
+          WINDOWS_SIGNING_ENABLED: ${{ vars.WINDOWS_SIGNING_ENABLED }}
+          WINDOWS_SIGNING_PUBLISHER: ${{ vars.WINDOWS_SIGNING_PUBLISHER }}
+          WINDOWS_SIGNING_IDLE_UPDATES_ENABLED: ${{ vars.WINDOWS_SIGNING_IDLE_UPDATES_ENABLED }}
         run: |
           set -euo pipefail
           for attempt in 1 2 3; do

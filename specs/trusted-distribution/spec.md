@@ -1,6 +1,6 @@
 # Distribute Mycellios through trusted, owned channels
 
-Status: proposed design. No product code changes with this spec.
+Status: phased rollout. Windows signing and idle installation require separate qualification.
 
 This spec covers how Mycellios reaches people beyond the hosted web app:
 self-hosted servers, Desktop installers that operating systems trust and that can
@@ -14,25 +14,12 @@ Linux packages, the Android host and the download catalog stay as they are.
 
 ## Existing behavior
 
-- Windows packages are built unsigned (`signExecutable: false` in
-  `src/agent/apps/desktop/scripts/windows-installer.mjs`) and Mac packages ad-hoc
-  (`identity:'-'`, `notarize:false`, `hardenedRuntime:false` in
-  `scripts/desktop-macos/macos-installer.mjs`; `signature-check.mjs` records
-  Gatekeeper separately). Desktop therefore sets `installSupported: false` and
-  `autoInstallByDefault: false` (`src/agent/apps/desktop/src/main.ts`), and
-  `update-preferences.ts` refuses to arm an unattended install. Verified updates
-  still download in the background from the official catalog. Installing needs an
-  explicit Restart (the Windows helper, or a writable Mac app replacing itself) or
-  the system installer (Linux and other Mac installs). The idle-restart path
-  exists behind that flag.
-- Neither update helper checks who signed a package: `manual-update-helper.ps1`
-  has no Authenticode check, and `manual-update-macos.sh` runs a strict
-  `codesign --verify`, which any valid signature passes, ad-hoc included. Both
-  rely on the catalog's SHA-256.
-- `src/agent/docs/desktop-release.md` documents Developer ID signing,
-  notarization and Authenticode secrets for a `release-desktop` workflow under
-  `src/agent/.github/workflows/`. GitHub runs only the root `.github/workflows`,
-  so that workflow never runs and the document contradicts the real release.
+- Windows defaults to unsigned previews and macOS to ad-hoc previews.
+  Both require an explicit owner action. The signed Windows channel adds
+  Authenticode verification to the catalog SHA-256. Microsoft publisher
+  configuration and idle updates are separate switches, both off by default.
+- Engine owns the release workflow. Agent owns the packager and update worker.
+  See the [Agent release guide](https://github.com/Mycellios/agent/blob/main/src/agent/docs/desktop-release.md).
 - Self-hosting follows the upstream project. In `src/agent/infra/compose`,
   `install-images.sh` downloads its compose files from the upstream repository by
   default (its `<LEGACY>_DOWNLOAD_BASE` variable, written with the placeholder of
@@ -147,50 +134,53 @@ Phases 3 to 5 start only after their open decision is settled.
      owner sets that, the address and the `status` label, scheduled runs stop with a
      warning and a manual run builds the page as an artifact.
 3. Phase 3 — signed Windows installers and unattended installs.
-   - Prerequisite (open decision): a code-signing identity and route. Default:
-     a cloud signing service that issues short-lived certificates to the release
-     job through GitHub's OIDC token, so no private key or password is stored.
-     Alternative: an OV certificate on a cloud HSM.
-   - The release job on main signs the app executable, its helper executables,
-     the installer and the uninstaller. Pull request and qualification builds stay
-     unsigned (`unsigned-windows-installer-qualification.yml` keeps working).
-     Release qualification requires a valid signature by the pinned publisher on
-     every signed file, and the release receipt records it.
-   - Desktop checks the staged installer's Authenticode signature against the
-     pinned publisher as well as the catalog SHA-256, before the existing Windows
-     attachment check and handoff. A signed build refuses an unsigned or
-     differently signed package.
-   - Only then does `installSupported` become true, for a signed build running on
-     Windows. New installs default to idle installs, as `src/agent/AGENTS.md`
-     already describes; saved opt-outs and unreadable preferences keep them off,
-     and the idle checks stay (renderer acknowledgement, idle native work, grace
-     period, Cancel).
-   - Unsigned installs take the first signed release through Restart, as today. A
-     later change of signing subject first needs one release accepting both. The
-     unknown-publisher warning goes away; SmartScreen may still warn until the
-     certificate earns reputation, so the download page keeps its guidance.
-   - Prepared, inactive: `desktop-windows-release.yml` signs only when the
-     repository variable `WINDOWS_SIGNING_ENABLED` is `true`. Otherwise the package
-     job has no environment and builds the unsigned preview exactly as before.
-     Enabled, the job runs in the `windows-signing` environment, logs in to Azure
-     with GitHub's OIDC token (`azure/login`, no stored secret), and
-     `windows-signing.mjs` sets electron-builder's `azureSignOptions` with
-     `forceCodeSigning` and SHA256 file and RFC 3161 timestamp digests; any missing
-     value fails before the build. `verify-windows-signature.ps1` then requires a
-     trusted, timestamped signature by the exact publisher on the installer and the
-     app executable, and writes `windows-signature.json`; the release manifest
-     records `signature: authenticode`, the publisher and the receipt hash, and the
-     publisher stages the receipt. Desktop's release parser accepts that metadata.
-     To turn it on, the owner creates the Artifact Signing account and a Public
-     Trust certificate profile, an Entra app whose only role is Certificate Profile
-     Signer on that profile, federated to
-     `repo:Mycellios/mycellios:environment:windows-signing`, a `windows-signing`
-     environment limited to `main`, and the variables `WINDOWS_SIGNING_PUBLISHER`,
-     `_CLIENT_ID`, `_TENANT_ID`, `_SUBSCRIPTION_ID`, `_ENDPOINT`, `_ACCOUNT`,
-     `_PROFILE`, then `WINDOWS_SIGNING_ENABLED=true`. Still to do: sign the
-     executables shipped as extra resources, the Desktop helper's publisher check
-     and `installSupported`; automatic installs stay off until a signed release and
-     a physical unsigned-to-signed upgrade qualify.
+   - The owner completes [Microsoft identity validation](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart)
+     and creates an Artifact Signing Public Trust profile. Restrict the Entra
+     application's Certificate Profile Signer role to that profile. Federate
+     GitHub OIDC for `repo:Mycellios/mycellios:environment:windows-signing`.
+     Restrict that GitHub environment to `main`. Never store a signing key or
+     a client secret in GitHub. Use the actual legal publisher name only in
+     release configuration.
+   - Set the repository variables `WINDOWS_SIGNING_PUBLISHER`,
+     `WINDOWS_SIGNING_CLIENT_ID`, `WINDOWS_SIGNING_TENANT_ID`,
+     `WINDOWS_SIGNING_SUBSCRIPTION_ID`, `WINDOWS_SIGNING_ENDPOINT`,
+     `WINDOWS_SIGNING_ACCOUNT` and `WINDOWS_SIGNING_PROFILE`. Keep
+     `WINDOWS_SIGNING_IDLE_UPDATES_ENABLED` unset. Enable
+     `WINDOWS_SIGNING_ENABLED=true` for the first signed release only when
+     the profile and federation are ready. Branch, tag and expedited builds
+     cannot use the signing environment. The coordinated release checks the
+     exact main revision's CI before the Windows job.
+   - The packager signs verified copies of the control and voice helpers before
+     sealing their final digests. Verify every packaged EXE and compare the
+     installed tree byte for byte with those executables. Require the generated
+     NSIS uninstaller too. Both fresh and legacy-upgrade runs must pass with
+     trusted Authenticode signatures, the same subject and timestamps. The
+     versioned signature receipt is bound to the released installer hash.
+   - Use an Internet download on an owned Windows PC. Verify the installer
+     digest and expected Windows publisher, then install over the previous
+     unsigned preview via Restart. Confirm the same profile, saved drafts,
+     scheduled work, voice and desktop controls survive. Record the observed
+     Windows prompts and per-file receipt. SmartScreen may still warn.
+     Separately verify cancellation and restoration after a failed upgrade.
+   - Only after this physical acceptance, set
+     `WINDOWS_SIGNING_IDLE_UPDATES_ENABLED=true` for a subsequent signed build.
+     Signing alone never changes the default. The public catalog keeps its
+     legacy `automaticUpdates: false` contract for old clients. Only the local
+     installed policy can authorize idle installation. Desktop verifies the
+     running executable, staged SHA-256 and publisher. The worker checks again
+     before and after Attachment Services and on relaunch. Never approve prompts
+     automatically. Leaf certificates may rotate under the same subject.
+   - Verify an idle transition between signed versions on an owned PC. Test a
+     fresh profile, saved opt-out, unreadable preferences, a busy executor,
+     unsaved changes and cancellation during the fifteen-second countdown.
+     Require matching installed version and relaunch confirmation. Test unsigned,
+     wrong-publisher, missing-timestamp and changed-byte rejection. Record each
+     physical result separately from hosted Windows qualification.
+   - For recovery, stop publishing new packages and restore the previous eligible
+     signed catalog entry. Never replace immutable bytes or downgrade a signed
+     client to a preview. Disable the idle flag for the next signed release.
+     That flag is baked at build time and cannot turn off an installed client
+     remotely. A subject change requires a separately reviewed transition build.
 4. Phase 4 — notarized Mac builds.
    - Prerequisite (open decision): an Apple Developer Program membership
      (yearly fee), which also covers phase 5.

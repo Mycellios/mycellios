@@ -6,7 +6,7 @@ import {createReadStream} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import path from 'node:path';
-import {validatePlatformReceipt} from './installer-release-contract.mjs';
+import {validatePlatformReceipt,validateWindowsSigningPolicy} from './installer-release-contract.mjs';
 const [input]=process.argv.slice(2);
 if(!input||process.env.GITHUB_REPOSITORY!=='Mycellios/mycellios')throw Error('First-party release input required');
 const git=(...args)=>execFileSync('git',args,{encoding:'utf8'}).trim();
@@ -29,6 +29,7 @@ const read=async p=>JSON.parse(await fs.readFile(p,'utf8'));
 const bound=r=>r.revision===revision&&r.tree===tree;
 const windows=path.join(input,`desktop-windows-${revision}`),win=await read(path.join(windows,'desktop-release.json'));
 if(!bound(win)||win.version!==version||win.tag!==tag||win.qualifiedStartup!==true||win.qualifiedInstallation!==true||win.automaticUpdates!==false)throw Error('Windows release qualification required');
+validateWindowsSigningPolicy(win,process.env);
 if(win.artifact?.fileName!==`Mycellios-Desktop-${version}-windows-x64-pilot.exe`)throw Error('Windows artifact name differs');
 const platforms=[];
 const w=await stage(path.join(windows,win.artifact.fileName),undefined,win.artifact);
@@ -73,7 +74,7 @@ const checkMain=()=>{git('fetch','origin','main:refs/remotes/origin/main','--no-
 checkMain();
 const api=async resource=>{const r=await fetch('https://api.github.com/repos/Mycellios/mycellios/'+resource,{redirect:'error',signal:AbortSignal.timeout(15000),headers:{authorization:'Bearer '+process.env.GH_TOKEN,accept:'application/vnd.github+json'}});if(r.status===404)return null;if(!r.ok)throw Error('Release API unavailable');return r.json();};
 await publishRuntimeComponents({input,revision,gh,api});
-await fs.writeFile(path.join(out,'notes.md'),`One qualified source revision for Windows, Linux, Fedora and both Mac architectures: ${revision}.\n\nAndroid build input is signed automatically on the original signing host before it is linked by Mycellios. The download page never links an unsigned APK. Platform runner checks passed; physical device installs are separate. Updates remain owner-approved.\n`);
+await fs.writeFile(path.join(out,'notes.md'),`One qualified source revision for Windows, Linux, Fedora and both Mac architectures: ${revision}.\n\nAndroid build input is signed automatically on the original signing host before it is linked by Mycellios. The download page never links an unsigned APK. Platform runner checks passed; physical device installs are separate. ${win.idleUpdates?'Qualified Windows installations can restart when idle and respect saved opt-outs. Other platforms still require approval.':'Updates remain owner-approved.'}\n`);
 const sums=path.join(out,'SHA256SUMS-all.txt');
 const complete=[...artifacts,{fileName:'SHA256SUMS-all.txt',sha256:await digest(sums),bytes:(await fs.stat(sums)).size}];
 await publishInstallerAssets({out,tag,revision,artifacts:complete,notesFile:path.join(out,'notes.md'),gh,api,

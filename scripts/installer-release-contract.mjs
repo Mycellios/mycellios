@@ -10,3 +10,21 @@ export function validatePlatformReceipt(receipt,{revision,tree,version,platform}
  }
  return receipt.files;
 }
+
+// The publishing job independently compares the downloaded artifact with the
+// approved channel. A missing signing receipt cannot turn a release into a preview.
+export function validateWindowsSigningPolicy(win, env) {
+ const enabled = env.WINDOWS_SIGNING_ENABLED || 'false';
+ const idle = env.WINDOWS_SIGNING_IDLE_UPDATES_ENABLED || 'false';
+ if (![enabled,idle].every(value=>value==='true'||value==='false')) throw Error('Invalid Windows release policy');
+ if (enabled==='false') {
+  if (idle!=='false' || win?.signature!=='unsigned-preview' || win.idleUpdates!==undefined ||
+      win.publisher!==undefined || win.signatureReceiptSha256!==undefined) throw Error('Unexpected Windows preview policy');
+  return;
+ }
+ const publisher=env.WINDOWS_SIGNING_PUBLISHER;
+ if (!publisher?.trim() || publisher!==publisher.trim() || /[\r\n\0]/.test(publisher) ||
+     win?.signature!=='authenticode' || win.publisher!==publisher || !hash(win.signatureReceiptSha256) ||
+     win.idleUpdates!==(idle==='true') || win.expedited!==false || win.qualifiedInstallation!==true)
+  throw Error('Qualified publisher-signed Windows installer required');
+}
