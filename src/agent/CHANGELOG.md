@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.104.4] - 2026-12-14
+
+### Security
+
+- Signed Windows builds check that an update comes from the same publisher before
+  offering a restart. Preview builds still require you to choose when to install.
+
 ## [0.104.3] - 2026-12-14
 
 ### Fixed
