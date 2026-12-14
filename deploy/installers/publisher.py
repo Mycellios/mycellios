@@ -4,7 +4,8 @@ from pathlib import Path
 from urllib.error import HTTPError
 
 REPO = 'Mycellios/mycellios'
-DESKTOP_PACKAGE = 'src/agent/apps/desktop/package.json'
+PRODUCT_RELEASE = 'config/agent-release.json'
+LEGACY_PACKAGE = 'src/agent/apps/desktop/package.json'
 SIGNER = '55121c1851944597566e2ccd0f87590cf2fa7e36acded7c8003627edcb39016c'
 IDS = {'windows-x64': ('EXE', 'windows-x64-pilot.exe'), 'linux-x64': ('DEB', 'linux-x64-pilot.deb'),
        'fedora-x64': ('RPM', 'fedora-x86_64.rpm'), 'macos-arm64': ('DMG', 'macos-arm64-preview.dmg'),
@@ -149,10 +150,22 @@ def json_url(url):
     return json.loads(body)
 
 def current_desktop_version():
-    source = json_url(f'https://api.github.com/repos/{REPO}/contents/{DESKTOP_PACKAGE}?ref=main')
-    if source.get('type') != 'file' or source.get('path') != DESKTOP_PACKAGE or source.get('encoding') != 'base64':
-        raise ValueError('Unexpected Desktop package source')
+    # Install this reader before Engine stops shipping the application workspace.
+    # Only a missing file can identify a legacy main. Never downgrade on invalid data.
+    path = PRODUCT_RELEASE
+    try:
+        source = json_url(f'https://api.github.com/repos/{REPO}/contents/{path}?ref=main')
+    except HTTPError as error:
+        if error.code != 404:
+            raise
+        error.close()
+        path = LEGACY_PACKAGE
+        source = json_url(f'https://api.github.com/repos/{REPO}/contents/{path}?ref=main')
+    if source.get('type') != 'file' or source.get('path') != path or source.get('encoding') != 'base64':
+        raise ValueError('Unexpected Desktop version source')
     package = json.loads(base64.b64decode(''.join(source['content'].split()), validate=True))
+    if path == PRODUCT_RELEASE and not re.fullmatch('[a-f0-9]{40}', package.get('tree', '')):
+        raise ValueError('Missing Agent release tree')
     value = package.get('version')
     version(value)
     return value
