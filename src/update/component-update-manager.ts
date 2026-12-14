@@ -1076,7 +1076,7 @@ export async function resolveActiveComponentRoot(
 ): Promise<string | null> {
   const state = await readComponentInstallState(storageRoot);
   const active = state.active[componentId];
-  if (!active) return null;
+  if (!active || active.id !== componentId) return null;
   if (expectedChannel && active.channel !== expectedChannel) return null;
   if (
     expectedPinnedKeys
@@ -1091,18 +1091,34 @@ export async function resolveActiveComponentRoot(
     resolve(storageRoot),
     dirname(componentRoot),
   );
-  if (
-    !(await isSafeDirectory(componentRoot))
-    || !(await verifyInstalledComponentRoot(
-      storageRoot,
-      active,
-      componentRoot,
-    ))
-  ) {
-    await quarantineInvalidComponentRoot(componentRoot);
-    return null;
+  if (await isSafeDirectory(componentRoot)) {
+    if (await verifyInstalledComponentRoot(storageRoot, active, componentRoot)) return componentRoot;
+    // The previous node-app ran the Python import before handing over to us.
+    // Isolate only its bytecode, then require the same full verification again.
+    if (
+      componentId === "python-product" && expectedChannel && expectedPinnedKeys?.length
+      && await quarantineLegacyPythonCache(componentRoot)
+      && await verifyInstalledComponentRoot(storageRoot, active, componentRoot)
+    ) return componentRoot;
   }
-  return componentRoot;
+  await quarantineInvalidComponentRoot(componentRoot);
+  return null;
+}
+
+async function quarantineLegacyPythonCache(componentRoot: string): Promise<boolean> {
+  const runtime = join(componentRoot, "distributed_runtime");
+  const cache = join(runtime, "__pycache__");
+  try {
+    if (!(await isSafeDirectory(runtime)) || !(await isSafeDirectory(cache))) return false;
+    const entries = await readdir(cache, { withFileTypes: true });
+    if (!entries.length || !entries.every((entry) =>
+      entry.isFile() && /^[a-zA-Z_]\w*\.cpython-3\d{1,2}\.pyc$/.test(entry.name)
+    )) return false;
+    await rename(cache, `${componentRoot}.bytecode-${randomUUID()}`);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export interface ComponentRollbackResult {

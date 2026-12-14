@@ -8,6 +8,7 @@ import {
   readFile,
   readdir,
   rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { join } from "node:path";
@@ -625,6 +626,41 @@ describe("ComponentUpdateManager", () => {
     await expect(manager.checkAndApply()).rejects.toThrow(
       "component_update_restart_scope_invalid:python-product",
     );
+  });
+
+  it.each(["source", "cache", "extra", "artifact"] as const)("rejects %s tampering alongside legacy Python bytecode", async (tamper) => {
+    const data = await fixture();
+    const options = managerOptions(data);
+    await new ComponentUpdateManager(options).checkAndApply();
+    const resolvePython = () => resolveActiveComponentRoot(options.storageRoot, "python-product", "dev", [data.pinnedKey]);
+    const active = await resolvePython();
+    const runtime = join(active!, "distributed_runtime");
+    const cache = join(runtime, "__pycache__");
+    await mkdir(cache);
+    await writeFile(join(cache, "__init__.cpython-312.pyc"), "untrusted");
+    const target = {
+      source: join(runtime, "__init__.py"),
+      cache: join(cache, "unexpected.py"),
+      extra: join(runtime, "additional.py"),
+      artifact: join(options.storageRoot, "artifacts", data.manifest.components[0]!.artifact.sha256.slice(7)),
+    }[tamper];
+    await writeFile(target, "corrupt");
+    expect(await resolvePython()).toBeNull();
+  });
+
+  it("never follows a cache link when recovering a previously staged Python package", async () => {
+    const data = await fixture();
+    const options = managerOptions(data);
+    await new ComponentUpdateManager(options).checkAndApply();
+    const resolvePython = () => resolveActiveComponentRoot(options.storageRoot, "python-product", "dev", [data.pinnedKey]);
+    const active = await resolvePython();
+    const external = join(data.root, "outside");
+    await mkdir(external);
+    const file = join(external, "__init__.cpython-312.pyc");
+    await writeFile(file, "untouched");
+    await symlink(external, join(active!, "distributed_runtime", "__pycache__"), "junction");
+    expect(await resolvePython()).toBeNull();
+    expect(await readFile(file, "utf8")).toBe("untouched");
   });
 
   it("repairs a corrupted active component and immutable artifact cache", async () => {
