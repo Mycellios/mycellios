@@ -1,0 +1,103 @@
+name: Publish headless server package
+# Publishes the signed headless Linux server package that hosts update from
+# (specs/headless-server-auto-update/spec.md). It runs after the coordinated installer release
+# succeeded for a main revision, or by hand for recovery. It never touches the installer
+# catalog, the installer publisher or any host.
+on:
+  workflow_run:
+    workflows: [Publish all Mycellios installers]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Main revision whose package to publish
+        type: string
+        required: true
+permissions: {}
+concurrency:
+  group: headless-server-release-${{ github.event.workflow_run.head_sha || inputs.revision }}
+  cancel-in-progress: false
+  queue: max
+jobs:
+  publish:
+    if: github.repository == 'Mycellios/mycellios' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    # Holds SERVER_RELEASE_SIGNING_KEY. Restrict this environment to the main branch.
+    environment: headless-server-signing
+    permissions:
+      contents: write
+    env:
+      REVISION: ${{ github.event.workflow_run.head_sha || inputs.revision }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || inputs.revision }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require a revision that is part of main
+        run: |
+          set -euo pipefail
+          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$REVISION" origin/main
+          test "$(git rev-parse HEAD)" = "$REVISION"
+      - name: Assemble the pinned Agent workspace
+        run: node scripts/agent-source.mjs --prepare
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24.22.2
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            src/agent/package-lock.json
+      - name: Install both locked dependency graphs
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund --prefer-offline
+          npm ci --prefix src/agent --ignore-scripts --no-audit --no-fund --prefer-offline
+          npm --prefix src/agent run db:generate
+      - name: Build and package the isolated Linux server
+        working-directory: src/agent
+        run: |
+          set -euo pipefail
+          npm run build --workspace @mycellios/api --workspace @mycellios/worker --workspace @mycellios/web --workspace @mycellios/desktop
+          cd apps/desktop
+          node scripts/package-headless-server.mjs
+          cd dist
+          sha256sum --check mycellios-server-*-linux-x64.tar.gz.sha256
+      - name: Sign the release document
+        env:
+          SERVER_RELEASE_SIGNING_KEY: ${{ secrets.SERVER_RELEASE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          node --test scripts/sign-server-release.test.mjs
+          tarball="$(ls src/agent/apps/desktop/dist/mycellios-server-*-linux-x64.tar.gz)"
+          node scripts/sign-server-release.mjs --tarball "$tarball" --revision "$REVISION" --out "$RUNNER_TEMP/server-release"
+          cp "$tarball" "$tarball.sha256" "$RUNNER_TEMP/server-release/"
+      - name: Publish the immutable server release
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/server-release"
+          version="$(jq -r .version "$out/server-release.json")"
+          tag="server-v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            mkdir -p "$RUNNER_TEMP/existing"
+            gh release download "$tag" --pattern server-release.json --dir "$RUNNER_TEMP/existing" --clobber
+            if [ "$(jq -r .tarball.sha256 "$RUNNER_TEMP/existing/server-release.json")" = "$(jq -r .tarball.sha256 "$out/server-release.json")" ]; then
+              echo "Release $tag is already published with the same package."
+              exit 0
+            fi
+            echo "Release $tag exists with a different package; published releases are never replaced." >&2
+            exit 1
+          fi
+          gh release create "$tag" --target "$REVISION" --latest=false \
+            --title "Mycellios headless server $version" \
+            --notes "Signed headless Linux server package for revision $REVISION. Hosts verify the Ed25519 signature, size and SHA-256 before installing." \
+            "$out"/mycellios-server-"$version"-linux-x64.tar.gz \
+            "$out"/mycellios-server-"$version"-linux-x64.tar.gz.sha256 \
+            "$out/server-release.json" \
+            "$out/server-release.json.sig"
