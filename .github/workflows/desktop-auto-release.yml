@@ -18,6 +18,10 @@ on:
         description: "Recovery only: ID of the failed hosted deploy for the current release"
         required: false
         type: string
+      failed_installer_run:
+        description: "Recovery only after a failed package build, before publication, with healthy web and earlier installers"
+        required: false
+        type: string
       stalled_installer_run:
         description: "Recovery only: ID of the installer push still queued with no jobs and no Jarvis deploy run"
         required: false
@@ -83,6 +87,7 @@ jobs:
         env:
           FAILED_DEPLOY_RUN: ${{ inputs.failed_deploy_run }}
           STALLED_INSTALLER_RUN: ${{ inputs.stalled_installer_run }}
+          FAILED_INSTALLER_RUN: ${{ inputs.failed_installer_run }}
         run: node scripts/product-release.mjs admit-next
 
       - name: Prepare the version
@@ -127,6 +132,7 @@ jobs:
           CI_READ_TOKEN: ${{ github.token }}
           UNIFIED_RELEASE: ${{ vars.MYCELLIOS_UNIFIED_RELEASE }}
           STALLED_INSTALLER_RUN: ${{ inputs.stalled_installer_run }}
+          FAILED_INSTALLER_RUN: ${{ inputs.failed_installer_run }}
         run: |
           set -euo pipefail
           branch="release/desktop-$VERSION"
@@ -155,7 +161,9 @@ jobs:
                     sleep 30
                     continue
                   elif git merge-base --is-ancestor origin/main "$head"; then
-                    if [ -n "$STALLED_INSTALLER_RUN" ]; then
+                    if [ -n "$FAILED_INSTALLER_RUN" ]; then
+                      GH_TOKEN="$CI_READ_TOKEN" node scripts/product-release.mjs recheck-failed-installer
+                    elif [ -n "$STALLED_INSTALLER_RUN" ]; then
                       GH_TOKEN="$CI_READ_TOKEN" node scripts/product-release.mjs recheck-stalled
                     fi
                     gh pr merge "$branch" --squash --delete-branch --match-head-commit "$head"

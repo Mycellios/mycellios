@@ -594,3 +594,13 @@ test('platform qualification follows the Agent paths behind a pin and fails clos
   }
   assert.ok(affectsQualification('unexpected syntax', []));
 });
+
+test('failed installer recovery is explicit and rechecked on the current main before merging', () => {
+  const bot = readFileSync('.github/workflows/desktop-auto-release.yml', 'utf8');
+  assert.match(bot, /workflow_dispatch:[\s\S]*failed_installer_run:/);
+  assert.equal(bot.split('FAILED_INSTALLER_RUN: ${{ inputs.failed_installer_run }}').length, 3);
+  const ancestry = bot.indexOf('git merge-base --is-ancestor origin/main "$head"');
+  const recheck = bot.indexOf('GH_TOKEN="$CI_READ_TOKEN" node scripts/product-release.mjs recheck-failed-installer');
+  const merge = bot.indexOf('gh pr merge "$branch" --squash --delete-branch --match-head-commit "$head"');
+  assert.ok(ancestry > 0 && recheck > ancestry && merge > recheck);
+});

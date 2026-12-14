@@ -146,6 +146,65 @@ export function canReplaceStalledProductRelease(
     android.version === baselineAndroid.android && android.versionCode === baselineAndroid.androidVersionCode;
 }
 
+// Packaging can fail after Jarvis has already promoted the same release. A fresh
+// version is safe only while the old public artifacts are intact and the failed
+// workflow never entered publication. Never retry against a different tree.
+export function canReplaceFailedInstallerRelease(
+  { run, jobs, deploy, check, publicState, android, installerRunIds, publishedRef, draft }, release, baseline,
+) {
+  const completedPush = (item, workflow) => item?.event === 'push' && item.head_branch === 'main' &&
+    item.head_repository?.full_name?.toLowerCase() === repository.toLowerCase() &&
+    item.path === '.github/workflows/' + workflow + '.yml' && item.head_sha === release.revision &&
+    item.status === 'completed';
+  const job = name => jobs.find(item => item.name === name)?.conclusion;
+  const desktop = publicState.desktop;
+  const installed = platformVersions(baseline.version);
+  return completedPush(run, 'installer-release') && Number.isSafeInteger(run.id) && run.id > 0 &&
+    run.conclusion === 'failure' && run.run_attempt === 1 &&
+    installerRunIds.length === 1 && installerRunIds[0] === run.id &&
+    job('admit') === 'success' && job('ci') === 'success' &&
+    jobs.some(item => /^(linux|windows|android|macos) \/ package(?: |$)/.test(item.name) && item.conclusion === 'failure') &&
+    job('publish') === 'skipped' && publishedRef === '' && draft === false &&
+    completedPush(deploy, 'deploy') && deploy.conclusion === 'success' &&
+    check?.name === 'CI summary' && check.head_sha === release.revision && check.app?.slug === 'github-actions' &&
+    check.status === 'completed' && check.conclusion === 'success' &&
+    publicProductMatches(publicState, release) && desktop?.version === baseline.version &&
+    android?.revision === baseline.revision && android.version === installed.android &&
+    android.versionCode === installed.androidVersionCode && /^[a-f0-9]{64}$/.test(android.sourceSha256) &&
+    desktop.source?.sha256 === android.sourceSha256;
+}
+
+async function verifyFailedInstallerRelease(runId, release, publicState) {
+  if (process.env.GITHUB_EVENT_NAME !== 'workflow_dispatch' || process.env.GITHUB_REF !== 'refs/heads/main' ||
+      !/^[1-9][0-9]{0,15}$/.test(runId)) {
+    throw Error('Installer build recovery requires a manual main dispatch with the original installer run ID');
+  }
+  const prior = currentProductRelease(`${release.revision}^1`);
+  const android = await readPublic('/downloads/android/latest.json');
+  const query = `head_sha=${release.revision}&branch=main&event=push`;
+  const installers = readGitHub(`actions/workflows/installer-release.yml/runs?${query}`);
+  const deploys = readGitHub(`actions/workflows/deploy.yml/runs?${query}`);
+  const run = readGitHub(`actions/runs/${runId}`);
+  const jobs = readGitHub(`actions/runs/${runId}/jobs?filter=all&per_page=100`);
+  const checks = readGitHub(`commits/${release.revision}/check-runs?check_name=CI%20summary&per_page=100`);
+  const check = checks.check_runs.filter(item => item.app?.slug === 'github-actions').sort((a, b) => b.id - a.id)[0];
+  const tag = `desktop-v${release.version}-windows-preview`;
+  const publishedRef = git('ls-remote', '--tags', '--refs', 'origin', 'refs/tags/' + tag, 'refs/tags/v' + release.version);
+  // The release API by tag can hide drafts. Read all pages with the release workflow's token.
+  const drafts = execFileSync('gh', ['api', '--paginate', `repos/${repository}/releases?per_page=100`,
+    '--jq', '.[] | select(.draft) | .tag_name'], { encoding: 'utf8' }).split(/\r?\n/);
+  if (String(run.id) !== runId || installers.total_count !== 1 || deploys.total_count !== 1 ||
+      jobs.total_count !== jobs.jobs.length || !canReplaceFailedInstallerRelease({
+        run, jobs: jobs.jobs, deploy: deploys.workflow_runs[0], check, publicState, android,
+        installerRunIds: installers.workflow_runs.map(item => item.id), publishedRef, draft: drafts.includes(tag),
+      }, release, prior)) {
+    throw Error('Require a failed platform build before publication, no tags or draft, successful CI and Jarvis, current web and matching previous installers');
+  }
+  const receipt = `Packaging run ${runId} failed before publishing ${release.version}. Jarvis serves ${release.revision} and the public installers remain on ${prior.version}. A new version must pass all release gates.\n`;
+  console.log(receipt.trim());
+  await appendFile(process.env.GITHUB_STEP_SUMMARY, receipt);
+}
+
 async function readPublic(path) {
   const response = await fetch('https://www.mycellios.com' + path, {
     cache: 'no-store', signal: AbortSignal.timeout(10_000),
@@ -219,11 +278,15 @@ async function admitNextProductRelease(main) {
   const publicState = await readPublicState();
   const failedRun = process.env.FAILED_DEPLOY_RUN;
   const stalledRun = process.env.STALLED_INSTALLER_RUN;
+  const failedInstaller = process.env.FAILED_INSTALLER_RUN;
   const baseline = hostedBaseline(publicState, release, main);
   let ready = canStartNextProductRelease(publicState, baseline);
-  if (failedRun && stalledRun) throw Error('Choose a single release recovery mode');
+  if ([failedRun, stalledRun, failedInstaller].filter(Boolean).length > 1) throw Error('Choose a single release recovery mode');
   if (failedRun) {
     await verifyBlockedProductRelease(failedRun, release, publicState);
+    ready = true;
+  } else if (failedInstaller) {
+    await verifyFailedInstallerRelease(failedInstaller, release, publicState);
     ready = true;
   } else if (stalledRun) {
     await verifyStalledProductRelease(stalledRun, release, publicState);
@@ -297,13 +360,18 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const command = process.argv[2];
   const revision = process.env.GITHUB_SHA;
   const head = git('rev-parse', 'HEAD');
-  if (!['admit-next', 'recheck-stalled'].includes(command) && (!shaPattern.test(revision) || head !== revision)) {
+  if (!['admit-next', 'recheck-stalled', 'recheck-failed-installer'].includes(command) && (!shaPattern.test(revision) || head !== revision)) {
     throw Error('Release checkout differs from Actions revision');
   }
   switch (command) {
     case 'admit-next':
       // Push and completion events may be older than the latest main checkout.
       await admitNextProductRelease(head);
+      break;
+    case 'recheck-failed-installer':
+      await verifyFailedInstallerRelease(
+        process.env.FAILED_INSTALLER_RUN, currentProductRelease('origin/main'), await readPublicState(),
+      );
       break;
     case 'recheck-stalled':
       await verifyStalledProductRelease(
