@@ -16,7 +16,7 @@ SERVER_URL="${MYCELLIOS_SERVER_URL:-https://www.mycellios.com/agent}"
 SERVER_NAME="${MYCELLIOS_SERVER_NAME:-}"
 RELEASE_VERSION="${MYCELLIOS_SERVER_VERSION:-0.89.1}"
 TARBALL_PATH=""
-TARBALL_URL="${MYCELLIOS_SERVER_TARBALL_URL:-https://github.com/Mycellios/mycellios/releases/download/desktop-v${RELEASE_VERSION}/mycellios-server-${RELEASE_VERSION}-linux-x64.tar.gz}"
+TARBALL_URL="${MYCELLIOS_SERVER_TARBALL_URL:-https://github.com/Mycellios/mycellios/releases/download/server-v${RELEASE_VERSION}/mycellios-server-${RELEASE_VERSION}-linux-x64.tar.gz}"
 TARBALL_SHA256="${MYCELLIOS_SERVER_TARBALL_SHA256:-}"
 NODE_VERSION="${MYCELLIOS_SERVER_NODE_VERSION:-v24.15.0}"
 INSTALL_DIR="/opt/mycellios-server"
@@ -226,7 +226,9 @@ install_files() {
     cp -a "${TMP_DIR}/stage/lib/node_modules" "${INSTALL_DIR}/lib/node_modules"
     chmod -R a+rX "${INSTALL_DIR}/lib/node_modules"
   fi
-  for unit in mycellios-server.service mycellios-t3-bridge@.socket mycellios-t3-bridge@.service; do
+  for unit in mycellios-server.service mycellios-t3-bridge@.socket mycellios-t3-bridge@.service \
+    mycellios-server-update-stage.service mycellios-server-update-stage.timer \
+    mycellios-server-update-install.service mycellios-server-update-install.timer; do
     if [ -f "${TMP_DIR}/stage/systemd/${unit}" ]; then
       install -m 0644 "${TMP_DIR}/stage/systemd/${unit}" "${INSTALL_DIR}/systemd/${unit}"
     fi
@@ -246,6 +248,33 @@ EOF
   chmod 0755 "${INSTALL_DIR}/bin/mycellios-server"
   ln -sfn "${INSTALL_DIR}/bin/mycellios-server" "${BIN_DIR}/mycellios-server"
   chmod a+rX "${INSTALL_DIR}" "${INSTALL_DIR}/lib" "${INSTALL_DIR}/bin" "${INSTALL_DIR}/systemd"
+}
+
+# Automatic updates (specs/headless-server-auto-update/spec.md). The host only installs releases
+# signed by this key; /etc/mycellios-server/update.conf holds "auto=off" or "pin=<version>".
+# Keep the key identical to config/server-update-key.pub in the repository (a test checks it).
+install_update_units() {
+  [ -f "${INSTALL_DIR}/systemd/mycellios-server-update-stage.service" ] || return 0
+  install -d -m 0755 /etc/mycellios-server
+  if [ ! -f /etc/mycellios-server/update-key.pub ]; then
+    cat > /etc/mycellios-server/update-key.pub <<'KEY'
+-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEASnwZnstmOwAPXNBcJebWjcAmh0F6pgpMJijrA0yWoMw=
+-----END PUBLIC KEY-----
+KEY
+    chmod 0644 /etc/mycellios-server/update-key.pub
+  fi
+  local unit
+  for unit in mycellios-server-update-stage.service mycellios-server-update-stage.timer \
+    mycellios-server-update-install.service mycellios-server-update-install.timer; do
+    sed \
+      -e "s|User=mycellios-server|User=${SERVICE_USER}|g" \
+      -e "s|Group=mycellios-server|Group=${SERVICE_USER}|g" \
+      -e "s|/opt/mycellios-server|${INSTALL_DIR}|g" \
+      -e "s|/var/lib/mycellios-server|${STATE_DIR}|g" \
+      "${INSTALL_DIR}/systemd/${unit}" > "${SYSTEMD_DIR}/${unit}"
+    chmod 0644 "${SYSTEMD_DIR}/${unit}"
+  done
 }
 
 ensure_service_user() {
@@ -310,7 +339,11 @@ if [ "$USE_SYSTEMD" -eq 1 ]; then
       chmod 0644 "${SYSTEMD_DIR}/${unit}"
     fi
   done
+  install_update_units
   systemctl daemon-reload
+  if [ -f "${SYSTEMD_DIR}/mycellios-server-update-stage.timer" ]; then
+    systemctl enable --now mycellios-server-update-stage.timer mycellios-server-update-install.timer
+  fi
   # A unit that starts without an enrollment would restart forever: enroll first, then enable.
   if [ ! -f "${STATE_DIR}/device-credential.json" ]; then
     log "Installed, but this server is not enrolled yet. Start it after enrolling:"

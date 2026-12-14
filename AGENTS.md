@@ -136,6 +136,14 @@ These rules apply to the complete repository.
 
 ## Changes and verification
 
+- Hosted direct voice uses /v1/managed/voice with the authenticated Mycellios
+  account and MYCELLIOS_VOICE_WALLET_SECRET shared only by Agent API and the
+  coordinator. Keep the signature bound to the bearer, call id, time and cost.
+  Reserve and settle through ManagedPurchases, capped at half available Credits,
+  the operator request limit and 0.10 Credits. Only openrouter-realtime uses
+  provider cost without a service fee. Verify managed-purchases.postgres.test.ts
+  on an isolated database, including duplicate receipts and wrong payers.
+
 - The opt-in AntSeed text-to-video route uses the existing managed media wallet
   and a separate video-scoped gateway key. Only advertise it with the
   `video-bounded-v1` gateway overlay. Keep the submit-only alias, the exact
@@ -489,6 +497,14 @@ These rules apply to the complete repository.
   times; only exact HTTP 206 ranges qualify. Wrong sizes or bytes remain hard failures.
   `installer-public-health.yml` rechecks an already published integrated revision
   with the current verifier, without rebuilding, signing or promoting installers.
+- The headless Linux server updates itself (`specs/headless-server-auto-update/spec.md`).
+  `headless-server-release.yml` publishes the package as release `server-v<version>` after
+  the installer release succeeds, signed with `SERVER_RELEASE_SIGNING_KEY` (environment
+  `headless-server-signing`, main only; the key never leaves 1Password and that secret).
+  `config/server-update-key.pub` is the pinned public key and must match the copy embedded in
+  `deploy/linux/install-server.sh`. Never add the package to the installer catalog or its
+  exact platform set. The updater itself lives in Agent (`apps/desktop/server-updater`).
+  Check `node --test scripts/sign-server-release.test.mjs`.
 - Pinned Desktop runtime components remain content-addressed and immutable. If
   GitHub's release-by-tag API hides a draft, resolve it through the first-party
   CLI release view and fetch only its validated repository release ID. Verify

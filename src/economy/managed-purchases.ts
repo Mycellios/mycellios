@@ -57,6 +57,15 @@ export function managedPurchasesAccessSchemaSql(runtimeRole: string): string {
 /** Free managed requests one account may start per UTC day unless the operator configures another limit. */
 export const DEFAULT_FREE_DAILY_REQUESTS = 50;
 
+export const VOICE_PROVIDER = "openrouter-realtime";
+
+function purchaseCharge(provider: unknown, usd: string, funding: number) {
+  const charge = managedCharge(usd, funding);
+  if (provider !== VOICE_PROVIDER || funding !== 0) return charge;
+  return { ...charge, totalMicrounits: charge.upstreamMicrounits,
+    serviceFeeMicrounits: 0, serviceFeeBasisPoints: 0 as const };
+}
+
 /** One budget shared with native inference, but external purchases have distinct accounting. */
 export class ManagedPurchases {
   private promotions: PromotionalCredits | null = null;
@@ -92,7 +101,7 @@ export class ManagedPurchases {
   async reserve(input: { usageId: string; accountId: string; key: string; digest: string;
     provider: string; model: string; maximumUsd: string; fundingCostBasisPoints?: number }) {
     const funding = input.fundingCostBasisPoints ?? 0;
-    const amount = managedCharge(input.maximumUsd, funding).totalMicrounits;
+    const amount = purchaseCharge(input.provider, input.maximumUsd, funding).totalMicrounits;
     if (input.key.length < 8 || input.key.length > 200) throw new Error("managed_reservation_invalid");
     return await this.db.transaction(async () => {
       const previous = await this.find(input.accountId, input.key);
@@ -178,7 +187,7 @@ export class ManagedPurchases {
       const row = await this.db.raw.prepare(`SELECT p.*,h.amount_microunits,h.status AS hold_status FROM economic_managed_purchases p
         JOIN economic_credit_holds h ON h.id=p.usage_id WHERE p.usage_id=? AND p.account_id=?`).get(input.id, input.accountId);
       if (!row) throw new Error("managed_purchase_not_found");
-      const charge = managedCharge(input.usd, Number(row.funding_cost_basis_points));
+      const charge = purchaseCharge(row.provider, input.usd, Number(row.funding_cost_basis_points));
       const digest = sha256CanonicalEvidence({ receiptId: input.receiptId, charge, evidence: input.evidence });
       if (row.state === "settled") {
         if (row.receipt_digest !== digest) throw new Error("managed_receipt_conflict");

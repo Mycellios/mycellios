@@ -1,0 +1,47 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { MeshDatabase } from "../storage/database.js";
+import type { ContributionCreditWallet } from "../economy/contribution-credit-wallet.js";
+import { VOICE_PROVIDER, type ManagedPurchases } from "../economy/managed-purchases.js";
+import type { ApiAccessManager } from "./api-access.js";
+
+const model = "qwen/qwen-audio-3.1-realtime-flash";
+
+// Require the caller's own account AND an Agent signature. Only the trusted
+// relay can report a cost. Never accept a payer or provider from the body.
+export function mountVoiceWallet(app: FastifyInstance, db: MeshDatabase, wallet: ContributionCreditWallet,
+  purchases: ManagedPurchases, api: ApiAccessManager, account: (req: FastifyRequest) => { userId: string; apiKeyId: string | null },
+  secret: string, requestLimit: number) {
+  if (secret.length < 32) return;
+  app.post("/v1/managed/voice", { bodyLimit: 1024 }, async (req, reply) => {
+    const { userId, apiKeyId } = account(req);
+    const body = req.body as { id: string; time: number; usd?: string };
+    const signature = req.headers["x-voice-signature"];
+    if (typeof signature !== "string" || !/^[a-f0-9]{64}$/.test(signature) ||
+        !req.headers.authorization || !Number.isSafeInteger(body?.time) || Math.abs(Date.now() - body.time) > 60000 ||
+        typeof body.id !== "string" || !/^[a-f0-9-]{36}$/.test(body.id)) return reply.code(403).send();
+    const expected = createHmac("sha256", secret).update(req.headers.authorization + "\n" + JSON.stringify(body)).digest();
+    if (!timingSafeEqual(expected, Buffer.from(signature, "hex"))) return reply.code(403).send();
+    const key = "voice:" + body.id;
+    return db.transaction(async () => {
+      const previous = await purchases.find(userId, key);
+      if (body.usd === undefined) {
+        if (previous) return reply.code(409).send();
+        const available = (await wallet.summary("account", userId)).availableMicrounits;
+        const micros = Math.min(100000, requestLimit, Math.ceil(available / 2));
+        if (micros < 1) return reply.code(402).send();
+        const usage = await api.beginUsage(userId, apiKeyId, { model, messages: [] }, true);
+        await purchases.reserve({ usageId: usage.id, accountId: userId, key, digest: body.id,
+          provider: VOICE_PROVIDER, model, maximumUsd: (micros / 1e6).toFixed(6) });
+        if (!await purchases.claim(usage.id, userId)) throw new Error("voice_claim_failed");
+        return { micros };
+      }
+      if (typeof body.usd !== "string" || previous?.provider !== VOICE_PROVIDER ||
+          previous.model !== model || previous.request_digest !== body.id) return reply.code(409).send();
+      const id = String(previous.usage_id);
+      const charge = await purchases.settle({ id, accountId: userId, receiptId: key, usd: body.usd, evidence: { model } });
+      if (previous.state !== "settled") await api.completeUsage(id, 0, 0);
+      return { micros: charge.totalMicrounits };
+    });
+  });
+}
