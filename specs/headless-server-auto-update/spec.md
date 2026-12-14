@@ -111,10 +111,10 @@ Key handling:
 
 ### 3. Host updater
 
-Behaviour reference: OpenBot (`nightly-labs/openbot`, PolyForm Noncommercial)
-updates its hosted Linux servers in two steps and lets the running app say when
-a restart is safe. Only the behaviour is taken as a reference; no code is
-copied. Mycellios adopts these ideas:
+Behaviour reference: a comparable desktop agent product updates its hosted Linux
+servers in two steps and lets the running app say when a restart is safe. Only the
+behaviour is taken as a reference (its licence forbids copying code, and none is
+copied). Mycellios adopts these ideas:
 
 - **The server decides when it is safe, a privileged unit does the swap.** The
   server (unprivileged) checks for a newer signed release and writes request
