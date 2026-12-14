@@ -221,7 +221,7 @@ test('a stalled release can only be replaced before its installer and Jarvis job
   }
 });
 
-test('installer recovery requires a failed platform build before publication, healthy web and intact earlier installers', () => {
+test('installer recovery verifies platform or image failure before publication and the corresponding public state', () => {
   const baseline = { version: '0.103.0', revision: 'a'.repeat(40) };
   const release = { version: '0.104.0', revision: 'b'.repeat(40) };
   const sourceSha256 = 'c'.repeat(64);
@@ -246,6 +246,36 @@ test('installer recovery requires a failed platform build before publication, he
     },
     android: { ...baseline, versionCode: 203000, sourceSha256 },
   };
+  const image = {
+    ...evidence,
+    deploy: { ...evidence.deploy, conclusion: 'failure' },
+    deployJobs: [
+      { name: 'Request Jarvis deployment', conclusion: 'skipped' },
+      { name: 'Publish coordinator image', conclusion: 'failure',
+        steps: [{ name: 'Run docker/build-push-action@sha', conclusion: 'failure' }] },
+    ],
+    jobs: [...evidence.jobs.slice(0, 2), { name: 'publish', conclusion: 'failure', steps: [
+      { name: 'Require images built from this version commit', conclusion: 'failure' },
+      { name: 'Publish only the exact qualified platform set', conclusion: 'skipped' },
+    ] }],
+    publicState: {
+      ...evidence.publicState, agent: { ok: true, ...baseline },
+      coordinator: { ...evidence.publicState.coordinator, revision: baseline.revision },
+    },
+  };
+  assert.equal(canReplaceFailedInstallerRelease(image, release, baseline), true);
+  for (const change of [
+    { deployJobs: image.deployJobs.slice(1) }, { deployJobs: image.deployJobs.slice(0, 1) },
+    { deployJobs: [{ ...image.deployJobs[0], conclusion: 'success' }, image.deployJobs[1]] },
+    { deploy: { ...image.deploy, run_attempt: 2 } }, { deploy: { ...image.deploy, head_sha: baseline.revision } },
+    { publicState: evidence.publicState }, { draft: true }, { publishedRef: 'tag' },
+    { jobs: [...image.jobs.slice(0, 2), { ...image.jobs[2], steps: image.jobs[2].steps.slice(0, 1) }] },
+    { jobs: [...image.jobs.slice(0, 2), { ...image.jobs[2], steps: [
+      image.jobs[2].steps[0], { ...image.jobs[2].steps[1], conclusion: 'success' },
+    ] }] },
+  ]) {
+    assert.equal(canReplaceFailedInstallerRelease({ ...image, ...change }, release, baseline), false);
+  }
   const eligible = changes => canReplaceFailedInstallerRelease({ ...evidence, ...changes }, release, baseline);
   assert.equal(eligible({}), true);
   for (const name of ['windows / package', 'macos / package (x64, macos-26-intel, x86_64, mac)', 'android / package']) {

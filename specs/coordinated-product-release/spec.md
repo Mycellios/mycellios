@@ -113,6 +113,13 @@ A release tag or installer draft blocks this route. It rechecks before merging
 the new version PR. The replacement goes through all regular CI, installer,
 Jarvis and QA gates. Never relabel the failed commit or replace an existing asset.
 
+For a deterministic image build failure before Jarvis and installer publication,
+merge the fix first. Use the same `failed_installer_run` input with the original
+installer push ID. Both first attempts must have failed on the version commit.
+The Docker build and installer image check must have failed, the Jarvis request
+and artifact publication must have been skipped, and web and installers must
+still match the preceding release. CI, tag, draft and pre-merge checks still apply.
+
 Retry transiently failed jobs on the original push runs, since each version belongs to the
 commit that introduced it. A later main commit with the same version may coexist
 with an in-flight release. A newer version blocks an older candidate from

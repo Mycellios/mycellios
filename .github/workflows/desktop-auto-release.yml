@@ -19,7 +19,7 @@ on:
         required: false
         type: string
       failed_installer_run:
-        description: "Recovery only after a failed package build, before publication, with healthy web and earlier installers"
+        description: "Recovery before publication after a failed package build or a failed image build before Jarvis"
         required: false
         type: string
       stalled_installer_run:
