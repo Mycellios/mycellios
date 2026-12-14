@@ -68,3 +68,13 @@ updates/
 # Configuración específica de pilotos locales (las plantillas sí se versionan)
 config/*.local.json
 config/worker.public-*.json
+
+# Only signed-off distribution endpoints and waiting release notes are tracked.
+# The rest is materialized from Mycellios/agent in disposable build checkouts.
+/src/agent/*
+!/src/agent/CHANGELOG.md
+!/src/agent/README
+!/src/agent/changelog.d/
+/src/agent/changelog.d/*
+!/src/agent/changelog.d/*.md
+/src/agent/changelog.d/README.md

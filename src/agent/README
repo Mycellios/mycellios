@@ -1,0 +1,8 @@
+Mycellios Agent is developed at https://github.com/Mycellios/agent
+
+These public paths serve existing installations. They publish the changelog,
+the self-host installation files and the list of withdrawn runtime versions.
+Deleting or renaming the endpoints would break clients that already use them.
+
+The application and its dependencies are fetched only for integration builds.
+See https://github.com/Mycellios/mycellios/blob/main/docs/DEVELOPMENT.md#agent-source-and-releases
