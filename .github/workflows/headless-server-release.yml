@@ -20,8 +20,37 @@ concurrency:
   cancel-in-progress: false
   queue: max
 jobs:
-  publish:
+  # Every successful installer workflow run on main triggers this one, including runs that publish
+  # nothing. A version is published once: rebuilding gives different bytes, so later runs must stop
+  # here instead of failing the immutability check below.
+  plan:
     if: github.repository == 'Mycellios/mycellios' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      publish: ${{ steps.plan.outputs.publish }}
+    env:
+      REVISION: ${{ github.event.workflow_run.head_sha || inputs.revision }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - id: plan
+        run: |
+          set -euo pipefail
+          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
+          version="$(gh api -H 'Accept: application/vnd.github.raw' "repos/$GH_REPO/contents/config/agent-release.json?ref=$REVISION" | jq -r .version)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if gh release view "server-v$version" >/dev/null 2>&1; then
+            echo "Release server-v$version is already published; nothing to do."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+  publish:
+    needs: plan
+    if: needs.plan.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     # Holds SERVER_RELEASE_SIGNING_KEY. Restrict this environment to the main branch.
