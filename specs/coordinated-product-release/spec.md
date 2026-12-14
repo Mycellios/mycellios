@@ -1,8 +1,13 @@
 # Coordinated Mycellios releases
 
 Coordinated releases give Agent web, the coordinator and the public Desktop
-installers one product version and an exact source revision. The Desktop manifest remains the version
-source. A protected main commit that increases it is the release candidate.
+installers one product version and an exact source revision. Engine pins a
+reviewed Mycellios/agent commit and its tree in `config/agent-source.json`.
+The version bot prepares Desktop in a disposable workspace and seals the new
+version and full application tree in `config/agent-release.json`. A protected
+main commit that increases this version is the release candidate. Each product
+build verifies the assembled tree before use. Legacy revisions use the Desktop
+manifest for version lookup.
 Other commits can still pass CI or build self-host images without producing a
 public product release. Android shows the same visible version as Desktop while
 its separate increasing versionCode keeps upgrades monotonic; the signer stays in

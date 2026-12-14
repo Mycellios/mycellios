@@ -6,6 +6,6 @@ export function platformVersions(version){
  return {desktop:version,android:version,androidVersionCode:100_000+major*1_000_000+minor*1000+patch};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- const v=platformVersions(JSON.parse(await readFile('src/agent/apps/desktop/package.json','utf8')).version);
+ const v=platformVersions(JSON.parse(await readFile('config/agent-release.json','utf8')).version);
  console.log(`MYCELLIOS_ANDROID_VERSION=${v.android}\nMYCELLIOS_ANDROID_VERSION_CODE=${v.androidVersionCode}`);
 }

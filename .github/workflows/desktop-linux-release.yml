@@ -32,6 +32,9 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ inputs.revision || github.sha }}
+      - name: Assemble the pinned Agent workspace
+        working-directory: .
+        run: node scripts/agent-source.mjs --prepare
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24.22.2
@@ -75,6 +78,7 @@ jobs:
           npm run build --workspace @mycellios/web -- --desktop
           npm run build --workspace @mycellios/desktop
           npm run build:local-server --workspace @mycellios/desktop
+          node ../../scripts/agent-source.mjs --verify
           npm exec --workspace @mycellios/desktop -- node scripts/package-linux.mjs --runtime "$RUNNER_TEMP/runtime.deb" --sha256 fff304aa909775d0098e5837a3cbdb986a87cdfefa0ffcb4cedfb4d67f8d6d09 --out "$RUNNER_TEMP/desktop-release"
           node node_modules/electron/install.js
           node -e 'require("electron")'
@@ -125,7 +129,7 @@ jobs:
           out="$RUNNER_TEMP/desktop-release"
           version="$(node -p 'require("./src/agent/apps/desktop/package.json").version')"
           source="$out/Mycellios-Desktop-$version-source-${RELEASE_REVISION:0:8}.tar.gz"
-          git archive --format=tar.gz --prefix=mycellios/ --output="$source" HEAD
+          node scripts/agent-source.mjs --archive "$source"
           export DESKTOP_SOURCE_REVISION="$(git rev-parse HEAD)"
           export DESKTOP_RELEASE_OUT="$out" DESKTOP_VERSION="$version" DESKTOP_SOURCE="$source"
           node --input-type=module <<'NODE'

@@ -48,12 +48,17 @@ These rules apply to the complete repository.
 
 ## Repository structure
 
-- Develop Agent in https://github.com/Mycellios/agent. This Engine repository
-  keeps a pinned release copy in `src/agent` for existing clients and builds.
-  Import a merged Agent main SHA with `node scripts/agent-source.mjs --sync <sha>`
-  and verify it with `node scripts/agent-source.mjs`. Only the release changelog,
-  note fragments and the two Desktop version fields are managed here.
-  See `docs/DEVELOPMENT.md#agent-source-and-releases`. Keep the nested npm
+- Develop the app in https://github.com/Mycellios/agent. A regular Engine
+  clone builds the native runtime and public site independently. Keep only
+  the public self-host files, withdrawal list, changelog, pending notes and
+  compatibility README in `src/agent`. Installed clients depend on those URLs.
+  Use `node scripts/agent-source.mjs --sync <sha>` on a clean branch to pin a
+  merged Agent main revision. Review and commit the staged inputs.
+  For integration tests and installer builds, run `node scripts/agent-source.mjs --prepare`
+  once in a clean disposable clone before npm installs. Use `--verify` to check
+  the prepared workspace. Never commit the downloaded files. The release bot
+  seals the version and complete Agent tree in `config/agent-release.json`.
+  See `docs/DEVELOPMENT.md#agent-source-and-releases`. Keep the temporary npm
   workspace isolated from the native runtime's TypeScript build.
   Agent is a Control surface in the component boundary checker; the inference
   runtime consumes shared contracts and must not depend on Agent UI or Desktop.
@@ -431,7 +436,7 @@ These rules apply to the complete repository.
   hash-verified served baseline, retaining runtime page overlays and old assets.
   `installer-release.yml` admits a successful current-main CI revision and builds
   Windows, Linux, both native Mac architectures and Android from that revision.
-  A Desktop version bump owns the release. Pull requests that change src/agent
+  A sealed Desktop version bump owns the release. Changes to either product
   write user-facing notes in src/agent/changelog.d/<branch>.md (or carry the
   no-changelog label). desktop-auto-release.yml chooses the version from those
   notes after main changes in coordinated mode, once the preceding version is
@@ -490,11 +495,11 @@ These rules apply to the complete repository.
   before publishing or resuming. Check scripts/publish-installer-release.test.mjs.
 - Preserve unrelated worktree changes.
 - `scripts/verify-private-terms.mjs` (always run by CI) rejects private names of
-  people, companies and retired or third-party products in tracked contents and
+  people, companies and retired or third-party products in Engine and prepared Agent contents and
   paths. Terms are stored only as hashes: add one with `--hash`, never in plain
   text. Legacy runtime identifiers frozen per file in
   `scripts/private-terms-baseline.json` may only decrease; run `--update` after
-  removing some. Required upstream license attribution stays in `src/agent/NOTICE`,
+  removing some in a prepared checkout. Required attribution travels in the archive with `src/agent/NOTICE`,
   `src/agent/LICENSE` and `THIRD_PARTY.md`.
 - Intel and Apple Silicon Desktop packaging lives in `scripts/desktop-macos`. New Mac
   images ship the `Mycellios.app` bundle with `Mycellios` as its display name.

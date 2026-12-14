@@ -3,6 +3,7 @@ name: Managed CLI canary
 on:
   pull_request:
     paths:
+      - "config/agent-source.json"
       - ".github/workflows/native-engine-canary.yml"
       - "src/agent/packages/adapters/src/native-agent-errors.ts"
       - "src/agent/packages/adapters/src/native-agent-process.ts"
@@ -19,8 +20,13 @@ permissions:
   contents: read
 
 jobs:
+  scope:
+    uses: ./.github/workflows/agent-qualification-scope.yml
+    with:
+      workflow: native-engine-canary.yml
   native-engines:
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    needs: scope
+    if: needs.scope.outputs.affected == 'true' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     strategy:
@@ -40,6 +46,9 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Assemble the pinned Agent workspace
+        working-directory: .
+        run: node scripts/agent-source.mjs --prepare
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"

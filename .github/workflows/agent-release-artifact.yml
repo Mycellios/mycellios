@@ -4,6 +4,8 @@ on:
   push:
     branches: ["release/**"]
     paths:
+      - "config/agent-source.json"
+      - "config/agent-release.json"
       - "src/**"
       - "landing/**"
       - "package*.json"
@@ -29,6 +31,9 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Assemble the pinned Agent workspace
+        working-directory: .
+        run: node scripts/agent-source.mjs --prepare
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24.22.2"
@@ -44,7 +49,7 @@ jobs:
         run: npm run build
       - name: Qualify the compiled landing and platform picker in a real browser
         run: |
-          node src/agent/node_modules/playwright/cli.js install --with-deps chromium
+          node node_modules/playwright/cli.js install --with-deps chromium
           node scripts/verify-built-landing.mjs
       - name: Qualify wallet, gateway and speech boundaries without paid inference
         run: |
@@ -83,6 +88,8 @@ jobs:
             nativeArchiveSha256: hash('release-artifact/native.tar.gz'),
             nativeSourceId: JSON.parse(readFileSync('build/coordinator-release/mycellios-coordinator-release-manifest.json', 'utf8')).sourceId,
             rootLockSha256: hash('package-lock.json'),
+            agentSource: JSON.parse(readFileSync('config/agent-source.json')),
+            agentRelease: JSON.parse(readFileSync('config/agent-release.json')),
             agentLockSha256: hash('src/agent/package-lock.json'),
             apiSha256: hash('src/agent/apps/api/dist/index.js'),
             workerSha256: hash('src/agent/apps/worker/dist/index.js'),

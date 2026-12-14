@@ -43,6 +43,9 @@ jobs:
           persist-credentials: false
           ref: ${{ inputs.revision || github.sha }}
           fetch-depth: 0
+      - name: Assemble the pinned Agent workspace
+        working-directory: .
+        run: node scripts/agent-source.mjs --prepare
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24.22.2
@@ -94,6 +97,7 @@ jobs:
           npm run build --workspace @mycellios/web -- --desktop
           npm run build --workspace @mycellios/desktop
           time npm run build:local-server --workspace @mycellios/desktop
+          node ../../scripts/agent-source.mjs --verify
           node node_modules/electron/install.js
           if [ '${{ matrix.arch }}' = arm64 ]; then
             npm exec --workspace @mycellios/desktop -- node scripts/package-macos.mjs --arch arm64 --dmg-only --runtime "$RUNNER_TEMP/runtime.pkg" --sha256 66d48aaee92bd50233d37c901fbcfee92228d9cdeb0981bf2483ca68cc28f608 --out "$RUNNER_TEMP/desktop-release"

@@ -369,7 +369,7 @@ async function taggedCommit(deps, tag, revision) {
 async function release(deps) {
   const revision = await mainRevision(deps);
   if ((await command(deps, 'git', ['rev-parse', 'HEAD'])).trim() !== revision) throw new Error('Check out REVISION before tagging its release.');
-  const { version } = JSON.parse(await deps.readFile('src/agent/apps/desktop/package.json'));
+  const { version } = JSON.parse(await deps.readFile('config/agent-release.json'));
   await publishReleaseTags(deps, revision, releaseTag(version));
 }
 
@@ -392,7 +392,9 @@ async function recoverRelease(deps) {
       throw new Error(`Installer run ${runId} lacks the expected ${name} result for ${revision}.`);
     }
   }
-  const { version } = JSON.parse(await command(deps, 'git', ['show', `${revision}:src/agent/apps/desktop/package.json`]));
+  const metadata = await command(deps, 'git', ['ls-tree', revision, '--', 'config/agent-release.json']);
+  const releaseFile = metadata.trim() ? 'config/agent-release.json' : 'src/agent/apps/desktop/package.json';
+  const { version } = JSON.parse(await command(deps, 'git', ['show', `${revision}:${releaseFile}`]));
   const tag = releaseTag(version);
   const installerTag = `desktop-${tag}-windows-preview`;
   if (await taggedCommit(deps, installerTag, revision) !== revision) {

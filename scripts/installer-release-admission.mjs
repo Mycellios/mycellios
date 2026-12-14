@@ -22,7 +22,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  let ready=false,version='';
  if(revision){
   if(git('rev-parse','HEAD')!==revision)throw Error('Release admission source changed');
-  version=JSON.parse(await readFile('src/agent/apps/desktop/package.json','utf8')).version;
+  version=JSON.parse(await readFile('config/agent-release.json','utf8')).version;
   if(!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version))throw Error('Invalid release version');
   const r=await fetch(`https://api.github.com/repos/Mycellios/mycellios/releases/tags/desktop-v${version}-windows-preview`,{redirect:'error',signal:AbortSignal.timeout(15000),headers:{authorization:'Bearer '+process.env.GH_TOKEN,accept:'application/vnd.github+json'}});
   if(r.status===404)ready=true;

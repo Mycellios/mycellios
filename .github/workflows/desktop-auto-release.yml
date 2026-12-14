@@ -70,6 +70,9 @@ jobs:
           # The fragments and the commit owning the current version use main's history.
           fetch-depth: 0
 
+      - name: Assemble the pinned Agent workspace
+        working-directory: .
+        run: node scripts/agent-source.mjs --prepare
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24.22.2
@@ -87,6 +90,10 @@ jobs:
         id: prepare
         working-directory: src/agent
         run: node apps/desktop/scripts/prepare-release.mjs auto
+
+      - name: Seal the new version without committing the workspace
+        if: steps.prepare.outputs.version != ''
+        run: node scripts/agent-source.mjs --seal
 
       # Unified releases need a push claim from the registered workflow and
       # protected branch. GITHUB_TOKEN suppresses the push workflow.
@@ -126,7 +133,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "$branch"
-          git add -A src/agent/CHANGELOG.md src/agent/changelog.d src/agent/apps/desktop/package.json src/agent/package-lock.json
+          git add -A -- config/agent-release.json src/agent/CHANGELOG.md src/agent/changelog.d
           git commit -m "Release Desktop $VERSION"
           git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin "$branch"
           gh pr create --base main --head "$branch" --label no-changelog \

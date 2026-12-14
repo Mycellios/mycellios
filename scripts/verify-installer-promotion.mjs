@@ -1,7 +1,7 @@
 import {readFile} from 'node:fs/promises';import {execFileSync} from 'node:child_process';
 import {platformVersions} from './installer-version.mjs';
 import {verifyPublicInstallerRange} from './installer-public-probe.mjs';
-const versions=platformVersions(JSON.parse(await readFile('src/agent/apps/desktop/package.json','utf8')).version);
+const versions=platformVersions(JSON.parse(await readFile('config/agent-release.json','utf8')).version);
 const revision=process.env.MYCELLIOS_PUBLISHED_REVISION||execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
 if(!/^[a-f0-9]{40}$/.test(revision))throw Error('Invalid published source revision');
 execFileSync('git',['merge-base','--is-ancestor',revision,'HEAD']);

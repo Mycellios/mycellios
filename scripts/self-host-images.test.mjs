@@ -160,7 +160,7 @@ function world({ head = revision, mainHead = revision, ancestors = [], deployRun
       return { ok: false, status: 404, json: async () => ({}) };
     },
     readFile: async file => {
-      if (file.replaceAll('\\', '/') === 'src/agent/apps/desktop/package.json') return JSON.stringify({ version });
+      if (file.replaceAll('\\', '/') === 'config/agent-release.json') return JSON.stringify({ version });
       const arch = file.replaceAll('\\', '/').match(/^digests\/(amd64|arm64)$/)?.[1];
       if (arch && images.has(digest(`built-${arch}`))) return `${digest(`built-${arch}`)}\n`;
       throw Object.assign(new Error('missing'), { code: 'ENOENT' });
@@ -332,7 +332,9 @@ test('recovery uses the original verified installer run to finish an older main 
   const { deps, tags, refs, created } = state;
   deps.env.INSTALLER_RUN_ID = String(runId);
   const command = deps.run;
-  deps.run = (file, args) => file === 'git' && args[0] === 'show' && args[1] === `${revision}:src/agent/apps/desktop/package.json`
+  deps.run = (file, args) => file === 'git' && args[0] === 'ls-tree' && args[1] === revision
+    ? { code: 0, stdout: '100644 blob release', stderr: '' }
+    : file === 'git' && args[0] === 'show' && args[1] === `${revision}:config/agent-release.json`
     ? { code: 0, stdout: '{"version":"0.25.0"}', stderr: '' }
     : command(file, args);
   const fetch = deps.fetch;

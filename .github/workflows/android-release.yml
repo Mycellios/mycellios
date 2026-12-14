@@ -32,6 +32,9 @@ jobs:
           persist-credentials: false
           ref: ${{ inputs.revision || github.sha }}
           fetch-depth: 0
+      - name: Assemble the pinned Agent workspace
+        working-directory: .
+        run: node scripts/agent-source.mjs --prepare
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24.22.2
@@ -55,6 +58,7 @@ jobs:
           npm exec -- vitest run apps/web/src/lib/android-host.test.ts apps/web/src/lib/android-share.test.ts apps/web/src/pages/shell/reviewed-voice.test.tsx apps/web/src/pages/shell/use-android-shortcut.test.tsx --maxWorkers=2
           APP_BASE_PATH=/agent/ npm run build --workspace @mycellios/web
           cd ../..
+          node scripts/agent-source.mjs --verify
           node scripts/prepare-android-web.mjs "$RUNNER_TEMP/android-release"
       # Only downloaded Maven/Google dependencies are cached; the Gradle
       # distribution stays hash-pinned below and the APK is always rebuilt.

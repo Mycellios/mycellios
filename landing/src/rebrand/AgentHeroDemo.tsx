@@ -17,7 +17,7 @@ export function MicoAvatar({ name = "mico", className = "" }: { name?: string; c
 }
 
 // The same eyeless atlas and compact face anchors as Agent's CompactVelvetAvatar.
-const micoAtlas = new URL("../../../src/agent/packages/core/assets/micos-mycelium-eyeless.png", import.meta.url).href;
+const micoAtlas = new URL("./micos-mycelium-eyeless.png", import.meta.url).href;
 export const marketingMicos = {
   mico: { shape: "mushroom", index: 1000, crop: "43.5 45 480 480", face: [32.3333, 42.8333], scale: 0.92 },
   planning: { shape: "sprout", index: 1101, crop: "521 44.5 480 480", face: [30.7, 42.5], scale: 1 },

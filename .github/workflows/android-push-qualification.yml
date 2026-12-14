@@ -2,6 +2,7 @@ name: Android push native qualification
 on:
   pull_request:
     paths:
+      - "config/agent-source.json"
       - src/agent/apps/android/**
       - .github/workflows/android-push-qualification.yml
   workflow_dispatch:
@@ -11,7 +12,13 @@ concurrency:
   group: android-push-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: false
 jobs:
+  scope:
+    uses: ./.github/workflows/agent-qualification-scope.yml
+    with:
+      workflow: android-push-qualification.yml
   android:
+    needs: scope
+    if: needs.scope.outputs.affected == 'true'
     name: Android push compile and policy tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -19,6 +26,9 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+      - name: Assemble the pinned Agent workspace
+        working-directory: .
+        run: node scripts/agent-source.mjs --prepare
       - name: Compile native host and test notification boundaries
         env:
           MYCELLIOS_FIREBASE_PROJECT_ID: ${{ vars.MYCELLIOS_FIREBASE_PROJECT_ID }}

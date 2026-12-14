@@ -5,6 +5,9 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { assertMainStillAdmits } from './release-publication.mjs';
 import { platformVersions } from './installer-version.mjs';
 
+import { productChanges } from './product-changes.mjs';
+
+const releasePath = 'config/agent-release.json';
 const packagePath = 'src/agent/apps/desktop/package.json';
 const shaPattern = /^[a-f0-9]{40}$/;
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
@@ -21,7 +24,11 @@ export function nextProductVersion(version, previous) {
   return version;
 }
 
-const versionAt = ref => JSON.parse(git('show', `${ref}:${packagePath}`)).version;
+export function versionAt(ref) {
+  const path = git('ls-tree', ref, '--', releasePath) ? releasePath : packagePath;
+  const version = JSON.parse(git('show', `${ref}:${path}`)).version;
+  return platformVersions(version).desktop;
+}
 
 export function productReleaseAt(revision) {
   if (!shaPattern.test(revision)) throw Error('Exact product release revision required');
@@ -29,7 +36,7 @@ export function productReleaseAt(revision) {
 }
 
 export function currentProductRelease(main) {
-  const changes = git('log', '--first-parent', '--format=%H', main, '--', packagePath);
+  const changes = git('log', '--first-parent', '--format=%H', main, '--', releasePath, packagePath);
   for (const revision of changes.split('\n')) {
     if (!revision) break;
     const version = productReleaseAt(revision);
@@ -71,7 +78,7 @@ export function isHostedOnlyChange(paths) {
 }
 
 function changedPaths(base, revision) {
-  return git('diff', '--no-renames', '--name-only', '-z', base, revision, '--').split('\0').filter(Boolean);
+  return productChanges(process.cwd(), base, revision, { includeMetadata: false });
 }
 
 // Hosting may be ahead of Desktop only if its exact protected-main revision

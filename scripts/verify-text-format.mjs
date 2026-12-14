@@ -1,8 +1,11 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 
+import { preparedAgentFiles } from "./agent-source.mjs";
+
 const files = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "--", "*.ts", "*.tsx", "*.mts", "*.mjs", "*.py", "*.json", "*.yml", "*.yaml"], { encoding: "utf8" })
-  .trim().split("\n").filter((file) => file && existsSync(file) && !file.startsWith("sidecars/") && !file.includes("/vendor/"));
+  .trim().split("\n").concat(preparedAgentFiles().filter(file => /\.(ts|tsx|mts|mjs|py|json|ya?ml)$/.test(file)))
+  .filter((file) => file && existsSync(file) && !file.startsWith("sidecars/") && !file.includes("/vendor/"));
 const failures = [];
 for (const file of files) {
   const text = readFileSync(file, "utf8");

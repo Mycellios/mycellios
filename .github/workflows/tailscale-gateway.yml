@@ -3,6 +3,7 @@ name: Tailscale gateway qualification
 on:
   pull_request:
     paths:
+      - "config/agent-source.json"
       - src/agent/infra/tailscale/**
       - src/agent/scripts/verify-tailscale-live.ts
       - .github/workflows/tailscale-gateway.yml
@@ -16,7 +17,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  scope:
+    uses: ./.github/workflows/agent-qualification-scope.yml
+    with:
+      workflow: tailscale-gateway.yml
   gateway:
+    needs: scope
+    if: needs.scope.outputs.affected == 'true'
     name: Gateway build, real tailnet and Mico authorization
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -32,6 +39,9 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Assemble the pinned Agent workspace
+        working-directory: .
+        run: node scripts/agent-source.mjs --prepare
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"

@@ -2,6 +2,7 @@ name: Event demo credit and guest isolation
 on:
   pull_request:
     paths:
+      - "config/agent-source.json"
       - "src/coordinator/event-demo*.ts"
       - "src/coordinator/browser-compute-init.ts"
       - "src/core/event-demo*.ts"
@@ -21,7 +22,13 @@ concurrency:
   group: event-demo-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: false
 jobs:
+  scope:
+    uses: ./.github/workflows/agent-qualification-scope.yml
+    with:
+      workflow: event-demo-qualification.yml
   postgres:
+    needs: scope
+    if: needs.scope.outputs.affected == 'true'
     name: Guest admission and real credit settlement on PostgreSQL
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -38,6 +45,9 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+      - name: Assemble the pinned Agent workspace
+        working-directory: .
+        run: node scripts/agent-source.mjs --prepare
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: "24.22.2"
