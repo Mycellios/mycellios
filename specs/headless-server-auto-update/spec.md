@@ -81,9 +81,23 @@ Signing happens in the release workflow with an environment secret and fails
 closed if the secret is missing, as for node components. The key is never
 generated, committed or printed by this change.
 
-**Owner decision needed:** reuse the existing node-component signing key
-(`MYCELLIOS_NODE_COMPONENT_TRUST`) or create a separate server key. A separate
-key limits blast radius and is recommended.
+**Decision (owner, 2026-12-14):** a new Ed25519 key used only for the headless
+server. It is not shared with node components, so a compromise of one cannot
+sign the other.
+
+Key handling:
+
+- The key pair is generated when the release workflow is implemented, never
+  before, and never committed or printed. The public half goes to the host
+  (`/etc/mycellios-server/update-key.pub`) and to a documented repository file.
+- The private half lives only as a protected GitHub environment secret limited
+  to `main`. A backup in 1Password needs write access: the current service
+  account is read-only, so the owner stores it there by hand or grants a
+  write-capable vault for this item.
+- Rotation is cheap and supported: sign with the new key, ship the new public
+  key in the package, and have the updater accept a key change only when the
+  new key is signed by the old one. If the private key is lost before such a
+  rotation, hosts need the new public key installed once by an operator.
 
 ### 3. Host updater
 
@@ -155,7 +169,7 @@ status (visible in the Agent) instead of surfacing "exited before completion
    in-flight runs on SIGTERM today (drained or cut) and where to count them
    (Claude Micos resume by session; Codex runs may not). The activity counter
    must cover every engine.
-2. **Signing key** (see Trust).
+2. **Backup of the private key** (see Trust): where the owner wants the copy.
 3. **Version source of truth for the Agent cloud.** Hosts should not run a
    server newer than the Agent API they connect to. Decide whether the signed
    document carries `minApiVersion` / `maxApiVersion`, or whether servers always
