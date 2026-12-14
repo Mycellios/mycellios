@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.104.1] - 2026-12-14
+
+### Fixed
+
+- Linux packages now preserve the original file permissions in the source archive while keeping the installed setup scripts executable.
+
 ## [0.104.0] - 2026-12-14
 
 ### Changed
