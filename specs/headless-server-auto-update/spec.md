@@ -90,10 +90,12 @@ Key handling:
 - The key pair is generated when the release workflow is implemented, never
   before, and never committed or printed. The public half goes to the host
   (`/etc/mycellios-server/update-key.pub`) and to a documented repository file.
-- The private half lives only as a protected GitHub environment secret limited
-  to `main`. A backup in 1Password needs write access: the current service
-  account is read-only, so the owner stores it there by hand or grants a
-  write-capable vault for this item.
+- The private half is stored as a protected GitHub environment secret limited
+  to `main`, with a backup item in the 1Password `IA` vault. This host's
+  1Password account is read-only; the write-capable service account lives on
+  the owner's PC (Jarvis memory `decision:1password-write-howto-20261210`).
+  The pair is therefore generated and written from that PC, so the private key
+  never crosses this host, the chat or a repository.
 - Rotation is cheap and supported: sign with the new key, ship the new public
   key in the package, and have the updater accept a key change only when the
   new key is signed by the old one. If the private key is lost before such a
@@ -169,7 +171,7 @@ status (visible in the Agent) instead of surfacing "exited before completion
    in-flight runs on SIGTERM today (drained or cut) and where to count them
    (Claude Micos resume by session; Codex runs may not). The activity counter
    must cover every engine.
-2. **Backup of the private key** (see Trust): where the owner wants the copy.
+2. **Reaching the owner PC** to generate and store the key (see Trust): it must be online with a paired Jarvis workspace.
 3. **Version source of truth for the Agent cloud.** Hosts should not run a
    server newer than the Agent API they connect to. Decide whether the signed
    document carries `minApiVersion` / `maxApiVersion`, or whether servers always
