@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.108.0] - 2026-12-15
+
+### Changed
+
+- Qwen answers general questions and follow-ups directly during live calls. It can still consult your Mico for your schedule, tasks, briefings and actions.
+
+### Fixed
+
+- The headless server updater now retries a failed release check a few times and only reports a
+  failure after three failed runs in a row, so a brief GitHub rate limit or network drop no longer
+  raises an alert. An invalid signature or package still fails at once.
+- The suggested next message now appears much more often: it offers a follow-up even after a finished task, retries once after a temporary failure, keeps working in chats idle for hours and stays visible while files are attached.
+
 ## [0.107.0] - 2026-12-15
 
 ### Added
