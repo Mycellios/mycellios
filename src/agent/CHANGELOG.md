@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.107.0] - 2026-12-15
+
+### Added
+
+- After a Qwen live call, find a short recap in your Mico’s main chat and the transcript in a separate private conversation. The recap uses selected excerpts. Memory review follows your settings.
+
 ## [0.106.1] - 2026-12-14
 
 ### Fixed
