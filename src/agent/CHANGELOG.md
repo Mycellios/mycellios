@@ -6,6 +6,47 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.110.0] - 2026-12-15
+
+### Added
+
+- Listen to Anqian, Brisa and Albor in voice settings without spending Credits. Choose a voice for your next Qwen call on this device.
+- Open a full-screen Qwen call, interrupt by speaking or tapping your Mico, and minimize it to continue chatting. Walk mode keeps the screen awake on supported browsers. Short network interruptions can resume the same call. Recaps distinguish explicit agreements and pending items.
+
+## [0.109.0] - 2026-12-15
+
+### Added
+
+- Every MCP server now has an "All Micos" switch. It is on for the servers you add from now on, so
+  all your Micos can use them without assigning each one by hand, and a new Mico gets them too.
+  Turn it off to choose which Micos may use a server. Servers you already had keep the Micos they
+  were assigned to; switch them to "All Micos" when you want to share them. Apps you connect from
+  the marketplace stay off until you share them or pick Micos.
+
+### Changed
+
+- Searching Integrations for an app that now comes through your own Composio account, such as Gmail, finds
+  Composio and shows how to connect it, with a Connect with Composio button. Before, the search said no
+  app matched and gave no hint where Gmail had gone.
+
+### Removed
+
+- A Mico can no longer propose giving a connector to a teammate. The "All Micos" switch replaces
+  it, and a Mico that lacks a connector now tells you to turn that switch on.
+
+## [0.108.0] - 2026-12-15
+
+### Changed
+
+- Qwen answers general questions and follow-ups directly during live calls. It can still consult your Mico for your schedule, tasks, briefings and actions.
+
+### Fixed
+
+- The headless server updater now retries a failed release check a few times and only reports a
+  failure after three failed runs in a row, so a brief GitHub rate limit or network drop no longer
+  raises an alert. An invalid signature or package still fails at once.
+- The suggested next message now appears much more often: it offers a follow-up even after a finished task, retries once after a temporary failure, keeps working in chats idle for hours and stays visible while files are attached.
+
 ## [0.107.0] - 2026-12-15
 
 ### Added
