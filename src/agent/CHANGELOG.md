@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.110.1] - 2026-12-15
+
+### Fixed
+
+- When a picture made on your computer fails, the Mico now says what really happened: Codex was
+  busy, the computer lost its connection, or it took too long. Before, almost every failure said
+  "Check Codex access or limits", so the Mico blamed your plan even when the plan was fine. A
+  failure with no known reason says so and no longer points at your sign-in or limits.
+- Make a Mico on a shared Linux server work in its own folder. Before, it was told that its home was the
+  server account's shared home, so it could save files there and then report its own folder as empty or
+  reset.
+- Give Micos on Linux and macOS servers shell instructions for their real system. Before, a server using
+  `/bin/sh` was told to use PowerShell.
+- Show what the workspace does hold when a file or folder is not found. Micos are also told to list and
+  search their workspace before they say a file is lost.
+- Improved speech recognition in Qwen calls and kept more of your words during brief network interruptions.
+
 ## [0.110.0] - 2026-12-15
 
 ### Added
