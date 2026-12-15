@@ -218,6 +218,8 @@ These rules apply to the complete repository.
   `.github/workflows/ci.yml` checks the actual PR/merge-group candidate and changed
   surfaces through `scripts/ci-proportional.mjs`, with locked npm installs only in
   affected dependency graphs, types and related tests. It retains `CI summary`.
+  A main push whose tree equals its merged pull request head's, with that head's CI run
+  successful, reuses it (`ci-reuse-pr-validation.mjs`); any doubt runs the full validation.
   Full suites remain paused. The receipt lists actual checks and NOT RUN items;
   related-test discovery is not proof of complete behavioral coverage. Security,
   auth, billing, migrations, dependencies and native changes retain focused gates.
