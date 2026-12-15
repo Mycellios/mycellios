@@ -183,6 +183,13 @@ payments, database migrations, native hardware or release behavior.
 Python/C/C++/Rust edits require a dedicated focused validation job; the generic
 JavaScript/TypeScript gate fails rather than claiming those changes were checked.
 
+On a push to main, `scripts/ci-reuse-pr-validation.mjs` first checks whether the commit
+is the squash of exactly one merged same-repository pull request whose head has the
+identical file tree and whose latest `CI summary` run succeeded. If so, the receipt
+records that reuse and the validation is not repeated; any doubt (different tree,
+no, running or failed run, several pull requests) runs the complete validation as before.
+Release builds, Jarvis restore, QA and health checks are never reused.
+
 Full suites remain paused. The existing release route must build the exact
 integrated revision, retain an identifiable artifact and rollback, and verify
 production health. Reuse a verified artifact when that release route supports it;

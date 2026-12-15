@@ -13,6 +13,8 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
+  pull-requests: read
 
 jobs:
   summary:
@@ -26,10 +28,21 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # A squash-merged pull request has the tree its head already validated: reuse that
+      # run instead of repeating it on main, and fall back to the full validation on any doubt.
+      - name: Reuse the validation of an identical pull request tree
+        id: reuse
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci-reuse-pr-validation.mjs
       - name: Assemble the pinned Agent workspace
+        if: steps.reuse.outputs.reused != 'true'
         working-directory: .
         run: node scripts/agent-source.mjs --prepare
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - if: steps.reuse.outputs.reused != 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: npm
@@ -38,10 +51,12 @@ jobs:
             src/agent/package-lock.json
       # Native Python surfaces install hash-locked cp312 wheels; the runner
       # image's own python3 follows the Ubuntu release instead.
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - if: steps.reuse.outputs.reused != 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - name: Validate changed surfaces remotely
+        if: steps.reuse.outputs.reused != 'true'
         run: node scripts/ci-proportional.mjs
       - name: Preserve exact-revision validation receipt
         if: always()
