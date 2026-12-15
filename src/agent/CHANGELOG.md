@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.110.0] - 2026-12-15
+
+### Added
+
+- Listen to Anqian, Brisa and Albor in voice settings without spending Credits. Choose a voice for your next Qwen call on this device.
+- Open a full-screen Qwen call, interrupt by speaking or tapping your Mico, and minimize it to continue chatting. Walk mode keeps the screen awake on supported browsers. Short network interruptions can resume the same call. Recaps distinguish explicit agreements and pending items.
+
 ## [0.109.0] - 2026-12-15
 
 ### Added
