@@ -288,3 +288,25 @@ jobs:
           path: .codex-runtime/component-updates/releases/stable/${{ needs.admit.outputs.revision }}
           if-no-files-found: ignore
           retention-days: 90
+  server-package:
+    # Asks for the signed headless server package as soon as the Desktop release is public and
+    # verified. The package never depends on node-components: its signing approval can wait for
+    # a person without holding back server hosts. The by-hand dispatch (and the workflow_run
+    # trigger of headless-server-release.yml) stay as recovery and are idempotent per version.
+    needs: [admit, publish, verify-promotion, self-host-release]
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.admit.outputs.ready == 'true' && needs.publish.result == 'success' && needs.verify-promotion.result == 'success' && needs.self-host-release.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      REVISION: ${{ needs.admit.outputs.revision }}
+    steps:
+      - name: Dispatch the server package for this revision
+        run: |
+          set -euo pipefail
+          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
+          gh workflow run headless-server-release.yml --ref main -f revision="$REVISION"

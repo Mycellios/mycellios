@@ -45,9 +45,12 @@ so that default URL has never worked.
 
 ### 1. Separate server release
 
-A new workflow, `headless-server-release.yml`, runs when the coordinated
-installer release workflow succeeds for a main revision (or by hand for
-recovery), from that exact revision.
+A new workflow, `headless-server-release.yml`, runs for a main revision once
+the coordinated installer release is public and verified (the installer
+workflow's `server-package` job dispatches it, so the optional signed node
+components approval never holds the server back), or by hand for recovery,
+from that exact revision. The completed-run trigger remains as a redundant,
+idempotent path.
 
 - It rebuilds nothing new: it runs the existing
   `package-headless-server.mjs` from the sealed Agent tree, the same step CI
