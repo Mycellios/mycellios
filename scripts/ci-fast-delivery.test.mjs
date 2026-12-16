@@ -528,6 +528,21 @@ test('self-host images come only from main on GitHub-hosted runners and never re
   assert.match(recovery, /run: node scripts\/self-host-images\.mjs recover-release/);
 });
 
+test('the headless server package never waits for the node-components approval', () => {
+  const release = readFileSync('.github/workflows/installer-release.yml', 'utf8');
+  const server = release.slice(release.indexOf('  server-package:'));
+  assert.ok(release.indexOf('  server-package:') > release.indexOf('  node-components:'));
+  assert.ok(server.includes('needs: [admit, publish, verify-promotion, self-host-release]'));
+  assert.ok(!server.includes('node-components'.concat('.result')) && !/needs:[^\n]*node-components/.test(server));
+  for (const result of ['publish', 'verify-promotion', 'self-host-release'])
+    assert.ok(server.includes(`needs.${result}.result == 'success'`));
+  assert.ok(server.includes('actions: write') && !server.includes('secrets.'));
+  assert.ok(server.includes('gh workflow run headless-server-release.yml --ref main -f revision="$REVISION"'));
+  const packageWorkflow = readFileSync('.github/workflows/headless-server-release.yml', 'utf8');
+  assert.match(packageWorkflow, /workflow_dispatch:[\s\S]*revision:[\s\S]*required: true/);
+  assert.ok(packageWorkflow.includes('gh release view "server-v$version"'));
+});
+
 test('hosted asset session changes run focused host credential tests', () => {
   const source = 'deploy/linux/renew-hosted-assets-session.py';
   const testFile = 'deploy/linux/test_renew_hosted_assets_session.py';

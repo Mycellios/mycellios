@@ -500,8 +500,9 @@ These rules apply to the complete repository.
   `installer-public-health.yml` rechecks an already published integrated revision
   with the current verifier, without rebuilding, signing or promoting installers.
 - The headless Linux server updates itself (`specs/headless-server-auto-update/spec.md`).
-  `headless-server-release.yml` publishes the package as release `server-v<version>` after
-  the installer release succeeds, signed with `SERVER_RELEASE_SIGNING_KEY` (environment
+  `headless-server-release.yml` publishes the package as release `server-v<version>` once the
+  installer release is public and verified (the `server-package` job dispatches it; it never waits
+  for the node-components approval), signed with `SERVER_RELEASE_SIGNING_KEY` (environment
   `headless-server-signing`, main only; the key never leaves 1Password and that secret).
   `config/server-update-key.pub` is the pinned public key and must match the copy embedded in
   `deploy/linux/install-server.sh`. Never add the package to the installer catalog or its
