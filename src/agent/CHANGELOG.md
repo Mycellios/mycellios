@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.110.4] - 2026-12-16
+
+### Fixed
+
+- Retry a failed Qwen call directly without automatically switching to a saved voice provider.
+- Keep precise Qwen call totals within the wallet's supported decimal format when a call ends.
+- Android live calls can select the communication audio device and continue after the microphone permission prompt.
+
 ## [0.110.3] - 2026-12-16
 
 ### Fixed
