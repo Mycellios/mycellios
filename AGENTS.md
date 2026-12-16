@@ -499,12 +499,13 @@ These rules apply to the complete repository.
   times; only exact HTTP 206 ranges qualify. Wrong sizes or bytes remain hard failures.
   `installer-public-health.yml` rechecks an already published integrated revision
   with the current verifier, without rebuilding, signing or promoting installers.
-- `installer-queue-watchdog.yml` (every 5 minutes) retries a platform build that waits 15 minutes
-  without a hosted runner: it cancels the run only when nothing else in it is running, waits for the
+- `scripts/installer-queue-watchdog.mjs` retries a platform build that waits 15 minutes without a
+  hosted runner: it cancels the run only when nothing else in it is running, waits for the
   cancellation and re-runs just the failed jobs of that same run (3 retries), so the publication
   order and concurrency groups are untouched. Retries exhausted or a job over 60 minutes only
-  alert, through the repository secrets `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` (it fails when
-  it cannot warn). Check `node --test scripts/installer-queue-watchdog.test.mjs`.
+  alert. This public repository stores no alert credentials: the unattended run is a timer on the
+  server and alerts go through its local `ALERT_COMMAND`; `installer-queue-watchdog.yml` is the
+  manual dry-run. Check `node --test scripts/installer-queue-watchdog.test.mjs`.
 - The headless Linux server updates itself (`specs/headless-server-auto-update/spec.md`).
   `headless-server-release.yml` publishes the package as release `server-v<version>` once the
   installer release is public and verified (the `server-package` job dispatches it; it never waits

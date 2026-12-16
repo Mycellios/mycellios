@@ -4,11 +4,10 @@ name: Installer queue watchdog
 # jobs that hang. It cancels the stuck run only when nothing else in it is running, waits for the
 # cancellation and re-runs just the failed jobs of that same run, so the publication order, the
 # installer-publication group and the single publish job are untouched. It publishes nothing.
-# Alerts use the repository secrets TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID; without them it only
-# writes the run log and fails when it cannot warn (see scripts/installer-queue-watchdog.mjs).
+# This public repository holds no alert credentials: the unattended run is a timer on the server
+# that executes this script with its own Telegram command (ALERT_COMMAND). This workflow is the
+# manual, report-only way to run the same check from GitHub.
 on:
-  schedule:
-    - cron: '*/5 * * * *'
   workflow_dispatch:
     inputs:
       dry_run:
@@ -30,8 +29,6 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || 'false' }}
-      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
