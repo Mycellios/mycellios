@@ -37,6 +37,7 @@ export function mountVoiceWallet(app: FastifyInstance, db: MeshDatabase, wallet:
         return { micros };
       }
       if (typeof body.usd !== "string" || previous?.provider !== VOICE_PROVIDER ||
+          previous.state === "uncertain" || previous.state === "released" ||
           previous.model !== model || previous.request_digest !== body.id) return reply.code(409).send();
       const id = String(previous.usage_id);
       const charge = await purchases.settle({ id, accountId: userId, receiptId: key, usd: body.usd, evidence: { model } });

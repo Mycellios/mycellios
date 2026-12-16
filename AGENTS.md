@@ -143,6 +143,10 @@ These rules apply to the complete repository.
   the operator request limit and 0.10 Credits. Only openrouter-realtime uses
   provider cost without a service fee. Verify managed-purchases.postgres.test.ts
   on an isolated database, including duplicate receipts and wrong payers.
+  At startup and every minute, the leader releases unreceipted voice holds after
+  20 minutes (15-minute Agent limit plus five minutes for setup and settlement).
+  Keep the operator exposure uncertain, close the zero-token usage and reject late charges.
+  Update this deadline together with the Agent call duration limit.
 
 - The opt-in AntSeed text-to-video route uses the existing managed media wallet
   and a separate video-scoped gateway key. Only advertise it with the

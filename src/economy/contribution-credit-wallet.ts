@@ -1,3 +1,4 @@
+import { VOICE_PROVIDER } from "./managed-purchases.js";
 import { isTranscriptionModel, MAX_TRANSCRIPTION_TOKENS } from "../contracts/transcription.js";
 import { sha256CanonicalEvidence } from "../core/json.js";
 import type { MeshDatabase } from "../storage/database.js";
@@ -72,6 +73,39 @@ export class ContributionCreditWallet {
     await this.database.raw.prepare(`UPDATE economic_credit_holds SET status='released'
       WHERE status='reserved' AND id IN (SELECT id FROM api_usage WHERE status='failed')
       ${this.managedPurchases ? "AND NOT EXISTS (SELECT 1 FROM economic_managed_purchases p WHERE p.usage_id=economic_credit_holds.id)" : ""}`).run();
+  }
+
+  /** Agent limits calls to 15 minutes. Allow five more for setup and final delivery.
+   * Only the payer's hold expires. Keep the possible supplier cost in the operator
+   * budget as uncertain, without inventing a zero receipt or retrying inference. */
+  async expireVoiceHolds(now = Date.now()): Promise<number> {
+    if (!this.managedPurchases) return 0;
+    // Use the same cross-instance transaction lock as ManagedPurchases.settle.
+    return this.database.transaction(async () => {
+      const row = await this.database.raw.prepare(`
+        WITH stale AS (
+          SELECT p.usage_id FROM economic_managed_purchases p
+          JOIN economic_credit_holds h ON h.id=p.usage_id AND h.account_id=p.account_id
+          JOIN api_usage u ON u.id=p.usage_id AND u.user_id=p.account_id
+          WHERE p.provider=? AND p.state IN ('submitted','uncertain') AND p.created_at<=?
+            AND p.provider_receipt_id IS NULL AND p.pending_receipt_json IS NULL
+            AND p.receipt_digest IS NULL AND p.upstream_usd IS NULL AND p.total_microunits IS NULL
+            AND NOT p.safety_stop AND h.status='reserved' AND h.job_id IS NULL
+            AND u.status='pending' AND u.reserved_tokens=0 AND u.job_id IS NULL
+          ORDER BY p.created_at,p.usage_id LIMIT 100 FOR UPDATE OF p,h,u
+        ), marked AS (
+          UPDATE economic_managed_purchases SET state='uncertain'
+          WHERE usage_id IN (SELECT usage_id FROM stale) RETURNING usage_id
+        ), unlocked AS (
+          UPDATE economic_credit_holds SET status='released'
+          WHERE id IN (SELECT usage_id FROM marked) RETURNING id
+        ), closed AS (
+          UPDATE api_usage SET status='failed',error_code='voice_receipt_timeout',completed_at=?
+          WHERE id IN (SELECT id FROM unlocked) RETURNING id
+        )
+        SELECT count(*) AS expired FROM closed`).get(VOICE_PROVIDER, now - 20 * 60_000, now);
+      return Number(row?.expired);
+    });
   }
 
   async reserved(accountId: string): Promise<number> {
