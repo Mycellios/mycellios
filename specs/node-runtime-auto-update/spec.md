@@ -232,7 +232,10 @@ secrets exist, compiles `dist`, stages `node-app`, then runs
 signs and publishes both components to the trust anchor's feed (or
 `MYCELLIOS_COMPONENT_UPDATE_PUBLISH_URL`) and keeps the public release record
 as a workflow artifact. Installers never depend on this job, and it builds no
-package.
+package. Since 2026-12-16 the environment has no required reviewer (owner
+decision): every admitted main release signs and publishes automatically. The
+environment keeps its `main`-only branch policy and its secrets, and the stable
+key stays the only signing authority.
 
 ## Activation
 
