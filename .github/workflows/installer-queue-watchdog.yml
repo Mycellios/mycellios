@@ -1,0 +1,43 @@
+name: Installer queue watchdog
+# Retries a platform job of the coordinated installer release that never gets a runner
+# (GitHub's hosted macOS pool is sometimes saturated) and alerts about retries that run out or
+# jobs that hang. It cancels the stuck run only when nothing else in it is running, waits for the
+# cancellation and re-runs just the failed jobs of that same run, so the publication order, the
+# installer-publication group and the single publish job are untouched. It publishes nothing.
+# Alerts use the repository secrets TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID; without them it only
+# writes the run log and fails when it cannot warn (see scripts/installer-queue-watchdog.mjs).
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only report what would be done
+        type: boolean
+        default: true
+permissions: {}
+concurrency:
+  group: installer-queue-watchdog
+  cancel-in-progress: false
+jobs:
+  watch:
+    if: github.repository == 'Mycellios/mycellios'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: write
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || 'false' }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24.22.2
+      - run: node scripts/installer-queue-watchdog.mjs
