@@ -1,4 +1,6 @@
+import {execFile} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
+import {promisify} from 'node:util';
 
 // Watches the coordinated installer release for platform jobs that never get a runner (GitHub's
 // hosted macOS pool is sometimes saturated) or that run far longer than their own timeout.
@@ -45,14 +47,14 @@ const api = async (path, {method = 'GET', token = process.env.GH_TOKEN} = {}) =>
   return r.status === 204 || r.status === 202 ? null : r.json();
 };
 
-// Telegram goes through the repository secrets TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID. Never log them.
+// Alerts go through a local command, never through credentials stored in this public repository:
+// ALERT_COMMAND names an executable that receives `--text <message>` (on the server it is the
+// existing nc-telegram-alert, which reads its own root-only credential file).
 export async function notify(text, env = process.env) {
-  if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) return false;
+  if (!env.ALERT_COMMAND) return false;
   try {
-    const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {method: 'POST', signal: AbortSignal.timeout(20000),
-      headers: {'content-type': 'application/x-www-form-urlencoded'},
-      body: new URLSearchParams({chat_id: env.TELEGRAM_CHAT_ID, text, disable_web_page_preview: 'true'})});
-    return r.ok;
+    await promisify(execFile)(env.ALERT_COMMAND, ['--text', text], {timeout: 60000});
+    return true;
   } catch { return false; }
 }
 

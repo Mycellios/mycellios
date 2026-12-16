@@ -41,10 +41,11 @@ test('a job running for more than an hour only alerts', () => {
   assert.equal(plan({run: run(), jobs: [done('admit'), {...hung, started_at: ago(30)}], now}).action, 'none');
 });
 
-test('inactive runs are ignored and alerts need both Telegram secrets', async () => {
+test('inactive runs are ignored and alerts need a local alert command', async () => {
   assert.equal(plan({run: run({status: 'completed'}), jobs: [mac(60)], now}).action, 'none');
   assert.equal(await notify('x', {}), false);
-  assert.equal(await notify('x', {TELEGRAM_BOT_TOKEN: 'a'}), false);
+  assert.equal(await notify('x', {ALERT_COMMAND: '/nonexistent/alert'}), false);
+  assert.equal(await notify('x', {ALERT_COMMAND: '/bin/true'}), true);
 });
 
 test('the watchdog workflow can only retry runs, with narrow permissions and no secrets in its script', () => {
@@ -56,5 +57,6 @@ test('the watchdog workflow can only retry runs, with narrow permissions and no 
   assert.doesNotMatch(workflow, /id-token|packages: write|contents: write|pull_request/);
   const script = readFileSync('scripts/installer-queue-watchdog.mjs', 'utf8');
   assert.ok(script.includes('rerun-failed-jobs') && !script.includes('/rerun`') && !script.includes('releases'));
-  assert.doesNotMatch(script, /console\.log\([^)]*TELEGRAM_BOT_TOKEN/);
+  assert.doesNotMatch(script + workflow, /TELEGRAM|secrets\./);
+  assert.doesNotMatch(workflow, /schedule:|cron:/);
 });
