@@ -20,12 +20,12 @@ when a request it parked on `await_event` wakes. Two things follow.
    something needs them. The "Needs you" list in the sidebar covers only questions, takeovers
    and failed work that already exist.
 
-The reference behaviour is OpenBot (public docs: `proactivity.md`, `routines.md`,
-`how-openbot-works.md`). Only behaviour is borrowed; no code, names or assets.
+The reference behaviour is that of a public proactive-assistant product (its public pages on
+proactivity, routines and how it works). Only behaviour is borrowed; no code, names or assets.
 
-## 2. What OpenBot does and where Mycellios stands
+## 2. What the reference product does and where Mycellios stands
 
-| OpenBot | Mycellios today | Phase |
+| Reference product | Mycellios today | Phase |
 |---|---|---|
 | Proactive check per bot: looks at its readable apps on a schedule, read-only, raises only what needs the person | None | 2 |
 | App events wake a bot, with a condition in the person's words checked by a small model first; bursts coalesced; hourly and daily event limits | Routines can start from webhooks, GitHub and change watches; no condition in words, no pre-filter | 2 |
@@ -289,7 +289,7 @@ while the rest of the list stays). Not verified: the look on a real device.
 **Built (second slice: done, feedback and held back)**
 
 Built locally in the Agent repository (same branch, on top of the first slice), off by default with the
-same switch, not deployed. Daniel approved one new table for it; nothing else in the schema changes.
+same switch, not deployed. The owner approved one new table for it; nothing else in the schema changes.
 
 - **Storage**: one additive migration creates `needs_you_item_states` (CREATE TABLE, three indexes, the
   usual tenant and system row-security policies; the table is in the client's protected-model list).
@@ -792,7 +792,7 @@ read are exactly as before.
 5. Phase 5 (built, no migration) needs phase 1's scratchpad reading and phase 3's list; a staging run on a
    real account with Credits before any default changes.
 
-Every phase: spec update, tests, a staging run with the switch on, and Daniel's approval before
+Every phase: spec update, tests, a staging run with the switch on, and the owner's approval before
 anything is enabled for a real account.
 
 ## 10. Open questions
