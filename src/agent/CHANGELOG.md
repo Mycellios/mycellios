@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.110.8] - 2026-12-17
+
+### Fixed
+
+- Voice calls now automatically return reserved Credits if the server loses the final receipt during an outage.
+- In the "Needs you" group, the row that lists several Micos with failed turns now clears them only
+  with its own "Clear all" button. Clicking anywhere else on the row opens the first affected Mico
+  instead of discarding the errors unseen.
+
 ## [0.110.7] - 2026-12-17
 
 ### Fixed
