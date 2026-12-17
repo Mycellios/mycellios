@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.110.6] - 2026-12-16
+
+### Fixed
+
+- When a picture made on your computer fails, the message now says which request Codex refused and
+  what kind of refusal it was, so the cause can be found.
+
+## [0.110.5] - 2026-12-16
+
+### Fixed
+
+- Put the pictures and videos a Mico makes on its own computer too, next to the files you send it. Before,
+  a generated image existed only in the chat, so the Mico could not open, edit or find it in a later turn.
+
 ## [0.110.4] - 2026-12-16
 
 ### Fixed
