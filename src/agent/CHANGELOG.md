@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.110.7] - 2026-12-17
+
+### Fixed
+
+- Dictating by voice on a phone no longer ends with "No speech was detected" when the browser's own recognition hears nothing. Phones now record and send the clip to the Mycellios network, which uses the Credits of the account that dictates (spoken Spanish or English, clips up to 30 seconds). If the network cannot be used (no connection or no Credits) the phone keeps its device dictation. You can go back to the device in Voice settings → Dictation processing.
+
 ## [0.110.6] - 2026-12-16
 
 ### Fixed
