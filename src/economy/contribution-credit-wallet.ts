@@ -1,4 +1,4 @@
-import { VOICE_PROVIDER } from "./managed-purchases.js";
+import { VOICE_PROVIDER } from "./managed-pricing.js";
 import { isTranscriptionModel, MAX_TRANSCRIPTION_TOKENS } from "../contracts/transcription.js";
 import { sha256CanonicalEvidence } from "../core/json.js";
 import type { MeshDatabase } from "../storage/database.js";

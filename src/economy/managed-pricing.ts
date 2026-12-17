@@ -1,5 +1,6 @@
 import type { ManagedCharge } from "../contracts/managed-provider.js";
 
+export const VOICE_PROVIDER = "openrouter-realtime";
 const SCALE = 10n ** 18n;
 /** Provider money is parsed as decimal text, never multiplied using binary floating point. */
 export function usdAtoms(value: string): bigint {

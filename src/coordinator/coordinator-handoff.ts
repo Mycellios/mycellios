@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import type { CoordinatorConfig } from "../core/config.js";
-import type { AsyncTaskScope } from "../core/async-task-scope.js";
+import { coalesceAsync, type AsyncTaskScope } from "../core/async-task-scope.js";
 import type { MeshDatabase } from "../storage/database.js";
 import type { MeshStore } from "../storage/store.js";
 import type { SupabasePersistence } from "../storage/supabase-sync.js";
@@ -17,6 +17,7 @@ import type { WorkerHub } from "./worker-hub.js";
 
 export interface CoordinatorHandoffParts {
   background: AsyncTaskScope;
+  creditWallet: { expireVoiceHolds(): Promise<number> } | null;
   service: MeshService;
   hub: WorkerHub;
   mobileHub: MobileComputeHub;
@@ -34,6 +35,7 @@ export interface CoordinatorHandoffParts {
 export class CoordinatorHandoff {
   instances!: CoordinatorInstanceRegistry;
   leaderAtStartup = false;
+  private voiceTimer?: NodeJS.Timeout;
   private timer: NodeJS.Timeout | null = null;
 
   private constructor(
@@ -97,6 +99,17 @@ export class CoordinatorHandoff {
   }
 
   attach(parts: CoordinatorHandoffParts): void {
+    const recoverVoice = coalesceAsync(async () => {
+      if (!parts.creditWallet || !this.singletonActive()) return;
+      const count = await parts.creditWallet.expireVoiceHolds();
+      if (count) this.app.log.warn({ count }, "Expired voice holds without a final receipt");
+    });
+    const scheduleVoiceRecovery = () => parts.background.run("voice-hold-recovery", recoverVoice);
+    if (parts.creditWallet) {
+      scheduleVoiceRecovery();
+      this.voiceTimer = setInterval(scheduleVoiceRecovery, 60_000);
+      this.voiceTimer.unref();
+    }
     const recoverOrphanedWork = async () => {
       if (!this.fenced) return;
       const recovered = await this.instances.recoverOrphanedJobs(false);
@@ -112,6 +125,7 @@ export class CoordinatorHandoff {
     this.leadership.onChange(async (leader) => {
       parts.persistence?.setFlushEnabled(leader);
       if (!leader) return;
+      if (parts.creditWallet) scheduleVoiceRecovery();
       await recoverOrphanedWork();
       if (!this.fenced) await parts.apiAccess.reconcileRestartedZeroTokenUsage();
       await parts.takeover();
@@ -178,6 +192,7 @@ export class CoordinatorHandoff {
    */
   async close(): Promise<void> {
     this.drain.stop();
+    clearInterval(this.voiceTimer);
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     const failures: unknown[] = [];

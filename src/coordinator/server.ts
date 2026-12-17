@@ -2404,15 +2404,6 @@ export async function createCoordinator(
       inferenceRouteRecovery.requestRepair(model, `${code}:${jobId}`);
     }
   }, "service.on"));
-  const recoverVoice = coalesceAsync(async () => {
-    if (!creditWallet || (handoff.fenced && !handoff.leadership.isLeader)) return;
-    const count = await creditWallet.expireVoiceHolds();
-    if (count) app.log.warn({ count }, "Expired voice holds without a final receipt");
-  });
-  const scheduleVoiceRecovery = () => background.run("voice-hold-recovery", recoverVoice);
-  if (creditWallet) scheduleVoiceRecovery();
-  const voiceTimer = creditWallet ? setInterval(scheduleVoiceRecovery, 60_000) : undefined;
-  voiceTimer?.unref();
   const staleTimer = setInterval(() => background.run("server:2361", async () => {
     (await store.markStaleWorkers());
     (await hub.closeStaleConnections());
@@ -2454,7 +2445,7 @@ export async function createCoordinator(
     NETWORK_TELEMETRY_INTERVAL_MS,
   );
   networkTelemetryTimer.unref();
-  handoff.attach({ background, service, hub, mobileHub, persistence, apiAccess, takeover: async () => {
+  handoff.attach({ background, creditWallet, service, hub, mobileHub, persistence, apiAccess, takeover: async () => {
     (await deploymentController.initialize()); await activationManager?.initialize();
     if (handoff.singletonActive()) { (await captureNetworkTelemetry()); (await reconcileRequestedModels()); }
   } });
@@ -5286,7 +5277,6 @@ export async function createCoordinator(
     async close() {
       const failures: unknown[] = [];
       const attempt = async (action: () => unknown | Promise<unknown>) => { try { await action(); } catch (error) { failures.push(error); } };
-      clearInterval(voiceTimer);
       clearInterval(staleTimer);
       clearInterval(networkTelemetryTimer);
       for (const timer of automaticBenchmarkRetryTimers) clearTimeout(timer);
