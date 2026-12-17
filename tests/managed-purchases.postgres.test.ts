@@ -91,6 +91,67 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
       expect((await wallet.summary("account","alice")).availableMicrounits).toBe(1999444);
     } finally { await app.close(); }
   });
+  it("recovers lost voice receipts once across restarts without charging a late retry", async () => {
+    const app = Fastify(), secret = "x".repeat(64), authorization = "Bearer fixture";
+    mountVoiceWallet(app, db, wallet, purchases, api, () => ({userId:"alice", apiKeyId:null}), secret, 100000);
+    const id = crypto.randomUUID();
+    const request = (usd?: string) => {
+      const payload = JSON.stringify({id, time: Date.now(), usd});
+      return app.inject({method:"POST", url:"/v1/managed/voice", payload, headers:{authorization,
+        "content-type":"application/json", "x-voice-signature":createHmac("sha256",secret).update(authorization+"\n"+payload).digest("hex")}});
+    };
+    const second = await MeshDatabase.openPostgres(url!, schema);
+    try {
+      expect((await request()).json()).toEqual({micros:100000});
+      const row = (await purchases.find("alice", "voice:" + id))!;
+      const deadline = Number(row.created_at) + 20 * 60_000;
+      const restarted = new ContributionCreditWallet(second, ledger);
+      await restarted.initialize();
+      expect(await restarted.expireVoiceHolds(deadline - 1)).toBe(0);
+      expect(await wallet.reserved("alice")).toBe(100000);
+      // Lose the transaction after all three writes but before commit.
+      await expect(db.transaction(async () => {
+        expect(await wallet.expireVoiceHolds(deadline)).toBe(1);
+        throw new Error("interrupted recovery");
+      })).rejects.toThrow("interrupted recovery");
+      expect(await restarted.reserved("alice")).toBe(100000);
+      expect(await purchases.find("alice","voice:" + id)).toMatchObject({state:"submitted"});
+      const results = await Promise.all([wallet.expireVoiceHolds(deadline), restarted.expireVoiceHolds(deadline)]);
+      expect(results.sort()).toEqual([0, 1]);
+      expect(await restarted.expireVoiceHolds(deadline + 86400000)).toBe(0);
+      expect((await request("0.03")).statusCode).toBe(409);
+      expect((await request()).statusCode).toBe(409);
+      expect(await wallet.summary("account","alice")).toMatchObject({reservedMicrounits:0,availableMicrounits:2000000});
+      expect(await purchases.find("alice","voice:" + id)).toMatchObject({state:"uncertain",total_microunits:null});
+      expect(await db.raw.prepare("SELECT status,error_code FROM api_usage WHERE id=?").get(String(row.usage_id)))
+        .toMatchObject({status:"failed",error_code:"voice_receipt_timeout"});
+      const limited = new ManagedPurchases(db, wallet, 100000);
+      await limited.initialize();
+      const next = await api.beginUsage("alice", null, {model:input.model,messages:[]}, true);
+      await expect(limited.reserve({usageId:next.id,accountId:"alice",key:"next-request",digest:"next",
+        provider:"mock",model:input.model,maximumUsd:"0.01"})).rejects.toThrow("managed_operator_budget_exceeded");
+    } finally { await app.close(); await second.close(); }
+  });
+
+  it("preserves settled calls, receipt-backed voice holds and unrelated purchases during recovery", async () => {
+    const other = await hold("other-provider", "0.1");
+    await purchases.claim(other.id,"alice");
+    const voice = async (key: string) => {
+      const usage = await api.beginUsage("alice",null,{model:input.model,messages:[]},true);
+      await purchases.reserve({usageId:usage.id,accountId:"alice",key,digest:key,
+        provider:"openrouter-realtime",model:input.model,maximumUsd:"0.1"});
+      await purchases.claim(usage.id,"alice");
+      return usage.id;
+    };
+    const paid = await voice("voice-paid");
+    await purchases.settle({id:paid,accountId:"alice",receiptId:"paid",usd:"0.012",evidence:{}});
+    const pending = await voice("voice-receipt");
+    await purchases.recordReceipt(pending,"alice","received",{usd:"0.02"});
+    const before = await wallet.summary("account","alice");
+    expect(await wallet.expireVoiceHolds(Date.now()+86400000)).toBe(0);
+    expect(await wallet.summary("account","alice")).toEqual(before);
+  });
+
   it("grants welcome credit once only to an existing verified account under concurrent retries", async () => {
     expect(await grantWelcomeCredits(db, { userId: "bob", emailVerified: false })).toBe(false);
     expect(await grantWelcomeCredits(db, { userId: "missing", emailVerified: true })).toBe(false);

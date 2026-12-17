@@ -2445,7 +2445,7 @@ export async function createCoordinator(
     NETWORK_TELEMETRY_INTERVAL_MS,
   );
   networkTelemetryTimer.unref();
-  handoff.attach({ background, service, hub, mobileHub, persistence, apiAccess, takeover: async () => {
+  handoff.attach({ background, creditWallet, service, hub, mobileHub, persistence, apiAccess, takeover: async () => {
     (await deploymentController.initialize()); await activationManager?.initialize();
     if (handoff.singletonActive()) { (await captureNetworkTelemetry()); (await reconcileRequestedModels()); }
   } });

@@ -2,7 +2,7 @@ import type { MeshDatabase } from "../storage/database.js";
 import { managedAdmissionBudget, type ManagedEventBudget } from "./managed-event-budget.js";
 import type { ContributionCreditWallet } from "./contribution-credit-wallet.js";
 import { PromotionalCredits } from "./promotional-credits.js";
-import { managedCharge, usdAtoms } from "./managed-pricing.js";
+import { managedCharge, usdAtoms, VOICE_PROVIDER } from "./managed-pricing.js";
 import { sha256CanonicalEvidence } from "../core/json.js";
 
 /** Apply separately as migration owner. No runtime DDL and no native inference evidence. */
@@ -57,7 +57,7 @@ export function managedPurchasesAccessSchemaSql(runtimeRole: string): string {
 /** Free managed requests one account may start per UTC day unless the operator configures another limit. */
 export const DEFAULT_FREE_DAILY_REQUESTS = 50;
 
-export const VOICE_PROVIDER = "openrouter-realtime";
+export { VOICE_PROVIDER };
 
 function purchaseCharge(provider: unknown, usd: string, funding: number) {
   const charge = managedCharge(usd, funding);
