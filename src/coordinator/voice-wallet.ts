@@ -5,35 +5,38 @@ import type { ContributionCreditWallet } from "../economy/contribution-credit-wa
 import { VOICE_PROVIDER, type ManagedPurchases } from "../economy/managed-purchases.js";
 import type { ApiAccessManager } from "./api-access.js";
 
-import { LENS_PROVIDER } from "../economy/managed-pricing.js";
+import { LENS_PROVIDER, OMNI_PROVIDER } from "../economy/managed-pricing.js";
 
 // Require the caller's own account AND an Agent signature. Only the trusted
 // relay can report a cost. Never accept a payer or provider from the body.
 export function mountVoiceWallet(app: FastifyInstance, db: MeshDatabase, wallet: ContributionCreditWallet,
   purchases: ManagedPurchases, api: ApiAccessManager, account: (req: FastifyRequest) => { userId: string; apiKeyId: string | null },
-  secret: string, requestLimit: number, lensBudgetMicros = 4_000_000) {
+  secret: string, requestLimit: number, lensBudgetMicros = 4_000_000, omniLimit = requestLimit) {
   if (secret.length < 32) return;
-  for (const lens of [false, true]) {
-    const model = lens ? "qwen3.8-omni-flash-realtime" : "qwen/qwen-audio-3.1-realtime-flash";
-    const provider = lens ? LENS_PROVIDER : VOICE_PROVIDER;
-    app.post(lens ? "/v1/managed/lens" : "/v1/managed/voice", { bodyLimit: 1024 }, async (req, reply) => {
+  for (const route of ["voice", "lens", "omni"]) {
+    const lens = route === "lens";
+    const omni = route === "omni";
+    const prefix = route === "voice" ? "" : route + "-v1\n";
+    const model = lens || omni ? "qwen3.8-omni-flash-realtime" : "qwen/qwen-audio-3.1-realtime-flash";
+    const provider = omni ? OMNI_PROVIDER : lens ? LENS_PROVIDER : VOICE_PROVIDER;
+    app.post("/v1/managed/" + route, { bodyLimit: 1024 }, async (req, reply) => {
       const { userId, apiKeyId } = account(req);
       const body = req.body as { id: string; time: number; usd?: string };
       const signature = req.headers["x-voice-signature"];
       if (typeof signature !== "string" || !/^[a-f0-9]{64}$/.test(signature) ||
           !req.headers.authorization || !Number.isSafeInteger(body?.time) || Math.abs(Date.now() - body.time) > 60000 ||
           typeof body.id !== "string" || !/^[a-f0-9-]{36}$/.test(body.id)) return reply.code(403).send();
-      const expected = createHmac("sha256", secret).update((lens ? "lens-v1\n" : "") + req.headers.authorization + "\n" + JSON.stringify(body)).digest();
+      const expected = createHmac("sha256", secret).update(prefix + req.headers.authorization + "\n" + JSON.stringify(body)).digest();
       if (!timingSafeEqual(expected, Buffer.from(signature, "hex"))) return reply.code(403).send();
-      const key = (lens ? "lens:" : "voice:") + body.id;
+      const key = route + ":" + body.id;
       return db.transaction(async () => {
         const previous = await purchases.find(userId, key);
         if (body.usd === undefined) {
           if (previous) return reply.code(409).send();
           const available = (await wallet.summary("account", userId)).availableMicrounits;
-          const cap = Math.min(100000, requestLimit, Math.ceil(available / 2));
-          // Lens uses the standard 4% service fee. Bound the entire reservation.
-          const micros = lens ? Math.floor(cap * 100 / 104) : cap;
+          const cap = Math.min(omni ? 200000 : 100000, omni ? omniLimit : requestLimit, Math.ceil(available / 2));
+          // DashScope uses the standard 4% service fee. Bound the entire reservation.
+          const micros = lens || omni ? Math.floor(cap * 100 / 104) : cap;
           if (micros < 1) return reply.code(402).send();
           if (lens) {
             // MeshDatabase serializes transactions across processes. Include pending

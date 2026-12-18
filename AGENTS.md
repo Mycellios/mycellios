@@ -141,7 +141,11 @@ These rules apply to the complete repository.
   coordinator. Keep the signature bound to the bearer, call id, time and cost.
   Reserve and settle through ManagedPurchases, capped at half available Credits,
   the operator request limit and 0.10 Credits. Only openrouter-realtime uses
-  provider cost without a service fee. Lens uses /v1/managed/lens, a separate
+  provider cost without a service fee. Omni calls use /v1/managed/omni,
+  omni-v1 signatures and dashscope-voice with a 0.20 Credit cap including
+  the standard 4% fee, still bounded by half the balance and the operator setting
+  MYCELLIOS_OMNI_CALL_LIMIT_MICROUNITS (defaults to the general request limit).
+  Lens uses /v1/managed/lens, a separate
   lens-v1 signature and provider, with the standard 4% fee inside the cap. Limit Lens admissions to 4 USD over a rolling 31 days,
   counting outstanding holds and at least 0.005 USD per settlement for budget
   purposes only. Verify managed-purchases.postgres.test.ts

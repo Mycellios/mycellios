@@ -9,6 +9,7 @@ export interface ManagedProviderConfig {
   antseedGatewayContract?: string;
   modelAllowlist: readonly string[];
   requestLimitMicrounits: number;
+  omniCallLimitMicrounits?: number;
   dailyLimitMicrounits: number;
   /** Lifetime funded envelope, including unresolved reservations; never resets at midnight. */
   totalLimitMicrounits?: number;
@@ -44,6 +45,9 @@ export function readManagedProviderConfig(env: NodeJS.ProcessEnv): ManagedProvid
     || new Set(models).size !== models.length || !Number.isSafeInteger(limit) || limit < 1 || limit > 100_000_000
     || !Number.isSafeInteger(daily) || daily < limit || daily > 1_000_000_000_000)
     throw new Error("managed_configuration_invalid");
+  const omni = env.MYCELLIOS_OMNI_CALL_LIMIT_MICROUNITS;
+  if (omni !== undefined && (!Number.isSafeInteger(Number(omni)) || Number(omni) < 2
+    || Number(omni) > Math.min(200000, daily, total ?? daily))) throw new Error("managed_omni_limit_invalid");
   const mediaOffers = env.MYCELLIOS_MANAGED_MEDIA_OFFERS ? JSON.parse(env.MYCELLIOS_MANAGED_MEDIA_OFFERS) : [];
   if(!Array.isArray(mediaOffers)||mediaOffers.length>100) throw new Error("managed_configuration_invalid");
   if(mediaOffers.length)throw new Error("managed_media_cost_contract_not_qualified");
@@ -79,7 +83,7 @@ export function readManagedProviderConfig(env: NodeJS.ProcessEnv): ManagedProvid
   const demoVideo = readDemoVideoConfig(env);
   if (upstream === "antseed-gateway" && (!env.MYCELLIOS_MANAGED_ANTSEED_GATEWAY_BASE_URL
     || !["deepseek-bounded-v1", "token-bounded-v2"].includes(env.MYCELLIOS_MANAGED_ANTSEED_GATEWAY_CONTRACT ?? ""))) throw new Error("managed_antseed_gateway_configuration_invalid");
-  return { upstream, ...(upstream === "openrouter" ? {openRouterKey:key} : upstream === "antseed-gateway" ? {
+  return { ...(omni === undefined ? {} : { omniCallLimitMicrounits: Number(omni) }), upstream, ...(upstream === "openrouter" ? {openRouterKey:key} : upstream === "antseed-gateway" ? {
     antseedGatewayKey:key, antseedGatewayBaseUrl:env.MYCELLIOS_MANAGED_ANTSEED_GATEWAY_BASE_URL!,
     antseedGatewayContract:env.MYCELLIOS_MANAGED_ANTSEED_GATEWAY_CONTRACT!} : {antseedControlSecret:key}), modelAllowlist: models as string[], requestLimitMicrounits: limit, dailyLimitMicrounits: daily,
     mediaOffers,mediaEnabled:env.MYCELLIOS_MANAGED_MEDIA_ENABLED==="true",walletTopups:env.MYCELLIOS_WALLET_TOPUPS_ENABLED==="true",...(funding===undefined?{}:{fundingCostBasisPoints:funding}),
