@@ -11,6 +11,14 @@ const model = { id: "vendor/text", name: "Text model", context_length: 131072,
 const request = { model: MANAGED_MODEL_PREFIX + model.id, messages: [{ role: "user", content: "Hello" }], max_tokens: 10 };
 afterEach(() => vi.useRealTimers());
 describe("managed exact prices", () => {
+  it("isolates the Omni call budget from the general request limit", () => {
+    const env = { MYCELLIOS_MANAGED_UPSTREAM: "openrouter", MYCELLIOS_MANAGED_PROVIDER_ENABLED: "true",
+      MYCELLIOS_MANAGED_OPENROUTER_KEY: "fixture", MYCELLIOS_MANAGED_REQUEST_LIMIT_MICROUNITS: "100000",
+      MYCELLIOS_MANAGED_DAILY_LIMIT_MICROUNITS: "10000000", MYCELLIOS_OMNI_CALL_LIMIT_MICROUNITS: "200000" };
+    expect(readManagedProviderConfig(env)).toMatchObject({requestLimitMicrounits:100000, omniCallLimitMicrounits:200000});
+    for (const value of ["0", "NaN", "200001", "0.5"])
+      expect(() => readManagedProviderConfig({...env, MYCELLIOS_OMNI_CALL_LIMIT_MICROUNITS:value})).toThrow("managed_omni_limit_invalid");
+  });
   it("covers effective supplier fees before adding the Mycellios 4 percent, with no free positive-cost requests",()=>{
     expect(managedCharge("1",550)).toMatchObject({upstreamMicrounits:1000000,fundingCostMicrounits:55000,serviceFeeMicrounits:42200,totalMicrounits:1097200});
     expect(markedUpUnitPrice("0.000001",550)).toBe("0.0000010972");

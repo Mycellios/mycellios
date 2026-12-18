@@ -108,7 +108,7 @@ export async function initializeManagedProvider(config: CoordinatorConfig, datab
       const account=(request:FastifyRequest)=>payer(principalFor(request));
       app.get("/v1/managed/catalog",async request=>{account(request);await text.ensureFresh();await (video??media).ensureFresh();return {provider:"Mycellios",data:text.inventory(),applications:(video??media).catalog(),unqualifiedApplications:mediaCatalog?.inventory()??[]};});
       mountVoiceWallet(app, database, wallet, purchases, api, account,
-        process.env.MYCELLIOS_VOICE_WALLET_SECRET ?? "", settings.requestLimitMicrounits);
+        process.env.MYCELLIOS_VOICE_WALLET_SECRET ?? "", settings.requestLimitMicrounits, undefined, settings.omniCallLimitMicrounits);
       mountManagedProviderRoutes(app, { gateway, account });
       if (video && videoGateway) mountManagedMediaRoutes(app,video,videoGateway,purchases,account);
       else mountManagedMediaRoutes(app,media,mediaGateway,purchases,account);
