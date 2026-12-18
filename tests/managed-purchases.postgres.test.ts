@@ -69,6 +69,28 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
       .run(Date.now(), Date.now() + 600000);
   });
   afterAll(async () => { await db?.close(); await sql.unsafe(`DROP SCHEMA ${schema} CASCADE; DROP ROLE ${nativeRole}; DROP ROLE ${browserRole}`); await sql.end(); });
+  it("isolates Lens receipts, includes the service fee inside the hold and settles once", async () => {
+    const app=Fastify(), secret="x".repeat(64), authorization="Bearer fixture", id=crypto.randomUUID();
+    let userId="alice";
+    mountVoiceWallet(app,db,wallet,purchases,api,()=>({userId,apiKeyId:null}),secret,100000);
+    const send=(usd?:string,prefix="lens-v1\n",path="lens")=>{
+      const payload=JSON.stringify({id,time:Date.now(),usd});
+      return app.inject({method:"POST",url:"/v1/managed/"+path,payload,headers:{authorization,
+        "content-type":"application/json","x-voice-signature":createHmac("sha256",secret).update(prefix+authorization+"\n"+payload).digest("hex")}});
+    };
+    try {
+      expect((await send(undefined,"")).statusCode).toBe(403);
+      expect((await send(undefined,"lens-v1\n","voice")).statusCode).toBe(403);
+      expect((await send()).json()).toEqual({micros:96153});
+      expect(await wallet.reserved("alice")).toBe(100000);
+      userId="bob";
+      expect((await send("0.01")).statusCode).toBe(409);
+      userId="alice";
+      expect((await send("0.01")).json()).toEqual({micros:10400});
+      expect((await send("0.01")).json()).toEqual({micros:10400});
+      expect((await wallet.summary("account","alice")).availableMicrounits).toBe(1989600);
+    } finally { await app.close(); }
+  });
   it("binds live voice to its payer and charges the final cost once without a markup", async () => {
     const app = Fastify(), secret = "x".repeat(64), authorization = "Bearer fixture";
     let userId = "alice";
