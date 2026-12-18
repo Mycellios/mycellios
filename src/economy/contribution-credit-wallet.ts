@@ -1,4 +1,4 @@
-import { VOICE_PROVIDER } from "./managed-pricing.js";
+import { VOICE_PROVIDER, LENS_PROVIDER } from "./managed-pricing.js";
 import { isTranscriptionModel, MAX_TRANSCRIPTION_TOKENS } from "../contracts/transcription.js";
 import { sha256CanonicalEvidence } from "../core/json.js";
 import type { MeshDatabase } from "../storage/database.js";
@@ -87,7 +87,7 @@ export class ContributionCreditWallet {
           SELECT p.usage_id FROM economic_managed_purchases p
           JOIN economic_credit_holds h ON h.id=p.usage_id AND h.account_id=p.account_id
           JOIN api_usage u ON u.id=p.usage_id AND u.user_id=p.account_id
-          WHERE p.provider=? AND p.state IN ('submitted','uncertain') AND p.created_at<=?
+          WHERE p.provider IN (?,?) AND p.state IN ('submitted','uncertain') AND p.created_at<=?
             AND p.provider_receipt_id IS NULL AND p.pending_receipt_json IS NULL
             AND p.receipt_digest IS NULL AND p.upstream_usd IS NULL AND p.total_microunits IS NULL
             AND NOT p.safety_stop AND h.status='reserved' AND h.job_id IS NULL
@@ -103,7 +103,7 @@ export class ContributionCreditWallet {
           UPDATE api_usage SET status='failed',error_code='voice_receipt_timeout',completed_at=?
           WHERE id IN (SELECT id FROM unlocked) RETURNING id
         )
-        SELECT count(*) AS expired FROM closed`).get(VOICE_PROVIDER, now - 20 * 60_000, now);
+        SELECT count(*) AS expired FROM closed`).get(VOICE_PROVIDER, LENS_PROVIDER, now - 20 * 60_000, now);
       return Number(row?.expired);
     });
   }
