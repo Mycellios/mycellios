@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.115.1] - 2026-12-18
+
+### Fixed
+
+- Fixed a rollout issue that left hosted Mico calls on the previous voice model even after the app updated. Calls with Credits now use Qwen Omni on Mycellios.
+
 ## [0.115.0] - 2026-12-18
 
 ### Changed
