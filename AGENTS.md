@@ -142,7 +142,9 @@ These rules apply to the complete repository.
   Reserve and settle through ManagedPurchases, capped at half available Credits,
   the operator request limit and 0.10 Credits. Only openrouter-realtime uses
   provider cost without a service fee. Lens uses /v1/managed/lens, a separate
-  lens-v1 signature and provider, with the standard 4% fee inside the cap. Verify managed-purchases.postgres.test.ts
+  lens-v1 signature and provider, with the standard 4% fee inside the cap. Limit Lens admissions to 4 USD over a rolling 31 days,
+  counting outstanding holds and at least 0.005 USD per settlement for budget
+  purposes only. Verify managed-purchases.postgres.test.ts
   on an isolated database, including duplicate receipts and wrong payers.
   At startup and every minute, the leader releases unreceipted voice holds after
   20 minutes (15-minute Agent limit plus five minutes for setup and settlement).

@@ -11,7 +11,7 @@ import { LENS_PROVIDER } from "../economy/managed-pricing.js";
 // relay can report a cost. Never accept a payer or provider from the body.
 export function mountVoiceWallet(app: FastifyInstance, db: MeshDatabase, wallet: ContributionCreditWallet,
   purchases: ManagedPurchases, api: ApiAccessManager, account: (req: FastifyRequest) => { userId: string; apiKeyId: string | null },
-  secret: string, requestLimit: number) {
+  secret: string, requestLimit: number, lensBudgetMicros = 4_000_000) {
   if (secret.length < 32) return;
   for (const lens of [false, true]) {
     const model = lens ? "qwen3.8-omni-flash-realtime" : "qwen/qwen-audio-3.1-realtime-flash";
@@ -35,6 +35,16 @@ export function mountVoiceWallet(app: FastifyInstance, db: MeshDatabase, wallet:
           // Lens uses the standard 4% service fee. Bound the entire reservation.
           const micros = lens ? Math.floor(cap * 100 / 104) : cap;
           if (micros < 1) return reply.code(402).send();
+          if (lens) {
+            // MeshDatabase serializes transactions across processes. Include pending
+            // holds and use a rolling window to cover provider timezone boundaries.
+            const budget = await db.raw.prepare(`SELECT COALESCE(SUM(
+              CASE WHEN p.state='settled' THEN GREATEST(p.upstream_microunits,5000)
+                   ELSE h.amount_microunits END),0) AS spent
+              FROM economic_managed_purchases p JOIN economic_credit_holds h ON h.id=p.usage_id
+              WHERE p.provider=? AND p.created_at>=?`).get(provider, Date.now() - 31 * 86400000);
+            if (!(Number(budget?.spent) + cap <= lensBudgetMicros)) return reply.code(429).send();
+          }
           const usage = await api.beginUsage(userId, apiKeyId, { model, messages: [] }, true);
           await purchases.reserve({ usageId: usage.id, accountId: userId, key, digest: body.id,
             provider, model, maximumUsd: (micros / 1e6).toFixed(6) });
