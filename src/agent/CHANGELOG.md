@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.113.0] - 2026-12-18
+
+### Added
+
+- When you talk about doing something with an app your Mico cannot reach yet, such as Discord, Gmail or Google Sheets, the Mico now shows a card in the chat to connect it. If Composio is not connected yet, the card connects Composio first: open Composio, paste your key and press Connect, without leaving the conversation. Once it is connected the Mico carries on by itself and sends you the link to approve the app.
+
 ## [0.112.0] - 2026-12-17
 
 ### Added
