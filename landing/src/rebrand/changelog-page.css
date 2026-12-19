@@ -26,13 +26,15 @@
 }
 .changelog-art {
   position:absolute;
-  z-index:-1;
+  pointer-events:none;
   right:0;
   bottom:0;
   width:59%;
-  height:auto;
-  transform-origin:right bottom;
+  aspect-ratio:680 / 360;
+  overflow:hidden;
 }
+.changelog-art canvas { position:absolute; height:auto; max-width:none; pointer-events:none; }
+.changelog-art .changelog-motion { display:none; bottom:6px; }
 .changelog-hero-copy { padding:clamp(38px,4.5vw,56px) 0 clamp(38px,4.5vw,56px) 5%; }
 .changelog-hero h1 { font-size:clamp(56px,6.8vw,86px); line-height:1.04; font-weight:500; letter-spacing:-.065em; }
 .changelog-hero-copy > p { margin-top:16px; max-width:380px; font-size:17px; line-height:1.55; color:#c9d9cf; }
@@ -128,6 +130,7 @@
   .changelog-actions { margin-top:20px; }
   .changelog-art { position:relative; display:block; margin:4px 0 0 auto; width:100%; max-width:450px; }
   .changelog-hero { display:flex; flex-direction:column-reverse; }
+  .changelog-art .changelog-motion { top:0; bottom:auto; }
   .changelog-toolbar { flex-direction:column; align-items:stretch; gap:14px; padding-block:20px; }
   .changelog-filters { justify-content:space-between; gap:2px; }
   .changelog-page .changelog-filters .marketing-toggle { flex:1 0 auto; font-size:13px; padding-inline:6px; gap:5px; }
@@ -157,9 +160,22 @@
   .changelog-actions { margin-top:14px; gap:0 12px; }
 }
 @media (prefers-reduced-motion:no-preference) {
-  .changelog-art { animation:marketing-art-enter var(--marketing-motion-reveal) var(--marketing-ease-out) backwards; transition:transform 900ms var(--marketing-ease-out); }
-  @media (hover:hover) { .changelog-hero:hover .changelog-art { transform:scale(1.025); } }
+  .changelog-art { animation:marketing-art-enter var(--marketing-motion-reveal) var(--marketing-ease-out) backwards; }
+  .changelog-art [data-layer="center"] { transform-origin:63% 96%; --sway:1.5deg; animation:changelog-sway 4.8s -2s ease-in-out infinite alternate; }
+  .changelog-art [data-layer="right"] { transform-origin:35% 93%; --sway:2deg; animation:changelog-sway 4s -3s ease-in-out infinite alternate; }
+  .changelog-art [data-layer="left"] { transform-origin:67% 91%; --sway:2.3deg; animation:changelog-sway 3.6s -1s ease-in-out infinite alternate; }
+  .changelog-art[data-playing="false"] canvas { animation-play-state:paused; }
+  :root[data-mycellios-design] .changelog-art .changelog-motion.ui-button {
+    position:absolute; right:6px; pointer-events:auto; display:grid; place-items:center;
+    width:44px; min-height:44px; padding:0; border:0; background:transparent; color:var(--log-paper);
+  }
+  .changelog-motion svg { box-sizing:content-box; padding:7px; border-radius:50%; background:var(--log-ink); }
+  .changelog-motion:is(:hover,:focus-visible) svg { color:var(--log-lime); }
   .changelog-page main :is(a,button,summary) { transition:color 180ms ease,background-color 180ms ease; }
   .changelog-page main svg { transition:transform 180ms ease; }
   .changelog-actions > a:last-child:is(:hover,:focus-visible) svg { transform:translateY(3px); }
+}
+@keyframes changelog-sway {
+  from { transform:rotate(calc(-1 * var(--sway))) scaleY(.994); }
+  to { transform:rotate(var(--sway)) scaleY(1.006); }
 }
