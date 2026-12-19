@@ -4,7 +4,7 @@
 .desktop-downloads section { margin-top: 64px; }
 .desktop-downloads p { line-height: 1.6; }
 .desktop-suggested { display: flex; flex-direction: column; align-items: center; gap: 10px; }
-.desktop-downloads p.desktop-suggested-detail { margin: 0; font-size: 13px; color: #c8d9ce; }
+.desktop-downloads p.desktop-suggested-detail { margin: 0; font-size: 13px; color: var(--agent-muted); }
 .desktop-systems { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 48px; }
 .desktop-system { display: flex; flex-direction: column; gap: 14px; padding: 28px; border-radius: 20px; background: var(--desktop-card); border: 1px solid transparent; min-width: 0; }
 .desktop-system[data-recommended] { background: var(--desktop-card-strong); border-color: #346b5340; }

@@ -1,10 +1,22 @@
-import { ArrowLeft, ArrowUpRight, Cpu, Globe, Layers, Sprout } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Cpu, Globe, Layers, Sprout, type LucideIcon } from "lucide-react";
 import { GUIDE_INDEXES, MARKETING_GUIDES } from "../../../src/contracts/marketing-guides";
 import { seoPageForPath } from "../seo";
 import { Heading, Link, Text } from "../ui/primitives";
 import { MarketingHeader, MarketingFooter } from "./MarketingHeader";
-import { FieldHero } from "./FieldHero";
+import { FieldHero, WorldCard, world } from "./FieldHero";
 import "./guide-page.css";
+
+const firstSteps = { icon: Sprout, scene: "first-mico", en: "First steps", es: "Primeros pasos" };
+const guideThemes: Record<string, { icon: LucideIcon; scene: string; en: string; es: string }> = {
+  "/guides/get-started": firstSteps,
+  "/guides/models-and-credits": { icon: Layers, scene: "models-and-credits", en: "Models & Credits", es: "Modelos y Créditos" },
+  "/guides/contribute-compute": { icon: Cpu, scene: "contribute", en: "Compute", es: "Cómputo" },
+};
+
+function guideTheme(guide: typeof MARKETING_GUIDES[number]) {
+  const path = guide.language === "es" ? guide.alternate : guide.path;
+  return guideThemes[path] ?? firstSteps;
+}
 
 export function GuidePage() {
   const path = window.location.pathname.replace(/\/+$/, "");
@@ -23,13 +35,15 @@ export function GuidePage() {
         <nav className="guide-navigation" aria-label={spanish ? "Navegación de guías" : "Guide navigation"}>
           <Link href={index.path}><ArrowLeft size={16} />{index.title}</Link>{language}
         </nav>
+        <FieldHero cover={world(guideTheme(guide).scene)}>
+          <Heading as="h1">{content.heading}</Heading>
+          <Text>{content.paragraphs[0]}</Text>
+        </FieldHero>
         <div className="guide-reader">
           <nav aria-label={spanish ? "Contenido" : "Contents"}>
             {guide.sections.map((section, i) => <Link key={section.title} href={`#step-${i + 1}`}><span>0{i + 1}</span>{section.title}</Link>)}
           </nav>
           <div className="guide-article">
-            <Heading as="h1">{content.heading}</Heading>
-            <Text className="guide-description">{content.paragraphs[0]}</Text>
             {guide.sections.map((section, i) => <section id={`step-${i + 1}`} key={section.title}>
               <Heading as="h2">{section.title}</Heading>
               {section.paragraphs.map(paragraph => <Text key={paragraph}>{paragraph}</Text>)}
@@ -37,19 +51,17 @@ export function GuidePage() {
           </div>
         </div>
       </> : <>
-        <FieldHero motif="book">
-          <Heading as="h1">{content.heading}</Heading>
-          <Text>{content.paragraphs[0]}</Text>
+        <header className="world-heading">
+          <div><Heading as="h1">{content.heading}</Heading><Text>{content.paragraphs[0]}</Text></div>
           {language}
-        </FieldHero>
-        <nav className="guide-shelf" aria-label={index.title}>
-          {guides.map((item, i) => {
-            const Icon = [Sprout, Layers, Cpu][i] ?? Sprout;
-            return <Link key={item.path} href={item.path}>
-              <Icon size={26} aria-hidden="true" />
-              <span><strong>{item.title}</strong><Text>{item.description}</Text></span>
-              <ArrowUpRight size={21} aria-hidden="true" />
-            </Link>;
+        </header>
+        <nav className="guide-shelf world-grid" aria-label={index.title}>
+          {guides.map(item => {
+            const theme = guideTheme(item);
+            return <WorldCard key={item.path} href={item.path} cover={world(theme.scene)} icon={theme.icon}
+              category={spanish ? theme.es : theme.en} title={item.title} description={item.description}
+              detail={`${item.sections.length} ${spanish ? "pasos" : "steps"}`}
+              action={spanish ? "Leer guía" : "Read guide"} />;
           })}
         </nav>
       </>}

@@ -15,7 +15,7 @@ import "./reference-landing.css";
 import "./agent-product.css";
 import "./home-landing.css";
 
-const SignalPrint = lazy(() => import("./FieldHero").then(module => ({ default: module.FieldPrint })));
+const ApiCover = lazy(() => import("./FieldHero").then(module => ({ default: module.WorldCover })));
 const ApiQuickStart = lazy(() => import("./ApiQuickStart"));
 
 const TASKS = ["Plan a launch", "Summarize research", "Draft a clear brief", "Organize project notes", "Prepare a weekly wrap-up", "Compare options", "Review a document", "Turn notes into a plan", "Write a morning brief", "Outline a proposal"];
@@ -254,6 +254,9 @@ function DeveloperSection() {
   }, []);
   return <section className="home-section home-shell home-dev" id="build-api" aria-labelledby="home-dev-title">
     <div className="home-dev-copy">
+      <Suspense fallback={<div className="home-api-placeholder" />}>
+        <ApiCover src="/assets/landing/worlds/api.webp" lazy />
+      </Suspense>
       <Kicker>For developers</Kicker>
       <Heading as="h2" id="home-dev-title">Build with<br />the API.</Heading>
       <Text>One OpenAI-compatible endpoint. Keep your tools and clients, backed by an open compute network.</Text>
@@ -263,7 +266,6 @@ function DeveloperSection() {
         <li><span>3</span><div>Add the endpoint to your client and send a request.</div></li>
       </ol>
       <Link className="home-band-link" href="/docs">Read the docs<ArrowUpRight size={15} aria-hidden="true" /></Link>
-      <Suspense fallback={null}><SignalPrint motif="signal" /></Suspense>
     </div>
     <div className="home-dev-code"><Suspense fallback={<div className="home-dev-fallback"><Heading as="h3">Your first request</Heading><Link href="/docs">Open the API quickstart</Link></div>}><ApiQuickStart /></Suspense></div>
   </section>;

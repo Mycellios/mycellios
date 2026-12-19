@@ -1,10 +1,15 @@
 import { useState } from "react";
-import { ArrowLeft, ArrowUpRight, ArrowDown, Search } from "lucide-react";
-import { Button, Heading, Input, Link, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Text } from "../ui/primitives";
+import { ArrowLeft, ArrowUpRight, ArrowDown, Blocks, BriefcaseBusiness, CodeXml, LayoutGrid, MessageCircle } from "lucide-react";
+import { Button, Heading, Link, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Text } from "../ui/primitives";
 import { MarketingHeader, MarketingFooter, MARKETING_AGENT_URL, SOURCE_URL } from "./MarketingHeader";
 import { comparisons, COMPARISON_REVIEW_DATE } from "./comparison-data";
-import { FieldHero } from "./FieldHero";
+import { DirectorySearch, FieldHero, WorldCard, world } from "./FieldHero";
 import "./compare.css";
+
+const categoryIcons = {
+  All: LayoutGrid, Workspace: BriefcaseBusiness, "Personal assistant": MessageCircle,
+  Coding: CodeXml, Orchestration: Blocks,
+};
 
 export function ComparePage() {
   const slug = window.location.pathname.replace(/\/+$/, "").split("/")[2];
@@ -13,7 +18,7 @@ export function ComparePage() {
   const filtered = comparisons.filter(entry => (category === "All" || entry.category === category) && `${entry.name} ${entry.summary}`.toLowerCase().includes(query.trim().toLowerCase()));
   return <main className="marketing-page compare-page"><MarketingHeader active="compare" /><div className="marketing-shell">
     {item ? <>
-      <FieldHero motif="rings">
+      <FieldHero cover={world(item.slug)}>
         <Link className="field-back" href="/compare"><ArrowLeft size={14} />All comparisons</Link>
         <Heading as="h1">Mycellios vs<br />{item.name}</Heading>
         <Text>{item.summary} Compare the working model, setup and costs with Mycellios.</Text>
@@ -45,11 +50,10 @@ export function ComparePage() {
         <Text>Use the same small task, context and success criteria in each app. Review the output, the actions taken and the total cost.</Text>
         <Link href={MARKETING_AGENT_URL} variant="primary">Try Mycellios Agent<ArrowUpRight size={15} /></Link></section>
     </> : <>
-      <FieldHero motif="rings">
-        <Heading as="h1">{guide ? "Choose your next agent." : "Find your kind of agent."}</Heading>
-        <Text>{guide ? "The best app depends on the work. Start with your goals, then compare setup, model choice, permissions and total cost." : "Explore workspaces, personal assistants and coding agents. Compare how they run, what they connect to and how you pay."}</Text>
-        {!guide && <Link href="/compare/best-ai-agent-apps">How to choose an agent<ArrowUpRight size={16} /></Link>}
-      </FieldHero>
+      {guide && <FieldHero cover={world("choose")}>
+        <Heading as="h1">Choose your next agent.</Heading>
+        <Text>The best app depends on the work. Start with your goals, then compare setup, model choice, permissions and total cost.</Text>
+      </FieldHero>}
       {guide && <section className="compare-guide"><Heading as="h2">Start with a small, real task.</Heading>
         <ol>
           <li>Define a result you can verify, such as a reviewed brief, a project plan or a tested code change.</li>
@@ -58,22 +62,34 @@ export function ComparePage() {
           <li>Run the same task in your shortlist and inspect what happened.</li>
         </ol>
       </section>}
+      <header className="world-heading">
+        <div>
+          <Heading as={guide ? "h2" : "h1"}>Compare AI agents</Heading>
+          <span className="world-count" role="status">{filtered.length} {filtered.length === 1 ? "comparison" : "comparisons"} with Mycellios</span>
+        </div>
+        <DirectorySearch label="Search comparisons" placeholder="Find an agent app" query={query} onChange={setQuery} />
+      </header>
       <div className="compare-filters">
-      <div role="group" aria-label="Comparison category">
-        {["All", "Workspace", "Personal assistant", "Coding", "Orchestration"].map(value =>
-          <Button key={value} variant="ghost" className="marketing-toggle" aria-pressed={category === value} onClick={() => setCategory(value)}>{value}</Button>)}
+        <div role="group" aria-label="Comparison category">
+          {Object.entries(categoryIcons).map(([value, Icon]) =>
+            <Button key={value} variant="ghost" className="marketing-toggle" aria-pressed={category === value} onClick={() => setCategory(value)}>
+              <Icon size={16} aria-hidden="true" />{value}
+            </Button>)}
+        </div>
+        <Select className="compare-select" aria-label="Comparison category" value={category} onChange={event => setCategory(event.target.value)}>
+          {Object.keys(categoryIcons).map(value => <option key={value} value={value}>{value === "All" ? "All categories" : value}</option>)}
+        </Select>
+        {!guide && <Link href="/compare/best-ai-agent-apps" aria-label="How to choose an agent">
+          <span>How to choose an agent</span><span>Guide</span><ArrowUpRight size={16} aria-hidden="true" />
+        </Link>}
       </div>
-      <div className="compare-search"><Search size={16} aria-hidden="true" />
-        <Input type="search" aria-label="Search comparisons" placeholder="Find an agent app" value={query} onChange={event => setQuery(event.target.value)} />
+      <div className="compare-index world-grid">
+        {filtered.map(entry => <WorldCard key={entry.slug} href={`/compare/${entry.slug}`}
+          cover={world(entry.slug)} icon={categoryIcons[entry.category]} category={entry.category}
+          title={`Mycellios vs ${entry.name}`} description={entry.summary} action="Compare" heading={guide ? "h3" : "h2"} />)}
+        {filtered.length === 0 && <div className="world-empty"><Text>No comparisons match your search.</Text>
+          <Button variant="secondary" onClick={() => { setQuery(""); setCategory("All"); }}>Clear filters</Button></div>}
       </div>
-    </div>
-    <div className="compare-index" aria-live="polite">
-      {filtered.map(entry => <Link key={entry.slug} href={`/compare/${entry.slug}`}>
-        <span><small>{entry.category}</small><strong>Mycellios vs {entry.name}</strong><Text>{entry.summary}</Text></span>
-        <ArrowUpRight size={20} aria-hidden="true" />
-      </Link>)}
-      {filtered.length === 0 && <div className="compare-empty"><Text>No comparisons match your search.</Text>
-        <Button variant="secondary" onClick={() => { setQuery(""); setCategory("All"); }}>Clear filters</Button></div>}
-    </div></>}
+    </>}
   </div><MarketingFooter /></main>;
 }

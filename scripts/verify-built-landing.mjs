@@ -27,6 +27,16 @@ const server=createServer(async(req,res)=>{
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const origin=`http://127.0.0.1:${server.address().port}`;
+// Require a real, decodable print in the built output. Directory entries keep their
+// original cover across a search, a change of language or a link to a detail page.
+async function cover(container) {
+  return container.locator('.world-cover img').first().evaluate(async img=>{
+    img.loading='eager';
+    await img.decode();
+    return img.currentSrc;
+  });
+}
+
 let browser;
 try{
   browser=await chromium.launch({headless:true});
@@ -65,6 +75,9 @@ try{
     assert.equal(changelog?.status(),200,'Compiled changelog returned an HTTP error');
     await page.locator('#desktop-0-4-0').waitFor();
     assert(await page.locator('[data-release]').count()>10,'The complete archive must load beyond recent releases');
+    assert.equal(await page.locator('.changelog-art [data-layer]').count(),3);
+    assert.equal(await page.locator('.changelog-motion').isVisible(),false,'Reduced motion should show a static forest');
+    await page.locator('.changelog-art img').evaluateAll(images=>Promise.all(images.map(image=>image.decode())));
     const search=page.getByRole('searchbox',{name:'Search updates'});
     await search.fill('no-matching-release-for-this-browser-check');
     await page.getByRole('button',{name:'Clear search'}).click();
@@ -75,6 +88,7 @@ try{
     await page.goto(`${origin}/#build-api`, {waitUntil:'networkidle'});
     const api=page.locator('#build-api');
     await api.locator('pre').waitFor();
+    await cover(api);
     assert(await api.evaluate(el=>Math.abs(el.getBoundingClientRect().top)<120),'Direct link missed the API section');
     await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copiedExample=text;}}}));
     for(const language of ['Python','JavaScript','curl']){
@@ -85,18 +99,31 @@ try{
       assert.equal(await page.evaluate(()=>window.copiedExample),code,'Syntax highlighting changed the copied example');
     }
     await page.goto(`${origin}/guides/`);
+    const guideCover=await cover(page.locator('.guide-shelf'));
     await page.locator('.guide-language').click();
     await page.locator('.guide-shelf a').first().click();
     await page.locator('#step-1').waitFor();
     assert.equal(await page.locator('.marketing-shell').getAttribute('lang'),'es');
+    assert.equal(await cover(page.locator('.field-hero')),guideCover);
     await page.goto(`${origin}/compare/`);
     await page.getByRole('searchbox',{name:'Search comparisons'}).fill('no-matching-agent');
     await page.getByRole('button',{name:'Clear filters'}).click();
-    await page.locator('.compare-index a').first().click();
+    const comparisonCover=await cover(page.locator('.world-card').filter({hasText:'OpenClaw'}));
+    await page.getByRole('searchbox',{name:'Search comparisons'}).fill('OpenClaw');
+    assert.equal(await page.locator('.compare-index .world-card').count(),1);
+    assert.equal(await cover(page.locator('.compare-index')),comparisonCover);
+    await page.locator('.compare-index .world-card').click({position:{x:70,y:32}});
     await page.getByRole('table').waitFor();
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Comparison overflow');
+    assert.equal(await cover(page.locator('.field-hero')),comparisonCover);
+    await page.goto(`${origin}/integrations/`);
+    await page.getByRole('searchbox',{name:'Search integrations'}).fill('Buffer');
+    const integrationCover=await cover(page.locator('.integration-directory'));
+    await page.locator('.integration-directory a').click();
+    await page.getByTestId('integration-endpoint').waitFor();
+    assert.equal(await cover(page.locator('.field-hero')),integrationCover);
     assert.deepEqual(errors,[],'Marketing pages raised a browser error');
     await context.close();
   }
-  console.log(JSON.stringify({passed:true,compiledChunks:true,desktopAndMobile:true,platformPicker:true,changelogArchive:true,apiExamples:true,guides:true,comparisons:true,externalRequestsBlocked:true,modelsCalled:0}));
+  console.log(JSON.stringify({passed:true,compiledChunks:true,desktopAndMobile:true,platformPicker:true,changelogArchive:true,apiExamples:true,guides:true,comparisons:true,integrations:true,illustrations:true,externalRequestsBlocked:true,modelsCalled:0}));
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}

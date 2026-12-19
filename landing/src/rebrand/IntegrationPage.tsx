@@ -1,5 +1,5 @@
-import { FieldHero } from "./FieldHero";
-import { ArrowUpRight, Check, Copy } from "lucide-react";
+import { DirectorySearch, FieldHero, WorldCard, world } from "./FieldHero";
+import { ArrowLeft, ArrowUpRight, Check, Copy, Plug, Radio, Send } from "lucide-react";
 import { useState } from "react";
 import {
   MARKETING_INTEGRATIONS, MARKETING_INTEGRATIONS_PATH, agentIntegrationUrl, integrationPath, integrationText,
@@ -11,6 +11,8 @@ import "./guide-page.css";
 import "./integration-page.css";
 
 const checkedLabel = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en", { dateStyle: "long", timeZone: "UTC" });
+
+const connectionLabels = { oauth: "Sign in", key: "API key", "oauth-or-key": "Sign in or API key" };
 
 function authText(item: MarketingIntegration): string {
   if (item.auth === "key") return `${item.name} connects with your own API key.`;
@@ -38,14 +40,14 @@ function IntegrationDetail({ item }: { item: MarketingIntegration }) {
   const text = (value: string) => integrationText(value, name);
   const faq = publicIntegrationFaq(item);
   return <>
-    <FieldHero motif="links">
-      <nav className="guide-navigation" aria-label="Integration navigation"><Link href={MARKETING_INTEGRATIONS_PATH}>All integrations</Link></nav>
+    <FieldHero cover={world(item.slug)}>
+      <Link className="field-back" href={MARKETING_INTEGRATIONS_PATH}><ArrowLeft size={15} />All integrations</Link>
       <Heading as="h1">{name} for your Mico</Heading>
       <Text className="guide-description">{text(item.about)}</Text>
 
       <div className="integration-actions">
-        <Link variant="primary" href={agentIntegrationUrl(item.slug)} data-testid="open-in-mycellios">Open {name} in Mycellios<ArrowUpRight size={15} aria-hidden="true" /></Link>
-        <Link variant="secondary" href={item.website} target="_blank" rel="noopener noreferrer">{name} website<ArrowUpRight size={15} aria-hidden="true" /></Link>
+        <Link variant="primary" size="xl" href={agentIntegrationUrl(item.slug)} data-testid="open-in-mycellios">Open {name} in Mycellios<ArrowUpRight size={15} aria-hidden="true" /></Link>
+        <Link variant="secondary" size="xl" href={item.website} target="_blank" rel="noopener noreferrer">{name} website<ArrowUpRight size={15} aria-hidden="true" /></Link>
       </div>
     </FieldHero>
     <Text className="guide-lead">{text(item.summary)}</Text>
@@ -66,14 +68,31 @@ function IntegrationDetail({ item }: { item: MarketingIntegration }) {
 }
 
 function IntegrationIndex() {
+  const [query, setQuery] = useState("");
+  const results = MARKETING_INTEGRATIONS.filter(item =>
+    `${item.name} ${integrationText(item.summary, item.name)}`.toLowerCase().includes(query.trim().toLowerCase()));
   return <>
-    <FieldHero motif="links">
-      <Heading as="h1">Integrations for your Mico</Heading>
-      <Text className="guide-description">Connect the apps your Micos work with. Every guide gives the MCP server address, the steps to connect it, what a Mico can do and where the text was checked.</Text>
-    </FieldHero>
-    <Text className="guide-lead">Connecting an app never gives a Mico access to it. You choose which Micos may use each one.</Text>
-    <nav className="guide-related integration-directory" aria-label="Integration guides"><Heading as="h2">Available guides</Heading>
-      {MARKETING_INTEGRATIONS.map(item => <Link key={item.slug} href={integrationPath(item.slug)}><span><strong>{item.name}</strong>{integrationText(item.summary, item.name)}</span><ArrowUpRight size={15} aria-hidden="true" /></Link>)}</nav>
+    <header className="world-heading">
+      <div>
+        <Heading as="h1">Integrations for your Mico</Heading>
+        <Text>Find the server address, connection steps and example prompts. You choose which Micos may use each app.</Text>
+      </div>
+      <DirectorySearch label="Search integrations" placeholder="Find an integration" query={query} onChange={setQuery} />
+    </header>
+    <nav className="integration-directory world-grid" aria-label="Integration guides">
+      {results.map(item => {
+        const apps = item.slug === "composio-connect";
+        const streams = item.slug === "restream";
+        return <WorldCard key={item.slug} href={integrationPath(item.slug)} cover={world(item.slug)}
+          title={item.name} description={integrationText(item.summary, item.name)}
+          category={apps ? "Connected apps" : streams ? "Live streaming" : "Social publishing"}
+          icon={apps ? Plug : streams ? Radio : Send} detail={connectionLabels[item.auth]} action="View guide" />;
+      })}
+      {!results.length && <div className="world-empty">
+        <Text role="status">No integrations match your search.</Text>
+        <Button variant="secondary" onClick={() => setQuery("")}>Clear search</Button>
+      </div>}
+    </nav>
   </>;
 }
 

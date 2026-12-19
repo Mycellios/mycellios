@@ -261,12 +261,12 @@ html:has(.home) { background:#fcfbf9; scroll-behavior:smooth; }
 .home .home-dev {
   display:grid; grid-template-columns:minmax(0,.83fr) minmax(0,1.17fr); align-items:center;
   gap:clamp(26px,4vw,72px); margin-top:110px; scroll-margin-top:86px;
-  padding:clamp(26px,3vw,46px); background:#102b24; color:#f9faf5; border-radius:22px; overflow:hidden;
+  padding-block:12px;
 }
-.home .home-dev .home-kicker, .home .home-dev .home-band-link { color:#d7ff90; }
-.home .home-dev-copy { position:relative; padding-bottom:140px; }
-.home .home-dev-copy > p { max-width:420px; margin-top:18px; color:#c7dbce; font-size:17px; line-height:1.6; }
-.home .home-dev-copy .field-print { position:absolute; bottom:-84px; left:-12%; width:124%; height:245px; pointer-events:none; }
+.home .home-dev .home-kicker, .home .home-dev .home-band-link { color:#276347; }
+.home .home-dev-copy { min-width:0; }
+.home .home-dev-copy > p { max-width:420px; margin-top:18px; color:#536057; font-size:17px; line-height:1.6; }
+.home .home-dev-copy :is(.world-cover,.home-api-placeholder) { aspect-ratio:619/270; margin-bottom:24px; }
 .home .home-dev-steps { display:grid; gap:14px; margin:26px 0 16px; padding:0; list-style:none; font-size:15px; line-height:1.6; }
 .home-dev-steps li { display:flex; align-items:baseline; gap:12px; }
 .home-dev-steps li > span { display:inline-grid; place-items:center; flex:none; width:24px; height:24px; border-radius:50%; background:#294b3d; color:#d7ff90; font-size:13px; }
@@ -285,14 +285,13 @@ html:has(.home) { background:#fcfbf9; scroll-behavior:smooth; }
 .home .home-dev-code .api-example-footer { margin-top:10px; font-size:14px; }
 .home .home-dev-code .api-example-footer a { color:#d7ff90; }
 @media (max-width:960px) {
-  .home .home-dev { grid-template-columns:minmax(0,1fr); gap:24px; padding:24px; }
+  .home .home-dev { grid-template-columns:minmax(0,1fr); gap:24px; }
   .home .home-dev-copy { padding:0; }
-  .home .home-dev-copy .field-print { position:static; width:100%; height:100px; margin-top:10px; }
+  .home .home-dev-copy .world-cover { max-width:600px; }
   .home .home-dev-code .api-quick-start { padding:14px; }
   .home .home-dev-code .api-quick-start pre { min-height:0; font-size:12px; }
 }
 @media (max-width:520px) {
-  .home .home-dev { padding:24px 14px 14px; }
   .home .home-dev-code .api-languages .ui-button { padding:0 7px; font-size:13px; }
 }
 

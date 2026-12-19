@@ -2,6 +2,7 @@ import { Badge as UiBadge } from "./ui/primitives";
 import { Button as UiButton, Card as UiCard, Heading as UiHeading, Link as UiLink, Text as UiText } from "./ui/primitives";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { ArrowRight, CheckCircle2, Database, ExternalLink, RefreshCw, ShieldCheck } from "lucide-react";
+import { WorldCover, world } from "./rebrand/FieldHero";
 import { MarketingHeader as LandingHeader } from "./rebrand/MarketingHeader";
 import { useReducedMotion } from "./ui/use-reduced-motion";
 import {
@@ -893,6 +894,7 @@ export function NetworkPage({
             <UiHeading as="h2" id="net-data-title">A network you can inspect.</UiHeading>
           </div>
           <UiText>Capacity, availability and work are published from the coordinator’s observed state. No simulated nodes, projected earnings or configured throughput appear here.</UiText>
+          {!embeddedInAgent() && <WorldCover src={world("network")} lazy />}
         </header>
 
         <div className="net-proof-strip" aria-label="Evidence provenance">

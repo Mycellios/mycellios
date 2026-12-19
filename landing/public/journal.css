@@ -7,26 +7,42 @@ a:hover { color:#467c66; }
 a:focus-visible,summary:focus-visible { outline:2px solid #467c66; outline-offset:5px; }
 p,h1,h2,h3 { margin:0; }
 .blog-main { width:min(1150px,calc(100% - 80px)); margin-inline:auto; }
-.blog-hero { position:relative; overflow:hidden; background:#102b24; color:#faf9f7; padding:clamp(36px,5vw,60px) 45% clamp(36px,5vw,60px) 5%; margin:16px 0 40px; border-radius:20px; }
-.blog-hero::after { content:""; position:absolute; inset:0 0 0 54%; background:url("/assets/landing/journal-orbits.svg") center / contain no-repeat; }
-.blog-hero .blog-hero__eyebrow { color:#d7ff90; }
-@media (prefers-reduced-motion:no-preference) {
-  .blog-hero::after { animation:journal-arrive 1.7s ease-out backwards; transition:transform 1s ease-out; }
-  .blog-hero:hover::after { transform:rotate(7deg); }
+.blog-hero { display:grid; grid-template-columns:1fr 1.1fr; column-gap:5%; align-content:center; margin:38px 0 48px; }
+.blog-hero > * { grid-column:1; }
+.blog-hero::after { content:""; grid-column:2; grid-row:1/4; align-self:center; aspect-ratio:619/270; border-radius:18px; background:url("/assets/landing/worlds/journal.webp") center / 100% auto no-repeat; }
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  .blog-hero::after { transition:background-size 680ms var(--marketing-ease-out,ease); }
+  .blog-hero:hover::after { background-size:106% auto; }
+  .blog-entry__media img { transition:transform 680ms var(--marketing-ease-out,ease); }
+  .blog-entry:is(:hover,:focus-within) img { transform:scale(1.06); }
+  .blog-hero::before, .blog-entry__media::after {
+    content:""; width:4px; height:4px; border-radius:50%; background:#fffcec; pointer-events:none;
+    box-shadow:-110px -3px #fffcec,-55px 20px #fffcec,52px -10px #fffcec,105px 14px #fffcec;
+    opacity:0; z-index:1;
+  }
+  .blog-hero::before { grid-column:2; grid-row:1/4; place-self:center; }
+  .blog-entry__media::after { position:absolute; left:50%; top:55%; }
+  .blog-hero:hover::before, .blog-entry:is(:hover,:focus-within) .blog-entry__media::after { animation:journal-spores 1.5s ease-out; }
 }
-@keyframes journal-arrive { from { opacity:0; transform:rotate(-18deg) scale(.85); } }
+@keyframes journal-spores {
+  0% { opacity:0; transform:translateY(28px); }
+  25% { opacity:1; }
+  100% { opacity:0; transform:translate(6px,-46px); }
+}
 .blog-hero__eyebrow { color:var(--muted); font-size:14px; margin-bottom:20px; }
-.blog-hero h1,.blog-state h1,.blog-article h1 { font-size:clamp(38px,5vw,65px); font-weight:500; line-height:1.06; letter-spacing:-.045em; max-width:950px; }
-.blog-hero > p:last-child { max-width:650px; margin-top:20px; font-size:18px; line-height:1.6; color:#d0ddd5; }
-.blog-feed { display:grid; gap:36px; }
-.blog-entry { border-top:1px solid #c5d3c6; padding-top:32px; display:grid; grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr); gap:40px; align-items:center; }
-.blog-entry:not(:has(.blog-entry__media)) { display:block; max-width:820px; }
-.blog-entry__media img { width:100%; aspect-ratio:1.45; object-fit:cover; border-radius:14px; }
+.blog-hero h1,.blog-state h1,.blog-article h1 { font-size:clamp(36px,4.25vw,56px); font-weight:500; line-height:1.06; letter-spacing:-.045em; max-width:950px; }
+.blog-hero > p:last-child { max-width:650px; margin-top:20px; font-size:18px; line-height:1.6; color:var(--muted); }
+.blog-feed { display:grid; gap:24px; }
+.blog-entry { display:grid; grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr); background:#fff; border:1px solid #e6e5df; overflow:hidden; border-radius:18px; }
+.blog-entry:not(:has(.blog-entry__media)) { display:block; }
+.blog-entry__body { align-self:center; padding:clamp(20px,3vw,36px); overflow-wrap:anywhere; }
+.blog-entry__media { display:block; position:relative; overflow:hidden; }
+.blog-entry__media img { display:block; width:100%; height:100%; aspect-ratio:1.6; object-fit:cover; }
 .blog-entry__meta { display:flex; flex-wrap:wrap; gap:15px; font-size:12px; color:var(--muted); margin-bottom:15px; }
 .blog-entry__title { font-size:clamp(25px,3vw,35px); font-weight:500; line-height:1.17; letter-spacing:-.03em; }
 .blog-entry__body > p:not(.blog-entry__meta) { font-size:16px; line-height:1.75; color:var(--muted); margin-top:18px; }
-.blog-entry__body > a { display:inline-flex; gap:10px; align-items:center; min-height:44px; margin-top:15px; font-size:14px; }
-.blog-state { padding:35px; background:#e7eee4; border-radius:16px; }
+.blog-entry__body > a { display:inline-flex; color:#276347; font-weight:520; gap:10px; align-items:center; min-height:44px; margin-top:15px; font-size:14px; }
+.blog-state { padding:32px; background:#fff; border:1px solid #e6e5df; border-radius:18px; }
 .blog-state h2 { font-size:28px; line-height:1.2; font-weight:500; letter-spacing:-.025em; }
 .blog-state p { margin-top:15px; line-height:1.7; font-size:16px; color:var(--muted); }
 .blog-state > a { display:inline-flex; margin-top:20px; min-height:44px; align-items:center; }
@@ -53,16 +69,18 @@ p,h1,h2,h3 { margin:0; }
 .blog-alternates { display:flex; gap:12px; margin-top:22px; }
 @media (max-width:760px) {
  .blog-main { width:calc(100% - 40px); }
- .blog-hero { padding:28px 24px 0; margin:4px 0 24px; border-radius:16px; }
- .blog-hero::after { position:static; display:block; height:clamp(190px,58vw,270px); }
+ .blog-hero { display:block; margin:18px 0 28px; }
+ .blog-hero::after { display:block; margin-top:22px; }
  .blog-hero > p:last-child,.blog-article__header > p:not(.blog-hero__eyebrow) { font-size:17px; }
- .blog-entry { grid-template-columns:1fr; gap:22px; }
+ .blog-hero::before { display:none; }
+ .blog-entry { grid-template-columns:1fr; }
+ .blog-entry__media img { aspect-ratio:619/270; }
  .blog-state { padding:25px; }
  .blog-article { padding-top:45px; }
  .blog-prose { font-size:16px; }
  .blog-prose h2 { font-size:27px; }
 }
-@media (prefers-reduced-motion:reduce) { a { transition:none; } }
+@media (prefers-reduced-motion:reduce) { a, .blog-hero::after, .blog-entry__media img { transition:none; } }
 
 .blog-site > .marketing-footer { margin-top:100px; }
 @media (max-width:760px) { .blog-site > .marketing-footer { margin-top:65px; } }

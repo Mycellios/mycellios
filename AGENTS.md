@@ -370,10 +370,11 @@ These rules apply to the complete repository.
   stays visible without them and reduced motion disables them. Styles stay within
   `home-landing.css` under `.home`. `scripts/verify-built-landing.mjs` checks its
   heading, mesh, download picker, direct API link, copied examples, bilingual
-  guide navigation and comparison filters. Public marketing pages share FieldHero
-  prints drawn once near the viewport. Keep the artwork decorative and respect
-  reduced motion. Artwork, mesh and demo are concepts, never
-  telemetry, earnings or real tool execution.
+  guide navigation and comparison filters. Public marketing pages use local
+  WebP illustrations through WorldCover. Keep covers consistent across filters,
+  guide translations and detail pages. Pause the Changelog mushrooms offscreen,
+  in hidden tabs and on request. Respect reduced motion. Artwork, mesh and demo
+  are concepts, never telemetry, earnings or real tool execution.
 - The reference page's Agent opening uses GoldenMycelium: original WebGL2 gold hyphae on deep moss,
   measured around the real download action and paper workspace. Keep its geometry
   and pixel ratio bounded, content exclusion masks, lazy graphics loading, static

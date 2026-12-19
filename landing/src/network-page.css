@@ -539,6 +539,9 @@ body:has(.net) { margin: 0; }
 }
 .net-data::before { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .14; background-image: none; background-size: 12px 12px; mask-image: none; }
 .net-data-shell { position: relative; width: min(1200px, calc(100% - 2 * var(--rb-gutter, 48px))); margin: 0 auto; padding: clamp(48px, 7vw, 96px) 0 112px; }
+.net:not(.net-embedded) .net-data-intro { row-gap:18px; }
+.net:not(.net-embedded) .net-data-intro .world-cover { grid-column:2; grid-row:1 / 3; align-self:center; }
+.net:not(.net-embedded) .net-data-intro p { align-self:start; }
 .net-data-intro { display: grid; grid-template-columns: 1.15fr .85fr; gap: clamp(40px, 8vw, 110px); align-items: end; }
 .net-kicker { display: block; margin-bottom: 18px; color: var(--rb-bronze, #ad7a48); font-family: var(--rb-font-mono, "IBM Plex Mono", monospace); font-size: 10px; font-weight: 500; letter-spacing: .12em; }
 .net-data h2 { margin: 0; font-family: var(--rb-font-display, Fraunces, serif); font-size: clamp(42px, 6vw, 76px); font-weight: 400; letter-spacing: -.045em; line-height: .98; }
@@ -752,6 +755,7 @@ body:has(.net) { margin: 0; }
   .net-hero-actions button, .net-hero-actions .primary { min-height: 40px; padding-inline: 11px; font-size: 11px; }
   .net-hero-overview > small, .net-view-overview .net-status, .net-scroll-cue { display: none; }
   .net-data-shell { width: calc(100% - 40px); padding-block: 76px 84px; }
+  .net:not(.net-embedded) .net-data-intro .world-cover { grid-column:auto; grid-row:auto; }
   .net-data-intro { grid-template-columns: 1fr; gap: 24px; }
   .net-data h2 { font-size: clamp(40px, 13vw, 58px); }
   .net-proof-strip { grid-template-columns: 1fr; margin-top: 42px; }

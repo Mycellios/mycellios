@@ -1,20 +1,12 @@
 .earn-marketing h2 { font-size:clamp(30px,3.5vw,44px); line-height:1.12; font-weight:500; letter-spacing:-.035em; }
-.earn-marketing-options { padding-block:20px 90px; scroll-margin-top:20px; }
-.earn-marketing-options > div { display:grid; grid-template-columns:1fr 1fr; gap:18px; margin-top:24px; }
-.earn-marketing-options > div > a { display:flex; align-items:flex-start; gap:20px; padding:28px; border-radius:16px; background:#e9f0e3; }
-.earn-marketing-options svg { flex:none; margin-top:3px; }
-.earn-marketing-options strong { font-size:23px; font-weight:500; }
-.earn-marketing-options p { margin:16px 0; color:#59635d; font-size:15px; line-height:1.7; }
-.earn-marketing-options small { display:block; padding-top:16px; border-top:1px solid #cbd9ce; font-size:14px; color:#375342; line-height:1.6; }
+.earn-marketing-options { padding-block:14px 76px; scroll-margin-top:20px; }
+.earn-marketing-options > .world-grid { grid-template-columns:repeat(2,minmax(0,1fr)); margin-top:26px; }
+.earn-marketing-options > p { margin:16px 0; max-width:72ch; color:#59635d; font-size:17px; line-height:1.65; }
 .earn-marketing-economics > p { margin:24px 0 36px; font-size:17px; color:#59635d; line-height:1.6; }
 .earn-marketing-status { max-width:760px; padding-block:60px; }
 .earn-marketing-status p { margin:24px 0; color:#59635d; font-size:17px; line-height:1.7; }
 .earn-marketing-status > a { display:inline-flex; align-items:center; gap:8px; min-height:44px; font-size:14px; }
-@media (max-width:760px) { .earn-marketing-options > div { grid-template-columns:1fr; } .earn-marketing-options { padding-bottom:65px; } .earn-marketing-status { padding-block:65px 55px; } }
-.earn-marketing-options > div > a + a { background:#e3eeed; }
-.earn-marketing-options > div > a:is(:hover,:focus-visible) { background:#d6e8d6; text-decoration:none; }
-.earn-marketing-options > p { max-width:72ch; font-size:17px; }
-@media (max-width:600px) {
-  .earn-marketing-options > div > a { padding:20px; gap:12px; }
-  .earn-marketing-options strong { font-size:20px; }
+@media (max-width:700px) {
+  .earn-marketing-options > .world-grid { grid-template-columns:1fr; }
+  .earn-marketing-options { padding-bottom:60px; }
 }
