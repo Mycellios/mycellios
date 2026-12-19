@@ -136,6 +136,65 @@ These rules apply to the complete repository.
 
 ## Changes and verification
 
+- `npm run local:magnitude` is an opt-in, loopback-only Engine client
+  (see `docs/DEVELOPMENT.md`). Keep it out of worker deployment, qualification,
+  routing and settlement. The benchmark uses fixed prompts and reports only
+  observed usage. Check `tests/magnitude-local.test.ts` and `tests/adapters.test.ts`.
+  The separate whole-model slot requires `MYCELLIOS_MAGNITUDE_NODE` on a
+  paired node and `MYCELLIOS_MAGNITUDE_APPROVALS` on the coordinator. Preserve
+  exact GGUF and reference checks, sealed leases, session-bound qualification
+  and single-slot admission. CPU stays unfunded. Credits require a separately
+  approved physical CUDA device and the payer's bound hold. Check
+  `tests/magnitude-network.test.ts` including its opt-in real CPU and isolated
+  PostgreSQL cases as described in `docs/DEVELOPMENT.md`.
+  The manual `magnitude-lfm2` executor pins LFM2.5-350M and 1.2B-Instruct Q8_0
+  separately. Keep CPU as default, DirectML explicit with memory and FP16
+  checks, and both outside automatic activation and billing. Preserve KV and
+  convolution history on rollback. DirectML needs a contiguous committed KV
+  prefix. Only the two-stage remote trial can share one GDLP connection with
+  return port zero. Check `python/tests/test_magnitude_lfm2.py` and native GGUF
+  preparation. Use `python -B -m tests.benchmark_magnitude_lfm2` from `python/`
+  for fixed-reference timings, retaining separate evidence from each host.
+  The source-only `distributed_runtime.magnitude_route` trial admits resident
+  FP32 stages against live capacity and an explicit budget per host. Prefer
+  a local fit, compare matching local timings only and require a fresh private
+  tail receipt for a split. Only `--allow-disk` may page a complete local
+  CPU stage in this trial. Recheck authenticated GGUF ranges on every read,
+  keep both read slots within one encoded layer and reuse only one decoded
+  FP32 layer. Check Q8_0 conversions bit for bit against the GGUF decoder.
+  Cache only verified encoded batches within vacant request history space.
+  Prefer mid-layer batches only if they fit together and total cached bytes
+  match or exceed packing in read order. Reclaim space before admitting
+  another request and clear the cache at zero requests.
+  In the private selector, cap paged CPU prefill at 32 tokens per pass.
+  Only `--allow-disk` accepts `--disk-context-tokens` for a shorter paged
+  context. Default to 2048, reserve four full histories at the chosen cap,
+  and check prompt plus output before queueing any member of a local batch.
+  Keep resident and split trials at three and exclude paged timings from
+  resident ranking. Use `inspect_native_gguf_stage` when a verifier also needs
+  the parsed header. Authenticate afresh at launch and keep startup through
+  the first warmup token separate from steady-state timings.
+  Check `python/tests/test_magnitude_route.py` and `test_native_gguf_disk_tiering.py`.
+  The source-only `distributed_runtime.magnitude_chat` trial uses a fresh
+  private tail receipt, the pinned 1.2B Instruct tokenizer and template,
+  authenticated loopback and one text turn at a time. Keep it separate from
+  device-only chat, worker enrollment and billing. On macOS check live
+  available memory with the locked psutil wheel. Verify `test_magnitude_chat.py`,
+  `test_magnitude_lfm2.py` and the separate Agent Pi smoke test. For standby
+  selection use only explicit private peers, fresh single-use generations
+  and the same executor identities. Check `test_magnitude_route.py` and recovery.
+  The source-only CPU trial `distributed_runtime.magnitude_moe` pins LiquidAI
+  LFM2-8B-A1B Q8_0 separately. Keep it out of native stage admission, automatic
+  routing and settlement. Pin the header before indexing expert banks, authenticate
+  the complete file and verify every range read. Reuse one decoded expert and
+  bound the encoded cache by whole experts. Report file traffic separately from
+  physical disk I/O. Check `test_magnitude_moe.py` including the opt-in full-bank
+  Transformers comparison in `docs/DEVELOPMENT.md`.
+  The separate source trial `distributed_runtime.magnitude_peer` runs selected
+  odd experts on one trusted worker with mutual TLS and the same pinned file.
+  Bound shared GPU memory against both budgets. Reject missing completion
+  receipts and device fallback. Check `test_magnitude_peer.py`.
+
 - Hosted direct voice uses /v1/managed/voice with the authenticated Mycellios
   account and MYCELLIOS_VOICE_WALLET_SECRET shared only by Agent API and the
   coordinator. Keep the signature bound to the bearer, call id, time and cost.

@@ -22,7 +22,7 @@ import {
   type PythonPipelineLaunchDescription,
 } from "../src/distribution/python-launcher.js";
 import { validateLaunchAgentRpcStartRequest } from "../src/distribution/launch-agent-rpc.js";
-import { validateNativeGgufExecutorArguments } from "../src/distribution/native-gguf-source.js";
+import { LFM2_PROFILES, validateNativeGgufExecutorArguments } from "../src/distribution/native-gguf-source.js";
 import type { DistributedModelProfile } from "../src/distribution/types.js";
 import { prepareNodeStageArtifacts } from "../src/worker/stage-artifact-preparer.js";
 
@@ -352,6 +352,51 @@ describe("stages built by each node from a pinned GGUF", () => {
     expect(compile({ ...source(), buildDirectory: "C:\\llama" })).toThrow("python_native_gguf_source_keys_are_invalid");
     expect(compile(source(), { stagePackageIdentities: { "node-a": `sha256:${"4".repeat(64)}` } }))
       .toThrow("python_native_gguf_source_conflicts_with_stage_bindings");
+  });
+
+  it.each(LFM2_PROFILES)("binds manual LFM2 stages to $source without a daemon or llama.cpp", async (pin) => {
+    const profile = profileFixture();
+    const layers = Array.from({ length: 16 }, (_, index) => ({
+      ...profile.model.layers[0]!, index, activationElements: pin.hiddenSize,
+    }));
+    const base = compileAutoDistribution(configFixture(), {
+      ...profile, model: { ...profile.model, layers },
+    }).launch;
+    const configuration = {
+      ...base.configuration,
+      runtimeModel: {
+        source: pin.source.slice(5), revision: null,
+        snapshotIdentity: BigInt(`0x${pin.identity.slice(7, 23)}`).toString(),
+        artifactIdentity: pin.identity,
+        canonicalSource: pin.source,
+        canonicalRevision: pin.revision,
+      },
+      maxRetainedSessions: 0,
+      nativeGgufSource: {
+        ...source(), executor: "magnitude-lfm2" as const, artifactSha256: pin.sha256,
+        tensorManifestId: pin.manifest,
+        artifactSizeBytes: pin.size, artifactUrl: "https://models.example/LFM2-Q8_0.gguf",
+      },
+    };
+    const description = compilePythonLaunchDescription(base.sourceManifest, configuration);
+    const [prepared] = await prepareNodeStageArtifacts(description, {
+      nodeId: "node-b", pythonExecutable: "python", cacheDirectory: temporaryDirectory(),
+      compilerRunner: fetchRunner({ totalLayers: 16, modelIdentity: pin.identity }),
+      nativePackageVerifier: vi.fn(async () => undefined),
+    });
+    const args = prepared!.command.args;
+    expect(flagValue(args, "--native-gguf-executor")).toBe("magnitude-lfm2");
+    expect(args).toContain("--native-gguf-package-id");
+    expect(args).not.toContain("--llama-cpp-build");
+    expect(() => validateNativeGgufExecutorArguments(args, true)).not.toThrow();
+    expect(() => validateNativeGgufExecutorArguments(args, false)).toThrow("requires_native_gguf_package");
+    expect(() => compilePythonLaunchDescription(base.sourceManifest, {
+      ...configuration, nativeGgufSource: { ...configuration.nativeGgufSource, artifactSha256: "0".repeat(64) },
+    })).toThrow("magnitude_lfm2_source_or_plan_is_invalid");
+    const other = LFM2_PROFILES.find(candidate => candidate.sha256 !== pin.sha256)!;
+    expect(() => compilePythonLaunchDescription(base.sourceManifest, {
+      ...configuration, nativeGgufSource: { ...configuration.nativeGgufSource, tensorManifestId: other.manifest },
+    })).toThrow("magnitude_lfm2_source_or_plan_is_invalid");
   });
 
   it("builds each local range from the manifest and adds only node-owned paths", async () => {

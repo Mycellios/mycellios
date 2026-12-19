@@ -16,6 +16,508 @@ npm run demo
 The application has its own [source checkout and build guide](https://github.com/Mycellios/agent).
 Commands below that use `src/agent` require a prepared integration checkout.
 
+## Local Magnitude inference
+
+Start [Magnitude](https://docs.magnitude.dev/installation/cli-only) on this machine
+with Desktop or `magnitude serve`. Keep network access disabled. Download a text
+model there first. From the Engine checkout, list available IDs, then use an
+exact ID in place of `MODEL_ID` (the first request may load the model).
+
+```bash
+npm run --silent local:magnitude -- models
+echo "Explain how an SSD works." | npm run --silent local:magnitude -- chat --model MODEL_ID
+npm run --silent local:magnitude -- benchmark --model MODEL_ID
+```
+
+The optional `--port` changes only the port on 127.0.0.1 (default 10100).
+Chat reads one text prompt from standard input until EOF and streams the answer.
+Use `--max-tokens` to change the output limit (1–4096, default 256 for chat,
+64 for benchmarking). Treat partial text as incomplete on nonzero exit.
+For a model that reasons before answering, increase the limit if no visible
+answer arrives. Generation has a five-minute deadline, including first use.
+For slow initial tuning, load the model in Magnitude before running chat.
+Model installation, memory budgets and shutdown stay with
+Magnitude. This client never enrolls a worker, spends Credits or falls back
+to another provider.
+
+To compare with a local single-stage Mycellios runtime, use the same model
+family, revision and precision where available. See the [CPU trial](STATUS_AND_EVIDENCE.md#local-magnitude-trial) for known compatibility limits. With the Python distribution
+dependencies installed and a local model snapshot, start the native baseline
+in its own terminal from the repository root.
+
+```bash
+PYTHONPATH=python python -m distributed_runtime.server --model /absolute/path/to/snapshot --public-model-name MODEL_ID --stages 1 --max-retained-sessions 0 --host 127.0.0.1 --port 8081
+npm run --silent local:magnitude -- benchmark --model MODEL_ID --native-port 8081
+```
+
+For machines with limited memory, run each separately. Omit `--model` to
+measure only the native service, whose public ID is read from its health
+response. Use identical limits. Each run reports the first request separately,
+then three fixed prompts at temperature zero. The median time to first visible
+text and end-to-end output tokens/s include client overhead, prefill and
+generation. Rates use reported token counts, never chunk counts. No prompt
+or response text is included in the report. Check the model IDs and record
+hardware, memory, quantization and cache settings separately. The client
+cannot establish weight equivalence or certify a distributed route.
+
+## Opt-in Magnitude network replica
+
+Use a sealed Engine node paired to an account on a coordinator with worker
+session authentication. Both settings below are absent by default. Use only
+a machine approved to process network prompts. The worker sends plain text
+over loopback to a separately operated Magnitude service. Keep its network
+access disabled and review the service's logging and retention settings.
+The node never starts that service, downloads weights or unloads the owner's
+model. Account for its resident memory even while contributions are paused.
+
+1. Give Magnitude a dedicated watched folder with one regular GGUF file.
+   Keep the file immutable and restart the service after any replacement.
+   Check its SHA-256 against an independently verified artifact. Use the exact
+   folder model ID from `npm run --silent local:magnitude -- models`.
+2. On a trusted reference installation with that artifact, version and
+   backend, run `npm run --silent local:magnitude -- reference --model MODEL_ID`
+   twice. Use only repeatable results. This emits the digest of the exact
+   visible UTF-8 response and the completion token count for the fixed public
+   prompt. The node cannot supply its own expected result to the coordinator.
+3. Set `MYCELLIOS_MAGNITUDE_NODE` to a JSON object in the paired node's
+   environment. Use the local file path, exact device name, a conservative
+   context limit, verified layer count and measured peak memory budget in
+   MiB. The profile describes the complete model. For example, adapt this
+   CPU fixture to your installation.
+
+```json
+{
+  "port": 10100,
+  "localId": "local:REPLACE_WITH_EXACT_FOLDER_ID",
+  "ggufPath": "/absolute/path/to/LFM2.5-350M-Q8_0.gguf",
+  "profile": {
+    "model": "mycellios-magnitude-350m",
+    "modelDigest": "sha256:be036a757295e550098b85e13f6af2735d0fa73b41e1156a40c7d8e8e32a5766",
+    "version": "0.3.41",
+    "backend": "cpu",
+    "deviceName": "AMD EPYC-Rome Processor",
+    "precision": "q8_0",
+    "layers": 16,
+    "contextLimit": 2048,
+    "memoryMiB": 2048
+  }
+}
+```
+
+4. Set `MYCELLIOS_MAGNITUDE_APPROVALS` on the coordinator to a JSON array.
+   Each entry contains `nodeId`, `buildSourceId` from the approved sealed
+   build, the same `profile` object and the reference values `answerDigest`
+   and `outputTokens`. Keep local IDs and paths on the node. A duplicate
+   node, conflicting artifact for the same alias or invalid array disables
+   the route. Use a distinct `mycellios-magnitude-` alias per artifact.
+5. Restart the coordinator and node with their respective settings and
+   enable contribution through the existing owner controls. Look for the
+   alias in `GET /v1/models` after one warm-up and three matching timed
+   samples. Use the ordinary `POST /v1/chat/completions` text route with
+   that alias. Each request uses one available replica. To withdraw it,
+   pause contribution or remove the corresponding setting and restart.
+
+CPU traffic is unfunded. Leave `credits` absent for every trial. Only after
+separate physical qualification of the exact single-GPU CUDA installation
+may the operator add a `credits` object to its approval with the approved
+`hostFingerprintSha256` and `gpuFingerprintSha256`. Keep these values private.
+The caller must explicitly select `x-mycellios-funding: contribution-credits`.
+Existing pricing, wallet reservation, receipt and ownership rules apply.
+A fixed reference detects incompatible output. It cannot attest what an
+external service executed or independently verify its token accounting.
+
+Run `npx vitest run tests/magnitude-local.test.ts tests/magnitude-network.test.ts`.
+For the optional CPU case use the example artifact and a running loopback
+service. Set `MYCELLIOS_MAGNITUDE_TEST_PORT`, `MYCELLIOS_MAGNITUDE_TEST_MODEL`
+(local ID), `MYCELLIOS_MAGNITUDE_TEST_PATH` (absolute GGUF path) and
+`MYCELLIOS_MAGNITUDE_TEST_CPU` (exact CPU name). Its reference is specific to
+the [tested configuration](STATUS_AND_EVIDENCE.md#magnitude-network-trial).
+For the simulated GPU wallet case use `MYCELLIOS_REFERRAL_TEST_POSTGRES_URL`
+only with a disposable PostgreSQL instance. Run
+`tests/managed-purchases.postgres.test.ts` against that instance as well.
+
+## Local Magnitude expert paging
+
+This source-only CPU experiment uses the LFM2 attention and convolution
+code from the layer trial with a separate sparse feed-forward path. It
+does not change the packaged model catalog, network placement or billing.
+Use the pinned [LiquidAI LFM2-8B-A1B Q8_0 file](https://huggingface.co/LiquidAI/LFM2-8B-A1B-GGUF/blob/145e98524a2ed11d35a45e0080febcee063749b6/LFM2-8B-A1B-Q8_0.gguf).
+Review the model license before use. Place the single file on the drive
+under test. From `python/` in the CPU distribution environment, set
+`MYCELLIOS_MAGNITUDE_MOE_GGUF` to its absolute path and run
+
+```sh
+python -B -m distributed_runtime.magnitude_moe --gguf "$MYCELLIOS_MAGNITUDE_MOE_GGUF" --budget-mib 4096
+python -B -m distributed_runtime.magnitude_moe --gguf "$MYCELLIOS_MAGNITUDE_MOE_GGUF" --budget-mib 4608 --cache-mib 1280
+python -B -m unittest tests.test_magnitude_moe
+```
+
+The default synthetic prompt requests four greedy IDs. Use `--prompt-ids`
+with integer IDs from this tokenizer, `--tokens` for output length and
+`--context` for the single request's history (up to 2048). The tool runs
+offline and returns IDs. Do not log private prompts or outputs.
+
+Admission includes the fixed FP32 tensors, history, a reusable FP32 expert,
+one incoming encoded expert, a whole-expert cache and working space.
+The budget guides admission and does not cap process RSS. The optional
+reference test needs extra RAM for a full layer of experts. It independently
+checks every generated ID in one causal Transformers pass over the prompt
+and the preceding generated IDs, without using the paged executor or its KV
+cache. Without the environment variable, only the small tests run.
+
+Each launch authenticates the full file before inference. Count that scan
+and the fixed weights separately. Subtract `prefill` from `total` to isolate
+the tokens after the first. The expert file bytes count verified ranges read
+by the application. The OS may serve them from memory. See the
+[measurements](STATUS_AND_EVIDENCE.md#local-magnitude-expert-paging).
+
+### Paired LFM2 experts
+
+Use two trusted machines on a private network, each with its own complete
+copy of the pinned 8B GGUF above. This experiment sends intermediate
+activations and expert IDs, which can reveal input. Use a synthetic prompt.
+Provision dedicated, mutually trusted TLS 1.3 identities. Keep each private
+key on its own host. The worker certificate must identify its private IPv4
+address in the subject alternative name. Each trust file should authorize
+only the other participant. From `python/` on Windows, with the pinned
+DirectML environment, run the worker first. Replace the example address
+on both machines with its actual private address.
+
+```sh
+python -B -m distributed_runtime.magnitude_peer worker --host 192.168.1.10 --gguf moe.gguf --budget-mib 12288 --cache-mib 768 --device directml --gpu-mib 2688 --cert worker.crt --key worker.key --trust root.crt
+```
+
+After `expert_ready`, run on the CPU root from `python/`.
+
+```sh
+python -B -m distributed_runtime.magnitude_peer root --host 192.168.1.10 --gguf moe.gguf --budget-mib 4608 --cache-mib 768 --cert root.crt --key root.key --trust worker.crt
+python -B -m unittest tests.test_magnitude_peer
+```
+
+The worker accepts one session on port 31863. Omit both GPU options for
+an explicit CPU run. The root routes each row and reduces the projections
+in expert order. The worker handles selected odd IDs, with a bounded cache
+of at most 64 decoded experts on DirectML. Both machines cache encoded experts in RAM
+over verified file reads. Compare `remoteRows` with the worker's `rows`
+and check the output against the independent reference. Discard trial
+credentials afterwards. This trial is separate from Agent's 1.2B chat.
+
+## Magnitude LFM2 layer trial
+
+Start with the CPU distribution environment on both hosts. This manual executor
+adapts [Magnitude's evaluation code](../THIRD_PARTY.md#magnitude-lfm2-reference)
+to native GDLP. It runs independently of the Magnitude CLI and whole-model
+replica settings. Leave automatic activation, pricing and Credits disabled.
+Use private, trusted links for the GDLP sockets. Keep all ports off the
+public Internet. Use only synthetic prompts in this test.
+
+Download the exact [LFM2.5-350M Q8_0 GGUF](https://huggingface.co/LiquidAI/LFM2.5-350M-GGUF/blob/657e078c94084481950a2d555a941481f715536b/LFM2.5-350M-Q8_0.gguf)
+and [config.json](https://huggingface.co/LiquidAI/LFM2.5-350M/blob/9921cd4d82c0e3986887aa4b376f9446729ef8a3/config.json)
+unchanged. Set `FLEET` to a fresh absolute destination. From `python/`, set `MYCELLIOS_MAGNITUDE_LFM2_GGUF` and
+`MYCELLIOS_MAGNITUDE_LFM2_CONFIG` to their absolute paths. The offline tests
+use fixed input IDs. They require neither a model service nor a tokenizer.
+
+```sh
+python -B -m unittest tests.test_magnitude_lfm2
+python -B -m distributed_runtime.native_gguf_cli build \
+  --source "$MYCELLIOS_MAGNITUDE_LFM2_GGUF" --config "$MYCELLIOS_MAGNITUDE_LFM2_CONFIG" \
+  --model-source hf://LiquidAI/LFM2.5-350M --model-revision 9921cd4d82c0e3986887aa4b376f9446729ef8a3 \
+  --layers-per-stage 8 --destination "$FLEET"
+```
+
+Use the two package IDs printed by the compiler. Distribute only the assigned package
+to each process. On the tail host set `TAIL` to the directory for layers
+8 through 15, `TAIL_ID` to its expected ID, and `TAIL_HOST` and `ROOT_HOST`
+to the private addresses of the tail and root. For exactly two Magnitude
+stages, return port zero shares the incoming connection for tokens. The
+root opens no listener. For a separate return connection set the same
+nonzero return port on both sides and permit traffic in both directions.
+Start the tail first.
+
+```sh
+python -B -m distributed_runtime.stage_cli --model sealed-native-gguf \
+  --native-gguf-package "$TAIL" --native-gguf-package-id "$TAIL_ID" \
+  --native-gguf-executor magnitude-lfm2 --device cpu --threads 2 --codec fp16 \
+  --layer-start 8 --layer-end 16 --total-layers 16 \
+  --listen-host "$TAIL_HOST" --listen-port 31858 --return-host "$ROOT_HOST" --return-port 0
+```
+
+On the root set `HEAD` to the directory for layers 0 through 7, `HEAD_ID` to
+the first package ID and the same addresses as above. Run the remote test
+alone. It disables local child processes and compares two fresh generations
+with a fixed Transformers reference. Retain evidence from both machines.
+
+```sh
+MYCELLIOS_LFM2_HEAD="$HEAD" MYCELLIOS_LFM2_HEAD_ID="$HEAD_ID" \
+MYCELLIOS_LFM2_TAIL_HOST="$TAIL_HOST" MYCELLIOS_LFM2_TAIL_PORT=31858 \
+MYCELLIOS_LFM2_RETURN_HOST="$ROOT_HOST" MYCELLIOS_LFM2_RETURN_PORT=0 \
+python -B -m unittest tests.test_magnitude_lfm2.RemoteMagnitudeTests
+```
+
+### Comparing a complete model with a split route
+
+Build a second fleet with `--layers-per-stage 16` in a fresh directory.
+Use the **stage** path and package ID as `FULL` and `FULL_ID`. For the
+larger model, repeat both builds with the exact [1.2B Instruct Q8_0 GGUF](https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF/blob/8ed288026e23958ad9dfa92d53ed773a8eee7125/LFM2.5-1.2B-Instruct-Q8_0.gguf)
+and [config.json](https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct/blob/b9d816ab510f9a28dca37cb182e9da8b0226e13c/config.json),
+`--model-source hf://LiquidAI/LFM2.5-1.2B-Instruct` and
+`--model-revision b9d816ab510f9a28dca37cb182e9da8b0226e13c`. Keep each variant's
+configuration, weights, manifest and stage IDs together. The local golden
+test accepts either pair. The earlier two-request remote smoke test uses 350M.
+
+From `python/`, compare one full stage with the two eight-layer stages.
+Start a fresh tail as above before each split trial. Use the same model,
+input and number of measured generations for every route.
+
+```sh
+python -B -m tests.benchmark_magnitude_lfm2 --package "$FULL" --package-id "$FULL_ID" --runs 5
+python -B -m tests.benchmark_magnitude_lfm2 --package "$HEAD" --package-id "$HEAD_ID" \
+  --tail-host "$TAIL_HOST" --tail-port 31858 --root-host "$ROOT_HOST" --runs 5
+```
+
+For a Windows GPU trial use an isolated DirectML distribution environment.
+Pass `--device directml` to the complete model or replace `--device cpu` on
+the tail. Leave the other host on CPU for a mixed trial. The executor checks
+the adapter budget and shared host RAM, then verifies an FP16 matrix product
+before loading resident FP32 weights. It keeps the committed attention prefix
+contiguous and applies the causal mask explicitly. A failed probe aborts
+the trial. No device rollout setting changes. Automatic selection stays on CPU.
+
+The benchmark checks the warmup and every fresh generation against the
+model's fixed Transformers output. A mismatch invalidates the run. JSON
+reports the median of each metric separately, including time to first token,
+the subsequent decode rate and elapsed time to the last token. These exclude
+loading and warmup. Root observations cover only stages it can see. Keep
+the external tail's `stage_runtime_ready` device and per-request metrics.
+The external-tail option never spawns a local substitute.
+
+The manual TypeScript launch description accepts `magnitude-lfm2` in
+`nativeGgufSource` with the matching tensor manifest and FP16 transport.
+Use plain CPU stages, speculation off and zero retained sessions. Limit
+active plus retained requests to four and prompt plus generation to 2,048
+tokens. Budget for decoded FP32 weights and request history. Both ends
+hold the tied embedding matrix. The GGUF download size alone understates RAM.
+See [trial evidence](STATUS_AND_EVIDENCE.md#magnitude-lfm2-layer-trial).
+
+### Choosing a route within a memory budget
+
+Run the private selector from the source checkout in `python/`. Use the
+verified stage directories and IDs above. Set each host's budget in MiB.
+The selector checks the FP32 tensors, four full request histories and a
+workspace of at least 512 MiB against the smaller of the supplied budget
+and current capacity. The runner repeats the check before decoding. Memory
+can change during execution. The budget neither reserves RAM nor limits
+the process. Allow separate headroom for the OS, Torch and driver.
+
+```sh
+python -B -m unittest tests.test_magnitude_route
+python -B -m distributed_runtime.magnitude_route plan --memory-mib 4096 \
+  --full "$FULL" "$FULL_ID" --head "$HEAD" "$HEAD_ID"
+```
+
+`plan` verifies local packages and probes permitted devices without loading
+the model or contacting a peer. A null route includes a reason. Replace
+`plan` with `run` to execute the fixed workload. With no qualifying route
+`run` exits with code 2. An invalid package or mismatched record fails the
+command. Keep the JSON and the separate stage logs for each trial.
+
+CPU is the default. To consider a Windows GPU, add `--allow-directml`.
+Save one full-stage JSON timing per device from the benchmark above on this
+same machine. Supply the two trusted files as `--timing cpu.json --timing gpu.json`.
+The selector compares median elapsed times only for eligible devices with
+matching package, Torch, device and workload records. With incomplete timings
+or a tie, it prefers CPU when available. A local fit takes priority over a split.
+
+For `need_ready_tail`, use synchronized clocks and a fresh `READY` file path
+on each host. Start the second stage with its own budget. On a qualified
+test PC, explicitly replace `cpu` with `directml` to exercise the GPU.
+
+```sh
+python -B -m distributed_runtime.magnitude_route tail --memory-mib 4096 \
+  --package "$TAIL" --tail-id "$TAIL_ID" --device cpu --ready-file "$READY" \
+  --root-host "$ROOT_HOST" --tail-host "$TAIL_HOST" --tail-port 31858
+```
+
+After `stage_ready`, copy the completed receipt privately to the root. Use
+the same addresses, port and expected tail package ID on both hosts. Start
+within five minutes. The receipt selects a single deployment generation.
+It does not authenticate peers. Use only an access-controlled private link.
+Start a new tail and use a new receipt for each run.
+
+```sh
+python -B -m distributed_runtime.magnitude_route run --memory-mib 4096 \
+  --full "$FULL" "$FULL_ID" --head "$HEAD" "$HEAD_ID" \
+  --root-host "$ROOT_HOST" --tail-host "$TAIL_HOST" --tail-port 31858 \
+  --tail-id "$TAIL_ID" --ready-file "$READY" --runs 3
+```
+
+Omit `--full` and its two arguments when the root has only its head package.
+A split uses the CPU for layers 0–7 and the supplied tail for layers 8–15.
+A failed run ends without automatic retry or paid fallback.
+
+### Private split chat with Agent
+
+Use the manual 1.2B Instruct CPU packages above. Put the pinned
+[tokenizer.json](https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct/blob/b9d816ab510f9a28dca37cb182e9da8b0226e13c/tokenizer.json)
+and [chat_template.jinja](https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct/blob/b9d816ab510f9a28dca37cb182e9da8b0226e13c/chat_template.jinja)
+unchanged in `TOKENIZER_DIR` on the root. The trial checks both hashes
+before use. Start a fresh tail with `magnitude_route tail` as above and
+transfer its receipt privately. For macOS use the locked arm64 environment
+including psutil. A live memory reading and the host budget must both fit.
+
+Set `MYCELLIOS_MAGNITUDE_CHAT_KEY` privately to a new random URL-safe
+key (32 random bytes encoded as unpadded base64url). Supply it only to
+the root and its authorized client. From `python/` on the root run
+
+```sh
+python -B -m unittest tests.test_magnitude_chat
+python -B -m distributed_runtime.magnitude_chat --memory-mib 4096 \
+  --head "$HEAD" "$HEAD_ID" --tokenizer-dir "$TOKENIZER_DIR" \
+  --root-host "$ROOT_HOST" --tail-host "$TAIL_HOST" --tail-port 31858 \
+  --tail-id "$TAIL_ID" --ready-file "$READY"
+```
+
+For automatic selection and recovery among paired machines, append
+`--standby HOST PORT RECEIPT` once per additional tail (up to seven).
+Start each tail separately with the same package and transfer each fresh
+receipt privately. The root considers the primary and standbys together,
+preferring the most available memory at admission. It checks receipts at
+startup and again on failure. Receipts expire after five minutes, so renew
+standbys for longer sessions. Recovery requires a fresh generation with
+identical executor IDs. If none qualifies, the call fails. There is no
+network scan or automatic enrollment. Exercise this path with
+`python -B -m unittest tests.test_magnitude_route tests.test_recovery`.
+
+Use a dedicated self-hosted Agent instance with the API and Pi worker
+in the root's loopback network namespace. Private endpoints must already
+be permitted by the operator (`MCP_ALLOW_PRIVATE_ENDPOINT=true`). This
+setting also permits other private connections. Keep it off on shared
+services. In Agent add an OpenAI-compatible connection to
+`http://127.0.0.1:31859/v1` with the same key and explicitly choose
+`mycellios-magnitude-split-lfm2.5-1.2b` in a new private owner chat.
+Keep local Desktop model choices separate. Use synthetic text only.
+The other computer receives intermediate model states and produces token
+IDs. Treat both machines and the private link as trusted with the input.
+
+For a two-turn check, run `node --import tsx scripts/verify-magnitude-split.ts`
+in the separate Agent repository's `src/agent` with the same key. One
+request at a time, up to 256 output tokens and 2048 including history.
+The client supplies the history on each request. The trial has no tool,
+media, alternative model or Credits path. Stop the root after the test,
+remove the test connection and discard the key and receipt.
+
+### Running dense LFM2 from disk on one host
+
+From `python/`, use a complete authenticated stage and opt in explicitly.
+For example, try 1536 MiB for the pinned 350M package or 3072 MiB for
+1.2B Instruct. Compare with the same command in a fresh process using a
+larger budget that permits the complete resident model.
+
+```sh
+python -B -m distributed_runtime.magnitude_route plan --full "$FULL" "$FULL_ID" \
+  --memory-mib 3072 --allow-disk
+python -B -m distributed_runtime.magnitude_route run --full "$FULL" "$FULL_ID" \
+  --memory-mib 3072 --allow-disk --runs 3
+python -B -m unittest tests.test_magnitude_route tests.test_native_gguf_disk_tiering
+```
+
+For short prompts, try a smaller budget with an explicit context limit.
+Use `--memory-mib 1024` for the 350M trial or the example below for 1.2B.
+
+```sh
+python -B -m distributed_runtime.magnitude_route run --full "$FULL" "$FULL_ID" \
+  --memory-mib 2048 --allow-disk --disk-context-tokens 512 --runs 3
+```
+
+The optional `--disk-context-tokens` applies to both `plan` and `run` on the
+paged CPU route. The default is 2048. The fixed trial needs at least 18
+tokens for six inputs and twelve outputs. The engine rejects overflow
+before queueing a batch. It never truncates a request to fit the budget.
+A resident fit still uses its original context and admission estimate.
+
+Check `maxContextTokens` and `reservedHistoryBytes` in the disk plan and
+the stage's execution report. Shorter contexts reduce the reservation for
+all four histories. Less unused history space is available to cache weights,
+so compare logical reads and generation time as well as peak process RAM.
+The budget guides admission and does not impose an OS memory limit.
+
+The `run` report measures `startupToFirstTokenMs` from the beginning of
+route selection to the first token of the warmup. It includes `selectionMs`,
+`engineLoadMs` and the first request up to that token. It excludes Python
+imports, command parsing and any work to prepare a remote tail in advance.
+For startup comparisons, repeat the command in fresh processes and take
+the median of that field. The `--runs` samples and their medians still
+exclude the warmup and all loading. Only those warm samples rank eligible
+resident devices.
+
+Each inspection checks the full GGUF digest and parses its header on the
+same open file. Use the returned document within that operation. The engine
+and runner verify the package again when launching, even if planning
+succeeded. The disk reader independently authenticates all tensor ranges
+on its own handle. Its counters exclude the preceding inspections.
+
+A full resident fit still wins. Otherwise the `disk-backed-cpu` route keeps
+the shared embedding, final normalization and the longest fitting prefix
+in RAM. The budget includes four histories, workspace, one decoded layer
+and a buffer for one encoded layer. The reader checks the sealed GGUF and
+verifies every requested range again, including reads ahead of execution.
+One thread reads ahead. When every tensor fits in half the encoded budget,
+the reader alternates between two slots within that budget. It can read
+the next batch during conversion of the current one. Larger tensors use
+a single slot. The CPU expands signed Q8_0 values directly into a reusable
+FP32 buffer. It widens one scale per block of 32 values to FP32 and checks
+both extrema for non-finite values before writing the tensor. The stage
+reuses this space only after the current layer finishes. Closing the stage
+or failing a read stops the reader before releasing the buffers.
+A budget below the minimum yields `insufficient_disk_stage_memory`. Do not
+combine disk mode with a remote peer. Keep the full package unchanged
+throughout the run. It may be read repeatedly during each generation.
+
+The private selector groups up to 32 prompt tokens per forward pass on
+the paged CPU route. Each pass reads or reuses the encoded weights and
+expands all paged layers. The fixed six-token prompt needs one pass before
+the first output. A 65-token prompt needs three. The last chunk produces
+the first token directly. Each subsequent token needs one more pass.
+Cancellation is checked between chunks. Resident and split trials retain
+the three-token cap. Compare time to first token separately from decode
+speed, and record `prefillChunkTokens` when comparing results.
+
+When fewer than four requests are active, the reader can reuse verified
+compressed weights within the unused history reservation. Each active
+request retains its full history allowance. The stage evicts batches before
+accepting another request and clears the cache when the last request ends.
+The first pass of a new generation on an idle stage reads the file again.
+The reader checks file metadata before reusing immutable in-memory copies
+and verifies the digest on each actual file read. Cached bytes do not track
+edits to the file. Memory use can rise within the same admission budget.
+
+With two read slots the reader can start a layer's first batch while the
+CPU finishes the previous layer. Later batches have less time to arrive.
+When possible the cache keeps those later batches together, then fills
+the remaining space with first batches. It uses this arrangement only
+when it holds at least as many bytes as filling the cache in read order.
+The single-slot reader keeps the original order. Cache membership can
+change as requests start and finish.
+
+The execution snapshot's `disk` object reports logical streamed bytes,
+layer loads and evictions, peak decoded weight bytes and time waiting for
+reads and decoding. `encodedSlots` and `batchesPerPass` describe the read
+schedule. `decodedBufferBytes` covers the largest temporary FP32 layer.
+`streamedBytes` counts file reads for the paged layers. `cacheHitBytes`
+counts the equivalent bytes served from the in-process cache. Add these
+two to compare the total work with an uncached run. `cacheLimitBytes`
+and `cacheBytes` are the current allowance and use. Both drop to zero
+when idle. `peakCacheBytes` retains the highest usage separately from
+the decoded weights in `peakRamWeightBytes`. `readWaitNs` counts time
+the compute thread spends waiting for a slot, including cache copies.
+`decodeNs` counts conversion time. Both accumulate across all passes,
+including warmup. Windows and Linux can serve reads from the OS page cache.
+These counters cannot establish physical drive traffic or exact overlap.
+On Linux, `peakProcessRssBytes` reports the process high-water mark including
+imports, model loading, warmup and generation. It can exceed the admission
+estimate. Compare fresh processes and leave room for other applications.
+Disk timings are ineligible for ranking resident CPU and DirectML routes.
+
 ## Agent source and releases
 
 Develop Micos, Agent web, API, worker and Desktop in

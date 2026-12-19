@@ -1,3 +1,5 @@
+import { magnitudeExecutorIdentity } from "../contracts/magnitude.js";
+import { canonicalJson } from "../core/json.js";
 import type { WorkerCapabilities } from "../contracts/types.js";
 
 /**
@@ -13,7 +15,7 @@ export function stripWorkerDeclaredEvidence(
       const { nativeReplicaEvidence: _native, canaryEvidence: _canary, verificationState: _state, ...claim } = deployment;
       deployment = claim;
     }
-    if (deployment.adapter !== "mycellios-pipeline") return deployment;
+    if (deployment.adapter !== "mycellios-pipeline" && deployment.adapter !== "magnitude") return deployment;
     const {
       canaryEvidence: _canaryEvidence,
       ...claim
@@ -71,10 +73,13 @@ export function mergeCurrentSessionEvidence(
         && candidate.nativeReplicaEvidence?.workerId === workerId && candidate.nativeReplicaEvidence.sessionId === sessionId);
       return verified ? { ...claim, verificationState: "verified", nativeReplicaEvidence: structuredClone(verified.nativeReplicaEvidence!) } : claim;
     }
-    if (claim.adapter !== "mycellios-pipeline") return claim;
+    if (claim.adapter !== "mycellios-pipeline" && claim.adapter !== "magnitude") return claim;
+    if (claim.adapter === "magnitude"
+      && magnitudeExecutorIdentity(sanitized) !== magnitudeExecutorIdentity(current)) return claim;
     const verified = current.deployments.find(
       (candidate) =>
-        candidate.deploymentId === claim.deploymentId
+        candidate.adapter === claim.adapter && candidate.deploymentId === claim.deploymentId
+        && (claim.adapter !== "magnitude" || canonicalJson(candidate.execution) === canonicalJson(claim.execution))
         && candidate.model === claim.model
         && candidate.modelDigest === claim.modelDigest
         && candidate.activationId === claim.activationId

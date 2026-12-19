@@ -33,9 +33,33 @@ test('speculation changes run locked CPU engine and server tests without admitti
   for (const test of ['test_speculation.py', 'test_engine.py', 'test_server.py']) assert.ok(plan.some(c => c.cwd === 'python' && c.args.includes(test)));
   assert.deepEqual(uncoveredNativeFiles(files), []);
   assert.deepEqual(uncoveredNativeFiles([...files, 'python/distributed_runtime/engine.py']), []);
-  assert.deepEqual(uncoveredNativeFiles([...files, 'python/distributed_runtime/stage.py']), ['python/distributed_runtime/stage.py']);
+  assert.deepEqual(uncoveredNativeFiles([...files, 'python/distributed_runtime/cell_stage.py']), ['python/distributed_runtime/cell_stage.py']);
   for (const test of ['test_session_reuse.py', 'test_recovery.py']) assert.ok(planChecks(['python/distributed_runtime/engine.py']).some(c => c.args.includes(test)));
   assert.ok(readFileSync('.github/workflows/ci.yml', 'utf8').includes('python-version: "3.12"'));
+});
+
+test('physical stage transport runs both the engine and the GGUF regressions', () => {
+  const files = ['python/distributed_runtime/stage.py'];
+  assert.deepEqual(uncoveredNativeFiles(files), []);
+  const plan = planChecks(files);
+  for (const name of ['test_engine.py', 'test_magnitude_lfm2.py', 'test_native_gguf.py']) {
+    assert.ok(plan.some(c => c.cwd === 'python' && c.args.includes(name)));
+  }
+});
+
+test('LFM2 stages use the focused native GGUF checks', () => {
+  const files = ['python/distributed_runtime/magnitude_lfm2.py', 'python/distributed_runtime/magnitude_profiles.py',
+    'python/distributed_runtime/magnitude_disk.py', 'python/distributed_runtime/native_gguf_disk_tiering.py', 'python/tests/test_native_gguf_disk_tiering.py',
+    'python/distributed_runtime/magnitude_chat.py', 'python/tests/test_magnitude_chat.py',
+    'python/distributed_runtime/magnitude_peer.py', 'python/tests/test_magnitude_peer.py',
+    'python/distributed_runtime/magnitude_moe.py', 'python/tests/test_magnitude_moe.py',
+    'python/distributed_runtime/magnitude_route.py', 'python/distributed_runtime/magnitude_trial.py', 'python/tests/test_magnitude_route.py',
+    'python/tests/benchmark_magnitude_lfm2.py', 'python/tests/test_magnitude_lfm2.py', 'python/tests/test_native_gguf.py'];
+  assert.deepEqual(uncoveredNativeFiles(files), []);
+  const plan = planChecks(files);
+  for (const name of ['test_magnitude_chat.py', 'test_magnitude_lfm2.py', 'test_magnitude_moe.py', 'test_magnitude_peer.py', 'test_magnitude_route.py', 'test_native_gguf_disk_tiering.py', 'test_native_gguf_remote.py']) {
+    assert.ok(plan.some(c => c.cwd === 'python' && c.args.includes(name)));
+  }
 });
 
 test('llama.cpp stage runtime changes run its locked tests without the speculation suites', () => {

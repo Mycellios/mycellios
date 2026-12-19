@@ -1,3 +1,4 @@
+import { isMagnitudeModel } from "../contracts/magnitude.js";
 import { VOICE_PROVIDER, OMNI_PROVIDER, LENS_PROVIDER } from "./managed-pricing.js";
 import { isTranscriptionModel, MAX_TRANSCRIPTION_TOKENS } from "../contracts/transcription.js";
 import { sha256CanonicalEvidence } from "../core/json.js";
@@ -179,7 +180,9 @@ export class ContributionCreditWallet {
 
   async reserve(id: string, accountId: string, request: { model: string; messages: unknown[]; max_tokens?: number | undefined }, idempotencyKey?: string | null): Promise<void> {
     const now = Date.now();
-    const policies = (await Promise.all((["remote-replica", "distributed-pipeline"] as const)
+    const routes = isMagnitudeModel(request.model)
+      ? ["remote-replica"] as const : ["remote-replica", "distributed-pipeline"] as const;
+    const policies = (await Promise.all(routes
       .map(route => this.ledger.resolvePricingPolicy(request.model, route, now)))).filter(policy => policy !== null);
     if (!policies.length) throw new Error("contribution_pricing_unavailable");
     const inputBound = isTranscriptionModel(request.model) ? MAX_TRANSCRIPTION_TOKENS : Buffer.byteLength(JSON.stringify(request.messages), "utf8") + request.messages.length * 64;
@@ -253,9 +256,10 @@ export class ContributionCreditWallet {
     if (hold?.status !== "settled") throw new Error("contribution_settlement_missing");
   }
 
-  async settle(input: EconomicSettlementInput) {
+  async settle(input: EconomicSettlementInput, options: { requireHoldAndOwner?: boolean } = {}) {
     return await this.database.transaction(async () => {
       const hold = await this.database.raw.prepare("SELECT * FROM economic_credit_holds WHERE job_id=?").get(input.jobId);
+      if (options.requireHoldAndOwner && !hold) throw new Error("contribution_hold_missing");
       const result = await this.ledger.settle(input);
       if (hold) {
         if (hold.account_id !== result.payerAccountId || result.grossMicrounits > Number(hold.amount_microunits)
@@ -277,7 +281,10 @@ export class ContributionCreditWallet {
       for (const credit of result.contributorCredits) {
         if (credit.amountMicrounits <= 0) continue;
         const owner = await this.database.getNodeOwnership("device", credit.nodeId);
-        if (!owner || owner.status !== "active" || owner.updatedAt > evidence.observedFrom) continue;
+        if (!owner || owner.status !== "active" || owner.updatedAt > evidence.observedFrom) {
+          if (options.requireHoldAndOwner) throw new Error("contribution_owner_changed");
+          continue;
+        }
         const transfer = { settlementId: result.id, nodeId: credit.nodeId, accountId: owner.accountId,
           generation: owner.generation, amountMicrounits: credit.amountMicrounits };
         await this.database.raw.prepare(`INSERT INTO economic_credit_transfers

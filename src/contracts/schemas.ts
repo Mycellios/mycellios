@@ -1,4 +1,5 @@
 import { isTranscriptionDeployment, isTranscriptionModel, transcriptionDigestFor, transcriptionWorkerAdapterSchema, parseTranscriptionRequest } from "./transcription.js";
+import { isMagnitudeModel } from "./magnitude.js";
 import { z } from "zod";
 import { DECISION_CONTEXT_LIMIT, DECISION_DEADLINE_MS, DECISION_DIGEST, DECISION_MODEL, decisionWorkerAdapterSchema, parseDecisionRequest } from "./decision.js";
 import { hostMemoryObservationSchema } from "./host-memory.js";
@@ -28,9 +29,10 @@ const adapterKind = z.enum([
   "embedding",
   "decision",
   "mycellios-pipeline",
+  "magnitude",
   "mock",
 ]);
-const deploymentAdapterKind = z.enum(["mycellios-pipeline", "transcription", "kokoro", "embedding", "decision", "mock"]);
+const deploymentAdapterKind = z.enum(["mycellios-pipeline", "magnitude", "transcription", "kokoro", "embedding", "decision", "mock"]);
 const executionBackend = z.enum(["cpu", "cuda", "rocm", "directml", "mps", "xpu", "vulkan", "webgpu"]);
 const sha256Digest = z.string().regex(/^sha256:[0-9a-f]{64}$/);
 
@@ -127,6 +129,10 @@ export const chatCompletionRequestSchema = z.object({
     }
   }).optional(),
 }).strict().superRefine((request, context) => {
+  if (isMagnitudeModel(request.model) && (request.max_tokens > 4096 || request.messages.length > 128
+    || request.messages.some(m => !["system", "user", "assistant"].includes(m.role) || m.content.length > 65536))) {
+    context.addIssue({ code: "custom", message: "Magnitude accepts bounded text chat only" });
+  }
   if (isTranscriptionModel(request.model)) {
     try { parseTranscriptionRequest(request); }
     catch { context.addIssue({ code: "custom", message: "Invalid bounded transcription audio", path: ["messages"] }); }
@@ -214,7 +220,14 @@ export const deploymentSchema = z
         });
       }
     }
-    if (deployment.adapter === "mycellios-pipeline") {
+    const magnitude = deployment.adapter === "magnitude";
+    if (magnitude !== isMagnitudeModel(deployment.model) || (magnitude && (
+      deployment.mode !== "replica" || deployment.stage || deployment.internalPipeline || deployment.nativeReplicaEvidence
+      || deployment.maxConcurrency !== 1 || deployment.freeSlots > 1 || deployment.execution?.stages?.length !== 1
+      || !sha256Digest.safeParse(deployment.modelDigest).success))) {
+      context.addIssue({ code: "custom", message: "Magnitude requires a dedicated whole-model replica" });
+    }
+    if (deployment.adapter === "mycellios-pipeline" || magnitude) {
       if (
         !deployment.activationId
         || !deployment.verificationState

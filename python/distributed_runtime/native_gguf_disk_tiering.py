@@ -21,7 +21,7 @@ from pathlib import Path
 import re
 import threading
 import time
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping, Protocol, Sequence
 
 import torch
 from torch import nn
@@ -191,6 +191,166 @@ def decide_native_gguf_disk_tiering(
     )
 
 
+class GgufDigest(Protocol):
+    """A sealed stage or an explicitly pinned whole-model source."""
+
+    @property
+    def stage_gguf_sha256(self) -> str: ...
+
+
+class AuthenticatedGgufReader:
+    """Bind each tensor to the sealed file in one pass and recheck every read.
+
+    One caller owns the cursor at a time. Keep the same handle through close.
+    """
+
+    def __init__(self, package: GgufDigest, parsed: GgufDocument, budget: int | None):
+        self.package = package
+        self.parsed = parsed
+        # Avoid reusing buffered tensor bytes after a file modification.
+        self._stream = parsed.path.open("rb", buffering=0)
+        self._range_digests: dict[str, str] = {}
+        self.artifact_bytes_authenticated = 0
+        self.file_bytes_authenticated = 0
+        try:
+            self._file_identity = self._current_file_identity()
+            self._change_time_ns = os.fstat(self._stream.fileno()).st_ctime_ns
+            self._authenticate_ranges(budget)
+        except BaseException:
+            self.close()
+            raise
+
+    def close(self) -> None:
+        self._stream.close()
+
+    def _authenticate_ranges(self, budget: int | None) -> None:
+        before = self._current_file_identity()
+        digest = hashlib.sha256()
+        range_hashes = {
+            descriptor.name: hashlib.sha256()
+            for descriptor in self.parsed.tensors
+        }
+        range_counts = {descriptor.name: 0 for descriptor in self.parsed.tensors}
+        ordered = tuple(
+            sorted(self.parsed.tensors, key=lambda item: item.data_offset)
+        )
+        for left, right in zip(ordered, ordered[1:]):
+            if left.data_offset + left.size_bytes > right.data_offset:
+                raise NativeGgufError(
+                    "native GGUF authentication ranges overlap"
+                )
+        self._stream.seek(0)
+        file_offset = 0
+        range_index = 0
+        authentication_chunk_bytes = min(
+            _AUTHENTICATION_CHUNK_BYTES,
+            max(
+                1,
+                budget
+                or _AUTHENTICATION_CHUNK_BYTES,
+            ),
+        )
+        while True:
+            chunk = self._stream.read(authentication_chunk_bytes)
+            if not chunk:
+                break
+            digest.update(chunk)
+            chunk_end = file_offset + len(chunk)
+            while (
+                range_index < len(ordered)
+                and ordered[range_index].data_offset
+                + ordered[range_index].size_bytes
+                <= file_offset
+            ):
+                range_index += 1
+            scan_index = range_index
+            while scan_index < len(ordered):
+                descriptor = ordered[scan_index]
+                tensor_start = descriptor.data_offset
+                tensor_end = tensor_start + descriptor.size_bytes
+                if tensor_start >= chunk_end:
+                    break
+                overlap_start = max(file_offset, tensor_start)
+                overlap_end = min(chunk_end, tensor_end)
+                relative_start = overlap_start - file_offset
+                relative_end = overlap_end - file_offset
+                range_hashes[descriptor.name].update(
+                    chunk[relative_start:relative_end]
+                )
+                range_counts[descriptor.name] += overlap_end - overlap_start
+                if tensor_end > chunk_end:
+                    break
+                scan_index += 1
+            range_index = scan_index
+            file_offset = chunk_end
+        after = self._current_file_identity()
+        if before != self._file_identity or after != self._file_identity:
+            raise NativeGgufError(
+                "native GGUF file identity changed during authentication"
+            )
+        if digest.hexdigest() != self.package.stage_gguf_sha256:
+            raise NativeGgufError(
+                "native GGUF changed before disk-tier authentication"
+            )
+        self.file_bytes_authenticated = file_offset
+        for descriptor in ordered:
+            if range_counts[descriptor.name] != descriptor.size_bytes:
+                raise NativeGgufError(
+                    f"GGUF tensor {descriptor.name!r} authentication range is incomplete"
+                )
+            self._range_digests[descriptor.name] = range_hashes[
+                descriptor.name
+            ].hexdigest()
+            self.artifact_bytes_authenticated += descriptor.size_bytes
+
+    def read(self, descriptor: GgufTensor) -> bytes:
+        self._assert_file_identity()
+        self._stream.seek(descriptor.data_offset)
+        raw = self._stream.read(descriptor.size_bytes)
+        self._verify(descriptor, raw, len(raw))
+        return raw
+
+    def read_into(self, descriptor: GgufTensor, target: memoryview) -> None:
+        """Fill an exclusively owned byte range. Consume it only after verification."""
+        if target.nbytes != descriptor.size_bytes or target.readonly or not target.c_contiguous:
+            raise ValueError("expected a writable contiguous buffer matching the GGUF tensor")
+        self._assert_file_identity()
+        self._stream.seek(descriptor.data_offset)
+        copied = self._stream.readinto(target)
+        self._verify(descriptor, target, copied)
+
+    def _verify(self, descriptor: GgufTensor, raw: bytes | memoryview, copied: int) -> None:
+        if copied != descriptor.size_bytes:
+            raise NativeGgufError(f"GGUF tensor {descriptor.name!r} is truncated")
+        expected = self._range_digests.get(descriptor.name)
+        if expected is None or hashlib.sha256(raw).hexdigest() != expected:
+            raise NativeGgufError(
+                f"authenticated GGUF range {descriptor.name!r} changed on storage"
+            )
+
+    def check_cached_source(self) -> None:
+        """Check the open file before reusing a private copy of verified bytes."""
+        self._assert_file_identity()
+        # POSIX also records changes made with a restored modification time.
+        if os.fstat(self._stream.fileno()).st_ctime_ns != self._change_time_ns:
+            raise NativeGgufError("authenticated GGUF file changed after startup")
+
+    def _assert_file_identity(self) -> None:
+        if self._current_file_identity() != self._file_identity:
+            raise NativeGgufError(
+                "authenticated GGUF file identity changed after startup"
+            )
+
+    def _current_file_identity(self) -> tuple[int, int, int, int]:
+        stat = os.fstat(self._stream.fileno())
+        return (
+            int(stat.st_dev),
+            int(stat.st_ino),
+            int(stat.st_size),
+            int(stat.st_mtime_ns),
+        )
+
+
 class NativeGgufDiskTierRuntime:
     """One-layer synchronous GGUF pager installed on a meta-constructed model."""
 
@@ -234,17 +394,6 @@ class NativeGgufDiskTierRuntime:
         self._closed = False
         self._active_layer: int | None = None
         self._hooks: list[Any] = []
-        self._stream = parsed.path.open("rb")
-        initial_stat = os.fstat(self._stream.fileno())
-        self._file_identity = (
-            int(initial_stat.st_dev),
-            int(initial_stat.st_ino),
-            int(initial_stat.st_size),
-            int(initial_stat.st_mtime_ns),
-        )
-        self._range_digests: dict[str, str] = {}
-        self._artifact_bytes_authenticated = 0
-        self._file_bytes_authenticated = 0
         self._artifact_bytes_materialized = 0
         self._tensor_reads = 0
         self._storage_to_ram_ns = 0
@@ -258,8 +407,9 @@ class NativeGgufDiskTierRuntime:
         self._peak_ram_weight_bytes = 0
         self._static_device_bytes = 0
         self._largest_actual_layer_bytes = 0
+        self._reader = AuthenticatedGgufReader(package, parsed, decision.host_budget_bytes)
         try:
-            self._authenticate_ranges()
+            self._validate_rope_factors()
             targets = _build_targets(
                 model,
                 spec,
@@ -334,7 +484,7 @@ class NativeGgufDiskTierRuntime:
             for hook in self._hooks:
                 hook.remove()
             self._hooks.clear()
-            self._stream.close()
+            self._reader.close()
             raise
 
     def snapshot(self) -> dict[str, Any]:
@@ -381,8 +531,8 @@ class NativeGgufDiskTierRuntime:
                 "storageToRam": {
                     "schema": "mycellios-storage-to-ram/1",
                     "format": "gguf-authenticated-offsets",
-                    "fileBytesAuthenticated": self._file_bytes_authenticated,
-                    "artifactBytesAuthenticated": self._artifact_bytes_authenticated,
+                    "fileBytesAuthenticated": self._reader.file_bytes_authenticated,
+                    "artifactBytesAuthenticated": self._reader.artifact_bytes_authenticated,
                     "artifactBytesMaterialized": self._artifact_bytes_materialized,
                     "tensorReadOperations": self._tensor_reads,
                     "materializeAndCopyNanoseconds": self._storage_to_ram_ns,
@@ -414,90 +564,13 @@ class NativeGgufDiskTierRuntime:
                 for hook in self._hooks:
                     hook.remove()
                 self._hooks.clear()
-                self._stream.close()
+                self._reader.close()
                 self._closed = True
 
-    def _authenticate_ranges(self) -> None:
-        before = self._current_file_identity()
-        digest = hashlib.sha256()
-        range_hashes = {
-            descriptor.name: hashlib.sha256()
-            for descriptor in self.parsed.tensors
-        }
-        range_counts = {descriptor.name: 0 for descriptor in self.parsed.tensors}
-        ordered = tuple(
-            sorted(self.parsed.tensors, key=lambda item: item.data_offset)
-        )
-        for left, right in zip(ordered, ordered[1:]):
-            if left.data_offset + left.size_bytes > right.data_offset:
-                raise NativeGgufError(
-                    "native GGUF authentication ranges overlap"
-                )
-        self._stream.seek(0)
-        file_offset = 0
-        range_index = 0
-        authentication_chunk_bytes = min(
-            _AUTHENTICATION_CHUNK_BYTES,
-            max(
-                1,
-                self.decision.host_budget_bytes
-                or _AUTHENTICATION_CHUNK_BYTES,
-            ),
-        )
-        while True:
-            chunk = self._stream.read(authentication_chunk_bytes)
-            if not chunk:
-                break
-            digest.update(chunk)
-            chunk_end = file_offset + len(chunk)
-            while (
-                range_index < len(ordered)
-                and ordered[range_index].data_offset
-                + ordered[range_index].size_bytes
-                <= file_offset
-            ):
-                range_index += 1
-            scan_index = range_index
-            while scan_index < len(ordered):
-                descriptor = ordered[scan_index]
-                tensor_start = descriptor.data_offset
-                tensor_end = tensor_start + descriptor.size_bytes
-                if tensor_start >= chunk_end:
-                    break
-                overlap_start = max(file_offset, tensor_start)
-                overlap_end = min(chunk_end, tensor_end)
-                relative_start = overlap_start - file_offset
-                relative_end = overlap_end - file_offset
-                range_hashes[descriptor.name].update(
-                    chunk[relative_start:relative_end]
-                )
-                range_counts[descriptor.name] += overlap_end - overlap_start
-                if tensor_end > chunk_end:
-                    break
-                scan_index += 1
-            range_index = scan_index
-            file_offset = chunk_end
-        after = self._current_file_identity()
-        if before != self._file_identity or after != self._file_identity:
-            raise NativeGgufError(
-                "native GGUF file identity changed during authentication"
-            )
-        if digest.hexdigest() != self.package.stage_gguf_sha256:
-            raise NativeGgufError(
-                "native GGUF changed before disk-tier authentication"
-            )
-        self._file_bytes_authenticated = file_offset
-        for descriptor in ordered:
-            if range_counts[descriptor.name] != descriptor.size_bytes:
-                raise NativeGgufError(
-                    f"GGUF tensor {descriptor.name!r} authentication range is incomplete"
-                )
-            self._range_digests[descriptor.name] = range_hashes[
-                descriptor.name
-            ].hexdigest()
-            self._artifact_bytes_authenticated += descriptor.size_bytes
+    def _validate_rope_factors(self) -> None:
+        for descriptor in self.parsed.tensors:
             if descriptor.name.startswith("rope_freqs."):
-                raw = self._read_authenticated(descriptor)
+                raw = self._reader.read(descriptor)
                 decoded = dequantize_gguf_tensor(descriptor, raw)
                 _validate_derived_rope_factors(
                     decoded,
@@ -652,7 +725,7 @@ class NativeGgufDiskTierRuntime:
         try:
             for target in targets:
                 started = time.perf_counter_ns()
-                raw = self._read_authenticated(target.descriptor)
+                raw = self._reader.read(target.descriptor)
                 decoded = dequantize_gguf_tensor(target.descriptor, raw)
                 restored = _restore_huggingface_tensor_layout(
                     target.descriptor.name,
@@ -736,40 +809,6 @@ class NativeGgufDiskTierRuntime:
         if self._active_layer is None:
             return
         self._evict_unit(self._layers[self._active_layer])
-
-    def _read_authenticated(self, descriptor: GgufTensor) -> bytes:
-        self._assert_file_identity()
-        raw = self._read_exact_unchecked(descriptor)
-        expected = self._range_digests.get(descriptor.name)
-        if expected is None or hashlib.sha256(raw).hexdigest() != expected:
-            raise NativeGgufError(
-                f"authenticated GGUF range {descriptor.name!r} changed on storage"
-            )
-        return raw
-
-    def _read_exact_unchecked(self, descriptor: GgufTensor) -> bytes:
-        self._stream.seek(descriptor.data_offset)
-        raw = self._stream.read(descriptor.size_bytes)
-        if len(raw) != descriptor.size_bytes:
-            raise NativeGgufError(
-                f"GGUF tensor {descriptor.name!r} is truncated"
-            )
-        return raw
-
-    def _assert_file_identity(self) -> None:
-        if self._current_file_identity() != self._file_identity:
-            raise NativeGgufError(
-                "authenticated GGUF file identity changed after startup"
-            )
-
-    def _current_file_identity(self) -> tuple[int, int, int, int]:
-        stat = os.fstat(self._stream.fileno())
-        return (
-            int(stat.st_dev),
-            int(stat.st_ino),
-            int(stat.st_size),
-            int(stat.st_mtime_ns),
-        )
 
 
 def _build_targets(

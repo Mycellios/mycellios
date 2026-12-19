@@ -17,7 +17,29 @@ import { isRecord } from "./python-value-guards.js";
  */
 export const NATIVE_GGUF_SOURCE_SCHEMA = "mycellios-native-gguf-source/1";
 
-export type NativeGgufExecutor = "torch" | "llama-cpp";
+export type NativeGgufExecutor = "torch" | "llama-cpp" | "magnitude-lfm2";
+
+// Manual trials only. Select one complete profile before comparing any field.
+export const LFM2_PROFILES = [
+  {
+    sha256: "be036a757295e550098b85e13f6af2735d0fa73b41e1156a40c7d8e8e32a5766",
+    size: 379_217_632,
+    identity: "sha256:d79e817ee0d4adc1ab5804a33a7f6adc1fc73d6133dc7b490c02e021ea9c1c82",
+    manifest: "d111daae116c5e4fc2a62492d6e6593005b349dbc1b59cce7be866828b4a8bf4",
+    source: "hf://LiquidAI/LFM2.5-350M",
+    revision: "9921cd4d82c0e3986887aa4b376f9446729ef8a3",
+    hiddenSize: 1024,
+  },
+  {
+    sha256: "f6b981dcb86917fa463f78a362320bd5e2dc45445df147287eedb85e5a30d26a",
+    size: 1_246_253_888,
+    identity: "sha256:5159ea0df4dd845c7c19dc004e469c43d89371febc12171bef89047d287f57c3",
+    manifest: "0d5aa66ece49374d2f5e8b1224a7ad3136cc460c36322fa3ff1239ddf90c842e",
+    source: "hf://LiquidAI/LFM2.5-1.2B-Instruct",
+    revision: "b9d816ab510f9a28dca37cb182e9da8b0226e13c",
+    hiddenSize: 2048,
+  },
+] as const;
 
 export interface PythonNativeGgufSourceConfiguration {
   schema: typeof NATIVE_GGUF_SOURCE_SCHEMA;
@@ -51,6 +73,7 @@ interface SourceContext {
   /** True when any per-stage native, RAM-backed MoE or paged-KV binding exists. */
   hasStageBindings: boolean;
   hasStagePackageIdentities: boolean;
+  retainedSessions: number;
 }
 
 export function normalizeNativeGgufSource(
@@ -94,6 +117,21 @@ export function normalizeNativeGgufSource(
   ) {
     throw new Error("python_native_gguf_source_requires_global_model_coordinates");
   }
+  const lfm2 = LFM2_PROFILES.find(profile => profile.sha256 === source.artifactSha256);
+  if (source.executor === "magnitude-lfm2" && (
+    !lfm2
+    || source.artifactSizeBytes !== lfm2.size
+    || source.tensorManifestId !== lfm2.manifest
+    || model.artifactIdentity !== lfm2.identity
+    || model.canonicalSource !== lfm2.source
+    || model.canonicalRevision !== lfm2.revision
+    || manifest.plans.decode.speculation.mode !== "disabled"
+    || Math.max(manifest.plans.prefill.microBatchSize, manifest.plans.decode.microBatchSize) + context.retainedSessions > 4
+    || manifest.totalLayers !== 16 || manifest.hiddenSize !== lfm2.hiddenSize
+    || manifest.plans.prefill.activationCodec !== "fp16" || manifest.plans.decode.activationCodec !== "fp16"
+  )) {
+    throw new Error("magnitude_lfm2_source_or_plan_is_invalid");
+  }
   if (context.hasStageBindings || context.hasStagePackageIdentities) {
     throw new Error("python_native_gguf_source_conflicts_with_stage_bindings");
   }
@@ -122,8 +160,11 @@ export function validateNativeGgufExecutorArguments(
   const executors = flagValues(args, "--native-gguf-executor");
   if (executors.length > 1) throw new Error("native_gguf_executor_flag_is_repeated");
   const chosen = executors[0];
-  if (chosen !== undefined && chosen !== "torch" && chosen !== "llama-cpp") {
+  if (executors.length && chosen !== "torch" && chosen !== "llama-cpp" && chosen !== "magnitude-lfm2") {
     throw new Error("native_gguf_executor_is_invalid");
+  }
+  if (chosen === "magnitude-lfm2" && !hasNativeBinding) {
+    throw new Error("magnitude_lfm2_executor_requires_native_gguf_package");
   }
   const hostFlags = LLAMA_CPP_HOST_FLAGS.filter((flag) => args.includes(flag));
   if (chosen !== "llama-cpp") {
@@ -191,7 +232,7 @@ function positiveInteger(value: unknown, name: string): number {
 }
 
 function executor(value: unknown): NativeGgufExecutor {
-  if (value !== "torch" && value !== "llama-cpp") {
+  if (value !== "torch" && value !== "llama-cpp" && value !== "magnitude-lfm2") {
     throw new Error("python_native_gguf_source_executor_is_invalid");
   }
   return value;

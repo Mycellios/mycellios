@@ -82,6 +82,8 @@ class LlamaCppStageRunner:
             expected_layer_end=spec.layer_end,
             expected_total_layers=spec.total_layers,
         )
+        if package.architecture == "lfm2":
+            raise NativeGgufError("LFM2 requires the magnitude-lfm2 executor")
         for field, expected, actual in (
             ("artifact identity", spec.artifact_identity, package.artifact_identity),
             ("package identity", spec.stage_package_identity, package.package_identity),
