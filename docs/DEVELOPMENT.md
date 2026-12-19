@@ -313,7 +313,8 @@ One thread reads ahead. When every tensor fits in half the encoded budget,
 the reader alternates between two slots within that budget. It can read
 the next batch during conversion of the current one. Larger tensors use
 a single slot. The CPU expands signed Q8_0 values directly into a reusable
-FP32 buffer and applies the scale for each block of 32 values. The stage
+FP32 buffer. It widens one scale per block of 32 values to FP32 and checks
+both extrema for non-finite values before writing the tensor. The stage
 reuses this space only after the current layer finishes. Closing the stage
 or failing a read stops the reader before releasing the buffers.
 A budget below the minimum yields `insufficient_disk_stage_memory`. Do not
@@ -337,6 +338,14 @@ The first pass of a new generation on an idle stage reads the file again.
 The reader checks file metadata before reusing immutable in-memory copies
 and verifies the digest on each actual file read. Cached bytes do not track
 edits to the file. Memory use can rise within the same admission budget.
+
+With two read slots the reader can start a layer's first batch while the
+CPU finishes the previous layer. Later batches have less time to arrive.
+When possible the cache keeps those later batches together, then fills
+the remaining space with first batches. It uses this arrangement only
+when it holds at least as many bytes as filling the cache in read order.
+The single-slot reader keeps the original order. Cache membership can
+change as requests start and finish.
 
 The execution snapshot's `disk` object reports logical streamed bytes,
 layer loads and evictions, peak decoded weight bytes and time waiting for

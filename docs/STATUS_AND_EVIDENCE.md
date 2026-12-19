@@ -283,6 +283,35 @@ includes loading. These single-request results cover short inputs on Linux.
 They do not establish Windows performance, concurrency or latency near
 the context limit.
 
+### Decoding after the first token with paged CPU weights
+
+On 2026-12-19 the Linux VM compared `9617eb07` with the
+[updated scale conversion and cache selection](DEVELOPMENT.md#running-dense-lfm2-from-disk-on-one-host).
+The updated version ran first in each pair. Both ran in fresh processes
+with two CPU threads, a six-token prompt, a 32-token prompt chunk cap and
+the same sealed Q8_0 package. All 16 generations including warmups matched
+the 12 reference tokens. Each timing is the median of three samples after
+one warmup. Decode rate excludes the first token. Elapsed time includes
+it and excludes startup. Peak RSS includes loading.
+
+| Model | Decode old / new (tokens/s) | Elapsed old / new (s) | First token old / new (ms) | Peak RSS old / new (GiB) |
+| --- | ---: | ---: | ---: | ---: |
+| 350M | 7.48 / 7.99 | 1.78 / 1.69 | 310 / 317 | 1.20 / 1.20 |
+| 1.2B Instruct | 1.87 / 2.17 | 6.82 / 5.99 | 949 / 926 | 2.47 / 2.48 |
+
+Both versions kept two layers resident at 1,536 MiB for 350M and 3,072 MiB
+for 1.2B. Each process expanded and released 672 paged layers. Cumulative
+conversion time including warmup was 3.18 / 2.70 seconds for 350M and
+11.51 / 8.96 seconds for 1.2B, old / new. On 1.2B the corresponding
+wait for the reader was 5.89 / 5.20 seconds. Logical file reads for
+paged weights were 17,370,210,304 / 17,369,849,856 bytes. OS caching and other work
+on the host can affect these short trials.
+
+The CPU conversion test checked every finite binary16 scale against the
+canonical decoder using signed byte samples. These results cover one
+active request on Linux. Windows performance remains unverified for this
+revision.
+
 ## Hosted web platform phases 3, 4, 6 and 7 (room) - implemented, 2026-11-29
 
 Phase 3 adds the `db` capability: documents shared per app and Space, private

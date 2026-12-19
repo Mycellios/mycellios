@@ -19,7 +19,10 @@ verification, and finish using its bytes before refilling it. Keep one
 FP32 buffer sized for the largest streamed layer. Release views between
 layers and join pending reads before freeing storage. Require bitwise Q8_0
 agreement with the existing decoder, including signed zeros and scale
-extremes. Reject malformed sizes and non-finite scales.
+extremes. Widen one scale per 32 weights to FP32 in the existing scratch
+allowance. Reject malformed sizes and any non-finite scale before writing
+that tensor. Compare all finite binary16 scales against the canonical
+decoder and test NaN and infinity near the end of a large input.
 
 Between passes, reuse only complete, verified batches. Bound the cache by
 the bytes reserved for inactive request histories while at least one request
@@ -27,6 +30,15 @@ is active. Count every admitted request at its full history size even before
 its first token. Reclaim space under the stage lock before admitting another
 request. With all four requests active or none active the cache must be
 empty. Preserve all four histories in the original admission calculation.
+
+Plan cache membership under the stage lock whenever the allowance changes.
+First compute how many encoded bytes fit by taking whole batches in read
+order. With two slots, try keeping all batches after the first in each layer
+so the reader can fetch the next layer's first batch during CPU work.
+Pack the remaining space with whole layer starts. Use this alternative
+only if it covers at least as many bytes. Keep read order for a single slot.
+Evict copies outside the new plan before admitting another request. Fill
+missing batches only on a verified read.
 
 Keep immutable, stage-local copies independent of the mutable read slots.
 Check the open file before passes that reuse cached bytes. Verify every

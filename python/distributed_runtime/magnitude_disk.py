@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+import math
 import sys
 from time import perf_counter_ns
 from typing import Callable
@@ -88,6 +89,42 @@ def _schedule(plan: Lfm2DiskPlan) -> tuple[tuple[_Batch, ...], int]:
     return tuple(batches), slots
 
 
+def _cache_batches(batches: tuple[_Batch, ...], slots: int, limit: int) -> set[int]:
+    """Prefer reads that can overlap the preceding layer's CPU work."""
+    if not limit:
+        return set()
+    sizes = [sum(t.size_bytes for t in batch.tensors) for batch in batches]
+    remaining = limit
+    greedy = set()
+    for i, size in enumerate(sizes):
+        if size <= remaining:
+            greedy.add(i)
+            remaining -= size
+    if slots == 1 or len(greedy) == len(batches):
+        return greedy
+
+    # A mid-layer miss can only overlap conversion of the previous batch.
+    # Keep these batches together if possible. The first batch of each
+    # layer has a longer prefetch window, including the preceding block.
+    first = [i for i, batch in enumerate(batches) if not i or batches[i - 1].layer != batch.layer]
+    interior = set(range(len(batches))).difference(first)
+    spare = limit - sum(sizes[i] for i in interior)
+    if spare < 0:
+        return greedy
+
+    # At most 16 layer starts, with repeated sizes for the two block types.
+    # Keep one selection per reachable total. Never trade more file traffic
+    # for overlap when packing whole verified batches.
+    choices: dict[int, tuple[int, ...]] = {0: ()}
+    for i in first:
+        for used, picks in tuple(choices.items()):
+            total = used + sizes[i]
+            if total <= spare:
+                choices.setdefault(total, picks + (i,))
+    best = max(choices)
+    return interior.union(choices[best]) if spare - best <= remaining else greedy
+
+
 def _decode_into(tensor: GgufTensor, raw: memoryview, out: torch.Tensor) -> None:
     """Expand one verified GGUF range into a contiguous CPU FP32 slice."""
     count = tensor.element_count
@@ -97,8 +134,11 @@ def _decode_into(tensor: GgufTensor, raw: memoryview, out: torch.Tensor) -> None
         if count % 32 or raw.nbytes != count // 32 * 34:
             raise NativeGgufError("invalid LFM2 Q8_0 block size")
         blocks = torch.frombuffer(raw, dtype=torch.int8).view(-1, 34)
-        scales = blocks[:, :2].view(torch.float16)
-        if not torch.isfinite(scales).all():
+        # Widen one scale per block once. aminmax propagates NaNs and
+        # catches infinities of either sign before the first output write.
+        scales = blocks[:, :2].view(torch.float16).float()
+        low, high = torch.aminmax(scales)
+        if not math.isfinite(low.item()) or not math.isfinite(high.item()):
             raise NativeGgufError("quantized GGUF tensor contains non-finite scales")
         # Widen the signed bytes directly in the destination. The scale is
         # broadcast per 32 values and multiplication stays in FP32.
@@ -130,6 +170,7 @@ class Lfm2DiskLayers:
         self.loads = self.evictions = self.prefetches = 0
         self.read_bytes = self.wait_ns = self.decode_ns = 0
         self._cache: dict[int, bytes] = {}
+        self._cache_targets: set[int] = set()
         self.cache_limit = self.cache_bytes = self.peak_cache_bytes = self.cache_hit_bytes = 0
         self.closed = False
         try:
@@ -145,9 +186,13 @@ class Lfm2DiskLayers:
 
     def set_cache_limit(self, limit: int) -> None:
         """Called only between passes, with the reader idle and stage locked."""
+        if limit == self.cache_limit:
+            return
+        targets = _cache_batches(self.batches, self.slots, limit)
+        for index in self._cache.keys() - targets:
+            self.cache_bytes -= len(self._cache.pop(index))
+        self._cache_targets = targets
         self.cache_limit = limit
-        while self.cache_bytes > limit:
-            self.cache_bytes -= len(self._cache.popitem()[1])
 
     def close(self) -> None:
         if not self.closed:
@@ -172,7 +217,7 @@ class Lfm2DiskLayers:
             self.reader.read_into(tensor, raw)
             size += raw.nbytes
         # Publish an immutable copy only after every range passed verification.
-        if size <= self.cache_limit - self.cache_bytes:
+        if index in self._cache_targets and size <= self.cache_limit - self.cache_bytes:
             self._cache[index] = bytes(buffer[:size])
             self.cache_bytes += size
             self.peak_cache_bytes = max(self.peak_cache_bytes, self.cache_bytes)

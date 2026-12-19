@@ -163,7 +163,9 @@ These rules apply to the complete repository.
   keep both read slots within one encoded layer and reuse only one decoded
   FP32 layer. Check Q8_0 conversions bit for bit against the GGUF decoder.
   Cache only verified encoded batches within vacant request history space.
-  Reclaim it before admitting another request and clear it at zero requests.
+  Prefer mid-layer batches only if they fit together and total cached bytes
+  match or exceed packing in read order. Reclaim space before admitting
+  another request and clear the cache at zero requests.
   In the private selector, cap paged CPU prefill at 32 tokens per pass.
   Keep resident and split trials at three and exclude paged timings from
   resident ranking.

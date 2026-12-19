@@ -22,11 +22,33 @@ from distributed_runtime.device import resolve_torch_execution_device
 from distributed_runtime.engine import (
     DistributedPipelineEngine, GenerationCancelledError, GenerationInput, LocalPipelineEngine, _reserve_port,
 )
-from distributed_runtime.magnitude_disk import Lfm2DiskLayers, _decode_into
+from distributed_runtime.magnitude_disk import Lfm2DiskLayers, _Batch, _cache_batches, _decode_into
 from distributed_runtime.magnitude_lfm2 import StageMemory
 from distributed_runtime.magnitude_profiles import LFM2_PROFILES, Lfm2Profile
 from distributed_runtime.native_gguf_runtime import NativeGgufRuntimeConfig, build_native_gguf_stage_runner
 from tests.test_magnitude_lfm2 import _binding, _fixture, _spec
+
+
+class DiskCacheTests(unittest.TestCase):
+    def test_prioritize_mid_layer_batches_without_sacrificing_coverage(self):
+        # Three layers, two batches each. Greedy packing takes the first
+        # four batches. Skipping the first lets both smaller starts fit.
+        sizes = (6, 3, 4, 3, 4, 3)
+        batches = tuple(
+            _Batch(i // 2, (gguf.GgufTensor(str(i), (size,), 0, 0, size * 4, 0),))
+            for i, size in enumerate(sizes)
+        )
+        self.assertEqual(_cache_batches(batches, 2, 17 * 4), {1, 2, 3, 4, 5})
+        self.assertEqual(_cache_batches(batches, 2, 16 * 4), {0, 1, 2, 3})
+        self.assertEqual(_cache_batches(batches, 1, 17 * 4), {0, 1, 2, 3})
+        for limit in range(sum(sizes) * 4 + 1):
+            greedy = _cache_batches(batches, 1, limit)
+            selected = _cache_batches(batches, 2, limit)
+            used = sum(sizes[i] * 4 for i in selected)
+            self.assertLessEqual(used, limit)
+            self.assertGreaterEqual(used, sum(sizes[i] * 4 for i in greedy))
+            if selected != greedy:
+                self.assertTrue({1, 3, 5}.issubset(selected))
 
 
 class DiskConversionTests(unittest.TestCase):
@@ -44,6 +66,28 @@ class DiskConversionTests(unittest.TestCase):
         data[:] = bytes(len(data))
         self.assertTrue(torch.equal(out.view(torch.int32), expected.view(torch.int32)))
         self.assertEqual(storage[[0, -1]].tolist(), [-7.0, -7.0])
+
+    def test_q8_every_finite_half_scale_and_late_invalid_values(self):
+        # Exercise all finite scale encodings with zero, both signs and int8 extremes.
+        values = bytes([0, 1, 127, 128, 255, 14, 192, 42]) * 4
+        data = bytearray()
+        for bits in range(1 << 16):
+            if bits & 0x7C00 != 0x7C00:
+                data.extend(struct.pack("<H", bits))
+                data.extend(values)
+        data.extend(data[:34])
+        count = len(data) // 34 * 32
+        tensor = gguf.GgufTensor("weights", (32, count // 32), 8, 0, len(data), 0)
+        expected = gguf.dequantize_gguf_tensor(tensor, bytes(data)).flatten()
+        out = torch.empty(count)
+        _decode_into(tensor, memoryview(data), out)
+        self.assertTrue(torch.equal(out.view(torch.int32), expected.view(torch.int32)))
+        out.fill_(7)
+        for bits in (0x7C00, 0xFC00, 0x7C01, 0xFE00):
+            struct.pack_into("<H", data, len(data) - 68, bits)
+            with self.assertRaisesRegex(gguf.NativeGgufError, "non-finite"):
+                _decode_into(tensor, memoryview(data), out)
+            self.assertTrue(torch.all(out == 7))
 
     def test_malformed_q8_does_not_overwrite_the_workspace(self):
         tensor = gguf.GgufTensor("weights", (32,), 8, 0, 34, 0)
@@ -307,6 +351,19 @@ class MagnitudeRouteTests(unittest.TestCase):
         self.assertLess(disk.cache_bytes, first)
         self.assertEqual(disk.peak_cache_bytes, first)
         self.assertEqual(disk.read_bytes, 3 * streamed - first)
+
+        # Replan a populated cache. Retain only still-selected copies.
+        disk.set_cache_limit(streamed)
+        runner.forward_ids(1, ids)
+        self.assertEqual(disk.cache_bytes, streamed)
+        disk.set_cache_limit(streamed - first)
+        retained = disk.cache_bytes
+        self.assertEqual(set(disk._cache), disk._cache_targets)
+        self.assertLessEqual(retained, streamed - first)
+        before = disk.read_bytes
+        runner.truncate(1, 0)
+        torch.testing.assert_close(runner.forward_ids(1, ids), expected, rtol=0, atol=0)
+        self.assertEqual(disk.read_bytes - before, streamed - retained)
 
     def test_disk_checks_source_even_with_every_batch_cached(self):
         runner = self._paged_runner(0)
