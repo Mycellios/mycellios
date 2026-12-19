@@ -345,6 +345,40 @@ layers and the same admission estimates. The larger model still rejected
 1,024 MiB. Host load and OS caching can affect timing. These measurements
 do not isolate physical SSD reads or establish startup latency on Windows.
 
+### Paged CPU inference with shorter histories
+
+On 2026-12-19 the Linux VM ran the [local disk trial](DEVELOPMENT.md#running-dense-lfm2-from-disk-on-one-host)
+with two settings. Each pair below gives the 2048-token default followed
+by the explicit 512-token context with a smaller memory budget. The limit
+includes both prompt and output. The same lower budgets were rejected at
+2048 tokens on both `a355d80a` and the updated version.
+
+| Model | Budget (MiB) | Peak RSS (GiB) | Generation (s) | Decode (tokens/s) | Logical reads (GB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 350M | 1536 / 1024 | 1.20 / 0.91 | 1.72 / 2.54 | 7.83 / 4.92 | 1.07 / 10.42 |
+| 1.2B Instruct | 3072 / 2048 | 2.48 / 1.49 | 5.95 / 9.12 | 2.19 / 1.35 | 17.37 / 45.80 |
+
+The shorter context reduced the four-history reservation by
+384 MiB for 350M and 624 MiB for 1.2B. At the lower budgets all
+16 blocks were paged, up from 14. Less memory was available for caching
+compressed weights. Generation took longer. The 512-token runs still
+refused 896 MiB for 350M and 1792 MiB for 1.2B.
+
+Each model ran in fresh processes, first the previous revision at the
+original budget, then the shorter context and finally the updated default.
+All 24 generations, including warmups, matched their 12 reference tokens.
+Default admission estimates, layer counts and logical reads matched the
+previous revision. Generation times and decode rates are medians of three
+runs after one warmup, with two CPU threads and six input tokens. Logical
+reads cover all four generations and exclude startup. Peak process RSS
+includes loading. The host had spare RAM. The budget guides
+admission. Actual memory use depends on the host and workload.
+
+A separate check against full-prefix Transformers compared the first output
+after 65 inputs at the default and 511 inputs at the shorter limit on both
+models. These single-host measurements do not establish physical SSD
+traffic, Windows performance or simultaneous request throughput.
+
 ## Hosted web platform phases 3, 4, 6 and 7 (room) - implemented, 2026-11-29
 
 Phase 3 adds the `db` capability: documents shared per app and Space, private

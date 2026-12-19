@@ -19,7 +19,7 @@ import torch
 from .device import TorchExecutionDevice, resolve_torch_execution_device
 from .engine import PipelineEngineConfig
 from .magnitude_disk import Lfm2DiskPlan
-from .magnitude_lfm2 import Lfm2Layout, StageMemory, probe_directml
+from .magnitude_lfm2 import Lfm2Layout, StageMemory, context_limit, probe_directml
 from .magnitude_trial import DISK_CHUNK_TOKENS, PROMPT, REFERENCE_CHUNK_TOKENS, REFERENCES, run_trial, trial_config
 from .model import StageModelSpec
 from .native_gguf import (
@@ -205,7 +205,7 @@ class Selection:
 def select_route(
     *, limit: int, full: tuple[str, str] | None = None, head: tuple[str, str] | None = None,
     allow_directml: bool = False, allow_disk: bool = False, timings: tuple[Path, ...] = (),
-    peer: Peer | None = None, ready_file: Path | None = None,
+    peer: Peer | None = None, ready_file: Path | None = None, disk_context_tokens: int | None = None,
 ) -> Selection:
     """Choose locally first. A dry run never opens a connection or loads model weights."""
     if type(limit) is not int or limit <= 0:
@@ -218,6 +218,9 @@ def select_route(
         raise ValueError("timings require a complete package")
     if allow_disk and (not full or peer):
         raise ValueError("disk paging requires a full local package without an external peer")
+    if disk_context_tokens is not None and not allow_disk:
+        raise ValueError("disk context requires --allow-disk")
+    disk_context = context_limit(disk_context_tokens)
     full_package = head_package = None
     if full:
         full_package, layout, full_doc = _inspect(full, FULL)
@@ -280,12 +283,16 @@ def select_route(
         )
 
     if allow_disk:
+        if disk_context < len(PROMPT) + len(REFERENCES[full_package.model_source]):
+            raise ValueError("LFM2 disk context is too short for the trial prompt and output")
+        disk_memory = layout.memory(FULL, context_tokens=disk_context)
         available = candidates["cpu"].get("availableBytes", 0)
         plan = Lfm2DiskPlan.build(
-            full_doc, reserve=full_memory.histories + full_memory.workspace, available=available,
+            full_doc, reserve=disk_memory.histories + disk_memory.workspace, available=available,
         )
         report["disk"] = {
             "requiredBytes": plan.required, "availableBytes": available,
+            "maxContextTokens": disk_context, "reservedHistoryBytes": disk_memory.histories,
             "residentLayers": plan.prefix, "streamedLayers": len(plan.streamed),
             "compressedBufferLimitBytes": plan.buffer_bytes, "prefillChunkTokens": DISK_CHUNK_TOKENS,
         }
@@ -293,7 +300,9 @@ def select_route(
             return Selection({**report, "route": None, "reason": "insufficient_disk_stage_memory"})
         return Selection(
             {**report, "route": "disk-backed-cpu", "device": "cpu", "reason": "disk_fit"},
-            full_package, trial_config(full_package, "cpu", limit=limit, disk_prefix=plan.prefix),
+            full_package, trial_config(
+                full_package, "cpu", limit=limit, disk_prefix=plan.prefix, disk_context_tokens=disk_context_tokens,
+            ),
         )
 
     if head_memory.required > head_memory.available(cpu, limit):
@@ -336,6 +345,8 @@ def main(argv: list[str] | None = None) -> int:
             sub.add_argument("--head", nargs=2, metavar=("PATH", "ID"))
             sub.add_argument("--allow-directml", action="store_true")
             sub.add_argument("--allow-disk", action="store_true", help="allow CPU paging from the local full GGUF")
+            sub.add_argument("--disk-context-tokens", type=int,
+                             help="cap prompt plus output for paged CPU only (default 2048)")
             sub.add_argument("--timing", type=Path, action="append", default=[])
             if name == "run":
                 sub.add_argument("--runs", type=int, choices=range(3, 21), default=3)
@@ -354,7 +365,8 @@ def main(argv: list[str] | None = None) -> int:
         selection_started = time.perf_counter()
         selected = select_route(
             limit=limit, full=args.full, head=args.head, allow_directml=args.allow_directml,
-            allow_disk=args.allow_disk, timings=args.timing, peer=peer, ready_file=args.ready_file,
+            allow_disk=args.allow_disk, disk_context_tokens=args.disk_context_tokens,
+            timings=args.timing, peer=peer, ready_file=args.ready_file,
         )
         if args.command == "plan" or selected.config is None:
             print(json.dumps(selected.report, allow_nan=False))

@@ -304,6 +304,26 @@ python -B -m distributed_runtime.magnitude_route run --full "$FULL" "$FULL_ID" \
 python -B -m unittest tests.test_magnitude_route tests.test_native_gguf_disk_tiering
 ```
 
+For short prompts, try a smaller budget with an explicit context limit.
+Use `--memory-mib 1024` for the 350M trial or the example below for 1.2B.
+
+```sh
+python -B -m distributed_runtime.magnitude_route run --full "$FULL" "$FULL_ID" \
+  --memory-mib 2048 --allow-disk --disk-context-tokens 512 --runs 3
+```
+
+The optional `--disk-context-tokens` applies to both `plan` and `run` on the
+paged CPU route. The default is 2048. The fixed trial needs at least 18
+tokens for six inputs and twelve outputs. The engine rejects overflow
+before queueing a batch. It never truncates a request to fit the budget.
+A resident fit still uses its original context and admission estimate.
+
+Check `maxContextTokens` and `reservedHistoryBytes` in the disk plan and
+the stage's execution report. Shorter contexts reduce the reservation for
+all four histories. Less unused history space is available to cache weights,
+so compare logical reads and generation time as well as peak process RAM.
+The budget guides admission and does not impose an OS memory limit.
+
 The `run` report measures `startupToFirstTokenMs` from the beginning of
 route selection to the first token of the warmup. It includes `selectionMs`,
 `engineLoadMs` and the first request up to that token. It excludes Python

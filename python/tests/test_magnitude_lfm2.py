@@ -324,7 +324,7 @@ class MagnitudeLayerTests(unittest.TestCase):
 class RealMagnitudeLayerTests(unittest.TestCase):
     @staticmethod
     @torch.inference_mode()
-    def _full_prefix_reference(package, count, long_ids):
+    def _full_prefix_reference(package, count, prompts):
         """Recompute the golden IDs with Transformers, without our attention or caches."""
         from transformers import AutoConfig, Lfm2ForCausalLM
         from transformers.models.lfm2.modeling_lfm2 import Lfm2RotaryEmbedding
@@ -364,8 +364,8 @@ class RealMagnitudeLayerTests(unittest.TestCase):
             if step == 0:
                 prefill = tuple(logits.argmax(-1).tolist())
             output.append(int(logits[-1].argmax().item()))
-        long_logits = model(long_ids, use_cache=False).logits
-        return prefill, tuple(output), int(long_logits[0, -1].argmax())
+        first_tokens = tuple(int(model(ids, use_cache=False).logits[0, -1].argmax()) for ids in prompts)
+        return prefill, tuple(output), first_tokens
 
     def test_golden_tokens_local_and_over_gdlp(self):
         source = os.environ["MYCELLIOS_MAGNITUDE_LFM2_GGUF"]
@@ -378,9 +378,9 @@ class RealMagnitudeLayerTests(unittest.TestCase):
         reference = REFERENCES[pin.source]
         ids = torch.tensor([PROMPT])
         full = gguf.build_native_gguf_stage(source, root / "full", layer_start=0, layer_end=16, **options)
-        # Two complete paged chunks followed by a single position for projection.
-        long_ids = torch.tensor([(PROMPT * 11)[:65]])
-        expected_prefill, expected, long_token = self._full_prefix_reference(full, len(reference), long_ids)
+        # Exercise a partial last chunk and the exact prompt plus output limit.
+        prompts = [torch.tensor([(PROMPT * 86)[:length]]) for length in (65, 511)]
+        expected_prefill, expected, first_tokens = self._full_prefix_reference(full, len(reference), prompts)
         self.assertEqual(expected, reference)
         local = build_native_gguf_stage_runner(_spec(full), _binding(full))
         try:
@@ -395,18 +395,25 @@ class RealMagnitudeLayerTests(unittest.TestCase):
         finally:
             local.close()
 
-        budget_mib = 1536 if pin.source == SOURCE else 3072
-        choice = select_route(full=(str(full.root), full.package_id), limit=budget_mib << 20, allow_disk=True)
-        self.assertEqual(choice.report["route"], "disk-backed-cpu")
-        paged = LocalPipelineEngine(choice.config)
-        try:
-            result, = paged.generate([GenerationInput(1, long_ids, 1)])
-            self.assertEqual(result.token_ids, (long_token,))
-            disk = paged.execution_topology["stages"][0]["execution"]["disk"]
-            self.assertEqual(disk["layerLoads"], 3 * disk["streamedLayers"])
-            self.assertEqual(disk["cacheBytes"], 0)
-        finally:
-            paged.close()
+        budgets = (1536, 1024) if pin.source == SOURCE else (3072, 2048)
+        for budget, context, prompt, first in zip(budgets, (None, 512), prompts, first_tokens, strict=True):
+            with self.subTest(budget=budget, context=context):
+                choice = select_route(
+                    full=(str(full.root), full.package_id), limit=budget << 20,
+                    allow_disk=True, disk_context_tokens=context,
+                )
+                self.assertEqual(choice.report["route"], "disk-backed-cpu")
+                paged = LocalPipelineEngine(choice.config)
+                try:
+                    self.assertEqual(paged.maximum_context, context or MAX_CONTEXT)
+                    result, = paged.generate([GenerationInput(1, prompt, 1)])
+                    self.assertEqual(result.token_ids, (first,))
+                    disk = paged.execution_topology["stages"][0]["execution"]["disk"]
+                    passes = (prompt.shape[1] + 31) // 32
+                    self.assertEqual(disk["layerLoads"], passes * disk["streamedLayers"])
+                    self.assertEqual(disk["cacheBytes"], 0)
+                finally:
+                    paged.close()
 
         fleet = gguf.build_native_gguf_fleet(source, root / "split", layers_per_stage=8, **options)
         self.assertEqual(fleet.artifact_identity, full.artifact_identity)

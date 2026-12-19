@@ -73,6 +73,7 @@ class NativeGgufRuntimeConfig:
     magnitude_lfm2: bool = False
     magnitude_memory_bytes: int | None = None
     magnitude_disk_prefix: int | None = None
+    magnitude_disk_context_tokens: int | None = None
 
     def __post_init__(self) -> None:
         if self.magnitude_memory_bytes is not None and (
@@ -84,6 +85,12 @@ class NativeGgufRuntimeConfig:
             or not 0 <= self.magnitude_disk_prefix < 16
         ):
             raise ValueError("LFM2 disk mode requires a memory budget and valid resident prefix")
+        if self.magnitude_disk_context_tokens is not None:
+            from .magnitude_lfm2 import context_limit
+
+            if self.magnitude_disk_prefix is None:
+                raise ValueError("LFM2 disk context requires a paged stage")
+            context_limit(self.magnitude_disk_context_tokens)
         if self.magnitude_lfm2 and self.llama_cpp is not None:
             raise ValueError("native GGUF executors are mutually exclusive")
         if not isinstance(self.package, str) or not self.package.strip():

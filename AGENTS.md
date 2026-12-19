@@ -167,6 +167,9 @@ These rules apply to the complete repository.
   match or exceed packing in read order. Reclaim space before admitting
   another request and clear the cache at zero requests.
   In the private selector, cap paged CPU prefill at 32 tokens per pass.
+  Only `--allow-disk` accepts `--disk-context-tokens` for a shorter paged
+  context. Default to 2048, reserve four full histories at the chosen cap,
+  and check prompt plus output before queueing any member of a local batch.
   Keep resident and split trials at three and exclude paged timings from
   resident ranking. Use `inspect_native_gguf_stage` when a verifier also needs
   the parsed header. Authenticate afresh at launch and keep startup through

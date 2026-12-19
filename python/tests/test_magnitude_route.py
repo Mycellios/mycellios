@@ -237,16 +237,98 @@ class MagnitudeRouteTests(unittest.TestCase):
         self.assertEqual(report["startupToFirstTokenMs"], 7500)
         self.assertEqual(report["median"]["firstTokenMs"], 10)
 
-    def _disk_choice(self, prefix=0):
-        memory = self.layout.memory(route.FULL)
+    def _disk_choice(self, prefix=0, *, context=None):
+        memory = self.layout.memory(route.FULL, context_tokens=context)
         _, _, doc = route._inspect(self.full, route.FULL)
         plan = route.Lfm2DiskPlan.build(
             doc, reserve=memory.histories + memory.workspace, available=0, prefix=prefix,
         )
-        choice = route.select_route(full=self.full, limit=plan.required, allow_disk=True)
+        choice = route.select_route(full=self.full, limit=plan.required, allow_disk=True, disk_context_tokens=context)
         self.assertEqual(choice.report["disk"]["residentLayers"], prefix)
         self.assertEqual(choice.report["route"], "disk-backed-cpu")
         return choice
+
+    def test_short_context_is_explicit_and_only_changes_paged_admission(self):
+        normal = self._disk_choice()
+        small = self._disk_choice(context=512)
+        disk = small.report["disk"]
+        self.assertEqual(normal.report["disk"]["maxContextTokens"], 2048)
+        self.assertEqual(disk["maxContextTokens"], 512)
+        saving = normal.report["disk"]["reservedHistoryBytes"] - disk["reservedHistoryBytes"]
+        self.assertGreater(saving, 0)
+        self.assertEqual(normal.report["disk"]["requiredBytes"] - disk["requiredBytes"], saving)
+        for key in ("fullRequiredBytes", "headRequiredBytes", "tailRequiredBytes"):
+            self.assertEqual(small.report[key], normal.report[key])
+        minimum = disk["requiredBytes"]
+        options = dict(full=self.full, allow_disk=True)
+        self.assertIsNone(route.select_route(**options, limit=minimum).config)
+        self.assertIsNone(route.select_route(**options, limit=minimum - 1, disk_context_tokens=512).config)
+        with patch("distributed_runtime.magnitude_lfm2.available_host_memory_bytes", return_value=minimum - 1):
+            with self.assertRaisesRegex(RuntimeError, "insufficient cpu memory"):
+                LocalPipelineEngine(small.config)
+        resident = route.select_route(**options, limit=small.report["fullRequiredBytes"], disk_context_tokens=512)
+        self.assertEqual(resident.report["route"], "single-stage")
+        self.assertIsNone(resident.config.native_gguf_stages[0].magnitude_disk_context_tokens)
+        with self.assertRaisesRegex(ValueError, "--allow-disk"):
+            route.select_route(full=self.full, limit=minimum, disk_context_tokens=512)
+        with self.assertRaisesRegex(ValueError, "paged stage"):
+            replace(_binding(self.package), magnitude_disk_context_tokens=512)
+        for tokens in (0, -1, True, 18.5, 2049):
+            with self.subTest(tokens=tokens), self.assertRaisesRegex(ValueError, "context"):
+                route.select_route(**options, limit=minimum, disk_context_tokens=tokens)
+            with self.assertRaisesRegex(ValueError, "context"):
+                replace(small.config.native_gguf_stages[0], magnitude_disk_context_tokens=tokens)
+        with self.assertRaisesRegex(ValueError, "too short"):
+            route.select_route(**options, limit=minimum, disk_context_tokens=17)
+        self.assertEqual(self._disk_choice(context=18).report["disk"]["maxContextTokens"], 18)
+
+    def test_short_context_bounds_all_four_histories_and_survives_rollback(self):
+        choice = self._disk_choice(context=33)
+        reserved = choice.report["disk"]["reservedHistoryBytes"]
+        ids = torch.arange(33).remainder(32).unsqueeze(0)
+        with (
+            closing(LocalPipelineEngine(choice.config)) as engine,
+            closing(build_native_gguf_stage_runner(_spec(self.package), _binding(self.package))) as reference,
+        ):
+            runner = engine._runner
+            self.assertEqual(runner.executor_manifest.max_context_tokens, 33)
+            self.assertEqual(engine.maximum_context, 33)
+            self.assertEqual(runner.execution_snapshot()["reservedHistoryBytes"], reserved)
+            self.assertEqual(runner._cos.shape[0], 33)
+            for request in range(4):
+                runner.begin(request)
+                reference.begin(request)
+                actual = runner.forward_ids(request, ids)
+                expected = reference.forward_ids(request, ids)
+                torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+                snapshot = runner.execution_snapshot()
+                self.assertEqual(snapshot["historyBytes"], reserved * (request + 1) // 4)
+                self.assertEqual(snapshot["historyBytes"] + snapshot["disk"]["cacheLimitBytes"], reserved)
+            with self.assertRaisesRegex(ValueError, "context length"):
+                runner.forward_ids(0, ids[:, :1])
+            self.assertEqual(runner.sequence_length(0), 33)
+            for stage in (runner, reference):
+                stage.truncate(0, 30)
+            new = torch.tensor([[7, 8, 9]])
+            torch.testing.assert_close(runner.forward_ids(0, new), reference.forward_ids(0, new), rtol=0, atol=0)
+            for request in range(4):
+                runner.end(request)
+            self.assertEqual(runner.execution_snapshot()["historyBytes"], 0)
+            self.assertEqual(runner.execution_snapshot()["disk"]["cacheBytes"], 0)
+
+    def test_context_overflow_rejects_whole_batch_before_queueing_or_reading(self):
+        choice = self._disk_choice(context=35)
+        ids = torch.arange(33).remainder(32).unsqueeze(0)
+        at_limit = GenerationInput(1, ids, 2)
+        too_long = GenerationInput(2, ids, 3)
+        with closing(LocalPipelineEngine(choice.config)) as engine:
+            with self.assertRaisesRegex(ValueError, "exceeds model context 35"):
+                engine.submit([at_limit, too_long])
+            self.assertFalse(engine.cancel(1))
+            self.assertEqual(engine._runner.execution_snapshot()["disk"]["layerLoads"], 0)
+            output, = engine.generate([at_limit])
+            self.assertEqual(len(output.token_ids), 2)
+            self.assertEqual(engine._runner.execution_snapshot()["activeRequests"], 0)
 
     def test_disk_requires_opt_in_minimum_memory_and_recheck_before_materialization(self):
         with patch("distributed_runtime.magnitude_disk.AuthenticatedGgufReader") as reader:

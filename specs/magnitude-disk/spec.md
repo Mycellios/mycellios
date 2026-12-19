@@ -17,6 +17,19 @@ warmup and startup outside the timing samples used to rank resident routes.
 Use a fresh process for each startup observation and alternate version
 order when comparing the same package on one host.
 
+Keep 2048 context tokens as the default. The operator may request a smaller
+limit for the paged CPU route only. The fixed trial must fit both its prompt
+and requested output. Do not shrink the limit in response to memory pressure.
+Preserve resident selection and the full context for other routes.
+
+Size all four request histories, including convolution padding, for the chosen
+limit. Recheck capacity before loading the stage. Use the same limit for
+rotary positions, the executor manifest and incremental execution. Reject
+an entire local batch before queueing any request if one prompt plus its
+requested output exceeds the limit. Test exact fit, overflow, rollback,
+four populated histories and cleanup. Compare the paged result at the
+limit against an independent full-prefix reference on both models.
+
 Choose the largest prefix that fits with the tied embedding, final norm,
 one temporary FP32 layer, one encoded layer, histories and workspace.
 Recheck the chosen plan against current capacity before loading weights.

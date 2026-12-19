@@ -7141,6 +7141,9 @@ class LocalPipelineEngine:
                 device=config.device,
                 dense_tiering=config.dense_tiering,
             )
+            if native_config.magnitude_disk_prefix is not None:
+                limit = self._runner.executor_manifest.max_context_tokens
+                self.maximum_context = min(self.maximum_context or limit, limit)
         elif ram_config is not None:
             self._runner = build_ram_backed_moe_stage_runner(
                 spec,
@@ -7242,6 +7245,7 @@ class LocalPipelineEngine:
                     raise ValueError(
                         f"request {request.client_id} exceeds model context {self.maximum_context}"
                     )
+            for request in requests:
                 self._cancel[request.client_id] = threading.Event()
         futures: list[Future[GenerationOutput]] = []
         for request in requests:

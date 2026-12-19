@@ -63,11 +63,11 @@ def measure(
 def trial_config(
     package: NativeGgufStagePackage, device: str, *, limit: int | None = None,
     tail_host: str | None = None, tail_port: int | None = None, root_host: str | None = None,
-    generation: int = 0, disk_prefix: int | None = None,
+    generation: int = 0, disk_prefix: int | None = None, disk_context_tokens: int | None = None,
 ) -> PipelineEngineConfig:
     binding = NativeGgufRuntimeConfig(
         str(package.root), package.package_id, magnitude_lfm2=True, magnitude_memory_bytes=limit,
-        magnitude_disk_prefix=disk_prefix,
+        magnitude_disk_prefix=disk_prefix, magnitude_disk_context_tokens=disk_context_tokens,
     )
     route = dict(
         model_name=str(package.root), codec=TensorCodec.FP16, threads_per_stage=2, device=device,

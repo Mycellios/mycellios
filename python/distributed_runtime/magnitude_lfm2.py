@@ -37,6 +37,14 @@ MAX_CONTEXT = 2048
 MAX_REQUESTS = 4
 
 
+def context_limit(tokens: int | None) -> int:
+    if tokens is None:
+        return MAX_CONTEXT
+    if type(tokens) is not int or not 1 <= tokens <= MAX_CONTEXT:
+        raise ValueError(f"LFM2 context must be between 1 and {MAX_CONTEXT} tokens")
+    return tokens
+
+
 @dataclass
 class _Sequence:
     # Rows after position are uncommitted. Retain convolution inputs as well
@@ -101,11 +109,12 @@ class Lfm2Layout:
     def dim(self) -> int:
         return self.hidden_size // self.heads
 
-    def memory(self, layers: range) -> StageMemory:
+    def memory(self, layers: range, *, context_tokens: int | None = None) -> StageMemory:
+        context = context_limit(context_tokens)
         sizes = [math.prod(shape) * 4 for shape in self.shapes(layers).values()]
         history = sum(
-            2 * self.kv_heads[i] * self.dim * MAX_CONTEXT if self.kv_heads[i]
-            else (MAX_CONTEXT + self.width - 1) * self.hidden_size
+            2 * self.kv_heads[i] * self.dim * context if self.kv_heads[i]
+            else (context + self.width - 1) * self.hidden_size
             for i in layers
         ) * 4
         # Include Q8_0 input, scales and expanded quants alongside the FP32 result.
@@ -154,6 +163,7 @@ class MagnitudeLfm2StageRunner:
         package, parsed = runtime.verified_stage(spec)
         memory_limit = runtime.magnitude_memory_bytes
         disk_prefix = runtime.magnitude_disk_prefix
+        self.max_context = context_limit(runtime.magnitude_disk_context_tokens)
         if package.architecture != "lfm2":
             raise NativeGgufError("magnitude-lfm2 requires a dense LFM2 package")
         if spec.quantize or spec.compile_mode or spec.kv_cache != "arena":
@@ -190,7 +200,7 @@ class MagnitudeLfm2StageRunner:
         self._disk: Lfm2DiskLayers | None = None
         disk_plan = None
         if memory_limit is not None or self.execution_device.accelerated:
-            memory = layout.memory(self.layers)
+            memory = layout.memory(self.layers, context_tokens=self.max_context)
             available = memory.available(self.execution_device, memory_limit if memory_limit is not None else 1 << 63)
             if disk_prefix is not None:
                 disk_plan = Lfm2DiskPlan.build(
@@ -203,7 +213,7 @@ class MagnitudeLfm2StageRunner:
         if self.execution_device.accelerated:
             probe_directml(self.device)
         inv = meta["lfm2.rope.freq_base"] ** (-torch.arange(0, self.dim, 2).float() / self.dim)
-        angles = torch.outer(torch.arange(MAX_CONTEXT).float(), inv)
+        angles = torch.outer(torch.arange(self.max_context).float(), inv)
         self._cos, self._sin = angles.cos().to(self.device), angles.sin().to(self.device)
         self.executor_manifest = build_stage_executor_manifest(
             engine="mycellios-magnitude-lfm2",
@@ -219,12 +229,13 @@ class MagnitudeLfm2StageRunner:
             hidden_size=self.hidden_size,
             activation_dtype="float32",
             activation_codecs=("fp32", "fp16"),
-            max_context_tokens=MAX_CONTEXT,
+            max_context_tokens=self.max_context,
             kv_format="lfm2-kv-shortconv-fp32",
             device_kinds=(self.execution_device.kind,),
             compute_apis=("torch", "directml") if self.execution_device.accelerated else ("torch",),
         )
         if disk_plan is not None:
+            self.admission.update(maxContextTokens=self.max_context, reservedHistoryBytes=memory.histories)
             self._history_per_request = memory.histories // MAX_REQUESTS
             self._disk = Lfm2DiskLayers(package, parsed, disk_plan, available)
             self._weights = self._disk.resident
@@ -300,7 +311,7 @@ class MagnitudeLfm2StageRunner:
             # Prefix zeros supply the missing taps at the start of a request.
             pad = self.width - 1
             if layer not in state.history:
-                state.history[layer] = h.new_zeros(1, MAX_CONTEXT + pad, self.hidden_size)
+                state.history[layer] = h.new_zeros(1, self.max_context + pad, self.hidden_size)
             rows = state.history[layer]
             b, c, v = F.linear(h, weights[p + "shortconv.in_proj.weight"]).chunk(3, -1)
             rows[:, start + pad:end + pad] = b * v
@@ -326,7 +337,7 @@ class MagnitudeLfm2StageRunner:
             state.history[layer] = current
         else:
             if layer not in state.history:
-                state.history[layer] = h.new_empty(2, 1, kv, MAX_CONTEXT, self.dim)
+                state.history[layer] = h.new_empty(2, 1, kv, self.max_context, self.dim)
             state.history[layer][0, :, :, start:end] = k
             state.history[layer][1, :, :, start:end] = v
         keys, values = state.history[layer].unbind()
@@ -356,7 +367,7 @@ class MagnitudeLfm2StageRunner:
                 raise RuntimeError("closed LFM2 disk reader")
             state = self._sequences[request_id]
             count = rows.shape[1]
-            if count < 1 or state.position + count > MAX_CONTEXT:
+            if count < 1 or state.position + count > self.max_context:
                 raise ValueError("invalid LFM2 context length")
             w = self._weights
             rows = rows.to(self.device)
