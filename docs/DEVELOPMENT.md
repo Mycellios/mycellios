@@ -320,12 +320,27 @@ A budget below the minimum yields `insufficient_disk_stage_memory`. Do not
 combine disk mode with a remote peer. Keep the full package unchanged
 throughout the run. It may be read repeatedly during each generation.
 
+When fewer than four requests are active, the reader can reuse verified
+compressed weights within the unused history reservation. Each active
+request retains its full history allowance. The stage evicts batches before
+accepting another request and clears the cache when the last request ends.
+The first pass of a new generation on an idle stage reads the file again.
+The reader checks file metadata before reusing immutable in-memory copies
+and verifies the digest on each actual file read. Cached bytes do not track
+edits to the file. Memory use can rise within the same admission budget.
+
 The execution snapshot's `disk` object reports logical streamed bytes,
 layer loads and evictions, peak decoded weight bytes and time waiting for
 reads and decoding. `encodedSlots` and `batchesPerPass` describe the read
 schedule. `decodedBufferBytes` covers the largest temporary FP32 layer.
-`readWaitNs` counts time the compute thread spends waiting for verified
-bytes. `decodeNs` counts conversion time. Both accumulate across all passes,
+`streamedBytes` counts file reads for the paged layers. `cacheHitBytes`
+counts the equivalent bytes served from the in-process cache. Add these
+two to compare the total work with an uncached run. `cacheLimitBytes`
+and `cacheBytes` are the current allowance and use. Both drop to zero
+when idle. `peakCacheBytes` retains the highest usage separately from
+the decoded weights in `peakRamWeightBytes`. `readWaitNs` counts time
+the compute thread spends waiting for a slot, including cache copies.
+`decodeNs` counts conversion time. Both accumulate across all passes,
 including warmup. Windows and Linux can serve reads from the OS page cache.
 These counters cannot establish physical drive traffic or exact overlap.
 On Linux, `peakProcessRssBytes` reports the process high-water mark including

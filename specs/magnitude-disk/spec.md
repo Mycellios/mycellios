@@ -21,6 +21,20 @@ layers and join pending reads before freeing storage. Require bitwise Q8_0
 agreement with the existing decoder, including signed zeros and scale
 extremes. Reject malformed sizes and non-finite scales.
 
+Between passes, reuse only complete, verified batches. Bound the cache by
+the bytes reserved for inactive request histories while at least one request
+is active. Count every admitted request at its full history size even before
+its first token. Reclaim space under the stage lock before admitting another
+request. With all four requests active or none active the cache must be
+empty. Preserve all four histories in the original admission calculation.
+
+Keep immutable, stage-local copies independent of the mutable read slots.
+Check the open file before passes that reuse cached bytes. Verify every
+range read from storage, even after eviction. Join the reader before
+clearing its cache on failure or shutdown. Report bytes served by this
+cache separately from bytes read from the file. Their sum must match the
+uncached schedule for the same successful passes.
+
 Compare the old and new pagers in fresh processes on the same hardware.
 Keep the package, budget, input, warmup, output count and CPU threads
 fixed. Check both the measured peak memory and the unchanged planned

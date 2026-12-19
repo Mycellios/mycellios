@@ -162,6 +162,8 @@ These rules apply to the complete repository.
   CPU stage in this trial. Recheck authenticated GGUF ranges on every read,
   keep both read slots within one encoded layer and reuse only one decoded
   FP32 layer. Check Q8_0 conversions bit for bit against the GGUF decoder.
+  Cache only verified encoded batches within vacant request history space.
+  Reclaim it before admitting another request and clear it at zero requests.
   Keep disk timings out of resident ranking.
   Check `python/tests/test_magnitude_route.py` and `test_native_gguf_disk_tiering.py`.
 

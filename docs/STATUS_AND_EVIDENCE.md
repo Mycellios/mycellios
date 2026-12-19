@@ -221,6 +221,41 @@ working set on Windows. These are short trials with the earlier version
 run first. OS caching and machine load can affect the results. The tests
 do not isolate physical SSD throughput or establish long-context speed.
 
+### Reusing verified compressed weights during generation
+
+On 2026-12-19 we compared the pager at `59f4e2be` with the
+[bounded cache](DEVELOPMENT.md#running-dense-lfm2-from-disk-on-one-host).
+Each pair used fresh CPU processes on one host with the previous version
+first, the same sealed Q8_0 package, two threads and three-token prefill
+chunks. All 32 generations including warmups matched all 12 reference
+tokens. Times are medians of three measured generations after one warmup.
+
+| Host and model | Elapsed old / new (s) | First token old / new (ms) | Decode old / new (tokens/s) | Peak memory old / new (GiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Linux VM, 350M | 2.97 / 2.02 | 608 / 539 | 4.63 / 7.43 | 0.93 / 1.20 |
+| Windows PC, 350M | 5.63 / 4.89 | 1076 / 945 | 2.42 / 2.97 | 0.85 / 1.10 |
+| Linux VM, 1.2B Instruct | 10.06 / 8.17 | 1999 / 2119 | 1.36 / 1.82 | 1.84 / 2.45 |
+| Windows PC, 1.2B Instruct | 18.26 / 15.87 | 3251 / 3282 | 0.73 / 0.85 | 1.81 / 2.43 |
+
+Both versions admitted the same two-layer prefix at 1,536 MiB for 350M
+and 3,072 MiB for 1.2B. The cache used space reserved for three inactive
+requests. Its peak was 266,488,832 bytes for 350M and 650,930,176 bytes for
+1.2B. It returned to zero when each request ended. The 1.2B stage still
+refused a 1,024 MiB budget on Linux.
+
+Across 52 passes per process on either host, logical file reads for paged
+weights fell from 13,857,419,264 to 1,065,955,328 bytes for 350M and from
+49,845,399,552 to 18,600,751,104 bytes for 1.2B. Cache hits account for the
+difference. Every run still expanded and released 728 FP32 layers.
+The wait for the reader across four generations of 1.2B fell from
+14.73 to 6.72 seconds on Linux and from 8.26 to 2.52 seconds on Windows.
+
+Peak RSS on Linux and peak working set on Windows include loading.
+Generation times exclude startup. Actual memory use increased within
+the same admission estimates. Both hosts had spare physical RAM. The
+measurements include OS caching and host load. They cannot establish
+physical drive traffic or speed under four simultaneous requests.
+
 ## Hosted web platform phases 3, 4, 6 and 7 (room) - implemented, 2026-11-29
 
 Phase 3 adds the `db` capability: documents shared per app and Space, private

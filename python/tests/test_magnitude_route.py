@@ -183,8 +183,90 @@ class MagnitudeRouteTests(unittest.TestCase):
         self.assertEqual(disk["writes"], 0)
         doc = gguf.parse_gguf(self.package.root / gguf.NATIVE_GGUF_STAGE_WEIGHTS)
         streamed = sum(t.size_bytes for t in doc.tensors if t.name.startswith("blk.") and int(t.name.split(".")[1]) >= 4)
-        self.assertEqual(disk["streamedBytes"], streamed * len(cases))
+        self.assertEqual(disk["streamedBytes"], streamed)
+        self.assertEqual(disk["cacheHitBytes"], streamed * (len(cases) - 1))
+        self.assertEqual(disk["peakCacheBytes"], streamed)
+        self.assertEqual(disk["cacheBytes"], 0)
+        self.assertEqual(disk["cacheLimitBytes"], 0)
         self.assertTrue(all(not name.startswith("blk.4.") for name in runner._weights))
+
+    def test_disk_lends_only_vacant_histories_and_reclaims_them_before_admission(self):
+        runner = self._paged_runner(0)
+        disk = runner._disk
+        reserved = self.layout.memory(route.FULL).histories
+        ids = torch.tensor([[1, 2]])
+        runner.begin(1)
+        expected = runner.forward_ids(1, ids)
+        streamed = disk.read_bytes
+        self.assertEqual(disk.cache_bytes, streamed)
+        self.assertEqual(disk.cache_limit, reserved * 3 // 4)
+        self.assertTrue(all(isinstance(raw, bytes) for raw in disk._cache.values()))
+        for buffer in disk.buffers:
+            buffer[:] = bytes(buffer.nbytes)
+        with patch.object(disk.reader, "read_into", side_effect=AssertionError("unexpected reread")):
+            runner.truncate(1, 0)
+            torch.testing.assert_close(runner.forward_ids(1, ids), expected, rtol=0, atol=0)
+        for request in (2, 3, 4):
+            runner.begin(request)
+            self.assertEqual(disk.cache_limit, reserved * (4 - request) // 4)
+            self.assertLessEqual(disk.cache_bytes, disk.cache_limit)
+            torch.testing.assert_close(runner.forward_ids(request, ids), expected, rtol=0, atol=0)
+            self.assertEqual(runner.execution_snapshot()["historyBytes"] + disk.cache_limit, reserved)
+        self.assertFalse(disk._cache)
+        self.assertEqual(disk.read_bytes, 2 * streamed)
+        with self.assertRaisesRegex(RuntimeError, "capacity"):
+            runner.begin(5)
+        runner.end(4)
+        runner.truncate(1, 0)
+        torch.testing.assert_close(runner.forward_ids(1, ids), expected, rtol=0, atol=0)
+        self.assertEqual(disk.cache_bytes, streamed)
+        self.assertEqual(disk.read_bytes, 3 * streamed)
+        for request in (2, 3, 1):
+            runner.end(request)
+        self.assertFalse(disk._cache)
+        runner.begin(5)
+        runner.forward_ids(5, ids)
+        self.assertEqual(disk.read_bytes, 4 * streamed)
+        runner.close()
+        self.assertEqual(disk.cache_bytes, 0)
+        self.assertFalse(disk._cache)
+
+    def test_disk_partial_cache_keeps_verified_whole_batches_and_reads_the_rest(self):
+        runner = self._paged_runner(0)
+        disk = runner._disk
+        runner.begin(1)
+        first = sum(t.size_bytes for t in disk.batches[0].tensors)
+        disk.set_cache_limit(first)
+        ids = torch.tensor([[1, 2]])
+        expected = runner.forward_ids(1, ids)
+        streamed = disk.read_bytes
+        self.assertEqual(list(disk._cache), [0])
+        runner.truncate(1, 0)
+        torch.testing.assert_close(runner.forward_ids(1, ids), expected, rtol=0, atol=0)
+        self.assertEqual(disk.cache_hit_bytes, first)
+        self.assertEqual(disk.read_bytes, 2 * streamed - first)
+        disk.set_cache_limit(first - 1)
+        self.assertFalse(disk._cache)
+        runner.forward_ids(1, ids)
+        self.assertLess(disk.cache_bytes, first)
+        self.assertEqual(disk.peak_cache_bytes, first)
+        self.assertEqual(disk.read_bytes, 3 * streamed - first)
+
+    def test_disk_checks_source_even_with_every_batch_cached(self):
+        runner = self._paged_runner(0)
+        runner.begin(1)
+        runner.forward_ids(1, torch.tensor([[1, 2]]))
+        disk = runner._disk
+        self.assertEqual(len(disk._cache), len(disk.batches))
+        path = self.package.root / gguf.NATIVE_GGUF_STAGE_WEIGHTS
+        stat = path.stat()
+        os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 5_000_000_000))
+        with self.assertRaisesRegex(gguf.NativeGgufError, "changed"):
+            runner.forward_ids(1, torch.tensor([[3]]))
+        self.assertEqual(runner.sequence_length(1), 2)
+        self.assertTrue(disk.closed)
+        self.assertFalse(disk._cache)
+        self.assertEqual(disk.cache_bytes, 0)
 
     def test_disk_overlaps_separate_slots_and_reuses_one_decoded_layer(self):
         runner = self._paged_runner(0)
@@ -248,11 +330,19 @@ class MagnitudeRouteTests(unittest.TestCase):
             torch.testing.assert_close(actual, reference[index], rtol=0, atol=0)
             return hidden
 
+        disk.set_cache_limit(first.size_bytes)
         disk.run(torch.zeros(1), compare)
         self.assertEqual(disk.read_bytes, first.size_bytes + second.size_bytes)
+        disk.run(torch.zeros(1), compare)
+        self.assertEqual(disk.read_bytes, first.size_bytes + 2 * second.size_bytes)
+        self.assertEqual(disk.cache_hit_bytes, first.size_bytes)
 
     def test_disk_rechecks_prefetched_bytes_even_with_restored_file_times(self):
         runner = self._paged_runner(0)
+        runner.begin(0)
+        runner.forward_ids(0, torch.tensor([[1, 2]]))
+        self.assertGreater(runner._disk.cache_bytes, 0)
+        runner.end(0)
         path = self.package.root / gguf.NATIVE_GGUF_STAGE_WEIGHTS
         layer = next(t for t in gguf.parse_gguf(path).tensors if t.name.startswith("blk.1."))
         stat = path.stat()
@@ -282,6 +372,8 @@ class MagnitudeRouteTests(unittest.TestCase):
         self.assertEqual(disk["layerEvictions"], 1)
         self.assertEqual(disk["nextLayerPrefetches"], 1)
         self.assertTrue(runner._disk.reader._stream.closed)
+        self.assertFalse(runner._disk._cache)
+        self.assertEqual(disk["cacheBytes"], 0)
         self.assertFalse(runner._disk.buffers)
         self.assertIsNone(runner._disk.decoded)
         runner.close()

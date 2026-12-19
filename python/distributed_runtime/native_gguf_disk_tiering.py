@@ -207,6 +207,7 @@ class AuthenticatedGgufReader:
         self.file_bytes_authenticated = 0
         try:
             self._file_identity = self._current_file_identity()
+            self._change_time_ns = os.fstat(self._stream.fileno()).st_ctime_ns
             self._authenticate_ranges(budget)
         except BaseException:
             self.close()
@@ -319,6 +320,13 @@ class AuthenticatedGgufReader:
             raise NativeGgufError(
                 f"authenticated GGUF range {descriptor.name!r} changed on storage"
             )
+
+    def check_cached_source(self) -> None:
+        """Check the open file before reusing a private copy of verified bytes."""
+        self._assert_file_identity()
+        # POSIX also records changes made with a restored modification time.
+        if os.fstat(self._stream.fileno()).st_ctime_ns != self._change_time_ns:
+            raise NativeGgufError("authenticated GGUF file changed after startup")
 
     def _assert_file_identity(self) -> None:
         if self._current_file_identity() != self._file_identity:

@@ -226,6 +226,7 @@ class MagnitudeLfm2StageRunner:
             compute_apis=("torch", "directml") if self.execution_device.accelerated else ("torch",),
         )
         if disk_plan is not None:
+            self._history_per_request = memory.histories // MAX_REQUESTS
             self._disk = Lfm2DiskLayers(package, parsed, disk_plan, available)
             self._weights = self._disk.resident
         else:
@@ -237,17 +238,26 @@ class MagnitudeLfm2StageRunner:
                     ).to(self.device)
         self.parameter_bytes = sum(t.element_count * 4 for t in parsed.tensors)
 
+    def _reserve_histories(self, active: int) -> None:
+        # The admission plan already covers every history. Lend only vacant
+        # slots to verified weights and discard them between generations.
+        if self._disk and not self._disk.closed:
+            unused = MAX_REQUESTS - active if active else 0
+            self._disk.set_cache_limit(unused * self._history_per_request)
+
     def begin(self, request_id: int) -> None:
         with self._lock:
             if self._closed or (self._disk and self._disk.closed) or request_id in self._sequences:
                 raise RuntimeError("closed stage or duplicate LFM2 request")
             if len(self._sequences) >= MAX_REQUESTS:
                 raise RuntimeError("LFM2 request capacity exceeded")
+            self._reserve_histories(len(self._sequences) + 1)
             self._sequences[request_id] = _Sequence()
 
     def end(self, request_id: int) -> None:
         with self._lock:
             self._sequences.pop(request_id, None)
+            self._reserve_histories(len(self._sequences))
 
     def close(self) -> None:
         with self._lock:

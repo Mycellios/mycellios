@@ -129,6 +129,8 @@ class Lfm2DiskLayers:
         self.reader = AuthenticatedGgufReader(package, parsed, available)
         self.loads = self.evictions = self.prefetches = 0
         self.read_bytes = self.wait_ns = self.decode_ns = 0
+        self._cache: dict[int, bytes] = {}
+        self.cache_limit = self.cache_bytes = self.peak_cache_bytes = self.cache_hit_bytes = 0
         self.closed = False
         try:
             self.resident = {t.name: dequantize_gguf_tensor(t, self.reader.read(t)) for t in plan.resident}
@@ -141,21 +143,39 @@ class Lfm2DiskLayers:
             self.reader.close()
             raise
 
+    def set_cache_limit(self, limit: int) -> None:
+        """Called only between passes, with the reader idle and stage locked."""
+        self.cache_limit = limit
+        while self.cache_bytes > limit:
+            self.cache_bytes -= len(self._cache.popitem()[1])
+
     def close(self) -> None:
         if not self.closed:
             self.closed = True
             self.worker.shutdown(wait=True, cancel_futures=True)
             self.reader.close()
             self.resident.clear()
+            self.set_cache_limit(0)
             self.buffers.clear()
             self.decoded = None
 
     def _read(self, index: int) -> int:
         buffer = self.buffers[index % self.slots]
+        cached = self._cache.get(index)
+        if cached is not None:
+            # Only the reusable slot is ever exposed to torch.frombuffer.
+            buffer[:len(cached)] = cached
+            self.cache_hit_bytes += len(cached)
+            return 0
         size = 0
         for tensor, raw in self.batches[index].ranges(buffer):
             self.reader.read_into(tensor, raw)
             size += raw.nbytes
+        # Publish an immutable copy only after every range passed verification.
+        if size <= self.cache_limit - self.cache_bytes:
+            self._cache[index] = bytes(buffer[:size])
+            self.cache_bytes += size
+            self.peak_cache_bytes = max(self.peak_cache_bytes, self.cache_bytes)
         return size
 
     def _expand(self, index: int, weights: dict[str, torch.Tensor], offset: int) -> int:
@@ -175,6 +195,8 @@ class Lfm2DiskLayers:
             raise RuntimeError("closed LFM2 disk reader")
         weights = {}
         try:
+            if self._cache:
+                self.reader.check_cached_source()
             pending = self.worker.submit(self._read, 0)
             for index in range(self.plan.prefix):
                 hidden = block(index, hidden, self.resident)
@@ -215,6 +237,8 @@ class Lfm2DiskLayers:
             "decodedBufferBytes": self.buffer_bytes, "batchesPerPass": len(self.batches),
             "layerLoads": self.loads, "layerEvictions": self.evictions, "nextLayerPrefetches": self.prefetches,
             "streamedBytes": self.read_bytes, "readWaitNs": self.wait_ns, "decodeNs": self.decode_ns,
+            "cacheLimitBytes": self.cache_limit, "cacheBytes": self.cache_bytes,
+            "peakCacheBytes": self.peak_cache_bytes, "cacheHitBytes": self.cache_hit_bytes,
             "fileBytesAuthenticated": self.reader.file_bytes_authenticated,
             "physicalDiskBytes": None, "osPageCacheHits": None, "writes": 0,
         }
