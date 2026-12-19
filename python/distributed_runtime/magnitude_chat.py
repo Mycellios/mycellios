@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 import hashlib
 import os
 from pathlib import Path
@@ -14,8 +15,10 @@ from tokenizers import Tokenizer
 from transformers import PreTrainedTokenizerFast
 
 from .engine import DistributedPipelineEngine
-from .magnitude_lfm2 import MAX_CONTEXT
+from .device import resolve_torch_execution_device
+from .magnitude_lfm2 import MAX_CONTEXT, lfm2_manifest
 from .magnitude_route import Peer, select_route
+from .recovery import RecoveringPipelineEngine
 from .server import DistributedMycelliosServer, error_response
 
 
@@ -120,6 +123,49 @@ def chat_app(engine, tokenizer, key: str) -> web.Application:
     return app
 
 
+class ReadyTails:
+    """Only operator-paired endpoints are candidates. Re-read receipts on every fault."""
+
+    def __init__(self, head, limit, peers):
+        if not 1 <= len(peers) <= 8:
+            raise ValueError("expected one to eight private tails")
+        self.head, self.limit, self.peers = head, limit, peers
+        self.used = set()
+        self.executor_ids = None
+
+    def __call__(self):
+        candidates = []
+        for peer, receipt in self.peers:
+            try:
+                choice = select_route(limit=self.limit, head=self.head, peer=peer, ready_file=receipt)
+            except (OSError, KeyError, ValueError, TypeError):
+                continue
+            if not choice.config or choice.package.model_source != SOURCE:
+                continue
+            generation = choice.config.deployment_generation
+            remote = choice.report["tailExecutorId"]
+            if generation in self.used or not isinstance(remote, str) or not re.fullmatch("[a-f0-9]{32}", remote):
+                continue
+            root = lfm2_manifest(choice.package, resolve_torch_execution_device("cpu"),
+                                  choice.report["hiddenSize"], MAX_CONTEXT)
+            ids = (root.executor_id, remote)
+            if self.executor_ids is not None and self.executor_ids != ids:
+                continue
+            candidates.append((choice.report["tailAvailableBytesAtAdmission"], choice.config, ids))
+
+        for _, config, ids in sorted(candidates, key=lambda item: item[0], reverse=True):
+            if config.deployment_generation in self.used:
+                continue
+            self.used.add(config.deployment_generation)
+            try:
+                engine = DistributedPipelineEngine(replace(config, stage_executor_ids=ids, startup_timeout_seconds=15))
+            except (OSError, RuntimeError, ValueError):
+                continue
+            self.executor_ids = ids
+            return engine
+        raise RuntimeError("no compatible private Magnitude tail is ready")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--head", nargs=2, required=True, metavar=("PATH", "ID"))
@@ -129,19 +175,25 @@ def main() -> None:
     parser.add_argument("--tail-port", type=int, required=True)
     parser.add_argument("--tail-id", required=True)
     parser.add_argument("--ready-file", type=Path, required=True)
+    parser.add_argument("--standby", nargs=3, action="append", default=[], metavar=("HOST", "PORT", "RECEIPT"))
     parser.add_argument("--tokenizer-dir", type=Path, required=True)
     parser.add_argument("--port", type=int, default=31859)
     args = parser.parse_args()
     key = os.environ.pop("MYCELLIOS_MAGNITUDE_CHAT_KEY", "")
     _validate_key(key)
     tokenizer = load_chat_tokenizer(args.tokenizer_dir)
-    selection = select_route(
-        limit=args.memory_mib << 20, head=tuple(args.head), ready_file=args.ready_file,
-        peer=Peer(args.root_host, args.tail_host, args.tail_port, args.tail_id),
-    )
-    if not selection.config or not selection.package or selection.package.model_source != SOURCE:
-        parser.error("a ready split LFM2.5-1.2B-Instruct route is required")
-    engine = DistributedPipelineEngine(selection.config)
+    primary = Peer(args.root_host, args.tail_host, args.tail_port, args.tail_id)
+    peers = [(primary, args.ready_file)] + [
+        (Peer(args.root_host, host, int(port), args.tail_id), Path(path)) for host, port, path in args.standby
+    ]
+    if args.standby:
+        engine = RecoveringPipelineEngine(ReadyTails(tuple(args.head), args.memory_mib << 20, peers))
+    else:
+        selection = select_route(limit=args.memory_mib << 20, head=tuple(args.head),
+                                 ready_file=args.ready_file, peer=primary)
+        if not selection.config or not selection.package or selection.package.model_source != SOURCE:
+            parser.error("a ready split LFM2.5-1.2B-Instruct route is required")
+        engine = DistributedPipelineEngine(selection.config)
     try:
         web.run_app(chat_app(engine, tokenizer, key), host="127.0.0.1", port=args.port, access_log=None)
     finally:

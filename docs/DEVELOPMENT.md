@@ -171,6 +171,37 @@ the tokens after the first. The expert file bytes count verified ranges read
 by the application. The OS may serve them from memory. See the
 [measurements](STATUS_AND_EVIDENCE.md#local-magnitude-expert-paging).
 
+### Paired LFM2 experts
+
+Use two trusted machines on a private network, each with its own complete
+copy of the pinned 8B GGUF above. This experiment sends intermediate
+activations and expert IDs, which can reveal input. Use a synthetic prompt.
+Provision dedicated, mutually trusted TLS 1.3 identities. Keep each private
+key on its own host. The worker certificate must identify its private IPv4
+address in the subject alternative name. Each trust file should authorize
+only the other participant. From `python/` on Windows, with the pinned
+DirectML environment, run the worker first. Replace the example address
+on both machines with its actual private address.
+
+```sh
+python -B -m distributed_runtime.magnitude_peer worker --host 192.168.1.10 --gguf moe.gguf --budget-mib 12288 --cache-mib 768 --device directml --gpu-mib 6144 --cert worker.crt --key worker.key --trust root.crt
+```
+
+After `expert_ready`, run on the CPU root from `python/`.
+
+```sh
+python -B -m distributed_runtime.magnitude_peer root --host 192.168.1.10 --gguf moe.gguf --budget-mib 4608 --cache-mib 768 --cert root.crt --key root.key --trust worker.crt
+python -B -m unittest tests.test_magnitude_peer
+```
+
+The worker accepts one session on port 31863. Omit both GPU options for
+an explicit CPU run. The root routes each row and reduces the projections
+in expert order. The worker handles selected odd IDs, with a bounded cache
+of decoded experts on DirectML. Both machines cache encoded experts in RAM
+over verified file reads. Compare `remoteRows` with the worker's `rows`
+and check the output against the independent reference. Discard trial
+credentials afterwards. This trial is separate from Agent's 1.2B chat.
+
 ## Magnitude LFM2 layer trial
 
 Start with the CPU distribution environment on both hosts. This manual executor
@@ -346,6 +377,17 @@ python -B -m distributed_runtime.magnitude_chat --memory-mib 4096 \
   --tail-id "$TAIL_ID" --ready-file "$READY"
 ```
 
+For automatic selection and recovery among paired machines, append
+`--standby HOST PORT RECEIPT` once per additional tail (up to seven).
+Start each tail separately with the same package and transfer each fresh
+receipt privately. The root considers the primary and standbys together,
+preferring the most available memory at admission. It checks receipts at
+startup and again on failure. Receipts expire after five minutes, so renew
+standbys for longer sessions. Recovery requires a fresh generation with
+identical executor IDs. If none qualifies, the call fails. There is no
+network scan or automatic enrollment. Exercise this path with
+`python -B -m unittest tests.test_magnitude_route tests.test_recovery`.
+
 Use a dedicated self-hosted Agent instance with the API and Pi worker
 in the root's loopback network namespace. Private endpoints must already
 be permitted by the operator (`MCP_ALLOW_PRIVATE_ENDPOINT=true`). This
@@ -361,7 +403,7 @@ For a two-turn check, run `node --import tsx scripts/verify-magnitude-split.ts`
 in the separate Agent repository's `src/agent` with the same key. One
 request at a time, up to 256 output tokens and 2048 including history.
 The client supplies the history on each request. The trial has no tool,
-media, automatic backup or Credits path. Stop the root after the test,
+media, alternative model or Credits path. Stop the root after the test,
 remove the test connection and discard the key and receipt.
 
 ### Running dense LFM2 from disk on one host

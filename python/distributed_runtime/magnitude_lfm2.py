@@ -238,6 +238,28 @@ class Lfm2Mixer:
         return F.linear(mixed.transpose(1, 2).reshape(h.shape), weights[p + "attn_output.weight"])
 
 
+def lfm2_manifest(package, device: TorchExecutionDevice, hidden_size: int, context: int):
+    return build_stage_executor_manifest(
+        engine="mycellios-magnitude-lfm2",
+        engine_version=f"torch-{torch.__version__}/magnitude-lfm2-2",
+        adapter="lfm2-dense",
+        model_identity=package.artifact_identity,
+        model_source=package.model_source,
+        model_revision=package.model_revision,
+        artifact_format="gdlp-layer-gguf",
+        layer_start=package.layer_start,
+        layer_end=package.layer_end,
+        total_layers=package.total_layers,
+        hidden_size=hidden_size,
+        activation_dtype="float32",
+        activation_codecs=("fp32", "fp16"),
+        max_context_tokens=context,
+        kv_format="lfm2-kv-shortconv-fp32",
+        device_kinds=(device.kind,),
+        compute_apis=("torch", "directml") if device.accelerated else ("torch",),
+    )
+
+
 class MagnitudeLfm2StageRunner(Lfm2Mixer):
     """One contiguous range, FP32 execution, batch size one."""
 
@@ -294,25 +316,7 @@ class MagnitudeLfm2StageRunner(Lfm2Mixer):
             probe_directml(self.device)
         super().__init__(layout, self.execution_device, self.max_context,
                          meta["lfm2.attention.layer_norm_rms_epsilon"], meta["lfm2.rope.freq_base"])
-        self.executor_manifest = build_stage_executor_manifest(
-            engine="mycellios-magnitude-lfm2",
-            engine_version=f"torch-{torch.__version__}/magnitude-lfm2-2",
-            adapter="lfm2-dense",
-            model_identity=package.artifact_identity,
-            model_source=package.model_source,
-            model_revision=package.model_revision,
-            artifact_format="gdlp-layer-gguf",
-            layer_start=spec.layer_start,
-            layer_end=spec.layer_end,
-            total_layers=spec.total_layers,
-            hidden_size=self.hidden_size,
-            activation_dtype="float32",
-            activation_codecs=("fp32", "fp16"),
-            max_context_tokens=self.max_context,
-            kv_format="lfm2-kv-shortconv-fp32",
-            device_kinds=(self.execution_device.kind,),
-            compute_apis=("torch", "directml") if self.execution_device.accelerated else ("torch",),
-        )
+        self.executor_manifest = lfm2_manifest(package, self.execution_device, self.hidden_size, self.max_context)
         if disk_plan is not None:
             self.admission.update(maxContextTokens=self.max_context, reservedHistoryBytes=memory.histories)
             self._history_per_request = memory.histories // MAX_REQUESTS
@@ -376,6 +380,7 @@ class MagnitudeLfm2StageRunner(Lfm2Mixer):
                 **({"disk": self._disk.snapshot()} if self._disk else {}),
                 **self.admission,
                 "executor": "magnitude-lfm2",
+                "executorId": self.executor_manifest.executor_id,
                 "parameterBytes": self.parameter_bytes,
                 "activeRequests": len(self._sequences),
                 "historyBytes": sum(t.nbytes for s in self._sequences.values() for t in s.history.values()),

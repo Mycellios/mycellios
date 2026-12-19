@@ -733,6 +733,45 @@ class MagnitudeRouteTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "allowed local device"):
             route.select_route(full=self.full, limit=2 << 30, timings=timings)
 
+    def test_chat_recovers_on_a_second_paired_tail_without_reusing_a_receipt(self):
+        from distributed_runtime.magnitude_chat import ReadyTails
+        from distributed_runtime.recovery import RecoveringPipelineEngine
+
+        standby = replace(self.peer, port=_reserve_port())
+        endpoints = [(self.peer, self.ready), (standby, self.root / "standby")]
+        errors, listeners = [], []
+
+        def listen(peer, path):
+            try:
+                route.serve_tail(str(self.tail.root), peer, "cpu", self.cap, path)
+            except Exception as exc:
+                errors.append(exc)
+
+        with patch("distributed_runtime.magnitude_chat.SOURCE", "test"), patch.object(route, "READY_SECONDS", 30):
+            for peer, path in endpoints:
+                listener = threading.Thread(target=listen, args=(peer, path), daemon=True)
+                listener.start()
+                listeners.append(listener)
+            deadline = time.monotonic() + 10
+            while not all(path.exists() and path.stat().st_size for _, path in endpoints) and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertEqual(errors, [])
+            factory = ReadyTails(self.head, self.cap, [(self.peer, self.root / "absent"), *endpoints])
+            first = factory()
+            request = GenerationInput(1, torch.tensor([[1, 9, 3, 14]]), 4)
+            with RecoveringPipelineEngine(factory, initial_engine=first) as engine:
+                expected, = engine.generate([request])
+                first.close()
+                actual, = engine.generate([replace(request, client_id=2)])
+                self.assertEqual(actual.token_ids, expected.token_ids)
+                self.assertEqual(len(factory.used), 2)
+                with self.assertRaisesRegex(RuntimeError, "no compatible"):
+                    factory()
+            for listener in listeners:
+                listener.join(5)
+                self.assertFalse(listener.is_alive())
+            self.assertEqual(errors, [])
+
     def test_budgeted_duplex_generation_and_rejected_tail_records(self):
         started = threading.Event()
         errors = []

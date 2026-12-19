@@ -180,7 +180,9 @@ These rules apply to the complete repository.
   authenticated loopback and one text turn at a time. Keep it separate from
   device-only chat, worker enrollment and billing. On macOS check live
   available memory with the locked psutil wheel. Verify `test_magnitude_chat.py`,
-  `test_magnitude_lfm2.py` and the separate Agent Pi smoke test.
+  `test_magnitude_lfm2.py` and the separate Agent Pi smoke test. For standby
+  selection use only explicit private peers, fresh single-use generations
+  and the same executor identities. Check `test_magnitude_route.py` and recovery.
   The source-only CPU trial `distributed_runtime.magnitude_moe` pins LiquidAI
   LFM2-8B-A1B Q8_0 separately. Keep it out of native stage admission, automatic
   routing and settlement. Pin the header before indexing expert banks, authenticate
@@ -188,6 +190,10 @@ These rules apply to the complete repository.
   bound the encoded cache by whole experts. Report file traffic separately from
   physical disk I/O. Check `test_magnitude_moe.py` including the opt-in full-bank
   Transformers comparison in `docs/DEVELOPMENT.md`.
+  The separate source trial `distributed_runtime.magnitude_peer` runs selected
+  odd experts on one trusted worker with mutual TLS and the same pinned file.
+  Bound shared GPU memory against both budgets. Reject missing completion
+  receipts and device fallback. Check `test_magnitude_peer.py`.
 
 - Hosted direct voice uses /v1/managed/voice with the authenticated Mycellios
   account and MYCELLIOS_VOICE_WALLET_SECRET shared only by Agent API and the

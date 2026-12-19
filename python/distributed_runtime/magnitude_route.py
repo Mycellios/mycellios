@@ -166,6 +166,7 @@ class _TailReady(JsonMetricSink):
             "peer": self.peer.fields(), "generation": self.generation,
             "layers": [8, 16], "codec": "fp16", "readyAt": int(time.time()),
             "backend": execution["backend"], "weightBytes": execution["weight_bytes"],
+            "executorId": execution["executorId"],
             "requiredBytes": execution["requiredBytes"],
             "availableBytesAtAdmission": execution["availableBytesAtAdmission"],
         }
@@ -320,7 +321,8 @@ def select_route(
     )
     return Selection(
         {**report, "route": "external-tail-fp16", "device": "cpu", "tailDevice": record["backend"],
-         "tailAvailableBytesAtAdmission": record["availableBytesAtAdmission"], "reason": "split_fit"},
+         "tailAvailableBytesAtAdmission": record["availableBytesAtAdmission"], "reason": "split_fit",
+         "tailExecutorId": record.get("executorId"), "hiddenSize": layout.hidden_size},
         head_package, config,
     )
 

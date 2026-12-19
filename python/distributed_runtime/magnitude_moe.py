@@ -173,19 +173,25 @@ def route_experts(logits: torch.Tensor, bias: torch.Tensor) -> tuple[torch.Tenso
     return indices, selected / (selected.sum(-1, keepdim=True) + 1e-6)
 
 
-def sparse_ffn(rows: torch.Tensor, layer: int, weights: dict[str, torch.Tensor], pager: ExpertPager) -> torch.Tensor:
+def expert_projection(rows, matrices):
+    gate, up, down = matrices
+    return F.linear(F.silu(F.linear(rows, gate)) * F.linear(rows, up), down)
+
+
+def sparse_ffn(rows: torch.Tensor, layer: int, weights: dict[str, torch.Tensor], pager: ExpertPager,
+               peer=None) -> torch.Tensor:
     prefix = f"blk.{layer}."
     x = rows.view(-1, rows.shape[-1])
     indices, scales = route_experts(F.linear(x, weights[prefix + "ffn_gate_inp.weight"]),
                                    weights[prefix + "exp_probs_b.bias"])
     out = torch.zeros_like(x)
+    remote = peer.evaluate(layer, x, indices) if peer is not None else {}
     # Group the prefill by expert. Only an expert selected by a row is read.
     for expert in indices.unique(sorted=True).tolist():
         tokens, ranks = torch.where(indices == expert)
-        gate, up, down = pager.load(layer, expert)
-        selected = x[tokens]
-        hidden = F.silu(F.linear(selected, gate)) * F.linear(selected, up)
-        out.index_add_(0, tokens, F.linear(hidden, down) * scales[tokens, ranks, None])
+        projection = (remote[expert] if peer is not None and expert % 2
+                      else expert_projection(x[tokens], pager.load(layer, expert)))
+        out.index_add_(0, tokens, projection * scales[tokens, ranks, None])
     return out.view_as(rows)
 
 
@@ -204,10 +210,11 @@ def _fixed_weights(plan: ExpertPlan, reader: AuthenticatedGgufReader) -> dict[st
 class _LocalMoe(Lfm2Mixer):
     """One local, synchronous generation with incremental KV and convolution state."""
 
-    def __init__(self, plan: ExpertPlan, reader: AuthenticatedGgufReader, context: int):
+    def __init__(self, plan: ExpertPlan, reader: AuthenticatedGgufReader, context: int, peer=None):
         super().__init__(LAYOUT, resolve_torch_execution_device("cpu"), context, 1e-5, 1_000_000.0)
         self.weights = _fixed_weights(plan, reader)
         self.pager = ExpertPager(plan, reader)
+        self.peer = peer
         self.state = _Sequence()
 
     def step(self, ids: tuple[int, ...]) -> int:
@@ -224,7 +231,7 @@ class _LocalMoe(Lfm2Mixer):
                 gate = F.silu(F.linear(h, w[p + "ffn_gate.weight"]))
                 x = x + F.linear(gate * F.linear(h, w[p + "ffn_up.weight"]), w[p + "ffn_down.weight"])
             else:
-                x = x + sparse_ffn(h, layer, w, self.pager)
+                x = x + sparse_ffn(h, layer, w, self.pager, self.peer)
         self.state.position += len(ids)
         final = _norm(x[0, -1:], w["token_embd_norm.weight"], self.eps)
         return int(F.linear(final, w["token_embd.weight"]).argmax().item())
@@ -232,7 +239,7 @@ class _LocalMoe(Lfm2Mixer):
 
 @torch.inference_mode()
 def generate(path: Path, prompt: tuple[int, ...], count: int, *, budget: int, cache_bytes: int,
-             context: int = 2048) -> dict:
+             context: int = 2048, peer=None) -> dict:
     """Run a single pinned model from disk. The byte counters are not physical SSD traffic."""
     if (not prompt or type(count) is not int or count < 1 or len(prompt) + count > context_limit(context)
             or any(type(token) is not int or not 0 <= token < LAYOUT.vocabulary for token in prompt)):
@@ -243,7 +250,7 @@ def generate(path: Path, prompt: tuple[int, ...], count: int, *, budget: int, ca
     try:
         if plan.required_bytes > min(budget, available_host_memory_bytes() or 0):
             raise RuntimeError("insufficient CPU memory after LFM2 MoE authentication")
-        runner = _LocalMoe(plan, reader, context)
+        runner = _LocalMoe(plan, reader, context, peer)
         ready = perf_counter()
         for offset in range(0, len(prompt), 32):
             token = runner.step(prompt[offset:offset + 32])
@@ -255,7 +262,8 @@ def generate(path: Path, prompt: tuple[int, ...], count: int, *, budget: int, ca
         ended = perf_counter()
         reader.check_cached_source()
         return {
-            "model": "LiquidAI/LFM2-8B-A1B-Q8_0", "route": "local-cpu-disk-moe",
+            "model": "LiquidAI/LFM2-8B-A1B-Q8_0",
+            "route": "paired-experts" if peer is not None else "local-cpu-disk-moe",
             "contextTokens": context, "tokens": output, "promptTokens": len(prompt),
             "requiredBytes": plan.required_bytes, "fixedFp32Bytes": plan.resident_bytes,
             "startupVerifiedFileBytes": reader.file_bytes_authenticated,

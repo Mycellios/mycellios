@@ -35,12 +35,13 @@ const ggufStagePython = new Set(['python/distributed_runtime/llama_cpp_runtime.p
   'python/distributed_runtime/magnitude_lfm2.py', 'python/distributed_runtime/magnitude_profiles.py',
   'python/distributed_runtime/magnitude_disk.py', 'python/distributed_runtime/native_gguf_disk_tiering.py', 'python/tests/test_native_gguf_disk_tiering.py',
   'python/distributed_runtime/magnitude_chat.py', 'python/tests/test_magnitude_chat.py',
+  'python/distributed_runtime/magnitude_peer.py', 'python/tests/test_magnitude_peer.py',
   'python/distributed_runtime/magnitude_moe.py', 'python/tests/test_magnitude_moe.py',
   'python/distributed_runtime/magnitude_route.py', 'python/distributed_runtime/magnitude_trial.py', 'python/tests/test_magnitude_route.py',
   'python/tests/benchmark_magnitude_lfm2.py', 'python/tests/test_magnitude_lfm2.py', 'python/tests/test_native_gguf.py',
   'python/distributed_runtime/native_gguf.py', 'python/distributed_runtime/native_gguf_remote.py', 'python/tests/test_native_gguf_remote.py',
   'python/distributed_runtime/llama_cpp_install.py', 'python/tests/test_llama_cpp_install.py']);
-const ggufStageTests = ['test_magnitude_chat.py', 'test_magnitude_lfm2.py', 'test_magnitude_moe.py', 'test_magnitude_route.py', 'test_native_gguf_disk_tiering.py', 'test_llama_cpp_runtime.py', 'test_llama_cpp_stage.py', 'test_llama_cpp_profile.py', 'test_native_gguf.py', 'test_native_gguf_remote.py', 'test_llama_cpp_install.py'];
+const ggufStageTests = ['test_magnitude_chat.py', 'test_magnitude_lfm2.py', 'test_magnitude_moe.py', 'test_magnitude_peer.py', 'test_magnitude_route.py', 'test_native_gguf_disk_tiering.py', 'test_llama_cpp_runtime.py', 'test_llama_cpp_stage.py', 'test_llama_cpp_profile.py', 'test_native_gguf.py', 'test_native_gguf_remote.py', 'test_llama_cpp_install.py'];
 // The Kokoro speech engine's unit tests use fake pipelines on CPU torch from the same lock.
 const kokoroPython = new Set(['python/distributed_runtime/kokoro_engine.py', 'python/tests/test_kokoro_engine.py']);
 const speculationTests = ['test_speculation.py', 'test_macro_wave_adapter.py', 'test_engine.py', 'test_draft_model.py', 'test_server.py', 'test_draft_quality_runtime_benchmark.py', 'test_session_reuse.py', 'test_recovery.py'];
