@@ -297,22 +297,28 @@ class AuthenticatedGgufReader:
 
     def read(self, descriptor: GgufTensor) -> bytes:
         self._assert_file_identity()
-        raw = self._read_exact_unchecked(descriptor)
+        self._stream.seek(descriptor.data_offset)
+        raw = self._stream.read(descriptor.size_bytes)
+        self._verify(descriptor, raw, len(raw))
+        return raw
+
+    def read_into(self, descriptor: GgufTensor, target: memoryview) -> None:
+        """Fill an exclusively owned byte range. Consume it only after verification."""
+        if target.nbytes != descriptor.size_bytes or target.readonly or not target.c_contiguous:
+            raise ValueError("expected a writable contiguous buffer matching the GGUF tensor")
+        self._assert_file_identity()
+        self._stream.seek(descriptor.data_offset)
+        copied = self._stream.readinto(target)
+        self._verify(descriptor, target, copied)
+
+    def _verify(self, descriptor: GgufTensor, raw: bytes | memoryview, copied: int) -> None:
+        if copied != descriptor.size_bytes:
+            raise NativeGgufError(f"GGUF tensor {descriptor.name!r} is truncated")
         expected = self._range_digests.get(descriptor.name)
         if expected is None or hashlib.sha256(raw).hexdigest() != expected:
             raise NativeGgufError(
                 f"authenticated GGUF range {descriptor.name!r} changed on storage"
             )
-        return raw
-
-    def _read_exact_unchecked(self, descriptor: GgufTensor) -> bytes:
-        self._stream.seek(descriptor.data_offset)
-        raw = self._stream.read(descriptor.size_bytes)
-        if len(raw) != descriptor.size_bytes:
-            raise NativeGgufError(
-                f"GGUF tensor {descriptor.name!r} is truncated"
-            )
-        return raw
 
     def _assert_file_identity(self) -> None:
         if self._current_file_identity() != self._file_identity:

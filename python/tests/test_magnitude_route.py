@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import struct
 import tempfile
 import threading
 import time
@@ -18,10 +19,42 @@ import torch
 from distributed_runtime import magnitude_route as route, native_gguf as gguf
 from distributed_runtime.device import resolve_torch_execution_device
 from distributed_runtime.engine import DistributedPipelineEngine, GenerationInput, LocalPipelineEngine, _reserve_port
+from distributed_runtime.magnitude_disk import Lfm2DiskLayers, _decode_into
 from distributed_runtime.magnitude_lfm2 import StageMemory
 from distributed_runtime.magnitude_profiles import LFM2_PROFILES, Lfm2Profile
 from distributed_runtime.native_gguf_runtime import NativeGgufRuntimeConfig, build_native_gguf_stage_runner
 from tests.test_magnitude_lfm2 import _binding, _fixture, _spec
+
+
+class DiskConversionTests(unittest.TestCase):
+    def test_q8_matches_canonical_fp32_bits_including_signed_zero_and_extremes(self):
+        data = bytearray()
+        for scale in (0.0, -0.0, 2 ** -24, -2 ** -14, 0.1, -1.5, 65504.0):
+            for start in range(-128, 128, 32):
+                data += struct.pack("<e32b", scale, *range(start, start + 32))
+        count = len(data) // 34 * 32
+        tensor = gguf.GgufTensor("weights", (256, count // 256), 8, 0, len(data), 0)
+        expected = gguf.dequantize_gguf_tensor(tensor, bytes(data)).flatten()
+        storage = torch.full((count + 2,), -7.0)
+        out = storage[1:-1]
+        _decode_into(tensor, memoryview(data), out)
+        data[:] = bytes(len(data))
+        self.assertTrue(torch.equal(out.view(torch.int32), expected.view(torch.int32)))
+        self.assertEqual(storage[[0, -1]].tolist(), [-7.0, -7.0])
+
+    def test_malformed_q8_does_not_overwrite_the_workspace(self):
+        tensor = gguf.GgufTensor("weights", (32,), 8, 0, 34, 0)
+        out = torch.full((32,), 5.0)
+        for scale in (float("nan"), float("inf"), -float("inf")):
+            data = memoryview(bytearray(struct.pack("<e", scale)) + bytearray(32))
+            with self.assertRaisesRegex(gguf.NativeGgufError, "non-finite"):
+                _decode_into(tensor, data, out)
+        for size in (33, 35):
+            with self.assertRaisesRegex(gguf.NativeGgufError, "block size"):
+                _decode_into(replace(tensor, size_bytes=size), memoryview(bytearray(size)), out)
+        with self.assertRaisesRegex(gguf.NativeGgufError, "output size"):
+            _decode_into(tensor, memoryview(bytearray(34)), out[:-1])
+        self.assertEqual(out.tolist(), [5.0] * 32)
 
 
 class MagnitudeRouteTests(unittest.TestCase):
@@ -153,6 +186,71 @@ class MagnitudeRouteTests(unittest.TestCase):
         self.assertEqual(disk["streamedBytes"], streamed * len(cases))
         self.assertTrue(all(not name.startswith("blk.4.") for name in runner._weights))
 
+    def test_disk_overlaps_separate_slots_and_reuses_one_decoded_layer(self):
+        runner = self._paged_runner(0)
+        disk = runner._disk
+        self.assertEqual(disk.slots, 2)
+        self.assertLessEqual(sum(b.nbytes for b in disk.buffers), disk.plan.buffer_bytes)
+        self.assertIsNot(disk.buffers[0].obj, disk.buffers[1].obj)
+        self.assertEqual(disk.decoded.nbytes, max(
+            sum(t.element_count * 4 for t in group) for group in disk.plan.streamed
+        ))
+        storage = disk.decoded.data_ptr()
+        second_ready = threading.Event()
+        read, expand = disk._read, disk._expand
+
+        def observe_read(index):
+            size = read(index)
+            if index == 1:
+                second_ready.set()
+            return size
+
+        def observe_expand(index, weights, offset):
+            if index == 0:
+                self.assertTrue(second_ready.wait(5))
+            end = expand(index, weights, offset)
+            for value in weights.values():
+                self.assertEqual(value.untyped_storage().data_ptr(), storage)
+            return end
+
+        runner.begin(1)
+        with patch.object(disk, "_read", observe_read), patch.object(disk, "_expand", observe_expand):
+            runner.forward_ids(1, torch.tensor([[1, 2]]))
+            runner.forward_ids(1, torch.tensor([[3]]))
+        self.assertEqual(disk.loads, 32)
+        self.assertEqual(disk.evictions, 32)
+        runner.close()
+        self.assertIsNone(disk.decoded)
+        self.assertFalse(disk.buffers)
+
+    def test_disk_one_large_tensor_uses_a_single_slot_and_rechecks_each_fill(self):
+        runner = self._paged_runner(0)
+        _, _, doc = route._inspect(self.full, route.FULL)
+        first = runner._disk.plan.streamed[0][0]
+        second = runner._disk.plan.streamed[1][0]
+        plan = replace(runner._disk.plan, resident=(), streamed=((first,), (second,)),
+                       buffer_bytes=max(first.size_bytes, second.size_bytes))
+        disk = Lfm2DiskLayers(self.package, doc, plan, plan.required)
+        self.addCleanup(disk.close)
+        self.assertEqual(disk.slots, 1)
+        self.assertEqual(disk.buffers[0].nbytes, plan.buffer_bytes)
+        with self.assertRaisesRegex(ValueError, "writable"):
+            disk.reader.read_into(first, memoryview(bytes(first.size_bytes)))
+        with self.assertRaisesRegex(ValueError, "matching"):
+            disk.reader.read_into(first, memoryview(bytearray(first.size_bytes - 1)))
+        reference = []
+        for descriptor in (first, second):
+            raw = disk.reader.read(descriptor)
+            reference.append(gguf.dequantize_gguf_tensor(descriptor, raw))
+
+        def compare(index, hidden, weights):
+            actual, = weights.values()
+            torch.testing.assert_close(actual, reference[index], rtol=0, atol=0)
+            return hidden
+
+        disk.run(torch.zeros(1), compare)
+        self.assertEqual(disk.read_bytes, first.size_bytes + second.size_bytes)
+
     def test_disk_rechecks_prefetched_bytes_even_with_restored_file_times(self):
         runner = self._paged_runner(0)
         path = self.package.root / gguf.NATIVE_GGUF_STAGE_WEIGHTS
@@ -184,6 +282,8 @@ class MagnitudeRouteTests(unittest.TestCase):
         self.assertEqual(disk["layerEvictions"], 1)
         self.assertEqual(disk["nextLayerPrefetches"], 1)
         self.assertTrue(runner._disk.reader._stream.closed)
+        self.assertFalse(runner._disk.buffers)
+        self.assertIsNone(runner._disk.decoded)
         runner.close()
         runner.close()
 

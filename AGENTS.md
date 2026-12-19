@@ -160,7 +160,9 @@ These rules apply to the complete repository.
   a local fit, compare matching local timings only and require a fresh private
   tail receipt for a split. Only `--allow-disk` may page a complete local
   CPU stage in this trial. Recheck authenticated GGUF ranges on every read,
-  bound the next encoded layer and keep disk timings out of resident ranking.
+  keep both read slots within one encoded layer and reuse only one decoded
+  FP32 layer. Check Q8_0 conversions bit for bit against the GGUF decoder.
+  Keep disk timings out of resident ranking.
   Check `python/tests/test_magnitude_route.py` and `test_native_gguf_disk_tiering.py`.
 
 - Hosted direct voice uses /v1/managed/voice with the authenticated Mycellios

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+import sys
 from time import perf_counter_ns
 from typing import Callable
 
@@ -50,17 +51,81 @@ class Lfm2DiskPlan:
         raise AssertionError("missing LFM2 disk plan")
 
 
-class Lfm2DiskLayers:
-    """One ordered reader, one compressed buffer, one temporary decoded layer.
+@dataclass(frozen=True)
+class _Batch:
+    layer: int
+    tensors: tuple[GgufTensor, ...]
 
-    Called under the stage lock. The worker never executes Torch or touches
-    request state. Only immutable, digest-checked bytes cross the thread boundary.
+    def ranges(self, buffer: memoryview):
+        offset = 0
+        for tensor in self.tensors:
+            end = offset + tensor.size_bytes
+            yield tensor, buffer[offset:end]
+            offset = end
+
+
+def _schedule(plan: Lfm2DiskPlan) -> tuple[tuple[_Batch, ...], int]:
+    """Alternate two slots within the original one-layer encoded budget.
+
+    Keep each authenticated tensor whole. If a tensor needs more than half
+    the budget, serialize read and conversion with one full-size slot.
+    """
+    largest = max(t.size_bytes for group in plan.streamed for t in group)
+    slots = 2 if largest <= plan.buffer_bytes // 2 else 1
+    capacity = plan.buffer_bytes // slots
+    batches = []
+    for layer, group in enumerate(plan.streamed, plan.prefix):
+        current = []
+        used = 0
+        for tensor in group:
+            if used + tensor.size_bytes > capacity:
+                batches.append(_Batch(layer, tuple(current)))
+                current = []
+                used = 0
+            current.append(tensor)
+            used += tensor.size_bytes
+        batches.append(_Batch(layer, tuple(current)))
+    return tuple(batches), slots
+
+
+def _decode_into(tensor: GgufTensor, raw: memoryview, out: torch.Tensor) -> None:
+    """Expand one verified GGUF range into a contiguous CPU FP32 slice."""
+    count = tensor.element_count
+    if raw.nbytes != tensor.size_bytes or out.numel() != count:
+        raise NativeGgufError("invalid LFM2 tensor or output size")
+    if sys.byteorder == "little" and tensor.ggml_type == 8:  # Q8_0
+        if count % 32 or raw.nbytes != count // 32 * 34:
+            raise NativeGgufError("invalid LFM2 Q8_0 block size")
+        blocks = torch.frombuffer(raw, dtype=torch.int8).view(-1, 34)
+        scales = blocks[:, :2].view(torch.float16)
+        if not torch.isfinite(scales).all():
+            raise NativeGgufError("quantized GGUF tensor contains non-finite scales")
+        # Widen the signed bytes directly in the destination. The scale is
+        # broadcast per 32 values and multiplication stays in FP32.
+        rows = out.view(-1, 32)
+        rows.copy_(blocks[:, 2:])
+        rows.mul_(scales)
+    elif sys.byteorder == "little" and tensor.ggml_type == 0:
+        if raw.nbytes != count * 4:
+            raise NativeGgufError("invalid LFM2 FP32 tensor size")
+        out.copy_(torch.frombuffer(raw, dtype=torch.float32))
+    else:
+        out.copy_(dequantize_gguf_tensor(tensor, bytes(raw)).view(-1))
+
+
+class Lfm2DiskLayers:
+    """One ordered reader and one reusable FP32 layer under the stage lock.
+
+    The reader owns only its active encoded slot. Conversion waits for its
+    digest checks and finishes before the slot can be reused. CPU execution
+    consumes the entire decoded layer before its first slice is overwritten.
     """
 
     def __init__(self, package: NativeGgufStagePackage, parsed: GgufDocument, plan: Lfm2DiskPlan, available: int):
         if plan.required > available:
             raise RuntimeError("insufficient cpu memory for disk-backed LFM2 stage")
         self.plan = plan
+        self.batches, self.slots = _schedule(plan)
         self.reader = AuthenticatedGgufReader(package, parsed, available)
         self.loads = self.evictions = self.prefetches = 0
         self.read_bytes = self.wait_ns = self.decode_ns = 0
@@ -68,7 +133,9 @@ class Lfm2DiskLayers:
         try:
             self.resident = {t.name: dequantize_gguf_tensor(t, self.reader.read(t)) for t in plan.resident}
             self.resident_bytes = sum(t.nbytes for t in self.resident.values())
-            self.peak_weights = self.resident_bytes
+            self.buffer_bytes = max(map(_decoded, plan.streamed))
+            self.decoded = torch.empty(self.buffer_bytes // 4, dtype=torch.float32, device="cpu")
+            self.buffers = [memoryview(bytearray(plan.buffer_bytes // self.slots)) for _ in range(self.slots)]
             self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="lfm2-read")
         except BaseException:
             self.reader.close()
@@ -80,51 +147,72 @@ class Lfm2DiskLayers:
             self.worker.shutdown(wait=True, cancel_futures=True)
             self.reader.close()
             self.resident.clear()
+            self.buffers.clear()
+            self.decoded = None
 
-    def _read(self, group: tuple[GgufTensor, ...]) -> tuple[bytes, ...]:
-        return tuple(self.reader.read(t) for t in group)
+    def _read(self, index: int) -> int:
+        buffer = self.buffers[index % self.slots]
+        size = 0
+        for tensor, raw in self.batches[index].ranges(buffer):
+            self.reader.read_into(tensor, raw)
+            size += raw.nbytes
+        return size
+
+    def _expand(self, index: int, weights: dict[str, torch.Tensor], offset: int) -> int:
+        buffer = self.buffers[index % self.slots]
+        for tensor, raw in self.batches[index].ranges(buffer):
+            end = offset + tensor.element_count
+            target = self.decoded[offset:end]
+            _decode_into(tensor, raw, target)
+            weights[tensor.name] = target.view(tensor.torch_shape)
+            offset = end
+        return offset
 
     def run(
         self, hidden: torch.Tensor, block: Callable[[int, torch.Tensor, dict[str, torch.Tensor]], torch.Tensor],
     ) -> torch.Tensor:
         if self.closed:
             raise RuntimeError("closed LFM2 disk reader")
+        weights = {}
         try:
-            groups = self.plan.streamed
-            pending = self.worker.submit(self._read, groups[0])
+            pending = self.worker.submit(self._read, 0)
             for index in range(self.plan.prefix):
                 hidden = block(index, hidden, self.resident)
-            for offset, group in enumerate(groups):
+            offset = 0
+            for index, batch in enumerate(self.batches):
                 start = perf_counter_ns()
-                raw = pending.result()
+                self.read_bytes += pending.result()
                 self.wait_ns += perf_counter_ns() - start
-                self.read_bytes += sum(map(len, raw))
+                more = index + 1 < len(self.batches)
+                if more and self.slots == 2:
+                    pending = self.worker.submit(self._read, index + 1)
                 start = perf_counter_ns()
-                weights = {t.name: dequantize_gguf_tensor(t, data) for t, data in zip(group, raw, strict=True)}
+                offset = self._expand(index, weights, offset)
                 self.decode_ns += perf_counter_ns() - start
-                # A Future retains its result. Release both before starting the next read.
-                del pending, raw
+                if more and self.slots == 1:
+                    pending = self.worker.submit(self._read, index + 1)
+                if more and self.batches[index + 1].layer == batch.layer:
+                    continue
                 self.loads += 1
+                self.prefetches += int(more)
                 try:
-                    live = self.resident_bytes + sum(t.nbytes for t in weights.values())
-                    self.peak_weights = max(self.peak_weights, live)
-                    if offset + 1 < len(groups):
-                        pending = self.worker.submit(self._read, groups[offset + 1])
-                        self.prefetches += 1
-                    hidden = block(self.plan.prefix + offset, hidden, weights)
+                    hidden = block(batch.layer, hidden, weights)
                 finally:
                     weights.clear()
+                    offset = 0
                     self.evictions += 1
             return hidden
         except BaseException:
+            weights.clear()
             self.close()
             raise
 
     def snapshot(self) -> dict:
         return {
             "residentLayers": self.plan.prefix, "streamedLayers": len(self.plan.streamed),
-            "residentWeightBytes": self.resident_bytes, "peakRamWeightBytes": self.peak_weights,
-            "compressedBufferLimitBytes": self.plan.buffer_bytes,
+            "residentWeightBytes": self.resident_bytes, "peakRamWeightBytes": self.resident_bytes + self.buffer_bytes,
+            "compressedBufferLimitBytes": self.plan.buffer_bytes, "encodedSlots": self.slots,
+            "decodedBufferBytes": self.buffer_bytes, "batchesPerPass": len(self.batches),
             "layerLoads": self.loads, "layerEvictions": self.evictions, "nextLayerPrefetches": self.prefetches,
             "streamedBytes": self.read_bytes, "readWaitNs": self.wait_ns, "decodeNs": self.decode_ns,
             "fileBytesAuthenticated": self.reader.file_bytes_authenticated,

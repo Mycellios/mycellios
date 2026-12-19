@@ -309,15 +309,25 @@ the shared embedding, final normalization and the longest fitting prefix
 in RAM. The budget includes four histories, workspace, one decoded layer
 and a buffer for one encoded layer. The reader checks the sealed GGUF and
 verifies every requested range again, including reads ahead of execution.
-Only one thread reads ahead. Each temporary block is released after use.
+One thread reads ahead. When every tensor fits in half the encoded budget,
+the reader alternates between two slots within that budget. It can read
+the next batch during conversion of the current one. Larger tensors use
+a single slot. The CPU expands signed Q8_0 values directly into a reusable
+FP32 buffer and applies the scale for each block of 32 values. The stage
+reuses this space only after the current layer finishes. Closing the stage
+or failing a read stops the reader before releasing the buffers.
 A budget below the minimum yields `insufficient_disk_stage_memory`. Do not
 combine disk mode with a remote peer. Keep the full package unchanged
 throughout the run. It may be read repeatedly during each generation.
 
 The execution snapshot's `disk` object reports logical streamed bytes,
 layer loads and evictions, peak decoded weight bytes and time waiting for
-reads and decoding. Windows and Linux can serve reads from the OS page
-cache. These counters cannot establish physical drive traffic or overlap.
+reads and decoding. `encodedSlots` and `batchesPerPass` describe the read
+schedule. `decodedBufferBytes` covers the largest temporary FP32 layer.
+`readWaitNs` counts time the compute thread spends waiting for verified
+bytes. `decodeNs` counts conversion time. Both accumulate across all passes,
+including warmup. Windows and Linux can serve reads from the OS page cache.
+These counters cannot establish physical drive traffic or exact overlap.
 On Linux, `peakProcessRssBytes` reports the process high-water mark including
 imports, model loading, warmup and generation. It can exceed the admission
 estimate. Compare fresh processes and leave room for other applications.

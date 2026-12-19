@@ -192,6 +192,35 @@ hits from physical disk reads. Both machines had additional RAM. The test
 does not establish a hard memory limit, SSD bandwidth or sparse expert
 execution. These dense models need every layer for every forward pass.
 
+### CPU paging with reusable buffers
+
+On 2026-12-19 we reran the previous pager at `1f260c00` and the
+[updated pager](DEVELOPMENT.md#running-dense-lfm2-from-disk-on-one-host)
+in separate processes on each host. Both used the same sealed package,
+memory budget, two CPU threads and three-token prefill chunks. Each of
+the 24 generations, including warmups, matched its 12-token reference.
+The times below are medians over the three timed generations per process.
+They exclude startup. The baseline comes from this repeat of the trial.
+
+| Host, model and budget | Elapsed old / new (s) | First token old / new (ms) | Decode old / new (tokens/s) | Peak memory old / new (GiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Linux VM, 350M, 1,536 MiB | 6.40 / 3.02 | 975 / 595 | 2.03 / 4.53 | 1.00 / 0.95 |
+| Windows PC, 350M, 1,536 MiB | 14.16 / 5.93 | 2,272 / 1,012 | 0.91 / 2.24 | 0.85 / 0.85 |
+| Linux VM, 1.2B Instruct, 3,072 MiB | 24.24 / 9.77 | 3,730 / 1,760 | 0.54 / 1.37 | 2.02 / 1.88 |
+
+The new reader alternated between two slots within the same encoded
+memory bound, using 42 batches per pass for 350M and 36 for 1.2B.
+Each pair had identical admission estimates, logical bytes read and
+728 layer loads and releases per process. The 1.2B run preserved the
+1,024 MiB rejection. On that model, conversion time across all four
+generations fell from 58.64 to 10.95 seconds. The compute thread waited
+16.76 seconds for checked reads, down from 25.09 seconds.
+
+Peak memory includes startup, measured as peak RSS on Linux and peak
+working set on Windows. These are short trials with the earlier version
+run first. OS caching and machine load can affect the results. The tests
+do not isolate physical SSD throughput or establish long-context speed.
+
 ## Hosted web platform phases 3, 4, 6 and 7 (room) - implemented, 2026-11-29
 
 Phase 3 adds the `db` capability: documents shared per app and Space, private
