@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.119.0] - 2026-12-19
+
+### Added
+
+- When Muse and Qwen are available through Vast.ai, you can review their Credit prices in your Mycellios account and allow or stop external processing.
+
 ## [0.118.0] - 2026-12-19
 
 ### Changed
