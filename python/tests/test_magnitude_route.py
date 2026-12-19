@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 import hashlib
 import json
+import os
 from pathlib import Path
 import tempfile
 import threading
@@ -19,8 +20,8 @@ from distributed_runtime.device import resolve_torch_execution_device
 from distributed_runtime.engine import DistributedPipelineEngine, GenerationInput, LocalPipelineEngine, _reserve_port
 from distributed_runtime.magnitude_lfm2 import StageMemory
 from distributed_runtime.magnitude_profiles import LFM2_PROFILES, Lfm2Profile
-from distributed_runtime.native_gguf_runtime import NativeGgufRuntimeConfig
-from tests.test_magnitude_lfm2 import _fixture
+from distributed_runtime.native_gguf_runtime import NativeGgufRuntimeConfig, build_native_gguf_stage_runner
+from tests.test_magnitude_lfm2 import _binding, _fixture, _spec
 
 
 class MagnitudeRouteTests(unittest.TestCase):
@@ -42,7 +43,7 @@ class MagnitudeRouteTests(unittest.TestCase):
         self.head = (str(head.root), head.package_id)
         self.peer = route.Peer("127.0.0.1", "127.0.0.1", _reserve_port(), self.tail.package_id)
         self.ready = self.root / "ready.json"
-        _, self.layout = route._inspect(self.head, route.HEAD)
+        _, self.layout, _ = route._inspect(self.head, route.HEAD)
         self.cap = max(self.layout.memory(part).required for part in (route.HEAD, route.TAIL))
 
     def test_accounting_tied_embeddings_history_and_recheck_before_decode(self):
@@ -71,6 +72,120 @@ class MagnitudeRouteTests(unittest.TestCase):
             route.select_route(full=self.full, limit=True)
         with self.assertRaisesRegex(gguf.NativeGgufError, "identity"):
             route.select_route(full=(self.full[0], self.tail.package_id), limit=self.cap)
+
+    def _disk_choice(self, prefix=0):
+        memory = self.layout.memory(route.FULL)
+        _, _, doc = route._inspect(self.full, route.FULL)
+        plan = route.Lfm2DiskPlan.build(
+            doc, reserve=memory.histories + memory.workspace, available=0, prefix=prefix,
+        )
+        choice = route.select_route(full=self.full, limit=plan.required, allow_disk=True)
+        self.assertEqual(choice.report["disk"]["residentLayers"], prefix)
+        self.assertEqual(choice.report["route"], "disk-backed-cpu")
+        return choice
+
+    def test_disk_requires_opt_in_minimum_memory_and_recheck_before_materialization(self):
+        with patch("distributed_runtime.magnitude_disk.AuthenticatedGgufReader") as reader:
+            choice = self._disk_choice()
+            minimum = choice.report["disk"]["requiredBytes"]
+            blocked = route.select_route(full=self.full, limit=minimum - 1, allow_disk=True)
+            self.assertIsNone(blocked.config)
+            self.assertEqual(blocked.report["reason"], "insufficient_disk_stage_memory")
+            self.assertIsNone(route.select_route(full=self.full, limit=minimum).config)
+            full = route.select_route(full=self.full, limit=self.layout.memory(route.FULL).required, allow_disk=True)
+            self.assertEqual(full.report["route"], "single-stage")
+            self.assertIsNone(full.config.native_gguf_stages[0].magnitude_disk_prefix)
+            with patch("distributed_runtime.magnitude_lfm2.available_host_memory_bytes", return_value=minimum - 1):
+                with self.assertRaisesRegex(RuntimeError, "insufficient cpu memory"):
+                    LocalPipelineEngine(choice.config)
+            reader.assert_not_called()
+        with self.assertRaisesRegex(ValueError, "without an external peer"):
+            route.select_route(full=self.full, head=self.head, peer=self.peer, ready_file=self.ready,
+                               limit=minimum, allow_disk=True)
+        with self.assertRaisesRegex(ValueError, "full local"):
+            route.select_route(head=self.head, limit=minimum, allow_disk=True)
+        for value in (True, -1, 16, 1.5):
+            with self.assertRaisesRegex(ValueError, "prefix"):
+                replace(_binding(self.package), magnitude_memory_bytes=minimum, magnitude_disk_prefix=value)
+        with self.assertRaisesRegex(ValueError, "budget"):
+            replace(_binding(self.package), magnitude_disk_prefix=0)
+        for package, device in ((self.package, "directml"), (self.tail, "cpu")):
+            binding = replace(_binding(package), magnitude_memory_bytes=minimum, magnitude_disk_prefix=0)
+            with self.assertRaisesRegex(ValueError, "complete CPU"):
+                build_native_gguf_stage_runner(_spec(package), binding, device=device)
+
+    def _paged_runner(self, prefix):
+        choice = self._disk_choice(prefix)
+        runner = build_native_gguf_stage_runner(_spec(self.package), choice.config.native_gguf_stages[0], device="cpu")
+        self.addCleanup(runner.close)
+        return runner
+
+    def test_disk_matches_resident_after_interleaving_and_rollback_and_evicts_each_layer(self):
+        runner = self._paged_runner(4)
+        reference = build_native_gguf_stage_runner(_spec(self.package), _binding(self.package), device="cpu")
+        self.addCleanup(reference.close)
+        for stage in (runner, reference):
+            stage.begin(1)
+            stage.begin(2)
+        cases = [(1, 0, [1, 9, 4]), (2, 0, [5, 3]), (1, 3, [6]), (1, 1, [4, 8]), (2, 2, [7])]
+        for request, position, ids in cases:
+            for stage in (runner, reference):
+                stage.truncate(request, position)
+            expected, tokens = reference.forward_ids_with_tokens(request, torch.tensor([ids]), token_mode="all")
+            actual, generated = runner.forward_ids_with_tokens(request, torch.tensor([ids]), token_mode="all")
+            torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+            self.assertEqual(generated, tokens)
+        runner.end(1)
+        runner.end(2)
+        execution = runner.execution_snapshot()
+        self.assertEqual(execution["historyBytes"], 0)
+        disk = execution["disk"]
+        self.assertEqual(disk["residentLayers"], 4)
+        self.assertEqual(disk["layerLoads"], 12 * len(cases))
+        self.assertEqual(disk["layerEvictions"], disk["layerLoads"])
+        self.assertEqual(disk["nextLayerPrefetches"], 11 * len(cases))
+        self.assertLess(disk["peakRamWeightBytes"], execution["parameterBytes"])
+        self.assertEqual(disk["residentWeightBytes"], execution["weight_bytes"])
+        self.assertIsNone(disk["physicalDiskBytes"])
+        self.assertEqual(disk["writes"], 0)
+        doc = gguf.parse_gguf(self.package.root / gguf.NATIVE_GGUF_STAGE_WEIGHTS)
+        streamed = sum(t.size_bytes for t in doc.tensors if t.name.startswith("blk.") and int(t.name.split(".")[1]) >= 4)
+        self.assertEqual(disk["streamedBytes"], streamed * len(cases))
+        self.assertTrue(all(not name.startswith("blk.4.") for name in runner._weights))
+
+    def test_disk_rechecks_prefetched_bytes_even_with_restored_file_times(self):
+        runner = self._paged_runner(0)
+        path = self.package.root / gguf.NATIVE_GGUF_STAGE_WEIGHTS
+        layer = next(t for t in gguf.parse_gguf(path).tensors if t.name.startswith("blk.1."))
+        stat = path.stat()
+        with path.open("r+b") as stream:
+            stream.seek(layer.data_offset)
+            original = stream.read(1)
+            stream.seek(layer.data_offset)
+            stream.write(bytes([original[0] ^ 1]))
+        os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        runner.begin(1)
+        with self.assertRaisesRegex(gguf.NativeGgufError, "changed"):
+            runner.forward_ids(1, torch.tensor([[1, 2]]))
+        self.assertEqual(runner.sequence_length(1), 0)
+        self.assertTrue(runner._disk.closed)
+        self.assertFalse(runner._weights)
+        with self.assertRaisesRegex(RuntimeError, "closed"):
+            runner.begin(2)
+
+    def test_disk_failure_joins_the_pending_read_and_removes_temporary_weights(self):
+        runner = self._paged_runner(0)
+        runner.begin(1)
+        with patch.object(runner, "_mix", side_effect=RuntimeError("interrupted")):
+            with self.assertRaisesRegex(RuntimeError, "interrupted"):
+                runner.forward_ids(1, torch.tensor([[1, 2]]))
+        disk = runner.execution_snapshot()["disk"]
+        self.assertEqual(disk["layerLoads"], 1)
+        self.assertEqual(disk["layerEvictions"], 1)
+        self.assertEqual(disk["nextLayerPrefetches"], 1)
+        self.assertTrue(runner._disk.reader._stream.closed)
+        runner.close()
+        runner.close()
 
     def test_shared_gpu_uses_smaller_budget_and_missing_ram_fails_closed(self):
         memory = StageMemory(100, 40, 20, 10)
@@ -133,6 +248,11 @@ class MagnitudeRouteTests(unittest.TestCase):
                       {"observed": {**record["observed"], "requested_device": "directml"}}):
             with self.assertRaises(ValueError):
                 route._median_ms({**record, **wrong}, self.package, cpu, self.layout.memory(route.FULL).weights)
+        execution = record["observed"]["stages"][0]["execution"]
+        execution["disk"] = {}
+        with self.assertRaisesRegex(ValueError, "timing"):
+            route._median_ms(record, self.package, cpu, self.layout.memory(route.FULL).weights)
+        del execution["disk"]
         for bad in (float("nan"), 0, -1, 50):
             record["samples"][0]["totalMs"] = bad
             with self.assertRaises(ValueError):

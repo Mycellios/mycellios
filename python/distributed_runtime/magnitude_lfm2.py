@@ -20,6 +20,7 @@ from .dense_tiering import available_host_memory_bytes
 from .device import TorchExecutionDevice, normalize_torch_device_request, resolve_torch_execution_device
 from .directml import stage_inference_mode, video_memory_observation
 from .executor_abi import build_stage_executor_manifest
+from .magnitude_disk import Lfm2DiskLayers, Lfm2DiskPlan
 from .model import StageModelSpec
 from .native_gguf import (
     GgufArray,
@@ -143,19 +144,23 @@ def probe_directml(device: torch.device) -> None:
 
 
 class MagnitudeLfm2StageRunner:
-    """One contiguous range, resident FP32 weights, batch size one."""
+    """One contiguous range, FP32 execution, batch size one."""
 
     loader = "native-gdlp-gguf-stage-magnitude-lfm2"
 
     def __init__(
         self, spec: StageModelSpec, package: NativeGgufStagePackage, *,
-        device: str = "cpu", memory_limit: int | None = None,
+        device: str = "cpu", memory_limit: int | None = None, disk_prefix: int | None = None,
     ) -> None:
         if package.architecture != "lfm2":
             raise NativeGgufError("magnitude-lfm2 requires a dense LFM2 package")
         if spec.quantize or spec.compile_mode or spec.kv_cache != "arena":
             raise ValueError("magnitude-lfm2 requires eager FP32 execution and arena history")
         requested = normalize_torch_device_request(device)
+        if disk_prefix is not None and (
+            requested != "cpu" or memory_limit is None or not (spec.first and spec.last and spec.total_layers == 16)
+        ):
+            raise ValueError("LFM2 disk mode requires a complete CPU stage with a memory budget")
         if requested not in ("cpu", "auto", "directml") and not requested.startswith("directml:"):
             raise ValueError("magnitude-lfm2 requires CPU or explicit DirectML")
         # This manual executor never opts a host into GPU execution through auto.
@@ -183,21 +188,21 @@ class MagnitudeLfm2StageRunner:
         if {t.name: t.torch_shape for t in parsed.tensors} != expected:
             raise NativeGgufError("LFM2 tensor shapes or ownership differ from the requested range")
         self.admission = {}
+        self._disk: Lfm2DiskLayers | None = None
+        disk_plan = None
         if memory_limit is not None or self.execution_device.accelerated:
             memory = layout.memory(self.layers)
             available = memory.available(self.execution_device, memory_limit if memory_limit is not None else 1 << 63)
-            if available < memory.required:
-                raise RuntimeError(f"insufficient {self.execution_device.backend} memory for resident LFM2 stage")
-            self.admission = {"requiredBytes": memory.required, "availableBytesAtAdmission": available}
+            if disk_prefix is not None:
+                disk_plan = Lfm2DiskPlan.build(
+                    parsed, reserve=memory.histories + memory.workspace, available=available, prefix=disk_prefix,
+                )
+            required = disk_plan.required if disk_plan else memory.required
+            if available < required:
+                raise RuntimeError(f"insufficient {self.execution_device.backend} memory for LFM2 stage")
+            self.admission = {"requiredBytes": required, "availableBytesAtAdmission": available}
         if self.execution_device.accelerated:
             probe_directml(self.device)
-        with parsed.path.open("rb") as stream:
-            for tensor in parsed.tensors:
-                stream.seek(tensor.data_offset)
-                self._weights[tensor.name] = dequantize_gguf_tensor(
-                    tensor, stream.read(tensor.size_bytes)
-                ).to(self.device)
-        self.parameter_bytes = sum(t.nbytes for t in self._weights.values())
         inv = meta["lfm2.rope.freq_base"] ** (-torch.arange(0, self.dim, 2).float() / self.dim)
         angles = torch.outer(torch.arange(MAX_CONTEXT).float(), inv)
         self._cos, self._sin = angles.cos().to(self.device), angles.sin().to(self.device)
@@ -220,10 +225,21 @@ class MagnitudeLfm2StageRunner:
             device_kinds=(self.execution_device.kind,),
             compute_apis=("torch", "directml") if self.execution_device.accelerated else ("torch",),
         )
+        if disk_plan is not None:
+            self._disk = Lfm2DiskLayers(package, parsed, disk_plan, available)
+            self._weights = self._disk.resident
+        else:
+            with parsed.path.open("rb") as stream:
+                for tensor in parsed.tensors:
+                    stream.seek(tensor.data_offset)
+                    self._weights[tensor.name] = dequantize_gguf_tensor(
+                        tensor, stream.read(tensor.size_bytes)
+                    ).to(self.device)
+        self.parameter_bytes = sum(t.element_count * 4 for t in parsed.tensors)
 
     def begin(self, request_id: int) -> None:
         with self._lock:
-            if self._closed or request_id in self._sequences:
+            if self._closed or (self._disk and self._disk.closed) or request_id in self._sequences:
                 raise RuntimeError("closed stage or duplicate LFM2 request")
             if len(self._sequences) >= MAX_REQUESTS:
                 raise RuntimeError("LFM2 request capacity exceeded")
@@ -237,6 +253,8 @@ class MagnitudeLfm2StageRunner:
         with self._lock:
             self._closed = True
             self._sequences.clear()
+            if self._disk is not None:
+                self._disk.close()
             self._weights.clear()
 
     def sequence_length(self, request_id: int) -> int:
@@ -253,7 +271,10 @@ class MagnitudeLfm2StageRunner:
     def execution_snapshot(self) -> dict[str, Any]:
         with self._lock:
             return {
-                **self.execution_device.snapshot(weight_bytes=self.parameter_bytes, precision="float32"),
+                **self.execution_device.snapshot(
+                    weight_bytes=sum(t.nbytes for t in self._weights.values()), precision="float32",
+                ),
+                **({"disk": self._disk.snapshot()} if self._disk else {}),
                 **self.admission,
                 "executor": "magnitude-lfm2",
                 "parameterBytes": self.parameter_bytes,
@@ -261,8 +282,7 @@ class MagnitudeLfm2StageRunner:
                 "historyBytes": sum(t.nbytes for s in self._sequences.values() for t in s.history.values()),
             }
 
-    def _mix(self, state: _Sequence, layer: int, h: torch.Tensor) -> torch.Tensor:
-        weights = self._weights
+    def _mix(self, state: _Sequence, layer: int, h: torch.Tensor, weights: dict[str, torch.Tensor]) -> torch.Tensor:
         p = f"blk.{layer}."
         start, count = state.position, h.shape[1]
         end = start + count
@@ -323,6 +343,8 @@ class MagnitudeLfm2StageRunner:
         if mode not in ("last", "all", "none"):
             raise ValueError("invalid LFM2 token mode")
         with self._lock:
+            if self._disk and self._disk.closed:
+                raise RuntimeError("closed LFM2 disk reader")
             state = self._sequences[request_id]
             count = rows.shape[1]
             if count < 1 or state.position + count > MAX_CONTEXT:
@@ -333,12 +355,19 @@ class MagnitudeLfm2StageRunner:
                 x = F.embedding(rows, w["token_embd.weight"])
             else:
                 x = rows
-            for layer in self.layers:
+
+            def block(layer: int, x: torch.Tensor, w: dict[str, torch.Tensor]) -> torch.Tensor:
                 p = f"blk.{layer}."
-                x = x + self._mix(state, layer, _norm(x, w[p + "attn_norm.weight"], self.eps))
+                x = x + self._mix(state, layer, _norm(x, w[p + "attn_norm.weight"], self.eps), w)
                 h = _norm(x, w[p + "ffn_norm.weight"], self.eps)
                 gate = F.silu(F.linear(h, w[p + "ffn_gate.weight"]))
-                x = x + F.linear(gate * F.linear(h, w[p + "ffn_up.weight"]), w[p + "ffn_down.weight"])
+                return x + F.linear(gate * F.linear(h, w[p + "ffn_up.weight"]), w[p + "ffn_down.weight"])
+
+            if self._disk is not None:
+                x = self._disk.run(x, block)
+            else:
+                for layer in self.layers:
+                    x = block(layer, x, w)
             tokens = None
             if self.spec.last and mode != "none":
                 x = _norm(x, w["token_embd_norm.weight"], self.eps)

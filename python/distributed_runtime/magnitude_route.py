@@ -18,10 +18,13 @@ import torch
 
 from .device import TorchExecutionDevice, resolve_torch_execution_device
 from .engine import PipelineEngineConfig
+from .magnitude_disk import Lfm2DiskPlan
 from .magnitude_lfm2 import Lfm2Layout, StageMemory, probe_directml
 from .magnitude_trial import PROMPT, REFERENCES, run_trial, trial_config
 from .model import StageModelSpec
-from .native_gguf import NATIVE_GGUF_STAGE_WEIGHTS, NativeGgufStagePackage, parse_gguf, verify_native_gguf_stage
+from .native_gguf import (
+    GgufDocument, NATIVE_GGUF_STAGE_WEIGHTS, NativeGgufStagePackage, parse_gguf, verify_native_gguf_stage,
+)
 from .native_gguf_runtime import NativeGgufRuntimeConfig
 from .protocol import TensorCodec
 from .stage import StageProcessConfig, run_stage_process
@@ -48,7 +51,7 @@ def _validate_package_id(value: str) -> None:
         raise ValueError("expected a pinned LFM2 package ID")
 
 
-def _inspect(binding: tuple[str, str], layers: range) -> tuple[NativeGgufStagePackage, Lfm2Layout]:
+def _inspect(binding: tuple[str, str], layers: range) -> tuple[NativeGgufStagePackage, Lfm2Layout, GgufDocument]:
     path, expected_id = binding
     _validate_package_id(expected_id)
     package = verify_native_gguf_stage(
@@ -63,7 +66,7 @@ def _inspect(binding: tuple[str, str], layers: range) -> tuple[NativeGgufStagePa
     layout = Lfm2Layout.from_document(doc, 16)
     if {t.name: t.torch_shape for t in doc.tensors} != layout.shapes(layers):
         raise ValueError("LFM2 stage tensor layout mismatch")
-    return package, layout
+    return package, layout, doc
 
 
 def _median_ms(record: dict, package: NativeGgufStagePackage, device: TorchExecutionDevice, weights: int) -> float:
@@ -83,7 +86,7 @@ def _median_ms(record: dict, package: NativeGgufStagePackage, device: TorchExecu
         and observed["requested_device"] == execution["requested_device"] == device.requested
         and observed["total_stage_count"] == observed["observed_stage_count"] == 1
         and stage["stage"] == 0 and stage["layer_end"] == 16
-        and execution["executor"] == "magnitude-lfm2" and execution["precision"] == "float32"
+        and "disk" not in execution and execution["executor"] == "magnitude-lfm2" and execution["precision"] == "float32"
         and execution["backend"] == device.backend and execution["device_name"] == device.name
         and execution["device"] == str(device.device) and execution["accelerated"] is device.accelerated
         and execution["weight_bytes"] == weights and execution["activeRequests"] == execution["historyBytes"] == 0
@@ -175,7 +178,7 @@ class _TailReady(JsonMetricSink):
 
 
 def serve_tail(path: str, peer: Peer, device: str, limit: int, ready_file: Path) -> None:
-    package, _ = _inspect((path, peer.package_id), TAIL)
+    package, _, _ = _inspect((path, peer.package_id), TAIL)
     generation = secrets.randbelow(2**63 - 1) + 1
     event = _TailReady(ready_file, peer, package, generation)
     spec = StageModelSpec(
@@ -204,7 +207,7 @@ class Selection:
 
 def select_route(
     *, limit: int, full: tuple[str, str] | None = None, head: tuple[str, str] | None = None,
-    allow_directml: bool = False, timings: tuple[Path, ...] = (),
+    allow_directml: bool = False, allow_disk: bool = False, timings: tuple[Path, ...] = (),
     peer: Peer | None = None, ready_file: Path | None = None,
 ) -> Selection:
     """Choose locally first. A dry run never opens a connection or loads model weights."""
@@ -216,11 +219,13 @@ def select_route(
         raise ValueError("external route requires a head, explicit peer and ready file")
     if timings and not full:
         raise ValueError("timings require a complete package")
+    if allow_disk and (not full or peer):
+        raise ValueError("disk paging requires a full local package without an external peer")
     full_package = head_package = None
     if full:
-        full_package, layout = _inspect(full, FULL)
+        full_package, layout, full_doc = _inspect(full, FULL)
     if head:
-        head_package, head_layout = _inspect(head, HEAD)
+        head_package, head_layout, _ = _inspect(head, HEAD)
         if full_package and (full_package.artifact_identity != head_package.artifact_identity or layout != head_layout):
             raise ValueError("LFM2 full and head packages differ")
         layout = head_layout
@@ -277,6 +282,23 @@ def select_route(
             full_package, trial_config(full_package, chosen, limit=limit),
         )
 
+    if allow_disk:
+        available = candidates["cpu"].get("availableBytes", 0)
+        plan = Lfm2DiskPlan.build(
+            full_doc, reserve=full_memory.histories + full_memory.workspace, available=available,
+        )
+        report["disk"] = {
+            "requiredBytes": plan.required, "availableBytes": available,
+            "residentLayers": plan.prefix, "streamedLayers": len(plan.streamed),
+            "compressedBufferLimitBytes": plan.buffer_bytes,
+        }
+        if available < plan.required:
+            return Selection({**report, "route": None, "reason": "insufficient_disk_stage_memory"})
+        return Selection(
+            {**report, "route": "disk-backed-cpu", "device": "cpu", "reason": "disk_fit"},
+            full_package, trial_config(full_package, "cpu", limit=limit, disk_prefix=plan.prefix),
+        )
+
     if head_memory.required > head_memory.available(cpu, limit):
         return Selection({**report, "route": None, "reason": "insufficient_head_memory"})
     if not head_package:
@@ -316,6 +338,7 @@ def main(argv: list[str] | None = None) -> int:
             sub.add_argument("--full", nargs=2, metavar=("PATH", "ID"))
             sub.add_argument("--head", nargs=2, metavar=("PATH", "ID"))
             sub.add_argument("--allow-directml", action="store_true")
+            sub.add_argument("--allow-disk", action="store_true", help="allow CPU paging from the local full GGUF")
             sub.add_argument("--timing", type=Path, action="append", default=[])
             if name == "run":
                 sub.add_argument("--runs", type=int, choices=range(3, 21), default=3)
@@ -333,12 +356,15 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         selected = select_route(
             limit=limit, full=args.full, head=args.head, allow_directml=args.allow_directml,
-            timings=args.timing, peer=peer, ready_file=args.ready_file,
+            allow_disk=args.allow_disk, timings=args.timing, peer=peer, ready_file=args.ready_file,
         )
         if args.command == "plan" or selected.config is None:
             print(json.dumps(selected.report, allow_nan=False))
             return 0 if selected.config or args.command == "plan" else 2
         result = run_trial(selected.package, selected.config, args.runs)
+        if sys.platform == "linux":
+            import resource
+            result["peakProcessRssBytes"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
         print(json.dumps({**result, "selection": selected.report}, allow_nan=False))
         return 0
     except (KeyError, TypeError, ValueError, OSError, RuntimeError) as error:

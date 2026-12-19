@@ -158,7 +158,10 @@ These rules apply to the complete repository.
   The source-only `distributed_runtime.magnitude_route` trial admits resident
   FP32 stages against live capacity and an explicit budget per host. Prefer
   a local fit, compare matching local timings only and require a fresh private
-  tail receipt for a split. Check `python/tests/test_magnitude_route.py`.
+  tail receipt for a split. Only `--allow-disk` may page a complete local
+  CPU stage in this trial. Recheck authenticated GGUF ranges on every read,
+  bound the next encoded layer and keep disk timings out of resident ranking.
+  Check `python/tests/test_magnitude_route.py` and `test_native_gguf_disk_tiering.py`.
 
 - Hosted direct voice uses /v1/managed/voice with the authenticated Mycellios
   account and MYCELLIOS_VOICE_WALLET_SECRET shared only by Agent API and the

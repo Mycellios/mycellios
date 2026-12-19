@@ -53,10 +53,11 @@ def measure(engine, reference: tuple[int, ...], runs: int) -> dict:
 def trial_config(
     package: NativeGgufStagePackage, device: str, *, limit: int | None = None,
     tail_host: str | None = None, tail_port: int | None = None, root_host: str | None = None,
-    generation: int = 0,
+    generation: int = 0, disk_prefix: int | None = None,
 ) -> PipelineEngineConfig:
     binding = NativeGgufRuntimeConfig(
         str(package.root), package.package_id, magnitude_lfm2=True, magnitude_memory_bytes=limit,
+        magnitude_disk_prefix=disk_prefix,
     )
     route = dict(
         model_name=str(package.root), codec=TensorCodec.FP16, threads_per_stage=2, device=device,
@@ -78,10 +79,13 @@ def run_trial(package: NativeGgufStagePackage, config: PipelineEngineConfig, run
     engine = DistributedPipelineEngine(config) if remote else LocalPipelineEngine(config)
     try:
         timings = measure(engine, REFERENCES[package.model_source], runs)
+        route = "external-tail-fp16" if remote else "single-stage"
+        if config.native_gguf_stages[0].magnitude_disk_prefix is not None:
+            route = "disk-backed-cpu"
         return {
             "model": package.model_source, "identity": package.artifact_identity,
             "packageId": package.package_id, "torch": str(torch.__version__),
-            "route": "external-tail-fp16" if remote else "single-stage",
+            "route": route,
             "threads": config.threads_per_stage, "prefillChunkTokens": config.prefill_chunk_tokens,
             "observed": engine.execution_topology, **timings,
         }

@@ -289,6 +289,40 @@ Omit `--full` and its two arguments when the root has only its head package.
 A split uses the CPU for layers 0–7 and the supplied tail for layers 8–15.
 A failed run ends without automatic retry or paid fallback.
 
+### Running dense LFM2 from disk on one host
+
+From `python/`, use a complete authenticated stage and opt in explicitly.
+For example, try 1536 MiB for the pinned 350M package or 3072 MiB for
+1.2B Instruct. Compare with the same command in a fresh process using a
+larger budget that permits the complete resident model.
+
+```sh
+python -B -m distributed_runtime.magnitude_route plan --full "$FULL" "$FULL_ID" \
+  --memory-mib 3072 --allow-disk
+python -B -m distributed_runtime.magnitude_route run --full "$FULL" "$FULL_ID" \
+  --memory-mib 3072 --allow-disk --runs 3
+python -B -m unittest tests.test_magnitude_route tests.test_native_gguf_disk_tiering
+```
+
+A full resident fit still wins. Otherwise the `disk-backed-cpu` route keeps
+the shared embedding, final normalization and the longest fitting prefix
+in RAM. The budget includes four histories, workspace, one decoded layer
+and a buffer for one encoded layer. The reader checks the sealed GGUF and
+verifies every requested range again, including reads ahead of execution.
+Only one thread reads ahead. Each temporary block is released after use.
+A budget below the minimum yields `insufficient_disk_stage_memory`. Do not
+combine disk mode with a remote peer. Keep the full package unchanged
+throughout the run. It may be read repeatedly during each generation.
+
+The execution snapshot's `disk` object reports logical streamed bytes,
+layer loads and evictions, peak decoded weight bytes and time waiting for
+reads and decoding. Windows and Linux can serve reads from the OS page
+cache. These counters cannot establish physical drive traffic or overlap.
+On Linux, `peakProcessRssBytes` reports the process high-water mark including
+imports, model loading, warmup and generation. It can exceed the admission
+estimate. Compare fresh processes and leave room for other applications.
+Disk timings are ineligible for ranking resident CPU and DirectML routes.
+
 ## Agent source and releases
 
 Develop Micos, Agent web, API, worker and Desktop in

@@ -160,6 +160,38 @@ This trial used trusted timing files and an operator-started private peer.
 It does not establish a hard memory ceiling, automatic worker discovery
 or production routing.
 
+### Dense layers read from local storage
+
+On 2026-12-19 the [opt-in disk trial](DEVELOPMENT.md#running-dense-lfm2-from-disk-on-one-host)
+used the pinned Q8_0 stages above. With the earlier selector, the VM rejected
+350M at 1,536 MiB and 1.2B Instruct at 3,072 MiB. Neither budget admitted
+even the first eight resident layers. With paging enabled, the trial ran
+on CPU on one host at a time. All six runs below matched all 12 reference
+IDs on the warmup and each of three timed generations.
+
+| Host and model | Budget with paging | Peak resident / paged (GiB) | Elapsed resident / paged (s) | Decode resident / paged (tokens/s) |
+| --- | ---: | ---: | ---: | ---: |
+| Linux VM, 350M | 1,536 MiB | 1.82 / 1.00 | 1.00 / 6.35 | 15.90 / 2.04 |
+| Windows PC, 350M | 1,536 MiB | 1.68 / 0.85 | 1.34 / 14.15 | 11.53 / 0.93 |
+| Linux VM, 1.2B Instruct | 3,072 MiB | 4.93 / 2.02 | 2.69 / 24.80 | 6.01 / 0.52 |
+
+Each measurement used a fresh process. The resident runs had a budget of
+7,168 MiB on Linux and 4,096 MiB on Windows. Peak memory includes imports,
+loading and warmup. It uses maximum RSS on Linux and peak working set on
+Windows. Compare within each host. Elapsed and decode are separate medians
+for generation only, using two threads and three-token prefill chunks.
+
+The paged 350M runs kept two of sixteen blocks resident and loaded and released
+the other fourteen on each of 52 passes, reading 13,857,419,264 logical
+bytes across the four generations. The 1.2B route used the same two-block prefix
+and read 49,845,399,552 logical bytes. Decoding the streamed tensors took
+61.15 s across all four generations. Waiting for the reader took 24.86 s.
+At 1,024 MiB even the minimum working set failed admission.
+The counters exclude startup verification and cannot distinguish OS cache
+hits from physical disk reads. Both machines had additional RAM. The test
+does not establish a hard memory limit, SSD bandwidth or sparse expert
+execution. These dense models need every layer for every forward pass.
+
 ## Hosted web platform phases 3, 4, 6 and 7 (room) - implemented, 2026-11-29
 
 Phase 3 adds the `db` capability: documents shared per app and Space, private
