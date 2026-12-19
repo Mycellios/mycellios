@@ -388,6 +388,8 @@ def run_stage_process(
         listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         listener.bind((config.listen_host, config.listen_port))
         listener.listen(1)
+        if config.native_gguf is not None and config.native_gguf.magnitude_memory_bytes is not None:
+            listener.settimeout(config.connect_timeout_seconds)
         ready_event.set()
         emulator = LinkEmulator(config.one_way_delay_ms, config.bandwidth_mbps)
 

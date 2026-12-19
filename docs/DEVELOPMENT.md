@@ -233,6 +233,62 @@ tokens. Budget for decoded FP32 weights and request history. Both ends
 hold the tied embedding matrix. The GGUF download size alone understates RAM.
 See [trial evidence](STATUS_AND_EVIDENCE.md#magnitude-lfm2-layer-trial).
 
+### Choosing a route within a memory budget
+
+Run the private selector from the source checkout in `python/`. Use the
+verified stage directories and IDs above. Set each host's budget in MiB.
+The selector checks the FP32 tensors, four full request histories and a
+workspace of at least 512 MiB against the smaller of the supplied budget
+and current capacity. The runner repeats the check before decoding. Memory
+can change during execution. The budget neither reserves RAM nor limits
+the process. Allow separate headroom for the OS, Torch and driver.
+
+```sh
+python -B -m unittest tests.test_magnitude_route
+python -B -m distributed_runtime.magnitude_route plan --memory-mib 4096 \
+  --full "$FULL" "$FULL_ID" --head "$HEAD" "$HEAD_ID"
+```
+
+`plan` verifies local packages and probes permitted devices without loading
+the model or contacting a peer. A null route includes a reason. Replace
+`plan` with `run` to execute the fixed workload. With no qualifying route
+`run` exits with code 2. An invalid package or mismatched record fails the
+command. Keep the JSON and the separate stage logs for each trial.
+
+CPU is the default. To consider a Windows GPU, add `--allow-directml`.
+Save one full-stage JSON timing per device from the benchmark above on this
+same machine. Supply the two trusted files as `--timing cpu.json --timing gpu.json`.
+The selector compares median elapsed times only for eligible devices with
+matching package, Torch, device and workload records. With incomplete timings
+or a tie, it prefers CPU when available. A local fit takes priority over a split.
+
+For `need_ready_tail`, use synchronized clocks and a fresh `READY` file path
+on each host. Start the second stage with its own budget. On a qualified
+test PC, explicitly replace `cpu` with `directml` to exercise the GPU.
+
+```sh
+python -B -m distributed_runtime.magnitude_route tail --memory-mib 4096 \
+  --package "$TAIL" --tail-id "$TAIL_ID" --device cpu --ready-file "$READY" \
+  --root-host "$ROOT_HOST" --tail-host "$TAIL_HOST" --tail-port 31858
+```
+
+After `stage_ready`, copy the completed receipt privately to the root. Use
+the same addresses, port and expected tail package ID on both hosts. Start
+within five minutes. The receipt selects a single deployment generation.
+It does not authenticate peers. Use only an access-controlled private link.
+Start a new tail and use a new receipt for each run.
+
+```sh
+python -B -m distributed_runtime.magnitude_route run --memory-mib 4096 \
+  --full "$FULL" "$FULL_ID" --head "$HEAD" "$HEAD_ID" \
+  --root-host "$ROOT_HOST" --tail-host "$TAIL_HOST" --tail-port 31858 \
+  --tail-id "$TAIL_ID" --ready-file "$READY" --runs 3
+```
+
+Omit `--full` and its two arguments when the root has only its head package.
+A split uses the CPU for layers 0–7 and the supplied tail for layers 8–15.
+A failed run ends without automatic retry or paid fallback.
+
 ## Agent source and releases
 
 Develop Micos, Agent web, API, worker and Desktop in

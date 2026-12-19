@@ -155,6 +155,10 @@ These rules apply to the complete repository.
   return port zero. Check `python/tests/test_magnitude_lfm2.py` and native GGUF
   preparation. Use `python -B -m tests.benchmark_magnitude_lfm2` from `python/`
   for fixed-reference timings, retaining separate evidence from each host.
+  The source-only `distributed_runtime.magnitude_route` trial admits resident
+  FP32 stages against live capacity and an explicit budget per host. Prefer
+  a local fit, compare matching local timings only and require a fresh private
+  tail receipt for a split. Check `python/tests/test_magnitude_route.py`.
 
 - Hosted direct voice uses /v1/managed/voice with the authenticated Mycellios
   account and MYCELLIOS_VOICE_WALLET_SECRET shared only by Agent API and the

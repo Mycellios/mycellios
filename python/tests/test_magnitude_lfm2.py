@@ -22,7 +22,7 @@ from distributed_runtime.engine import (
     DistributedPipelineEngine, GenerationInput, GenerationOutput, PipelineEngineConfig, _reserve_port,
 )
 from distributed_runtime.executor_abi import validate_executor_chain
-from distributed_runtime.magnitude_lfm2 import MAX_CONTEXT, MAX_REQUESTS
+from distributed_runtime.magnitude_lfm2 import MAX_CONTEXT, MAX_REQUESTS, StageMemory
 from distributed_runtime.magnitude_profiles import LFM2_PROFILES, Lfm2Profile
 from distributed_runtime.model import StageModelSpec
 from distributed_runtime.native_gguf_remote import (
@@ -39,7 +39,7 @@ from distributed_runtime.native_gguf_runtime import (
 )
 from distributed_runtime.protocol import TensorCodec
 from distributed_runtime.stage import StageProcessConfig, run_stage_process, validate_stage_config
-from tests.benchmark_magnitude_lfm2 import PROMPT, REFERENCES, measure
+from distributed_runtime.magnitude_trial import PROMPT, REFERENCES, measure
 from tests.test_native_gguf import _write_gguf
 
 
@@ -62,18 +62,18 @@ def _spec(p):
     )
 
 
-def _fixture(root):
+def _fixture(root, layers=3):
     config = root / "config.json"
-    config.write_text(json.dumps({"model_type": "lfm2", "num_hidden_layers": 3, "hidden_size": 8}))
+    config.write_text(json.dumps({"model_type": "lfm2", "num_hidden_layers": layers, "hidden_size": 8}))
     shapes = {"token_embd.weight": (32, 8), "token_embd_norm.weight": (8,)}
-    for i in range(3):
+    for i in range(layers):
         p = f"blk.{i}."
         shapes.update({
             p + "attn_norm.weight": (8,), p + "ffn_norm.weight": (8,),
             p + "ffn_up.weight": (12, 8), p + "ffn_gate.weight": (12, 8),
             p + "ffn_down.weight": (8, 12),
         })
-        if i == 1:
+        if i % 3 == 1:
             shapes.update({
                 p + "attn_q.weight": (8, 8), p + "attn_k.weight": (4, 8),
                 p + "attn_v.weight": (4, 8), p + "attn_output.weight": (8, 8),
@@ -87,13 +87,13 @@ def _fixture(root):
     rng = np.random.default_rng(11958)
     source = root / "fixture.gguf"
     _write_gguf(
-        source, layers=3, hidden=8, architecture="lfm2",
+        source, layers=layers, hidden=8, architecture="lfm2",
         tensors={
             name: (0, shape[::-1], rng.normal(0, 0.4, shape).astype("<f4").tobytes())
             for name, shape in shapes.items()
         },
         extra_metadata=(
-            ("lfm2.attention.head_count", 4, 2), ("lfm2.attention.head_count_kv", 9, (0, 1, 0)),
+            ("lfm2.attention.head_count", 4, 2), ("lfm2.attention.head_count_kv", 9, tuple(int(i % 3 == 1) for i in range(layers))),
             ("lfm2.attention.layer_norm_rms_epsilon", 6, 1e-5), ("lfm2.shortconv.l_cache", 4, 3),
             ("lfm2.rope.freq_base", 6, 1000000.0), ("lfm2.feed_forward_length", 4, 12),
             ("lfm2.vocab_size", 4, 32),
@@ -169,8 +169,13 @@ class MagnitudeLayerTests(unittest.TestCase):
                 build_native_gguf_stage_runner(_spec(p), _binding(p), device="directml")
         with patch("distributed_runtime.magnitude_lfm2.video_memory_observation", return_value={
             "budgetBytes": 10, "usageBytes": 1, "deviceMemorySharesHost": True,
-        }), self.assertRaisesRegex(RuntimeError, "insufficient DirectML memory"):
-            stage._check_accelerator(10)
+        }):
+            gpu = replace(stage.execution_device, accelerated=True, backend="directml")
+            self.assertEqual(StageMemory(10, 0, 0, 0).available(gpu, 100), 9)
+        with patch("distributed_runtime.magnitude_lfm2.dequantize_gguf_tensor") as decode:
+            with self.assertRaisesRegex(RuntimeError, "insufficient cpu memory"):
+                build_native_gguf_stage_runner(_spec(p), replace(_binding(p), magnitude_memory_bytes=1))
+            decode.assert_not_called()
 
     def test_dynamic_attention_matches_arena_after_chunking_decode_and_rollback(self):
         # Exercise the DirectML algorithm on CPU. This is not a device probe.

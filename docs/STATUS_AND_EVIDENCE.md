@@ -133,6 +133,33 @@ This short, fixed-input trial is specific to these hosts and their load.
 It does not qualify other devices, long contexts, SSD expert streaming,
 automatic placement, paid service or the Magnitude desktop runtime.
 
+### Private route selection under a memory budget
+
+On 2026-12-19 the [source-only selector](DEVELOPMENT.md#choosing-a-route-within-a-memory-budget)
+ran the same fixed input on the Linux VM and Windows PC above. Each selected
+route reproduced all 12 reference tokens on one warmup and three fresh
+timed generations.
+
+- With 4 GiB available to the selector, the VM kept 350M on its CPU.
+- With a 7,000 MiB budget on the PC, both CPU and DirectML qualified for
+  1.2B Instruct. The selector recomputed the earlier local medians from
+  the five samples per device and chose the Radeon. At 4 GiB it rejected
+  both full-stage options.
+- With 4 GiB per host, the VM rejected the full 1.2B stage and requested a
+  ready tail. After the PC loaded layers 8–15, the VM selected layers 0–7
+  on CPU and the external DirectML tail over FP16 GDLP. Median first token
+  was 921 ms, decode was 6.43 tokens/s and elapsed time was 2,627 ms.
+  For each request the PC recorded 13 forward calls, 17 positions and zero
+  remaining history. At 1 GiB the VM rejected even the first eight layers
+  before loading weights.
+
+For 1.2B the estimates including histories and workspace were 5.92 GiB
+for the complete model, 3.64 GiB for the head and 3.53 GiB for the tail.
+These are admission estimates. Both hosts had additional physical memory.
+This trial used trusted timing files and an operator-started private peer.
+It does not establish a hard memory ceiling, automatic worker discovery
+or production routing.
+
 ## Hosted web platform phases 3, 4, 6 and 7 (room) - implemented, 2026-11-29
 
 Phase 3 adds the `db` capability: documents shared per app and Space, private

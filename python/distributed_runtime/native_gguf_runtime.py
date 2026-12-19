@@ -69,8 +69,13 @@ class NativeGgufRuntimeConfig:
     # Execute the package with a pinned llama.cpp build instead of Torch.
     llama_cpp: Any = None
     magnitude_lfm2: bool = False
+    magnitude_memory_bytes: int | None = None
 
     def __post_init__(self) -> None:
+        if self.magnitude_memory_bytes is not None and (
+            not self.magnitude_lfm2 or type(self.magnitude_memory_bytes) is not int or self.magnitude_memory_bytes <= 0
+        ):
+            raise ValueError("a positive memory budget requires magnitude-lfm2")
         if self.magnitude_lfm2 and self.llama_cpp is not None:
             raise ValueError("native GGUF executors are mutually exclusive")
         if not isinstance(self.package, str) or not self.package.strip():
@@ -663,7 +668,9 @@ def build_native_gguf_stage_runner(
 
         if dense_tiering not in (None, DenseTieringConfig()):
             raise ValueError("magnitude-lfm2 requires resident weights")
-        return MagnitudeLfm2StageRunner(spec, _verified_stage(spec, runtime), device=device)
+        return MagnitudeLfm2StageRunner(
+            spec, _verified_stage(spec, runtime), device=device, memory_limit=runtime.magnitude_memory_bytes,
+        )
     if runtime.llama_cpp is not None:
         from .llama_cpp_stage_runner import LlamaCppStageRunner
 

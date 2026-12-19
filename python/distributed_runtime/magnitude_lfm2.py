@@ -17,12 +17,13 @@ import torch
 import torch.nn.functional as F
 
 from .dense_tiering import available_host_memory_bytes
-from .device import normalize_torch_device_request, resolve_torch_execution_device
+from .device import TorchExecutionDevice, normalize_torch_device_request, resolve_torch_execution_device
 from .directml import stage_inference_mode, video_memory_observation
 from .executor_abi import build_stage_executor_manifest
 from .model import StageModelSpec
 from .native_gguf import (
     GgufArray,
+    GgufDocument,
     NATIVE_GGUF_STAGE_WEIGHTS,
     NativeGgufError,
     NativeGgufStagePackage,
@@ -52,12 +53,104 @@ def _rotate(x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tens
     return torch.cat((a * cos - b * sin, b * cos + a * sin), dim=-1)
 
 
+@dataclass(frozen=True)
+class StageMemory:
+    weights: int
+    histories: int
+    workspace: int
+    largest_tensor: int
+
+    @property
+    def required(self) -> int:
+        return self.weights + self.histories + self.workspace
+
+    def available(self, device: TorchExecutionDevice, limit: int) -> int:
+        host = available_host_memory_bytes() or 0
+        if not device.accelerated:
+            return min(limit, host)
+        memory = video_memory_observation(device.name)
+        video = max(0, memory["budgetBytes"] - memory["usageBytes"])
+        if memory["deviceMemorySharesHost"]:
+            return min(limit, host, video)
+        # Dedicated video memory still needs host space for Q8_0 decoding.
+        if host < self.largest_tensor + self.workspace:
+            return 0
+        return min(limit, video)
+
+
+@dataclass(frozen=True)
+class Lfm2Layout:
+    hidden_size: int
+    heads: int
+    kv_heads: tuple[int, ...]
+    width: int
+    intermediate: int
+    vocabulary: int
+
+    @classmethod
+    def from_document(cls, parsed: GgufDocument, total_layers: int) -> Lfm2Layout:
+        meta = parsed.metadata_map()
+        kv = meta["lfm2.attention.head_count_kv"]
+        if not isinstance(kv, GgufArray) or len(kv.values) != total_layers:
+            raise NativeGgufError("invalid LFM2 per-layer KV heads")
+        return cls(meta["lfm2.embedding_length"], meta["lfm2.attention.head_count"], kv.values,
+                   meta["lfm2.shortconv.l_cache"], meta["lfm2.feed_forward_length"], meta["lfm2.vocab_size"])
+
+    @property
+    def dim(self) -> int:
+        return self.hidden_size // self.heads
+
+    def memory(self, layers: range) -> StageMemory:
+        sizes = [math.prod(shape) * 4 for shape in self.shapes(layers).values()]
+        history = sum(
+            2 * self.kv_heads[i] * self.dim * MAX_CONTEXT if self.kv_heads[i]
+            else (MAX_CONTEXT + self.width - 1) * self.hidden_size
+            for i in layers
+        ) * 4
+        # Include Q8_0 input, scales and expanded quants alongside the FP32 result.
+        largest = max(sizes)
+        return StageMemory(sum(sizes), MAX_REQUESTS * history, max(512 << 20, largest * 3 // 2), largest)
+
+    def shapes(self, layers: range) -> dict[str, tuple[int, ...]]:
+        d = self.hidden_size
+        shapes = {}
+        if layers.start == 0 or layers.stop == len(self.kv_heads):
+            shapes["token_embd.weight"] = (self.vocabulary, d)
+        if layers.stop == len(self.kv_heads):
+            shapes["token_embd_norm.weight"] = (d,)
+        for layer in layers:
+            p = f"blk.{layer}."
+            shapes[p + "attn_norm.weight"] = shapes[p + "ffn_norm.weight"] = (d,)
+            shapes[p + "ffn_gate.weight"] = shapes[p + "ffn_up.weight"] = (self.intermediate, d)
+            shapes[p + "ffn_down.weight"] = (d, self.intermediate)
+            kv = self.kv_heads[layer]
+            if kv:
+                shapes[p + "attn_q.weight"] = shapes[p + "attn_output.weight"] = (d, d)
+                shapes[p + "attn_k.weight"] = shapes[p + "attn_v.weight"] = (kv * self.dim, d)
+                shapes[p + "attn_q_norm.weight"] = shapes[p + "attn_k_norm.weight"] = (self.dim,)
+            else:
+                shapes[p + "shortconv.in_proj.weight"] = (3 * d, d)
+                shapes[p + "shortconv.conv.weight"] = (d, self.width)
+                shapes[p + "shortconv.out_proj.weight"] = (d, d)
+        return shapes
+
+
+def probe_directml(device: torch.device) -> None:
+    sample = torch.full((256, 256), 0.5, dtype=torch.float16)
+    result = sample.to(device) @ torch.eye(256, dtype=torch.float16).to(device)
+    if result.device != device or result.dtype != sample.dtype or not torch.equal(result.cpu(), sample):
+        raise RuntimeError("LFM2 DirectML FP16 probe failed")
+
+
 class MagnitudeLfm2StageRunner:
     """One contiguous range, resident FP32 weights, batch size one."""
 
     loader = "native-gdlp-gguf-stage-magnitude-lfm2"
 
-    def __init__(self, spec: StageModelSpec, package: NativeGgufStagePackage, *, device: str = "cpu") -> None:
+    def __init__(
+        self, spec: StageModelSpec, package: NativeGgufStagePackage, *,
+        device: str = "cpu", memory_limit: int | None = None,
+    ) -> None:
         if package.architecture != "lfm2":
             raise NativeGgufError("magnitude-lfm2 requires a dense LFM2 package")
         if spec.quantize or spec.compile_mode or spec.kv_cache != "arena":
@@ -74,25 +167,30 @@ class MagnitudeLfm2StageRunner:
             raise NativeGgufError("native GGUF changed after package authentication")
         meta = parsed.metadata_map()
         self.spec = spec
-        self.hidden_size = meta["lfm2.embedding_length"]
-        self.heads = meta["lfm2.attention.head_count"]
-        kv = meta["lfm2.attention.head_count_kv"]
-        if not isinstance(kv, GgufArray) or len(kv.values) != spec.total_layers:
-            raise NativeGgufError("invalid LFM2 per-layer KV heads")
-        self.kv_heads = kv.values
-        self.dim = self.hidden_size // self.heads
+        layout = Lfm2Layout.from_document(parsed, spec.total_layers)
+        self.hidden_size = layout.hidden_size
+        self.heads = layout.heads
+        self.kv_heads = layout.kv_heads
+        self.dim = layout.dim
         self.eps = meta["lfm2.attention.layer_norm_rms_epsilon"]
-        self.width = meta["lfm2.shortconv.l_cache"]
+        self.width = layout.width
         self.layers = range(spec.layer_start, spec.layer_end)
         self._lock = threading.Lock()
         self._sequences: dict[int, _Sequence] = {}
         self._weights: dict[str, torch.Tensor] = {}
         self._closed = False
-        expected = self._shapes(meta["lfm2.feed_forward_length"], meta["lfm2.vocab_size"])
+        expected = layout.shapes(self.layers)
         if {t.name: t.torch_shape for t in parsed.tensors} != expected:
             raise NativeGgufError("LFM2 tensor shapes or ownership differ from the requested range")
+        self.admission = {}
+        if memory_limit is not None or self.execution_device.accelerated:
+            memory = layout.memory(self.layers)
+            available = memory.available(self.execution_device, memory_limit if memory_limit is not None else 1 << 63)
+            if available < memory.required:
+                raise RuntimeError(f"insufficient {self.execution_device.backend} memory for resident LFM2 stage")
+            self.admission = {"requiredBytes": memory.required, "availableBytesAtAdmission": available}
         if self.execution_device.accelerated:
-            self._check_accelerator(sum(math.prod(shape) * 4 for shape in expected.values()))
+            probe_directml(self.device)
         with parsed.path.open("rb") as stream:
             for tensor in parsed.tensors:
                 stream.seek(tensor.data_offset)
@@ -122,47 +220,6 @@ class MagnitudeLfm2StageRunner:
             device_kinds=(self.execution_device.kind,),
             compute_apis=("torch", "directml") if self.execution_device.accelerated else ("torch",),
         )
-
-    def _check_accelerator(self, weight_bytes: int) -> None:
-        memory = video_memory_observation(self.execution_device.name)
-        available = memory["budgetBytes"] - memory["usageBytes"]
-        if memory["deviceMemorySharesHost"]:
-            available = min(available, available_host_memory_bytes() or 0)
-        # Reserve all four histories plus headroom for the transfer and logits.
-        history = sum(
-            2 * self.kv_heads[i] * self.dim * MAX_CONTEXT if self.kv_heads[i]
-            else (MAX_CONTEXT + self.width - 1) * self.hidden_size
-            for i in self.layers
-        ) * 4
-        if available < weight_bytes + MAX_REQUESTS * history + (512 << 20):
-            raise RuntimeError("insufficient DirectML memory for resident LFM2 stage")
-        sample = torch.full((256, 256), 0.5, dtype=torch.float16)
-        result = sample.to(self.device) @ torch.eye(256, dtype=torch.float16).to(self.device)
-        if result.device != self.device or result.dtype != sample.dtype or not torch.equal(result.cpu(), sample):
-            raise RuntimeError("LFM2 DirectML FP16 probe failed")
-
-    def _shapes(self, intermediate: int, vocabulary: int) -> dict[str, tuple[int, ...]]:
-        d = self.hidden_size
-        shapes = {}
-        if self.spec.first or self.spec.last:
-            shapes["token_embd.weight"] = (vocabulary, d)
-        if self.spec.last:
-            shapes["token_embd_norm.weight"] = (d,)
-        for layer in self.layers:
-            p = f"blk.{layer}."
-            shapes[p + "attn_norm.weight"] = shapes[p + "ffn_norm.weight"] = (d,)
-            shapes[p + "ffn_gate.weight"] = shapes[p + "ffn_up.weight"] = (intermediate, d)
-            shapes[p + "ffn_down.weight"] = (d, intermediate)
-            kv = self.kv_heads[layer]
-            if kv:
-                shapes[p + "attn_q.weight"] = shapes[p + "attn_output.weight"] = (d, d)
-                shapes[p + "attn_k.weight"] = shapes[p + "attn_v.weight"] = (kv * self.dim, d)
-                shapes[p + "attn_q_norm.weight"] = shapes[p + "attn_k_norm.weight"] = (self.dim,)
-            else:
-                shapes[p + "shortconv.in_proj.weight"] = (3 * d, d)
-                shapes[p + "shortconv.conv.weight"] = (d, self.width)
-                shapes[p + "shortconv.out_proj.weight"] = (d, d)
-        return shapes
 
     def begin(self, request_id: int) -> None:
         with self._lock:
@@ -197,6 +254,7 @@ class MagnitudeLfm2StageRunner:
         with self._lock:
             return {
                 **self.execution_device.snapshot(weight_bytes=self.parameter_bytes, precision="float32"),
+                **self.admission,
                 "executor": "magnitude-lfm2",
                 "parameterBytes": self.parameter_bytes,
                 "activeRequests": len(self._sequences),
