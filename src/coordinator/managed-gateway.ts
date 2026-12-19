@@ -6,9 +6,9 @@ import type { ManagedOpenRouter, ManagedTextRequest, ManagedTextResult } from ".
 import type { ChatCompletionRequest } from "../contracts/types.js";
 import type { ManagedModel } from "../contracts/managed-provider.js";
 import { usdAtoms } from "../economy/managed-pricing.js";
-export interface GatewayQuote { maximumUsd:string; maximumMicrounits:number; expiresAt:number; body:{max_tokens?:number};provider?:string;fundingCostBasisPoints?:number;billingContext?:unknown }
+export interface GatewayQuote { authorize?:()=>Promise<void>; maximumUsd:string; maximumMicrounits:number; expiresAt:number; body:{max_tokens?:number};provider?:string;fundingCostBasisPoints?:number;billingContext?:unknown }
 export interface GatewayProvider<R,Q,C> {
- provider:string; ensureFresh():Promise<void>; catalog():C[]; quote(request:R):Q;
+ provider:string; ensureFresh():Promise<void>; catalog():C[]; quote(request:R):Q; quoteForAccount?(request:R,accountId:string):Q;
  execute(quote:Q,onChunk?: (v:Record<string,unknown>)=>void,onSubmitted?: (job:unknown)=>Promise<void>,privatePayload?:unknown):Promise<ManagedTextResult>;
   recover?(job:unknown):Promise<ManagedTextResult|null>;
 }
@@ -33,7 +33,8 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
   }
   async quote(accountId: string, request: R) {
     await this.provider.ensureFresh();
-    const quote = this.provider.quote(request);
+    const quote = this.provider.quoteForAccount?.(request,accountId) ?? this.provider.quote(request);
+    await quote.authorize?.();
     await this.purchases.assertAdmitting(quote.provider??this.provider.provider);
     // Refuse before a stream opens, so the caller sees a clear daily-limit answer.
     if (usdAtoms(quote.maximumUsd) === 0n) await this.purchases.assertFreeAllowance(accountId);
@@ -78,7 +79,8 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
     if (previous) return this.replay(previous, digest);
     const accepted = this.verify(accountId, request, token);
     await this.provider.ensureFresh();
-    const quote = this.provider.quote(request);
+    const quote = this.provider.quoteForAccount?.(request,accountId) ?? this.provider.quote(request);
+    await quote.authorize?.();
     if (quote.maximumMicrounits > accepted.maximum || quote.maximumMicrounits > this.requestLimitMicrounits
       || sha256CanonicalEvidence({body:quote.body,fundingCostBasisPoints:quote.fundingCostBasisPoints??0,billingContext:quote.billingContext??null})!==accepted.executionDigest)
       throw new Error("managed_price_changed");

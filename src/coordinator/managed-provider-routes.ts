@@ -1,3 +1,4 @@
+import { visibleModels } from "./managed-vast.js";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { ManagedGateway } from "./managed-gateway.js";
 import type { ManagedTextRequest } from "./managed-openrouter.js";
@@ -6,11 +7,13 @@ type TextGateway=Pick<ManagedGateway,"catalog"|"quote"|"execute"|"reconcile"|"re
 /** Mounted only by an explicitly configured, migrated, account-authenticated coordinator. */
 export function mountManagedProviderRoutes(app: FastifyInstance, context: {
   gateway: TextGateway;
+  vastConsent?: { accepted(id:string):Promise<boolean> } | null;
   account(request: FastifyRequest): { userId: string; apiKeyId: string | null };
 }) {
   app.get("/v1/managed/models", async request => {
-    context.account(request);
-    return { object: "list", data: await context.gateway.catalog() };
+    const account = context.account(request);
+    const data = await context.gateway.catalog();
+    return { object: "list", data: await visibleModels(data, account.userId, context.vastConsent) };
   });
   app.post("/v1/managed/quote", { bodyLimit: 262_144 }, async (request, reply) => {
     const account = context.account(request);
@@ -104,6 +107,7 @@ function parse(body: unknown): ManagedTextRequest {
 }
 /** Expected limits and refusals, not failures: tell the person what happened and what to do next. */
 const EXPECTED_REFUSALS: Record<string, { status: 400 | 402 | 409 | 429; message: string }> = {
+  managed_vast_consent_required: { status: 409, message: "Review and accept Vast.ai processing and Credit prices in your Mycellios account before using this model." },
   managed_free_daily_limit_reached: { status: 429,
     message: "You have used today's free Mycellios messages. They renew at 00:00 UTC, or choose another model." },
   managed_free_tier_exhausted: { status: 429,

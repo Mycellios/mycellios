@@ -7,6 +7,11 @@ import { sha256CanonicalEvidence } from "../core/json.js";
 
 /** Apply separately as migration owner. No runtime DDL and no native inference evidence. */
 export const managedPurchasesSchemaSql = `
+CREATE TABLE IF NOT EXISTS economic_vast_consent (
+  account_id TEXT PRIMARY KEY, notice TEXT NOT NULL, accepted BOOLEAN NOT NULL, updated_at BIGINT NOT NULL
+);
+ALTER TABLE economic_vast_consent ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON economic_vast_consent FROM PUBLIC;
 CREATE TABLE IF NOT EXISTS economic_managed_purchases (
   usage_id TEXT PRIMARY KEY REFERENCES economic_credit_holds(id),
   account_id TEXT NOT NULL, key_digest TEXT NOT NULL, request_digest TEXT NOT NULL,
@@ -46,9 +51,12 @@ export function managedPurchasesAccessSchemaSql(runtimeRole: string): string {
   if (!/^[a-z_][a-z_0-9]{0,62}$/.test(runtimeRole)) throw new Error("managed_runtime_role_invalid");
   return `DO $access$ DECLARE role_name text; BEGIN
     FOR role_name IN SELECT rolname FROM pg_catalog.pg_roles WHERE rolname IN ('anon','authenticated','service_role') LOOP
-      EXECUTE format('REVOKE ALL ON economic_managed_purchases FROM %I',role_name);
+      EXECUTE format('REVOKE ALL ON economic_managed_purchases,economic_vast_consent FROM %I',role_name);
     END LOOP;
   END;$access$;
+  DROP POLICY IF EXISTS managed_native_access ON economic_vast_consent;
+  CREATE POLICY managed_native_access ON economic_vast_consent TO "${runtimeRole}" USING (true) WITH CHECK (true);
+  GRANT SELECT,INSERT,UPDATE ON economic_vast_consent TO "${runtimeRole}";
   DROP POLICY IF EXISTS managed_native_access ON economic_managed_purchases;
   CREATE POLICY managed_native_access ON economic_managed_purchases TO "${runtimeRole}" USING (true) WITH CHECK (true);
   GRANT SELECT,INSERT,UPDATE ON economic_managed_purchases TO "${runtimeRole}";`;
