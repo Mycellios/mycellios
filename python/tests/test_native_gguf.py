@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 import struct
 import tempfile
 import unittest
 from argparse import ArgumentParser
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
@@ -15,6 +17,7 @@ from transformers import LlamaConfig, LlamaForCausalLM, Qwen3Config, Qwen3ForCau
 
 from distributed_runtime.dense_tiering import DenseTieringConfig, DenseTieringError
 from distributed_runtime.native_gguf import (
+    _verified_file,
     GgufTensor,
     NativeGgufError,
     NativeGgufStagePackage,
@@ -50,6 +53,32 @@ from distributed_runtime.stage_cli import (
 
 
 class NativeGgufTests(unittest.TestCase):
+    def test_windows_preserves_both_change_clocks_during_authentication(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / "stage"
+            path.write_bytes(b"abc")
+            files = {"stage": {"sizeBytes": 3, "sha256": hashlib.sha256(b"abc").hexdigest()}}
+            info = path.lstat()
+            common = dict(st_size=3, st_ino=info.st_ino, st_dev=info.st_dev,
+                          st_mtime_ns=info.st_mtime_ns, st_birthtime_ns=10)
+            entry = SimpleNamespace(**common, st_ctime_ns=10)
+            handle = SimpleNamespace(**common, st_ctime_ns=20)
+            changed = SimpleNamespace(**common, st_ctime_ns=30)
+            with patch("sys.platform", "win32"), patch.object(Path, "lstat", return_value=entry), \
+                    patch("os.fstat", return_value=handle) as fstat:
+                with _verified_file(root, "stage", files) as (stream, _, _):
+                    self.assertEqual(stream.read(), b"abc")
+                fstat.side_effect = [handle, changed]
+                with self.assertRaisesRegex(NativeGgufError, "changed during"):
+                    with _verified_file(root, "stage", files):
+                        pass
+                fstat.side_effect = [handle, handle]
+                with patch.object(Path, "lstat", side_effect=[entry, changed]):
+                    with self.assertRaisesRegex(NativeGgufError, "changed during"):
+                        with _verified_file(root, "stage", files):
+                            pass
+
     def test_builds_exact_first_and_last_layer_packages(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

@@ -29,6 +29,7 @@ from pathlib import Path
 import re
 import shutil
 import struct
+import sys
 from typing import Any, BinaryIO, Iterator, Mapping, Sequence
 import uuid
 
@@ -1875,7 +1876,11 @@ def _file_record(path: Path) -> dict[str, Any]:
 
 
 def _file_identity(info: os.stat_result) -> tuple[int, ...]:
-    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+    # Windows Python 3.12 can report creation time through lstat's ctime
+    # and metadata change time through fstat's. Compare the common field,
+    # then check each view's own ctime for changes across the entire read.
+    stamp = getattr(info, "st_birthtime_ns", info.st_ctime_ns) if sys.platform == "win32" else info.st_ctime_ns
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, stamp
 
 
 @contextmanager
@@ -1892,13 +1897,17 @@ def _verified_file(
         raise NativeGgufError(f"native GGUF package file {name!r} size differs")
     with path.open("rb") as stream:
         before = _file_identity(info)
-        if before != _file_identity(os.fstat(stream.fileno())):
+        opened = os.fstat(stream.fileno())
+        if before != _file_identity(opened):
             raise NativeGgufError(f"native GGUF package file {name!r} changed before verification")
         if _sha256_stream(stream) != digest:
             raise NativeGgufError(f"native GGUF package file {name!r} digest differs")
         stream.seek(0)
         yield stream, size, digest
-        if before != _file_identity(os.fstat(stream.fileno())) or before != _file_identity(path.lstat()):
+        after = os.fstat(stream.fileno())
+        current = path.lstat()
+        if (before != _file_identity(after) or before != _file_identity(current)
+                or opened.st_ctime_ns != after.st_ctime_ns or info.st_ctime_ns != current.st_ctime_ns):
             raise NativeGgufError(f"native GGUF package file {name!r} changed during verification")
 
 
@@ -1929,29 +1938,20 @@ def _write_json_atomic(path: Path, value: Mapping[str, Any]) -> None:
 
 def _canonical_json(value: Any) -> bytes:
     return json.dumps(
-        value,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-        allow_nan=False,
+        value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False,
     ).encode("utf-8")
 
 
 def _native_model_identity(source_digest: str, config_digest: str) -> str:
-    return "sha256:" + hashlib.sha256(
-        _canonical_json(
-            {
-                "schema": "gdlp-native-gguf-model-identity/1",
-                "sourceGgufSha256": source_digest,
-                "configSha256": config_digest,
-            }
-        )
-    ).hexdigest()
+    identity = {
+        "schema": "gdlp-native-gguf-model-identity/1",
+        "sourceGgufSha256": source_digest,
+        "configSha256": config_digest,
+    }
+    return "sha256:" + hashlib.sha256(_canonical_json(identity)).hexdigest()
 
 
-def _exact_mapping(
-    value: object, keys: Sequence[str], name: str
-) -> Mapping[str, Any]:
+def _exact_mapping(value: object, keys: Sequence[str], name: str) -> Mapping[str, Any]:
     if not isinstance(value, Mapping) or set(value) != set(keys):
         raise NativeGgufError(f"native GGUF {name} has unknown or missing fields")
     return value

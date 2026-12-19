@@ -1,5 +1,26 @@
 # Status and evidence
 
+## Private split chat with Agent
+
+On 2026-12-19 a [private split chat trial](DEVELOPMENT.md#private-split-chat-with-agent)
+used the pinned LFM2.5-1.2B-Instruct Q8_0 packages. A Linux x64 VM ran
+layers 0–7 and a separate Windows x64 PC ran layers 8–15, both with
+Torch 2.13.0 CPU. The stages exchanged FP16 activations and returned token
+IDs on one GDLP connection over a private network. A direct HTTP request
+in Spanish returned Rome. With a fresh tail, Agent's Pi verifier discovered
+the authenticated model and streamed two Spanish replies containing the same
+random four-digit reference. Only the first question supplied the number.
+An arm64 Mac used Node over a private SSH tunnel to receive Madrid and the
+end-of-stream marker from the loopback API. Windows recorded all three
+generations on the same pipeline. The owner and shared-thread admission
+checks used executor fixtures. No installed graphical client was exercised.
+
+The Mac passed eight local stage tests with two optional cases skipped.
+It had 1,750,859,776 bytes available for a tail requiring 3,792,152,576.
+Its role in this chat was limited to the client. The trial covers manual
+two-host CPU execution with synthetic messages. It does not establish
+automatic placement, a split MoE, packaged Desktop support or hosted service.
+
 ## Local Magnitude expert paging
 
 The [offline LFM2 MoE trial](DEVELOPMENT.md#local-magnitude-expert-paging)

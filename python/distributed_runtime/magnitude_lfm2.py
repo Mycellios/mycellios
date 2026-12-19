@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import math
+import sys
 import threading
 from typing import TYPE_CHECKING, Any
 
@@ -74,7 +75,17 @@ class StageMemory:
         return self.weights + self.histories + self.workspace
 
     def available(self, device: TorchExecutionDevice, limit: int) -> int:
-        host = available_host_memory_bytes() or 0
+        if sys.platform == "darwin":
+            # macOS has no /proc/meminfo. Use the locked wheel's live host
+            # reading, never the machine's installed capacity or swap.
+            try:
+                import psutil
+
+                host = psutil.virtual_memory().available
+            except (ImportError, OSError):
+                return 0
+        else:
+            host = available_host_memory_bytes() or 0
         if not device.accelerated:
             return min(limit, host)
         memory = video_memory_observation(device.name)

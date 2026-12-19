@@ -175,6 +175,12 @@ These rules apply to the complete repository.
   the parsed header. Authenticate afresh at launch and keep startup through
   the first warmup token separate from steady-state timings.
   Check `python/tests/test_magnitude_route.py` and `test_native_gguf_disk_tiering.py`.
+  The source-only `distributed_runtime.magnitude_chat` trial uses a fresh
+  private tail receipt, the pinned 1.2B Instruct tokenizer and template,
+  authenticated loopback and one text turn at a time. Keep it separate from
+  device-only chat, worker enrollment and billing. On macOS check live
+  available memory with the locked psutil wheel. Verify `test_magnitude_chat.py`,
+  `test_magnitude_lfm2.py` and the separate Agent Pi smoke test.
   The source-only CPU trial `distributed_runtime.magnitude_moe` pins LiquidAI
   LFM2-8B-A1B Q8_0 separately. Keep it out of native stage admission, automatic
   routing and settlement. Pin the header before indexing expert banks, authenticate

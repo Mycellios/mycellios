@@ -324,6 +324,46 @@ Omit `--full` and its two arguments when the root has only its head package.
 A split uses the CPU for layers 0–7 and the supplied tail for layers 8–15.
 A failed run ends without automatic retry or paid fallback.
 
+### Private split chat with Agent
+
+Use the manual 1.2B Instruct CPU packages above. Put the pinned
+[tokenizer.json](https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct/blob/b9d816ab510f9a28dca37cb182e9da8b0226e13c/tokenizer.json)
+and [chat_template.jinja](https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct/blob/b9d816ab510f9a28dca37cb182e9da8b0226e13c/chat_template.jinja)
+unchanged in `TOKENIZER_DIR` on the root. The trial checks both hashes
+before use. Start a fresh tail with `magnitude_route tail` as above and
+transfer its receipt privately. For macOS use the locked arm64 environment
+including psutil. A live memory reading and the host budget must both fit.
+
+Set `MYCELLIOS_MAGNITUDE_CHAT_KEY` privately to a new random URL-safe
+key (32 random bytes encoded as unpadded base64url). Supply it only to
+the root and its authorized client. From `python/` on the root run
+
+```sh
+python -B -m unittest tests.test_magnitude_chat
+python -B -m distributed_runtime.magnitude_chat --memory-mib 4096 \
+  --head "$HEAD" "$HEAD_ID" --tokenizer-dir "$TOKENIZER_DIR" \
+  --root-host "$ROOT_HOST" --tail-host "$TAIL_HOST" --tail-port 31858 \
+  --tail-id "$TAIL_ID" --ready-file "$READY"
+```
+
+Use a dedicated self-hosted Agent instance with the API and Pi worker
+in the root's loopback network namespace. Private endpoints must already
+be permitted by the operator (`MCP_ALLOW_PRIVATE_ENDPOINT=true`). This
+setting also permits other private connections. Keep it off on shared
+services. In Agent add an OpenAI-compatible connection to
+`http://127.0.0.1:31859/v1` with the same key and explicitly choose
+`mycellios-magnitude-split-lfm2.5-1.2b` in a new private owner chat.
+Keep local Desktop model choices separate. Use synthetic text only.
+The other computer receives intermediate model states and produces token
+IDs. Treat both machines and the private link as trusted with the input.
+
+For a two-turn check, run `node --import tsx scripts/verify-magnitude-split.ts`
+in the separate Agent repository's `src/agent` with the same key. One
+request at a time, up to 256 output tokens and 2048 including history.
+The client supplies the history on each request. The trial has no tool,
+media, automatic backup or Credits path. Stop the root after the test,
+remove the test connection and discard the key and receipt.
+
 ### Running dense LFM2 from disk on one host
 
 From `python/`, use a complete authenticated stage and opt in explicitly.

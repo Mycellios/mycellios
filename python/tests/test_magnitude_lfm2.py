@@ -157,6 +157,16 @@ class MagnitudeLayerTests(unittest.TestCase):
                 with self.assertRaisesRegex(gguf.NativeGgufError, "pinned"):
                     gguf._validate_lfm2_source(digest, changed.config_sha256, changed.source, changed.revision)
 
+    def test_mac_stage_respects_live_available_memory_and_budget(self):
+        memory = StageMemory(10, 0, 0, 0)
+        cpu = Mock(accelerated=False)
+        with patch("psutil.virtual_memory") as probe, patch("sys.platform", "darwin"):
+            probe.return_value.available = 8
+            self.assertEqual(memory.available(cpu, 100), 8)
+            self.assertEqual(memory.available(cpu, 4), 4)
+            probe.side_effect = OSError("unavailable")
+            self.assertEqual(memory.available(cpu, 100), 0)
+
     def test_auto_is_cpu_and_an_explicit_gpu_failure_never_falls_back(self):
         self._allow_fixture()
         p = gguf.build_native_gguf_stage(self.source, self.root / "full", layer_start=0, layer_end=3, **self.options)
