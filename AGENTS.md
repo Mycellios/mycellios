@@ -1019,3 +1019,8 @@ These rules apply to the complete repository.
   without repeating changed tests or recursively expanding shared contract barrels into
   the complete workspace suite. Shared contracts still typecheck web/API/worker/Desktop;
   keep executor sibling regressions and the dedicated PostgreSQL/native/browser gates.
+
+- Private full-model GGUF nodes use the opt-in /gguf coordinator namespace
+  and pinned operator manifest in docs/DEVELOPMENT.md. Keep them separate from
+  mesh admission, billing and distributed evidence. Run tests/standalone-gguf.test.ts
+  on Linux and qualify the actual pinned llama-server builds independently.

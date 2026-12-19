@@ -1178,3 +1178,79 @@ and binds its local executor strictly to `127.0.0.1`.
   `headless-server.test.ts`, `desktop-relay.test.ts`, and `PcDevices.test.tsx`.
   Live VPS enrollment and systemd service verification on Debian 13/Ubuntu 24.04
   remain a separate physical acceptance step.
+
+## Private standalone GGUF node (Linux)
+
+Use an isolated, single coordinator and a trusted operator host. No Agent,
+PostgreSQL migration, contributor account, shared network token or model
+download is involved in this route. Leave MYCELLIOS_GGUF_TRUST unset elsewhere.
+Keep /gguf off public proxies. Both ends must be loopback or use an authenticated
+private forward with host verification. The WebSocket alone does not encrypt
+traffic or authenticate the coordinator to the node. Do not use confidential
+inputs on rented hardware.
+
+1. Use Node 24, npm ci and the normal local coordinator configuration. Generate
+   a dedicated Ed25519 PEM pair with openssl genpkey and openssl pkey -pubout.
+   Keep the private key on the node. Issue a separate random 32-byte hex bearer
+   per client. Protect all configuration outside Git with mode 0600.
+2. Install approved llama-server builds, shared libraries and read-only GGUFs.
+   Pin the binaries, Muse Glimmer 1.5 30B INT4 Q4_K, its DFlash2 draft and every
+   Qwen4 35B A3B split against independently approved SHA-256 values. Each FILE
+   below is an object with absolute path and lowercase sha256. List all numbered
+   -00001-of-000NN.gguf shards in order. Supply the exact reviewed fork arguments
+   as separate strings, including its DFlash2 selector and a literal {draft}
+   where the draft path belongs. The following is a template, not runnable flags.
+
+```json
+{
+  "muse": {
+    "binary": "FILE", "weights": "FILE", "draft": "FILE", "port": 19111,
+    "prefix": "/inference", "dflash2": ["DFlash2 selector", "draft option", "{draft}"]
+  },
+  "qwen4-35b-a3b": { "binary": "FILE", "shards": ["FILE", "FILE"], "port": 19112 }
+}
+```
+
+3. On the coordinator set MYCELLIOS_GGUF_TRUST to an absolute JSON file path.
+   It contains publicKey (PEM string), manifestSha256 (approved hash of the
+   exact manifest bytes), clientDigests (array of SHA-256 hex digests of bearer
+   strings without newline) and optionally museAlias for an upstream model ID.
+   Start npm run dev:coordinator. On the node run
+   `npx tsx scripts/standalone-gguf.ts MANIFEST PRIVATE_PEM COORDINATOR_PORT`.
+   Use a service group that stops all children and restarts on failure. A child
+   exit stops both profiles. On connection loss jobs abort and registration
+   retries. Key or manifest changes require fresh approval and restart.
+4. Require backend support for LLAMA_API_KEY, protected /v1/models, /health,
+   /props, /apply-template, /tokenize, Jinja, no context shift, disabled prompt
+   reuse and the selected KV types. Check startup options against each pinned
+   build. Muse requires unified dynamic KV with 573440 per-sequence ceiling and
+   12 slots on a 24 GB RTX 3090. Reject static partitions. Qwen uses CPU only,
+   nice 8, 262144 and one slot. Check actual device allocation, KV and speculative
+   decoding in a separate controlled qualification. The probes check health,
+   alias, slots, context and access control, not hardware or decoder internals.
+5. With each client's bearer, check /gguf/health, /gguf/v1/models and POST
+   /gguf/v1/chat/completions. The /gguf/inference prefix also provides the
+   gateway's Muse props, template, tokenize and chat paths. A gateway must
+   forward distinct provisioned credentials on every call or use a trusted
+   adapter that maps its clients. One shared key serializes users. Keep retrieval
+   and documents at the gateway. The original unauthenticated backend URL is
+   not interchangeable. No changes to the existing gateway are required to
+   test directly. This private operator-funded pool has no public account
+   billing, persistent sessions, distributed leases or automatic failover.
+
+### Qualification and rollback
+
+Use synthetic prompts. Check rejection without a key, wrong key/manifest,
+missing shards, disconnect during streaming, parallel tool deltas, follow-up
+tool messages and no cross-client reuse. Compare single requests and a batch
+of 12 independent identities at 192 output tokens. Record actual tokens, wall
+time including prefill, TTFT range, aggregate throughput, GPU headroom and
+errors. Repeat with Qwen generating 96 tokens concurrently. Test a 13th client,
+two inputs over 65536, a cancelled waiter and an over-budget prompt. Check
+long inputs with markers at both ends and the middle. Compare against the
+historical observations in STATUS_AND_EVIDENCE.md, not a guaranteed rate.
+
+To roll back, stop routing new requests, drain streams, stop the node with
+SIGTERM, verify both ports close and the catalog empties. Unset the trust path
+and restart the isolated coordinator. Restore any previous upstream selection
+and check authenticated chat. Leave existing files, weights and services intact.
