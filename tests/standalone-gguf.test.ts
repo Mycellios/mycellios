@@ -1,0 +1,141 @@
+import { createServer } from "node:net";
+import { resolve } from "node:path";
+import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { createCoordinator } from "../src/coordinator/server.js";
+import WebSocket from "ws";
+import { expect, it, vi } from "vitest";
+import { launch, launchArgs, verifyManifest } from "../src/adapters/standalone-gguf.js";
+import { serveNode } from "../src/node/standalone-gguf.js";
+import { GgufAdmission } from "../src/scheduler/gguf-admission.js";
+
+it("pins the split, files, CPU isolation and shared GPU pool", async () => {
+  const binary = { path: process.execPath, sha256: "0".repeat(64) };
+  const config = {
+    muse: { binary, weights: binary, draft: binary, dflash2: ["--dflash2", "{draft}"], prefix: "" as const, port: 2001 },
+    "qwen4-35b-a3b": { binary, port: 2002, shards: [1, 2].map(i => ({ ...binary, path: "/test-0000" + i + "-of-00002.gguf" })) },
+  };
+  expect(launchArgs(config, "muse")).toEqual(expect.arrayContaining(["--kv-unified", "573440", "12", "q8_0", "--dflash2"]));
+  expect(launchArgs(config, "qwen4-35b-a3b")).toEqual(expect.arrayContaining(["none", "262144", "1", "q4_0"]));
+  await expect(verifyManifest(config)).rejects.toThrow("artifact_mismatch");
+  config["qwen4-35b-a3b"].shards.reverse();
+  await expect(verifyManifest(config)).rejects.toThrow("invalid_split");
+});
+
+it("shares context dynamically, limits long requests and releases cancelled owners", async () => {
+  const gate = new GgufAdmission();
+  const wait = Promise.withResolvers<void>();
+  const signal = new AbortController().signal;
+  const start = vi.fn(async () => wait.promise);
+  const run = (owner: string, n: number, s = signal) => gate.run(owner, "muse", s, async () => n, start);
+  const first = run("a", 500000);
+  const large = run("b", 66000);
+  const short = run("c", 65536);
+  const remainder = run("last", 7904);
+  const overflow = run("extra", 1);
+  const queued = new AbortController();
+  const same = run("a", 1, queued.signal);
+  await expect(run("a", 1)).rejects.toThrow("busy");
+  await expect(run("d", 573441)).rejects.toThrow("context");
+  await gate.run("cpu", "qwen4-35b-a3b", signal, async () => 262144, async () => true);
+  expect(start).toHaveBeenCalledTimes(3);
+  queued.abort();
+  await expect(same).rejects.toThrow();
+  wait.resolve();
+  await Promise.all([first, large, short, remainder, overflow]);
+  expect(start).toHaveBeenCalledTimes(5);
+});
+
+it("registers only the pinned node, streams tools, cancels and withdraws on disconnect", async () => {
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const sha = "a".repeat(64);
+  const secret = randomBytes(32).toString("hex");
+  const headers = { authorization: "Bearer " + secret, "content-type": "application/json" };
+  const runtime = await createCoordinator({ host: "127.0.0.1", port: 0, databasePath: ":memory:", requestTimeoutMs: 5000,
+    allowDevelopmentAdapters: false }, { ggufTrust: { publicKey: publicKey.export({ format: "pem", type: "spki" }).toString(),
+    manifestSha256: sha, clientDigests: [createHash("sha256").update(secret).digest("hex")], museAlias: "test-alias" } });
+  const { app } = runtime;
+  const base = await app.listen({ host: "127.0.0.1", port: 0 }) + "/gguf";
+  const cancelled = vi.fn();
+  const chunk = 'data: {"choices":[{"delta":{"tool_calls":[{"index":0}]}}]}\n\n';
+  const backend = {
+    ready: async () => true,
+    json: vi.fn(async (path: string) => path === "/apply-template" ? { prompt: "prompt" } : { tokens: [1, 2] }),
+    request: vi.fn(async (_path: string, signal: AbortSignal, input: any) => {
+      if (!input.stream) return Response.json({ model: input.model });
+      return new Response(new ReadableStream({ start(controller) {
+        controller.enqueue(Buffer.from(chunk));
+        signal.addEventListener("abort", () => { cancelled(); controller.error(signal.reason); });
+      } }));
+    }),
+  };
+  const connect = (hash: string, key = privateKey) => {
+    const ws = new WebSocket(base.replace("http:", "ws:") + "/connect");
+    serveNode(ws, key, hash, { muse: backend, "qwen4-35b-a3b": backend });
+    return ws;
+  };
+  const catalog = async () => (await (await fetch(base + "/v1/models", { headers })).json()).data;
+  try {
+    expect((await fetch(base + "/v1/models")).status).toBe(401);
+    await once(connect("b".repeat(64)), "close");
+    await once(connect(sha, generateKeyPairSync("ed25519").privateKey), "close");
+    expect(await catalog()).toEqual([]);
+    const node = connect(sha);
+    await vi.waitFor(async () => expect(await catalog()).toHaveLength(2));
+    const url = base + "/inference/v1/chat/completions";
+    const body = { model: "test-alias", messages: [{ role: "user", content: "hello" }], tools: [{ type: "function" }] };
+    const post = (extra: object) => fetch(url, { method: "POST", headers, body: JSON.stringify({ ...body, ...extra }) });
+    expect((await post({ id_slot: 1 })).status).toBe(400);
+    expect(await (await post({ model: "qwen4-35b-a3b" })).json()).toEqual({ model: "qwen4-35b-a3b" });
+    const response = await post({ stream: true });
+    const reader = response.body!.getReader();
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe(chunk);
+    expect(backend.request.mock.lastCall?.[2]).toMatchObject({ tools: body.tools, cache_prompt: false, model: "muse" });
+    await reader.cancel();
+    await vi.waitFor(() => expect(cancelled).toHaveBeenCalled());
+    node.terminate();
+    await vi.waitFor(async () => expect(await catalog()).toEqual([]));
+    expect((await post({})).status).toBe(503);
+  } finally {
+    for (const client of app.websocketServer.clients) client.terminate();
+    await runtime.close();
+  }
+});
+
+it("starts both local processes, probes their protected ports and stops them", async () => {
+  async function freePort() {
+    const server = createServer().listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const port = (server.address() as { port: number }).port;
+    server.close();
+    await once(server, "close");
+    return port;
+  }
+  const binary = { path: resolve("tests/fixtures/gguf-server.mjs"), sha256: "0".repeat(64) };
+  const config = {
+    muse: { binary, weights: binary, draft: binary, dflash2: ["--dflash2", "{draft}"], prefix: "/inference" as const, port: await freePort() },
+    "qwen4-35b-a3b": { binary, port: await freePort(), shards: [binary, binary] },
+  };
+  const children = [launch(config, "muse"), launch(config, "qwen4-35b-a3b")];
+  try {
+    await vi.waitFor(async () => expect(await Promise.all(children.map(b => b.ready()))).toEqual([true, true]), { timeout: 5000 });
+  } finally { await Promise.all(children.map(b => b.stop())); }
+  expect(await Promise.all(children.map(b => b.ready()))).toEqual([false, false]);
+});
+
+it("bounds 12 GPU and one CPU requests independently and limits pending jobs to 48", async () => {
+  const gate = new GgufAdmission();
+  const wait = Promise.withResolvers<void>();
+  const signal = new AbortController().signal;
+  const gpu = vi.fn(() => wait.promise);
+  const cpu = vi.fn(() => wait.promise);
+  const jobs = Array.from({ length: 46 }, (_, i) => gate.run(String(i), "muse", signal, async () => 100, gpu));
+  jobs.push(...["x", "y"].map(owner => gate.run(owner, "qwen4-35b-a3b", signal, async () => 100, cpu)));
+  await expect(gate.run("overflow", "muse", signal, async () => 1, gpu)).rejects.toThrow("busy");
+  expect(gpu).toHaveBeenCalledTimes(12);
+  expect(cpu).toHaveBeenCalledTimes(1);
+  wait.resolve();
+  await Promise.all(jobs);
+  expect(gpu).toHaveBeenCalledTimes(46);
+  expect(cpu).toHaveBeenCalledTimes(2);
+});

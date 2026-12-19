@@ -2897,3 +2897,15 @@ Remote validation passed: 10 style/Mico preference tests, 37 native/append-only
 runtime tests and incremental adapter types. These are synthetic regressions;
 no real DeepSeek/reference app output comparison or paid model call was run. Full
 suites and deployment were not run. Existing referral changes remain preserved.
+
+### Standalone GGUF comparison baseline
+
+Historical direct-server observations on a 24 GB RTX 3090, **not Engine
+qualification**. Muse Q8 unified 573440 with DFlash2 completed 12/12 short
+requests of 192 tokens in 14.53 s, 158.52 tokens/s aggregate including prefill,
+4.33–9.19 s to first token and 19.7–36.3 tokens/s per decoding stream. One
+request reached 144.2 tokens/s. A 561686-token input took 823 s to read without
+reported truncation. Answer correctness was not verified. CPU Qwen Q4 generated
+96 tokens at 7.02 tokens/s. Only 2560 input tokens of a 250000-token test were
+processed at 23.19 tokens/s before cancellation. Neither full long-context
+accuracy nor performance through the Engine route has been established.

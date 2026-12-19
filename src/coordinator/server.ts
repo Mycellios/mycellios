@@ -1,3 +1,4 @@
+import { registerGguf } from "./standalone-gguf.js";
 import { Tripwires } from "./tripwires.js";
 import { CoordinatorHandoff } from "./coordinator-handoff.js";
 import { NodeOwnerPolicy } from "./node-owner-policy.js";
@@ -357,6 +358,7 @@ export async function createCoordinator(
   config: CoordinatorConfig,
   options: {
     logger?: boolean;
+    ggufTrust?: Parameters<typeof registerGguf>[1];
     activationManager?: ModelActivationManager;
     activationManagerFactory?: (context: CoordinatorActivationContext) => ModelActivationManager;
     releaseTokenVerifier?: (token: string) => Promise<GitHubReleaseClaims>;
@@ -983,10 +985,8 @@ export async function createCoordinator(
   const deploymentController = new DeploymentControlPlane(store);
   if (handoff.leaderAtStartup) (await deploymentController.initialize());
   await app.register(websocket, { options: { maxPayload: 10 * 1024 * 1024 } });
-  const mobileAssetsPath = resolveMobileAssetsPath(
-    config.mobileAssetsPath,
-    runtimeMetadata.root,
-  );
+  registerGguf(app, options.ggufTrust);
+  const mobileAssetsPath = resolveMobileAssetsPath(config.mobileAssetsPath, runtimeMetadata.root);
   if (mobileAssetsPath) {
     contentSecurityPolicy.addRoot(mobileAssetsPath);
     await app.register(staticFiles, {
