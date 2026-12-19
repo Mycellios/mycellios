@@ -152,7 +152,82 @@ def probe_directml(device: torch.device) -> None:
         raise RuntimeError("LFM2 DirectML FP16 probe failed")
 
 
-class MagnitudeLfm2StageRunner:
+class Lfm2Mixer:
+    """Shared attention and short-convolution state for dense and sparse LFM2."""
+
+    def __init__(self, layout: Lfm2Layout, device: TorchExecutionDevice,
+                 max_context: int, eps: float, rope_base: float) -> None:
+        self.execution_device = device
+        self.device = device.device
+        self.max_context = max_context
+        self.hidden_size = layout.hidden_size
+        self.heads = layout.heads
+        self.kv_heads = layout.kv_heads
+        self.dim = layout.dim
+        self.eps = eps
+        self.width = layout.width
+        inv = rope_base ** (-torch.arange(0, self.dim, 2).float() / self.dim)
+        angles = torch.outer(torch.arange(self.max_context).float(), inv)
+        self._cos, self._sin = angles.cos().to(self.device), angles.sin().to(self.device)
+
+    def _mix(self, state: _Sequence, layer: int, h: torch.Tensor, weights: dict[str, torch.Tensor]) -> torch.Tensor:
+        p = f"blk.{layer}."
+        start, count = state.position, h.shape[1]
+        end = start + count
+        kv = self.kv_heads[layer]
+        if not kv:
+            # Prefix zeros supply the missing taps at the start of a request.
+            pad = self.width - 1
+            if layer not in state.history:
+                state.history[layer] = h.new_zeros(1, self.max_context + pad, self.hidden_size)
+            rows = state.history[layer]
+            b, c, v = F.linear(h, weights[p + "shortconv.in_proj.weight"]).chunk(3, -1)
+            rows[:, start + pad:end + pad] = b * v
+            kernel = weights[p + "shortconv.conv.weight"]
+            mixed = sum(rows[:, start + j:end + j] * kernel[:, j] for j in range(self.width))
+            return F.linear(c * mixed, weights[p + "shortconv.out_proj.weight"])
+
+        cos, sin = self._cos[start:end], self._sin[start:end]
+
+        def heads(name: str) -> torch.Tensor:
+            projected = F.linear(h, weights[p + f"attn_{name}.weight"])
+            return projected.view(1, count, -1, self.dim).transpose(1, 2)
+
+        q = _norm(heads("q"), weights[p + "attn_q_norm.weight"], self.eps)
+        k = _norm(heads("k"), weights[p + "attn_k_norm.weight"], self.eps)
+        k, v = _rotate(k, cos, sin), heads("v")
+        if self.execution_device.backend == "directml":
+            # On DirectML, strided writes into a padded KV arena can corrupt
+            # cached decode. Materialize the committed prefix on this device.
+            current = torch.stack((k, v))
+            if start:
+                current = torch.cat((state.history[layer][:, :, :, :start], current), dim=3)
+            state.history[layer] = current
+        else:
+            if layer not in state.history:
+                state.history[layer] = h.new_empty(2, 1, kv, self.max_context, self.dim)
+            state.history[layer][0, :, :, start:end] = k
+            state.history[layer][1, :, :, start:end] = v
+        keys, values = state.history[layer].unbind()
+        # Offset the causal diagonal when extending a nonempty prefix.
+        mask = torch.arange(end) <= torch.arange(start, end)[:, None] if count > 1 else None
+        groups = self.heads // kv
+        q = _rotate(q, cos, sin)
+        k = keys[:, :, :end].repeat_interleave(groups, dim=1)
+        v = values[:, :, :end].repeat_interleave(groups, dim=1)
+        if self.execution_device.backend == "directml":
+            # DirectML SDPA is unreliable for cached decode. Apply the same
+            # offset mask explicitly, including after a request rollback.
+            scores = (q @ k.transpose(-2, -1)) * (self.dim ** -0.5)
+            if mask is not None:
+                scores = scores.masked_fill(~mask.to(self.device), -torch.inf)
+            mixed = scores.softmax(-1) @ v
+        else:
+            mixed = F.scaled_dot_product_attention(q, k, v, attn_mask=mask)
+        return F.linear(mixed.transpose(1, 2).reshape(h.shape), weights[p + "attn_output.weight"])
+
+
+class MagnitudeLfm2StageRunner(Lfm2Mixer):
     """One contiguous range, FP32 execution, batch size one."""
 
     loader = "native-gdlp-gguf-stage-magnitude-lfm2"
@@ -182,12 +257,6 @@ class MagnitudeLfm2StageRunner:
         meta = parsed.metadata_map()
         self.spec = spec
         layout = Lfm2Layout.from_document(parsed, spec.total_layers)
-        self.hidden_size = layout.hidden_size
-        self.heads = layout.heads
-        self.kv_heads = layout.kv_heads
-        self.dim = layout.dim
-        self.eps = meta["lfm2.attention.layer_norm_rms_epsilon"]
-        self.width = layout.width
         self.layers = range(spec.layer_start, spec.layer_end)
         self._lock = threading.Lock()
         self._sequences: dict[int, _Sequence] = {}
@@ -212,9 +281,8 @@ class MagnitudeLfm2StageRunner:
             self.admission = {"requiredBytes": required, "availableBytesAtAdmission": available}
         if self.execution_device.accelerated:
             probe_directml(self.device)
-        inv = meta["lfm2.rope.freq_base"] ** (-torch.arange(0, self.dim, 2).float() / self.dim)
-        angles = torch.outer(torch.arange(self.max_context).float(), inv)
-        self._cos, self._sin = angles.cos().to(self.device), angles.sin().to(self.device)
+        super().__init__(layout, self.execution_device, self.max_context,
+                         meta["lfm2.attention.layer_norm_rms_epsilon"], meta["lfm2.rope.freq_base"])
         self.executor_manifest = build_stage_executor_manifest(
             engine="mycellios-magnitude-lfm2",
             engine_version=f"torch-{torch.__version__}/magnitude-lfm2-2",
@@ -301,62 +369,6 @@ class MagnitudeLfm2StageRunner:
                 "activeRequests": len(self._sequences),
                 "historyBytes": sum(t.nbytes for s in self._sequences.values() for t in s.history.values()),
             }
-
-    def _mix(self, state: _Sequence, layer: int, h: torch.Tensor, weights: dict[str, torch.Tensor]) -> torch.Tensor:
-        p = f"blk.{layer}."
-        start, count = state.position, h.shape[1]
-        end = start + count
-        kv = self.kv_heads[layer]
-        if not kv:
-            # Prefix zeros supply the missing taps at the start of a request.
-            pad = self.width - 1
-            if layer not in state.history:
-                state.history[layer] = h.new_zeros(1, self.max_context + pad, self.hidden_size)
-            rows = state.history[layer]
-            b, c, v = F.linear(h, weights[p + "shortconv.in_proj.weight"]).chunk(3, -1)
-            rows[:, start + pad:end + pad] = b * v
-            kernel = weights[p + "shortconv.conv.weight"]
-            mixed = sum(rows[:, start + j:end + j] * kernel[:, j] for j in range(self.width))
-            return F.linear(c * mixed, weights[p + "shortconv.out_proj.weight"])
-
-        cos, sin = self._cos[start:end], self._sin[start:end]
-
-        def heads(name: str) -> torch.Tensor:
-            projected = F.linear(h, weights[p + f"attn_{name}.weight"])
-            return projected.view(1, count, -1, self.dim).transpose(1, 2)
-
-        q = _norm(heads("q"), weights[p + "attn_q_norm.weight"], self.eps)
-        k = _norm(heads("k"), weights[p + "attn_k_norm.weight"], self.eps)
-        k, v = _rotate(k, cos, sin), heads("v")
-        if self.execution_device.backend == "directml":
-            # On DirectML, strided writes into a padded KV arena can corrupt
-            # cached decode. Materialize the committed prefix on this device.
-            current = torch.stack((k, v))
-            if start:
-                current = torch.cat((state.history[layer][:, :, :, :start], current), dim=3)
-            state.history[layer] = current
-        else:
-            if layer not in state.history:
-                state.history[layer] = h.new_empty(2, 1, kv, self.max_context, self.dim)
-            state.history[layer][0, :, :, start:end] = k
-            state.history[layer][1, :, :, start:end] = v
-        keys, values = state.history[layer].unbind()
-        # Offset the causal diagonal when extending a nonempty prefix.
-        mask = torch.arange(end) <= torch.arange(start, end)[:, None] if count > 1 else None
-        groups = self.heads // kv
-        q = _rotate(q, cos, sin)
-        k = keys[:, :, :end].repeat_interleave(groups, dim=1)
-        v = values[:, :, :end].repeat_interleave(groups, dim=1)
-        if self.execution_device.backend == "directml":
-            # DirectML SDPA is unreliable for cached decode. Apply the same
-            # offset mask explicitly, including after a request rollback.
-            scores = (q @ k.transpose(-2, -1)) * (self.dim ** -0.5)
-            if mask is not None:
-                scores = scores.masked_fill(~mask.to(self.device), -torch.inf)
-            mixed = scores.softmax(-1) @ v
-        else:
-            mixed = F.scaled_dot_product_attention(q, k, v, attn_mask=mask)
-        return F.linear(mixed.transpose(1, 2).reshape(h.shape), weights[p + "attn_output.weight"])
 
     @stage_inference_mode()
     def _run(self, request_id: int, rows: torch.Tensor, mode: str):

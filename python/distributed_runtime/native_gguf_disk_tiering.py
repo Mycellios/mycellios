@@ -21,7 +21,7 @@ from pathlib import Path
 import re
 import threading
 import time
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping, Protocol, Sequence
 
 import torch
 from torch import nn
@@ -191,13 +191,20 @@ def decide_native_gguf_disk_tiering(
     )
 
 
+class GgufDigest(Protocol):
+    """A sealed stage or an explicitly pinned whole-model source."""
+
+    @property
+    def stage_gguf_sha256(self) -> str: ...
+
+
 class AuthenticatedGgufReader:
     """Bind each tensor to the sealed file in one pass and recheck every read.
 
     One caller owns the cursor at a time. Keep the same handle through close.
     """
 
-    def __init__(self, package: NativeGgufStagePackage, parsed: GgufDocument, budget: int | None):
+    def __init__(self, package: GgufDigest, parsed: GgufDocument, budget: int | None):
         self.package = package
         self.parsed = parsed
         # Avoid reusing buffered tensor bytes after a file modification.

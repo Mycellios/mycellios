@@ -136,6 +136,41 @@ For the simulated GPU wallet case use `MYCELLIOS_REFERRAL_TEST_POSTGRES_URL`
 only with a disposable PostgreSQL instance. Run
 `tests/managed-purchases.postgres.test.ts` against that instance as well.
 
+## Local Magnitude expert paging
+
+This source-only CPU experiment uses the LFM2 attention and convolution
+code from the layer trial with a separate sparse feed-forward path. It
+does not change the packaged model catalog, network placement or billing.
+Use the pinned [LiquidAI LFM2-8B-A1B Q8_0 file](https://huggingface.co/LiquidAI/LFM2-8B-A1B-GGUF/blob/145e98524a2ed11d35a45e0080febcee063749b6/LFM2-8B-A1B-Q8_0.gguf).
+Review the model license before use. Place the single file on the drive
+under test. From `python/` in the CPU distribution environment, set
+`MYCELLIOS_MAGNITUDE_MOE_GGUF` to its absolute path and run
+
+```sh
+python -B -m distributed_runtime.magnitude_moe --gguf "$MYCELLIOS_MAGNITUDE_MOE_GGUF" --budget-mib 4096
+python -B -m distributed_runtime.magnitude_moe --gguf "$MYCELLIOS_MAGNITUDE_MOE_GGUF" --budget-mib 4608 --cache-mib 1280
+python -B -m unittest tests.test_magnitude_moe
+```
+
+The default synthetic prompt requests four greedy IDs. Use `--prompt-ids`
+with integer IDs from this tokenizer, `--tokens` for output length and
+`--context` for the single request's history (up to 2048). The tool runs
+offline and returns IDs. Do not log private prompts or outputs.
+
+Admission includes the fixed FP32 tensors, history, a reusable FP32 expert,
+one incoming encoded expert, a whole-expert cache and working space.
+The budget guides admission and does not cap process RSS. The optional
+reference test needs extra RAM for a full layer of experts. It independently
+checks every generated ID in one causal Transformers pass over the prompt
+and the preceding generated IDs, without using the paged executor or its KV
+cache. Without the environment variable, only the small tests run.
+
+Each launch authenticates the full file before inference. Count that scan
+and the fixed weights separately. Subtract `prefill` from `total` to isolate
+the tokens after the first. The expert file bytes count verified ranges read
+by the application. The OS may serve them from memory. See the
+[measurements](STATUS_AND_EVIDENCE.md#local-magnitude-expert-paging).
+
 ## Magnitude LFM2 layer trial
 
 Start with the CPU distribution environment on both hosts. This manual executor

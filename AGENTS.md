@@ -175,6 +175,13 @@ These rules apply to the complete repository.
   the parsed header. Authenticate afresh at launch and keep startup through
   the first warmup token separate from steady-state timings.
   Check `python/tests/test_magnitude_route.py` and `test_native_gguf_disk_tiering.py`.
+  The source-only CPU trial `distributed_runtime.magnitude_moe` pins LiquidAI
+  LFM2-8B-A1B Q8_0 separately. Keep it out of native stage admission, automatic
+  routing and settlement. Pin the header before indexing expert banks, authenticate
+  the complete file and verify every range read. Reuse one decoded expert and
+  bound the encoded cache by whole experts. Report file traffic separately from
+  physical disk I/O. Check `test_magnitude_moe.py` including the opt-in full-bank
+  Transformers comparison in `docs/DEVELOPMENT.md`.
 
 - Hosted direct voice uses /v1/managed/voice with the authenticated Mycellios
   account and MYCELLIOS_VOICE_WALLET_SECRET shared only by Agent API and the

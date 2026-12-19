@@ -1,5 +1,45 @@
 # Status and evidence
 
+## Local Magnitude expert paging
+
+The [offline LFM2 MoE trial](DEVELOPMENT.md#local-magnitude-expert-paging)
+is separate from the two dense models in Desktop. It does not qualify
+automatic placement, a network replica, GPU execution or paid work.
+
+On 2026-12-19 the Linux x64 VM ran the pinned LiquidAI LFM2-8B-A1B Q8_0
+GGUF with two CPU threads and a 2048-token context. Two initial dense
+blocks precede 22 sparse blocks. Each sparse block selects four of 32
+experts per token. The fixed six-token prompt is the same as the dense
+trial. The independent check used Transformers 5.14.1 with complete expert
+banks, a separate Q8_0 decoder and no KV cache. It checked all four greedy
+predictions in one causal pass, including the three incremental positions.
+The predicted IDs were 5242, 523, 3604 and 1098.
+
+Startup authenticated the entire 8,868,428,480-byte file, then reread
+630,519,552 bytes of fixed tensors. These reads are separate from the
+expert counters. The prefill used 297 distinct layer/expert pairs for six
+rows. Subsequent decoding requested 88 experts per position. Each expert
+uses 11,698,176 encoded bytes for its three projections. The 4096 MiB
+budget admitted the uncached run and refused an additional 1280 MiB
+cache (4,634,244,864 bytes required including reserves).
+
+Two fresh processes generated identical IDs. Without a cache, all 264
+expert requests after prefill read the file (3,088,318,464 bytes). With
+a 4608 MiB budget and 1280 MiB cache allowance, 114 whole experts fit.
+The cache served 86 requests (1,006,043,136 bytes), leaving 178 reads of
+expert triples (2,082,275,328 bytes). That reduced post-prefill file
+traffic by 32.6% on this prompt. Neither run had prefill hits. Across
+prefill and decode, expert reads fell from 6,562,676,736 to 5,556,633,600
+bytes. The uncached and cached processes peaked at 3,071,036 and
+4,370,668 KiB RSS respectively. These figures exclude the reference run.
+
+Loading took 26.80 and 30.60 seconds respectively, prefill through the
+first token took 9.42 and 9.07 seconds, and the next three tokens took
+4.71 and 3.20 seconds. These are single observations under varying load,
+not a throughput comparison. The VM exposed a virtual disk. Logical file
+traffic includes OS page-cache hits and cannot establish physical SSD
+traffic, latency or performance on another host.
+
 ## Local Magnitude trial
 
 On 2026-12-19 the [local client](DEVELOPMENT.md#local-magnitude-inference)
