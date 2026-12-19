@@ -93,7 +93,7 @@ def add_native_gguf_arguments(parser: argparse.ArgumentParser) -> None:
         help="sealed SHA-256 package identity expected by the coordinator",
     )
     parser.add_argument("--native-gguf-executor", choices=("torch", "llama-cpp", "magnitude-lfm2"), default="torch",
-        help="execute the package with Torch, pinned llama.cpp or the CPU Magnitude LFM2 reference")
+        help="execute the package with Torch, pinned llama.cpp or the manual Magnitude LFM2 executor")
     parser.add_argument("--llama-cpp-build-dir", help="directory holding exactly the pinned llama.cpp libraries")
     parser.add_argument("--llama-cpp-build", help="pinned llama.cpp build key")
     parser.add_argument("--llama-cpp-view-cache", help="directory for derived llama.cpp views of stage packages")
@@ -661,9 +661,9 @@ def build_native_gguf_stage_runner(
     if runtime.magnitude_lfm2:
         from .magnitude_lfm2 import MagnitudeLfm2StageRunner
 
-        if device not in ("cpu", "auto") or dense_tiering not in (None, DenseTieringConfig()):
-            raise ValueError("magnitude-lfm2 requires resident CPU execution")
-        return MagnitudeLfm2StageRunner(spec, _verified_stage(spec, runtime))
+        if dense_tiering not in (None, DenseTieringConfig()):
+            raise ValueError("magnitude-lfm2 requires resident weights")
+        return MagnitudeLfm2StageRunner(spec, _verified_stage(spec, runtime), device=device)
     if runtime.llama_cpp is not None:
         from .llama_cpp_stage_runner import LlamaCppStageRunner
 

@@ -48,7 +48,8 @@ test('physical stage transport runs both the engine and the GGUF regressions', (
 });
 
 test('LFM2 stages use the focused native GGUF checks', () => {
-  const files = ['python/distributed_runtime/magnitude_lfm2.py', 'python/tests/test_magnitude_lfm2.py', 'python/tests/test_native_gguf.py'];
+  const files = ['python/distributed_runtime/magnitude_lfm2.py', 'python/distributed_runtime/magnitude_profiles.py',
+    'python/tests/benchmark_magnitude_lfm2.py', 'python/tests/test_magnitude_lfm2.py', 'python/tests/test_native_gguf.py'];
   assert.deepEqual(uncoveredNativeFiles(files), []);
   const plan = planChecks(files);
   for (const name of ['test_magnitude_lfm2.py', 'test_native_gguf_remote.py']) {

@@ -1,4 +1,4 @@
-"""Exercise the Magnitude CPU stages without a service, network or model download."""
+"""Exercise the Magnitude stages without a service, network or model download."""
 
 from __future__ import annotations
 
@@ -12,17 +12,18 @@ import queue
 import tempfile
 import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
 import torch
 
 from distributed_runtime import native_gguf as gguf, native_gguf_remote as remote
 from distributed_runtime.engine import (
-    DistributedPipelineEngine, GenerationInput, PipelineEngineConfig, _reserve_port,
+    DistributedPipelineEngine, GenerationInput, GenerationOutput, PipelineEngineConfig, _reserve_port,
 )
 from distributed_runtime.executor_abi import validate_executor_chain
 from distributed_runtime.magnitude_lfm2 import MAX_CONTEXT, MAX_REQUESTS
+from distributed_runtime.magnitude_profiles import LFM2_PROFILES, Lfm2Profile
 from distributed_runtime.model import StageModelSpec
 from distributed_runtime.native_gguf_remote import (
     build_remote_native_gguf_stage,
@@ -38,11 +39,13 @@ from distributed_runtime.native_gguf_runtime import (
 )
 from distributed_runtime.protocol import TensorCodec
 from distributed_runtime.stage import StageProcessConfig, run_stage_process, validate_stage_config
+from tests.benchmark_magnitude_lfm2 import PROMPT, REFERENCES, measure
 from tests.test_native_gguf import _write_gguf
 
 
 SOURCE = "hf://LiquidAI/LFM2.5-350M"
 REVISION = "9921cd4d82c0e3986887aa4b376f9446729ef8a3"
+REFERENCE = REFERENCES[SOURCE]
 
 
 def _binding(p):
@@ -106,8 +109,9 @@ class MagnitudeLayerTests(unittest.TestCase):
         self.options = dict(config_source=self.config, model_source="test", model_revision="r1")
 
     def _allow_fixture(self):
-        for name, path in (("LFM2_GGUF_SHA256", self.source), ("LFM2_CONFIG_SHA256", self.config)):
-            self.enterContext(patch.object(gguf, name, hashlib.sha256(path.read_bytes()).hexdigest()))
+        self.digest = hashlib.sha256(self.source.read_bytes()).hexdigest()
+        pin = Lfm2Profile(hashlib.sha256(self.config.read_bytes()).hexdigest(), "test", "r1", "unapproved")
+        self.enterContext(patch.dict(LFM2_PROFILES, {self.digest: pin}))
 
     def _runner(self, package):
         runner = build_native_gguf_stage_runner(_spec(package), _binding(package))
@@ -135,12 +139,72 @@ class MagnitudeLayerTests(unittest.TestCase):
                 native_gguf_runtime_from_args(args)
         with self.assertRaisesRegex(ValueError, "llama.cpp"):
             native_gguf_runtime_from_args(parser.parse_args(flags + ["--llama-cpp-build", "test"]))
-        with self.assertRaisesRegex(ValueError, "resident CPU"):
+        with self.assertRaisesRegex(ValueError, "explicit DirectML"):
             build_native_gguf_stage_runner(_spec(p), _binding(p), device="cuda")
         with self.assertRaisesRegex(gguf.NativeGgufError, "requires"):
             build_native_gguf_stage_runner(_spec(p), replace(_binding(p), magnitude_lfm2=False))
         with self.assertRaisesRegex(gguf.NativeGgufError, "revision"):
             build_native_gguf_stage_runner(replace(_spec(p), canonical_model_revision="r2"), _binding(p))
+
+    def test_pinned_tuples_cannot_be_combined(self):
+        self.assertEqual(set(REFERENCES), {p.source for p in LFM2_PROFILES.values()})
+        for digest, profile in LFM2_PROFILES.items():
+            other, = (p for p in LFM2_PROFILES.values() if p != profile)
+            gguf._validate_lfm2_source(digest, profile.config_sha256, profile.source, profile.revision)
+            for field in ("config_sha256", "source", "revision"):
+                changed = profile._replace(**{field: getattr(other, field)})
+                with self.assertRaisesRegex(gguf.NativeGgufError, "pinned"):
+                    gguf._validate_lfm2_source(digest, changed.config_sha256, changed.source, changed.revision)
+
+    def test_auto_is_cpu_and_an_explicit_gpu_failure_never_falls_back(self):
+        self._allow_fixture()
+        p = gguf.build_native_gguf_stage(self.source, self.root / "full", layer_start=0, layer_end=3, **self.options)
+        with patch("distributed_runtime.device._cuda_is_usable", return_value=True):
+            stage = self._runner(p)
+        self.assertEqual(stage.execution_snapshot()["backend"], "cpu")
+        self.assertEqual(stage.executor_manifest.device_kinds, ("cpu",))
+        with patch("distributed_runtime.magnitude_lfm2.resolve_torch_execution_device",
+                   side_effect=RuntimeError("missing accelerator")):
+            with self.assertRaisesRegex(RuntimeError, "missing accelerator"):
+                build_native_gguf_stage_runner(_spec(p), _binding(p), device="directml")
+        with patch("distributed_runtime.magnitude_lfm2.video_memory_observation", return_value={
+            "budgetBytes": 10, "usageBytes": 1, "deviceMemorySharesHost": True,
+        }), self.assertRaisesRegex(RuntimeError, "insufficient DirectML memory"):
+            stage._check_accelerator(10)
+
+    def test_dynamic_attention_matches_arena_after_chunking_decode_and_rollback(self):
+        # Exercise the DirectML algorithm on CPU. This is not a device probe.
+        self._allow_fixture()
+        p = gguf.build_native_gguf_stage(self.source, self.root / "full", layer_start=0, layer_end=3, **self.options)
+        arena, dynamic = self._runner(p), self._runner(p)
+        dynamic.execution_device = replace(dynamic.execution_device, backend="directml")
+        for runner in (arena, dynamic):
+            runner.begin(1)
+        for start, seq in [(0, [1, 5, 9]), (3, [2]), (2, [11, 15]), (0, [2, 3])]:
+            for runner in (arena, dynamic):
+                runner.truncate(1, start)
+            ids = torch.tensor([seq])
+            expected, tokens = arena.forward_ids_with_tokens(1, ids, token_mode="all")
+            actual, results = dynamic.forward_ids_with_tokens(1, ids, token_mode="all")
+            torch.testing.assert_close(actual, expected)
+            self.assertEqual(results, tokens)
+
+    def test_benchmark_excludes_warmup_and_rejects_drift_or_reuse(self):
+        engine = Mock()
+        sample = GenerationOutput(1, REFERENCE, "length", 10, 5, 65)
+        warmup = replace(sample, ttft_ms=999, total_ms=1054)
+        engine.generate.side_effect = [(warmup,), (sample,), (sample,), (sample,)]
+        report = measure(engine, REFERENCE, 3)
+        self.assertEqual(len(report["samples"]), 3)
+        self.assertEqual(report["median"], {"firstTokenMs": 10, "decodeTokensPerSecond": 200, "totalMs": 65})
+        for bad in (replace(sample, token_ids=REFERENCE[:-1]), replace(sample, reused_kv_tokens=1),
+                    replace(sample, finish_reason="stop"), replace(sample, tpot_ms=float("nan"))):
+            engine.generate.side_effect = [(bad,)]
+            with self.assertRaises(RuntimeError):
+                measure(engine, REFERENCE, 3)
+        engine.generate.side_effect = [(warmup,), (replace(sample, token_ids=()),)]
+        with self.assertRaisesRegex(RuntimeError, "mismatch"):
+            measure(engine, REFERENCE, 3)
 
     def test_duplex_only_for_two_magnitude_stages_and_one_return_reader(self):
         self._allow_fixture()
@@ -197,7 +261,7 @@ class MagnitudeLayerTests(unittest.TestCase):
                 fetch, manifest, self.root / "wrong", layer_start=0, layer_end=1,
                 model_source="test", model_revision="r1",
             )
-        self.enterContext(patch.object(remote, "LFM2_MANIFEST_ID", manifest.manifest_id))
+        LFM2_PROFILES[self.digest] = LFM2_PROFILES[self.digest]._replace(manifest_id=manifest.manifest_id)
         stages = []
         for i, local in enumerate(fleet.stages):
             package = build_remote_native_gguf_stage(
@@ -250,32 +314,75 @@ class MagnitudeLayerTests(unittest.TestCase):
                 stage.begin(MAX_REQUESTS)
 
 
-# "The capital of France is" with BOS. Golden IDs from Transformers
-# Lfm2ForCausalLM in FP32 using the decoded Q8_0 tensors, full-prefix greedy.
-PROMPT = (1, 1098, 5706, 803, 4481, 856)
-REFERENCE = (5242, 523, 941, 5271, 3869, 856, 4192, 906, 779, 1529, 2061, 3869)
-
-
 @unittest.skipUnless(os.environ.get("MYCELLIOS_MAGNITUDE_LFM2_GGUF"), "requires the pinned local LFM2 GGUF")
 class RealMagnitudeLayerTests(unittest.TestCase):
+    @staticmethod
+    @torch.inference_mode()
+    def _full_prefix_reference(package, count):
+        """Recompute the golden IDs with Transformers, without our attention or caches."""
+        from transformers import AutoConfig, Lfm2ForCausalLM
+        from transformers.models.lfm2.modeling_lfm2 import Lfm2RotaryEmbedding
+
+        keys = {
+            "attn_norm": "operator_norm", "ffn_norm": "ffn_norm",
+            "ffn_gate": "feed_forward.w1", "ffn_up": "feed_forward.w3", "ffn_down": "feed_forward.w2",
+            "shortconv.conv": "conv.conv", "shortconv.in_proj": "conv.in_proj", "shortconv.out_proj": "conv.out_proj",
+            "attn_q": "self_attn.q_proj", "attn_k": "self_attn.k_proj", "attn_v": "self_attn.v_proj",
+            "attn_output": "self_attn.out_proj", "attn_q_norm": "self_attn.q_layernorm",
+            "attn_k_norm": "self_attn.k_layernorm",
+        }
+        config = AutoConfig.from_pretrained(package.root, local_files_only=True, trust_remote_code=False)
+        with torch.device("meta"):
+            model = Lfm2ForCausalLM(config)
+        model.eval()
+        doc = gguf.parse_gguf(package.root / gguf.NATIVE_GGUF_STAGE_WEIGHTS)
+        state = {}
+        with doc.path.open("rb") as stream:
+            for tensor in doc.tensors:
+                stream.seek(tensor.data_offset)
+                value = gguf.dequantize_gguf_tensor(tensor, stream.read(tensor.size_bytes))
+                if tensor.name == "token_embd.weight":
+                    state["model.embed_tokens.weight"] = state["lm_head.weight"] = value
+                elif tensor.name == "token_embd_norm.weight":
+                    state["model.embedding_norm.weight"] = value
+                else:
+                    _, layer, kind = tensor.name.removesuffix(".weight").split(".", 2)
+                    name = f"model.layers.{layer}.{keys[kind]}.weight"
+                    state[name] = value[:, None, :] if kind == "shortconv.conv" else value
+        model.load_state_dict(state, strict=True, assign=True)
+        model.model.rotary_emb = Lfm2RotaryEmbedding(config)
+        output = []
+        for step in range(count):
+            ids = torch.tensor([[*PROMPT, *output]])
+            logits = model(ids, use_cache=False).logits[0]
+            if step == 0:
+                prefill = tuple(logits.argmax(-1).tolist())
+            output.append(int(logits[-1].argmax().item()))
+        return prefill, tuple(output)
+
     def test_golden_tokens_local_and_over_gdlp(self):
         source = os.environ["MYCELLIOS_MAGNITUDE_LFM2_GGUF"]
         config = Path(os.environ["MYCELLIOS_MAGNITUDE_LFM2_CONFIG"]).resolve()
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        options = dict(config_source=config, model_source=SOURCE, model_revision=REVISION)
-        self.assertEqual(build_tensor_manifest(source, config)["manifestId"], remote.LFM2_MANIFEST_ID)
+        manifest = build_tensor_manifest(source, config)
+        pin = LFM2_PROFILES[manifest["source"]["sha256"]]
+        self.assertEqual(manifest["manifestId"], pin.manifest_id)
+        options = dict(config_source=config, model_source=pin.source, model_revision=pin.revision)
+        reference = REFERENCES[pin.source]
         ids = torch.tensor([PROMPT])
         full = gguf.build_native_gguf_stage(source, root / "full", layer_start=0, layer_end=16, **options)
+        expected_prefill, expected = self._full_prefix_reference(full, len(reference))
+        self.assertEqual(expected, reference)
         local = build_native_gguf_stage_runner(_spec(full), _binding(full))
         try:
             local.begin(1)
             _, prefill = local.forward_ids_with_tokens(1, ids, token_mode="all")
-            self.assertEqual(prefill, (1, 1463, 3771, 779, 856, 5242))
+            self.assertEqual(prefill, expected_prefill)
             output = [prefill[-1]]
-            for _ in range(len(REFERENCE) - 1):
+            for _ in range(len(reference) - 1):
                 _, token = local.forward_ids_with_tokens(1, torch.tensor([[output[-1]]]))
                 output.append(token)
-            self.assertEqual(tuple(output), REFERENCE)
+            self.assertEqual(tuple(output), reference)
         finally:
             local.close()
 
@@ -290,8 +397,8 @@ class RealMagnitudeLayerTests(unittest.TestCase):
                     route_probe_interval_seconds=0, root_batch_window_ms=0,
                 ))
                 try:
-                    result, = engine.generate([GenerationInput(11958, ids, len(REFERENCE))])
-                    self.assertEqual(tuple(result.token_ids), REFERENCE)
+                    result, = engine.generate([GenerationInput(11958, ids, len(reference))])
+                    self.assertEqual(tuple(result.token_ids), reference)
                 finally:
                     engine.close()
 

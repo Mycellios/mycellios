@@ -84,6 +84,7 @@ export const NATIVE_PYTHON_PRODUCT_FILES = Object.freeze([
   "distributed_runtime/macro_wave_adapter.py",
   "distributed_runtime/MAGNITUDE-LICENSE",
   "distributed_runtime/magnitude_lfm2.py",
+  "distributed_runtime/magnitude_profiles.py",
   "distributed_runtime/model.py",
   "distributed_runtime/model_adapter_registry.json",
   "distributed_runtime/model_adapters.py",

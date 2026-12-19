@@ -60,7 +60,7 @@ On 2026-12-19 the [manual CPU executor](DEVELOPMENT.md#magnitude-lfm2-layer-tria
 used LiquidAI LFM2.5-350M Q8_0. The reference loaded the decoded GGUF weights
 into Transformers 5.14.1 `Lfm2ForCausalLM` and recomputed the full prefix at
 each step in FP32. The input was `The capital of France is` with BOS. The
-golden values are in [the offline test](../python/tests/test_magnitude_lfm2.py).
+golden values are in [the timing workload](../python/tests/benchmark_magnitude_lfm2.py).
 
 On one Windows x64 PC, the 16-layer stage matched all six prompt projections
 and 12 greedy continuation tokens. Two local processes running eight layers
@@ -80,8 +80,57 @@ per request (six prompt tokens plus 11 generated tokens fed back), then
 zero active requests and zero history bytes. The two-host result includes
 one VM. Two bare-metal hosts were outside this trial.
 
-This trial covers dense CPU inference for one artifact and a fixed input.
-It does not qualify GPU execution, SSD expert streaming, performance gains,
+### Fixed-workload timings
+
+On 2026-12-19 the [timing trial](DEVELOPMENT.md#comparing-a-complete-model-with-a-split-route)
+added LiquidAI LFM2.5-1.2B-Instruct Q8_0. Each run used two CPU threads
+per stage, three-token prefill chunks, one request at a time and fresh
+history. One warmup and five timed requests per route each had to match all
+12 greedy tokens from the corresponding full-prefix Transformers reference.
+The following are independent medians. First and last token times start at
+generation, excluding model loading. Decode covers the 11 intervals after
+the first token. Elapsed time includes the prefill and any GDLP transport.
+
+| Q8_0 model | Execution | First token (ms) | Decode (tokens/s) | Last token (ms) |
+| --- | --- | ---: | ---: | ---: |
+| 350M | VM CPU | 295 | 15.35 | 998 |
+| 350M | PC CPU | 342 | 13.72 | 1163 |
+| 350M | PC DirectML | 122 | 21.68 | 617 |
+| 350M | VM CPU + PC CPU | 377 | 10.06 | 1494 |
+| 350M | VM CPU + PC DirectML | 253 | 13.40 | 1083 |
+| 1.2B Instruct | VM CPU | 930 | 5.79 | 2833 |
+| 1.2B Instruct | PC CPU | 1118 | 4.59 | 3783 |
+| 1.2B Instruct | PC DirectML | 609 | 10.95 | 1998 |
+| 1.2B Instruct | VM CPU + PC CPU | 1126 | 4.42 | 3617 |
+| 1.2B Instruct | VM CPU + PC DirectML | 726 | 6.59 | 2379 |
+
+In the split runs the Linux VM owned layers 0–7 and the Windows PC owned
+8–15 over one private GDLP connection with FP16 activations. The externally
+started tail reported its actual backend, 13 forward calls, 17 positions
+and zero remaining history on each of the 24 requests. For 1.2B, the
+head held 2,634,302,464 bytes of weights and the
+tail held 2,583,930,880. Each host used fewer parameter bytes than a full
+copy. The combined total increased because both stages use the embedding
+matrix. The complete model on the Radeon had the lowest median elapsed time
+for both sizes. Splitting a model that fits on this PC did not improve it.
+
+The Linux VM used CPU Torch 2.13.0. On the same Windows x64 PC, both CPU
+and DirectML used Torch 2.4.1 and Transformers 5.14.1 in an isolated
+environment with torch-directml 0.2.5.dev240914. The AMD Radeon 890M shares
+host memory. The complete models used 1,417,935,872 and 4,681,362,432
+bytes of FP32 weights respectively. These counts exclude workspaces and
+history. They are neither download sizes nor peak memory measurements.
+
+The ROCm runtime reported the device but the first tensor transfer timed
+out. It yielded no inference result. DirectML passed the FP16 matrix check.
+Padded KV writes initially diverged on the second generated token. The
+reported DirectML measurements use a contiguous committed prefix and
+explicit masked attention in FP32. In a separate 350M DirectML check, two
+interleaved requests both matched the reference after appending six
+extra positions to one and rolling that request back to its prompt.
+
+This short, fixed-input trial is specific to these hosts and their load.
+It does not qualify other devices, long contexts, SSD expert streaming,
 automatic placement, paid service or the Magnitude desktop runtime.
 
 ## Hosted web platform phases 3, 4, 6 and 7 (room) - implemented, 2026-11-29

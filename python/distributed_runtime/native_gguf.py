@@ -10,7 +10,7 @@ an external converter, splitter or model-serving daemon:
 * the materializer dequantizes only the selected stage tensors and emits a
   short-lived SafeTensors snapshot consumed by the native Python stage runner.
 
-The pinned LFM2 package runs directly through the Magnitude CPU executor.
+Pinned LFM2 packages run directly through the Magnitude executor.
 Raw stage extraction preserves common K-quant payloads, but execution is
 fail-closed unless the quantization has a native decoder below.  That makes an
 unsupported quantization an explicit capability gap rather than silently
@@ -35,6 +35,8 @@ import numpy as np
 import torch
 from safetensors.torch import save_file
 
+from .magnitude_profiles import LFM2_PROFILES
+
 
 NATIVE_GGUF_STAGE_SCHEMA = "gdlp-native-gguf-stage/1"
 NATIVE_GGUF_STAGE_MANIFEST = "native-stage.json"
@@ -43,8 +45,6 @@ NATIVE_GGUF_STAGE_CONFIG = "config.json"
 NATIVE_GGUF_FLEET_SCHEMA = "gdlp-native-gguf-fleet/1"
 NATIVE_GGUF_FLEET_MANIFEST = "native-fleet.json"
 SUPPORTED_ARCHITECTURES = frozenset(("llama", "qwen3", "lfm2"))
-LFM2_GGUF_SHA256 = "be036a757295e550098b85e13f6af2735d0fa73b41e1156a40c7d8e8e32a5766"
-LFM2_CONFIG_SHA256 = "720b43d6ddc2ed25be23eed355aefcf342434a176dedad23dbe0a5e3ac24bbb8"
 DEFAULT_ALIGNMENT = 32
 MAX_METADATA_ITEMS = 1_000_000
 MAX_TENSORS = 2_000_000
@@ -348,7 +348,7 @@ def build_native_gguf_stage(
     if not config_path.is_file():
         raise FileNotFoundError(config_path)
     if architecture == "lfm2":
-        _validate_lfm2_source(source.file_sha256, _sha256_file(config_path))
+        _validate_lfm2_source(source.file_sha256, _sha256_file(config_path), model_source, model_revision)
     config_document = _load_config(config_path)
     _validate_config_against_gguf(
         config_document,
@@ -787,7 +787,7 @@ def verify_native_gguf_stage(
     stage_record = _verify_file_record(root, NATIVE_GGUF_STAGE_WEIGHTS, files)
     config_record = _verify_file_record(root, NATIVE_GGUF_STAGE_CONFIG, files)
     if architecture == "lfm2":
-        _validate_lfm2_source(source_digest, config_record["sha256"])
+        _validate_lfm2_source(source_digest, config_record["sha256"], model_source, model_revision)
     parsed = parse_gguf(root / NATIVE_GGUF_STAGE_WEIGHTS)
     if parsed.file_sha256 != stage_record["sha256"]:
         raise NativeGgufError("native GGUF parser digest differs from manifest")
@@ -1691,9 +1691,10 @@ def _hf_checkpoint_name(name: str) -> str:
     return f"model.layers.{layer}.{mapped}"
 
 
-def _validate_lfm2_source(weights: str, config: str) -> None:
-    if weights != LFM2_GGUF_SHA256 or config != LFM2_CONFIG_SHA256:
-        raise NativeGgufError("magnitude-lfm2 requires the pinned LFM2.5-350M Q8_0 weights and config")
+def _validate_lfm2_source(weights: str, config: str, source: str, revision: str | None) -> None:
+    profile = LFM2_PROFILES.get(weights)
+    if not profile or (config, source, revision) != (profile.config_sha256, profile.source, profile.revision):
+        raise NativeGgufError("magnitude-lfm2 requires a pinned LFM2 Q8_0 source, revision, weights and config")
 
 
 def _validate_config_against_gguf(

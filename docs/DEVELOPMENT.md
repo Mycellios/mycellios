@@ -138,7 +138,7 @@ only with a disposable PostgreSQL instance. Run
 
 ## Magnitude LFM2 layer trial
 
-Use the CPU distribution environment on both hosts. This manual executor
+Start with the CPU distribution environment on both hosts. This manual executor
 adapts [Magnitude's evaluation code](../THIRD_PARTY.md#magnitude-lfm2-reference)
 to native GDLP. It runs independently of the Magnitude CLI and whole-model
 replica settings. Leave automatic activation, pricing and Credits disabled.
@@ -187,6 +187,43 @@ MYCELLIOS_LFM2_TAIL_HOST="$TAIL_HOST" MYCELLIOS_LFM2_TAIL_PORT=31858 \
 MYCELLIOS_LFM2_RETURN_HOST="$ROOT_HOST" MYCELLIOS_LFM2_RETURN_PORT=0 \
 python -B -m unittest tests.test_magnitude_lfm2.RemoteMagnitudeTests
 ```
+
+### Comparing a complete model with a split route
+
+Build a second fleet with `--layers-per-stage 16` in a fresh directory.
+Use the **stage** path and package ID as `FULL` and `FULL_ID`. For the
+larger model, repeat both builds with the exact [1.2B Instruct Q8_0 GGUF](https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF/blob/8ed288026e23958ad9dfa92d53ed773a8eee7125/LFM2.5-1.2B-Instruct-Q8_0.gguf)
+and [config.json](https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct/blob/b9d816ab510f9a28dca37cb182e9da8b0226e13c/config.json),
+`--model-source hf://LiquidAI/LFM2.5-1.2B-Instruct` and
+`--model-revision b9d816ab510f9a28dca37cb182e9da8b0226e13c`. Keep each variant's
+configuration, weights, manifest and stage IDs together. The local golden
+test accepts either pair. The earlier two-request remote smoke test uses 350M.
+
+From `python/`, compare one full stage with the two eight-layer stages.
+Start a fresh tail as above before each split trial. Use the same model,
+input and number of measured generations for every route.
+
+```sh
+python -B -m tests.benchmark_magnitude_lfm2 --package "$FULL" --package-id "$FULL_ID" --runs 5
+python -B -m tests.benchmark_magnitude_lfm2 --package "$HEAD" --package-id "$HEAD_ID" \
+  --tail-host "$TAIL_HOST" --tail-port 31858 --root-host "$ROOT_HOST" --runs 5
+```
+
+For a Windows GPU trial use an isolated DirectML distribution environment.
+Pass `--device directml` to the complete model or replace `--device cpu` on
+the tail. Leave the other host on CPU for a mixed trial. The executor checks
+the adapter budget and shared host RAM, then verifies an FP16 matrix product
+before loading resident FP32 weights. It keeps the committed attention prefix
+contiguous and applies the causal mask explicitly. A failed probe aborts
+the trial. No device rollout setting changes. Automatic selection stays on CPU.
+
+The benchmark checks the warmup and every fresh generation against the
+model's fixed Transformers output. A mismatch invalidates the run. JSON
+reports the median of each metric separately, including time to first token,
+the subsequent decode rate and elapsed time to the last token. These exclude
+loading and warmup. Root observations cover only stages it can see. Keep
+the external tail's `stage_runtime_ready` device and per-request metrics.
+The external-tail option never spawns a local substitute.
 
 The manual TypeScript launch description accepts `magnitude-lfm2` in
 `nativeGgufSource` with the matching tensor manifest and FP16 transport.

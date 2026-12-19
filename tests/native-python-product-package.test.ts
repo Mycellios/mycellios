@@ -63,6 +63,7 @@ describe("native Python product package", () => {
     expect(NATIVE_PYTHON_PRODUCT_FILES).toEqual(expect.arrayContaining([
       "distributed_runtime/native_gguf_runtime.py",
       "distributed_runtime/magnitude_lfm2.py",
+      "distributed_runtime/magnitude_profiles.py",
       "distributed_runtime/MAGNITUDE-LICENSE",
       "distributed_runtime/activation_integrity.py",
       "distributed_runtime/native_gguf_disk_tiering.py",

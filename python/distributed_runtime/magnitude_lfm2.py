@@ -1,4 +1,4 @@
-"""CPU stages adapted from Magnitude's Apache-2.0 LFM2 evaluation reference.
+"""Dense stages adapted from Magnitude's Apache-2.0 LFM2 evaluation reference.
 
 Upstream magnitudedev/magnitude ca83dcb417400760213a2e739b043d02974dbfea,
 inference/evaluation/references/src/magnitude_references/families/lfm2.py.
@@ -9,12 +9,16 @@ request-local rollback. Dense LFM2 only. See MAGNITUDE-LICENSE.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import math
 import threading
 from typing import Any
 
 import torch
 import torch.nn.functional as F
 
+from .dense_tiering import available_host_memory_bytes
+from .device import normalize_torch_device_request, resolve_torch_execution_device
+from .directml import stage_inference_mode, video_memory_observation
 from .executor_abi import build_stage_executor_manifest
 from .model import StageModelSpec
 from .native_gguf import (
@@ -53,11 +57,17 @@ class MagnitudeLfm2StageRunner:
 
     loader = "native-gdlp-gguf-stage-magnitude-lfm2"
 
-    def __init__(self, spec: StageModelSpec, package: NativeGgufStagePackage) -> None:
+    def __init__(self, spec: StageModelSpec, package: NativeGgufStagePackage, *, device: str = "cpu") -> None:
         if package.architecture != "lfm2":
             raise NativeGgufError("magnitude-lfm2 requires a dense LFM2 package")
         if spec.quantize or spec.compile_mode or spec.kv_cache != "arena":
             raise ValueError("magnitude-lfm2 requires eager FP32 execution and arena history")
+        requested = normalize_torch_device_request(device)
+        if requested not in ("cpu", "auto", "directml") and not requested.startswith("directml:"):
+            raise ValueError("magnitude-lfm2 requires CPU or explicit DirectML")
+        # This manual executor never opts a host into GPU execution through auto.
+        self.execution_device = resolve_torch_execution_device("cpu" if requested == "auto" else requested)
+        self.device = self.execution_device.device
         torch.set_num_threads(spec.threads)
         parsed = parse_gguf(package.root / NATIVE_GGUF_STAGE_WEIGHTS)
         if parsed.file_sha256 != package.stage_gguf_sha256:
@@ -81,19 +91,21 @@ class MagnitudeLfm2StageRunner:
         expected = self._shapes(meta["lfm2.feed_forward_length"], meta["lfm2.vocab_size"])
         if {t.name: t.torch_shape for t in parsed.tensors} != expected:
             raise NativeGgufError("LFM2 tensor shapes or ownership differ from the requested range")
+        if self.execution_device.accelerated:
+            self._check_accelerator(sum(math.prod(shape) * 4 for shape in expected.values()))
         with parsed.path.open("rb") as stream:
             for tensor in parsed.tensors:
                 stream.seek(tensor.data_offset)
                 self._weights[tensor.name] = dequantize_gguf_tensor(
                     tensor, stream.read(tensor.size_bytes)
-                )
+                ).to(self.device)
         self.parameter_bytes = sum(t.nbytes for t in self._weights.values())
         inv = meta["lfm2.rope.freq_base"] ** (-torch.arange(0, self.dim, 2).float() / self.dim)
         angles = torch.outer(torch.arange(MAX_CONTEXT).float(), inv)
-        self._cos, self._sin = angles.cos(), angles.sin()
+        self._cos, self._sin = angles.cos().to(self.device), angles.sin().to(self.device)
         self.executor_manifest = build_stage_executor_manifest(
             engine="mycellios-magnitude-lfm2",
-            engine_version=f"torch-{torch.__version__}/magnitude-lfm2-1",
+            engine_version=f"torch-{torch.__version__}/magnitude-lfm2-2",
             adapter="lfm2-dense",
             model_identity=package.artifact_identity,
             model_source=package.model_source,
@@ -107,7 +119,27 @@ class MagnitudeLfm2StageRunner:
             activation_codecs=("fp32", "fp16"),
             max_context_tokens=MAX_CONTEXT,
             kv_format="lfm2-kv-shortconv-fp32",
+            device_kinds=(self.execution_device.kind,),
+            compute_apis=("torch", "directml") if self.execution_device.accelerated else ("torch",),
         )
+
+    def _check_accelerator(self, weight_bytes: int) -> None:
+        memory = video_memory_observation(self.execution_device.name)
+        available = memory["budgetBytes"] - memory["usageBytes"]
+        if memory["deviceMemorySharesHost"]:
+            available = min(available, available_host_memory_bytes() or 0)
+        # Reserve all four histories plus headroom for the transfer and logits.
+        history = sum(
+            2 * self.kv_heads[i] * self.dim * MAX_CONTEXT if self.kv_heads[i]
+            else (MAX_CONTEXT + self.width - 1) * self.hidden_size
+            for i in self.layers
+        ) * 4
+        if available < weight_bytes + MAX_REQUESTS * history + (512 << 20):
+            raise RuntimeError("insufficient DirectML memory for resident LFM2 stage")
+        sample = torch.full((256, 256), 0.5, dtype=torch.float16)
+        result = sample.to(self.device) @ torch.eye(256, dtype=torch.float16).to(self.device)
+        if result.device != self.device or result.dtype != sample.dtype or not torch.equal(result.cpu(), sample):
+            raise RuntimeError("LFM2 DirectML FP16 probe failed")
 
     def _shapes(self, intermediate: int, vocabulary: int) -> dict[str, tuple[int, ...]]:
         d = self.hidden_size
@@ -164,7 +196,8 @@ class MagnitudeLfm2StageRunner:
     def execution_snapshot(self) -> dict[str, Any]:
         with self._lock:
             return {
-                "backend": "magnitude-lfm2",
+                **self.execution_device.snapshot(weight_bytes=self.parameter_bytes, precision="float32"),
+                "executor": "magnitude-lfm2",
                 "parameterBytes": self.parameter_bytes,
                 "activeRequests": len(self._sequences),
                 "historyBytes": sum(t.nbytes for s in self._sequences.values() for t in s.history.values()),
@@ -188,9 +221,6 @@ class MagnitudeLfm2StageRunner:
             mixed = sum(rows[:, start + j:end + j] * kernel[:, j] for j in range(self.width))
             return F.linear(c * mixed, weights[p + "shortconv.out_proj.weight"])
 
-        if layer not in state.history:
-            state.history[layer] = h.new_empty(2, 1, kv, MAX_CONTEXT, self.dim)
-        keys, values = state.history[layer].unbind()
         cos, sin = self._cos[start:end], self._sin[start:end]
 
         def heads(name: str) -> torch.Tensor:
@@ -199,20 +229,38 @@ class MagnitudeLfm2StageRunner:
 
         q = _norm(heads("q"), weights[p + "attn_q_norm.weight"], self.eps)
         k = _norm(heads("k"), weights[p + "attn_k_norm.weight"], self.eps)
-        keys[:, :, start:end] = _rotate(k, cos, sin)
-        values[:, :, start:end] = heads("v")
+        k, v = _rotate(k, cos, sin), heads("v")
+        if self.execution_device.backend == "directml":
+            # On DirectML, strided writes into a padded KV arena can corrupt
+            # cached decode. Materialize the committed prefix on this device.
+            current = torch.stack((k, v))
+            if start:
+                current = torch.cat((state.history[layer][:, :, :, :start], current), dim=3)
+            state.history[layer] = current
+        else:
+            if layer not in state.history:
+                state.history[layer] = h.new_empty(2, 1, kv, MAX_CONTEXT, self.dim)
+            state.history[layer][0, :, :, start:end] = k
+            state.history[layer][1, :, :, start:end] = v
+        keys, values = state.history[layer].unbind()
         # Offset the causal diagonal when extending a nonempty prefix.
         mask = torch.arange(end) <= torch.arange(start, end)[:, None] if count > 1 else None
         groups = self.heads // kv
-        mixed = F.scaled_dot_product_attention(
-            _rotate(q, cos, sin),
-            keys[:, :, :end].repeat_interleave(groups, dim=1),
-            values[:, :, :end].repeat_interleave(groups, dim=1),
-            attn_mask=mask,
-        )
+        q = _rotate(q, cos, sin)
+        k = keys[:, :, :end].repeat_interleave(groups, dim=1)
+        v = values[:, :, :end].repeat_interleave(groups, dim=1)
+        if self.execution_device.backend == "directml":
+            # DirectML SDPA is unreliable for cached decode. Apply the same
+            # offset mask explicitly, including after a request rollback.
+            scores = (q @ k.transpose(-2, -1)) * (self.dim ** -0.5)
+            if mask is not None:
+                scores = scores.masked_fill(~mask.to(self.device), -torch.inf)
+            mixed = scores.softmax(-1) @ v
+        else:
+            mixed = F.scaled_dot_product_attention(q, k, v, attn_mask=mask)
         return F.linear(mixed.transpose(1, 2).reshape(h.shape), weights[p + "attn_output.weight"])
 
-    @torch.inference_mode()
+    @stage_inference_mode()
     def _run(self, request_id: int, rows: torch.Tensor, mode: str):
         if mode not in ("last", "all", "none"):
             raise ValueError("invalid LFM2 token mode")
@@ -222,6 +270,7 @@ class MagnitudeLfm2StageRunner:
             if count < 1 or state.position + count > MAX_CONTEXT:
                 raise ValueError("invalid LFM2 context length")
             w = self._weights
+            rows = rows.to(self.device)
             if self.spec.first:
                 x = F.embedding(rows, w["token_embd.weight"])
             else:
@@ -241,7 +290,7 @@ class MagnitudeLfm2StageRunner:
                                  for chunk in projected.split(32)])
                 tokens = int(ids.item()) if mode == "last" else tuple(ids.tolist())
             state.position += count
-            return x, tokens
+            return x.cpu(), tokens
 
     def _check_ids(self, ids: torch.Tensor) -> None:
         if ids.ndim != 2 or ids.shape[0] != 1 or ids.dtype not in (torch.int32, torch.int64):
