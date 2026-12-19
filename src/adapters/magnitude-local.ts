@@ -88,7 +88,7 @@ export class LocalMagnitude implements Pick<InferenceAdapter, "generate"> {
     }
   }
 
-  async models(signal = new AbortController().signal): Promise<string[]> {
+  async models(signal: AbortSignal = new AbortController().signal): Promise<string[]> {
     return (await this.inspect(signal)).data.map(({ id }) => id);
   }
 
