@@ -58,9 +58,9 @@ export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backen
         try {
           signal.throwIfAborted();
           const timeout = AbortSignal.any([signal, AbortSignal.timeout(120000)]);
-          const { prompt } = await backend.json("/apply-template", timeout, input);
+          const { prompt } = await backend.json("/apply-template", timeout, input) as { prompt?: unknown };
           if (typeof prompt !== "string") throw new Error("template");
-          const { tokens } = await backend.json("/tokenize", timeout, { content: prompt, parse_special: true, add_special: true });
+          const { tokens } = await backend.json("/tokenize", timeout, { content: prompt, parse_special: true, add_special: true }) as { tokens?: unknown };
           if (!Array.isArray(tokens) || !tokens.length) throw new Error("tokens");
           return tokens.length + input.max_tokens + 1024;
         } finally { next.resolve(); }

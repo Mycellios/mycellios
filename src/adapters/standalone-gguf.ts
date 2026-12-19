@@ -80,9 +80,9 @@ export function launch(config: Config, model: Model) {
       const signal = AbortSignal.timeout(4000);
       try {
         const { slots, context } = profiles[model];
-        const health = await json("/health", signal);
-        const props = await json("/props", signal);
-        const models = await json("/v1/models", signal);
+        const health = await json("/health", signal) as { status?: unknown };
+        const props = await json("/props", signal) as { total_slots?: unknown; default_generation_settings?: { n_ctx?: unknown } };
+        const models = await json("/v1/models", signal) as { data?: Array<{ id: string }> };
         const unauthorized = await fetch(base + "/v1/models", { signal, redirect: "error" });
         await unauthorized.body?.cancel();
         return alive && unauthorized.status === 401 && health.status === "ok" && props.total_slots === slots
