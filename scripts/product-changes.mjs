@@ -54,6 +54,7 @@ function replayHistory({ git, local }, commit) {
 
 // The migration check reads old SQL from Git and compares it to the workspace.
 // Use Agent history in an isolated index, leaving the Engine checkout untouched.
+// Fetch blobs up front here. Git can otherwise fetch one file per request during diff and SQL replay.
 export function withMigrationHistory(root, base, run, { origin, replayLatest = false } = {}) {
   return withAgent(root, origin, context => {
     const { git, local, env, scratch } = context;
@@ -63,7 +64,7 @@ export function withMigrationHistory(root, base, run, { origin, replayLatest = f
     git(['read-tree', pin.commit]);
     git(['update-ref', '--no-deref', 'HEAD', replayLatest ? replayHistory(context, pin.commit) : pin.commit]);
     return run({ ...env, GIT_DIR: scratch, GIT_WORK_TREE: root, CI_BASE_SHA: previous });
-  });
+  }, { fullHistory: true });
 }
 
 // GitHub sees the pin change, but the expensive platform checks still use
