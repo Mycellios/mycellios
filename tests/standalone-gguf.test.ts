@@ -1,6 +1,6 @@
 import { createServer } from "node:net";
 import { resolve } from "node:path";
-import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
+import { createHmac, createHash, generateKeyPairSync, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { createCoordinator } from "../src/coordinator/server.js";
 import WebSocket from "ws";
@@ -53,7 +53,7 @@ it("registers only the pinned node, streams tools, cancels and withdraws on disc
   const headers = { authorization: "Bearer " + secret, "content-type": "application/json" };
   const runtime = await createCoordinator({ host: "127.0.0.1", port: 0, databasePath: ":memory:", requestTimeoutMs: 5000,
     allowDevelopmentAdapters: false }, { ggufTrust: { publicKey: publicKey.export({ format: "pem", type: "spki" }).toString(),
-    manifestSha256: sha, clientDigests: [createHash("sha256").update(secret).digest("hex")], museAlias: "test-alias" } });
+    manifestSha256: sha, accountSecret: "b".repeat(64), clientDigests: [createHash("sha256").update(secret).digest("hex")], museAlias: "test-alias" } });
   const { app } = runtime;
   const base = await app.listen({ host: "127.0.0.1", port: 0 }) + "/gguf";
   const cancelled = vi.fn();
@@ -77,6 +77,11 @@ it("registers only the pinned node, streams tools, cancels and withdraws on disc
   const catalog = async () => (await (await fetch(base + "/v1/models", { headers })).json()).data;
   try {
     expect((await fetch(base + "/v1/models")).status).toBe(401);
+    const subject = "c".repeat(64);
+    const mac = createHmac("sha256", "b".repeat(64)).update("bearer:" + subject).digest("hex");
+    const signed = (id:string) => fetch(base + "/v1/models", { headers: { authorization: "Bearer " + id + "." + mac } });
+    expect((await signed(subject)).status).toBe(200);
+    expect((await signed("d".repeat(64))).status).toBe(401);
     await once(connect("b".repeat(64)), "close");
     await once(connect(sha, generateKeyPairSync("ed25519").privateKey), "close");
     expect(await catalog()).toEqual([]);

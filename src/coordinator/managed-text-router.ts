@@ -7,7 +7,7 @@ type Chunk=(v:Record<string,unknown>)=>void;
 type Submitted=(job:unknown)=>Promise<void>;
 interface BackendQuote extends GatewayQuote {run(chunk?:Chunk,submitted?:Submitted,payload?:unknown):Promise<ManagedTextResult>}
 export interface ManagedTextBackend {
- readonly id:string;ensureFresh():Promise<void>;catalog():ManagedModel[];quote(request:ManagedTextRequest):BackendQuote;
+ readonly id:string;ensureFresh():Promise<void>;catalog():ManagedModel[];quote(request:ManagedTextRequest,accountId?:string):BackendQuote;
  recover?(job:unknown):Promise<ManagedTextResult|null>;
 }
 /** Keep each adapter's quote type paired with its own execute implementation. */
@@ -45,8 +45,8 @@ export class ManagedTextRouter {
    const available=backend.catalog();
    const speech=available.find(m=>backend.id==="antseed-gateway"&&m.id===MANAGED_KOKORO_MODEL&&m.modality==="speech");
    if(speech)result.push({route:{id:speech.id,backend:backend.id,model:speech.id},backend,model:speech});
-   const models=available.filter(m=>m.modality==="text");
-   const routes=this.routes.length?this.routes.filter(r=>r.backend===backend.id):models.map(m=>({id:m.id,backend:backend.id,model:m.id}));
+   const models=available.filter(m=>m.modality==="text" && (backend.id==="vast-gguf" || !m.id.startsWith("mycellios/managed/vast/")));
+   const routes=this.routes.length && backend.id!=="vast-gguf"?this.routes.filter(r=>r.backend===backend.id):models.map(m=>({id:m.id,backend:backend.id,model:m.id}));
    for(const route of routes){const model=models.find(m=>m.id===route.model);if(model)result.push({route,backend,model});}
   }
   // Colliding automatic names are unavailable rather than silently choosing another payer/backend.
@@ -54,13 +54,16 @@ export class ManagedTextRouter {
   return result.filter(e=>counts.get(e.route.id)===1);
  }
  catalog():ManagedModel[]{return this.entries().filter(({model})=>model.modality==="text").map(({route,model})=>({...model,id:route.id,name:route.name??model.name,owned_by:"mycellios",processing:"external"}));}
- quote(request:ManagedTextRequest):RoutedTextQuote {
+ quoteForAccount(request:ManagedTextRequest,accountId:string):RoutedTextQuote {
+  return request.model.startsWith("mycellios/managed/vast/") ? this.quote(request,accountId) : this.quote(request);
+ }
+ quote(request:ManagedTextRequest,accountId?:string):RoutedTextQuote {
   const entries=this.entries();
-  const aliases=this.routes.length ? [] : entries.filter(e=>e.model.aliases?.includes(request.model));
+  const aliases=this.routes.length || request.model.startsWith("mycellios/managed/vast/") ? [] : entries.filter(e=>e.model.aliases?.includes(request.model));
   const entry=entries.find(e=>e.route.id===request.model)??(aliases.length===1?aliases[0]:undefined);
   if(!entry)throw new Error("managed_model_unavailable");
-  const inner=entry.backend.quote({...request,model:entry.route.model});
-  return {maximumUsd:inner.maximumUsd,maximumMicrounits:inner.maximumMicrounits,expiresAt:inner.expiresAt,
+  const inner=entry.backend.quote({...request,model:entry.route.model},entry.backend.id==="vast-gguf"?accountId:undefined);
+  return {...(inner.authorize ? {authorize:inner.authorize} : {}),maximumUsd:inner.maximumUsd,maximumMicrounits:inner.maximumMicrounits,expiresAt:inner.expiresAt,
    provider:entry.backend.id,publicModel:request.model,inner,fundingCostBasisPoints:inner.fundingCostBasisPoints??0,
    ...(inner.billingContext===undefined?{}:{billingContext:inner.billingContext}),
    body:{...(inner.body.max_tokens===undefined?{}:{max_tokens:inner.body.max_tokens}),route:{backend:entry.backend.id,model:entry.route.model,publicModel:request.model},request:inner.body}};

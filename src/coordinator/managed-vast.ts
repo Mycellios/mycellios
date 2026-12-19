@@ -1,0 +1,131 @@
+import { createHmac } from "node:crypto";
+import { readFileSync } from "node:fs";
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import { z } from "zod";
+import type { MeshDatabase } from "../storage/database.js";
+import { MANAGED_TEXT_MAX_REQUEST_BYTES, managedTextLimits } from "../contracts/managed-provider.js";
+import { chat, profiles, type Model } from "../contracts/standalone-gguf.js";
+import { managedCharge, tokenCost } from "../economy/managed-pricing.js";
+import type { ManagedTextBackend } from "./managed-text-router.js";
+import { readManagedTextStream } from "./managed-text-stream.js";
+
+export const vastVersion = "vast-cn-text-v1-50-200";
+const prefix = "mycellios/managed/vast/";
+const names = { muse: "Muse Glimmer 1.5 30B", "qwen4-35b-a3b": "Qwen4 35B A3B" };
+const routes = (Object.keys(names) as Model[]).map(model => ({ model, id: prefix + model }));
+export const isVast = (id: string) => routes.some(route => route.id === id);
+
+// Net operator tariff in 10^-18 USD, rounded down. The wallet adds its usual
+// 4% exactly once and rounds only the final request to whole microcredits.
+export function vastPrice(input: number, output: number) {
+  return tokenCost("0.000000048076923076", "0.000000192307692307", input, output);
+}
+
+export class VastConsent {
+  constructor(private db: MeshDatabase) {}
+  async accepted(id: string) {
+    if (!id || /^(guest|demo):/.test(id)) return false;
+    return !!await this.db.raw.prepare("SELECT 1 FROM economic_vast_consent WHERE account_id=? AND notice=? AND accepted=true")
+      .get(id, vastVersion);
+  }
+  mount(app: FastifyInstance, identify: (req: FastifyRequest) => string | null) {
+    const path = "/v1/managed/vast-consent";
+    app.get(path, async (req, reply) => {
+      const id = identify(req);
+      if (!id) return reply.code(403).send();
+      return reply.header("Cache-Control", "no-store").send({ notice: vastVersion, accepted: await this.accepted(id) });
+    });
+    app.post(path, async (req, reply) => {
+      const id = identify(req);
+      if (!id || /^(guest|demo):/.test(id)) return reply.code(403).send();
+      const body = z.strictObject({ notice: z.literal(vastVersion), accepted: z.boolean() }).safeParse(req.body);
+      if (!body.success) return reply.code(400).send();
+      await this.db.raw.prepare(`INSERT INTO economic_vast_consent(account_id,notice,accepted,updated_at)
+        VALUES(?,?,(CAST(? AS INTEGER) = 1),?) ON CONFLICT(account_id) DO UPDATE SET notice=excluded.notice,
+        accepted=excluded.accepted,updated_at=excluded.updated_at`).run(id, vastVersion, Number(body.data.accepted), Date.now());
+      return reply.header("Cache-Control", "no-store").send(body.data);
+    });
+  }
+}
+
+export function vastBackend(path: string | {secret:string;port:number}, consent: Pick<VastConsent,"accepted">, transport = fetch): ManagedTextBackend {
+  const { secret, port } = z.strictObject({
+    secret: z.string().regex(/^[a-f0-9]{64}$/), port: z.int().min(1024).max(65535),
+  }).parse(typeof path === "string" ? JSON.parse(readFileSync(path, "utf8")) : path);
+  const base = "http://127.0.0.1:" + port + "/gguf/v1/";
+  const mac = (str: string) => createHmac("sha256", secret).update(str).digest("hex");
+  function headers(account: string) {
+    const subject = mac("account:" + account);
+    return { authorization: "Bearer " + subject + "." + mac("bearer:" + subject), "content-type": "application/json" };
+  }
+  let available = new Set<string>();
+  let last = 0;
+  const requireConsent = async (account?: string) => {
+    if (!account || !await consent.accepted(account)) throw new Error("managed_vast_consent_required");
+  };
+  return {
+    id: "vast-gguf",
+    async ensureFresh() {
+      if (Date.now() - last < 5000) return;
+
+      const r = await transport(base + "models", { headers: headers("catalog"), redirect: "error", signal: AbortSignal.timeout(2000) });
+      if (!r.ok) throw new Error("managed_model_unavailable");
+      const result = z.object({ data: z.array(z.object({ id: z.string(), context_length: z.number() })) }).parse(await r.json());
+      available = new Set(routes.filter(({ model }) => result.data.some(x => x.id === model && x.context_length === profiles[model].context)).map(x => x.id));
+      last = Date.now();
+    },
+    catalog() {
+      return routes.filter(x => available.has(x.id)).map(({ id, model }) => ({
+        id, name: names[model] + " · Vast.ai", owned_by: "mycellios", modality: "text", processing: "external",
+        pricing: { currency: "credits", serviceFeeBasisPoints: 400, unit: "token", input: "0.00000005", output: "0.0000002" },
+        ...managedTextLimits(profiles[model].context, 32768, 4096),
+      }));
+    },
+    quote(request, account) {
+      const route = routes.find(x => x.id === request.model);
+      if (!route || !available.has(route.id) || !account) throw new Error("managed_model_unavailable");
+      const messages = request.messages.map(message => {
+        if (!message || typeof message !== "object" || !("content" in message) || !Array.isArray(message.content)) return message;
+        const parts = z.array(z.strictObject({ type: z.literal("text"), text: z.string() })).safeParse(message.content);
+        if (!parts.success) throw new Error("managed_request_invalid");
+        return { ...message, content: parts.data.map(part => part.text).join("") };
+      });
+      const parsed = chat.safeParse({ ...request, messages, model: route.model });
+      if (!parsed.success) throw new Error("managed_request_invalid");
+      const body = { ...parsed.data, stream: true, stream_options: { include_usage: true } };
+      const bytes = Buffer.byteLength(JSON.stringify(body));
+      if (bytes > MANAGED_TEXT_MAX_REQUEST_BYTES) throw new Error("managed_request_invalid");
+      const maximumUsd = vastPrice(Math.min(profiles[route.model].context, bytes + 4096 + body.messages.length * 64), body.max_tokens);
+      return {
+        body, maximumUsd, maximumMicrounits: managedCharge(maximumUsd).totalMicrounits,
+        expiresAt: Date.now() + 60_000, billingContext: { notice: vastVersion },
+        authorize: () => requireConsent(account),
+        async run(chunk) {
+          try { await requireConsent(account); }
+          catch { throw Object.assign(new Error("managed_vast_consent_required"), { notSubmitted: true }); }
+          const signal = AbortSignal.timeout(2400000);
+          const r = await transport(base + "chat/completions", {
+            method: "POST", headers: headers(account), signal, redirect: "error", body: JSON.stringify(body),
+          });
+          if ([400,401,403,413,429].includes(r.status)) {
+            await r.body?.cancel();
+            throw Object.assign(new Error("managed_request_refused"), { notSubmitted: true });
+          }
+          const response = await readManagedTextStream(r, signal, JSON.parse, route.id, chunk);
+          const usage = z.object({ prompt_tokens: z.int().positive(), completion_tokens: z.int().nonnegative() }).parse(response.usage);
+          const inputTokens = usage.prompt_tokens, outputTokens = usage.completion_tokens;
+          if (outputTokens > body.max_tokens || inputTokens + outputTokens > profiles[route.model].context)
+            throw new Error("managed_usage_invalid");
+          return { response, receiptId: "vast:" + response.id, inputTokens, outputTokens, usd: vastPrice(inputTokens, outputTokens) };
+        },
+      };
+    },
+  };
+}
+
+export async function visibleModels<T extends {id:string}>(models:T[], id:string | null,
+  consent?:Pick<VastConsent,"accepted"> | null, demoModel?:string) {
+  if (id?.startsWith("demo:")) return models.filter(m => !isVast(m.id) && m.id === demoModel);
+  if (!models.some(m => isVast(m.id)) || (id && await consent?.accepted(id))) return models;
+  return models.filter(m => !isVast(m.id));
+}

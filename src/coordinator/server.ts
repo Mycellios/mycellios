@@ -1,3 +1,4 @@
+import { visibleModels } from "./managed-vast.js";
 import { registerGguf } from "./standalone-gguf.js";
 import { Tripwires } from "./tripwires.js";
 import { CoordinatorHandoff } from "./coordinator-handoff.js";
@@ -4677,8 +4678,7 @@ export async function createCoordinator(
     const models = await scheduler.listAvailableModels({ connectedWorkerIds: hub.connectedWorkerIds() }, config);
     const catalog = await mycelliosModelCatalog(models, economicLedger, managedGateway, browserInference);
     const principal = apiAccessEnabled ? principalFor(request) : { kind: "system" as const };
-    return principal.kind !== "system" && principal.userId.startsWith("demo:")
-      ? { ...catalog, data: catalog.data.filter(model => model.id === config.eventDemo?.model) } : catalog;
+    return { ...catalog, data: await visibleModels(catalog.data, principal.kind === "system" ? null : principal.userId, managedGateway?.vastConsent, config.eventDemo?.model) };
   });
 
   const settleCompletedInference = createInferenceSettlement({

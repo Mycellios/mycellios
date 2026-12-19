@@ -1,4 +1,4 @@
-import { createHash, createHmac, createPublicKey, randomBytes, randomUUID, verify } from "node:crypto";
+import { createHash, createHmac, createPublicKey, randomBytes, randomUUID, timingSafeEqual, verify } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { PassThrough } from "node:stream";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -8,6 +8,7 @@ import { chat, digest, event, modelId, profiles, proof, type Model } from "../co
 
 const trust = z.strictObject({
   publicKey: z.string(), manifestSha256: digest, clientDigests: z.array(digest).min(1),
+  accountSecret: digest.optional(),
   museAlias: z.string().min(1).optional(),
 });
 const local = (request: FastifyRequest) => ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(request.raw.socket.remoteAddress ?? "");
@@ -65,6 +66,12 @@ export function registerGguf(app: FastifyInstance, path: string | z.input<typeof
   function owner(req: FastifyRequest) {
     const token = /^Bearer (\S{32,})$/.exec(req.headers.authorization ?? "")?.[1];
     if (!token || !local(req) || req.headers.origin) return;
+    const account = /^([0-9a-f]{64})[.]([0-9a-f]{64})$/.exec(token);
+    if (config.accountSecret && account) {
+      const expected = createHmac("sha256", config.accountSecret).update("bearer:" + account[1]).digest();
+      if (!timingSafeEqual(expected, Buffer.from(account[2]!, "hex"))) return;
+      return createHmac("sha256", salt).update("account:" + account[1]).digest("hex");
+    }
     const hash = createHash("sha256").update(token).digest("hex");
     return config.clientDigests.includes(hash) ? createHmac("sha256", salt).update(hash).digest("hex") : undefined;
   }

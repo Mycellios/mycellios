@@ -75,3 +75,7 @@
 .public-panel .account-agent-link strong { font-size: 14px; font-weight: 500; }
 .public-panel .account-agent-link small { color: var(--agent-muted, inherit); font-size: 12px; line-height: 1.5; }
 .public-panel .account-agent-link:hover { background: var(--agent-hover, transparent); }
+
+.public-panel .account-vast-consent { display: grid; gap: 10px; margin-block-end: 18px; min-width: 0; }
+.public-panel .account-vast-consent p { font-size: .875rem; line-height: 1.5; margin: 0; }
+.public-panel .account-vast-consent button { white-space: normal; height: auto; min-height: 44px; }

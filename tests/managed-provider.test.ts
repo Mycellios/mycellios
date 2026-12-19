@@ -243,3 +243,25 @@ describe("managed real SSE parsing", () => {
     await expect(readManagedTextStream(response(text), AbortSignal.timeout(1000), parseManagedProviderJson, request.model)).rejects.toThrow();
   });
 });
+
+import { vastPrice, vastBackend, visibleModels } from "../src/coordinator/managed-vast.js";
+it("includes the service fee in both Vast tariffs, rounding only the final request", () => {
+  for (const [input, output, micros] of [[1000000,0,50000],[0,1000000,200000],[20,5,2],[1,1,1],[1000,250,100]] as const)
+    expect(managedCharge(vastPrice(input, output)).totalMicrounits).toBe(micros);
+  expect(() => vastPrice(-1,0)).toThrow();
+});
+it("does not advertise either model when the private node is unavailable", async () => {
+  const backend = vastBackend({port:19130,secret:"a".repeat(64)}, {accepted:async()=>true},
+    async () => Response.json({data:[]}));
+  await backend.ensureFresh();
+  expect(backend.catalog()).toEqual([]);
+});
+
+it("only lists Vast models to consenting accounts and preserves demo restrictions", async () => {
+  const list = ["local","other","mycellios/managed/vast/muse","mycellios/managed/vast/qwen4-35b-a3b"].map(id => ({id}));
+  const consent = { accepted: async (id:string) => id === "alice" };
+  expect(await visibleModels(list, "alice", consent)).toEqual(list);
+  expect(await visibleModels(list, "bob", consent)).toEqual(list.slice(0,2));
+  expect(await visibleModels(list, null, consent)).toEqual(list.slice(0,2));
+  expect(await visibleModels(list, "demo:1", consent, "local")).toEqual(list.slice(0,1));
+});
