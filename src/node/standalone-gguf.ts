@@ -7,6 +7,9 @@ import { launch, verifyManifest } from "../adapters/standalone-gguf.js";
 import { chat, command, manifest, modelId, proof, type Model } from "../contracts/standalone-gguf.js";
 import { GgufAdmission } from "../scheduler/gguf-admission.js";
 
+const templateResponse = z.object({ prompt: z.string() });
+const tokenResponse = z.object({ tokens: z.array(z.int()).min(1) });
+
 type Run = Extract<z.infer<typeof command>, { type: "run" }>;
 type Backend = Pick<ReturnType<typeof launch>, "json" | "request" | "ready">;
 
@@ -58,10 +61,10 @@ export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backen
         try {
           signal.throwIfAborted();
           const timeout = AbortSignal.any([signal, AbortSignal.timeout(120000)]);
-          const { prompt } = await backend.json("/apply-template", timeout, input) as { prompt?: unknown };
-          if (typeof prompt !== "string") throw new Error("template");
-          const { tokens } = await backend.json("/tokenize", timeout, { content: prompt, parse_special: true, add_special: true }) as { tokens?: unknown };
-          if (!Array.isArray(tokens) || !tokens.length) throw new Error("tokens");
+          const { prompt } = templateResponse.parse(await backend.json("/apply-template", timeout, input));
+          const { tokens } = tokenResponse.parse(await backend.json("/tokenize", timeout, {
+            content: prompt, parse_special: true, add_special: true,
+          }));
           return tokens.length + input.max_tokens + 1024;
         } finally { next.resolve(); }
       }, async () => {

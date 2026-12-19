@@ -8,6 +8,13 @@ import { manifest, profiles, type Model } from "../contracts/standalone-gguf.js"
 
 type Config = z.infer<typeof manifest>;
 
+const healthResponse = z.object({ status: z.string() });
+const propertiesResponse = z.object({
+  total_slots: z.int(),
+  default_generation_settings: z.object({ n_ctx: z.int() }),
+});
+const modelsResponse = z.object({ data: z.array(z.object({ id: z.string() })) });
+
 export async function verifyManifest(config: Config) {
   const cpu = config["qwen4-35b-a3b"];
   if (cpu.port === config.muse.port) throw new Error("duplicate_port");
@@ -80,13 +87,13 @@ export function launch(config: Config, model: Model) {
       const signal = AbortSignal.timeout(4000);
       try {
         const { slots, context } = profiles[model];
-        const health = await json("/health", signal) as { status?: unknown };
-        const props = await json("/props", signal) as { total_slots?: unknown; default_generation_settings?: { n_ctx?: unknown } };
-        const models = await json("/v1/models", signal) as { data?: Array<{ id: string }> };
+        const health = healthResponse.parse(await json("/health", signal));
+        const props = propertiesResponse.parse(await json("/props", signal));
+        const models = modelsResponse.parse(await json("/v1/models", signal));
         const unauthorized = await fetch(base + "/v1/models", { signal, redirect: "error" });
         await unauthorized.body?.cancel();
         return alive && unauthorized.status === 401 && health.status === "ok" && props.total_slots === slots
-          && props.default_generation_settings?.n_ctx === context && models.data?.some((m: { id: string }) => m.id === model);
+          && props.default_generation_settings.n_ctx === context && models.data.some(m => m.id === model);
       } catch { return false; }
     },
     async stop() {
