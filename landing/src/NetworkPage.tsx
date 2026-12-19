@@ -413,6 +413,7 @@ export function NetworkPage({
     };
     const ink = { serving: channels("--agent-success", INK.serving), standby: channels("--agent-fg", INK.standby) };
 
+    const landInk = channels("--net-land", ink.standby);
     const visitor = visitorLocation();
     const targetYaw = -visitor.lon * (Math.PI / 180);
     const targetTilt = Math.max(-1, Math.min(1, visitor.lat * (Math.PI / 180) * 0.9));
@@ -473,7 +474,7 @@ export function NetworkPage({
         const point = project(LAND_POINTS, index * 3);
         if (point[2] <= 0.02) continue;
         const alpha = 0.06 + 0.34 * point[2];
-        context.fillStyle = `rgba(${ink.standby},${alpha.toFixed(3)})`;
+        context.fillStyle = `rgba(${landInk},${alpha.toFixed(3)})`;
         context.fillRect((centerX + point[0] * radius) | 0, (centerY - point[1] * radius) | 0, 2, 2);
       }
 
@@ -767,7 +768,7 @@ export function NetworkPage({
         role="img"
       />}
 
-      <UiHeading as="h1" className="net-visually-hidden">Mycellios network</UiHeading>
+      {viewMode !== "overview" && <UiHeading as="h1" className="net-visually-hidden">Mycellios network</UiHeading>}
 
       <div className="net-hud net-view-switcher" role="group" aria-label="Network view">
         <UiButton type="button" className={viewMode === "overview" ? "active" : ""} aria-pressed={viewMode === "overview"} onClick={() => selectViewMode("overview")}>Overview</UiButton>
@@ -776,6 +777,7 @@ export function NetworkPage({
 
       {viewMode === "overview" && <section className="net-dashboard" aria-label="Live network overview">
         <header className="net-dashboard-head">
+          <UiHeading as="h1" className={embeddedInAgent() ? "net-visually-hidden" : "net-overview-title"}>Mycellios network</UiHeading>
           <span className="net-hero-kicker"><i className={error || stale ? "degraded" : ""} />{error ? hasData ? "LAST VERIFIED SNAPSHOT" : "NETWORK UNAVAILABLE" : loading ? "CONNECTING" : stale ? "STALE SNAPSHOT" : "LIVE NETWORK"}</span>
         </header>
         <div className="net-hero-metrics">

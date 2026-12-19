@@ -1,3 +1,4 @@
+import { FieldHero } from "./FieldHero";
 import { ArrowUpRight, Check, Copy } from "lucide-react";
 import { useState } from "react";
 import {
@@ -37,14 +38,17 @@ function IntegrationDetail({ item }: { item: MarketingIntegration }) {
   const text = (value: string) => integrationText(value, name);
   const faq = publicIntegrationFaq(item);
   return <>
-    <nav className="guide-navigation" aria-label="Integration navigation"><Link href={MARKETING_INTEGRATIONS_PATH}>All integrations</Link></nav>
-    <Heading as="h1">{name} for your Mico</Heading>
-    <Text className="guide-description">{text(item.about)}</Text>
+    <FieldHero motif="links">
+      <nav className="guide-navigation" aria-label="Integration navigation"><Link href={MARKETING_INTEGRATIONS_PATH}>All integrations</Link></nav>
+      <Heading as="h1">{name} for your Mico</Heading>
+      <Text className="guide-description">{text(item.about)}</Text>
+
+      <div className="integration-actions">
+        <Link variant="primary" href={agentIntegrationUrl(item.slug)} data-testid="open-in-mycellios">Open {name} in Mycellios<ArrowUpRight size={15} aria-hidden="true" /></Link>
+        <Link variant="secondary" href={item.website} target="_blank" rel="noopener noreferrer">{name} website<ArrowUpRight size={15} aria-hidden="true" /></Link>
+      </div>
+    </FieldHero>
     <Text className="guide-lead">{text(item.summary)}</Text>
-    <div className="integration-actions">
-      <Link variant="primary" href={agentIntegrationUrl(item.slug)} data-testid="open-in-mycellios">Open {name} in Mycellios<ArrowUpRight size={15} aria-hidden="true" /></Link>
-      <Link variant="secondary" href={item.website} target="_blank" rel="noopener noreferrer">{name} website<ArrowUpRight size={15} aria-hidden="true" /></Link>
-    </div>
     <section aria-labelledby="integration-uses"><Heading as="h2" id="integration-uses">What a Mico can do with {name}</Heading>
       <ul className="integration-uses">{item.uses.map(use => <li key={use.title}><strong>{text(use.title)}</strong><span>{text(use.text)}</span></li>)}</ul></section>
     <section aria-labelledby="integration-address"><Heading as="h2" id="integration-address">MCP server address</Heading>
@@ -63,11 +67,13 @@ function IntegrationDetail({ item }: { item: MarketingIntegration }) {
 
 function IntegrationIndex() {
   return <>
-    <Heading as="h1">Integrations for your Mico</Heading>
-    <Text className="guide-description">Connect the apps your Micos work with. Every guide gives the MCP server address, the steps to connect it, what a Mico can do and where the text was checked.</Text>
+    <FieldHero motif="links">
+      <Heading as="h1">Integrations for your Mico</Heading>
+      <Text className="guide-description">Connect the apps your Micos work with. Every guide gives the MCP server address, the steps to connect it, what a Mico can do and where the text was checked.</Text>
+    </FieldHero>
     <Text className="guide-lead">Connecting an app never gives a Mico access to it. You choose which Micos may use each one.</Text>
-    <nav className="guide-related" aria-label="Integration guides"><Heading as="h2">Available guides</Heading>
-      {MARKETING_INTEGRATIONS.map(item => <Link key={item.slug} href={integrationPath(item.slug)}><span><strong>{item.name}</strong> {integrationText(item.summary, item.name)}</span><ArrowUpRight size={15} aria-hidden="true" /></Link>)}</nav>
+    <nav className="guide-related integration-directory" aria-label="Integration guides"><Heading as="h2">Available guides</Heading>
+      {MARKETING_INTEGRATIONS.map(item => <Link key={item.slug} href={integrationPath(item.slug)}><span><strong>{item.name}</strong>{integrationText(item.summary, item.name)}</span><ArrowUpRight size={15} aria-hidden="true" /></Link>)}</nav>
   </>;
 }
 
@@ -75,6 +81,6 @@ export function IntegrationPage() {
   const path = window.location.pathname.replace(/\/+$/, "");
   const item = marketingIntegration(path.slice(MARKETING_INTEGRATIONS_PATH.length + 1));
   return <main className="marketing-page guide-page integration-page"><MarketingHeader />
-    <div className="marketing-shell guide-article" lang="en">{path === MARKETING_INTEGRATIONS_PATH || !item ? <IntegrationIndex /> : <IntegrationDetail item={item} />}</div>
+    <div className="marketing-shell integration-content" lang="en">{path === MARKETING_INTEGRATIONS_PATH || !item ? <IntegrationIndex /> : <IntegrationDetail item={item} />}</div>
     <MarketingFooter /></main>;
 }

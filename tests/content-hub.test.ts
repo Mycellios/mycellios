@@ -150,7 +150,7 @@ describe("Content Hub blog integration", () => {
     const listing = await app.inject({ method: "GET", url: "/blog" });
     expect(listing.statusCode).toBe(200);
     expect(listing.headers["content-type"]).toContain("text/html");
-    expect(listing.body).toContain(`href="/journal.css?v=20261104"`);
+    expect(listing.body).toContain(`href="/journal.css?v=20261219"`);
     expect(listing.body).toContain(`class="blog-feed"`);
     expect(listing.body).toContain(`class="marketing-header"`);
     expect(listing.body).toContain(`class="marketing-mobile-menu"`);

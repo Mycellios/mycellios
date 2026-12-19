@@ -24,15 +24,19 @@ export function LegalPage({ kind }: { kind: LegalDocument["kind"] }) {
       <Heading as="h1" id="legal-title">{document.title}</Heading>
       <Text className="legal-updated">Last updated: {withPlaceholders(document.updated)}</Text>
       <Text className="legal-intro">{document.intro}</Text>
-      <nav className="legal-toc" aria-label="Contents">
-        <ol>{document.sections.map(section => <li key={section.id}><Link href={`#${section.id}`}>{section.heading}</Link></li>)}</ol>
-      </nav>
-      {document.sections.map(section => <section key={section.id} id={section.id} aria-labelledby={`${section.id}-title`}>
-        <Heading as="h2" id={`${section.id}-title`}>{section.heading}</Heading>
-        {section.paragraphs?.map(paragraph => <Text key={paragraph}>{withPlaceholders(paragraph)}</Text>)}
-        {section.list ? <ul>{section.list.map(item => <li key={item}>{withPlaceholders(item)}</li>)}</ul> : null}
-      </section>)}
-      <Text className="legal-related">See also our <Link href={other.href}>{other.label}</Link>.</Text>
+      <div className="legal-layout">
+        <nav className="legal-toc" aria-label="Contents">
+          <ol>{document.sections.map(section => <li key={section.id}><Link href={`#${section.id}`}>{section.heading}</Link></li>)}</ol>
+        </nav>
+        <div className="legal-body">
+          {document.sections.map(section => <section key={section.id} id={section.id} aria-labelledby={`${section.id}-title`}>
+            <Heading as="h2" id={`${section.id}-title`}>{section.heading}</Heading>
+            {section.paragraphs?.map(paragraph => <Text key={paragraph}>{withPlaceholders(paragraph)}</Text>)}
+            {section.list ? <ul>{section.list.map(item => <li key={item}>{withPlaceholders(item)}</li>)}</ul> : null}
+          </section>)}
+          <Text className="legal-related">See also our <Link href={other.href}>{other.label}</Link>.</Text>
+        </div>
+      </div>
     </div>
     <MarketingFooter />
   </main>;

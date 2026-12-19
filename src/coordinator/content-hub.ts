@@ -12,6 +12,7 @@ const SITE_SLUG = "mycellios";
 const SITE_ORIGIN = "https://www.mycellios.com";
 const BLOG_PATH = "/blog";
 const BLOG_LOCALE = "en";
+const JOURNAL_STYLE_VERSION = "20261219";
 const BLOG_ASSET_VERSION = "20261104";
 const DEFAULT_CACHE_TTL_MS = 60_000;
 const DEFAULT_STALE_IF_ERROR_MS = 24 * 60 * 60 * 1_000;
@@ -648,7 +649,7 @@ function renderDocument(options: DocumentOptions): string {
     <meta name="description" content="${escapeHtml(options.description)}" />
     ${options.noIndex ? `<meta name="robots" content="noindex, nofollow" />` : ""}
     <link rel="canonical" href="${escapeHtml(options.canonical)}" />
-    <link rel="stylesheet" href="/journal.css?v=${BLOG_ASSET_VERSION}" />
+    <link rel="stylesheet" href="/journal.css?v=${JOURNAL_STYLE_VERSION}" />
     <link rel="stylesheet" href="/marketing-navigation.css?v=${BLOG_ASSET_VERSION}" />
     <script type="module" src="/marketing-navigation.js?v=${BLOG_ASSET_VERSION}"></script>
     <link rel="icon" href="/assets/brand/favicon.png" type="image/png" sizes="32x32" />

@@ -369,7 +369,10 @@ These rules apply to the complete repository.
   optional GSAP scroll and pointer effects load after first paint; every section
   stays visible without them and reduced motion disables them. Styles stay within
   `home-landing.css` under `.home`. `scripts/verify-built-landing.mjs` checks its
-  heading, mesh and download picker. Artwork, mesh and demo are concepts, never
+  heading, mesh, download picker, direct API link, copied examples, bilingual
+  guide navigation and comparison filters. Public marketing pages share FieldHero
+  prints drawn once near the viewport. Keep the artwork decorative and respect
+  reduced motion. Artwork, mesh and demo are concepts, never
   telemetry, earnings or real tool execution.
 - The reference page's Agent opening uses GoldenMycelium: original WebGL2 gold hyphae on deep moss,
   measured around the real download action and paper workspace. Keep its geometry

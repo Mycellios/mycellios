@@ -72,7 +72,31 @@ try{
     assert.equal(await search.inputValue(),'','Clearing an empty result must restore the archive');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'Changelog horizontal overflow');
     assert.deepEqual(errors,[],'Compiled changelog raised a browser error');
+    await page.goto(`${origin}/#build-api`, {waitUntil:'networkidle'});
+    const api=page.locator('#build-api');
+    await api.locator('pre').waitFor();
+    assert(await api.evaluate(el=>Math.abs(el.getBoundingClientRect().top)<120),'Direct link missed the API section');
+    await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copiedExample=text;}}}));
+    for(const language of ['Python','JavaScript','curl']){
+      await api.getByRole('button',{name:language,exact:true}).click();
+      const code=await api.locator('pre').textContent();
+      assert(code.includes('MYCELLIOS_API_KEY'));
+      await api.getByRole('button',{name:'Copy API example'}).click();
+      assert.equal(await page.evaluate(()=>window.copiedExample),code,'Syntax highlighting changed the copied example');
+    }
+    await page.goto(`${origin}/guides/`);
+    await page.locator('.guide-language').click();
+    await page.locator('.guide-shelf a').first().click();
+    await page.locator('#step-1').waitFor();
+    assert.equal(await page.locator('.marketing-shell').getAttribute('lang'),'es');
+    await page.goto(`${origin}/compare/`);
+    await page.getByRole('searchbox',{name:'Search comparisons'}).fill('no-matching-agent');
+    await page.getByRole('button',{name:'Clear filters'}).click();
+    await page.locator('.compare-index a').first().click();
+    await page.getByRole('table').waitFor();
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Comparison overflow');
+    assert.deepEqual(errors,[],'Marketing pages raised a browser error');
     await context.close();
   }
-  console.log(JSON.stringify({passed:true,compiledChunks:true,desktopAndMobile:true,platformPicker:true,changelogArchive:true,externalRequestsBlocked:true,modelsCalled:0}));
+  console.log(JSON.stringify({passed:true,compiledChunks:true,desktopAndMobile:true,platformPicker:true,changelogArchive:true,apiExamples:true,guides:true,comparisons:true,externalRequestsBlocked:true,modelsCalled:0}));
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}

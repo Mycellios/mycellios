@@ -15,6 +15,7 @@ import "./reference-landing.css";
 import "./agent-product.css";
 import "./home-landing.css";
 
+const SignalPrint = lazy(() => import("./FieldHero").then(module => ({ default: module.FieldPrint })));
 const ApiQuickStart = lazy(() => import("./ApiQuickStart"));
 
 const TASKS = ["Plan a launch", "Summarize research", "Draft a clear brief", "Organize project notes", "Prepare a weekly wrap-up", "Compare options", "Review a document", "Turn notes into a plan", "Write a morning brief", "Outline a proposal"];
@@ -245,15 +246,26 @@ function NetworkBand() {
 }
 
 function DeveloperSection() {
+  // On a direct visit the browser looks for the fragment before React mounts.
+  useEffect(() => {
+    if (window.location.hash !== "#build-api") return;
+    const frame = requestAnimationFrame(() => document.getElementById("build-api")?.scrollIntoView({ behavior: "instant" }));
+    return () => cancelAnimationFrame(frame);
+  }, []);
   return <section className="home-section home-shell home-dev" id="build-api" aria-labelledby="home-dev-title">
-    <div className="home-dev-copy" data-reveal>
+    <div className="home-dev-copy">
       <Kicker>For developers</Kicker>
       <Heading as="h2" id="home-dev-title">Build with<br />the API.</Heading>
       <Text>One OpenAI-compatible endpoint. Keep your tools and clients, backed by an open compute network.</Text>
-      <ol className="home-dev-steps"><li><span>1</span>Choose an available chat model in <Link href="/stats">Stats</Link>.</li><li><span>2</span>Create a key in <Link href={AGENT_API_KEYS_URL}>API keys</Link>.</li><li><span>3</span>Add the endpoint to your client and send a request.</li></ol>
+      <ol className="home-dev-steps">
+        <li><span>1</span><div>Choose an available chat model in <Link href="/stats">Stats</Link>.</div></li>
+        <li><span>2</span><div>Create a key in <Link href={AGENT_API_KEYS_URL}>API keys</Link>.</div></li>
+        <li><span>3</span><div>Add the endpoint to your client and send a request.</div></li>
+      </ol>
       <Link className="home-band-link" href="/docs">Read the docs<ArrowUpRight size={15} aria-hidden="true" /></Link>
+      <Suspense fallback={null}><SignalPrint motif="signal" /></Suspense>
     </div>
-    <div className="home-dev-code" data-reveal><Suspense fallback={<div className="home-dev-fallback"><Heading as="h3">Your first request</Heading><Link href="/docs">Open the API quickstart</Link></div>}><ApiQuickStart /></Suspense></div>
+    <div className="home-dev-code"><Suspense fallback={<div className="home-dev-fallback"><Heading as="h3">Your first request</Heading><Link href="/docs">Open the API quickstart</Link></div>}><ApiQuickStart /></Suspense></div>
   </section>;
 }
 

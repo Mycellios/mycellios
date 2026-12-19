@@ -13,3 +13,17 @@
 .integration-page .integration-faq dd { margin:4px 0 0; color:#526057; line-height:1.7; }
 .integration-page .integration-legal { font-size:14px; color:#526057; }
 .integration-page section a:not([data-ui]) { color:inherit; text-decoration:underline; text-underline-offset:3px; }
+.integration-page .integration-directory { grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr)); }
+.integration-directory > a { align-items:flex-start; padding:22px; color:#42544a; background:#fff; border:1px solid #e2e4de; }
+.integration-directory strong { display:block; color:#14271e; letter-spacing:-.03em; margin-bottom:8px; font-size:22px; font-weight:520; }
+.integration-directory svg { margin-top:8px; }
+.integration-page .guide-navigation { border:0; margin:0; color:#d7ff90; }
+.integration-content section { margin:42px auto; max-width:900px; scroll-margin-top:24px; }
+.integration-content section h2 { margin-bottom:20px; font-size:clamp(25px,3vw,34px); line-height:1.2; letter-spacing:-.04em; font-weight:520; }
+.integration-content section p { line-height:1.7; margin:14px 0; }
+.integration-content .integration-steps { gap:16px; }
+.integration-steps li::marker { color:#276347; font-weight:600; }
+.integration-content .integration-address { background:#102b24; border-radius:12px; padding:14px; justify-content:space-between; }
+.integration-content .integration-address code { color:#d7ff90; background:transparent; }
+.integration-content .integration-faq > div { padding:15px 0; border-top:1px solid #d9ded5; }
+.integration-page .integration-content section a { text-decoration:underline; }
