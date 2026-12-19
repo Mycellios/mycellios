@@ -82,6 +82,30 @@ class PeerTests(unittest.TestCase):
                 with self.assertRaises((ConnectionError, RuntimeError)):
                     client.finish()
 
+    def test_bounded_cache_reuses_storage_and_refreshes_all_weights(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        pager = Pager()
+        pager.plan = SimpleNamespace(experts=range(704))
+        pager.reader = Mock()
+        # Exercise the allocation policy with host tensors, without claiming GPU execution.
+        device = SimpleNamespace(accelerated=True, name="fixture", device=torch.device("cpu"))
+        with patch.object(peer, "video_memory_budget", return_value=(16 << 30, 0)), \
+                patch.object(peer, "probe_directml"):
+            large = peer.DeviceExperts(pager, device, 6 << 30)
+            self.assertEqual(large.slots, 64)
+            worker = peer.DeviceExperts(pager, device, large.size)
+        rows = torch.tensor([[1., 2.]])
+        worker.project(2, 1, rows)
+        worker.project(2, 1, rows)
+        pager.reader.check_cached_source.assert_called_once()
+        buffers = worker.cache[2, 1]
+        result = worker.project(2, 3, rows)
+        self.assertIs(buffers, worker.cache[2, 3])
+        self.assertNotIn((2, 1), worker.cache)
+        self.assertEqual((worker.uploads, worker.hits), (2, 1))
+        torch.testing.assert_close(result, moe.expert_projection(rows, Pager().load(2, 3)))
+
     def test_gpu_budget_never_silently_selects_cpu(self):
         from types import SimpleNamespace
         pager = SimpleNamespace(plan=SimpleNamespace(experts={}))

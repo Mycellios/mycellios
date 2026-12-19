@@ -21,6 +21,33 @@ Its role in this chat was limited to the client. The trial covers manual
 two-host CPU execution with synthetic messages. It does not establish
 automatic placement, a split MoE, packaged Desktop support or hosted service.
 
+The standby test used two loopback listeners on one host. Closing the first
+engine between requests selected a fresh generation that produced the same
+four tokens. The test exhausted both receipts. This checks recovery between
+requests on one machine. The private chat selector was checked with Agent
+component tests, including cancellation and a changed connection.
+
+## Paired LFM2 experts
+
+On 2026-12-19 the [paired expert trial](DEVELOPMENT.md#paired-lfm2-experts)
+ran on a Linux x64 VM and a separate Windows x64 PC with a Radeon 890M.
+Each held and authenticated the complete 8,868,428,480-byte Q8_0 file.
+The Linux CPU ran the fixed layers, routing and selected even experts.
+Windows ran the selected odd experts on DirectML. The mutually authenticated
+TLS session carried 81 batches and both ends reported 415 expert rows.
+Both hosts used a 768 MiB encoded cache allowance. Windows uploaded 237
+expert triples and served 47 hits from 64 reusable GPU slots (2688 MiB).
+DirectML had lost the device with the earlier 6144 MiB cache, despite
+the higher reported memory budget.
+
+One paired run and one Linux CPU run reproduced the independent four-token
+reference below. Processing the six input tokens took 15.21 s paired and
+6.09 s locally. The three subsequent tokens took 5.74 s and 3.94 s
+respectively, excluding startup. The paired route was slower for this input.
+The file counters measure authenticated reads, not physical SSD traffic.
+This short synthetic run does not qualify sustained performance, failover
+of the 8B model, use with private data, hosted access or an installed client.
+
 ## Local Magnitude expert paging
 
 The [offline LFM2 MoE trial](DEVELOPMENT.md#local-magnitude-expert-paging)

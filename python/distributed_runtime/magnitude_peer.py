@@ -89,7 +89,9 @@ class DeviceExperts:
         self.cache = OrderedDict()
         self.hits = self.uploads = 0
         self.size = 3 * WIDTH * EXPERT_WIDTH * 4
-        self.slots = min(len(pager.plan.experts) // 2, gpu_bytes // self.size)
+        # DirectML can lose the device well below the reported shared-memory
+        # budget. Keep at most 64 triples and reuse the same allocations.
+        self.slots = min(len(pager.plan.experts) // 2, gpu_bytes // self.size, 64)
         if device.accelerated:
             available, used = video_memory_budget(device.name)
             if self.slots < 1 or self.size * self.slots + 128 * MIB > available - used:
@@ -109,8 +111,12 @@ class DeviceExperts:
             matrices = self.pager.load(layer, expert)
             if self.device.accelerated:
                 if len(self.cache) == self.slots:
-                    self.cache.popitem(last=False)
-                matrices = tuple(t.to(self.device.device) for t in matrices)
+                    _, recycled = self.cache.popitem(last=False)
+                    for target, source in zip(recycled, matrices, strict=True):
+                        target.copy_(source)
+                    matrices = recycled
+                else:
+                    matrices = tuple(t.to(self.device.device) for t in matrices)
                 self.cache[key] = matrices
                 self.uploads += 1
         output = expert_projection(rows.to(self.device.device), matrices)

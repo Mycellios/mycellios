@@ -184,7 +184,7 @@ DirectML environment, run the worker first. Replace the example address
 on both machines with its actual private address.
 
 ```sh
-python -B -m distributed_runtime.magnitude_peer worker --host 192.168.1.10 --gguf moe.gguf --budget-mib 12288 --cache-mib 768 --device directml --gpu-mib 6144 --cert worker.crt --key worker.key --trust root.crt
+python -B -m distributed_runtime.magnitude_peer worker --host 192.168.1.10 --gguf moe.gguf --budget-mib 12288 --cache-mib 768 --device directml --gpu-mib 2688 --cert worker.crt --key worker.key --trust root.crt
 ```
 
 After `expert_ready`, run on the CPU root from `python/`.
@@ -197,7 +197,7 @@ python -B -m unittest tests.test_magnitude_peer
 The worker accepts one session on port 31863. Omit both GPU options for
 an explicit CPU run. The root routes each row and reduces the projections
 in expert order. The worker handles selected odd IDs, with a bounded cache
-of decoded experts on DirectML. Both machines cache encoded experts in RAM
+of at most 64 decoded experts on DirectML. Both machines cache encoded experts in RAM
 over verified file reads. Compare `remoteRows` with the worker's `rows`
 and check the output against the independent reference. Discard trial
 credentials afterwards. This trial is separate from Agent's 1.2B chat.
