@@ -65,6 +65,12 @@ try{
     assert.equal(changelog?.status(),200,'Compiled changelog returned an HTTP error');
     await page.locator('#desktop-0-4-0').waitFor();
     assert(await page.locator('[data-release]').count()>10,'The complete archive must load beyond recent releases');
+    const search=page.getByRole('searchbox',{name:'Search updates'});
+    await search.fill('no-matching-release-for-this-browser-check');
+    await page.getByRole('button',{name:'Clear search'}).click();
+    await page.locator('#desktop-0-4-0').waitFor();
+    assert.equal(await search.inputValue(),'','Clearing an empty result must restore the archive');
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'Changelog horizontal overflow');
     assert.deepEqual(errors,[],'Compiled changelog raised a browser error');
     await context.close();
   }

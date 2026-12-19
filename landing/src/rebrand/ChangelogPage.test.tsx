@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ChangelogPage } from "./ChangelogPage";
+import { ChangelogPage, searchReleases } from "./ChangelogPage";
 import { desktopReleasesFromChangelog, releaseFilterFor, releasesFor } from "../../../src/contracts/marketing-changelog";
 import { CHANGELOG_RELEASES } from "./changelog-releases";
 import { recentChangelogSections } from "../../../scripts/agent-changelog-recent.mjs";
@@ -17,6 +17,18 @@ describe("Mycellios release history", () => {
       expect(entries.length).toBeGreaterThan(0);
       expect(entries.every(entry => entry.product === product)).toBe(true);
     }
+  });
+
+  it("searches the filtered history by version, note text and upgrade instructions", () => {
+    const releases = desktopReleasesFromChangelog([
+      "## [1.1.0] - 2026-11-22", "### Added", "- A new panel.",
+      "## [1.0.0] - 2026-11-21", "### Self-host upgrade notes", "- Update the database.",
+    ].join("\n"));
+    expect(searchReleases(releases, "  ")).toBe(releases);
+    expect(searchReleases(releases, "v1.1.0")).toEqual([releases[0]]);
+    expect(searchReleases(releases, "  PANEL ")).toEqual([releases[0]]);
+    expect(searchReleases(releases, "database")).toEqual([releases[1]]);
+    expect(searchReleases(releasesFor(releases, "agent"), "panel")).toEqual([]);
   });
 
   it("lists Desktop releases from the Agent CHANGELOG, newest first and without unreleased notes", () => {
@@ -57,6 +69,9 @@ describe("Mycellios release history", () => {
     const html = renderToStaticMarkup(<ChangelogPage />);
     expect(html).toContain('class="marketing-header"');
     expect(html).toContain('aria-label="Filter product updates"');
+    expect(html).toContain('aria-label="Search updates"');
+    expect(html).toContain('href="/downloads/desktop"');
+    expect(html).toContain('aria-controls="release-index"');
     expect(html).toContain('aria-label="Release archive"');
     for (const entry of CHANGELOG_RELEASES) {
       expect(html).toContain(`id="${entry.id}"`);
