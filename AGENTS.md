@@ -147,6 +147,11 @@ These rules apply to the complete repository.
   approved physical CUDA device and the payer's bound hold. Check
   `tests/magnitude-network.test.ts` including its opt-in real CPU and isolated
   PostgreSQL cases as described in `docs/DEVELOPMENT.md`.
+  The manual `magnitude-lfm2` executor uses the pinned dense LFM2.5-350M
+  Q8_0 GGUF in CPU stages. Keep it out of automatic activation and billing.
+  Preserve both KV and convolution history on rollback. Only the two-stage
+  remote trial can share one GDLP connection with return port zero. Check
+  `python/tests/test_magnitude_lfm2.py` and the native GGUF preparation tests.
 
 - Hosted direct voice uses /v1/managed/voice with the authenticated Mycellios
   account and MYCELLIOS_VOICE_WALLET_SECRET shared only by Agent API and the

@@ -25,16 +25,17 @@ const speculationPython = new Set(['python/distributed_runtime/speculation.py',
   'python/tests/test_speculation.py', 'python/tests/test_server.py', 'python/tests/test_draft_quality_runtime_benchmark.py',
   'python/distributed_runtime/macro_wave_adapter.py', 'python/tests/test_macro_wave_adapter.py',
   'python/distributed_runtime/draft_model.py', 'python/tests/test_draft_model.py',
-  'python/distributed_runtime/engine.py', 'python/tests/test_engine.py']);
-// The pinned llama.cpp stage runtime: pure tests need numpy from the same lock;
-// its physical test is skipped on CI because no binary or model is present.
-const llamaCppPython = new Set(['python/distributed_runtime/llama_cpp_runtime.py', 'python/tests/test_llama_cpp_runtime.py',
+  'python/distributed_runtime/engine.py', 'python/distributed_runtime/stage.py', 'python/tests/test_engine.py']);
+// Native GGUF stage runtimes use the same locked dependencies.
+// Physical checks require separate binaries, weights or remote hosts.
+const ggufStagePython = new Set(['python/distributed_runtime/llama_cpp_runtime.py', 'python/tests/test_llama_cpp_runtime.py',
   'python/distributed_runtime/llama_cpp_view.py', 'python/distributed_runtime/llama_cpp_executor.py',
   'python/distributed_runtime/llama_cpp_stage_runner.py', 'python/distributed_runtime/native_gguf_runtime.py',
   'python/tests/test_llama_cpp_stage.py', 'python/distributed_runtime/llama_cpp_profile.py', 'python/tests/test_llama_cpp_profile.py',
+  'python/distributed_runtime/magnitude_lfm2.py', 'python/tests/test_magnitude_lfm2.py', 'python/tests/test_native_gguf.py',
   'python/distributed_runtime/native_gguf.py', 'python/distributed_runtime/native_gguf_remote.py', 'python/tests/test_native_gguf_remote.py',
   'python/distributed_runtime/llama_cpp_install.py', 'python/tests/test_llama_cpp_install.py']);
-const llamaCppTests = ['test_llama_cpp_runtime.py', 'test_llama_cpp_stage.py', 'test_llama_cpp_profile.py', 'test_native_gguf.py', 'test_native_gguf_remote.py', 'test_llama_cpp_install.py'];
+const ggufStageTests = ['test_magnitude_lfm2.py', 'test_llama_cpp_runtime.py', 'test_llama_cpp_stage.py', 'test_llama_cpp_profile.py', 'test_native_gguf.py', 'test_native_gguf_remote.py', 'test_llama_cpp_install.py'];
 // The Kokoro speech engine's unit tests use fake pipelines on CPU torch from the same lock.
 const kokoroPython = new Set(['python/distributed_runtime/kokoro_engine.py', 'python/tests/test_kokoro_engine.py']);
 const speculationTests = ['test_speculation.py', 'test_macro_wave_adapter.py', 'test_engine.py', 'test_draft_model.py', 'test_server.py', 'test_draft_quality_runtime_benchmark.py', 'test_session_reuse.py', 'test_recovery.py'];
@@ -58,7 +59,7 @@ const pageBrowserFile = file => /^src\/agent\/infra\/sandboxes\/computer\/(?:[^/
 // and the server bundler. Changing one builds the image (never pushed) and boots it.
 export const agentImageInputs = files => files.some(f => /^(?:\.dockerignore|package-lock\.json|src\/agent\/(?:\.dockerignore|package-lock\.json|scripts\/build-server\.mjs|infra\/compose\/(?:Dockerfile|docker-compose\.images\.yml|image-manifests\.mjs|check-runtime-externals\.mjs|check-image-boot\.sh|check-image\.sh|check-image-archive\.py)))$/.test(f));
 const zonosPython = new Set(['python/distributed_runtime/zonos_engine.py', 'python/distributed_runtime/replica_gpu_guard.py', 'python/tests/test_zonos_engine.py']);
-export const uncoveredNativeFiles = files => files.filter(f => /\.(py|cpp|cc|c|h|hpp|rs)$/.test(f) && !transcriptionPython.has(f) && !installerPython.has(f) && !memoryEmbeddingPython.has(f) && !speculationPython.has(f) && !llamaCppPython.has(f) && !kokoroPython.has(f) && !linkProbePython.has(f) && !speechServicePython.has(f) && !zonosPython.has(f) && !stageSeedPython.has(f) && !modelProfilePython.has(f) && !hostedAssetRotationPython.has(f) && !pageBrowserFile(f));
+export const uncoveredNativeFiles = files => files.filter(f => /\.(py|cpp|cc|c|h|hpp|rs)$/.test(f) && !transcriptionPython.has(f) && !installerPython.has(f) && !memoryEmbeddingPython.has(f) && !speculationPython.has(f) && !ggufStagePython.has(f) && !kokoroPython.has(f) && !linkProbePython.has(f) && !speechServicePython.has(f) && !zonosPython.has(f) && !stageSeedPython.has(f) && !modelProfilePython.has(f) && !hostedAssetRotationPython.has(f) && !pageBrowserFile(f));
 
 // Shared barrels must not expand a focused change into the complete Agent suite.
 // Keep executable tests in the source directory, including named regression siblings.
@@ -134,17 +135,17 @@ export function planChecks(files, availableAgentTests) {
   }
   if (root || agent) add('.', 'npm', ['install', '--global', 'npm@10.9.8', '--no-audit', '--no-fund'], 'pinned npm toolchain');
   const speculationChanged = files.some(f => speculationPython.has(f));
-  const llamaCppChanged = files.some(f => llamaCppPython.has(f));
+  const ggufStageChanged = files.some(f => ggufStagePython.has(f) || f === 'python/distributed_runtime/stage.py');
   const kokoroChanged = files.some(f => kokoroPython.has(f));
   const stageSeedChanged = files.some(f => stageSeedPython.has(f));
   const modelProfileChanged = files.some(f => modelProfilePython.has(f));
-  if (speculationChanged || llamaCppChanged || kokoroChanged || stageSeedChanged || modelProfileChanged) {
+  if (speculationChanged || ggufStageChanged || kokoroChanged || stageSeedChanged || modelProfileChanged) {
     const venv = '.ci/speculation-venv';
     add('.', 'python3', ['-c', 'import sys; assert sys.version_info[:2] == (3, 12), sys.version'], 'speculation runtime interpreter is CPython 3.12');
     add('.', 'python3', ['-m', 'venv', venv], 'speculation runtime virtual environment');
     add('.', `${venv}/bin/python`, ['-m', 'pip', 'install', '--require-hashes', '--only-binary=:all:', '--no-deps', '-r', 'scripts/wheel-locks/linux-x64-cp312.txt'], 'hash-locked CPU runtime wheels');
     if (speculationChanged) for (const test of speculationTests) add('python', `../${venv}/bin/python`, ['-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', test], `speculation runtime ${test} (CPU, no model or GPU)`);
-    if (llamaCppChanged) for (const test of llamaCppTests) add('python', `../${venv}/bin/python`, ['-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', test], `llama.cpp native stage ${test} (no binary, model or GPU)`);
+    if (ggufStageChanged) for (const test of ggufStageTests) add('python', `../${venv}/bin/python`, ['-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', test], `native GGUF stage ${test} (no binary, model or GPU)`);
     if (kokoroChanged) add('python', `../${venv}/bin/python`, ['-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', 'test_kokoro_engine.py'], 'Kokoro speech engine (fake pipelines, no model or GPU)');
     if (stageSeedChanged) for (const test of stageSeedTests) add('python', `../${venv}/bin/python`, ['-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', test], `stage artifact cache ${test} (CPU, loopback only)`);
     if (modelProfileChanged) add('python', `../${venv}/bin/python`, ['-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', 'test_profile.py'], 'checkpoint profiling and bounded download (CPU, no network)');

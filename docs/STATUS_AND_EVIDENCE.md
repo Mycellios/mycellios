@@ -54,6 +54,36 @@ not duplicate payment.
 No second physical computer, physical CUDA execution, split model, production
 account, live Credits transfer or production rollout was tested.
 
+## Magnitude LFM2 layer trial
+
+On 2026-12-19 the [manual CPU executor](DEVELOPMENT.md#magnitude-lfm2-layer-trial)
+used LiquidAI LFM2.5-350M Q8_0. The reference loaded the decoded GGUF weights
+into Transformers 5.14.1 `Lfm2ForCausalLM` and recomputed the full prefix at
+each step in FP32. The input was `The capital of France is` with BOS. The
+golden values are in [the offline test](../python/tests/test_magnitude_lfm2.py).
+
+On one Windows x64 PC, the 16-layer stage matched all six prompt projections
+and 12 greedy continuation tokens. Two local processes running eight layers
+each matched all 12 continuation tokens over GDLP with both FP32 and FP16
+activations and three-token prefill chunks. The tail reported 838,981,632
+bytes of resident FP32 parameters, excluding cache and runtime overhead.
+
+A Linux x64 VM also passed the single-host checks. For the two-host trial
+the Linux VM ran layers 0–7 with Torch 2.13.0 CPU. A separate Windows x64
+PC ran layers 8–15 on CPU with Torch 2.9.1 (ROCm build). Both hosts built
+identical packages independently. The root used only the head package
+with local child creation disabled. The reverse TCP connection timed out.
+Using one private NetBird connection initiated by the root, the startup
+probe completed and both fresh requests matched all 12 reference tokens
+with FP16 transport. The tail logged 13 forward calls and 17 input positions
+per request (six prompt tokens plus 11 generated tokens fed back), then
+zero active requests and zero history bytes. The two-host result includes
+one VM. Two bare-metal hosts were outside this trial.
+
+This trial covers dense CPU inference for one artifact and a fixed input.
+It does not qualify GPU execution, SSD expert streaming, performance gains,
+automatic placement, paid service or the Magnitude desktop runtime.
+
 ## Hosted web platform phases 3, 4, 6 and 7 (room) - implemented, 2026-11-29
 
 Phase 3 adds the `db` capability: documents shared per app and Space, private

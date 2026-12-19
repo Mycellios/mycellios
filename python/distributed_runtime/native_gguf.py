@@ -10,7 +10,7 @@ an external converter, splitter or model-serving daemon:
 * the materializer dequantizes only the selected stage tensors and emits a
   short-lived SafeTensors snapshot consumed by the native Python stage runner.
 
-The first executable revision certifies dense Llama and Qwen3 tensor naming.
+The pinned LFM2 package runs directly through the Magnitude CPU executor.
 Raw stage extraction preserves common K-quant payloads, but execution is
 fail-closed unless the quantization has a native decoder below.  That makes an
 unsupported quantization an explicit capability gap rather than silently
@@ -42,7 +42,9 @@ NATIVE_GGUF_STAGE_WEIGHTS = "native-stage.gguf"
 NATIVE_GGUF_STAGE_CONFIG = "config.json"
 NATIVE_GGUF_FLEET_SCHEMA = "gdlp-native-gguf-fleet/1"
 NATIVE_GGUF_FLEET_MANIFEST = "native-fleet.json"
-SUPPORTED_ARCHITECTURES = frozenset(("llama", "qwen3"))
+SUPPORTED_ARCHITECTURES = frozenset(("llama", "qwen3", "lfm2"))
+LFM2_GGUF_SHA256 = "be036a757295e550098b85e13f6af2735d0fa73b41e1156a40c7d8e8e32a5766"
+LFM2_CONFIG_SHA256 = "720b43d6ddc2ed25be23eed355aefcf342434a176dedad23dbe0a5e3ac24bbb8"
 DEFAULT_ALIGNMENT = 32
 MAX_METADATA_ITEMS = 1_000_000
 MAX_TENSORS = 2_000_000
@@ -345,6 +347,8 @@ def build_native_gguf_stage(
         config_path = config_path / NATIVE_GGUF_STAGE_CONFIG
     if not config_path.is_file():
         raise FileNotFoundError(config_path)
+    if architecture == "lfm2":
+        _validate_lfm2_source(source.file_sha256, _sha256_file(config_path))
     config_document = _load_config(config_path)
     _validate_config_against_gguf(
         config_document,
@@ -355,6 +359,7 @@ def build_native_gguf_stage(
 
     selected = _select_stage_tensors(
         source.tensors,
+        architecture=architecture,
         layer_start=layer_start,
         layer_end=layer_end,
         total_layers=total_layers,
@@ -781,6 +786,8 @@ def verify_native_gguf_stage(
     )
     stage_record = _verify_file_record(root, NATIVE_GGUF_STAGE_WEIGHTS, files)
     config_record = _verify_file_record(root, NATIVE_GGUF_STAGE_CONFIG, files)
+    if architecture == "lfm2":
+        _validate_lfm2_source(source_digest, config_record["sha256"])
     parsed = parse_gguf(root / NATIVE_GGUF_STAGE_WEIGHTS)
     if parsed.file_sha256 != stage_record["sha256"]:
         raise NativeGgufError("native GGUF parser digest differs from manifest")
@@ -829,6 +836,7 @@ def verify_native_gguf_stage(
         raise NativeGgufError("native GGUF tensor directory differs from manifest")
     _validate_selected_tensor_coverage(
         parsed.tensors,
+        architecture=architecture,
         layer_start=layer_start,
         layer_end=layer_end,
         total_layers=total_layers,
@@ -862,6 +870,8 @@ def materialize_native_gguf_stage(
     """Materialize only one verified stage as a temporary HF/SafeTensors snapshot."""
 
     package = verify_native_gguf_stage(package_root)
+    if package.architecture == "lfm2":
+        raise NativeGgufError("LFM2 requires the magnitude-lfm2 executor")
     target = Path(destination).expanduser().resolve()
     if target.exists():
         raise FileExistsError(target)
@@ -1572,49 +1582,39 @@ def _write_stage_gguf(
 def _select_stage_tensors(
     tensors: Sequence[GgufTensor],
     *,
+    architecture: str,
     layer_start: int,
     layer_end: int,
     total_layers: int,
 ) -> tuple[GgufTensor, ...]:
-    by_name = {tensor.name: tensor for tensor in tensors}
-    selected: list[GgufTensor] = []
-    output_present = any(name.startswith("output.") for name in by_name)
-    for tensor in tensors:
-        match = _LAYER_TENSOR.match(tensor.name)
+    tied = not any(t.name.startswith("output.") for t in tensors)
+
+    def belongs(name: str) -> bool:
+        match = _LAYER_TENSOR.match(name)
         if match:
-            layer = int(match.group("layer"))
-            if layer_start <= layer < layer_end:
-                selected.append(tensor)
-            continue
-        first = tensor.name.startswith(
-            ("token_embd.", "token_types.", "position_embd.")
+            return layer_start <= int(match.group("layer")) < layer_end
+        if name.startswith("rope_freqs."):
+            return True
+        if layer_start == 0 and name.startswith(("token_embd.", "token_types.", "position_embd.")):
+            return True
+        return layer_end == total_layers and (
+            name.startswith(("output.", "output_norm."))
+            or (architecture == "lfm2" and name == "token_embd_norm.weight")
+            or (tied and name == "token_embd.weight")
         )
-        last = tensor.name.startswith(("output.", "output_norm."))
-        shared = tensor.name.startswith(("rope_freqs.",))
-        tied_last = (
-            layer_end == total_layers
-            and not output_present
-            and tensor.name == "token_embd.weight"
-        )
-        if (
-            (layer_start == 0 and first)
-            or (layer_end == total_layers and last)
-            or tied_last
-            or shared
-        ):
-            selected.append(tensor)
+
+    selected = tuple(t for t in tensors if belongs(t.name))
     _validate_selected_tensor_coverage(
-        selected,
-        layer_start=layer_start,
-        layer_end=layer_end,
-        total_layers=total_layers,
+        selected, architecture=architecture, layer_start=layer_start,
+        layer_end=layer_end, total_layers=total_layers,
     )
-    return tuple(selected)
+    return selected
 
 
 def _validate_selected_tensor_coverage(
     tensors: Sequence[GgufTensor],
     *,
+    architecture: str,
     layer_start: int,
     layer_end: int,
     total_layers: int,
@@ -1637,8 +1637,9 @@ def _validate_selected_tensor_coverage(
     if layer_start == 0 and "token_embd.weight" not in names:
         raise NativeGgufError("first native GGUF stage omits token_embd.weight")
     if layer_end == total_layers:
-        if "output_norm.weight" not in names:
-            raise NativeGgufError("last native GGUF stage omits output_norm.weight")
+        norm = "token_embd_norm.weight" if architecture == "lfm2" else "output_norm.weight"
+        if norm not in names:
+            raise NativeGgufError(f"last native GGUF stage omits {norm}")
         if "output.weight" not in names and "token_embd.weight" not in names:
             raise NativeGgufError("last native GGUF stage omits output projection")
 
@@ -1690,6 +1691,11 @@ def _hf_checkpoint_name(name: str) -> str:
     return f"model.layers.{layer}.{mapped}"
 
 
+def _validate_lfm2_source(weights: str, config: str) -> None:
+    if weights != LFM2_GGUF_SHA256 or config != LFM2_CONFIG_SHA256:
+        raise NativeGgufError("magnitude-lfm2 requires the pinned LFM2.5-350M Q8_0 weights and config")
+
+
 def _validate_config_against_gguf(
     config: Mapping[str, Any],
     *,
@@ -1704,12 +1710,7 @@ def _validate_config_against_gguf(
         raise NativeGgufError("config num_hidden_layers differs from GGUF")
     if not isinstance(hidden_size, int) or hidden_size < 1 or hidden_size != gguf_hidden:
         raise NativeGgufError("config hidden_size differs from GGUF")
-    model_type = config.get("model_type")
-    accepted_model_types = {
-        "llama": frozenset(("llama",)),
-        "qwen3": frozenset(("qwen3",)),
-    }[architecture]
-    if model_type not in accepted_model_types:
+    if config.get("model_type") != architecture:
         raise NativeGgufError("config model_type differs from GGUF architecture")
 
 

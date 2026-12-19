@@ -768,10 +768,17 @@ class PipelineEngineConfig:
                 raise ValueError(f"{name} must be between 0 and 65535")
         if not self.spawn_local_stages and self.first_stage_port == 0:
             raise ValueError("remote stages require a non-zero first_stage_port")
-        if not self.spawn_local_stages and self.return_port == 0:
+        if not self.spawn_local_stages and self.return_port == 0 and not self.duplex_return:
             raise ValueError("remote stages require a fixed, advertised return_port")
         if len(self.boundaries) == 2 and not self.spawn_local_stages:
             raise ValueError("a one-stage route must execute locally")
+
+    @property
+    def duplex_return(self) -> bool:
+        """A two-stage Magnitude trial can return on the root's outgoing socket."""
+        root = self.native_gguf_stages[0] if self.native_gguf_stages else None
+        return (not self.spawn_local_stages and len(self.boundaries) == 3 and self.return_port == 0
+                and root is not None and root.magnitude_lfm2)
 
     @property
     def sealed_wave_token_limit(self) -> int:
@@ -2338,26 +2345,24 @@ class DistributedPipelineEngine:
     def _start(self) -> None:
         config = self.config
         boundaries = config.boundaries
-        ram_stage_configs = config.ram_backed_moe_stages or tuple(
-            None for _ in range(self.stages)
-        )
-        paged_stage_configs = config.paged_kv_stages or tuple(
-            None for _ in range(self.stages)
-        )
-        native_stage_configs = config.native_gguf_stages or tuple(
-            None for _ in range(self.stages)
-        )
-        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        listener.bind((config.return_bind_host, config.return_port))
-        listener.listen(1)
-        listener.settimeout(config.socket_timeout_seconds)
-        self._return_listener = listener
-        actual_return_port = int(listener.getsockname()[1])
+        empty = (None,) * self.stages
+        ram_stage_configs = config.ram_backed_moe_stages or empty
+        paged_stage_configs = config.paged_kv_stages or empty
+        native_stage_configs = config.native_gguf_stages or empty
+        listener = None
+        if not config.duplex_return:
+            listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            self._return_listener = listener
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            listener.bind((config.return_bind_host, config.return_port))
+            listener.listen(1)
+            listener.settimeout(config.socket_timeout_seconds)
 
         first_stage_host = config.first_stage_host
         first_stage_port = config.first_stage_port
         if config.spawn_local_stages:
+            assert listener is not None
+            actual_return_port = int(listener.getsockname()[1])
             first_stage_host = "127.0.0.1"
             listen_ports = [_reserve_port() for _ in range(self.stages - 1)]
             first_stage_port = listen_ports[0]
@@ -2570,20 +2575,19 @@ class DistributedPipelineEngine:
         if ready.request_id != self.pipeline_id:
             raise RuntimeError("pipeline READY has a different model identity")
         downstream.settimeout(None)
-        return_socket, _ = listener.accept()
-        configure_socket(return_socket)
-        configure_write_chunk_bytes(return_socket, config.tcp_write_chunk_bytes)
-        bind_socket_deployment_generation(
-            return_socket,
-            config.deployment_generation,
-            config.route_id,
-            wave_strategy_id=config.wave_strategy_id,
-            wave_artifact_identity=config.wave_artifact_identity,
-        )
-        # A model server may sit idle indefinitely. A dedicated reader keeps the
-        # direct-return path drained and exposes first tokens while the root stage
-        # is still preparing later requests in the same microbatch.
-        return_socket.settimeout(None)
+        # A duplex connection already carries READY. Preserve its sequence
+        # counters and assign a single reader for both tokens and errors.
+        return_socket = downstream
+        if listener is not None:
+            return_socket, _ = listener.accept()
+            configure_socket(return_socket)
+            configure_write_chunk_bytes(return_socket, config.tcp_write_chunk_bytes)
+            bind_socket_deployment_generation(
+                return_socket, config.deployment_generation, config.route_id,
+                wave_strategy_id=config.wave_strategy_id,
+                wave_artifact_identity=config.wave_artifact_identity,
+            )
+            return_socket.settimeout(None)
         self._return_socket = return_socket
         if config.route_probe_interval_seconds > 0:
             started = time.perf_counter()
@@ -2602,15 +2606,11 @@ class DistributedPipelineEngine:
                     step=0,
                     emulator=self._link_emulator,
                 )
-                readable, _, _ = select.select(
-                    (return_socket, downstream),
-                    (),
-                    (),
-                    probe_timeout,
-                )
+                readers = (return_socket,) if config.duplex_return else (return_socket, downstream)
+                readable, _, _ = select.select(readers, (), (), probe_timeout)
                 if not readable:
                     raise TimeoutError("pipeline route probe timed out during startup")
-                if downstream in readable:
+                if not config.duplex_return and downstream in readable:
                     control = recv_frame(downstream)
                     if control.frame_type == FrameType.ERROR:
                         raise RuntimeError(
@@ -2647,12 +2647,11 @@ class DistributedPipelineEngine:
             daemon=True,
         )
         self._receiver_thread.start()
-        self._control_thread = threading.Thread(
-            target=self._control_receive_loop,
-            name="distribution-upstream-control",
-            daemon=True,
-        )
-        self._control_thread.start()
+        if not config.duplex_return:
+            self._control_thread = threading.Thread(
+                target=self._control_receive_loop, name="distribution-upstream-control", daemon=True,
+            )
+            self._control_thread.start()
         self._scheduler_thread = threading.Thread(
             target=self._scheduler_loop,
             name="distribution-continuous-scheduler",

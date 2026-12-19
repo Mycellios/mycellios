@@ -48,6 +48,16 @@ Hardware SDKs and drivers may have separate vendor terms and are not
 relicensed by Mycellios. Review the generated SBOM and applicable vendor terms
 before redistributing a release artifact.
 
+## Magnitude LFM2 reference
+
+[The CPU stage implementation](python/distributed_runtime/magnitude_lfm2.py)
+adapts the dense mixer, feed-forward and final projection of Magnitude's
+[LFM2 evaluation reference](https://github.com/magnitudedev/magnitude/blob/ca83dcb417400760213a2e739b043d02974dbfea/inference/evaluation/references/src/magnitude_references/families/lfm2.py)
+at revision `ca83dcb417400760213a2e739b043d02974dbfea`. The upstream work
+retains its [Apache-2.0 license](python/distributed_runtime/MAGNITUDE-LICENSE).
+Mycellios adds partial GGUF loading, incremental attention and convolution
+history, rollback and the stage interface. Model weights are supplied separately.
+
 ## Adapted receipt invariant
 
 The fail-closed zero-work invariant in

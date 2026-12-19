@@ -1144,6 +1144,11 @@ def _write_gguf(
             output.write(struct.pack("<I", value_type))
             if value_type == 8:
                 _string(output, value)
+            elif value_type == 6:
+                output.write(struct.pack("<f", value))
+            elif value_type == 9:
+                output.write(struct.pack("<IQ", 5, len(value)))
+                output.write(struct.pack(f"<{len(value)}i", *value))
             else:
                 output.write(struct.pack("<I", value))
         for (name, (ggml_type, dimensions, _payload)), offset in zip(

@@ -136,6 +136,66 @@ For the simulated GPU wallet case use `MYCELLIOS_REFERRAL_TEST_POSTGRES_URL`
 only with a disposable PostgreSQL instance. Run
 `tests/managed-purchases.postgres.test.ts` against that instance as well.
 
+## Magnitude LFM2 layer trial
+
+Use the CPU distribution environment on both hosts. This manual executor
+adapts [Magnitude's evaluation code](../THIRD_PARTY.md#magnitude-lfm2-reference)
+to native GDLP. It runs independently of the Magnitude CLI and whole-model
+replica settings. Leave automatic activation, pricing and Credits disabled.
+Use private, trusted links for the GDLP sockets. Keep all ports off the
+public Internet. Use only synthetic prompts in this test.
+
+Download the exact [LFM2.5-350M Q8_0 GGUF](https://huggingface.co/LiquidAI/LFM2.5-350M-GGUF/blob/657e078c94084481950a2d555a941481f715536b/LFM2.5-350M-Q8_0.gguf)
+and [config.json](https://huggingface.co/LiquidAI/LFM2.5-350M/blob/9921cd4d82c0e3986887aa4b376f9446729ef8a3/config.json)
+unchanged. Set `FLEET` to a fresh absolute destination. From `python/`, set `MYCELLIOS_MAGNITUDE_LFM2_GGUF` and
+`MYCELLIOS_MAGNITUDE_LFM2_CONFIG` to their absolute paths. The offline tests
+use fixed input IDs. They require neither a model service nor a tokenizer.
+
+```sh
+python -B -m unittest tests.test_magnitude_lfm2
+python -B -m distributed_runtime.native_gguf_cli build \
+  --source "$MYCELLIOS_MAGNITUDE_LFM2_GGUF" --config "$MYCELLIOS_MAGNITUDE_LFM2_CONFIG" \
+  --model-source hf://LiquidAI/LFM2.5-350M --model-revision 9921cd4d82c0e3986887aa4b376f9446729ef8a3 \
+  --layers-per-stage 8 --destination "$FLEET"
+```
+
+Use the two package IDs printed by the compiler. Distribute only the assigned package
+to each process. On the tail host set `TAIL` to the directory for layers
+8 through 15, `TAIL_ID` to its expected ID, and `TAIL_HOST` and `ROOT_HOST`
+to the private addresses of the tail and root. For exactly two Magnitude
+stages, return port zero shares the incoming connection for tokens. The
+root opens no listener. For a separate return connection set the same
+nonzero return port on both sides and permit traffic in both directions.
+Start the tail first.
+
+```sh
+python -B -m distributed_runtime.stage_cli --model sealed-native-gguf \
+  --native-gguf-package "$TAIL" --native-gguf-package-id "$TAIL_ID" \
+  --native-gguf-executor magnitude-lfm2 --device cpu --threads 2 --codec fp16 \
+  --layer-start 8 --layer-end 16 --total-layers 16 \
+  --listen-host "$TAIL_HOST" --listen-port 31858 --return-host "$ROOT_HOST" --return-port 0
+```
+
+On the root set `HEAD` to the directory for layers 0 through 7, `HEAD_ID` to
+the first package ID and the same addresses as above. Run the remote test
+alone. It disables local child processes and compares two fresh generations
+with a fixed Transformers reference. Retain evidence from both machines.
+
+```sh
+MYCELLIOS_LFM2_HEAD="$HEAD" MYCELLIOS_LFM2_HEAD_ID="$HEAD_ID" \
+MYCELLIOS_LFM2_TAIL_HOST="$TAIL_HOST" MYCELLIOS_LFM2_TAIL_PORT=31858 \
+MYCELLIOS_LFM2_RETURN_HOST="$ROOT_HOST" MYCELLIOS_LFM2_RETURN_PORT=0 \
+python -B -m unittest tests.test_magnitude_lfm2.RemoteMagnitudeTests
+```
+
+The manual TypeScript launch description accepts `magnitude-lfm2` in
+`nativeGgufSource` with the matching tensor manifest and FP16 transport.
+Use plain CPU stages, speculation off and zero retained sessions. Limit
+active plus retained requests to four and prompt plus generation to 2,048
+tokens. Budget for decoded FP32 weights and request history. Both ends
+hold the tied embedding matrix. The GGUF download size alone understates RAM.
+See [trial evidence](STATUS_AND_EVIDENCE.md#magnitude-lfm2-layer-trial).
+
 ## Agent source and releases
 
 Develop Micos, Agent web, API, worker and Desktop in

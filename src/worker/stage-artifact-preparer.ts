@@ -12,6 +12,7 @@ import {
   type PythonLaunchProcess,
   type PythonPipelineLaunchDescription,
 } from "../distribution/python-launcher.js";
+import { LFM2_GGUF_SHA256, LFM2_MODEL_IDENTITY } from "../distribution/native-gguf-source.js";
 import { buildIsolatedProcessEnvironment } from "../distribution/process-environment.js";
 import {
   installLlamaCppRuntime,
@@ -408,8 +409,11 @@ export async function verifyNativeGgufStagePackage(
   ) {
     throw new Error("native_stage_package_model_coordinates_mismatch");
   }
+  const pinnedLfm2 = document.model.architecture === "lfm2"
+    && document.model.sourceGgufSha256 === LFM2_GGUF_SHA256
+    && binding.modelIdentity === LFM2_MODEL_IDENTITY && binding.totalLayers === 16;
   if (
-    (document.model.architecture !== "llama" && document.model.architecture !== "qwen3")
+    (!pinnedLfm2 && document.model.architecture !== "llama" && document.model.architecture !== "qwen3")
     || typeof document.model.sourceGgufSha256 !== "string"
     || !SHA256.test(document.model.sourceGgufSha256)
   ) {

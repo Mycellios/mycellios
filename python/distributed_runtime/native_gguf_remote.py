@@ -50,6 +50,7 @@ from .native_gguf import (
 )
 
 TENSOR_MANIFEST_SCHEMA = "gdlp-gguf-tensor-manifest/1"
+LFM2_MANIFEST_ID = "d111daae116c5e4fc2a62492d6e6593005b349dbc1b59cce7be866828b4a8bf4"
 MAX_HEADER_BYTES = 256 * 1024 * 1024
 MAX_MANIFEST_BYTES = 64 * 1024 * 1024
 _FETCH_CHUNK = 8 * 1024 * 1024
@@ -200,11 +201,15 @@ def build_remote_native_gguf_stage(
 
     metadata_map = {entry.key: entry.value for entry in metadata}
     architecture = metadata_map.get("general.architecture")
+    if architecture == "lfm2" and manifest.manifest_id != LFM2_MANIFEST_ID:
+        raise TensorManifestError("magnitude-lfm2 requires the pinned tensor manifest")
     declared = metadata_map.get(f"{architecture}.block_count")
     layers = total_layers if total_layers is not None else declared
     if not isinstance(layers, int):
         raise TensorManifestError("GGUF block count is missing")
-    selected = _select_stage_tensors(tensors, layer_start=layer_start, layer_end=layer_end, total_layers=layers)
+    selected = _select_stage_tensors(
+        tensors, architecture=architecture, layer_start=layer_start, layer_end=layer_end, total_layers=layers,
+    )
 
     target = Path(destination).expanduser().resolve()
     work = Path(tempfile.mkdtemp(prefix=".gguf-fetch-", dir=target.parent if target.parent.exists() else None))
