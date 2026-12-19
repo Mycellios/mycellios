@@ -320,6 +320,15 @@ A budget below the minimum yields `insufficient_disk_stage_memory`. Do not
 combine disk mode with a remote peer. Keep the full package unchanged
 throughout the run. It may be read repeatedly during each generation.
 
+The private selector groups up to 32 prompt tokens per forward pass on
+the paged CPU route. Each pass reads or reuses the encoded weights and
+expands all paged layers. The fixed six-token prompt needs one pass before
+the first output. A 65-token prompt needs three. The last chunk produces
+the first token directly. Each subsequent token needs one more pass.
+Cancellation is checked between chunks. Resident and split trials retain
+the three-token cap. Compare time to first token separately from decode
+speed, and record `prefillChunkTokens` when comparing results.
+
 When fewer than four requests are active, the reader can reuse verified
 compressed weights within the unused history reservation. Each active
 request retains its full history allowance. The stage evicts batches before

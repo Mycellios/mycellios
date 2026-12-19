@@ -35,6 +35,19 @@ clearing its cache on failure or shutdown. Report bytes served by this
 cache separately from bytes read from the file. Their sum must match the
 uncached schedule for the same successful passes.
 
+For the local paged trial, let up to 32 input tokens share one forward
+pass. Bound the last chunk by the same cap and project its final position
+once. Keep cancellation checks between chunks and decode one token at a
+time. The resident and split trials still use three-token chunks. Report
+the effective cap in the disk plan and the timing record. A paged timing
+cannot participate in resident ranking.
+
+Test partial and exact chunks, cancellation, and a 65-token prompt crossing
+two boundaries. Compare its first token with a full-prefix reference for
+each pinned model. Check that the number of paged layer loads matches the
+number of input chunks plus subsequent decode passes, multiplied by the
+number of streamed layers.
+
 Compare the old and new pagers in fresh processes on the same hardware.
 Keep the package, budget, input, warmup, output count and CPU threads
 fixed. Check both the measured peak memory and the unchanged planned

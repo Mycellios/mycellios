@@ -15,6 +15,13 @@ from .native_gguf_runtime import NativeGgufRuntimeConfig
 from .protocol import TensorCodec
 
 
+# Resident and remote timing records must continue to use the same workload.
+REFERENCE_CHUNK_TOKENS = 3
+# Paging repeats the entire read/dequantization schedule for every chunk.
+# Amortize that work without allowing an unbounded prompt in one forward.
+DISK_CHUNK_TOKENS = 32
+
+
 # "The capital of France is" with BOS. Full-prefix Transformers Lfm2ForCausalLM
 # greedy IDs, FP32 using decoded Q8_0 tensors, no KV cache or stage executor.
 PROMPT = (1, 1098, 5706, 803, 4481, 856)
@@ -61,7 +68,8 @@ def trial_config(
     )
     route = dict(
         model_name=str(package.root), codec=TensorCodec.FP16, threads_per_stage=2, device=device,
-        prefill_chunk_tokens=3, max_active_sequences=1, root_batch_window_ms=0,
+        prefill_chunk_tokens=DISK_CHUNK_TOKENS if disk_prefix is not None else REFERENCE_CHUNK_TOKENS,
+        max_active_sequences=1, root_batch_window_ms=0,
     )
     if tail_host:
         return PipelineEngineConfig(

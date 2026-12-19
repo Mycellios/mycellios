@@ -20,7 +20,7 @@ from .device import TorchExecutionDevice, resolve_torch_execution_device
 from .engine import PipelineEngineConfig
 from .magnitude_disk import Lfm2DiskPlan
 from .magnitude_lfm2 import Lfm2Layout, StageMemory, probe_directml
-from .magnitude_trial import PROMPT, REFERENCES, run_trial, trial_config
+from .magnitude_trial import DISK_CHUNK_TOKENS, PROMPT, REFERENCE_CHUNK_TOKENS, REFERENCES, run_trial, trial_config
 from .model import StageModelSpec
 from .native_gguf import (
     GgufDocument, NATIVE_GGUF_STAGE_WEIGHTS, NativeGgufStagePackage, parse_gguf, verify_native_gguf_stage,
@@ -79,7 +79,7 @@ def _median_ms(record: dict, package: NativeGgufStagePackage, device: TorchExecu
         record["model"] == package.model_source and record["identity"] == package.artifact_identity
         and record["packageId"] == package.package_id and record["route"] == "single-stage"
         and record["torch"] == str(torch.__version__) and record["threads"] == 2
-        and record["prefillChunkTokens"] == 3 and record["promptTokens"] == len(PROMPT)
+        and record["prefillChunkTokens"] == REFERENCE_CHUNK_TOKENS and record["promptTokens"] == len(PROMPT)
         and record["generatedTokens"] == len(REFERENCES[package.model_source])
         and type(record["warmups"]) is int and record["warmups"] == 1
         and isinstance(rows, list) and 3 <= len(rows) <= 20 and record["verifiedGenerations"] == len(rows) + 1
@@ -290,7 +290,7 @@ def select_route(
         report["disk"] = {
             "requiredBytes": plan.required, "availableBytes": available,
             "residentLayers": plan.prefix, "streamedLayers": len(plan.streamed),
-            "compressedBufferLimitBytes": plan.buffer_bytes,
+            "compressedBufferLimitBytes": plan.buffer_bytes, "prefillChunkTokens": DISK_CHUNK_TOKENS,
         }
         if available < plan.required:
             return Selection({**report, "route": None, "reason": "insufficient_disk_stage_memory"})

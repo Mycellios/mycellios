@@ -256,6 +256,33 @@ the same admission estimates. Both hosts had spare physical RAM. The
 measurements include OS caching and host load. They cannot establish
 physical drive traffic or speed under four simultaneous requests.
 
+### First token with bounded paged prefill
+
+On 2026-12-19 the Linux VM compared the [local disk route](DEVELOPMENT.md#running-dense-lfm2-from-disk-on-one-host)
+at `e4c8bf6b` with the same route using a prompt chunk cap of 32 tokens
+instead of three. Each sample used two CPU threads, a fresh request and
+the same sealed Q8_0 package. Each configuration ran in a new process.
+Times are medians of three generations after one warmup, excluding startup.
+
+| Model | First token, 6 inputs, old / new (ms) | First token, 65 inputs, old / new (ms) | All 12 outputs, 6 inputs, old / new (s) | Highest process RSS (GiB) |
+| --- | ---: | ---: | ---: | ---: |
+| 350M | 531 / 302 | 4366 / 767 | 1.98 / 1.74 | 1.21 |
+| 1.2B Instruct | 1657 / 899 | 16053 / 2669 | 7.24 / 6.41 | 2.50 |
+
+The standard six-token prompt ran on the old version first. Both versions
+matched all 12 reference IDs on every generation. For the synthetic input
+we repeated the same six IDs and took the first 65. We ran the new version
+first and generated one token, checked against full-prefix Transformers.
+All 32 generations including warmups passed. For the shorter input, prompt
+passes fell from two to one. For 65 tokens they fell from 22 to three.
+The decoder still needs one pass per subsequent token.
+
+Both models kept two layers resident. The budgets stayed at 1,536 MiB for
+350M and 3,072 MiB for 1.2B. The latter still rejected 1,024 MiB. Peak RSS
+includes loading. These single-request results cover short inputs on Linux.
+They do not establish Windows performance, concurrency or latency near
+the context limit.
+
 ## Hosted web platform phases 3, 4, 6 and 7 (room) - implemented, 2026-11-29
 
 Phase 3 adds the `db` capability: documents shared per app and Space, private

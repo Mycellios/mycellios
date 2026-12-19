@@ -19,7 +19,7 @@ import torch
 
 from distributed_runtime import native_gguf as gguf, native_gguf_remote as remote
 from distributed_runtime.engine import (
-    DistributedPipelineEngine, GenerationInput, GenerationOutput, PipelineEngineConfig, _reserve_port,
+    DistributedPipelineEngine, GenerationInput, GenerationOutput, LocalPipelineEngine, PipelineEngineConfig, _reserve_port,
 )
 from distributed_runtime.executor_abi import validate_executor_chain
 from distributed_runtime.magnitude_lfm2 import MAX_CONTEXT, MAX_REQUESTS, StageMemory
@@ -39,6 +39,7 @@ from distributed_runtime.native_gguf_runtime import (
 )
 from distributed_runtime.protocol import TensorCodec
 from distributed_runtime.stage import StageProcessConfig, run_stage_process, validate_stage_config
+from distributed_runtime.magnitude_route import select_route
 from distributed_runtime.magnitude_trial import PROMPT, REFERENCES, measure
 from tests.test_native_gguf import _write_gguf
 
@@ -323,7 +324,7 @@ class MagnitudeLayerTests(unittest.TestCase):
 class RealMagnitudeLayerTests(unittest.TestCase):
     @staticmethod
     @torch.inference_mode()
-    def _full_prefix_reference(package, count):
+    def _full_prefix_reference(package, count, long_ids):
         """Recompute the golden IDs with Transformers, without our attention or caches."""
         from transformers import AutoConfig, Lfm2ForCausalLM
         from transformers.models.lfm2.modeling_lfm2 import Lfm2RotaryEmbedding
@@ -363,7 +364,8 @@ class RealMagnitudeLayerTests(unittest.TestCase):
             if step == 0:
                 prefill = tuple(logits.argmax(-1).tolist())
             output.append(int(logits[-1].argmax().item()))
-        return prefill, tuple(output)
+        long_logits = model(long_ids, use_cache=False).logits
+        return prefill, tuple(output), int(long_logits[0, -1].argmax())
 
     def test_golden_tokens_local_and_over_gdlp(self):
         source = os.environ["MYCELLIOS_MAGNITUDE_LFM2_GGUF"]
@@ -376,7 +378,9 @@ class RealMagnitudeLayerTests(unittest.TestCase):
         reference = REFERENCES[pin.source]
         ids = torch.tensor([PROMPT])
         full = gguf.build_native_gguf_stage(source, root / "full", layer_start=0, layer_end=16, **options)
-        expected_prefill, expected = self._full_prefix_reference(full, len(reference))
+        # Two complete paged chunks followed by a single position for projection.
+        long_ids = torch.tensor([(PROMPT * 11)[:65]])
+        expected_prefill, expected, long_token = self._full_prefix_reference(full, len(reference), long_ids)
         self.assertEqual(expected, reference)
         local = build_native_gguf_stage_runner(_spec(full), _binding(full))
         try:
@@ -390,6 +394,19 @@ class RealMagnitudeLayerTests(unittest.TestCase):
             self.assertEqual(tuple(output), reference)
         finally:
             local.close()
+
+        budget_mib = 1536 if pin.source == SOURCE else 3072
+        choice = select_route(full=(str(full.root), full.package_id), limit=budget_mib << 20, allow_disk=True)
+        self.assertEqual(choice.report["route"], "disk-backed-cpu")
+        paged = LocalPipelineEngine(choice.config)
+        try:
+            result, = paged.generate([GenerationInput(1, long_ids, 1)])
+            self.assertEqual(result.token_ids, (long_token,))
+            disk = paged.execution_topology["stages"][0]["execution"]["disk"]
+            self.assertEqual(disk["layerLoads"], 3 * disk["streamedLayers"])
+            self.assertEqual(disk["cacheBytes"], 0)
+        finally:
+            paged.close()
 
         fleet = gguf.build_native_gguf_fleet(source, root / "split", layers_per_stage=8, **options)
         self.assertEqual(fleet.artifact_identity, full.artifact_identity)

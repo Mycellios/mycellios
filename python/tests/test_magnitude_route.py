@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 from dataclasses import replace
 import hashlib
 import json
@@ -18,7 +19,9 @@ import torch
 
 from distributed_runtime import magnitude_route as route, native_gguf as gguf
 from distributed_runtime.device import resolve_torch_execution_device
-from distributed_runtime.engine import DistributedPipelineEngine, GenerationInput, LocalPipelineEngine, _reserve_port
+from distributed_runtime.engine import (
+    DistributedPipelineEngine, GenerationCancelledError, GenerationInput, LocalPipelineEngine, _reserve_port,
+)
 from distributed_runtime.magnitude_disk import Lfm2DiskLayers, _decode_into
 from distributed_runtime.magnitude_lfm2 import StageMemory
 from distributed_runtime.magnitude_profiles import LFM2_PROFILES, Lfm2Profile
@@ -127,6 +130,7 @@ class MagnitudeRouteTests(unittest.TestCase):
             self.assertIsNone(route.select_route(full=self.full, limit=minimum).config)
             full = route.select_route(full=self.full, limit=self.layout.memory(route.FULL).required, allow_disk=True)
             self.assertEqual(full.report["route"], "single-stage")
+            self.assertEqual(full.config.prefill_chunk_tokens, 3)
             self.assertIsNone(full.config.native_gguf_stages[0].magnitude_disk_prefix)
             with patch("distributed_runtime.magnitude_lfm2.available_host_memory_bytes", return_value=minimum - 1):
                 with self.assertRaisesRegex(RuntimeError, "insufficient cpu memory"):
@@ -146,6 +150,58 @@ class MagnitudeRouteTests(unittest.TestCase):
             binding = replace(_binding(package), magnitude_memory_bytes=minimum, magnitude_disk_prefix=0)
             with self.assertRaisesRegex(ValueError, "complete CPU"):
                 build_native_gguf_stage_runner(_spec(package), binding, device=device)
+
+    def test_paged_prompt_bounds_passes_and_only_projects_the_last_chunk(self):
+        choice = self._disk_choice(0)
+        self.assertEqual(choice.report["disk"]["prefillChunkTokens"], 32)
+        self.assertEqual(choice.config.prefill_chunk_tokens, 32)
+        previous = replace(choice.config, prefill_chunk_tokens=3)
+        cases = (
+            (1, [1]), (6, [6]), (31, [31]), (32, [32]),
+            (33, [32, 1]), (64, [32, 32]), (65, [32, 32, 1]),
+        )
+        with closing(LocalPipelineEngine(choice.config)) as engine, closing(LocalPipelineEngine(previous)) as old:
+            for count, chunks in cases:
+                with self.subTest(count=count):
+                    request = GenerationInput(count, torch.arange(count).remainder(32).unsqueeze(0), 3)
+                    expected, = old.generate([request])
+                    runner = engine._runner
+                    before = runner.execution_snapshot()["disk"]["layerLoads"]
+                    with (
+                        patch.object(runner, "forward_ids", wraps=runner.forward_ids) as leading,
+                        patch.object(runner, "forward_ids_with_tokens", wraps=runner.forward_ids_with_tokens) as project,
+                    ):
+                        actual, = engine.generate([request])
+                    self.assertEqual(actual.token_ids, expected.token_ids)
+                    self.assertEqual([c.args[1].shape[1] for c in leading.call_args_list], chunks[:-1])
+                    self.assertEqual([c.args[1].shape[1] for c in project.call_args_list], [chunks[-1], 1, 1])
+                    disk = runner.execution_snapshot()["disk"]
+                    self.assertEqual(disk["layerLoads"] - before, (len(chunks) + 2) * disk["streamedLayers"])
+                    self.assertEqual(disk["layerEvictions"], disk["layerLoads"])
+                    self.assertEqual(disk["cacheBytes"], 0)
+
+    def test_cancelling_between_paged_chunks_releases_history_and_skips_projection(self):
+        with closing(LocalPipelineEngine(self._disk_choice(2).config)) as engine:
+            runner = engine._runner
+            forward = runner.forward_ids
+
+            def cancel_after_chunk(request_id, ids):
+                result = forward(request_id, ids)
+                self.assertEqual(ids.shape[1], 32)
+                self.assertTrue(engine.cancel(request_id))
+                return result
+
+            with patch.object(runner, "forward_ids", cancel_after_chunk), \
+                    patch.object(runner, "forward_ids_with_tokens") as project:
+                request = GenerationInput(1, torch.ones((1, 65), dtype=torch.long), 2)
+                with self.assertRaises(GenerationCancelledError):
+                    engine.generate([request])
+                project.assert_not_called()
+            execution = runner.execution_snapshot()
+            self.assertEqual(execution["activeRequests"], 0)
+            self.assertEqual(execution["historyBytes"], 0)
+            self.assertEqual(execution["disk"]["cacheBytes"], 0)
+            self.assertEqual(execution["disk"]["layerLoads"], execution["disk"]["streamedLayers"])
 
     def _paged_runner(self, prefix):
         choice = self._disk_choice(prefix)
@@ -426,6 +482,7 @@ class MagnitudeRouteTests(unittest.TestCase):
                 route.select_route(**{**options, "timings": timings * 2})
             result = route.select_route(**options)
             self.assertEqual(result.config.device, "directml")
+            self.assertEqual(result.config.prefill_chunk_tokens, 3)
             self.assertEqual(result.report["local"]["directml"]["medianMs"], 211)
             self._timing(gpu, 300)
             self.assertEqual(route.select_route(**options).config.device, "cpu")
@@ -436,7 +493,8 @@ class MagnitudeRouteTests(unittest.TestCase):
             self.assertEqual(result.config.device, "cpu")
         record = json.loads(timings[0].read_text())
         for wrong in ({"packageId": self.tail.package_id}, {"model": "other"}, {"torch": "other"},
-                      {"route": "external-tail-fp16"}, {"verifiedGenerations": 3}, {"generatedTokens": 13},
+                      {"route": "external-tail-fp16"}, {"prefillChunkTokens": 32},
+                      {"verifiedGenerations": 3}, {"generatedTokens": 13},
                       {"observed": {**record["observed"], "requested_device": "directml"}}):
             with self.assertRaises(ValueError):
                 route._median_ms({**record, **wrong}, self.package, cpu, self.layout.memory(route.FULL).weights)
@@ -477,6 +535,7 @@ class MagnitudeRouteTests(unittest.TestCase):
             choice = route.select_route(limit=self.cap, **options)
             self.assertEqual(choice.config.boundaries, (0, 8, 16))
             self.assertFalse(choice.config.spawn_local_stages)
+            self.assertEqual(choice.config.prefill_chunk_tokens, 3)
             self.assertGreater(choice.config.deployment_generation, 0)
             request = GenerationInput(1, torch.tensor([[1, 9, 3, 14, 11, 4]]), 4)
             with DistributedPipelineEngine(choice.config) as engine:
