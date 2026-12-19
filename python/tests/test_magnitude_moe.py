@@ -69,9 +69,17 @@ class ExpertTests(unittest.TestCase):
             uncached.load(2, 2)
             uncached.load(2, 2)
             self.assertEqual((uncached.loads, uncached.hits, len(uncached.cache)), (2, 0, 0))
+            before = path.stat()
             with path.open("r+b") as changed:
                 changed.seek(2 * 34 + 3)
                 changed.write(b"x")
+            # Same-tick writes can leave both timestamps unchanged. A fresh read
+            # must still reject modified bytes even with the original mtime.
+            os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+            with self.assertRaisesRegex(gguf.NativeGgufError, "range"):
+                uncached.load(2, 2)
+            # A cache hit checks metadata without rereading the other expert.
+            os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns + 2_000_000_000))
             for index in (1, 2):
                 with self.assertRaises(gguf.NativeGgufError):
                     pager.load(2, index)
