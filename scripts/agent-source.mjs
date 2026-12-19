@@ -46,7 +46,7 @@ function sourceTree(git, commit) {
 
 // The public CLI never accepts a URL, local path, branch or token from the pin.
 // The disposable repository and index never write Agent objects into Engine.
-export function withAgent(root, origin = repository, run) {
+export function withAgent(root, origin = repository, run, { fullHistory = false } = {}) {
   const local = gitAt(root);
   const scratch = mkdtempSync(join(tmpdir(), "agent-source-"));
   const env = { ...process.env };
@@ -54,7 +54,7 @@ export function withAgent(root, origin = repository, run) {
     "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX", "GH_TOKEN", "GITHUB_TOKEN"]) delete env[key];
   try {
     gitAt(root, env)(["clone", "--quiet", "--bare", "--single-branch", "--branch", "main", "--no-tags",
-      ...(origin === repository ? ["--filter=blob:none"] : []), origin, scratch]);
+      ...(origin === repository && !fullHistory ? ["--filter=blob:none"] : []), origin, scratch]);
     // The read-only alternate supplies Engine's changelog and historical source objects.
     env.GIT_ALTERNATE_OBJECT_DIRECTORIES = local(["rev-parse", "--path-format=absolute", "--git-path", "objects"]).toString().trim();
     const git = gitAt(scratch, env);

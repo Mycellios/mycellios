@@ -4,6 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, sy
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
+import { pathToFileURL } from "node:url";
 import { agentSource, preparedAgentFiles, publicFiles } from "./agent-source.mjs";
 import { productChanges, withMigrationHistory } from "./product-changes.mjs";
 import { isHostedOnlyChange } from "./product-release.mjs";
@@ -139,6 +140,27 @@ test("API-only changes remain eligible and migration history reads Agent commits
     assert.equal(git("-C", engine.cwd, "diff", "--name-only", start, "--", migration), "");
   }, { origin: agent.cwd });
   assert.equal(engine.git("rev-parse", "HEAD"), head);
+});
+
+test("migration history has all SQL locally before the database check starts", t => {
+  const { agent, engine, base, run } = fixture(t);
+  run("--prepare");
+  agent.git("config", "uploadpack.allowFilter", "true");
+  const url = pathToFileURL(agent.cwd).href;
+  const rewrite = "url." + url + ".insteadOf";
+  // Exercise the production clone options against a local server that supports partial clones.
+  const saved = process.env;
+  try {
+    process.env = { ...saved, GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: rewrite,
+      GIT_CONFIG_VALUE_0: "https://github.com/Mycellios/agent.git" };
+    withMigrationHistory(engine.cwd, base, env => {
+      const git = (...args) => execFileSync("git", args, { env, cwd: engine.cwd, encoding: "utf8" }).trim();
+      assert.doesNotMatch(git("config", "--local", "--name-only", "--list"), /remote\.origin\.promisor/);
+      assert.equal(git("show", env.CI_BASE_SHA + ":" + migration), "SELECT 1;");
+    });
+  } finally {
+    process.env = saved;
+  }
 });
 
 test("replay follows the original SQL additions through the repository move, then advances in Agent", t => {
