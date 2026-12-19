@@ -32,11 +32,7 @@ export type {
   RuntimeProxyHandle,
   RuntimeTransportSnapshot,
 } from "../contracts/runtime-transport.js";
-import {
-  createCoordinatorDeploymentCanaryEvidence,
-  deploymentMetricsFromCanaryEvidence, DEPLOYMENT_CANARY_MAXIMUM_AGE_MS,
-  type DeploymentCanarySample,
-} from "../contracts/deployment-canary.js";
+import { deploymentMetricsFromCanaryEvidence, DEPLOYMENT_CANARY_MAXIMUM_AGE_MS } from "../contracts/deployment-canary.js";
 import {
   DEPLOYMENT_CANARY_CHALLENGE_MAX_OUTPUT_TOKENS,
   DEPLOYMENT_CANARY_CHALLENGE_PROMPT,
@@ -54,6 +50,8 @@ import {
   ENGINE_RUNTIME_PROFILE_DEFAULT_MAXIMUM_AGE_MS,
   engineRuntimeExactnessMatches, engineRuntimeMeasurementSchema, sealEngineRuntimeProfile,
 } from "../contracts/engine-runtime-profile.js";
+import { observedCanary, type PendingCanarySample } from "./observed-canary.js";
+import { magnitudeApproval, magnitudeExecutorIdentity } from "../contracts/magnitude.js";
 import { canonicalEvidenceJson, sha256Text } from "../core/json.js";
 import {
   createCoordinatorRuntimePerformanceEvidence,
@@ -99,15 +97,6 @@ interface HubEvents {
   activationCheckpointRestoreFailed: [string, string, string, string];
 }
 
-interface PendingCanarySample {
-  startedAt: number;
-  firstTokenAt: number | null;
-  completedAt: number | null;
-  nextTokenIndex: number;
-  outputBytes: number;
-  outputTokens: number | null;
-}
-
 interface PendingActivationCheckpointRestoreCompletion {
   workerId: string;
   workerSessionId: string;
@@ -122,6 +111,7 @@ interface PendingDeploymentCanary {
   challenge: DeploymentCanaryChallenge;
   timeout: NodeJS.Timeout;
   samples: Map<number, PendingCanarySample>;
+  magnitudeIdentity: string | null;
 }
 
 interface PendingRuntimePerformance {
@@ -1119,7 +1109,10 @@ export class WorkerHub extends EventEmitter<HubEvents> {
     if (!stored) return;
 
     for (const claim of claims.deployments
-      .filter((deployment) => deployment.adapter === "mycellios-pipeline")
+      .filter((deployment) => deployment.adapter === "mycellios-pipeline"
+        || (deployment.freeSlots > 0 && state.sealingPublicKey && state.authorizedSession?.identityKind === "device"
+          && state.authorizedSession.identityId === stored.identityId && state.authorizedSession.generation !== null
+          && magnitudeApproval(stored, deployment) !== null))
       .slice(0, 4)) {
       const current = stored.capabilities.deployments.find(
         (deployment) =>
@@ -1137,7 +1130,8 @@ export class WorkerHub extends EventEmitter<HubEvents> {
       ) {
         continue;
       }
-      this.startDeploymentCanaryChallenge(state, claim, now);
+      this.startDeploymentCanaryChallenge(state, claim, now,
+        claim.adapter === "magnitude" ? magnitudeExecutorIdentity(stored.capabilities) : null);
     }
 
     const executor = claims.distributedExecutor;
@@ -1174,6 +1168,7 @@ export class WorkerHub extends EventEmitter<HubEvents> {
     state: ConnectionState,
     deployment: ModelDeployment,
     now: number,
+    magnitudeIdentity: string | null,
   ): void {
     const workerId = state.workerId!;
     const challenge = {
@@ -1191,7 +1186,7 @@ export class WorkerHub extends EventEmitter<HubEvents> {
     } satisfies DeploymentCanaryChallenge;
     const pending: PendingDeploymentCanary = {
       kind: "deployment-canary",
-      challenge,
+      challenge, magnitudeIdentity,
       timeout: this.evidenceChallengeTimeout(challenge),
       samples: new Map(),
     };
@@ -1351,7 +1346,7 @@ export class WorkerHub extends EventEmitter<HubEvents> {
         firstTokenAt: null,
         completedAt: null,
         nextTokenIndex: 0,
-        outputBytes: 0,
+        outputBytes: 0, answer: "",
         outputTokens: null,
       });
       return;
@@ -1376,6 +1371,7 @@ export class WorkerHub extends EventEmitter<HubEvents> {
       sample.firstTokenAt ??= now;
       sample.nextTokenIndex += 1;
       sample.outputBytes += bytes;
+      sample.answer += text;
       return;
     }
     if (type !== "evidence.canary.complete") {
@@ -1420,31 +1416,11 @@ export class WorkerHub extends EventEmitter<HubEvents> {
       this.finishEvidenceChallenge(pending, false);
       return;
     }
-    const samples = [...pending.samples.entries()]
-      .sort(([left], [right]) => left - right)
-      .map(([index, sample]): DeploymentCanarySample => ({
-        sampleId: `sample-${index}`,
-        outputTokens: sample.outputTokens!,
-        activeMs: Math.max(1, sample.completedAt! - sample.startedAt),
-        ttftMs: Math.max(0, sample.firstTokenAt! - sample.startedAt),
-        completed: true,
-      }));
-    const evidence = createCoordinatorDeploymentCanaryEvidence({
-      challengeId: pending.challenge.challengeId,
-      nonce: pending.challenge.nonce,
-      workerId: pending.challenge.workerId,
-      sessionId: pending.challenge.sessionId,
-      issuedAt: pending.challenge.issuedAt,
-      expiresAt: pending.challenge.expiresAt,
-      model: pending.challenge.model,
-      modelDigest: pending.challenge.modelDigest,
-      activationId: pending.challenge.activationId,
-      promptDigest: pending.challenge.promptDigest,
-      maxOutputTokens: pending.challenge.maxOutputTokens,
-      observedAt: new Date(now).toISOString(),
-      warmupSamples: pending.challenge.warmupSamples,
-      samples,
-    });
+    const evidence = observedCanary(worker, deployment, pending, now);
+    if (!evidence) {
+      this.finishEvidenceChallenge(pending, false);
+      return;
+    }
     const metrics = deploymentMetricsFromCanaryEvidence(evidence, {
       model: deployment.model,
       modelDigest: deployment.modelDigest,

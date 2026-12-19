@@ -28,6 +28,7 @@ import type { AdapterChunk, AdapterMetrics, InferenceAdapter } from "../adapters
 import { HeartbeatObservation } from "./heartbeat-observation.js";
 import { createAdapter } from "../adapters/factory.js";
 import { contentFreeFailure } from "./content-free-failure.js";
+import { isMagnitudeModel } from "../contracts/magnitude.js";
 import { SEALED_LEASES_HEADER, sealedLeaseSchema } from "../contracts/sealed-lease.js";
 import { leaseOfferJob, sealingHello, type WorkerSealingKey } from "./sealed-lease-offer.js";
 import { sha256Text } from "../core/json.js";
@@ -1413,12 +1414,14 @@ export class WorkerAgent {
         break;
       }
       case "lease.offer": {
-        // Zod has already validated and normalized every field; a sealed
-        // request is opened in memory and validated the same way.
+        // Sealed requests are opened and validated in memory.
         let job: JobPayload;
         try { job = leaseOfferJob(message.payload, this.sealingKey); } catch {
           this.sendMessage("lease.reject", { jobId: message.payload.jobId, leaseId: message.payload.leaseId, reason: "sealed_lease_invalid" });
           break;
+        }
+        if (isMagnitudeModel(job.request.model) && !message.payload.sealed) {
+          this.sendMessage("lease.reject", { jobId: job.jobId, leaseId: job.leaseId, reason: "sealed_lease_required" }); break;
         }
         void this.execute(job);
         break;
@@ -1989,18 +1992,17 @@ export class WorkerAgent {
         && candidate.modelDigest === challenge.modelDigest
         && candidate.activationId === challenge.activationId,
     );
-    if (!deployment || this.config.adapter.kind !== "mycellios-pipeline") {
-      throw new Error("deployment_canary_target_is_not_local");
-    }
+    const adapter = deployment?.adapter === "magnitude"
+      ? this.options.nativeReplica?.adapterFor(challenge.model, challenge.modelDigest)
+      : deployment && this.config.adapter.kind === "mycellios-pipeline" ? this.adapter : null;
+    if (!adapter) throw new Error("deployment_canary_target_is_not_local");
     const deadlineAt = Date.parse(challenge.expiresAt);
     const runSample = async (sampleIndex: number, publish: boolean): Promise<void> => {
+      if (adapter.kind === "magnitude" && (!this.acceptsNewWork() || this.workPolicyRejection(challenge.model))) throw new Error("paused");
       const remainingMs = deadlineAt - Date.now();
       if (remainingMs <= 0) throw new Error("evidence_challenge_expired");
       const controller = new AbortController();
-      const timeout = setTimeout(
-        () => controller.abort(new Error("evidence_challenge_expired")),
-        remainingMs,
-      );
+      const timeout = setTimeout(() => controller.abort(new Error("evidence_challenge_expired")), remainingMs);
       let output = "";
       let backendMetrics: AdapterChunk["metrics"] | undefined;
       let nextObservedIndex = 0;
@@ -2013,7 +2015,7 @@ export class WorkerAgent {
             sampleIndex,
           });
         }
-        for await (const chunk of this.adapter.generate({
+        for await (const chunk of adapter.generate({
           jobId: `evidence-${challenge.challengeId}-${publish ? sampleIndex : `warmup-${sampleIndex}`}`,
           request: {
             model: challenge.model,
@@ -2023,9 +2025,7 @@ export class WorkerAgent {
             top_p: 1,
             seed: 20_260_725,
             workload_class: "benchmark",
-            // Warmups and measured samples must never share a KV/session key:
-            // reuse would make sample 0 look faster than a cold independent
-            // request and would corrupt the coordinator-observed comparison.
+            // Never share KV/session keys across independent canary samples.
             session_id:
               `evidence-${challenge.challengeId}-${publish ? "sample" : "warmup"}-${sampleIndex}`,
             deadline_ms: Math.max(1_000, remainingMs),
@@ -2080,6 +2080,7 @@ export class WorkerAgent {
     for (let index = 0; index < challenge.samples; index += 1) {
       await runSample(index, true);
     }
+    if (adapter.kind === "magnitude") await this.sendHeartbeat();
   }
 
   private async prepareDistributedRuntime(
@@ -2404,7 +2405,7 @@ export class WorkerAgent {
       // sealed multi-sample activation canary. Keep production pipeline
       // scheduling metrics immutable until a new bound canary is published.
       if (
-        this.config.adapter.kind !== "mycellios-pipeline"
+        this.config.adapter.kind !== "mycellios-pipeline" && adapter.kind !== "magnitude"
         && this.capabilities
         && measuredTokensPerSecond > 0
       ) {
@@ -2427,7 +2428,7 @@ export class WorkerAgent {
         leaseId: payload.leaseId,
         text: output,
         finishReason:
-          adapter.kind !== "kokoro" && adapter.kind !== "transcription" && adapter.kind !== "embedding" && adapter.kind !== "decision" && outputTokens >= (payload.request.max_tokens ?? Number.POSITIVE_INFINITY)
+          !["kokoro", "transcription", "embedding", "decision"].includes(adapter.kind) && (adapter.kind === "magnitude" ? metrics.outputTokens : outputTokens) >= (payload.request.max_tokens ?? Number.POSITIVE_INFINITY)
             ? "length"
             : "stop",
         metrics,
@@ -2558,7 +2559,7 @@ export class WorkerAgent {
       ...this.capabilities,
       deployments: this.capabilities.deployments.map((deployment) => ({
         ...deployment,
-        freeSlots,
+        freeSlots: deployment.adapter === "magnitude" ? Math.min(deployment.freeSlots, freeSlots) : freeSlots,
       })),
     };
   }
@@ -2679,7 +2680,7 @@ function scaleMatches(observed: number, rawExpected: number): boolean {
 
 function deploymentAdapterKind(
   adapter: InferenceAdapter["kind"],
-): "mycellios-pipeline" | "kokoro" | "embedding" | "decision" | "transcription" | "mock" {
+): Exclude<InferenceAdapter["kind"], "mycellios-native"> {
   if (adapter === "mycellios-native") {
     throw new Error("mycellios_native_control_cannot_be_a_model_deployment");
   }

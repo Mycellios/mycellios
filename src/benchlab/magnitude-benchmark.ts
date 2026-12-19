@@ -1,9 +1,25 @@
 import { randomUUID } from "node:crypto";
+import { sha256Text } from "../core/json.js";
+import { DEPLOYMENT_CANARY_CHALLENGE_PROMPT, DEPLOYMENT_CANARY_CHALLENGE_MAX_OUTPUT_TOKENS } from "../contracts/evidence-challenge.js";
 import { z } from "zod";
 import type { InferenceAdapter } from "../adapters/base.js";
 import { LOCAL_GENERATION_TIMEOUT_MS } from "../adapters/magnitude-local.js";
 import { MycelliosPipelineAdapter } from "../adapters/mycellios-pipeline.js";
 import { readResponseTextLimited } from "../worker/response-limit.js";
+
+/** Generate the operator's reference locally, independently from any worker claims. */
+export async function magnitudeReference(adapter: Pick<InferenceAdapter, "generate">, model: string, signal: AbortSignal) {
+  let answer = "";
+  let outputTokens: number | undefined;
+  const request = { model, messages: [{ role: "user" as const, content: DEPLOYMENT_CANARY_CHALLENGE_PROMPT }],
+    temperature: 0, top_p: 1, max_tokens: DEPLOYMENT_CANARY_CHALLENGE_MAX_OUTPUT_TOKENS };
+  for await (const chunk of adapter.generate({ jobId: randomUUID(), request }, signal)) {
+    answer += chunk.text;
+    outputTokens = chunk.metrics?.outputTokens ?? outputTokens;
+  }
+  if (!answer.trim() || !outputTokens || Buffer.byteLength(answer) > request.max_tokens * 64) throw new Error("incomplete_measurement");
+  return { answerDigest: sha256Text(answer), outputTokens };
+}
 
 const nativeHealth = z.object({
   status: z.literal("ready"),

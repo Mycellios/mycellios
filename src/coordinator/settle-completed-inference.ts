@@ -1,3 +1,4 @@
+import { isMagnitudeModel } from "../contracts/magnitude.js";
 import type { FastifyBaseLogger } from "fastify";
 import type { JobStreamEvent } from "./mesh-service.js";
 import type { EconomicLedger } from "../economy/economic-ledger.js";
@@ -19,6 +20,7 @@ export function createInferenceSettlement(context: {
   const { economicLedger, creditWallet, physicalContributionEvidence, store, hub, logger } = context;
   return async (input: {
     userId: string;
+    funded?: boolean;
     jobId: string;
     modelId: string;
     routeClass: "replica" | "pipeline";
@@ -28,6 +30,8 @@ export function createInferenceSettlement(context: {
     recovery: NonNullable<Extract<JobStreamEvent, { type: "completed" }>["result"]["recovery"]>;
     executionReceiptId: string;
   }): Promise<void> => {
+    const magnitude = isMagnitudeModel(input.modelId);
+    if (magnitude && (!input.funded || !creditWallet || input.routeClass !== "replica")) return;
     const pricingRoute = input.routeClass === "pipeline"
       ? "distributed-pipeline" as const
       : "remote-replica" as const;
@@ -56,7 +60,7 @@ export function createInferenceSettlement(context: {
         workers: (await store.listWorkers()),
         createdAt,
       }));
-      (await (creditWallet ?? economicLedger).settle({
+      const settlement = {
         jobId: input.jobId,
         executionReceiptId,
         contributionEvidenceId: contributionEvidence.id,
@@ -67,7 +71,9 @@ export function createInferenceSettlement(context: {
         outputTokens: input.outputTokens,
         contributors: [...weights].map(([nodeId, weight]) => ({ nodeId, weight })),
         createdAt,
-      }));
+      };
+      if (creditWallet) await creditWallet.settle(settlement, { requireHoldAndOwner: magnitude });
+      else await economicLedger.settle(settlement);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       // Only a verified deployment can be paid; one that never had a canary is not a fault

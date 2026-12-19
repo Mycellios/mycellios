@@ -140,6 +140,13 @@ These rules apply to the complete repository.
   (see `docs/DEVELOPMENT.md`). Keep it out of worker deployment, qualification,
   routing and settlement. The benchmark uses fixed prompts and reports only
   observed usage. Check `tests/magnitude-local.test.ts` and `tests/adapters.test.ts`.
+  The separate whole-model slot requires `MYCELLIOS_MAGNITUDE_NODE` on a
+  paired node and `MYCELLIOS_MAGNITUDE_APPROVALS` on the coordinator. Preserve
+  exact GGUF and reference checks, sealed leases, session-bound qualification
+  and single-slot admission. CPU stays unfunded. Credits require a separately
+  approved physical CUDA device and the payer's bound hold. Check
+  `tests/magnitude-network.test.ts` including its opt-in real CPU and isolated
+  PostgreSQL cases as described in `docs/DEVELOPMENT.md`.
 
 - Hosted direct voice uses /v1/managed/voice with the authenticated Mycellios
   account and MYCELLIOS_VOICE_WALLET_SECRET shared only by Agent API and the

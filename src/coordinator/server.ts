@@ -1577,7 +1577,7 @@ export async function createCoordinator(
   });
   const scheduler = new Scheduler(store, {
     runtimeLinkObservations: () => hub.runtimeLinkObservations(),
-    strictRuntimeLinks: true,
+    strictRuntimeLinks: true, currentWorkerSessionId: id => hub.currentWorkerSessionId(id),
   });
   const { mobileHub, browserInference } = await initializeBrowserCompute(app, { config, database, wallet: creditWallet,
     api: apiAccess, apiEnabled: apiAccessEnabled, principal: principalFor, workerAdmission, trusted: isTrustedLocalRequest,
@@ -4817,7 +4817,7 @@ export async function createCoordinator(
       if (usage) {
         if (streamedResult) {
           if (streamedResult.result.networkTrace) (await settleCompletedInference({
-            userId: usage.userId,
+            userId: usage.userId, funded,
             jobId: handle.jobId,
             modelId: parsed.model,
             routeClass: streamedRouteClass as "replica" | "pipeline",
@@ -4911,7 +4911,7 @@ export async function createCoordinator(
     }
     if (usage) {
       for (const part of completedParts(result)) if (part.networkTrace) (await settleCompletedInference({
-        userId: usage.userId,
+        userId: usage.userId, funded,
         jobId: part.jobId,
         modelId: parsed.model,
         routeClass,

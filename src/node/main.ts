@@ -2,6 +2,8 @@ import { dirname, join, resolve } from "node:path";
 import { readNativeRuntimeBuildMetadata } from "../core/native-build-identity.js";
 import { readFileSync } from "node:fs";
 import { loadWorkerConfig } from "../core/config.js";
+import { MagnitudeReplica } from "./magnitude-replica.js";
+import { combineReplicaSlots } from "../worker/native-replica-slot.js";
 import { WorkerAgent } from "../worker/agent.js";
 import {
   createNativeNodeRuntime,
@@ -136,6 +138,7 @@ let commandClient: Promise<void> | null = null;
 let failure: unknown = null;
 let lastIncident: { code: string; occurredAt: string } | null = null;
 let componentInUseLease: ComponentInUseLease | null = null;
+let magnitude: MagnitudeReplica | null = null;
 let memoryReplica: MemoryEmbeddingNodeReplica | null = null;
 try {
   const activePythonProduct = await resolveNodePythonProduct(lifecycleConfig);
@@ -160,8 +163,8 @@ try {
     physicalProbe?: Awaited<ReturnType<typeof createNativeNodeRuntime>>["physicalProbe"];
   } = seedOnly ? { executor: seedOnlyExecutor(config) } : await createNativeNodeRuntime(environment);
   if (config.runtime.transport === "relay-only") runtime.executor.directTransport = { enabled: false };
-  // Distributed stages have priority: the memory embedding replica yields before one prepares or starts.
-  const stageActivity = trackStageActivity(runtime.executor.launchAgent, async () => { await memoryReplica?.yieldToStage(); });
+  // Local replicas yield before a distributed stage prepares or starts.
+  const stageActivity = trackStageActivity(runtime.executor.launchAgent, async () => { magnitude?.withdraw(); await memoryReplica?.yieldToStage(); });
   // Cache entries used by preparing and running stages are never evicted.
   const cacheTracker = new NodeCacheUsageTracker(config.runtime.cachePath, join(host.stateDirectory, "cache-usage.json"));
   runtime.executor.launchAgent = cacheTracker.wrap(stageActivity.agent);
@@ -200,6 +203,20 @@ try {
     artifacts: new MemoryEmbeddingArtifactStore(join(config.runtime.cachePath, "memory-embedding")),
     logger: { info: (message) => console.log(message), warn: (message) => console.warn(message) },
   });
+  if (!seedOnly && runtimeMetadata.buildIdentity && process.env.MYCELLIOS_MAGNITUDE_NODE) {
+    try {
+      magnitude = new MagnitudeReplica(JSON.parse(process.env.MYCELLIOS_MAGNITUDE_NODE), {
+        nodeId: config.nodeId, buildSourceId: runtimeMetadata.buildIdentity.sourceId,
+        enabled: profile => !!agent?.nodeControlSession && agent.isReady && agent.isContributionEnabled
+          && !stageActivity.active() && memoryReplica?.status.phase === "idle"
+          && !nodeWorkRejection(profile.model, new Date())
+          && (profile.backend === "cpu"
+            ? runtime.executor.cpuEligible === true && config.limits.maxRamMiB >= profile.memoryMiB
+            : runtime.verifiedGpuRuntime?.backend === "cuda" && profile.deviceName === device?.name
+              && Math.min(detectedVramMiB, config.limits.maxVramMiB || detectedVramMiB) >= profile.memoryMiB),
+      });
+    } catch { console.warn("Invalid Magnitude configuration. Network replica disabled."); }
+  }
   const admissionSigner = await new NodeIdentityStore(
     config.coordinator.identityPath,
     platformSecretStore(),
@@ -226,7 +243,7 @@ try {
     beforeSignedAdmission: (input) => enrollmentBootstrap.redeem(input),
     reconnect: true,
     advertiseDeployment: false,
-    nativeReplica: memoryReplica ?? undefined,
+    nativeReplica: combineReplicaSlots(memoryReplica, magnitude),
     agentVersion: version,
     ...(runtimeMetadata.buildIdentity ? { buildIdentity: runtimeMetadata.buildIdentity } : {}),
     ...(runtime.verifiedGpuRuntime ? { verifiedGpuRuntime: runtime.verifiedGpuRuntime } : {}),
@@ -333,6 +350,7 @@ try {
   snapshotResourceObserver.resetCpuBaseline();
   governor.start();
   memoryReplica?.start();
+  magnitude?.start();
   if (pendingComponentActivation && componentLifecycle) {
     await componentLifecycle.markActivationHealthy();
     pendingComponentActivation = false;
@@ -469,6 +487,7 @@ try {
   cacheEvictor?.stop();
   if (memoryHoldRestart) clearTimeout(memoryHoldRestart);
   await artifactSeed?.stop().catch(() => undefined);
+  magnitude?.stop();
   await memoryReplica?.stop().catch(() => undefined);
   await agent?.stop().catch(() => undefined);
   await componentInUseLease?.release().catch(() => undefined);

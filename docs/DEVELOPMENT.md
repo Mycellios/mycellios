@@ -60,6 +60,82 @@ or response text is included in the report. Check the model IDs and record
 hardware, memory, quantization and cache settings separately. The client
 cannot establish weight equivalence or certify a distributed route.
 
+## Opt-in Magnitude network replica
+
+Use a sealed Engine node paired to an account on a coordinator with worker
+session authentication. Both settings below are absent by default. Use only
+a machine approved to process network prompts. The worker sends plain text
+over loopback to a separately operated Magnitude service. Keep its network
+access disabled and review the service's logging and retention settings.
+The node never starts that service, downloads weights or unloads the owner's
+model. Account for its resident memory even while contributions are paused.
+
+1. Give Magnitude a dedicated watched folder with one regular GGUF file.
+   Keep the file immutable and restart the service after any replacement.
+   Check its SHA-256 against an independently verified artifact. Use the exact
+   folder model ID from `npm run --silent local:magnitude -- models`.
+2. On a trusted reference installation with that artifact, version and
+   backend, run `npm run --silent local:magnitude -- reference --model MODEL_ID`
+   twice. Use only repeatable results. This emits the digest of the exact
+   visible UTF-8 response and the completion token count for the fixed public
+   prompt. The node cannot supply its own expected result to the coordinator.
+3. Set `MYCELLIOS_MAGNITUDE_NODE` to a JSON object in the paired node's
+   environment. Use the local file path, exact device name, a conservative
+   context limit, verified layer count and measured peak memory budget in
+   MiB. The profile describes the complete model. For example, adapt this
+   CPU fixture to your installation.
+
+```json
+{
+  "port": 10100,
+  "localId": "local:REPLACE_WITH_EXACT_FOLDER_ID",
+  "ggufPath": "/absolute/path/to/LFM2.5-350M-Q8_0.gguf",
+  "profile": {
+    "model": "mycellios-magnitude-350m",
+    "modelDigest": "sha256:be036a757295e550098b85e13f6af2735d0fa73b41e1156a40c7d8e8e32a5766",
+    "version": "0.3.41",
+    "backend": "cpu",
+    "deviceName": "AMD EPYC-Rome Processor",
+    "precision": "q8_0",
+    "layers": 16,
+    "contextLimit": 2048,
+    "memoryMiB": 2048
+  }
+}
+```
+
+4. Set `MYCELLIOS_MAGNITUDE_APPROVALS` on the coordinator to a JSON array.
+   Each entry contains `nodeId`, `buildSourceId` from the approved sealed
+   build, the same `profile` object and the reference values `answerDigest`
+   and `outputTokens`. Keep local IDs and paths on the node. A duplicate
+   node, conflicting artifact for the same alias or invalid array disables
+   the route. Use a distinct `mycellios-magnitude-` alias per artifact.
+5. Restart the coordinator and node with their respective settings and
+   enable contribution through the existing owner controls. Look for the
+   alias in `GET /v1/models` after one warm-up and three matching timed
+   samples. Use the ordinary `POST /v1/chat/completions` text route with
+   that alias. Each request uses one available replica. To withdraw it,
+   pause contribution or remove the corresponding setting and restart.
+
+CPU traffic is unfunded. Leave `credits` absent for every trial. Only after
+separate physical qualification of the exact single-GPU CUDA installation
+may the operator add a `credits` object to its approval with the approved
+`hostFingerprintSha256` and `gpuFingerprintSha256`. Keep these values private.
+The caller must explicitly select `x-mycellios-funding: contribution-credits`.
+Existing pricing, wallet reservation, receipt and ownership rules apply.
+A fixed reference detects incompatible output. It cannot attest what an
+external service executed or independently verify its token accounting.
+
+Run `npx vitest run tests/magnitude-local.test.ts tests/magnitude-network.test.ts`.
+For the optional CPU case use the example artifact and a running loopback
+service. Set `MYCELLIOS_MAGNITUDE_TEST_PORT`, `MYCELLIOS_MAGNITUDE_TEST_MODEL`
+(local ID), `MYCELLIOS_MAGNITUDE_TEST_PATH` (absolute GGUF path) and
+`MYCELLIOS_MAGNITUDE_TEST_CPU` (exact CPU name). Its reference is specific to
+the [tested configuration](STATUS_AND_EVIDENCE.md#magnitude-network-trial).
+For the simulated GPU wallet case use `MYCELLIOS_REFERRAL_TEST_POSTGRES_URL`
+only with a disposable PostgreSQL instance. Run
+`tests/managed-purchases.postgres.test.ts` against that instance as well.
+
 ## Agent source and releases
 
 Develop Micos, Agent web, API, worker and Desktop in

@@ -2,9 +2,10 @@ import { randomUUID } from "node:crypto";
 import { parseArgs } from "node:util";
 import { AdapterError } from "../adapters/base.js";
 import { LocalMagnitude } from "../adapters/magnitude-local.js";
-import { localBaseline, measureLocal } from "./magnitude-benchmark.js";
+import { localBaseline, magnitudeReference, measureLocal } from "./magnitude-benchmark.js";
 
 const usage = `npm run local:magnitude -- models [--port 10100]
+npm run local:magnitude -- reference --model ID [--port 10100]
 npm run local:magnitude -- chat --model ID [--max-tokens 256] [--port 10100] < prompt.txt
 npm run local:magnitude -- benchmark [--model ID] [--native-port 8081] [--max-tokens 64] [--port 10100]`;
 
@@ -39,6 +40,10 @@ async function main(signal: AbortSignal) {
   const magnitude = new LocalMagnitude(Number(values.port ?? 10100));
   if (command === "models") {
     console.log(JSON.stringify(await magnitude.models(signal)));
+    return;
+  }
+  if (command === "reference" && values.model && values["max-tokens"] === undefined) {
+    console.log(JSON.stringify(await magnitudeReference(magnitude, values.model, signal)));
     return;
   }
   if (command === "chat" && values.model) {

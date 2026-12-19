@@ -7,7 +7,7 @@ import { readSseData } from "./sse-data.js";
 // First use may include CPU kernel tuning before any response headers arrive.
 export const LOCAL_GENERATION_TIMEOUT_MS = 300_000;
 const modelId = z.string().min(1).max(512).regex(/^[^\s\p{Cc}]+$/u);
-const catalog = z.object({ data: z.array(z.object({ id: modelId })).max(4096) });
+const catalog = z.object({ data: z.array(z.object({ id: modelId }).passthrough()).max(4096) });
 const input = z.object({
   model: modelId,
   messages: z.array(z.object({
@@ -72,7 +72,7 @@ export class LocalMagnitude implements Pick<InferenceAdapter, "generate"> {
     return JSON.parse(Buffer.concat(parts).toString("utf8"));
   }
 
-  async models(signal = new AbortController().signal): Promise<string[]> {
+  async inspect(signal: AbortSignal) {
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(5000)]);
     try {
       const health = await this.readJson("/health", deadline);
@@ -80,7 +80,7 @@ export class LocalMagnitude implements Pick<InferenceAdapter, "generate"> {
         throw failure("unexpected_service");
       }
       const { data } = catalog.parse(await this.readJson("/inference/v1/models", deadline));
-      return data.map(({ id }) => id);
+      return { health, data };
     } catch (error) {
       if (deadline.aborted) throw failure("aborted");
       if (error instanceof AdapterError) throw error;
@@ -88,14 +88,21 @@ export class LocalMagnitude implements Pick<InferenceAdapter, "generate"> {
     }
   }
 
-  async *generate(job: AdapterRequest, signal: AbortSignal): AsyncIterable<AdapterChunk> {
+  async models(signal = new AbortController().signal): Promise<string[]> {
+    return (await this.inspect(signal)).data.map(({ id }) => id);
+  }
+
+  async *generate(job: AdapterRequest, signal: AbortSignal,
+    verify?: (snapshot: Awaited<ReturnType<LocalMagnitude["inspect"]>>) => void): AsyncIterable<AdapterChunk> {
     if (job.lease) throw failure("local_only");
     const parsed = input.safeParse(job.request);
     if (!parsed.success) throw failure("invalid_request");
     const body = JSON.stringify({ ...parsed.data, stream: true, stream_options: { include_usage: true } });
     if (Buffer.byteLength(body) > 256 * 1024) throw failure("invalid_request");
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(LOCAL_GENERATION_TIMEOUT_MS)]);
-    if (!(await this.models(deadline)).includes(parsed.data.model)) throw failure("model_unavailable");
+    const snapshot = await this.inspect(deadline);
+    verify?.(snapshot);
+    if (!snapshot.data.some(m => m.id === parsed.data.model)) throw failure("model_unavailable");
 
     let response: IncomingMessage | undefined;
     try {

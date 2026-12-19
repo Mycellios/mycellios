@@ -31,7 +31,28 @@ These measurements cannot rank engines. Magnitude rejected the Qwen3
 architecture and tokenizer, and the native selective loader rejected LFM2
 without a certified adapter. Model sizes, precision, threading and cache
 conditions differ. The trial covers local text generation only. GPU memory,
-SSD expert streaming, energy use, network work and settlement remain untested.
+SSD expert streaming, energy use, network work and settlement were outside
+this local benchmark.
+
+## Magnitude network trial
+
+On 2026-12-19 the [whole-model replica](DEVELOPMENT.md#opt-in-magnitude-network-replica)
+test used one Linux x64 VM, an in-memory coordinator, a signed test worker
+with a fixture build ID and the real Magnitude 0.3.41 loopback service.
+LFM2.5-350M Q8_0 on CPU matched the same reference for three timed samples
+after warm-up (54 output tokens each). A separate text request completed
+through the coordinator with observed usage. The reference compares output
+consistency only. The local quality limitations above still apply.
+
+Two simulated services on the same host exercised selection by measured
+speed and rerouting after an owner pause. An isolated PostgreSQL test used
+simulated CUDA hardware, a test receipt ID and test funds. One 30-microunit
+charge credited the owner with 24 microunits under the fixture pricing
+policy. A changed device fingerprint blocked settlement and a retry did
+not duplicate payment.
+
+No second physical computer, physical CUDA execution, split model, production
+account, live Credits transfer or production rollout was tested.
 
 ## Hosted web platform phases 3, 4, 6 and 7 (room) - implemented, 2026-11-29
 

@@ -1,3 +1,4 @@
+import { verifiedMagnitude } from "../contracts/magnitude.js";
 import { isTranscriptionModel, isTranscriptionDeployment, parseTranscriptionRequest, verifiedTranscriptionEnvelope } from "../contracts/transcription.js";
 import { isSpeechDeployment } from "../contracts/speech.js";
 import { DECISION_DEADLINE_MS, DECISION_MODEL, isDecisionDeployment, parseDecisionRequest, verifiedDecisionEnvelope } from "../contracts/decision.js";
@@ -1096,6 +1097,11 @@ export class MeshService extends EventEmitter<MeshServiceEvents> {
     if (!worker || !deployment) return { ok: false, reason: "Worker deployment disappeared" };
     if (deployment.modelDigest !== job.modelDigest) {
       return { ok: false, reason: "Model digest mismatch" };
+    }
+    if (deployment.adapter === "magnitude" && (!result.text.trim() || result.metrics.outputTokens < 1
+      || result.metrics.inputTokens + result.metrics.outputTokens > deployment.contextLimit
+      || !verifiedMagnitude(worker, deployment, this.hub.currentWorkerSessionId(worker.id), Date.now(), runtime.requireSettlementEvidence))) {
+      return { ok: false, reason: "Magnitude execution is unverified" };
     }
     const expectedInput = runtime.promptCheckpoint.inputTokens;
     const promptBytes = runtime.promptCheckpoint.request.messages.reduce(

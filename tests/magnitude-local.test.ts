@@ -2,7 +2,8 @@ import { createServer, type RequestListener, type ServerResponse } from "node:ht
 import { once } from "node:events";
 import { afterEach, expect, it } from "vitest";
 import { LocalMagnitude } from "../src/adapters/magnitude-local.js";
-import { localBaseline, measureLocal } from "../src/benchlab/magnitude-benchmark.js";
+import { sha256Text } from "../src/core/json.js";
+import { localBaseline, magnitudeReference, measureLocal } from "../src/benchlab/magnitude-benchmark.js";
 import { workerConfigSchema } from "../src/contracts/schemas.js";
 
 const close: (() => void)[] = [];
@@ -72,7 +73,14 @@ it("checks exact local availability, sends only chat fields and streams visible 
   }]);
 });
 
-it("has no network worker kind, rejects leases and accepts only a TCP port", async () => {
+it("creates a fixed reference from visible text and observed usage only", async () => {
+  const adapter = await service(res => res.end(piece("hello") + finish + usage + end));
+  expect(await magnitudeReference(adapter, model, signal)).toEqual({ answerDigest: sha256Text("hello"), outputTokens: 2 });
+  const incomplete = await service(res => res.end(piece("hello") + finish + end));
+  await expect(magnitudeReference(incomplete, model, signal)).rejects.toThrow("incomplete_measurement");
+});
+
+it("has no standalone worker configuration, rejects leases and accepts only a TCP port", async () => {
   expect(workerConfigSchema.shape.adapter.safeParse({ kind: "magnitude", model }).success).toBe(false);
   for (const port of [0, -1, 1.5, NaN, 65536]) expect(() => new LocalMagnitude(port)).toThrow();
   const gen = new LocalMagnitude().generate({ ...job, lease: { id: "lease", deadline: 1 } }, signal);
