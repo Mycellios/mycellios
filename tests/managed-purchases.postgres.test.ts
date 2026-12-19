@@ -1,3 +1,4 @@
+import { VastConsent, vastBackend, vastVersion } from "../src/coordinator/managed-vast.js";
 import { mountVoiceWallet } from "../src/coordinator/voice-wallet.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
@@ -60,7 +61,7 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
     api = new ApiAccessManager(db, { starterTokens: 0, requestsPerMinute: 100, maxConcurrent: 10, maxActiveKeys: 2 }, {}, true);
   });
   beforeEach(async () => {
-    await db.raw.exec(`TRUNCATE referral_redemptions,referral_pending_accounts,referral_visits,referral_invites,economic_wallet_topups,economic_wallet_payment_events,economic_managed_purchases,economic_promotion_allocations,economic_credit_replays,economic_credit_transfers,
+    await db.raw.exec(`TRUNCATE economic_vast_consent,referral_redemptions,referral_pending_accounts,referral_visits,referral_invites,economic_wallet_topups,economic_wallet_payment_events,economic_managed_purchases,economic_promotion_allocations,economic_credit_replays,economic_credit_transfers,
       api_contribution_funded_usage,economic_credit_holds,economic_promotional_grants,api_usage,api_accounts,
       economic_settlement_receipts,economic_ledger_entries,economic_settlements,economic_contribution_evidence,economic_accounts CASCADE`);
     await api.getOrCreateAccount("alice"); await api.getOrCreateAccount("bob");
@@ -69,6 +70,44 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
       .run(Date.now(), Date.now() + 600000);
   });
   afterAll(async () => { await db?.close(); await sql.unsafe(`DROP SCHEMA ${schema} CASCADE; DROP ROLE ${nativeRole}; DROP ROLE ${browserRole}`); await sql.end(); });
+  it("binds Vast permission to a signed-in account, settles once and blocks stale quotes on revocation", async () => {
+    const consent = new VastConsent(db);
+    const catalog = {data:[{id:"muse",context_length:573440},{id:"qwen4-35b-a3b",context_length:262144}]};
+    const submissions: string[] = [];
+    const adapter = vastBackend({secret:"b".repeat(64),port:19130},consent,async (url,init) => {
+      if(String(url).endsWith("/models")) return Response.json(catalog);
+      submissions.push(new Headers(init?.headers).get("authorization")!);
+      const reply = { id:"fixture-vast-id",choices:[{index:0,delta:{content:"hi"},finish_reason:"stop"}],
+        usage:{prompt_tokens:100,completion_tokens:10} };
+      return new Response("data: "+JSON.stringify(reply)+"\n\ndata: [DONE]\n\n");
+    });
+    const service = new ManagedGateway(db,purchases,api,new ManagedTextRouter([adapter]),1000000);
+    const app = Fastify();
+    let owner:string|null = null;
+    consent.mount(app,()=>owner);
+    const update=(accepted:boolean,notice=vastVersion)=>app.inject({method:"POST",url:"/v1/managed/vast-consent",payload:{accepted,notice}});
+    const request={...input,model:"mycellios/managed/vast/muse"};
+    try {
+      expect((await update(true)).statusCode).toBe(403);
+      owner="alice";
+      expect((await update(true,"stale")).statusCode).toBe(400);
+      await expect(service.quote("alice",request)).rejects.toThrow("consent_required");
+      expect((await update(true)).statusCode).toBe(200);
+      await expect(service.quote("bob",request)).rejects.toThrow("consent_required");
+      const q=await service.quote("alice",request);
+      await update(false);
+      await expect(service.execute("alice",null,"vast-stale",request,q.token)).rejects.toThrow("consent_required");
+      expect(submissions).toHaveLength(0);
+      await update(true);
+      const quote=await service.quote("alice",request);
+      const result=await service.execute("alice",null,"vast-paid",request,quote.token);
+      expect(result).toMatchObject({status:"completed",response:{mycellios:{creditsMicrounits:7}}});
+      expect(await service.execute("alice",null,"vast-paid",request,quote.token)).toMatchObject({status:"completed"});
+      expect(submissions).toHaveLength(1);
+      expect(submissions[0]).not.toContain("alice");
+      expect((await wallet.summary("account","alice")).availableMicrounits).toBe(1999993);
+    } finally { await app.close(); }
+  });
   it("serializes concurrent Lens reservations against one shared budget", async () => {
     const app = Fastify(), secret = "x".repeat(64), authorization = "Bearer fixture";
     mountVoiceWallet(app, db, wallet, purchases, api, () => ({ userId: "alice", apiKeyId: null }), secret, 100000, 100000);

@@ -535,3 +535,18 @@ Qualify the immutable overlay against the exact installed gateway module hashes;
 upstream drift fails the patch. Keep previous images, server-side database backups
 and the original key policy for rollback. Gateway readiness is not permission to
 advertise unqualified models or claim them as native distributed inference.
+
+## Managed Vast text
+
+The optional Vast backend routes Muse and Qwen through the private GGUF
+coordinator. Use the signed-in payer's versioned acceptance for both models.
+Withhold them from the account catalog until accepted and check again before
+dispatch. API keys cannot change this decision. Do not change defaults, use
+automatic paid fallback, or grant contributor rewards. Keep account credentials
+on the trusted coordinator. The rented host in China can see inference data.
+
+The operator rents capacity by the hour. The customer contract is 0.05 Credits
+per million input tokens and 0.20 per million output tokens including the
+existing fee. Reserve conservatively, then use the terminal stream usage and
+the normal wallet rounding. An uncertain stream stays pending without replay.
+See docs/DEVELOPMENT.md for activation and withdrawal.

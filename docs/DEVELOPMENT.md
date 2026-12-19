@@ -1254,3 +1254,23 @@ To roll back, stop routing new requests, drain streams, stop the node with
 SIGTERM, verify both ports close and the catalog empties. Unset the trust path
 and restart the isolated coordinator. Restore any previous upstream selection
 and check authenticated chat. Leave existing files, weights and services intact.
+
+### Opt-in Vast text through Credits
+
+Keep the standalone renderer private. Apply managedPurchasesSchemaSql and
+managedPurchasesAccessSchemaSql as migration owner before enabling the managed
+coordinator. Configure MYCELLIOS_MANAGED_VAST_CONFIG with a path to a private
+JSON file containing port (loopback port of an authenticated private forward
+to the GGUF coordinator) and secret (32 random bytes encoded as lowercase hex).
+Set the same accountSecret in that coordinator's trust file only. Never copy
+either file to a worker or client. Disable by unsetting the path and restarting
+the managed coordinator. Preserve existing holds for reconciliation.
+
+A signed-in account can opt in or withdraw in account details. API keys inherit
+the account decision but cannot grant it. The rented host in China can read
+messages and tool results. Only an opaque identity is used for scheduling.
+Both models charge 0.05 input and 0.20 output Credits per million tokens,
+including service fee, rounded up per request to a microcredit. Change the
+notice version in both UI and server on a tariff or processing change.
+Verify catalog exclusion, opt-in, one synthetic paid request, idempotent
+replay and withdrawal against an isolated wallet before enabling live traffic.
