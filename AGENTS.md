@@ -136,6 +136,11 @@ These rules apply to the complete repository.
 
 ## Changes and verification
 
+- `npm run local:magnitude` is an opt-in, loopback-only Engine client
+  (see `docs/DEVELOPMENT.md`). Keep it out of worker deployment, qualification,
+  routing and settlement. The benchmark uses fixed prompts and reports only
+  observed usage. Check `tests/magnitude-local.test.ts` and `tests/adapters.test.ts`.
+
 - Hosted direct voice uses /v1/managed/voice with the authenticated Mycellios
   account and MYCELLIOS_VOICE_WALLET_SECRET shared only by Agent API and the
   coordinator. Keep the signature bound to the bearer, call id, time and cost.

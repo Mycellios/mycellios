@@ -1,5 +1,38 @@
 # Status and evidence
 
+## Local Magnitude trial
+
+On 2026-12-19 the [local client](DEVELOPMENT.md#local-magnitude-inference)
+ran on a shared Linux x64 CPU VM with no GPU. The two services ran separately
+on loopback. Each received the same four counting prompts, temperature zero,
+up to 64 output tokens. Medians exclude the first request. Output rates
+include prefill and client time. Approximate memory figures sum resident
+memory across each service process tree sampled every 150 ms from launch
+through the last request, so shared pages may count more than once.
+
+- Magnitude 0.3.41 with LiquidAI/LFM2.5-350M-GGUF Q8_0
+  (`657e078c94084481950a2d555a941481f715536b`), after a separate load and
+  chat probe, produced 60, 64 and 64 output tokens. Median first visible
+  text took 71 ms, throughput was 76.6 tokens/s and sampled peak RSS was
+  1,883 MiB. Initial tuning previously exceeded 95 seconds. A repeat
+  with the tuned configuration after a restart took 2.67 s to first text
+  on the first request, then 63 ms median and 82.4 tokens/s, with 1,791 MiB
+  peak RSS. Direct JSON and the Engine stream agreed on three arithmetic
+  prompts. Both Spanish variants of two plus two were wrong (3 and 5),
+  while the English variant returned 4. Use this small model only to test
+  transport in this setup.
+- Native Mycellios with Qwen/Qwen3-0.6B
+  (`c1899de289a04d12100db370d81485cdf75e47ca`), one CPU stage, four
+  threads, float32 and no retained sessions, produced 64 tokens per run.
+  Median first visible text took 310 ms, throughput was 5.0 tokens/s and
+  sampled peak RSS was 3,338 MiB.
+
+These measurements cannot rank engines. Magnitude rejected the Qwen3
+architecture and tokenizer, and the native selective loader rejected LFM2
+without a certified adapter. Model sizes, precision, threading and cache
+conditions differ. The trial covers local text generation only. GPU memory,
+SSD expert streaming, energy use, network work and settlement remain untested.
+
 ## Hosted web platform phases 3, 4, 6 and 7 (room) - implemented, 2026-11-29
 
 Phase 3 adds the `db` capability: documents shared per app and Space, private

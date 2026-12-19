@@ -16,6 +16,50 @@ npm run demo
 The application has its own [source checkout and build guide](https://github.com/Mycellios/agent).
 Commands below that use `src/agent` require a prepared integration checkout.
 
+## Local Magnitude inference
+
+Start [Magnitude](https://docs.magnitude.dev/installation/cli-only) on this machine
+with Desktop or `magnitude serve`. Keep network access disabled. Download a text
+model there first. From the Engine checkout, list available IDs, then use an
+exact ID in place of `MODEL_ID` (the first request may load the model).
+
+```bash
+npm run --silent local:magnitude -- models
+echo "Explain how an SSD works." | npm run --silent local:magnitude -- chat --model MODEL_ID
+npm run --silent local:magnitude -- benchmark --model MODEL_ID
+```
+
+The optional `--port` changes only the port on 127.0.0.1 (default 10100).
+Chat reads one text prompt from standard input until EOF and streams the answer.
+Use `--max-tokens` to change the output limit (1–4096, default 256 for chat,
+64 for benchmarking). Treat partial text as incomplete on nonzero exit.
+For a model that reasons before answering, increase the limit if no visible
+answer arrives. Generation has a five-minute deadline, including first use.
+For slow initial tuning, load the model in Magnitude before running chat.
+Model installation, memory budgets and shutdown stay with
+Magnitude. This client never enrolls a worker, spends Credits or falls back
+to another provider.
+
+To compare with a local single-stage Mycellios runtime, use the same model
+family, revision and precision where available. See the [CPU trial](STATUS_AND_EVIDENCE.md#local-magnitude-trial) for known compatibility limits. With the Python distribution
+dependencies installed and a local model snapshot, start the native baseline
+in its own terminal from the repository root.
+
+```bash
+PYTHONPATH=python python -m distributed_runtime.server --model /absolute/path/to/snapshot --public-model-name MODEL_ID --stages 1 --max-retained-sessions 0 --host 127.0.0.1 --port 8081
+npm run --silent local:magnitude -- benchmark --model MODEL_ID --native-port 8081
+```
+
+For machines with limited memory, run each separately. Omit `--model` to
+measure only the native service, whose public ID is read from its health
+response. Use identical limits. Each run reports the first request separately,
+then three fixed prompts at temperature zero. The median time to first visible
+text and end-to-end output tokens/s include client overhead, prefill and
+generation. Rates use reported token counts, never chunk counts. No prompt
+or response text is included in the report. Check the model IDs and record
+hardware, memory, quantization and cache settings separately. The client
+cannot establish weight equivalence or certify a distributed route.
+
 ## Agent source and releases
 
 Develop Micos, Agent web, API, worker and Desktop in
