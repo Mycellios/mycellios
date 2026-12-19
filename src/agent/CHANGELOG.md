@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.117.0] - 2026-12-19
+
+### Changed
+
+- Model settings now show whether Micos can use Credits for backups. The info icon explains when both requests could be charged.
+
 ## [0.116.0] - 2026-12-19
 
 ### Changed
