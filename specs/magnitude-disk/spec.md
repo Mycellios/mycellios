@@ -5,6 +5,18 @@ LFM2 stage when the resident model exceeds the budget. Preserve resident
 preference and the existing opt-in GPU and remote paths. Never fall back
 after an execution error. Keep worker enrollment and Credits unchanged.
 
+Verify the complete weight digest once per package inspection before
+parsing its header on the same handle. Reject a changed file during
+inspection. Never cache verification across planning and launch or trust
+a path, size or modification time as proof of content. Independently
+authenticate tensor ranges on the handle used for paging.
+
+Measure startup from the beginning of selection through the first token
+of the warmup. Report selection and engine construction separately. Keep
+warmup and startup outside the timing samples used to rank resident routes.
+Use a fresh process for each startup observation and alternate version
+order when comparing the same package on one host.
+
 Choose the largest prefix that fits with the tied embedding, final norm,
 one temporary FP32 layer, one encoded layer, histories and workspace.
 Recheck the chosen plan against current capacity before loading weights.

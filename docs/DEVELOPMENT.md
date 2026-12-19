@@ -304,6 +304,21 @@ python -B -m distributed_runtime.magnitude_route run --full "$FULL" "$FULL_ID" \
 python -B -m unittest tests.test_magnitude_route tests.test_native_gguf_disk_tiering
 ```
 
+The `run` report measures `startupToFirstTokenMs` from the beginning of
+route selection to the first token of the warmup. It includes `selectionMs`,
+`engineLoadMs` and the first request up to that token. It excludes Python
+imports, command parsing and any work to prepare a remote tail in advance.
+For startup comparisons, repeat the command in fresh processes and take
+the median of that field. The `--runs` samples and their medians still
+exclude the warmup and all loading. Only those warm samples rank eligible
+resident devices.
+
+Each inspection checks the full GGUF digest and parses its header on the
+same open file. Use the returned document within that operation. The engine
+and runner verify the package again when launching, even if planning
+succeeded. The disk reader independently authenticates all tensor ranges
+on its own handle. Its counters exclude the preceding inspections.
+
 A full resident fit still wins. Otherwise the `disk-backed-cpu` route keeps
 the shared embedding, final normalization and the longest fitting prefix
 in RAM. The budget includes four histories, workspace, one decoded layer

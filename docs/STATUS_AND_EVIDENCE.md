@@ -312,6 +312,39 @@ canonical decoder using signed byte samples. These results cover one
 active request on Linux. Windows performance remains unverified for this
 revision.
 
+### Startup through the first token with paged CPU weights
+
+On 2026-12-19 we compared `31de90ad` with the
+[updated stage inspection](DEVELOPMENT.md#running-dense-lfm2-from-disk-on-one-host)
+on the Linux VM. Each model ran in three pairs of fresh processes, with
+the old version first in pairs one and three. Each process used the same
+sealed Q8_0 package for that model, two CPU threads, six prompt tokens and
+a 32-token prefill cap. All 48 generations including warmups matched the
+12 reference tokens.
+
+| Model | Startup to first token old / new (s) | Selection (s) | Engine load (s) | Setup reads (GB) | Peak RSS (GiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 350M | 3.59 / 2.05 | 1.29 / 0.51 | 1.96 / 1.21 | 4.26 / 1.99 | 1.20 / 1.20 |
+| 1.2B Instruct | 11.24 / 6.34 | 4.12 / 1.65 | 6.17 / 3.71 | 13.97 / 6.50 | 2.48 / 2.49 |
+
+Each time is a separate median over three process starts. We timed from
+entry into route selection through the first token of the warmup, including
+selection, engine construction and initial processing. We excluded imports
+and argument parsing. Both versions used the same probe on the first token
+callback. The new command also recorded this interval independently.
+
+Setup reads count logical bytes from the stage weights through engine
+construction, including repeated headers, verification and resident
+weights. They exclude generation. Each package inspection now uses its
+own verified header. Launch still checks the package again and the pager
+independently verifies the full file and each tensor range.
+
+Peak RSS is the maximum across the three processes. The budgets stayed at
+1,536 MiB for 350M and 3,072 MiB for 1.2B. Both retained two resident
+layers and the same admission estimates. The larger model still rejected
+1,024 MiB. Host load and OS caching can affect timing. These measurements
+do not isolate physical SSD reads or establish startup latency on Windows.
+
 ## Hosted web platform phases 3, 4, 6 and 7 (room) - implemented, 2026-11-29
 
 Phase 3 adds the `db` capability: documents shared per app and Space, private

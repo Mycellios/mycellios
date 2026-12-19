@@ -20,7 +20,8 @@ import torch
 from distributed_runtime import magnitude_route as route, native_gguf as gguf
 from distributed_runtime.device import resolve_torch_execution_device
 from distributed_runtime.engine import (
-    DistributedPipelineEngine, GenerationCancelledError, GenerationInput, LocalPipelineEngine, _reserve_port,
+    DistributedPipelineEngine, GenerationCancelledError, GenerationInput, GenerationOutput,
+    LocalPipelineEngine, _reserve_port,
 )
 from distributed_runtime.magnitude_disk import Lfm2DiskLayers, _Batch, _cache_batches, _decode_into
 from distributed_runtime.magnitude_lfm2 import StageMemory
@@ -152,6 +153,89 @@ class MagnitudeRouteTests(unittest.TestCase):
             route.select_route(full=self.full, limit=True)
         with self.assertRaisesRegex(gguf.NativeGgufError, "identity"):
             route.select_route(full=(self.full[0], self.tail.package_id), limit=self.cap)
+
+    def test_inspection_and_runner_each_authenticate_the_weights_once(self):
+        weights = self.package.root / gguf.NATIVE_GGUF_STAGE_WEIGHTS
+        with patch.object(gguf, "_sha256_stream", wraps=gguf._sha256_stream) as digest:
+            package, _, doc = route._inspect(self.full, route.FULL)
+            self.assertEqual((doc.path, doc.file_sha256), (weights, package.stage_gguf_sha256))
+            self.assertEqual([Path(c.args[0].name) for c in digest.call_args_list].count(weights), 1)
+            digest.reset_mock()
+            with closing(build_native_gguf_stage_runner(_spec(package), _binding(package))):
+                self.assertEqual([Path(c.args[0].name) for c in digest.call_args_list].count(weights), 1)
+
+    def test_inspection_rejects_numeric_lookalikes_in_a_resealed_manifest(self):
+        path = self.package.root / gguf.NATIVE_GGUF_STAGE_MANIFEST
+        original = path.read_bytes()
+        for key, convert in (
+            ("ggmlType", bool), ("sizeBytes", float), ("dimensions", lambda dims: list(map(float, dims))),
+        ):
+            with self.subTest(key=key):
+                manifest = json.loads(original)
+                del manifest["packageId"]
+                record = manifest["tensors"][0]
+                record[key] = convert(record[key])
+                manifest["packageId"] = hashlib.sha256(gguf._canonical_json(manifest)).hexdigest()
+                path.write_text(json.dumps(manifest), encoding="utf-8")
+                with self.assertRaisesRegex(gguf.NativeGgufError, "integer"):
+                    gguf.verify_native_gguf_stage(self.package.root)
+
+    def test_config_digest_is_checked_before_json_parsing(self):
+        path = self.package.root / gguf.NATIVE_GGUF_STAGE_CONFIG
+        path.write_bytes(b"!" + path.read_bytes()[1:])
+        with self.assertRaisesRegex(gguf.NativeGgufError, "config.json.*digest differs"):
+            route._inspect(self.full, route.FULL)
+
+    def test_launch_rejects_changes_since_planning_even_with_restored_size_and_time(self):
+        choice = self._disk_choice()
+        path = self.package.root / gguf.NATIVE_GGUF_STAGE_WEIGHTS
+        before = path.stat()
+        data = bytearray(path.read_bytes())
+        data[-1] ^= 1
+        path.write_bytes(data)
+        os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+        with patch.object(gguf, "parse_gguf_header") as parse:
+            with self.assertRaisesRegex(gguf.NativeGgufError, "digest differs"):
+                LocalPipelineEngine(choice.config)
+            parse.assert_not_called()
+
+    def test_change_while_parsing_an_authenticated_header_fails_closed(self):
+        path = self.package.root / gguf.NATIVE_GGUF_STAGE_WEIGHTS
+        parse = gguf.parse_gguf_header
+
+        def changed(stream, size):
+            header = parse(stream, size)
+            with path.open("ab") as out:
+                out.write(b"x")
+            return header
+
+        with patch.object(gguf, "parse_gguf_header", side_effect=changed):
+            with self.assertRaisesRegex(gguf.NativeGgufError, "changed during verification"):
+                route._inspect(self.full, route.FULL)
+
+    def test_startup_uses_first_warmup_arrival_and_keeps_warm_samples_separate(self):
+        choice = self._disk_choice()
+        sample = GenerationOutput(1, route.REFERENCES["test"], "length", 10, 5, 65)
+
+        def generate(requests, on_token):
+            if requests[0].client_id == 1:
+                on_token(1, 0, 0, 17.5)
+                on_token(1, 1, 1, 18)
+                return [replace(sample, ttft_ms=999)]
+            self.assertIsNone(on_token)
+            return [sample]
+
+        with (
+            patch("distributed_runtime.magnitude_trial.perf_counter", side_effect=[12, 15]),
+            patch("distributed_runtime.magnitude_trial.LocalPipelineEngine") as engine,
+        ):
+            engine.return_value.generate.side_effect = generate
+            report = route.run_trial(choice.package, choice.config, 3, selection_started=10)
+            engine.return_value.close.assert_called_once()
+        self.assertEqual(report["selectionMs"], 2000)
+        self.assertEqual(report["engineLoadMs"], 3000)
+        self.assertEqual(report["startupToFirstTokenMs"], 7500)
+        self.assertEqual(report["median"]["firstTokenMs"], 10)
 
     def _disk_choice(self, prefix=0):
         memory = self.layout.memory(route.FULL)

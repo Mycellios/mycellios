@@ -34,6 +34,7 @@ from .model_adapters import (
     resolve_selective_stage_adapter,
 )
 from .native_gguf import (
+    GgufDocument,
     NATIVE_GGUF_STAGE_CONFIG,
     NATIVE_GGUF_STAGE_WEIGHTS,
     NativeGgufError,
@@ -43,6 +44,7 @@ from .native_gguf import (
     _restore_huggingface_tensor_layout,
     _validate_derived_rope_factors,
     dequantize_gguf_tensor,
+    inspect_native_gguf_stage,
     parse_gguf,
     verify_native_gguf_stage,
 )
@@ -90,6 +92,33 @@ class NativeGgufRuntimeConfig:
             self.package_id
         ):
             raise ValueError("native GGUF package id must be a lowercase SHA-256")
+
+    def verified_stage(self, spec: StageModelSpec) -> tuple[NativeGgufStagePackage, GgufDocument]:
+        """Authenticate the files and match them against this launch before use."""
+        package, parsed = inspect_native_gguf_stage(
+            self.package,
+            expected_package_id=self.package_id,
+            expected_layer_start=spec.layer_start,
+            expected_layer_end=spec.layer_end,
+            expected_total_layers=spec.total_layers,
+        )
+        if spec.artifact_identity != package.artifact_identity:
+            raise NativeGgufError(
+                "stage artifact identity differs from the native GGUF package"
+            )
+        if spec.stage_package_identity != package.package_identity:
+            raise NativeGgufError(
+                "stage package identity differs from the native GGUF package"
+            )
+        if spec.canonical_model_source != package.model_source:
+            raise NativeGgufError(
+                "canonical model source differs from the native GGUF package"
+            )
+        if spec.canonical_model_revision != package.model_revision:
+            raise NativeGgufError(
+                "canonical model revision differs from the native GGUF package"
+            )
+        return package, parsed
 
 
 def add_native_gguf_arguments(parser: argparse.ArgumentParser) -> None:
@@ -155,35 +184,6 @@ def native_gguf_runtime_from_args(
     ))
 
 
-def _verified_stage(
-    spec: StageModelSpec, runtime: NativeGgufRuntimeConfig,
-) -> NativeGgufStagePackage:
-    package = verify_native_gguf_stage(
-        runtime.package,
-        expected_package_id=runtime.package_id,
-        expected_layer_start=spec.layer_start,
-        expected_layer_end=spec.layer_end,
-        expected_total_layers=spec.total_layers,
-    )
-    if spec.artifact_identity != package.artifact_identity:
-        raise NativeGgufError(
-            "stage artifact identity differs from the native GGUF package"
-        )
-    if spec.stage_package_identity != package.package_identity:
-        raise NativeGgufError(
-            "stage package identity differs from the native GGUF package"
-        )
-    if spec.canonical_model_source != package.model_source:
-        raise NativeGgufError(
-            "canonical model source differs from the native GGUF package"
-        )
-    if spec.canonical_model_revision != package.model_revision:
-        raise NativeGgufError(
-            "canonical model revision differs from the native GGUF package"
-        )
-    return package
-
-
 class NativeGgufStageRunner(StageRunner):
     """Execute one exact native GGUF range through the standard stage ABI."""
 
@@ -195,7 +195,7 @@ class NativeGgufStageRunner(StageRunner):
         device: str = "auto",
         dense_tiering: DenseTieringConfig | None = None,
     ) -> None:
-        package = _verified_stage(spec, runtime)
+        package, _ = runtime.verified_stage(spec)
         if package.architecture == "lfm2":
             raise NativeGgufError("LFM2 requires the magnitude-lfm2 executor")
         torch.set_num_threads(spec.threads)
@@ -674,10 +674,7 @@ def build_native_gguf_stage_runner(
 
         if dense_tiering not in (None, DenseTieringConfig()):
             raise ValueError("magnitude-lfm2 requires resident weights")
-        return MagnitudeLfm2StageRunner(
-            spec, _verified_stage(spec, runtime), device=device, memory_limit=runtime.magnitude_memory_bytes,
-            disk_prefix=runtime.magnitude_disk_prefix,
-        )
+        return MagnitudeLfm2StageRunner(spec, runtime, device=device)
     if runtime.llama_cpp is not None:
         from .llama_cpp_stage_runner import LlamaCppStageRunner
 

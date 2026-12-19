@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import math
 from statistics import median
+from time import perf_counter
 
 import torch
 
 from .engine import (
-    DistributedPipelineEngine, GenerationInput, LocalPipelineEngine, PipelineEngineConfig,
+    DistributedPipelineEngine, GenerationInput, LocalPipelineEngine, PipelineEngineConfig, TokenCallback,
 )
 from .native_gguf import NativeGgufStagePackage
 from .native_gguf_runtime import NativeGgufRuntimeConfig
@@ -31,13 +32,15 @@ REFERENCES = {
 }
 
 
-def measure(engine, reference: tuple[int, ...], runs: int) -> dict:
+def measure(
+    engine, reference: tuple[int, ...], runs: int, *, on_warmup_token: TokenCallback | None = None,
+) -> dict:
     if not 3 <= runs <= 20:
         raise ValueError("expected 3 to 20 samples")
     samples = []
     for index in range(runs + 1):
         request = GenerationInput(index + 1, torch.tensor([PROMPT]), len(reference))
-        result, = engine.generate([request])
+        result, = engine.generate([request], on_token=on_warmup_token if index == 0 else None)
         if result.token_ids != reference or result.finish_reason != "length" or result.reused_kv_tokens:
             raise RuntimeError(f"LFM2 reference mismatch or reused history on generation {index}")
         if not all(math.isfinite(v) and v > 0 for v in (result.ttft_ms, result.tpot_ms, result.total_ms)):
@@ -82,11 +85,30 @@ def trial_config(
     return PipelineEngineConfig(**route, boundaries=(0, 16), native_gguf_stages=(binding,))
 
 
-def run_trial(package: NativeGgufStagePackage, config: PipelineEngineConfig, runs: int) -> dict:
+def run_trial(
+    package: NativeGgufStagePackage, config: PipelineEngineConfig, runs: int, *,
+    selection_started: float | None = None,
+) -> dict:
     remote = len(config.boundaries) > 2
+    load_started = perf_counter()
     engine = DistributedPipelineEngine(config) if remote else LocalPipelineEngine(config)
     try:
-        timings = measure(engine, REFERENCES[package.model_source], runs)
+        loaded = perf_counter()
+        startup = {}
+
+        def observe_first_token(client: int, token: int, index: int, arrived: float) -> None:
+            if index == 0 and selection_started is not None:
+                startup["startupToFirstTokenMs"] = (arrived - selection_started) * 1000
+
+        timings = measure(
+            engine, REFERENCES[package.model_source], runs,
+            on_warmup_token=observe_first_token if selection_started is not None else None,
+        )
+        if selection_started is not None:
+            startup["selectionMs"] = (load_started - selection_started) * 1000
+            startup["engineLoadMs"] = (loaded - load_started) * 1000
+            if startup.get("startupToFirstTokenMs", 0) < (loaded - selection_started) * 1000:
+                raise RuntimeError("missing or invalid LFM2 startup timing")
         route = "external-tail-fp16" if remote else "single-stage"
         if config.native_gguf_stages[0].magnitude_disk_prefix is not None:
             route = "disk-backed-cpu"
@@ -95,7 +117,7 @@ def run_trial(package: NativeGgufStagePackage, config: PipelineEngineConfig, run
             "packageId": package.package_id, "torch": str(torch.__version__),
             "route": route,
             "threads": config.threads_per_stage, "prefillChunkTokens": config.prefill_chunk_tokens,
-            "observed": engine.execution_topology, **timings,
+            "observed": engine.execution_topology, **startup, **timings,
         }
     finally:
         engine.close()

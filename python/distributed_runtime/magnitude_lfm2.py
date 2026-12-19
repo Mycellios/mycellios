@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import math
 import threading
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import torch
 import torch.nn.functional as F
@@ -25,12 +25,12 @@ from .model import StageModelSpec
 from .native_gguf import (
     GgufArray,
     GgufDocument,
-    NATIVE_GGUF_STAGE_WEIGHTS,
     NativeGgufError,
-    NativeGgufStagePackage,
     dequantize_gguf_tensor,
-    parse_gguf,
 )
+
+if TYPE_CHECKING:
+    from .native_gguf_runtime import NativeGgufRuntimeConfig
 
 
 MAX_CONTEXT = 2048
@@ -149,9 +149,11 @@ class MagnitudeLfm2StageRunner:
     loader = "native-gdlp-gguf-stage-magnitude-lfm2"
 
     def __init__(
-        self, spec: StageModelSpec, package: NativeGgufStagePackage, *,
-        device: str = "cpu", memory_limit: int | None = None, disk_prefix: int | None = None,
+        self, spec: StageModelSpec, runtime: NativeGgufRuntimeConfig, *, device: str = "cpu",
     ) -> None:
+        package, parsed = runtime.verified_stage(spec)
+        memory_limit = runtime.magnitude_memory_bytes
+        disk_prefix = runtime.magnitude_disk_prefix
         if package.architecture != "lfm2":
             raise NativeGgufError("magnitude-lfm2 requires a dense LFM2 package")
         if spec.quantize or spec.compile_mode or spec.kv_cache != "arena":
@@ -167,9 +169,6 @@ class MagnitudeLfm2StageRunner:
         self.execution_device = resolve_torch_execution_device("cpu" if requested == "auto" else requested)
         self.device = self.execution_device.device
         torch.set_num_threads(spec.threads)
-        parsed = parse_gguf(package.root / NATIVE_GGUF_STAGE_WEIGHTS)
-        if parsed.file_sha256 != package.stage_gguf_sha256:
-            raise NativeGgufError("native GGUF changed after package authentication")
         meta = parsed.metadata_map()
         self.spec = spec
         layout = Lfm2Layout.from_document(parsed, spec.total_layers)

@@ -168,7 +168,9 @@ These rules apply to the complete repository.
   another request and clear the cache at zero requests.
   In the private selector, cap paged CPU prefill at 32 tokens per pass.
   Keep resident and split trials at three and exclude paged timings from
-  resident ranking.
+  resident ranking. Use `inspect_native_gguf_stage` when a verifier also needs
+  the parsed header. Authenticate afresh at launch and keep startup through
+  the first warmup token separate from steady-state timings.
   Check `python/tests/test_magnitude_route.py` and `test_native_gguf_disk_tiering.py`.
 
 - Hosted direct voice uses /v1/managed/voice with the authenticated Mycellios

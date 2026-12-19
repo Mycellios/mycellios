@@ -19,6 +19,7 @@ falling back to a whole-model external runtime.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 import hashlib
 import json
@@ -28,7 +29,7 @@ from pathlib import Path
 import re
 import shutil
 import struct
-from typing import Any, BinaryIO, Mapping, Sequence
+from typing import Any, BinaryIO, Iterator, Mapping, Sequence
 import uuid
 
 import numpy as np
@@ -85,6 +86,12 @@ class GgufTensor:
     @property
     def torch_shape(self) -> tuple[int, ...]:
         return tuple(reversed(self.dimensions))
+
+    def manifest_record(self) -> dict[str, Any]:
+        return {
+            "name": self.name, "dimensions": list(self.dimensions),
+            "ggmlType": self.ggml_type, "sizeBytes": self.size_bytes,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -382,15 +389,6 @@ def build_native_gguf_stage(
         )
         copied_config = temporary / NATIVE_GGUF_STAGE_CONFIG
         shutil.copyfile(config_path, copied_config)
-        tensor_records = [
-            {
-                "name": tensor.name,
-                "dimensions": list(tensor.dimensions),
-                "ggmlType": tensor.ggml_type,
-                "sizeBytes": tensor.size_bytes,
-            }
-            for tensor in selected
-        ]
         without_id = {
             "schema": NATIVE_GGUF_STAGE_SCHEMA,
             "model": {
@@ -410,7 +408,7 @@ def build_native_gguf_stage(
                 NATIVE_GGUF_STAGE_WEIGHTS: _file_record(stage_path),
                 NATIVE_GGUF_STAGE_CONFIG: _file_record(copied_config),
             },
-            "tensors": tensor_records,
+            "tensors": [tensor.manifest_record() for tensor in selected],
             "execution": {
                 "engine": "mycellios-native-gguf",
                 "externalRuntimeRequired": False,
@@ -428,20 +426,7 @@ def build_native_gguf_stage(
         _write_json_atomic(temporary / NATIVE_GGUF_STAGE_MANIFEST, manifest)
         verified = verify_native_gguf_stage(temporary)
         os.replace(temporary, target)
-        return NativeGgufStagePackage(
-            root=target,
-            package_id=verified.package_id,
-            model_source=verified.model_source,
-            model_revision=verified.model_revision,
-            source_gguf_sha256=verified.source_gguf_sha256,
-            stage_gguf_sha256=verified.stage_gguf_sha256,
-            config_sha256=verified.config_sha256,
-            architecture=verified.architecture,
-            layer_start=verified.layer_start,
-            layer_end=verified.layer_end,
-            total_layers=verified.total_layers,
-            tensor_names=verified.tensor_names,
-        )
+        return replace(verified, root=target)
     except BaseException:
         shutil.rmtree(temporary, ignore_errors=True)
         raise
@@ -543,14 +528,8 @@ def build_native_gguf_fleet(
         )
         verified = verify_native_gguf_fleet(temporary)
         os.replace(temporary, target)
-        return NativeGgufFleet(
-            root=target,
-            fleet_id=verified.fleet_id,
-            model_source=verified.model_source,
-            model_revision=verified.model_revision,
-            source_gguf_sha256=verified.source_gguf_sha256,
-            config_sha256=verified.config_sha256,
-            total_layers=verified.total_layers,
+        return replace(
+            verified, root=target,
             stages=tuple(
                 replace(stage, root=target / stage.root.name)
                 for stage in verified.stages
@@ -688,6 +667,24 @@ def verify_native_gguf_stage(
 ) -> NativeGgufStagePackage:
     """Verify identity, exact file set, range and tensor coverage."""
 
+    package, _ = inspect_native_gguf_stage(
+        package_root, expected_package_id=expected_package_id,
+        expected_layer_start=expected_layer_start, expected_layer_end=expected_layer_end,
+        expected_total_layers=expected_total_layers,
+    )
+    return package
+
+
+def inspect_native_gguf_stage(
+    package_root: str | os.PathLike[str],
+    *,
+    expected_package_id: str | None = None,
+    expected_layer_start: int | None = None,
+    expected_layer_end: int | None = None,
+    expected_total_layers: int | None = None,
+) -> tuple[NativeGgufStagePackage, GgufDocument]:
+    """Verify the stage and return its authenticated header for immediate use."""
+
     root = Path(package_root).expanduser().resolve()
     manifest_path = root / NATIVE_GGUF_STAGE_MANIFEST
     if not manifest_path.is_file():
@@ -704,9 +701,7 @@ def verify_native_gguf_stage(
     document = json.loads(manifest_path.read_text(encoding="utf-8"))
     if not isinstance(document, dict) or document.get("schema") != NATIVE_GGUF_STAGE_SCHEMA:
         raise NativeGgufError("native GGUF stage manifest schema is invalid")
-    package_id = document.get("packageId")
-    if not isinstance(package_id, str) or not _SHA256.fullmatch(package_id):
-        raise NativeGgufError("native GGUF packageId is invalid")
+    package_id = _digest(document.get("packageId"), "native GGUF packageId")
     without_id = dict(document)
     without_id.pop("packageId", None)
     actual_id = hashlib.sha256(_canonical_json(without_id)).hexdigest()
@@ -722,12 +717,9 @@ def verify_native_gguf_stage(
     )
     architecture = _nonempty(model.get("architecture"), "architecture")
     model_source = _nonempty(model.get("source"), "model source")
-    model_revision_value = model.get("revision")
-    if model_revision_value is not None and (
-        not isinstance(model_revision_value, str) or not model_revision_value.strip()
-    ):
-        raise NativeGgufError("model revision must be null or non-empty")
-    model_revision = model_revision_value
+    model_revision = model.get("revision")
+    if model_revision is not None:
+        _nonempty(model_revision, "model revision")
     if architecture not in SUPPORTED_ARCHITECTURES:
         raise NativeGgufError("native GGUF architecture is unsupported")
     source_digest = _digest(model.get("sourceGgufSha256"), "source GGUF SHA-256")
@@ -784,13 +776,13 @@ def verify_native_gguf_stage(
         (NATIVE_GGUF_STAGE_WEIGHTS, NATIVE_GGUF_STAGE_CONFIG),
         "files",
     )
-    stage_record = _verify_file_record(root, NATIVE_GGUF_STAGE_WEIGHTS, files)
-    config_record = _verify_file_record(root, NATIVE_GGUF_STAGE_CONFIG, files)
+    with _verified_file(root, NATIVE_GGUF_STAGE_WEIGHTS, files) as (stream, size, weights_digest):
+        header = parse_gguf_header(stream, size)
+        parsed = GgufDocument(root / NATIVE_GGUF_STAGE_WEIGHTS, *header, weights_digest)
+    with _verified_file(root, NATIVE_GGUF_STAGE_CONFIG, files) as (stream, _, config_digest):
+        config = _parse_config(stream.read().decode("utf-8"))
     if architecture == "lfm2":
-        _validate_lfm2_source(source_digest, config_record["sha256"], model_source, model_revision)
-    parsed = parse_gguf(root / NATIVE_GGUF_STAGE_WEIGHTS)
-    if parsed.file_sha256 != stage_record["sha256"]:
-        raise NativeGgufError("native GGUF parser digest differs from manifest")
+        _validate_lfm2_source(source_digest, config_digest, model_source, model_revision)
     if parsed.architecture != architecture:
         raise NativeGgufError("native GGUF architecture differs from manifest")
     metadata = parsed.metadata_map()
@@ -807,33 +799,17 @@ def verify_native_gguf_stage(
     tensors_value = document.get("tensors")
     if not isinstance(tensors_value, list) or not tensors_value:
         raise NativeGgufError("native GGUF manifest tensor list is empty")
-    manifest_tensors: list[dict[str, Any]] = []
-    for value in tensors_value:
-        record = _exact_mapping(
-            value, ("name", "dimensions", "ggmlType", "sizeBytes"), "tensor"
-        )
-        dimensions = record.get("dimensions")
-        if not isinstance(dimensions, list) or not dimensions:
-            raise NativeGgufError("native GGUF tensor dimensions are invalid")
-        manifest_tensors.append(
-            {
-                "name": _nonempty(record.get("name"), "tensor name"),
-                "dimensions": [_positive_integer(item, "tensor dimension") for item in dimensions],
-                "ggmlType": _integer(record.get("ggmlType"), "tensor type"),
-                "sizeBytes": _positive_integer(record.get("sizeBytes"), "tensor size"),
-            }
-        )
-    parsed_records = [
-        {
-            "name": tensor.name,
-            "dimensions": list(tensor.dimensions),
-            "ggmlType": tensor.ggml_type,
-            "sizeBytes": tensor.size_bytes,
-        }
-        for tensor in parsed.tensors
-    ]
-    if parsed_records != manifest_tensors:
-        raise NativeGgufError("native GGUF tensor directory differs from manifest")
+    if len(tensors_value) != len(parsed.tensors):
+        raise NativeGgufError("native GGUF tensor count differs from manifest")
+    for record, tensor in zip(tensors_value, parsed.tensors, strict=True):
+        if record != tensor.manifest_record():
+            raise NativeGgufError("native GGUF tensor directory differs from manifest")
+        # Python equality alone would also accept booleans and integral floats.
+        _nonempty(record["name"], "tensor name")
+        _integer(record["ggmlType"], "tensor type")
+        _positive_integer(record["sizeBytes"], "tensor size")
+        for dimension in record["dimensions"]:
+            _positive_integer(dimension, "tensor dimension")
     _validate_selected_tensor_coverage(
         parsed.tensors,
         architecture=architecture,
@@ -842,7 +818,7 @@ def verify_native_gguf_stage(
         total_layers=total_layers,
     )
     _validate_config_against_gguf(
-        _load_config(root / NATIVE_GGUF_STAGE_CONFIG),
+        config,
         architecture=architecture,
         total_layers=total_layers,
         metadata=metadata,
@@ -853,14 +829,14 @@ def verify_native_gguf_stage(
         model_source=model_source,
         model_revision=model_revision,
         source_gguf_sha256=source_digest,
-        stage_gguf_sha256=stage_record["sha256"],
-        config_sha256=config_record["sha256"],
+        stage_gguf_sha256=weights_digest,
+        config_sha256=config_digest,
         architecture=architecture,
         layer_start=layer_start,
         layer_end=layer_end,
         total_layers=total_layers,
         tensor_names=tuple(tensor.name for tensor in parsed.tensors),
-    )
+    ), parsed
 
 
 def materialize_native_gguf_stage(
@@ -1716,7 +1692,11 @@ def _validate_config_against_gguf(
 
 
 def _load_config(path: Path) -> Mapping[str, Any]:
-    value = json.loads(path.read_text(encoding="utf-8"))
+    return _parse_config(path.read_text(encoding="utf-8"))
+
+
+def _parse_config(text: str) -> Mapping[str, Any]:
+    value = json.loads(text)
     if not isinstance(value, dict):
         raise NativeGgufError("config.json must contain an object")
     return value
@@ -1894,25 +1874,43 @@ def _file_record(path: Path) -> dict[str, Any]:
     return {"sizeBytes": path.stat().st_size, "sha256": _sha256_file(path)}
 
 
-def _verify_file_record(
+def _file_identity(info: os.stat_result) -> tuple[int, ...]:
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+@contextmanager
+def _verified_file(
     root: Path, name: str, files: Mapping[str, Any]
-) -> dict[str, Any]:
+) -> Iterator[tuple[BinaryIO, int, str]]:
+    """Authenticate before parsing, then read the header on the very same handle."""
     record = _exact_mapping(files.get(name), ("sizeBytes", "sha256"), name)
-    expected_size = _positive_integer(record.get("sizeBytes"), f"{name} size")
-    expected_digest = _digest(record.get("sha256"), f"{name} SHA-256")
+    size = _positive_integer(record.get("sizeBytes"), f"{name} size")
+    digest = _digest(record.get("sha256"), f"{name} SHA-256")
     path = root / name
-    if not path.is_file() or path.stat().st_size != expected_size:
+    info = path.lstat()
+    if not path.is_file() or info.st_size != size:
         raise NativeGgufError(f"native GGUF package file {name!r} size differs")
-    if _sha256_file(path) != expected_digest:
-        raise NativeGgufError(f"native GGUF package file {name!r} digest differs")
-    return {"sizeBytes": expected_size, "sha256": expected_digest}
+    with path.open("rb") as stream:
+        before = _file_identity(info)
+        if before != _file_identity(os.fstat(stream.fileno())):
+            raise NativeGgufError(f"native GGUF package file {name!r} changed before verification")
+        if _sha256_stream(stream) != digest:
+            raise NativeGgufError(f"native GGUF package file {name!r} digest differs")
+        stream.seek(0)
+        yield stream, size, digest
+        if before != _file_identity(os.fstat(stream.fileno())) or before != _file_identity(path.lstat()):
+            raise NativeGgufError(f"native GGUF package file {name!r} changed during verification")
 
 
 def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
     with path.open("rb") as stream:
-        while block := stream.read(8 * 1024 * 1024):
-            digest.update(block)
+        return _sha256_stream(stream)
+
+
+def _sha256_stream(stream: BinaryIO) -> str:
+    digest = hashlib.sha256()
+    while block := stream.read(1024 * 1024):
+        digest.update(block)
     return digest.hexdigest()
 
 
@@ -2001,6 +1999,7 @@ __all__ = [
     "build_native_gguf_fleet",
     "build_native_gguf_stage",
     "dequantize_gguf_tensor",
+    "inspect_native_gguf_stage",
     "materialize_native_gguf_stage",
     "parse_gguf",
     "verify_native_gguf_fleet",

@@ -23,7 +23,7 @@ from .magnitude_lfm2 import Lfm2Layout, StageMemory, probe_directml
 from .magnitude_trial import DISK_CHUNK_TOKENS, PROMPT, REFERENCE_CHUNK_TOKENS, REFERENCES, run_trial, trial_config
 from .model import StageModelSpec
 from .native_gguf import (
-    GgufDocument, NATIVE_GGUF_STAGE_WEIGHTS, NativeGgufStagePackage, parse_gguf, verify_native_gguf_stage,
+    GgufDocument, NativeGgufStagePackage, inspect_native_gguf_stage,
 )
 from .native_gguf_runtime import NativeGgufRuntimeConfig
 from .protocol import TensorCodec
@@ -54,15 +54,12 @@ def _validate_package_id(value: str) -> None:
 def _inspect(binding: tuple[str, str], layers: range) -> tuple[NativeGgufStagePackage, Lfm2Layout, GgufDocument]:
     path, expected_id = binding
     _validate_package_id(expected_id)
-    package = verify_native_gguf_stage(
+    package, doc = inspect_native_gguf_stage(
         path, expected_package_id=expected_id, expected_layer_start=layers.start,
         expected_layer_end=layers.stop, expected_total_layers=16,
     )
     if package.architecture != "lfm2" or package.model_source not in REFERENCES:
         raise ValueError("expected a pinned dense LFM2 stage")
-    doc = parse_gguf(package.root / NATIVE_GGUF_STAGE_WEIGHTS)
-    if doc.file_sha256 != package.stage_gguf_sha256:
-        raise ValueError("LFM2 package changed while planning")
     layout = Lfm2Layout.from_document(doc, 16)
     if {t.name: t.torch_shape for t in doc.tensors} != layout.shapes(layers):
         raise ValueError("LFM2 stage tensor layout mismatch")
@@ -354,6 +351,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "tail":
             serve_tail(args.package, peer, args.device, limit, args.ready_file)
             return 0
+        selection_started = time.perf_counter()
         selected = select_route(
             limit=limit, full=args.full, head=args.head, allow_directml=args.allow_directml,
             allow_disk=args.allow_disk, timings=args.timing, peer=peer, ready_file=args.ready_file,
@@ -361,7 +359,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "plan" or selected.config is None:
             print(json.dumps(selected.report, allow_nan=False))
             return 0 if selected.config or args.command == "plan" else 2
-        result = run_trial(selected.package, selected.config, args.runs)
+        result = run_trial(selected.package, selected.config, args.runs, selection_started=selection_started)
         if sys.platform == "linux":
             import resource
             result["peakProcessRssBytes"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
