@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.121.0] - 2026-12-20
+
+### Changed
+
+- Allow longer Muse and Qwen conversations through Credits while sharing available context across active requests.
+
 ## [0.120.0] - 2026-12-19
 
 ### Added
