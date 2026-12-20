@@ -1,3 +1,3 @@
 ### Fixed
 
-- Muse and Qwen on Vast.ai now accept Agent chat requests that explicitly disable response storage.
+- Muse and Qwen in Mycellios now accept Agent chat requests that explicitly disable response storage.

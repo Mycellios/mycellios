@@ -128,7 +128,7 @@ export function vastBackend(path: string | {secret:string;port:number}, consent:
     },
     catalog() {
       return routes.filter(x => available.has(x.id)).map(({ id, model }) => ({
-        id, name: names[model] + " · Vast.ai", owned_by: "mycellios", modality: "text", processing: "external",
+        id, name: names[model] + " · Mycellios", owned_by: "mycellios", modality: "text", processing: "external",
         pricing: { currency: "credits", serviceFeeBasisPoints: 400, unit: "token", input: "0.00000005", output: "0.0000002" },
         ...vastLimits(model),
       }));

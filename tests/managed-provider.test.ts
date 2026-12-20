@@ -273,8 +273,8 @@ it("publishes Vast context after the worker margin and reserves room for output"
     async () => Response.json({data:[{id:"muse",context_length:573440},{id:"qwen4-35b-a3b",context_length:262144}]}));
   await backend.ensureFresh();
   expect(backend.catalog()).toMatchObject([
-    {context_length:572416,max_input_tokens:539648,max_output_tokens:32768},
-    {context_length:261120,max_input_tokens:228352,max_output_tokens:32768},
+    {name:"Muse Glimmer 1.5 30B · Mycellios",processing:"external",context_length:572416,max_input_tokens:539648,max_output_tokens:32768},
+    {name:"Qwen4 35B A3B · Mycellios",processing:"external",context_length:261120,max_input_tokens:228352,max_output_tokens:32768},
   ]);
   for (const {id} of backend.catalog()) {
     const big = (n:number) => backend.quote({model:id,messages:[{role:"user",content:"x".repeat(n)}]}, "alice");
