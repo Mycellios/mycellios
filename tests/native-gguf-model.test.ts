@@ -110,6 +110,17 @@ function authority(pinned: GgufTensorManifest, executor: "torch" | "llama-cpp" =
 }
 
 describe("GGUF model profiles from a tensor manifest", () => {
+  it("keeps the managed example bounded to opted-in workers and the coordinator's per-model source", () => {
+    const config = parseAutoDistributionConfig(JSON.parse(readFileSync("config/auto-distribute.managed-gguf.example.json", "utf8")));
+    expect(config.nodes.every(n => n.agent.kind === "managed")).toBe(true);
+    expect(config.distribution.eligibleNodeIds).toEqual(config.nodes.map(n => n.id));
+    expect(config.distribution.maximumStages).toBe(8);
+    expect(config.distribution.measuredLinksOnly).toBe(true);
+    expect(config.runtime.nativeGgufSource).toBeUndefined();
+    expect(config.coordinator?.url).toBe("http://127.0.0.1:8787");
+    expect(config.workload.concurrentSequences).toBe(1);
+  });
+
   it("computes the same model identity as the Python stage packages", () => {
     const pinned = manifest({ configText: '{"model_type": "llama", "name": "café"}\n' });
     // python: native_gguf._native_model_identity("a" * 64, sha256(configText))
