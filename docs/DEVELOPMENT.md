@@ -1809,7 +1809,7 @@ Set the same accountSecret in that coordinator's trust file only. Never copy
 either file to a worker or client. Disable by unsetting the path and restarting
 the managed coordinator. Preserve existing holds for reconciliation.
 
-A signed-in account can opt in or withdraw in account details. API keys inherit
+A signed-in account can opt in or withdraw in Agent Settings → Models. API keys inherit
 the account decision but cannot grant it. The rented host in China can read
 messages and tool results. Only an opaque identity is used for scheduling.
 Both models charge 0.05 input and 0.20 output Credits per million tokens,
