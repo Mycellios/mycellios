@@ -181,8 +181,9 @@ These rules apply to the complete repository.
   device-only chat, worker enrollment and billing. On macOS check live
   available memory with the locked psutil wheel. Verify `test_magnitude_chat.py`,
   `test_magnitude_lfm2.py` and the separate Agent Pi smoke test. For standby
-  selection use only explicit private peers, fresh single-use generations
-  and the same executor identities. Check `test_magnitude_route.py` and recovery.
+  selection use only explicit private peers or operator-controlled `*.ready.json`
+  receipts, fresh single-use generations and the same executor identities.
+  Check `test_magnitude_route.py` and recovery.
   The source-only CPU trial `distributed_runtime.magnitude_moe` pins LiquidAI
   LFM2-8B-A1B Q8_0 separately. Keep it out of native stage admission, automatic
   routing and settlement. Pin the header before indexing expert banks, authenticate
@@ -194,6 +195,11 @@ These rules apply to the complete repository.
   odd experts on one trusted worker with mutual TLS and the same pinned file.
   Bound shared GPU memory against both budgets. Reject missing completion
   receipts and device fallback. Check `test_magnitude_peer.py`.
+  The opt-in `distributed_runtime.magnitude_moe_chat` uses the trusted leaf
+  certificate's private IP and the pinned 8B tokenizer. Retain authenticated
+  weights only. Retry a lost projection once per turn with the same identity,
+  never a final receipt. Check `test_magnitude_moe_chat.py` and Agent's
+  `verify-magnitude-split.ts --moe` against the private root.
 
 - Hosted direct voice uses /v1/managed/voice with the authenticated Mycellios
   account and MYCELLIOS_VOICE_WALLET_SECRET shared only by Agent API and the
@@ -1082,7 +1088,8 @@ These rules apply to the complete repository.
 
 - Private full-model GGUF nodes use the opt-in /gguf coordinator namespace
   and pinned operator manifest in docs/DEVELOPMENT.md. Keep them separate from
-  mesh admission, billing and distributed evidence. Run tsc -p tsconfig.build.json (production types) and
+  mesh admission, billing and distributed evidence. Preserve acknowledged WebSocket
+  fragments so large uploads cannot starve worker pings over SSH. Run tsc -p tsconfig.build.json (production types) and
   tests/standalone-gguf.test.ts on Linux and qualify the actual pinned llama-server builds independently.
 - Optional managed Vast text uses the existing Credits gateway and versioned
   account consent before dispatch. Keep the GGUF bridge private and the account

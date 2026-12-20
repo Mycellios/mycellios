@@ -13,6 +13,68 @@ const trust = z.strictObject({
 });
 const local = (request: FastifyRequest) => ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(request.raw.socket.remoteAddress ?? "");
 
+// A reverse SSH forward can buffer megabytes locally. A single large WS frame
+// then blocks every ping behind it, tripping the worker's 30 s watchdog.
+// Keep one small fragment in flight and confirm remote progress with a control
+// frame. The worker still receives one complete UTF-8 JSON message per command.
+function commandWriter(socket: WebSocket) {
+  const size = 32 * 1024;
+  const queue: { id: string; data: Buffer; offset: number }[] = [];
+  let pending = 0;
+  let ack: Buffer | undefined;
+  let timer: NodeJS.Timeout | undefined;
+  function pump() {
+    if (ack || socket.readyState !== socket.OPEN) return;
+    const item = queue[0];
+    if (!item) return;
+    const chunk = item.data.subarray(item.offset, item.offset + size);
+    item.offset += chunk.length;
+    const fin = item.offset === item.data.length;
+    socket.send(chunk, { binary: false, fin });
+    if (fin) {
+      pending -= item.data.length;
+      queue.shift();
+    }
+    ack = randomBytes(12);
+    socket.ping(ack);
+    timer = setTimeout(() => socket.terminate(), 25000);
+    timer.unref();
+  }
+  socket.on("pong", data => {
+    if (!ack?.equals(data)) return;
+    clearTimeout(timer);
+    ack = undefined;
+    pump();
+  });
+  socket.once("close", () => {
+    clearTimeout(timer);
+    queue.length = 0;
+  });
+  function enqueue(id: string, data: Buffer) {
+    pending += data.length;
+    queue.push({ id, data, offset: 0 });
+    pump();
+  }
+  return {
+    run(id: string, command: string) {
+      const data = Buffer.from(command);
+      if (pending + data.length > 10 << 20) return false;
+      enqueue(id, data);
+      return true;
+    },
+    cancel(id: string) {
+      const index = queue.findIndex(item => item.id === id && item.offset === 0);
+      if (index >= 0) {
+        pending -= queue[index]!.data.length;
+        queue.splice(index, 1);
+        return;
+      }
+      // A partially written message must finish before another can start.
+      enqueue(id, Buffer.from(JSON.stringify({ type: "cancel", id })));
+    },
+  };
+}
+
 export function registerGguf(app: FastifyInstance, path: string | z.input<typeof trust> | undefined = process.env.MYCELLIOS_GGUF_TRUST) {
   if (!path) return;
   const config = trust.parse(typeof path === "string" ? JSON.parse(readFileSync(path, "utf8")) : path);
@@ -20,6 +82,7 @@ export function registerGguf(app: FastifyInstance, path: string | z.input<typeof
   if (key.asymmetricKeyType !== "ed25519" || config.museAlias === "qwen4-35b-a3b") throw new Error("invalid_gguf_trust");
   const salt = randomBytes(32);
   let node: WebSocket | undefined;
+  let writer: ReturnType<typeof commandWriter> | undefined;
   let available: Model[] = [];
   const jobs = new Map<string, { write(data: Buffer): void; end(status: number): void }>();
 
@@ -36,6 +99,7 @@ export function registerGguf(app: FastifyInstance, path: string | z.input<typeof
       clearInterval(timer);
       if (socket !== node) return;
       node = undefined;
+      writer = undefined;
       available = [];
       for (const job of jobs.values()) job.end(503);
       jobs.clear();
@@ -48,6 +112,7 @@ export function registerGguf(app: FastifyInstance, path: string | z.input<typeof
           if (node || !verify(null, proof(nonce, config.manifestSha256), key, Buffer.from(msg.signature, "base64")))
             return socket.terminate();
           node = socket;
+          writer = commandWriter(socket);
         } else if (node !== socket) socket.terminate();
         else if (msg.type === "health") {
           seen = Date.now();
@@ -80,12 +145,13 @@ export function registerGguf(app: FastifyInstance, path: string | z.input<typeof
       const client = owner(req);
       if (!client) return reply.code(401).send();
       const socket = node;
+      const outbound = writer;
       const raw = req.body as Record<string, unknown> | undefined;
       const alias = raw?.model;
       const parsed = modelId.safeParse(op === "props" || op === "tokenize" || (alias && alias === config.museAlias) ? "muse" : alias);
       if (!parsed.success) return reply.code(400).send();
       const model = parsed.data;
-      if (!socket || !available.includes(model)) return reply.code(503).send();
+      if (!socket || !outbound || !available.includes(model)) return reply.code(503).send();
       if (jobs.size >= 48 || socket.bufferedAmount > 10 << 20) return reply.code(429).send();
       let body = req.body;
       if (op === "chat" || op === "apply-template") {
@@ -97,7 +163,7 @@ export function registerGguf(app: FastifyInstance, path: string | z.input<typeof
       const output = new PassThrough();
       let started = false;
       const cancel = () => {
-        if (jobs.delete(id) && socket.readyState === socket.OPEN) socket.send(JSON.stringify({ type: "cancel", id }));
+        if (jobs.delete(id) && socket.readyState === socket.OPEN) outbound.cancel(id);
       };
       reply.raw.once("close", cancel);
       reply.header("Cache-Control", "no-store");
@@ -118,7 +184,10 @@ export function registerGguf(app: FastifyInstance, path: string | z.input<typeof
           else output.end();
         },
       });
-      socket.send(JSON.stringify({ type: "run", id, owner: client, model, op, body }));
+      if (!outbound.run(id, JSON.stringify({ type: "run", id, owner: client, model, op, body }))) {
+        jobs.delete(id);
+        return reply.code(429).send();
+      }
     };
   }
   for (const prefix of ["/gguf", "/gguf/inference"]) {

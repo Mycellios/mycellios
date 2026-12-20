@@ -185,13 +185,20 @@ def sparse_ffn(rows: torch.Tensor, layer: int, weights: dict[str, torch.Tensor],
     indices, scales = route_experts(F.linear(x, weights[prefix + "ffn_gate_inp.weight"]),
                                    weights[prefix + "exp_probs_b.bias"])
     out = torch.zeros_like(x)
-    remote = peer.evaluate(layer, x, indices) if peer is not None else {}
+    # Start the private exchange before decoding local weights. Preserve the
+    # original expert order for FP32 reduction regardless of which side finishes first.
+    pending = peer.submit(layer, x, indices) if peer is not None else None
+    groups = {}
     # Group the prefill by expert. Only an expert selected by a row is read.
     for expert in indices.unique(sorted=True).tolist():
         tokens, ranks = torch.where(indices == expert)
-        projection = (remote[expert] if peer is not None and expert % 2
-                      else expert_projection(x[tokens], pager.load(layer, expert)))
-        out.index_add_(0, tokens, projection * scales[tokens, ranks, None])
+        local = peer is None or expert % 2 == 0
+        projection = expert_projection(x[tokens], pager.load(layer, expert)) if local else None
+        groups[expert] = tokens, ranks, projection
+    remote = pending() if pending is not None else {}
+    for expert, (tokens, ranks, projection) in groups.items():
+        value = remote[expert] if projection is None else projection
+        out.index_add_(0, tokens, value * scales[tokens, ranks, None])
     return out.view_as(rows)
 
 

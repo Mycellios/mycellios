@@ -1,4 +1,4 @@
-"""Opt-in, authenticated loopback text chat over two manually paired LFM2 stages."""
+"""Opt-in, authenticated loopback text chat over paired LFM2 stages."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from transformers import PreTrainedTokenizerFast
 from .engine import DistributedPipelineEngine
 from .device import resolve_torch_execution_device
 from .magnitude_lfm2 import MAX_CONTEXT, lfm2_manifest
-from .magnitude_route import Peer, select_route
+from .magnitude_route import Peer, _read, select_route
 from .recovery import RecoveringPipelineEngine
 from .server import DistributedMycelliosServer, error_response
 
@@ -34,13 +34,13 @@ def _verified(path: Path, digest: str) -> str:
     with path.open("rb") as stream:
         content = stream.read(6 * 1024 * 1024)
     if hashlib.sha256(content).hexdigest() != digest:
-        raise ValueError(f"unexpected {path.name} for LFM2.5-1.2B-Instruct")
+        raise ValueError(f"unexpected {path.name} for the selected LFM2 model")
     return content.decode("utf-8")
 
 
-def load_chat_tokenizer(directory: Path):
-    backend = Tokenizer.from_str(_verified(directory / "tokenizer.json", TOKENIZER))
-    template = _verified(directory / "chat_template.jinja", TEMPLATE)
+def load_chat_tokenizer(directory: Path, *, tokenizer_hash=TOKENIZER, template_hash=TEMPLATE):
+    backend = Tokenizer.from_str(_verified(directory / "tokenizer.json", tokenizer_hash))
+    template = _verified(directory / "chat_template.jinja", template_hash)
     tokenizer = PreTrainedTokenizerFast(
         tokenizer_object=backend, bos_token="<|startoftext|>", eos_token="<|im_end|>",
         chat_template=template, model_max_length=MAX_CONTEXT,
@@ -81,6 +81,8 @@ class SplitChat(DistributedMycelliosServer):
         if "user" in payload or header_session_id is not None:
             raise ValueError("session retention is disabled")
         pending, stream = super()._prepare_request(payload)
+        if getattr(self.engine, "greedy_only", False) and (pending.temperature or pending.top_p != 1):
+            raise ValueError("this model supports greedy decoding only")
         if pending.prompt_tokens + pending.max_new_tokens > MAX_CONTEXT:
             raise ValueError("prompt plus output exceeds the 2048 token stage limit")
         return pending, stream
@@ -91,10 +93,10 @@ def _validate_key(key: str) -> None:
         raise ValueError("set MYCELLIOS_MAGNITUDE_CHAT_KEY to a fresh random URL-safe key")
 
 
-def chat_app(engine, tokenizer, key: str) -> web.Application:
+def chat_app(engine, tokenizer, key: str, *, model=MODEL) -> web.Application:
     _validate_key(key)
     server = SplitChat(
-        engine, tokenizer, public_model_name=MODEL, max_batch_size=1, batch_window_ms=0, max_output_tokens=256,
+        engine, tokenizer, public_model_name=model, max_batch_size=1, batch_window_ms=0, max_output_tokens=256,
     )
     busy = False
 
@@ -123,11 +125,30 @@ def chat_app(engine, tokenizer, key: str) -> web.Application:
     return app
 
 
+def paired_tails(directory: Path, root_host: str, tail_id: str):
+    """The private operator directory grants trust. Never consume arbitrary network announcements."""
+    peers = []
+    for path in directory.glob("*.ready.json"):
+        if path.is_symlink() or not path.is_file():
+            continue
+        try:
+            fields = _read(path)["peer"]
+            peer = Peer(root_host, fields["host"], fields["port"], tail_id)
+            if fields != peer.fields():
+                continue
+        except (OSError, KeyError, TypeError, ValueError):
+            continue
+        peers.append((peer, path))
+        if len(peers) > 8:
+            raise ValueError("too many paired tails")
+    return peers
+
+
 class ReadyTails:
     """Only operator-paired endpoints are candidates. Re-read receipts on every fault."""
 
     def __init__(self, head, limit, peers):
-        if not 1 <= len(peers) <= 8:
+        if not callable(peers) and not 1 <= len(peers) <= 8:
             raise ValueError("expected one to eight private tails")
         self.head, self.limit, self.peers = head, limit, peers
         self.used = set()
@@ -135,7 +156,7 @@ class ReadyTails:
 
     def __call__(self):
         candidates = []
-        for peer, receipt in self.peers:
+        for peer, receipt in (self.peers() if callable(self.peers) else self.peers):
             try:
                 choice = select_route(limit=self.limit, head=self.head, peer=peer, ready_file=receipt)
             except (OSError, KeyError, ValueError, TypeError):
@@ -171,10 +192,12 @@ def main() -> None:
     parser.add_argument("--head", nargs=2, required=True, metavar=("PATH", "ID"))
     parser.add_argument("--memory-mib", type=int, required=True)
     parser.add_argument("--root-host", required=True)
-    parser.add_argument("--tail-host", required=True)
-    parser.add_argument("--tail-port", type=int, required=True)
+    parser.add_argument("--tail-host")
+    parser.add_argument("--tail-port", type=int)
     parser.add_argument("--tail-id", required=True)
-    parser.add_argument("--ready-file", type=Path, required=True)
+    receipts = parser.add_mutually_exclusive_group(required=True)
+    receipts.add_argument("--ready-file", type=Path)
+    receipts.add_argument("--paired-dir", type=Path)
     parser.add_argument("--standby", nargs=3, action="append", default=[], metavar=("HOST", "PORT", "RECEIPT"))
     parser.add_argument("--tokenizer-dir", type=Path, required=True)
     parser.add_argument("--port", type=int, default=31859)
@@ -182,11 +205,20 @@ def main() -> None:
     key = os.environ.pop("MYCELLIOS_MAGNITUDE_CHAT_KEY", "")
     _validate_key(key)
     tokenizer = load_chat_tokenizer(args.tokenizer_dir)
-    primary = Peer(args.root_host, args.tail_host, args.tail_port, args.tail_id)
-    peers = [(primary, args.ready_file)] + [
-        (Peer(args.root_host, host, int(port), args.tail_id), Path(path)) for host, port, path in args.standby
-    ]
-    if args.standby:
+    if args.paired_dir:
+        if args.tail_host is not None or args.tail_port is not None or args.standby:
+            parser.error("use either an operator-paired directory or explicit endpoints")
+
+        def peers():
+            return paired_tails(args.paired_dir, args.root_host, args.tail_id)
+    else:
+        if args.tail_host is None or args.tail_port is None:
+            parser.error("--ready-file requires --tail-host and --tail-port")
+        primary = Peer(args.root_host, args.tail_host, args.tail_port, args.tail_id)
+        peers = [(primary, args.ready_file)] + [
+            (Peer(args.root_host, host, int(port), args.tail_id), Path(path)) for host, port, path in args.standby
+        ]
+    if args.standby or args.paired_dir:
         engine = RecoveringPipelineEngine(ReadyTails(tuple(args.head), args.memory_mib << 20, peers))
     else:
         selection = select_route(limit=args.memory_mib << 20, head=tuple(args.head),

@@ -1,5 +1,51 @@
 # Status and evidence
 
+## Private 8B chat and packaged local model checks
+
+On 2026-12-20 the [8B chat trial](DEVELOPMENT.md#private-8b-expert-chat)
+ran as two CPU processes on the same Linux x64 VM. Agent's Pi verifier
+streamed two Spanish answers with the same randomly chosen four-digit
+reference. Only the first question supplied it. A third HTTP request
+returned the requested three-digit number. The worker recorded 6,477
+expert rows across three connections. The full-bank Transformers check
+matched the four greedy predictions for the separate fixed test prompt.
+A fixture exercised 128 stateless turns. These checks alone establish
+neither multi-host execution nor sustained hardware performance.
+
+In a separate run on the same date the Linux root connected to a
+Windows x64 DirectML worker using its paired certificate's private IP.
+Agent Pi streamed six Spanish turns in 385.15 s after startup, including
+an induced transport interruption. A test harness shut down the real
+TLS socket during a projection at layer 2 after the first output token.
+The root reauthenticated the same worker and resumed. All six replies
+contained the original random reference. The worker counted one disconnect
+and six completed sessions. Their receipts agreed on 31,568 expert rows,
+excluding the interrupted connection. The 64 GPU slots served 179 hits
+with 6,749 uploads. The encoded RAM cache served 50 hits. This is a short
+recovery check with synthetic data. It does not establish a speedup,
+an hours-long soak or recovery after loss of the root process.
+
+The published 0.120.0 Linux x64 Desktop package in an isolated profile
+installed the 350M model, measured a streamed response at 60.1 generated
+tokens/s and reloaded it through automatic selection. The separate Pi
+verifier used those files for nine synthetic turns, including reading,
+writing, editing, refusing an invalid edit and listing folders. The first
+turn took 68.1 s and the next took 0.5 s. This checked packaged local
+inference and Agent execution separately. It did not exercise signed-in
+graphical chat or package the experimental 8B server.
+
+On Windows x64 the verified 0.120.0 package ran in a separate profile.
+The first 350M startup timed out. Repeating installation with the same
+verified files measured 38.7 generated tokens/s and successfully reloaded
+the model through automatic selection. The retry was manual on that
+published binary. The Agent source change to retry an installation-time
+startup timeout once requires a new package. A separate Windows run of
+the bundled Pi verifier from Agent source used the installed files.
+Windows refused replacement of an open destination note. After closing
+the destination before the final identity checks, all nine synthetic turns
+passed, including the edit and refusal cases. The cold turn took 24.4 s
+and the warm turn took 0.6 s. This run did not qualify macOS.
+
 ## Private split chat with Agent
 
 On 2026-12-19 a [private split chat trial](DEVELOPMENT.md#private-split-chat-with-agent)
