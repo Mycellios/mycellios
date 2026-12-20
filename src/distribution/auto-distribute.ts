@@ -11,6 +11,9 @@ import { isAbsolute, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import { EVIDENCE_CHALLENGE_TTL_MS } from "../contracts/evidence-challenge.js";
+import { ggufManifestReferenceFields, matchesGgufManifestReference } from "../contracts/gguf-tensor-manifest.js";
+import { MODEL_PROFILE_SCHEMA, type CompiledModelProfile } from "./compiled-model-profile.js";
+import { compileGgufModelProfile, loadGgufManifest } from "./gguf-model-profile.js";
 import type { NativeBuildIdentity } from "../contracts/build-identity.js";
 import { workerConfigSchema, type WorkerConfig } from "../contracts/schemas.js";
 import { readNativeRuntimeBuildMetadata } from "../core/native-build-identity.js";
@@ -45,7 +48,6 @@ import {
 } from "./runtime-manifest.js";
 import type {
   DirectedLinkProfile,
-  DistributedModelProfile,
   DistributionPlan,
   DistributionWorkload,
   StagePlacement,
@@ -55,7 +57,7 @@ import { browserLayerRuntimeEnvironment } from "./process-environment.js";
 import { NATIVE_GGUF_SOURCE_SCHEMA } from "./native-gguf-source.js";
 
 export const AUTO_DISTRIBUTE_SCHEMA = "gdlp-auto-distribute/1";
-export const MODEL_PROFILE_SCHEMA = "gdlp-model-profile/1";
+export { MODEL_PROFILE_SCHEMA, type CompiledModelProfile } from "./compiled-model-profile.js";
 const MIB = 1024 * 1024;
 const IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const ENVIRONMENT_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -212,10 +214,9 @@ export const autoDistributionConfigSchema = z
           artifactUrl: z.string().url().max(2_048),
           artifactSha256: z.string().regex(/^[0-9a-f]{64}$/),
           artifactSizeBytes: z.number().int().positive().safe(),
-          tensorManifestUrl: z.string().url().max(2_048),
-          tensorManifestId: z.string().regex(/^[0-9a-f]{64}$/),
+          ...ggufManifestReferenceFields,
           executor: z.enum(["torch", "llama-cpp"]),
-        }).strict().optional(),
+        }).strict().refine(matchesGgufManifestReference, "gguf_tensor_manifest_reference_is_invalid").optional(),
         pythonPath: z.string().min(1).max(4_096).default("python"),
         hfHome: z.string().min(1).max(4_096).default("runtime/hf-cache"),
         apiEndpoint: endpointSchema,
@@ -300,29 +301,6 @@ export const autoDistributionConfigSchema = z
   });
 
 export type AutoDistributionConfig = z.infer<typeof autoDistributionConfigSchema>;
-
-export interface CompiledModelProfile {
-  schema: typeof MODEL_PROFILE_SCHEMA;
-  source: {
-    model: string;
-    revision: string | null;
-    snapshotCommit: string | null;
-    snapshotIdentityUint64Hex: string;
-    artifactIdentity: string;
-    canonicalSource: string;
-    canonicalRevision: string | null;
-    format: string;
-  };
-  inspection: { architecture: string | null; calibrationRequired: boolean };
-  compatibility: {
-    selectiveSafetensors: boolean;
-    requiresAdapter: boolean;
-    adapterId: string | null;
-    reasons: string[];
-  };
-  model: DistributedModelProfile;
-  [key: string]: unknown;
-}
 
 export interface AutoDistributionCompilation {
   profile: CompiledModelProfile;
@@ -413,12 +391,25 @@ export function parseAutoDistributionConfig(value: unknown): AutoDistributionCon
   return autoDistributionConfigSchema.parse(value);
 }
 
-/** Profile a normal HF/local checkpoint; no pre-split artifact is accepted or required. */
+/** For a GGUF route, inspect its pinned index without downloading checkpoint weights. */
 export async function profileCompatibleModel(
   config: AutoDistributionConfig,
   cwd = process.cwd(),
   environment: NodeJS.ProcessEnv = process.env,
 ): Promise<CompiledModelProfile> {
+  const gguf = config.runtime.nativeGgufSource;
+  if (gguf) {
+    const { source, revision } = config.model;
+    if (!revision || !/^[a-f0-9]{40}$/.test(revision) || !/^[\w.-]+\/[\w.-]+$/.test(source)) {
+      throw new Error("native_gguf_profile_requires_pinned_hub_tokenizer");
+    }
+    const manifest = await loadGgufManifest({
+      ...gguf, sha256: gguf.artifactSha256, sizeBytes: gguf.artifactSizeBytes,
+    });
+    return compileGgufModelProfile(manifest, {
+      modelId: source, canonicalSource: `hf://${source}`, canonicalRevision: revision,
+    });
+  }
   return profileCompatibleModelWithRuntime({
     source: config.model.source,
     revision: config.model.revision,

@@ -46,7 +46,8 @@ const inputSchema = z.object({
     url: z.string().url(),
     sha256: hex64,
     sizeBytes: z.number().int().positive(),
-    tensorManifestUrl: z.string().url(),
+    // Omit the URL to ship a small, pinned tensor index with the launch.
+    tensorManifestUrl: z.string().url().optional(),
     tensorManifestId: hex64,
     tensorManifestPath: z.string().min(1),
   }).strict(),
@@ -152,7 +153,8 @@ const authority = engineActivationAuthoritySchema.parse({
     url: input.artifact.url,
     sha256: input.artifact.sha256,
     sizeBytes: input.artifact.sizeBytes,
-    tensorManifestUrl: input.artifact.tensorManifestUrl,
+    ...(input.artifact.tensorManifestUrl ? { tensorManifestUrl: input.artifact.tensorManifestUrl }
+      : { tensorManifest: manifest }),
     tensorManifestId: input.artifact.tensorManifestId,
     executor: "llama-cpp",
   },

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ggufManifestReferenceFields, matchesGgufManifestReference } from "./gguf-tensor-manifest.js";
 
 export const EVIDENCE_CHALLENGE_TTL_MS = 10 * 60_000;
 export const EVIDENCE_CHALLENGE_SCHEMA = "mycellios-evidence-challenge/1" as const;
@@ -65,11 +66,10 @@ export const engineRuntimeGgufSourceSchema = z.object({
   artifactUrl: httpsUrlSchema,
   artifactSha256: z.string().regex(/^[0-9a-f]{64}$/),
   artifactSizeBytes: z.number().int().positive().safe(),
-  tensorManifestUrl: httpsUrlSchema,
-  tensorManifestId: z.string().regex(/^[0-9a-f]{64}$/),
+  ...ggufManifestReferenceFields,
   modelSource: z.string().trim().min(1).max(512),
   maxSequences: z.number().int().min(1).max(4).optional(),
-}).strict();
+}).strict().refine(matchesGgufManifestReference, "gguf_tensor_manifest_reference_is_invalid");
 
 const engineRuntimeChallengeRequestFields = {
   probeKind: z.enum(["qwen3-dense-v1", "llama-cpp-gguf-v1"]),

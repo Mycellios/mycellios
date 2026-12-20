@@ -1,3 +1,4 @@
+import { executorCapability } from "./executor-capability.js";
 import { MAX_TRANSCRIPTION_RESULT_BYTES } from "../contracts/transcription.js";
 import { llamaCppStageTarget, type LlamaCppStageBuild } from "../contracts/native-launch-compatibility.js";
 import { COORDINATOR_READY_TIMEOUT_MS, CoordinatorReadyDeadline, delay, readResponseTextLimited, withAbort } from "./connection-timing.js";
@@ -1065,34 +1066,7 @@ export class WorkerAgent {
         downlinkMbps: 100,
       },
       ...(this.options.distributedExecutor
-        ? {
-            distributedExecutor: {
-              protocol: "gdlp-worker-tunnel/2" as const,
-              streamRecovery: "offset-ack-v1" as const,
-              nodeId: this.options.distributedExecutor.nodeId,
-              stageHost: this.options.distributedExecutor.stageHost,
-              stagePort: this.options.distributedExecutor.stagePort,
-              runtime: "python-safetensors" as const,
-              computeMode: this.options.distributedExecutor.computeMode ?? "automatic",
-              cpuEligible: this.options.distributedExecutor.cpuEligible === true,
-              ...(this.options.distributedExecutor.llamaCppStageBuild
-                ? { llamaCppStageBuild: this.options.distributedExecutor.llamaCppStageBuild } : {}),
-              ...(this.options.distributedExecutor.cpuHostFingerprintSha256
-                ? { cpuHostFingerprintSha256: this.options.distributedExecutor.cpuHostFingerprintSha256 } : {}),
-              ...(this.options.distributedExecutor.acceleration
-                ? { acceleration: structuredClone(this.options.distributedExecutor.acceleration) }
-                : {}),
-              ...(this.options.distributedExecutor.isolation
-                ? { isolation: structuredClone(this.options.distributedExecutor.isolation) }
-                : {}),
-              ...(this.directTransportAdvertisement
-                ? { directTransport: structuredClone(this.directTransportAdvertisement) }
-                : {}),
-              ...(this.options.distributedExecutor.physicalIdentity
-                ? { physicalIdentity: structuredClone(this.options.distributedExecutor.physicalIdentity) }
-                : {}),
-            },
-          }
+        ? { distributedExecutor: executorCapability(this.options.distributedExecutor, this.directTransportAdvertisement) }
         : {}),
     };
   }

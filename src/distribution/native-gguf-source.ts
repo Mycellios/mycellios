@@ -3,13 +3,14 @@ import type {
   RuntimeVirtualStageManifest,
 } from "./runtime-manifest.js";
 import { isRecord } from "./python-value-guards.js";
+import { ggufManifestReferenceFields, matchesGgufManifestReference, type GgufTensorManifest } from "../contracts/gguf-tensor-manifest.js";
 
 /**
  * A pinned quantized GGUF from which every node builds its own stage package.
  *
  * The coordinator seals this source, and the engine that runs the stages,
- * into the launch description. It never names a host path: each node fetches
- * the tensor manifest, checks it against `tensorManifestId`, downloads only
+ * into the launch description. Each node receives or fetches the tensor
+ * manifest, checks it against `tensorManifestId`, downloads only
  * its stage's tensors by HTTPS range and verifies each one before building
  * the package (`python -m distributed_runtime.native_gguf_remote fetch-stage`).
  * The node's stage preparer then adds the package and, for llama.cpp, its own
@@ -46,7 +47,8 @@ export interface PythonNativeGgufSourceConfiguration {
   artifactUrl: string;
   artifactSha256: string;
   artifactSizeBytes: number;
-  tensorManifestUrl: string;
+  tensorManifestUrl?: string | undefined;
+  tensorManifest?: GgufTensorManifest | undefined;
   tensorManifestId: string;
   executor: NativeGgufExecutor;
   /** Sealed by the coordinator. Older/manual launches may omit it. */
@@ -93,8 +95,9 @@ export function normalizeNativeGgufSource(
     "executor",
     ...(value.llamaCpp === undefined ? [] : ["llamaCpp"]),
     "schema",
+    ...(value.tensorManifest === undefined ? [] : ["tensorManifest"]),
     "tensorManifestId",
-    "tensorManifestUrl",
+    ...(value.tensorManifestUrl === undefined ? [] : ["tensorManifestUrl"]),
   ];
   if (keys.join(",") !== expected.join(",")) {
     throw new Error("python_native_gguf_source_keys_are_invalid");
@@ -107,10 +110,14 @@ export function normalizeNativeGgufSource(
     artifactUrl: httpsUrl(value.artifactUrl, "artifact_url"),
     artifactSha256: digest(value.artifactSha256, "artifact_sha256"),
     artifactSizeBytes: positiveInteger(value.artifactSizeBytes, "artifact_size_bytes"),
-    tensorManifestUrl: httpsUrl(value.tensorManifestUrl, "tensor_manifest_url"),
+    ...(value.tensorManifest !== undefined
+      ? { tensorManifest: ggufManifestReferenceFields.tensorManifest.unwrap().parse(value.tensorManifest) } : {}),
+    ...(value.tensorManifestUrl !== undefined
+      ? { tensorManifestUrl: httpsUrl(value.tensorManifestUrl, "tensor_manifest_url") } : {}),
     tensorManifestId: digest(value.tensorManifestId, "tensor_manifest_id"),
     executor: executor(value.executor),
   };
+  if (!matchesGgufManifestReference(source)) throw new Error("python_native_gguf_source_manifest_reference_is_invalid");
   if (value.llamaCpp !== undefined) {
     const budget = value.llamaCpp;
     if (source.executor !== "llama-cpp" || !isRecord(budget)

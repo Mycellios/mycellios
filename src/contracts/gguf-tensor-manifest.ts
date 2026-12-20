@@ -53,6 +53,30 @@ export const ggufTensorManifestSchema = z.object({
 
 export type GgufTensorManifest = z.infer<typeof ggufTensorManifestSchema>;
 
+/** Keep space for the launch plan and framing within the 4 MiB control message.
+ * Large manifests still travel separately over the existing HTTPS path. */
+export const MAX_EMBEDDED_TENSOR_MANIFEST_BYTES = 512 * 1024;
+export const ggufManifestReferenceFields = {
+  tensorManifestId: hexDigest,
+  tensorManifestUrl: z.string().url().max(2_048)
+    .refine(url => url.startsWith("https://"), "gguf_tensor_manifest_url_must_use_https").optional(),
+  tensorManifest: ggufTensorManifestSchema.refine(manifest =>
+    Buffer.byteLength(JSON.stringify(manifest), "utf8") <= MAX_EMBEDDED_TENSOR_MANIFEST_BYTES,
+  "gguf_embedded_tensor_manifest_too_large_use_https").optional(),
+};
+
+export function matchesGgufManifestReference(reference: {
+  tensorManifestId: string;
+  tensorManifestUrl?: string | undefined;
+  tensorManifest?: GgufTensorManifest | undefined;
+} & ({ artifactSha256: string; artifactSizeBytes: number } | { sha256: string; sizeBytes: number })): boolean {
+  const inline = reference.tensorManifest;
+  if (!inline) return reference.tensorManifestUrl !== undefined;
+  return reference.tensorManifestUrl === undefined && inline.manifestId === reference.tensorManifestId
+    && inline.source.sha256 === ("sha256" in reference ? reference.sha256 : reference.artifactSha256)
+    && inline.source.sizeBytes === ("sizeBytes" in reference ? reference.sizeBytes : reference.artifactSizeBytes);
+}
+
 /** SHA-256 of the manifest without its id, canonicalized exactly as Python does. */
 export function ggufTensorManifestIdentity(manifest: Record<string, unknown>): string {
   const { manifestId: _manifestId, ...content } = manifest;

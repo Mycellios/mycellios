@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { canonicalEvidenceJson } from "../core/json.js";
-import type { GgufTensorManifest } from "../contracts/gguf-tensor-manifest.js";
-import type { CompiledModelProfile } from "./auto-distribute.js";
+import { ggufTensorManifestSchema, type GgufTensorManifest } from "../contracts/gguf-tensor-manifest.js";
+import type { CompiledModelProfile } from "./compiled-model-profile.js";
 import type { LayerProfile } from "./types.js";
 
 /**
@@ -136,4 +136,60 @@ function positive(value: unknown, name: string): number {
     throw new Error(`gguf_profile_config_${name}_is_invalid`);
   }
   return value as number;
+}
+
+const MAX_MANIFEST_BYTES = 64 * 1024 * 1024;
+const FETCH_TIMEOUT_MS = 60_000;
+
+export type ManifestFetcher = (url: string, maxBytes: number) => Promise<string>;
+
+/** Planning and activation authenticate identical tensor coordinates. */
+export async function loadGgufManifest(
+  artifact: {
+    sha256: string; sizeBytes: number; tensorManifestId: string;
+    tensorManifestUrl?: string | undefined; tensorManifest?: GgufTensorManifest | undefined;
+  },
+  fetchManifest: ManifestFetcher = fetchBoundedText,
+): Promise<GgufTensorManifest> {
+  let document: unknown;
+  try {
+    if (artifact.tensorManifest && artifact.tensorManifestUrl === undefined) document = artifact.tensorManifest;
+    else if (artifact.tensorManifestUrl && !artifact.tensorManifest) {
+      document = JSON.parse(await fetchManifest(artifact.tensorManifestUrl, MAX_MANIFEST_BYTES));
+    } else throw new Error("gguf_tensor_manifest_reference_is_invalid");
+  } catch (error) {
+    throw new Error(`gguf_tensor_manifest_unavailable:${error instanceof Error ? error.message : "unknown"}`);
+  }
+  const parsed = ggufTensorManifestSchema.safeParse(document);
+  if (!parsed.success) throw new Error("gguf_tensor_manifest_is_invalid");
+  const manifest = parsed.data;
+  if (manifest.manifestId !== artifact.tensorManifestId) {
+    throw new Error("gguf_tensor_manifest_is_not_the_pinned_one");
+  }
+  if (manifest.source.sha256 !== artifact.sha256 || manifest.source.sizeBytes !== artifact.sizeBytes) {
+    throw new Error("gguf_tensor_manifest_names_another_artifact");
+  }
+  return manifest;
+}
+
+async function fetchBoundedText(url: string, maxBytes: number): Promise<string> {
+  const response = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS), redirect: "follow" });
+  if (response.status !== 200 || !response.body) throw new Error(`http_${response.status}`);
+  if (!response.url.startsWith("https://")) throw new Error("redirect_left_https");
+  const declared = Number(response.headers.get("content-length") ?? "0");
+  if (declared > maxBytes) throw new Error("manifest_too_large");
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel();
+      throw new Error("manifest_too_large");
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString("utf8");
 }

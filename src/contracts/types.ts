@@ -251,7 +251,7 @@ export interface WorkerCapabilities {
         computeMode?: ComputeMode | undefined;
         /** True only when this registration explicitly permits CPU model stages. */
         cpuEligible?: boolean | undefined;
-        llamaCppStageBuild?: import("./native-launch-compatibility.js").LlamaCppStageBuild | undefined;
+        llamaCppStageBuild?: import("./llama-cpp-builds.js").LlamaCppStageBuild | undefined;
         cpuHostFingerprintSha256?: string | undefined;
         /** Sanitized self-repair state; absent on legacy and non-desktop workers. */
         acceleration?: WorkerAcceleratorDiagnostics | undefined;

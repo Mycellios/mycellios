@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ggufManifestReferenceFields, matchesGgufManifestReference } from "../contracts/gguf-tensor-manifest.js";
 import {
   engineCertificationSchema,
   engineCertificationIdentity,
@@ -25,20 +26,16 @@ export const engineActivationAuthoritySchema = z.object({
     tokenizerDigest: z.string().regex(/^sha256:[0-9a-f]{64}$/),
     vocabularyDigest: z.string().regex(/^sha256:[0-9a-f]{64}$/),
   }).strict().optional(),
-  // A quantized GGUF the certified engine runs. Nodes fetch the tensor manifest
-  // from `tensorManifestUrl`, verify its id and then fetch only their stage's
-  // tensors from `url` (python/distributed_runtime/native_gguf_remote.py).
+  // Nodes verify the embedded or HTTPS manifest and fetch only their stage.
   artifact: z.object({
     format: z.literal("gguf"),
     url: z.string().url().max(2_048).refine((value) => value.startsWith("https://"), "gguf_artifact_url_must_use_https"),
     sha256: z.string().regex(/^[0-9a-f]{64}$/),
     sizeBytes: z.number().int().positive().safe(),
-    tensorManifestUrl: z.string().url().max(2_048)
-      .refine((value) => value.startsWith("https://"), "gguf_tensor_manifest_url_must_use_https"),
-    tensorManifestId: z.string().regex(/^[0-9a-f]{64}$/),
+    ...ggufManifestReferenceFields,
     // The executor every stage of this artifact runs (native-gguf-source.ts).
     executor: z.enum(["torch", "llama-cpp"]),
-  }).strict().optional(),
+  }).strict().refine(matchesGgufManifestReference, "gguf_tensor_manifest_reference_is_invalid").optional(),
   probe: z.object({
     kind: z.enum(["qwen3-dense-v1", "llama-cpp-gguf-v1"]),
     quantization: z.string().trim().min(1).max(64),
@@ -252,7 +249,8 @@ export function buildEngineRuntimeActivationPlans(
             artifactUrl: authority.artifact.url,
             artifactSha256: authority.artifact.sha256,
             artifactSizeBytes: authority.artifact.sizeBytes,
-            tensorManifestUrl: authority.artifact.tensorManifestUrl,
+            ...(authority.artifact.tensorManifest ? { tensorManifest: authority.artifact.tensorManifest }
+              : { tensorManifestUrl: authority.artifact.tensorManifestUrl }),
             tensorManifestId: authority.artifact.tensorManifestId,
             // The same coordinates the route's packages carry (native-gguf-model.ts).
             modelSource: result.profile.source.canonicalSource,

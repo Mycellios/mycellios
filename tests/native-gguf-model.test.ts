@@ -1,9 +1,11 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { DynamicModelActivationManager } from "../src/coordinator/model-activation-manager.js";
+import { fetchNativeGgufStage } from "../src/worker/native-gguf-stage-preparer.js";
+import { engineRuntimeGgufSourceSchema } from "../src/contracts/evidence-challenge.js";
 import type { StoredRequestedModel } from "../src/storage/store.js";
 import {
   ENGINE_ACTIVATION_AUTHORITY_SCHEMA,
@@ -26,6 +28,7 @@ import { sha256CanonicalEvidence } from "../src/core/json.js";
 import { LLAMA_CPP_ARCHIVE_SHA256, LLAMA_CPP_STAGE_BUILDS } from "../src/contracts/native-launch-compatibility.js";
 import {
   compileAutoDistribution,
+  profileCompatibleModel,
   parseAutoDistributionConfig,
   type AutoDistributionConfig,
 } from "../src/distribution/auto-distribute.js";
@@ -220,13 +223,14 @@ describe("certified GGUF resolution in the coordinator", () => {
       const tensorManifestPath = join(root, "manifest.json");
       const pinned = manifest();
       writeFileSync(tensorManifestPath, JSON.stringify(pinned));
-      const build = (extra: object) => {
+      const build = (extra: object, inline = false) => {
         writeFileSync(input, JSON.stringify({
           ...windows, additionalRuntimes: [extra], hardwareClasses: ["cpu"],
           modelId: MODEL, modelRevision: REVISION, quantization: "Q4_K_M", sourceRevision: "1".repeat(40),
           contextTokens: 4096, validDays: 1,
           artifact: { url: "https://models.example/model.gguf", ...pinned.source,
-            tensorManifestUrl: "https://models.example/tensors.json", tensorManifestId: pinned.manifestId, tensorManifestPath },
+            ...(!inline ? { tensorManifestUrl: "https://models.example/tensors.json" } : {}),
+            tensorManifestId: pinned.manifestId, tensorManifestPath },
           probe: { attentionHeads: 32, kvHeads: 8, headDim: 64,
             referenceDecodeMsPerToken: 10, referencePrefillMsPerToken: 1, minimumSamples: 7 },
           parity: { evidenceClass: "fixture", files: [tensorManifestPath] },
@@ -243,8 +247,61 @@ describe("certified GGUF resolution in the coordinator", () => {
       expect(build({ ...linux, runtimeArchiveSha256: "9".repeat(64) }).stderr)
         .toContain("llama_cpp_runtime_archive_does_not_match_installer");
       expect(build({ ...linux, backends: ["vulkan"] }).stderr).toContain("llama_cpp_linux_requires_cpu");
+      expect(build(linux!, true).status).toBe(0);
+      const embedded = engineActivationAuthoritySchema.parse(JSON.parse(readFileSync(output, "utf8")));
+      expect(embedded.artifact?.tensorManifest).toEqual(pinned);
+      expect(embedded.artifact?.tensorManifestUrl).toBeUndefined();
     } finally { rmSync(root, { recursive: true, force: true }); }
   }, 35_000);
+
+  it("carries one sealed manifest through planning and the worker without a second hosting service", async () => {
+    const pinned = manifest();
+    const owner = authority(pinned);
+    const { tensorManifestUrl, ...artifact } = owner.artifact!;
+    const embedded = { ...artifact, tensorManifest: pinned };
+    const parse = (value: object) => engineActivationAuthoritySchema.parse({ ...owner, artifact: value });
+    expect(() => parse(artifact)).toThrow("manifest_reference");
+    expect(() => parse({ ...embedded, tensorManifestUrl })).toThrow("manifest_reference");
+    expect(() => parse({ ...embedded, sizeBytes: artifact.sizeBytes + 1 })).toThrow("manifest_reference");
+    expect(() => parse({ ...embedded, tensorManifest: { ...pinned, configText: "{}" } })).toThrow("identity_mismatch");
+    const oversized = manifest({ configText: JSON.stringify({ note: "é".repeat(265_000) }) });
+    expect(() => parse({ ...embedded, tensorManifest: oversized, tensorManifestId: oversized.manifestId }))
+      .toThrow("embedded_tensor_manifest_too_large");
+    const download = vi.fn(async () => { throw new Error("unexpected fetch"); });
+    const resolved = (await createNativeGgufModelResolver(parse(embedded), download)(model))!;
+    expect(download).not.toHaveBeenCalled();
+    const config = configFixture();
+    config.runtime.nativeGgufSource = { ...resolved.source, executor: "llama-cpp" };
+    await expect(profileCompatibleModel(config)).rejects.toThrow("pinned_hub_tokenizer");
+    config.model.revision = REVISION;
+    expect(await profileCompatibleModel(config)).toEqual(resolved.profile);
+    const { launch } = compileAutoDistribution(parseAutoDistributionConfig(config), resolved.profile);
+    const source = launch.configuration.nativeGgufSource!;
+    expect(source.tensorManifest).toEqual(pinned);
+    expect(source.tensorManifestUrl).toBeUndefined();
+    const { schema: _schema, executor: _executor, llamaCpp: _budget, ...coordinates } = source;
+    const probe = engineRuntimeGgufSourceSchema.parse({ ...coordinates, modelSource: `hf://${MODEL}` });
+    const root = mkdtempSync(join(tmpdir(), "inline-gguf-"));
+    let path = "";
+    try {
+      const options = { source: probe, cacheDirectory: root, layerStart: 0, layerEnd: 4,
+        modelSource: probe.modelSource, modelRevision: REVISION };
+      const run = async (args: string[]) => {
+        expect(args).not.toContain("--manifest-url");
+        expect(args[args.indexOf("--manifest-id") + 1]).toBe(pinned.manifestId);
+        path = args[args.indexOf("--manifest") + 1]!;
+        expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(pinned);
+        return JSON.stringify({ destination: args[args.indexOf("--destination") + 1], packageId: "e".repeat(64),
+          packageIdentity: `sha256:${"e".repeat(64)}`, modelIdentity: ggufNativeModelIdentity(pinned),
+          layerStart: 0, layerEnd: 4, totalLayers: 8, weightsSizeBytes: 1024 });
+      };
+      await fetchNativeGgufStage(run, options);
+      expect(existsSync(path)).toBe(false);
+      await expect(fetchNativeGgufStage(async args => { await run(args); throw new Error("cancelled"); }, options))
+        .rejects.toThrow("cancelled");
+      expect(existsSync(path)).toBe(false);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
 
   it("fetches the pinned manifest once and returns its profile and source", async () => {
     const pinned = manifest();

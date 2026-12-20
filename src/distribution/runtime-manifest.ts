@@ -1675,13 +1675,7 @@ function runtimeCodec(codec: ActivationCodecId): RuntimeActivationCodec {
 }
 
 function isRuntimeActivationCodec(value: unknown): value is RuntimeActivationCodec {
-  return (
-    value === "fp32" ||
-    value === "fp16" ||
-    value === "int8" ||
-    value === "int8-grouped" ||
-    value === "int8-hadamard"
-  );
+  return typeof value === "string" && ["fp32", "fp16", "int8", "int8-grouped", "int8-hadamard"].includes(value);
 }
 
 function modelLayerLayoutHash(model: DistributedModelProfile): string {
