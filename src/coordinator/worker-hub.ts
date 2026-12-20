@@ -686,9 +686,10 @@ export class WorkerHub extends EventEmitter<HubEvents> {
   }
 
   send(workerId: string, type: string, payload: unknown): boolean {
-    if (type === "lease.offer" && this.maintenance.blocked(workerId)) return false;
     const state = this.connections.get(workerId);
     if (!state?.ready || state.socket.readyState !== state.socket.OPEN) return false;
+    if ((type === "lease.offer" || type === "runtime.prepare" || type === "runtime.start")
+      && (state.draining || this.maintenance.blocked(workerId))) return false;
     return this.sendSocket(state.socket, type, payload);
   }
 
@@ -1016,6 +1017,7 @@ export class WorkerHub extends EventEmitter<HubEvents> {
 
   private async applyHeartbeat(state: ConnectionState, payload: WorkerHeartbeatPayload): Promise<void> {
     const workerId = state.workerId!;
+    state.draining = payload.heartbeat.draining;
     const status = this.maintenance.status(workerId, payload.heartbeat.draining ? "draining" : "online");
     // Read and merge under the same writer transaction as qualification publication.
     // A queued heartbeat must not overwrite evidence committed after its snapshot.

@@ -17,6 +17,8 @@ export interface ConnectionState {
   authorizedSession?: AuthorizedWorkerSession | null;
   recoveryDenied?: boolean;
   ready: boolean;
+  /** Last validated heartbeat. A live socket can still decline new work. */
+  draining?: boolean;
   closed?: boolean;
   helloTimer: NodeJS.Timeout;
   pending: boolean;

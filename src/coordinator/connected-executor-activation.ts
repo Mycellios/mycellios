@@ -110,7 +110,7 @@ export function buildConnectedExecutorActivationSnapshot(
       && eligiblePlannerPerformance(entry) !== null;
     return {
       id: executor.nodeId,
-      availableVramMiB: Math.max(0, worker.capabilities.gpus.reduce((sum, gpu) => sum + gpu.freeOfferedVramMb, 0) - (reservedMemoryByNode[executor.nodeId] ?? 0)),
+      availableVramMiB: Math.max(0, freeOfferedMiB(worker) - (reservedMemoryByNode[executor.nodeId] ?? 0)),
       ...(fresh ? { availableHostMemoryMiB: Math.floor(Math.min(memory.data.availableBytes, memory.data.offeredBytes ?? 0) / (1024 * 1024)) } : {}),
     };
   });
@@ -186,7 +186,10 @@ export function buildConnectedExecutorActivationSnapshot(
       (sum, gpu) => sum + (gpu.powerW ?? 0),
       0,
     );
-    reservationCapacityMiBByNode[executor.nodeId] = Math.max(0, memoryMiB - Math.min(256, Math.max(0, memoryMiB - 1)));
+    // The coordinator's reservations are subtracted once by the planner and
+    // once independently by the transactional placement check.
+    const capacity = Math.max(0, Math.min(memoryMiB - 256, freeOfferedMiB(worker)));
+    reservationCapacityMiBByNode[executor.nodeId] = capacity;
     return {
       id: executor.nodeId,
       region: worker.capabilities.region,
@@ -194,7 +197,7 @@ export function buildConnectedExecutorActivationSnapshot(
       memoryMiB,
       ...(hostFresh && Math.min(host.data.availableBytes, host.data.offeredBytes ?? 0) >= 1024 * 1024
         ? { hostMemoryMiB: Math.floor(Math.min(host.data.availableBytes, host.data.offeredBytes ?? 0) / (1024 * 1024)) } : {}),
-      reserveMiB: Math.min(memoryMiB, Math.min(256, Math.max(0, memoryMiB - 1)) + (reservedMemoryByNode[executor.nodeId] ?? 0)),
+      reserveMiB: memoryMiB - capacity + (reservedMemoryByNode[executor.nodeId] ?? 0),
       decodeScale: decodeScaleById.get(executor.nodeId)?.measured
         ? decodeScaleById.get(executor.nodeId)!.decodeScale
         : performance.decodeScale,
@@ -215,7 +218,8 @@ export function buildConnectedExecutorActivationSnapshot(
       availability: Math.max(0.01, Math.min(1, worker.reliability)),
       agent: { kind: "managed" as const },
     };
-  });
+  }).filter(node => node.memoryMiB >= 512 && node.reserveMiB < node.memoryMiB
+    && (node.stageRoles === undefined || node.stageRoles.length > 0));
   const observationsByLink = new Map<string, RuntimeLinkObservation[]>();
   for (const observation of runtimeLinkObservations) {
     const key = linkKey(observation.fromNodeId, observation.toNodeId);
@@ -275,16 +279,10 @@ export function buildConnectedExecutorActivationSnapshot(
         },
       }];
     }));
-  const reciprocalNodeIds = new Set(measuredLinks.flatMap((link) => (
-    measuredLinks.some((candidate) =>
-      candidate.from === link.to && candidate.to === link.from
-    )
-      ? [link.from, link.to]
-      : []
-  )));
-  // A complete single-host plan needs no inter-host link. Missing links still
-  // reject any multi-host placement in the distribution cost model.
-  const routableNodes = nodes.filter((node) => minimumStages === 1 || reciprocalNodeIds.has(node.id));
+  // With three or more stages the return edge is tail -> root. The reverse
+  // of every intermediate edge need not be on the route. Never infer a link.
+  const cyclicNodeIds = nodesOnMeasuredCycles(nodes, measuredLinks, baseConfig.distribution.maximumStages);
+  const routableNodes = nodes.filter((node) => minimumStages === 1 || cyclicNodeIds.has(node.id));
   if (routableNodes.length < minimumStages) {
     const [first, second] = nodes;
     if (minimumStages === 2 && nodes.length === 2 && first && second) {
@@ -302,14 +300,14 @@ export function buildConnectedExecutorActivationSnapshot(
       capacityNodes,
       config: null,
       readinessDetails: executors.map(({ executor }) =>
-        reciprocalNodeIds.has(executor.nodeId)
-          ? `${executor.nodeId}: runtime and reciprocal network link verified.`
-          : `${executor.nodeId}: runtime verified; waiting for a reciprocal network link measurement.`
+        cyclicNodeIds.has(executor.nodeId)
+          ? `${executor.nodeId}: runtime and network return path verified.`
+          : `${executor.nodeId}: waiting for available memory and a measured network return path.`
       ),
     };
   }
   const links = measuredLinks.filter(
-    (link) => reciprocalNodeIds.has(link.from) && reciprocalNodeIds.has(link.to),
+    (link) => cyclicNodeIds.has(link.from) && cyclicNodeIds.has(link.to),
   );
   const rootHost = routableNodes[0]!.endpoint.host;
   const config = parseAutoDistributionConfig({
@@ -453,12 +451,47 @@ export function resolveConnectedExecutorAgent(
     : undefined;
 }
 
+function nodesOnMeasuredCycles(
+  nodes: readonly { id: string }[],
+  links: readonly { from: string; to: string }[],
+  maxStages: number,
+): Set<string> {
+  const edges = new Map(nodes.map(({ id }) => [id, new Set<string>()]));
+  for (const { from, to } of links) if (edges.has(to)) edges.get(from)?.add(to);
+  const cyclic = new Set<string>();
+  for (const start of edges.keys()) {
+    const seen = new Set([start]);
+    const queue = [{ id: start, depth: 0 }];
+    for (const { id, depth } of queue) {
+      if (depth >= maxStages) break;
+      const destinations = edges.get(id)!;
+      if (destinations.has(start)) {
+        cyclic.add(start);
+        break;
+      }
+      for (const next of destinations) {
+        if (seen.has(next)) continue;
+        seen.add(next);
+        queue.push({ id: next, depth: depth + 1 });
+      }
+    }
+  }
+  return cyclic;
+}
+
+function freeOfferedMiB(worker: StoredWorker): number {
+  return worker.capabilities.gpus.reduce(
+    (sum, gpu) => sum + Math.min(gpu.freeOfferedVramMb, gpu.offeredVramMb), 0,
+  );
+}
+
 function connectedExecutors(
   workers: readonly StoredWorker[],
   connectedWorkerIds: ReadonlySet<string>,
 ): ConnectedExecutor[] {
   return workers
-    .filter((worker) => connectedWorkerIds.has(worker.id) && worker.capabilities.distributedExecutor)
+    .filter((worker) => worker.status === "online" && connectedWorkerIds.has(worker.id)
+      && worker.capabilities.distributedExecutor)
     .filter((worker) => supportsCurrentNativeLaunch(worker.capabilities.agentVersion))
     .filter((worker) => executorCapacityIsEligible(worker))
     .map((worker) => ({ worker, executor: worker.capabilities.distributedExecutor! }))

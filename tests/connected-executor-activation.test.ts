@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildConnectedExecutorActivationSnapshot,
   eligiblePlanningEngineProfile,
+  resolveConnectedExecutorAgent,
 } from "../src/coordinator/connected-executor-activation.js";
 import { parseAutoDistributionConfig } from "../src/distribution/auto-distribute.js";
 import type { StoredWorker } from "../src/storage/store.js";
@@ -14,12 +15,38 @@ import { sealEngineRuntimeProfile } from "../src/contracts/engine-runtime-profil
 import { sha256CanonicalEvidence } from "../src/core/json.js";
 
 describe("connected executor activation", () => {
+  it.each(["draining", "offline", "suspect"] as const)("excludes a %s worker even with a live socket and proof", (status) => {
+    const first = worker("a", "node-a", "node-a.relay", 9850, 4096, 3500, 10);
+    const second = worker("b", "node-b", "node-b.relay", 9850, 4096, 3500, 10);
+    second.status = status;
+    const connected = new Set([first.id, second.id]);
+    const snapshot = buildConnectedExecutorActivationSnapshot(
+      baseConfig(), [first, second], connected, measuredLinks("node-a", "node-b"),
+    );
+    expect(snapshot.capacityNodes.map(n => n.id)).toEqual(["node-a"]);
+    expect(snapshot.config).toBeNull();
+    expect(resolveConnectedExecutorAgent([first, second], connected,
+      { on: () => undefined } as never, "node-b", { launchOrder: [] } as never)).toBeUndefined();
+  });
+
+  it("cannot plan above today's free offer even when the nominal device is larger", () => {
+    const first = worker("a", "node-a", "node-a.relay", 9850, 8192, 1024, 10);
+    const second = worker("b", "node-b", "node-b.relay", 9850, 4096, 3500, 10);
+    const snapshot = buildConnectedExecutorActivationSnapshot(
+      baseConfig(), [first, second], new Set([first.id, second.id]),
+      measuredLinks("node-a", "node-b"), undefined, { "node-a": 256 },
+    );
+    const node = snapshot.config!.nodes.find(n => n.id === "node-a")!;
+    expect(node.memoryMiB - node.reserveMiB).toBeLessThanOrEqual(768);
+    expect(snapshot.reservationCapacityMiBByNode!["node-a"]).toBeLessThanOrEqual(1024);
+  });
+
   it("excludes clients whose sealed launch options predate the required native protocol", () => {
     const old = worker("worker-old", "node-old", "192.168.1.10", 9850, 4096, 3500, 12);
     old.capabilities.agentVersion = "0.2.16";
     expect(buildConnectedExecutorActivationSnapshot(baseConfig(), [old], new Set([old.id])).capacityNodes).toEqual([]);
   });
-  it("deducts live reservations while retaining the full reservation ceiling and owner roles", () => {
+  it("deducts live reservations from the free offer while retaining owner roles", () => {
     const config = baseConfig();
     config.nodes[0]!.id = "node-a";
     config.nodes[0]!.stageRoles = ["head"];
@@ -30,9 +57,9 @@ describe("connected executor activation", () => {
     { "node-a": 700 });
     expect(snapshot.capacityNodes.find(node => node.id === "node-a")?.availableVramMiB).toBe(2_800);
     expect(snapshot.config?.nodes.find(node => node.id === "node-a")).toMatchObject({
-      reserveMiB: 956, stageRoles: ["head"],
+      reserveMiB: 1_296, stageRoles: ["head"],
     });
-    expect(snapshot.reservationCapacityMiBByNode?.["node-a"]).toBe(3_840);
+    expect(snapshot.reservationCapacityMiBByNode?.["node-a"]).toBe(3_500);
   });
   it("uses only connected unique desktop executors as model capacity", () => {
     const workers = [
@@ -86,6 +113,20 @@ describe("connected executor activation", () => {
       prefillScale: 0.5,
       codecScale: 0.5,
     });
+  });
+
+  it("keeps all measured directions of a three-stage ring including the tail to root return", () => {
+    const config = baseConfig();
+    config.distribution.minimumStages = 3;
+    config.distribution.maximumStages = 3;
+    const nodes = ["node-a", "node-b", "node-c"];
+    const workers = nodes.map((id, i) => worker("w" + i, id, id + ".relay", 9850, 4096, 3500, 10));
+    const links = nodes.map((id, i) => measuredLinks(id, nodes[(i + 1) % 3]!)[0]!);
+    const connected = new Set(workers.map(w => w.id));
+    const snapshot = buildConnectedExecutorActivationSnapshot(config, workers, connected, links);
+    expect(snapshot.config?.nodes.map(n => n.id)).toEqual(nodes);
+    expect(snapshot.config?.links.map(l => [l.from, l.to])).toEqual(links.map(l => [l.fromNodeId, l.toNodeId]));
+    expect(buildConnectedExecutorActivationSnapshot(config, workers, connected, links.slice(0, 2)).config).toBeNull();
   });
 
   it("prefers SLO-qualified direct evidence but falls back to measured relay", () => {
