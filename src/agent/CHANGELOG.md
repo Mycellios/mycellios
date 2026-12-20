@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.122.0] - 2026-12-20
+
+### Added
+
+- Self-hosters can choose the experimental distributed Magnitude 8B model in a
+  private Mico chat after connecting a compatible Engine server. The picker
+  asks for confirmation before sharing model data with a second trusted computer.
+  This mode supports text only and keeps tools and automatic backups off.
+
+### Fixed
+
+- Micos can save messages during brief database delays without losing the reply when another writer is using the conversation.
+- Browser sessions on computers with 1 GiB of memory or less request fewer Chromium renderer processes to reduce memory pressure.
+- When Magnitude takes too long to start during installation, Desktop tries
+  loading the verified files once more. You can still cancel the installation.
+- On Windows, Micos can save verified edits to notes without Desktop keeping
+  the original file open during replacement.
+
 ## [0.121.0] - 2026-12-20
 
 ### Changed
