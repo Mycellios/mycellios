@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.126.0] - 2026-12-20
+
+### Changed
+
+- Muse on Mycellios can reuse the unchanged start of a conversation across turns when the server supports it.
+
 ## [0.125.1] - 2026-12-20
 
 ### Fixed
