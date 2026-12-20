@@ -1082,7 +1082,8 @@ These rules apply to the complete repository.
 
 - Private full-model GGUF nodes use the opt-in /gguf coordinator namespace
   and pinned operator manifest in docs/DEVELOPMENT.md. Keep them separate from
-  mesh admission, billing and distributed evidence. Run tsc -p tsconfig.build.json (production types) and
+  mesh admission, billing and distributed evidence. Preserve acknowledged WebSocket
+  fragments so large uploads cannot starve worker pings over SSH. Run tsc -p tsconfig.build.json (production types) and
   tests/standalone-gguf.test.ts on Linux and qualify the actual pinned llama-server builds independently.
 - Optional managed Vast text uses the existing Credits gateway and versioned
   account consent before dispatch. Keep the GGUF bridge private and the account

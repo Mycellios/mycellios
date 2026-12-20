@@ -69,8 +69,10 @@ it("registers only the pinned node, streams tools, cancels and withdraws on disc
       } }));
     }),
   };
+  let hold = false;
   const connect = (hash: string, key = privateKey) => {
-    const ws = new WebSocket(base.replace("http:", "ws:") + "/connect");
+    const ws = new WebSocket(base.replace("http:", "ws:") + "/connect", { autoPong: false });
+    ws.on("ping", data => { if (!hold || !data.length) ws.pong(data); });
     serveNode(ws, key, hash, { muse: backend, "qwen4-35b-a3b": backend });
     return ws;
   };
@@ -92,6 +94,24 @@ it("registers only the pinned node, streams tools, cancels and withdraws on disc
     const post = (extra: object) => fetch(url, { method: "POST", headers, body: JSON.stringify({ ...body, ...extra }) });
     expect((await post({ id_slot: 1 })).status).toBe(400);
     expect(await (await post({ model: "qwen4-35b-a3b" })).json()).toEqual({ model: "qwen4-35b-a3b" });
+    const content = "😃sí".repeat(35000);
+    const ping = vi.fn();
+    node.on("ping", ping);
+    hold = true;
+    const large = post({ messages: [{role:"user",content}] });
+    await vi.waitFor(() => expect(ping.mock.calls.some(([data]) => data.length === 12)).toBe(true));
+    const firstAck = ping.mock.calls.find(([data]) => data.length === 12)![0];
+    node.pong(Buffer.alloc(12));
+    const short = post({ model: "qwen4-35b-a3b" });
+    await new Promise(resolve => setTimeout(resolve, 60));
+    expect(ping.mock.calls.filter(([data]) => data.length === 12)).toHaveLength(1);
+    expect(backend.request).toHaveBeenCalledTimes(1);
+    hold = false;
+    node.pong(firstAck);
+    expect(await (await large).json()).toEqual({ model: "muse" });
+    expect(await (await short).json()).toEqual({ model: "qwen4-35b-a3b" });
+    expect(ping.mock.calls.filter(([data]) => data.length === 12).length).toBeGreaterThan(6);
+    expect(backend.request.mock.calls.some(([, , input]) => input.messages[0].content === content)).toBe(true);
     const response = await post({ stream: true });
     const reader = response.body!.getReader();
     expect(new TextDecoder().decode((await reader.read()).value)).toBe(chunk);
