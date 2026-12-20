@@ -1824,3 +1824,10 @@ envelope. Keep other routes at their existing limits. The catalog subtracts
 the templated prompt and requested output before admission. Muse shares
 573,440 tokens across up to 12 active requests. Qwen has one independent
 262,144-token slot. Requests wait for capacity and cannot exceed the pool.
+
+The private coordinator sends GGUF commands as 32 KiB WebSocket fragments.
+Each fragment is followed by a unique ping. Only its matching pong releases
+the next fragment, so a slow SSH tunnel cannot buffer an entire prompt ahead
+of the heartbeat. Keep automatic pong handling enabled on the worker. The
+worker still sees one JSON command. A missing acknowledgement closes the
+connection after 25 seconds without replaying a paid request.
