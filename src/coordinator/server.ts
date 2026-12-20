@@ -1984,7 +1984,7 @@ export async function createCoordinator(
   };
   const activationStatusMessageForModel = (modelId: string): string | null => {
     const retry = automaticActivationRetryState.get(modelId);
-    if (!retry) return null;
+    if (!retry) return activationManager?.waitingMessageForModel?.(modelId) ?? null;
     const incident = classifyActivationIncident({
       message: retry.lastError,
       retryCount: retry.retryCount,
@@ -2051,6 +2051,7 @@ export async function createCoordinator(
     }
     claimingRequestedActivation = true;
     try {
+      if (activationManager.readyToClaim && !(await activationManager.readyToClaim(model))) return false;
       (await deploymentController.ensureModel(model));
       (await deploymentController.setDesiredState(
         model.id,

@@ -88,6 +88,33 @@ describe("requested model API activation flow", () => {
     });
   });
 
+  it("waits for measurements without claiming operations or spending retries, then starts once", async () => {
+    let ready = false;
+    const manager = Object.assign(new FakeActivationManager(), {
+      readyToClaim: async () => ready,
+      waitingMessageForModel: () => ready ? null : "Waiting for a measured return path.",
+    });
+    runtime = await createCoordinator({
+      host: "127.0.0.1", port: 8_787, databasePath: ":memory:", requestTimeoutMs: 30_000,
+    }, { activationManager: manager, automaticActivationRetryDelaysMs: [] });
+    const request = await requestedModel(runtime, "waiting-probes");
+    const refresh = async () => (await runtime!.app.inject({ method: "GET", url: "/public/v1/snapshot" })).json();
+    await refresh();
+    expect((await refresh()).requestedModels[0]).toMatchObject({
+      status: "activating", message: "Waiting for a measured return path.", activationIncident: null,
+    });
+    const timeline = async () => (await runtime!.app.inject({
+      method: "GET", url: `/public/v1/requested-models/${request.id}/timeline`,
+    })).json().data.operations;
+    expect(await timeline()).toEqual([]);
+    expect(manager.activated).toHaveLength(0);
+    ready = true;
+    await refresh();
+    await refresh();
+    expect(manager.activated.map(model => model.id)).toEqual([request.id]);
+    expect(await timeline()).toHaveLength(1);
+  });
+
   it("refreshes an existing request when quantized weights change before activation", async () => {
     const manager = new FakeActivationManager();
     const inspect = vi.fn(async () => modelCapacityProfile({

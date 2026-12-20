@@ -41,6 +41,8 @@ export interface ModelActivationManager {
   isManaging(modelId: string): boolean;
   recoveryLeaseForModel?(modelId: string): WarmRouteRecoveryLease | null;
   isBusy(): boolean;
+  readyToClaim?(model: StoredRequestedModel): Promise<boolean>;
+  waitingMessageForModel?(modelId: string): string | null;
   activate(model: StoredRequestedModel): Promise<void>;
   deactivate(modelId: string): Promise<boolean>;
   close(): Promise<void>;
@@ -51,6 +53,8 @@ export interface DynamicActivationSnapshot {
   capacityNodesByModel?: ReadonlyMap<string, readonly ModelExecutionCapacityNode[]>;
   config: AutoDistributionConfig | null;
   readinessDetails?: readonly string[];
+  /** Temporary absence of measurements. Never consumes an activation retry. */
+  pendingEvidence?: string;
   reservationCapacityMiBByNode?: Readonly<Record<string, number>>;
 }
 
@@ -319,6 +323,28 @@ export class DynamicModelActivationManager implements ModelActivationManager {
   }
 
   isBusy(): boolean { return this.activePromise !== null; }
+
+  waitingMessageForModel(modelId: string): string | null {
+    const last = this.progress.get(modelId)?.at(-1);
+    return last?.phase === "waiting_evidence" && last.state === "running" ? last.message : null;
+  }
+
+  async readyToClaim(model: StoredRequestedModel): Promise<boolean> {
+    if (this.closed || this.isBusy()) return false;
+    if (!model.profile?.nativeCapacityKey) return true;
+    // A newly connected node counts toward capacity before the runtime and
+    // directed probes have completed. Leave the operation lease free while
+    // those measurements arrive, so another model can activate meanwhile.
+    const snapshot = await this.options.snapshot(model);
+    if (this.closed || this.isBusy()) return false;
+    if (!snapshot.pendingEvidence) return true;
+    if (this.waitingMessageForModel(model.id) !== snapshot.pendingEvidence) {
+      this.progress.set(model.id, []);
+      this.appendProgress(model.id, "waiting_evidence", snapshot.pendingEvidence, "running",
+        snapshot.readinessDetails ? { details: [...snapshot.readinessDetails] } : {});
+    }
+    return false;
+  }
 
   async activationProgressForModel(modelId: string): Promise<readonly ModelActivationProgressEvent[]> {
     const cached = this.progress.get(modelId);

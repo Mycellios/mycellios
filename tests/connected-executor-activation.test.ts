@@ -317,7 +317,31 @@ describe("connected executor activation", () => {
       expect(result.config?.links.find(l => l.from === "first" && l.to === "last")?.evidence?.fromEngineProfileId).toBeDefined();
       expect(result.config?.links.find(l => l.to === "replacement")?.evidence?.fromEngineProfileId).toBeUndefined();
     }
-    expect(plan(65, 7_000, at - 1).config?.nodes.some(n => n.id === "replacement")).toBe(false);
+    const pending = plan(65, 7_000, at - 1);
+    expect(pending.config).toBeNull();
+    expect(pending.pendingEvidence).toContain("return path");
+    expect(pending.readinessDetails?.[0]).toContain("replacement");
+    expect(pending.capacityNodes).toHaveLength(3);
+    const lost = buildConnectedExecutorActivationSnapshot(config, all, new Set(all.slice(0, 2).map(w => w.id)),
+      measuredLinks("first", "last", at + 5), authority, {}, { totalLayers: 64, requiredVramMiB: 7_001 });
+    expect(lost.pendingEvidence).toContain("stage memory");
+    expect(lost.config).toBeNull();
+    // Two certified survivors may have enough bytes and layers but no tail.
+    for (const node of all.slice(0, 2)) {
+      const executor = node.capabilities.distributedExecutor!;
+      const { schema: _schema, profileId: _id, ...profile } = executor.engineProfiles![0]!;
+      executor.engineProfiles = [sealEngineRuntimeProfile({ ...profile, features: { ...profile.features, roles: ["head", "middle"] } })];
+    }
+    expect(plan(64, 7_000).config?.nodes).toHaveLength(3);
+
+    // On the first activation, the third node can still be warming up even
+    // though the connected pair meets the minimum node count.
+    for (const node of all) delete node.capabilities.distributedExecutor!.engineProfiles;
+    const early = buildConnectedExecutorActivationSnapshot(config, all, new Set(all.map(w => w.id)),
+      measuredLinks("first", "last", at + 5), authority, {}, { totalLayers: 64, requiredVramMiB: 7_001 });
+    expect(early.config).toBeNull();
+    expect(early.pendingEvidence).toContain("return path");
+    expect(plan(64, 7_001).pendingEvidence).toBeUndefined();
   });
 
   it("does not exceed the owner's maximum even if a request asks for more stages", () => {

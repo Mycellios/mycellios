@@ -208,10 +208,17 @@ export function buildConnectedExecutorActivationSnapshot(
   const profiledNodeIds = new Set(
     profiledExecutors.map(({ executor }) => executor.nodeId),
   );
+  const awaitingRuntime = llamaCpp ? {
+    pendingEvidence: "Waiting for verified runtime measurements from the connected nodes.",
+  } : {};
+  const awaitingLinks = llamaCpp ? {
+    pendingEvidence: "Waiting for measured links and a return path across enough nodes to fit the model.",
+  } : {};
   if (profiledExecutors.length < minimumStages) {
     return {
       capacityNodes,
       config: null,
+      ...awaitingRuntime,
       readinessDetails: executors.map(({ executor }) =>
         profiledNodeIds.has(executor.nodeId)
           ? `${executor.nodeId}: runtime performance verified.`
@@ -254,10 +261,23 @@ export function buildConnectedExecutorActivationSnapshot(
         baseConfig.nodes.find(n => n.id === id)?.maxStageLayers ?? Infinity),
     };
   });
-  const maximumCovered = (field: "memory" | "layers") => profiledCapacity.map(n => n[field])
-    .sort((a, b) => b - a).slice(0, baseConfig.distribution.maximumStages).reduce((sum, n) => sum + n, 0);
-  const needsMoreCapacity = llamaCpp && (maximumCovered("memory") < (positiveProfileNumber(modelProfile, "requiredVramMiB") ?? 0)
-    || maximumCovered("layers") < (positiveProfileNumber(modelProfile, "totalLayers") ?? 0));
+  const requiredMemory = positiveProfileNumber(modelProfile, "requiredVramMiB") ?? 0;
+  const requiredLayers = positiveProfileNumber(modelProfile, "totalLayers") ?? 0;
+  // The cached catalog view used for admission can precede a disconnect.
+  // Recheck that even the live aggregate can meet its lower bound.
+  if (llamaCpp && capacityNodes.reduce((sum, node) => sum + node.availableVramMiB, 0) < requiredMemory) {
+    return { capacityNodes, config: null, pendingEvidence: "Waiting for sufficient connected stage memory." };
+  }
+  const covered = (values: number[]) => values.sort((a, b) => b - a)
+    .slice(0, baseConfig.distribution.maximumStages).reduce((sum, n) => sum + n, 0);
+  const missingRole = (["head", "tail", ...(minimumStages > 2 ? ["middle"] : [])] as const).some(role =>
+    !certifiedExecutors.some(({ executor }) => {
+      const owner = baseConfig.nodes.find(node => node.id === executor.nodeId);
+      return (!owner?.stageRoles || owner.stageRoles.some(r => r === role))
+        && engineProfilesByNode.get(executor.nodeId)?.features.roles.some(r => r === role);
+    }));
+  const needsMoreCapacity = llamaCpp && (covered(profiledCapacity.map(n => n.memory)) < requiredMemory
+    || covered(profiledCapacity.map(n => n.layers)) < requiredLayers || missingRole);
   const engineBootstrap = engineAuthority !== undefined
     && (certifiedExecutors.length < minimumStages || needsMoreCapacity);
   const planningExecutors = engineBootstrap ? profiledExecutors : certifiedExecutors;
@@ -385,6 +405,22 @@ export function buildConnectedExecutorActivationSnapshot(
   // of every intermediate edge need not be on the route. Never infer a link.
   const cyclicNodeIds = nodesOnMeasuredCycles(nodes, measuredLinks, baseConfig.distribution.maximumStages);
   const routableNodes = nodes.filter((node) => minimumStages === 1 || cyclicNodeIds.has(node.id));
+  // Capacity reporting includes peers while probes are in flight. The
+  // measured subset can be large enough in node count but too small for
+  // the model. Do not burn a retry on a plan known to be impossible yet.
+  if (llamaCpp && routableNodes.length < executors.length
+    && (covered(routableNodes.map(n => n.memoryMiB - n.reserveMiB)) < requiredMemory
+      || covered(routableNodes.map(n => n.maxStageLayers ?? requiredLayers)) < requiredLayers)) {
+    const ready = new Set(routableNodes.map(node => node.id));
+    return {
+      capacityNodes, config: null,
+      ...(profiledExecutors.length < executors.length ? awaitingRuntime : awaitingLinks),
+      readinessDetails: executors.filter(({ executor }) => !ready.has(executor.nodeId)).map(({ executor }) =>
+        profiledNodeIds.has(executor.nodeId)
+          ? `${executor.nodeId}: waiting for a measured return path and available stage memory.`
+          : `${executor.nodeId}: waiting for verified runtime performance.`),
+    };
+  }
   if (routableNodes.length < minimumStages) {
     const [first, second] = nodes;
     if (minimumStages === 2 && nodes.length === 2 && first && second) {
@@ -393,6 +429,7 @@ export function buildConnectedExecutorActivationSnapshot(
       return {
         capacityNodes,
         config: null,
+        ...awaitingLinks,
         readinessDetails: missingDirections
           .filter(([from, to]) => !measuredDirections.has(linkKey(from, to)))
           .map(([from, to]) => `${from} → ${to}: waiting for a qualifying network link measurement.`),
@@ -401,6 +438,7 @@ export function buildConnectedExecutorActivationSnapshot(
     return {
       capacityNodes,
       config: null,
+      ...awaitingLinks,
       readinessDetails: executors.map(({ executor }) =>
         cyclicNodeIds.has(executor.nodeId)
           ? `${executor.nodeId}: runtime and network return path verified.`
