@@ -78,7 +78,7 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
     let owner:string|null = null;
     consent.mount(app,()=>owner);
     const update=(accepted:boolean,notice=vastVersion)=>app.inject({method:"POST",url:"/v1/managed/vast-consent",payload:{accepted,notice}});
-    const request={...input,model:"mycellios/managed/vast/muse",messages:[{role:"user",content:" word".repeat(524288)}]};
+    const request={...input,store:false,model:"mycellios/managed/vast/muse",messages:[{role:"user",content:" word".repeat(524288)}]};
     try {
       expect((await update(true)).statusCode).toBe(403);
       owner="alice";

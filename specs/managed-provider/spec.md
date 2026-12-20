@@ -539,6 +539,9 @@ advertise unqualified models or claim them as native distributed inference.
 ## Managed Vast text
 
 The public account dialog links to Agent Settings → Models for consent.
+The Vast gateway accepts an omitted `store` or the Agent SDK's explicit
+`store: false`. Strip this option before GGUF validation and reject any other
+value. The host can still see the request during inference.
 The optional Vast backend routes Muse and Qwen through the private GGUF
 coordinator. Use the signed-in payer's versioned acceptance for both models.
 Withhold them from the account catalog until accepted and check again before

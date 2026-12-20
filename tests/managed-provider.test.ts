@@ -273,13 +273,31 @@ it("publishes Vast context after the worker margin and reserves room for output"
     async () => Response.json({data:[{id:"muse",context_length:573440},{id:"qwen4-35b-a3b",context_length:262144}]}));
   await backend.ensureFresh();
   expect(backend.catalog()).toMatchObject([
-    {context_length:572416,max_input_tokens:539648,max_output_tokens:32768},
-    {context_length:261120,max_input_tokens:228352,max_output_tokens:32768},
+    {name:"Muse Glimmer 1.5 30B · Mycellios",processing:"external",context_length:572416,max_input_tokens:539648,max_output_tokens:32768},
+    {name:"Qwen4 35B A3B · Mycellios",processing:"external",context_length:261120,max_input_tokens:228352,max_output_tokens:32768},
   ]);
   for (const {id} of backend.catalog()) {
     const big = (n:number) => backend.quote({model:id,messages:[{role:"user",content:"x".repeat(n)}]}, "alice");
     expect(big(600000).maximumMicrounits).toBeGreaterThan(0);
     expect(() => big(4 << 20)).toThrow("managed_request_invalid");
+  }
+});
+it("accepts the Agent SDK store opt-out on Vast without forwarding storage options", async () => {
+  const backend = vastBackend({port:19130,secret:"a".repeat(64)}, {accepted:async()=>true},
+    async () => Response.json({data:[{id:"muse",context_length:573440},{id:"qwen4-35b-a3b",context_length:262144}]}));
+  await backend.ensureFresh();
+  expect(backend.catalog()).toHaveLength(2);
+  for (const {id} of backend.catalog()) {
+    const request = {model:id,messages:[{role:"user",content:"test"}],max_tokens:256,stream:true};
+    const normal = backend.quote(request, "alice");
+    const sdk = backend.quote({...request,store:false}, "alice");
+    expect(sdk.body).toEqual(normal.body);
+    expect(sdk.body).not.toHaveProperty("store");
+    expect(sdk.maximumMicrounits).toBe(normal.maximumMicrounits);
+    for (const store of [true, "false", null, 0]) {
+      expect(() => backend.quote({...request,store}, "alice")).toThrow("managed_request_invalid");
+    }
+    expect(() => backend.quote({...request,store:false,unknown:true}, "alice")).toThrow("managed_request_invalid");
   }
 });
 it("extends only Vast chat, quote and nested execute HTTP bodies", async () => {
