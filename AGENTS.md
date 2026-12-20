@@ -363,8 +363,9 @@ These rules apply to the complete repository.
 - `HomeLanding` (`landing/src/rebrand`) is the default marketing page: hero with
   the download split button and browser entry, `HomeArtwork` (bounded WebGL2
   ordered-dither print with a pointer color lens and an image fallback), the Agent
-  demo, live statistics from `/public/v1/snapshot` (hidden when unavailable, never
-  invented), a feature bento, stacked steps, the network chapter, API quick start,
+  demo, network activity from `/public/v1/snapshot` (completed tasks and current
+  node availability, hidden without a snapshot), a feature bento, stacked steps,
+  the network chapter, API quick start,
   FAQ and closing call to action, under the shared `MarketingHeader`/footer. Its
   optional GSAP scroll and pointer effects load after first paint; every section
   stays visible without them and reduced motion disables them. Styles stay within
@@ -375,6 +376,8 @@ These rules apply to the complete repository.
   guide translations and detail pages. Pause the Changelog mushrooms offscreen,
   in hidden tabs and on request. Respect reduced motion. Artwork, mesh and demo
   are concepts, never telemetry, earnings or real tool execution.
+  For visual changes, show before and after screenshots with matching data and
+  viewport sizes, including mobile.
 - The reference page's Agent opening uses GoldenMycelium: original WebGL2 gold hyphae on deep moss,
   measured around the real download action and paper workspace. Keep its geometry
   and pixel ratio bounded, content exclusion masks, lazy graphics loading, static
