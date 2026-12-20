@@ -363,8 +363,10 @@ These rules apply to the complete repository.
 - `HomeLanding` (`landing/src/rebrand`) is the default marketing page: hero with
   the Mico studio illustration, browser entry and download split button,
   followed by the Agent demo with selectable example tasks. `?art=network`
-  retains the interactive `HomeArtwork` print. The page continues with
-  network activity from `/public/v1/snapshot` (completed tasks and current
+  retains the interactive `HomeArtwork` print. The Engine walkthrough at
+  `#engine` illustrates a request, routing and inference. Keep its example
+  local. The remaining sections include live network activity
+  from `/public/v1/snapshot` (completed tasks and current
   node availability, hidden without a snapshot), an illustrated launch example,
   a feature grid, stacked steps, the network chapter, API quick start,
   FAQ and closing call to action, under the shared `MarketingHeader`/footer. Its

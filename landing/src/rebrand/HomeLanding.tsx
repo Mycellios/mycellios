@@ -10,6 +10,7 @@ import { ContributionEntry } from "./ContributionEntry";
 import { HomeNetworkMesh } from "./HomeNetworkMesh";
 import { HomeArtwork } from "./HomeArtwork";
 import { HomeLiveStats } from "./HomeLiveStats";
+import { HomeEngine } from "./HomeEngine";
 import { loadAfterFirstPaint } from "./deferred-agent-motion";
 import "./reference-landing.css";
 import "./agent-product.css";
@@ -266,12 +267,6 @@ function NetworkBand() {
 }
 
 function DeveloperSection() {
-  // On a direct visit the browser looks for the fragment before React mounts.
-  useEffect(() => {
-    if (window.location.hash !== "#build-api") return;
-    const frame = requestAnimationFrame(() => document.getElementById("build-api")?.scrollIntoView({ behavior: "instant" }));
-    return () => cancelAnimationFrame(frame);
-  }, []);
   return <section className="home-section home-shell home-dev" id="build-api" aria-labelledby="home-dev-title">
     <div className="home-dev-copy">
       <Suspense fallback={<div className="home-api-placeholder" />}>
@@ -324,6 +319,13 @@ function useScrolled() {
 export function HomeLanding() {
   const root = useRef<HTMLElement>(null);
   const scrolled = useScrolled();
+  // On a direct visit the browser looks for the fragment before React mounts.
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    if (id !== "build-api" && id !== "engine") return;
+    const frame = requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: "instant" }));
+    return () => cancelAnimationFrame(frame);
+  }, []);
   useEffect(() => { void import("../seo").then(module => module.applySeoMetadata("/")); }, []);
   useEffect(() => {
     let active = true, destroy: (() => void) | undefined;
@@ -338,6 +340,7 @@ export function HomeLanding() {
     <HomeHero />
     <ProductStage />
     <TaskMarquee />
+    <HomeEngine />
     <HomeLiveStats />
     <Manifesto />
     <FeatureBento />
