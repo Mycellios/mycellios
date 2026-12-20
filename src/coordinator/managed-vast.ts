@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import type { FastifyInstance, FastifyRequest, RouteShorthandOptions } from "fastify";
 import { z } from "zod";
 import type { MeshDatabase } from "../storage/database.js";
-import { chat, contextMargin, maxResponseTokens, profiles, type Model } from "../contracts/standalone-gguf.js";
+import { chat, contextMargin, maxResponseTokens, contextFor, imageCount, type Model } from "../contracts/standalone-gguf.js";
 import { managedCharge, tokenCost } from "../economy/managed-pricing.js";
 import type { ManagedTextBackend } from "./managed-text-router.js";
 import { readManagedTextStream } from "./managed-text-stream.js";
@@ -41,8 +41,8 @@ export function vastBodyLimits(standard: number, wrapped = false): RouteShorthan
   };
 }
 
-function vastLimits(model: Model) {
-  const context_length = profiles[model].context - contextMargin;
+function vastLimits(model: Model, vision: boolean) {
+  const context_length = contextFor(model, vision) - contextMargin;
   return { context_length, max_input_tokens: context_length - maxResponseTokens, max_output_tokens: maxResponseTokens };
 }
 
@@ -112,6 +112,7 @@ export function vastBackend(path: string | {secret:string;port:number}, consent:
   }
   let available = new Set<string>();
   let conversationCache = false;
+  let vision = false;
   let last = 0;
   const requireConsent = async (account?: string) => {
     if (!account || !await consent.accepted(account)) throw new Error("managed_vast_consent_required");
@@ -123,16 +124,18 @@ export function vastBackend(path: string | {secret:string;port:number}, consent:
 
       const r = await transport(base + "models", { headers: headers("catalog"), redirect: "error", signal: AbortSignal.timeout(2000) });
       if (!r.ok) throw new Error("managed_model_unavailable");
-      const result = z.object({ data: z.array(z.object({ id: z.string(), context_length: z.number(), conversation_cache: z.boolean().optional() })) }).parse(await r.json());
+      const result = z.object({ data: z.array(z.object({ id: z.string(), context_length: z.number(), vision: z.boolean().optional(), conversation_cache: z.boolean().optional() })) }).parse(await r.json());
+      vision = result.data.some(x => x.id === "muse" && x.vision && x.context_length === contextFor("muse", true));
       conversationCache = result.data.some(x => x.id === "muse" && x.conversation_cache);
-      available = new Set(routes.filter(({ model }) => result.data.some(x => x.id === model && x.context_length === profiles[model].context)).map(x => x.id));
+      available = new Set(routes.filter(({ model }) => result.data.some(x => x.id === model && x.context_length === contextFor(model, vision))).map(x => x.id));
       last = Date.now();
     },
     catalog() {
       return routes.filter(x => available.has(x.id)).map(({ id, model }) => ({
         id, name: names[model] + " · Mycellios", owned_by: "mycellios", modality: "text", processing: "external",
         pricing: { currency: "credits", serviceFeeBasisPoints: 400, unit: "token", input: "0.00000005", output: "0.0000002" },
-        ...vastLimits(model),
+        ...vastLimits(model, vision),
+        ...(model === "muse" && vision ? { input_modalities: ["text", "image"] } : {}),
       }));
     },
     quote(request, account) {
@@ -141,18 +144,25 @@ export function vastBackend(path: string | {secret:string;port:number}, consent:
       const messages = request.messages.map(message => {
         if (!message || typeof message !== "object" || !("content" in message) || !Array.isArray(message.content)) return message;
         const parts = z.array(z.strictObject({ type: z.literal("text"), text: z.string() })).safeParse(message.content);
-        if (!parts.success) throw new Error("managed_request_invalid");
+        if (!parts.success) return message; // The strict chat schema checks inline images.
         return { ...message, content: parts.data.map(part => part.text).join("") };
       });
       // Agent sends the OpenAI storage opt-out. GGUF has no stored completions API.
       const { store, ...options } = request;
       if (store !== undefined && store !== false) throw new Error("managed_request_invalid");
       const parsed = chat.safeParse({ ...options, messages, model: route.model });
-      if (!parsed.success) throw new Error("managed_request_invalid");
+      if (!parsed.success || (!vision && imageCount(parsed.data.messages))) throw new Error("managed_request_invalid");
       const body = { ...parsed.data, stream: true, stream_options: { include_usage: true } };
       const bytes = Buffer.byteLength(JSON.stringify(body));
       if (bytes > vastBytes) throw new Error("managed_request_invalid");
-      const maximumUsd = vastPrice(Math.min(vastLimits(route.model).context_length - body.max_tokens, bytes + 4096 + body.messages.length * 64), body.max_tokens);
+      // Reserve for visual tokens rather than the base64 transport size.
+      const images = imageCount(body.messages);
+      const estimated = images ? Buffer.byteLength(JSON.stringify({
+        ...body, messages: body.messages.map(m => Array.isArray(m.content)
+          ? { ...m, content: m.content.filter(p => p.type === "text") } : m),
+      })) + images * 1056 : bytes;
+      const limit = contextFor(route.model, vision);
+      const maximumUsd = vastPrice(Math.min(limit - contextMargin - body.max_tokens, estimated + 4096 + body.messages.length * 64), body.max_tokens);
       return {
         body, maximumUsd, maximumMicrounits: managedCharge(maximumUsd).totalMicrounits,
         expiresAt: Date.now() + 60_000, billingContext: { notice: vastVersion },
@@ -162,7 +172,7 @@ export function vastBackend(path: string | {secret:string;port:number}, consent:
           catch { throw Object.assign(new Error("managed_vast_consent_required"), { notSubmitted: true }); }
           const signal = AbortSignal.timeout(4 * 3600000);
           // The private account bridge forwards JSON but strips custom headers.
-          const payload = conversationCache && route.model === "muse" && typeof hint === "string" && /^[0-9a-f]{64}$/.test(hint)
+          const payload = !images && conversationCache && route.model === "muse" && typeof hint === "string" && /^[0-9a-f]{64}$/.test(hint)
             ? { ...body, prompt_cache_key: mac(JSON.stringify(["muse", account, hint])) } : body;
           const r = await transport(base + "chat/completions", {
             method: "POST", headers: headers(account), signal, redirect: "error", body: JSON.stringify(payload),
@@ -174,7 +184,7 @@ export function vastBackend(path: string | {secret:string;port:number}, consent:
           const response = await readManagedTextStream(r, signal, JSON.parse, route.id, chunk);
           const usage = z.object({ prompt_tokens: z.int().positive(), completion_tokens: z.int().nonnegative() }).parse(response.usage);
           const inputTokens = usage.prompt_tokens, outputTokens = usage.completion_tokens;
-          if (outputTokens > body.max_tokens || inputTokens + outputTokens > profiles[route.model].context)
+          if (outputTokens > body.max_tokens || inputTokens + outputTokens > limit)
             throw new Error("managed_usage_invalid");
           return { response, receiptId: "vast:" + response.id, inputTokens, outputTokens, usd: vastPrice(inputTokens, outputTokens) };
         },

@@ -1,4 +1,4 @@
-import { profiles, type Model } from "../contracts/standalone-gguf.js";
+import { contextFor, profiles, type Model } from "../contracts/standalone-gguf.js";
 
 interface Ticket {
   owner: string;
@@ -12,6 +12,7 @@ interface Ticket {
 }
 
 export class GgufAdmission {
+  constructor(private readonly vision = false) {}
   private queue: Ticket[] = [];
   private active = new Set<Ticket>();
   private pending = new Map<string, number>();
@@ -31,7 +32,7 @@ export class GgufAdmission {
     try {
       signal.throwIfAborted();
       const tokens = await measure();
-      if (!Number.isSafeInteger(tokens) || tokens <= 0 || tokens > profiles[model].context) throw new Error("context");
+      if (!Number.isSafeInteger(tokens) || tokens <= 0 || tokens > contextFor(model, this.vision)) throw new Error("context");
       signal.throwIfAborted();
       const waiting = AbortSignal.any([signal, AbortSignal.timeout(1200000)]);
       await new Promise<void>((resolve, reject) => {
@@ -66,7 +67,8 @@ export class GgufAdmission {
 
   private dispatch(): void {
     for (const model of ["muse", "qwen4-35b-a3b"] as const) {
-      const { slots, context } = profiles[model];
+      const context = contextFor(model, this.vision);
+      const { slots } = profiles[model];
       const running = [...this.active.values()].filter(t => t.model === model);
       if (running.length >= slots) continue;
       const free = context - running.reduce((sum, t) => sum + t.tokens, 0);

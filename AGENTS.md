@@ -1098,6 +1098,8 @@ These rules apply to the complete repository.
   mesh admission, billing and distributed evidence. Preserve acknowledged WebSocket
   fragments so large uploads cannot starve worker pings over SSH. Run tsc -p tsconfig.build.json (production types) and
   tests/standalone-gguf.test.ts on Linux and qualify the actual pinned llama-server builds independently.
+  Muse vision requires a verified projector and the worker vision flag. Keep its shared pool at 512K,
+  restrict inputs to inline PNG and JPEG, reserve visual tokens and disable prefix reuse on image turns.
   Only overlap short and large Muse requests within the existing owner and KV limits.
   Reuse Muse prefixes only in worker-selected slots for the same account and
   conversation. Preserve full token admission, consent and billing. Keep cache
