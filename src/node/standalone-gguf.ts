@@ -4,7 +4,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import WebSocket from "ws";
 import { z } from "zod";
 import { launch, verifyManifest } from "../adapters/standalone-gguf.js";
-import { chat, command, manifest, modelId, proof, type Model } from "../contracts/standalone-gguf.js";
+import { chat, contextMargin, command, manifest, modelId, proof, type Model } from "../contracts/standalone-gguf.js";
 import { GgufAdmission } from "../scheduler/gguf-admission.js";
 
 const templateResponse = z.object({ prompt: z.string() });
@@ -65,7 +65,7 @@ export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backen
           const { tokens } = tokenResponse.parse(await backend.json("/tokenize", timeout, {
             content: prompt, parse_special: true, add_special: true,
           }));
-          return tokens.length + input.max_tokens + 1024;
+          return tokens.length + input.max_tokens + contextMargin;
         } finally { next.resolve(); }
       }, async () => {
         if (!ready.includes(model)) throw new Error("offline");

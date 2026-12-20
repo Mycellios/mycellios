@@ -64,8 +64,10 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
     const consent = new VastConsent(db);
     const catalog = {data:[{id:"muse",context_length:573440},{id:"qwen4-35b-a3b",context_length:262144}]};
     const submissions: string[] = [];
+    let refuse = false;
     const adapter = vastBackend({secret:"b".repeat(64),port:19130},consent,async (url,init) => {
       if(String(url).endsWith("/models")) return Response.json(catalog);
+      if (refuse) return new Response(null,{status:413});
       submissions.push(new Headers(init?.headers).get("authorization")!);
       const reply = { id:"fixture-vast-id",choices:[{index:0,delta:{content:"hi"},finish_reason:"stop"}],
         usage:{prompt_tokens:100,completion_tokens:10} };
@@ -76,7 +78,7 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
     let owner:string|null = null;
     consent.mount(app,()=>owner);
     const update=(accepted:boolean,notice=vastVersion)=>app.inject({method:"POST",url:"/v1/managed/vast-consent",payload:{accepted,notice}});
-    const request={...input,model:"mycellios/managed/vast/muse"};
+    const request={...input,model:"mycellios/managed/vast/muse",messages:[{role:"user",content:" word".repeat(524288)}]};
     try {
       expect((await update(true)).statusCode).toBe(403);
       owner="alice";
@@ -95,6 +97,9 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
       expect(await service.execute("alice",null,"vast-paid",request,quote.token)).toMatchObject({status:"completed"});
       expect(submissions).toHaveLength(1);
       expect(submissions[0]).not.toContain("alice");
+      refuse = true;
+      const refused = await service.quote("alice",request);
+      await expect(service.execute("alice",null,"vast-refusal",request,refused.token)).rejects.toThrow("managed_request_refused");
       expect((await wallet.summary("account","alice")).availableMicrounits).toBe(1999993);
     } finally { await app.close(); }
   });
