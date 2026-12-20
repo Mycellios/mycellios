@@ -720,6 +720,24 @@ export class DeploymentControlPlane {
         now,
       );
       if (!published) throw new Error(`route_reservation_superseded:${reservationId}`);
+      // The managed model owns one live route. Keep the previous one reserved
+      // until its replacement has passed publication, then retire both its
+      // reservation and its stage leases in this same transaction.
+      const previous = await this.store.database.raw.prepare(
+        `SELECT id FROM route_reservations
+         WHERE model_id = ? AND id <> ? AND status = 'committed' AND generation <= ?`,
+      ).all(reservation.modelId, reservationId, reservation.generation) as unknown as Array<{ id: string }>;
+      for (const { id } of previous) {
+        await this.store.database.raw.prepare(
+          `UPDATE route_reservations SET status = 'released', released_at = ?, updated_at = ?
+           WHERE id = ? AND status = 'committed'`,
+        ).run(now, now, id);
+        await this.store.database.raw.prepare(
+          `UPDATE deployment_stage_leases SET status = 'released', updated_at = ?
+           WHERE reservation_id = ? AND status = 'committed'`,
+        ).run(now, id);
+        await this.queueReservation(id);
+      }
       (await this.queueReservation(reservationId));
       return (await this.getReservation(reservationId))!;
     }));

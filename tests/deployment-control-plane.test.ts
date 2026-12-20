@@ -58,7 +58,12 @@ describe("durable deployment control plane", () => {
       const repair = (await control.claimOperation(model.id, "repair", { now: 2300 }))!;
       const current = await control.prepareRoute(repair.id, [{ ...stage, nodeId: "second" }], 60_000, 2400);
       expect(await control.recordActivationFailure(launch.id, "late", "old failure", 3000, 2450)).toBe(false);
+      expect(await control.reservedMemoryByNode(2450)).toEqual({ first: 512, second: 512 });
       await control.commitRoute(current.id, { passed: true }, 2500);
+      expect(await control.getReservation(old.id)).toMatchObject({ status: "released", releasedAt: 2500 });
+      expect(await control.renewCommittedRoutesForModel(model.id, 60_000, 2501)).toBe(1);
+      expect(await control.reservedMemoryByNode(2502)).toEqual({ second: 512 });
+      await expect(control.commitRoute(old.id, { passed: true }, 2503)).rejects.toThrow("route_reservation_not_prepared");
       expect(await control.recordActivationFailure(launch.id, "late", "old failure", null, 2550)).toBe(false);
       expect((await control.getReservation(current.id))?.status).toBe("committed");
       const pending = (await control.claimOperation(model.id, "replan", { now: 2600 }))!;
