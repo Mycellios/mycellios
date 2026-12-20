@@ -142,7 +142,10 @@ export function vastBackend(path: string | {secret:string;port:number}, consent:
         if (!parts.success) throw new Error("managed_request_invalid");
         return { ...message, content: parts.data.map(part => part.text).join("") };
       });
-      const parsed = chat.safeParse({ ...request, messages, model: route.model });
+      // Agent sends the OpenAI storage opt-out. GGUF has no stored completions API.
+      const { store, ...options } = request;
+      if (store !== undefined && store !== false) throw new Error("managed_request_invalid");
+      const parsed = chat.safeParse({ ...options, messages, model: route.model });
       if (!parsed.success) throw new Error("managed_request_invalid");
       const body = { ...parsed.data, stream: true, stream_options: { include_usage: true } };
       const bytes = Buffer.byteLength(JSON.stringify(body));

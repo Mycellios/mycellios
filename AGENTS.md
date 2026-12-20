@@ -1092,6 +1092,7 @@ These rules apply to the complete repository.
   fragments so large uploads cannot starve worker pings over SSH. Run tsc -p tsconfig.build.json (production types) and
   tests/standalone-gguf.test.ts on Linux and qualify the actual pinned llama-server builds independently.
 - Agent Settings → Models owns the Vast permission. The public account dialog links there.
+  Accept only omitted or false `store` on Vast requests and keep it out of the GGUF payload.
   Optional managed Vast text uses the existing Credits gateway and versioned
   account consent before dispatch. Keep the GGUF bridge private and the account
   signing key off workers. See docs/DEVELOPMENT.md and exercise managed-provider,
