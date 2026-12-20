@@ -107,20 +107,32 @@ function PeekingMico() {
   return <span ref={root} className="home-peek" aria-hidden="true"><MicoAvatar name="mico" /></span>;
 }
 
+const LaunchMission = lazy(() => import("./LaunchMission"));
 const DEMO_TASKS = ["Create a Mico", "Review a project", "Research an idea", "Write a brief"];
 
 function ProductStage() {
-  const [selected, setSelected] = useState(1);
+  const [selected, setSelected] = useState(-1);
   return <section className="home-product" id="examples" aria-labelledby="home-product-title" data-home-band>
-    <svg className="home-dots" aria-hidden="true"><defs><pattern id="home-dot-grid" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" /></pattern></defs><rect width="100%" height="100%" fill="url(#home-dot-grid)" /></svg>
+    <picture>
+      <source media="(max-width: 650px)" srcSet="/assets/landing/mission-forest-mobile.webp" />
+      <img className="mission-forest" src="/assets/landing/mission-forest.webp" loading="lazy" alt="" />
+    </picture>
     <div className="home-shell home-product-head" data-reveal>
       <Kicker>Mycellios Agent</Kicker>
       <Heading as="h2" id="home-product-title">See the Micos at work.</Heading>
       <div className="home-examples" role="group" aria-label="Choose an example task">
+        <Button variant="ghost" aria-pressed={selected === -1} aria-controls="agent" onClick={() => setSelected(-1)}><Sparkles size={15} aria-hidden="true" />Plan a launch</Button>
         {DEMO_TASKS.map((task, index) => <Button key={task} variant="ghost" aria-pressed={selected === index} aria-controls="agent" onClick={() => setSelected(index)}>{task}</Button>)}
       </div>
     </div>
-    <div className="home-stage-wrap"><div className="agent-product-stage home-stage" id="agent" data-home-stage><PeekingMico /><AgentHeroDemo selection={{ selected, setSelected }} onPlaybackChange={ignorePlayback} /></div></div>
+    <div className="home-stage-wrap">
+      <div className="agent-product-stage home-stage" id="agent" data-home-stage>
+        <PeekingMico />
+        {selected === -1
+          ? <Suspense fallback={<div className="mission-loading" />}><LaunchMission /></Suspense>
+          : <AgentHeroDemo selection={{ selected, setSelected }} onPlaybackChange={ignorePlayback} />}
+      </div>
+    </div>
   </section>;
 }
 
@@ -252,7 +264,7 @@ function HowItWorks() {
 
 function NetworkBand() {
   return <section className="home-band" id="network" aria-labelledby="home-network-title" data-home-band>
-    <svg className="home-dots" aria-hidden="true"><rect width="100%" height="100%" fill="url(#home-dot-grid)" /></svg>
+    <svg className="home-dots" aria-hidden="true"><defs><pattern id="home-dot-grid" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" /></pattern></defs><rect width="100%" height="100%" fill="url(#home-dot-grid)" /></svg>
     <div className="home-shell home-band-inner">
       <div className="home-band-copy" data-reveal>
         <Kicker>The Mycellios network</Kicker>
@@ -322,7 +334,7 @@ export function HomeLanding() {
   // On a direct visit the browser looks for the fragment before React mounts.
   useEffect(() => {
     const id = window.location.hash.slice(1);
-    if (id !== "build-api" && id !== "engine") return;
+    if (id !== "build-api" && id !== "engine" && id !== "examples") return;
     const frame = requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: "instant" }));
     return () => cancelAnimationFrame(frame);
   }, []);

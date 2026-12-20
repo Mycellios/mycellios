@@ -49,9 +49,11 @@ html:has(.home) { background:#fcfbf9; scroll-behavior:smooth; }
 .home-hero-lede.ui-text, .home-hero-lede { max-width:480px; margin:22px 0 0; color:var(--home-muted); font-size:clamp(16px,1.35vw,18px); line-height:1.55; text-wrap:pretty; animation:home-fade-up 600ms var(--home-ease) 100ms both; }
 .home-hero-actions { animation:home-fade-up 600ms var(--home-ease) 180ms both; }
 .home-hero-note { display:block; margin-top:16px; color:var(--home-faint); font-size:13px; animation:home-fade-up 600ms var(--home-ease) 220ms both; }
-.home-product { position:relative; isolation:isolate; margin:56px 16px 0; scroll-margin-top:72px; padding:68px 24px 72px; overflow:hidden; border-radius:32px; background:var(--home-moss); color:#e9ede6; }
+.home-product { position:relative; isolation:isolate; margin:56px 16px 0; scroll-margin-top:72px; padding:50px 24px 90px; overflow:hidden; border-radius:32px; background:#012428; color:#e9ede6; }
 .home-dots { position:absolute; z-index:-1; inset:0; width:100%; height:100%; pointer-events:none; }
 .home-dots circle { fill:#ffffff17; }
+.home .mission-forest { position:absolute; z-index:-1; inset:0; width:100%; height:100%; pointer-events:none; }
+.home .mission-loading { height:490px; }
 .home-product-head { text-align:center; }
 .home-product .home-kicker, .home-band .home-kicker { color:#9fc8ad; }
 .home .home-product h2 { margin-top:16px; font-size:clamp(36px,4.4vw,60px); font-weight:560; line-height:1; letter-spacing:-.05em; }
@@ -59,13 +61,14 @@ html:has(.home) { background:#fcfbf9; scroll-behavior:smooth; }
 :root[data-mycellios-design] .home .home-examples .ui-button { background:#294735; color:#f6f5ee; border-radius:999px; }
 :root[data-mycellios-design] .home .home-examples .ui-button:hover { background:#3b5c47; }
 :root[data-mycellios-design] .home .home-examples .ui-button[aria-pressed="true"] { background:#f6f5ee; color:var(--home-moss); }
-.home-stage-wrap { position:relative; margin:98px auto 0; perspective:1600px; }
-.home .home-stage { position:relative; z-index:1; width:min(1080px,100%); margin:0 auto; transform-origin:50% 0; will-change:transform; }
+.home .home-examples svg { margin-right:5px; }
+.home-stage-wrap { position:relative; margin:78px auto 0; perspective:1600px; }
+.home .home-stage { position:relative; z-index:1; width:min(980px,84%); margin:0 auto; transform-origin:50% 0; will-change:transform; }
 .home .home-stage > .agent-demo-figure { position:relative; z-index:1; }
 .home .home-product .agent-demo-figure > figcaption { margin-top:14px; color:#93a297; }
 .home .home-product .agent-demo-figure > figcaption > :is(span,div) { background:transparent !important; }
 .home .home-product .agent-demo-figure > figcaption .ui-button { color:#dfe8dc !important; background:#ffffff14 !important; }
-.home-peek { position:absolute; z-index:0; right:8%; top:0; width:118px; height:118px; transform:translateY(-62%) rotate(7deg); animation:home-peek 5s ease-in-out infinite; }
+.home-peek { position:absolute; z-index:0; right:8%; top:0; width:108px; height:108px; transform:translateY(-77%) rotate(7deg); animation:home-peek 5s ease-in-out infinite; }
 .home .home-peek .mico-avatar { width:100%; height:100%; }
 .home-peek .mico-face { transition:translate 180ms ease-out; }
 .home .home-stage .agent-demo-window { border:1px solid var(--home-line); border-radius:18px; box-shadow:0 1px 2px #14211a0f, 0 30px 80px -30px #14211a40; overflow:hidden; }
@@ -389,7 +392,7 @@ html:has(.home) { background:#fcfbf9; scroll-behavior:smooth; }
 @keyframes home-reply { 0%,42% { opacity:0; transform:translateY(10px); } 50%,92% { opacity:1; transform:none; } 100% { opacity:0; } }
 @keyframes home-drop { 0%,4% { opacity:0; transform:translateY(-10px) scale(.97); } 14%,90% { opacity:1; transform:none; } 100% { opacity:0; } }
 @keyframes home-verb-in { from { transform:translateY(55%); opacity:0; filter:blur(6px); } to { transform:none; opacity:1; filter:none; } }
-@keyframes home-peek { 0%,100% { transform:translateY(-62%) rotate(7deg); } 50% { transform:translateY(-68%) rotate(3deg); } }
+@keyframes home-peek { 0%,100% { transform:translateY(-77%) rotate(7deg); } 50% { transform:translateY(-83%) rotate(3deg); } }
 @keyframes home-bob { 0%,100% { transform:translateY(0); } 50% { transform:translateY(-6px); } }
 
 @media (max-width:1040px) {
@@ -403,11 +406,15 @@ html:has(.home) { background:#fcfbf9; scroll-behavior:smooth; }
   .home-hero-lede.ui-text { margin-top:16px; line-height:1.45; }
   .home-hero .home-hero-actions { margin-top:18px; }
   .home-studio { border-radius:20px; }
-  .home-examples { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); max-width:360px; margin-inline:auto; }
+  .home-examples { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); max-width:360px; margin:14px auto 0; gap:6px; }
   :root[data-mycellios-design] .home .home-examples .ui-button { padding:8px 4px !important; font-size:13px !important; }
-  .home-stage-wrap { margin-top:96px; }
-  .home-product { margin:32px 8px 0; padding:44px 12px 56px; border-radius:24px; }
-  .home-peek { width:96px; height:96px; right:6%; }
+  .home-stage-wrap { margin-top:50px; }
+  .home .home-stage { width:100%; }
+  .home .home-product h2 { font-size:clamp(25px,7vw,32px); text-wrap:balance; margin-top:8px; }
+  .home .home-product-head { width:100%; }
+  .home-examples .ui-button:first-child { grid-column:1 / -1; }
+  .home-product { margin:32px 8px 0; padding:27px 12px 72px; border-radius:24px; }
+  .home-peek { width:68px; height:68px; right:7%; }
   .home-hero-art-caption { margin-top:4px; }
   .home-giant { font-size:20vw; }
   .home-manifesto { padding-top:96px; }

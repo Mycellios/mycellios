@@ -362,7 +362,8 @@ These rules apply to the complete repository.
   picker dismissible with Escape/outside click and separate browser entry available.
 - `HomeLanding` (`landing/src/rebrand`) is the default marketing page: hero with
   the Mico studio illustration, browser entry and download split button,
-  followed by the Agent demo with selectable example tasks. `?art=network`
+  followed by the Agent demo at `#examples`. Its default launch mission
+  uses three Micos and a local sample brief. Keep the individual tasks. `?art=network`
   retains the interactive `HomeArtwork` print. The Engine walkthrough at
   `#engine` illustrates a request, routing and inference. Keep its example
   local. Load the animated islands on demand, pause offscreen and use the
@@ -373,7 +374,7 @@ These rules apply to the complete repository.
   FAQ and closing call to action, under the shared `MarketingHeader`/footer. Its
   optional GSAP scroll and pointer effects load after first paint; every section
   stays visible without them and reduced motion disables them. Styles stay within
-  `home-landing.css` under `.home`. `scripts/verify-built-landing.mjs` checks its
+  `home-landing.css` and the lazy mission’s `launch-mission.css` under `.home`. `scripts/verify-built-landing.mjs` checks its
   heading, mesh, download picker, direct API link, copied examples, bilingual
   guide navigation and comparison filters. Public marketing pages use local
   WebP illustrations through WorldCover. Keep covers consistent across filters,

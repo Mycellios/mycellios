@@ -1,0 +1,70 @@
+.home .mission-window {
+  height:auto; flex-direction:column; font-size:15px; line-height:1.45; border-radius:22px;
+}
+.home .mission-toolbar {
+  display:flex; align-items:center; gap:10px; min-height:58px; padding:8px 22px;
+  background:#eeebe5; font-size:14px;
+}
+.home .mission-toolbar svg { margin-right:5px; }
+.home .mission-toolbar span { color:#535e56; font-size:12px; }
+.home .mission-toolbar .ui-button, .home .mission-output .ui-button { margin-left:auto; gap:6px; }
+.home .mission-body { width:min(100%,848px); margin:auto; padding:26px 24px 28px; }
+.home .mission-reply { display:flex; align-items:center; gap:10px; margin:16px 0; }
+.home .mission-crew { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; }
+.home .mission-member {
+  --ink:#535392; --paper:#eceaf8;
+  display:grid; grid-template-columns:54px 1fr; align-items:center; gap:10px;
+  background:var(--paper); border-radius:18px; padding:16px 18px;
+}
+.home .mission-member:nth-child(2) { --ink:#865504; --paper:#faf0d4; }
+.home .mission-member:nth-child(3) { --ink:#8a425f; --paper:#f7e6ec; }
+.home .mission-member .mico-avatar { width:54px; height:54px; }
+.home .mission-member strong { display:flex; align-items:center; gap:6px; color:var(--ink); font-size:16px; }
+.home .mission-member p { grid-column:1/-1; min-height:4.35em; font-size:14px; }
+.home .mission-track { grid-column:1/-1; background:#ffffffbc; height:4px; border-radius:4px; overflow:hidden; }
+.home .mission-track div { height:100%; background:var(--ink); transform-origin:left; transition:transform 100ms linear; }
+.home .mission-output {
+  display:flex; align-items:center; gap:10px; min-height:60px; padding:10px 14px;
+  background:#eeebe5; border-radius:14px; margin-top:18px; font-size:14px; font-weight:500;
+}
+.home .mission-document { padding:22px 4px 0; min-height:266px; }
+.home .mission-document h3 { font-size:24px; margin-bottom:6px; letter-spacing:-.03em; }
+.home .mission-document ol { list-style:none; padding:0; margin:18px 0; }
+.home .mission-document li { padding:6px 0; }
+.home .mission-document li strong { display:inline-block; min-width:102px; color:var(--home-green); }
+.home .mission-document p:last-child { font-style:italic; color:var(--home-green); }
+@media (prefers-reduced-motion:no-preference) {
+  .home .mission[data-running="true"] [data-ready="false"] .mico-avatar { animation:mission-work 1.6s ease-in-out infinite; }
+  .home .mission-member:nth-child(2) .mico-avatar { animation-delay:-.6s; }
+  .home .mission-member:nth-child(3) .mico-avatar { animation-delay:-1.2s; }
+  .home .mission-member[data-ready="true"] .mico-avatar, .home .mission-document { animation:mission-arrive .45s var(--home-ease); }
+  .home-product:has(.mission[data-running="true"]) .mission-forest { animation:mission-light 3s ease-in-out infinite; }
+  .home-product:has(.mission[data-brief="true"]) .mission-forest { filter:brightness(1.25) saturate(1.15); }
+}
+@keyframes mission-work { 50% { transform:translateY(-6px) rotate(-7deg); } }
+@keyframes mission-arrive { from { opacity:.4; transform:translateY(10px); } }
+@keyframes mission-light { 50% { filter:brightness(1.18); } }
+@media (max-width:1000px) {
+  .home .mission-member { padding:12px; gap:7px; grid-template-columns:40px 1fr; }
+  .home .mission-member .mico-avatar { width:40px; height:40px; }
+  .home .mission-member strong { font-size:14px; }
+  .home .mission-body { padding:18px; }
+}
+@media (max-width:880px) {
+  .home .mission-window { border-radius:16px; font-size:13px; }
+  .home .mission-toolbar { min-height:44px; padding:6px 12px; gap:6px; }
+  .home .mission-toolbar span { display:none; }
+  .home .mission-body { padding:12px; }
+  .home .mission .agent-demo-user { padding:8px 12px; }
+  .home .mission-crew { grid-template-columns:1fr; gap:8px; }
+  .home .mission-reply { margin:10px 0; gap:6px; }
+  .home .mission-member { padding:9px 12px; column-gap:9px; row-gap:3px; min-height:84px; border-radius:12px; }
+  .home .mission-member .mico-avatar { grid-row:1 / 3; }
+  .home .mission-member p { grid-column:2; min-height:0; font-size:13px; line-height:1.35; }
+  .home .mission-track { height:3px; margin-top:3px; }
+  .home .mission-output { margin-top:10px; padding:8px; gap:5px; min-height:50px; font-size:12px; flex-wrap:wrap; }
+  .home .mission-output > svg { display:none; }
+  .home .mission-document { min-height:334px; padding:16px 2px 0; }
+  .home .mission-document h3 { font-size:19px; }
+  .home .mission-document li strong { display:block; }
+}

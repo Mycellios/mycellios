@@ -61,6 +61,15 @@ try{
     assert.equal(await page.locator('.home-mesh-node').count(),17);
     await page.locator('.home-studio').evaluate(image=>image.decode());
     const tasks=page.getByRole('group',{name:'Choose an example task'});
+    const mission=page.locator('#agent .mission');
+    await mission.waitFor();
+    await page.locator('#examples').evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));
+    await page.locator('.mission-forest').evaluate(image=>image.decode());
+    await mission.getByRole('button',{name:'Open launch brief'}).click();
+    await mission.getByRole('heading',{name:'Search beta · Launch brief'}).waitFor();
+    await mission.getByRole('button',{name:'Back to team'}).click();
+    assert.equal(await mission.locator('.mission-member[data-ready="true"]').count(),3);
+    assert(await mission.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Mission overflow');
     for(const [task,request] of [['Research an idea','Help me research'],['Write a brief','Help me turn'],['Create a Mico','Create a Mico'],['Review a project','Review these']]){
       const button=tasks.getByRole('button',{name:task});
       await button.click();
