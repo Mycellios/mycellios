@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.127.0] - 2026-12-20
+
+### Changed
+
+- Muse keeps unchanged context together for faster repeat requests and loads optional tools as needed. Operators can enable earlier summaries for idle Muse chats while keeping the latest eight messages intact.
+
 ## [0.126.0] - 2026-12-20
 
 ### Changed
