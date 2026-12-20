@@ -110,6 +110,7 @@ export function compileGgufModelProfile(
       canonicalSource: model.canonicalSource,
       canonicalRevision: model.canonicalRevision,
       format: GGUF_PROFILE_FORMAT,
+      gguf: { tensorManifestId: manifest.manifestId, sha256: manifest.source.sha256, sizeBytes: manifest.source.sizeBytes },
     },
     inspection: { architecture: manifest.architecture, calibrationRequired: true },
     compatibility: { selectiveSafetensors: false, requiresAdapter: false, adapterId: null, reasons: [] },

@@ -13,7 +13,7 @@ import { z } from "zod";
 import { EVIDENCE_CHALLENGE_TTL_MS } from "../contracts/evidence-challenge.js";
 import { ggufManifestReferenceFields, matchesGgufManifestReference } from "../contracts/gguf-tensor-manifest.js";
 import { MODEL_PROFILE_SCHEMA, type CompiledModelProfile } from "./compiled-model-profile.js";
-import { compileGgufModelProfile, loadGgufManifest } from "./gguf-model-profile.js";
+import { compileGgufModelProfile, ggufNativeModelIdentity, loadGgufManifest } from "./gguf-model-profile.js";
 import type { NativeBuildIdentity } from "../contracts/build-identity.js";
 import { workerConfigSchema, type WorkerConfig } from "../contracts/schemas.js";
 import { readNativeRuntimeBuildMetadata } from "../core/native-build-identity.js";
@@ -467,6 +467,21 @@ export function compileAutoDistribution(
   const gguf = config.runtime.nativeGgufSource;
   if (gguf === undefined) assertCompatibleProfile(profile);
   else if (profile.source.format !== "gguf") throw new Error("native_gguf_source_requires_gguf_profile");
+  else {
+    // Profiles outlive a planning attempt. Do not reserve memory for another
+    // artifact or load a different tokenizer after a config refresh.
+    const { source } = profile;
+    if (source.gguf?.tensorManifestId !== gguf.tensorManifestId
+      || source.gguf.sha256 !== gguf.artifactSha256
+      || source.gguf.sizeBytes !== gguf.artifactSizeBytes
+      || (gguf.tensorManifest && ggufNativeModelIdentity(gguf.tensorManifest) !== source.artifactIdentity)
+      || source.snapshotIdentityUint64Hex !== source.artifactIdentity.slice(7, 23)
+    ) throw new Error("native_gguf_profile_artifact_mismatch");
+    if (source.model !== config.model.source || source.canonicalSource !== `hf://${config.model.source}`
+      || !/^[0-9a-f]{40}$/.test(source.canonicalRevision ?? "")
+      || (config.model.revision !== null && config.model.revision !== "main" && config.model.revision !== source.canonicalRevision)
+    ) throw new Error("native_gguf_profile_tokenizer_mismatch");
+  }
   const topology = runtimeTopology(config);
   const workload = distributionWorkload(config);
   const retained = config.runtime.llamaCppRetainedSessions ?? 0;
@@ -1013,17 +1028,17 @@ function runtimeTopology(config: AutoDistributionConfig): RuntimeTopology {
     backend: {
       engine: llamaCpp ? "llama.cpp" : "python-transformers",
       version: "1",
-      modelFormats: gguf ? ["gguf"] : ["safetensors"],
+      modelFormats: llamaCpp ? ["gdlp-layer-gguf"] : gguf ? ["gguf"] : ["safetensors"],
       executionModes: ["layer-range"],
     },
     capabilities: {
       // The worker selects and proves its own device before activation.
       deviceKinds: llamaCpp ? ["unspecified"] : ["cpu"],
-      computeApis: llamaCpp ? ["ggml"] : ["torch"],
+      computeApis: llamaCpp ? ["llama.cpp"] : ["torch"],
       weightDtypes: llamaCpp ? ["gguf-quantized"] : ["fp16", "bf16", "fp32"],
       activationCodecs: llamaCpp
         ? ["fp32", "fp16", "int8", "int8-grouped", "int8-hadamard"] : ["fp16", "int8"],
-      features: llamaCpp ? ["layer-range", "kv-reuse"] : ["layer-range", "kv-reuse", "kv-transfer"],
+      features: llamaCpp ? ["layer-range", "rank-local-kv", "rollback"] : ["layer-range", "kv-reuse", "kv-transfer"],
     },
   }));
   const overrides = new Map(config.links.map((link) => [`${link.from}\0${link.to}`, link]));

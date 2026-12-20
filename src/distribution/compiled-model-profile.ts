@@ -13,6 +13,7 @@ export interface CompiledModelProfile {
     canonicalSource: string;
     canonicalRevision: string | null;
     format: string;
+    gguf?: { tensorManifestId: string; sha256: string; sizeBytes: number };
   };
   inspection: { architecture: string | null; calibrationRequired: boolean };
   compatibility: {

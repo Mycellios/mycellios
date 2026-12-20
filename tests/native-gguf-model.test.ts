@@ -155,6 +155,16 @@ describe("GGUF model profiles from a tensor manifest", () => {
     config.runtime = { ...config.runtime, nativeGgufSource: source };
     const { launch, manifest: routeManifest } = compileAutoDistribution(config, profile);
     expect(launch.configuration.nativeGgufSource).toMatchObject(source);
+    const withSource = (changes: Partial<typeof source>) => ({
+      ...config, runtime: { ...config.runtime, nativeGgufSource: { ...source, ...changes } },
+    });
+    for (const changes of [{ tensorManifestId: "e".repeat(64) }, { artifactSha256: "e".repeat(64) }, { artifactSizeBytes: 13 }]) {
+      expect(() => compileAutoDistribution(withSource(changes), profile)).toThrow("native_gguf_profile_artifact_mismatch");
+    }
+    for (const changes of [{ source: "org/different" }, { revision: "1".repeat(40) }]) {
+      expect(() => compileAutoDistribution({ ...config, model: { ...config.model, ...changes } }, profile))
+        .toThrow("native_gguf_profile_tokenizer_mismatch");
+    }
     expect(routeManifest.plans.prefill.activationCodec).toBe("fp32");
     expect(routeManifest.plans.decode.activationCodec).toBe("fp32");
     const activeSequences = Math.max(
@@ -189,6 +199,10 @@ describe("GGUF model profiles from a tensor manifest", () => {
     config.runtime.nativeGgufSource = { ...resolved!.source, executor: "llama-cpp" };
     config.runtime.llamaCppRetainedSessions = 2;
     const { request, launch } = compileAutoDistribution(config, resolved!.profile);
+    expect(request.topology.nodes[0]).toMatchObject({
+      backend: { engine: "llama.cpp", modelFormats: ["gdlp-layer-gguf"] },
+      capabilities: { computeApis: ["llama.cpp"], features: ["layer-range", "rank-local-kv", "rollback"] },
+    });
     const stage = { nodeId: "node-a", layerStart: 0, layerEnd: 2 };
     const bytes = stageMemoryBytes(request.model, stage, request.workload, true, false);
     // Two owned blocks + a copy of block 1 for the boundary + synthetic output norm.
