@@ -294,7 +294,7 @@ export class RuntimeStreamTunnel {
    * loopback port over the existing relay or direct route, as a local socket.
    */
   async openArtifactSeedStream(destinationNodeId: string, targetPort: number): Promise<Socket> {
-    const server = createServer();
+    const server = createServer({ allowHalfOpen: true });
     await listenLoopback(server);
     try {
       const accepted = new Promise<Socket>((resolve) => server.once("connection", resolve));
@@ -618,7 +618,8 @@ export class RuntimeStreamTunnel {
   }
 
   private async createEgressProxy(destinationNodeId: string, targetPort: number): Promise<number> {
-    const server = createServer((socket) => this.openOutgoing(socket, destinationNodeId, targetPort));
+    const server = createServer({ allowHalfOpen: true },
+      (socket) => this.openOutgoing(socket, destinationNodeId, targetPort));
     this.proxyServers.add(server);
     await listenLoopback(server);
     return (server.address() as AddressInfo).port;
@@ -779,8 +780,13 @@ export class RuntimeStreamTunnel {
         if (!this.sendSocketChunk(session, piece)) return;
       }
     });
-    socket.once("end", () => this.closeSession(streamId, true));
-    socket.once("close", () => this.closeSession(streamId, true));
+    // Committed direct streams own both half-closes until their byte offsets
+    // have been acknowledged. Reset, errors and explicit revocation still abort.
+    const finishRelay = () => {
+      if (session.transportMode !== "direct") this.closeSession(streamId, true);
+    };
+    socket.once("end", finishRelay);
+    socket.once("close", finishRelay);
     socket.once("error", (error) => this.closeSession(streamId, true, error));
     return session;
   }

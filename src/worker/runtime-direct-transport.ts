@@ -1,4 +1,3 @@
-import { once } from "node:events";
 import { networkInterfaces } from "node:os";
 import { createConnection, type Socket } from "node:net";
 import {
@@ -24,6 +23,7 @@ const DEFAULT_CONNECT_TIMEOUT_MS = 2_000;
 const DEFAULT_MAX_SESSION_BYTES = 512 * 1024 * 1024;
 const DEFAULT_MAX_SESSIONS = 64;
 const DEFAULT_MAX_SESSION_MS = 4 * 60 * 60 * 1_000;
+const FIN_TIMEOUT_MS = 15_000;
 const MAX_CANDIDATES = 8;
 const MAX_SOCKET_BUFFERED_BYTES = 8 * 1024 * 1024;
 
@@ -100,6 +100,9 @@ interface DirectRecord {
   lastTelemetryBytes: number;
   writeQueue: Promise<void>;
   lifetime: NodeJS.Timeout;
+  draining?: NodeJS.Timeout;
+  sentFin: boolean;
+  receivedFin: boolean;
   closed: boolean;
 }
 
@@ -352,7 +355,6 @@ export class RuntimeDirectTransport {
           record.bytesRx = checkedBytes(record.bytesRx, data.byteLength, this.maxSessionBytes);
           this.reportTelemetry(record);
         });
-        stream.once("end", () => this.finishRecord(record));
         stream.once("reset", (error) => {
           if (!record.committed) ready.reject(error);
           else this.finishRecord(record, error);
@@ -481,7 +483,7 @@ export class RuntimeDirectTransport {
     }
     clearTimeout(offer.expires);
     this.offers.delete(grant.connectionId);
-    const socket = createConnection({ host: "127.0.0.1", port: grant.targetPort });
+    const socket = createConnection({ host: "127.0.0.1", port: grant.targetPort, allowHalfOpen: true });
     socket.setNoDelay(true);
     socket.pause();
     const mux = new DirectRuntimeMux(channel, {
@@ -520,7 +522,6 @@ export class RuntimeDirectTransport {
         record.bytesRx = checkedBytes(record.bytesRx, data.byteLength, this.maxSessionBytes);
         this.reportTelemetry(record);
       });
-      stream.once("end", () => this.finishRecord(record));
       stream.once("reset", (error) => this.finishRecord(record, error));
       mux.on("error", (error) => this.finishRecord(record, error));
       this.records.set(record.streamId, record);
@@ -557,6 +558,8 @@ export class RuntimeDirectTransport {
       lastTelemetryAt: 0,
       lastTelemetryBytes: 0,
       writeQueue: Promise.resolve(),
+      sentFin: false,
+      receivedFin: false,
       lifetime: setTimeout(() => undefined, this.maxSessionMs),
       closed: false,
     };
@@ -574,10 +577,43 @@ export class RuntimeDirectTransport {
         this.queueWrite(record, data);
       });
     }
-    input.socket.once("end", () => this.finishRecord(record));
-    input.socket.once("close", () => this.finishRecord(record));
+    input.socket.once("end", () => {
+      if (!this.beginDrain(record)) return;
+      void record.writeQueue.then(async () => {
+        if (record.closed) return;
+        await record.stream.close();
+        record.sentFin = true;
+        if (record.receivedFin) this.finishRecord(record);
+      }).catch((error: unknown) => {
+        this.finishRecord(record, error instanceof Error ? error : new Error(String(error)));
+      });
+    });
+    input.stream.once("end", () => {
+      if (!this.beginDrain(record)) return;
+      // The peer consumed our final writes before its FIN only if both sides
+      // have finished. Keep reading the response to a local half-close.
+      record.socket.end(() => {
+        record.receivedFin = true;
+        if (record.sentFin) this.finishRecord(record);
+      });
+    });
+    input.socket.once("close", () => {
+      if (!input.socket.readableEnded) this.finishRecord(record, new Error("direct_socket_aborted"));
+    });
     input.socket.once("error", (error) => this.finishRecord(record, error));
     return record;
+  }
+
+  private beginDrain(record: DirectRecord): boolean {
+    if (record.closed) return false;
+    if (!record.committed) {
+      this.finishRecord(record, new Error("direct_end_before_commit"));
+      return false;
+    }
+    record.draining ??= setTimeout(() => {
+      this.finishRecord(record, new Error("direct_session_drain_timeout"));
+    }, FIN_TIMEOUT_MS).unref();
+    return true;
   }
 
   private queueWrite(record: DirectRecord, data: Buffer): void {
@@ -601,7 +637,11 @@ export class RuntimeDirectTransport {
     if (record.socket.writableLength + data.byteLength > MAX_SOCKET_BUFFERED_BYTES) {
       throw new Error("direct_target_socket_backpressure_exceeded");
     }
-    if (!record.socket.write(data)) await once(record.socket, "drain");
+    // A mux ACK certifies delivery to the local TCP writer, even below its
+    // high-water mark. Never acknowledge bytes still in Node's write queue.
+    await new Promise<void>((resolve, reject) => {
+      record.socket.write(data, (error) => error ? reject(error) : resolve());
+    });
   }
 
   private reportTelemetry(record: DirectRecord): void {
@@ -626,6 +666,7 @@ export class RuntimeDirectTransport {
     if (record.closed) return;
     record.closed = true;
     clearTimeout(record.lifetime);
+    clearTimeout(record.draining);
     this.records.delete(record.streamId);
     record.endedAt = Date.now();
     record.socket.destroy(error);

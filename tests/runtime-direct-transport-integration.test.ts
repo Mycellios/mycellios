@@ -52,6 +52,27 @@ describe("coordinator-negotiated native direct runtime transport", () => {
     }));
   });
 
+  it.each([112, 256 * 1024 + 112])("delivers the last %i bytes and their response when the runtime sends FIN", async (size) => {
+    const fixture = await createFixture();
+    const client = await fixture.openClient();
+    const warmup = readOnce(client);
+    client.write("ready");
+    expect((await warmup).toString()).toBe("ready");
+    const received: Buffer[] = [];
+    client.on("data", (data: Buffer) => received.push(data));
+    const last = Buffer.alloc(size, 42);
+    client.end(last);
+    await waitUntil(() => client.destroyed);
+    expect(Buffer.concat(received).equals(last)).toBe(true);
+    await waitUntil(() => fixture.hub.runtimeTransportSnapshot().some((s) =>
+      s.mode === "direct" && s.state === "closed"
+    ));
+    expect(fixture.sent.some((item) => item.type === "runtime.stream.data")).toBe(false);
+    expect(fixture.sent.find((item) => item.type === "runtime.direct.closed")?.payload).toMatchObject({
+      bytesTx: size + 5, bytesRx: size + 5,
+    });
+  });
+
   it("attributes an authenticated abnormal direct close without exposing the grant", async () => {
     const fixture = await createFixture();
     const client = await fixture.openClient();
