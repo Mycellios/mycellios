@@ -118,6 +118,18 @@ it("registers only the pinned node, streams tools, cancels and withdraws on disc
     expect(backend.request.mock.lastCall?.[2]).toMatchObject({ tools: body.tools, cache_prompt: false, model: "muse" });
     await reader.cancel();
     await vi.waitFor(() => expect(cancelled).toHaveBeenCalled());
+    expect((await post({ cache_prompt: true })).status).toBe(400);
+    backend.json.mockImplementation(async path => path === "/apply-template" ? { prompt: "long" } : { tokens: Array(70000).fill(1) });
+    const runLong = async (authorization: string, reuse: boolean) => {
+      const res = await fetch(url, { method: "POST", headers: { ...headers, authorization }, body: JSON.stringify(body) });
+      expect(res.status).toBe(200);
+      await res.json();
+      expect(backend.request.mock.lastCall?.[2]).toMatchObject({ id_slot: 0, cache_prompt: reuse });
+    };
+    await runLong(headers.authorization, false);
+    await runLong(headers.authorization, true);
+    await runLong("Bearer " + subject + "." + mac, false);
+    await runLong(headers.authorization, false);
     node.terminate();
     await vi.waitFor(async () => expect(await catalog()).toEqual([]));
     expect((await post({})).status).toBe(503);
@@ -163,4 +175,23 @@ it("bounds 12 GPU and one CPU requests independently and limits pending jobs to 
   await Promise.all(jobs);
   expect(gpu).toHaveBeenCalledTimes(46);
   expect(cpu).toHaveBeenCalledTimes(2);
+});
+
+it("admits a short Muse chat alongside a long chat for the same owner", async () => {
+  const gate = new GgufAdmission();
+  const wait = Promise.withResolvers<void>();
+  const signal = new AbortController().signal;
+  const long = gate.run("a", "muse", signal, async () => 120000, () => wait.promise);
+  const quick = vi.fn(async () => "ok");
+  const short = gate.run("a", "muse", signal, async () => 1400, quick);
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(quick).toHaveBeenCalledOnce();
+  expect(await short).toBe("ok");
+  const medium = vi.fn(async () => "later");
+  const queued = gate.run("a", "muse", signal, async () => 30000, medium);
+  await expect(gate.run("a", "muse", signal, async () => 1400, quick)).rejects.toThrow("busy");
+  expect(medium).not.toHaveBeenCalled();
+  wait.resolve();
+  await Promise.all([long, queued]);
 });

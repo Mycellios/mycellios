@@ -5,17 +5,18 @@ interface Ticket {
   model: Model;
   tokens: number;
   since: number;
+  slot: number;
   start(): void;
 }
 
 export class GgufAdmission {
   private queue: Ticket[] = [];
-  private active = new Map<string, Ticket>();
+  private active = new Set<Ticket>();
   private pending = new Map<string, number>();
   private count = 0;
 
   async run<T>(owner: string, model: Model, signal: AbortSignal,
-    measure: () => Promise<number>, execute: () => Promise<T>): Promise<T> {
+    measure: () => Promise<number>, execute: (slot: number) => Promise<T>): Promise<T> {
     if (this.count >= 48 || (this.pending.get(owner) ?? 0) >= 2) throw new Error("busy");
     this.count++;
     this.pending.set(owner, (this.pending.get(owner) ?? 0) + 1);
@@ -28,7 +29,7 @@ export class GgufAdmission {
       const waiting = AbortSignal.any([signal, AbortSignal.timeout(1200000)]);
       await new Promise<void>((resolve, reject) => {
         const abort = () => reject(signal.aborted ? signal.reason : new Error("busy"));
-        ticket = { owner, model, tokens, since: Date.now(), start() {
+        ticket = { owner, model, tokens, since: Date.now(), slot: -1, start() {
           waiting.removeEventListener("abort", abort);
           resolve();
         } };
@@ -37,7 +38,7 @@ export class GgufAdmission {
         this.dispatch();
       });
       signal.throwIfAborted();
-      return await execute();
+      return await execute(ticket!.slot);
     } finally {
       this.count--;
       const left = this.pending.get(owner)! - 1;
@@ -45,7 +46,7 @@ export class GgufAdmission {
       else this.pending.delete(owner);
       if (ticket) {
         this.queue = this.queue.filter(t => t !== ticket);
-        if (this.active.get(owner) === ticket) this.active.delete(owner);
+        this.active.delete(ticket);
       }
       this.dispatch();
     }
@@ -57,15 +58,24 @@ export class GgufAdmission {
       const running = [...this.active.values()].filter(t => t.model === model);
       if (running.length >= slots) continue;
       const free = context - running.reduce((sum, t) => sum + t.tokens, 0);
-      const eligible = this.queue.filter(t => t.model === model && !this.active.has(t.owner));
-      if (!eligible.length) continue;
+      // Keep the two-ticket owner cap. Only a small Muse request may overlap
+      // a large one. All tickets still consume the same slots and KV budget.
       const large = (t: Ticket) => t.tokens > 65536;
+      const small = (t: Ticket) => t.tokens <= 16384;
+      const eligible = this.queue.filter(t => t.model === model && [...this.active].every(other =>
+        other.owner !== t.owner || (model === "muse" && other.model === model &&
+          ((large(t) && small(other)) || (small(t) && large(other))))));
+      if (!eligible.length) continue;
       const candidates = Date.now() - eligible[0]!.since >= 40000 ? eligible.slice(0, 1)
         : eligible.sort((a, b) => Number(large(a)) - Number(large(b)));
       const next = candidates.find(t => t.tokens <= free && !(large(t) && running.some(large)));
       if (!next) continue;
       this.queue.splice(this.queue.indexOf(next), 1);
-      this.active.set(next.owner, next);
+      // Prefer slot zero for long Muse prefixes, but lend it when all other
+      // slots are occupied. Short probes should not evict a warm long prefix.
+      const order = Array.from({ length: slots }, (_, i) => large(next) ? i : slots - 1 - i);
+      next.slot = order.find(slot => !running.some(t => t.slot === slot))!;
+      this.active.add(next);
       next.start();
       return this.dispatch();
     }
