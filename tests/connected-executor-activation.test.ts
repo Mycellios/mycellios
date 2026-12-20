@@ -258,6 +258,66 @@ describe("connected executor activation", () => {
     expect(snapshotByModel.capacityNodesByModel?.get("unrelated")).toHaveLength(2);
     expect(snapshotByModel.capacityNodesByModel?.get("cpu")).toEqual([{ id: "node-cpu", availableVramMiB: 3372 }]);
     expect(snapshotByModel.capacityNodesByModel?.get("oversized")).toEqual([]);
+
+    // The GGUF stage has no spill path. Host observations can cap an
+    // existing CPU offer, never enlarge it or add RAM to a Vulkan offer.
+    const mib = 1024 ** 2;
+    const host = { schema: "mycellios-host-memory-observation/1" as const, totalBytes: 16_384 * mib,
+      availableBytes: 12_288 * mib, offeredBytes: 10_240 * mib, observedAt: Date.now() / 1000 };
+    cpuWorker.capabilities.hostMemory = { ...host, availableBytes: 2_560 * mib };
+    gpuWorker.capabilities.hostMemory = host;
+    config.nodes[0] = { ...config.nodes[0]!, id: "node-cpu", memoryMiB: 3_000, reserveMiB: 512 };
+    const bounded = () => buildConnectedExecutorActivationSnapshot(config, [gpuWorker, cpuWorker],
+      new Set([gpuWorker.id, cpuWorker.id]), measuredLinks("node-gpu", "node-cpu"),
+      undefined, { "node-cpu": 128 });
+    expect(bounded().capacityNodes).toEqual([
+      { id: "node-gpu", availableVramMiB: 3_500 },
+      { id: "node-cpu", availableVramMiB: 2_048 },
+    ]);
+    const cpu = bounded().config?.nodes.find(node => node.id === "node-cpu")!;
+    expect(cpu.memoryMiB - cpu.reserveMiB).toBe(2_048);
+    expect(bounded().reservationCapacityMiBByNode?.["node-cpu"]).toBe(2_176);
+    cpuWorker.capabilities.hostMemory = host;
+    expect(bounded().capacityNodes[1]?.availableVramMiB).toBe(3_000 - 512 - 128);
+    cpuWorker.capabilities.hostMemory = { ...host, offeredBytes: 0 };
+    expect(bounded().config).toBeNull();
+    cpuWorker.capabilities.hostMemory = { ...host, observedAt: host.observedAt - 200 };
+    expect(bounded().config).toBeNull();
+  });
+
+  it("uses a replacement when two profiled stages cannot cover a larger GGUF after a third drops out", () => {
+    const config = baseConfig();
+    config.distribution.maximumStages = 3;
+    const all = ["first", "last", "replacement"].map((id, i) =>
+      worker("worker-" + id, id, id + ".relay", 9_810 + i, 4_096, 3_500, 10));
+    const target = { platform: "win32", arch: "x64", backend: "vulkan",
+      runtimeAbi: "llama.cpp-b12613-win-vulkan-x64", quantizations: ["bf16"], context: { minTokens: 128, maxTokens: 4_096 } };
+    const authority = {
+      descriptor: { model: { modelId: "source-model", revision: "1".repeat(40) }, targets: [target] },
+      certification: { certificationId: `sha256:${"b".repeat(64)}`, artifactManifestDigest: `sha256:${"c".repeat(64)}`, targets: [target] },
+      artifact: { executor: "llama-cpp" }, probe: { quantization: "bf16" },
+    } as never;
+    const at = Date.now() - 1_000;
+    for (const [i, node] of all.entries()) {
+      const executor = node.capabilities.distributedExecutor!;
+      executor.llamaCppStageBuild = "llama.cpp-b12613-win-vulkan-x64";
+      if (i === 2) continue;
+      const { schema: _schema, profileId: _id, ...profile } = certifiedEngineProfile(node, authority, at, i ? "e" : "d");
+      executor.engineProfiles = [sealEngineRuntimeProfile({ ...profile, backend: "vulkan", runtimeAbi: target.runtimeAbi })];
+    }
+    const plan = (totalLayers: number, requiredVramMiB: number, measured = at + 5) =>
+      buildConnectedExecutorActivationSnapshot(config, all, new Set(all.map(w => w.id)), [
+        ...measuredLinks("first", "last", at + 5), ...measuredLinks("first", "replacement", measured),
+        ...measuredLinks("last", "replacement", measured),
+      ], authority, {}, { totalLayers, requiredVramMiB });
+    expect(plan(64, 7_000).config?.nodes).toHaveLength(2);
+    for (const result of [plan(65, 7_000), plan(64, 7_001)]) {
+      expect(result.config?.nodes).toHaveLength(3);
+      expect(result.config?.nodes.find(n => n.id === "first")?.maxStageLayers).toBe(32);
+      expect(result.config?.links.find(l => l.from === "first" && l.to === "last")?.evidence?.fromEngineProfileId).toBeDefined();
+      expect(result.config?.links.find(l => l.to === "replacement")?.evidence?.fromEngineProfileId).toBeUndefined();
+    }
+    expect(plan(65, 7_000, at - 1).config?.nodes.some(n => n.id === "replacement")).toBe(false);
   });
 
   it("does not exceed the owner's maximum even if a request asks for more stages", () => {

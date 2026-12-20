@@ -86,6 +86,30 @@ export function estimateLinkLatencyMs(fromRttMs: number, toRttMs: number): numbe
   return Math.max(MIN_LINK_LATENCY_MS, average);
 }
 
+/** A native GGUF stage must fit its selected backend. The system's free RAM
+ * is a ceiling on CPU placement, never a second pool for the same weights.
+ * OS free memory already excludes resident work. Only subtract reservations
+ * from the offer, then intersect the result with the live ceiling. */
+function llamaCppCapacityMiB(
+  { worker, executor }: ConnectedExecutor,
+  owner: AutoDistributionConfig["nodes"][number] | undefined,
+  reserved: number,
+  now: number,
+): number {
+  const offer = worker.capabilities.gpus.reduce((sum, gpu) => sum + gpu.offeredVramMb, 0);
+  const reserve = Math.max(256, owner?.reserveMiB ?? 0);
+  const ceiling = Math.min(offer, owner?.memoryMiB ?? offer);
+  const available = Math.min(freeOfferedMiB(worker), ceiling - reserve);
+  if (llamaCppStageTarget(executor)?.backend !== "cpu" || !worker.capabilities.hostMemory) {
+    return Math.max(0, available);
+  }
+  const host = hostMemoryObservationSchema.safeParse(worker.capabilities.hostMemory);
+  if (!host.success || !isFreshHostMemory(host.data, now / 1_000)) return 0;
+  const offered = host.data.offeredBytes === undefined ? offer : Math.floor(host.data.offeredBytes / (1024 ** 2));
+  const live = Math.floor(host.data.availableBytes / (1024 ** 2));
+  return Math.max(0, Math.min(available, offered - reserve, live - reserve + reserved));
+}
+
 function modelExecutorCapacity(
   baseConfig: AutoDistributionConfig,
   pool: readonly ConnectedExecutor[],
@@ -110,8 +134,16 @@ function modelExecutorCapacity(
           && target.quantizations.includes(engineAuthority.probe.quantization)
           && target.context.minTokens <= context && context <= target.context.maxTokens));
     });
+  const stageCapacity = new Map<string, number>();
   const capacityNodes = executors.map((entry) => {
     const { worker, executor } = entry;
+    if (llamaCpp) {
+      const reserved = reservedMemoryByNode[executor.nodeId] ?? 0;
+      const owner = baseConfig.nodes.find(node => node.id === executor.nodeId);
+      const capacity = llamaCppCapacityMiB(entry, owner, reserved, activationNow);
+      stageCapacity.set(executor.nodeId, capacity);
+      return { id: executor.nodeId, availableVramMiB: Math.max(0, capacity - reserved) };
+    }
     const memory = hostMemoryObservationSchema.safeParse(worker.capabilities.hostMemory);
     const fresh = memory.success && isFreshHostMemory(memory.data, activationNow / 1000)
       && eligiblePlannerPerformance(entry) !== null;
@@ -121,7 +153,7 @@ function modelExecutorCapacity(
       ...(fresh ? { availableHostMemoryMiB: Math.floor(Math.min(memory.data.availableBytes, memory.data.offeredBytes ?? 0) / (1024 * 1024)) } : {}),
     };
   });
-  return { capacityNodes, executors, llamaCpp };
+  return { capacityNodes, executors, llamaCpp, stageCapacity };
 }
 
 /** Refresh capacity without rebuilding a link graph for every catalog entry. */
@@ -154,10 +186,11 @@ export function buildConnectedExecutorActivationSnapshot(
   runtimeLinkObservations: readonly RuntimeLinkObservation[] = [],
   engineAuthority?: EngineActivationAuthority,
   reservedMemoryByNode: Readonly<Record<string, number>> = {},
+  modelProfile: StoredRequestedModel["profile"] = null,
 ): DynamicActivationSnapshot {
   const activationNow = Date.now();
   const minimumStages = baseConfig.distribution.minimumStages;
-  const { capacityNodes, executors, llamaCpp } = modelExecutorCapacity(
+  const { capacityNodes, executors, llamaCpp, stageCapacity } = modelExecutorCapacity(
     baseConfig, connectedExecutors(workers, connectedWorkerIds), engineAuthority, reservedMemoryByNode, activationNow,
   );
   const reservationCapacityMiBByNode: Record<string, number> = {};
@@ -209,15 +242,27 @@ export function buildConnectedExecutorActivationSnapshot(
   const certifiedExecutors = engineAuthority
     ? profiledExecutors.filter(({ executor }) => engineProfilesByNode.has(executor.nodeId))
     : profiledExecutors;
-  // Engine profiles come from challenges stored when a route commits, so a
-  // network without enough of them could never activate and never get one.
-  // Until enough nodes hold a profile, plan from runtime performance profiles
-  // alone, without engine-bound link evidence; the challenges of that first
-  // route create the profiles that later activations require.
-  const engineBootstrap = engineAuthority !== undefined && certifiedExecutors.length < minimumStages;
+  // Profiles are issued after a route commits. The two surviving profiles of
+  // a three-stage model may meet minimumStages but cover only part of its
+  // layers. A replacement still needs the approved build, measured runtime,
+  // fresh links, real placement, reservations and both canary checks.
+  const profiledCapacity = certifiedExecutors.map(({ executor }) => {
+    const id = executor.nodeId;
+    return {
+      memory: Math.max(0, (stageCapacity.get(id) ?? 0) - (reservedMemoryByNode[id] ?? 0)),
+      layers: Math.min(engineProfilesByNode.get(id)?.capacity.maxLayerCount ?? 0,
+        baseConfig.nodes.find(n => n.id === id)?.maxStageLayers ?? Infinity),
+    };
+  });
+  const maximumCovered = (field: "memory" | "layers") => profiledCapacity.map(n => n[field])
+    .sort((a, b) => b - a).slice(0, baseConfig.distribution.maximumStages).reduce((sum, n) => sum + n, 0);
+  const needsMoreCapacity = llamaCpp && (maximumCovered("memory") < (positiveProfileNumber(modelProfile, "requiredVramMiB") ?? 0)
+    || maximumCovered("layers") < (positiveProfileNumber(modelProfile, "totalLayers") ?? 0));
+  const engineBootstrap = engineAuthority !== undefined
+    && (certifiedExecutors.length < minimumStages || needsMoreCapacity);
   const planningExecutors = engineBootstrap ? profiledExecutors : certifiedExecutors;
-  const planningEngineAuthority = engineBootstrap ? undefined : engineAuthority;
-  const planningEngineProfiles = engineBootstrap ? new Map<string, never>() : engineProfilesByNode;
+  const planningEngineAuthority = engineBootstrap && !llamaCpp ? undefined : engineAuthority;
+  const planningEngineProfiles = engineBootstrap && !llamaCpp ? new Map<string, never>() : engineProfilesByNode;
 
   const decodeScales = deriveDecodeScales(planningExecutors.map(({ executor, worker }) => ({
     nodeId: executor.nodeId,
@@ -243,14 +288,14 @@ export function buildConnectedExecutorActivationSnapshot(
     );
     // The coordinator's reservations are subtracted once by the planner and
     // once independently by the transactional placement check.
-    const capacity = Math.max(0, Math.min(memoryMiB - 256, freeOfferedMiB(worker)));
+    const capacity = stageCapacity.get(executor.nodeId) ?? Math.max(0, Math.min(memoryMiB - 256, freeOfferedMiB(worker)));
     reservationCapacityMiBByNode[executor.nodeId] = capacity;
     return {
       id: executor.nodeId,
       region: worker.capabilities.region,
       endpoint: { host: executor.stageHost, port: executor.stagePort },
       memoryMiB,
-      ...(hostFresh && Math.min(host.data.availableBytes, host.data.offeredBytes ?? 0) >= 1024 * 1024
+      ...(!llamaCpp && hostFresh && Math.min(host.data.availableBytes, host.data.offeredBytes ?? 0) >= 1024 * 1024
         ? { hostMemoryMiB: Math.floor(Math.min(host.data.availableBytes, host.data.offeredBytes ?? 0) / (1024 * 1024)) } : {}),
       reserveMiB: memoryMiB - capacity + (reservedMemoryByNode[executor.nodeId] ?? 0),
       decodeScale: decodeScaleById.get(executor.nodeId)?.measured
@@ -292,12 +337,11 @@ export function buildConnectedExecutorActivationSnapshot(
             if (!planningEngineAuthority) return true;
             const fromProfile = planningEngineProfiles.get(from.executor.nodeId);
             const toProfile = planningEngineProfiles.get(to.executor.nodeId);
-            return fromProfile !== undefined
-              && toProfile !== undefined
+            return (engineBootstrap || (fromProfile !== undefined && toProfile !== undefined))
               && candidate.measuredAt <= activationNow
               && candidate.measuredAt >= Math.max(
-                Date.parse(fromProfile.measuredAt),
-                Date.parse(toProfile.measuredAt),
+                fromProfile ? Date.parse(fromProfile.measuredAt) : 0,
+                toProfile ? Date.parse(toProfile.measuredAt) : 0,
               );
           }),
         baseConfig.workload.minRouteAvailability,

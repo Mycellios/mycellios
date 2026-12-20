@@ -149,7 +149,7 @@ const runtime = await createCoordinator(config, {
             };
             return buildConnectedExecutorActivationSnapshot(
               config, workers, hub.connectedWorkerIds(), hub.runtimeLinkObservations(),
-              engineAuthorities?.get(config.model.source), reserved,
+              engineAuthorities?.get(config.model.source), reserved, model.profile,
             );
           },
           resolveManagedAgent: async (nodeId, launch) => resolveConnectedExecutorAgent(
