@@ -2,6 +2,16 @@
 
 ## Private 8B chat and packaged local model checks
 
+On 2026-12-20 the Linux CPU root and worker stayed running on the same
+VM for 74 authenticated 8B requests. Between 12:22:59 and 14:24:47 UTC,
+all 74 returned the same requested four digits. Median response time was
+7.91 s, excluding queue waits. The two process IDs did not change. The
+first trial had ended normally after 14 replies when the shared queue
+delayed the next request past the five-minute worker idle limit. The
+second trial used a disposable copy of 546d101e with only that accept
+timeout raised to 3,700 seconds. It tested intermittent requests with
+the model kept loaded, not continuous throughput or the shipped idle policy.
+
 On 2026-12-20 the signed macOS arm64 Desktop 0.122.0 package on an
 8 GiB MacBook Air installed LFM2.5-350M in a disposable profile, measured
 990 prefill and 80.9 generated tokens/s, unloaded and reloaded it via
