@@ -6,6 +6,7 @@ export const AGENT_ORIGIN = "https://www.mycellios.com";
 export const AGENT_API_KEYS_URL = `${AGENT_ORIGIN}/agent/app?settings=api-keys`;
 export const AGENT_API_PLAN_URL = `${AGENT_ORIGIN}/agent/app?settings=api-plan`;
 export const AGENT_API_USAGE_URL = `${AGENT_ORIGIN}/agent/app?settings=api-usage`;
+export const AGENT_MODELS_URL = `${AGENT_ORIGIN}/agent/app?settings=models`;
 export const AGENT_ACCOUNT_URL = `${AGENT_ORIGIN}/agent/app?settings=profile`;
 
 /** Agent's one-time marker for a Mycellios Go Checkout return (`success` or `cancelled`). */

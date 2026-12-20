@@ -1091,7 +1091,8 @@ These rules apply to the complete repository.
   mesh admission, billing and distributed evidence. Preserve acknowledged WebSocket
   fragments so large uploads cannot starve worker pings over SSH. Run tsc -p tsconfig.build.json (production types) and
   tests/standalone-gguf.test.ts on Linux and qualify the actual pinned llama-server builds independently.
-- Optional managed Vast text uses the existing Credits gateway and versioned
+- Agent Settings → Models owns the Vast permission. The public account dialog links there.
+  Optional managed Vast text uses the existing Credits gateway and versioned
   account consent before dispatch. Keep the GGUF bridge private and the account
   signing key off workers. See docs/DEVELOPMENT.md and exercise managed-provider,
   managed-purchases.postgres and standalone-gguf tests together.

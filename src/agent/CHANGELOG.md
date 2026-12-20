@@ -14,6 +14,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   chats, files and memory together. Existing conversation groups appear as chat folders.
 - Share a remote connection from Account with your Micos in current and future projects.
   Project connections with the same identifier take priority.
+- Open model settings directly from the network account menu to manage Muse and Qwen.
+- Review pricing and data sharing for Muse and Qwen in Settings → Models. Enable both or revoke permission without leaving Agent.
 
 ### Fixed
 

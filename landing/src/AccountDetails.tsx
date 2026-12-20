@@ -1,7 +1,6 @@
-import { useEffect, useState } from "react";
-import { Text as UiText, Button as UiButton, Heading as UiHeading, Link as UiLink } from "./ui/primitives";
+import { Button as UiButton, Heading as UiHeading, Link as UiLink } from "./ui/primitives";
 import { ArrowUpRight, CircleAlert, LogOut, UserRound } from "lucide-react";
-import { AGENT_ACCOUNT_URL } from "../../src/contracts/agent-account-links";
+import { AGENT_ACCOUNT_URL, AGENT_MODELS_URL } from "../../src/contracts/agent-account-links";
 import type { AuthSession, NetworkIdentity } from "./auth";
 import { usePanelI18n } from "./i18n/panel-i18n";
 
@@ -49,52 +48,17 @@ export function AccountDetails({ titleId, session, identity, roleBusy, error, on
     <UiHeading as="h2" id={titleId}>{t("account.signedIn.title")}</UiHeading>
     <div className="account-identity-card"><UserRound /><span><small>{t("account.signedIn.as")}</small><strong>{identity?.email ?? session.user.email ?? identity?.id ?? session.user.id}</strong></span></div>
     {!identity && <div className="account-role-warning" role="status"><CircleAlert size={17} /><span>{t("account.role.warning")}</span><UiButton type="button" disabled={roleBusy} onClick={onRetryRole}>{t(roleBusy ? "account.role.checking" : "account.role.retry")}</UiButton></div>}
-    <UiLink className="account-agent-link" href={AGENT_ACCOUNT_URL}>
-      <span><strong>{t("account.agent.title")}</strong><small>{t("account.agent.detail")}</small></span>
-      <ArrowUpRight size={16} aria-hidden="true" />
-    </UiLink>
-    <VastConsent key={session.user.id} session={session} />
+    <div className="account-agent-links">
+      <UiLink className="account-agent-link" href={AGENT_ACCOUNT_URL}>
+        <span><strong>{t("account.agent.title")}</strong><small>{t("account.agent.detail")}</small></span>
+        <ArrowUpRight size={16} aria-hidden="true" />
+      </UiLink>
+      <UiLink className="account-agent-link" href={AGENT_MODELS_URL}>
+        <span><strong>{t("account.vast.title")}</strong><small>{t("account.vast.detail")}</small></span>
+        <ArrowUpRight size={16} aria-hidden="true" />
+      </UiLink>
+    </div>
     {error && <div className="account-auth-error" role="alert"><CircleAlert size={16} />{error}</div>}
     <UiButton className="account-signout" onClick={onSignOut}><LogOut size={16} />{t("account.signOut")}</UiButton>
   </>;
-}
-
-function VastConsent({ session }: { session: AuthSession }) {
-  const { t } = usePanelI18n();
-  const [accepted, setAccepted] = useState<boolean | null>(null);
-  const [pending, setPending] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const url = "/v1/managed/vast-consent";
-  const notice = "vast-cn-text-v1-50-200";
-  const authorization = `Bearer ${session.accessToken}`;
-  useEffect(() => {
-    const controller = new AbortController();
-    void fetch(url, { headers: { authorization }, cache: "no-store", signal: controller.signal, redirect: "error" })
-      .then(async response => response.ok ? response.json() : null)
-      .then(value => {
-        if (!controller.signal.aborted && value?.notice === notice && typeof value.accepted === "boolean")
-          setAccepted(value.accepted);
-      }).catch(() => {});
-    return () => controller.abort();
-  }, [authorization]);
-  if (accepted === null) return null;
-  async function update() {
-    setPending(true);
-    setFailed(false);
-    try {
-      const response = await fetch(url, { method: "POST", redirect: "error", signal: AbortSignal.timeout(15000),
-        headers: { authorization, "content-type": "application/json" },
-        body: JSON.stringify({ notice, accepted: !accepted }) });
-      const value = await response.json();
-      if (!response.ok || value.notice !== notice || value.accepted !== !accepted) throw new Error();
-      setAccepted(value.accepted);
-    } catch { setFailed(true); } finally { setPending(false); }
-  }
-  return <section className="account-vast-consent">
-    <strong>{t("account.vast.title")}</strong>
-    <UiText>{t("account.vast.notice")}</UiText>
-    <UiText>{t("account.vast.prices")}</UiText>
-    <UiButton type="button" disabled={pending} onClick={update}>{t(accepted ? "account.vast.revoke" : "account.vast.allow")}</UiButton>
-    {failed && <UiText role="alert">{t("account.vast.error")}</UiText>}
-  </section>;
 }
