@@ -1,5 +1,5 @@
 import { loadAgentMotion } from "./deferred-agent-motion";
-import { useEffect, useRef, useState } from "react";
+import { type Dispatch, type SetStateAction, useEffect, useRef, useState } from "react";
 import { ArrowUp, Bell, Check, ChevronDown, FileText, Folder, Mic, Monitor, MousePointer2, PanelLeftClose, PanelRight, Pause, Play, Plus, Search, ShieldCheck } from "lucide-react";
 import { Button, IconButton, Input, Link, Select, Text } from "../ui/primitives";
 import { AGENT_URL } from "./AssemblageAgent";
@@ -26,12 +26,16 @@ export const marketingMicos = {
 } as const;
 
 /** A synthetic product illustration. No model, file, permission or account API is called. */
-export function AgentHeroDemo({ onPlaybackChange }: { onPlaybackChange: (playing: boolean) => void }) {
+export function AgentHeroDemo({ onPlaybackChange, selection }: {
+  onPlaybackChange: (playing: boolean) => void;
+  selection?: { selected: number; setSelected: Dispatch<SetStateAction<number>> };
+}) {
   const root = useRef<HTMLElement>(null);
   const searchToggle = useRef<HTMLButtonElement>(null);
   const motion = useRef<Awaited<ReturnType<typeof import("./agent-hero-motion")["animateAgentDemo"]>> | null>(null);
   const playIntent = useRef(true);
-  const [selected, setSelected] = useState(0);
+  const [localIndex, setLocalIndex] = useState(0);
+  const { selected, setSelected } = selection ?? { selected: localIndex, setSelected: setLocalIndex };
   const [playing, setPlaying] = useState(true), [reducedMotion, setReducedMotion] = useState(false);
   const [preview, setPreview] = useState<"notes" | "computer" | null>(null);
   const [permission, setPermission] = useState<"pending" | "allowed" | "denied">("pending");
@@ -66,7 +70,7 @@ export function AgentHeroDemo({ onPlaybackChange }: { onPlaybackChange: (playing
       if (!playIntent.current) motion.current.pause();
     }).catch(() => { if (active) { setPlaying(false); onPlaybackChange(false); } });
     return () => { active = false; motion.current?.destroy(); motion.current = null; };
-  }, [example, onPlaybackChange]);
+  }, [example, onPlaybackChange, setSelected]);
   function pause() { playIntent.current = false; motion.current?.pause(); setPlaying(false); onPlaybackChange(false); }
   function togglePreview(mode: "notes" | "computer") { hold(); setPreview(current => current === mode ? null : mode); }
   function hold() { motion.current?.pause(); }

@@ -1,6 +1,6 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { ArrowRight, ArrowUpRight, Check, CalendarClock, Cpu, FileText, Globe2, KeyRound, Laptop, Plug, ShieldCheck, Sparkles } from "lucide-react";
-import { Card, Disclosure, DisclosureSummary, Heading, Link, Text } from "../ui/primitives";
+import { Button, Card, Disclosure, DisclosureSummary, Heading, Link, Text } from "../ui/primitives";
 import { MarketingHeader, MarketingFooter } from "./MarketingHeader";
 import { AGENT_URL } from "./AssemblageAgent";
 import { AGENT_API_KEYS_URL } from "../../../src/contracts/agent-account-links";
@@ -51,36 +51,36 @@ function useReducedMotionPreference() {
 }
 
 function VerbRotator() {
-  const [index, setIndex] = useState(0), [width, setWidth] = useState<number>();
-  const word = useRef<HTMLSpanElement>(null);
+  const [index, setIndex] = useState(0);
   const reduced = useReducedMotionPreference();
   useEffect(() => {
     if (reduced) return;
     const timer = window.setInterval(() => { if (!document.hidden) setIndex(value => (value + 1) % VERBS.length); }, 2400);
     return () => window.clearInterval(timer);
   }, [reduced]);
-  useLayoutEffect(() => { if (word.current) setWidth(word.current.offsetWidth); }, [index]);
   const [verb, mico] = VERBS[index]!;
-  return <span className="home-verb" data-mico={mico} aria-hidden="true">
-    <span className="home-verb-mico" key={`m-${mico}`}><MicoAvatar name={mico} /></span>
-    <span className="home-verb-slot" style={width ? { width } : undefined}><span ref={word} key={verb} className="home-verb-word">{verb}</span></span>
-  </span>;
+  return <span className="home-verb" data-mico={mico} key={verb}>{verb}</span>;
 }
 
 function HomeHero() {
-  return <section className="home-hero" id="reference-content" aria-labelledby="home-title">
-    <Link className="home-pill" href="/changelog"><span>New</span>See what shipped this week<ArrowRight size={13} aria-hidden="true" /></Link>
-    <Heading as="h1" id="home-title" aria-label="AI agents that plan, research, write and grow with you.">
-      <span className="home-hero-line" aria-hidden="true">{["AI", "agents", "that"].map((word, index) => <span key={word} className="home-word" style={{ ["--i" as string]: index }}><span>{word}</span></span>)}</span>
-      <span className="home-hero-line" aria-hidden="true"><span className="home-word" style={{ ["--i" as string]: 3 }}><span><VerbRotator /></span></span><span className="home-word" style={{ ["--i" as string]: 4 }}><span>with</span></span><span className="home-word" style={{ ["--i" as string]: 5 }}><span>you.</span></span></span>
-    </Heading>
-    <Text className="home-hero-lede">Micos are AI agents for your ideas, projects and everyday work. They use the models you choose, including an open network of shared computers.</Text>
-    <div className="agent-product-actions home-hero-actions"><AgentDownloadAction /><Link href={AGENT_URL} variant="secondary" size="xl" className="agent-product-browser"><ArrowUpRight size={16} aria-hidden="true" />Open in browser</Link></div>
-    <Text as="small" className="home-hero-note">Desktop app or browser · Free to start</Text>
-    <div className="home-hero-art">
+  const print = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("art") === "network";
+  return <section className="home-hero home-shell" id="reference-content" aria-labelledby="home-title">
+    <div className="home-hero-copy">
+      <Link className="home-pill" href="/changelog"><span>New</span>Latest updates<ArrowRight size={13} aria-hidden="true" /></Link>
+      <Heading as="h1" id="home-title" aria-label="AI agents that plan, research, write and grow with you.">
+        <span aria-hidden="true">AI agents<br />that <VerbRotator /><br />with you.</span>
+      </Heading>
+      <Text className="home-hero-lede">Your Micos research ideas, review notes and draft briefs. You choose the model and decide what they can access.</Text>
+      <div className="agent-product-actions home-hero-actions">
+        <Link href={AGENT_URL} variant="primary" size="xl" className="agent-product-browser">Open in browser<ArrowUpRight size={17} aria-hidden="true" /></Link>
+        <AgentDownloadAction variant="secondary" />
+      </div>
+      <div className="home-hero-note">Free to start <Link href="#examples">See examples ↓</Link></div>
+    </div>
+    {print ? <div className="home-hero-art">
       <HomeArtwork src="/assets/landing/network-fruiting.webp" width={1774} height={877} label="Concept artwork: computers joined by mycelium, with mushrooms growing from the network" />
       <Text as="small" className="home-hero-art-caption">Concept artwork · Move your cursor to see it in color</Text>
-    </div>
+    </div> : <img className="home-studio" src="/assets/landing/mico-studio.webp" width="1280" height="1024" fetchPriority="high" alt="Three Micos gathered around a laptop above a forest valley" />}
   </section>;
 }
 
@@ -106,15 +106,20 @@ function PeekingMico() {
   return <span ref={root} className="home-peek" aria-hidden="true"><MicoAvatar name="mico" /></span>;
 }
 
+const DEMO_TASKS = ["Create a Mico", "Review a project", "Research an idea", "Write a brief"];
+
 function ProductStage() {
-  return <section className="home-product" aria-labelledby="home-product-title" data-home-band>
+  const [selected, setSelected] = useState(1);
+  return <section className="home-product" id="examples" aria-labelledby="home-product-title" data-home-band>
     <svg className="home-dots" aria-hidden="true"><defs><pattern id="home-dot-grid" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" /></pattern></defs><rect width="100%" height="100%" fill="url(#home-dot-grid)" /></svg>
     <div className="home-shell home-product-head" data-reveal>
       <Kicker>Mycellios Agent</Kicker>
-      <Heading as="h2" id="home-product-title">Meet your Micos.</Heading>
-      <Text>One workspace for conversations, projects, models and tools. Give each Mico a focus and keep every decision in your hands.</Text>
+      <Heading as="h2" id="home-product-title">See the Micos at work.</Heading>
+      <div className="home-examples" role="group" aria-label="Choose an example task">
+        {DEMO_TASKS.map((task, index) => <Button key={task} variant="ghost" aria-pressed={selected === index} aria-controls="agent" onClick={() => setSelected(index)}>{task}</Button>)}
+      </div>
     </div>
-    <div className="home-stage-wrap"><div className="agent-product-stage home-stage" id="agent" data-home-stage><PeekingMico /><AgentHeroDemo onPlaybackChange={ignorePlayback} /></div></div>
+    <div className="home-stage-wrap"><div className="agent-product-stage home-stage" id="agent" data-home-stage><PeekingMico /><AgentHeroDemo selection={{ selected, setSelected }} onPlaybackChange={ignorePlayback} /></div></div>
   </section>;
 }
 

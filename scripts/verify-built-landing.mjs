@@ -59,6 +59,14 @@ try{
     }
     await page.locator('#mycellios-loader').waitFor({state:'detached'});
     assert.equal(await page.locator('.home-mesh-node').count(),17);
+    await page.locator('.home-studio').evaluate(image=>image.decode());
+    const tasks=page.getByRole('group',{name:'Choose an example task'});
+    for(const [task,request] of [['Research an idea','Help me research'],['Write a brief','Help me turn'],['Create a Mico','Create a Mico'],['Review a project','Review these']]){
+      const button=tasks.getByRole('button',{name:task});
+      await button.click();
+      assert.equal(await button.getAttribute('aria-pressed'),'true');
+      assert((await page.locator('#agent .agent-demo-user').textContent()).startsWith(request));
+    }
     const team=page.locator('#features .home-team');
     assert.deepEqual(await team.getByRole('heading',{level:3}).allTextContents(),['Research','Planning','Review']);
     await team.locator('img').evaluate(async image=>{image.loading='eager';await image.decode();});
