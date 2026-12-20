@@ -84,10 +84,13 @@ describe("AccountModal", () => {
     onClose: () => undefined,
   };
 
-  it("keeps only the signed-in identity, the Agent account link and sign-out", () => {
+  it("links to Agent account and model settings without duplicating consent", () => {
     const markup = renderToStaticMarkup(<PanelI18nProvider locale="es" persist={false}><AccountModal {...signedInProps} /></PanelI18nProvider>);
     expect(markup).toContain("owner@example.com");
     expect(markup).toContain("Cuenta en Mycellios Agent");
+    expect(markup).toContain("Muse y Qwen");
+    expect(markup).toContain('href="https://www.mycellios.com/agent/app?settings=models"');
+    expect(markup).not.toContain("Aceptar y habilitar");
     expect(markup).toContain('href="https://www.mycellios.com/agent/app?settings=profile"');
     expect(markup).toContain("Cerrar sesión");
     for (const removed of ["Plan", "Uso de la API", "Stripe", "REQUESTS", "Create key", "Métodos de inicio de sesión"]) expect(markup).not.toContain(removed);
