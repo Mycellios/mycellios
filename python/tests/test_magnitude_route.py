@@ -733,6 +733,26 @@ class MagnitudeRouteTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "allowed local device"):
             route.select_route(full=self.full, limit=2 << 30, timings=timings)
 
+    def test_receipts_bind_to_the_paired_root_and_model(self):
+        from distributed_runtime.magnitude_chat import paired_tails
+
+        directory = self.root / "paired"
+        directory.mkdir()
+        def discover():
+            return paired_tails(directory, self.peer.root, self.peer.package_id)
+
+        (directory / "broken.ready.json").write_text("{")
+        for i, changes in enumerate(({"root": "10.1.2.3"}, {"packageId": "b" * 64},
+                                     {"host": "1.2.3.4"}, {"port": True})):
+            fields = {**self.peer.fields(), **changes}
+            (directory / f"{i}.ready.json").write_text(json.dumps({"peer": fields}))
+        self.assertEqual(discover(), [])
+        record = directory / "trusted.ready.json"
+        record.write_text(json.dumps({"peer": self.peer.fields()}))
+        self.assertEqual(discover(), [(self.peer, record)])
+        record.unlink()
+        self.assertEqual(discover(), [])
+
     def test_chat_recovers_on_a_second_paired_tail_without_reusing_a_receipt(self):
         from distributed_runtime.magnitude_chat import ReadyTails
         from distributed_runtime.recovery import RecoveringPipelineEngine

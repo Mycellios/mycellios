@@ -1,4 +1,4 @@
-"""Private LFM2-8B trial. Split selected experts over one mutually authenticated TLS session."""
+"""Private LFM2-8B trial. Split selected experts over mutually authenticated TLS."""
 
 from __future__ import annotations
 
@@ -6,9 +6,11 @@ import argparse
 from collections import OrderedDict
 import json
 from pathlib import Path
+import re
 import socket
 import ssl
 import struct
+import subprocess
 import warnings
 
 import torch
@@ -61,19 +63,27 @@ class RemoteExperts:
             raise ValueError("unexpected expert model or protocol")
 
     def evaluate(self, layer, x, indices):
+        return self.submit(layer, x, indices)()
+
+    def submit(self, layer, x, indices):
         groups = {}
         for index in indices.unique(sorted=True).tolist():
             if index % 2:
                 groups[index] = torch.where(indices == index)[0]
         if not groups:
-            return {}
+            return lambda: {}
         ids = bytes(i for i, tokens in groups.items() for _ in range(len(tokens)))
         rows = x[torch.cat(list(groups.values()))]
         self.stream.sendall(HEADER.pack(layer, len(ids)) + ids + rows.numpy().tobytes())
-        output = rows_from_wire(self.stream, len(ids))
-        self.rows += len(ids)
-        self.calls += 1
-        return dict(zip(groups, output.split([len(tokens) for tokens in groups.values()]), strict=True))
+
+        def collect():
+            output = rows_from_wire(self.stream, len(ids))
+            self.rows += len(ids)
+            self.calls += 1
+            sizes = [len(tokens) for tokens in groups.values()]
+            return dict(zip(groups, output.split(sizes), strict=True))
+
+        return collect
 
     def finish(self):
         self.stream.sendall(HEADER.pack(0, 0))
@@ -132,6 +142,8 @@ def serve(stream, worker):
     for _ in range(2048 * (LAYERS - DENSE_LAYERS) + 1):
         layer, count = HEADER.unpack(receive(stream, HEADER.size))
         if layer == count == 0:
+            if not total:
+                raise ValueError("empty expert session")
             stream.sendall(RECEIPT.pack(total))
             return total
         if not DENSE_LAYERS <= layer < LAYERS or not 1 <= count <= MAX_ROWS:
@@ -151,6 +163,18 @@ def serve(stream, worker):
         stream.sendall(output.numpy().tobytes())
         total += count
     raise ValueError("expert session exceeded its context")
+
+
+def certificate_host(path: Path) -> str:
+    """A paired worker's leaf certificate is the only discovery source."""
+    result = subprocess.run(
+        ["openssl", "x509", "-in", str(path), "-noout", "-ext", "subjectAltName"],
+        check=True, capture_output=True, text=True, timeout=5,
+    )
+    addresses = re.findall(r"(?:^|,)\s*IP Address:([^,\s]+)", result.stdout.split("\n", 1)[-1])
+    if len(addresses) != 1:
+        raise ValueError("expected a single private IPv4 address in the trusted worker certificate")
+    return _private_ip(addresses[0])
 
 
 def tls_context(args):
@@ -179,12 +203,27 @@ def run_worker(args, ctx):
             listener.settimeout(300)
             listener.listen(1)
             print("expert_ready", flush=True)
-            raw, _ = listener.accept()
-            with raw:
-                raw.settimeout(180)
-                with ctx.wrap_socket(raw, server_side=True) as stream:
-                    rows = serve(stream, worker)
-        return {"backend": device.backend, "rows": rows, "gpuHits": worker.hits, "uploads": worker.uploads,
+            rows = failures = completed = 0
+            for _ in range(args.sessions):
+                try:
+                    raw, _ = listener.accept()
+                except TimeoutError:
+                    if not completed:
+                        raise
+                    break
+                with raw:
+                    raw.settimeout(30)
+                    try:
+                        with ctx.wrap_socket(raw, server_side=True) as stream:
+                            stream.settimeout(180)
+                            rows += serve(stream, worker)
+                            completed += 1
+                    except OSError:
+                        failures += 1
+                        if failures >= 4 or completed + failures == args.sessions:
+                            raise
+        return {"backend": device.backend, "rows": rows, "sessions": completed, "disconnects": failures,
+                "gpuHits": worker.hits, "uploads": worker.uploads,
                 "gpuSlots": worker.slots, **worker.pager.snapshot()}
     finally:
         reader.close()
@@ -204,7 +243,8 @@ def run_root(args, ctx):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("role", choices=("worker", "root"))
-    parser.add_argument("--host", type=_private_ip, required=True)
+    parser.add_argument("--host", type=_private_ip, help="defaults to the worker certificate's private IP")
+    parser.add_argument("--sessions", type=int, default=1, help="maximum worker connections including retries")
     parser.add_argument("--port", type=int, default=31863)
     for key in ("gguf", "cert", "key", "trust"):
         parser.add_argument("--" + key, type=Path, required=True)
@@ -215,6 +255,10 @@ def main():
     parser.add_argument("--tokens", type=int, default=4)
     parser.add_argument("--prompt-ids", type=int, nargs="+", default=PROMPT)
     args = parser.parse_args()
+    if not 1 <= args.sessions <= 128 or (args.role == "root" and args.sessions != 1):
+        parser.error("expected 1 to 128 worker connections")
+    if not args.host:
+        args.host = certificate_host(args.cert if args.role == "worker" else args.trust)
     if not 1 <= args.port <= 65535 or args.gpu_mib < 0:
         parser.error("invalid expert port or GPU budget")
     if args.role == "root" and (args.device != "cpu" or args.gpu_mib):

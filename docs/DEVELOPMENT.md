@@ -194,13 +194,46 @@ python -B -m distributed_runtime.magnitude_peer root --host 192.168.1.10 --gguf 
 python -B -m unittest tests.test_magnitude_peer
 ```
 
-The worker accepts one session on port 31863. Omit both GPU options for
+The worker accepts one session by default on port 31863. Omit both GPU options for
 an explicit CPU run. The root routes each row and reduces the projections
 in expert order. The worker handles selected odd IDs, with a bounded cache
 of at most 64 decoded experts on DirectML. Both machines cache encoded experts in RAM
 over verified file reads. Compare `remoteRows` with the worker's `rows`
 and check the output against the independent reference. Discard trial
-credentials afterwards. This trial is separate from Agent's 1.2B chat.
+credentials afterwards.
+
+### Private 8B expert chat
+
+For text chat use the same worker with `--sessions 8` instead of a
+one-shot worker. Each turn opens a new connection. A reconnect also counts
+toward this limit (1–128). The worker exits after five minutes without a
+connection. It keeps the bounded RAM and GPU caches between turns. With
+OpenSSL on the executable path, omit `--host` to read the private IPv4
+address from the worker certificate. Use a dedicated trust file containing
+only the approved worker's leaf certificate on the root. Mutual TLS and
+the pinned model handshake remain mandatory.
+
+Put the unmodified [tokenizer.json](https://huggingface.co/LiquidAI/LFM2-8B-A1B/blob/7ed1404fdf502a5446c1b67d4fe1533158d6f2ad/tokenizer.json)
+and [chat_template.jinja](https://huggingface.co/LiquidAI/LFM2-8B-A1B/blob/7ed1404fdf502a5446c1b67d4fe1533158d6f2ad/chat_template.jinja)
+in `TOKENIZER_DIR`. Set a fresh private key as in
+[private split chat](#private-split-chat-with-agent). With OpenSSL available
+on the CPU root, start the authenticated loopback service from `python/`.
+
+```sh
+python -B -m unittest tests.test_magnitude_moe_chat
+python -B -m distributed_runtime.magnitude_moe_chat --gguf moe.gguf --budget-mib 4608 \
+  --tokenizer-dir "$TOKENIZER_DIR" --cert root.crt --key root.key --trust worker.crt
+```
+
+Use the same private Agent connection procedure below, choosing
+`mycellios-magnitude-split-lfm2-8b-a1b`. Run the Pi verifier with `--moe`
+for two turns or `--moe --extended` for six. The 8B route accepts greedy
+decoding only. The root overlaps local projection with the remote batch,
+then reduces in expert order. A transport interruption permits one retry
+of the outstanding projection per turn with the same worker identity.
+Malformed responses, a failed final receipt or another disconnection
+abort the turn. Only the caller keeps conversation history. Use synthetic
+data, stop both processes and discard test keys after the trial.
 
 ## Magnitude LFM2 layer trial
 
@@ -387,6 +420,14 @@ standbys for longer sessions. Recovery requires a fresh generation with
 identical executor IDs. If none qualifies, the call fails. There is no
 network scan or automatic enrollment. Exercise this path with
 `python -B -m unittest tests.test_magnitude_route tests.test_recovery`.
+
+Alternatively keep `--root-host` and `--tail-id` and replace the tail host,
+port, ready file and standbys with `--paired-dir DIRECTORY`. Only the
+operator may write that directory. Placing a `*.ready.json` file there
+authorizes that endpoint. Transfer receipts over a trusted channel. At
+startup and on failure the root rediscovers up to eight matching
+endpoints and applies the same freshness, model and memory checks.
+Remove old receipts. Never point this option at a public upload directory.
 
 Use a dedicated self-hosted Agent instance with the API and Pi worker
 in the root's loopback network namespace. Private endpoints must already
