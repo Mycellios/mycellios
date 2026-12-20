@@ -6,6 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.125.0] - 2026-12-20
+
+### Changed
+
+- Muse Glimmer 1.5 30B on Mycellios starts chats with fewer tool descriptions and can load the rest when needed.
+
+## [0.124.0] - 2026-12-20
+
+### Changed
+
+- Find Muse, Qwen and other managed models by name or ID in settings and chat. The labels distinguish Mycellios from AntSeed.
+
+### Fixed
+
+- In distributed Magnitude chats, an automatic follow-up suggestion could
+  keep the model busy and prevent your next message from getting a reply.
+  These chats now reserve the model for your messages.
+- Muse and Qwen in Mycellios now accept Agent chat requests that explicitly disable response storage.
+
 ## [0.123.0] - 2026-12-20
 
 ### Changed
