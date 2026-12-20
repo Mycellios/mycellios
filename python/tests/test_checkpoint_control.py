@@ -120,6 +120,22 @@ class StageCheckpointControlTest(unittest.TestCase):
             finally:
                 control.close()
 
+    def test_long_workspace_uses_authenticated_loopback_without_truncating_the_socket_path(self) -> None:
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary) / ("ñ" * 55)
+            root.mkdir()
+            with self.assertRaisesRegex(ValueError, "authentication token"):
+                StageCheckpointControl(str(root), _Runner(), auth_token="")
+            control = StageCheckpointControl(str(root), _Runner(), auth_token=_TOKEN)
+            try:
+                self.assertEqual(control.listener.family, socket.AF_INET)
+                self.assertEqual(control.listener.getsockname()[0], "127.0.0.1")
+                self.assertEqual(control.path.name, CHECKPOINT_ENDPOINT_NAME)
+                self.assertNotIn(_TOKEN, control.path.read_text(encoding="utf-8"))
+            finally:
+                control.close()
+            self.assertEqual(list(root.iterdir()), [])
+
     @patch("distributed_runtime.checkpoint_control._unix_socket_available", return_value=False)
     def test_loopback_descriptor_is_signed_and_contains_no_secret(self, _availability) -> None:
         with TemporaryDirectory() as temporary:

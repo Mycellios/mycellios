@@ -475,6 +475,7 @@ describe("Python launch supervisor", () => {
     const childScript = String.raw`
       const net = require("node:net");
       const path = require("node:path").join(process.env.MYCELLIOS_EXECUTOR_WORKSPACE, "activation-checkpoint.sock");
+      const loopback = process.platform === "win32" || Buffer.byteLength(path) > 103;
       const token = process.env.MYCELLIOS_CHECKPOINT_CONTROL_TOKEN;
       const server = net.createServer((socket) => {
         let bytes = Buffer.alloc(0);
@@ -483,7 +484,7 @@ describe("Python launch supervisor", () => {
           const newline = bytes.indexOf(10);
           if (newline < 0) return;
           const header = JSON.parse(bytes.subarray(0, newline).toString("utf8"));
-          if (process.platform === "win32" && header.token !== token) process.exit(92);
+          if (loopback && header.token !== token) process.exit(92);
           if (header.requestId === 18) { console.log("CHECKPOINT_CONTROL_WAITING"); return; }
           if (header.operation === "capture") {
             const payload = Buffer.from("live-kv");
@@ -495,7 +496,7 @@ describe("Python launch supervisor", () => {
           }
         });
       });
-      if (process.platform === "win32") {
+      if (loopback) {
         server.listen(0, "127.0.0.1", () => {
           const port = server.address().port;
           const schema = "mycellios-checkpoint-control/1";

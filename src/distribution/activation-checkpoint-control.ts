@@ -7,6 +7,7 @@ import {
   CHECKPOINT_CONTROL_ENDPOINT_NAME,
   CHECKPOINT_CONTROL_SCHEMA,
   CHECKPOINT_CONTROL_SOCKET_NAME,
+  MAX_CHECKPOINT_SOCKET_PATH_BYTES,
   MAX_CHECKPOINT_CONTROL_HEADER_BYTES as MAXIMUM_HEADER_BYTES,
 } from "../contracts/activation-checkpoint-control.js";
 import { MAX_ACTIVATION_CHECKPOINT_BYTES } from "../contracts/activation-checkpoint.js";
@@ -28,10 +29,11 @@ async function controlEndpoint(
     metadata = await lstat(descriptorPath);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    if ((options.platform ?? process.platform) === "win32") {
+    const path = join(options.workspacePath, CHECKPOINT_CONTROL_SOCKET_NAME);
+    if ((options.platform ?? process.platform) === "win32" || Buffer.byteLength(path) > MAX_CHECKPOINT_SOCKET_PATH_BYTES) {
       throw new Error("activation_checkpoint_control_endpoint_is_unavailable");
     }
-    return { connection: { path: join(options.workspacePath, CHECKPOINT_CONTROL_SOCKET_NAME) } };
+    return { connection: { path } };
   }
   if (!metadata.isFile() || metadata.isSymbolicLink() || metadata.size > MAXIMUM_HEADER_BYTES) {
     throw new Error("activation_checkpoint_control_endpoint_is_invalid");

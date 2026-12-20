@@ -1,7 +1,8 @@
 """Private workspace-local control plane for live activation KV checkpoints.
 
-Unix uses an owner-only socket; Windows uses authenticated IPv4 loopback with
-a signed endpoint descriptor. A background thread only performs bounded framing;
+Unix uses an owner-only socket when its path fits. Windows and longer paths
+use authenticated IPv4 loopback with a signed endpoint descriptor.
+A background thread only performs bounded framing;
 the stage's inference thread executes every runner mutation,
 so capture/restore cannot race a CUDA forward or speculative KV transition.
 """
@@ -25,6 +26,9 @@ from typing import Any
 MAX_CONTROL_HEADER_BYTES = 4096
 MAX_CHECKPOINT_BYTES = 512 * 1024 * 1024
 CHECKPOINT_SOCKET_NAME = "activation-checkpoint.sock"
+# The portable sockaddr_un limit includes the trailing NUL. Count filesystem
+# bytes, since a valid UTF-8 cache directory can have a much shorter character count.
+MAX_CHECKPOINT_SOCKET_PATH_BYTES = 103
 CHECKPOINT_ENDPOINT_NAME = "activation-checkpoint.endpoint.json"
 CHECKPOINT_ENDPOINT_SCHEMA = "mycellios-checkpoint-control/1"
 CHECKPOINT_TOKEN_ENV = "MYCELLIOS_CHECKPOINT_CONTROL_TOKEN"
@@ -81,7 +85,9 @@ class StageCheckpointControl:
         root = Path(workspace).resolve(strict=True)
         if not root.is_dir():
             raise ValueError("checkpoint control workspace is not a directory")
-        self._unix = _unix_socket_available()
+        self._unix = _unix_socket_available() and (
+            len(os.fsencode(root / CHECKPOINT_SOCKET_NAME)) <= MAX_CHECKPOINT_SOCKET_PATH_BYTES
+        )
         self._token = None if self._unix else (
             auth_token if auth_token is not None else os.environ.get(CHECKPOINT_TOKEN_ENV)
         )
