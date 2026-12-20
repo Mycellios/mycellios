@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.123.0] - 2026-12-20
+
+### Changed
+
+- Switch between Account and Projects in the sidebar. Each project keeps its Micos,
+  chats, files and memory together. Existing conversation groups appear as chat folders.
+- Share a remote connection from Account with your Micos in current and future projects.
+  Project connections with the same identifier take priority.
+
+### Fixed
+
+- Keep the private inference connection responsive when sending long prompts over a slow link.
+- Project imports and default model confirmations now use the updated terminology.
+
 ## [0.122.0] - 2026-12-20
 
 ### Added
