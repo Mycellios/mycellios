@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.128.0] - 2026-12-20
+
+### Added
+
+- Muse can read up to four PNG or JPEG images per request on Mycellios nodes with vision enabled. Images share the 4 MB request limit with the conversation. Avoid sensitive screenshots because the external server operator can see them.
+
 ## [0.127.0] - 2026-12-20
 
 ### Changed
