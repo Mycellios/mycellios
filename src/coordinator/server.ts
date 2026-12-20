@@ -386,6 +386,7 @@ export async function createCoordinator(
     sporePayoutGateway?: PayoutGateway;
     payoutSettlementVerifier?: PayoutSettlementVerifier;
     modelCapacityInspector?: typeof inspectHubModelCapacity;
+    modelCapacityKey?: (source: string) => string | null;
     engineRuntimeProfileReconciliation?: boolean;
     studioInference?: StudioInference;
     globalRateLimitMax?: number;
@@ -2202,6 +2203,25 @@ export async function createCoordinator(
   };
   const inferenceRouteRecovery = new InferenceRouteRecovery(hub, activationManager,
     modelsDependingOnExecutor, startInferenceRouteRepair);
+  const refreshingProfiles = new Set<string>();
+  const refreshCapacity = async (request: StoredRequestedModel) => {
+    const { id, source, revision, contextTokens, minimumNodes } = request;
+    refreshingProfiles.add(id);
+    try {
+      let profile;
+      try {
+        profile = await (options.modelCapacityInspector ?? inspectHubModelCapacity)({
+          source, revision, contextTokens, minimumNodes,
+        });
+      } catch (error) {
+        await store.refreshRequestedModelProfile(request, null, error instanceof Error ? error.message : String(error));
+        return;
+      }
+      await store.refreshRequestedModelProfile(request, { ...profile }, null);
+    } finally {
+      refreshingProfiles.delete(id);
+    }
+  };
   const reconcileRequestedModels = coalesceAsync(async () => {
     if (!handoff.singletonActive()) return; // Followers' local views would overwrite the leader's model state.
     const workers = (await store.listWorkers());
@@ -2277,7 +2297,17 @@ export async function createCoordinator(
         (await store.clearRequestedModelActivationError(request.id));
       }
     }
-    requests = (await store.listRequestedModels());
+    requests = (await store.listRequestedModels()).map(request => {
+      const expected = options.modelCapacityKey?.(request.source) ?? null;
+      if ((request.profile?.nativeCapacityKey ?? null) === expected) return request;
+      // A new authority or sequence budget invalidates cached capacity.
+      // Never block heartbeats/lease renewals on a remote manifest download.
+      if (!refreshingProfiles.has(request.id) && (!request.profileError || now - request.updatedAt >= 60_000)) {
+        refreshingProfiles.add(request.id);
+        background.run("requested-models:capacity", () => refreshCapacity(request));
+      }
+      return { ...request, profile: null };
+    });
     const views = (await requestedModelCapacityViews({
       requests,
       workers,
@@ -4163,21 +4193,7 @@ export async function createCoordinator(
       stored.id,
       stored.autoActivate ? "active" : "inactive",
     ));
-    try {
-      const profile = await (options.modelCapacityInspector ?? inspectHubModelCapacity)({
-        source: stored.source,
-        revision: stored.revision,
-        contextTokens: stored.contextTokens,
-        minimumNodes: stored.minimumNodes,
-      });
-      (await store.setRequestedModelProfile(stored.id, profile as unknown as Record<string, unknown>, null));
-    } catch (error) {
-      (await store.setRequestedModelProfile(
-        stored.id,
-        null,
-        error instanceof Error ? error.message : String(error),
-      ));
-    }
+    await refreshCapacity(stored);
     (await reconcileRequestedModels());
     const snapshot = (await publicSnapshot(store, scheduler, hub, mobileHub, activationManager, {
       activationProgressForModel,

@@ -604,6 +604,26 @@ export class MeshStore {
     }));
   }
 
+  /** A slow metadata fetch must neither overwrite a replacement request nor
+   * clear the activation/retry state of an already running request. */
+  async refreshRequestedModelProfile(
+    request: StoredRequestedModel,
+    profile: Record<string, unknown> | null,
+    error: string | null,
+  ): Promise<boolean> {
+    return this.database.transaction(async () => {
+      const result = await this.database.raw.prepare(
+        `UPDATE requested_models SET profile_json = ?, profile_error = ?, updated_at = ?
+         WHERE id = ? AND source = ? AND COALESCE(revision, '') = ?
+           AND context_tokens = ? AND minimum_nodes = ? AND created_at = ?`,
+      ).run(profile ? JSON.stringify(profile) : null, error, Date.now(), request.id, request.source,
+        request.revision ?? "", request.contextTokens, request.minimumNodes, request.createdAt);
+      if (!Number(result.changes)) return false;
+      await this.queueRequestedModel(request.id);
+      return true;
+    });
+  }
+
   async setRequestedModelActivation(id: string, requested: boolean): Promise<void> {
     (await this.database.transaction(async () => {
       const now = Date.now();

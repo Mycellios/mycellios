@@ -8,8 +8,9 @@ import {
   ENGINE_ACTIVATION_AUTHORITY_SCHEMA,
   engineActivationAuthoritySchema,
 } from "../src/coordinator/engine-activation-authority.js";
-import { createNativeGgufModelResolver } from "../src/coordinator/native-gguf-model.js";
-import { stageMemoryBytes } from "../src/distribution/cost-model.js";
+import { createNativeCapacityInspector, createNativeGgufModelResolver } from "../src/coordinator/native-gguf-model.js";
+import { requestedModelCapacityViews } from "../src/coordinator/model-catalog.js";
+import { minimumRouteMemory, stageMemoryBytes } from "../src/distribution/cost-model.js";
 import {
   ggufTensorManifestIdentity,
   ggufTensorManifestSchema,
@@ -186,7 +187,7 @@ describe("GGUF model profiles from a tensor manifest", () => {
     const stage = { nodeId: "node-a", layerStart: 0, layerEnd: 2 };
     const bytes = stageMemoryBytes(request.model, stage, request.workload, true, false);
     // Two owned blocks + a copy of block 1 for the boundary + synthetic output norm.
-    expect(bytes).toBe((256 + 80 + 90) * MIB + 2 + 8192 + 3 * 2048 * 768 * 3);
+    expect(bytes).toBe((512 + 80 + 90) * MIB + 2 + 8192 + 3 * 2048 * 768 * 3);
     expect(launch.configuration.maxRetainedSessions).toBe(2);
     for (const process of launch.launchOrder) {
       const args = process.command.args;
@@ -212,6 +213,61 @@ describe("certified GGUF resolution in the coordinator", () => {
     expect(first?.source).toMatchObject({ tensorManifestId: pinned.manifestId, executor: "llama-cpp" });
     expect(first?.profile.source.artifactIdentity).toBe(ggufNativeModelIdentity(pinned));
     expect(await resolve({ ...model, source: "Qwen/Qwen3-0.6B" })).toBeNull();
+    await expect(resolve({ ...model, revision: "5".repeat(40) })).rejects.toThrow("gguf_requested_revision");
+  });
+
+  it("admits a large GGUF across three small contributors without pricing a safetensors checkpoint", async () => {
+    const pinned = manifest({ layers: 96, configText: JSON.stringify({ model_type: "llama",
+      architectures: ["LlamaForCausalLM"], num_hidden_layers: 96, hidden_size: 2048,
+      num_attention_heads: 32, num_key_value_heads: 8 }) });
+    const owner = authority(pinned);
+    const load = vi.fn(async () => JSON.stringify(pinned));
+    const resolve = createNativeGgufModelResolver(owner, load);
+    const config = configFixture();
+    const inspector = () => createNativeCapacityInspector(new Map([[MODEL, owner]]), new Map([[MODEL, resolve]]), config);
+    const input = { ...model, minimumNodes: 1, contextTokens: 513 };
+    const fetcher = vi.fn(async () => { throw new Error("must not fetch the Hub checkpoint"); });
+    const profile = await inspector().modelCapacityInspector(input, fetcher);
+    expect(profile).toMatchObject({ compatible: true, revision: REVISION, totalLayers: 96,
+      weightBytes: pinned.tensors.reduce((sum, tensor) => sum + tensor.sizeBytes, 0) });
+    expect(profile.minimumStageVramMiB).toBeLessThan(1_000);
+    expect(profile.nativeCapacityKey).toBe(inspector().modelCapacityKey(MODEL));
+    const capacities = async (n: number) => (await requestedModelCapacityViews({
+      requests: [{ ...input, autoActivate: true, profile: { ...profile }, profileError: null,
+        activationRequestedAt: null, activationError: null, createdAt: 0, updatedAt: 0 }],
+      workers: [], connectedWorkerIds: new Set(), activeModelIds: new Set(),
+      executionNodesForModel: () => Array.from({ length: n }, (_, i) => ({ id: String(i), availableVramMiB: 1_792 })),
+    }))[0]!.status;
+    expect(await capacities(1)).toBe("waiting_capacity");
+    expect(await capacities(3)).toBe("activating");
+    const native = (await resolve(model))!;
+    config.runtime.nativeGgufSource = { ...native.source, executor: "llama-cpp" };
+    config.workload.contextTokens = input.contextTokens;
+    config.distribution = { ...config.distribution, minimumStages: 1, maximumStages: 3 };
+    config.nodes.push({ ...config.nodes[0]!, id: "node-c", endpoint: { host: "node-c", port: 9853 } });
+    const { manifest: route } = compileAutoDistribution(config, native.profile);
+    expect(route.plans.decode.stages).toHaveLength(3);
+    expect(route.plans.decode.stages.every(stage => stage.memoryBytes <= 1_792 * MIB)).toBe(true);
+    config.runtime.llamaCppRetainedSessions = 1;
+    const increased = await inspector().modelCapacityInspector(input);
+    expect(increased.nativeCapacityKey).not.toBe(profile.nativeCapacityKey);
+    expect(increased.requiredVramMiB).toBeGreaterThan(profile.requiredVramMiB);
+    expect(load).toHaveBeenCalledOnce();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])("charges tied endpoints and duplicated boundary caches for every cut (tied=%s)", tied => {
+    const pinned = manifest({ tied });
+    const { model: profile } = compileGgufModelProfile(pinned, { modelId: MODEL, canonicalSource: MODEL, canonicalRevision: REVISION });
+    const workload = { contextTokens: 513, concurrentSequences: 1, llamaCppSlots: 3 };
+    const amount = (layerStart: number, layerEnd: number) => stageMemoryBytes(profile,
+      { nodeId: "a", layerStart, layerEnd }, workload, layerStart === 0, layerEnd === 8);
+    expect(minimumRouteMemory(profile, workload, 1).totalBytes).toBe(amount(0, 8));
+    const lower = minimumRouteMemory(profile, workload, 3);
+    // The fixture's smallest two blocks are also legal, distinct cuts.
+    expect(lower.totalBytes).toBe(amount(0, 1) + amount(1, 2) + amount(2, 8));
+    expect(lower.totalBytes).toBeLessThan(amount(0, 3) + amount(3, 6) + amount(6, 8));
+    expect(() => minimumRouteMemory(profile, workload, 9)).toThrow("minimum_stages_exceed_model_layers");
   });
 
   it("refuses a manifest other than the pinned one and retries after a failure", async () => {

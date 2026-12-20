@@ -18,7 +18,7 @@ import {
   loadOrCreateWorkerAdmissionCredential,
   workerAdmissionSigner,
 } from "../worker/admission-credential.js";
-import { evaluateDistributionPlan, stageMemoryBytes } from "./cost-model.js";
+import { evaluateDistributionPlan, llamaCppSequenceSlots, stageMemoryBytes } from "./cost-model.js";
 import { DEFAULT_SEARCH_OPTIONS, TopologyBeamPlanner } from "./planners.js";
 import { activationStartupObservation, type ActivationStartupObservation } from "./activation-startup-observation.js";
 import { enumerateDenseCandidates, type DenseCandidateOffer } from "./dense-candidates.js";
@@ -472,10 +472,7 @@ export function compileAutoDistribution(
     throw new Error("automatic_retained_slots_require_llama_cpp");
   }
   if (gguf?.executor === "llama-cpp") {
-    workload.llamaCppSlots = workload.concurrentSequences + retained;
-    if (workload.llamaCppSlots > 4) {
-      throw new Error("automatic_llama_cpp_active_sequences_exceed_capacity");
-    }
+    workload.llamaCppSlots = llamaCppSequenceSlots(workload.concurrentSequences, retained);
   }
   const request: RuntimePlanRequest = {
     model: structuredClone(profile.model),

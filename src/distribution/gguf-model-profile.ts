@@ -13,7 +13,9 @@ import type { LayerProfile } from "./types.js";
  */
 export const GGUF_PROFILE_FORMAT = "gguf";
 /** Seeds shared with python/distributed_runtime/profile.py (ModelProfileOptions). */
-const RUNTIME_OVERHEAD_BYTES_PER_STAGE = 256 * 1024 * 1024;
+// Budget both the Python worker and the native context. This comes in
+// addition to the node owner's reserve and the model-specific KV cache.
+const RUNTIME_OVERHEAD_BYTES_PER_STAGE = 512 * 1024 * 1024;
 const DECODE_MS_PER_LAYER_AT_UNIT = 1.0;
 const PREFILL_MS_PER_TOKEN_AT_UNIT = 0.05;
 /** llama.cpp keeps its KV cache in float16. */

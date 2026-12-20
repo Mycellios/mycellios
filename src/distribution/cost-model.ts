@@ -320,7 +320,17 @@ export function distributionObjective(
   );
 }
 
-export function stageCacheTokens(workload: DistributionWorkload): number {
+export type StageMemoryWorkload = Pick<DistributionWorkload, "contextTokens" | "concurrentSequences" | "llamaCppSlots">;
+
+export function llamaCppSequenceSlots(active: number, retained: number): number {
+  const total = active + retained;
+  if (!Number.isSafeInteger(active) || active < 1 || !Number.isSafeInteger(retained) || retained < 0 || total > 4) {
+    throw new Error("automatic_llama_cpp_active_sequences_exceed_capacity");
+  }
+  return total;
+}
+
+export function stageCacheTokens(workload: StageMemoryWorkload): number {
   // b12613 pads each llama.cpp sequence to a multiple of 256 positions.
   return workload.llamaCppSlots === undefined
     ? workload.contextTokens * workload.concurrentSequences
@@ -330,7 +340,7 @@ export function stageCacheTokens(workload: DistributionWorkload): number {
 export function stageMemoryBytes(
   model: DistributedModelProfile,
   stage: StagePlacement,
-  workload: DistributionWorkload,
+  workload: StageMemoryWorkload,
   first: boolean,
   last: boolean,
 ): number {
@@ -357,6 +367,42 @@ export function stageMemoryBytes(
     endpointWeights +
     kvPerToken * stageCacheTokens(workload)
   );
+}
+
+/** Necessary lower bounds only. A real, contiguous placement with links,
+ * endpoint roles and each owner's individual limits is still required. */
+export function minimumRouteMemory(
+  model: DistributedModelProfile,
+  workload: StageMemoryWorkload,
+  minimumStages: number,
+): { totalBytes: number; smallestStageBytes: number } {
+  if (!Number.isSafeInteger(minimumStages) || minimumStages < 1 || minimumStages > model.layers.length) {
+    throw new Error("minimum_stages_exceed_model_layers");
+  }
+  const full = { nodeId: "", layerStart: 0, layerEnd: model.layers.length };
+  const overhead = model.runtimeOverheadBytesPerStage;
+  const cache = stageCacheTokens(workload);
+  let totalBytes = stageMemoryBytes(model, full, workload, true, true) + (minimumStages - 1) * overhead;
+  if (minimumStages > 1 && model.tiedEmbeddingAndHead) {
+    totalBytes += Math.min(model.embeddingBytes, model.lmHeadBytes);
+  }
+  let smallestStageBytes = totalBytes;
+  const boundaries: number[] = [];
+  for (const layer of model.layers) {
+    const owned = layer.weightBytes + layer.kvBytesPerToken * cache;
+    smallestStageBytes = Math.min(smallestStageBytes, overhead + owned);
+    if (workload.llamaCppSlots !== undefined && layer.index < model.layers.length - 1) {
+      // Each cut copies one block, the shared tensors and at least one norm.
+      boundaries.push(owned + 4 * layer.activationElements + (model.ggufSharedBytes ?? 0));
+    }
+  }
+  if (minimumStages > 1 && workload.llamaCppSlots !== undefined) {
+    boundaries.sort((a, b) => a - b);
+    for (let i = 0; i < minimumStages - 1; i++) totalBytes += boundaries[i]!;
+    totalBytes += (minimumStages - 2) * 4 * Math.min(...model.layers.map(layer => layer.activationElements));
+  }
+  if (!Number.isSafeInteger(totalBytes)) throw new Error("model_capacity_exceeds_safe_integer");
+  return { totalBytes, smallestStageBytes };
 }
 
 function nodeSupportsStagePosition(

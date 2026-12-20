@@ -21,7 +21,7 @@ import {
   parseEngineActivationAuthorities,
 } from "./engine-activation-authority.js";
 import { sha256CanonicalEvidence } from "../core/json.js";
-import { createNativeGgufModelResolver } from "./native-gguf-model.js";
+import { createNativeCapacityInspector, createNativeGgufModelResolver } from "./native-gguf-model.js";
 import { NativeDraftStrategyCatalog } from "../distribution/draft-strategy-catalog.js";
 import { readMeasuredActivationCatalog, buildMeasuredActivationCatalogEvidence } from "./measured-activation-catalog.js";
 import { loadNativeReplicaPlacementConfig, NativeReplicaPlacementBroker } from "./native-replica-placement.js";
@@ -104,6 +104,8 @@ const runtime = await createCoordinator(config, {
   logger: true,
   runtimeMetadata,
   engineRuntimeProfileReconciliation: engineAuthorities !== undefined,
+  ...(baseActivationConfig && engineAuthorities
+    ? createNativeCapacityInspector(engineAuthorities, ggufResolvers, baseActivationConfig) : {}),
   ...(activationManager ? { activationManager } : {}),
   ...(baseActivationConfig && dynamicWorkerActivation
     ? {

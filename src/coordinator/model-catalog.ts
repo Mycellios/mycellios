@@ -138,6 +138,8 @@ export type RequestedModelStatus =
 
 export interface HubModelCapacityProfile {
   schema: "mycellios-hub-model-capacity/1";
+  /** Changes when the selected native weights or sequence budget change. */
+  nativeCapacityKey?: string;
   adapterId: string | null;
   adapterContractId: string | null;
   adapterRegistryId: string;
@@ -199,13 +201,15 @@ export interface ModelExecutionCapacityNode {
   availableHostMemoryMiB?: number;
 }
 
+export interface ModelCapacityInput {
+  source: string;
+  revision: string | null;
+  contextTokens: number;
+  minimumNodes: number;
+}
+
 export async function inspectHubModelCapacity(
-  input: {
-    source: string;
-    revision: string | null;
-    contextTokens: number;
-    minimumNodes: number;
-  },
+  input: ModelCapacityInput,
   fetcher: typeof fetch = fetch,
 ): Promise<HubModelCapacityProfile> {
   if (!HUB_MODEL_ID.test(input.source)) throw new Error("invalid_huggingface_model_id");
@@ -216,7 +220,6 @@ export async function inspectHubModelCapacity(
   const architecture = Array.isArray(config.architectures) && typeof config.architectures[0] === "string"
     ? config.architectures[0]
     : null;
-  const adapter = resolveModelAdapterContract(modelType, architecture);
   const totalLayers = positiveConfigInteger(config, "num_hidden_layers", "n_layer", "num_layers");
   const hiddenSize = positiveConfigInteger(config, "hidden_size", "n_embd", "d_model");
   const attentionHeads = positiveConfigInteger(config, "num_attention_heads", "n_head");
@@ -227,10 +230,22 @@ export async function inspectHubModelCapacity(
   const runtimeBytes = input.minimumNodes * 256 * MIB;
   const loaderAndActivationReserve = Math.ceil(weightBytes * 0.1) + input.minimumNodes * 64 * MIB;
   const requiredVramMiB = Math.ceil((weightBytes + kvBytes + runtimeBytes + loaderAndActivationReserve) / MIB);
-  const minimumStageVramMiB = Math.max(
-    512,
-    Math.ceil(requiredVramMiB / input.minimumNodes * 0.55),
-  );
+  // minimumNodes is a floor, not the final number of stages. A node may
+  // own as little as one layer. The planner verifies its real weight bytes.
+  const minimumStageVramMiB = Math.max(512, 256 + Math.ceil(kvBytes / totalLayers / MIB));
+  return modelCapacityProfile({
+    source: input.source, contextTokens: input.contextTokens, minimumNodes: input.minimumNodes,
+    revision, architecture, modelType, totalLayers, hiddenSize, weightBytes,
+    requiredVramMiB, minimumStageVramMiB,
+  });
+}
+
+export function modelCapacityProfile(values: Pick<HubModelCapacityProfile,
+  "source" | "revision" | "architecture" | "modelType" | "totalLayers" | "hiddenSize" |
+  "weightBytes" | "requiredVramMiB" | "minimumStageVramMiB" | "minimumNodes" | "contextTokens" | "nativeCapacityKey"
+>): HubModelCapacityProfile {
+  const { modelType, architecture } = values;
+  const adapter = resolveModelAdapterContract(modelType, architecture);
   return {
     schema: "mycellios-hub-model-capacity/1",
     adapterId: adapter?.id ?? null,
@@ -241,17 +256,7 @@ export async function inspectHubModelCapacity(
     incompatibilityReason: adapter === null
       ? `No native adapter in registry ${MODEL_ADAPTER_REGISTRY_ID} for model_type=${modelType ?? "unknown"}, architecture=${architecture ?? "unknown"}`
       : null,
-    architecture,
-    modelType,
-    totalLayers,
-    hiddenSize,
-    weightBytes,
-    requiredVramMiB,
-    minimumStageVramMiB,
-    minimumNodes: input.minimumNodes,
-    contextTokens: input.contextTokens,
-    source: input.source,
-    revision,
+    ...values,
   };
 }
 
