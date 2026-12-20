@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.125.0] - 2026-12-20
+
+### Changed
+
+- Muse Glimmer 1.5 30B on Mycellios starts chats with fewer tool descriptions and can load the rest when needed.
+
 ## [0.124.0] - 2026-12-20
 
 ### Changed
