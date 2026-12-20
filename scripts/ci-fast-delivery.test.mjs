@@ -47,6 +47,16 @@ test('physical stage transport runs both the engine and the GGUF regressions', (
   }
 });
 
+test('dense memory policy and its tests independently trigger the GGUF CPU checks', () => {
+  for (const file of ['python/distributed_runtime/dense_tiering.py', 'python/tests/test_dense_tiering.py']) {
+    assert.deepEqual(uncoveredNativeFiles([file]), []);
+    const plan = planChecks([file]);
+    for (const name of ['test_dense_tiering.py', 'test_native_gguf_disk_tiering.py', 'test_magnitude_moe.py']) {
+      assert.ok(plan.some(c => c.cwd === 'python' && c.args.includes(name)), name);
+    }
+  }
+});
+
 test('LFM2 stages use the focused native GGUF checks', () => {
   const files = ['python/distributed_runtime/magnitude_lfm2.py', 'python/distributed_runtime/magnitude_profiles.py',
     'python/distributed_runtime/magnitude_disk.py', 'python/distributed_runtime/native_gguf_disk_tiering.py', 'python/tests/test_native_gguf_disk_tiering.py',

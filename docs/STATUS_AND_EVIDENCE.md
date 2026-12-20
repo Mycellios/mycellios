@@ -2,6 +2,37 @@
 
 ## Private 8B chat and packaged local model checks
 
+On 2026-12-20 the Linux CPU root and worker stayed running on the same
+VM for 74 authenticated 8B requests. Between 12:22:59 and 14:24:47 UTC,
+all 74 returned the same requested four digits. Median response time was
+7.91 s, excluding queue waits. The two process IDs did not change. The
+first trial had ended normally after 14 replies when the shared queue
+delayed the next request past the five-minute worker idle limit. The
+second trial used a disposable copy of 546d101e with only that accept
+timeout raised to 3,700 seconds. It tested intermittent requests with
+the model kept loaded, not continuous throughput or the shipped idle policy.
+
+On 2026-12-20 the signed macOS arm64 Desktop 0.122.0 package on an
+8 GiB MacBook Air installed LFM2.5-350M in a disposable profile, measured
+990 prefill and 80.9 generated tokens/s, unloaded and reloaded it via
+automatic selection. All nine local Pi fixture turns completed on those
+files, including a cold read (19.4 s) and a warm answer (0.6 s). Earlier
+attempts failed under memory pressure. A diagnostic request returned
+HTTP 409 with 475 MB available for a 797 MB requirement. The successful
+run followed closing other applications. This was a local model test,
+separate from distributed 8B execution and signed-in chat.
+
+On 2026-12-20 a Windows x64 CPU root and a physical 8 GiB MacBook Air
+arm64 CPU worker ran the [paired expert trial](DEVELOPMENT.md#paired-lfm2-experts)
+over private mutual TLS. Both authenticated the pinned 8,868,428,480-byte
+file. Root and worker used 4,608/256 MiB and 1,024/64 MiB host/cache
+limits respectively. Both reported 415 remote rows, in 81 batches on the
+root, with zero worker disconnects. The four greedy IDs (5242, 523, 3604,
+1098) matched the independent reference below. Prefill took 6.63 s and
+decode took 9.12 s. This single synthetic request measures correctness
+only. It does not qualify automatic placement, speedup or sustained
+performance across two machines.
+
 On 2026-12-20 the [8B chat trial](DEVELOPMENT.md#private-8b-expert-chat)
 ran as two CPU processes on the same Linux x64 VM. Agent's Pi verifier
 streamed two Spanish answers with the same randomly chosen four-digit
