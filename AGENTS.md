@@ -1096,6 +1096,11 @@ These rules apply to the complete repository.
   mesh admission, billing and distributed evidence. Preserve acknowledged WebSocket
   fragments so large uploads cannot starve worker pings over SSH. Run tsc -p tsconfig.build.json (production types) and
   tests/standalone-gguf.test.ts on Linux and qualify the actual pinned llama-server builds independently.
+  Only overlap short and large Muse requests within the existing owner and KV limits.
+  Reuse Muse prefixes only in worker-selected slots for the same account and
+  conversation. Preserve full token admission, consent and billing. Keep cache
+  metadata outside quotes and the model payload. Upgrade private node and
+  bridge before enabling conversation affinity on the public route.
 - Agent Settings → Models owns the Vast permission. The public account dialog links there.
   Accept only omitted or false `store` on Vast requests and keep it out of the GGUF payload.
   Optional managed Vast text uses the existing Credits gateway and versioned

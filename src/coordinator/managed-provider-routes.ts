@@ -52,6 +52,10 @@ export async function handleManagedChat(request: FastifyRequest, reply: import("
   try {
     const body = parse(request.body), key = request.headers["idempotency-key"];
     if (typeof key !== "string") throw new Error("managed_idempotency_required");
+    const hint = request.headers["x-mycellios-conversation"];
+    // Execution-only hint, outside the quoted body and durable replay digest.
+    const conversation = body.model === "mycellios/managed/vast/muse" && typeof hint === "string"
+      && /^[0-9a-f]{64}$/.test(hint) ? hint : undefined;
     const replay = await gateway.replayFor(account.userId, key, body);
     const quote = replay ? null : await gateway.quote(account.userId, body);
     const maximum = request.headers["x-mycellios-max-credit-microunits"];
@@ -73,7 +77,7 @@ export async function handleManagedChat(request: FastifyRequest, reply: import("
     let result: Awaited<ReturnType<ManagedGateway["execute"]>>;
     try {
       result = replay ?? await gateway.execute(account.userId, account.apiKeyId, key, body, quote!.token,
-        streaming ? chunk => { sent = true; send(chunk); } : undefined);
+        streaming ? chunk => { sent = true; send(chunk); } : undefined, conversation);
     } finally { if (heartbeat) clearInterval(heartbeat); }
     if (!streaming) return reply.code(result.status === "completed" ? 200 : 202).send(result.status === "completed" ? result.response : result);
     if (result.status !== "completed") send({ error: { code: "managed_pending_reconciliation", message: "The provider result or charge is still being checked. Do not submit a new paid request.", requestId: result.requestId } });

@@ -30,7 +30,7 @@ export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backen
     checking = true;
     const states = await Promise.all(modelId.options.map(m => backends[m].ready()));
     ready = modelId.options.filter((_, i) => states[i]);
-    send({ type: "health", models: ready });
+    send({ type: "health", models: ready, conversationCache: true });
     checking = false;
   }
   const timer = setInterval(() => {
@@ -43,7 +43,7 @@ export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backen
   });
   socket.on("error", () => socket.terminate());
 
-  async function run({ id, owner, op, model, body }: Run) {
+  async function run({ id, owner, conversation, op, model, body }: Run) {
     const controller = new AbortController();
     jobs.set(id, controller);
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(4 * 3600000)]);
@@ -67,16 +67,20 @@ export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backen
           }));
           return tokens.length + input.max_tokens + contextMargin;
         } finally { next.resolve(); }
-      }, async () => {
+      }, async (slot, reuse) => {
         if (!ready.includes(model)) throw new Error("offline");
+        let payload: unknown = input ?? body;
+        if (input && model === "muse") {
+          payload = { ...input, id_slot: slot, cache_prompt: reuse };
+        }
         const response = await backend.request(input ? "/v1/chat/completions" : "/" + op, signal,
-          op === "props" ? undefined : input ?? body);
+          op === "props" ? undefined : payload);
         if (!response.body) throw new Error("empty");
         for await (const chunk of response.body) {
           while (socket.bufferedAmount > 1024 * 1024) await delay(10, undefined, { signal });
           send({ type: "data", id, data: Buffer.from(chunk).toString("base64") });
         }
-      });
+      }, input ? conversation : undefined);
       send({ type: "end", id, status: 200 });
     } catch (e) {
       const status = e instanceof z.ZodError ? 400 : e instanceof Error && e.message === "context" ? 413

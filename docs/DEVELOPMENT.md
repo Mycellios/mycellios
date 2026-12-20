@@ -1786,7 +1786,7 @@ inputs on rented hardware.
    /gguf/v1/chat/completions. The /gguf/inference prefix also provides the
    gateway's Muse props, template, tokenize and chat paths. A gateway must
    forward distinct provisioned credentials on every call or use a trusted
-   adapter that maps its clients. One shared key serializes users. Keep retrieval
+   adapter that maps its clients. A shared key also shares scheduling limits. Keep retrieval
    and documents at the gateway. The original unauthenticated backend URL is
    not interchangeable. No changes to the existing gateway are required to
    test directly. This private operator-funded pool has no public account
@@ -1835,6 +1835,24 @@ envelope. Keep other routes at their existing limits. The catalog subtracts
 the templated prompt and requested output before admission. Muse shares
 573,440 tokens across up to 12 active requests. Qwen has one independent
 262,144-token slot. Requests wait for capacity and cannot exceed the pool.
+A Muse reservation up to 16,384 tokens can overlap one above 65,536 for the
+same owner, within the two-request cap. The worker selects the slot. Its
+volatile map holds at most 12 scope identifiers and completion timestamps.
+A completed Muse turn can reuse an identical token prefix on that slot for
+ten idle minutes. A different account, thread, Mico or subagent starts cold.
+Unscoped requests, Qwen, errors, cancellation and reconnects cannot grant
+reuse. Prefer a free slot, then evict the least recently used idle entry.
+The time limit controls reuse, not physical erasure of GPU memory. This does
+not hide data from the host. Admission and pricing still count the full input.
+
+Upgrade the pinned node first and the private coordinator second. Verify
+`conversation_cache: true` for Muse on the private catalog before rolling
+out the managed coordinator and Agent. Agent sends a session digest in
+`x-mycellios-conversation` for managed Muse chat only. The managed route
+binds it to the paying account outside the quote and replay digest. The
+private bridge consumes the resulting `prompt_cache_key` before applying
+the strict model schema. The client cannot assign slots or enable cache
+directly. Missing capability keeps legacy requests unchanged.
 
 The private coordinator sends GGUF commands as 32 KiB WebSocket fragments.
 Each fragment is followed by a unique ping. Only its matching pong releases

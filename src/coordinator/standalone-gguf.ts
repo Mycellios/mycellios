@@ -84,6 +84,7 @@ export function registerGguf(app: FastifyInstance, path: string | z.input<typeof
   let node: WebSocket | undefined;
   let writer: ReturnType<typeof commandWriter> | undefined;
   let available: Model[] = [];
+  let conversationCache = false;
   const jobs = new Map<string, { write(data: Buffer): void; end(status: number): void }>();
 
   app.addHook("preClose", async () => { node?.terminate(); });
@@ -117,6 +118,7 @@ export function registerGguf(app: FastifyInstance, path: string | z.input<typeof
         else if (msg.type === "health") {
           seen = Date.now();
           available = msg.models;
+          conversationCache = msg.conversationCache === true;
         } else if (msg.type === "data") jobs.get(msg.id)?.write(Buffer.from(msg.data, "base64"));
         else {
           const job = jobs.get(msg.id);
@@ -154,8 +156,15 @@ export function registerGguf(app: FastifyInstance, path: string | z.input<typeof
       if (!socket || !outbound || !available.includes(model)) return reply.code(503).send();
       if (jobs.size >= 48 || socket.bufferedAmount > 10 << 20) return reply.code(429).send();
       let body = req.body;
+      let conversation: string | undefined;
       if (op === "chat" || op === "apply-template") {
-        const result = chat.safeParse({ ...raw, model });
+        const { prompt_cache_key, ...options } = raw ?? {};
+        if (prompt_cache_key !== undefined) {
+          const hint = digest.safeParse(prompt_cache_key);
+          if (!conversationCache || op !== "chat" || model !== "muse" || !hint.success) return reply.code(400).send();
+          conversation = createHmac("sha256", salt).update(client + ":" + hint.data).digest("hex");
+        }
+        const result = chat.safeParse({ ...options, model });
         if (!result.success) return reply.code(400).send();
         body = result.data;
       }
@@ -184,7 +193,7 @@ export function registerGguf(app: FastifyInstance, path: string | z.input<typeof
           else output.end();
         },
       });
-      if (!outbound.run(id, JSON.stringify({ type: "run", id, owner: client, model, op, body }))) {
+      if (!outbound.run(id, JSON.stringify({ type: "run", id, owner: client, conversation, model, op, body }))) {
         jobs.delete(id);
         return reply.code(429).send();
       }
@@ -193,7 +202,8 @@ export function registerGguf(app: FastifyInstance, path: string | z.input<typeof
   for (const prefix of ["/gguf", "/gguf/inference"]) {
     app.get(prefix + "/v1/models", (req, reply) => {
       if (!owner(req)) return reply.code(401).send();
-      return { object: "list", data: available.map(id => ({ id, object: "model", context_length: profiles[id].context })) };
+      return { object: "list", data: available.map(id => ({ id, object: "model", context_length: profiles[id].context,
+        ...(id === "muse" && conversationCache ? { conversation_cache: true } : {}) })) };
     });
     app.get(prefix + "/health", (req, reply) => {
       if (!owner(req)) return reply.code(401).send();

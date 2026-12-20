@@ -62,21 +62,24 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
   afterAll(async () => { await db?.close(); await sql.unsafe(`DROP SCHEMA ${schema} CASCADE; DROP ROLE ${nativeRole}; DROP ROLE ${browserRole}`); await sql.end(); });
   it("binds Vast permission to a signed-in account, settles once and blocks stale quotes on revocation", async () => {
     const consent = new VastConsent(db);
-    const catalog = {data:[{id:"muse",context_length:573440},{id:"qwen4-35b-a3b",context_length:262144}]};
+    const catalog = {data:[{id:"muse",context_length:573440,conversation_cache:true},{id:"qwen4-35b-a3b",context_length:262144}]};
+    const hints: (string | null)[] = [];
     const submissions: string[] = [];
     let refuse = false;
     const adapter = vastBackend({secret:"b".repeat(64),port:19130},consent,async (url,init) => {
       if(String(url).endsWith("/models")) return Response.json(catalog);
       if (refuse) return new Response(null,{status:413});
       submissions.push(new Headers(init?.headers).get("authorization")!);
+      hints.push(JSON.parse(init.body!).prompt_cache_key);
       const reply = { id:"fixture-vast-id",choices:[{index:0,delta:{content:"hi"},finish_reason:"stop"}],
         usage:{prompt_tokens:100,completion_tokens:10} };
       return new Response("data: "+JSON.stringify(reply)+"\n\ndata: [DONE]\n\n");
     });
     const service = new ManagedGateway(db,purchases,api,new ManagedTextRouter([adapter]),1000000);
-    const app = Fastify();
+    const app = Fastify({bodyLimit: 4 << 20});
     let owner:string|null = null;
     consent.mount(app,()=>owner);
+    app.post("/chat", (req, reply) => handleManagedChat(req, reply, service, {userId:"alice", apiKeyId:null}));
     const update=(accepted:boolean,notice=vastVersion)=>app.inject({method:"POST",url:"/v1/managed/vast-consent",payload:{accepted,notice}});
     const request={...input,store:false,model:"mycellios/managed/vast/muse",messages:[{role:"user",content:" word".repeat(524288)}]};
     try {
@@ -92,6 +95,12 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
       expect(submissions).toHaveLength(0);
       await update(true);
       const quote=await service.quote("alice",request);
+      const hint = "c".repeat(64);
+      const sent = await app.inject({method:"POST",url:"/chat",payload:request,headers:{
+        "x-mycellios-funding":"contribution-credits","idempotency-key":"vast-paid","x-mycellios-conversation":hint,
+      }});
+      expect(sent.statusCode).toBe(200);
+      expect(hints).toEqual([createHmac("sha256","b".repeat(64)).update(JSON.stringify(["muse","alice",hint])).digest("hex")]);
       const result=await service.execute("alice",null,"vast-paid",request,quote.token);
       expect(result).toMatchObject({status:"completed",response:{mycellios:{creditsMicrounits:7}}});
       expect(await service.execute("alice",null,"vast-paid",request,quote.token)).toMatchObject({status:"completed"});
