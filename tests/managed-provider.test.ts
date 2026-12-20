@@ -265,3 +265,62 @@ it("only lists Vast models to consenting accounts and preserves demo restriction
   expect(await visibleModels(list, null, consent)).toEqual(list.slice(0,2));
   expect(await visibleModels(list, "demo:1", consent, "local")).toEqual(list.slice(0,1));
 });
+
+import Fastify from "fastify";
+import { vastBodyLimits } from "../src/coordinator/managed-vast.js";
+it("publishes Vast context after the worker margin and reserves room for output", async () => {
+  const backend = vastBackend({port:19130,secret:"a".repeat(64)}, {accepted:async()=>true},
+    async () => Response.json({data:[{id:"muse",context_length:573440},{id:"qwen4-35b-a3b",context_length:262144}]}));
+  await backend.ensureFresh();
+  expect(backend.catalog()).toMatchObject([
+    {context_length:572416,max_input_tokens:539648,max_output_tokens:32768},
+    {context_length:261120,max_input_tokens:228352,max_output_tokens:32768},
+  ]);
+  for (const {id} of backend.catalog()) {
+    const big = (n:number) => backend.quote({model:id,messages:[{role:"user",content:"x".repeat(n)}]}, "alice");
+    expect(big(600000).maximumMicrounits).toBeGreaterThan(0);
+    expect(() => big(4 << 20)).toThrow("managed_request_invalid");
+  }
+});
+it("extends only Vast chat, quote and nested execute HTTP bodies", async () => {
+  const app = Fastify();
+  try {
+    for (const path of ["chat","quote","execute"]) {
+      const wrapped = path === "execute";
+      app.post("/"+path, vastBodyLimits(path === "chat" ? 2 << 20 : 262144, wrapped), async () => "ok");
+    }
+    for (const path of ["chat","quote","execute"]) {
+      const post = (model:string, n:number) => {
+        const body = {model,messages:[{role:"user",content:" word".repeat(n)}]};
+        return app.inject({method:"POST",url:"/"+path,payload:path === "execute" ? {request:body,quoteToken:"token"} : body});
+      };
+      const id = "mycellios/managed/vast/muse";
+      expect((await post(id,524288)).statusCode).toBe(200);
+      expect((await post(id+"-other",path === "chat" ? 524288 : 60000)).statusCode).toBe(413);
+      expect((await post(id,850000)).statusCode).toBe(413);
+    }
+  } finally { await app.close(); }
+});
+
+it("forwards a long Vast prompt over loopback and propagates a definitive refusal", async () => {
+  const bridge = Fastify({ bodyLimit: 8 << 20 });
+  bridge.get("/gguf/v1/models", async () => ({data:[{id:"muse",context_length:573440}]}));
+  let count = 0;
+  bridge.post("/gguf/v1/chat/completions", async (req, reply) => {
+    const body = req.body as {messages:{content:string}[]};
+    expect(body.messages[0]?.content.length).toBe(2621440);
+    if (count++) return reply.code(413).send();
+    const packet = {id:"long",choices:[{index:0,delta:{content:"ok"},finish_reason:"stop"}],
+      usage:{prompt_tokens:524288,completion_tokens:1}};
+    return reply.type("text/event-stream").send("data: "+JSON.stringify(packet)+"\n\ndata: [DONE]\n\n");
+  });
+  try {
+    const port = Number(new URL(await bridge.listen({host:"127.0.0.1",port:0})).port);
+    const backend = vastBackend({port,secret:"b".repeat(64)}, {accepted:async()=>true});
+    await backend.ensureFresh();
+    const quote = () => backend.quote({model:"mycellios/managed/vast/muse",
+      messages:[{role:"user",content:" word".repeat(524288)}]}, "alice");
+    await expect(quote().run()).resolves.toMatchObject({inputTokens:524288,outputTokens:1});
+    await expect(quote().run()).rejects.toMatchObject({notSubmitted:true});
+  } finally { await bridge.close(); }
+});

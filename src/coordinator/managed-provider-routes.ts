@@ -1,4 +1,4 @@
-import { visibleModels } from "./managed-vast.js";
+import { vastBodyLimits, visibleModels } from "./managed-vast.js";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { ManagedGateway } from "./managed-gateway.js";
 import type { ManagedTextRequest } from "./managed-openrouter.js";
@@ -15,13 +15,13 @@ export function mountManagedProviderRoutes(app: FastifyInstance, context: {
     const data = await context.gateway.catalog();
     return { object: "list", data: await visibleModels(data, account.userId, context.vastConsent) };
   });
-  app.post("/v1/managed/quote", { bodyLimit: 262_144 }, async (request, reply) => {
+  app.post("/v1/managed/quote", vastBodyLimits(262_144), async (request, reply) => {
     const account = context.account(request);
     try {
       return await context.gateway.quote(account.userId, parse(request.body));
     } catch (error) { return failure(reply, error); }
   });
-  app.post("/v1/managed/execute", { bodyLimit: 262_144 }, async (request, reply) => {
+  app.post("/v1/managed/execute", vastBodyLimits(262_144, true), async (request, reply) => {
     const account = context.account(request);
     try {
       const body = request.body as { request?: unknown; quoteToken?: unknown } | null;

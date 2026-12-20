@@ -28,10 +28,10 @@ it("shares context dynamically, limits long requests and releases cancelled owne
   const signal = new AbortController().signal;
   const start = vi.fn(async () => wait.promise);
   const run = (owner: string, n: number, s = signal) => gate.run(owner, "muse", s, async () => n, start);
-  const first = run("a", 500000);
+  const first = run("a", 524288 + 32768 + 1024);
   const large = run("b", 66000);
-  const short = run("c", 65536);
-  const remainder = run("last", 7904);
+  const short = run("c", 15359);
+  const remainder = run("last", 1);
   const overflow = run("extra", 1);
   const queued = new AbortController();
   const same = run("a", 1, queued.signal);

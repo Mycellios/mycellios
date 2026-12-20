@@ -1,10 +1,11 @@
 import { createHmac } from "node:crypto";
+import { request as httpRequest } from "node:http";
+import { Readable } from "node:stream";
 import { readFileSync } from "node:fs";
-import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyRequest, RouteShorthandOptions } from "fastify";
 import { z } from "zod";
 import type { MeshDatabase } from "../storage/database.js";
-import { MANAGED_TEXT_MAX_REQUEST_BYTES, managedTextLimits } from "../contracts/managed-provider.js";
-import { chat, profiles, type Model } from "../contracts/standalone-gguf.js";
+import { chat, contextMargin, maxResponseTokens, profiles, type Model } from "../contracts/standalone-gguf.js";
 import { managedCharge, tokenCost } from "../economy/managed-pricing.js";
 import type { ManagedTextBackend } from "./managed-text-router.js";
 import { readManagedTextStream } from "./managed-text-stream.js";
@@ -14,6 +15,36 @@ const prefix = "mycellios/managed/vast/";
 const names = { muse: "Muse Glimmer 1.5 30B", "qwen4-35b-a3b": "Qwen4 35B A3B" };
 const routes = (Object.keys(names) as Model[]).map(model => ({ model, id: prefix + model }));
 export const isVast = (id: string) => routes.some(route => route.id === id);
+
+const vastBytes = 4 * 1024 * 1024;
+
+// Count bytes before JSON parsing, including chunked uploads and whitespace.
+// Only the two exact model IDs qualify for the larger transport envelope.
+export function vastBodyLimits(standard: number, wrapped = false): RouteShorthandOptions {
+  const oversized = new WeakSet<FastifyRequest>();
+  return {
+    bodyLimit: vastBytes + (wrapped ? 8192 : 0),
+    preParsing(request, _reply, payload, done) {
+      let bytes = 0;
+      payload.on("data", chunk => {
+        bytes += Buffer.byteLength(chunk);
+        if (bytes > standard) oversized.add(request);
+      });
+      done(null, payload);
+    },
+    async preValidation(request, reply) {
+      if (!oversized.has(request)) return;
+      const body = request.body as { model?: string; request?: { model?: string } } | null;
+      const model = wrapped ? body?.request?.model : body?.model;
+      if (!model || !isVast(model)) return reply.code(413).send({ code: "FST_ERR_CTP_BODY_TOO_LARGE" });
+    },
+  };
+}
+
+function vastLimits(model: Model) {
+  const context_length = profiles[model].context - contextMargin;
+  return { context_length, max_input_tokens: context_length - maxResponseTokens, max_output_tokens: maxResponseTokens };
+}
 
 // Net operator tariff in 10^-18 USD, rounded down. The wallet adds its usual
 // 4% exactly once and rounds only the final request to whole microcredits.
@@ -48,7 +79,28 @@ export class VastConsent {
   }
 }
 
-export function vastBackend(path: string | {secret:string;port:number}, consent: Pick<VastConsent,"accepted">, transport = fetch): ManagedTextBackend {
+// The private bridge sends headers only after admission and prefill. Use the
+// worker deadline instead of fetch's five-minute header timeout for paid POSTs.
+function privateRequest(url: string, init: {
+  headers: Record<string,string>; signal: AbortSignal; redirect: "error"; method?: "POST"; body?: string;
+}): Promise<Response> {
+  if (!init.method) return fetch(url, init);
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(url, { method: init.method, signal: init.signal, headers: init.headers }, res => {
+      const status = res.statusCode ?? 502;
+      if (status !== 200) {
+        res.destroy();
+        resolve(new Response(null, { status: status >= 300 && status <= 599 ? status : 502 }));
+        return;
+      }
+      resolve(new Response(Readable.toWeb(res) as ReadableStream<Uint8Array>));
+    });
+    req.on("error", reject);
+    req.end(init.body);
+  });
+}
+
+export function vastBackend(path: string | {secret:string;port:number}, consent: Pick<VastConsent,"accepted">, transport = privateRequest): ManagedTextBackend {
   const { secret, port } = z.strictObject({
     secret: z.string().regex(/^[a-f0-9]{64}$/), port: z.int().min(1024).max(65535),
   }).parse(typeof path === "string" ? JSON.parse(readFileSync(path, "utf8")) : path);
@@ -78,7 +130,7 @@ export function vastBackend(path: string | {secret:string;port:number}, consent:
       return routes.filter(x => available.has(x.id)).map(({ id, model }) => ({
         id, name: names[model] + " · Vast.ai", owned_by: "mycellios", modality: "text", processing: "external",
         pricing: { currency: "credits", serviceFeeBasisPoints: 400, unit: "token", input: "0.00000005", output: "0.0000002" },
-        ...managedTextLimits(profiles[model].context, 32768, 4096),
+        ...vastLimits(model),
       }));
     },
     quote(request, account) {
@@ -94,8 +146,8 @@ export function vastBackend(path: string | {secret:string;port:number}, consent:
       if (!parsed.success) throw new Error("managed_request_invalid");
       const body = { ...parsed.data, stream: true, stream_options: { include_usage: true } };
       const bytes = Buffer.byteLength(JSON.stringify(body));
-      if (bytes > MANAGED_TEXT_MAX_REQUEST_BYTES) throw new Error("managed_request_invalid");
-      const maximumUsd = vastPrice(Math.min(profiles[route.model].context, bytes + 4096 + body.messages.length * 64), body.max_tokens);
+      if (bytes > vastBytes) throw new Error("managed_request_invalid");
+      const maximumUsd = vastPrice(Math.min(vastLimits(route.model).context_length - body.max_tokens, bytes + 4096 + body.messages.length * 64), body.max_tokens);
       return {
         body, maximumUsd, maximumMicrounits: managedCharge(maximumUsd).totalMicrounits,
         expiresAt: Date.now() + 60_000, billingContext: { notice: vastVersion },
@@ -103,7 +155,7 @@ export function vastBackend(path: string | {secret:string;port:number}, consent:
         async run(chunk) {
           try { await requireConsent(account); }
           catch { throw Object.assign(new Error("managed_vast_consent_required"), { notSubmitted: true }); }
-          const signal = AbortSignal.timeout(2400000);
+          const signal = AbortSignal.timeout(4 * 3600000);
           const r = await transport(base + "chat/completions", {
             method: "POST", headers: headers(account), signal, redirect: "error", body: JSON.stringify(body),
           });
