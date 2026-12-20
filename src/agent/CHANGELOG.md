@@ -6,6 +6,43 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.120.0] - 2026-12-19
+
+### Added
+
+- In Desktop, open **On your PC** in the chat model picker to download LFM2.5 350M or
+  LFM2.5 1.2B Instruct and use it with Magnitude. Both are optional and run locally
+  without spending Credits. If the model cannot start, the chat stays on your choice.
+- Choose **Magnitude · Automatic** under **On your PC** in Desktop chat. It checks
+  memory and local speed measurements to pick an installed LFM2.5 model. If you
+  need a download, you can review the model and size before installing it. Choose
+  a model by name to keep using that specific one.
+- In a private chat with Magnitude on Desktop, ask your Mico to create a new
+  note, for example `Create notes/plan.md with the text "Meet at ten"`.
+  Use a relative .md or .txt path and one quoted line in English or Spanish.
+  If the file already exists, the Mico leaves it unchanged.
+- In a private Magnitude chat, edit a text or Markdown note with a request like
+  `In notes/plan.md replace "Monday" with "Tuesday" and "10:00" with "11:00"`.
+  You can request up to five changes in English or Spanish. Each match must be
+  unique. Your Mico checks the saved note before confirming the changes.
+- Self-hosted operators can try private text chat with LFM2.5 1.2B Instruct
+  split across two trusted computers. Choose the separate distributed model
+  on a configured Engine connection. The second computer processes model
+  states and generates tokens. This trial has no tools or automatic backup.
+- In a private Mico chat, choose Magnitude on this PC or review the separate
+  distributed option before using a configured pair of trusted computers.
+  Distributed chat supports text only and has no automatic backup model.
+
+### Fixed
+
+- Muse and Qwen nodes now check model readiness and token counts before accepting a request, so malformed responses cannot be used to reserve context.
+- Magnitude in Desktop chat now checks that it read the requested file before
+  presenting a summary for simple single-file requests in Spanish or English.
+  Short definition questions can be answered without a web search.
+- When you ask Magnitude in Spanish or English to list a folder, Desktop shows
+  the names returned by the workspace and distinguishes an empty folder from
+  one it couldn't access. Put folder paths with spaces in quotes.
+
 ## [0.119.0] - 2026-12-19
 
 ### Added
