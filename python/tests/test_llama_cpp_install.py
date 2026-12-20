@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import io
+from dataclasses import replace
 import os
 from pathlib import Path
 import tempfile
+import tarfile
 import unittest
 from unittest import mock
 import zipfile
@@ -78,6 +80,27 @@ class InstallTests(unittest.TestCase):
         install_pinned_build("test-build", self.root, download=self._download())
         self.assertEqual((installed / "ggml.dll").read_bytes(), b"ggml")
         self.assertEqual(self.downloads, 2)
+
+    def test_linux_cpu_extracts_only_the_pinned_versioned_files(self) -> None:
+        key = select_build("Linux", "x86_64")
+        self.assertEqual(key, "llama.cpp-b12613-ubuntu-x64")
+        self.assertFalse(gpu_offload(PINNED_BUILDS[key]))
+        self.assertNotIn("libggml-rpc.so", PINNED_BUILDS[key].libraries)
+        buffer = io.BytesIO()
+        with tarfile.open(fileobj=buffer, mode="w:gz") as bundle:
+            for name in ("libllama.so.1.0.0", "libggml-rpc.so", "../unexpected.so"):
+                member = tarfile.TarInfo(f"llama-b0/{name}")
+                member.size = len(b"cpu")
+                bundle.addfile(member, io.BytesIO(b"cpu"))
+        self.archive = buffer.getvalue()
+        self.build = replace(self.build, target="ubuntu-x64", archive_size=len(self.archive),
+                             archive_sha256=hashlib.sha256(self.archive).hexdigest(),
+                             archive_url="https://example.invalid/build.tar.gz",
+                             libraries={"libllama.so.1.0.0": hashlib.sha256(b"cpu").hexdigest()})
+        llama_cpp_install.PINNED_BUILDS["test-build"] = self.build
+        installed = install_pinned_build("test-build", self.root, download=self._download())
+        self.assertEqual([child.name for child in installed.iterdir()], ["libllama.so.1.0.0"])
+        self.assertEqual((installed / "libllama.so.1.0.0").read_bytes(), b"cpu")
 
     def test_rejects_an_archive_that_differs_from_its_pin(self) -> None:
         tampered = _archive({**LIBRARIES, "ggml.dll": b"evil"})

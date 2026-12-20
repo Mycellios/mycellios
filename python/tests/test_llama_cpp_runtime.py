@@ -70,7 +70,7 @@ class BuildPinTests(unittest.TestCase):
 
     def test_rejects_an_extra_loadable_library(self) -> None:
         # The backend loader would pick up any ggml library in the directory.
-        for name in ("ggml-cuda.dll", "libextra.so", "extra.dylib"):
+        for name in ("ggml-cuda.dll", "libextra.so", "libextra.so.1.0.0", "extra.dylib"):
             with self.subTest(name=name):
                 (self.root / name).write_bytes(b"extra")
                 with self.assertRaisesRegex(LlamaCppRuntimeError, "unpinned_library"):

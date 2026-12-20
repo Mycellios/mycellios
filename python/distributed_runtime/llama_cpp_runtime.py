@@ -56,6 +56,36 @@ class PinnedLlamaCppBuild:
 
 
 PINNED_BUILDS: Mapping[str, PinnedLlamaCppBuild] = {
+    # Only the CPU variants and their three shared libraries. The archive's
+    # utilities, RPC backend and symbolic links are deliberately excluded.
+    "llama.cpp-b12613-ubuntu-x64": PinnedLlamaCppBuild(
+        build="b12613",
+        target="ubuntu-x64",
+        archive_sha256="1a1af0cb6dc2af9779e10085266de44084288d58a2917e14b64400c436fb124a",
+        archive_url="https://github.com/ggml-org/llama.cpp/releases/download/b12613/llama-b12613-bin-ubuntu-x64.tar.gz",
+        archive_size=23_184_889,
+        library_name="libllama.so.1.0.0",
+        ggml_name="libggml.so.1.0.0",
+        libraries={
+            "libggml-base.so.1.0.0": "d3d89416250ceeeb8672bb67a1a0a041005368a3df2060769845c69fb4546b50",
+            "libggml-cpu-alderlake.so": "39a13d7912b4cbb9729b9a2486182c9ba84729ffff99ed5cfbe608906aab7a17",
+            "libggml-cpu-cannonlake.so": "082fe44050fe6e918bf60953c3cd461b580bc183bb41a6d236ad04724e2f98d5",
+            "libggml-cpu-cascadelake.so": "a192c291e201e48630e6372b018bc9ddd0e14e71b0d740e926571720a191f3a6",
+            "libggml-cpu-cooperlake.so": "758693b26d5636f5cac4658759280ee474a905820dba1943d555afc652d3e700",
+            "libggml-cpu-haswell.so": "ef1ccb250070d6456a911d73a246e8b9c4761bd7f976f4935faa900caa13c03d",
+            "libggml-cpu-icelake.so": "a3cb9a648909a4c65bf1b852e843680e12fe5b97a9a5782d2629f820cc2c6977",
+            "libggml-cpu-ivybridge.so": "9468363ccabcdf57fb5b1dbfbfc143e6116736526057fe8a0d505ce6a70dcaf1",
+            "libggml-cpu-piledriver.so": "21e56549477b782072808e7b4857a09ad1991697a5ca03db9af53faa987d5fd6",
+            "libggml-cpu-sandybridge.so": "9d6cc7e9a7c5a34fbd754abe9b37b5fed6c04304699d0ce99df32d08034c4dc0",
+            "libggml-cpu-sapphirerapids.so": "6cf5ef0a0485334ee62eadc1f2961747b7a3042bc99eb37a2002bfece2d05a75",
+            "libggml-cpu-skylakex.so": "9c73a9bdbec288bc187a992cbf02be4efdf2a00766ba32c1ea57623950d4b974",
+            "libggml-cpu-sse42.so": "ac5caea1c9dfc2cb0cc12b99ed2bf82ca0856b1bca00103e80e6bc04c740a866",
+            "libggml-cpu-x64.so": "e84534f6834ac8e75dc5e6a86f62e01235cece25f556316ebdc62c8a0ba8ca61",
+            "libggml-cpu-zen4.so": "39698ac74cd0fa14473ee496a8a91a60a8e5c9cefd47866fab68b886fc38dd02",
+            "libggml.so.1.0.0": "405441c70127eb7fbf000ee9681a8ef9e4a540f151bed57d1475b8115b6b46d4",
+            "libllama.so.1.0.0": "c8577e99f150a336f60358adfad7f5a07f1afa69d2f901c37801088928260723",
+        },
+    ),
     "llama.cpp-b12613-win-vulkan-x64": PinnedLlamaCppBuild(
         build="b12613",
         target="win-vulkan-x64",
@@ -115,7 +145,8 @@ def verify_build_directory(directory: str | os.PathLike[str], build: PinnedLlama
     present = {
         entry.name: entry
         for entry in root.iterdir()
-        if entry.is_file() and entry.name.lower().endswith(_LOADABLE_SUFFIXES)
+        if (entry.is_file() or entry.is_symlink())
+        and (entry.name.lower().endswith(_LOADABLE_SUFFIXES) or ".so." in entry.name.lower())
     }
     unexpected = sorted(set(present) - set(build.libraries))
     if unexpected:
@@ -124,7 +155,7 @@ def verify_build_directory(directory: str | os.PathLike[str], build: PinnedLlama
         entry = present.get(name)
         if entry is None:
             raise LlamaCppRuntimeError(f"llama_cpp_build_library_is_missing:{name}")
-        if _sha256_file(entry) != expected:
+        if entry.is_symlink() or _sha256_file(entry) != expected:
             raise LlamaCppRuntimeError(f"llama_cpp_build_library_hash_mismatch:{name}")
     return root
 
@@ -203,6 +234,10 @@ class LlamaCppLibrary:
         self.build = build
         if hasattr(os, "add_dll_directory"):
             self._dll_directory = os.add_dll_directory(str(directory))
+        if build.target == "ubuntu-x64":
+            # Load by absolute path in dependency order. The dynamic linker
+            # resolves the subsequent SONAME references without a global path.
+            self._base = C.CDLL(str(directory / build.ggml_name.replace("ggml", "ggml-base", 1)))
         ggml = C.CDLL(str(directory / build.ggml_name))
         library = C.CDLL(str(directory / build.library_name))
         for name, (restype, argtypes) in _SIGNATURES.items():
