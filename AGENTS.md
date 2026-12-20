@@ -1096,3 +1096,9 @@ These rules apply to the complete repository.
   account consent before dispatch. Keep the GGUF bridge private and the account
   signing key off workers. See docs/DEVELOPMENT.md and exercise managed-provider,
   managed-purchases.postgres and standalone-gguf tests together.
+
+- The optional Muse AntSeed seller adapter in scripts/antseed-muse uses only
+  authenticated managed text chat. Keep the GGUF listener private, credentials
+  separate and provider activation manual. Check with node --test
+  scripts/antseed-muse/bridge.test.mjs and bash scripts/antseed-muse/check-container.sh.
+  See docs/DEVELOPMENT.md for deployment limits and buyer disclosure.

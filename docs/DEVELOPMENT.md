@@ -1831,3 +1831,42 @@ the next fragment, so a slow SSH tunnel cannot buffer an entire prompt ahead
 of the heartbeat. Keep automatic pong handling enabled on the worker. The
 worker still sees one JSON command. A missing acknowledgement closes the
 connection after 25 seconds without replaying a paid request.
+
+### Optional AntSeed seller for Muse Glimmer 1.5
+
+The operator example in `scripts/antseed-muse` is disabled by default. It has
+no installer or automatic announcement. Run `node --test bridge.test.mjs` and
+`bash check-container.sh` there. The container check uses disposable credentials
+and makes no inference purchase.
+
+Before activation, disclose processing by Mycellios and Vast.ai in China to
+buyers. The rented host can read prompts and the managed gateway retains
+responses for settlement and replay. Do not promise confidential computing,
+zero retention or suitability for sensitive data. Confirm the buyer-facing
+disclosure before sending real traffic.
+
+Use a dedicated, budget-limited Mycellios key on an account with Vast consent
+and a separate random 32-byte lowercase hex token for the seller. Supply their
+absolute file paths as MUSE_ACCOUNT_FILE and MUSE_SELLER_FILE respectively,
+readable only by the service UID 1000. Give the seller only MUSE_BRIDGE_KEY
+(the latter token). Keep both secrets outside source control. Never mount the
+seller wallet, Docker socket, host home or GGUF credentials into the bridge.
+
+Start the pinned Compose service in its own project. Attach only the seller
+to its internal inference network. Publish no ports. The outbound Docker
+network alone does not restrict destinations. Enforce egress at the host or
+gateway to DNS and HTTPS for www.mycellios.com only, denying private,
+metadata and host destinations. Verify those rules before activation.
+The application uses a fixed HTTPS path, refuses redirects and accepts a
+single non-streaming text request at a time, up to six starts per minute,
+32 KiB JSON, 32 messages, 2,048 output tokens and 0.003 Credits per call.
+Apply the account spending limit independently. A timeout may leave a charge
+pending. Reconcile it before retrying.
+
+Review provider.json as an addition to seller.providers, preserving the
+original configuration and existing provider selection. Verify an authorized
+synthetic completion, token counts and price with the installed OpenAI plugin
+before announcement. Check the gas guard, advertised service, named provider
+and independent buyer receipt separately. To withdraw, remove only the added
+provider, disconnect the seller from the inference network, stop the bridge
+and revoke its dedicated key. Retain outstanding settlement records.
