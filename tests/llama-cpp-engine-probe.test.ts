@@ -7,7 +7,8 @@ import {
   type EngineRuntimeChallenge,
 } from "../src/contracts/evidence-challenge.js";
 import { engineRuntimeExactnessSchema } from "../src/contracts/engine-runtime-profile.js";
-import { probeLlamaCppEngineRuntimeProfile } from "../src/worker/llama-cpp-engine-probe.js";
+import { measureEngineOnNode, probeLlamaCppEngineRuntimeProfile } from "../src/worker/llama-cpp-engine-probe.js";
+import type { LaunchProcessHandle } from "../src/distribution/launch-supervisor.js";
 
 const BUILD = "llama.cpp-b12613-win-vulkan-x64";
 const CACHE = resolve(tmpdir(), "mycellios-probe-cache");
@@ -92,6 +93,38 @@ const options = (commandRunner: ReturnType<typeof runner>) => ({
 });
 
 describe("llama.cpp engine qualification on a node", () => {
+  it("uses the resident stage, including its real backend, and never duplicates or substitutes a busy node", async () => {
+    const probe = challenge();
+    const measurement = await runner()("python", ["--llama-cpp-context-tokens", "4096"]);
+    const output = JSON.parse(measurement.stdout.trim().split("\n").at(-1)!);
+    const measure = vi.fn(async (_: EngineRuntimeChallenge) => output);
+    const standalone = vi.fn(async () => undefined);
+    const handle = {
+      ready: Promise.resolve(), exited: new Promise<never>(() => {}), stop: async () => {},
+      liveLlamaCpp: { modelSource: probe.gguf!.modelSource, modelRevision: probe.modelRevision,
+        layerStart: 0, layerEnd: 12, measure },
+    };
+    const processes = new Map<string, LaunchProcessHandle>([["stage", handle]]);
+    await expect(measureEngineOnNode(probe, processes, standalone)).resolves.toMatchObject({
+      samples: 7, exactness: { backend: "vulkan", runtimeAbi: BUILD },
+    });
+    expect(measure).toHaveBeenCalledWith(probe);
+    for (const changed of [{ modelRevision: "2".repeat(40) }, { expectedLayerEnd: 13 },
+      { gguf: { ...probe.gguf!, modelSource: "hf://other/model" } }]) {
+      await expect(measureEngineOnNode({ ...probe, ...changed }, processes, standalone))
+        .rejects.toThrow("live_stage_unavailable");
+    }
+    await expect(measureEngineOnNode(challenge("cpu"), processes, standalone)).rejects.toThrow("does_not_match");
+    processes.set("second", handle);
+    await expect(measureEngineOnNode(probe, processes, standalone)).rejects.toThrow("live_stage_unavailable");
+    processes.delete("second");
+    measure.mockImplementationOnce(async () => { processes.clear(); return output; });
+    await expect(measureEngineOnNode(probe, processes, standalone)).rejects.toThrow("live_stage_replaced");
+    expect(standalone).not.toHaveBeenCalled();
+    await measureEngineOnNode(probe, processes, standalone);
+    expect(standalone).toHaveBeenCalledOnce();
+  });
+
   it("installs the build, builds the challenged range and seals the measured exactness", async () => {
     const commands = runner();
     const measurement = await probeLlamaCppEngineRuntimeProfile(challenge(), options(commands));

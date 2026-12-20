@@ -14,6 +14,7 @@ capabilities as optional and reject configurations that need them.
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import dataclass
 import json
 import os
@@ -22,13 +23,16 @@ import platform
 import subprocess
 import sys
 import threading
-from typing import Any
+import time
+from typing import Any, Callable
 
 import numpy as np
 import torch
 
 from . import llama_cpp_executor as protocol
+from .checkpoint_control import CHECKPOINT_TOKEN_ENV, StageCheckpointControl
 from .executor_abi import build_stage_executor_manifest
+from .llama_cpp_profile import live_profile_args, profile_stage
 from .llama_cpp_runtime import PINNED_BUILDS
 from .llama_cpp_view import ensure_llama_cpp_view
 from .model import StageModelSpec
@@ -75,6 +79,10 @@ class LlamaCppExecutorError(RuntimeError):
     """The llama.cpp child process refused or failed an operation."""
 
 
+class _YieldToInference(Exception):
+    """Discard an interrupted timing series and retry after the request ends."""
+
+
 class LlamaCppStageRunner:
     """One native GGUF stage executed by a pinned llama.cpp child process."""
 
@@ -101,7 +109,13 @@ class LlamaCppStageRunner:
         self.spec = spec
         self.config = config
         view = ensure_llama_cpp_view(package, config.view_cache)
-        self._lock = threading.Lock()
+        self.package_id = package.package_id
+        self.source_gguf_sha256 = package.source_gguf_sha256
+        self.kv_bytes_per_token = view.kv_bytes_per_token
+        self._lock = threading.RLock()
+        self._admission = threading.Lock()
+        self._profile_thread: int | None = None
+        self._profile_control: StageCheckpointControl | None = None
         self._positions: dict[int, int] = {}
         child_config = {
             "build": config.build,
@@ -157,11 +171,44 @@ class LlamaCppStageRunner:
             weight_dtypes=("gguf-quantized",),
             features=("layer-range", "rank-local-kv", "rollback"),
         )
+        workspace = os.environ.get("MYCELLIOS_EXECUTOR_WORKSPACE")
+        if workspace and os.environ.get(CHECKPOINT_TOKEN_ENV):
+            try:
+                self._profile_control = StageCheckpointControl(workspace, self, profile_only=self._profile_idle)
+            except BaseException:
+                self.close()
+                raise
+
+    def _profile_idle(self, header: dict[str, Any], check_caller: Callable[[], None]) -> dict[str, object]:
+        args = live_profile_args(self, header)
+
+        def check() -> None:
+            check_caller()
+            if self._admission.locked():
+                raise _YieldToInference
+
+        while True:
+            check_caller()
+            with self._lock:
+                # Both live requests and retained KV own positions. Never evict
+                # or borrow one to measure, even if another slot looks free.
+                if not self._positions and not self._admission.locked():
+                    self._profile_thread = threading.get_ident()
+                    try:
+                        return profile_stage(self, self.kv_bytes_per_token, args, check=check)
+                    except _YieldToInference:
+                        pass  # profile_stage ends its synthetic request in finally
+                    finally:
+                        self._profile_thread = None
+            time.sleep(0.05)
 
     # Lifecycle ------------------------------------------------------------
 
     def begin(self, request_id: int) -> None:
-        with self._lock:
+        # Advertise a waiting user before blocking on the per-runner lock.
+        # A calibration yields at its next sample boundary.
+        synthetic = self._profile_thread == threading.get_ident()
+        with nullcontext() if synthetic else self._admission, self._lock:
             self._call(protocol.OP_BEGIN, request_id)
             self._positions[request_id] = 0
 
@@ -182,6 +229,9 @@ class LlamaCppStageRunner:
             self._positions[request_id] = int(token_count)
 
     def close(self) -> None:
+        if self._profile_control is not None:
+            self._profile_control.close()
+            self._profile_control = None
         process = getattr(self, "_process", None)
         if process is None or process.poll() is not None:
             return

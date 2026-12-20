@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import type { EngineRuntimeChallenge } from "../contracts/evidence-challenge.js";
+import type { LaunchProcessHandle } from "../distribution/launch-supervisor.js";
 import {
   engineRuntimeExactnessSchema,
   engineRuntimeMeasurementSchema,
@@ -26,6 +27,25 @@ export interface LlamaCppEngineProbeOptions {
 }
 
 const MAXIMUM_OUTPUT_BYTES = 256 * 1024;
+
+/** Never open another model copy while a managed stage occupies the node. */
+export async function measureEngineOnNode(
+  challenge: EngineRuntimeChallenge,
+  processes: ReadonlyMap<string, LaunchProcessHandle>,
+  standalone: (challenge: EngineRuntimeChallenge) => Promise<EngineRuntimeMeasurement | null | undefined>,
+): Promise<EngineRuntimeMeasurement | null | undefined> {
+  if (challenge.probeKind !== "llama-cpp-gguf-v1" || !processes.size) return standalone(challenge);
+  const matches = [...processes.entries()].filter(([, { liveLlamaCpp: stage }]) =>
+    stage && stage.modelSource === challenge.gguf?.modelSource
+    && stage.modelRevision === challenge.modelRevision && stage.layerStart === challenge.expectedLayerStart
+    && stage.layerEnd === challenge.expectedLayerEnd);
+  const match = matches.length === 1 ? matches[0] : undefined;
+  if (!match?.[1].liveLlamaCpp) throw new Error("engine_runtime_live_stage_unavailable");
+  const [id, handle] = match;
+  const output = await match[1].liveLlamaCpp.measure(challenge);
+  if (processes.get(id) !== handle) throw new Error("engine_runtime_live_stage_replaced");
+  return parseLlamaCppMeasurement(challenge, output);
+}
 
 /**
  * Answer a llama-cpp-gguf-v1 challenge with the same pieces a route uses:
@@ -100,8 +120,14 @@ export async function probeLlamaCppEngineRuntimeProfile(
     "--warmup-samples", String(options.warmupSamples ?? 2),
     "--samples", String(challenge.minimumSamples),
     "--threads", String(options.threads ?? 4),
-  ])) as { schema?: unknown; measurement?: unknown; exactness?: Record<string, unknown> };
-  if (output.schema !== "mycellios-llama-cpp-stage-profile/1" || !output.exactness) {
+  ]));
+  return parseLlamaCppMeasurement(challenge, output);
+}
+
+function parseLlamaCppMeasurement(challenge: EngineRuntimeChallenge, result: unknown): EngineRuntimeMeasurement {
+  const output = result as { schema?: unknown; measurement?: unknown; exactness?: Record<string, unknown> };
+  const layers = challenge.expectedLayerEnd - challenge.expectedLayerStart;
+  if (output?.schema !== "mycellios-llama-cpp-stage-profile/1" || !output.exactness) {
     throw new Error("engine_runtime_probe_output_is_invalid");
   }
   const exactness = engineRuntimeExactnessSchema.parse({

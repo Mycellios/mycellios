@@ -54,6 +54,7 @@ class LlamaCppView:
     block_count: int
     output_block: int | None
     vocabulary_size: int
+    kv_bytes_per_token: int | None = None
 
     @property
     def tail(self) -> bool:
@@ -187,7 +188,18 @@ def _plan_view(
         GgufMetadata("tokenizer.ggml.model", _GGUF_STRING, "none"),
         GgufMetadata("mycellios.llama_cpp_view.version", _GGUF_UINT32, LLAMA_CPP_VIEW_VERSION),
     ))
-    view = LlamaCppView(destination, block_count, output_block, vocabulary)
+    # Reuse already verified metadata instead of rereading and hashing a
+    # multi-GiB package for each performance challenge. The logical rate
+    # excludes the extra output block, which is budgeted separately.
+    heads = metadata_map.get(f"{architecture}.attention.head_count")
+    kv_heads = metadata_map.get(f"{architecture}.attention.head_count_kv", heads)
+    kv_rate = None
+    if type(heads) is int and heads > 0 and type(kv_heads) is int and kv_heads > 0:
+        key = metadata_map.get(f"{architecture}.attention.key_length", hidden // heads)
+        value = metadata_map.get(f"{architecture}.attention.value_length", key)
+        if type(key) is int and key > 0 and type(value) is int and value > 0:
+            kv_rate = 2 * kv_heads * (key + value) * layers
+    view = LlamaCppView(destination, block_count, output_block, vocabulary, kv_rate)
     return planned, metadata, view
 
 

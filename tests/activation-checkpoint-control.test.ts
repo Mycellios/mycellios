@@ -9,7 +9,8 @@ import {
   CHECKPOINT_CONTROL_SCHEMA,
   CHECKPOINT_CONTROL_ENDPOINT_NAME,
 } from "../src/contracts/activation-checkpoint-control.js";
-import { activationCheckpointControlRequest } from "../src/distribution/activation-checkpoint-control.js";
+import { activationCheckpointControlRequest, profileLoadedLlamaCppStage } from "../src/distribution/activation-checkpoint-control.js";
+import type { EngineRuntimeChallenge } from "../src/contracts/evidence-challenge.js";
 import { LocalProcessAgent, type LaunchAgentStartRequest } from "../src/distribution/launch-supervisor.js";
 import { normalizeExecutorIsolationPolicy } from "../src/distribution/process-environment.js";
 
@@ -58,7 +59,45 @@ async function fixture(onRequest: (socket: Socket, header: Record<string, unknow
 
 const capture = { operation: "capture", requestId: 17, maxBytes: 64 };
 
+const calibration = (): EngineRuntimeChallenge => ({
+  probeKind: "llama-cpp-gguf-v1", backend: "cpu", runtimeAbi: "llama.cpp-test", contextTokens: 4096,
+  gguf: { artifactSha256: "a".repeat(64), maxSequences: 1, artifactUrl: "https://example.org/not-forwarded" },
+  minimumSamples: 13, referenceDecodeMsPerToken: 3, referencePrefillMsPerToken: 1,
+  expiresAt: new Date(Date.now() + 30_000).toISOString(),
+} as EngineRuntimeChallenge);
+
 describe("authenticated workspace checkpoint control", () => {
+  it("keeps live profiling separate from checkpoints and sends no paths or artifact locations", async () => {
+    const f = await fixture((socket, header) => {
+      expect(header).toEqual({
+        token: f.options.token, operation: "llama-cpp-profile", packageId: "b".repeat(64),
+        artifactSha256: "a".repeat(64), backend: "cpu", runtimeAbi: "llama.cpp-test", contextTokens: 4096,
+        maxSequences: 1, minimumSamples: 13, referenceDecodeMsPerToken: 3, referencePrefillMsPerToken: 1,
+      });
+      const payload = JSON.stringify({ samples: 13 });
+      socket.end(JSON.stringify({ ok: true, payloadBytes: Buffer.byteLength(payload) }) + "\n" + payload);
+    });
+    await expect(profileLoadedLlamaCppStage(f.options, "b".repeat(64), calibration()))
+      .resolves.toEqual({ samples: 13 });
+    await expect(activationCheckpointControlRequest(f.options, { ...capture, operation: "llama-cpp-profile" }, undefined, 64))
+      .rejects.toThrow("request_is_invalid");
+    await expect(profileLoadedLlamaCppStage(f.options, "b".repeat(64), { ...calibration(), expiresAt: new Date(0).toISOString() }))
+      .rejects.toThrow("request_is_invalid");
+    expect(f.connectionCount()).toBe(1);
+  });
+
+  it("bounds the live profile reply and aborts it when the stage is stopped", async () => {
+    const controller = new AbortController();
+    const f = await fixture((socket) => {
+      if (f.connectionCount() === 1) socket.end('{"ok":true,"payloadBytes":16385}\n');
+      else controller.abort();
+    });
+    await expect(profileLoadedLlamaCppStage(f.options, "b".repeat(64), calibration()))
+      .rejects.toThrow("payload_size_is_invalid");
+    await expect(profileLoadedLlamaCppStage({ ...f.options, signal: controller.signal }, "b".repeat(64), calibration()))
+      .rejects.toThrow("control_aborted");
+  });
+
   it("reassembles fragmented headers and binary checkpoint payloads", async () => {
     const value = Buffer.from([0, 255, 17, 10, 128]);
     const f = await fixture((socket) => {

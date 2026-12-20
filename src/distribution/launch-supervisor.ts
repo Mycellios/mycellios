@@ -2,7 +2,8 @@ import { spawn, type ChildProcessByStdio } from "node:child_process";
 import { resolveStartupPolicy } from "./startup-policy.js";
 import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
-import { activationCheckpointControlRequest } from "./activation-checkpoint-control.js";
+import { activationCheckpointControlRequest, profileLoadedLlamaCppStage } from "./activation-checkpoint-control.js";
+import type { EngineRuntimeChallenge } from "../contracts/evidence-challenge.js";
 import { CHECKPOINT_CONTROL_TOKEN_ENV } from "../contracts/activation-checkpoint-control.js";
 import type { Readable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
@@ -64,6 +65,13 @@ export interface LaunchProcessHandle {
   exited: Promise<LaunchProcessExit>;
   stop(reason: string): Promise<void>;
   output?(): LaunchCapturedOutput;
+  liveLlamaCpp?: {
+    modelSource: string;
+    modelRevision: string | null;
+    layerStart: number;
+    layerEnd: number;
+    measure(challenge: EngineRuntimeChallenge): Promise<unknown>;
+  };
   captureActivationCheckpoint?(requestId: number, maxBytes: number): Promise<{
     payload: Buffer;
     committedPosition: number;
@@ -738,6 +746,7 @@ export class LocalProcessAgent implements LaunchAgent {
       workspace,
       request.process.isolation,
       checkpointToken,
+      request.process,
     );
     const abort = () => {
       void handle.stop("launch_aborted");
@@ -751,6 +760,7 @@ export class LocalProcessAgent implements LaunchAgent {
 class WorkspaceBoundProcessHandle implements LaunchProcessHandle {
   readonly ready: Promise<void>;
   readonly exited: Promise<LaunchProcessExit>;
+  readonly liveLlamaCpp?: NonNullable<LaunchProcessHandle["liveLlamaCpp"]>;
   private readonly watchdog: NodeJS.Timeout;
   private violation: string | null = null;
   private readonly checkpointController = new AbortController();
@@ -760,8 +770,23 @@ class WorkspaceBoundProcessHandle implements LaunchProcessHandle {
     private readonly workspace: ExecutorWorkspaceLease,
     policy: ExecutorIsolationPolicyV4,
     private readonly checkpointToken: string,
+    launch: PythonLaunchProcess,
   ) {
     this.ready = inner.ready;
+    const stage = "nativeGguf" in launch && launch.nativeGguf;
+    if (stage && launch.command.args.includes("--llama-cpp-build")) {
+      const { modelSource, modelRevision, layerStart, layerEnd, packageId } = stage;
+      this.liveLlamaCpp = {
+        modelSource, modelRevision, layerStart, layerEnd,
+        measure: async (challenge) => {
+          await this.ready;
+          return profileLoadedLlamaCppStage(
+            { workspacePath: workspace.path, token: checkpointToken, signal: this.checkpointController.signal },
+            packageId, challenge,
+          );
+        },
+      };
+    }
     this.watchdog = setInterval(() => {
       if (this.violation !== null) return;
       try {

@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import re
+import threading
+import time
 import unittest
 
 import torch
 
+from distributed_runtime import llama_cpp_executor as protocol
+from distributed_runtime.llama_cpp_stage_runner import LlamaCppStageRunner
 from distributed_runtime.llama_cpp_profile import PROFILE_SCHEMA, _validate, profile_stage
 from distributed_runtime.model import StageModelSpec
 
@@ -135,6 +140,119 @@ class LlamaCppProfileTests(unittest.TestCase):
                     setattr(args, key, value)
                 with self.assertRaises(ValueError):
                     _validate(args)
+
+
+class _ResidentRunner(LlamaCppStageRunner):
+    """Use the real lifecycle, locks and timings with only the executor pipe replaced."""
+
+    def __init__(self) -> None:
+        self.spec = StageModelSpec(model_name="fake", layer_start=0, layer_end=2, total_layers=4, threads=1)
+        self.config = _Config()
+        self.tail = False
+        self.hidden_size = 4
+        self.parameter_bytes = 100_000
+        self.info = {"runtime_abi": "llama.cpp-test", "backend": "cpu", "exact_sizes": [1]}
+        self.package_id = "1" * 64
+        self.source_gguf_sha256 = "2" * 64
+        self.kv_bytes_per_token = 1024
+        self._lock = threading.RLock()
+        self._admission = threading.Lock()
+        self._positions = {}
+        self._profile_thread = None
+        self._profile_control = None
+        self.before_forward = None
+        self.events = []
+
+    def _call(self, op, request_id, *, payload=b"", **kwargs):
+        self.events.append((op, request_id))
+        if op == protocol.OP_TOKENS:
+            if self.before_forward:
+                self.before_forward()
+            count = len(payload) // 4
+            return protocol.KIND_HIDDEN, count, bytes(count * self.hidden_size * 4)
+        return protocol.KIND_EMPTY, 0, b""
+
+
+def _challenge():
+    return {
+        "operation": "llama-cpp-profile", "packageId": "1" * 64, "artifactSha256": "2" * 64,
+        "runtimeAbi": "llama.cpp-test", "backend": "cpu", "contextTokens": 512, "maxSequences": 2,
+        "minimumSamples": 7, "referenceDecodeMsPerToken": 1, "referencePrefillMsPerToken": 1.0,
+    }
+
+
+class LiveProfileTests(unittest.TestCase):
+    def test_live_measurement_is_bound_to_the_loaded_package_and_context(self):
+        runner = _ResidentRunner()
+        for fields in ({"packageId": "a" * 64}, {"artifactSha256": "a" * 64}, {"runtimeAbi": "other"},
+                       {"backend": "vulkan"}, {"contextTokens": 256}, {"maxSequences": 1},
+                       {"minimumSamples": 6}, {"minimumSamples": True}, {"minimumSamples": 100001},
+                       {"referenceDecodeMsPerToken": float("nan")}, {"referencePrefillMsPerToken": True},
+                       {"packagePath": "never-used"}, {"operation": "capture"}):
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                runner._profile_idle({**_challenge(), **fields}, lambda: None)
+        self.assertEqual(runner.events, [])
+        result = runner._profile_idle(_challenge(), lambda: None)
+        self.assertEqual(result["measurement"]["capacity"]["kvBytesPerToken"], 1024)
+        self.assertEqual(result["measurement"]["samples"], 7)
+        self.assertEqual(runner._positions, {})
+        self.assertIsNone(runner._profile_thread)
+
+    def test_disconnect_never_evicts_retained_kv_and_cleans_a_synthetic_request(self):
+        runner = _ResidentRunner()
+        runner.begin(1)
+        runner._positions[1] = 99
+
+        def interrupted():
+            nonlocal checks
+            checks += 1
+            if checks == 3:
+                raise EOFError("caller left")
+
+        checks = 0
+        with self.assertRaises(EOFError):
+            runner._profile_idle(_challenge(), interrupted)
+        self.assertEqual(runner._positions, {1: 99})
+        self.assertEqual(runner.events, [(protocol.OP_BEGIN, 1)])
+        runner.end(1)
+        checks = 0
+        with self.assertRaises(EOFError):
+            runner._profile_idle(_challenge(), interrupted)
+        self.assertEqual(runner._positions, {})
+        self.assertEqual(runner.events[-1], (protocol.OP_END, 1))
+        self.assertIsNone(runner._profile_thread)
+
+    def test_user_preempts_calibration_even_when_request_ids_coincide(self):
+        runner = _ResidentRunner()
+        started = threading.Event()
+        deadline = time.monotonic() + 5
+
+        def check():
+            if time.monotonic() > deadline:
+                raise TimeoutError("calibration did not yield")
+
+        def first_forward():
+            runner.before_forward = None
+            started.set()
+            while not runner._admission.locked():
+                check()
+                time.sleep(0.001)
+
+        runner.before_forward = first_forward
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            result = executor.submit(runner._profile_idle, _challenge(), check)
+            self.assertTrue(started.wait(timeout=2.0))
+            runner.begin(1)
+            try:
+                self.assertFalse(result.done())
+                self.assertEqual(runner.events, [(protocol.OP_BEGIN, 1), (protocol.OP_TOKENS, 1),
+                                                 (protocol.OP_END, 1), (protocol.OP_BEGIN, 1)])
+                self.assertEqual(runner.sequence_length(1), 0)
+            finally:
+                runner.end(1)
+            self.assertEqual(result.result(timeout=3)["measurement"]["samples"], 7)
+        self.assertEqual(runner._positions, {})
+        self.assertEqual(runner.events.count((protocol.OP_END, 1)), 3)
 
 
 if __name__ == "__main__":

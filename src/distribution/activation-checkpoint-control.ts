@@ -11,6 +11,7 @@ import {
   MAX_CHECKPOINT_CONTROL_HEADER_BYTES as MAXIMUM_HEADER_BYTES,
 } from "../contracts/activation-checkpoint-control.js";
 import { MAX_ACTIVATION_CHECKPOINT_BYTES } from "../contracts/activation-checkpoint.js";
+import type { EngineRuntimeChallenge } from "../contracts/evidence-challenge.js";
 
 export interface ActivationCheckpointControlOptions {
   workspacePath: string;
@@ -108,6 +109,42 @@ export async function activationCheckpointControlRequest(
       || !Number.isSafeInteger(header.committedPosition) || (header.committedPosition as number) < 1))) {
     throw new Error("activation_checkpoint_control_request_is_invalid");
   }
+  return sendControlRequest(options, header, payload, maximumResponseBytes, 35_000);
+}
+
+/** Only the local package id and bounded measurement parameters cross the IPC boundary. */
+export async function profileLoadedLlamaCppStage(
+  options: ActivationCheckpointControlOptions,
+  packageId: string,
+  challenge: EngineRuntimeChallenge,
+): Promise<unknown> {
+  const remaining = Date.parse(challenge.expiresAt) - Date.now();
+  if (challenge.probeKind !== "llama-cpp-gguf-v1" || !challenge.gguf
+    || !/^[a-f0-9]{64}$/u.test(packageId) || !Number.isFinite(remaining) || remaining <= 0) {
+    throw new Error("engine_runtime_live_probe_request_is_invalid");
+  }
+  const response = await sendControlRequest(options, {
+    operation: "llama-cpp-profile",
+    packageId,
+    artifactSha256: challenge.gguf.artifactSha256,
+    runtimeAbi: challenge.runtimeAbi,
+    backend: challenge.backend,
+    contextTokens: challenge.contextTokens,
+    maxSequences: challenge.gguf.maxSequences ?? 4,
+    minimumSamples: challenge.minimumSamples,
+    referenceDecodeMsPerToken: challenge.referenceDecodeMsPerToken,
+    referencePrefillMsPerToken: challenge.referencePrefillMsPerToken,
+  }, undefined, 16 * 1024, Math.min(remaining, 550_000));
+  return JSON.parse(response.payload.toString("utf8")) as unknown;
+}
+
+async function sendControlRequest(
+  options: ActivationCheckpointControlOptions,
+  header: Record<string, unknown>,
+  payload: Buffer | undefined,
+  maximumResponseBytes: number,
+  timeoutMs: number,
+): Promise<{ payload: Buffer; committedPosition?: number }> {
   const abortError = () => new Error("activation_checkpoint_control_aborted");
   if (options.signal?.aborted) throw abortError();
   const endpoint = await controlEndpoint(options);
@@ -137,7 +174,7 @@ export async function activationCheckpointControlRequest(
       });
     };
     const abort = () => finish(abortError());
-    const timeout = setTimeout(() => finish(new Error("activation_checkpoint_control_timed_out")), 35_000);
+    const timeout = setTimeout(() => finish(new Error("activation_checkpoint_control_timed_out")), timeoutMs);
     timeout.unref();
     socket.once("error", (error) => finish(error));
     options.signal?.addEventListener("abort", abort, { once: true });

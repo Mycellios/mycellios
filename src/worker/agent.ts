@@ -1,4 +1,5 @@
 import { executorCapability } from "./executor-capability.js";
+import { measureEngineOnNode } from "./llama-cpp-engine-probe.js";
 import { MAX_TRANSCRIPTION_RESULT_BYTES } from "../contracts/transcription.js";
 import { llamaCppStageTarget, type LlamaCppStageBuild } from "../contracts/native-launch-compatibility.js";
 import { COORDINATOR_READY_TIMEOUT_MS, CoordinatorReadyDeadline, delay, readResponseTextLimited, withAbort } from "./connection-timing.js";
@@ -1939,12 +1940,10 @@ export class WorkerAgent {
     }
   }
 
-  private async measureEngineRuntimeProfile(
-    challenge: EngineRuntimeChallenge,
-  ): Promise<EngineRuntimeMeasurement | undefined> {
+  private async measureEngineRuntimeProfile(challenge: EngineRuntimeChallenge): Promise<EngineRuntimeMeasurement | undefined> {
     const probe = this.options.engineRuntimeProfileProbe;
     if (!this.options.distributedExecutor || !probe) return undefined;
-    const measured = await probe(challenge);
+    const measured = await measureEngineOnNode(challenge, this.runtimeProcesses, probe);
     if (!measured) return undefined;
     const measurement = engineRuntimeMeasurementSchema.parse(measured);
     if (

@@ -34,10 +34,8 @@ from typing import Callable, Sequence
 import numpy as np
 import torch
 
-from .llama_cpp_stage_runner import LlamaCppStageRunner
 from .model import StageModelSpec
-from .native_gguf import NATIVE_GGUF_STAGE_WEIGHTS, parse_gguf, verify_native_gguf_stage
-from .native_gguf_runtime import add_native_gguf_arguments, native_gguf_runtime_from_args
+from .native_gguf import verify_native_gguf_stage
 
 PROFILE_SCHEMA = "mycellios-llama-cpp-stage-profile/1"
 MINIMUM_SAMPLES = 7
@@ -47,6 +45,8 @@ _REQUEST = 1
 
 
 def parser() -> argparse.ArgumentParser:
+    from .native_gguf_runtime import add_native_gguf_arguments
+
     result = argparse.ArgumentParser(description="Measure a llama.cpp native GGUF stage.")
     add_native_gguf_arguments(result)
     result.add_argument("--reference-decode-ms-per-token", type=float, required=True)
@@ -58,6 +58,9 @@ def parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    from .llama_cpp_stage_runner import LlamaCppStageRunner
+    from .native_gguf_runtime import native_gguf_runtime_from_args
+
     args = parser().parse_args(argv)
     _validate(args)
     runtime = native_gguf_runtime_from_args(args)
@@ -77,26 +80,46 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     runner = LlamaCppStageRunner(spec, runtime.package, runtime.package_id, runtime.llama_cpp)
     try:
-        result = profile_stage(runner, kv_bytes_per_token(package), args)
+        result = profile_stage(runner, runner.kv_bytes_per_token, args)
     finally:
         runner.close()
     print(json.dumps(result, sort_keys=True, separators=(",", ":"), allow_nan=False))
     return 0
 
 
-def kv_bytes_per_token(package) -> int:
-    """KV bytes per position for the stage's layers, at llama.cpp's default f16 cache."""
+def live_profile_args(runner, request: dict[str, object]) -> argparse.Namespace:
+    """The local measurement must describe this exact, already loaded stage."""
+    expected = {
+        "operation": "llama-cpp-profile",
+        "packageId": runner.package_id,
+        "artifactSha256": runner.source_gguf_sha256,
+        "runtimeAbi": runner.info["runtime_abi"],
+        "backend": runner.info["backend"],
+        "contextTokens": runner.config.context_tokens,
+        "maxSequences": runner.config.max_sequences,
+    }
+    references = ("referenceDecodeMsPerToken", "referencePrefillMsPerToken")
+    if set(request) != {*expected, "minimumSamples", *references} or any(
+        type(request[key]) is not type(value) or request[key] != value for key, value in expected.items()
+    ):
+        raise ValueError("llama.cpp profile does not match the loaded stage")
+    if type(request["minimumSamples"]) is not int or any(
+        type(request[key]) not in (int, float) or not 0 < request[key] <= 1_000_000_000 for key in references
+    ):
+        raise ValueError("invalid llama.cpp profile parameters")
+    args = argparse.Namespace(
+        samples=request["minimumSamples"], warmup_samples=2, threads=runner.spec.threads,
+        reference_decode_ms_per_token=request[references[0]], reference_prefill_ms_per_token=request[references[1]],
+    )
+    _validate(args)
+    return args
 
-    metadata = parse_gguf(package.root / NATIVE_GGUF_STAGE_WEIGHTS).metadata_map()
-    architecture = package.architecture
-    heads = int(metadata[f"{architecture}.attention.head_count"])
-    kv_heads = int(metadata.get(f"{architecture}.attention.head_count_kv", heads))
-    head_dim = int(metadata.get(f"{architecture}.attention.key_length", int(metadata[f"{architecture}.embedding_length"]) // heads))
-    layers = package.layer_end - package.layer_start
-    return 2 * kv_heads * head_dim * 2 * layers
 
-
-def profile_stage(runner, kv_per_token: int, args: argparse.Namespace) -> dict[str, object]:
+def profile_stage(
+    runner, kv_per_token: int | None, args: argparse.Namespace, *, check: Callable[[], None] | None = None,
+) -> dict[str, object]:
+    if not kv_per_token or kv_per_token < 1:
+        raise ValueError("llama.cpp profile requires GGUF attention dimensions")
     head = runner.spec.layer_start == 0
     rng = np.random.default_rng(20261122)
 
@@ -115,6 +138,8 @@ def profile_stage(runner, kv_per_token: int, args: argparse.Namespace) -> dict[s
 
     runner.begin(_REQUEST)
     try:
+        if check:
+            check()
         run(inputs(PROMPT_POSITIONS))
         committed = runner.sequence_length(_REQUEST)
 
@@ -127,9 +152,9 @@ def profile_stage(runner, kv_per_token: int, args: argparse.Namespace) -> dict[s
 
             return operation
 
-        decode = _latency_series(timed(1), args.warmup_samples, args.samples, 1)
-        prefill = _latency_series(timed(PROMPT_POSITIONS), args.warmup_samples, args.samples, PROMPT_POSITIONS)
-        verify = _latency_series(timed(VERIFY_POSITIONS), args.warmup_samples, args.samples, VERIFY_POSITIONS)
+        decode = _latency_series(timed(1), args.warmup_samples, args.samples, 1, check)
+        prefill = _latency_series(timed(PROMPT_POSITIONS), args.warmup_samples, args.samples, PROMPT_POSITIONS, check)
+        verify = _latency_series(timed(VERIFY_POSITIONS), args.warmup_samples, args.samples, VERIFY_POSITIONS, check)
     finally:
         runner.end(_REQUEST)
 
@@ -192,11 +217,17 @@ def _scale(measured: float, reference: float) -> float:
     return max(0.01, min(100.0, measured / reference))
 
 
-def _latency_series(operation: Callable[[], None], warmups: int, samples: int, tokens: int) -> dict[str, float]:
+def _latency_series(
+    operation: Callable[[], None], warmups: int, samples: int, tokens: int, check: Callable[[], None] | None = None,
+) -> dict[str, float]:
     for _ in range(warmups):
+        if check:
+            check()
         operation()
     values: list[float] = []
     for _ in range(samples):
+        if check:
+            check()
         start = time.perf_counter()
         operation()
         values.append((time.perf_counter() - start) * 1000.0 / tokens)

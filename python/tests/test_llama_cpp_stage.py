@@ -154,6 +154,16 @@ class LlamaCppViewTests(unittest.TestCase):
         self.assertEqual(tensors["token_embd.weight"][2], fixture.payload("token_embd.weight"))
         self.assertEqual(tensors["output.weight"][2], fixture.payload("output.weight"))
 
+    def test_profile_kv_rate_uses_verified_logical_layers_and_each_head_dimension(self) -> None:
+        fixture = _Fixture(self.root)
+        _write_gguf(fixture.source, layers=3, hidden=_HIDDEN, tensors=fixture.tensors, extra_metadata=(
+            ("llama.attention.head_count", 4, 2), ("llama.attention.head_count_kv", 4, 1),
+            ("llama.attention.key_length", 4, 2), ("llama.attention.value_length", 4, 3),
+        ))
+        view = ensure_llama_cpp_view(fixture.package(0, 2), self.cache)
+        self.assertEqual(view.kv_bytes_per_token, 2 * (2 + 3) * 2)
+        self.assertEqual(view.block_count, 3)
+
     def test_view_is_cached_by_package_identity(self) -> None:
         fixture = _Fixture(self.root)
         package = fixture.package(0, 2)

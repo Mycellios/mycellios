@@ -1,10 +1,10 @@
-"""Private workspace-local control plane for live activation KV checkpoints.
+"""Private workspace-local control plane for KV checkpoints or GGUF calibration.
 
 Unix uses an owner-only socket when its path fits. Windows and longer paths
 use authenticated IPv4 loopback with a signed endpoint descriptor.
-A background thread only performs bounded framing;
-the stage's inference thread executes every runner mutation,
-so capture/restore cannot race a CUDA forward or speculative KV transition.
+The stage's inference thread executes checkpoint mutations. A separate,
+profile-only endpoint can instead run an idle calibration under the
+llama.cpp runner's lock. These two modes never share a request handler.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ import select
 import socket
 import threading
 import time
-from typing import Any
+from typing import Any, Callable
 
 MAX_CONTROL_HEADER_BYTES = 4096
 MAX_CHECKPOINT_BYTES = 512 * 1024 * 1024
@@ -33,6 +33,7 @@ CHECKPOINT_ENDPOINT_NAME = "activation-checkpoint.endpoint.json"
 CHECKPOINT_ENDPOINT_SCHEMA = "mycellios-checkpoint-control/1"
 CHECKPOINT_TOKEN_ENV = "MYCELLIOS_CHECKPOINT_CONTROL_TOKEN"
 CONTROL_REQUEST_TIMEOUT_SECONDS = 30.0
+MAX_PROFILE_RESPONSE_BYTES = 16 * 1024
 
 
 def _unix_socket_available() -> bool:
@@ -81,7 +82,10 @@ class _ControlRequest:
 
 
 class StageCheckpointControl:
-    def __init__(self, workspace: str, runner: Any, *, auth_token: str | None = None) -> None:
+    def __init__(
+        self, workspace: str, runner: Any, *, auth_token: str | None = None,
+        profile_only: Callable[[dict[str, Any], Callable[[], None]], dict[str, object]] | None = None,
+    ) -> None:
         root = Path(workspace).resolve(strict=True)
         if not root.is_dir():
             raise ValueError("checkpoint control workspace is not a directory")
@@ -99,6 +103,7 @@ class StageCheckpointControl:
         if self.path.exists() or self.path.is_symlink():
             raise ValueError("checkpoint control socket path already exists")
         self.runner = runner
+        self._profile_only = profile_only
         self.requests: queue.Queue[_ControlRequest] = queue.Queue(maxsize=8)
         self.stopping = threading.Event()
         self._connection_lock = threading.Lock()
@@ -276,6 +281,26 @@ class StageCheckpointControl:
             ):
                 raise ValueError("checkpoint control authentication failed")
         operation = header.get("operation")
+        if self._profile_only is not None:
+            if operation != "llama-cpp-profile":
+                raise ValueError("only idle llama.cpp calibration is available")
+            # Extend the execution budget only after local authentication.
+            # check_caller also cancels an abandoned probe between samples.
+            request = _ControlRequest(
+                operation=operation, request_id=0, max_bytes=MAX_PROFILE_RESPONSE_BYTES,
+                connection=connection, deadline=time.monotonic() + 540.0,
+            )
+            request.check_caller()
+            result = json.dumps(
+                self._profile_only(header, request.check_caller), separators=(",", ":"), allow_nan=False,
+            ).encode("utf-8")
+            request.check_caller()
+            if len(result) > request.max_bytes:
+                raise ValueError("llama.cpp profile response is too large")
+            connection.settimeout(min(5.0, _remaining_seconds(request.deadline)))
+            self._send_header(connection, {"ok": True, "payloadBytes": len(result)})
+            connection.sendall(result)
+            return
         expected_keys = (
             {"operation", "requestId", "maxBytes", "payloadBytes", "committedPosition"}
             if operation == "restore"
