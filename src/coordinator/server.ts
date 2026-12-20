@@ -1,4 +1,4 @@
-import { visibleModels } from "./managed-vast.js";
+import { vastBodyLimits, visibleModels } from "./managed-vast.js";
 import { registerGguf } from "./standalone-gguf.js";
 import { Tripwires } from "./tripwires.js";
 import { CoordinatorHandoff } from "./coordinator-handoff.js";
@@ -4685,7 +4685,7 @@ export async function createCoordinator(
     economicLedger, creditWallet, physicalContributionEvidence, store, hub, logger: app.log,
   });
 
-  app.post("/v1/chat/completions", async (request, reply) => {
+  app.post("/v1/chat/completions", vastBodyLimits(2 << 20), async (request, reply) => {
     if (isManagedModel(request.body)) {
       if (!managedGateway) throw new ApiAccessError("managed_provider_unavailable", "This managed Mycellios model is unavailable.", 503);
       return await managedGateway.chat(request, reply, principalFor(request));

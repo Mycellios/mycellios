@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+export const contextMargin = 1024;
+export const maxResponseTokens = 32768;
 export const profiles = {
   muse: { slots: 12, context: 573440, kv: "q8_0" },
   "qwen4-35b-a3b": { slots: 1, context: 262144, kv: "q4_0" },
@@ -23,7 +25,7 @@ export const chat = z.strictObject({
     role: z.enum(["system", "developer", "user", "assistant", "tool"]),
     content: z.string().nullable().optional(),
   }).passthrough()).min(1),
-  max_tokens: z.int().min(1).max(32768).optional(), max_completion_tokens: z.int().min(1).max(32768).optional(),
+  max_tokens: z.int().min(1).max(maxResponseTokens).optional(), max_completion_tokens: z.int().min(1).max(maxResponseTokens).optional(),
   n: z.literal(1).optional(), cache_prompt: z.literal(false).optional(),
   tools: z.array(z.unknown()).optional(), tool_choice: z.unknown().optional(),
   stream: z.boolean().optional(), stream_options: z.unknown().optional(),

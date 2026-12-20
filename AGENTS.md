@@ -965,7 +965,8 @@ These rules apply to the complete repository.
   (`free_requires_antseed`). A free route publishes and admits the seller's whole
   declared window (freeTextLimits, MANAGED_FREE_TEXT_MAX_REQUEST_BYTES = 1 MiB),
   not the paid 128 KiB byte bound, so a Mico's instructions and tools fit; paid
-  routes keep that bound. Check tests/managed-free-offers.test.ts,
+  OpenRouter and AntSeed routes keep that bound. Vast GGUF uses a separate
+  4 MiB request budget and tokenized admission against the shared context. Check tests/managed-free-offers.test.ts,
   tests/managed-provider.test.ts and the isolated managed-purchases suite.
   `token-bounded-v2` expands only verified text/tool offers behind an advertised
   gateway reservation contract. Preserve `deepseek-bounded-v1` and recovery of

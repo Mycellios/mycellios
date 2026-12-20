@@ -1817,3 +1817,10 @@ including service fee, rounded up per request to a microcredit. Change the
 notice version in both UI and server on a tariff or processing change.
 Verify catalog exclusion, opt-in, one synthetic paid request, idempotent
 replay and withdrawal against an isolated wallet before enabling live traffic.
+
+Vast chat and quote allow 4 MiB of JSON, with an extra 8 KiB for the execute
+envelope. Keep other routes at their existing limits. The catalog subtracts
+1,024 safety tokens and budgets up to 32,768 for output. The worker counts
+the templated prompt and requested output before admission. Muse shares
+573,440 tokens across up to 12 active requests. Qwen has one independent
+262,144-token slot. Requests wait for capacity and cannot exceed the pool.
