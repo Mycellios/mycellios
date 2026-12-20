@@ -332,7 +332,9 @@ These rules apply to the complete repository.
   target is the coordinator only: its `/health` must keep returning `revision`
   (baked from the `DEPLOY_REVISION` build arg) and its critical routes are `/`
   (landing) and `/downloads/` (308 to the installers); keep both under 400. Jarvis
-  also deploys Agent (web, API and worker) from the agent image. Its revision is the
+  also deploys Agent (web, API and worker) from the agent image. Only the hosted
+  image opts into idle summaries with MYCELLIOS_PROACTIVE_COMPACTION=muse.
+  Keep the self-host build opt-in. Its revision is the
   `revision` of `/ready` (`/agent/ready` behind the proxy), baked from `GIT_SHA`; its
   public `/health` stays a constant `{ ok: true }` by design. Agent migrations must
   stay compatible with the serving revision: Jarvis boots both revisions on a
