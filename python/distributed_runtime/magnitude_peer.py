@@ -192,7 +192,7 @@ def run_worker(args, ctx):
     gpu_bytes = args.gpu_mib * MIB
     # Reserve the accelerator allocation against host RAM as well for shared GPUs.
     plan = ExpertPlan.build(inspect_model(args.gguf), args.budget_mib * MIB - gpu_bytes,
-                            args.cache_mib * MIB, 2048)
+                            args.cache_mib * MIB, 2048, worker_only=True)
     reader = AuthenticatedGgufReader(_Pin(), plan.document, plan.required_bytes)
     try:
         if plan.required_bytes + gpu_bytes > (available_host_memory_bytes() or 0):

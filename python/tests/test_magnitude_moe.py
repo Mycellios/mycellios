@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from hashlib import sha256
+import math
 import os
 from pathlib import Path
 import tempfile
@@ -16,6 +17,30 @@ from distributed_runtime.native_gguf_disk_tiering import AuthenticatedGgufReader
 
 
 class ExpertTests(unittest.TestCase):
+    def test_worker_accounts_for_experts_without_root_weights(self):
+        # Metadata only. No checkpoint download or weight allocations in CI.
+        shapes = moe.LAYOUT.shapes(range(moe.LAYERS))
+        for layer in range(moe.DENSE_LAYERS, moe.LAYERS):
+            prefix = f"blk.{layer}.ffn_"
+            shapes[prefix + "gate_inp.weight"] = (moe.EXPERTS, moe.LAYOUT.hidden_size)
+            shapes[f"blk.{layer}.exp_probs_b.bias"] = (moe.EXPERTS,)
+            for kind in moe.KIND:
+                del shapes[prefix + kind + ".weight"]
+                matrix = (moe.EXPERT_WIDTH, moe.LAYOUT.hidden_size)
+                shapes[prefix + kind + "_exps.weight"] = (moe.EXPERTS, *(matrix[::-1] if kind == "down" else matrix))
+        tensors = tuple(gguf.GgufTensor(name, shape[::-1], 8, 0, math.prod(shape) // 32 * 34, 0)
+                        for name, shape in shapes.items())
+        doc = gguf.GgufDocument(Path("fixture"), 3, (), tensors, 32, 0, "")
+        with patch.object(moe, "available_host_memory_bytes", return_value=1024 * moe.MIB):
+            with self.assertRaisesRegex(RuntimeError, "insufficient"):
+                moe.ExpertPlan.build(doc, 1024 * moe.MIB, 64 * moe.MIB, 2048)
+            worker = moe.ExpertPlan.build(doc, 1024 * moe.MIB, 64 * moe.MIB, 2048, worker_only=True)
+            self.assertEqual(worker.resident_bytes, 0)
+            self.assertFalse(worker.fixed)
+            self.assertGreater(worker.required_bytes, 512 * moe.MIB + worker.cache_slots * worker.expert_bytes)
+            with self.assertRaisesRegex(RuntimeError, "insufficient"):
+                moe.ExpertPlan.build(doc, worker.required_bytes - 1, 64 * moe.MIB, 2048, worker_only=True)
+
     def test_routing_uses_bias_for_selection_only(self):
         logits = torch.tensor([[-3., 2., 1., 0., -1., -2.]])
         ids, weights = moe.route_experts(logits, torch.tensor([1., 0., 0., 0., 0., 0.]))

@@ -18,6 +18,9 @@ from collections import OrderedDict
 from dataclasses import dataclass
 import ctypes
 import os
+import re
+import subprocess
+import sys
 import threading
 import time
 from typing import Any, Callable, Iterable
@@ -834,6 +837,19 @@ def unique_tensor_bytes(
 def available_host_memory_bytes() -> int | None:
     """Return OS-reported currently available host memory."""
 
+    if sys.platform == "darwin":
+        # Use the host page size (including 16 KiB on Apple Silicon). As in
+        # Darwin's psutil estimate, count inactive pages without adding swap.
+        try:
+            stats = subprocess.check_output(["/usr/bin/vm_stat"], text=True, timeout=3)
+        except (OSError, subprocess.SubprocessError, UnicodeError):
+            return None
+        size = re.search(r"page size of (\d+) bytes", stats)
+        free = re.search(r"^Pages free: +([0-9]+)\.$", stats, re.MULTILINE)
+        inactive = re.search(r"^Pages inactive: +([0-9]+)\.$", stats, re.MULTILINE)
+        if not (size and free and inactive):
+            return None
+        return int(size[1]) * (int(free[1]) + int(inactive[1]))
     if os.name == "nt":
         class MemoryStatus(ctypes.Structure):
             _fields_ = [

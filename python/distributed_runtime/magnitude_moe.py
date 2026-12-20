@@ -80,7 +80,8 @@ class ExpertPlan:
     required_bytes: int
 
     @classmethod
-    def build(cls, doc: GgufDocument, budget: int, cache_bytes: int, context: int) -> ExpertPlan:
+    def build(cls, doc: GgufDocument, budget: int, cache_bytes: int, context: int,
+              *, worker_only: bool = False) -> ExpertPlan:
         context_limit(context)
         if type(budget) is not int or budget <= 0 or type(cache_bytes) is not int or cache_bytes < 0:
             raise ValueError("expected a positive memory budget and a nonnegative cache allowance")
@@ -115,11 +116,16 @@ class ExpertPlan:
         # attention workspace and the bounded 32-row prefill.
         history = sum((2 * kv * LAYOUT.dim * context if kv else (context + LAYOUT.width - 1) * d)
                       for kv in LAYOUT.kv_heads) * 4
+        # Workers authenticate every range but never load root weights or KV state.
+        # Keep the full decode workspace and the transient encoded cache miss.
+        if worker_only:
+            resident = history = 0
         scratch = 3 * EXPERT_WIDTH * d * 4 + expert_bytes
         required = resident + history + scratch + slots * expert_bytes + 512 * MIB
         if required > min(budget, available_host_memory_bytes() or 0):
             raise RuntimeError(f"insufficient CPU budget for LFM2 MoE: need {required} bytes")
-        return cls(replace(doc, tensors=fixed + ranges), fixed, experts, resident, slots, expert_bytes, required)
+        return cls(replace(doc, tensors=fixed + ranges), () if worker_only else fixed,
+                   experts, resident, slots, expert_bytes, required)
 
 
 class ExpertPager:

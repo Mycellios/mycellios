@@ -194,6 +194,17 @@ python -B -m distributed_runtime.magnitude_peer root --host 192.168.1.10 --gguf 
 python -B -m unittest tests.test_magnitude_peer
 ```
 
+For a CPU worker on macOS, use the worker command with its private address,
+omit both GPU options and start with `--budget-mib 1024 --cache-mib 64`.
+Pass `--host` explicitly on both computers when the system OpenSSL cannot
+print a single certificate extension. The root still verifies the address
+against the worker certificate. Both sides authenticate the full GGUF.
+Only the root loads fixed weights and keeps sequence history. The worker
+retains the decode workspace, bounded cache, transient read and safety
+margin. On macOS the host memory estimate counts free and inactive pages
+from `vm_stat` at the reported page size. Missing measurements reject
+admission. Use an isolated profile and remove both test identities afterwards.
+
 The worker accepts one session by default on port 31863. Omit both GPU options for
 an explicit CPU run. The root routes each row and reduces the projections
 in expert order. The worker handles selected odd IDs, with a bounded cache

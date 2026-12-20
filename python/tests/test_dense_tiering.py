@@ -12,6 +12,7 @@ from distributed_runtime.dense_tiering import (
     DenseMemoryUnit,
     DenseTieringConfig,
     DenseTieringError,
+    available_host_memory_bytes,
     configure_dense_tiering,
     unique_tensor_bytes,
 )
@@ -20,6 +21,17 @@ from distributed_runtime.device import resolve_torch_execution_device
 
 
 class DenseTieringPolicyTests(unittest.TestCase):
+    @patch("sys.platform", "darwin")
+    @patch("subprocess.check_output")
+    def test_mac_memory_uses_page_size_free_and_inactive_only(self, command):
+        command.return_value = ("Mach Virtual Memory Statistics: (page size of 16384 bytes)\n"
+                                "Pages free:  12.\nPages inactive:  23.\nPages speculative: 9.\n")
+        self.assertEqual(available_host_memory_bytes(), 35 * 16384)
+        command.return_value = "Pages free: 100."
+        self.assertIsNone(available_host_memory_bytes())
+        command.side_effect = OSError()
+        self.assertIsNone(available_host_memory_bytes())
+
     def test_lru_is_byte_bounded_deterministic_and_counts_real_moves(self) -> None:
         modules = (nn.Linear(1, 1), nn.Linear(1, 1), nn.Linear(1, 1))
         units = tuple(

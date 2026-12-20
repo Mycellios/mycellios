@@ -80,6 +80,11 @@ These rules apply to the complete repository.
   surfaces consume contracts; contracts must not import a product surface.
 - The Python data plane belongs under `python/distributed_runtime`. TypeScript
   launch/orchestration code belongs under `src/distribution`.
+- The private Magnitude 8B expert worker authenticates the complete GGUF but
+  budgets only its expert cache, decode workspace, transient reads and safety
+  margin. Keep root weights and sequence history in the root budget. On macOS
+  use the actual page size and fail closed when memory cannot be measured.
+  Check test_dense_tiering, test_magnitude_moe and test_magnitude_peer.
 - Cold Hugging Face checkpoint profiling runs inside the coordinator's memory
   budget. Use one HTTP download worker with Xet disabled for the profiler.
   Preserve the pinned revision and exact safetensors header inspection.
