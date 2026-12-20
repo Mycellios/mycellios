@@ -42,9 +42,20 @@ class EngineConfigurationTests(unittest.TestCase):
             load.assert_called_once_with("org/model", revision="a" * 40)
             with self.assertRaisesRegex(ValueError, "tokenizer differs"):
                 load_native_tokenizer("org/another-model", package)
+            with patch("distributed_runtime.server.Path.is_dir", return_value=True):
+                with self.assertRaisesRegex(ValueError, "tokenizer differs"):
+                    load_native_tokenizer("org/model", package)
+                with self.assertRaisesRegex(ValueError, "tokenizer differs"):
+                    load_native_tokenizer("/unrelated/local", package)
+            package.model_revision = "main"
+            with self.assertRaisesRegex(ValueError, "tokenizer differs"):
+                load_native_tokenizer("org/model", package)
             package.model_revision = None
             with self.assertRaisesRegex(ValueError, "tokenizer differs"):
                 load_native_tokenizer("org/model", package)
+            package.model_source = "file:///model"
+            load_native_tokenizer("/model", package)
+            load.assert_called_with("/model")
 
     def test_root_stage_resolves_tokenizer_from_authenticated_model_coordinates(
         self,

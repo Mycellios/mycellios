@@ -49,6 +49,7 @@ from .native_gguf import NativeGgufStagePackage, verify_native_gguf_stage
 from .native_gguf_runtime import (
     NativeGgufRuntimeConfig,
     build_native_gguf_stage_runner,
+    validate_native_stage_bindings,
 )
 from .paged_stage import HFPagedStageRunner, HFPagedStageRuntimeConfig
 from .protocol import (
@@ -433,42 +434,11 @@ class PipelineEngineConfig:
                     "sealed per-stage device"
                 )
         if self.native_gguf_stages is not None:
-            if len(self.native_gguf_stages) != stage_count:
-                raise ValueError(
-                    "native_gguf_stages must contain one entry per stage"
-                )
-            configured_native = tuple(
-                entry for entry in self.native_gguf_stages if entry is not None
+            validate_native_stage_bindings(
+                self.native_gguf_stages, stage_count,
+                spawn_local_stages=self.spawn_local_stages,
+                sequence_slots=self.max_active_sequences + self.max_retained_sessions + self.max_speculative_branches,
             )
-            if configured_native and self.native_gguf_stages[0] is None:
-                raise ValueError(
-                    "native GGUF execution requires a root-stage binding"
-                )
-            if any(
-                not isinstance(entry, NativeGgufRuntimeConfig)
-                for entry in configured_native
-            ):
-                raise TypeError(
-                    "native_gguf_stages entries must be NativeGgufRuntimeConfig"
-                )
-            for entry in configured_native:
-                if entry.llama_cpp is not None and (
-                    self.max_active_sequences + self.max_retained_sessions
-                    + self.max_speculative_branches > entry.llama_cpp.max_sequences
-                ):
-                    raise ValueError("llama.cpp active and retained requests exceed stage capacity")
-            if self.spawn_local_stages and configured_native and (
-                len(configured_native) != stage_count
-            ):
-                raise ValueError(
-                    "local native GGUF execution requires a binding for every stage"
-                )
-            if not self.spawn_local_stages and any(
-                entry is not None for entry in self.native_gguf_stages[1:]
-            ):
-                raise ValueError(
-                    "remote child native GGUF bindings belong to stage_cli"
-                )
             ram_stages = self.ram_backed_moe_stages or (None,) * stage_count
             paged_stages = self.paged_kv_stages or (None,) * stage_count
             if any(

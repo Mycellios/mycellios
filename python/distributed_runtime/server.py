@@ -9,6 +9,7 @@ import json
 import math
 import multiprocessing as mp
 from pathlib import Path
+import re
 import secrets
 import struct
 import sys
@@ -1258,11 +1259,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def load_native_tokenizer(model: str, package):
     # Local packages may provide a local tokenizer directory. A Hub tokenizer
     # must come from the same revision as the authenticated stage metadata.
-    if Path(model).is_dir():
-        return load_tokenizer(model)
     if package.model_source.startswith("hf://"):
         repo = package.model_source.removeprefix("hf://")
-        if model not in (repo, package.model_source) or not package.model_revision:
+        # Transformers prefers a same-named local directory over a Hub id,
+        # silently ignoring revision in that case.
+        if (model not in (repo, package.model_source) or Path(repo).is_dir()
+                or not re.fullmatch(r"[a-f0-9]{40}", package.model_revision or "")):
             raise ValueError("tokenizer differs from the authenticated native GGUF package")
         return load_tokenizer(repo, revision=package.model_revision)
     return load_tokenizer(model)

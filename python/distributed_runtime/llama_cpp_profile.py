@@ -134,6 +134,12 @@ def profile_stage(runner, kv_per_token: int, args: argparse.Namespace) -> dict[s
         runner.end(_REQUEST)
 
     context_tokens = runner.config.context_tokens
+    # The on-disk view includes an extra copy of the last block on non-tail
+    # stages. Keep the logical KV rate for the challenge, but account for the
+    # physical block and llama.cpp's per-sequence alignment in the footprint.
+    layers = runner.spec.layer_end - runner.spec.layer_start
+    physical_kv_rate = kv_per_token + (0 if runner.tail else (kv_per_token + layers - 1) // layers)
+    cache_slots = ((context_tokens + 255) // 256) * 256 * runner.config.max_sequences
     roles = ["head"] if head else []
     if runner.tail:
         roles.append("tail")
@@ -152,7 +158,7 @@ def profile_stage(runner, kv_per_token: int, args: argparse.Namespace) -> dict[s
                 "kvBytesPerToken": kv_per_token,
                 "maxKvTokens": context_tokens,
                 # The stage loaded and ran with this much: weights plus its KV budget.
-                "usableMemoryBytes": max(1, runner.parameter_bytes + kv_per_token * context_tokens * runner.config.max_sequences),
+                "usableMemoryBytes": max(1, runner.parameter_bytes + physical_kv_rate * cache_slots),
             },
             "costs": {
                 "decodeMsPerTokenP50": decode["p50"],

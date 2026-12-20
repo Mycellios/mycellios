@@ -84,11 +84,19 @@ class LlamaCppProfileTests(unittest.TestCase):
         self.assertRegex(measurement["measuredAt"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$")
         self.assertEqual(measurement["capacity"]["maxLayerCount"], 6)
         self.assertEqual(measurement["capacity"]["kvBytesPerToken"], 4096)
-        self.assertEqual(measurement["capacity"]["usableMemoryBytes"], 1_000 + 4096 * 512 * 2)
+        self.assertEqual(measurement["capacity"]["usableMemoryBytes"], 1_000 + (4096 + 683) * 512 * 2)
         for name, value in measurement["costs"].items():
             self.assertGreater(value, 0, name)
         for name in ("decodeScale", "prefillScale"):
             self.assertTrue(0.01 <= measurement["costs"][name] <= 100)
+
+    def test_physical_cache_is_padded_per_sequence_and_only_non_tail_views_repeat_a_block(self) -> None:
+        for start, end, rate in [(0, 2, 3072), (2, 4, 3072), (4, 6, 2048)]:
+            runner = _FakeRunner(start, end, 6, [1])
+            runner.config.context_tokens = 513
+            capacity = profile_stage(runner, 2048, _args())["measurement"]["capacity"]
+            self.assertEqual(capacity["kvBytesPerToken"], 2048)
+            self.assertEqual(capacity["usableMemoryBytes"], 1_000 + rate * 768 * 2)
 
     def test_roles_follow_the_stage_position(self) -> None:
         cases = {(0, 6, 12): ["head"], (6, 12, 12): ["tail"], (3, 6, 12): ["middle"], (0, 12, 12): ["head", "tail"]}

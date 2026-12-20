@@ -517,13 +517,12 @@ class LlamaCppStage:
         if logits_rows == "none":
             return StageOutput(hidden=None, logits=None)
         rows = range(count) if logits_rows == "all" else (count - 1,)
-        logits = np.stack([
-            np.ctypeslib.as_array(
-                self.library.api.llama_get_logits_ith(self._context, index),
-                shape=(self.vocabulary_size,),
-            ).copy()
-            for index in rows
-        ])
+        logits = np.empty((len(rows), self.vocabulary_size), dtype=np.float32)
+        for destination, index in enumerate(rows):
+            pointer = self.library.api.llama_get_logits_ith(self._context, index)
+            if not pointer:
+                raise LlamaCppRuntimeError("llama_cpp_logits_are_missing")
+            logits[destination] = np.ctypeslib.as_array(pointer, shape=(self.vocabulary_size,))
         return StageOutput(hidden=None, logits=logits)
 
 

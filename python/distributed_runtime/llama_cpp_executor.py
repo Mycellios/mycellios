@@ -11,8 +11,7 @@ micro-batch sizes that are bit-identical to one-position execution, and
 reports them in its READY frame. Every later input of at most
 ``exact_window`` positions is cut into chunks of that size, so a speculative
 wave gives the same result as decoding the same positions one at a time.
-Longer inputs (prompt prefill) run whole: speculative and plain decoding run
-them identically, so they cannot make the two differ.
+Both decoding paths use the same bounded batches for longer prompt inputs.
 """
 
 from __future__ import annotations
@@ -188,30 +187,43 @@ class _Executor:
         """Run ``values`` (token ids or hidden rows) in chunks of at most ``chunk``."""
 
         count = len(values)
-        sizes = (count,) if chunk is None or count > self.exact_window else self.runtime.plan_micro_batches(count, chunk)
+        maximum = self.stage.options.batch_tokens
+        if chunk is not None and count <= self.exact_window:
+            maximum = min(maximum, chunk)
+        sizes = self.runtime.plan_micro_batches(count, maximum)
         outputs: list[np.ndarray] = []
         start = 0
         tail = self.stage.options.output_layer is None
-        for size in sizes:
-            part = values[start:start + size]
-            start += size
-            rows = "none" if tail and mode == MODE_NONE else "all"
-            if self.head:
-                result = self.stage.forward_tokens(request_id, part, logits_rows=rows)
-            else:
-                result = self.stage.forward_hidden(request_id, np.asarray(part, dtype=np.float32), logits_rows=rows)
-            if tail:
-                if result.logits is not None:
-                    outputs.append(result.logits)
-            else:
-                outputs.append(result.hidden)
-        if not outputs:
-            return None
-        merged = np.concatenate(outputs)
-        if raw or not tail:
-            return merged
-        tokens = merged.argmax(axis=1).astype(np.int32)
-        return tokens[-1:] if mode == MODE_LAST else tokens
+        committed = self.stage.sequence_length(request_id)
+        try:
+            for size in sizes:
+                part = values[start:start + size]
+                start += size
+                rows = "all"
+                if tail and not raw:
+                    # A prompt normally needs only the final vocabulary row.
+                    # Verification and the exactness self-test still see every row.
+                    if mode == MODE_LAST:
+                        rows = "last" if start == count else "none"
+                    elif mode == MODE_NONE:
+                        rows = "none"
+                if self.head:
+                    result = self.stage.forward_tokens(request_id, part, logits_rows=rows)
+                else:
+                    result = self.stage.forward_hidden(request_id, np.asarray(part, dtype=np.float32), logits_rows=rows)
+                if not tail:
+                    outputs.append(result.hidden)
+                elif result.logits is not None:
+                    outputs.append(result.logits if raw else result.logits.argmax(axis=1).astype(np.int32))
+            if not outputs:
+                return None
+            return outputs[0] if len(outputs) == 1 else np.concatenate(outputs)
+        except Exception:
+            # The parent advances its cursor only after a successful frame.
+            # A failure in a later batch must leave both KV cursors aligned.
+            if self.stage.sequence_length(request_id) > committed:
+                self.stage.truncate(request_id, committed)
+            raise
 
     def serve(self, source: BinaryIO, sink: BinaryIO) -> None:
         while True:

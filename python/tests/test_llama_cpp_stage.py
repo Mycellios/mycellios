@@ -182,12 +182,14 @@ class _FakeStage:
 
     def __init__(self, *, tail: bool, hidden: int = 3, vocabulary: int = 16) -> None:
         self.calls: list[int] = []
+        self.requested_rows: list[str] = []
         self.hidden_size = hidden
         self.vocabulary_size = vocabulary
         self.positions: dict[int, int] = {}
 
         class _Options:
             output_layer = None if tail else 5
+            batch_tokens = 512
 
         self.options = _Options()
 
@@ -208,11 +210,14 @@ class _FakeStage:
     def forward_tokens(self, request_id: int, tokens, *, logits_rows: str = "all") -> StageOutput:
         tokens = np.asarray(tokens)
         self.calls.append(len(tokens))
+        self.requested_rows.append(logits_rows)
         self.positions[request_id] += len(tokens)
         if self.options.output_layer is not None:
             return StageOutput(hidden=np.repeat(tokens[:, None], self.hidden_size, axis=1).astype(np.float32), logits=None)
         if logits_rows == "none":
             return StageOutput(hidden=None, logits=None)
+        if logits_rows == "last":
+            tokens = tokens[-1:]
         logits = np.zeros((len(tokens), self.vocabulary_size), dtype=np.float32)
         logits[np.arange(len(tokens)), (tokens + 1) % self.vocabulary_size] = 1.0
         return StageOutput(hidden=None, logits=logits)
@@ -279,6 +284,45 @@ class ExecutorTests(unittest.TestCase):
         self.assertEqual(np.frombuffer(data, dtype=np.int32).tolist(), [1, 2, 3, 4, 5, 6, 7])
         self.assertEqual(np.frombuffer(responses[3][3], dtype=np.int32).tolist(), [2])
         self.assertEqual(json.loads(responses[4][3]), {"closed": True})
+
+    def test_large_prompt_projects_only_the_final_row_without_skipping_kv(self) -> None:
+        stage = _FakeStage(tail=True)
+        stage.options.batch_tokens = 64
+        executor = _executor(stage, head=False, max_exact=2)
+        hidden = np.arange(129 * 3, dtype=np.float32).reshape(-1, 3)
+        stage.begin(10)
+        last = executor._forward(10, hidden, protocol.MODE_LAST, chunk=2)
+        self.assertEqual(last.tolist(), [1])
+        self.assertEqual(stage.calls, [64, 64, 1])
+        self.assertEqual(stage.requested_rows, ["none", "none", "last"])
+        self.assertEqual(stage.sequence_length(10), 129)
+        stage.truncate(10, 0)
+        every = executor._forward(10, hidden, protocol.MODE_ALL, chunk=2)
+        self.assertEqual(every.tolist(), ((hidden[:, 0] + 1) % 16).astype(np.int32).tolist())
+        self.assertEqual(stage.requested_rows[-3:], ["all", "all", "all"])
+        stage.truncate(10, 0)
+        wave = executor._forward(10, hidden[:5], protocol.MODE_LAST, chunk=2)
+        self.assertEqual(stage.calls[-3:], [2, 2, 1])
+        self.assertEqual(stage.requested_rows[-3:], ["none", "none", "last"])
+        self.assertEqual(wave.tolist(), every[4:5].tolist())
+
+    def test_failed_later_microbatch_restores_the_previous_kv_cursor(self) -> None:
+        class Failure(_FakeStage):
+            def forward_tokens(self, request_id, tokens, *, logits_rows="all"):
+                result = super().forward_tokens(request_id, tokens, logits_rows=logits_rows)
+                if len(self.calls) == 3:
+                    raise ValueError("second microbatch failed")
+                return result
+
+        stage = Failure(tail=True)
+        executor = _executor(stage, head=True, max_exact=2)
+        stage.begin(10)
+        executor._forward(10, np.array([0]), protocol.MODE_LAST, chunk=2)
+        with self.assertRaisesRegex(ValueError, "second microbatch failed"):
+            executor._forward(10, np.arange(5), protocol.MODE_ALL, chunk=2)
+        self.assertEqual(stage.sequence_length(10), 1)
+        self.assertEqual(executor._forward(10, np.arange(5), protocol.MODE_ALL, chunk=2).tolist(), [1, 2, 3, 4, 5])
+        self.assertEqual(stage.sequence_length(10), 6)
 
     def test_non_tail_stage_returns_hidden_rows(self) -> None:
         stage = _FakeStage(tail=False, hidden=3)
@@ -355,6 +399,7 @@ class LaunchArgumentTests(unittest.TestCase):
                  "--llama-cpp-view-cache", "views", "--llama-cpp-compact-cpu")
         entry = self._parse(*flags, "--llama-cpp-max-sequences", "2", "--llama-cpp-context-tokens", "768")
         self.assertTrue(entry.llama_cpp.compact_cpu)
+        self.assertEqual(entry.llama_cpp.batch_tokens, 64)
         self.assertEqual(entry.llama_cpp.context_tokens, 768)
         for name, value in (("max-sequences", "5"), ("context-tokens", "127"), ("context-tokens", "1048577")):
             with self.assertRaisesRegex(ValueError, "budget"):
@@ -379,6 +424,7 @@ class PhysicalTwoStageTests(unittest.TestCase):
         import torch
 
         from distributed_runtime.llama_cpp_stage_runner import LlamaCppExecutorConfig
+        from distributed_runtime.llama_cpp_install import select_build
         from distributed_runtime.model import StageModelSpec
         from distributed_runtime.native_gguf_runtime import NativeGgufRuntimeConfig, build_native_gguf_stage_runner
 
@@ -388,6 +434,7 @@ class PhysicalTwoStageTests(unittest.TestCase):
             root = Path(temporary)
             config = LlamaCppExecutorConfig(
                 build_dir=_BUILD_DIR, view_cache=str(root / "views"),
+                build=select_build(),
                 gpu_layers=int(os.environ.get("MYCELLIOS_LLAMA_CPP_GPU_LAYERS", "0")),
                 max_sequences=1, context_tokens=512,
             )
