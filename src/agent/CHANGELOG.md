@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.125.1] - 2026-12-20
+
+### Fixed
+
+- In the private distributed 8B trial, a Mac can now report available
+  memory. The computer serving experts no longer needs to reserve memory
+  for weights and chat history held only on the main computer.
+
 ## [0.125.0] - 2026-12-20
 
 ### Changed
