@@ -37,7 +37,7 @@ function Kicker({ children }: { children: string }) {
 const ignorePlayback = () => {};
 
 /** Each rotating verb belongs to one Mico and takes its color. */
-const VERBS = [["plan", "planning"], ["research", "research"], ["write", "writing"], ["grow", "mico"]] as const;
+const VERBS = [["research", "research"], ["plan", "planning"], ["write", "writing"], ["grow", "mico"]] as const;
 
 function useReducedMotionPreference() {
   const [reduced, setReduced] = useState(false);
@@ -60,7 +60,7 @@ function VerbRotator() {
     return () => window.clearInterval(timer);
   }, [reduced]);
   const [verb, mico] = VERBS[index]!;
-  return <span className="home-verb" data-mico={mico} key={verb}>{verb}</span>;
+  return <span className="home-verb" data-mico={mico} key={verb}><MicoAvatar name={mico} />{verb}</span>;
 }
 
 function HomeHero() {
@@ -69,19 +69,22 @@ function HomeHero() {
     <div className="home-hero-copy">
       <Link className="home-pill" href="/changelog"><span>New</span>Latest updates<ArrowRight size={13} aria-hidden="true" /></Link>
       <Heading as="h1" id="home-title" aria-label="AI agents that plan, research, write and grow with you.">
-        <span aria-hidden="true">AI agents<br />that <VerbRotator /><br />with you.</span>
+        <span aria-hidden="true">AI agents that<br /><VerbRotator /> <span className="home-tail">with you.</span></span>
       </Heading>
-      <Text className="home-hero-lede">Your Micos research ideas, review notes and draft briefs. You choose the model and decide what they can access.</Text>
+      <Text className="home-hero-lede">Micos are AI agents that research ideas, review notes and draft briefs. You choose the model and decide what they can access.</Text>
       <div className="agent-product-actions home-hero-actions">
-        <Link href={AGENT_URL} variant="primary" size="xl" className="agent-product-browser">Open in browser<ArrowUpRight size={17} aria-hidden="true" /></Link>
-        <AgentDownloadAction variant="secondary" />
+        <AgentDownloadAction />
+        <Link href={AGENT_URL} variant="secondary" size="xl" className="agent-product-browser"><ArrowUpRight size={16} aria-hidden="true" />Open in browser</Link>
       </div>
-      <div className="home-hero-note">Free to start <Link href="#examples">See examples ↓</Link></div>
+      <div className="home-hero-note">Desktop app or browser · Free to start</div>
     </div>
     {print ? <div className="home-hero-art">
       <HomeArtwork src="/assets/landing/network-fruiting.webp" width={1774} height={877} label="Concept artwork: computers joined by mycelium, with mushrooms growing from the network" />
       <Text as="small" className="home-hero-art-caption">Concept artwork · Move your cursor to see it in color</Text>
-    </div> : <img className="home-studio" src="/assets/landing/mico-studio.webp" width="1280" height="1024" fetchPriority="high" alt="Three Micos gathered around a laptop above a forest valley" />}
+    </div> : <nav className="home-tours" aria-label="Explore Mycellios">
+      <Link href="#examples"><img src="/assets/landing/mico-studio-small.webp" width="64" height="50" alt="" />Meet the Micos<ArrowRight size={16} aria-hidden="true" /></Link>
+      <Link href="#engine"><img src="/assets/landing/engine-layers-small.webp" width="64" height="50" alt="" />Explore Engine<ArrowRight size={16} aria-hidden="true" /></Link>
+    </nav>}
   </section>;
 }
 
