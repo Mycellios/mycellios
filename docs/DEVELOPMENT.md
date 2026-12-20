@@ -1825,11 +1825,23 @@ the templated prompt and requested output before admission. Muse shares
 573,440 tokens across up to 12 active requests. Qwen has one independent
 262,144-token slot. Requests wait for capacity and cannot exceed the pool.
 A Muse reservation up to 16,384 tokens can overlap one above 65,536 for the
-same owner, within the two-request cap. The worker selects slots. Only a
-completed Muse prompt over 65,536 input tokens can warm its slot for another
-long prompt by the same authenticated owner. Reuse is volatile, never written
-to disk, and invalidated on slot reassignment, error or reconnection. The
-full token count still applies to admission and pricing.
+same owner, within the two-request cap. The worker selects the slot. Its
+volatile map holds at most 12 scope identifiers and completion timestamps.
+A completed Muse turn can reuse an identical token prefix on that slot for
+ten idle minutes. A different account, thread, Mico or subagent starts cold.
+Unscoped requests, Qwen, errors, cancellation and reconnects cannot grant
+reuse. Prefer a free slot, then evict the least recently used idle entry.
+The time limit controls reuse, not physical erasure of GPU memory. This does
+not hide data from the host. Admission and pricing still count the full input.
+
+Upgrade the pinned node first and the private coordinator second. Verify
+`conversation_cache: true` for Muse on the private catalog before rolling
+out the managed coordinator and Agent. Agent sends a session digest in
+`x-mycellios-conversation` for managed Muse chat only. The managed route
+binds it to the paying account outside the quote and replay digest. The
+private bridge consumes the resulting `prompt_cache_key` before applying
+the strict model schema. The client cannot assign slots or enable cache
+directly. Missing capability keeps legacy requests unchanged.
 
 The private coordinator sends GGUF commands as 32 KiB WebSocket fragments.
 Each fragment is followed by a unique ping. Only its matching pong releases

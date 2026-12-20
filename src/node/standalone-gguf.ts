@@ -16,9 +16,6 @@ type Backend = Pick<ReturnType<typeof launch>, "json" | "request" | "ready">;
 export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backends: Record<Model, Backend>) {
   const jobs = new Map<string, AbortController>();
   const gate = new GgufAdmission();
-  // Only remember which authenticated owner completed a long prompt in a
-  // given GPU slot. llama-server compares tokens to find the exact prefix.
-  const warm = new Map<number, string>();
   let preflight = Promise.resolve();
   let ready: Model[] = [];
   let registered = false;
@@ -33,7 +30,7 @@ export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backen
     checking = true;
     const states = await Promise.all(modelId.options.map(m => backends[m].ready()));
     ready = modelId.options.filter((_, i) => states[i]);
-    send({ type: "health", models: ready });
+    send({ type: "health", models: ready, conversationCache: true });
     checking = false;
   }
   const timer = setInterval(() => {
@@ -46,7 +43,7 @@ export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backen
   });
   socket.on("error", () => socket.terminate());
 
-  async function run({ id, owner, op, model, body }: Run) {
+  async function run({ id, owner, conversation, op, model, body }: Run) {
     const controller = new AbortController();
     jobs.set(id, controller);
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(4 * 3600000)]);
@@ -55,7 +52,6 @@ export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backen
       if (!ready.includes(model)) throw new Error("offline");
       const input = op === "chat" ? chat.parse(body) : undefined;
       if (input && input.model !== model) throw new Error("invalid");
-      let longPrompt = false;
       await gate.run(owner, model, signal, async () => {
         if (!input) return 1;
         const previous = preflight;
@@ -69,15 +65,12 @@ export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backen
           const { tokens } = tokenResponse.parse(await backend.json("/tokenize", timeout, {
             content: prompt, parse_special: true, add_special: true,
           }));
-          longPrompt = model === "muse" && tokens.length > 65536;
           return tokens.length + input.max_tokens + contextMargin;
         } finally { next.resolve(); }
-      }, async slot => {
+      }, async (slot, reuse) => {
         if (!ready.includes(model)) throw new Error("offline");
         let payload: unknown = input ?? body;
         if (input && model === "muse") {
-          const reuse = longPrompt && warm.get(slot) === owner;
-          warm.delete(slot); // No reuse after a failed or interrupted request.
           payload = { ...input, id_slot: slot, cache_prompt: reuse };
         }
         const response = await backend.request(input ? "/v1/chat/completions" : "/" + op, signal,
@@ -87,8 +80,7 @@ export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backen
           while (socket.bufferedAmount > 1024 * 1024) await delay(10, undefined, { signal });
           send({ type: "data", id, data: Buffer.from(chunk).toString("base64") });
         }
-        if (longPrompt && !signal.aborted) warm.set(slot, owner);
-      });
+      }, input ? conversation : undefined);
       send({ type: "end", id, status: 200 });
     } catch (e) {
       const status = e instanceof z.ZodError ? 400 : e instanceof Error && e.message === "context" ? 413

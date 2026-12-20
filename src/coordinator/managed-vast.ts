@@ -111,6 +111,7 @@ export function vastBackend(path: string | {secret:string;port:number}, consent:
     return { authorization: "Bearer " + subject + "." + mac("bearer:" + subject), "content-type": "application/json" };
   }
   let available = new Set<string>();
+  let conversationCache = false;
   let last = 0;
   const requireConsent = async (account?: string) => {
     if (!account || !await consent.accepted(account)) throw new Error("managed_vast_consent_required");
@@ -122,7 +123,8 @@ export function vastBackend(path: string | {secret:string;port:number}, consent:
 
       const r = await transport(base + "models", { headers: headers("catalog"), redirect: "error", signal: AbortSignal.timeout(2000) });
       if (!r.ok) throw new Error("managed_model_unavailable");
-      const result = z.object({ data: z.array(z.object({ id: z.string(), context_length: z.number() })) }).parse(await r.json());
+      const result = z.object({ data: z.array(z.object({ id: z.string(), context_length: z.number(), conversation_cache: z.boolean().optional() })) }).parse(await r.json());
+      conversationCache = result.data.some(x => x.id === "muse" && x.conversation_cache);
       available = new Set(routes.filter(({ model }) => result.data.some(x => x.id === model && x.context_length === profiles[model].context)).map(x => x.id));
       last = Date.now();
     },
@@ -155,12 +157,15 @@ export function vastBackend(path: string | {secret:string;port:number}, consent:
         body, maximumUsd, maximumMicrounits: managedCharge(maximumUsd).totalMicrounits,
         expiresAt: Date.now() + 60_000, billingContext: { notice: vastVersion },
         authorize: () => requireConsent(account),
-        async run(chunk) {
+        async run(chunk, _submitted, hint) {
           try { await requireConsent(account); }
           catch { throw Object.assign(new Error("managed_vast_consent_required"), { notSubmitted: true }); }
           const signal = AbortSignal.timeout(4 * 3600000);
+          // The private account bridge forwards JSON but strips custom headers.
+          const payload = conversationCache && route.model === "muse" && typeof hint === "string" && /^[0-9a-f]{64}$/.test(hint)
+            ? { ...body, prompt_cache_key: mac(JSON.stringify(["muse", account, hint])) } : body;
           const r = await transport(base + "chat/completions", {
-            method: "POST", headers: headers(account), signal, redirect: "error", body: JSON.stringify(body),
+            method: "POST", headers: headers(account), signal, redirect: "error", body: JSON.stringify(payload),
           });
           if ([400,401,403,413,429].includes(r.status)) {
             await r.body?.cancel();

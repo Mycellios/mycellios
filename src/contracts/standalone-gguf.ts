@@ -38,11 +38,11 @@ export const operation = z.enum(["chat", "apply-template", "tokenize", "props"])
 export const command = z.discriminatedUnion("type", [
   z.object({ type: z.literal("challenge"), nonce: digest }),
   z.object({ type: z.literal("cancel"), id: z.uuid() }),
-  z.object({ type: z.literal("run"), id: z.uuid(), owner: digest, model: modelId, op: operation, body: z.unknown() }),
+  z.object({ type: z.literal("run"), id: z.uuid(), owner: digest, conversation: digest.optional(), model: modelId, op: operation, body: z.unknown() }),
 ]);
 export const event = z.discriminatedUnion("type", [
   z.object({ type: z.literal("register"), signature: z.string() }),
-  z.object({ type: z.literal("health"), models: z.array(modelId) }),
+  z.object({ type: z.literal("health"), models: z.array(modelId), conversationCache: z.literal(true).optional() }),
   z.object({ type: z.literal("data"), id: z.uuid(), data: z.string() }),
   z.object({ type: z.literal("end"), id: z.uuid(), status: z.int().min(200).max(599) }),
 ]);

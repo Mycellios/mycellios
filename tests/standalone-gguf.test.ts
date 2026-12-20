@@ -89,6 +89,7 @@ it("registers only the pinned node, streams tools, cancels and withdraws on disc
     expect(await catalog()).toEqual([]);
     const node = connect(sha);
     await vi.waitFor(async () => expect(await catalog()).toHaveLength(2));
+    expect(await catalog()).toEqual(expect.arrayContaining([expect.objectContaining({id:"muse",conversation_cache:true})]));
     const url = base + "/inference/v1/chat/completions";
     const body = { model: "test-alias", messages: [{ role: "user", content: "hello" }], tools: [{ type: "function" }] };
     const post = (extra: object) => fetch(url, { method: "POST", headers, body: JSON.stringify({ ...body, ...extra }) });
@@ -119,17 +120,30 @@ it("registers only the pinned node, streams tools, cancels and withdraws on disc
     await reader.cancel();
     await vi.waitFor(() => expect(cancelled).toHaveBeenCalled());
     expect((await post({ cache_prompt: true })).status).toBe(400);
-    backend.json.mockImplementation(async path => path === "/apply-template" ? { prompt: "long" } : { tokens: Array(70000).fill(1) });
-    const runLong = async (authorization: string, reuse: boolean) => {
-      const res = await fetch(url, { method: "POST", headers: { ...headers, authorization }, body: JSON.stringify(body) });
+    const first = "a".repeat(64), second = "b".repeat(64);
+    const ask = async (authorization: string, hint: string, reuse: boolean) => {
+      const res = await fetch(url, { method: "POST", headers: { ...headers, authorization },
+        body: JSON.stringify({ ...body, prompt_cache_key: hint }) });
       expect(res.status).toBe(200);
       await res.json();
-      expect(backend.request.mock.lastCall?.[2]).toMatchObject({ id_slot: 0, cache_prompt: reuse });
+      const payload = backend.request.mock.lastCall?.[2];
+      expect(payload).toMatchObject({ cache_prompt: reuse });
+      expect(JSON.stringify(payload)).not.toContain(hint);
+      return (payload as { id_slot?: number }).id_slot;
     };
-    await runLong(headers.authorization, false);
-    await runLong(headers.authorization, true);
-    await runLong("Bearer " + subject + "." + mac, false);
-    await runLong(headers.authorization, false);
+    const slot = await ask(headers.authorization, first, false);
+    expect(await ask(headers.authorization, first, true)).toBe(slot);
+    expect(await ask(headers.authorization, second, false)).not.toBe(slot);
+    expect(await ask("Bearer " + subject + "." + mac, first, false)).not.toBe(slot);
+    expect(await ask(headers.authorization, first, true)).toBe(slot);
+    expect((await post({ prompt_cache_key: "bad-hint" })).status).toBe(400);
+    expect((await post({ model: "qwen4-35b-a3b", prompt_cache_key: first })).status).toBe(400);
+    backend.json.mockImplementation(async path => path === "/apply-template" ? { prompt: "long" } : { tokens: Array(70000).fill(1) });
+    expect(await ask(headers.authorization, first, true)).toBe(slot);
+    for (let i = 0; i < 2; i++) {
+      await (await post({})).json();
+      expect(backend.request.mock.lastCall?.[2]).toMatchObject({ cache_prompt: false });
+    }
     node.terminate();
     await vi.waitFor(async () => expect(await catalog()).toEqual([]));
     expect((await post({})).status).toBe(503);
@@ -194,4 +208,27 @@ it("admits a short Muse chat alongside a long chat for the same owner", async ()
   expect(medium).not.toHaveBeenCalled();
   wait.resolve();
   await Promise.all([long, queued]);
+});
+
+it("bounds conversation affinity and discards expired, failed or aborted entries", async () => {
+  const gate = new GgufAdmission();
+  const request = (scope: string, model: "muse" | "qwen4-35b-a3b" = "muse") =>
+    gate.run("a", model, new AbortController().signal, async () => 21000, async (_, reuse) => reuse, scope);
+  const now = vi.spyOn(Date, "now").mockReturnValue(10000);
+  try {
+    expect(await request("a")).toBe(false);
+    expect(await request("a")).toBe(true);
+    expect(await request("a", "qwen4-35b-a3b")).toBe(false);
+    now.mockReturnValue(610000);
+    expect(await request("a")).toBe(false);
+    await expect(gate.run("a", "muse", new AbortController().signal, async () => 1,
+      async () => { throw Error("offline"); }, "a")).rejects.toThrow("offline");
+    expect(await request("a")).toBe(false);
+    const abort = new AbortController();
+    await gate.run("a", "muse", abort.signal, async () => 1, async () => abort.abort(), "a");
+    expect(await request("a")).toBe(false);
+    now.mockReturnValue(610001);
+    for (let i = 0; i < 12; i++) expect(await request(String(i))).toBe(false);
+    expect(await request("a")).toBe(false);
+  } finally { now.mockRestore(); }
 });
