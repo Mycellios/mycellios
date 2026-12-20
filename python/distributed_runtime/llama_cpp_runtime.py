@@ -229,9 +229,11 @@ class LlamaCppLibrary:
 
     _loaded: dict[str, "LlamaCppLibrary"] = {}
 
-    def __init__(self, directory: Path, build: PinnedLlamaCppBuild) -> None:
+    def __init__(self, directory: Path, build: PinnedLlamaCppBuild, *, compact_cpu: bool = False) -> None:
         self.directory = directory
         self.build = build
+        self.compact_cpu = compact_cpu
+        self.cpu_variant: str | None = None
         if hasattr(os, "add_dll_directory"):
             self._dll_directory = os.add_dll_directory(str(directory))
         if build.target == "ubuntu-x64":
@@ -244,11 +246,22 @@ class LlamaCppLibrary:
             function = getattr(library, name)
             function.restype = restype
             function.argtypes = argtypes
-        # The directory holds only pinned libraries, so loading every backend
-        # it contains lets ggml pick the best CPU variant for this processor.
-        ggml.ggml_backend_load_all_from_path.argtypes = [C.c_char_p]
-        ggml.ggml_backend_load_all_from_path.restype = None
-        ggml.ggml_backend_load_all_from_path(str(directory).encode("utf-8"))
+        if compact_cpu:
+            # Use the same CPU kernel family across heterogeneous machines.
+            # ggml checks the processor score before initializing a plugin.
+            ggml.ggml_backend_load.argtypes = [C.c_char_p]
+            ggml.ggml_backend_load.restype = C.c_void_p
+            for variant in ("haswell", "x64"):
+                name = f"libggml-cpu-{variant}.so" if build.target == "ubuntu-x64" else f"ggml-cpu-{variant}.dll"
+                if name in build.libraries and ggml.ggml_backend_load(str(directory / name).encode("utf-8")):
+                    self.cpu_variant = variant
+                    break
+            if not self.cpu_variant:
+                raise LlamaCppRuntimeError("llama_cpp_no_compatible_cpu_backend")
+        else:
+            ggml.ggml_backend_load_all_from_path.argtypes = [C.c_char_p]
+            ggml.ggml_backend_load_all_from_path.restype = None
+            ggml.ggml_backend_load_all_from_path(str(directory).encode("utf-8"))
         library.llama_backend_init()
         self.ggml = ggml
         self.api = library
@@ -261,14 +274,14 @@ class LlamaCppLibrary:
         return self.gpu_devices[0][0] if self.gpu_devices else "cpu"
 
     @classmethod
-    def load(cls, directory: str | os.PathLike[str], build: PinnedLlamaCppBuild) -> "LlamaCppLibrary":
+    def load(cls, directory: str | os.PathLike[str], build: PinnedLlamaCppBuild, *, compact_cpu: bool = False) -> "LlamaCppLibrary":
         root = verify_build_directory(directory, build).resolve()
         loaded = next(iter(cls._loaded.values()), None)
         if loaded is not None:
-            if loaded.build != build or loaded.directory != root:
+            if loaded.build != build or loaded.directory != root or loaded.compact_cpu != compact_cpu:
                 raise LlamaCppRuntimeError("llama_cpp_process_already_loaded_another_build")
             return loaded
-        library = cls(root, build)
+        library = cls(root, build, compact_cpu=compact_cpu)
         cls._loaded[build.runtime_abi] = library
         return library
 
@@ -324,6 +337,7 @@ class LlamaCppStageOptions:
     batch_tokens: int = 512
     max_sequences: int = 1
     output_layer: int | None = None
+    compact_cpu: bool = False
 
     def __post_init__(self) -> None:
         for name in ("threads", "context_tokens", "batch_tokens", "max_sequences"):
@@ -359,6 +373,10 @@ class LlamaCppStage:
         api = library.api
         model_params = api.llama_model_default_params()
         model_params.n_gpu_layers = options.gpu_layers
+        if options.compact_cpu and options.gpu_layers == 0:
+            # b12613 can repack the mapped weights into extra CPU buffers.
+            # Partitioned CPU stages budget the quantized view only.
+            model_params.use_extra_bufts = False
         self._model = api.llama_model_load_from_file(str(Path(package)).encode("utf-8"), model_params)
         if not self._model:
             raise LlamaCppRuntimeError("llama_cpp_model_failed_to_load")
@@ -464,7 +482,7 @@ class LlamaCppStage:
         if count > self.options.batch_tokens:
             raise ValueError("input exceeds the stage batch capacity")
         sequence = self._sequence(request_id)
-        if sequence.position + count > self.options.context_tokens:
+        if sequence.position + count > self.options.context_tokens // self.options.max_sequences:
             raise LlamaCppRuntimeError("llama_cpp_context_is_exhausted")
         is_tail = self.options.output_layer is None
         positions = np.arange(sequence.position, sequence.position + count, dtype=np.int32)

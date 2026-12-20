@@ -1,6 +1,10 @@
 import type { ActivationCodec, ActivationCodecId } from "./types.js";
 
 export const ACTIVATION_CODECS: Readonly<Record<ActivationCodecId, ActivationCodec>> = {
+  fp32: {
+    id: "fp32", bytesPerElement: 4, encodeGbps: 1, decodeGbps: 1,
+    fixedEncodeMs: 0, fixedDecodeMs: 0, estimatedQualityLoss: 0,
+  },
   fp16: {
     id: "fp16",
     bytesPerElement: 2,

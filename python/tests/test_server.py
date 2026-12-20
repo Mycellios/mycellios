@@ -18,6 +18,7 @@ from distributed_runtime.engine import (
 )
 from distributed_runtime.protocol import TensorCodec
 from distributed_runtime.server import (
+    load_native_tokenizer,
     ContinuousMicroBatcher,
     DistributedMycelliosServer,
     IncrementalTokenDecoder,
@@ -34,6 +35,17 @@ from distributed_runtime.server import (
 
 
 class EngineConfigurationTests(unittest.TestCase):
+    def test_native_tokenizer_uses_the_sealed_hub_revision(self) -> None:
+        package = SimpleNamespace(model_source="hf://org/model", model_revision="a" * 40)
+        with patch("distributed_runtime.server.load_tokenizer") as load:
+            load_native_tokenizer("org/model", package)
+            load.assert_called_once_with("org/model", revision="a" * 40)
+            with self.assertRaisesRegex(ValueError, "tokenizer differs"):
+                load_native_tokenizer("org/another-model", package)
+            package.model_revision = None
+            with self.assertRaisesRegex(ValueError, "tokenizer differs"):
+                load_native_tokenizer("org/model", package)
+
     def test_root_stage_resolves_tokenizer_from_authenticated_model_coordinates(
         self,
     ) -> None:

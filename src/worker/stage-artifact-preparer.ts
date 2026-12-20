@@ -79,6 +79,8 @@ export interface StageArtifactPreparationOptions {
    * installs the pinned build for this platform into the cache directory.
    */
   llamaCpp?: LlamaCppNodeRuntime;
+  /** Local policy, never read from coordinator-supplied arguments. */
+  llamaCppTarget?: { build: string; backend: "cpu" | "vulkan" };
   onProgress?: (event: {
     stageIndex: number;
     layerStart: number;
@@ -140,8 +142,13 @@ export async function prepareNodeStageArtifacts(
     ? options.compilerRunner(options.pythonExecutable, args)
     : runCompiler(options.pythonExecutable, args, options);
   // The first llama.cpp route installs this node's pinned build on demand.
-  const llamaCpp = options.llamaCpp
+  const build = options.llamaCpp
     ?? (nativeSource?.executor === "llama-cpp" ? await installLlamaCppRuntime(runPython, options.cacheDirectory) : undefined);
+  const target = options.llamaCppTarget;
+  if (target && (!build || build.build !== target.build || (target.backend === "vulkan" && !build.gpuOffload))) {
+    throw new Error("native_gguf_llama_cpp_target_unavailable");
+  }
+  const llamaCpp = target?.backend === "cpu" && build ? { ...build, gpuOffload: false } : build;
   for (const process of local) {
     if (nativeSource !== undefined) {
       const range = { stageIndex: process.stageIndex, layerStart: process.layerStart, layerEnd: process.layerEnd };

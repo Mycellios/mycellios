@@ -58,6 +58,18 @@ describe("two-host receipt builder", () => {
     expect(() => buildTwoHostReceipt({ ...input(), ...value })).toThrow("two_host_receipt_backend_is_unobserved:host-b");
   });
 
+  it("binds Python stage metrics by layer range and rejects conflicting observations", () => {
+    const value = fixture();
+    const observations = value.benchmark.server_after_measurement.execution.stages;
+    observations.push({ stage: 14, layer_end: 28, execution: { backend: "cuda" } });
+    expect(buildTwoHostReceipt({ ...input(), ...value }).hardware[0]?.backend).toBe("cuda");
+    observations.push({ stage: 1, execution: { backend: "cpu" } });
+    expect(() => buildTwoHostReceipt({ ...input(), ...value })).toThrow("two_host_receipt_execution_stage_mismatch");
+    observations.pop();
+    observations[1] = { stage: 14, layer_end: 27, execution: { backend: "cuda" } };
+    expect(() => buildTwoHostReceipt({ ...input(), ...value })).toThrow("two_host_receipt_execution_stage_mismatch");
+  });
+
   it("reads peak memory per named column", () => {
     expect(peakMemoryMib("timestamp,host-a,host-b\nt,1048576,\nt,3145728,2097152\n", ["host-a", "host-b"])).toEqual({ "host-a": 3, "host-b": 2 });
     expect(() => peakMemoryMib("t,1,2\n", ["host-a"])).toThrow("two_host_receipt_memory_header_is_invalid");

@@ -18,7 +18,7 @@ import {
 import type { EngineActivationAuthority } from "./engine-activation-authority.js";
 import { sha256CanonicalEvidence } from "../core/json.js";
 import { requireEligibleEngineRuntimeProfile } from "../contracts/engine-runtime-profile.js";
-import { supportsCurrentNativeLaunch } from "../contracts/native-launch-compatibility.js";
+import { llamaCppStageTarget, supportsCurrentNativeLaunch } from "../contracts/native-launch-compatibility.js";
 import { denseHostAdmissionAllows } from "./dense-host-admission.js";
 import { hostMemoryObservationSchema, isFreshHostMemory } from "../contracts/host-memory.js";
 
@@ -101,7 +101,22 @@ export function buildConnectedExecutorActivationSnapshot(
   const activationNow = Date.now();
   const minimumStages = baseConfig.distribution.minimumStages;
   const eligibleNodeIds = baseConfig.distribution.eligibleNodeIds;
-  const executors = connectedExecutors(workers, connectedWorkerIds).filter(({ executor }) => eligibleNodeIds === undefined || eligibleNodeIds.includes(executor.nodeId));
+  const llamaCpp = engineAuthority?.artifact?.executor === "llama-cpp"
+    || baseConfig.runtime.nativeGgufSource?.executor === "llama-cpp";
+  const executors = connectedExecutors(workers, connectedWorkerIds)
+    .filter(({ executor }) => eligibleNodeIds === undefined || eligibleNodeIds.includes(executor.nodeId))
+    .filter(({ executor }) => {
+      if (!llamaCpp) return true;
+      const selected = llamaCppStageTarget(executor);
+      if (!selected) return false;
+      if (!engineAuthority) return true;
+      const context = baseConfig.workload.contextTokens;
+      return [engineAuthority.descriptor.targets, engineAuthority.certification.targets].every(targets =>
+        targets.some(target => target.platform === selected.platform && target.arch === "x64"
+          && target.runtimeAbi === selected.runtimeAbi && target.backend === selected.backend
+          && target.quantizations.includes(engineAuthority.probe.quantization)
+          && target.context.minTokens <= context && context <= target.context.maxTokens));
+    });
   const reservationCapacityMiBByNode: Record<string, number> = {};
   const capacityNodes = executors.map((entry) => {
     const { worker, executor } = entry;
@@ -116,6 +131,8 @@ export function buildConnectedExecutorActivationSnapshot(
   });
   const profiledExecutors = executors.flatMap((entry) => {
     const performance = eligiblePlannerPerformance(entry);
+    if (llamaCpp && (llamaCppStageTarget(entry.executor)?.backend === "cpu")
+      !== (entry.executor.performanceEvidence?.profile.backend === "cpu")) return [];
     return performance ? [{ ...entry, performance }] : [];
   });
   const profiledNodeIds = new Set(
@@ -317,6 +334,7 @@ export function buildConnectedExecutorActivationSnapshot(
     distribution: {
       ...baseConfig.distribution,
       minimumStages,
+      measuredLinksOnly: true,
       maximumStages: Math.min(baseConfig.distribution.maximumStages, routableNodes.length),
     },
     runtime: {
@@ -339,9 +357,11 @@ export function eligiblePlanningEngineProfile(
 ) {
   const executor = worker.capabilities.distributedExecutor;
   const descriptorDigest = sha256CanonicalEvidence(authority.descriptor);
+  const selected = executor && authority.artifact?.executor === "llama-cpp" ? llamaCppStageTarget(executor) : null;
   return (executor?.engineProfiles ?? [])
     .filter((profile) =>
       profile.workerId === worker.id
+      && (!selected || (profile.runtimeAbi === selected.runtimeAbi && profile.backend === selected.backend))
       && profile.modelId === modelId
       && profile.modelRevision === authority.descriptor.model.revision
       && authority.descriptor.targets.some((target) =>
@@ -445,6 +465,8 @@ export function resolveConnectedExecutorAgent(
 ): LaunchAgent | undefined {
   const entry = connectedExecutors(workers, connectedWorkerIds)
     .find(({ executor }) => executor.nodeId === nodeId);
+  if (entry && launch.configuration?.nativeGgufSource?.executor === "llama-cpp"
+    && !llamaCppStageTarget(entry.executor)) return undefined;
   if (entry && !denseHostAdmissionAllows(launch, nodeId, entry.worker.capabilities.hostMemory)) return undefined;
   return entry
     ? new WorkerTunnelLaunchAgent(hub, entry.worker.id, nodeId, launch)

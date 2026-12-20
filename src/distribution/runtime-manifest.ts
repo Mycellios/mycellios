@@ -868,7 +868,7 @@ function planDefaultRoute(
     // analytical until a quality-checked kernel exists.
     candidateCodecs: request.allowLossyActivation
       ? ["fp16", "int8", "int8-grouped", "int8-hadamard"]
-      : ["fp16"],
+      : [request.workload.llamaCppSlots === undefined ? "fp16" : "fp32"],
   };
   const planner =
     topology.nodes.length > 64
@@ -953,7 +953,7 @@ function evaluateRuntimePlan(
     throw new Error(`runtime_${phase}_plan_exceeds_wan_stage_limit`);
   }
   const codec = runtimeCodec(plan.codec);
-  if (codec !== "fp16" && !request.allowLossyActivation) {
+  if (codec !== "fp16" && codec !== "fp32" && !request.allowLossyActivation) {
     throw new Error(`lossy_runtime_codec_requires_opt_in:${phase}`);
   }
   const predicted = evaluateDistributionPlan(
@@ -1676,6 +1676,7 @@ function runtimeCodec(codec: ActivationCodecId): RuntimeActivationCodec {
 
 function isRuntimeActivationCodec(value: unknown): value is RuntimeActivationCodec {
   return (
+    value === "fp32" ||
     value === "fp16" ||
     value === "int8" ||
     value === "int8-grouped" ||
@@ -3319,6 +3320,10 @@ function validatePlanRequest(request: RuntimePlanRequest): void {
     ["max_stages", request.workload.maxStages],
   ] as const) {
     assertPositiveInteger(value, `runtime_workload_${name}_is_invalid`);
+  }
+  const slots = request.workload.llamaCppSlots;
+  if (slots !== undefined && (!Number.isInteger(slots) || slots < request.workload.concurrentSequences || slots > 4)) {
+    throw new Error("runtime_workload_llama_cpp_slots_is_invalid");
   }
   assertProbability(
     request.workload.maxQualityLoss,

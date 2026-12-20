@@ -109,6 +109,7 @@ export interface LaunchAgent {
     nodeId: string,
     onProgress?: (event: RuntimePreparationProgressEvent) => void,
     signal?: AbortSignal,
+    llamaCppTarget?: { build: string; backend: "cpu" | "vulkan" },
   ): Promise<readonly PythonLaunchProcess[]>;
   subscribeRuntimePreparation?(
     listener: (event: RuntimePreparationProgressEvent) => void,

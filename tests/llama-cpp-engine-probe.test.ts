@@ -80,7 +80,8 @@ function runner(options: { gpuOffload?: boolean; backend?: string; build?: strin
           verifyMsPerTokenP50: 4, verifyMsPerTokenP95: 5, decodeScale: 1.3, prefillScale: 1.5 },
         features: { fastKernel: true, graphMode: "unavailable", roles: ["head"] },
       },
-      exactness: { runtimeAbi: BUILD, backend: options.backend ?? "vulkan", batchClasses: [[1], [2, 4, 8]],
+      exactness: { runtimeAbi: args.includes("--llama-cpp-compact-cpu") ? BUILD + "-compact-cpu" : BUILD,
+        backend: options.backend ?? "vulkan", batchClasses: [[1], [2, 4, 8]],
         exactMicroBatchSizes: [1], exactSpeculation: false, gpuDevices: ["AMD Radeon(TM) 890M Graphics"] },
     })}\n` };
   });
@@ -112,6 +113,18 @@ describe("llama.cpp engine qualification on a node", () => {
     expect(measurement.exactness?.backend).toBe("cpu");
     const profile = commands.mock.calls[2]![1];
     expect(profile[profile.indexOf("--llama-cpp-gpu-layers") + 1]).toBe("0");
+  });
+
+  it("measures the CPU variant and slot count actually used by a compact stage", async () => {
+    const commands = runner({ backend: "cpu" });
+    const job = challenge("cpu");
+    job.runtimeAbi = BUILD + "-compact-cpu";
+    job.gguf!.maxSequences = 2;
+    const measurement = await probeLlamaCppEngineRuntimeProfile(job, options(commands));
+    expect(measurement.exactness?.runtimeAbi).toBe(job.runtimeAbi);
+    const profile = commands.mock.calls[2]![1];
+    expect(profile).toContain("--llama-cpp-compact-cpu");
+    expect(profile[profile.indexOf("--llama-cpp-max-sequences") + 1]).toBe("2");
   });
 
   it("fails a Vulkan challenge that would not or did not run on a GPU", async () => {

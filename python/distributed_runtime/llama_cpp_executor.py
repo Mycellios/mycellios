@@ -111,7 +111,12 @@ class _Executor:
     def __init__(self, runtime, config: dict[str, Any]) -> None:
         self.runtime = runtime
         build = runtime.PINNED_BUILDS[config["build"]]
-        library = runtime.LlamaCppLibrary.load(config["build_dir"], build)
+        library = runtime.LlamaCppLibrary.load(
+            config["build_dir"], build,
+            compact_cpu=bool(config.get("compact_cpu", False)) and int(config["gpu_layers"]) == 0,
+        )
+        if int(config["gpu_layers"]) > 0 and library.offload_backend == "cpu":
+            raise runtime.LlamaCppRuntimeError("llama_cpp_gpu_offload_unavailable")
         self.head = bool(config["head"])
         self.stage = runtime.LlamaCppStage(
             library,
@@ -123,6 +128,7 @@ class _Executor:
                 batch_tokens=int(config["batch_tokens"]),
                 max_sequences=int(config["max_sequences"]),
                 output_layer=config["output_layer"],
+                compact_cpu=bool(config.get("compact_cpu", False)),
             ),
         )
         self.exact_window = int(config["exact_window"])
@@ -138,9 +144,12 @@ class _Executor:
             "batch_classes": [list(group) for group in self.report.classes],
             "exact_sizes": list(self.report.exact_sizes),
             "exact_window": self.exact_window,
-            "runtime_abi": self.stage.library.build.runtime_abi,
+            "runtime_abi": self.stage.library.build.runtime_abi + (
+                "-compact-cpu" if self.stage.options.compact_cpu and self.stage.options.gpu_layers == 0 else ""
+            ),
             # Blocks run on the GPU only when they were offloaded and ggml found one.
             "backend": self.stage.library.offload_backend if self.stage.options.gpu_layers > 0 else "cpu",
+            "cpu_variant": self.stage.library.cpu_variant,
             "gpu_devices": [list(device) for device in self.stage.library.gpu_devices],
         }
 

@@ -18,6 +18,7 @@ from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
+import platform
 import subprocess
 import sys
 import threading
@@ -51,6 +52,7 @@ class LlamaCppExecutorConfig:
     max_sequences: int = 4
     context_tokens: int = 4096
     batch_tokens: int = 512
+    compact_cpu: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.build_dir, str) or not self.build_dir.strip():
@@ -59,10 +61,14 @@ class LlamaCppExecutorConfig:
             raise ValueError("llama.cpp view cache cannot be empty")
         if self.build not in PINNED_BUILDS:
             raise ValueError(f"llama.cpp build {self.build!r} is not pinned")
+        if type(self.compact_cpu) is not bool:
+            raise ValueError("llama.cpp compact_cpu is invalid")
         for name, minimum in (("gpu_layers", 0), ("max_sequences", 1), ("context_tokens", 1), ("batch_tokens", 1)):
             value = getattr(self, name)
             if not isinstance(value, int) or isinstance(value, bool) or value < minimum:
                 raise ValueError(f"llama.cpp {name} is invalid")
+        if self.max_sequences > 4 or not 128 <= self.context_tokens <= 1_048_576:
+            raise ValueError("llama.cpp sequence or context budget is invalid")
 
 
 class LlamaCppExecutorError(RuntimeError):
@@ -108,6 +114,7 @@ class LlamaCppStageRunner:
             "context_tokens": config.context_tokens,
             "batch_tokens": config.batch_tokens,
             "max_sequences": config.max_sequences,
+            "compact_cpu": config.compact_cpu,
             "exact_window": EXACT_WINDOW_TOKENS,
             "self_test_positions": SELF_TEST_POSITIONS,
         }
@@ -145,7 +152,7 @@ class LlamaCppStageRunner:
             activation_dtype="float32",
             activation_codecs=("fp32", "fp16", "int8", "int8-grouped", "int8-hadamard"),
             max_context_tokens=config.context_tokens,
-            device_kinds=("gpu",) if config.gpu_layers > 0 else ("cpu",),
+            device_kinds=("gpu",) if info["backend"] != "cpu" else ("cpu",),
             compute_apis=("llama.cpp",),
             weight_dtypes=("gguf-quantized",),
             features=("layer-range", "rank-local-kv", "rollback"),
@@ -235,8 +242,25 @@ class LlamaCppStageRunner:
         return hidden, None if mode == protocol.MODE_NONE else self._token_result(tokens, mode)
 
     def execution_snapshot(self) -> dict[str, Any]:
+        backend = self.info["backend"]
+        cpu = backend == "cpu"
+        devices = self.info.get("gpu_devices", [])
         return {
-            "backend": "llama.cpp",
+            "engine": "llama.cpp",
+            "backend": backend,
+            "requested_device": "cpu" if self.config.gpu_layers == 0 else "gpu",
+            "device": "cpu" if cpu else f"{backend}:0",
+            "device_kind": "cpu" if cpu else "gpu",
+            "device_name": (platform.processor() or platform.machine() or "CPU") if cpu else (
+                devices[0][1] if devices else None
+            ),
+            "accelerated": not cpu,
+            "precision": "gguf-quantized",
+            "weight_bytes": self.parameter_bytes,
+            "cpuVariant": self.info.get("cpu_variant"),
+            "contextTokens": self.config.context_tokens,
+            "maxSequences": self.config.max_sequences,
+            "compactCpu": self.config.compact_cpu and self.config.gpu_layers == 0,
             "runtimeAbi": self.info.get("runtime_abi"),
             "gpuLayers": self.config.gpu_layers,
             "exactMicroBatchSizes": list(self.info.get("exact_sizes", [])),

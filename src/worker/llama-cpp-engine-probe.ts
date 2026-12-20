@@ -69,7 +69,8 @@ export async function probeLlamaCppEngineRuntimeProfile(
   };
 
   const build = await installLlamaCppRuntime(run, options.cacheDirectory);
-  if (build.build !== challenge.runtimeAbi) throw new Error("engine_runtime_probe_runtime_abi_mismatch");
+  const compact = challenge.backend === "cpu" && challenge.runtimeAbi === `${build.build}-compact-cpu`;
+  if (!compact && build.build !== challenge.runtimeAbi) throw new Error("engine_runtime_probe_runtime_abi_mismatch");
   if (challenge.backend === "vulkan" && !build.gpuOffload) {
     throw new Error("engine_runtime_probe_backend_is_unavailable");
   }
@@ -92,6 +93,8 @@ export async function probeLlamaCppEngineRuntimeProfile(
     "--llama-cpp-view-cache", resolve(options.cacheDirectory, "llama-cpp-views"),
     "--llama-cpp-gpu-layers", String(challenge.backend === "vulkan" ? layers + 1 : 0),
     "--llama-cpp-context-tokens", String(challenge.contextTokens),
+    ...(compact ? ["--llama-cpp-compact-cpu"] : []),
+    ...(challenge.gguf.maxSequences ? ["--llama-cpp-max-sequences", String(challenge.gguf.maxSequences)] : []),
     "--reference-decode-ms-per-token", String(challenge.referenceDecodeMsPerToken),
     "--reference-prefill-ms-per-token", String(challenge.referencePrefillMsPerToken),
     "--warmup-samples", String(options.warmupSamples ?? 2),

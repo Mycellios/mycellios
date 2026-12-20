@@ -68,6 +68,7 @@ export const engineRuntimeGgufSourceSchema = z.object({
   tensorManifestUrl: httpsUrlSchema,
   tensorManifestId: z.string().regex(/^[0-9a-f]{64}$/),
   modelSource: z.string().trim().min(1).max(512),
+  maxSequences: z.number().int().min(1).max(4).optional(),
 }).strict();
 
 const engineRuntimeChallengeRequestFields = {

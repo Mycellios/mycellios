@@ -147,6 +147,7 @@ def add_native_gguf_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--llama-cpp-gpu-layers", type=int, default=0, help="blocks offloaded to the GPU (0 keeps the stage on the CPU)")
     parser.add_argument("--llama-cpp-max-sequences", type=int, default=4, help="concurrent requests the stage can hold")
     parser.add_argument("--llama-cpp-context-tokens", type=int, default=4096, help="context tokens per request")
+    parser.add_argument("--llama-cpp-compact-cpu", action="store_true", help="avoid extra packed weight buffers on CPU")
 
 
 def native_gguf_runtime_from_args(
@@ -155,6 +156,8 @@ def native_gguf_runtime_from_args(
     package = getattr(args, "native_gguf_package", None)
     package_id = getattr(args, "native_gguf_package_id", None)
     executor = getattr(args, "native_gguf_executor", "torch")
+    if getattr(args, "llama_cpp_compact_cpu", False) and executor != "llama-cpp":
+        raise ValueError("compact CPU weights require the llama-cpp executor")
     if executor == "magnitude-lfm2":
         from .magnitude_lfm2 import MAX_REQUESTS
 
@@ -188,6 +191,7 @@ def native_gguf_runtime_from_args(
         gpu_layers=args.llama_cpp_gpu_layers,
         max_sequences=args.llama_cpp_max_sequences,
         context_tokens=args.llama_cpp_context_tokens,
+        compact_cpu=getattr(args, "llama_cpp_compact_cpu", False),
     ))
 
 

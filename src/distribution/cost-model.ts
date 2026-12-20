@@ -320,6 +320,13 @@ export function distributionObjective(
   );
 }
 
+export function stageCacheTokens(workload: DistributionWorkload): number {
+  // b12613 pads each llama.cpp sequence to a multiple of 256 positions.
+  return workload.llamaCppSlots === undefined
+    ? workload.contextTokens * workload.concurrentSequences
+    : Math.ceil(workload.contextTokens / 256) * 256 * workload.llamaCppSlots;
+}
+
 export function stageMemoryBytes(
   model: DistributedModelProfile,
   stage: StagePlacement,
@@ -333,11 +340,22 @@ export function stageMemoryBytes(
     first && last && model.tiedEmbeddingAndHead
       ? Math.max(model.embeddingBytes, model.lmHeadBytes)
       : (first ? model.embeddingBytes : 0) + (last ? model.lmHeadBytes : 0);
+  if (workload.llamaCppSlots !== undefined) {
+    // Mirror llama_cpp_view.py. Only the input of a block can be exported,
+    // so every non-tail view adds the final block again (including its KV)
+    // and a synthetic FP32 norm. Middle views also need a one-row embedding.
+    const boundary = model.layers[stage.layerEnd - 1]!;
+    const rowBytes = 4 * boundary.activationElements;
+    const extraWeights = last ? 0 : boundary.weightBytes + (first ? 1 : 2) * rowBytes
+      + (model.ggufSharedBytes ?? 0);
+    return model.runtimeOverheadBytesPerStage + layerWeights + endpointWeights + extraWeights
+      + (kvPerToken + (last ? 0 : boundary.kvBytesPerToken)) * stageCacheTokens(workload);
+  }
   return (
     model.runtimeOverheadBytesPerStage +
     layerWeights +
     endpointWeights +
-    kvPerToken * workload.contextTokens * workload.concurrentSequences
+    kvPerToken * stageCacheTokens(workload)
   );
 }
 

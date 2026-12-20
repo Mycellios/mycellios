@@ -10,6 +10,7 @@ import {
   type EngineRuntimeActivationPlan,
 } from "../contracts/engine-runtime-activation.js";
 import { sha256CanonicalEvidence } from "../core/json.js";
+import { engineHostFingerprint, llamaCppStageTarget } from "../contracts/native-launch-compatibility.js";
 import type { AutoDistributionRunResult } from "../distribution/auto-distribute.js";
 import type { StoredWorker } from "../storage/store.js";
 
@@ -180,19 +181,27 @@ export function buildEngineRuntimeActivationPlans(
       const worker = workerByNode.get(member.nodeId);
       const executor = worker?.capabilities.distributedExecutor;
       const performance = executor?.performanceEvidence;
-      const physical = executor?.physicalIdentity;
-      if (!worker || !executor || !performance || !physical) {
+      if (!worker || !executor || !performance) {
         throw new Error(`engine_activation_stage_evidence_is_missing:${member.nodeId}:${stage.index}`);
       }
-      // llama.cpp offloads to any GPU through Vulkan and otherwise runs on the
-      // CPU; the probe reports the backend it really used and must match.
+      const budget = llamaCpp && result.launch.configuration.nativeGgufSource?.llamaCpp;
+      const selected = budget ? llamaCppStageTarget(executor) : null;
+      if (budget && !selected) throw new Error(`engine_activation_certified_target_is_missing:${member.nodeId}`);
+      // Only legacy routes lack an explicit registration of the local build.
       const backend = llamaCpp
-        ? worker.capabilities.gpus.length > 0
-          && authority.descriptor.targets.some((candidate) => candidate.backend === "vulkan") ? "vulkan" : "cpu"
+        ? selected?.backend ?? (executor.computeMode !== "cpu-only" && worker.capabilities.gpus.length > 0
+          && authority.descriptor.targets.some((candidate) => candidate.backend === "vulkan") ? "vulkan" : "cpu")
         : performance.profile.backend;
+      if (!engineHostFingerprint(executor, backend)) {
+        throw new Error(`engine_activation_stage_evidence_is_missing:${member.nodeId}:${stage.index}`);
+      }
       const contextTokens = result.request.workload.contextTokens;
+      if (budget && (budget.contextTokens !== contextTokens || budget.maxSequences !== result.request.workload.llamaCppSlots)) {
+        throw new Error("engine_activation_llama_cpp_budget_mismatch");
+      }
       const target = authority.descriptor.targets.find((candidate) =>
         candidate.backend === backend
+        && (!selected || (candidate.platform === selected.platform && candidate.arch === "x64" && candidate.runtimeAbi === selected.runtimeAbi))
         && candidate.quantizations.includes(authority.probe.quantization)
         && candidate.context.minTokens <= contextTokens
         && candidate.context.maxTokens >= contextTokens
@@ -204,6 +213,8 @@ export function buildEngineRuntimeActivationPlans(
         && candidate.backend === target.backend
         && candidate.runtimeAbi === target.runtimeAbi
         && candidate.quantizations.includes(authority.probe.quantization)
+        && candidate.context.minTokens <= contextTokens
+        && candidate.context.maxTokens >= contextTokens
       );
       if (!target || !certifiedTarget) {
         throw new Error(`engine_activation_certified_target_is_missing:${member.nodeId}`);
@@ -245,6 +256,7 @@ export function buildEngineRuntimeActivationPlans(
             tensorManifestId: authority.artifact.tensorManifestId,
             // The same coordinates the route's packages carry (native-gguf-model.ts).
             modelSource: result.profile.source.canonicalSource,
+            ...(budget ? { maxSequences: budget.maxSequences } : {}),
           } } : {}),
           descriptorDigest,
           certificationId: authority.certification.certificationId,

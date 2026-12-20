@@ -1,4 +1,5 @@
 import { MAX_TRANSCRIPTION_RESULT_BYTES } from "../contracts/transcription.js";
+import { llamaCppStageTarget, type LlamaCppStageBuild } from "../contracts/native-launch-compatibility.js";
 import { COORDINATOR_READY_TIMEOUT_MS, CoordinatorReadyDeadline, delay, readResponseTextLimited, withAbort } from "./connection-timing.js";
 export { COORDINATOR_READY_TIMEOUT_MS } from "./connection-timing.js";
 import WebSocket from "ws";
@@ -181,6 +182,8 @@ export interface WorkerAgentOptions {
     pythonExecutable?: string;
     computeMode?: ComputeMode;
     cpuEligible?: boolean;
+    llamaCppStageBuild?: LlamaCppStageBuild;
+    cpuHostFingerprintSha256?: string;
     acceleration?: WorkerAcceleratorDiagnostics;
     isolation?: WorkerExecutorIsolationCapability;
     /** Native peer transport. Enabled by default; options can pin listener/candidates. */
@@ -1072,6 +1075,10 @@ export class WorkerAgent {
               runtime: "python-safetensors" as const,
               computeMode: this.options.distributedExecutor.computeMode ?? "automatic",
               cpuEligible: this.options.distributedExecutor.cpuEligible === true,
+              ...(this.options.distributedExecutor.llamaCppStageBuild
+                ? { llamaCppStageBuild: this.options.distributedExecutor.llamaCppStageBuild } : {}),
+              ...(this.options.distributedExecutor.cpuHostFingerprintSha256
+                ? { cpuHostFingerprintSha256: this.options.distributedExecutor.cpuHostFingerprintSha256 } : {}),
               ...(this.options.distributedExecutor.acceleration
                 ? { acceleration: structuredClone(this.options.distributedExecutor.acceleration) }
                 : {}),
@@ -1919,6 +1926,13 @@ export class WorkerAgent {
           profile,
         });
       } else {
+        if (challenge.probeKind === "llama-cpp-gguf-v1") {
+          const executor = this.options.distributedExecutor;
+          const target = executor && llamaCppStageTarget(executor);
+          if (!target || target.backend !== challenge.backend || target.runtimeAbi !== challenge.runtimeAbi) {
+            throw new Error("engine_runtime_probe_target_not_permitted");
+          }
+        }
         const measurement = await this.measureEngineRuntimeProfile(challenge);
         if (!measurement) throw new Error("engine_runtime_probe_unavailable");
         this.sendMessage("evidence.engine-runtime.complete", {
@@ -2099,6 +2113,9 @@ export class WorkerAgent {
       if (policyRejection) throw new Error(policyRejection);
       const local = description.launchOrder.filter((process) => process.anchor.memberId === executor.nodeId);
       if (local.length === 0) throw new Error("distributed_plan_has_no_process_for_this_node");
+      const llamaCpp = description.configuration.nativeGgufSource?.executor === "llama-cpp";
+      const target = llamaCpp ? llamaCppStageTarget(executor) : null;
+      if (llamaCpp && !target) throw new Error("llama_cpp_stage_target_not_permitted");
       const prepared = executor.launchAgent.prepareRuntime
         ? await executor.launchAgent.prepareRuntime(
             description,
@@ -2108,6 +2125,7 @@ export class WorkerAgent {
               ...event,
             }),
             signal,
+            target ?? undefined,
           )
         : local;
       const preparedById = new Map(prepared.map((process) => [process.processId, process]));
@@ -2169,6 +2187,15 @@ export class WorkerAgent {
       }
       const preparedProcess = this.preparedRuntimeProcesses.get(input.process.processId);
       if (!preparedProcess) throw new Error("distributed_launch_artifact_was_not_prepared");
+      const args = preparedProcess.command.args;
+      if (args.includes("--llama-cpp-build")) {
+        const target = llamaCppStageTarget(executor);
+        const offload = args[args.indexOf("--llama-cpp-gpu-layers") + 1];
+        if (!target || target.build !== args[args.indexOf("--llama-cpp-build") + 1]
+          || !args.includes("--llama-cpp-gpu-layers") || (offload === "0") !== (target.backend === "cpu")) {
+          throw new Error("llama_cpp_stage_target_not_permitted");
+        }
+      }
       const policyRejection = this.workPolicyRejection(this.preparedRuntimeModels.get(input.process.processId) ?? null);
       if (policyRejection) throw new Error(policyRejection);
       controller = new AbortController();

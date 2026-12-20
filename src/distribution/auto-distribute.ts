@@ -19,6 +19,7 @@ import {
   workerAdmissionSigner,
 } from "../worker/admission-credential.js";
 import { evaluateDistributionPlan, stageMemoryBytes } from "./cost-model.js";
+import { DEFAULT_SEARCH_OPTIONS, TopologyBeamPlanner } from "./planners.js";
 import { activationStartupObservation, type ActivationStartupObservation } from "./activation-startup-observation.js";
 import { enumerateDenseCandidates, type DenseCandidateOffer } from "./dense-candidates.js";
 import { HttpLaunchAgent } from "./launch-agent-rpc.js";
@@ -162,6 +163,7 @@ export const autoDistributionConfigSchema = z
     distribution: z
       .object({
         minimumStages: z.number().int().min(1).max(8).default(2),
+        measuredLinksOnly: z.boolean().optional(),
         maximumStages: z.number().int().min(1).max(8).default(4),
         eligibleNodeIds: z.array(z.string().trim().min(1).max(256)).min(1).max(64)
           .refine((ids) => new Set(ids).size === ids.length, "eligibleNodeIds must be unique")
@@ -223,6 +225,7 @@ export const autoDistributionConfigSchema = z
         independentParallelStartup: z.boolean().optional(),
         rootStartupDelayMs: z.number().int().nonnegative().max(60_000).optional(),
         prefillInflightChunks: z.number().int().min(1).max(64).optional(),
+        llamaCppRetainedSessions: z.number().int().min(0).max(3).optional(),
         connectTimeoutSeconds: z.number().positive().max(86_400).default(300),
         operationTimeoutSeconds: z.number().positive().max(86_400).optional(),
         routeProbeIntervalSeconds: z.number().nonnegative().max(86_400).optional(),
@@ -464,6 +467,16 @@ export function compileAutoDistribution(
   else if (profile.source.format !== "gguf") throw new Error("native_gguf_source_requires_gguf_profile");
   const topology = runtimeTopology(config);
   const workload = distributionWorkload(config);
+  const retained = config.runtime.llamaCppRetainedSessions ?? 0;
+  if (retained && gguf?.executor !== "llama-cpp") {
+    throw new Error("automatic_retained_slots_require_llama_cpp");
+  }
+  if (gguf?.executor === "llama-cpp") {
+    workload.llamaCppSlots = workload.concurrentSequences + retained;
+    if (workload.llamaCppSlots > 4) {
+      throw new Error("automatic_llama_cpp_active_sequences_exceed_capacity");
+    }
+  }
   const request: RuntimePlanRequest = {
     model: structuredClone(profile.model),
     modelRevision: profile.source.artifactIdentity,
@@ -476,18 +489,11 @@ export function compileAutoDistribution(
   let manifest = buildRuntimePipelineManifest(request);
   if (manifest.plans.decode.stages.length < config.distribution.minimumStages) {
     if (phasePlans !== undefined) throw new Error("automatic_candidate_below_minimum_stages");
-    const forced = exactStagePlan(request, config.distribution.minimumStages);
+    const forced = exactStagePlan(request, config.distribution.minimumStages, manifest);
     request.phasePlans = { prefill: forced, decode: forced };
     manifest = buildRuntimePipelineManifest(request);
   }
   assertRootOwnsReturnEndpoint(config, manifest);
-  // Each llama.cpp stage has four sequence slots in the native executor.
-  // Retained KV occupies those same slots, so reserve room for active requests.
-  const activeSequences = Math.max(manifest.plans.prefill.microBatchSize, manifest.plans.decode.microBatchSize);
-  const llamaCppSequenceSlots = 4;
-  if (gguf?.executor === "llama-cpp" && activeSequences > llamaCppSequenceSlots) {
-    throw new Error("automatic_llama_cpp_active_sequences_exceed_capacity");
-  }
   const cwd = process.cwd();
   const snapshotIdentity = BigInt(`0x${profile.source.snapshotIdentityUint64Hex}`).toString(10);
   const launch = compilePythonLaunchDescription(manifest, {
@@ -506,9 +512,14 @@ export function compileAutoDistribution(
     },
     publicModelName: config.model.publicName,
     ...(config.runtime.stagePackageIdentities === undefined ? {} : {stagePackageIdentities: config.runtime.stagePackageIdentities}),
-    ...(gguf === undefined ? {} : { nativeGgufSource: structuredClone(gguf) }),
-    ...(gguf?.executor === "llama-cpp" ? { maxRetainedSessions: llamaCppSequenceSlots - activeSequences } : {}),
-      pythonExecutable: config.runtime.stagePythonExecutable ?? absoluteFrom(cwd, config.runtime.pythonExecutable),
+    ...(gguf === undefined ? {} : { nativeGgufSource: {
+      ...structuredClone(gguf),
+      ...(workload.llamaCppSlots === undefined ? {} : {
+        llamaCpp: { contextTokens: workload.contextTokens, maxSequences: workload.llamaCppSlots },
+      }),
+    } }),
+    ...(gguf?.executor === "llama-cpp" ? { maxRetainedSessions: retained } : {}),
+    pythonExecutable: config.runtime.stagePythonExecutable ?? absoluteFrom(cwd, config.runtime.pythonExecutable),
     threadsPerStage: config.runtime.threadsPerStage,
     ...normalizeTcpWritePolicy(config.runtime),
     ...normalizeStartupPolicy(config.runtime),
@@ -957,6 +968,8 @@ function assertCompatibleProfile(profile: CompiledModelProfile): void {
 }
 
 function runtimeTopology(config: AutoDistributionConfig): RuntimeTopology {
+  const gguf = config.runtime.nativeGgufSource;
+  const llamaCpp = gguf?.executor === "llama-cpp";
   const nodes: RuntimeTopology["nodes"] = config.nodes.map((node) => ({
     id: node.id,
     region: node.region,
@@ -975,17 +988,19 @@ function runtimeTopology(config: AutoDistributionConfig): RuntimeTopology {
     availability: node.availability,
     endpoint: { ...node.endpoint },
     backend: {
-      engine: "python-transformers",
+      engine: llamaCpp ? "llama.cpp" : "python-transformers",
       version: "1",
-      modelFormats: ["safetensors"],
+      modelFormats: gguf ? ["gguf"] : ["safetensors"],
       executionModes: ["layer-range"],
     },
     capabilities: {
-      deviceKinds: ["cpu"],
-      computeApis: ["torch"],
-      weightDtypes: ["fp16", "bf16", "fp32"],
-      activationCodecs: ["fp16", "int8"],
-      features: ["layer-range", "kv-reuse", "kv-transfer"],
+      // The worker selects and proves its own device before activation.
+      deviceKinds: llamaCpp ? ["unspecified"] : ["cpu"],
+      computeApis: llamaCpp ? ["ggml"] : ["torch"],
+      weightDtypes: llamaCpp ? ["gguf-quantized"] : ["fp16", "bf16", "fp32"],
+      activationCodecs: llamaCpp
+        ? ["fp32", "fp16", "int8", "int8-grouped", "int8-hadamard"] : ["fp16", "int8"],
+      features: llamaCpp ? ["layer-range", "kv-reuse"] : ["layer-range", "kv-reuse", "kv-transfer"],
     },
   }));
   const overrides = new Map(config.links.map((link) => [`${link.from}\0${link.to}`, link]));
@@ -1000,7 +1015,7 @@ function runtimeTopology(config: AutoDistributionConfig): RuntimeTopology {
           ...link,
           ...(evidence ? { evidence: { ...evidence } } : {}),
         });
-      } else {
+      } else if (!config.distribution.measuredLinksOnly) {
         // Arista sin medir. Antes se rellenaba con `sameRegion ? 1 : 35`, que
         // premiaba justo al enlace del que no sabemos nada: un nodo sin sonda
         // entraba en el plan por delante de uno medido a 40 ms. La etiqueta de
@@ -1031,9 +1046,9 @@ function distributionWorkload(config: AutoDistributionConfig): DistributionWorkl
 }
 
 /** Dynamic programming chooses exact contiguous boundaries without pre-split weights. */
-function exactStagePlan(request: RuntimePlanRequest, count: number): DistributionPlan {
-  const defaultManifest = buildRuntimePipelineManifest(request);
+function exactStagePlan(request: RuntimePlanRequest, count: number, defaultManifest: ReturnType<typeof buildRuntimePipelineManifest>): DistributionPlan {
   const topology = distributionTopology(request.topology);
+  const codec = request.workload.llamaCppSlots && !request.allowLossyActivation ? "fp32" : "fp16";
   const preferred = defaultManifest.plans.decode.stages.map((stage) => stage.anchor.memberId);
   const remaining = request.topology.nodes
     .filter((node) => !preferred.includes(node.id))
@@ -1078,7 +1093,7 @@ function exactStagePlan(request: RuntimePlanRequest, count: number): Distributio
     }
     const plan: DistributionPlan = {
       algorithm: "auto-balanced-exact-stages",
-      codec: "fp16",
+      codec,
       microBatchSize: Math.max(1, Math.min(1, request.workload.concurrentSequences)),
       prefillChunkTokens: Math.max(1, Math.min(64, request.workload.promptTokens)),
       stages,
@@ -1097,6 +1112,12 @@ function exactStagePlan(request: RuntimePlanRequest, count: number): Distributio
     if (!best || score < best.score) best = { plan, score };
   }
   if (!best) {
+    // The requested count is a lower bound. A one-way ring can require a
+    // third machine, even when one of the nodes can hold the entire model.
+    const alternative = new TopologyBeamPlanner({
+      ...DEFAULT_SEARCH_OPTIONS, candidateCodecs: [codec],
+    }, count).plan(request.model, topology, request.workload);
+    if (alternative) return alternative;
     const reason = [...costModelRejectionReasons].sort()[0]
       ?? (placementRejected ? "no_balanced_exact_placement" : "unknown");
     throw new Error(`no_feasible_automatic_${count}_stage_pipeline:${reason}`);

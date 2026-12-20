@@ -50,6 +50,22 @@ describe("automatic compatible-model distribution", () => {
     expect(compiled.launch.launchOrder.map((process) => process.kind)).toEqual(["root-engine"]);
   });
 
+  it("uses a measured three-hop cycle when the minimum two-stage route would require an unknown link", () => {
+    const config = configFixture();
+    config.nodes.push({ ...config.nodes[1]!, id: "node-c", endpoint: { host: "127.0.0.1", port: 21003 } });
+    config.distribution = { ...config.distribution, maximumStages: 3, measuredLinksOnly: true };
+    config.nodes[1]!.stageRoles = ["middle"];
+    config.nodes[2]!.stageRoles = ["tail"];
+    config.links = [["node-a", "node-b"], ["node-b", "node-c"], ["node-c", "node-a"]].map(([from, to]) => ({
+      from: from!, to: to!, oneWayLatencyMs: 5, bandwidthMbps: 800, jitterP95Ms: 1, lossRate: 0, availability: 1,
+    }));
+    const compiled = compileAutoDistribution(config, profileFixture());
+    expect(compiled.manifest.plans.decode.stages.map(stage => stage.anchor.memberId))
+      .toEqual(["node-a", "node-b", "node-c"]);
+    config.links.pop();
+    expect(() => compileAutoDistribution(config, profileFixture())).toThrow("no_feasible_automatic_2_stage_pipeline");
+  });
+
   it("still splits a model no single node can hold when one stage is allowed", () => {
     const value = configFixture();
     value.distribution.minimumStages = 1;

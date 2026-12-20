@@ -58,6 +58,7 @@ export function compileGgufModelProfile(
   let embeddingBytes = 0;
   let headBytes = 0;
   let residualBytes = 0;
+  let sharedBytes = 0;
   let largestResidual = 0;
   for (const tensor of manifest.tensors) {
     const block = BLOCK_TENSOR.exec(tensor.name);
@@ -72,6 +73,7 @@ export function compileGgufModelProfile(
       headBytes += tensor.sizeBytes;
     } else {
       residualBytes += tensor.sizeBytes;
+      if (tensor.name.startsWith("rope_freqs.")) sharedBytes += tensor.sizeBytes;
       largestResidual = Math.max(largestResidual, tensor.sizeBytes);
     }
   }
@@ -117,6 +119,7 @@ export function compileGgufModelProfile(
       largestEmbeddingTensorBytes: embeddingBytes,
       largestLmHeadTensorBytes: Math.max(tied ? embeddingBytes : headBytes, largestResidual),
       tiedEmbeddingAndHead: tied,
+      ggufSharedBytes: sharedBytes,
       runtimeOverheadBytesPerStage: RUNTIME_OVERHEAD_BYTES_PER_STAGE,
       embeddingDecodeMsAtUnit: 0,
       lmHeadDecodeMsAtUnit: 0,

@@ -451,6 +451,12 @@ class PipelineEngineConfig:
                 raise TypeError(
                     "native_gguf_stages entries must be NativeGgufRuntimeConfig"
                 )
+            for entry in configured_native:
+                if entry.llama_cpp is not None and (
+                    self.max_active_sequences + self.max_retained_sessions
+                    + self.max_speculative_branches > entry.llama_cpp.max_sequences
+                ):
+                    raise ValueError("llama.cpp active and retained requests exceed stage capacity")
             if self.spawn_local_stages and configured_native and (
                 len(configured_native) != stage_count
             ):
@@ -1426,6 +1432,10 @@ class DistributedPipelineEngine:
                 f"boundaries end at {config.boundaries[-1]}, model has {self.total_layers} layers"
             )
         self.maximum_context = int(getattr(model_config, "max_position_embeddings", 0) or 0)
+        for entry in native_stage_configs:
+            if entry is not None and entry.llama_cpp is not None:
+                limit = entry.llama_cpp.context_tokens
+                self.maximum_context = min(self.maximum_context or limit, limit)
         for paged in config.paged_kv_stages or ():
             if (
                 paged is not None
@@ -7141,7 +7151,7 @@ class LocalPipelineEngine:
                 device=config.device,
                 dense_tiering=config.dense_tiering,
             )
-            if native_config.magnitude_disk_prefix is not None:
+            if native_config.magnitude_disk_prefix is not None or native_config.llama_cpp is not None:
                 limit = self._runner.executor_manifest.max_context_tokens
                 self.maximum_context = min(self.maximum_context or limit, limit)
         elif ram_config is not None:

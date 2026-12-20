@@ -335,6 +335,25 @@ describe("stages built by each node from a pinned GGUF", () => {
     expect(sourceDescription("torch").route).not.toEqual(description.route);
   });
 
+  it("binds the same context and slot limits to every stage and rejects a modified launch", () => {
+    const compile = (maxSequences: number, contextTokens: number, retained = 0) =>
+      sourceDescription("llama-cpp", { maxRetainedSessions: retained,
+        nativeGgufSource: { ...source(), llamaCpp: { maxSequences, contextTokens } } });
+    const result = compile(4, 768);
+    for (const { command } of result.launchOrder) {
+      expect(flagValue(command.args, "--llama-cpp-max-sequences")).toBe("4");
+      expect(flagValue(command.args, "--llama-cpp-context-tokens")).toBe("768");
+      expect(command.args).toContain("--llama-cpp-compact-cpu");
+    }
+    expect(compile(4, 512).route).not.toEqual(result.route);
+    const args = result.launchOrder[0]!.command.args;
+    args[args.indexOf("--llama-cpp-context-tokens") + 1] = "1024";
+    expect(() => validatePythonLaunchDescription(result)).toThrow();
+    for (const [slots, context, retained] of [[1, 768, 1], [5, 768, 0], [4, 127, 0], [4, 1_048_577, 0]] as const) {
+      expect(() => compile(slots, context, retained)).toThrow("python_llama_cpp_budget_is_invalid");
+    }
+  });
+
   it("rejects sources that are not pinned HTTPS artifacts or that mix stage bindings", () => {
     const base = fixture();
     const compile = (value: Record<string, unknown>, extra: Record<string, unknown> = {}) => () =>
@@ -397,6 +416,23 @@ describe("stages built by each node from a pinned GGUF", () => {
     expect(() => compilePythonLaunchDescription(base.sourceManifest, {
       ...configuration, nativeGgufSource: { ...configuration.nativeGgufSource, tensorManifestId: other.manifest },
     })).toThrow("magnitude_lfm2_source_or_plan_is_invalid");
+  });
+
+  it("keeps CPU-only stages on the CPU even on a Vulkan-capable Windows build", async () => {
+    const description = sourceDescription();
+    const options = {
+      nodeId: "node-b", pythonExecutable: "python", cacheDirectory: temporaryDirectory(),
+      compilerRunner: fetchRunner(), nativePackageVerifier: async () => undefined, llamaCpp,
+    };
+    const processes = await prepareNodeStageArtifacts(description, {
+      ...options, llamaCppTarget: { backend: "cpu", build: llamaCpp.build },
+    });
+    expect(flagValue(processes[0]!.command.args, "--llama-cpp-gpu-layers")).toBe("0");
+    await expect(prepareNodeStageArtifacts(description, {
+      ...options, llamaCpp: { ...llamaCpp, gpuOffload: false },
+      llamaCppTarget: { backend: "vulkan", build: llamaCpp.build },
+    })).rejects.toThrow("native_gguf_llama_cpp_target_unavailable");
+    expect(options.compilerRunner).toHaveBeenCalledTimes(1);
   });
 
   it("builds each local range from the manifest and adds only node-owned paths", async () => {

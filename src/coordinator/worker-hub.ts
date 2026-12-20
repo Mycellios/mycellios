@@ -53,6 +53,7 @@ import {
 import { observedCanary, type PendingCanarySample } from "./observed-canary.js";
 import { magnitudeApproval, magnitudeExecutorIdentity } from "../contracts/magnitude.js";
 import { canonicalEvidenceJson, sha256Text } from "../core/json.js";
+import { engineHostFingerprint } from "../contracts/native-launch-compatibility.js";
 import {
   createCoordinatorRuntimePerformanceEvidence,
   runtimePerformanceProfileSchema,
@@ -1521,7 +1522,7 @@ export class WorkerHub extends EventEmitter<HubEvents> {
       const worker = (await this.store.getWorker(challenge.workerId));
       const executor = worker?.capabilities.distributedExecutor;
       const performance = executor?.performanceEvidence;
-      const physical = executor?.physicalIdentity;
+      const fingerprint = engineHostFingerprint(executor, challenge.backend);
       const build = worker?.capabilities.buildIdentity;
       const activationPlan = (await this.store.listEngineRuntimeActivationPlans()).find(
         (candidate) => candidate.workerId === challenge.workerId
@@ -1555,7 +1556,7 @@ export class WorkerHub extends EventEmitter<HubEvents> {
         !worker
         || !executor
         || !performance
-        || !physical
+        || !fingerprint
         || !build
         || !activationPlan
         || executor.nodeId !== challenge.nodeId
@@ -1590,7 +1591,7 @@ export class WorkerHub extends EventEmitter<HubEvents> {
         certificationId: challenge.certificationId,
         artifactManifestDigest: challenge.artifactManifestDigest,
         sourceId: build.sourceId,
-        hardwareFingerprintSha256: physical.hostFingerprintSha256,
+        hardwareFingerprintSha256: fingerprint,
         workerId: challenge.workerId,
         sessionId: challenge.sessionId,
         nodeId: challenge.nodeId,

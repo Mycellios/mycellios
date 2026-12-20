@@ -348,6 +348,23 @@ class LaunchArgumentTests(unittest.TestCase):
                 "--llama-cpp-view-cache", "views", "--llama-cpp-build", "llama.cpp-unknown",
             )
 
+    def test_compact_budget_is_per_sequence_and_cannot_be_overbooked(self) -> None:
+        from distributed_runtime.engine import PipelineEngineConfig
+
+        flags = ("--native-gguf-executor", "llama-cpp", "--llama-cpp-build-dir", "build",
+                 "--llama-cpp-view-cache", "views", "--llama-cpp-compact-cpu")
+        entry = self._parse(*flags, "--llama-cpp-max-sequences", "2", "--llama-cpp-context-tokens", "768")
+        self.assertTrue(entry.llama_cpp.compact_cpu)
+        self.assertEqual(entry.llama_cpp.context_tokens, 768)
+        for name, value in (("max-sequences", "5"), ("context-tokens", "127"), ("context-tokens", "1048577")):
+            with self.assertRaisesRegex(ValueError, "budget"):
+                self._parse(*flags, "--llama-cpp-" + name, value)
+        with self.assertRaisesRegex(ValueError, "exceed stage capacity"):
+            PipelineEngineConfig(model_name="pkg", boundaries=(0, 8), native_gguf_stages=(entry,),
+                                 max_active_sequences=2, max_retained_sessions=1)
+        with self.assertRaisesRegex(ValueError, "llama-cpp"):
+            self._parse("--llama-cpp-compact-cpu")
+
 
 _BUILD_DIR = os.environ.get("MYCELLIOS_LLAMA_CPP_DIR")
 _MODEL = os.environ.get("MYCELLIOS_LLAMA_CPP_MODEL")

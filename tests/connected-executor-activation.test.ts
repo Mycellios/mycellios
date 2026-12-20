@@ -227,6 +227,21 @@ describe("connected executor activation", () => {
 
     expect(snapshot.capacityNodes.map((node) => node.id)).toEqual(["node-gpu", "node-cpu"]);
     expect(snapshot.config?.nodes.map((node) => node.id)).toEqual(["node-gpu", "node-cpu"]);
+
+    const config = baseConfig();
+    config.runtime.nativeGgufSource = {
+      schema: "mycellios-native-gguf-source/1", artifactUrl: "https://models.example/unit.gguf",
+      artifactSizeBytes: 4096, artifactSha256: "1".repeat(64), tensorManifestId: "2".repeat(64),
+      tensorManifestUrl: "https://models.example/tensors.json", executor: "llama-cpp",
+    };
+    const plan = () => buildConnectedExecutorActivationSnapshot(config, [gpuWorker, cpuWorker],
+      new Set([gpuWorker.id, cpuWorker.id]), measuredLinks("node-gpu", "node-cpu"));
+    expect(plan().capacityNodes).toEqual([]);
+    cpuWorker.capabilities.distributedExecutor!.llamaCppStageBuild = "llama.cpp-b12613-ubuntu-x64";
+    gpuWorker.capabilities.distributedExecutor!.llamaCppStageBuild = "llama.cpp-b12613-ubuntu-x64";
+    expect(plan().capacityNodes.map(node => node.id)).toEqual(["node-cpu"]);
+    gpuWorker.capabilities.distributedExecutor!.llamaCppStageBuild = "llama.cpp-b12613-win-vulkan-x64";
+    expect(plan().config?.nodes.map(node => node.id)).toEqual(["node-gpu", "node-cpu"]);
   });
 
   it("withholds a launch topology until the current transport has measured both directions", () => {

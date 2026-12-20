@@ -49,6 +49,8 @@ export interface PythonNativeGgufSourceConfiguration {
   tensorManifestUrl: string;
   tensorManifestId: string;
   executor: NativeGgufExecutor;
+  /** Sealed by the coordinator. Older/manual launches may omit it. */
+  llamaCpp?: { contextTokens: number; maxSequences: number };
 }
 
 /** Host-local flags only a node's preparer may add, never the coordinator. */
@@ -89,6 +91,7 @@ export function normalizeNativeGgufSource(
     "artifactSizeBytes",
     "artifactUrl",
     "executor",
+    ...(value.llamaCpp === undefined ? [] : ["llamaCpp"]),
     "schema",
     "tensorManifestId",
     "tensorManifestUrl",
@@ -108,6 +111,21 @@ export function normalizeNativeGgufSource(
     tensorManifestId: digest(value.tensorManifestId, "tensor_manifest_id"),
     executor: executor(value.executor),
   };
+  if (value.llamaCpp !== undefined) {
+    const budget = value.llamaCpp;
+    if (source.executor !== "llama-cpp" || !isRecord(budget)
+        || Object.keys(budget).sort().join(",") !== "contextTokens,maxSequences") {
+      throw new Error("python_llama_cpp_budget_is_invalid");
+    }
+    const contextTokens = positiveInteger(budget.contextTokens, "context_tokens");
+    const maxSequences = positiveInteger(budget.maxSequences, "max_sequences");
+    const active = Math.max(manifest.plans.prefill.microBatchSize, manifest.plans.decode.microBatchSize);
+    if (contextTokens < 128 || contextTokens > 1_048_576 || maxSequences > 4
+      || active + context.retainedSessions > maxSequences) {
+      throw new Error("python_llama_cpp_budget_is_invalid");
+    }
+    source.llamaCpp = { contextTokens, maxSequences };
+  }
   const model = context.runtimeModel;
   if (
     model.snapshotIdentity === undefined
@@ -145,7 +163,13 @@ export function normalizeNativeGgufSource(
 export function nativeGgufSourceArguments(
   source: PythonNativeGgufSourceConfiguration | null | undefined,
 ): string[] {
-  return source ? ["--native-gguf-executor", source.executor] : [];
+  if (!source) return [];
+  const args = ["--native-gguf-executor", source.executor];
+  if (source.llamaCpp) {
+    args.push("--llama-cpp-max-sequences", String(source.llamaCpp.maxSequences),
+      "--llama-cpp-context-tokens", String(source.llamaCpp.contextTokens), "--llama-cpp-compact-cpu");
+  }
+  return args;
 }
 
 /**
@@ -167,9 +191,17 @@ export function validateNativeGgufExecutorArguments(
     throw new Error("magnitude_lfm2_executor_requires_native_gguf_package");
   }
   const hostFlags = LLAMA_CPP_HOST_FLAGS.filter((flag) => args.includes(flag));
+  const slots = flagValues(args, "--llama-cpp-max-sequences");
+  const context = flagValues(args, "--llama-cpp-context-tokens");
+  const compact = args.filter(arg => arg === "--llama-cpp-compact-cpu").length;
   if (chosen !== "llama-cpp") {
-    if (hostFlags.length > 0) throw new Error("llama_cpp_flags_require_llama_cpp_executor");
+    if (hostFlags.length || slots.length || context.length || compact) throw new Error("llama_cpp_flags_require_llama_cpp_executor");
     return;
+  }
+  if ((slots.length || context.length || compact) && (slots.length !== 1 || context.length !== 1
+    || compact !== 1 || !/^[1-4]$/.test(String(slots[0])) || !/^[1-9]\d{2,6}$/.test(String(context[0]))
+    || Number(context[0]) < 128 || Number(context[0]) > 1_048_576)) {
+    throw new Error("llama_cpp_budget_is_invalid");
   }
   if (!hasNativeBinding) throw new Error("llama_cpp_executor_requires_native_gguf_package");
   for (const flag of ["--llama-cpp-build-dir", "--llama-cpp-build", "--llama-cpp-view-cache"]) {

@@ -1255,6 +1255,19 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parsed
 
 
+def load_native_tokenizer(model: str, package):
+    # Local packages may provide a local tokenizer directory. A Hub tokenizer
+    # must come from the same revision as the authenticated stage metadata.
+    if Path(model).is_dir():
+        return load_tokenizer(model)
+    if package.model_source.startswith("hf://"):
+        repo = package.model_source.removeprefix("hf://")
+        if model not in (repo, package.model_source) or not package.model_revision:
+            raise ValueError("tokenizer differs from the authenticated native GGUF package")
+        return load_tokenizer(repo, revision=package.model_revision)
+    return load_tokenizer(model)
+
+
 def build_server(args: argparse.Namespace) -> DistributedMycelliosServer:
     if (args.sealed_wave_tokens is None) != (
         args.max_prefill_chunk_tokens is None
@@ -1595,7 +1608,10 @@ def build_server(args: argparse.Namespace) -> DistributedMycelliosServer:
             "multi-stage CLI native GGUF requires remote child stages with "
             "their own authenticated Mycellios packages"
         )
-    tokenizer = load_tokenizer(tokenizer_snapshot)
+    tokenizer = (
+        load_native_tokenizer(tokenizer_snapshot, native_package)
+        if native_package is not None else load_tokenizer(tokenizer_snapshot)
+    )
     if native_package is not None:
         verify_native_gguf_stage(
             native_package.root,

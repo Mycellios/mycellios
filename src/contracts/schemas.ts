@@ -1,5 +1,6 @@
 import { isTranscriptionDeployment, isTranscriptionModel, transcriptionDigestFor, transcriptionWorkerAdapterSchema, parseTranscriptionRequest } from "./transcription.js";
 import { isMagnitudeModel } from "./magnitude.js";
+import { LLAMA_CPP_STAGE_BUILDS } from "./native-launch-compatibility.js";
 import { z } from "zod";
 import { DECISION_CONTEXT_LIMIT, DECISION_DEADLINE_MS, DECISION_DIGEST, DECISION_MODEL, decisionWorkerAdapterSchema, parseDecisionRequest } from "./decision.js";
 import { hostMemoryObservationSchema } from "./host-memory.js";
@@ -391,6 +392,8 @@ export const workerCapabilitiesSchema = z.object({
       // Legacy clients must never gain CPU scheduling consent merely by
       // upgrading the coordinator; only a new client can opt in explicitly.
       cpuEligible: z.boolean().default(false),
+      llamaCppStageBuild: z.enum(LLAMA_CPP_STAGE_BUILDS).optional(),
+      cpuHostFingerprintSha256: sha256Digest.optional(),
       acceleration: z
         .object({
           schema: z.literal("mycellios-accelerator-diagnostics/1"),

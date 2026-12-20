@@ -1,3 +1,5 @@
+import type { WorkerCapabilities } from "./types.js";
+
 /** First release whose sealed Python launch options accept operationTimeoutSeconds. */
 export const MINIMUM_NATIVE_LAUNCH_VERSION = "0.2.80";
 
@@ -8,4 +10,27 @@ export function supportsCurrentNativeLaunch(version: string | undefined): boolea
   const [major, minor, patch] = match.slice(1).map(Number);
   if (![major, minor, patch].every(Number.isSafeInteger)) return false;
   return major! > 0 || minor! > 2 || (minor === 2 && patch! >= 80);
+}
+
+/** Advertised by executors that understand sealed per-sequence budgets and stage-only GGUF views. */
+export const LLAMA_CPP_STAGE_BUILDS = ["llama.cpp-b12613-win-vulkan-x64", "llama.cpp-b12613-ubuntu-x64"] as const;
+export type LlamaCppStageBuild = typeof LLAMA_CPP_STAGE_BUILDS[number];
+type Executor = NonNullable<WorkerCapabilities["distributedExecutor"]>;
+
+export function llamaCppStageTarget(executor: Pick<Executor, "llamaCppStageBuild" | "cpuEligible" | "computeMode" | "acceleration">) {
+  const build = executor.llamaCppStageBuild;
+  if (!build) return null;
+  const platform = build === LLAMA_CPP_STAGE_BUILDS[0] ? "win32" as const : "linux" as const;
+  if (platform === "win32" && executor.computeMode !== "cpu-only" && executor.acceleration?.state === "gpu-ready") {
+    return { build, platform, backend: "vulkan" as const, runtimeAbi: build };
+  }
+  if (executor.computeMode === "gpu-only" || !executor.cpuEligible) return null;
+  return { build, platform, backend: "cpu" as const, runtimeAbi: `${build}-compact-cpu` };
+}
+
+/** CPU-only probes identify the host without claiming a GPU or a GPU contribution receipt. */
+export function engineHostFingerprint(executor: Executor | undefined, backend: string) {
+  return executor?.physicalIdentity?.hostFingerprintSha256
+    ?? (backend === "cpu" && executor?.computeMode !== "gpu-only" && executor?.cpuEligible
+      ? executor.cpuHostFingerprintSha256 : undefined);
 }
