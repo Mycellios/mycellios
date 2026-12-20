@@ -127,11 +127,27 @@ function TaskMarquee() {
   </section>;
 }
 
-function CollaborationVisual() {
-  return <div className="home-viz home-viz-collab" aria-hidden="true">
-    <div className="home-collab-agents">{([["research", "Research", "Source notes"], ["planning", "Planning", "Project outline"], ["writing", "Review", "Clearer brief"]] as const).map(([name, title, file], index) => <div key={name} className="home-collab-agent" style={{ ["--i" as string]: index }}><MicoAvatar name={name} /><span><strong>{title}</strong><small><FileText size={11} />{file}</small></span><Check size={14} className="home-collab-check" /></div>)}</div>
-    <svg className="home-collab-lines" viewBox="0 0 80 200" preserveAspectRatio="none"><path d="M0 34 C 40 34, 40 100, 80 100" /><path d="M0 100 L 80 100" /><path d="M0 166 C 40 166, 40 100, 80 100" /></svg>
-    <div className="home-collab-doc"><span className="home-collab-file"><FileText size={12} />Launch brief.md</span><strong>Less scope.<br />A clearer next step.</strong>{[0, 1, 2].map(line => <i key={line} style={{ ["--i" as string]: line }} />)}</div>
+const LAUNCH_TEAM = [
+  ["research", "Research", "Spots requests for offline maps in user feedback."],
+  ["planning", "Planning", "Outlines a launch email for hikers."],
+  ["writing", "Review", "Flags a missing step in the download instructions."],
+] as const;
+
+function ProjectTeam() {
+  return <div className="home-team" data-reveal>
+    <div className="home-section-head">
+      <Kicker>Mycellios Agent</Kicker>
+      <Heading as="h2" id="home-features-title">One project.<br /> Three Micos.</Heading>
+      <Text>For a hiking app launch, three Micos work from the same brief. You decide what to send.</Text>
+    </div>
+    <img className="home-team-art" src="/assets/landing/team-map.webp" width={1200} height={900}
+      alt="Three Micos gathered around a trail map in a forest library" loading="lazy" decoding="async" />
+    <ol className="home-team-roles">
+      {LAUNCH_TEAM.map(([name, role, example]) => <li key={name}>
+        <MicoAvatar name={name} />
+        <div><Heading as="h3">{role}</Heading><Text>{example}</Text></div>
+      </li>)}
+    </ol>
   </div>;
 }
 
@@ -168,9 +184,8 @@ function SurfacesVisual() {
 
 function FeatureBento() {
   return <section className="home-section home-shell" id="features" aria-labelledby="home-features-title">
-    <div className="home-section-head" data-reveal><Kicker>Mycellios Agent</Kicker><Heading as="h2" id="home-features-title">Everything a Mico needs<br /> to do good work.</Heading><Text>Give each agent a focus, the context it needs and a model that fits. You stay in charge of every step.</Text></div>
+    <ProjectTeam />
     <div className="home-bento">
-      <Card className="home-card home-card-wide" data-tone="lavender" data-reveal><CollaborationVisual /><div className="home-card-copy"><Heading as="h3">Many Micos, one direction.</Heading><Text>Research, planning and review agents work from the same project and bring their results together.</Text></div></Card>
       <Card className="home-card" data-tone="amber" data-reveal><ModelsVisual /><div className="home-card-copy"><Heading as="h3">Your model, your choice.</Heading><Text>Bring a provider, run a local model or use the network.</Text></div></Card>
       <Card className="home-card" data-tone="moss" data-reveal><ApprovalVisual /><div className="home-card-copy"><Heading as="h3">Approval comes first.</Heading><Text>Review what is shared and allow actions one at a time.</Text></div></Card>
       <Card className="home-card" data-tone="mint" data-reveal><RoutineVisual /><div className="home-card-copy"><Heading as="h3">Routines on your schedule.</Heading><Text>Give recurring work a goal and a time. Come back to a useful starting point.</Text></div></Card>

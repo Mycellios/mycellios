@@ -59,6 +59,10 @@ try{
     }
     await page.locator('#mycellios-loader').waitFor({state:'detached'});
     assert.equal(await page.locator('.home-mesh-node').count(),17);
+    const team=page.locator('#features .home-team');
+    assert.deepEqual(await team.getByRole('heading',{level:3}).allTextContents(),['Research','Planning','Review']);
+    await team.locator('img').evaluate(async image=>{image.loading='eager';await image.decode();});
+    assert(await team.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Project example overflow');
     await page.getByRole('button',{name:'Choose a download platform',exact:true}).first().click();
     const menu=page.locator('#agent-download-platforms');await menu.waitFor();
     for(const [name,id] of [['macOS · Apple silicon','macos-arm64'],['macOS · Intel','macos-x64'],['Windows','windows-x64'],['Linux · DEB','linux-x64'],['Linux · RPM','fedora-x64']]){
