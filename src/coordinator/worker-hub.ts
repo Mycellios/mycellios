@@ -515,7 +515,9 @@ export class WorkerHub extends EventEmitter<HubEvents> {
     const state = this.connections.get(workerId);
     const worker = (await this.store.getWorker(workerId));
     const executor = worker?.capabilities.distributedExecutor;
-    if (!state?.ready || !worker || !executor || this.connections.get(workerId) !== state) {
+    // A measurement cannot be sealed without this provenance. Do not start
+    // a second multi-GB model process that we would inevitably discard.
+    if (!state?.ready || !worker?.capabilities.buildIdentity || !executor || this.connections.get(workerId) !== state) {
       return null;
     }
     const key = evidenceChallengeKey(workerId, "engine-runtime", executor.nodeId);

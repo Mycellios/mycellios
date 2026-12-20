@@ -319,6 +319,10 @@ describe("coordinator evidence authority", () => {
         canaryEvidenceId: current.worker.capabilities.deployments[0]!.canaryEvidence!.evidenceId,
       },
     }];
+    const nativeBuild = current.worker.capabilities.buildIdentity!;
+    delete current.worker.capabilities.buildIdentity;
+    expect(await hub.startEngineRuntimeProfileChallenge(worker.id, engineRequest)).toBeNull();
+    current.worker.capabilities.buildIdentity = nativeBuild;
     const challengeId = (await hub.startEngineRuntimeProfileChallenge(worker.id, engineRequest));
     expect(challengeId).toMatch(/^challenge-/);
     const engineChallenge = socket.sent.find(
