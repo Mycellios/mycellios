@@ -7,6 +7,13 @@ import {
 } from "../src/contracts/activation-incident.js";
 
 describe("activation incident classification", () => {
+  it.each(["direct_route_lifetime_exceeded", "direct_session_lifetime_exceeded", "direct_session_byte_limit_exceeded",
+    "route_reservation_heartbeat_rejected", "distributed_activation_requires_verified_executors:4"])(
+    "rebuilds known interruptions without treating every stage exit as a network error (%s)", message => {
+      expect(activationFailureIsTransient(message)).toBe(true);
+      expect(activationFailureIsTransient("launch_process_exited:tail:code=2")).toBe(false);
+      expect(activationFailureIsTransient(formatExhaustedActivationFailure(5, "1.0.0", message))).toBe(false);
+    });
   it("replans a rejected initial runtime topology within the existing retry bound", () => {
     const message = "no_feasible_runtime_pipeline";
     expect(classifyActivationIncident({ message, maximumAttempts: 5, nextRetryAt: 1000 })).toMatchObject({
@@ -78,7 +85,7 @@ describe("activation incident classification", () => {
       scope: "node",
       title: "A required node disconnected",
       summary:
-        "The partial topology was not published because one of its physical executors left during startup.",
+        "A required executor disconnected and the route can no longer serve the complete model.",
       remedy:
         "Mycellios waits for healthy capacity, discards the partial route and rebuilds it automatically.",
       steps: [

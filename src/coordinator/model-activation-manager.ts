@@ -117,7 +117,7 @@ export interface DynamicModelActivationManagerOptions {
     reservationId: string | null,
     result: AutoDistributionRunResult,
   ): void | Promise<void>;
-  onStopped?(modelId: string): void | Promise<void>;
+  onStopped?(modelId: string, routeReservationId: string | null): void | Promise<void>;
   /**
    * A certified quantized GGUF for this model, if one is pinned. Its profile
    * replaces the safetensors profile, and every node builds its own stage
@@ -332,6 +332,7 @@ export class DynamicModelActivationManager implements ModelActivationManager {
     this.appendProgress(model.id, "queued", "Activation accepted by the coordinator.");
     const controller = new AbortController();
     const recoveryStartedAt = Date.now();
+    let ownedReservationId: string | null = null;
     this.activeModelId = model.id;
     this.activeAbort = controller;
     const cwd = this.options.cwd ?? process.cwd();
@@ -340,15 +341,17 @@ export class DynamicModelActivationManager implements ModelActivationManager {
       const initial = await this.options.snapshot(model);
       const base = initial.config;
       if (!base || base.nodes.length < model.minimumNodes) {
-        const error = new Error("distributed_activation_requires_two_connected_shard_executors");
+        const error = missingExecutors(model.minimumNodes);
         this.appendProgress(
           model.id,
           "failed",
-          "The connected PCs have not finished preparing a verified two-node execution route.",
+          model.minimumNodes === 2
+            ? "The connected PCs have not finished preparing a verified two-node execution route."
+            : `Waiting for a verified execution route with at least ${model.minimumNodes} eligible node(s).`,
           "failed",
           {
             details: initial.readinessDetails ?? [
-              "Two connected shard executors must finish runtime and reciprocal-link verification.",
+              "Verify the runtime of each selected executor and every link in the route, including the return path.",
             ],
           },
         );
@@ -389,7 +392,7 @@ export class DynamicModelActivationManager implements ModelActivationManager {
       const refreshed = await this.options.snapshot(model);
       const fresh = refreshed.config;
       if (!fresh || fresh.nodes.length < model.minimumNodes) {
-        throw new Error("distributed_activation_requires_two_connected_shard_executors");
+        throw missingExecutors(model.minimumNodes);
       }
       config = parseAutoDistributionConfig({
         ...structuredClone(fresh),
@@ -439,6 +442,7 @@ export class DynamicModelActivationManager implements ModelActivationManager {
           )
         : null;
       const routeReservationId = preparedRoute?.id ?? null;
+      ownedReservationId = routeReservationId;
       if (preparedRoute !== null) {
         compilation = {
           ...compilation,
@@ -468,7 +472,7 @@ export class DynamicModelActivationManager implements ModelActivationManager {
       this.appendProgress(
         model.id,
         "plan_ready",
-        `Distribution plan ready: ${compilation.manifest.plans.decode.stages.length} stages across ${config.nodes.length} nodes.`,
+        `Distribution plan ready: ${compilation.manifest.plans.decode.stages.length} stages across ${new Set(reservationStages.map(stage => stage.nodeId)).size} nodes.`,
         "running",
         {
           details: compilation.manifest.plans.decode.stages.map((stage, index, stages) => (
@@ -519,7 +523,7 @@ export class DynamicModelActivationManager implements ModelActivationManager {
       this.recoveryLease = null;
       try { await this.progressWrites.drain(); }
       finally {
-        try { await this.options.onStopped?.(model.id); }
+        try { await this.options.onStopped?.(model.id, ownedReservationId); }
         finally { this.activePromise = null; this.activeModelId = null; this.activeAbort = null; }
       }
     });
@@ -588,6 +592,12 @@ export class DynamicModelActivationManager implements ModelActivationManager {
     if (this.activeModelId) await this.deactivate(this.activeModelId);
     await this.progressWrites.close();
   }
+}
+
+function missingExecutors(minimumNodes: number): Error {
+  return new Error(minimumNodes === 2
+    ? "distributed_activation_requires_two_connected_shard_executors"
+    : `distributed_activation_requires_verified_executors:${minimumNodes}`);
 }
 
 export async function runWithReservationHeartbeat<T>(

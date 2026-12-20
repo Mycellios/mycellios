@@ -55,6 +55,9 @@ describe("durable engine runtime activation plans", () => {
     expect((await store.listEngineRuntimeActivationPlans())).toEqual([
       expect.objectContaining({ activationId: "activation-2", workerId: "worker-2" }),
     ]);
+    expect(await store.removeEngineRuntimeActivationPlans("qwen-test", "retired-reservation")).toBe(0);
+    expect(await store.removeEngineRuntimeActivationPlans("qwen-test", "reservation-1")).toBe(1);
+    expect(await store.listEngineRuntimeActivationPlans()).toEqual([]);
   });
 
   it("rejects cross-model, cross-generation, duplicate, and unknown-field plans", async () => {

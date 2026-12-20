@@ -2019,63 +2019,28 @@ export async function createCoordinator(
     });
   };
   const handleRequestedModelActivationFailure = async (
-    modelId: string,
     error: unknown,
-    operation?: DeploymentOperation | null,
+    operation: DeploymentOperation,
   ): Promise<void> => {
-    if (!(await store.getRequestedModel(modelId))) return;
+    const { modelId } = operation;
     const message = error instanceof Error ? error.message : String(error);
-    if (!automaticActivationFailureIsTransient(message)) {
-      automaticActivationRetryState.delete(modelId);
-      (await store.setRequestedModelActivationError(modelId, message));
-      if (operation) {
-        (await deploymentController.failOperation(
-          operation.id,
-          "activation_failed",
-          message,
-          { retryAt: null },
-        ));
-      }
-      return;
-    }
-    const previous = automaticActivationRetryState.get(modelId);
-    const retriesStarted = previous?.launching
-      ? previous.retryCount
-      : previous?.retryCount ?? 0;
-    const nextRetry = nextAutomaticActivationRetry(
-      retriesStarted,
-      message,
-      Date.now(),
-      automaticActivationRetryDelaysMs,
+    const transient = automaticActivationFailureIsTransient(message);
+    const retriesStarted = automaticActivationRetryState.get(modelId)?.retryCount ?? 0;
+    const now = Date.now();
+    const nextRetry = transient
+      ? nextAutomaticActivationRetry(retriesStarted, message, now, automaticActivationRetryDelaysMs)
+      : null;
+    const exhausted = transient && !nextRetry;
+    const recorded = await deploymentController.recordActivationFailure(
+      operation.id,
+      exhausted ? "activation_retries_exhausted" : transient ? "transient_activation_failure" : "activation_failed",
+      exhausted ? formatExhaustedActivationFailure(retriesStarted, runtimeVersion, message) : message,
+      nextRetry?.nextAttemptAt ?? null,
+      now,
     );
-    if (!nextRetry) {
-      automaticActivationRetryState.delete(modelId);
-      const exhausted = formatExhaustedActivationFailure(
-        retriesStarted,
-        runtimeVersion,
-        message,
-      );
-      (await store.setRequestedModelActivationError(modelId, exhausted));
-      if (operation) {
-        (await deploymentController.failOperation(
-          operation.id,
-          "activation_retries_exhausted",
-          exhausted,
-          { retryAt: null },
-        ));
-      }
-      return;
-    }
-    automaticActivationRetryState.set(modelId, nextRetry);
-    (await store.setRequestedModelActivation(modelId, false));
-    if (operation) {
-      (await deploymentController.failOperation(
-        operation.id,
-        "transient_activation_failure",
-        message,
-        { retryAt: nextRetry.nextAttemptAt },
-      ));
-    }
+    if (!recorded) return;
+    if (nextRetry) automaticActivationRetryState.set(modelId, nextRetry);
+    else automaticActivationRetryState.delete(modelId);
   };
   let claimingRequestedActivation = false;
   const launchRequestedModel = async (model: StoredRequestedModel): Promise<boolean> => {
@@ -2105,12 +2070,11 @@ export async function createCoordinator(
               automaticActivationRetryState.delete(model.id);
             }
           })
-          .catch(async (error: unknown) => {
-            (await handleRequestedModelActivationFailure(model.id, error, operation));
-          });
+          .catch((error: unknown) => background.run("requested-models:activation-failure",
+            () => handleRequestedModelActivationFailure(error, operation)));
         return true;
       } catch (error) {
-        (await handleRequestedModelActivationFailure(model.id, error, operation));
+        await handleRequestedModelActivationFailure(error, operation);
         return true;
       }
     } finally { claimingRequestedActivation = false; }

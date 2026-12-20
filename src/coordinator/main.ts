@@ -206,12 +206,7 @@ const runtime = await createCoordinator(config, {
           onActivated: async (modelId, reservationId, result) => {
             const canary = activationCanaryRecord(result);
             if (reservationId) {
-              try {
-                (await deploymentController.commitRoute(reservationId, canary));
-              } catch (error) {
-                (await store.removeEngineRuntimeActivationPlans(modelId));
-                throw error;
-              }
+              await deploymentController.commitRoute(reservationId, canary);
               const authority = engineAuthorities?.get(result.profile.source.model);
               if (authority) {
                 const record = await recordEngineRuntimeActivationPlans({
@@ -227,9 +222,9 @@ const runtime = await createCoordinator(config, {
             const operation = (await deploymentController.activeOperationForModel(modelId));
             if (operation) (await deploymentController.completeOperation(operation.id, "active", { canary }));
           },
-          onStopped: async (modelId) => {
+          onStopped: async (modelId, reservationId) => {
             recovery.forget(modelId);
-            (await store.removeEngineRuntimeActivationPlans(modelId));
+            if (reservationId) await store.removeEngineRuntimeActivationPlans(modelId, reservationId);
           },
         }); },
       }
