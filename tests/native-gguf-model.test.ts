@@ -1,4 +1,5 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -22,6 +23,7 @@ import {
   sealEngineCertification,
 } from "../src/contracts/engine-family.js";
 import { sha256CanonicalEvidence } from "../src/core/json.js";
+import { LLAMA_CPP_ARCHIVE_SHA256, LLAMA_CPP_STAGE_BUILDS } from "../src/contracts/native-launch-compatibility.js";
 import {
   compileAutoDistribution,
   parseAutoDistributionConfig,
@@ -201,6 +203,48 @@ describe("GGUF model profiles from a tensor manifest", () => {
 
 describe("certified GGUF resolution in the coordinator", () => {
   const model = { id: "smollm2-1.7b", source: MODEL, revision: null };
+
+  it("builds two CPU targets from the actual installer pins and refuses a different archive", () => {
+    const pins = readFileSync("python/distributed_runtime/llama_cpp_runtime.py", "utf8");
+    const [windows, linux] = LLAMA_CPP_STAGE_BUILDS.map(runtimeAbi => {
+      const runtimeArchiveSha256 = LLAMA_CPP_ARCHIVE_SHA256[runtimeAbi];
+      const start = pins.indexOf(`"${runtimeAbi}": PinnedLlamaCppBuild(`);
+      expect(start).toBeGreaterThan(0);
+      expect(pins.slice(start).match(/archive_sha256="([a-f0-9]{64})"/)?.[1]).toBe(runtimeArchiveSha256);
+      return { runtimeAbi, runtimeArchiveSha256, backends: ["cpu"] };
+    });
+    const root = mkdtempSync(join(tmpdir(), "engine-authority-"));
+    try {
+      const input = join(root, "input.json");
+      const output = join(root, "out.json");
+      const tensorManifestPath = join(root, "manifest.json");
+      const pinned = manifest();
+      writeFileSync(tensorManifestPath, JSON.stringify(pinned));
+      const build = (extra: object) => {
+        writeFileSync(input, JSON.stringify({
+          ...windows, additionalRuntimes: [extra], hardwareClasses: ["cpu"],
+          modelId: MODEL, modelRevision: REVISION, quantization: "Q4_K_M", sourceRevision: "1".repeat(40),
+          contextTokens: 4096, validDays: 1,
+          artifact: { url: "https://models.example/model.gguf", ...pinned.source,
+            tensorManifestUrl: "https://models.example/tensors.json", tensorManifestId: pinned.manifestId, tensorManifestPath },
+          probe: { attentionHeads: 32, kvHeads: 8, headDim: 64,
+            referenceDecodeMsPerToken: 10, referencePrefillMsPerToken: 1, minimumSamples: 7 },
+          parity: { evidenceClass: "fixture", files: [tensorManifestPath] },
+        }));
+        return spawnSync(process.execPath, ["--import", "tsx", "scripts/build-llama-cpp-engine-authority.mts", input, output],
+          { encoding: "utf8", timeout: 10_000 });
+      };
+      const good = build(linux!);
+      expect(good.status, good.stderr).toBe(0);
+      const { descriptor } = engineActivationAuthoritySchema.parse(JSON.parse(readFileSync(output, "utf8")));
+      expect(descriptor.targets.map(t => t.runtimeAbi).sort()).toEqual(
+        LLAMA_CPP_STAGE_BUILDS.map(name => `${name}-compact-cpu`).sort(),
+      );
+      expect(build({ ...linux, runtimeArchiveSha256: "9".repeat(64) }).stderr)
+        .toContain("llama_cpp_runtime_archive_does_not_match_installer");
+      expect(build({ ...linux, backends: ["vulkan"] }).stderr).toContain("llama_cpp_linux_requires_cpu");
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  }, 35_000);
 
   it("fetches the pinned manifest once and returns its profile and source", async () => {
     const pinned = manifest();

@@ -15,7 +15,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { z } from "zod";
 import { sha256CanonicalEvidence } from "../src/core/json.js";
 import { ggufTensorManifestSchema } from "../src/contracts/gguf-tensor-manifest.js";
-import { LLAMA_CPP_STAGE_BUILDS } from "../src/contracts/native-launch-compatibility.js";
+import { LLAMA_CPP_ARCHIVE_SHA256, LLAMA_CPP_STAGE_BUILDS } from "../src/contracts/native-launch-compatibility.js";
 import {
   ENGINE_CERTIFICATION_SCHEMA,
   ENGINE_FAMILY_DESCRIPTOR_SCHEMA,
@@ -87,6 +87,13 @@ if (new Set(runtimes.map(runtime => runtime.runtimeAbi)).size !== runtimes.lengt
   throw new Error("llama_cpp_duplicate_runtime");
 }
 const targets = runtimes.flatMap(runtime => {
+  if (runtime.runtimeArchiveSha256 !== LLAMA_CPP_ARCHIVE_SHA256[runtime.runtimeAbi]) {
+    throw new Error("llama_cpp_runtime_archive_does_not_match_installer");
+  }
+  if (new Set(runtime.backends).size !== runtime.backends.length) throw new Error("llama_cpp_duplicate_backend");
+  if (runtime.backends.includes("cpu") && !input.hardwareClasses.includes("cpu")) {
+    throw new Error("llama_cpp_cpu_target_requires_cpu_hardware_class");
+  }
   const platform = runtime.runtimeAbi === LLAMA_CPP_STAGE_BUILDS[0] ? "win32" : "linux";
   if (platform === "linux" && runtime.backends.includes("vulkan")) throw new Error("llama_cpp_linux_requires_cpu");
   return runtime.backends.map(backend => ({
