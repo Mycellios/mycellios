@@ -342,3 +342,29 @@ it("forwards a long Vast prompt over loopback and propagates a definitive refusa
     await expect(quote().run()).rejects.toMatchObject({notSubmitted:true});
   } finally { await bridge.close(); }
 });
+
+it("allows bounded inline images only on vision-ready Muse and reserves visual tokens", async () => {
+  const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL3WQAAAABJRU5ErkJggg==";
+  const request = (url: string, model = "muse", role = "user", count = 1) => ({
+    model: "mycellios/managed/vast/" + model,
+    messages: [{role, content: Array(count).fill({type:"image_url",image_url:{url}})}],
+  });
+  for (const vision of [false, true]) {
+    const backend = vastBackend({port:19130,secret:"a".repeat(64)}, {accepted:async()=>true},
+      async () => Response.json({data:[{id:"muse",context_length:vision ? 524288 : 573440,vision},
+        {id:"qwen4-35b-a3b",context_length:262144}]}));
+    await backend.ensureFresh();
+    if (!vision) {
+      expect(() => backend.quote(request(png),"alice")).toThrow("managed_request_invalid");
+      continue;
+    }
+    expect(backend.catalog()[0]).toMatchObject({context_length:523264,input_modalities:["text","image"]});
+    const quote = backend.quote(request(png),"alice");
+    expect(quote.body).toMatchObject({messages:request(png).messages});
+    expect(backend.quote(request(png,"muse","user",2),"alice").maximumMicrounits).toBeGreaterThan(quote.maximumMicrounits);
+    for (const bad of [request("https://example.org/a.png"),request("file:///a.png"),request(png+"!"),
+      request(png,"qwen4-35b-a3b"),request(png,"muse","system"),request(png,"muse","user",5)]) {
+      expect(() => backend.quote(bad,"alice")).toThrow("managed_request_invalid");
+    }
+  }
+});

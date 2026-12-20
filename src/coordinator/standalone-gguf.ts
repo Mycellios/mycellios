@@ -4,7 +4,7 @@ import { PassThrough } from "node:stream";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type WebSocket from "ws";
 import { z } from "zod";
-import { chat, digest, event, modelId, profiles, proof, type Model } from "../contracts/standalone-gguf.js";
+import { chat, imageCount, digest, event, modelId, contextFor, proof, type Model } from "../contracts/standalone-gguf.js";
 
 const trust = z.strictObject({
   publicKey: z.string(), manifestSha256: digest, clientDigests: z.array(digest).min(1),
@@ -85,6 +85,7 @@ export function registerGguf(app: FastifyInstance, path: string | z.input<typeof
   let writer: ReturnType<typeof commandWriter> | undefined;
   let available: Model[] = [];
   let conversationCache = false;
+  let vision = false;
   const jobs = new Map<string, { write(data: Buffer): void; end(status: number): void }>();
 
   app.addHook("preClose", async () => { node?.terminate(); });
@@ -118,6 +119,7 @@ export function registerGguf(app: FastifyInstance, path: string | z.input<typeof
         else if (msg.type === "health") {
           seen = Date.now();
           available = msg.models;
+          vision = msg.vision === true;
           conversationCache = msg.conversationCache === true;
         } else if (msg.type === "data") jobs.get(msg.id)?.write(Buffer.from(msg.data, "base64"));
         else {
@@ -165,7 +167,7 @@ export function registerGguf(app: FastifyInstance, path: string | z.input<typeof
           conversation = createHmac("sha256", salt).update(client + ":" + hint.data).digest("hex");
         }
         const result = chat.safeParse({ ...options, model });
-        if (!result.success) return reply.code(400).send();
+        if (!result.success || (!vision && imageCount(result.data.messages))) return reply.code(400).send();
         body = result.data;
       }
       const id = randomUUID();
@@ -202,7 +204,8 @@ export function registerGguf(app: FastifyInstance, path: string | z.input<typeof
   for (const prefix of ["/gguf", "/gguf/inference"]) {
     app.get(prefix + "/v1/models", (req, reply) => {
       if (!owner(req)) return reply.code(401).send();
-      return { object: "list", data: available.map(id => ({ id, object: "model", context_length: profiles[id].context,
+      return { object: "list", data: available.map(id => ({ id, object: "model", context_length: contextFor(id, vision),
+        ...(id === "muse" && vision ? { vision: true } : {}),
         ...(id === "muse" && conversationCache ? { conversation_cache: true } : {}) })) };
     });
     app.get(prefix + "/health", (req, reply) => {

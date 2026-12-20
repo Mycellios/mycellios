@@ -4,7 +4,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import WebSocket from "ws";
 import { z } from "zod";
 import { launch, verifyManifest } from "../adapters/standalone-gguf.js";
-import { chat, contextMargin, command, manifest, modelId, proof, type Model } from "../contracts/standalone-gguf.js";
+import { chat, imageCount, contextMargin, command, manifest, modelId, proof, type Model } from "../contracts/standalone-gguf.js";
 import { GgufAdmission } from "../scheduler/gguf-admission.js";
 
 const templateResponse = z.object({ prompt: z.string() });
@@ -13,9 +13,9 @@ const tokenResponse = z.object({ tokens: z.array(z.int()).min(1) });
 type Run = Extract<z.infer<typeof command>, { type: "run" }>;
 type Backend = Pick<ReturnType<typeof launch>, "json" | "request" | "ready">;
 
-export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backends: Record<Model, Backend>) {
+export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backends: Record<Model, Backend>, vision = false) {
   const jobs = new Map<string, AbortController>();
-  const gate = new GgufAdmission();
+  const gate = new GgufAdmission(vision);
   let preflight = Promise.resolve();
   let ready: Model[] = [];
   let registered = false;
@@ -30,7 +30,7 @@ export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backen
     checking = true;
     const states = await Promise.all(modelId.options.map(m => backends[m].ready()));
     ready = modelId.options.filter((_, i) => states[i]);
-    send({ type: "health", models: ready, conversationCache: true });
+    send({ type: "health", models: ready, conversationCache: true, ...(vision ? { vision: true } : {}) });
     checking = false;
   }
   const timer = setInterval(() => {
@@ -51,6 +51,8 @@ export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backen
     try {
       if (!ready.includes(model)) throw new Error("offline");
       const input = op === "chat" ? chat.parse(body) : undefined;
+      const images = input ? imageCount(input.messages) : 0;
+      if (images && !vision) return send({ type: "end", id, status: 400 });
       if (input && input.model !== model) throw new Error("invalid");
       await gate.run(owner, model, signal, async () => {
         if (!input) return 1;
@@ -65,7 +67,8 @@ export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backen
           const { tokens } = tokenResponse.parse(await backend.json("/tokenize", timeout, {
             content: prompt, parse_special: true, add_special: true,
           }));
-          return tokens.length + input.max_tokens + contextMargin;
+          // The text tokenizer sees placeholders, not the image embeddings. Include delimiters.
+          return tokens.length + images * 1056 + input.max_tokens + contextMargin;
         } finally { next.resolve(); }
       }, async (slot, reuse) => {
         if (!ready.includes(model)) throw new Error("offline");
@@ -80,7 +83,7 @@ export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backen
           while (socket.bufferedAmount > 1024 * 1024) await delay(10, undefined, { signal });
           send({ type: "data", id, data: Buffer.from(chunk).toString("base64") });
         }
-      }, input ? conversation : undefined);
+      }, input && !images ? conversation : undefined);
       send({ type: "end", id, status: 200 });
     } catch (e) {
       const status = e instanceof z.ZodError ? 400 : e instanceof Error && e.message === "context" ? 413
@@ -124,7 +127,7 @@ export async function startNode(path: string, identity: string, port: number) {
   try {
     while (!stopped) {
       socket = new WebSocket("ws://127.0.0.1:" + port + "/gguf/connect", { handshakeTimeout: 5000, maxPayload: 10 << 20 });
-      serveNode(socket, key, sha, backends);
+      serveNode(socket, key, sha, backends, !!config.muse.projector);
       await new Promise<void>(resolve => socket!.once("close", () => resolve()));
       if (!stopped) await delay(2000);
     }

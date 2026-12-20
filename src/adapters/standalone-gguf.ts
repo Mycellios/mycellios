@@ -1,10 +1,11 @@
+import { dirname } from "node:path";
 import { createHash, randomBytes } from "node:crypto";
 import { request as httpRequest } from "node:http";
 import { Readable } from "node:stream";
 import { createReadStream } from "node:fs";
 import { spawn } from "node:child_process";
 import { z } from "zod";
-import { manifest, profiles, type Model } from "../contracts/standalone-gguf.js";
+import { contextFor, manifest, profiles, type Model } from "../contracts/standalone-gguf.js";
 
 type Config = z.infer<typeof manifest>;
 
@@ -25,7 +26,7 @@ export async function verifyManifest(config: Config) {
       throw new Error("invalid_split");
   }
   const { binary, weights, draft } = config.muse;
-  for (const file of [binary, weights, draft, cpu.binary, ...cpu.shards]) {
+  for (const file of [binary, weights, draft, ...(config.muse.projector ? [config.muse.projector] : []), cpu.binary, ...cpu.shards]) {
     const hash = createHash("sha256");
     const stream = createReadStream(file.path);
     for await (const part of stream) hash.update(part);
@@ -34,10 +35,12 @@ export async function verifyManifest(config: Config) {
 }
 
 export function launchArgs(config: Config, model: Model) {
-  const { slots, context, kv } = profiles[model];
+  const context = contextFor(model, !!config.muse.projector);
+  const { slots, kv } = profiles[model];
   const gpu = config.muse;
   const args = model === "muse"
     ? ["-m", gpu.weights.path, "-ngl", "all", "--kv-unified", ...gpu.dflash2.map(s => s === "{draft}" ? gpu.draft.path : s),
+      ...(gpu.projector ? ["--mmproj", gpu.projector.path, "--mmproj-offload", "--image-max-tokens", "1024"] : []),
       ...(gpu.prefix ? ["--api-prefix", gpu.prefix] : [])]
     : ["-m", config["qwen4-35b-a3b"].shards[0]!.path, "-ngl", "0", "--device", "none"];
   return [...args, "--alias", model, "--host", "127.0.0.1", "--port", String(config[model].port),
@@ -52,7 +55,7 @@ export function launch(config: Config, model: Model) {
   const args = launchArgs(config, model);
   const cpu = model !== "muse";
   const child = spawn(cpu ? "/usr/bin/nice" : binary.path, cpu ? ["-n", "8", binary.path, ...args] : args,
-    { stdio: "ignore", env: { PATH: process.env.PATH, LD_LIBRARY_PATH: process.env.LD_LIBRARY_PATH,
+    { stdio: "ignore", env: { PATH: process.env.PATH, LD_LIBRARY_PATH: [dirname(binary.path), process.env.LD_LIBRARY_PATH].filter(Boolean).join(":"),
       LLAMA_API_KEY: key, ...(cpu ? { CUDA_VISIBLE_DEVICES: "" } : {}) } });
   let alive = true;
   child.once("error", () => { alive = false; });
@@ -86,7 +89,8 @@ export function launch(config: Config, model: Model) {
     async ready() {
       const signal = AbortSignal.timeout(4000);
       try {
-        const { slots, context } = profiles[model];
+        const context = contextFor(model, !!config.muse.projector);
+        const { slots } = profiles[model];
         const health = healthResponse.parse(await json("/health", signal));
         const props = propertiesResponse.parse(await json("/props", signal));
         const models = modelsResponse.parse(await json("/v1/models", signal));

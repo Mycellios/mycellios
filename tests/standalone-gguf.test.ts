@@ -16,6 +16,9 @@ it("pins the split, files, CPU isolation and shared GPU pool", async () => {
     "qwen4-35b-a3b": { binary, port: 2002, shards: [1, 2].map(i => ({ ...binary, path: "/test-0000" + i + "-of-00002.gguf" })) },
   };
   expect(launchArgs(config, "muse")).toEqual(expect.arrayContaining(["--kv-unified", "573440", "12", "q8_0", "--dflash2"]));
+  const visual = { ...config, muse: { ...config.muse, projector: binary } };
+  expect(launchArgs(visual, "muse")).toEqual(expect.arrayContaining(["--mmproj", binary.path, "--mmproj-offload", "524288"]));
+  await expect(new GgufAdmission(true).run("a", "muse", new AbortController().signal, async () => 524289, async () => true)).rejects.toThrow("context");
   expect(launchArgs(config, "qwen4-35b-a3b")).toEqual(expect.arrayContaining(["none", "262144", "1", "q4_0"]));
   await expect(verifyManifest(config)).rejects.toThrow("artifact_mismatch");
   config["qwen4-35b-a3b"].shards.reverse();
