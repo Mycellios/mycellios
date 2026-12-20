@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.123.1] - 2026-12-20
+
+### Fixed
+
+- In distributed Magnitude chats, an automatic follow-up suggestion could
+  keep the model busy and prevent your next message from getting a reply.
+  These chats now reserve the model for your messages.
+
 ## [0.123.0] - 2026-12-20
 
 ### Changed
