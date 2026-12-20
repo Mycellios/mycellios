@@ -49,16 +49,6 @@ export function animateHome(root: HTMLElement): () => void {
       });
     }
 
-    // Manifesto: each word lights up as the paragraph crosses the viewport.
-    const manifesto = root.querySelector<HTMLElement>("[data-home-manifesto]");
-    if (manifesto) {
-      const words = manifesto.querySelectorAll<HTMLElement>(":scope > span");
-      gsap.fromTo(words, { opacity: .14 }, {
-        opacity: 1, ease: "none", stagger: .1,
-        scrollTrigger: { trigger: manifesto, start: "top 80%", end: "bottom 45%", scrub: .4 },
-      });
-    }
-
     // Stacking cards: each card settles back while the next one covers it.
     const cards = gsap.utils.toArray<HTMLElement>("[data-home-stack]", root);
     cards.forEach((card, index) => {

@@ -369,12 +369,14 @@ These rules apply to the complete repository.
   local. Load the animated islands on demand, pause offscreen and use the
   original illustration for reduced motion. The remaining sections include live network activity
   from `/public/v1/snapshot` (completed tasks and current
-  node availability, hidden without a snapshot), an illustrated launch example,
+  node availability, hidden without a snapshot), an interactive network print
+  at `#mycelium` (illustration only), an illustrated launch example,
   a feature grid, stacked steps, the network chapter, API quick start,
   FAQ and closing call to action, under the shared `MarketingHeader`/footer. Its
   optional GSAP scroll and pointer effects load after first paint; every section
   stays visible without them and reduced motion disables them. Styles stay within
-  `home-landing.css` and the lazy mission’s `launch-mission.css` under `.home`. `scripts/verify-built-landing.mjs` checks its
+  `home-landing.css` and the lazy sections’ `launch-mission.css` and
+  `mycelium-print.css` under `.home`. `scripts/verify-built-landing.mjs` checks its
   heading, mesh, download picker, direct API link, copied examples, bilingual
   guide navigation and comparison filters. Public marketing pages use local
   WebP illustrations through WorldCover. Keep covers consistent across filters,

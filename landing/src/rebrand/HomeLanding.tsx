@@ -212,18 +212,18 @@ function FeatureBento() {
   </section>;
 }
 
-const MANIFESTO: ReadonlyArray<string | readonly [string, (typeof MICO_TONES)[number]]> = [
-  "Mycellios", "grows", "like", "mycelium", "under", "a", "forest.", "Every", "device", "that", "joins", "adds", ["capacity,", "mico"],
-  "every", "Mico", "you", "start", "puts", "it", "to", ["work,", "research"], "and", "every", "verified", "task", "earns", ["Credits", "planning"],
-  "for", "the", "people", "who", ["share.", "writing"],
-];
+const MyceliumPrint = lazy(() => import("./MyceliumPrint"));
 
-function Manifesto() {
-  const sentence = MANIFESTO.map(word => typeof word === "string" ? word : word[0]).join(" ");
-  return <section className="home-shell home-manifesto" aria-label="About Mycellios">
-    <Text className="home-manifesto-text" aria-label={sentence} data-home-manifesto>{MANIFESTO.map((word, index) => typeof word === "string"
-      ? <span key={index} aria-hidden="true">{word} </span>
-      : <span key={index} aria-hidden="true" className="home-manifesto-accent" data-mico={word[1]}><MicoAvatar name={word[1]} />{word[0]} </span>)}</Text>
+function Mycelium() {
+  return <section className="home-shell home-mycelium" id="mycelium" aria-labelledby="mycelium-title">
+    <div className="mycelium-intro">
+      <div>
+        <Kicker>The Mycellios network</Kicker>
+        <Heading as="h2" id="mycelium-title">Many devices.<br />One living network.</Heading>
+      </div>
+      <Text>Like mycelium beneath a forest, Mycellios connects computers so they can share the work of running AI. People who contribute earn Credits for verified tasks.</Text>
+    </div>
+    <Suspense fallback={<div className="mycelium-space" />}><MyceliumPrint /></Suspense>
   </section>;
 }
 
@@ -334,7 +334,7 @@ export function HomeLanding() {
   // On a direct visit the browser looks for the fragment before React mounts.
   useEffect(() => {
     const id = window.location.hash.slice(1);
-    if (id !== "build-api" && id !== "engine" && id !== "examples") return;
+    if (id !== "build-api" && id !== "engine" && id !== "examples" && id !== "mycelium") return;
     const frame = requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: "instant" }));
     return () => cancelAnimationFrame(frame);
   }, []);
@@ -354,7 +354,7 @@ export function HomeLanding() {
     <TaskMarquee />
     <HomeEngine />
     <HomeLiveStats />
-    <Manifesto />
+    <Mycelium />
     <FeatureBento />
     <HowItWorks />
     <NetworkBand />
