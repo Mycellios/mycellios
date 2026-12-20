@@ -418,6 +418,8 @@ test('the coordinated release uses the version push for images, installers and p
     assert.doesNotMatch(workflow, /vars\.NUCLEUS_(DEPLOY|AGENT)_/);
   }
   assert.ok(deploy.includes('vars.JARVIS_AGENT_OTLP_ENDPOINT'));
+  assert.ok(deploy.includes("matrix.image == 'agent' && 'MYCELLIOS_PROACTIVE_COMPACTION=muse' || ''"));
+  assert.doesNotMatch(readFileSync('.github/workflows/self-host-images.yml', 'utf8'), /MYCELLIOS_PROACTIVE_COMPACTION/);
   assert.ok(deploy.includes("vars.JARVIS_DEPLOY_AUDIENCE || 'nucleus-deployments'"));
   assert.ok(deploy.includes('${JARVIS_DEPLOY_URL%/}/api/v1/deployments/github'));
   assert.ok(deploy.includes('node scripts/product-release.mjs plan'));
