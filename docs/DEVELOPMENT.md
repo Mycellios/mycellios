@@ -1775,7 +1775,7 @@ inputs on rented hardware.
    /gguf/v1/chat/completions. The /gguf/inference prefix also provides the
    gateway's Muse props, template, tokenize and chat paths. A gateway must
    forward distinct provisioned credentials on every call or use a trusted
-   adapter that maps its clients. One shared key serializes users. Keep retrieval
+   adapter that maps its clients. A shared key also shares scheduling limits. Keep retrieval
    and documents at the gateway. The original unauthenticated backend URL is
    not interchangeable. No changes to the existing gateway are required to
    test directly. This private operator-funded pool has no public account
@@ -1824,6 +1824,12 @@ envelope. Keep other routes at their existing limits. The catalog subtracts
 the templated prompt and requested output before admission. Muse shares
 573,440 tokens across up to 12 active requests. Qwen has one independent
 262,144-token slot. Requests wait for capacity and cannot exceed the pool.
+A Muse reservation up to 16,384 tokens can overlap one above 65,536 for the
+same owner, within the two-request cap. The worker selects slots. Only a
+completed Muse prompt over 65,536 input tokens can warm its slot for another
+long prompt by the same authenticated owner. Reuse is volatile, never written
+to disk, and invalidated on slot reassignment, error or reconnection. The
+full token count still applies to admission and pricing.
 
 The private coordinator sends GGUF commands as 32 KiB WebSocket fragments.
 Each fragment is followed by a unique ping. Only its matching pong releases
