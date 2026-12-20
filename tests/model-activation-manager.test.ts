@@ -38,6 +38,22 @@ describe("automatic model activation manager", () => {
     expect(manager.isBusy()).toBe(false);
   });
 
+  it("selects certified capacity by requested model even when the default has other nodes", async () => {
+    const manager = new DynamicModelActivationManager({
+      snapshot: () => ({ capacityNodes: [{ id: "generic", availableVramMiB: 4096 }], config: null,
+        capacityNodesByModel: new Map([
+          ["limited", [{ id: "approved", availableVramMiB: 2048 }]], ["excluded", []],
+        ]),
+      }),
+      resolveManagedAgent: () => undefined,
+    });
+    await manager.initialize();
+    expect(manager.capacityNodesForModel("unlisted")[0]?.id).toBe("generic");
+    expect(manager.capacityNodesForModel("limited")[0]?.id).toBe("approved");
+    expect(manager.capacityNodesForModel("excluded")).toEqual([]);
+    await manager.close();
+  });
+
   it("does not restart a closed dynamic manager from a later reconciliation tick", async () => {
     const phases: string[] = [];
     const manager = new DynamicModelActivationManager({

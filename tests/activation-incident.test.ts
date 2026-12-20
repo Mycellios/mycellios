@@ -8,7 +8,8 @@ import {
 
 describe("activation incident classification", () => {
   it.each(["direct_route_lifetime_exceeded", "direct_session_lifetime_exceeded", "direct_session_byte_limit_exceeded",
-    "route_reservation_heartbeat_rejected", "distributed_activation_requires_verified_executors:4"])(
+    "route_reservation_heartbeat_rejected", "distributed_activation_requires_verified_executors:4",
+    "coordinator_worker_stopped", "coordinator_cell_verification_timeout", "coordinator_cell_memory_exhausted"])(
     "rebuilds known interruptions without treating every stage exit as a network error (%s)", message => {
       expect(activationFailureIsTransient(message)).toBe(true);
       expect(activationFailureIsTransient("launch_process_exited:tail:code=2")).toBe(false);

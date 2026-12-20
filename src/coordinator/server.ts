@@ -352,6 +352,7 @@ export interface CoordinatorRuntime {
 export interface CoordinatorActivationContext {
   store: MeshStore;
   hub: WorkerHub;
+  scheduler: Scheduler;
   deploymentController: DeploymentControlPlane;
 }
 
@@ -1711,6 +1712,7 @@ export async function createCoordinator(
   const activationManager = options.activationManager ?? options.activationManagerFactory?.({
     store,
     hub,
+    scheduler,
     deploymentController,
   });
   if (handoff.leaderAtStartup) await activationManager?.initialize();

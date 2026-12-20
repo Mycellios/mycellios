@@ -8,7 +8,9 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
+import { EVIDENCE_CHALLENGE_TTL_MS } from "../contracts/evidence-challenge.js";
 import type { NativeBuildIdentity } from "../contracts/build-identity.js";
 import { workerConfigSchema, type WorkerConfig } from "../contracts/schemas.js";
 import { readNativeRuntimeBuildMetadata } from "../core/native-build-identity.js";
@@ -371,6 +373,8 @@ export interface AutoDistributionCanarySample {
 }
 
 export interface AutoDistributionRunOptions {
+  /** A managed coordinator checks the exact cell after its independent challenge. */
+  cellIsPublished?: (cell: DistributionCellIdentity) => Promise<boolean>;
   /** Experimental cold-start policy; qualify complete requests before enabling. */
   independentParallelStartup?: boolean;
   resolveManagedAgent?: (
@@ -387,6 +391,13 @@ export interface AutoDistributionRunOptions {
   workerBuildIdentity?: NativeBuildIdentity;
   /** Runtime version paired with workerBuildIdentity. */
   workerAgentVersion?: string;
+}
+
+export interface DistributionCellIdentity {
+  workerId: string;
+  model: string;
+  modelDigest: string;
+  activationId: string;
 }
 
 export interface AutoDistributionProgressEvent {
@@ -630,6 +641,7 @@ export async function runAutoDistribution(
 ): Promise<AutoDistributionRunResult> {
   const activationTiming = { activationStart: performance.now(), startedAt: Date.now() / 1000 };
   const config = parseAutoDistributionConfig(configValue);
+  if (options.cellIsPublished && !config.coordinator) throw new Error("managed_cell_coordinator_is_required");
   const runtimeMetadata = existsSync(resolve(cwd, "package.json"))
     ? readNativeRuntimeBuildMetadata(cwd)
     : null;
@@ -647,15 +659,17 @@ export async function runAutoDistribution(
       `cell_build_version_mismatch:${workerBuildIdentity.version}:${workerAgentVersion ?? "missing"}`,
     );
   }
+  const assignedNodeIds = new Set(compilation.launch.launchOrder.map(process => process.anchor.memberId));
+  const selectedNodes = config.nodes.filter(node => assignedNodeIds.has(node.id));
   options.onProgress?.({
     phase: "preparing_nodes",
-    message: `Preparing ${config.nodes.length} network nodes.`,
-    details: config.nodes.map((node, index) => (
-      `Node ${index + 1}/${config.nodes.length}: ${node.id} · `
+    message: `Preparing ${selectedNodes.length} network nodes.`,
+    details: selectedNodes.map((node, index) => (
+      `Node ${index + 1}/${selectedNodes.length}: ${node.id} · `
       + `${Math.max(0, node.memoryMiB - node.reserveMiB)} MiB available · ${node.agent.kind} agent`
     )),
   });
-  const agents = await createLaunchAgents(config, cwd, environment, compilation.launch, options);
+  const agents = await createLaunchAgents({ ...config, nodes: selectedNodes }, cwd, environment, compilation.launch, options);
   const preparationUnsubscribers = [...new Set(agents.values())].flatMap((agent) => {
     if (!agent.subscribeRuntimePreparation) return [];
     return [agent.subscribeRuntimePreparation((event) => {
@@ -805,6 +819,27 @@ export async function runAutoDistribution(
         workerPromise = worker.start();
         await waitForWorkerRegistration(worker, workerPromise, 30_000);
       }
+    }
+    if (options.cellIsPublished && worker) {
+      const cell = {
+        workerId: worker.workerId!, model: config.model.publicName,
+        modelDigest: compilation.profile.source.artifactIdentity,
+        activationId: health.pipeline_snapshot_identity as string,
+      };
+      const deadline = Date.now() + EVIDENCE_CHALLENGE_TTL_MS;
+      // Registration alone leaves the deployment pending. Keep heartbeats and
+      // reservations alive while the coordinator independently measures it.
+      for (;;) {
+        shutdownSignal?.throwIfAborted();
+        const snapshot = supervisor.snapshot();
+        if (snapshot.state !== "running") throw new Error(snapshot.failure ?? "distributed_pipeline_failed");
+        if (!worker.isReady || worker.workerId !== cell.workerId) throw new Error("coordinator_worker_stopped");
+        if (await options.cellIsPublished(cell)) break;
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) throw new Error("coordinator_cell_verification_timeout");
+        await delay(Math.min(500, remaining), undefined, { signal: shutdownSignal });
+      }
+      shutdownSignal?.throwIfAborted();
     }
     const result: AutoDistributionRunResult = {
       ...compilation,
@@ -1401,11 +1436,11 @@ export function buildCellWorkerConfig(
   execution?: NonNullable<ModelDeployment["execution"]>,
 ): WorkerConfig {
   const stages = compilation.manifest.plans.decode.stages;
+  const assigned = new Set(stages.flatMap(stage => stage.members.map(member => member.nodeId)));
   const peakMiB = Math.max(512, Math.ceil(stages.reduce((sum, stage) => sum + stage.memoryBytes, 0) / MIB));
-  const offeredMiB = Math.max(
-    peakMiB,
-    Math.floor(config.nodes.reduce((sum, node) => sum + node.memoryMiB - node.reserveMiB, 0)),
-  );
+  const offeredMiB = Math.floor(config.nodes.filter(node => assigned.has(node.id))
+    .reduce((sum, node) => sum + node.memoryMiB - node.reserveMiB, 0));
+  if (peakMiB > offeredMiB) throw new Error("coordinator_cell_memory_exhausted");
   return workerConfigSchema.parse({
     region: config.coordinator!.region,
     capacityScope: "cell",
@@ -1589,7 +1624,7 @@ async function waitForWorkerRegistration(
   timeoutMs: number,
 ): Promise<void> {
   const deadline = Date.now() + timeoutMs;
-  while (!worker.workerId) {
+  while (!worker.workerId || !worker.isReady) {
     if (Date.now() >= deadline) throw new Error("coordinator_worker_registration_timeout");
     await Promise.race([
       new Promise<void>((resolveDelay) => setTimeout(resolveDelay, 100)),

@@ -7,6 +7,7 @@ import { loadCoordinatorConfig } from "../core/config.js";
 import { parseAutoDistributionConfig } from "../distribution/auto-distribute.js";
 import {
   buildConnectedExecutorActivationSnapshot,
+  requestedExecutorCapacitySnapshot,
   resolveConnectedExecutorAgent,
 } from "./connected-executor-activation.js";
 import {
@@ -109,9 +110,10 @@ const runtime = await createCoordinator(config, {
   ...(activationManager ? { activationManager } : {}),
   ...(baseActivationConfig && dynamicWorkerActivation
     ? {
-        activationManagerFactory: ({ store, hub, deploymentController }) => {
+        activationManagerFactory: ({ store, hub, scheduler, deploymentController }) => {
           const recovery = new QualifiedWarmRouteAuthority(store, hub);
           return new DynamicModelActivationManager({
+          cellIsPublished: cell => scheduler.cellIsPublished(cell, hub.connectedWorkerIds()),
           createRecoveryLease: async (modelId, context) => (await recovery.capture(modelId, context)),
           ...(calibrationCandidateId ? { calibrationCandidateId } : {}),
           ...(measuredCatalogPath ? { measuredCandidateEvidence: async (modelId, currentConfig, profile) => {
@@ -134,15 +136,20 @@ const runtime = await createCoordinator(config, {
             ? { workerBuildIdentity: runtimeMetadata.buildIdentity }
             : {}),
           snapshot: async (model) => {
-            const config = model ? {
+            const workers = await store.listWorkers();
+            const reserved = await deploymentController.reservedMemoryByNode();
+            if (!model) return requestedExecutorCapacitySnapshot(
+              baseActivationConfig, await store.listRequestedModels(), workers, hub.connectedWorkerIds(), engineAuthorities, reserved,
+            );
+            const config = {
               ...baseActivationConfig,
               model: { source: model.source, revision: model.revision, publicName: model.id },
               distribution: { ...baseActivationConfig.distribution, minimumStages: model.minimumNodes },
               workload: { ...baseActivationConfig.workload, contextTokens: model.contextTokens },
-            } : baseActivationConfig;
+            };
             return buildConnectedExecutorActivationSnapshot(
-              config, await store.listWorkers(), hub.connectedWorkerIds(), hub.runtimeLinkObservations(),
-              engineAuthorities?.get(config.model.source), await deploymentController.reservedMemoryByNode(),
+              config, workers, hub.connectedWorkerIds(), hub.runtimeLinkObservations(),
+              engineAuthorities?.get(config.model.source), reserved,
             );
           },
           resolveManagedAgent: async (nodeId, launch) => resolveConnectedExecutorAgent(

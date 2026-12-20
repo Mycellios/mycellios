@@ -250,6 +250,18 @@ describe("automatic compatible-model distribution", () => {
     });
     expect("canaryEvidence" in worker.deployment).toBe(false);
   });
+
+  it("advertises only the usable memory of the selected nodes", () => {
+    const input = configFixture();
+    input.distribution.minimumStages = 1;
+    input.coordinator = { url: "http://127.0.0.1:8080", region: "test-lan", maxConcurrency: 1 };
+    const config = parseAutoDistributionConfig(input);
+    const planned = compileAutoDistribution(config, profileFixture());
+    const cell = () => buildCellWorkerConfig(config, planned, "http://127.0.0.1:8088", "activation");
+    expect(cell().offeredVramMb).toBe(config.nodes[0]!.memoryMiB - config.nodes[0]!.reserveMiB);
+    config.nodes[0]!.reserveMiB = config.nodes[0]!.memoryMiB - 1;
+    expect(cell).toThrow("coordinator_cell_memory_exhausted");
+  });
 });
 
 /** node-a runs locally on 192.168.1.10; node-b is a remote launch agent on 192.168.1.11. */

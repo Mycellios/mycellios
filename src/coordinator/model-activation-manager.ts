@@ -14,6 +14,7 @@ import {
   type AutoDistributionConfig,
   type AutoDistributionProgressEvent,
   type AutoDistributionRunResult,
+  type DistributionCellIdentity,
 } from "../distribution/auto-distribute.js";
 import { HttpLaunchAgent } from "../distribution/launch-agent-rpc.js";
 import {
@@ -47,6 +48,7 @@ export interface ModelActivationManager {
 
 export interface DynamicActivationSnapshot {
   capacityNodes: readonly ModelExecutionCapacityNode[];
+  capacityNodesByModel?: ReadonlyMap<string, readonly ModelExecutionCapacityNode[]>;
   config: AutoDistributionConfig | null;
   readinessDetails?: readonly string[];
   reservationCapacityMiBByNode?: Readonly<Record<string, number>>;
@@ -75,6 +77,7 @@ export interface DynamicActivationRecoveryContext {
 }
 
 export interface DynamicModelActivationManagerOptions {
+  cellIsPublished?(cell: DistributionCellIdentity): Promise<boolean>;
   createRecoveryLease?(modelId: string,
     context: DynamicActivationRecoveryContext): WarmRouteRecoveryLease | null | Promise<WarmRouteRecoveryLease | null>;
   /** Operator-only bootstrap for real measurements; never a qualified fastest route. */
@@ -302,7 +305,8 @@ export class DynamicModelActivationManager implements ModelActivationManager {
   capacityNodesForModel(modelId: string): readonly ModelExecutionCapacityNode[] {
     if (this.closed) return [];
     if (this.activeModelId !== null && this.activeModelId !== modelId) return [];
-    return this.current.capacityNodes.map((node) => ({ ...node }));
+    const nodes = this.current.capacityNodesByModel?.get(modelId) ?? this.current.capacityNodes;
+    return nodes.map((node) => ({ ...node }));
   }
 
   isManaging(modelId: string): boolean {
@@ -487,6 +491,7 @@ export class DynamicModelActivationManager implements ModelActivationManager {
       );
       if (controller.signal.aborted) return;
       const activation = runAutoDistribution(config, compilation, cwd, environment, controller.signal, {
+        ...(this.options.cellIsPublished ? { cellIsPublished: this.options.cellIsPublished } : {}),
         resolveManagedAgent: async (nodeId, launch) => (await this.options.resolveManagedAgent(nodeId, launch)),
         onProgress: (event) => this.appendRuntimeProgress(model.id, event),
         ...(this.options.workerBuildIdentity

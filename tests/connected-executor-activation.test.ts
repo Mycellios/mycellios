@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildConnectedExecutorActivationSnapshot,
+  requestedExecutorCapacitySnapshot,
   eligiblePlanningEngineProfile,
   resolveConnectedExecutorAgent,
 } from "../src/coordinator/connected-executor-activation.js";
@@ -50,6 +51,7 @@ describe("connected executor activation", () => {
     const config = baseConfig();
     config.nodes[0]!.id = "node-a";
     config.nodes[0]!.stageRoles = ["head"];
+    config.nodes[0]!.maxStageLayers = 7;
     const snapshot = buildConnectedExecutorActivationSnapshot(config, [
       worker("worker-a", "node-a", "192.168.1.10", 9_850, 4_096, 3_500, 12),
       worker("worker-b", "node-b", "192.168.1.11", 9_851, 6_144, 5_000, 20),
@@ -57,7 +59,7 @@ describe("connected executor activation", () => {
     { "node-a": 700 });
     expect(snapshot.capacityNodes.find(node => node.id === "node-a")?.availableVramMiB).toBe(2_800);
     expect(snapshot.config?.nodes.find(node => node.id === "node-a")).toMatchObject({
-      reserveMiB: 1_296, stageRoles: ["head"],
+      reserveMiB: 1_296, stageRoles: ["head"], maxStageLayers: 7,
     });
     expect(snapshot.reservationCapacityMiBByNode?.["node-a"]).toBe(3_500);
   });
@@ -242,6 +244,28 @@ describe("connected executor activation", () => {
     expect(plan().capacityNodes.map(node => node.id)).toEqual(["node-cpu"]);
     gpuWorker.capabilities.distributedExecutor!.llamaCppStageBuild = "llama.cpp-b12613-win-vulkan-x64";
     expect(plan().config?.nodes.map(node => node.id)).toEqual(["node-gpu", "node-cpu"]);
+    const target = { platform: "linux", arch: "x64", backend: "cpu",
+      runtimeAbi: "llama.cpp-b12613-ubuntu-x64-compact-cpu", quantizations: ["Q4_K_M"],
+      context: { minTokens: 128, maxTokens: 4_096 } };
+    const authority = { artifact: { executor: "llama-cpp" }, descriptor: { targets: [target] },
+      certification: { targets: [target] }, probe: { quantization: "Q4_K_M" } };
+    const snapshotByModel = requestedExecutorCapacitySnapshot(baseConfig(), [
+      { id: "unrelated", source: "other", contextTokens: 8192 },
+      { id: "cpu", source: "pinned", contextTokens: 4096 },
+      { id: "oversized", source: "pinned", contextTokens: 4097 },
+    ], [gpuWorker, cpuWorker], new Set([gpuWorker.id, cpuWorker.id]),
+    new Map([["pinned", authority as never]]), { "node-cpu": 128 });
+    expect(snapshotByModel.capacityNodesByModel?.get("unrelated")).toHaveLength(2);
+    expect(snapshotByModel.capacityNodesByModel?.get("cpu")).toEqual([{ id: "node-cpu", availableVramMiB: 3372 }]);
+    expect(snapshotByModel.capacityNodesByModel?.get("oversized")).toEqual([]);
+  });
+
+  it("does not exceed the owner's maximum even if a request asks for more stages", () => {
+    const config = baseConfig();
+    config.distribution.minimumStages = 3;
+    const snapshot = buildConnectedExecutorActivationSnapshot(config, [], new Set());
+    expect(snapshot.config).toBeNull();
+    expect(snapshot.readinessDetails?.[0]).toContain("exceed the configured limit");
   });
 
   it("withholds a launch topology until the current transport has measured both directions", () => {

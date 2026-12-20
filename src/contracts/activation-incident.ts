@@ -180,7 +180,7 @@ export function activationFailureMessageAfterRuntimeChange(
 
 function incidentDefinition(message: string): IncidentDefinition {
     const normalized = message.toLowerCase();
-    if (normalized.trim() === "no_feasible_runtime_pipeline") {
+    if (normalized.trim() === "no_feasible_runtime_pipeline" || normalized.includes("coordinator_cell_memory_exhausted")) {
         return {
             code: "executor_pool_not_ready",
             scope: "network",
@@ -279,7 +279,9 @@ function incidentDefinition(message: string): IncidentDefinition {
         };
     }
     if (normalized.includes("worker_tunnel_prepare_timeout")
-        || normalized.includes("coordinator_worker_registration_timeout")) {
+        || normalized.includes("coordinator_worker_registration_timeout")
+        || normalized.includes("coordinator_cell_verification_timeout")
+        || normalized.includes("coordinator_worker_stopped")) {
         return {
             code: "network_prepare_timeout",
             scope: "network",

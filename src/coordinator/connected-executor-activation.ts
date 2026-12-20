@@ -86,6 +86,63 @@ export function estimateLinkLatencyMs(fromRttMs: number, toRttMs: number): numbe
   return Math.max(MIN_LINK_LATENCY_MS, average);
 }
 
+function modelExecutorCapacity(
+  baseConfig: AutoDistributionConfig,
+  pool: readonly ConnectedExecutor[],
+  engineAuthority: EngineActivationAuthority | undefined,
+  reservedMemoryByNode: Readonly<Record<string, number>>,
+  activationNow: number,
+) {
+  const eligibleNodeIds = baseConfig.distribution.eligibleNodeIds;
+  const llamaCpp = engineAuthority?.artifact?.executor === "llama-cpp"
+    || baseConfig.runtime.nativeGgufSource?.executor === "llama-cpp";
+  const executors = pool
+    .filter(({ executor }) => eligibleNodeIds === undefined || eligibleNodeIds.includes(executor.nodeId))
+    .filter(({ executor }) => {
+      if (!llamaCpp) return true;
+      const selected = llamaCppStageTarget(executor);
+      if (!selected) return false;
+      if (!engineAuthority) return true;
+      const context = baseConfig.workload.contextTokens;
+      return [engineAuthority.descriptor.targets, engineAuthority.certification.targets].every(targets =>
+        targets.some(target => target.platform === selected.platform && target.arch === "x64"
+          && target.runtimeAbi === selected.runtimeAbi && target.backend === selected.backend
+          && target.quantizations.includes(engineAuthority.probe.quantization)
+          && target.context.minTokens <= context && context <= target.context.maxTokens));
+    });
+  const capacityNodes = executors.map((entry) => {
+    const { worker, executor } = entry;
+    const memory = hostMemoryObservationSchema.safeParse(worker.capabilities.hostMemory);
+    const fresh = memory.success && isFreshHostMemory(memory.data, activationNow / 1000)
+      && eligiblePlannerPerformance(entry) !== null;
+    return {
+      id: executor.nodeId,
+      availableVramMiB: Math.max(0, freeOfferedMiB(worker) - (reservedMemoryByNode[executor.nodeId] ?? 0)),
+      ...(fresh ? { availableHostMemoryMiB: Math.floor(Math.min(memory.data.availableBytes, memory.data.offeredBytes ?? 0) / (1024 * 1024)) } : {}),
+    };
+  });
+  return { capacityNodes, executors, llamaCpp };
+}
+
+/** Refresh capacity without rebuilding a link graph for every catalog entry. */
+export function requestedExecutorCapacitySnapshot(
+  baseConfig: AutoDistributionConfig,
+  requests: readonly Pick<StoredRequestedModel, "id" | "source" | "contextTokens">[],
+  workers: readonly StoredWorker[],
+  connectedWorkerIds: ReadonlySet<string>,
+  authorities: ReadonlyMap<string, EngineActivationAuthority> | undefined,
+  reservedMemoryByNode: Readonly<Record<string, number>>,
+): DynamicActivationSnapshot {
+  const now = Date.now();
+  const pool = connectedExecutors(workers, connectedWorkerIds);
+  const capacityNodesByModel = new Map(requests.map(request => {
+    const config = { ...baseConfig, workload: { ...baseConfig.workload, contextTokens: request.contextTokens } };
+    const { capacityNodes } = modelExecutorCapacity(config, pool, authorities?.get(request.source), reservedMemoryByNode, now);
+    return [request.id, capacityNodes] as const;
+  }));
+  return { config: null, capacityNodes: [], capacityNodesByModel };
+}
+
 /**
  * Converts live desktop shard executors into the activation topology consumed by
  * DynamicModelActivationManager. Only connected workers count as capacity.
@@ -100,35 +157,15 @@ export function buildConnectedExecutorActivationSnapshot(
 ): DynamicActivationSnapshot {
   const activationNow = Date.now();
   const minimumStages = baseConfig.distribution.minimumStages;
-  const eligibleNodeIds = baseConfig.distribution.eligibleNodeIds;
-  const llamaCpp = engineAuthority?.artifact?.executor === "llama-cpp"
-    || baseConfig.runtime.nativeGgufSource?.executor === "llama-cpp";
-  const executors = connectedExecutors(workers, connectedWorkerIds)
-    .filter(({ executor }) => eligibleNodeIds === undefined || eligibleNodeIds.includes(executor.nodeId))
-    .filter(({ executor }) => {
-      if (!llamaCpp) return true;
-      const selected = llamaCppStageTarget(executor);
-      if (!selected) return false;
-      if (!engineAuthority) return true;
-      const context = baseConfig.workload.contextTokens;
-      return [engineAuthority.descriptor.targets, engineAuthority.certification.targets].every(targets =>
-        targets.some(target => target.platform === selected.platform && target.arch === "x64"
-          && target.runtimeAbi === selected.runtimeAbi && target.backend === selected.backend
-          && target.quantizations.includes(engineAuthority.probe.quantization)
-          && target.context.minTokens <= context && context <= target.context.maxTokens));
-    });
+  const { capacityNodes, executors, llamaCpp } = modelExecutorCapacity(
+    baseConfig, connectedExecutors(workers, connectedWorkerIds), engineAuthority, reservedMemoryByNode, activationNow,
+  );
   const reservationCapacityMiBByNode: Record<string, number> = {};
-  const capacityNodes = executors.map((entry) => {
-    const { worker, executor } = entry;
-    const memory = hostMemoryObservationSchema.safeParse(worker.capabilities.hostMemory);
-    const fresh = memory.success && isFreshHostMemory(memory.data, activationNow / 1000)
-      && eligiblePlannerPerformance(entry) !== null;
-    return {
-      id: executor.nodeId,
-      availableVramMiB: Math.max(0, freeOfferedMiB(worker) - (reservedMemoryByNode[executor.nodeId] ?? 0)),
-      ...(fresh ? { availableHostMemoryMiB: Math.floor(Math.min(memory.data.availableBytes, memory.data.offeredBytes ?? 0) / (1024 * 1024)) } : {}),
-    };
-  });
+  if (minimumStages > baseConfig.distribution.maximumStages) {
+    return { capacityNodes, config: null, readinessDetails: [
+      `The requested ${minimumStages} stages exceed the configured limit of ${baseConfig.distribution.maximumStages}.`,
+    ] };
+  }
   const profiledExecutors = executors.flatMap((entry) => {
     const performance = eligiblePlannerPerformance(entry);
     if (llamaCpp && (llamaCppStageTarget(entry.executor)?.backend === "cpu")
@@ -194,7 +231,8 @@ export function buildConnectedExecutorActivationSnapshot(
     const host = hostMemoryObservationSchema.safeParse(worker.capabilities.hostMemory);
     const hostFresh = host.success && isFreshHostMemory(host.data, activationNow / 1000);
     const engineProfile = planningEngineProfiles.get(executor.nodeId) ?? null;
-    const ownerRoles = baseConfig.nodes.find(node => node.id === executor.nodeId)?.stageRoles;
+    const owner = baseConfig.nodes.find(node => node.id === executor.nodeId);
+    const ownerRoles = owner?.stageRoles;
     const memoryMiB = worker.capabilities.gpus.reduce(
       (sum, gpu) => sum + gpu.offeredVramMb,
       0,
@@ -231,6 +269,9 @@ export function buildConnectedExecutorActivationSnapshot(
           }
         : {}),
       ...(ownerRoles ? { stageRoles: ownerRoles.filter(role => !engineProfile || engineProfile.features.roles.includes(role)) } : {}),
+      ...(owner?.maxStageLayers !== undefined ? {
+        maxStageLayers: Math.min(owner.maxStageLayers, engineProfile?.capacity.maxLayerCount ?? owner.maxStageLayers),
+      } : {}),
       powerWatts: measuredPower > 0 ? measuredPower : 1,
       availability: Math.max(0.01, Math.min(1, worker.reliability)),
       agent: { kind: "managed" as const },

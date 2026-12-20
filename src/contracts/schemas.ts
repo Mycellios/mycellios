@@ -182,8 +182,8 @@ export const deploymentSchema = z
       .optional(),
     internalPipeline: z
       .object({
-        stageCount: z.number().int().min(2).max(64),
-        boundaries: z.array(z.number().int().nonnegative()).min(3).max(65),
+        stageCount: z.number().int().min(1).max(64),
+        boundaries: z.array(z.number().int().nonnegative()).min(2).max(65),
       })
       .strict()
       .optional(),
@@ -590,8 +590,8 @@ export const workerConfigSchema = z.object({
       ttftMs: z.number().nonnegative().optional(),
       internalPipeline: z
         .object({
-          stageCount: z.number().int().min(2).max(64),
-          boundaries: z.array(z.number().int().nonnegative()).min(3).max(65),
+          stageCount: z.number().int().min(1).max(64),
+          boundaries: z.array(z.number().int().nonnegative()).min(2).max(65),
         })
         .strict()
         .optional(),
