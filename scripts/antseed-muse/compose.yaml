@@ -1,0 +1,28 @@
+services:
+  muse-bridge:
+    image: node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
+    user: "1000:1000"
+    entrypoint: ["node", "--permission", "--allow-fs-read=/app/bridge.mjs", "--allow-fs-read=/run/secrets", "--disable-proto=throw", "/app/bridge.mjs"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 32
+    mem_limit: 128m
+    cpus: 0.5
+    volumes:
+      - ./bridge.mjs:/app/bridge.mjs:ro
+    secrets: [seller, account]
+    init: true
+    networks:
+      inference:
+        aliases: [muse-ingress]
+      outbound: {}
+networks:
+  inference:
+    internal: true
+  outbound: {}
+secrets:
+  seller:
+    file: ${MUSE_SELLER_FILE:?provide the bridge token path}
+  account:
+    file: ${MUSE_ACCOUNT_FILE:?provide the dedicated account key path}
