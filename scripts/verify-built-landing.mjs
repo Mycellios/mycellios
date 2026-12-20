@@ -93,7 +93,17 @@ try{
     assert.equal(await engine.locator('.engine-play').count(),0);
     await page.emulateMedia({reducedMotion:'no-preference'});
     await engine.getByRole('button',{name:'Play Engine walkthrough'}).click();
+    const packet=engine.locator('canvas.engine-paths');
+    await engine.locator('canvas[data-leg="reply"]').waitFor();
     await engine.getByRole('button',{name:'Pause Engine walkthrough'}).click();
+    assert(await packet.evaluate(el=>el.width>=640 && el.height>=640 && el.getContext("2d").getImageData(0,0,1,1).data[3]===255),"Engine animation must draw a visible frame");
+    const still=await packet.evaluate(el=>el.toDataURL());
+    await page.waitForTimeout(150);
+    assert(still===await packet.evaluate(el=>el.toDataURL()),'The paused packet must stay in place');
+    await engine.getByRole("button",{name:"Play Engine walkthrough"}).click();
+    await page.waitForFunction(previous=>document.querySelector("#engine canvas").toDataURL()!==previous,still);
+    await engine.getByRole('button',{name:'Show request layer'}).click();
+    assert.equal(await packet.getAttribute('data-leg'),'request');
     await page.emulateMedia({reducedMotion:'reduce'});
     assert.deepEqual(errors,[],'Compiled landing raised a browser error');
     const changelog=await page.goto(`${origin}/changelog/#desktop-0-4-0`);

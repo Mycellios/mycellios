@@ -20,15 +20,14 @@ const layers = [
   },
 ];
 
-// Paths follow the luminous threads in the square artwork, in its original coordinates.
-const signals = [
-  ["M492 331 L624 412 Q630 454 624 535", "M524 351 L584 397 Q597 461 536 465 L479 493"],
-  ["M624 535 L624 644 Q607 734 543 777 L465 846", "M624 535 L624 644 Q651 741 754 794 L810 887", "M624 535 L624 826 L624 883"],
-  ["M329 982 L440 879 L598 840 Q623 805 624 635 L624 414 L514 363", "M940 923 L810 887 L669 838 Q627 770 624 635 L624 414 L480 348"],
-];
+type Player = Awaited<ReturnType<typeof import("./engine-motion")["prepareEngine"]>>;
 
 export function HomeEngine() {
   const root = useRef<HTMLElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const artwork = useRef<HTMLImageElement>(null);
+  const selected = useRef(0);
+  const [player, setPlayer] = useState<Player>();
   const [stage, setStage] = useState(0);
   const [paused, setPaused] = useState(false);
   const [visible, setVisible] = useState(false);
@@ -44,7 +43,7 @@ export function HomeEngine() {
       inView = !!entry?.isIntersecting;
       update();
     });
-    observer.observe(root.current!);
+    observer.observe(artwork.current!);
     update();
     document.addEventListener("visibilitychange", update);
     media.addEventListener("change", update);
@@ -54,13 +53,27 @@ export function HomeEngine() {
       media.removeEventListener("change", update);
     };
   }, []);
-  const running = visible && !reduced && !paused;
   useEffect(() => {
-    if (!running) return;
-    const timer = window.setInterval(() => setStage(current => (current + 1) % layers.length), 6000);
-    return () => window.clearInterval(timer);
-  }, [running]);
+    if (!visible || reduced || player) return;
+    let active = true;
+    const surface = canvas.current!, image = artwork.current!;
+    void import("./engine-motion").then(({ prepareEngine }) => prepareEngine(surface, image, setStage))
+      .then(scene => {
+        if (!active) return;
+        scene.seek(selected.current);
+        setPlayer(scene);
+      }).catch(() => { /* The original illustration and manual steps remain usable. */ });
+    return () => { active = false; };
+  }, [visible, reduced, player]);
+  useEffect(() => {
+    if (!player || !visible || reduced || paused) return;
+    player.play();
+    return () => player.pause();
+  }, [player, visible, reduced, paused]);
   function choose(index: number) {
+    selected.current = index;
+    player?.pause();
+    player?.seek(index);
     setStage(index);
     setPaused(true);
   }
@@ -70,18 +83,15 @@ export function HomeEngine() {
       <Heading as="h2" id="engine-heading">How a Mico gets an answer.</Heading>
     </div>
     <div className="engine-art">
-      <img src="/assets/landing/engine-layers.webp" alt="A Mico, the coordinator and a network of computers linked by golden threads" width="1200" height="1200" loading="lazy" />
-      <svg className="engine-paths" viewBox="0 0 1254 1254" aria-hidden="true">
+      <img ref={artwork} src="/assets/landing/engine-layers.webp" alt="A Mico, the coordinator and a network of computers linked by golden threads" width="1200" height="1200" loading="lazy" />
+      <canvas ref={canvas} aria-hidden="true" className="engine-paths" hidden={!player || reduced} />
+      {(!player || reduced) && <svg className="engine-paths" viewBox="0 0 1254 1254" aria-hidden="true">
         {layers.map((layer, index) => <path key={layer.label} d={layer.wire} stroke={index === stage ? "#ffe19b" : "#fff8dc88"} strokeWidth="3" fill="none" />)}
-        {running && signals[stage]!.map((path, i) => <g key={path}>
-          <circle r="28" fill="#ffcb4444" /><circle r="13" fill="#ffce50" /><circle r="8" fill="#fffef1" />
-          <animateMotion path={path} begin={`-${i * .55}s`} dur="1.95s" repeatCount="indefinite" />
-        </g>)}
-      </svg>
+      </svg>}
       {layers.map((layer, index) => <Button key={layer.label} variant="ghost" className="engine-pin"
         style={{ top: `${layer.y / 12.54}%` }} aria-label={`Show ${layer.label.toLowerCase()} layer`} aria-pressed={index === stage}
         onClick={() => choose(index)}>{index + 1}</Button>)}
-      {!reduced && <Button variant="ghost" className="engine-play" aria-label={paused ? "Play Engine walkthrough" : "Pause Engine walkthrough"} onClick={() => setPaused(value => !value)}>
+      {player && !reduced && <Button variant="ghost" className="engine-play" aria-label={paused ? "Play Engine walkthrough" : "Pause Engine walkthrough"} onClick={() => setPaused(value => !value)}>
         {paused ? <Play size={16} /> : <Pause size={16} />}
       </Button>}
     </div>

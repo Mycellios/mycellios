@@ -365,7 +365,8 @@ These rules apply to the complete repository.
   followed by the Agent demo with selectable example tasks. `?art=network`
   retains the interactive `HomeArtwork` print. The Engine walkthrough at
   `#engine` illustrates a request, routing and inference. Keep its example
-  local. The remaining sections include live network activity
+  local. Load the animated islands on demand, pause offscreen and use the
+  original illustration for reduced motion. The remaining sections include live network activity
   from `/public/v1/snapshot` (completed tasks and current
   node availability, hidden without a snapshot), an illustrated launch example,
   a feature grid, stacked steps, the network chapter, API quick start,
