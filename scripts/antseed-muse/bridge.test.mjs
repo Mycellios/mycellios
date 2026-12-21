@@ -130,3 +130,37 @@ test("reject ambiguous limits, invalid options and missing text on normal stop",
   assert.equal(calls, 0);
   assert.equal((await post()).status, 502);
 });
+
+const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
+const image = url => ({ type: "image_url", image_url: { url, detail: "auto" } });
+const file = data => ({ type: "file", file: { filename: "test.txt", file_data: data } });
+const parts = (content, role = "user") => ({ ...request, messages: [{ role, content }] });
+
+test("inline images and UTF-8 documents stay inside the managed user message", async t => {
+  let body;
+  const post = await setup(t, async (_, options) => {
+    body = JSON.parse(options.body);
+    return Response.json(result);
+  });
+  const text = { type: "text", text: "Read these" };
+  const data = file("data:text/plain;base64,SGk=");
+  assert.equal((await post(parts([text, image(png), data]))).status, 200);
+  assert.deepEqual(body.messages[0].content.slice(0, 2), [text, image(png)]);
+  assert.match(body.messages[0].content[2].text, /Hi/);
+  assert.equal((await post(parts([data]))).status, 200);
+  assert.match(body.messages[0].content, /Hi/);
+  assert.equal((await post(parts(Array(4).fill(image(png))))).status, 200);
+  assert.deepEqual(config["mycellios-muse"].services[request.model].capabilities.inputs, ["text", "image"]);
+});
+
+test("reject external, malformed, oversized or misplaced attachments before purchase", async t => {
+  const post = await setup(t, () => assert.fail("unexpected purchase"));
+  for (const body of [parts([image("https://example.org/photo.png")]), parts([image("file:///etc/passwd")]),
+    parts([image(png + "!")]), parts([image(png.replace("png", "jpeg"))]),
+    parts([file("data:text/plain;base64,/w==")]), parts([file("data:application/pdf;base64,SGk=")]),
+    parts([image(png)], "system"), parts(Array(5).fill(image(png))),
+    parts([{ type: "text", text: "x".repeat(33000) }])]) {
+    assert.ok([400, 413].includes((await post(body)).status));
+  }
+  assert.equal((await post(parts([image("x".repeat(4194304))]))).status, 413);
+});

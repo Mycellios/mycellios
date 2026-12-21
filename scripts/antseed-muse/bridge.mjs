@@ -5,9 +5,86 @@ import { pathToFileURL } from "node:url";
 
 const service = "muse-glimmer-1.5";
 const model = "mycellios/managed/vast/muse";
-const maxBytes = 32 * 1024;
+const maxText = 32 * 1024;
+const maxBytes = 4 * 1024 * 1024 - 8192;
 const fields = (value, names) => value && typeof value === "object" &&
   !Array.isArray(value) && Object.keys(value).every(key => names.includes(key));
+
+// Inline bytes only. Never let the inference host resolve an attachment URL.
+function validImage(url) {
+  const kind = url.startsWith("data:image/png;base64,") ? "png"
+    : url.startsWith("data:image/jpeg;base64,") ? "jpeg" : undefined;
+  if (!kind || url.length > 4 * 1024 * 1024) return false;
+  const raw = url.slice(url.indexOf(",") + 1);
+  const bytes = Buffer.from(raw, "base64");
+  if (bytes.length < 24 || bytes.toString("base64") !== raw) return false;
+  const fits = (w, h) => w > 0 && h > 0 && w <= 4096 && h <= 4096 && w * h <= 9_000_000;
+  if (kind === "png") return bytes.subarray(0, 16).toString("hex") === "89504e470d0a1a0a0000000d49484452"
+    && fits(bytes.readUInt32BE(16), bytes.readUInt32BE(20));
+  if (bytes.readUInt16BE(0) !== 0xffd8) return false;
+  for (let at = 2; at + 9 < bytes.length;) {
+    if (bytes[at] !== 0xff) return false;
+    const marker = bytes[at + 1];
+    const size = bytes.readUInt16BE(at + 2);
+    if (size < 2 || at + size + 2 > bytes.length || marker === 0xda || marker === 0xd9) return false;
+    if ([0xc0, 0xc1, 0xc2].includes(marker)) return size >= 8 && fits(bytes.readUInt16BE(at + 7), bytes.readUInt16BE(at + 5));
+    at += size + 2;
+  }
+  return false;
+}
+
+function documentText(file) {
+  if (!fields(file, ["file_data", "filename"]) ||
+      typeof file.file_data !== "string" || file.file_data.length > 45000 ||
+      (file.filename !== undefined && (typeof file.filename !== "string" ||
+        !/^[^/\\\x00-\x1f]{1,128}$/u.test(file.filename)))) return;
+  const match = /^data:(?:text\/(?:plain|markdown|csv|tab-separated-values)|application\/json);base64,([a-zA-Z0-9+/=]+)$/.exec(file.file_data);
+  if (!match) return;
+  const bytes = Buffer.from(match[1], "base64");
+  if (!bytes.length || bytes.includes(0) || bytes.toString("base64") !== match[1]) return;
+  try {
+    return "\n" + JSON.stringify({ document: file.filename ?? "attachment",
+      text: new TextDecoder("utf-8", { fatal: true }).decode(bytes) }) + "\n";
+  } catch { return; }
+}
+
+function normalizeMessages(messages) {
+  let images = 0, files = 0, remaining = maxText;
+  const normalized = [];
+  for (const m of messages) {
+    if (!fields(m, ["role", "content"]) || !["user", "system", "assistant"].includes(m.role)) return;
+    let content = m.content;
+    if (Array.isArray(content)) {
+      if (!content.length || content.length > 64) return;
+      const parts = [];
+      let hasImage = false;
+      for (const part of content) {
+        if (part?.type === "text" && fields(part, ["type", "text"]) && typeof part.text === "string") {
+          parts.push(part);
+        } else if (m.role === "user" && part?.type === "file" && fields(part, ["type", "file"])) {
+          if (++files > 4) return;
+          const text = documentText(part.file);
+          if (!text) return;
+          parts.push({ type: "text", text });
+        } else if (m.role === "user" && part?.type === "image_url" && fields(part, ["type", "image_url"])) {
+          const data = part.image_url;
+          if (++images > 4 || !fields(data, ["url", "detail"]) || typeof data.url !== "string" ||
+              ![undefined, "auto", "high", "low"].includes(data.detail) || !validImage(data.url)) return;
+          hasImage = true;
+          parts.push(part);
+        } else return;
+      }
+      content = hasImage ? parts : parts.map(p => p.text).join("");
+    }
+    if (typeof content === "string") remaining -= Buffer.byteLength(content);
+    else if (Array.isArray(content)) {
+      for (const part of content) if (part.type === "text") remaining -= Buffer.byteLength(part.text);
+    } else return;
+    if (remaining < 0) return;
+    normalized.push({ role: m.role, content });
+  }
+  return normalized;
+}
 
 function requestBody(input) {
   if (!fields(input, ["model", "messages", "max_tokens", "max_completion_tokens", "temperature",
@@ -19,13 +96,13 @@ function requestBody(input) {
         typeof input.stream_options.include_usage !== "boolean")) ||
       (input.max_tokens !== undefined && input.max_completion_tokens !== undefined) ||
       !Array.isArray(input.messages) || !input.messages.length || input.messages.length > 32 ||
-      !input.messages.every(m => fields(m, ["role", "content"]) &&
-        ["system", "user", "assistant"].includes(m.role) && typeof m.content === "string") ||
       (input.temperature !== undefined && !(Number.isFinite(input.temperature) &&
         input.temperature >= 0 && input.temperature <= 2))) return;
   const { max_tokens: max = input.max_completion_tokens === undefined ? 1024 : input.max_completion_tokens } = input;
   if (!Number.isInteger(max) || max < 1 || max > 2048) return;
-  return { model, messages: input.messages.map(({ role, content }) => ({ role, content })),
+  const messages = normalizeMessages(input.messages);
+  if (!messages) return;
+  return { model, messages,
     max_tokens: max, temperature: input.temperature, stream: false };
 }
 
@@ -77,7 +154,7 @@ export function bridge(sellerKey, accountKey, transport = fetch) {
   if (!/^[a-f0-9]{64}$/.test(sellerKey) || !/^[!-~]{24,512}$/.test(accountKey) ||
       sellerKey === accountKey) throw new Error("invalid bridge credentials");
   const expected = Buffer.from("Bearer " + sellerKey);
-  let busy = false;
+  let busy = false, reading = false;
   const starts = [];
   const server = createServer({ requestTimeout: 10000, headersTimeout: 5000,
     connectionsCheckingInterval: 1000, maxHeaderSize: 8192 }, async (req, res) => {
@@ -91,9 +168,14 @@ export function bridge(sellerKey, accountKey, transport = fetch) {
     if (!/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers["content-type"] ?? "") ||
         req.headers["content-encoding"]) return send(415);
     if (Number(req.headers["content-length"]) > maxBytes) return send(413);
+    if (reading || busy) return send(429);
+    reading = true;
     let input;
     try { input = await readJson(req.iterator({ destroyOnReturn: false }), maxBytes); }
-    catch { console.warn("muse_invalid_json"); return send(400); }
+    catch (error) { return send(error.message === "size" ? 413 : 400); }
+    finally { reading = false; }
+    if (Number(req.headers["content-length"]) > maxText &&
+        !(Array.isArray(input?.messages) && input.messages.some(m => Array.isArray(m?.content)))) return send(413);
     const body = requestBody(input);
     if (!body) {
       console.warn("muse_invalid_request", { stream: input?.stream === true,
@@ -102,6 +184,8 @@ export function bridge(sellerKey, accountKey, transport = fetch) {
         tools: !!input?.tools, format: !!input?.response_format, sampling: input?.top_p !== undefined });
       return send(400);
     }
+    const encoded = JSON.stringify(body);
+    if (Buffer.byteLength(encoded) > maxBytes) return send(413);
     const now = Date.now();
     while (starts.length && starts[0] <= now - 60000) starts.shift();
     if (busy || starts.length >= 6) return send(429);
@@ -113,11 +197,11 @@ export function bridge(sellerKey, accountKey, transport = fetch) {
         headers: { authorization: "Bearer " + accountKey, "content-type": "application/json",
           "idempotency-key": randomUUID(), "x-mycellios-funding": "contribution-credits",
           "x-mycellios-max-credit-microunits": "3000" },
-        body: JSON.stringify(body),
+        body: encoded,
       });
       if (response.status !== 200) {
         await response.body?.cancel();
-        return send(response.status === 429 ? 429 : 502);
+        return send([400, 413, 429].includes(response.status) ? response.status : 502);
       }
       const result = completion(await readJson(response.body, 256 * 1024), body.max_tokens);
       if (!result) return send(502);
