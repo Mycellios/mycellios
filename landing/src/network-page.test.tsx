@@ -123,6 +123,16 @@ describe("network observatory", () => {
     expect(deriveNetworkMetrics({ ...snapshot, workers, models })).toMatchObject({ regions: 2, listedModels: 1 });
   });
 
+  it("shows managed hardware without counting it as a public GPU", () => {
+    const initialSnapshot = { ...snapshot, summary: { ...snapshot.summary, gpuCount: 0, offeredVramMb: 0 } };
+    const globe = renderToStaticMarkup(<NetworkPage initialSnapshot={initialSnapshot} initialViewMode="globe" animate={false} />);
+    expect(globe).toContain('class="net-stat-value">0</div><div class="net-stat-label">PUBLIC GPUS ONLINE');
+    expect(globe).toContain("Muse · 1 × RTX 3090");
+    expect(globe).toContain("REGISTERED GPU MEMORY");
+    const overview = renderToStaticMarkup(<NetworkPage initialSnapshot={initialSnapshot} animate={false} />);
+    expect(overview).toContain("Public GPUs online<small>Muse · 1 × RTX 3090");
+  });
+
   it("classifies node state from real connection, status and deployments", () => {
     expect(nodeState(snapshot.workers[0]!)).toBe("serving");
     expect(nodeState(snapshot.workers[1]!)).toBe("standby");
@@ -234,7 +244,7 @@ describe("network observatory", () => {
 
   it("renders real metrics and an accessible globe without invented telemetry", () => {
     const html = renderToStaticMarkup(<NetworkPage initialSnapshot={snapshot} animate={false} />);
-    expect(html).toContain("CONNECTED NODES");
+    expect(html).toContain("PUBLIC GPUS ONLINE");
     expect(html).toContain("serving");
     expect(html).toContain("56.0");
     expect(html).toContain("Interactive globe showing 2 Mycellios worker records with reported regional locations");

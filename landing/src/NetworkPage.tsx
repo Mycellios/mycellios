@@ -221,6 +221,8 @@ interface GlobeNode {
 
 const INK = { serving: "34, 197, 94", standby: "255, 255, 255" };
 /** Connected machines are yellow; machines running inference right now are green. */
+// Managed hardware is catalog data, separate from public live GPU and memory totals.
+const MUSE_GPU = "RTX 3090";
 const CONNECTED_INK = "234, 179, 8";
 
 export function NetworkPage({
@@ -453,9 +455,8 @@ export function NetworkPage({
       context.imageSmoothingEnabled = false;
       centerX = width / 2;
       if (viewMode === "globe") {
-        const compact = width <= 820;
-        centerY = compact ? (height - 210) / 2 : height / 2;
-        radius = compact ? Math.min(width * 0.44, (height - 410) / 2) : Math.min(width * 0.31, height * 0.39);
+        centerY = height / 2 + 20;
+        radius = Math.min(width, height) * 0.4;
       } else {
         // Overview shows the upper half of a large globe, as a horizon.
         radius = Math.min(width * 0.42, height * 0.9);
@@ -482,15 +483,13 @@ export function NetworkPage({
       context.stroke();
 
       // Land cells on the near hemisphere, brightness by depth.
-      const full = viewMode === "globe";
-      const dot = full ? Math.max(2, Math.round(radius / 130)) : 2;
       const landCount = LAND_POINTS.length / 3;
       for (let index = 0; index < landCount; index += 1) {
         const point = project(LAND_POINTS, index * 3);
         if (point[2] <= 0.02) continue;
-        const alpha = full ? 0.16 + 0.56 * point[2] : 0.06 + 0.34 * point[2];
+        const alpha = 0.06 + 0.34 * point[2];
         context.fillStyle = `rgba(${landInk},${alpha.toFixed(3)})`;
-        context.fillRect((centerX + point[0] * radius) | 0, (centerY - point[1] * radius) | 0, dot, dot);
+        context.fillRect((centerX + point[0] * radius) | 0, (centerY - point[1] * radius) | 0, 2, 2);
       }
 
       // Country borders, cut wherever they cross the horizon.
@@ -530,7 +529,7 @@ export function NetworkPage({
         const key = node.vector.join(",");
         const index = coincident.get(key) ?? 0;
         coincident.set(key, index + 1);
-        const offset = (full ? 15 : 6) * Math.sqrt(index);
+        const offset = (viewMode === "globe" ? 15 : 6) * Math.sqrt(index);
         const x = centerX + point[0] * radius + Math.cos(index * 2.4) * offset;
         const y = centerY - point[1] * radius + Math.sin(index * 2.4) * offset;
         node.x = x;
@@ -547,14 +546,9 @@ export function NetworkPage({
         if (busy || node.worker.connected) {
           const tone = busy ? ink.serving : CONNECTED_INK;
           context.fillStyle = `rgba(${tone},${(0.2 * edge).toFixed(2)})`;
-          if (full) {
-            context.beginPath();
-            context.arc(ix, iy, 10, 0, 2 * Math.PI);
-            context.fill();
-          } else context.fillRect(ix - 4, iy - 4, 8, 8);
+          context.fillRect(ix - 4, iy - 4, 8, 8);
           context.fillStyle = `rgba(${tone},${edge.toFixed(2)})`;
-          const size = full ? 3 : 2;
-          context.fillRect(ix - size, iy - size, size * 2, size * 2);
+          context.fillRect(ix - 2, iy - 2, 4, 4);
         } else {
           const alpha = (node.state === "standby" ? 0.8 : 0.34) * edge;
           context.fillStyle = `rgba(${ink.standby},${alpha.toFixed(2)})`;
@@ -578,7 +572,6 @@ export function NetworkPage({
       const delta = ((((to - from + Math.PI) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) - Math.PI;
       return from + delta * fraction;
     };
-
 
     let frame = 0;
     let previous = 0;
@@ -841,7 +834,7 @@ export function NetworkPage({
             <span><strong>{observed(snapshot.summary.completedJobs.toLocaleString("en-US"))}</strong>completed jobs</span>
             <span><strong>{observed(snapshot.summary.connected)}</strong>connected nodes</span>
             <span><strong>{observed(snapshot.summary.online)}</strong>nodes ready</span>
-            <span><strong>{observed(metrics.gpuCount)}</strong>GPUs online</span>
+            <span><strong>{observed(metrics.gpuCount)}</strong>Public GPUs online<small>Muse · 1 × {MUSE_GPU}</small></span>
             <span><strong>{observed(metrics.listedModels)}</strong>models listed</span>
             <span><strong>{observed(metrics.activeJobs.length)}</strong>active tasks</span>
             <span><strong>{observed(formatMemory(metrics.memoryGb))}</strong>shared memory</span>
@@ -857,7 +850,7 @@ export function NetworkPage({
       </div>
 
       <div className="net-hud net-stats net-stats-left" aria-label="Network capacity">
-        <Stat value={observed(snapshot.summary.connected)} label="CONNECTED NODES" />
+        <Stat value={observed(metrics.gpuCount)} label="PUBLIC GPUS ONLINE" detail={`Muse · 1 × ${MUSE_GPU}`} />
         <Stat value={observed(metrics.regions)} label="REGIONS" />
         <Stat value={observed(metrics.listedModels)} label="MODELS LISTED" />
       </div>
@@ -868,7 +861,7 @@ export function NetworkPage({
       >
         <Stat value={observed(metrics.activeJobs.length)} label="ACTIVE TASKS" />
         <Stat value={observed(metrics.tokensServed.toLocaleString("en-US"))} label="TOKENS IN RECENT JOBS" />
-        <Stat value={observed(snapshot.summary.completedJobs.toLocaleString("en-US"))} label="COMPLETED JOBS" />
+        <Stat value={observed(formatMemory(metrics.memoryGb))} unit label="REGISTERED GPU MEMORY" />
       </div>
 
       <div className="net-hud net-ticker">
@@ -996,7 +989,7 @@ export function NetworkPage({
           <UiCard className="net-managed-model">
             <div>
               <strong>Muse Glimmer 1.5 30B</strong>
-              <span>Managed by Mycellios</span>
+              <span>Managed by Mycellios · 1 × {MUSE_GPU}</span>
               <UiText>Check availability, Credit prices and external processing permissions in Agent under Settings → Models.</UiText>
             </div>
             {!embeddedInAgent() && <UiLink href={MARKETING_AGENT_URL}>Open Agent <ExternalLink size={14} /></UiLink>}
@@ -1399,13 +1392,14 @@ function formatChartShortTimestamp(value: string): string {
   return `${date} ${time}`;
 }
 
-function Stat({ value, label, unit = false }: { value: string; label: string; unit?: boolean }) {
+function Stat({ value, label, unit = false, detail }: { value: string; label: string; unit?: boolean; detail?: string }) {
   // Values like "56.0 GB" carry their unit in the string; the unit renders at
   // body size so the numeral keeps the display face's weight.
   const [amount, suffix] = unit ? splitUnit(value) : [value, ""];
   return <div className="net-stat">
     <div className="net-stat-value">{amount}{suffix && <small> {suffix}</small>}</div>
     <div className="net-stat-label">{label}</div>
+    {detail && <small>{detail}</small>}
   </div>;
 }
 
