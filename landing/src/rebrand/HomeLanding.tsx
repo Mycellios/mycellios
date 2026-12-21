@@ -108,10 +108,6 @@ function HomeHero() {
       <div className="home-hero-note">Desktop app or browser · Free to start</div>
     </div>
     <EnginePrompt />
-    <div className="home-hero-art" id="mycelium">
-      <HomeArtwork src="/assets/landing/network-fruiting.webp" width={1774} height={877} label="Concept artwork: computers joined by mycelium, with mushrooms growing from the network" />
-      <Text as="small" className="home-hero-art-caption">Concept artwork · Move your cursor to see it in color</Text>
-    </div>
   </section>;
 }
 
@@ -347,6 +343,10 @@ export function HomeLanding() {
     <TaskMarquee />
     <HomeEngine />
     <HomeLiveStats />
+    <figure className="home-network-art" id="mycelium">
+      <HomeArtwork src="/assets/landing/network-fruiting.webp" width={1774} height={877} label="Concept artwork: computers joined by mycelium, with mushrooms growing from the network" />
+      <Text as="small" className="home-network-art-caption">Concept artwork · Move your cursor to see it in color</Text>
+    </figure>
     <FeatureBento />
     <HowItWorks />
     <NetworkBand />

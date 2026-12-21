@@ -24,7 +24,7 @@ html:has(.home) { background:#fcfbf9; scroll-behavior:smooth; }
 /* Hero */
 .home-hero { padding-top:clamp(40px,7vh,78px); text-align:center; }
 .home-hero .home-hero-actions { margin-top:34px; }
-.home-hero-art { margin-top:32px; scroll-margin-top:90px; }
+.home .home-network-art { width:min(760px,80%); margin:clamp(36px,5vw,72px) auto 0; text-align:center; scroll-margin-top:90px; }
 .mycellios-reference .home-pill.ui-link { display:inline-flex; align-items:center; gap:10px; min-height:34px; padding:4px 14px 4px 4px; border:1px solid var(--home-line); border-radius:999px; background:#fff; color:var(--home-muted); font-size:13px; text-decoration:none !important; transition:border-color 200ms ease, color 200ms ease; animation:home-fade-up 700ms var(--home-ease) both; }
 .home-pill > span { padding:3px 10px; border-radius:999px; background:var(--home-moss); color:#f3f1ea; font-size:12px; font-weight:500; }
 .mycellios-reference .home-pill.ui-link:hover { border-color:#c9c6bd; color:var(--home-ink); }
@@ -41,7 +41,7 @@ html:has(.home) { background:#fcfbf9; scroll-behavior:smooth; }
 .home-artwork > canvas { opacity:0; transition:opacity 500ms ease; }
 .home-artwork[data-ready="true"] > canvas { opacity:1; }
 .home-artwork[data-ready="true"] > img { opacity:0; }
-.home-hero-art-caption { display:block; margin-top:-8px; color:var(--home-faint); font-size:12px; }
+.home-network-art-caption { display:block; margin-top:8px; color:var(--home-faint); font-size:12px; }
 .home-hero-lede.ui-text, .home-hero-lede { max-width:650px; margin:32px auto 0; color:var(--home-muted); font-size:clamp(17px,1.5vw,20px); line-height:1.55; text-wrap:balance; animation:home-fade-up 600ms var(--home-ease) 100ms both; }
 .home-hero-actions { animation:home-fade-up 600ms var(--home-ease) 180ms both; }
 .home-hero-note { margin-top:16px; color:var(--home-muted); font-size:13px; animation:home-fade-up 600ms var(--home-ease) 220ms both; }
@@ -389,7 +389,7 @@ html:has(.home) { background:#fcfbf9; scroll-behavior:smooth; }
   .home .home-product h2 { font-size:clamp(25px,7vw,32px); text-wrap:balance; margin-top:8px; }
   .home .home-product-head { width:100%; }
   .home-product { width:calc(100% - 16px); margin:32px auto 0; padding:15px 12px 30px; border-radius:24px; }
-  .home-hero-art-caption { margin-top:4px; }
+  .home-network-art-caption { margin-top:4px; }
   .home-giant { font-size:20vw; }
   .home-stack-card { top:calc(84px + var(--i) * 14px); min-height:0; padding:24px; border-radius:24px; }
   .home-step-viz { min-height:0; padding:18px; }

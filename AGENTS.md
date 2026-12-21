@@ -365,7 +365,7 @@ These rules apply to the complete repository.
   and a copyable Engine API prompt pointing to `/engine.md`. The Agent demo at
   `#examples` opens with a completed launch chat
   with three Micos and an illustrated preview of the local sample brief.
-  Keep the individual tasks. The hero at `#mycelium`
+  Keep the individual tasks. The compact illustration at `#mycelium` follows the live stats and
   uses the original `HomeArtwork` print with its pointer lens and image fallback. The Engine walkthrough at
   `#engine` illustrates a request, routing and inference. Keep its example
   local. Load the animated islands on demand, pause offscreen and use the

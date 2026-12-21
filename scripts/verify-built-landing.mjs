@@ -102,6 +102,12 @@ try{
     await page.waitForLoadState('networkidle');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'Horizontal overflow');
     const print=page.locator('#mycelium');
+    assert.equal(await page.locator(".home-hero #mycelium").count(),0);
+    assert(await print.evaluate(el=>{
+      const box=el.getBoundingClientRect(), parent=el.parentElement.getBoundingClientRect();
+      return box.width<=760 && Math.abs(box.left+box.right-parent.left-parent.right)<2;
+    }),"Network print size or alignment");
+    assert(await print.evaluate(el=>!!(document.querySelector("#engine").compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)));
     await print.evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));
     const artwork=print.locator(".home-artwork img");
     await artwork.evaluate(image=>image.decode());
