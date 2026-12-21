@@ -437,22 +437,27 @@ html:has(.home) { background:#fcfbf9; scroll-behavior:smooth; }
 
 .home .setup-prompt {
   display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px;
-  width:min(100%,316px); margin:30px auto 0; color:var(--home-muted); font-size:13px;
+  width:min(100%,560px); margin:30px auto 0; color:var(--home-muted); font-size:13px;
 }
 .home .setup-prompt #setup-label {
-  grid-column:1/-1; display:flex; align-items:center; gap:12px;
+  grid-column:1/-1; display:flex; align-items:center; gap:12px; text-wrap:balance;
 }
 .home .setup-prompt #setup-label::before, .home .setup-prompt #setup-label::after {
   content:""; flex:1; height:1px; background:#dedfd8;
 }
 .home .setup-prompt .ui-button {
-  scroll-margin-top:96px; display:flex; align-items:center; justify-content:center; gap:9px;
+  scroll-margin-top:96px; --ui-space:10px;
   --ui-surface:#edf2eb; --ui-foreground:#1c4937;
 }
 .home .setup-prompt .ui-button:hover { --ui-surface:#dfeadf; }
 .home .setup-prompt .ui-button:last-of-type { --ui-surface:#eeedf8; --ui-foreground:#504998; }
 .home .setup-prompt .ui-button:last-of-type:hover { --ui-surface:#e3e1f5; }
-.home .setup-prompt .mico-avatar { width:23px; height:23px; }
+.home .setup-prompt .mico-avatar { width:25px; height:25px; }
+.home .setup-action { flex:1; display:grid; gap:2px; text-align:left; font-size:14px; white-space:normal; }
+.home .setup-action small { font-size:12px; font-weight:450; }
+@media (max-width:660px) {
+  .home .setup-prompt { grid-template-columns:1fr; max-width:345px; gap:8px; }
+}
 .home .setup-prompt [role="status"] { grid-column:1/-1; line-height:1.6; text-wrap:balance; }
 .home .setup-prompt [role="status"]:empty { display:none; }
 .home .setup-prompt code { display:block; white-space:pre-wrap; overflow-wrap:anywhere; user-select:all; }

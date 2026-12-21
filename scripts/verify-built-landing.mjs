@@ -64,7 +64,8 @@ try{
     assert.equal(await page.locator('.setup-prompt').count(),1);
     await page.evaluate(()=>Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async text=>{window.setupText=text;}}}));
     for(const [product,path] of [['Agent','/mico.md'],['Engine','/engine.md']]){
-      await prompt.getByRole('button',{name:'Copy '+product+' prompt'}).click();
+      const goal=product==='Agent'?'Create your first AI agent':'Add AI models to your app';
+      await prompt.getByRole('button',{name:goal+' Copy '+product+' prompt',exact:true}).click();
       const text='Set up Mycellios '+product+' for me:\nhttps://www.mycellios.com'+path;
       assert.equal(await page.evaluate(()=>window.setupText),text);
       await prompt.getByText(product+' prompt copied.',{exact:false}).waitFor();

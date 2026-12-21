@@ -77,13 +77,16 @@ function SetupPrompt() {
     }
   }
   return <div className="setup-prompt" role="group" aria-labelledby="setup-label">
-    <span id="setup-label">Copy a setup prompt</span>
+    <span id="setup-label">Copy a prompt to paste into Codex or Claude Code</span>
     {(["Agent", "Engine"] as const).map(product => {
       const copied = result?.product === product && !result.manual;
       return <Button key={product} id={product === "Engine" ? "build-api" : undefined}
-        variant="secondary" aria-label={`Copy ${product} prompt`} onClick={() => copy(product)}>
+        variant="secondary" onClick={() => copy(product)}>
         {product === "Agent" ? <MicoAvatar /> : <Cpu size={18} aria-hidden="true" />}
-        {product}
+        <span className="setup-action">
+          {product === "Agent" ? "Create your first AI agent" : "Add AI models to your app"}
+          <small>Copy {product} prompt</small>
+        </span>
         {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
       </Button>;
     })}
