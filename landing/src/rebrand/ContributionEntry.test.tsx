@@ -27,15 +27,15 @@ describe("the public contribution entry", () => {
     expect(html).toContain('href="https://www.mycellios.com/agent"');
     expect(html).toContain('href="/downloads/desktop"');
     expect(html).toContain('id="earn-options"');
-    expect(html).toContain("No installation");
-    expect(html).toContain("Keep the tab open");
-    expect(html).toContain("Waiting time earns no Credits");
-    expect(html).toContain("doesn’t predict your earnings");
-    expect(html).not.toContain("Connect your compute");
-    expect(html).toContain("Credits are separate from $SPORE");
+    expect(html).toContain("Start in browser");
+    expect(html).toContain("Download app");
+    expect(html).toContain("keep the tab open");
+    expect(html).toContain("Waiting earns no Credits");
+    expect(html).not.toContain("compute-scenario");
+    expect(html).toContain("can’t be exchanged for cash or $SPORE");
+    expect(html.match(/class="world-cover"/g)).toHaveLength(1);
     expect(html).toContain('id="reward-flow"');
     expect(html).not.toContain('href="/spore/rewards"');
-    expect(html).toContain("no claim to future tokens");
     expect(html).not.toContain('href="/browser/?autostart=1"');
   });
   it.each([

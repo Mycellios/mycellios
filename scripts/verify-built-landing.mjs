@@ -154,11 +154,12 @@ try{
     assert.deepEqual(errors,[],'Compiled changelog raised a browser error');
     await page.goto(`${origin}/earn#reward-flow`);
     const earn = page.locator('[data-qa="earn"]');
-    await earn.getByRole("heading",{name:"Can I earn $SPORE?"}).waitFor();
+    await earn.getByRole("heading",{name:"Earn AI Credits",level:1}).waitFor();
     await cover(earn);
-    assert.equal(await earn.locator("#earn-options .world-card").count(),2);
+    assert.equal(await earn.getByRole("link",{name:"Start in browser"}).getAttribute("href"),"https://www.mycellios.com/agent");
+    assert.equal(await earn.getByRole("link",{name:"Download app",exact:true}).getAttribute("href"),"/downloads/desktop");
     assert.equal(await earn.locator('a[href="/spore/rewards"]').count(),0);
-    await earn.getByText(/no claim to future tokens/).waitFor();
+    await earn.getByText(/can’t be exchanged for cash or \$SPORE/).waitFor();
     assert(await earn.locator("#reward-flow").evaluate(el=>el.getBoundingClientRect().top<innerHeight),"Reward link missed its section");
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"Earn overflow");
     await page.goto(`${origin}/#build-api`, {waitUntil:'networkidle'});
