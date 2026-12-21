@@ -1,3 +1,4 @@
+import { manifest } from "../src/contracts/standalone-gguf.js";
 import { createServer } from "node:net";
 import { resolve } from "node:path";
 import { createHmac, createHash, generateKeyPairSync, randomBytes } from "node:crypto";
@@ -16,6 +17,10 @@ it("pins the split, files, CPU isolation and shared GPU pool", async () => {
     "qwen4-35b-a3b": { binary, port: 2002, shards: [1, 2].map(i => ({ ...binary, path: "/test-0000" + i + "-of-00002.gguf" })) },
   };
   expect(launchArgs(config, "muse")).toEqual(expect.arrayContaining(["--kv-unified", "573440", "12", "q8_0", "--dflash2"]));
+  const solo = manifest.parse({ muse: config.muse });
+  expect(launchArgs(solo, "muse")).toEqual(launchArgs(config, "muse"));
+  expect(() => launchArgs(solo, "qwen4-35b-a3b")).toThrow("model_disabled");
+  await expect(verifyManifest(solo)).rejects.toThrow("artifact_mismatch");
   const visual = { ...config, muse: { ...config.muse, projector: binary } };
   expect(launchArgs(visual, "muse")).toEqual(expect.arrayContaining(["--mmproj", binary.path, "--mmproj-offload", "524288"]));
   await expect(new GgufAdmission(true).run("a", "muse", new AbortController().signal, async () => 524289, async () => true)).rejects.toThrow("context");
@@ -73,10 +78,10 @@ it("registers only the pinned node, streams tools, cancels and withdraws on disc
     }),
   };
   let hold = false;
-  const connect = (hash: string, key = privateKey) => {
+  const connect = (hash: string, key = privateKey, solo = false) => {
     const ws = new WebSocket(base.replace("http:", "ws:") + "/connect", { autoPong: false });
     ws.on("ping", data => { if (!hold || !data.length) ws.pong(data); });
-    serveNode(ws, key, hash, { muse: backend, "qwen4-35b-a3b": backend });
+    serveNode(ws, key, hash, solo ? { muse: backend } : { muse: backend, "qwen4-35b-a3b": backend });
     return ws;
   };
   const catalog = async () => (await (await fetch(base + "/v1/models", { headers })).json()).data;
@@ -150,6 +155,11 @@ it("registers only the pinned node, streams tools, cancels and withdraws on disc
     node.terminate();
     await vi.waitFor(async () => expect(await catalog()).toEqual([]));
     expect((await post({})).status).toBe(503);
+    hold = false;
+    connect(sha, privateKey, true);
+    await vi.waitFor(async () => expect(await catalog()).toEqual([expect.objectContaining({ id: "muse" })]));
+    expect((await post({ model: "qwen4-35b-a3b" })).status).toBe(503);
+    expect((await post({})).status).toBe(200);
   } finally {
     for (const client of app.websocketServer.clients) client.terminate();
     await runtime.close();

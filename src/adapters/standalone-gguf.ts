@@ -18,15 +18,17 @@ const modelsResponse = z.object({ data: z.array(z.object({ id: z.string() })) })
 
 export async function verifyManifest(config: Config) {
   const cpu = config["qwen4-35b-a3b"];
-  if (cpu.port === config.muse.port) throw new Error("duplicate_port");
-  const base = cpu.shards[0]!.path.split(/-00001-of-\d{5}\.gguf$/)[0];
-  for (const [i, shard] of cpu.shards.entries()) {
-    const pad = (n: number) => String(n).padStart(5, "0");
-    if (shard.path !== base + "-" + pad(i + 1) + "-of-" + pad(cpu.shards.length) + ".gguf")
-      throw new Error("invalid_split");
+  if (cpu) {
+    if (cpu.port === config.muse.port) throw new Error("duplicate_port");
+    const base = cpu.shards[0]!.path.split(/-00001-of-\d{5}\.gguf$/)[0];
+    for (const [i, shard] of cpu.shards.entries()) {
+      const pad = (n: number) => String(n).padStart(5, "0");
+      if (shard.path !== base + "-" + pad(i + 1) + "-of-" + pad(cpu.shards.length) + ".gguf")
+        throw new Error("invalid_split");
+    }
   }
   const { binary, weights, draft } = config.muse;
-  for (const file of [binary, weights, draft, ...(config.muse.projector ? [config.muse.projector] : []), cpu.binary, ...cpu.shards]) {
+  for (const file of [binary, weights, draft, ...(config.muse.projector ? [config.muse.projector] : []), ...(cpu ? [cpu.binary, ...cpu.shards] : [])]) {
     const hash = createHash("sha256");
     const stream = createReadStream(file.path);
     for await (const part of stream) hash.update(part);
@@ -35,6 +37,8 @@ export async function verifyManifest(config: Config) {
 }
 
 export function launchArgs(config: Config, model: Model) {
+  const target = config[model];
+  if (!target) throw new Error("model_disabled");
   const context = contextFor(model, !!config.muse.projector);
   const { slots, kv } = profiles[model];
   const gpu = config.muse;
@@ -42,15 +46,17 @@ export function launchArgs(config: Config, model: Model) {
     ? ["-m", gpu.weights.path, "-ngl", "all", "--kv-unified", ...gpu.dflash2.map(s => s === "{draft}" ? gpu.draft.path : s),
       ...(gpu.projector ? ["--mmproj", gpu.projector.path, "--mmproj-offload", "--image-max-tokens", "1024"] : []),
       ...(gpu.prefix ? ["--api-prefix", gpu.prefix] : [])]
-    : ["-m", config["qwen4-35b-a3b"].shards[0]!.path, "-ngl", "0", "--device", "none"];
-  return [...args, "--alias", model, "--host", "127.0.0.1", "--port", String(config[model].port),
+    : ["-m", config["qwen4-35b-a3b"]!.shards[0]!.path, "-ngl", "0", "--device", "none"];
+  return [...args, "--alias", model, "--host", "127.0.0.1", "--port", String(target.port),
     "-c", String(context), "-np", String(slots), "-ctk", kv, "-ctv", kv, "-fa", "on",
     "--cache-ram", "0", "--no-context-shift", "--jinja", "--no-webui"];
 }
 
 export function launch(config: Config, model: Model) {
   const key = randomBytes(32).toString("hex");
-  const { binary, port } = config[model];
+  const target = config[model];
+  if (!target) throw new Error("model_disabled");
+  const { binary, port } = target;
   const base = "http://127.0.0.1:" + port + (model === "muse" ? config.muse.prefix : "");
   const args = launchArgs(config, model);
   const cpu = model !== "muse";
