@@ -297,7 +297,7 @@ function useScrolled() {
 }
 
 function engineSelected() {
-  return typeof window !== "undefined" && (location.hash === "#build-api" || new URLSearchParams(location.search).get("product") === "engine");
+  return typeof window !== "undefined" && (location.hash === "#build-api" || location.hash === "#engine" || new URLSearchParams(location.search).get("product") === "engine");
 }
 
 export function HomeLanding() {
@@ -351,7 +351,7 @@ export function HomeLanding() {
       <ProductStage />
       <TaskMarquee />
     </>}
-    <HomeEngine />
+    {engine && <HomeEngine />}
     <HomeLiveStats />
     {engine ? <NetworkBand engine /> : <>
       <figure className="home-network-art" id="mycelium">

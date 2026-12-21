@@ -365,12 +365,12 @@ These rules apply to the complete repository.
   and a product switch. Agent is the default. `?product=engine` opens the dark
   API and network view with a lazy `EngineOpening` and a decorative spore animation
   that respects pause, visibility and reduced motion. Each view has its own copy
-  action (`/mico.md` or `/engine.md`). The `#build-api` link opens Engine.
+  action (`/mico.md` or `/engine.md`). Both `#build-api` and `#engine` open Engine.
   The Agent demo at
   `#examples` opens with a completed launch chat
   with three Micos and an illustrated preview of the local sample brief.
   Keep the individual tasks. The compact illustration at `#mycelium` follows the live stats and
-  uses the original `HomeArtwork` print with its pointer lens and image fallback. The Engine walkthrough at
+  uses the original `HomeArtwork` print with its pointer lens and image fallback. The Engine-only walkthrough at
   `#engine` illustrates a request, routing and inference. Keep its example
   local. Load the animated islands on demand, pause offscreen and use the
   original illustration for reduced motion. The remaining sections include live network activity

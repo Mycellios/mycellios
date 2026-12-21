@@ -78,6 +78,7 @@ try{
     assert.equal(await page.locator('.engine-spore').count(),1);
     assert.equal(await page.locator('.engine-spore button').isVisible(),false);
     assert.equal(await page.locator('#examples').count(),0);
+    assert.equal(await page.locator('#engine').count(),1);
     await page.getByRole('group',{name:'Choose your product'}).getByRole('button',{name:/Agent/}).click();
     await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:undefined,configurable:true}));
     await prompt.getByRole('button',{name:'Copy Agent prompt'}).click();
@@ -123,14 +124,16 @@ try{
       const box=el.getBoundingClientRect(), parent=el.parentElement.getBoundingClientRect();
       return box.width<=760 && Math.abs(box.left+box.right-parent.left-parent.right)<2;
     }),"Network print size or alignment");
-    assert(await print.evaluate(el=>!!(document.querySelector("#engine").compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)));
+    assert.equal(await page.locator('#engine').count(),0,'Agent must not repeat the Engine walkthrough');
     await print.evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));
     const artwork=print.locator(".home-artwork img");
     await artwork.evaluate(image=>image.decode());
     assert.equal(await artwork.getAttribute("src"),"/assets/landing/network-fruiting.webp");
     assert.equal(await print.getByRole("slider").count(),0);
     assert(await print.evaluate(el=>el.scrollWidth<=el.clientWidth+2),'Network print overflow');
-    const engine=page.locator('#engine');
+    await page.goto(origin+'/#engine');
+    await page.locator('#mycellios-loader').waitFor({state:'detached'});
+    const engine=page.locator('.home.is-engine #engine');
     await engine.evaluate(el=>el.scrollIntoView({block:"start",behavior:"instant"}));
     await engine.locator('img').evaluate(image=>image.decode());
     assert(await engine.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Engine walkthrough overflow');
