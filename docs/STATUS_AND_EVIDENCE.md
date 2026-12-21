@@ -1,5 +1,25 @@
 # Status and evidence
 
+## Private Qwen3-30B-A3B CPU follow-up
+
+On 2026-12-21 the same two-VM lab and 16/32 split below ran 18 ordinary
+128-token controls across different CPU thread counts. Median decode rate
+was 15.05 tokens/s (4.67–19.56). Four head and five tail threads reached
+19.56 then 14.81. Five threads on both reached 18.32 and 18.71. Shared
+load varied. Neither a stable 20 tokens/s nor an optimal split was established.
+
+Both stages classified only batch size one as exact among sizes 1–5. With
+four threads per stage, Qwen3-0.6B Q8_0 drafts of one through four tokens
+peaked at 10.00 tokens/s (two proposals) between controls of 12.04 and 9.81.
+Overlapping the first stage of a prediction with the second stage of the
+current token gave 12.23 between controls of 19.21 and 15.68. All story
+tokens matched. Drafting remains experimental.
+
+Reusing 235 positions of a 256-token prompt changed punctuation. Reusing
+192 positions instead kept complete 64-token batches and matched the cold
+answer in one pair. First-token time fell from 5.38 to 1.39 seconds. This
+single session test does not establish general prefix equivalence.
+
 ## Private Qwen3 split trials
 
 On 2026-12-21 two Linux VMs ran loaded b12613 executors directly over SSH
