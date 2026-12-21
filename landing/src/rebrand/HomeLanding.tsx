@@ -297,7 +297,7 @@ function useScrolled() {
 }
 
 function engineSelected() {
-  return typeof window !== "undefined" && (location.hash === "#build-api" || location.hash === "#engine" || new URLSearchParams(location.search).get("product") === "engine");
+  return typeof window !== "undefined" && (["#build-api", "#engine", "#mycelium"].includes(location.hash) || new URLSearchParams(location.search).get("product") === "engine");
 }
 
 export function HomeLanding() {
@@ -353,11 +353,13 @@ export function HomeLanding() {
     </>}
     {engine && <HomeEngine />}
     <HomeLiveStats />
-    {engine ? <NetworkBand engine /> : <>
+    {engine ? <>
       <figure className="home-network-art" id="mycelium">
         <HomeArtwork src="/assets/landing/network-fruiting.webp" width={1774} height={877} label="Concept artwork: computers joined by mycelium, with mushrooms growing from the network" />
         <Text as="small" className="home-network-art-caption">Concept artwork · Move your cursor to see it in color</Text>
       </figure>
+      <NetworkBand engine />
+    </> : <>
       <FeatureBento />
       <HowItWorks />
       <NetworkBand />

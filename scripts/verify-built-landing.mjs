@@ -118,13 +118,16 @@ try{
     await page.keyboard.press('Escape');await menu.waitFor({state:'detached'});
     await page.waitForLoadState('networkidle');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'Horizontal overflow');
-    const print=page.locator('#mycelium');
+    assert.equal(await page.locator('#engine').count(),0,'Agent must not repeat the Engine walkthrough');
+    assert.equal(await page.locator('#mycelium').count(),0,'Server artwork belongs to Engine');
+    await page.goto(origin+'/#mycelium');
+    await page.locator('#mycellios-loader').waitFor({state:'detached'});
+    const print=page.locator('.home.is-engine #mycelium');
     assert.equal(await page.locator(".home-hero #mycelium").count(),0);
     assert(await print.evaluate(el=>{
       const box=el.getBoundingClientRect(), parent=el.parentElement.getBoundingClientRect();
       return box.width<=760 && Math.abs(box.left+box.right-parent.left-parent.right)<2;
     }),"Network print size or alignment");
-    assert.equal(await page.locator('#engine').count(),0,'Agent must not repeat the Engine walkthrough');
     await print.evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));
     const artwork=print.locator(".home-artwork img");
     await artwork.evaluate(image=>image.decode());
@@ -132,7 +135,6 @@ try{
     assert.equal(await print.getByRole("slider").count(),0);
     assert(await print.evaluate(el=>el.scrollWidth<=el.clientWidth+2),'Network print overflow');
     await page.goto(origin+'/#engine');
-    await page.locator('#mycellios-loader').waitFor({state:'detached'});
     const engine=page.locator('.home.is-engine #engine');
     await engine.evaluate(el=>el.scrollIntoView({block:"start",behavior:"instant"}));
     await engine.locator('img').evaluate(image=>image.decode());
