@@ -199,3 +199,21 @@ test("invalid and external media never reach the model", async t => {
   }
   assert.equal(conversions, 1);
 });
+
+test("offline Muse fails AntSeed health checks without retrying or disclosing upstream errors", async t => {
+  const cases = [
+    [Response.json({ error: { code: "managed_model_unavailable", message: "private" } }, { status: 400 }), 503],
+    [Response.json({ error: { code: "managed_request_invalid" } }, { status: 400 }), 400],
+    [new Response("not JSON", { status: 400 }), 400],
+    [new Response("x".repeat(8193), { status: 400 }), 400],
+    [Response.json(result), 200],
+  ];
+  let calls = 0;
+  const post = await setup(t, async () => cases[calls++][0]);
+  for (const [i, [, status]] of cases.entries()) {
+    const response = await post();
+    assert.equal(response.status, status);
+    assert.equal(calls, i + 1);
+    if (status !== 200) assert.deepEqual(await response.json(), { error: { code: "request_refused" } });
+  }
+});
