@@ -96,7 +96,7 @@ describe("network observatory", () => {
     expect(historyForRange(null, "7d")).toBeNull();
     const html = renderToStaticMarkup(<NetworkPage initialSnapshot={snapshot} initialHistory={{ ...wallHistory, range: "7d" }} animate={false} />);
     expect(html).toMatch(/<button\b[^>]*aria-pressed="true"[^>]*>7 days<\/button>/);
-    expect(html).toContain("4 persisted observations");
+    expect(html).toContain("4 samples");
   });
 
   it("keeps intraday times on chart axes when the selected history covers about a day", () => {
@@ -242,9 +242,9 @@ describe("network observatory", () => {
       samples: [{ capturedAt: new Date().toISOString(), registeredNodes: 3, connectedNodes: 2, onlineNodes: 2, browserNodes: 0, activeModels: 1, modelReplicas: 1, modelPipelines: 0, offeredVramMb: 57_344, freeVramMb: 24_576, inflightJobs: 1, runningJobs: 1, completedJobs: 7 }],
     };
     const html = renderToStaticMarkup(<NetworkPage initialSnapshot={snapshot} initialHistory={history} animate={false} />);
-    expect(html).toContain("A network you can inspect");
-    expect(html).toContain("1 persisted observations");
-    expect(html).toContain("Nodes behind the snapshot");
+    expect(html).toContain("How we measure the network");
+    expect(html).toContain("1 sample");
+    expect(html).toContain("Network nodes");
     expect(html).toContain("Deliberately absent");
   });
 
@@ -261,9 +261,9 @@ describe("network observatory", () => {
     const html = renderToStaticMarkup(<NetworkPage initialSnapshot={snapshot} initialHistory={wallHistory} animate={false} />);
     expect(html).toContain('id="net-wall-network-title"');
     expect(html).toContain("Jobs completed per day");
-    expect(html).toContain("derived from the persisted cumulative counter");
+    expect(html).toContain("Daily totals in UTC");
     expect(html).toContain("Online capacity (GB)");
-    expect(html).toContain("memory offered by connected online nodes");
+    expect(html).toContain("Shared GPU memory");
     expect(html).not.toContain("÷ 1024");
     // One availability chart: the same series is not repeated under a second name.
     expect(html).toContain("Nodes online");
@@ -285,19 +285,22 @@ describe("network observatory", () => {
 
   it("renders the snapshot stat grid from the live snapshot", () => {
     const html = renderToStaticMarkup(<NetworkPage initialSnapshot={snapshot} initialHistory={wallHistory} animate={false} />);
-    expect(html).toContain('id="net-wall-snapshot-title"');
+    expect(html).toContain('class="net-wall-stats"');
     expect(html).toContain("net-wall-stat");
     expect(html).toContain("registered nodes");
     expect(html).toContain("completed jobs");
     expect(html).toContain("GPUs online");
   });
 
-  it("keeps the $SPORE wall explicitly inactive without any economic number", () => {
+  it("keeps economic claims out of telemetry and shows history first", () => {
     const html = renderToStaticMarkup(<NetworkPage initialSnapshot={snapshot} initialHistory={wallHistory} animate={false} />);
-    expect(html).toContain('id="net-wall-spore-title"');
-    expect(html).toContain("Not active");
-    expect(html).toContain("Not published");
-    expect(html).toContain("economic feed not published yet");
+    expect(html).toContain("$SPORE rewards are not active");
+    expect(html).not.toContain("net-wall-spore-title");
+    expect(html).not.toContain("net-signal-index");
+    expect(html).toContain('aria-controls="history"');
+    expect(html).toContain('id="models" hidden=""');
+    expect(html).toContain('id="nodes" hidden=""');
+    expect(html).toContain('id="activity" hidden=""');
   });
 
   it("lists the 8 most recent snapshot jobs as mono rows", () => {
@@ -338,18 +341,15 @@ describe("network observatory", () => {
   it("keeps the Overview console centered instead of stretching edge-to-edge", () => {
     const css = readFileSync(new URL("./network-page.css", import.meta.url), "utf8");
     const dashboardRule = css.match(/\.net-dashboard\s*\{([\s\S]*?)\}/)?.[1] ?? "";
-    expect(dashboardRule).toContain("left: 50%");
+    expect(dashboardRule).toContain("margin-inline: auto");
     expect(dashboardRule).toContain("width: min(1200px");
-    expect(dashboardRule).toContain("transform: translateX(-50%)");
+    expect(dashboardRule).toContain("position: relative");
   });
 
-  it("gives the live globe a full-width row above the history charts", () => {
+  it("keeps the globe and snapshot together without a fixed-height stage", () => {
     const css = readFileSync(new URL("./network-page.css", import.meta.url), "utf8");
-    const visualsRule = css.match(/\.net-dashboard-visuals\s*\{([\s\S]*?)\}/)?.[1] ?? "";
-    const globeRule = css.match(/\.net-globe-card\s*\{([\s\S]*?)\}/)?.[1] ?? "";
-    expect(visualsRule).toContain("grid-template-columns: repeat(2");
-    expect(visualsRule).toContain("grid-template-rows: auto repeat(3");
-    expect(globeRule).toContain("grid-column: 1 / -1");
+    expect(css).toContain(".net-view-overview .net-stage { min-height: 0;");
+    expect(css).toContain(".net-dashboard-visuals { grid-template-columns:minmax(0,1fr)");
   });
 
   it("offers one overview and one immersive globe mode without duplicating routes", () => {
@@ -357,14 +357,10 @@ describe("network observatory", () => {
     const globe = renderToStaticMarkup(<NetworkPage initialSnapshot={snapshot} initialViewMode="globe" animate={false} />);
     expect(overview).toContain("completed jobs");
     expect(overview).not.toContain("Waiting for verified data");
-    expect(overview).toContain("Online capacity");
-    expect(overview).toContain("Node availability");
-    expect(overview).toContain("Model fabric");
-    expect(overview).toContain("Inference load");
-    expect(overview).toContain("Completed work");
-    expect(overview).toContain("REPORTED REGIONS");
-    expect(overview).toContain("The network, in signals.");
-    expect(overview).toContain("Not published");
+    expect(overview).toContain("NODE LOCATIONS");
+    expect(overview).toContain("Network history");
+    expect(overview).not.toContain("30-DAY HISTORY");
+    expect(overview).not.toContain("net-scroll-cue");
     expect(overview).toContain("$SPORE");
     expect(globe).not.toContain("net-hero-overview");
     expect(globe).toContain("TOKENS IN RECENT JOBS");
