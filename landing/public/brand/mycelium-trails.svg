@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 340" fill="none">
+  <defs>
+    <path id="trail" d="M-20 60C146 20 95 285 273 197S438 62 588 110"/>
+    <g id="threads" stroke="#387553" stroke-linecap="round" stroke-dasharray=".1 7">
+      <use href="#trail" stroke-width="2.8"/>
+      <use href="#trail" transform="rotate(2 280 192)" stroke-width="2.4"/>
+      <use href="#trail" transform="rotate(4 280 192)" stroke-width="2"/>
+      <use href="#trail" transform="rotate(6 280 192)" stroke-width="1.6"/>
+    </g>
+    <path id="star" d="M0-11Q1-1 11 0Q1 1 0 11Q-1 1-11 0Q-1-1 0-11"/>
+  </defs>
+  <g opacity=".44">
+    <use href="#threads" transform="translate(0 14)"/>
+    <use href="#threads" transform="translate(0 27) rotate(5 280 192)" opacity=".75"/>
+    <use href="#threads" transform="translate(0 40) rotate(10 280 192)" opacity=".5"/>
+    <use href="#threads" transform="translate(0 53) rotate(15 280 192)" opacity=".27"/>
+  </g>
+  <g stroke="#468061" stroke-width="1.4" opacity=".65">
+    <use href="#trail"/>
+    <path d="M-15 159C140 310 206 226 273 197S360 230 446 217M176 218Q248 212 255 122M337 161C402 113 354 55 414 31"/>
+  </g>
+  <g fill="#478363">
+    <circle cx="255" cy="122" r="4"/><circle cx="446" cy="217" r="4"/>
+    <circle cx="414" cy="31" r="3"/><circle cx="588" cy="110" r="3"/>
+    <use href="#star" x="273" y="197"/><use href="#star" x="132" y="82"/>
+  </g>
+  <g fill="#c5953d">
+    <use href="#star" x="466" y="55"/><circle cx="333" cy="274" r="4"/><circle cx="168" cy="129" r="3"/>
+  </g>
+</svg>

@@ -327,7 +327,20 @@ html:has(.home) { background:#fcfbf9; scroll-behavior:smooth; }
 }
 
 /* FAQ */
-.home-faq { display:grid; grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr); gap:64px; align-items:start; }
+.home-faq { position:relative; display:grid; grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr); gap:64px; align-items:start; }
+.home-faq::before, .home-faq::after {
+  content:""; position:absolute; pointer-events:none; width:48%; aspect-ratio:600/340;
+  background:url("/brand/mycelium-trails.svg") center/contain no-repeat;
+}
+.home-faq::before { top:260px; right:64%; }
+.home-faq::after { top:140px; left:calc(100% + 24px); transform:scaleX(-1) rotate(24deg); }
+@media (max-width:1040px) {
+  .home-faq::before { display:none; }
+  .home-faq::after { top:130px; left:auto; right:-54px; width:42%; max-width:230px; transform:scaleX(-1); }
+}
+@media (max-width:760px) {
+  .home-faq::after { top:88px; width:calc(100% - 224px); right:-24px; }
+}
 .home-faq-list { border-top:1px solid var(--home-line); }
 .home-faq-item { border-bottom:1px solid var(--home-line); }
 .home-faq-item > summary { display:flex; align-items:center; justify-content:space-between; gap:24px; padding:24px 0; cursor:pointer; list-style:none; font-size:18px; font-weight:500; letter-spacing:-.015em; }
@@ -342,12 +355,17 @@ html:has(.home) { background:#fcfbf9; scroll-behavior:smooth; }
 .home-faq-item[open] .home-faq-answer { animation:home-fade-up 400ms var(--home-ease) both; }
 
 /* Closing call to action */
-.home-cta { padding-block:120px 120px; }
-.home-giant { display:block; margin-bottom:-.18em; font-size:clamp(72px,15vw,230px); font-weight:640; line-height:.95; letter-spacing:-.065em; text-align:center; white-space:nowrap; color:transparent; background:#2f5a3c url("/assets/loading/forest-grown-v1.webp") 0% 30% / 140% auto no-repeat; -webkit-background-clip:text; background-clip:text; }
-.home-cta-card { display:flex; flex-direction:column; align-items:center; padding:88px 32px; border-radius:32px; background:var(--home-card); border:1px solid var(--home-line); text-align:center; }
-.home-cta-micos { display:flex; gap:10px; }
-.home-cta-micos > span { display:grid; place-items:center; width:56px; height:56px; border:1px solid var(--home-line); border-radius:18px; background:#fff; animation:home-bob 4s ease-in-out infinite; animation-delay:calc(var(--i) * -.9s); }
-.home-cta-micos .mico-avatar { width:36px; height:36px; }
+.home-cta { container-type:inline-size; padding-block:120px; }
+.home-giant { display:block; margin-bottom:clamp(14px,2.4cqi,30px); font-size:16.5cqi; font-weight:640; line-height:1.08; letter-spacing:-.065em; text-align:center; white-space:nowrap; color:transparent; background:#2f5a3c url("/assets/loading/forest-grown-v1.webp") 0% 30% / 140% auto no-repeat; -webkit-background-clip:text; background-clip:text; }
+.home-cta-card { display:flex; flex-direction:column; align-items:center; padding:60px 32px 80px; border-radius:32px; background:var(--home-card); border:1px solid var(--home-line); text-align:center; }
+.home-cta-micos { display:flex; align-items:flex-end; justify-content:center; font-size:min(22cqi,92px); }
+.home-cta-micos > span { position:relative; animation:home-bob 4s ease-in-out infinite; animation-delay:calc(var(--i) * -.9s); }
+.home-cta-micos > span::before { content:""; position:absolute; inset:auto 16% 6%; height:9%; border-radius:50%; background:#35472b30; filter:blur(4px); }
+.home-cta-micos .mico-avatar { display:block; width:1em; height:1em; }
+.home-cta-micos > span:first-child { rotate:-9deg; }
+.home-cta-micos > span:nth-child(2) { font-size:1.55em; margin-inline:-.09em; }
+.home-cta-micos > span:nth-child(3) { font-size:.72em; margin-left:-.24em; rotate:8deg; }
+.home-cta-micos > span:last-child { font-size:.9em; margin-left:-.06em; rotate:6deg; }
 .home .home-cta h2 { margin-top:30px; }
 .home .home-cta-card > p { max-width:520px; margin-top:18px; color:var(--home-muted); font-size:18px; line-height:1.6; }
 .home-cta .agent-product-actions { margin-top:32px; }
@@ -390,7 +408,6 @@ html:has(.home) { background:#fcfbf9; scroll-behavior:smooth; }
   .home .home-product-head { width:100%; }
   .home-product { width:calc(100% - 16px); margin:32px auto 0; padding:15px 12px 30px; border-radius:24px; }
   .home-network-art-caption { margin-top:4px; }
-  .home-giant { font-size:20vw; }
   .home-stack-card { top:calc(84px + var(--i) * 14px); min-height:0; padding:24px; border-radius:24px; }
   .home-step-viz { min-height:0; padding:18px; }
   .home-section { padding-top:96px; }
