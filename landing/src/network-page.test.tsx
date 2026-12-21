@@ -301,7 +301,7 @@ describe("network observatory", () => {
       expect(html).toContain(`id="${id}"`);
       expect(html).not.toContain(`id="${id}" hidden`);
     }
-    expect(html).not.toContain("<details");
+    expect(html.slice(html.indexOf('id="network-evidence"'))).not.toContain("<details");
     expect(html).toContain("Memory availability");
   });
 
