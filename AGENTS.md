@@ -1119,7 +1119,9 @@ These rules apply to the complete repository.
   PDF, audio and video require the offline media.yaml converter. Run bash
   scripts/antseed-muse/check-media.sh before advertising these inputs.
   Never fetch buyer URLs or read attachment paths. Keep the GGUF listener private, credentials
-  separate and provider activation manual. Emit buffered SSE only after validating
+  separate and provider activation manual. Map managed_model_unavailable to HTTP 503
+  so AntSeed probes detect downtime. Never retry a purchase in the bridge.
+  Emit buffered SSE only after validating
   a single bounded upstream completion. Check with node --test
   scripts/antseed-muse/bridge.test.mjs and bash scripts/antseed-muse/check-container.sh.
   See docs/DEVELOPMENT.md for deployment limits and buyer disclosure.
