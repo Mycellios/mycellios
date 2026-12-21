@@ -362,8 +362,11 @@ These rules apply to the complete repository.
   picker dismissible with Escape/outside click and separate browser entry available.
 - `HomeLanding` (`landing/src/rebrand`) is the default marketing page: hero with
   a centered rotating Mico headline, download split button, browser entry
-  and one-click setup prompts for Agent (`/mico.md`) and Engine
-  (`/engine.md`). The `#build-api` link targets the Engine copy button. The Agent demo at
+  and a product switch. Agent is the default. `?product=engine` opens the dark
+  API and network view with a lazy `EngineOpening` and a decorative spore animation
+  that respects pause, visibility and reduced motion. Each view has its own copy
+  action (`/mico.md` or `/engine.md`). The `#build-api` link opens Engine.
+  The Agent demo at
   `#examples` opens with a completed launch chat
   with three Micos and an illustrated preview of the local sample brief.
   Keep the individual tasks. The compact illustration at `#mycelium` follows the live stats and
@@ -380,7 +383,7 @@ These rules apply to the complete repository.
   stays visible without them and reduced motion disables them. Extra wheel or touch
   input at the bottom reveals the Mico landscape without extending the document
   or intercepting native scrolling. Styles stay within
-  `home-landing.css` and the lazy section’s `launch-mission.css`
+  `home-landing.css` and the lazy sections’ `launch-mission.css` and `engine-opening.css`
   under `.home`. `scripts/verify-built-landing.mjs` checks its
   heading, mesh, download picker, direct API link, copied examples, bilingual
   guide navigation and comparison filters. Public marketing pages use local

@@ -25,11 +25,6 @@ html:has(.home) { background:#fcfbf9; scroll-behavior:smooth; }
 .home-hero { padding-top:clamp(40px,7vh,78px); text-align:center; }
 .home-hero .home-hero-actions { margin-top:34px; }
 .home .home-network-art { width:min(760px,80%); margin:clamp(36px,5vw,72px) auto 0; text-align:center; scroll-margin-top:90px; }
-.mycellios-reference .home-pill.ui-link { display:inline-flex; align-items:center; gap:10px; min-height:34px; padding:4px 14px 4px 4px; border:1px solid var(--home-line); border-radius:999px; background:#fff; color:var(--home-muted); font-size:13px; text-decoration:none !important; transition:border-color 200ms ease, color 200ms ease; animation:home-fade-up 700ms var(--home-ease) both; }
-.home-pill > span { padding:3px 10px; border-radius:999px; background:var(--home-moss); color:#f3f1ea; font-size:12px; font-weight:500; }
-.mycellios-reference .home-pill.ui-link:hover { border-color:#c9c6bd; color:var(--home-ink); }
-.home-pill svg { transition:transform 200ms var(--home-ease); }
-.home-pill:hover svg { transform:translateX(3px); }
 .home-hero h1 { margin:30px 0 0; font-size:min(9vw,100px); font-weight:560; line-height:1.05; letter-spacing:-.05em; }
 .home-verb { display:inline-block; white-space:nowrap; color:var(--home-green); animation:home-verb-in 480ms var(--home-ease) both; }
 .home .home-verb .mico-avatar { width:.91em; height:.91em; vertical-align:-.1em; margin-right:.15em; }
@@ -435,33 +430,34 @@ html:has(.home) { background:#fcfbf9; scroll-behavior:smooth; }
   .home .engine-options span { display:none; }
 }
 
-.home .setup-prompt {
-  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px;
-  width:min(100%,560px); margin:30px auto 0; color:var(--home-muted); font-size:13px;
+.home .product-switch {
+  width:min(340px,calc(100% - 32px)); margin:clamp(16px,4vh,44px) auto 0;
+  padding:5px; border-radius:20px; display:grid; grid-template-columns:1fr 1fr;
+  background:var(--home-card); scroll-margin-top:84px;
 }
-.home .setup-prompt #setup-label {
-  grid-column:1/-1; display:flex; align-items:center; gap:12px; text-wrap:balance;
+.home .product-switch .ui-button {
+  --ui-radius-control:16px; --ui-space:10px; --ui-surface:transparent; --ui-foreground:var(--home-muted);
+  text-align:left;
 }
-.home .setup-prompt #setup-label::before, .home .setup-prompt #setup-label::after {
-  content:""; flex:1; height:1px; background:#dedfd8;
-}
-.home .setup-prompt .ui-button {
-  scroll-margin-top:96px; --ui-space:10px;
-  --ui-surface:#edf2eb; --ui-foreground:#1c4937;
-}
-.home .setup-prompt .ui-button:hover { --ui-surface:#dfeadf; }
-.home .setup-prompt .ui-button:last-of-type { --ui-surface:#eeedf8; --ui-foreground:#504998; }
-.home .setup-prompt .ui-button:last-of-type:hover { --ui-surface:#e3e1f5; }
-.home .setup-prompt .mico-avatar { width:25px; height:25px; }
-.home .setup-action { flex:1; display:grid; gap:2px; text-align:left; font-size:14px; white-space:normal; }
-.home .setup-action small { font-size:12px; font-weight:450; }
-@media (max-width:660px) {
-  .home .setup-prompt { grid-template-columns:1fr; max-width:345px; gap:8px; }
-}
-.home .setup-prompt [role="status"] { grid-column:1/-1; line-height:1.6; text-wrap:balance; }
-.home .setup-prompt [role="status"]:empty { display:none; }
+.home .product-switch .ui-button[aria-pressed="true"] { --ui-surface:white; --ui-foreground:#173023; }
+.home .product-switch .mico-avatar { width:27px; height:27px; }
+.home .product-switch small { display:block; font-weight:400; font-size:12px; }
+.home .home-hero { padding-top:0; }
+.home .setup-prompt { display:flex; align-items:center; justify-content:center; gap:10px; flex-wrap:wrap; margin:24px auto 0; color:var(--home-muted); font-size:13px; }
+.home .setup-prompt .ui-button { scroll-margin-top:94px; --ui-space:7px; }
 .home .setup-prompt code { display:block; white-space:pre-wrap; overflow-wrap:anywhere; user-select:all; }
-.home .setup-prompt .ui-link { white-space:nowrap; font-size:13px; color:var(--home-moss); }
+.home.is-engine { --home-bg:#061e1b; --home-card:#143930; --home-muted:#b4cfc4; }
+.home.is-engine .product-switch .ui-button[aria-pressed="true"] { --ui-surface:#ffdf98; }
+.home.is-engine .home-header, .home.is-engine .marketing-navigation-surface { background:var(--home-bg); }
+.home .opening-loading { min-height:65vh; }
+@media (prefers-reduced-motion:no-preference) {
+  .home { transition:background-color .42s ease; }
+  .home .home-hero-copy { animation:home-fade-up .55s var(--home-ease) both; }
+}
+@media (max-width:420px) {
+  .home .product-switch .ui-button { --ui-space:5px; }
+  .home .setup-prompt { flex-direction:column; }
+}
 
 /* The hidden landscape travels with the footer, outside the scrollable area. */
 .home .home-end { overflow:clip; }

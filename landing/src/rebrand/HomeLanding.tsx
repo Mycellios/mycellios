@@ -63,47 +63,39 @@ const setupGuides = { Agent: "/mico.md", Engine: "/engine.md" };
 
 type SetupProduct = keyof typeof setupGuides;
 
-function SetupPrompt() {
-  const [result, setResult] = useState<{ product: SetupProduct; manual?: string }>();
-  const request = useRef(0);
-  async function copy(product: SetupProduct) {
-    const id = ++request.current;
-    const prompt = `Set up Mycellios ${product} for me:\nhttps://www.mycellios.com${setupGuides[product]}`;
+const EngineOpening = lazy(() => import("./EngineOpening"));
+
+function SetupPrompt({ product }: { product: SetupProduct }) {
+  const [status, setStatus] = useState("");
+  const prompt = `Set up Mycellios ${product} for me:\nhttps://www.mycellios.com${setupGuides[product]}`;
+  async function copy() {
     try {
       await navigator.clipboard.writeText(prompt);
-      if (id === request.current) setResult({ product });
+      setStatus("Copied");
     } catch {
-      if (id === request.current) setResult({ product, manual: prompt });
+      setStatus("manual");
     }
   }
-  return <div className="setup-prompt" role="group" aria-labelledby="setup-label">
-    <span id="setup-label">Copy a prompt to paste into Codex or Claude Code</span>
-    {(["Agent", "Engine"] as const).map(product => {
-      const copied = result?.product === product && !result.manual;
-      return <Button key={product} id={product === "Engine" ? "build-api" : undefined}
-        variant="secondary" onClick={() => copy(product)}>
-        {product === "Agent" ? <MicoAvatar /> : <Cpu size={18} aria-hidden="true" />}
-        <span className="setup-action">
-          {product === "Agent" ? "Create your first AI agent" : "Add AI models to your app"}
-          <small>Copy {product} prompt</small>
-        </span>
-        {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
-      </Button>;
-    })}
-    <div role="status">
-      {result && <>
-        {result.manual ? <>Select and copy this prompt manually.<code>{result.manual}</code></>
-          : <>{result.product} prompt copied. Paste it into your AI assistant. </>}
-        <Link href={setupGuides[result.product]}>Read the {result.product} guide ↗</Link>
-      </>}
-    </div>
+  useEffect(() => {
+    if (product === "Engine" && location.hash === "#build-api") {
+      document.getElementById("build-api")?.scrollIntoView({behavior:"instant"});
+    }
+  }, [product]);
+  return <div className="setup-prompt">
+    <Button id={product === "Engine" ? "build-api" : undefined} variant="secondary" onClick={copy}>
+      {status === "Copied" ? <Check size={15} /> : <Copy size={15} />} Copy {product} prompt
+    </Button>
+    <span role="status">
+      {status === "manual" ? <>Copy manually<code>{prompt}</code></> :
+        status ? "Copied. Paste into your AI assistant." : "For Codex or Claude Code"}
+    </span>
+    {status && <Link href={setupGuides[product]}>Read the guide ↗</Link>}
   </div>;
 }
 
 function HomeHero() {
-  return <section className="home-hero home-shell" id="reference-content" aria-labelledby="home-title">
+  return <section className="home-hero home-shell" aria-labelledby="home-title">
     <div className="home-hero-copy">
-      <Link className="home-pill" href="/changelog"><span>New</span>Latest updates<ArrowRight size={13} aria-hidden="true" /></Link>
       <Heading as="h1" id="home-title" aria-label="AI agents that plan, research, write and grow with you.">
         <span aria-hidden="true">AI agents that<br /><VerbRotator /> <span className="home-tail">with you.</span></span>
       </Heading>
@@ -112,9 +104,9 @@ function HomeHero() {
         <AgentDownloadAction />
         <Link href={AGENT_URL} variant="secondary" size="xl" className="agent-product-browser"><ArrowUpRight size={16} aria-hidden="true" />Open in browser</Link>
       </div>
-      <div className="home-hero-note">Desktop app or browser · Free to start</div>
+      <div className="home-hero-note">Free to start · <Link href="/changelog">Latest updates ↗</Link></div>
     </div>
-    <SetupPrompt />
+    <SetupPrompt product="Agent" />
   </section>;
 }
 
@@ -258,7 +250,7 @@ function HowItWorks() {
   </section>;
 }
 
-function NetworkBand() {
+function NetworkBand({ engine = false }: { engine?: boolean }) {
   return <section className="home-band" id="network" aria-labelledby="home-network-title" data-home-band>
     <svg className="home-dots" aria-hidden="true"><defs><pattern id="home-dot-grid" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" /></pattern></defs><rect width="100%" height="100%" fill="url(#home-dot-grid)" /></svg>
     <div className="home-shell home-band-inner">
@@ -266,7 +258,7 @@ function NetworkBand() {
         <Kicker>The Mycellios network</Kicker>
         <Heading as="h2" id="home-network-title">Share your power.<br /><span>Use AI for free.</span></Heading>
         <Text>Phones, laptops, desktop PCs and servers can join one shared network. Connect a device, complete verified work and earn Credits to use with your Micos.</Text>
-        <div className="home-band-actions"><Link variant="primary" size="xl" href="#join-network">Connect your device<ArrowRight size={16} aria-hidden="true" /></Link><Link className="home-band-link" href="/earn">How earning works<ArrowUpRight size={15} aria-hidden="true" /></Link></div>
+        <div className="home-band-actions"><Link variant="primary" size="xl" href={engine ? "/earn" : "#join-network"}>Connect your device<ArrowRight size={16} aria-hidden="true" /></Link><Link className="home-band-link" href={engine ? "/network" : "/earn"}>{engine ? "View network stats" : "How earning works"}<ArrowUpRight size={15} aria-hidden="true" /></Link></div>
       </div>
       <div className="home-band-visual" data-reveal><HomeNetworkMesh /><Text as="small">Conceptual illustration of the network vision, not live network data.</Text></div>
     </div>
@@ -304,7 +296,26 @@ function useScrolled() {
   return scrolled;
 }
 
+function engineSelected() {
+  return typeof window !== "undefined" && (location.hash === "#build-api" || new URLSearchParams(location.search).get("product") === "engine");
+}
+
 export function HomeLanding() {
+  const [engine, setEngine] = useState(engineSelected);
+  useEffect(() => {
+    const sync = () => setEngine(engineSelected());
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, []);
+  function choose(next: boolean) {
+    if (next === engine) return;
+    const url = new URL(location.href);
+    url.hash = "";
+    if (next) url.searchParams.set("product", "engine");
+    else url.searchParams.delete("product");
+    history.pushState(null, "", url);
+    setEngine(next);
+  }
   const root = useRef<HTMLElement>(null);
   const scrolled = useScrolled();
   // On a direct visit the browser looks for the fragment before React mounts.
@@ -321,27 +332,41 @@ export function HomeLanding() {
       if (active && root.current) destroy = animateHome(root.current);
     }).catch(() => { /* The complete page stays visible without motion. */ });
     return () => { active = false; destroy?.(); };
-  }, []);
-  return <main ref={root} className="mycellios-reference home" id="reference-top" data-ambient-running="true" data-qa="home">
+  }, [engine]);
+  return <main ref={root} className={`mycellios-reference home${engine ? " is-engine" : ""}`} id="reference-top" data-ambient-running="true" data-qa="home">
     <Link className="assembly-skip" href="#reference-content">Skip to content</Link>
-    <div className="home-header" data-scrolled={scrolled}><MarketingHeader /></div>
-    <HomeHero />
-    <ProductStage />
-    <TaskMarquee />
+    <div className="home-header" data-scrolled={scrolled}>{engine ? <MarketingHeader tone="dark" /> : <MarketingHeader />}</div>
+    <div className="product-switch" role="group" aria-label="Choose your product" id="reference-content">
+      <Button variant="secondary" aria-pressed={!engine} onClick={() => choose(false)}>
+        <MicoAvatar /><span>Agent<small>Work with AI</small></span>
+      </Button>
+      <Button variant="secondary" aria-pressed={engine} onClick={() => choose(true)}>
+        <Cpu size={21} /><span>Engine<small>Build with AI</small></span>
+      </Button>
+    </div>
+    {engine ? <Suspense fallback={<div className="opening-loading" aria-busy="true" />}>
+      <EngineOpening prompt={<SetupPrompt product="Engine" />} />
+    </Suspense> : <>
+      <HomeHero />
+      <ProductStage />
+      <TaskMarquee />
+    </>}
     <HomeEngine />
     <HomeLiveStats />
-    <figure className="home-network-art" id="mycelium">
-      <HomeArtwork src="/assets/landing/network-fruiting.webp" width={1774} height={877} label="Concept artwork: computers joined by mycelium, with mushrooms growing from the network" />
-      <Text as="small" className="home-network-art-caption">Concept artwork · Move your cursor to see it in color</Text>
-    </figure>
-    <FeatureBento />
-    <HowItWorks />
-    <NetworkBand />
-    <ContributionEntry />
-    <Questions />
+    {engine ? <NetworkBand engine /> : <>
+      <figure className="home-network-art" id="mycelium">
+        <HomeArtwork src="/assets/landing/network-fruiting.webp" width={1774} height={877} label="Concept artwork: computers joined by mycelium, with mushrooms growing from the network" />
+        <Text as="small" className="home-network-art-caption">Concept artwork · Move your cursor to see it in color</Text>
+      </figure>
+      <FeatureBento />
+      <HowItWorks />
+      <NetworkBand />
+      <ContributionEntry />
+      <Questions />
+    </>}
     <div className="home-end">
       <div className="home-end-pull">
-        <ClosingCta />
+        {!engine && <ClosingCta />}
         <MarketingFooter />
         <div className="home-undergrowth" aria-hidden="true">
           <MicoAvatar name="research" /><MicoAvatar /><MicoAvatar name="planning" />

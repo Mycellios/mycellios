@@ -60,20 +60,25 @@ try{
     await page.locator('#mycellios-loader').waitFor({state:'detached'});
     assert.equal(await page.locator('.home-mesh-node').count(),17);
     assert.equal(await page.locator('#home-title .mico-avatar').count(),1);
-    const prompt=page.locator(".home-hero .setup-prompt");
+    const prompt=page.locator(".setup-prompt");
     assert.equal(await page.locator('.setup-prompt').count(),1);
     await page.evaluate(()=>Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async text=>{window.setupText=text;}}}));
     for(const [product,path] of [['Agent','/mico.md'],['Engine','/engine.md']]){
-      const goal=product==='Agent'?'Create your first AI agent':'Add AI models to your app';
-      await prompt.getByRole('button',{name:goal+' Copy '+product+' prompt',exact:true}).click();
+      const picker=page.getByRole('group',{name:'Choose your product'});
+      await picker.getByRole('button',{name:new RegExp(product)}).click();
+      await prompt.getByRole('button',{name:'Copy '+product+' prompt'}).click();
       const text='Set up Mycellios '+product+' for me:\nhttps://www.mycellios.com'+path;
       assert.equal(await page.evaluate(()=>window.setupText),text);
-      await prompt.getByText(product+' prompt copied.',{exact:false}).waitFor();
+      await prompt.getByText('Copied. Paste into your AI assistant.').waitFor();
       assert.equal(await prompt.locator('a').getAttribute('href'),path);
       const guide=await context.request.get(origin+path);
       assert((await guide.text()).startsWith('# Mycellios '+product));
       assert(await prompt.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Setup prompt overflow');
     }
+    assert.equal(await page.locator('.engine-spore').count(),1);
+    assert.equal(await page.locator('.engine-spore button').isVisible(),false);
+    assert.equal(await page.locator('#examples').count(),0);
+    await page.getByRole('group',{name:'Choose your product'}).getByRole('button',{name:/Agent/}).click();
     await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:undefined,configurable:true}));
     await prompt.getByRole('button',{name:'Copy Agent prompt'}).click();
     assert((await prompt.locator('code').textContent()).endsWith('/mico.md'));
