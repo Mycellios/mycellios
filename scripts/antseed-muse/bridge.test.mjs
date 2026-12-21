@@ -11,8 +11,8 @@ const result = { model, mycellios: { private: true }, id: "internal",
   choices: [{ finish_reason: "stop", message: { role: "assistant", content: "Hi", private: true } }],
   usage: { prompt_tokens: 12, completion_tokens: 2, private: true } };
 
-async function setup(t, transport) {
-  const server = bridge(seller, account, transport).listen(0, "127.0.0.1");
+async function setup(t, transport, decode) {
+  const server = bridge(seller, account, transport, decode).listen(0, "127.0.0.1");
   await once(server, "listening");
   t.after(() => server.close());
   return (body = request, path = "/v1/chat/completions", key = seller) =>
@@ -52,7 +52,7 @@ test("only authenticated text chat can reach inference", async t => {
   const post = await setup(t, () => { calls++; });
   assert.equal((await post(request, undefined, account)).status, 401);
   assert.equal((await post(request, "/v1/models")).status, 404);
-  for (const change of [{ model: "qwen" }, { tools: [] }, { stream: true }, { max_tokens: 2049 },
+  for (const change of [{ model: "qwen" }, { tools: [] }, { stream: "true" }, { max_tokens: 2049 },
     { messages: [{ role: "user", content: [] }] }, { messages: [{ role: "tool", content: "x" }] },
     { messages: [{ role: "user", content: "x", name: "extra" }] }, { temperature: 4 }]) {
     assert.equal((await post({ ...request, ...change })).status, 400);
@@ -83,4 +83,119 @@ test("no parallel purchases", async t => {
   await start.promise;
   try { assert.equal((await post()).status, 429); } finally { finish.resolve(); }
   assert.equal((await first).status, 200);
+});
+
+test("one-token completion preserves length and real usage, including buffered SSE", async t => {
+  let calls = 0;
+  const post = await setup(t, async (_, options) => {
+    calls++;
+    const body = JSON.parse(options.body);
+    assert.deepEqual(body, { ...request, model, max_tokens: 1, stream: false });
+    return Response.json({ ...result, choices: [{ finish_reason: "length",
+      message: { role: "assistant", content: null, reasoning_content: "private" } }],
+      usage: { prompt_tokens: 153, completion_tokens: 1 } });
+  });
+  const single = { ...request, max_tokens: 1 };
+  const response = await post(single);
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.choices[0].message.content, "");
+  assert.equal(data.choices[0].finish_reason, "length");
+  assert.equal(data.usage.total_tokens, 154);
+  const stream = await post({ ...request, max_tokens: undefined, max_completion_tokens: 1,
+    stream: true, stream_options: { include_usage: true } });
+  assert.match(stream.headers.get("content-type"), /text\/event-stream/);
+  const text = await stream.text();
+  assert.doesNotMatch(text, /private|internal|mycellios/);
+  const parts = text.trim().split("\n\n");
+  assert.equal(parts.pop(), "data: [DONE]");
+  const events = parts.map(line => JSON.parse(line.slice(6)));
+  assert.equal(events[0].choices[0].delta.role, "assistant");
+  assert.equal(events[1].choices[0].finish_reason, "length");
+  assert.deepEqual(events[2].usage, data.usage);
+  assert.equal(calls, 2);
+});
+
+test("reject ambiguous limits, invalid options and missing text on normal stop", async t => {
+  let calls = 0;
+  const post = await setup(t, async () => {
+    calls++;
+    return Response.json({ ...result, choices: [{ finish_reason: "stop",
+      message: { role: "assistant", content: null } }] });
+  });
+  for (const change of [{ max_completion_tokens: 1 }, { max_tokens: undefined, max_completion_tokens: 2049 },
+    { stream: true, stream_options: { include_usage: "true" } }, { stream_options: {} }]) {
+    assert.equal((await post({ ...request, ...change })).status, 400);
+  }
+  assert.equal(calls, 0);
+  assert.equal((await post()).status, 502);
+});
+
+const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
+const image = url => ({ type: "image_url", image_url: { url, detail: "auto" } });
+const file = data => ({ type: "file", file: { filename: "test.txt", file_data: data } });
+const parts = (content, role = "user") => ({ ...request, messages: [{ role, content }] });
+
+test("inline images and UTF-8 documents stay inside the managed user message", async t => {
+  let body;
+  const post = await setup(t, async (_, options) => {
+    body = JSON.parse(options.body);
+    return Response.json(result);
+  });
+  const text = { type: "text", text: "Read these" };
+  const data = file("data:text/plain;base64,SGk=");
+  assert.equal((await post(parts([text, image(png), data]))).status, 200);
+  assert.deepEqual(body.messages[0].content.slice(0, 2), [text, image(png)]);
+  assert.match(body.messages[0].content[2].text, /Hi/);
+  assert.equal((await post(parts([data]))).status, 200);
+  assert.match(body.messages[0].content, /Hi/);
+  assert.equal((await post(parts(Array(4).fill(image(png))))).status, 200);
+  assert.deepEqual(config["mycellios-muse"].services[request.model].capabilities.inputs, ["text", "image", "pdf", "audio", "video"]);
+});
+
+test("reject external, malformed, oversized or misplaced attachments before purchase", async t => {
+  const post = await setup(t, () => assert.fail("unexpected purchase"));
+  for (const body of [parts([image("https://example.org/photo.png")]), parts([image("file:///etc/passwd")]),
+    parts([image(png + "!")]), parts([image(png.replace("png", "jpeg"))]),
+    parts([file("data:text/plain;base64,/w==")]), parts([file("data:application/pdf;base64,SGk=")]),
+    parts([image(png)], "system"), parts(Array(5).fill(image(png))),
+    parts([{ type: "text", text: "x".repeat(33000) }])]) {
+    assert.ok([400, 413].includes((await post(body)).status));
+  }
+  assert.equal((await post(parts([image("x".repeat(4194304))]))).status, 413);
+});
+
+test("inline media is converted once before a bounded purchase", async t => {
+  const kinds = [];
+  const post = await setup(t, async (_, options) => {
+    const body = JSON.parse(options.body);
+    assert.match(body.messages[0].content, /transcript/);
+    assert.doesNotMatch(options.body, /SGk=/);
+    return Response.json(result);
+  }, async ({ kind, bytes }) => {
+    assert.equal(bytes.toString(), "Hi");
+    kinds.push(kind);
+    return { text: "hello", images: [] };
+  });
+  for (const part of [file("data:application/pdf;base64,SGk="),
+    { type: "video_url", video_url: { url: "data:video/mp4;base64,SGk=" } },
+    { type: "input_audio", input_audio: { data: "SGk=", format: "wav" } }]) {
+    assert.equal((await post(parts([part]))).status, 200);
+  }
+  assert.deepEqual(kinds, ["pdf", "mp4", "wav"]);
+});
+
+test("invalid and external media never reach the model", async t => {
+  const media = file("data:application/pdf;base64,SGk=");
+  let conversions = 0;
+  const post = await setup(t, () => assert.fail("unexpected purchase"), async () => {
+    conversions++;
+    return { images: ["not an image"], text: "" };
+  });
+  for (const body of [parts([media, media]), parts([media], "system"),
+    parts([{ type: "video_url", video_url: { url: "https://example.com/a.mp4" } }]),
+    parts([file("data:audio/wav;base64,not!valid")]), parts([media])]) {
+    assert.equal((await post(body)).status, 400);
+  }
+  assert.equal(conversions, 1);
 });

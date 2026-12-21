@@ -1113,7 +1113,11 @@ These rules apply to the complete repository.
   managed-purchases.postgres and standalone-gguf tests together.
 
 - The optional Muse AntSeed seller adapter in scripts/antseed-muse uses only
-  authenticated managed text chat. Keep the GGUF listener private, credentials
-  separate and provider activation manual. Check with node --test
+  authenticated managed chat with inline PNG/JPEG and UTF-8 text attachments.
+  PDF, audio and video require the offline media.yaml converter. Run bash
+  scripts/antseed-muse/check-media.sh before advertising these inputs.
+  Never fetch buyer URLs or read attachment paths. Keep the GGUF listener private, credentials
+  separate and provider activation manual. Emit buffered SSE only after validating
+  a single bounded upstream completion. Check with node --test
   scripts/antseed-muse/bridge.test.mjs and bash scripts/antseed-muse/check-container.sh.
   See docs/DEVELOPMENT.md for deployment limits and buyer disclosure.
