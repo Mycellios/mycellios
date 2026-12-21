@@ -97,6 +97,7 @@ interface DirectRecord extends RotatableStream {
   lastTelemetryAt: number;
   lastTelemetryBytes: number;
   reportedLimit?: boolean;
+  quota?: { bytes: number; waited: boolean; hold?: NodeJS.Timeout };
   lifetime: NodeJS.Timeout;
   draining?: NodeJS.Timeout;
   sentFin: boolean;
@@ -399,6 +400,10 @@ export class RuntimeDirectTransport {
       streamId, connectionId, nextId, phase: "declined",
     });
     if (command.op !== "offer" && command.op !== "connect") {
+      if (command.op === "cancel" && record?.channelId === connectionId && !record.rotation) {
+        // The destination may decline before the source receives a grant.
+        return this.releaseQuota(record, true, true);
+      }
       if (record?.rotation?.grant.connectionId !== nextId) return;
       if (command.op !== "cancel" && !this.canRotate(record)) {
         return record.rotation.cancel(true, command.op === "switch");
@@ -418,12 +423,14 @@ export class RuntimeDirectTransport {
     }
     const rotation = new DirectRotation(record, grant, {
       send: report => this.callbacks.send("runtime.direct.rotation", report),
-      discard: () => {
+      discard: resume => {
         if (record.rotation === rotation) delete record.rotation;
         this.rotations.delete(nextId);
+        this.releaseQuota(record, resume, record.channelId === connectionId);
       },
       switched: started => {
         record.reportedLimit = false;
+        if (record.quota) record.quota.waited = false;
         this.setLifetime(record, started);
       },
       fail: () => this.finishRecord(record, new Error("direct_rotation_incomplete")),
@@ -450,7 +457,7 @@ export class RuntimeDirectTransport {
   }
 
   private canRotate(record: DirectRecord): boolean {
-    return !!this.advertisement?.rotation && !record.closed && record.committed
+    return !!this.advertisement?.rotation && !!record.quota && !record.closed && record.committed
       && (!record.draining || record.rotation?.frozen === true)
       && this.callbacks.canRotate?.(record.role, record.grant.targetPort) === true;
   }
@@ -462,9 +469,12 @@ export class RuntimeDirectTransport {
     }, Math.max(1, started + this.maxSessionMs - Date.now())).unref();
   }
 
-  commit(streamId: string, connectionId: string): DirectRecord["role"] | false {
+  commit(streamId: string, connectionId: string, renewalBytes?: number): DirectRecord["role"] | false {
     const record = this.records.get(streamId);
     if (!record || record.grant.connectionId !== connectionId || record.committed) return false;
+    if (renewalBytes !== undefined && this.advertisement?.rotation) {
+      record.quota = { bytes: Math.min(this.maxSessionBytes, renewalBytes), waited: false };
+    }
     record.committed = true;
     record.connectedAt = Date.now();
     record.socket.resume();
@@ -693,13 +703,33 @@ export class RuntimeDirectTransport {
     if (record.closed) return;
     record.socket.pause();
     record.writeQueue = record.writeQueue.then(async () => {
-      record.bytesTx = checkedBytes(record.bytesTx, data.byteLength, record.baseTx + this.maxSessionBytes);
+      const quota = record.quota;
+      record.bytesTx = checkedBytes(record.bytesTx, data.byteLength, record.baseTx + (quota?.bytes ?? this.maxSessionBytes));
       await record.stream.write(data);
       this.reportTelemetry(record);
-      if (record.committed && !record.closed && !record.rotation?.frozen) record.socket.resume();
+      if (record.closed || !record.committed) return;
+      // A fast sender can exhaust the last 30% before a fresh connection
+      // opens. Stop reading from TCP, but let this write and the peer ACKs
+      // finish. Never block the writeQueue that the handoff itself drains.
+      if (quota && !quota.waited && !record.draining && record.bytesTx - record.baseTx >= quota.bytes * 0.7) {
+        quota.waited = true;
+        quota.hold = setTimeout(() => this.releaseQuota(record, true), 12_000).unref();
+      }
+      if (!quota?.hold && !record.rotation?.frozen) record.socket.resume();
     }).catch((error: unknown) => {
       this.finishRecord(record, error instanceof Error ? error : new Error(String(error)));
     });
+  }
+
+  private releaseQuota(record: DirectRecord, resume: boolean, cancelled = false): void {
+    const quota = record.quota;
+    // A decline can arrive after the receive-side threshold but before
+    // the local writer reaches it. Do not wait for that decision twice.
+    if (quota && cancelled) quota.waited = true;
+    if (!quota?.hold) return;
+    clearTimeout(quota.hold);
+    delete quota.hold;
+    if (resume && !record.closed && !record.rotation?.frozen) record.socket.resume();
   }
 
   private async writeToSocket(record: DirectRecord, data: Buffer): Promise<void> {
@@ -707,7 +737,7 @@ export class RuntimeDirectTransport {
       throw new Error("direct_data_before_commit");
     }
     if (record.socket.destroyed) throw new Error("direct_target_socket_closed");
-    const delivered = checkedBytes(record.bytesRx, data.byteLength, record.baseRx + this.maxSessionBytes);
+    const delivered = checkedBytes(record.bytesRx, data.byteLength, record.baseRx + (record.quota?.bytes ?? this.maxSessionBytes));
     if (record.socket.writableLength + data.byteLength > MAX_SOCKET_BUFFERED_BYTES) {
       throw new Error("direct_target_socket_backpressure_exceeded");
     }
@@ -726,7 +756,7 @@ export class RuntimeDirectTransport {
     const total = record.bytesTx + record.bytesRx;
     const nearLimit = !record.reportedLimit && Math.max(
       record.bytesTx - record.baseTx, record.bytesRx - record.baseRx,
-    ) >= this.maxSessionBytes * 0.7;
+    ) >= (record.quota?.bytes ?? this.maxSessionBytes) * 0.7;
     if (
       !nearLimit && now - record.lastTelemetryAt < 1_000
       && total - record.lastTelemetryBytes < 1024 * 1024
@@ -746,6 +776,7 @@ export class RuntimeDirectTransport {
     if (record.closed) return;
     record.closed = true;
     record.rotation?.cancel(false);
+    this.releaseQuota(record, false);
     clearTimeout(record.lifetime);
     clearTimeout(record.draining);
     this.records.delete(record.streamId);

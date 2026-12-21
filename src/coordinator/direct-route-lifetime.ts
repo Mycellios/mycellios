@@ -10,6 +10,7 @@ interface Peers {
   source: { id: string; transport: NonNullable<Executor["directTransport"]> };
   destination: { id: string; transport: NonNullable<Executor["directTransport"]> };
   grant: DirectSessionGrant;
+  allowRenewal?: boolean;
   liveSession(id: string): string | null;
   worker(id: string): Promise<StoredWorker | null | undefined>;
   send(id: string, payload: DirectRotationCommand): boolean;
@@ -54,12 +55,17 @@ export class DirectRouteLifetime {
     const b = peers.destination.transport;
     this.endpoints = [peers.source.id, peers.destination.id];
     this.sessions = this.endpoints.map(id => peers.liveSession(id));
-    this.renewable = a.rotation?.protocol === "drain-v1" && b.rotation?.protocol === "drain-v1"
+    this.renewable = peers.allowRenewal !== false && a.rotation?.protocol === "drain-v1" && b.rotation?.protocol === "drain-v1"
       && a.maxSessions > 1 && b.maxSessions > 1 && this.sessions.every(Boolean);
     this.lifetimeMs = this.renewable
       ? Math.min(MAX_LIFETIME_MS, a.rotation!.maxSessionMs, b.rotation!.maxSessionMs) : MAX_LIFETIME_MS;
     this.maxBytes = Math.min(a.maxSessionBytes, b.maxSessionBytes);
     this.connectionId = peers.grant.connectionId;
+  }
+
+  /** Both senders must apply backpressure at the smaller physical budget. */
+  get commitOptions(): { renewalBytes?: number } {
+    return this.renewable ? { renewalBytes: this.maxBytes } : {};
   }
 
   start(started = Date.now()): void {

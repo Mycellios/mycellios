@@ -8,7 +8,7 @@ const hour = 3_600_000;
 const limit = 512 * 1024 ** 2;
 type Peers = ConstructorParameters<typeof DirectRouteLifetime>[0];
 
-function fixture(legacy = false) {
+function fixture(legacy = false, allowRenewal = true) {
   const transport: Peers["source"]["transport"] = {
     protocol: "mycellios-direct/1", commitAck: "destination-v1",
     maxSessionBytes: limit, maxSessions: 4,
@@ -23,7 +23,7 @@ function fixture(legacy = false) {
   });
   const expire = vi.fn();
   const route = new DirectRouteLifetime({
-    grant, source: { id: "a", transport },
+    grant, allowRenewal, source: { id: "a", transport },
     destination: { id: "b", transport: legacy ? { ...transport, rotation: undefined } : transport },
     liveSession: id => sessions.get(id) ?? null,
     worker: async id => ({
@@ -116,13 +116,17 @@ describe("direct route lifetime", () => {
     expect(expire).toHaveBeenCalledExactlyOnceWith("direct_route_lifetime_exceeded");
   });
 
-  it("keeps the physical limit with legacy peers or a changed worker session", async () => {
+  it("keeps the physical limit with legacy peers, seed streams or a changed worker session", async () => {
     const legacy = fixture(true);
+    const seed = fixture(false, false);
     const moved = fixture();
+    expect(seed.route.commitOptions).toEqual({});
+    expect(legacy.route.commitOptions).toEqual({});
+    expect(moved.route.commitOptions).toEqual({ renewalBytes: limit });
     moved.sessions.set("b", "another-session");
-    for (const f of [legacy, moved]) f.route.observe(limit, 0);
+    for (const f of [legacy, seed, moved]) f.route.observe(limit, 0);
     await vi.advanceTimersByTimeAsync(4 * hour);
-    for (const f of [legacy, moved]) {
+    for (const f of [legacy, seed, moved]) {
       expect(f.sent).toHaveLength(0);
       expect(f.expire).toHaveBeenCalledExactlyOnceWith("direct_route_lifetime_exceeded");
     }

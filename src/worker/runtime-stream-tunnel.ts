@@ -115,6 +115,7 @@ type RuntimeStreamServerMessage =
       payload: {
         streamId: string;
         connectionId: string;
+        renewalBytes?: number | undefined;
       };
     }
   | {
@@ -494,6 +495,7 @@ export class RuntimeStreamTunnel {
         if (this.directTransport.commit(
           message.payload.streamId,
           message.payload.connectionId,
+          message.payload.renewalBytes,
         ) === "destination") {
           this.sendEnvelope("runtime.direct.committed", {
             streamId: message.payload.streamId,

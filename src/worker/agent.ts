@@ -353,6 +353,7 @@ const serverMessageSchema = z.discriminatedUnion("type", [
     payload: z.object({
       streamId: runtimeStreamIdSchema,
       connectionId: runtimeStreamIdSchema,
+      renewalBytes: z.number().int().min(1024 * 1024).max(16 * 1024 ** 3).optional(),
     }).strict(),
   }).strict(),
   z.object({

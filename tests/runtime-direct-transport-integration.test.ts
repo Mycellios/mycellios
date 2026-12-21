@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkerHub } from "../src/coordinator/worker-hub.js";
@@ -48,6 +49,44 @@ describe("coordinator-negotiated native direct runtime transport", () => {
     await waitUntil(() => fixture.sent.filter(e => e.type === "runtime.direct.closed").length === 2);
     expect(fixture.sent.filter(e => e.type === "runtime.direct.closed").map(e => e.payload.reason)).toEqual([undefined, undefined]);
   });
+
+  it("streams beyond one physical channel quota with bounded buffers and no pause at the sender", async () => {
+    const full = process.env.MYCELLIOS_DIRECT_QUOTA_TEST === "1";
+    const fixture = await createFixture(full ? {} : {
+      sessionLimit: 32 * 1024 ** 2, destinationLimit: 16 * 1024 ** 2, renewSessions: true, delayOfferMs: 60,
+    });
+    const client = await fixture.openClient();
+    const sent = createHash("sha256");
+    const received = createHash("sha256");
+    const size = (full ? 800 : 25) * 1024 ** 2;
+    let bytes = 0;
+    client.on("data", (chunk: Buffer) => { bytes += chunk.length; received.update(chunk); });
+    const chunk = Buffer.alloc(128 * 1024, 0x53);
+    try {
+      for (let offset = 0; offset < size; offset += chunk.length) {
+        chunk.writeUInt32LE(offset);
+        sent.update(chunk);
+        await new Promise<void>((resolve, reject) => {
+          client.write(chunk, error => error ? reject(error) : resolve());
+        });
+      }
+    } catch (cause) {
+      const phases = fixture.sent.filter(e => e.type.startsWith("runtime.direct."))
+        .map(({ payload: p }) => [p.op ?? p.phase ?? p.reason, p.bytesTx, p.bytesRx]);
+      throw new Error(`quota_stream_interrupted:${JSON.stringify(phases.slice(-16))}`, { cause });
+    }
+    client.end();
+    const closed = () => fixture.sent.filter(e => e.type === "runtime.direct.closed");
+    await waitUntil(() => client.destroyed && closed().length === 2, 15_000);
+    expect(bytes).toBe(size);
+    expect(received.digest("hex")).toBe(sent.digest("hex"));
+    expect(fixture.accepted()).toBe(1);
+    const limit = (full ? 512 : 16) * 1024 ** 2;
+    expect(fixture.sent.filter(e => e.type === "runtime.direct.commit").map(e => e.payload.renewalBytes)).toEqual([limit, limit]);
+    expect(fixture.sent.filter(e => e.type === "runtime.direct.rotate" && e.payload.op === "resume")).toHaveLength(4);
+    expect(closed().every(e => !e.payload.reason && e.payload.bytesTx === size && e.payload.bytesRx === size)).toBe(true);
+    expect(fixture.sent.some(e => e.type === "runtime.stream.data")).toBe(false);
+  }, 120_000);
 
   it("holds a half-close during the switch until both ends confirm their offsets", async () => {
     const fixture = await createFixture({ sessionLimit: 1024 * 1024, renewSessions: true, delaySwitchMs: 60 });
@@ -353,6 +392,8 @@ describe("coordinator-negotiated native direct runtime transport", () => {
 async function createFixture(
   options: {
     sessionLimit?: number;
+    destinationLimit?: number;
+    delayOfferMs?: number;
     renewSessions?: boolean;
     denyRotation?: boolean;
     delaySwitchMs?: number;
@@ -440,6 +481,7 @@ async function createFixture(
       mayRenewDirect: () => !options.denyRotation,
       directTransport: {
         ...rotation,
+        ...(options.destinationLimit ? { maxSessionBytes: options.destinationLimit } : {}),
         listenHost: "127.0.0.1",
         candidateHosts: ["127.0.0.1"],
         connectTimeoutMs: 500,
@@ -493,7 +535,9 @@ async function createFixture(
     const deliver = () => {
       void tunnel.handle({ type, payload } as RuntimeStreamServerMessage);
     };
-    if (type === "runtime.direct.rotate" && (payload as { op: string }).op === "switch" && workerId === "worker-stage") {
+    if (type === "runtime.direct.rotate" && (payload as { op: string }).op === "offer" && options.delayOfferMs) {
+      setTimeout(deliver, options.delayOfferMs);
+    } else if (type === "runtime.direct.rotate" && (payload as { op: string }).op === "switch" && workerId === "worker-stage") {
       if (options.corruptSwitch) (payload as { expectedRx: number }).expectedRx += 1;
       setTimeout(deliver, options.delaySwitchMs ?? 0);
     } else if (

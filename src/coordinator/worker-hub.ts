@@ -1856,8 +1856,9 @@ export class WorkerHub extends EventEmitter<HubEvents> {
       const sourceExecutor = source?.capabilities.distributedExecutor;
       const destinationExecutor = destination.capabilities.distributedExecutor;
       const targetPort = payload.targetPort as number;
-      if (this.artifactSeeds.authorizeStream({ sourceWorkerId: envelope.workerId, sourceNodeId: sourceExecutor?.nodeId,
-        destination, targetPort, streamId }) === "denied") {
+      const seed = this.artifactSeeds.authorizeStream({ sourceWorkerId: envelope.workerId,
+        sourceNodeId: sourceExecutor?.nodeId, destination, targetPort, streamId });
+      if (seed === "denied") {
         this.send(envelope.workerId, "runtime.stream.error", { streamId, message: "artifact_seed_stream_not_authorized" });
         return;
       }
@@ -1912,6 +1913,7 @@ export class WorkerHub extends EventEmitter<HubEvents> {
         session.direct = {
           grant,
           lifetime: new DirectRouteLifetime({
+            allowRenewal: seed === "not-seed",
             source: { id: envelope.workerId, transport: sourceTransport },
             destination: { id: destination.id, transport: targetTransport }, grant,
             liveSession: id => this.handoff || this.isWorkerInMaintenance(id) || !this.isConnected(id)
@@ -2129,7 +2131,7 @@ export class WorkerHub extends EventEmitter<HubEvents> {
       const destinationCommitSent = this.send(
         session.destinationWorkerId,
         "runtime.direct.commit",
-        { streamId, connectionId },
+        { streamId, connectionId, ...direct.lifetime.commitOptions },
       );
       if (!destinationCommitSent) {
         (await this.terminateRuntimeStream(session, "direct_commit_delivery_failed"));
@@ -2153,6 +2155,7 @@ export class WorkerHub extends EventEmitter<HubEvents> {
         ? this.send(session.sourceWorkerId, "runtime.direct.commit", {
             streamId,
             connectionId,
+            ...direct.lifetime.commitOptions,
           })
         : false;
       if (!sourceCommitted) {

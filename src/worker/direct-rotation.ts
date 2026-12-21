@@ -21,7 +21,7 @@ export interface RotatableStream {
 
 interface Hooks {
   send(report: DirectRotationReport): void;
-  discard(): void;
+  discard(resume: boolean): void;
   switched(start: number): void;
   fail(): void;
 }
@@ -150,7 +150,7 @@ export class DirectRotation {
       this.standby.destroy();
     }
     this.retired?.destroy();
-    this.hooks.discard();
+    this.hooks.discard(resume);
     this.released.resolve();
     if (wasFrozen && resume && !this.record.closed) this.record.socket.resume();
   }
