@@ -1,12 +1,31 @@
-.earn-marketing h2 { font-size:clamp(30px,3.5vw,44px); line-height:1.12; font-weight:500; letter-spacing:-.035em; }
-.earn-marketing-options { padding-block:14px 76px; scroll-margin-top:20px; }
-.earn-marketing-options > .world-grid { grid-template-columns:repeat(2,minmax(0,1fr)); margin-top:26px; }
-.earn-marketing-options > p { margin:16px 0; max-width:72ch; color:#59635d; font-size:17px; line-height:1.65; }
-.earn-marketing-economics > p { margin:24px 0 36px; font-size:17px; color:#59635d; line-height:1.6; }
-.earn-marketing-status { max-width:760px; padding-block:60px; }
-.earn-marketing-status p { margin:24px 0; color:#59635d; font-size:17px; line-height:1.7; }
-.earn-marketing-status > a { display:inline-flex; align-items:center; gap:8px; min-height:44px; font-size:14px; }
+.earn-marketing h2 { margin:0; font-size:clamp(28px,3.1vw,40px); line-height:1.14; font-weight:520; letter-spacing:-.035em; text-wrap:balance; }
+.earn-marketing-options { padding-block:16px 48px; scroll-margin-top:20px; }
+.earn-marketing-options > .world-grid { grid-template-columns:repeat(2,minmax(0,1fr)); margin-top:24px; }
+.earn-marketing-options > p { margin:12px 0 0; color:#536057; font-size:17px; line-height:1.55; }
+.earn-marketing-options .world-cover { aspect-ratio:3 / 1; }
+.earn-marketing-options .world-card > p { margin:0; max-width:54ch; }
+.earn-marketing-options .world-action { border:0; padding-top:0; }
+.earn-marketing-options .world-action .ui-link { width:100%; }
+.earn-steps { padding:clamp(22px,3vw,36px); background:#edf1e7; border-radius:18px; }
+.earn-steps h2 { font-size:clamp(23px,2.2vw,30px); }
+.earn-steps ol { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:28px; margin:26px 0 0; padding:0; list-style:none; counter-reset:step; }
+.earn-steps li { position:relative; padding-left:38px; counter-increment:step; }
+.earn-steps li::before { content:counter(step); position:absolute; left:0; top:-2px; display:grid; place-items:center; width:27px; height:27px; border-radius:50%; background:#224738; color:#e3ffbb; font-size:14px; }
+.earn-steps strong { font-size:17px; line-height:1.35; font-weight:550; letter-spacing:-.02em; }
+.earn-steps p, .earn-rental summary small { display:block; margin:6px 0 0; color:#4d5c53; font-size:15px; line-height:1.5; font-weight:400; }
+.earn-steps a { display:inline-flex; align-items:center; gap:6px; font-size:14px; margin-top:10px; }
+.earn-rental { margin:24px 0 56px; border-block:1px solid #dedfd7; }
+.earn-rental > summary { display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:16px; padding:22px 4px; cursor:pointer; font-size:18px; font-weight:530; }
+.earn-rental > summary::-webkit-details-marker { display:none; }
+.earn-rental[open] > summary > svg:last-child { transform:rotate(180deg); }
+.earn-rental > .compute-calculator { margin-bottom:24px; }
+@media (max-width:900px) {
+  .earn-steps ol { grid-template-columns:1fr; gap:20px; }
+}
 @media (max-width:700px) {
-  .earn-marketing-options > .world-grid { grid-template-columns:1fr; }
-  .earn-marketing-options { padding-bottom:60px; }
+  .earn-marketing-options > .world-grid { grid-template-columns:1fr; gap:16px; margin-top:18px; }
+  .earn-marketing-options { padding-bottom:28px; }
+  .earn-marketing-options .world-cover { aspect-ratio:3.4 / 1; }
+  .earn-marketing-options .world-card .ui-heading { margin-top:8px; }
+  .earn-rental > summary { gap:10px; }
 }

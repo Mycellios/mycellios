@@ -4,7 +4,7 @@ import { Disclosure, DisclosureSummary, Field, Heading, Input, Link, Select, Tex
 import { GPU_PRESETS, GPU_RENTAL_REFERENCE, computeScenario, scenarioNumber } from "./compute-scenario";
 import "./compute-calculator.css";
 
-export function ComputeCalculator() {
+export function ComputeCalculator({ showConnect = true }: { showConnect?: boolean } = {}) {
   const id = useId();
   const [gpu, setGpu] = useState("4090");
   const [hours, setHours] = useState("8");
@@ -51,7 +51,7 @@ export function ComputeCalculator() {
         </Field>
         </div>
       </Disclosure>
-      <Link className="compute-connect" href="/earn#earn-options" variant="primary">Connect your compute<ArrowUpRight size={15} /></Link>
+      {showConnect && <Link className="compute-connect" href="/earn#earn-options" variant="primary">Connect your compute<ArrowUpRight size={15} /></Link>}
     </div>
     <div className="compute-calculator-result" aria-live="polite" aria-atomic="true">
       <Text>{custom ? "Your gross scenario" : "Monthly rental reference"}</Text>

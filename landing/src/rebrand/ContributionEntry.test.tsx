@@ -26,6 +26,12 @@ describe("the public contribution entry", () => {
     const html = renderToStaticMarkup(<EarnStudio />);
     expect(html).toContain('href="https://www.mycellios.com/agent"');
     expect(html).toContain('href="/downloads/desktop"');
+    expect(html).toContain('id="earn-options"');
+    expect(html).toContain("No installation");
+    expect(html).toContain("Keep the tab open");
+    expect(html).toContain("Waiting time earns no Credits");
+    expect(html).toContain("doesn’t predict your earnings");
+    expect(html).not.toContain("Connect your compute");
     expect(html).toContain("Credits are separate from $SPORE");
     expect(html).not.toContain('href="/browser/?autostart=1"');
   });
