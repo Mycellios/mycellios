@@ -5,6 +5,20 @@ export function footerBounce(root: HTMLElement) {
   const sheet = root.querySelector<HTMLElement>(".home-end-pull");
   const scene = root.querySelector<HTMLElement>(".home-undergrowth");
   if (!sheet || !scene) return;
+  const micos = scene.querySelectorAll(".mico-avatar");
+  const sparks = scene.querySelectorAll("i");
+  const burst = () => {
+    const reach = Math.min(scene.clientWidth * .46, scene.offsetHeight * 1.3);
+    sparks.forEach((spark, i) => {
+      const side = i % 2 ? -1 : 1;
+      const distance = .26 + ((i * 7) % 16) / 22;
+      gsap.fromTo(spark, { x: side * reach * .18, y: 0, opacity: 1, scale: .3 }, {
+        x: side * reach * distance, y: -scene.offsetHeight * (.58 - .37 * distance + (i % 3) * .06),
+        scale: 1, rotation: side * 100, duration: .85 + i * .027, ease: "power2.out", overwrite: true,
+        onComplete: () => { gsap.to(spark, { opacity: 0, duration: .3 }); },
+      });
+    });
+  };
   const events = new AbortController();
   const options = { passive: true, signal: events.signal };
   let lift = 0;
@@ -28,9 +42,17 @@ export function footerBounce(root: HTMLElement) {
     const limit = scene.offsetHeight;
     const now = performance.now();
     const full = lift >= limit;
+    const starting = !lift;
     lift = Math.min(limit, lift + Math.min(delta, 180) * (touch ? 1.25 : .56));
     if (!full || now - lastKick > 380) {
       lastKick = now;
+      if (starting || full) {
+        burst();
+        gsap.fromTo(micos, { yPercent: full ? 12 : 65, scaleY: .8 }, {
+          yPercent: 0, scaleY: 1, duration: .72, stagger: { each: .07, from: "center" },
+          ease: "elastic.out(1,.48)", overwrite: true,
+        });
+      }
       if (full) {
         gsap.to(sheet, { y: -limit * .91, duration: .16, repeat: 1, yoyo: true, ease: "sine.inOut", overwrite: true });
       } else {
@@ -65,6 +87,8 @@ export function footerBounce(root: HTMLElement) {
     events.abort();
     window.clearTimeout(releaseTimer);
     gsap.killTweensOf(sheet);
+    gsap.killTweensOf(micos);
+    gsap.killTweensOf(sparks);
     sheet.style.removeProperty("transform");
   };
 }

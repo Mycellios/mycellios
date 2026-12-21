@@ -357,7 +357,10 @@ export function HomeLanding() {
       <div className="home-end-pull">
         <ClosingCta />
         <MarketingFooter />
-        <div className="home-undergrowth" aria-hidden="true"><MicoAvatar /></div>
+        <div className="home-undergrowth" aria-hidden="true">
+          <MicoAvatar name="research" /><MicoAvatar /><MicoAvatar name="planning" />
+          {Array.from({ length: 16 }, (_, i) => <i key={i} />)}
+        </div>
       </div>
     </div>
   </main>;

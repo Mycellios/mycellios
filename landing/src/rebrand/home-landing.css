@@ -500,13 +500,31 @@ html:has(.home) { background:#fcfbf9; scroll-behavior:smooth; }
 }
 .home .home-undergrowth::before, .home .home-undergrowth::after {
   content:""; position:absolute; inset:0;
-  background:url("/brand/spore-hills.svg") center bottom / max(100%,780px) 100% no-repeat;
+  background:center / max(100%,760px) 100% no-repeat;
 }
-.home .home-undergrowth::before { filter:blur(16px); opacity:.35; }
+.home .home-undergrowth::before {
+  inset:0 -5%; background-image:url("/brand/spore-hills.svg");
+  filter:blur(min(2.2svh,19px)); box-shadow:0 44px #062f2b;
+}
+.home .home-undergrowth::after { background-image:url("/brand/spore-trails.svg"); }
 .home .home-undergrowth .mico-avatar {
-  position:absolute; left:50%; bottom:55%; translate:-50% 0;
-  width:min(36vw,22svh,195px); height:auto; aspect-ratio:1;
+  --size:min(31vw,21svh,190px);
+  position:absolute; left:50%; bottom:50%; translate:-50% 0;
+  width:var(--size); height:auto; aspect-ratio:1; transform-origin:50% 90%;
+  filter:drop-shadow(0 9px 8px #20343226);
 }
+.home .home-undergrowth [data-mico="research"] {
+  left:calc(50% - var(--size) * .96); bottom:42%; width:calc(var(--size) * .62); rotate:-14deg;
+}
+.home .home-undergrowth [data-mico="planning"] {
+  left:calc(50% + var(--size) * .93); bottom:45%; width:calc(var(--size) * .59); rotate:13deg;
+}
+.home .home-undergrowth i {
+  position:absolute; left:50%; bottom:40%; width:14px; aspect-ratio:1;
+  background:#d69931; clip-path:polygon(50% 0,62% 37%,100% 50%,62% 63%,50% 100%,38% 63%,0 50%,38% 37%);
+}
+.home .home-undergrowth i:nth-of-type(even) { width:6px; border-radius:50%; clip-path:none; background:#649e85; }
+.home .home-undergrowth i:nth-of-type(3n) { background:#a087d7; }
 @media (prefers-reduced-motion:reduce) {
   .home .home-undergrowth { display:none; }
 }
