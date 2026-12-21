@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.129.0] - 2026-12-21
+
+### Changed
+
+- Review pricing and external processing for Muse in Settings → Models after the retirement of the Mycellios Qwen node.
+
 ## [0.128.0] - 2026-12-20
 
 ### Added
