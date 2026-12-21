@@ -1101,6 +1101,8 @@ These rules apply to the complete repository.
   Muse vision requires a verified projector and the worker vision flag. Keep its shared pool at 512K,
   restrict inputs to inline PNG and JPEG, reserve visual tokens and disable prefix reuse on image turns.
   Only overlap short and large Muse requests within the existing owner and KV limits.
+  Preserve the interactive reservation, bounded wait priority and continuous
+  prefill in docs/DEVELOPMENT.md. Never split a document into paid subrequests.
   Reuse Muse prefixes only in worker-selected slots for the same account and
   conversation. Preserve full token admission, consent and billing. Keep cache
   metadata outside quotes and the model payload. Upgrade private node and
