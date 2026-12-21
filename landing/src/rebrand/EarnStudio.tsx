@@ -32,9 +32,9 @@ export function EarnStudio() {
         <ComputeCalculator />
       </section>
       <section className="earn-marketing-status">
-        <Heading as="h2">$SPORE rewards — Coming soon</Heading>
-        <Text>Verified inference can earn internal Mycellios Credits. $SPORE issuance, staking and token payouts are coming soon and are separate from wallet Credits. The calculator estimates rental value. Earnings vary with demand and verified work.</Text>
-        <Link href="/spore/rewards">Understand the reward model<ArrowUpRight size={15} /></Link>
+        <Heading as="h2">Credits and Spore</Heading>
+        <Text>Verified inference can earn internal Mycellios Credits. Spore rewards are a separate proposal. The calculator estimates rental value. Earnings vary with demand and verified work.</Text>
+        <Link href="/spore/rewards">Compare Credits and Spore<ArrowUpRight size={15} /></Link>
       </section>
     </div>
     <MarketingFooter />

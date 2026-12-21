@@ -59,11 +59,11 @@ describe("Landing", () => {
     expect(hero).toContain('aria-hidden="true"');
   });
 
-  it("keeps Journal available through the shared Explore navigation", () => {
+  it("omits Journal from the previous landing navigation", () => {
     const html = renderToStaticMarkup(<RebrandLanding />);
 
-    expect(html).toContain('href="/blog"');
-    expect(html).toContain(">Journal</a>");
+    expect(html).not.toContain('href="/blog"');
+    expect(html).not.toContain(">Journal</a>");
   });
 
   it("sends documentation links to the coordinator in dev and preview", async () => {

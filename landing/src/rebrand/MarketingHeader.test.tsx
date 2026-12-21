@@ -11,7 +11,7 @@ function navigationLinks(markup: string, className: string) {
 
 describe("shared public marketing navigation", () => {
   it("keeps desktop and mobile destinations identical in React and the server-rendered journal", () => {
-    const react = renderToStaticMarkup(<MarketingHeader active="journal" />), journal = renderJournalNavigation();
+    const react = renderToStaticMarkup(<MarketingHeader />), journal = renderJournalNavigation();
     const expected = [...MARKETING_PRIMARY_LINKS, ...MARKETING_EXPLORE_LINKS].map(({ href, label }) => ({ href, label }));
     for (const markup of [react, journal]) {
       expect(navigationLinks(markup, "marketing-desktop-nav")).toEqual(expected);
@@ -22,6 +22,11 @@ describe("shared public marketing navigation", () => {
       expect(markup).toContain('href="/network"');
       expect(markup).not.toContain('>Login</a>');
       expect(markup).not.toContain('href="/create"');
+      expect(markup).not.toContain("#build-api");
+      expect(markup).not.toContain('href="/spore"');
+      expect(markup).not.toContain('$SPORE');
+      expect(markup).toContain('href="/spore/rewards"');
+      expect(markup).not.toContain('href="/blog"');
     }
   });
 

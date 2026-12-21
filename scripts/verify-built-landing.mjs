@@ -152,6 +152,15 @@ try{
     assert.equal(await search.inputValue(),'','Clearing an empty result must restore the archive');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'Changelog horizontal overflow');
     assert.deepEqual(errors,[],'Compiled changelog raised a browser error');
+    await page.goto(`${origin}/spore/rewards`);
+    const rewards = page.locator(".rewards-page");
+    await rewards.getByRole("heading",{name:"AI Credits"}).waitFor();
+    await cover(rewards);
+    assert.equal(await rewards.locator(".reward-card").count(),2);
+    assert.equal(await rewards.getByRole("link",{name:"See how to contribute"}).getAttribute("href"),"/earn");
+    await rewards.getByText("Can I exchange Credits for cash or Spore?").click();
+    await rewards.getByText(/no claim to future tokens/).waitFor();
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"Rewards overflow");
     await page.goto(`${origin}/#build-api`, {waitUntil:'networkidle'});
     const api=page.locator('#build-api');
     await api.locator('pre').waitFor();
@@ -192,5 +201,5 @@ try{
     assert.deepEqual(errors,[],'Marketing pages raised a browser error');
     await context.close();
   }
-  console.log(JSON.stringify({passed:true,compiledChunks:true,desktopAndMobile:true,platformPicker:true,changelogArchive:true,apiExamples:true,guides:true,comparisons:true,integrations:true,illustrations:true,externalRequestsBlocked:true,modelsCalled:0}));
+  console.log(JSON.stringify({passed:true,compiledChunks:true,desktopAndMobile:true,platformPicker:true,changelogArchive:true,rewards:true,apiExamples:true,guides:true,comparisons:true,integrations:true,illustrations:true,externalRequestsBlocked:true,modelsCalled:0}));
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}

@@ -9,12 +9,9 @@ export const MARKETING_PRIMARY_LINKS = [
 
 export const MARKETING_EXPLORE_LINKS = [
   { id: "guides", label: "Guides", href: "/guides" },
-  { id: "api", label: "Build with the API", href: "/#build-api" },
   { id: "compare", label: "Compare agents", href: "/compare" },
   { id: "docs", label: "Documentation", href: "/docs" },
-  { id: "journal", label: "Journal", href: "/blog" },
   { id: "changelog", label: "Changelog", href: "/changelog" },
-  { id: "staking", label: "Staking", href: "/spore" },
   { id: "rewards", label: "Rewards", href: "/spore/rewards" },
 ] as const;
 

@@ -15,7 +15,7 @@ export function MarketingSocialLinks() {
 }
 
 function ExploreMenu({ active }: { active?: MarketingActivePage | undefined }) {
-  return <Disclosure className="marketing-explore"><DisclosureSummary aria-label="Open Explore menu">Explore<ChevronDown size={13} aria-hidden="true" /></DisclosureSummary><div className="marketing-popover">{MARKETING_EXPLORE_LINKS.map(link => <span key={link.id}>{link.id === "staking" && <Text>$SPORE</Text>}<Link href={marketingHref(link.href)} aria-current={active === link.id ? "page" : undefined}>{link.label}</Link></span>)}</div></Disclosure>;
+  return <Disclosure className="marketing-explore"><DisclosureSummary aria-label="Open Explore menu">Explore<ChevronDown size={13} aria-hidden="true" /></DisclosureSummary><div className="marketing-popover">{MARKETING_EXPLORE_LINKS.map(link => <span key={link.id}><Link href={marketingHref(link.href)} aria-current={active === link.id ? "page" : undefined}>{link.label}</Link></span>)}</div></Disclosure>;
 }
 
 /** `tone="dark"` matches pages with a dark canvas (network observatory, staking) instead of a paper bar. */

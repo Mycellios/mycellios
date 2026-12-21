@@ -15,7 +15,7 @@ const steps = [
 export function SporeStudio() {
   if (window.location.pathname.endsWith("/rewards")) return <RewardsPage />;
   return <main className="marketing-page staking-page">
-    <MarketingHeader active="staking" />
+    <MarketingHeader />
     <div className="marketing-shell">
       <FieldHero cover={world("spore")}>
         <Heading as="h1">Grow with<br />$SPORE.</Heading>
