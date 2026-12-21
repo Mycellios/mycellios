@@ -463,8 +463,10 @@ export class PythonLaunchSupervisor {
     }
     this.state = "stopping";
     this.emit("supervisor_stopping", undefined, reason);
-    this.lifecycleController?.abort(new LaunchCancelledError(reason));
+    // Aborting a running route broadcasts stop to every agent immediately.
+    // Let the root send SHUTDOWN through the still-connected stages first.
     await this.rollback(reason);
+    this.lifecycleController?.abort(new LaunchCancelledError(reason));
     this.state = "stopped";
     this.emit("supervisor_stopped", undefined, reason);
     this.resolveTerminal();
@@ -527,6 +529,14 @@ export class PythonLaunchSupervisor {
         if (record.state !== "failed") record.state = "stopped";
         record.stoppedAtMs = this.now();
         this.emit("process_stopped", record, reason);
+        if (record.kind === "root-engine" && !this.lifecycleController?.signal.aborted
+          && record.exit?.code === 0 && !record.exit.signal && !record.exit.error) {
+          // Remote exit reports can trail the root's clean exit. Share one
+          // grace period across all peers, then stop any remaining processes.
+          const peers = this.processes.flatMap((p) =>
+            p.kind === "remote-stage" && p.handle && !p.exit ? [p.handle.exited] : []);
+          if (peers.length) await settlesWithin(Promise.allSettled(peers), record.launch.isolation.stopGraceMs);
+        }
       } catch (error) {
         const normalized = normalizeError(error);
         record.state = "failed";

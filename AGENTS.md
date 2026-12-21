@@ -1059,6 +1059,10 @@ These rules apply to the complete repository.
   Preserve the default fallback, half-budget and half-host caps on explicit offers,
   zero physical VRAM, live availability and reserves. Check node-config-store,
   desktop-hardware-selection and connected-executor-activation.
+- On a planned stop of a running pipeline, let the root send SHUTDOWN before
+  aborting the shared launch signal. Give remote exits one bounded grace period.
+  Startup cancellation and runtime failure still abort immediately. Verify
+  `tests/launch-supervisor.test.ts` and the worker tunnel tests.
 - Automatic llama.cpp routes reserve active sequence slots before allocating
   retained sessions. Keep their sum within the four native executor slots.
   Use the same pinned GGUF index, context and slot budget for capacity,
