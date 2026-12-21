@@ -61,7 +61,7 @@ try{
     assert.equal(await page.locator('.home-mesh-node').count(),17);
     const tours=page.locator('.home-tours');
     assert.deepEqual(await tours.locator('a').evaluateAll(links=>links.map(link=>link.getAttribute('href'))),['#examples','#engine']);
-    await tours.locator('img').evaluateAll(images=>Promise.all(images.map(img=>img.decode())));
+    assert.equal(await tours.locator('.mico-avatar').count(),1);
     assert.equal(await page.locator('#home-title .mico-avatar').count(),1);
     const tasks=page.getByRole('group',{name:'Choose an example task'});
     const mission=page.locator('#agent .mission');

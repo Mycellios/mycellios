@@ -82,8 +82,14 @@ function HomeHero() {
       <HomeArtwork src="/assets/landing/network-fruiting.webp" width={1774} height={877} label="Concept artwork: computers joined by mycelium, with mushrooms growing from the network" />
       <Text as="small" className="home-hero-art-caption">Concept artwork · Move your cursor to see it in color</Text>
     </div> : <nav className="home-tours" aria-label="Explore Mycellios">
-      <Link href="#examples"><img src="/assets/landing/mico-studio-small.webp" width="64" height="50" alt="" />Meet the Micos<ArrowRight size={16} aria-hidden="true" /></Link>
-      <Link href="#engine"><img src="/assets/landing/engine-layers-small.webp" width="64" height="50" alt="" />Explore Engine<ArrowRight size={16} aria-hidden="true" /></Link>
+      <Link href="#examples"><MicoAvatar />Meet the Micos<ArrowRight size={16} aria-hidden="true" /></Link>
+      <Link href="#engine">
+        <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+          <path fill="#194838" d="M1 21 16 13 31 21 16 29Z" />
+          <path fill="#459477" d="M1 16 16 8 31 16 16 24Z" />
+          <path fill="#a3d2a8" d="M1 11 16 3 31 11 16 19Z" />
+        </svg>
+        Explore Engine<ArrowRight size={16} aria-hidden="true" /></Link>
     </nav>}
   </section>;
 }

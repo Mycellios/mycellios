@@ -25,11 +25,11 @@ html:has(.home) { background:#fcfbf9; scroll-behavior:smooth; }
 .home-hero { padding-top:clamp(40px,7vh,78px); text-align:center; }
 .home-hero .home-hero-actions { margin-top:34px; }
 .home-hero-art { margin-top:44px; }
-.home-tours { display:flex; justify-content:center; gap:48px; margin-top:clamp(40px,6vh,68px); }
-.mycellios-reference .home-tours .ui-link { display:flex; gap:12px; align-items:center; color:var(--home-moss); font-size:15px; font-weight:500; text-decoration:none !important; }
-.home-tours img { border-radius:12px; object-fit:cover; }
-.home-tours svg { transition:transform .25s var(--home-ease); }
-.home-tours a:hover svg { transform:translateX(4px); }
+.home-tours { display:flex; justify-content:center; gap:40px; margin-top:clamp(40px,6vh,68px); }
+.mycellios-reference .home-tours .ui-link { display:flex; gap:8px; min-height:44px; align-items:center; color:var(--home-moss); font-size:15px; font-weight:500; text-decoration:none !important; }
+.home .home-tours .mico-avatar { width:36px; height:36px; }
+.home-tours .lucide-arrow-right { transition:transform .25s var(--home-ease); }
+.home-tours a:hover .lucide-arrow-right { transform:translateX(4px); }
 .mycellios-reference .home-pill.ui-link { display:inline-flex; align-items:center; gap:10px; min-height:34px; padding:4px 14px 4px 4px; border:1px solid var(--home-line); border-radius:999px; background:#fff; color:var(--home-muted); font-size:13px; text-decoration:none !important; transition:border-color 200ms ease, color 200ms ease; animation:home-fade-up 700ms var(--home-ease) both; }
 .home-pill > span { padding:3px 10px; border-radius:999px; background:var(--home-moss); color:#f3f1ea; font-size:12px; font-weight:500; }
 .mycellios-reference .home-pill.ui-link:hover { border-color:#c9c6bd; color:var(--home-ink); }
@@ -429,9 +429,10 @@ html:has(.home) { background:#fcfbf9; scroll-behavior:smooth; }
 @media (max-width:600px) {
   .home-hero h1 { font-size:clamp(38px,12vw,66px); }
   .home-tail { display:block; }
-  .home-tours { margin-top:34px; gap:26px; }
-  .mycellios-reference .home-tours .ui-link { flex-direction:column; gap:7px; font-size:14px; }
-  .home-tours svg { display:none; }
+  .home-tours { margin-top:34px; gap:16px; }
+  .mycellios-reference .home-tours .ui-link { gap:4px; font-size:14px; }
+  .home-tours .lucide-arrow-right { display:none; }
+  @media (max-width:360px) { .mycellios-reference .home-tours .ui-link { flex-direction:column; } }
 }
 @media (prefers-reduced-motion:reduce) {
   html:has(.home) { scroll-behavior:auto; }
