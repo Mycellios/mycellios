@@ -675,9 +675,11 @@ These rules apply to the complete repository.
 
 ## Execution route admission
 
-- Long prompts on internal pipelines get a bounded first-token window within the
-  request deadline. Short requests retain the measured startup timeout. Verify
-  both paths in `tests/mesh-failover.test.ts`.
+- An explicit per-model deadline can extend the 120-second first-token cap for
+  internal pipelines with at least 1,024 estimated input tokens, up to half the
+  remaining request time. Keep other routes and shorter prompts on their existing
+  budgets. Idle SSE comments must never count as tokens or reset deadlines. Check
+  `tests/mesh-failover.test.ts`, `tests/adapters.test.ts` and `python/tests/test_server.py`.
 - For text models served only by internal pipelines, `/v1/models` publishes a
   client output ceiling based on the route's service claims and request deadline.
   Reserve half of that deadline for input processing and transport. Verify

@@ -37,7 +37,9 @@ describe("native Mycellios pipeline adapter", () => {
       if (request.url === "/v1/chat/completions") {
         receivedSessionId = request.headers["x-session-id"] as string | undefined;
         response.setHeader("content-type", "text/event-stream");
+        response.write(": keep-alive\n\n");
         response.write('data: {"choices":[{"delta":{"content":"hola "}}]}\n\n');
+        response.write(": keep-alive\n\n");
         response.write('data: {"choices":[{"delta":{"content":"mundo"}}]}\n\n');
         response.write('data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":12,"completion_tokens":2},"distribution_metrics":{"ttft_ms":18.4,"pipeline_ms":41.2,"reused_kv_tokens":9}}\n\n');
         response.end("data: [DONE]\n\n");
@@ -71,7 +73,7 @@ describe("native Mycellios pipeline adapter", () => {
     )) {
       chunks.push(chunk);
     }
-    expect(chunks.map((chunk) => chunk.text).join("")).toBe("hola mundo");
+    expect(chunks.map((chunk) => chunk.text)).toEqual(["hola ", "mundo", ""]);
     expect(receivedSessionId).toBe("chat-stable");
     expect(chunks.at(-1)).toMatchObject({
       text: "",

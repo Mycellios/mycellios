@@ -80,6 +80,7 @@ DEFAULT_MODEL = "HuggingFaceTB/SmolLM2-135M-Instruct"
 # without letting the queue grow into work that will only ever time out; measured
 # overload with an unrelated flat queue drained to zero completions.
 PENDING_PER_ACTIVE_SLOT = 4
+STREAM_KEEPALIVE_SECONDS = 15
 OUTPUT_TOKEN_HASH_SCHEME = "gdlp-output-token-ids-v1"
 OUTPUT_TOKEN_DIGEST_DOMAIN = OUTPUT_TOKEN_HASH_SCHEME.encode("ascii") + b"\0"
 
@@ -745,7 +746,15 @@ class DistributedMycelliosServer:
         completed = False
         try:
             while True:
-                kind, payload = await pending.events.get()
+                # Long prefill can exceed the adapter's HTTP body idle timeout.
+                # SSE comments keep the stream open without reporting a token.
+                try:
+                    kind, payload = await asyncio.wait_for(
+                        pending.events.get(), timeout=STREAM_KEEPALIVE_SECONDS
+                    )
+                except TimeoutError:
+                    await response.write(b": keep-alive\n\n")
+                    continue
                 if kind == "token":
                     token_id, _, _ = payload
                     delta = decoder.push(token_id)

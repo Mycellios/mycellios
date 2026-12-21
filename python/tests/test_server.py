@@ -675,6 +675,33 @@ class HealthStatusCodeTests(unittest.IsolatedAsyncioTestCase):
 
 
 class HttpInferenceEvidenceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_idle_prefill_sends_only_comments_then_sealed_output(self) -> None:
+        engine = _HttpEngine()
+        server = DistributedMycelliosServer(
+            engine, _HttpTokenizer(), public_model_name="distributed-test",
+            max_batch_size=1, batch_window_ms=0, max_output_tokens=8,
+        )
+        pending = Future()
+        with patch("distributed_runtime.server.STREAM_KEEPALIVE_SECONDS", 0.01), \
+                patch.object(engine, "submit", return_value=[pending]) as submit:
+            async with TestClient(TestServer(server.create_app())) as client:
+                response = await client.post("/v1/chat/completions", json=_http_request(stream=True))
+                try:
+                    for _ in range(2):
+                        self.assertEqual(
+                            await asyncio.wait_for(response.content.readuntil(b"\n\n"), 2),
+                            b": keep-alive\n\n",
+                        )
+                    requests, callback = submit.call_args.args
+                    result = _HttpEngine().submit(requests, callback)[0].result()
+                    pending.set_result(result)
+                    events, done = await _read_sse(response)
+                    self.assertTrue(done)
+                    self.assertEqual("".join(e["choices"][0]["delta"].get("content", "") for e in events), "hello")
+                    self._assert_completion_evidence(events[-1])
+                finally:
+                    pending.cancel()
+
     async def test_real_http_health_non_stream_and_sse_expose_sealed_evidence(self) -> None:
         engine = _HttpEngine()
         server = DistributedMycelliosServer(
