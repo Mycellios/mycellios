@@ -100,7 +100,7 @@ html { scrollbar-gutter:stable; --marketing-motion-fast:180ms; --marketing-motio
 /* Dark canvas pages (network observatory, staking): the bar continues the page instead of a paper strip. */
 .marketing-navigation-surface[data-tone="dark"] { background:#161618; color:#e2e7df; color-scheme:dark; --agent-fg:#e2e7df; }
 .marketing-navigation-surface[data-tone="dark"] .marketing-header { color:#e2e7df; }
-.marketing-navigation-surface[data-tone="dark"] .marketing-brand img { filter:url("/assets/brand/logo-filter.svg#remove-white") brightness(0) invert(1); opacity:.86; }
+.marketing-navigation-surface[data-tone="dark"] .marketing-brand img { filter:url("/assets/brand/logo-filter.svg#remove-white") brightness(0) invert(1) !important; opacity:1; }
 .marketing-navigation-surface[data-tone="dark"] .marketing-header .marketing-stats.ui-link { background:#294438 !important; color:#f2f1e8 !important; }
 .marketing-navigation-surface[data-tone="dark"] .marketing-header nav a[aria-current="page"] { color:#9fd1b3; }
 .marketing-navigation-surface[data-tone="dark"] .marketing-header :is(nav > a,.marketing-explore > summary,.marketing-social a,.marketing-menu):is(:hover,:focus-visible) { color:#e0bf79; }

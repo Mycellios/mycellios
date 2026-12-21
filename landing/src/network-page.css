@@ -442,7 +442,6 @@ body:has(.net) { margin: 0; }
 .net-dashboard-head h1 { margin: 8px 0 0; color: var(--rb-ivory, #eee9e2); font-family: var(--rb-font-display, Fraunces, serif); font-size: clamp(72px, 9vw, 128px); font-style: italic; font-weight: 300; letter-spacing: -.055em; line-height: .82; font-variant-numeric: tabular-nums; text-shadow: 0 20px 60px rgba(173,122,72,.12); }
 .net-dashboard-head p { margin: 12px 0 0; color: var(--net-dim); font-size: 12px; }
 
-
 .net-dashboard-visuals { display:grid; grid-template-columns:1fr 1fr; gap:0; --agent-card:#102b27; --agent-card-line:#294139; background:#102b27; padding:0; border-radius:16px; overflow:hidden; }
 .net-hero-kicker small { text-transform:none; letter-spacing:0; font-size:12px; margin-left:6px; }
 .net-globe-card, .net-dashboard-chart { position: relative; min-width: 0; overflow: hidden; border: 1px solid rgba(238,233,226,.12); background: rgba(238,233,226,.035); box-shadow: inset 0 1px 0 rgba(238,233,226,.025); }
@@ -532,17 +531,9 @@ body:has(.net) { margin: 0; }
 .net-kicker { display: block; margin-bottom: 18px; color: var(--rb-bronze, #ad7a48); font-family: var(--rb-font-mono, "IBM Plex Mono", monospace); font-size: 10px; font-weight: 500; letter-spacing: .12em; }
 .net-data h2 { margin: 0; font-family: var(--rb-font-display, Fraunces, serif); font-size: clamp(42px, 6vw, 76px); font-weight: 400; letter-spacing: -.045em; line-height: .98; }
 .net-data-intro p { max-width: 520px; margin: 0 0 7px; color: var(--rb-sage, #70806d); font-size: clamp(15px, 1.5vw, 18px); line-height: 1.65; }
-.net-proof-strip { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 64px; border-block: 1px solid var(--rb-line, rgba(30,42,34,.16)); }
-.net-proof-strip > span { display: grid; grid-template-columns: 8px 1fr; column-gap: 12px; padding: 21px 24px; color: var(--rb-sage); font-size: 11px; }
-.net-proof-strip > span + span { border-left: 1px solid var(--rb-line); }
-.net-proof-strip i { width: 7px; height: 7px; margin-top: 5px; border-radius: 50%; background: var(--rb-bronze); }
-.net-proof-strip i.physical { background: #4f735a; }
-.net-proof-strip i.stored { background: var(--rb-bronze); }
-.net-proof-strip i.sealed { border: 1px solid var(--rb-ink); background: transparent; }
-.net-proof-strip strong { grid-column: 2; color: var(--rb-ink); font-family: var(--rb-font-mono); font-size: 10px; font-weight: 500; }
 
 .net-section-head { display: flex; align-items: end; justify-content: space-between; gap: 32px; margin-bottom: 38px; }
-.net-data .net-section-head h2, .net-data .net-method h2 { font-size: clamp(30px, 4vw, 44px); font-weight: 500; letter-spacing: -.03em; }
+.net-data .net-section-head h2 { font-size: clamp(30px, 4vw, 44px); font-weight: 500; letter-spacing: -.03em; }
 .net-range { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
 .net-range button { min-height: 38px; padding: 0 14px; border: 1px solid var(--rb-line); border-radius: 8px; background: rgba(238,233,226,.03); color: var(--rb-sage); font-family: var(--rb-font-mono); font-size: 11px; cursor: pointer; transition: background 150ms var(--net-ease), color 150ms var(--net-ease), border-color 150ms var(--net-ease); }
 .net-range button:hover, .net-range button:focus-visible { color: var(--rb-ink); border-color: rgba(238,233,226,.32); }
@@ -604,12 +595,6 @@ body:has(.net) { margin: 0; }
 .net-wall-tip .tip-line.sage { fill: var(--rb-sage); }
 
 /* Stat-card grids: large Fraunces numerals over small mono lowercase labels. */
-.net-wall-stats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
-.net-wall-stat { display: grid; gap: 7px; min-width: 0; align-content: start; padding: 20px 18px 17px; border: 1px solid var(--rb-line); border-radius: 12px; background: rgba(238, 233, 226, .03); }
-.net-wall-stat strong { overflow: hidden; color: rgba(238, 233, 226, .92); font-family: var(--rb-font-display); font-size: clamp(26px, 2.6vw, 40px); font-weight: 400; letter-spacing: -.03em; line-height: 1; font-variant-numeric: tabular-nums; text-overflow: ellipsis; }
-.net-wall-stat span { color: rgba(238, 233, 226, .55); font-family: var(--rb-font-mono); font-size: 11px; letter-spacing: .06em; }
-.net-wall-stat.muted { background: rgba(238, 233, 226, .015); }
-.net-wall-stat.muted strong { color: rgba(238, 233, 226, .45); font-family: var(--rb-font-mono); font-size: 13px; letter-spacing: 0; }
 
 .net-wall-feed-empty { display: grid; justify-items: center; gap: 9px; padding: 58px 24px; text-align: center; }
 .net-wall-feed-empty strong { color: rgba(238, 233, 226, .92); font-family: var(--rb-font-mono); font-size: 11px; letter-spacing: .04em; }
@@ -635,13 +620,13 @@ body:has(.net) { margin: 0; }
 @media (max-width: 900px) {
   .net-wall-grid { grid-template-columns: 1fr; }
   .net-wall-panel.full { grid-column: auto; }
-  .net-wall-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
 }
 
 @media (max-width: 560px) {
   .net-wall { margin-top: 54px; padding-top: 44px; }
   .net-wall-head { display: grid; gap: 10px; margin-bottom: 24px; }
-  .net-wall-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
   .net-wall-panel-head { display: grid; gap: 5px; }
   .net-wall-panel-head span { overflow: visible; text-overflow: clip; white-space: normal; }
   .net-wall-chart text { font-size: 13px; }
@@ -662,16 +647,6 @@ body:has(.net) { margin: 0; }
 .net-state-dot.serving { background: #4f735a; box-shadow: 0 0 0 3px rgba(79,115,90,.1); }
 .net-state-dot.joining { border: 1px solid var(--rb-sage); background: transparent; }
 .net-ledger-empty { padding: 18px; color: var(--rb-sage); font-size: 12px; text-align: center; border-bottom: 1px solid var(--rb-line); }
-
-.net-method { display: grid; grid-template-columns: .8fr 1.2fr; gap: clamp(48px, 8vw, 120px); }
-.net-method-copy { display: grid; border-top: 1px solid var(--rb-line); }
-.net-method-copy p { display: grid; grid-template-columns: 22px 1fr; gap: 12px; margin: 0; padding: 12px 0; border-bottom: 1px solid var(--rb-line); color: var(--rb-sage); font-size: 12px; }
-.net-method-copy svg { width: 18px; color: var(--rb-bronze); }
-.net-method-copy span { display: grid; gap: 3px; }
-.net-method-copy strong { color: var(--rb-ink); font-size: 13px; }
-.net-method-links { grid-column: 2; display: flex; gap: 26px; }
-.net-method-links a { display: inline-flex; align-items: center; gap: 7px; font-size: 11px; font-weight: 600; }
-.net-method-links svg { width: 13px; }
 
 /* ---------- responsive ---------- */
 
@@ -714,13 +689,12 @@ body:has(.net) { margin: 0; }
   .net-data-shell { width: calc(100% - 40px); padding-block: 76px 84px; }
   .net-data-intro { grid-template-columns: 1fr; gap: 24px; }
   .net-data h2 { font-size: clamp(40px, 13vw, 58px); }
-  .net-proof-strip { grid-template-columns: 1fr; margin-top: 42px; }
-  .net-proof-strip > span + span { border-left: 0; border-top: 1px solid var(--rb-line); }
+
   .net-overview { grid-template-columns: 1fr; margin-top: 58px; }
   .net-overview-primary { padding: 36px 0; border-right: 0; border-bottom: 1px solid var(--rb-line); }
   .net-overview-primary > strong { font-size: clamp(72px, 24vw, 105px); }
   .net-overview-list article { padding: 24px 0; }
-  .net-history, .net-ledger, .net-method { padding-top: 86px; }
+  .net-history, .net-ledger { padding-top: 86px; }
   .net-section-head { display: grid; align-items: start; }
   .net-range { justify-content: flex-start; flex-wrap: nowrap; width: 100%; }
   .net-range button { flex: 1 1 0; min-width: 0; padding: 0 6px; white-space: nowrap; }
@@ -732,8 +706,7 @@ body:has(.net) { margin: 0; }
   .net-ledger-row { grid-template-columns: 1fr auto; gap: 10px 18px; padding: 18px 0; }
   .net-ledger-row > span:nth-child(3), .net-ledger-row > span:nth-child(4) { justify-self: start; }
   .net-ledger-row > span:last-child { justify-self: end; }
-  .net-method { grid-template-columns: 1fr; gap: 34px; }
-  .net-method-links { grid-column: 1; flex-wrap: wrap; }
+
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -785,9 +758,7 @@ body:has(.net) { margin: 0; }
 .net .net-data-shell :is(.net-wall-head,.net-section-head) { margin:0 0 16px; align-items:center; }
 .net .net-data-shell :is(.net-wall-head,.net-section-head) h2 { font:500 19px/1.15 Geist,system-ui,sans-serif; letter-spacing:-.035em; }
 .net .net-section-head .net-kicker { display:none; }
-.net .net-about { margin-top:16px; border-top:1px solid var(--net-line); }
-.net .net-about .net-proof-strip { margin:8px 0 18px; }
-.net .net-about .net-wall-stats { grid-template-columns:repeat(3,minmax(0,1fr)); margin-bottom:20px; }
+
 .net .net-globe-card header { right:auto; background:#102b27; border-radius:10px; padding:10px 14px; }
 .net .net-globe-card header strong { font-size:17px; }
 .net.net-embedded .net-dashboard { padding-top:132px; }
@@ -803,12 +774,10 @@ body:has(.net) { margin: 0; }
   .net.net-view-overview:not(.net-embedded) .net-view-switcher { top:58px; }
   .net .net-hero-kicker small { display:none; }
 
-  .net .net-about .net-wall-stats { grid-template-columns:1fr; }
 }
 .net .net-mobile-unit { display:none; }
 .net .net-wall-activity-table { font-size:13px; }
-.net .net-method-links { padding-top:18px; }
-.net .net-method-links a,.net .net-method-copy p { font-size:14px; }
+
 .net .net-wall-panel-head strong { font-size:14px; }
 .net .net-wall-panel-head { flex-wrap:wrap; gap:4px 12px; }
 .net .net-wall-panel-head span { white-space:normal; }
@@ -851,10 +820,7 @@ body:has(.net) { margin: 0; }
 .net .net-comparisons footer { gap:4px 10px; font:400 11px/1.25 Geist,system-ui,sans-serif; }
 .net .net-ledger-row { min-height:52px; padding:8px 14px; }
 .net .net-ledger-row.head { min-height:34px; }
-.net .net-about { padding-top:22px; }
-.net .net-about h2 { font:500 18px/1.2 Geist,system-ui,sans-serif; }
-.net .net-about .net-wall-stat { display:flex; align-items:center; gap:10px; padding:12px; min-height:0; }
-.net .net-about .net-wall-stat strong { font-size:19px; }
+
 @media(max-width:960px) {
   .net .net-comparisons { grid-template-columns:repeat(3,minmax(0,1fr)); }
 }
@@ -872,10 +838,34 @@ body:has(.net) { margin: 0; }
   .net.net-view-overview:not(.net-embedded) .net-view-switcher { top:44px; }
   .net .net-comparisons { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .net .net-comparisons > :last-child { grid-column:1/-1; }
-  .net .net-about .net-wall-stats { gap:4px; }
+
 }
 @media(max-width:580px) {
   .net .net-wall-grid { grid-template-columns:minmax(0,1fr); }
   .net .net-comparisons header h2 { min-height:32px; }
   .net .net-comparisons footer { min-height:32px; align-content:start; }
+}
+
+.net #nodes .net-section-head { display:flex; flex-wrap:wrap; gap:6px 16px; margin-bottom:0; }
+.net #nodes .net-section-head a,.net .net-source a { display:inline-flex; align-items:center; gap:5px; font-size:13px; }
+.net #nodes .net-section-head svg,.net .net-source svg { width:14px; }
+.net .net-inventory-note { margin:6px 0 14px; font-size:13px; line-height:1.5; opacity:1; }
+.net .net-fleet { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr)); align-items:start; gap:14px; margin-bottom:12px; }
+.net .net-fleet-group { padding:16px 20px 6px; min-width:0; }
+.net .net-fleet-group h3 { display:flex; align-items:center; gap:9px; font:500 16px/1.4 Geist,system-ui,sans-serif; margin:0 0 16px; }
+.net .net-fleet-group h3 i { width:8px; height:8px; border-radius:50%; }
+.net .net-fleet-group h3 .disconnected { background:#98999e !important; }
+.net .net-fleet-group h3 .linked { background:#71dbbd !important; }
+.net .net-device-head { display:flex; justify-content:space-between; padding-bottom:8px; font-size:12px; opacity:.7; }
+.net .net-fleet ul { list-style:none; padding:0; margin:0; }
+.net .net-fleet li { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:12px; align-items:center; padding:10px 0; font-size:14px; font-variant-numeric:tabular-nums; border-top:1px solid var(--net-line); }
+.net .net-fleet li strong { font-weight:500; overflow-wrap:anywhere; }
+.net .net-fleet li small { display:block; margin-top:3px; font-size:12px; opacity:1; }
+.net .net-fleet li svg { opacity:.6; }
+.net .net-source { display:flex; flex-wrap:wrap; gap:6px 20px; align-items:center; border-top:1px solid var(--net-line); padding-top:14px; margin-top:22px; font-size:12px; }
+.net .net-source span { margin-right:auto; opacity:.74; }
+@media(max-width:560px) {
+  .net .net-fleet-group { padding:14px 14px 4px; }
+  .net .net-fleet li { gap:8px; }
+  .net .net-source span { width:100%; }
 }

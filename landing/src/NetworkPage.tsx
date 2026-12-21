@@ -1,7 +1,7 @@
 import { Badge as UiBadge } from "./ui/primitives";
 import { Button as UiButton, Card as UiCard, Heading as UiHeading, Link as UiLink, Text as UiText } from "./ui/primitives";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { ArrowRight, CheckCircle2, Database, ExternalLink, RefreshCw, ShieldCheck } from "lucide-react";
+import { ArrowRight, Cpu, Database, ExternalLink, RefreshCw } from "lucide-react";
 import { MarketingHeader as LandingHeader } from "./rebrand/MarketingHeader";
 import { useReducedMotion } from "./ui/use-reduced-motion";
 import {
@@ -730,7 +730,7 @@ export function NetworkPage({
   const hasData = snapshot.capturedAt !== EMPTY_SNAPSHOT.capturedAt;
   // Models in service, merged from the former Stats page: public models first, tests last.
   // Every worker record, online first, as the former Stats ledger listed them.
-  const ledgerWorkers = useMemo(() => snapshot.workers.slice().sort((a, b) => Number(b.connected) - Number(a.connected) || b.jobsCompleted - a.jobsCompleted), [snapshot]);
+  const devices = useMemo(() => groupDevices(snapshot.workers), [snapshot.workers]);
   const modelRows = useMemo(() => {
     const recentTokens = new Map<string, number>();
     snapshot.jobs.forEach((job) => recentTokens.set(job.model, (recentTokens.get(job.model) ?? 0) + job.inputTokens + job.outputTokens));
@@ -970,49 +970,67 @@ export function NetworkPage({
 
         <section id="nodes" className="net-ledger" aria-labelledby="net-ledger-title">
           <header className="net-section-head">
-            <div><span className="net-kicker">CURRENT SUPPLY</span><UiHeading as="h2" id="net-ledger-title">Network nodes</UiHeading></div>
+            <UiHeading as="h2" id="net-ledger-title">Network nodes</UiHeading>
             <UiLink href="/earn">Connect a device <ArrowRight /></UiLink>
           </header>
-          <div className="net-ledger-table" role="table" aria-label="Public node ledger">
-            <div className="net-ledger-row head" role="row"><span>Node</span><span>State</span><span>Hardware</span><span>Work</span><span>Last seen</span></div>
-            {ledgerWorkers.slice(0, 16).map((worker) => <div className="net-ledger-row" role="row" key={worker.id}>
-              <span><strong>{publicNodeName(worker)}</strong><small>{worker.kind === "cell" ? "pipeline cell" : worker.kind}{publicRegionLabel(worker.region) ? ` · ${shortId(worker.id)}` : ""}</small></span>
-              <span><i className={`net-state-dot ${nodeState(worker)}`} />{nodeState(worker)}</span>
-              <span><strong>{describeHardware(worker)}</strong><small>{formatMemory(worker.offeredVramMb / 1024)}</small></span>
-              <span><strong>{worker.jobsCompleted.toLocaleString("en-US")}</strong><small>completed jobs</small></span>
-              <span>{relativeTime(worker.lastSeenAt)}</span>
-            </div>)}
-            {ledgerWorkers.length === 0 && <div className="net-ledger-empty">{hasData ? "No nodes are present in the current snapshot." : "Awaiting network snapshot."}</div>}
-          </div>
+          {hasData && <UiText className="net-inventory-note">
+            {snapshot.summary.registered.toLocaleString("en-US")} registered nodes · {snapshot.summary.online} ready for work
+          </UiText>}
+          {devices.length ? <div className="net-fleet">
+            {(["Connected", "Offline"] as const).map(group => {
+              const rows = devices.filter(row => row.connected === (group === "Connected"));
+              if (!rows.length) return null;
+              return <UiCard key={group} className="net-fleet-group">
+                <UiHeading as="h3"><i aria-hidden="true" className={group === "Connected" ? "linked" : "disconnected"} />{group} · {rows.reduce((sum, row) => sum + row.count, 0)}</UiHeading>
+                <div className="net-device-head"><span>Hardware</span><span>Jobs completed</span></div>
+                <ul>
+                  {rows.map(row => <li key={row.key}>
+                    <Cpu size={17} aria-hidden="true" />
+                    <div>
+                      <strong>{row.count > 1 && `${row.count} × `}{row.label}</strong>
+                      <small>{row.memory > 0 && `${formatMemory(row.memory / 1024)}${row.count > 1 ? " each" : ""} · `}
+                        {row.connected ? row.ready ? "Ready" : "Not ready" : `${row.count > 1 ? "Most recent connection" : "Last seen"} ${relativeTime(row.lastSeen)}`}
+                      </small>
+                    </div>
+                    <span>{row.jobs.toLocaleString("en-US")}</span>
+                  </li>)}
+                </ul>
+              </UiCard>;
+            })}
+          </div> : <div className="net-ledger-empty">{hasData ? "No nodes are present in the current snapshot." : "Awaiting network snapshot."}</div>}
+          <UiText className="net-inventory-note">Only devices marked ready can take new jobs. Completed jobs are lifetime totals for each group.</UiText>
         </section>
-
-        <section className="net-about" aria-labelledby="net-method-title">
-          <UiHeading as="h2" id="net-method-title">How we measure the network</UiHeading>
-          <div className="net-proof-strip" aria-label="Evidence provenance">
-            <span><i className="physical" />Latest snapshot <strong>{hasData ? relativeTime(snapshot.capturedAt) : loading ? "connecting" : "unavailable"}</strong></span>
-            <span><i className="stored" />Persisted history <strong>{visibleHistory ? `every ${visibleHistory.intervalMinutes} min` : "awaiting samples"}</strong></span>
-            <span><i className="sealed" />Disclosure <strong>public, redacted</strong></span>
-          </div>
-
-          <div className="net-wall-stats">
-            <WallStat value={observed(snapshot.summary.registered.toLocaleString("en-US"))} label="registered nodes" />
-            <WallStat value={observed(snapshot.summary.mobile)} label="browser nodes" />
-            <WallStat value={observed(snapshot.summary.virtualWorkers ?? metrics.activeWorkers.filter(worker => worker.kind === "cell").length)} label="pipeline cells" />
-          </div>
-          <div className="net-method-copy">
-            <UiText><ShieldCheck /> <span><strong>Observed</strong>Connected nodes have a link to the coordinator. We count them as ready once they report online status. They may still be waiting for work.</span></UiText>
-            <UiText><Database /> <span><strong>Derived</strong>Region counts use only the locations that nodes report. Nodes without a location still count toward the network totals.</span></UiText>
-            <UiText><CheckCircle2 /> <span><strong>Deliberately absent</strong>Revenue and throughput are not reported here. $SPORE rewards are not active.</span></UiText>
-          </div>
-          <div className="net-method-links"><UiLink href="/docs/protocol">Read the architecture <ExternalLink /></UiLink><UiLink href="https://github.com/Mycellios/mycellios" target="_blank" rel="noreferrer">Inspect the source <ExternalLink /></UiLink></div>
-        </section>
+        <footer className="net-source">
+          <span>Latest snapshot <strong>{hasData ? relativeTime(snapshot.capturedAt) : loading ? "connecting" : "unavailable"}</strong>{visibleHistory && ` · History sampled every ${visibleHistory.intervalMinutes} min`}</span>
+          <UiLink href="/docs/protocol">Network guide <ExternalLink /></UiLink>
+          <UiLink href="https://github.com/Mycellios/mycellios" target="_blank" rel="noreferrer">Source code <ExternalLink /></UiLink>
+        </footer>
       </div>
     </section>
   </main></>;
 }
 
-function WallStat({ value, label }: { value: string; label: string }) {
-  return <UiCard className="net-wall-stat"><strong>{value}</strong><span>{label}</span></UiCard>;
+export function groupDevices(workers: readonly NetworkWorker[]) {
+  const groups = new Map<string, {
+    key: string; label: string; connected: boolean; ready: boolean; memory: number;
+    count: number; jobs: number; lastSeen: string;
+  }>();
+  for (const worker of workers) {
+    const label = publicHardwareLabel(worker).replace(/\(tm\)|\(r\)/gi, "").replace("CPU · system memory", "CPU");
+    const ready = worker.connected && worker.status === "online";
+    // Offline memory is unavailable. Group past jobs by hardware alone.
+    const memory = worker.connected ? worker.offeredVramMb : 0;
+    const key = JSON.stringify([label, worker.connected, ready, memory]);
+    const group = groups.get(key) ?? {
+      key, label, connected: worker.connected, ready, memory,
+      count: 0, jobs: 0, lastSeen: worker.lastSeenAt,
+    };
+    group.count++;
+    group.jobs += worker.jobsCompleted;
+    if (Date.parse(worker.lastSeenAt) > Date.parse(group.lastSeen)) group.lastSeen = worker.lastSeenAt;
+    groups.set(key, group);
+  }
+  return [...groups.values()].sort((a, b) => Number(b.ready) - Number(a.ready) || b.jobs - a.jobs || b.memory - a.memory);
 }
 
 type WallTone = "ivory" | "bronze" | "sage";

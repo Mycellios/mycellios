@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { NetworkPage, deriveDailyJobs, deriveNetworkMetrics, publicNodeName, historyForRange, nodeState, type NetworkSnapshot, type NetworkTelemetryHistory } from "./NetworkPage";
+import { NetworkPage, groupDevices, deriveDailyJobs, deriveNetworkMetrics, publicNodeName, historyForRange, nodeState, type NetworkSnapshot, type NetworkTelemetryHistory } from "./NetworkPage";
 import {
   BORDER_LINES,
   LAND_POINTS,
@@ -242,10 +242,10 @@ describe("network observatory", () => {
       samples: [{ capturedAt: new Date().toISOString(), registeredNodes: 3, connectedNodes: 2, onlineNodes: 2, browserNodes: 0, activeModels: 1, modelReplicas: 1, modelPipelines: 0, offeredVramMb: 57_344, freeVramMb: 24_576, inflightJobs: 1, runningJobs: 1, completedJobs: 7 }],
     };
     const html = renderToStaticMarkup(<NetworkPage initialSnapshot={snapshot} initialHistory={history} animate={false} />);
-    expect(html).toContain("How we measure the network");
+    expect(html).toContain("History sampled every 10 min");
     expect(html).toContain("1 sample");
     expect(html).toContain("Network nodes");
-    expect(html).toContain("Deliberately absent");
+    expect(html).toContain("Jobs completed");
   });
 
   it("derives daily jobs from positive deltas of the cumulative counter", () => {
@@ -283,18 +283,30 @@ describe("network observatory", () => {
     expect(html).toContain("08-14");
   });
 
-  it("renders the snapshot stat grid from the live snapshot", () => {
+  it("shows device groups without exposing worker identifiers", () => {
     const html = renderToStaticMarkup(<NetworkPage initialSnapshot={snapshot} initialHistory={wallHistory} animate={false} />);
-    expect(html).toContain('class="net-wall-stats"');
-    expect(html).toContain("net-wall-stat");
+    const inventory = html.slice(html.indexOf('id="nodes"'));
+    expect(inventory).toContain("RTX 4090");
+    expect(inventory).not.toContain("worker-madrid-1");
+    expect(inventory).toContain("Offline");
     expect(html).toContain("registered nodes");
     expect(html).toContain("completed jobs");
     expect(html).toContain("GPUs online");
   });
 
+  it("groups live devices by memory and readiness and offline devices by hardware", () => {
+    const worker = snapshot.workers[0]!;
+    const groups = groupDevices([worker, { ...worker, id: "second" },
+      { ...worker, status: "draining" }, { ...worker, connected: false },
+      { ...worker, connected: false, offeredVramMb: 4096 }, { ...worker, offeredVramMb: 4096 }]);
+    expect(groups).toHaveLength(4);
+    expect(groups[0]).toMatchObject({ count: 2, jobs: 14, ready: true });
+    expect(groups.find(g => !g.connected)).toMatchObject({ count: 2, jobs: 14, ready: false, memory: 0 });
+  });
+
   it("keeps all network sections visible without disclosures or inactive reward metrics", () => {
     const html = renderToStaticMarkup(<NetworkPage initialSnapshot={snapshot} initialHistory={wallHistory} animate={false} />);
-    expect(html).toContain("$SPORE rewards are not active");
+    expect(html).not.toContain("$SPORE rewards");
     expect(html).not.toContain("net-wall-spore-title");
     expect(html).not.toContain("net-signal-index");
     for (const id of ["history", "activity", "models", "nodes"]) {
@@ -333,7 +345,7 @@ describe("network observatory", () => {
 
   it("styles the chart wall with dedicated forest-panel rules", () => {
     const css = readFileSync(new URL("./network-page.css", import.meta.url), "utf8");
-    for (const selector of [".net-wall-grid", ".net-wall-panel", ".net-wall-stats", ".net-wall-stat", ".net-wall-bars", ".net-wall-dots", ".net-wall-tip", ".net-wall-activity-row"]) {
+    for (const selector of [".net-wall-grid", ".net-wall-panel", ".net-fleet", ".net-wall-bars", ".net-wall-dots", ".net-wall-tip", ".net-wall-activity-row"]) {
       expect(css).toContain(selector);
     }
     // The evidence base stays deep forest; pure black is a non-goal.
@@ -363,7 +375,7 @@ describe("network observatory", () => {
     expect(overview).toContain("Network history");
     expect(overview).not.toContain("30-DAY HISTORY");
     expect(overview).not.toContain("net-scroll-cue");
-    expect(overview).toContain("$SPORE");
+    expect(overview).toContain("Network nodes");
     expect(globe).not.toContain("net-hero-overview");
     expect(globe).toContain("TOKENS IN RECENT JOBS");
   });
@@ -371,7 +383,7 @@ describe("network observatory", () => {
   it("uses the canonical landing header on the public observatory", () => {
     const html = renderToStaticMarkup(<NetworkPage initialSnapshot={snapshot} animate={false} />);
     expect(html).toContain(">Stats</a>");
-    expect(html).toContain("$SPORE");
+    expect(html).toContain("Mycellios home");
     expect(html).toContain("Mycellios on GitHub");
     expect(html).not.toContain('href="/create"');
     expect(html).not.toContain(">Login</a>");
