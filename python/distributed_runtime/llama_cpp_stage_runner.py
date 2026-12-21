@@ -14,7 +14,7 @@ capabilities as optional and reject configurations that need them.
 
 from __future__ import annotations
 
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from dataclasses import dataclass
 import json
 import os
@@ -34,9 +34,9 @@ from .checkpoint_control import CHECKPOINT_TOKEN_ENV, StageCheckpointControl
 from .executor_abi import build_stage_executor_manifest
 from .llama_cpp_profile import live_profile_args, profile_stage
 from .llama_cpp_runtime import PINNED_BUILDS
-from .llama_cpp_view import ensure_llama_cpp_view
+from .llama_cpp_view import LlamaCppView, ensure_llama_cpp_view
 from .model import StageModelSpec
-from .native_gguf import NativeGgufError, verify_native_gguf_stage
+from .native_gguf import NativeGgufError, NativeGgufStagePackage, verify_native_gguf_stage
 
 DEFAULT_BUILD = "llama.cpp-b12613-win-vulkan-x64"
 # Verification waves are at most MAX_DRAFT_TOKENS + 1 = 17 positions. Longer
@@ -139,17 +139,23 @@ class LlamaCppStageRunner:
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL if os.environ.get("MYCELLIOS_LLAMA_CPP_LOG") != "1" else None,
         )
+        try:
+            self._accept_executor(package, view)
+        except BaseException:
+            self._shutdown_executor(graceful=False)
+            raise
+
+    def _accept_executor(self, package: NativeGgufStagePackage, view: LlamaCppView) -> None:
+        spec, config = self.spec, self.config
         status, kind, _rows, payload = self._receive()
         info = json.loads(payload) if kind == protocol.KIND_JSON else {}
         if status != protocol.STATUS_OK:
-            self._terminate()
             raise LlamaCppExecutorError(str(info.get("error", "llama.cpp executor failed to start")))
         self.info = info
         self.hidden_size = int(info["hidden_size"])
         self.parameter_bytes = int(view.path.stat().st_size)
         self.tail = bool(info["tail"])
         if self.tail != spec.last:
-            self.close()
             raise NativeGgufError("llama.cpp view role differs from the stage range")
         self.executor_manifest = build_stage_executor_manifest(
             engine="llama.cpp",
@@ -173,11 +179,7 @@ class LlamaCppStageRunner:
         )
         workspace = os.environ.get("MYCELLIOS_EXECUTOR_WORKSPACE")
         if workspace and os.environ.get(CHECKPOINT_TOKEN_ENV):
-            try:
-                self._profile_control = StageCheckpointControl(workspace, self, profile_only=self._profile_idle)
-            except BaseException:
-                self.close()
-                raise
+            self._profile_control = StageCheckpointControl(workspace, self, profile_only=self._profile_idle)
 
     def _profile_idle(self, header: dict[str, Any], check_caller: Callable[[], None]) -> dict[str, object]:
         args = live_profile_args(self, header)
@@ -229,19 +231,13 @@ class LlamaCppStageRunner:
             self._positions[request_id] = int(token_count)
 
     def close(self) -> None:
-        if self._profile_control is not None:
-            self._profile_control.close()
-            self._profile_control = None
-        process = getattr(self, "_process", None)
-        if process is None or process.poll() is not None:
-            return
         try:
+            if self._profile_control is not None:
+                self._profile_control.close()
+                self._profile_control = None
+        finally:
             with self._lock:
-                protocol.write_request(process.stdin, protocol.OP_CLOSE, 0)
-                self._receive()
-            process.wait(timeout=10)
-        except Exception:
-            self._terminate()
+                self._shutdown_executor(graceful=True)
 
     # Execution ------------------------------------------------------------
 
@@ -379,8 +375,27 @@ class LlamaCppStageRunner:
     def _receive(self) -> tuple[int, int, int, bytes]:
         return protocol.read_response(self._process.stdout)
 
-    def _terminate(self) -> None:
+    def _shutdown_executor(self, *, graceful: bool) -> None:
         process = getattr(self, "_process", None)
-        if process is not None and process.poll() is None:
-            process.kill()
+        if process is None:
+            return
+        try:
+            if process.poll() is not None:
+                return
+            if graceful:
+                try:
+                    protocol.write_request(process.stdin, protocol.OP_CLOSE, 0)
+                    # Drain the last reply and wait for exit under one deadline.
+                    process.communicate(timeout=10)
+                    return
+                except (OSError, ValueError, subprocess.TimeoutExpired):
+                    pass
+            if process.poll() is None:
+                process.kill()
             process.wait(timeout=10)
+        finally:
+            # A crash can leave both parent-side handles open even after wait().
+            for pipe in (process.stdin, process.stdout):
+                if pipe is not None:
+                    with suppress(OSError):
+                        pipe.close()

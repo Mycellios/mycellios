@@ -14,8 +14,11 @@ import json
 import os
 from pathlib import Path
 import struct
+import subprocess
 import tempfile
+import threading
 import unittest
+from unittest.mock import Mock, patch
 
 import numpy as np
 
@@ -374,6 +377,66 @@ class ExecutorTests(unittest.TestCase):
         self.assertNotIn("distributed_runtime", source.split('"""', 2)[2])
 
 
+class RunnerShutdownTests(unittest.TestCase):
+    @staticmethod
+    def _runner(process):
+        from distributed_runtime.llama_cpp_stage_runner import LlamaCppStageRunner
+
+        runner = LlamaCppStageRunner.__new__(LlamaCppStageRunner)
+        runner._lock = threading.RLock()
+        runner._profile_control = None
+        runner._process = process
+        return runner
+
+    def test_close_releases_both_pipes_even_after_an_independent_exit(self) -> None:
+        for exit_code in (None, 1):
+            with self.subTest(exit_code=exit_code):
+                process = Mock(stdin=io.BytesIO(), stdout=io.BytesIO())
+                process.poll.return_value = exit_code
+                protocol.write_response(process.stdout, protocol.STATUS_OK, protocol.KIND_JSON, 0, b'{}')
+                process.stdout.seek(0)
+                runner = self._runner(process)
+                runner.close()
+                self.assertTrue(process.stdin.closed and process.stdout.closed)
+                process.poll.return_value = 0
+                runner.close()
+                process.kill.assert_not_called()
+                if exit_code is not None:
+                    process.communicate.assert_not_called()
+
+    def test_timeout_of_the_executor_close_reaps_it_and_closes_pipes(self) -> None:
+        process = Mock(stdin=io.BytesIO(), stdout=io.BytesIO())
+        process.poll.return_value = None
+        process.communicate.side_effect = subprocess.TimeoutExpired("executor", 10)
+        self._runner(process).close()
+        process.communicate.assert_called_once_with(timeout=10)
+        process.kill.assert_called_once_with()
+        process.wait.assert_called_once_with(timeout=10)
+        self.assertTrue(process.stdin.closed and process.stdout.closed)
+
+    def test_incomplete_startup_frame_cleans_up_the_child(self) -> None:
+        from distributed_runtime.llama_cpp_stage_runner import LlamaCppExecutorConfig, LlamaCppStageRunner
+        from distributed_runtime.model import StageModelSpec
+
+        with tempfile.TemporaryDirectory() as temporary:
+            fixture = _Fixture(Path(temporary))
+            package = fixture.package(0, 2)
+            spec = StageModelSpec(
+                model_name="fixture", layer_start=0, layer_end=2, total_layers=fixture.layers, threads=1,
+                artifact_identity=package.artifact_identity, stage_package_identity=package.package_identity,
+                canonical_model_source=package.model_source, canonical_model_revision=package.model_revision,
+            )
+            process = Mock(stdin=io.BytesIO(), stdout=io.BytesIO(b"short"))
+            process.poll.return_value = None
+            config = LlamaCppExecutorConfig(build_dir=temporary, view_cache=str(fixture.root / "views"))
+            with patch("distributed_runtime.llama_cpp_stage_runner.subprocess.Popen", return_value=process):
+                with self.assertRaises(EOFError):
+                    LlamaCppStageRunner(spec, str(package.root), package.package_id, config)
+            process.kill.assert_called_once_with()
+            process.wait.assert_called_once_with(timeout=10)
+            self.assertTrue(process.stdin.closed and process.stdout.closed)
+
+
 class LaunchArgumentTests(unittest.TestCase):
     def _parse(self, *extra: str):
         import argparse
@@ -492,6 +555,9 @@ class PhysicalTwoStageTests(unittest.TestCase):
             finally:
                 for runner in runners:
                     runner.close()
+            for runner in runners:
+                self.assertIsNotNone(runner._process.poll())
+                self.assertTrue(runner._process.stdin.closed and runner._process.stdout.closed)
 
 
 if __name__ == "__main__":
