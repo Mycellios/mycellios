@@ -59,13 +59,12 @@ try{
     }
     await page.locator('#mycellios-loader').waitFor({state:'detached'});
     assert.equal(await page.locator('.home-mesh-node').count(),17);
-    const tours=page.locator('.home-tours');
-    assert.deepEqual(await tours.locator('a').evaluateAll(links=>links.map(link=>link.getAttribute('href'))),['#examples','#engine']);
-    assert.equal(await tours.locator('.mico-avatar').count(),1);
     assert.equal(await page.locator('#home-title .mico-avatar').count(),1);
     const tasks=page.getByRole('group',{name:'Choose an example task'});
     const mission=page.locator('#agent .mission');
     await mission.waitFor();
+    assert.equal(await mission.locator(".agent-demo-user").count(),2);
+    assert.equal(await mission.locator(".agent-demo-composer").count(),1);
     await page.locator('#examples').evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));
     await page.locator('.mission-forest').evaluate(image=>image.decode());
     await mission.getByRole('button',{name:'Open launch brief'}).click();

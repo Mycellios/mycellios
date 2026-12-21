@@ -11,13 +11,6 @@ gsap.registerPlugin(ScrollTrigger);
 export function animateHome(root: HTMLElement): () => void {
   const media = gsap.matchMedia();
   media.add("(prefers-reduced-motion: no-preference)", () => {
-    const stage = root.querySelector<HTMLElement>("[data-home-stage]");
-    if (stage) {
-      gsap.fromTo(stage, { rotateX: 14, scale: .94, y: 24 }, {
-        rotateX: 0, scale: 1, y: 0, ease: "none",
-        scrollTrigger: { trigger: stage, start: "top 92%", end: "top 28%", scrub: .6 },
-      });
-    }
 
     const reveals = gsap.utils.toArray<HTMLElement>("[data-reveal]", root);
     gsap.set(reveals, { autoAlpha: 0, y: 28 });

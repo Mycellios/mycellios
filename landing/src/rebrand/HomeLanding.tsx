@@ -78,65 +78,33 @@ function HomeHero() {
       </div>
       <div className="home-hero-note">Desktop app or browser · Free to start</div>
     </div>
-    {print ? <div className="home-hero-art">
+    {print && <div className="home-hero-art">
       <HomeArtwork src="/assets/landing/network-fruiting.webp" width={1774} height={877} label="Concept artwork: computers joined by mycelium, with mushrooms growing from the network" />
       <Text as="small" className="home-hero-art-caption">Concept artwork · Move your cursor to see it in color</Text>
-    </div> : <nav className="home-tours" aria-label="Explore Mycellios">
-      <Link href="#examples"><MicoAvatar />Meet the Micos<ArrowRight size={16} aria-hidden="true" /></Link>
-      <Link href="#engine">
-        <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
-          <path fill="#194838" d="M1 21 16 13 31 21 16 29Z" />
-          <path fill="#459477" d="M1 16 16 8 31 16 16 24Z" />
-          <path fill="#a3d2a8" d="M1 11 16 3 31 11 16 19Z" />
-        </svg>
-        Explore Engine<ArrowRight size={16} aria-hidden="true" /></Link>
-    </nav>}
+    </div>}
   </section>;
 }
 
-function PeekingMico() {
-  const root = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    const element = root.current;
-    if (!element || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    let frame = 0;
-    const move = (event: PointerEvent) => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        const rect = element.getBoundingClientRect();
-        const dx = event.clientX - (rect.left + rect.width / 2), dy = event.clientY - (rect.top + rect.height / 2);
-        const distance = Math.hypot(dx, dy) || 1, reach = Math.min(1, distance / 400);
-        element.style.setProperty("--mico-look-x", `${(dx / distance) * 2.6 * reach}px`);
-        element.style.setProperty("--mico-look-y", `${(dy / distance) * 2.2 * reach}px`);
-      });
-    };
-    window.addEventListener("pointermove", move, { passive: true });
-    return () => { cancelAnimationFrame(frame); window.removeEventListener("pointermove", move); };
-  }, []);
-  return <span ref={root} className="home-peek" aria-hidden="true"><MicoAvatar name="mico" /></span>;
-}
 
 const LaunchMission = lazy(() => import("./LaunchMission"));
 const DEMO_TASKS = ["Create a Mico", "Review a project", "Research an idea", "Write a brief"];
 
 function ProductStage() {
   const [selected, setSelected] = useState(-1);
-  return <section className="home-product" id="examples" aria-labelledby="home-product-title" data-home-band>
+  return <section className="home-product" id="examples" aria-labelledby="home-product-title">
     <picture>
       <source media="(max-width: 650px)" srcSet="/assets/landing/mission-forest-mobile.webp" />
       <img className="mission-forest" src="/assets/landing/mission-forest.webp" loading="lazy" alt="" />
     </picture>
-    <div className="home-shell home-product-head" data-reveal>
-      <Kicker>Mycellios Agent</Kicker>
-      <Heading as="h2" id="home-product-title">See the Micos at work.</Heading>
+    <div className="home-shell home-product-head">
+      <Heading as="h2" id="home-product-title">Micos at work.</Heading>
       <div className="home-examples" role="group" aria-label="Choose an example task">
         <Button variant="ghost" aria-pressed={selected === -1} aria-controls="agent" onClick={() => setSelected(-1)}><Sparkles size={15} aria-hidden="true" />Plan a launch</Button>
         {DEMO_TASKS.map((task, index) => <Button key={task} variant="ghost" aria-pressed={selected === index} aria-controls="agent" onClick={() => setSelected(index)}>{task}</Button>)}
       </div>
     </div>
     <div className="home-stage-wrap">
-      <div className="agent-product-stage home-stage" id="agent" data-home-stage>
-        <PeekingMico />
+      <div className="agent-product-stage home-stage" id="agent">
         {selected === -1
           ? <Suspense fallback={<div className="mission-loading" />}><LaunchMission /></Suspense>
           : <AgentHeroDemo selection={{ selected, setSelected }} onPlaybackChange={ignorePlayback} />}

@@ -361,9 +361,8 @@ These rules apply to the complete repository.
   guess Mac CPU architecture or advertise unsupported installers. Keep the platform
   picker dismissible with Escape/outside click and separate browser entry available.
 - `HomeLanding` (`landing/src/rebrand`) is the default marketing page: hero with
-  a centered rotating Mico headline, download split button, browser entry
-  and shortcuts marked by a Mico for Agent and stacked layers for Engine,
-  followed by the Agent demo at `#examples`. Its default launch mission
+  a centered rotating Mico headline, download split button and browser entry
+  followed by the Agent demo at `#examples`. Its default launch chat shows the completed result immediately and
   uses three Micos and a local sample brief. Keep the individual tasks. `?art=network`
   retains the interactive `HomeArtwork` print. The Engine walkthrough at
   `#engine` illustrates a request, routing and inference. Keep its example
