@@ -555,7 +555,9 @@ async function sha256File(path: string, signal?: AbortSignal): Promise<string> {
   if (signal?.aborted) throw abortError(signal);
   const digest = createHash("sha256");
   const paceVerification = process.platform === "win32";
-  const stream = createReadStream(path, paceVerification ? { highWaterMark: 1024 * 1024 } : undefined);
+  // Match the Python verifier's 1 MiB reads. Small reads stall multi-GB
+  // packages on network-backed disks, even with a local stage cache.
+  const stream = createReadStream(path, { highWaterMark: 1024 * 1024, signal });
   let batchBytes = 0;
   let batchStarted = performance.now();
   try {

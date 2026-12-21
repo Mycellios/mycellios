@@ -1054,7 +1054,8 @@ These rules apply to the complete repository.
   manifests, runtime profiles and draft bindings separate. Qualify each model
   independently before adding its authority to production.
 - Pace native GGUF package hashing on Windows without skipping any digest checks.
-  Cancellation must interrupt both streaming and pacing waits.
+  Use bounded 1 MiB reads on every platform, including the final partial block.
+  Cancellation must interrupt both streaming and pacing waits. Check stage-artifact-preparer.
 - Only an explicitly CPU-configured native node may set `runtime.cpuMemoryOfferMiB`.
   Preserve the default fallback, half-budget and half-host caps on explicit offers,
   zero physical VRAM, live availability and reserves. Check node-config-store,

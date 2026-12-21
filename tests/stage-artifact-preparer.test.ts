@@ -246,6 +246,39 @@ describe("worker-local stage artifact preparation", () => {
     );
     expect(compilerRunner).not.toHaveBeenCalled();
   });
+
+  it("checks the last partial block on each native stage preparation", async () => {
+    const weights = Buffer.alloc(2 * 1024 * 1024 + 1, 0x61);
+    const native = nativeFixture(1, weights);
+    const options = {
+      nodeId: native.nodeId,
+      pythonExecutable: "python",
+      cacheDirectory: temporaryDirectory(),
+    };
+    await expect(prepareNodeStageArtifacts(native.description, options)).resolves.toHaveLength(1);
+    weights[weights.length - 1] = 0x62;
+    writeFileSync(native.weightsPath, weights);
+    await expect(prepareNodeStageArtifacts(native.description, options)).rejects.toThrow(
+      "native_stage_package_file_digest_mismatch:native-stage.gguf",
+    );
+  });
+
+  it("propagates cancellation of an in-progress native stage preparation without reporting readiness", async () => {
+    const native = nativeFixture(1, Buffer.alloc(2 * 1024 * 1024 + 1));
+    const controller = new AbortController();
+    const onProgress = vi.fn();
+    const pending = prepareNodeStageArtifacts(native.description, {
+      nodeId: native.nodeId,
+      pythonExecutable: "python",
+      cacheDirectory: temporaryDirectory(),
+      signal: controller.signal,
+      onProgress,
+    });
+    const reason = new Error("cancelled by node");
+    controller.abort(reason);
+    await expect(pending).rejects.toBe(reason);
+    expect(onProgress).not.toHaveBeenCalled();
+  });
 });
 
 describe("planned seed blobs during stage preparation", () => {
@@ -555,12 +588,11 @@ interface NativeFixture {
   weightsSize: number;
 }
 
-function nativeFixture(stageIndex = 1): NativeFixture {
+function nativeFixture(stageIndex = 1, weights = Buffer.from("sealed-native-gguf-stage-bytes")): NativeFixture {
   const base = fixture();
   const target = base.sourceManifest.plans.prefill.stages[stageIndex]!;
   const packageRoot = join(temporaryDirectory(), "native-stage-package");
   mkdirSync(packageRoot);
-  const weights = Buffer.from("sealed-native-gguf-stage-bytes");
   const config = Buffer.from('{"model_type":"llama"}');
   const weightsPath = join(packageRoot, "native-stage.gguf");
   writeFileSync(weightsPath, weights);
