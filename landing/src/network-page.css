@@ -869,3 +869,23 @@ body:has(.net) { margin: 0; }
   .net .net-fleet li { gap:8px; }
   .net .net-source span { width:100%; }
 }
+
+/* Keep the print outside the data column and the immersive globe. */
+@media (min-width: 1320px) {
+  .net.net-view-overview:not(.net-embedded) { position:relative; }
+  .net.net-view-overview:not(.net-embedded)::before,
+  .net.net-view-overview:not(.net-embedded)::after {
+    content:"";
+    position:absolute;
+    inset-block:0;
+    width:calc(50% - 590px);
+    pointer-events:none;
+    z-index:6;
+    background-image:url("./network-margins.svg") !important;
+    background-repeat:repeat-y;
+    background-size:clamp(360px,100%,760px) auto;
+    opacity:.62;
+  }
+  .net.net-view-overview:not(.net-embedded)::before { left:0; }
+  .net.net-view-overview:not(.net-embedded)::after { right:0; transform:scaleX(-1); background-position:0 -340px; }
+}
