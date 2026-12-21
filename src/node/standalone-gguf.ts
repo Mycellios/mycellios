@@ -16,7 +16,9 @@ type Backend = Pick<ReturnType<typeof launch>, "json" | "request" | "ready">;
 export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backends: Partial<Record<Model, Backend>>, vision = false) {
   const jobs = new Map<string, AbortController>();
   const gate = new GgufAdmission(vision);
-  let preflight = Promise.resolve();
+  // One bounded lane for compact text and one for bulk input. Both still
+  // measure the entire templated prompt before admission.
+  const preflight = { compact: Promise.resolve(), bulk: Promise.resolve() };
   let ready: Model[] = [];
   let registered = false;
   let checking = false;
@@ -56,9 +58,11 @@ export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backen
       if (input && input.model !== model) throw new Error("invalid");
       await gate.run(owner, model, signal, async () => {
         if (!input) return 1;
-        const previous = preflight;
+        const lane = model === "muse" && !images && Buffer.byteLength(JSON.stringify(input)) <= 32768
+          ? "compact" : "bulk";
+        const previous = preflight[lane];
         const next = Promise.withResolvers<void>();
-        preflight = next.promise;
+        preflight[lane] = next.promise;
         await previous;
         try {
           signal.throwIfAborted();

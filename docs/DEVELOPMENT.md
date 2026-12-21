@@ -1835,15 +1835,28 @@ Vast chat and quote allow 4 MiB of JSON, with an extra 8 KiB for the execute
 envelope. Keep other routes at their existing limits. The catalog subtracts
 1,024 safety tokens and budgets up to 32,768 for output. The worker counts
 the templated prompt and requested output before admission. Muse shares
-573,440 tokens across up to 12 active requests. Qwen has one independent
+524,288 tokens with vision or 573,440 without across up to 12 active requests. Qwen has one independent
 262,144-token slot. Requests wait for capacity and cannot exceed the pool.
 A Muse reservation up to 16,384 tokens can overlap one above 65,536 for the
-same owner, within the two-request cap. The worker selects the slot. Its
-volatile map holds at most 12 scope identifiers and completion timestamps.
+same owner, within the two-request cap. Prepare compact Muse text (up to
+32 KiB JSON) separately from bulk inputs, one at a time in each lane.
+Use continuous batching with a logical step of at most 1,024 tokens on
+the pinned Muse profile, preserving the 256-token physical microbatch.
+One document remains a single prompt, generation and accounting operation.
+
+Short, medium and large reservations run in that order when queued. Within
+a class prefer another owner over the last served, then arrival order.
+While only bulk work runs, leave one slot and 16,384 tokens for short chats.
+An idle node admits a full-context request. After 40 seconds the oldest
+eligible ticket takes precedence, allowing short work only if it leaves
+room for that ticket once the running large document finishes.
+The worker selects the slot. Its volatile map holds at most 12 scope
+identifiers, token reservations and completion timestamps.
 A completed Muse turn can reuse an identical token prefix on that slot for
 ten idle minutes. A different account, thread, Mico or subagent starts cold.
 Unscoped requests, Qwen, errors, cancellation and reconnects cannot grant
-reuse. Prefer a free slot, then evict the least recently used idle entry.
+reuse. Prefer a free slot, then evict by completion time
+with a bonus of one millisecond per reserved token, capped at one minute.
 The time limit controls reuse, not physical erasure of GPU memory. This does
 not hide data from the host. Admission and pricing still count the full input.
 
