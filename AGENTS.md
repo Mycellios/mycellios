@@ -1066,7 +1066,11 @@ These rules apply to the complete repository.
 - Automatic llama.cpp routes reserve active sequence slots before allocating
   retained sessions. Keep their sum within the four native executor slots.
   Use the same pinned GGUF index, context and slot budget for capacity,
-  placement and launch. Wait for a measured directed return path. Test
+  placement and launch. On long prompts prefer full llama.cpp batches in
+  automatic plans, preserving explicit phase plans and exact verification.
+  Use an authenticated GGUF header only within its own launch. Always verify
+  the sealed package again on the next launch, even with a cached view.
+  Wait for a measured directed return path. Test
   native-gguf-model, connected-executor-activation and the affected Python
   llama_cpp suites. Direct renewal requires both peers to confirm delivered
   offsets. Verify direct-route-lifetime and runtime-direct-transport-integration.

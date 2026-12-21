@@ -204,6 +204,40 @@ describe("GGUF model profiles from a tensor manifest", () => {
     expect(() => compileAutoDistribution({ ...config, runtime }, profile)).toThrow("model_is_not_automatically_distributable");
   });
 
+  it("keeps long llama.cpp prompt blocks outside the exact decode window on fast links", async () => {
+    const pinned = manifest();
+    const resolved = await createNativeGgufModelResolver(authority(pinned, "llama-cpp"),
+      async () => JSON.stringify(pinned))({ id: "model", source: MODEL, revision: null });
+    const config = configFixture();
+    config.workload.contextTokens = 4_096;
+    config.workload.promptTokens = 384;
+    config.runtime.nativeGgufSource = { ...resolved!.source, executor: "llama-cpp" };
+    config.nodes[0]!.stageRoles = ["head"];
+    config.nodes[1]!.stageRoles = ["tail"];
+    config.links = ["node-a", "node-b"].map((from, i) => ({
+      from, to: i === 0 ? "node-b" : "node-a",
+      oneWayLatencyMs: 0.05, jitterP95Ms: 0, bandwidthMbps: 1_000, availability: 1, lossRate: 0,
+    }));
+    const { launch, manifest: route } = compileAutoDistribution(config, resolved!.profile);
+    expect(route.plans.prefill.chunkTokens).toBe(64);
+    expect(launch.launchOrder).toHaveLength(2);
+    for (const process of launch.launchOrder) {
+      const args = process.command.args;
+      expect(args[args.indexOf("--max-prefill-chunk-tokens") + 1]).toBe("64");
+      if (process.kind === "root-engine") {
+        expect(args[args.indexOf("--prefill-chunk-tokens") + 1]).toBe("64");
+      }
+    }
+    const explicit = {
+      algorithm: "pinned", codec: "fp32" as const, microBatchSize: 1, prefillChunkTokens: 16,
+      stages: [{ nodeId: "node-a", layerStart: 0, layerEnd: 4 }, { nodeId: "node-b", layerStart: 4, layerEnd: 8 }],
+    };
+    const fixed = compileAutoDistribution(config, resolved!.profile, { prefill: explicit, decode: explicit });
+    expect(fixed.manifest.plans.prefill.chunkTokens).toBe(16);
+    config.workload.promptTokens = 8;
+    expect(compileAutoDistribution(config, resolved!.profile).manifest.plans.prefill.chunkTokens).toBe(16);
+  });
+
   it("charges the non-tail view, cache alignment and explicitly retained sequences before placing", async () => {
     const pinned = manifest();
     const resolved = await createNativeGgufModelResolver(authority(pinned, "llama-cpp"),

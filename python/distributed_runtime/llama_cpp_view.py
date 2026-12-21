@@ -29,6 +29,7 @@ import struct
 import uuid
 
 from .native_gguf import (
+    GgufDocument,
     GgufMetadata,
     GgufTensor,
     NativeGgufError,
@@ -78,10 +79,18 @@ def llama_cpp_view_path(package: NativeGgufStagePackage, cache_root: str | os.Pa
 def ensure_llama_cpp_view(package: NativeGgufStagePackage, cache_root: str | os.PathLike[str]) -> LlamaCppView:
     """Return the view for ``package``, writing it atomically when missing."""
 
-    destination = llama_cpp_view_path(package, cache_root)
     source = parse_gguf(package.root / NATIVE_GGUF_STAGE_WEIGHTS)
-    if source.file_sha256 != package.stage_gguf_sha256:
+    return _ensure_view_from_inspection(package, source, cache_root)
+
+
+def _ensure_view_from_inspection(
+    package: NativeGgufStagePackage, source: GgufDocument, cache_root: str | os.PathLike[str],
+) -> LlamaCppView:
+    """Consume the authenticated header immediately, never across launches."""
+
+    if source.path != package.root / NATIVE_GGUF_STAGE_WEIGHTS or source.file_sha256 != package.stage_gguf_sha256:
         raise NativeGgufError("native GGUF stage weights differ from the sealed package")
+    destination = llama_cpp_view_path(package, cache_root)
     plan, metadata, view = _plan_view(package, source, destination)
     if not destination.is_file():
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -97,7 +106,7 @@ def ensure_llama_cpp_view(package: NativeGgufStagePackage, cache_root: str | os.
 
 def _plan_view(
     package: NativeGgufStagePackage,
-    source,
+    source: GgufDocument,
     destination: Path,
 ) -> tuple[list[_Planned], list[GgufMetadata], LlamaCppView]:
     architecture = source.architecture

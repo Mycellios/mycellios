@@ -117,6 +117,20 @@ class LlamaCppViewTests(unittest.TestCase):
         )
         self.assertNotIn("output.weight", tensors)
 
+    def test_cached_view_still_checks_the_sealed_source_on_a_new_call(self) -> None:
+        from distributed_runtime.native_gguf import NATIVE_GGUF_STAGE_WEIGHTS
+
+        package = _Fixture(self.root).package(0, 2)
+        view = ensure_llama_cpp_view(package, self.cache)
+        self.assertTrue(view.path.is_file())
+        with (package.root / NATIVE_GGUF_STAGE_WEIGHTS).open("r+b") as weights:
+            weights.seek(-1, os.SEEK_END)
+            value = weights.read(1)[0]
+            weights.seek(-1, os.SEEK_END)
+            weights.write(bytes([value ^ 1]))
+        with self.assertRaisesRegex(NativeGgufError, "sealed package"):
+            ensure_llama_cpp_view(package, self.cache)
+
     def test_middle_stage_uses_a_one_token_vocabulary(self) -> None:
         fixture = _Fixture(self.root)
         view = ensure_llama_cpp_view(fixture.package(1, 2), self.cache)
@@ -429,9 +443,13 @@ class RunnerShutdownTests(unittest.TestCase):
             process = Mock(stdin=io.BytesIO(), stdout=io.BytesIO(b"short"))
             process.poll.return_value = None
             config = LlamaCppExecutorConfig(build_dir=temporary, view_cache=str(fixture.root / "views"))
-            with patch("distributed_runtime.llama_cpp_stage_runner.subprocess.Popen", return_value=process):
+            with (
+                patch("distributed_runtime.llama_cpp_stage_runner.subprocess.Popen", return_value=process),
+                patch("distributed_runtime.llama_cpp_view.parse_gguf", wraps=parse_gguf) as second_scan,
+            ):
                 with self.assertRaises(EOFError):
                     LlamaCppStageRunner(spec, str(package.root), package.package_id, config)
+            second_scan.assert_not_called()
             process.kill.assert_called_once_with()
             process.wait.assert_called_once_with(timeout=10)
             self.assertTrue(process.stdin.closed and process.stdout.closed)

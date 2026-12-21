@@ -2,7 +2,7 @@ import { denseStagePolicyIdentity, validateDenseStagePolicy, type DenseStagePoli
 import { createHash } from "node:crypto";
 import { evaluateDistributionPlan } from "./cost-model.js";
 import {
-  DEFAULT_SEARCH_OPTIONS,
+  automaticSearchOptions,
   FleetTopologyPlanner,
   TopologyBeamPlanner,
 } from "./planners.js";
@@ -862,7 +862,7 @@ function planDefaultRoute(
     return result.plan;
   }
   const searchOptions: SearchOptions = {
-    ...DEFAULT_SEARCH_OPTIONS,
+    ...automaticSearchOptions(request.workload),
     // INT8 is implemented but not silently eligible: the real correctness
     // benchmark found deterministic token drift on SmolLM2. Q4 remains purely
     // analytical until a quality-checked kernel exists.

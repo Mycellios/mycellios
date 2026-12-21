@@ -47,6 +47,21 @@ export const DEFAULT_SEARCH_OPTIONS: SearchOptions = {
   },
 };
 
+/** Defaults for automatic routes only. Explicit phase plans keep their block sizes. */
+export function automaticSearchOptions(workload: DistributionWorkload): SearchOptions {
+  // The linear prefill estimate misses weight rereads. On llama.cpp a 16-token
+  // block falls inside the exact verification window and may run as 7 + 7 + 2.
+  // Prefer full native batches once the prompt can fill at least two of them.
+  const batchTokens = 64;
+  if (workload.llamaCppSlots === undefined || workload.promptTokens < 2 * batchTokens) {
+    return DEFAULT_SEARCH_OPTIONS;
+  }
+  return {
+    ...DEFAULT_SEARCH_OPTIONS,
+    candidatePrefillChunks: DEFAULT_SEARCH_OPTIONS.candidatePrefillChunks.filter(size => size >= batchTokens),
+  };
+}
+
 export class VramGreedyPlanner implements DistributionPlanner {
   readonly id = "vram-greedy";
 

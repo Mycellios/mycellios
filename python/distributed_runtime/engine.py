@@ -2469,17 +2469,8 @@ class DistributedPipelineEngine:
         root_ram_config = ram_stage_configs[0]
         root_paged_config = paged_stage_configs[0]
         root_native_config = native_stage_configs[0]
-        root_native_package = (
-            None
-            if root_native_config is None
-            else verify_native_gguf_stage(
-                root_native_config.package,
-                expected_package_id=root_native_config.package_id,
-                expected_layer_start=boundaries[0],
-                expected_layer_end=boundaries[1],
-                expected_total_layers=self.total_layers,
-            )
-        )
+        # Bind the requested identity. Each native runner authenticates the
+        # package, layer range and model against this spec before loading it.
         root_spec = StageModelSpec(
             self.model_snapshot,
             0,
@@ -2490,8 +2481,8 @@ class DistributedPipelineEngine:
             canonical_model_source=self.model_artifact.canonical_source,
             canonical_model_revision=self.model_artifact.canonical_revision,
             stage_package_identity=(
-                root_native_package.package_identity
-                if root_native_package is not None
+                "sha256:" + root_native_config.package_id
+                if root_native_config is not None
                 else config.stage_package_identity
             ),
         )

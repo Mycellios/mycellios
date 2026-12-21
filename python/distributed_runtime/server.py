@@ -1623,14 +1623,8 @@ def build_server(args: argparse.Namespace) -> DistributedMycelliosServer:
         load_native_tokenizer(tokenizer_snapshot, native_package)
         if native_package is not None else load_tokenizer(tokenizer_snapshot)
     )
-    if native_package is not None:
-        verify_native_gguf_stage(
-            native_package.root,
-            expected_package_id=native_package.package_id,
-            expected_layer_start=boundaries[0],
-            expected_layer_end=boundaries[1],
-            expected_total_layers=total_layers,
-        )
+    # PipelineEngineConfig authenticates the package against these exact
+    # boundaries below. Do not scan all weights twice for the same check.
     codec = {
         "fp32": TensorCodec.FP32,
         "fp16": TensorCodec.FP16,

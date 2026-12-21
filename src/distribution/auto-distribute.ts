@@ -24,7 +24,7 @@ import {
   workerAdmissionSigner,
 } from "../worker/admission-credential.js";
 import { evaluateDistributionPlan, llamaCppSequenceSlots, stageMemoryBytes } from "./cost-model.js";
-import { DEFAULT_SEARCH_OPTIONS, TopologyBeamPlanner } from "./planners.js";
+import { automaticSearchOptions, TopologyBeamPlanner } from "./planners.js";
 import { activationStartupObservation, type ActivationStartupObservation } from "./activation-startup-observation.js";
 import { enumerateDenseCandidates, type DenseCandidateOffer } from "./dense-candidates.js";
 import { HttpLaunchAgent } from "./launch-agent-rpc.js";
@@ -1153,7 +1153,7 @@ function exactStagePlan(request: RuntimePlanRequest, count: number, defaultManif
     // The requested count is a lower bound. A one-way ring can require a
     // third machine, even when one of the nodes can hold the entire model.
     const alternative = new TopologyBeamPlanner({
-      ...DEFAULT_SEARCH_OPTIONS, candidateCodecs: [codec],
+      ...automaticSearchOptions(request.workload), candidateCodecs: [codec],
     }, count).plan(request.model, topology, request.workload);
     if (alternative) return alternative;
     const reason = [...costModelRejectionReasons].sort()[0]

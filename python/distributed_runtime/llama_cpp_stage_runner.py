@@ -34,9 +34,9 @@ from .checkpoint_control import CHECKPOINT_TOKEN_ENV, StageCheckpointControl
 from .executor_abi import build_stage_executor_manifest
 from .llama_cpp_profile import live_profile_args, profile_stage
 from .llama_cpp_runtime import PINNED_BUILDS
-from .llama_cpp_view import LlamaCppView, ensure_llama_cpp_view
+from .llama_cpp_view import LlamaCppView, _ensure_view_from_inspection
 from .model import StageModelSpec
-from .native_gguf import NativeGgufError, NativeGgufStagePackage, verify_native_gguf_stage
+from .native_gguf import NativeGgufError, NativeGgufStagePackage, inspect_native_gguf_stage
 
 DEFAULT_BUILD = "llama.cpp-b12613-win-vulkan-x64"
 # Verification waves are at most MAX_DRAFT_TOKENS + 1 = 17 positions. Longer
@@ -89,7 +89,7 @@ class LlamaCppStageRunner:
     loader = "native-gdlp-gguf-stage-llama-cpp"
 
     def __init__(self, spec: StageModelSpec, package_root: str, package_id: str, config: LlamaCppExecutorConfig) -> None:
-        package = verify_native_gguf_stage(
+        package, source = inspect_native_gguf_stage(
             package_root,
             expected_package_id=package_id,
             expected_layer_start=spec.layer_start,
@@ -108,7 +108,7 @@ class LlamaCppStageRunner:
                 raise NativeGgufError(f"stage {field} differs from the native GGUF package")
         self.spec = spec
         self.config = config
-        view = ensure_llama_cpp_view(package, config.view_cache)
+        view = _ensure_view_from_inspection(package, source, config.view_cache)
         self.package_id = package.package_id
         self.source_gguf_sha256 = package.source_gguf_sha256
         self.kv_bytes_per_token = view.kv_bytes_per_token
