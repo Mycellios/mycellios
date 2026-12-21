@@ -142,10 +142,11 @@ export function deriveNetworkMetrics(snapshot: NetworkSnapshot) {
   const activeJobs = snapshot.jobs.filter((job) =>
     ["queued", "leasing", "running", "streaming"].includes(job.status));
   const regions = new Set(
-    activeWorkers
+    connectedWorkers
       .flatMap((worker) => {
         const location = placeWorker(worker.region);
-        return location ? [`${location.lon},${location.lat}`] : [];
+        if (location) return [`${location.lon},${location.lat}`];
+        return worker.country && placeByCountry(worker.country, worker.id) ? [worker.country.toUpperCase()] : [];
       }),
   );
   // Prefer the coordinator's inventory: it merges sessions of one host and skips virtual cells.
@@ -160,6 +161,9 @@ export function deriveNetworkMetrics(snapshot: NetworkSnapshot) {
     regions: regions.size,
     memoryGb: snapshot.summary.offeredVramMb / 1_024,
     availableModels: snapshot.models.length,
+    // Managed catalog entries count once, independently of public replica telemetry.
+    listedModels: new Set(["muse", ...snapshot.models.map(({ id }) =>
+      id === "mycellios/managed/vast/muse" ? "muse" : id)]).size,
     tokensServed: snapshot.jobs.reduce(
       (total, job) => total + job.inputTokens + job.outputTokens,
       0,
@@ -421,10 +425,11 @@ export function NetworkPage({
     const ink = { serving: channels("--agent-success", INK.serving), standby: channels("--agent-fg", INK.standby) };
 
     const landInk = channels("--net-land", ink.standby);
-    const visitor = visitorLocation();
-    const targetYaw = -visitor.lon * (Math.PI / 180);
-    const targetTilt = Math.max(-1, Math.min(1, visitor.lat * (Math.PI / 180) * 0.9));
+    const visitor = viewMode === "globe" ? { lon: 12, lat: 30 } : visitorLocation();
+    let targetYaw = -visitor.lon * (Math.PI / 180);
+    let targetTilt = Math.max(-1, Math.min(1, visitor.lat * (Math.PI / 180) * 0.9));
 
+    let focusPending = viewMode === "globe";
     const view = {
       yaw: cameraRef.current?.yaw ?? (reduceMotion || !animate ? targetYaw : targetYaw - 0.55),
       tilt: cameraRef.current?.tilt ?? (reduceMotion || !animate ? targetTilt : 0.18),
@@ -448,8 +453,9 @@ export function NetworkPage({
       context.imageSmoothingEnabled = false;
       centerX = width / 2;
       if (viewMode === "globe") {
-        centerY = height / 2 + 20;
-        radius = Math.min(width, height) * 0.4;
+        const compact = width <= 820;
+        centerY = compact ? (height - 210) / 2 : height / 2;
+        radius = compact ? Math.min(width * 0.44, (height - 410) / 2) : Math.min(width * 0.31, height * 0.39);
       } else {
         // Overview shows the upper half of a large globe, as a horizon.
         radius = Math.min(width * 0.42, height * 0.9);
@@ -476,13 +482,15 @@ export function NetworkPage({
       context.stroke();
 
       // Land cells on the near hemisphere, brightness by depth.
+      const full = viewMode === "globe";
+      const dot = full ? Math.max(2, Math.round(radius / 130)) : 2;
       const landCount = LAND_POINTS.length / 3;
       for (let index = 0; index < landCount; index += 1) {
         const point = project(LAND_POINTS, index * 3);
         if (point[2] <= 0.02) continue;
-        const alpha = 0.06 + 0.34 * point[2];
+        const alpha = full ? 0.16 + 0.56 * point[2] : 0.06 + 0.34 * point[2];
         context.fillStyle = `rgba(${landInk},${alpha.toFixed(3)})`;
-        context.fillRect((centerX + point[0] * radius) | 0, (centerY - point[1] * radius) | 0, 2, 2);
+        context.fillRect((centerX + point[0] * radius) | 0, (centerY - point[1] * radius) | 0, dot, dot);
       }
 
       // Country borders, cut wherever they cross the horizon.
@@ -506,19 +514,25 @@ export function NetworkPage({
       }
       context.stroke();
 
-      // Only observed worker records with a declared city receive pins.
+      // Country-only placements are approximate.
       // The public snapshot supplies no peer-link evidence, so no routes are drawn.
       // Nodes. Screen positions are cached here for pointer hit-testing.
       context.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
       context.textBaseline = "middle";
+      const coincident = new Map<string, number>();
       for (const node of nodesRef.current) {
         const point = project(node.vector, 0);
         if (point[2] <= 0.02) {
           node.front = false;
           continue;
         }
-        const x = centerX + point[0] * radius;
-        const y = centerY - point[1] * radius;
+        // Separate overlapping pins in screen pixels, keeping country coordinates intact.
+        const key = node.vector.join(",");
+        const index = coincident.get(key) ?? 0;
+        coincident.set(key, index + 1);
+        const offset = (full ? 15 : 6) * Math.sqrt(index);
+        const x = centerX + point[0] * radius + Math.cos(index * 2.4) * offset;
+        const y = centerY - point[1] * radius + Math.sin(index * 2.4) * offset;
         node.x = x;
         node.y = y;
         node.front = true;
@@ -533,9 +547,14 @@ export function NetworkPage({
         if (busy || node.worker.connected) {
           const tone = busy ? ink.serving : CONNECTED_INK;
           context.fillStyle = `rgba(${tone},${(0.2 * edge).toFixed(2)})`;
-          context.fillRect(ix - 4, iy - 4, 8, 8);
+          if (full) {
+            context.beginPath();
+            context.arc(ix, iy, 10, 0, 2 * Math.PI);
+            context.fill();
+          } else context.fillRect(ix - 4, iy - 4, 8, 8);
           context.fillStyle = `rgba(${tone},${edge.toFixed(2)})`;
-          context.fillRect(ix - 2, iy - 2, 4, 4);
+          const size = full ? 3 : 2;
+          context.fillRect(ix - size, iy - size, size * 2, size * 2);
         } else {
           const alpha = (node.state === "standby" ? 0.8 : 0.34) * edge;
           context.fillStyle = `rgba(${ink.standby},${alpha.toFixed(2)})`;
@@ -560,7 +579,7 @@ export function NetworkPage({
       return from + delta * fraction;
     };
 
-    drawRef.current = draw;
+
     let frame = 0;
     let previous = 0;
     let inViewport = typeof IntersectionObserver === "undefined";
@@ -630,6 +649,7 @@ export function NetworkPage({
     };
 
     const onPointerDown = (event: PointerEvent) => {
+      focusPending = false;
       dragRef.current = { x: event.clientX, y: event.clientY, moved: false };
       view.velocity = 0;
       view.easing = false;
@@ -702,8 +722,26 @@ export function NetworkPage({
     resizeObserver?.observe(canvas);
     window.addEventListener("resize", onResize);
 
+    // Wait for the first mappable connection. Later refreshes leave the camera alone.
+    drawRef.current = () => {
+      const focus = focusPending && nodesRef.current.find(node => node.worker.connected);
+      if (focus) {
+        focusPending = false;
+        const [x, y, z] = focus.vector;
+        targetYaw = -Math.atan2(x, z);
+        targetTilt = Math.asin(y);
+        if (shouldAnimate()) {
+          view.easing = true;
+          updateAnimation();
+        } else {
+          view.yaw = targetYaw;
+          view.tilt = targetTilt;
+        }
+      }
+      draw();
+    };
     layout();
-    draw();
+    drawRef.current();
     updateAnimation();
 
     return () => {
@@ -804,7 +842,7 @@ export function NetworkPage({
             <span><strong>{observed(snapshot.summary.connected)}</strong>connected nodes</span>
             <span><strong>{observed(snapshot.summary.online)}</strong>nodes ready</span>
             <span><strong>{observed(metrics.gpuCount)}</strong>GPUs online</span>
-            <span><strong>{observed(metrics.availableModels)}</strong>models on public nodes</span>
+            <span><strong>{observed(metrics.listedModels)}</strong>models listed</span>
             <span><strong>{observed(metrics.activeJobs.length)}</strong>active tasks</span>
             <span><strong>{observed(formatMemory(metrics.memoryGb))}</strong>shared memory</span>
           </div>
@@ -812,16 +850,16 @@ export function NetworkPage({
       </section>}
 
       <div className="net-hud net-legend" role="list" aria-label="Node state legend">
-        {orbitWorkers.length > 0 && <span role="listitem">{orbitWorkers.length} connected · country not reported</span>}
+        {orbitWorkers.length > 0 && <span role="listitem">{orbitWorkers.length} connected · location unavailable</span>}
         <span role="listitem"><i style={{ background: "#22c55e" }} />running inference</span>
-        <span role="listitem"><i style={{ background: "rgb(234, 179, 8)" }} />connected</span>
+        <span role="listitem"><i className="linked" />connected</span>
         <span role="listitem"><i style={{ background: "rgba(255,255,255,0.28)" }} />offline</span>
       </div>
 
       <div className="net-hud net-stats net-stats-left" aria-label="Network capacity">
-        <Stat value={observed(metrics.gpuCount)} label="GPUS ONLINE" />
+        <Stat value={observed(snapshot.summary.connected)} label="CONNECTED NODES" />
         <Stat value={observed(metrics.regions)} label="REGIONS" />
-        <Stat value={observed(metrics.availableModels)} label="MODELS ON PUBLIC NODES" />
+        <Stat value={observed(metrics.listedModels)} label="MODELS LISTED" />
       </div>
 
       <div
@@ -830,14 +868,14 @@ export function NetworkPage({
       >
         <Stat value={observed(metrics.activeJobs.length)} label="ACTIVE TASKS" />
         <Stat value={observed(metrics.tokensServed.toLocaleString("en-US"))} label="TOKENS IN RECENT JOBS" />
-        <Stat value={observed(formatMemory(metrics.memoryGb))} unit label="REGISTERED GPU MEMORY" />
+        <Stat value={observed(snapshot.summary.completedJobs.toLocaleString("en-US"))} label="COMPLETED JOBS" />
       </div>
 
       <div className="net-hud net-ticker">
         <div className="net-ticker-label">{inactive.length > 0 ? "nodes not serving" : "node activity"}</div>
         {inactive.length === 0
           ? <div className="net-ticker-row empty">
-              {!hasData ? "Waiting for network snapshot." : nodes.length === 0 ? snapshot.workers.length ? "No worker has announced a mappable city yet." : "Waiting for the first node." : "Every mapped worker is serving."}
+              {!hasData ? "Waiting for network snapshot." : nodes.length === 0 ? snapshot.workers.length ? "No mappable locations reported yet." : "Waiting for the first node." : "Every mapped worker is serving."}
             </div>
           : inactive.map((node, index) => <div
               key={node.worker.id}
@@ -848,7 +886,7 @@ export function NetworkPage({
               <b>{describeHardware(node.worker)}</b>
               {` ${node.state === "standby" ? "on standby" : node.state} · `}
               <span className="loc">
-                {node.located ? `${node.worker.region}${node.country ? `, ${node.country}` : ""}` : "region not announced"}
+                {node.located ? `${node.worker.region}${node.country ? `, ${node.country}` : ""}` : node.country ?? "region not announced"}
               </span>
             </div>)}
       </div>
@@ -875,7 +913,7 @@ export function NetworkPage({
 
       {!loading && !error && nodes.length === 0 && <div className="net-empty">
         <strong>{snapshot.workers.length ? "Waiting for reported locations" : "No nodes announced"}</strong>
-        <span>{snapshot.workers.length ? `${unlocatedWorkers === 1 ? "One node has" : `${unlocatedWorkers} nodes have`} not reported a supported city. They are still included in the network totals.` : "The coordinator is reachable, but no worker is currently visible."}</span>
+        <span>{snapshot.workers.length ? `${unlocatedWorkers === 1 ? "One node has" : `${unlocatedWorkers} nodes have`} not reported a supported city or country. They are still included in the network totals.` : "The coordinator is reachable, but no worker is currently visible."}</span>
         <UiLink href="/dashboard?view=nodes">Review worker regions →</UiLink>
       </div>}
 

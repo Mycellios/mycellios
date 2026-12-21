@@ -115,6 +115,14 @@ describe("network observatory", () => {
     });
   });
 
+  it("counts Muse once and maps connected standby nodes by reported country", () => {
+    const workers = ["AD", "AD", "ES"].map((country, i) => ({
+      ...snapshot.workers[0]!, id: String(i), region: "auto", country, connected: true, status: "suspect" as const,
+    }));
+    const models = [{ ...snapshot.models[0]!, id: "mycellios/managed/vast/muse" }];
+    expect(deriveNetworkMetrics({ ...snapshot, workers, models })).toMatchObject({ regions: 2, listedModels: 1 });
+  });
+
   it("classifies node state from real connection, status and deployments", () => {
     expect(nodeState(snapshot.workers[0]!)).toBe("serving");
     expect(nodeState(snapshot.workers[1]!)).toBe("standby");
@@ -226,7 +234,7 @@ describe("network observatory", () => {
 
   it("renders real metrics and an accessible globe without invented telemetry", () => {
     const html = renderToStaticMarkup(<NetworkPage initialSnapshot={snapshot} animate={false} />);
-    expect(html).toContain("GPUS ONLINE");
+    expect(html).toContain("CONNECTED NODES");
     expect(html).toContain("serving");
     expect(html).toContain("56.0");
     expect(html).toContain("Interactive globe showing 2 Mycellios worker records with reported regional locations");
@@ -344,10 +352,10 @@ describe("network observatory", () => {
     expect(html).toContain("Muse Glimmer 1.5 30B");
     expect(html).toContain("Managed by Mycellios");
     expect(html).toContain("No models are currently running on public nodes.");
-    expect(html).toContain(">0</strong>models on public nodes");
+    expect(html).toContain(">1</strong>models listed");
     const populated = renderToStaticMarkup(<NetworkPage initialSnapshot={snapshot} animate={false} />);
     expect(populated).toContain("real-model");
-    expect(populated).toContain(">1</strong>models on public nodes");
+    expect(populated).toContain(">2</strong>models listed");
     expect(populated).not.toContain("running on public nodes");
   });
 

@@ -2,6 +2,7 @@ import type { GeoPoint } from "./network-location";
 
 /** Approximate country centres. A worker with only a coarse edge country is drawn near it, never at a city. */
 const COUNTRY_CENTRES: Record<string, GeoPoint> = {
+  AD: { lon: 1.6, lat: 42.55 },
   ES: { lon: -3.7, lat: 40.2 }, PT: { lon: -8.2, lat: 39.6 }, FR: { lon: 2.4, lat: 46.6 }, GB: { lon: -2.0, lat: 53.0 },
   IE: { lon: -8.0, lat: 53.2 }, DE: { lon: 10.4, lat: 51.1 }, NL: { lon: 5.3, lat: 52.2 }, BE: { lon: 4.5, lat: 50.6 },
   LU: { lon: 6.1, lat: 49.8 }, CH: { lon: 8.2, lat: 46.8 }, AT: { lon: 14.6, lat: 47.6 }, IT: { lon: 12.6, lat: 42.8 },
@@ -28,6 +29,8 @@ const COUNTRY_CENTRES: Record<string, GeoPoint> = {
 export function placeByCountry(country: string | null | undefined, workerId: string): GeoPoint | null {
   const centre = country ? COUNTRY_CENTRES[country.toUpperCase()] : undefined;
   if (!centre) return null;
+  // The usual spread would place Andorran nodes outside the country.
+  if (country?.toUpperCase() === "AD") return centre;
   let hash = 2166136261;
   for (let index = 0; index < workerId.length; index += 1) hash = Math.imul(hash ^ workerId.charCodeAt(index), 16777619);
   const angle = ((hash >>> 0) % 360) * Math.PI / 180;

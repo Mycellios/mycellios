@@ -861,6 +861,7 @@ body:has(.net) { margin: 0; }
 .net .net-fleet-group h3 { display:flex; align-items:center; gap:9px; font:500 16px/1.4 Geist,system-ui,sans-serif; margin:0 0 16px; }
 .net .net-fleet-group h3 i { width:8px; height:8px; border-radius:50%; }
 .net .net-fleet-group h3 .disconnected { background:#98999e !important; }
+.net.net-view-globe .net-legend span i.linked { background:#eab308 !important; }
 .net .net-fleet-group h3 .linked { background:#71dbbd !important; }
 .net .net-device-head { display:flex; justify-content:space-between; padding-bottom:8px; font-size:12px; opacity:.7; }
 .net .net-fleet ul { list-style:none; padding:0; margin:0; }
@@ -900,4 +901,12 @@ body:has(.net) { margin: 0; }
   }
   .net.net-view-overview:not(.net-embedded)::before { left:0; }
   .net.net-view-overview:not(.net-embedded)::after { right:0; transform:scaleX(-1); background-position:0 -340px; }
+}
+
+.net-view-globe:not(.net-embedded) .net-stage { min-height:max(620px,calc(100svh - 80px)); }
+.net-view-globe:not(.net-embedded) .net-view-switcher { top:12px; }
+.net-view-globe:not(.net-embedded) :is(.net-status,.net-legend) { top:28px; }
+@media (max-width:820px) {
+  .net-view-globe .net-stage { min-height:max(620px,100svh); }
+  .net-view-globe:not(.net-embedded) .net-status { top:62px; }
 }
