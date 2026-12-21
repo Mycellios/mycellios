@@ -338,6 +338,19 @@ describe("network observatory", () => {
     expect(html).not.toContain("job-0");
   });
 
+  it("keeps managed Muse separate from live public node counts", () => {
+    const empty = { ...snapshot, models: [] };
+    const html = renderToStaticMarkup(<NetworkPage initialSnapshot={empty} animate={false} />);
+    expect(html).toContain("Muse Glimmer 1.5 30B");
+    expect(html).toContain("Managed by Mycellios");
+    expect(html).toContain("No models are currently running on public nodes.");
+    expect(html).toContain(">0</strong>models on public nodes");
+    const populated = renderToStaticMarkup(<NetworkPage initialSnapshot={snapshot} animate={false} />);
+    expect(populated).toContain("real-model");
+    expect(populated).toContain(">1</strong>models on public nodes");
+    expect(populated).not.toContain("running on public nodes");
+  });
+
   it("states honestly when the snapshot carries no jobs", () => {
     const html = renderToStaticMarkup(<NetworkPage initialSnapshot={{ ...snapshot, jobs: [] }} initialHistory={wallHistory} animate={false} />);
     expect(html).toContain("No jobs observed in the current snapshot");

@@ -647,6 +647,12 @@ body:has(.net) { margin: 0; }
 .net-state-dot.serving { background: #4f735a; box-shadow: 0 0 0 3px rgba(79,115,90,.1); }
 .net-state-dot.joining { border: 1px solid var(--rb-sage); background: transparent; }
 .net-ledger-empty { padding: 18px; color: var(--rb-sage); font-size: 12px; text-align: center; border-bottom: 1px solid var(--rb-line); }
+.net .net-managed-model { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px 24px; padding:18px 20px; margin-bottom:14px; --agent-card:#102b27; --agent-card-line:#294139; }
+.net .net-managed-model > div { flex:1 1 440px; }
+.net .net-managed-model strong { font-size:16px; font-weight:550; margin-right:12px; }
+.net .net-managed-model span { display:inline-block; font-size:12px; --agent-muted:#71dbbd; color:#71dbbd; }
+.net .net-managed-model p { margin:6px 0 0; font-size:13px; line-height:1.5; }
+.net .net-managed-model a { display:inline-flex; gap:6px; align-items:center; font-size:14px; }
 
 /* ---------- responsive ---------- */
 

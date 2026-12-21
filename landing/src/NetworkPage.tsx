@@ -2,7 +2,7 @@ import { Badge as UiBadge } from "./ui/primitives";
 import { Button as UiButton, Card as UiCard, Heading as UiHeading, Link as UiLink, Text as UiText } from "./ui/primitives";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { ArrowRight, Cpu, Database, ExternalLink, RefreshCw } from "lucide-react";
-import { MarketingHeader as LandingHeader } from "./rebrand/MarketingHeader";
+import { MARKETING_AGENT_URL, MarketingHeader as LandingHeader } from "./rebrand/MarketingHeader";
 import { useReducedMotion } from "./ui/use-reduced-motion";
 import {
   BORDER_LINES,
@@ -804,7 +804,7 @@ export function NetworkPage({
             <span><strong>{observed(snapshot.summary.connected)}</strong>connected nodes</span>
             <span><strong>{observed(snapshot.summary.online)}</strong>nodes ready</span>
             <span><strong>{observed(metrics.gpuCount)}</strong>GPUs online</span>
-            <span><strong>{observed(metrics.availableModels)}</strong>models serving</span>
+            <span><strong>{observed(metrics.availableModels)}</strong>models on public nodes</span>
             <span><strong>{observed(metrics.activeJobs.length)}</strong>active tasks</span>
             <span><strong>{observed(formatMemory(metrics.memoryGb))}</strong>shared memory</span>
           </div>
@@ -821,7 +821,7 @@ export function NetworkPage({
       <div className="net-hud net-stats net-stats-left" aria-label="Network capacity">
         <Stat value={observed(metrics.gpuCount)} label="GPUS ONLINE" />
         <Stat value={observed(metrics.regions)} label="REGIONS" />
-        <Stat value={observed(metrics.availableModels)} label="MODELS SERVING" />
+        <Stat value={observed(metrics.availableModels)} label="MODELS ON PUBLIC NODES" />
       </div>
 
       <div
@@ -953,10 +953,18 @@ export function NetworkPage({
 
         <section className="net-ledger" id="models" aria-labelledby="net-models-title">
           <header className="net-section-head">
-            <div><span className="net-kicker">MODELS</span><UiHeading as="h2" id="net-models-title">Models in service</UiHeading></div>
+            <div><span className="net-kicker">MODELS</span><UiHeading as="h2" id="net-models-title">Models</UiHeading></div>
           </header>
-          <div className="net-ledger-table" role="table" aria-label="Models in service">
-            {modelRows.length > 0 && <div className="net-ledger-row head" role="row"><span>Model</span><span>Replicas</span><span>Pipelines</span><span>Recent tokens</span><span /></div>}
+          <UiCard className="net-managed-model">
+            <div>
+              <strong>Muse Glimmer 1.5 30B</strong>
+              <span>Managed by Mycellios</span>
+              <UiText>Check availability, Credit prices and external processing permissions in Agent under Settings → Models.</UiText>
+            </div>
+            {!embeddedInAgent() && <UiLink href={MARKETING_AGENT_URL}>Open Agent <ExternalLink size={14} /></UiLink>}
+          </UiCard>
+          {modelRows.length > 0 ? <div className="net-ledger-table" role="table" aria-label="Models on public nodes">
+            <div className="net-ledger-row head" role="row"><span>Model on public nodes</span><span>Replicas</span><span>Pipelines</span><span>Recent tokens</span><span /></div>
             {modelRows.slice(0, 16).map((model) => <div className="net-ledger-row" role="row" key={model.id}>
               <span><strong>{publicModelLabel(model.id)}</strong><small>{model.id}</small></span>
               <span>{model.replicas.toLocaleString("en-US")}<small className="net-mobile-unit"> replicas</small></span>
@@ -964,8 +972,9 @@ export function NetworkPage({
               <span>{model.recentTokens.toLocaleString("en-US")}<small className="net-mobile-unit"> tokens</small></span>
               <span />
             </div>)}
-            {modelRows.length === 0 && <div className="net-ledger-empty">{hasData ? "No models are listed in the current snapshot." : "Awaiting network snapshot."}</div>}
-          </div>
+          </div> : <UiText className="net-inventory-note">
+            {hasData ? "No models are currently running on public nodes." : "Waiting for public node data."}
+          </UiText>}
         </section>
 
         <section id="nodes" className="net-ledger" aria-labelledby="net-ledger-title">
