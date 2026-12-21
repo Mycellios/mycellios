@@ -255,7 +255,6 @@ export function NetworkPage({
 
   const selectViewMode = useCallback((next: NetworkViewMode) => {
     setViewMode(next);
-    setSection("History");
     setSelectedId(null);
     if (typeof window !== "undefined") {
       window.history.replaceState({}, "", next === "globe" ? "/network?view=globe" : "/network");
