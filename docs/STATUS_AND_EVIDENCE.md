@@ -1,5 +1,68 @@
 # Status and evidence
 
+## Qwen3-32B at 4,096 tokens on a laptop and two VMs
+
+On 2026-12-21, revision `a7c928b7` completed two full-context chat
+requests on three networked x64 systems. Two Linux KVM guests reported
+different availability zones. A Windows laptop ran the final stage. The
+experiment did not identify the physical hypervisors. It used the same
+Qwen3-32B Q4_K_M file, tensor manifest and tokenizer revisions as the
+two-computer experiment below.
+
+Each system downloaded its assigned weights by range before activation.
+The three disjoint packages covered all 707 tensors. A private coordinator
+on the second VM required three measured CPU stages with fixed roles,
+one sequence, three threads per stage and no retained sessions. After
+reserving 256 MiB per node, the budgets were 10,752, 8,448 and 3,072 MiB.
+Only one of 1,953 contiguous partitions fit in that order. No pair fit
+these budgets. The planner selected 32, 26 and 6 layers, respectively.
+All three llama.cpp b12613 executors reported CPU operation without
+fallback. The coordinator relayed the engine streams. A temporary private
+HTTPS endpoint on Windows forwarded the first VM's worker registration
+and connection to the coordinator.
+
+Activation took 943.22 s with the packages staged. The explicit 3,600 s
+request deadline allowed up to half of the remaining time for the first
+token on long internal requests. The engine processed prompts in
+16-token chunks with up to three in flight. Each prompt contained a
+different random four-digit code exactly once, with the retrieval
+instruction at the end. The code at the start was returned correctly in
+884.93 s and the code near the midpoint in 861.58 s. These are complete
+client times, including prompt processing. The worker reported first
+tokens after 876.84 s and 853.26 s. Both requests used exactly 4,087
+input tokens including the template and 9 output tokens including the
+empty reasoning block and stop token. The pinned tokenizer confirmed the
+counts. Neither request reused cached input tokens.
+
+Both downstream stages recorded 4,095 positions for each request. The
+last generated token needs no further forward pass. Each FP32 boundary
+carried 83,895,504 bytes per full request and the return channel carried
+29,716 bytes. Short controls before and after returned París and 42.
+Separately, the native root rejected 4,088 input tokens plus a 9-token
+output reservation with HTTP 400. The coordinator withdrew the model,
+released the reservation and closed the streams. However, the supervisor
+signalled all executors at once. The middle process received SIGTERM,
+the Windows process saw an unexpected EOF and exited with code 1, and
+the root exited with code zero. The error followed the last response.
+
+Revision `55afd311` let the root send the pipeline shutdown frame first
+and allowed one bounded grace period for the remaining processes.
+The same machines reused their local packages and the same partition.
+Activation took 1,418.53 s. The short controls again returned París and
+42. Two new random codes at the same positions were recovered in
+973.45 s and 1,021.16 s, again with 4,087 input and 9 output tokens,
+zero reused tokens and matching per-stage position and byte counts.
+The root again rejected the 4,097-token control. Only the first
+executor received an explicit stop request. This time all three
+executors exited with code zero. Windows had as little as 351 MiB
+available in the saved agent samples during this trial.
+
+This was a private integration test with temporary agents and a fixture
+activation authority. The harness added an export to the compiled
+coordinator to observe state and shut it down. The run covers sequential
+requests on this prepared route. Public admission, concurrent load
+and general long-context accuracy remain unverified.
+
 ## Qwen3-32B on two computers
 
 On 2026-12-21, revision `63c42cfe` ran
