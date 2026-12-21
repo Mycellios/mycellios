@@ -3,7 +3,7 @@ import { compileGgufModelProfile, loadGgufManifest, type ManifestFetcher } from 
 import { llamaCppSequenceSlots, minimumRouteMemory } from "../distribution/cost-model.js";
 import type { AutoDistributionConfig } from "../distribution/auto-distribute.js";
 import { NATIVE_GGUF_SOURCE_SCHEMA } from "../distribution/native-gguf-source.js";
-import type { EngineActivationAuthority } from "./engine-activation-authority.js";
+import { requireCurrentEngineCertification, type EngineActivationAuthority } from "./engine-activation-authority.js";
 import type { NativeGgufModel } from "./model-activation-manager.js";
 import { inspectHubModelCapacity, modelCapacityProfile, type ModelCapacityInput } from "./model-catalog.js";
 
@@ -29,6 +29,8 @@ export function createNativeGgufModelResolver(
   let manifest: Promise<GgufTensorManifest> | null = null;
   return async (model) => {
     if (!artifact || model.source !== authority.descriptor.model.modelId) return null;
+    // A cached index can outlive the certificate which authorized the build.
+    requireCurrentEngineCertification(authority);
     if (model.revision !== null && model.revision !== "main" && model.revision !== authority.descriptor.model.revision) {
       throw new Error("gguf_requested_revision_does_not_match_authority");
     }
@@ -37,6 +39,7 @@ export function createNativeGgufModelResolver(
       throw error;
     });
     const verified = await manifest;
+    requireCurrentEngineCertification(authority);
     const config = JSON.parse(verified.configText) as Record<string, unknown>;
     return {
       modelType: typeof config.model_type === "string" ? config.model_type : null,

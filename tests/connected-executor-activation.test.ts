@@ -311,6 +311,9 @@ describe("connected executor activation", () => {
         ...measuredLinks("last", "replacement", measured),
       ], authority, {}, { totalLayers, requiredVramMiB });
     expect(plan(64, 7_000).config?.nodes).toHaveLength(2);
+    all[0]!.reliability = 0.81;
+    expect(plan(64, 7_000).config?.nodes).toHaveLength(3);
+    all[0]!.reliability = 0.99;
     for (const result of [plan(65, 7_000), plan(64, 7_001)]) {
       expect(result.config?.nodes).toHaveLength(3);
       expect(result.config?.nodes.find(n => n.id === "first")?.maxStageLayers).toBe(32);
@@ -360,6 +363,10 @@ describe("connected executor activation", () => {
     const ring = graph([...star, missing[0]!]);
     expect(ring.config?.nodes).toHaveLength(3);
     expect(ring.config?.links).toHaveLength(5);
+    for (const n of all) n.reliability = 0.95;
+    expect(graph([...star, ...missing]).pendingEvidence).toContain("0.8574");
+    config.workload.minRouteAvailability = 0.85;
+    expect(graph([...star, missing[0]!]).config?.nodes).toHaveLength(3);
     // A missing direction cannot fix a policy which disallows the tail.
     config.nodes[1]!.stageRoles = ["middle"];
     expect(graph(star).pendingEvidence).toBeUndefined();

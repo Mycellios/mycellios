@@ -91,7 +91,7 @@ function authority(pinned: GgufTensorManifest, executor: "torch" | "llama-cpp" =
       schema: ENGINE_CERTIFICATION_SCHEMA,
       descriptorDigest: sha256CanonicalEvidence(descriptor), sourceId: `sha256:${"3".repeat(64)}`,
       artifactManifestDigest: manifestDigest, status: "certified",
-      validFrom: "2026-11-01T00:00:00.000Z", expiresAt: "2026-12-31T00:00:00.000Z",
+      validFrom: new Date(Date.now() - 60_000).toISOString(), expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
       targets: descriptor.targets, hardwareClasses: ["amd-test-gpu"],
       parity: [{ kind: "tokens", evidenceDigest: `sha256:${"4".repeat(64)}`, evidenceClass: "lan" }],
     }),
@@ -116,6 +116,9 @@ describe("GGUF model profiles from a tensor manifest", () => {
     expect(config.distribution.eligibleNodeIds).toEqual(config.nodes.map(n => n.id));
     expect(config.distribution.maximumStages).toBe(8);
     expect(config.distribution.measuredLinksOnly).toBe(true);
+    // The route score includes each new worker's initial 0.95 reliability.
+    expect(config.workload.minRouteAvailability).toBeLessThanOrEqual(0.95 ** 3);
+    expect(config.workload.minRouteAvailability).toBeGreaterThanOrEqual(0.85);
     expect(config.runtime.nativeGgufSource).toBeUndefined();
     expect(config.coordinator?.url).toBe("http://127.0.0.1:8787");
     expect(config.workload.concurrentSequences).toBe(1);
@@ -326,6 +329,25 @@ describe("certified GGUF resolution in the coordinator", () => {
         .rejects.toThrow("cancelled");
       expect(existsSync(path)).toBe(false);
     } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
+  it("rejects early and expired authority even when a previous placement cached the index", async () => {
+    const pinned = manifest();
+    const owner = authority(pinned);
+    const fetcher = vi.fn(async () => JSON.stringify(pinned));
+    const resolve = createNativeGgufModelResolver(owner, fetcher);
+    const clock = vi.spyOn(Date, "now");
+    try {
+      const first = Date.parse(owner.certification.validFrom);
+      clock.mockReturnValue(first - 1);
+      await expect(resolve(model)).rejects.toThrow("certification_is_not_current");
+      expect(fetcher).not.toHaveBeenCalled();
+      clock.mockReturnValue(first);
+      expect((await resolve(model))?.source.tensorManifestId).toBe(pinned.manifestId);
+      clock.mockReturnValue(Date.parse(owner.certification.expiresAt));
+      await expect(resolve(model)).rejects.toThrow("certification_is_not_current");
+      expect(fetcher).toHaveBeenCalledTimes(1);
+    } finally { clock.mockRestore(); }
   });
 
   it("fetches the pinned manifest once and returns its profile and source", async () => {

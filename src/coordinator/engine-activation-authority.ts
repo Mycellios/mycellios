@@ -127,6 +127,13 @@ export function parseEngineActivationAuthorities(value: unknown): ReadonlyMap<st
   return authorities;
 }
 
+export function requireCurrentEngineCertification(authority: EngineActivationAuthority, now = Date.now()): void {
+  const { validFrom, expiresAt } = authority.certification;
+  if (!(Date.parse(validFrom) <= now && now < Date.parse(expiresAt))) {
+    throw new Error("engine_activation_authority_certification_is_not_current");
+  }
+}
+
 export function buildEngineRuntimeActivationPlans(
   authorityValue: unknown,
   modelId: string,
@@ -137,11 +144,7 @@ export function buildEngineRuntimeActivationPlans(
   now = Date.now(),
 ): EngineRuntimeActivationPlan[] {
   const authority = engineActivationAuthoritySchema.parse(authorityValue);
-  if (
-    !Number.isFinite(now)
-    || Date.parse(authority.certification.validFrom) > now
-    || Date.parse(authority.certification.expiresAt) <= now
-  ) throw new Error("engine_activation_authority_certification_is_not_current");
+  requireCurrentEngineCertification(authority, now);
   const llamaCpp = authority.probe.kind === "llama-cpp-gguf-v1";
   // A GGUF route's weights are named by its tensor manifest, not by a Hub
   // snapshot: bind the route's source to the certified artifact instead.

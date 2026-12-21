@@ -253,10 +253,11 @@ export function buildConnectedExecutorActivationSnapshot(
   // a three-stage model may meet minimumStages but cover only part of its
   // layers. A replacement still needs the approved build, measured runtime,
   // fresh links, real placement, reservations and both canary checks.
-  const profiledCapacity = certifiedExecutors.map(({ executor }) => {
+  const profiledCapacity = certifiedExecutors.map(({ executor, worker }) => {
     const id = executor.nodeId;
     return {
       memory: Math.max(0, (stageCapacity.get(id) ?? 0) - (reservedMemoryByNode[id] ?? 0)),
+      availability: Math.max(0.01, Math.min(1, worker.reliability)),
       layers: Math.min(engineProfilesByNode.get(id)?.capacity.maxLayerCount ?? 0,
         baseConfig.nodes.find(n => n.id === id)?.maxStageLayers ?? Infinity),
     };
@@ -277,7 +278,9 @@ export function buildConnectedExecutorActivationSnapshot(
         && engineProfilesByNode.get(executor.nodeId)?.features.roles.some(r => r === role);
     }));
   const needsMoreCapacity = llamaCpp && (covered(profiledCapacity.map(n => n.memory)) < requiredMemory
-    || covered(profiledCapacity.map(n => n.layers)) < requiredLayers || missingRole);
+    || covered(profiledCapacity.map(n => n.layers)) < requiredLayers || missingRole
+    || (certifiedExecutors.length < profiledExecutors.length && requiredLayers > 0
+      && availabilityShortfall(profiledCapacity, baseConfig, requiredMemory, requiredLayers) !== null));
   const engineBootstrap = engineAuthority !== undefined
     && (certifiedExecutors.length < minimumStages || needsMoreCapacity);
   const planningExecutors = engineBootstrap ? profiledExecutors : certifiedExecutors;
@@ -449,6 +452,15 @@ export function buildConnectedExecutorActivationSnapshot(
   const links = measuredLinks.filter(
     (link) => cyclicNodeIds.has(link.from) && cyclicNodeIds.has(link.to),
   );
+  if (llamaCpp && requiredLayers > 0) {
+    const limit = availabilityShortfall(nodes.map(node => ({
+      memory: node.memoryMiB - node.reserveMiB, layers: node.maxStageLayers ?? requiredLayers,
+      availability: node.availability,
+    })), baseConfig, requiredMemory, requiredLayers);
+    if (limit) return { capacityNodes, config: null, pendingEvidence:
+      `At least ${limit.stages} stages are needed. Their best possible availability is ${limit.best.toFixed(4)}, `
+      + `below the configured minimum of ${baseConfig.workload.minRouteAvailability}. Connect more reliable or larger nodes.` };
+  }
   // Several disjoint pairs, or a hub with two leaves, can all have return
   // paths without forming a single route large enough for this model.
   if (llamaCpp && minimumStages > 1 && requiredLayers > 0
@@ -601,6 +613,32 @@ export function resolveConnectedExecutorAgent(
   return entry
     ? new WorkerTunnelLaunchAgent(hub, entry.worker.id, nodeId, launch)
     : undefined;
+}
+
+function minimumParticipants(capacities: number[], required: number): number {
+  if (!required) return 0;
+  let count = 0;
+  for (const capacity of capacities.sort((a, b) => b - a)) {
+    count++;
+    required -= capacity;
+    if (required <= 0) return count;
+  }
+  return Infinity;
+}
+
+// Optimistic bounds use independent rankings and perfect links. Real links,
+// stage roles and layer cuts can only lower this maximum.
+function availabilityShortfall(
+  candidates: readonly { memory: number; layers: number; availability: number }[],
+  config: AutoDistributionConfig, requiredMemory: number, requiredLayers: number,
+) {
+  const stages = Math.max(config.distribution.minimumStages,
+    minimumParticipants(candidates.map(n => n.memory), requiredMemory),
+    minimumParticipants(candidates.map(n => n.layers), requiredLayers));
+  if (stages > Math.min(config.distribution.maximumStages, candidates.length)) return null;
+  const best = candidates.map(n => n.availability).sort((a, b) => b - a)
+    .slice(0, stages).reduce((p, r) => p * r, 1);
+  return best + Number.EPSILON * stages < config.workload.minRouteAvailability ? { stages, best } : null;
 }
 
 type CandidateStage = Pick<AutoDistributionConfig["nodes"][number],

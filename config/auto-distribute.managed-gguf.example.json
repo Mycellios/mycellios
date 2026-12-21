@@ -48,7 +48,7 @@
     "concurrentSequences": 1,
     "promptTokens": 128,
     "outputTokens": 64,
-    "minRouteAvailability": 0.9,
+    "minRouteAvailability": 0.85,
     "batchWindowMs": 0,
     "p95": true
   },
