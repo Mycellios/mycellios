@@ -353,7 +353,12 @@ export function HomeLanding() {
     <ContributionEntry />
     <DeveloperSection />
     <Questions />
-    <ClosingCta />
-    <MarketingFooter />
+    <div className="home-end">
+      <div className="home-end-pull">
+        <ClosingCta />
+        <MarketingFooter />
+        <div className="home-undergrowth" aria-hidden="true"><MicoAvatar /></div>
+      </div>
+    </div>
   </main>;
 }

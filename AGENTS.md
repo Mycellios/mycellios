@@ -376,7 +376,9 @@ These rules apply to the complete repository.
   a feature grid, stacked steps, the network chapter, API quick start,
   FAQ and closing call to action, under the shared `MarketingHeader`/footer. Its
   optional GSAP scroll and pointer effects load after first paint; every section
-  stays visible without them and reduced motion disables them. Styles stay within
+  stays visible without them and reduced motion disables them. Extra wheel or touch
+  input at the bottom reveals the Mico landscape without extending the document
+  or intercepting native scrolling. Styles stay within
   `home-landing.css` and the lazy section’s `launch-mission.css`
   under `.home`. `scripts/verify-built-landing.mjs` checks its
   heading, mesh, download picker, direct API link, copied examples, bilingual

@@ -490,3 +490,23 @@ html:has(.home) { background:#fcfbf9; scroll-behavior:smooth; }
   .home .engine-prompt { padding:12px; }
   .home .engine-prompt > div { flex-direction:column; align-items:stretch; padding:10px; }
 }
+
+/* The hidden landscape travels with the footer, outside the scrollable area. */
+.home .home-end { overflow:clip; }
+.home .home-end-pull { position:relative; }
+.home .home-undergrowth {
+  position:absolute; inset:100% 0 auto; height:min(46svh,420px);
+  pointer-events:none; isolation:isolate;
+}
+.home .home-undergrowth::before, .home .home-undergrowth::after {
+  content:""; position:absolute; inset:0;
+  background:url("/brand/spore-hills.svg") center bottom / max(100%,780px) 100% no-repeat;
+}
+.home .home-undergrowth::before { filter:blur(16px); opacity:.35; }
+.home .home-undergrowth .mico-avatar {
+  position:absolute; left:50%; bottom:55%; translate:-50% 0;
+  width:min(36vw,22svh,195px); height:auto; aspect-ratio:1;
+}
+@media (prefers-reduced-motion:reduce) {
+  .home .home-undergrowth { display:none; }
+}

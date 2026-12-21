@@ -1,3 +1,4 @@
+import { footerBounce } from "./footer-bounce";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 
@@ -58,6 +59,8 @@ export function animateHome(root: HTMLElement): () => void {
       gsap.to(art, { yPercent: -8, ease: "none", scrollTrigger: { trigger: art, start: "top 70%", end: "bottom top", scrub: .6 } });
     }
   });
+
+  media.add("(prefers-reduced-motion: no-preference)", () => footerBounce(root));
   // Pointer-only polish: tilted bento cards and magnetic calls to action.
   media.add("(prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine)", () => {
     const cleanups: Array<() => void> = [];
