@@ -449,6 +449,13 @@ export function buildConnectedExecutorActivationSnapshot(
   const links = measuredLinks.filter(
     (link) => cyclicNodeIds.has(link.from) && cyclicNodeIds.has(link.to),
   );
+  // Several disjoint pairs, or a hub with two leaves, can all have return
+  // paths without forming a single route large enough for this model.
+  if (llamaCpp && minimumStages > 1 && requiredLayers > 0
+    && needsMoreLinkEvidence(nodes, measuredLinks, baseConfig, requiredLayers, requiredMemory)) {
+    return { capacityNodes, config: null, ...awaitingLinks,
+      readinessDetails: ["Waiting for one measured head-to-tail route with enough layers, memory and a return link."] };
+  }
   const rootHost = routableNodes[0]!.endpoint.host;
   const config = parseAutoDistributionConfig({
     ...structuredClone(baseConfig),
@@ -594,6 +601,54 @@ export function resolveConnectedExecutorAgent(
   return entry
     ? new WorkerTunnelLaunchAgent(hub, entry.worker.id, nodeId, launch)
     : undefined;
+}
+
+type CandidateStage = Pick<AutoDistributionConfig["nodes"][number],
+  "id" | "memoryMiB" | "reserveMiB" | "availability" | "stageRoles" | "maxStageLayers">;
+
+/** Delay a claim only if a missing measurement could change the answer.
+ * This bounded necessary-condition check never supplies edges to the real
+ * planner. Permanent placement failures and large searches go to the planner. */
+function needsMoreLinkEvidence(
+  nodes: readonly CandidateStage[],
+  links: readonly { from: string; to: string; availability: number }[],
+  config: AutoDistributionConfig,
+  layers: number,
+  memory: number,
+): boolean {
+  const { minimumStages, maximumStages } = config.distribution;
+  const edges = new Map(nodes.map(n => [n.id, new Map<string, number>()]));
+  for (const link of links) if (edges.has(link.to)) edges.get(link.from)?.set(link.to, link.availability);
+  if (nodes.every(n => edges.get(n.id)!.size === nodes.length - 1)) return false;
+  const used = new Set<string>();
+  let budget = 25_000;
+  const possible = (allowMissing: boolean) => {
+    const quality = (from: string, to: string) => edges.get(from)!.get(to) ?? (allowMissing ? 1 : 0);
+    function visit(head: string, node: CandidateStage, free: number, depth: number, reliability: number): boolean {
+      const supports = (role: "head" | "middle" | "tail") => !node.stageRoles || node.stageRoles.includes(role);
+      free += node.memoryMiB - node.reserveMiB;
+      depth += node.maxStageLayers ?? layers;
+      reliability *= node.availability;
+      if (reliability < config.workload.minRouteAvailability) return false;
+      if (used.size + 1 >= minimumStages && supports("tail") && free >= memory && depth >= layers
+        && reliability * quality(node.id, head) >= config.workload.minRouteAvailability) return true;
+      if (used.size + 1 >= Math.min(maximumStages, layers) || !supports(used.size ? "middle" : "head")) return false;
+      used.add(node.id);
+      for (const next of nodes) {
+        if (--budget < 0) break;
+        if (used.has(next.id)) continue;
+        const edge = quality(node.id, next.id);
+        if (edge && visit(head, next, free, depth, reliability * edge)) {
+          used.delete(node.id);
+          return true;
+        }
+      }
+      used.delete(node.id);
+      return false;
+    }
+    return nodes.some(head => budget >= 0 && visit(head.id, head, 0, 0, 1));
+  };
+  return !possible(false) && budget >= 0 && possible(true);
 }
 
 function nodesOnMeasuredCycles(

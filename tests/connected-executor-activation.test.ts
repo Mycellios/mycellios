@@ -342,6 +342,27 @@ describe("connected executor activation", () => {
     expect(early.config).toBeNull();
     expect(early.pendingEvidence).toContain("return path");
     expect(plan(64, 7_001).pendingEvidence).toBeUndefined();
+
+    // A star has two complete return paths, neither can include all three
+    // distinct workers. The missing direction matters once roles are pinned.
+    const star = [...measuredLinks("first", "last", at + 5), ...measuredLinks("first", "replacement", at + 5)];
+    const missing = measuredLinks("replacement", "last", at + 5);
+    const graph = (links: typeof star, requiredVramMiB = 7_001) => buildConnectedExecutorActivationSnapshot(
+      config, all, new Set(all.map(w => w.id)), links, authority, {}, { totalLayers: 64, requiredVramMiB });
+    expect(graph(star, 7_000).config).not.toBeNull();
+    expect(graph(star).pendingEvidence).toContain("return path");
+    expect(graph(star).config).toBeNull();
+    config.nodes = all.map((node, index) => ({
+      ...config.nodes[0]!, id: node.capabilities.distributedExecutor!.nodeId, memoryMiB: 4_096, reserveMiB: 256,
+      stageRoles: [(["head", "tail", "middle"] as const)[index]!],
+    }));
+    expect(graph([...star, missing[1]!]).config).toBeNull();
+    const ring = graph([...star, missing[0]!]);
+    expect(ring.config?.nodes).toHaveLength(3);
+    expect(ring.config?.links).toHaveLength(5);
+    // A missing direction cannot fix a policy which disallows the tail.
+    config.nodes[1]!.stageRoles = ["middle"];
+    expect(graph(star).pendingEvidence).toBeUndefined();
   });
 
   it("does not exceed the owner's maximum even if a request asks for more stages", () => {
