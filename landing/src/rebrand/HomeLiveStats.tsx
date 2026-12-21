@@ -18,6 +18,9 @@ function nodeStatus({ online, registered }: LiveFigures) {
 export function NetworkActivity({ figures }: { figures: LiveFigures }) {
   const { online, completedJobs } = figures;
   return <section className="home-shell home-live" aria-label="Mycellios network activity">
+    <div className="home-live-art">
+      <img src="/assets/landing/network-glade.webp" width={2172} height={724} loading="lazy" decoding="async" alt="" />
+    </div>
     <div className="home-live-copy">
       <Heading><strong>{number.format(completedJobs)}</strong> {completedJobs === 1 ? "task completed" : "tasks completed"}</Heading>
       <Text className="home-live-status" data-online={online > 0}>{nodeStatus(figures)}</Text>

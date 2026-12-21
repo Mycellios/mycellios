@@ -364,8 +364,7 @@ These rules apply to the complete repository.
   a centered rotating Mico headline, download split button, browser entry
   and a copyable Engine API prompt pointing to `/engine.md`. The Agent demo at
   `#examples` opens with a completed launch chat
-  with three Micos and a local sample brief on a dotted background.
-  The feature section includes expandable team roles before Engine.
+  with three Micos and an illustrated preview of the local sample brief.
   Keep the individual tasks. The compact illustration at `#mycelium` follows the live stats and
   uses the original `HomeArtwork` print with its pointer lens and image fallback. The Engine walkthrough at
   `#engine` illustrates a request, routing and inference. Keep its example
@@ -373,6 +372,7 @@ These rules apply to the complete repository.
   original illustration for reduced motion. The remaining sections include live network activity
   from `/public/v1/snapshot` (completed tasks and current
   node availability, hidden without a snapshot),
+  an illustrated launch example,
   a feature grid, stacked steps, the network chapter, API quick start,
   FAQ and closing call to action, under the shared `MarketingHeader`/footer. Its
   optional GSAP scroll and pointer effects load after first paint; every section
