@@ -55,6 +55,14 @@
 .changelog-release header a { display:inline-flex; gap:7px; align-items:center; min-height:32px; font-size:16px; font-weight:550; color:var(--log-green); }
 .changelog-latest { background:var(--log-tint); color:var(--log-green); border-radius:20px; font-size:12px; font-weight:550; padding:4px 11px; }
 .release-body { position:relative; padding:30px 50px 24px 36px; border-left:1px solid var(--log-line); }
+.release-body .world-cover {
+  float:right; width:32%; aspect-ratio:2.13; margin:0 0 14px 26px; border-radius:13px;
+}
+.release-body details[open] { clear:both; }
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  .changelog-release:hover .world-cover img { transform:scale(1.05); }
+  .changelog-release:hover .world-spores i { animation-name:world-rise; }
+}
 .release-body::before { content:""; position:absolute; left:-6px; top:40px; width:11px; height:11px; border-radius:50%; background:#aebeb1; box-shadow:0 0 0 5px var(--log-paper); }
 .changelog-release:is(:target,:has(.changelog-latest)) .release-body::before { background:var(--log-green); box-shadow:0 0 0 5px var(--log-tint); }
 .changelog-release + .changelog-release .release-body { border-top:1px solid var(--log-line); }
@@ -92,6 +100,7 @@
   .changelog-release .release-body { position:static; padding:10px 0 14px; border:0; }
   .changelog-release + .changelog-release .release-body { border:0; }
   .release-body::before { display:none; }
+  .release-body .world-cover { float:none; width:100%; margin:0 0 16px; aspect-ratio:2.4; }
   .release-body .release-source { top:12px; right:-8px; }
   .release-body p,.release-body ul { font-size:15px; }
   .release-preview { font-size:17px; }

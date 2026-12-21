@@ -1,0 +1,11 @@
+Changelog prints · Mycellios
+
+Source: Library of Congress, Prints & Photographs Division, Photochrom Prints.
+https://www.loc.gov/collections/photochrom-prints/about-this-collection/
+https://www.loc.gov/rr/print/res/244_phot.html
+
+Each five-digit filename is the original reproduction number after LC-DIG-ppmsc-.
+For example, 07293.webp corresponds to LC-DIG-ppmsc-07293.
+Permanent link format: https://hdl.loc.gov/loc.pnp/ppmsc.XXXXX
+
+Mycellios cropped and recolored these reproductions with a simulated ink screen.

@@ -1,7 +1,10 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ChangelogPage, searchReleases } from "./ChangelogPage";
-import { desktopReleasesFromChangelog, releaseFilterFor, releasesFor } from "../../../src/contracts/marketing-changelog";
+import { CURATED_RELEASES, desktopReleasesFromChangelog, releaseFilterFor, releasesFor } from "../../../src/contracts/marketing-changelog";
+import { versions } from "virtual:agent-changelog";
+import { releaseArt } from "./release-art";
+import prints from "./release-prints.json";
 import { CHANGELOG_RELEASES } from "./changelog-releases";
 import { recentChangelogSections } from "../../../scripts/agent-changelog-recent.mjs";
 
@@ -63,6 +66,16 @@ describe("Mycellios release history", () => {
       expect(entry.sourceUrl).toMatch(/^https:\/\/github.com\/Mycellios\/mycellios\//);
       expect(entry.groups.every(group => group.items.length > 0)).toBe(true);
     }
+  });
+
+  it("assigns a distinct local print to each release, even before the archive loads", () => {
+    const images = Array.from({ length: versions.length + CURATED_RELEASES.length }, (_, i) => releaseArt(i));
+    expect(new Set(images).size).toBe(images.length);
+    expect(new Set(prints).size).toBe(prints.length);
+    expect(releaseArt(prints.length)).toMatch(/^data:image\/svg/);
+    const html = renderToStaticMarkup(<ChangelogPage />);
+    expect(html.match(/class="world-cover"/g)).toHaveLength(CHANGELOG_RELEASES.length);
+    expect(html).toContain(images.at(-1)!);
   });
 
   it("keeps a single searchable timeline of published releases", () => {

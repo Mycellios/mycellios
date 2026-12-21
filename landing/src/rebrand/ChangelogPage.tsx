@@ -2,11 +2,18 @@ import { memo, useEffect, useMemo, useState } from "react";
 import { ArrowUpRight, ChevronDown, Download, Link2, Search, X } from "lucide-react";
 import { Button, Card, Disclosure, DisclosureSummary, Heading, Input, Link, Select, Text } from "../ui/primitives";
 import { MarketingFooter, MarketingHeader } from "./MarketingHeader";
-import { releaseFilterFor, releasesFor, type ChangelogRelease, type ReleaseFilter } from "../../../src/contracts/marketing-changelog";
+import { CURATED_RELEASES, releaseFilterFor, releasesFor, type ChangelogRelease, type ReleaseFilter } from "../../../src/contracts/marketing-changelog";
 import { CHANGELOG_RELEASES, FULL_CHANGELOG_URL, loadChangelogArchive } from "./changelog-releases";
 import { ChangelogArtwork } from "./ChangelogArtwork";
 import { highlights, releasePreview } from "./release-highlights";
+import { versions } from "virtual:agent-changelog";
+import { WorldCover } from "./FieldHero";
+import { releaseArt } from "./release-art";
 import "./changelog-page.css";
+
+// Assign by original publication order, never by the current search results.
+const editions = new Map(CURATED_RELEASES.map((entry, index) => [entry.id, index]));
+const covers = new Map(versions.map((version, index) => [version, index + CURATED_RELEASES.length]));
 
 const date = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 const month = new Intl.DateTimeFormat("en", { month: "long", year: "numeric", timeZone: "UTC" });
@@ -26,6 +33,7 @@ const ReleaseNote = memo(function ReleaseNote({ release, latest, query }: {
   release: ChangelogRelease; latest: boolean; query: string;
 }) {
   const version = release.product === "desktop" ? `v${release.version}` : "Web";
+  const cover = editions.get(release.id) ?? covers.get(release.version);
   const highlight = highlights[release.id];
   const title = highlight?.title || release.title;
   const preview = releasePreview(release);
@@ -41,6 +49,7 @@ const ReleaseNote = memo(function ReleaseNote({ release, latest, query }: {
       {latest && <span className="changelog-latest">Latest</span>}
     </header>
     <div className="release-body">
+      {cover !== undefined && <WorldCover src={releaseArt(cover)} lazy />}
       <Heading as="h2" id={`${release.id}-title`} className={title ? "release-title" : "release-preview"}>{title || preview}</Heading>
       {highlight ? highlight.points.map(point => <Text key={point}>{point}</Text>) : release.title && <Text>{preview}</Text>}
       {release.upgradeNotes?.map(group => <Disclosure key={group.kind} className="changelog-upgrade" open={matches(group.items)}>
