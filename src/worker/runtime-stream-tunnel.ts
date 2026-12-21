@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { DirectRotationCommand } from "../contracts/direct-rotation.js";
 import { createServer, type AddressInfo, type Server, type Socket } from "node:net";
 import { availableRuntimeApiPort, connectPreparedLoopback, listenLoopback } from "./loopback-connect.js";
 import { MAX_RUNTIME_STREAM_CHUNK_BYTES } from "../contracts/worker-protocol.js";
@@ -21,6 +22,7 @@ import {
 } from "./runtime-direct-transport.js";
 
 type RuntimeStreamServerMessage =
+  | { type: "runtime.direct.rotate"; payload: DirectRotationCommand }
   | {
       type: "runtime.stream.open";
       payload: {
@@ -183,6 +185,7 @@ export interface RuntimeStreamTunnelOptions {
   /** Tests can start with the relay intentionally unavailable. */
   transportInitiallyAvailable?: boolean;
   directTransport?: RuntimeDirectTransportOptions;
+  mayRenewDirect?: () => boolean;
   onDirectTransportAdvertisementChanged?: (
     advertisement: DirectTransportAdvertisement,
   ) => void;
@@ -256,6 +259,9 @@ export class RuntimeStreamTunnel {
         // must never reach the unrelated service on the original local port.
         isTargetPortAuthorized: (targetPort) => (this.allowedTargetPorts.has(targetPort) && !this.localApiPorts.has(targetPort))
           || this.seedPortAuthorized(targetPort),
+        canRotate: (role, port) => this.transportAvailable && (options.mayRenewDirect?.() ?? true)
+          && (role === "source" || (this.allowedTargetPorts.has(port) && !this.localApiPorts.has(port)
+            && !this.seedPortAuthorized(port))),
         onDestinationSocket: (streamId, targetPort, socket) => this.attachArtifactSeedStream(streamId, targetPort, socket),
         onSourceCommitted: (streamId) => {
           const session = this.sessions.get(streamId);
@@ -450,6 +456,9 @@ export class RuntimeStreamTunnel {
         break;
       case "runtime.stream.error":
         this.receiveError(message.payload);
+        break;
+      case "runtime.direct.rotate":
+        await this.directTransport.rotate(message.payload);
         break;
       case "runtime.direct.offer":
         this.directTransport.installDestinationOffer(

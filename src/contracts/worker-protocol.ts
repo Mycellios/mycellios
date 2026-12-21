@@ -1,4 +1,5 @@
 import { sealingAnnouncementSchema } from "./sealed-lease.js";
+import { directRotationReport } from "./direct-rotation.js";
 import { artifactSeedCompletePayloadSchema, artifactSeedDemandPayloadSchema } from "./artifact-seed.js";
 import { z } from "zod";
 import {
@@ -434,6 +435,8 @@ export const runtimeStreamResumeEnvelopeSchema = envelopeSchema(
   }),
 );
 
+export const runtimeDirectRotationEnvelopeSchema = envelopeSchema("runtime.direct.rotation", directRotationReport);
+
 export const runtimeDirectReadyEnvelopeSchema = envelopeSchema(
   "runtime.direct.ready",
   z.object({
@@ -573,6 +576,7 @@ export const workerEnvelopeSchema = z.discriminatedUnion("type", [
   runtimeStreamAckEnvelopeSchema,
   runtimeStreamResumeEnvelopeSchema,
   runtimeDirectReadyEnvelopeSchema,
+  runtimeDirectRotationEnvelopeSchema,
   runtimeDirectFallbackEnvelopeSchema,
   runtimeDirectEstablishedEnvelopeSchema,
   runtimeDirectCommittedEnvelopeSchema,

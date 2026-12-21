@@ -269,6 +269,7 @@ export interface WorkerCapabilities {
             protocol: "mycellios-direct/1";
             /** Absent on legacy peers whose direct commit ordering is not race-free. */
             commitAck?: "destination-v1" | undefined;
+            rotation?: { protocol: "drain-v1"; maxSessionMs: number } | undefined;
             candidates: Array<{
                 host: string;
                 port: number;

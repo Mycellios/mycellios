@@ -1,3 +1,4 @@
+import { directCandidateSchema, directGrantSchema, directRotationCommand } from "../contracts/direct-rotation.js";
 import { executorCapability } from "./executor-capability.js";
 import { measureEngineOnNode } from "./llama-cpp-engine-probe.js";
 import { MAX_TRANSCRIPTION_RESULT_BYTES } from "../contracts/transcription.js";
@@ -241,21 +242,6 @@ const runtimeStreamRecoveryTokenSchema = z.string()
   .regex(/^[A-Za-z0-9_-]+$/);
 const runtimeStreamGenerationSchema = z.number().int().nonnegative().max(1_000_000);
 const runtimeStreamOffsetSchema = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
-const directGrantSchema = z.object({
-  protocol: z.literal("mycellios-direct/1"),
-  connectionId: runtimeStreamIdSchema,
-  sourceNodeId: runtimeStreamIdSchema,
-  destinationNodeId: runtimeStreamIdSchema,
-  targetPort: z.number().int().min(1).max(65_535),
-  expiresAt: z.number().int().positive(),
-  secret: z.string().length(43).regex(/^[A-Za-z0-9_-]+$/),
-}).strict();
-const directCandidateSchema = z.object({
-  host: z.string().min(1).max(253),
-  port: z.number().int().min(1).max(65_535),
-  scope: z.enum(["lan", "configured", "public-mapped"]),
-}).strict();
-
 const serverMessageSchema = z.discriminatedUnion("type", [
   z
     .object({
@@ -336,6 +322,11 @@ const serverMessageSchema = z.discriminatedUnion("type", [
         recoveryToken: runtimeStreamRecoveryTokenSchema,
       }).strict(),
     ]),
+  }).strict(),
+  z.object({
+    ...envelopeFields,
+    type: z.literal("runtime.direct.rotate"),
+    payload: directRotationCommand,
   }).strict(),
   z.object({
     ...envelopeFields,
@@ -622,6 +613,8 @@ export class WorkerAgent {
             ...(options.distributedExecutor.directTransport
               ? { directTransport: options.distributedExecutor.directTransport }
               : {}),
+            mayRenewDirect: () => this.baseAcceptsNewWork() && [...this.preparedRuntimeModels.values()]
+              .every(model => !this.workPolicyRejection(model)),
             onDirectTransportAdvertisementChanged: (advertisement) => {
               this.applyDirectTransportAdvertisement(advertisement);
             },
@@ -1469,6 +1462,7 @@ export class WorkerAgent {
       case "runtime.stream.resumed":
       case "runtime.stream.end":
       case "runtime.stream.error":
+      case "runtime.direct.rotate":
       case "runtime.direct.offer":
       case "runtime.direct.connect":
       case "runtime.direct.commit":

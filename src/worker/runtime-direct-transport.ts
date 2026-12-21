@@ -1,3 +1,5 @@
+import type { DirectRotationCommand } from "../contracts/direct-rotation.js";
+import { DirectRotation, type RotatableStream } from "./direct-rotation.js";
 import { networkInterfaces } from "node:os";
 import { createConnection, type Socket } from "node:net";
 import {
@@ -40,6 +42,7 @@ export interface DirectTransportAdvertisement {
    * releases the source socket. Absent on legacy workers, which must use relay.
    */
   commitAck: "destination-v1";
+  rotation?: { protocol: "drain-v1"; maxSessionMs: number };
   candidates: DirectTransportCandidate[];
   maxSessions: number;
   maxSessionBytes: number;
@@ -58,6 +61,8 @@ export interface RuntimeDirectTransportOptions {
   maxSessions?: number;
   maxSessionBytes?: number;
   maxSessionMs?: number;
+  /** Explicit duration or byte limits remain terminal unless opted in. */
+  renewSessions?: boolean;
 }
 
 export interface RuntimeDirectTransportSnapshot {
@@ -81,34 +86,27 @@ interface DestinationOffer {
   expires: NodeJS.Timeout;
 }
 
-interface DirectRecord {
+interface DirectRecord extends RotatableStream {
   streamId: string;
-  role: "source" | "destination";
   grant: DirectSessionGrant;
-  socket: Socket;
-  channel: DirectSecureChannel;
-  mux: DirectRuntimeMux;
-  stream: DirectRuntimeStream;
   committed: boolean;
-  bytesTx: number;
-  bytesRx: number;
   createdAt: number;
   connectedAt: number | null;
   endedAt: number | null;
   connectRttMs: number | null;
   lastTelemetryAt: number;
   lastTelemetryBytes: number;
-  writeQueue: Promise<void>;
+  reportedLimit?: boolean;
   lifetime: NodeJS.Timeout;
   draining?: NodeJS.Timeout;
   sentFin: boolean;
   receivedFin: boolean;
-  closed: boolean;
 }
 
 export interface RuntimeDirectTransportCallbacks {
   send(type: string, payload: unknown): boolean | void;
   isTargetPortAuthorized(targetPort: number): boolean;
+  canRotate?(role: "source" | "destination", port: number): boolean;
   /** Destination loopback socket connected for an accepted direct stream. */
   onDestinationSocket?(streamId: string, targetPort: number, socket: Socket): void;
   onSourceCommitted(streamId: string): void;
@@ -126,6 +124,7 @@ export interface RuntimeDirectTransportCallbacks {
  * without ambiguous delivery.
  */
 export class RuntimeDirectTransport {
+  private readonly rotations = new Map<string, DirectRotation>();
   private readonly offers = new Map<string, DestinationOffer>();
   private readonly records = new Map<string, DirectRecord>();
   private readonly completed: RuntimeDirectTransportSnapshot[] = [];
@@ -179,9 +178,14 @@ export class RuntimeDirectTransport {
       port: this.options.listenPort ?? 0,
       maximumFrameBytes: 128 * 1024,
       handshakeTimeoutMs: this.connectTimeoutMs,
-      resolveGrant: (connectionId) => this.offers.get(connectionId)?.grant ?? null,
+      resolveGrant: (connectionId) => this.offers.get(connectionId)?.grant
+        ?? this.rotations.get(connectionId)?.destinationOffer ?? null,
       onChannel: (channel, grant) => {
-        void this.acceptDestinationChannel(channel, grant);
+        const renewal = this.rotations.get(grant.connectionId);
+        if (renewal) {
+          if (renewal.destinationOffer?.secret === grant.secret) renewal.connected(channel);
+          else channel.destroy();
+        } else void this.acceptDestinationChannel(channel, grant);
       },
     });
     let address: { host: string; port: number };
@@ -247,6 +251,9 @@ export class RuntimeDirectTransport {
     this.advertisement = {
       protocol: DIRECT_TRANSPORT_PROTOCOL,
       commitAck: "destination-v1",
+      ...((this.options.renewSessions ?? (this.options.maxSessionBytes === undefined && this.options.maxSessionMs === undefined))
+        && this.callbacks.canRotate && this.maxSessions >= 2
+        ? { rotation: { protocol: "drain-v1" as const, maxSessionMs: this.maxSessionMs } } : {}),
       candidates,
       maxSessions: this.maxSessions,
       maxSessionBytes: this.maxSessionBytes,
@@ -264,11 +271,11 @@ export class RuntimeDirectTransport {
       this.rejectOffer(streamId, grant.connectionId, "direct_target_not_authorized");
       return;
     }
-    if (this.offers.size + this.records.size >= this.maxSessions) {
+    if (this.sessionCount >= this.maxSessions) {
       this.rejectOffer(streamId, grant.connectionId, "direct_session_capacity_exceeded");
       return;
     }
-    if (this.offers.has(grant.connectionId) || this.records.has(streamId)) {
+    if (this.offers.has(grant.connectionId) || this.records.has(streamId) || this.rotations.has(grant.connectionId)) {
       this.rejectOffer(streamId, grant.connectionId, "direct_offer_is_duplicate");
       return;
     }
@@ -299,7 +306,8 @@ export class RuntimeDirectTransport {
       || input.candidates.length < 1
       || input.candidates.length > MAX_CANDIDATES
       || this.records.has(input.streamId)
-      || this.records.size >= this.maxSessions
+      || this.rotations.has(input.grant.connectionId)
+      || this.sessionCount >= this.maxSessions
     ) {
       this.rejectSource(input.streamId, input.grant.connectionId, "direct_connect_request_is_invalid");
       return;
@@ -352,8 +360,6 @@ export class RuntimeDirectTransport {
             return;
           }
           await this.writeToSocket(record, data);
-          record.bytesRx = checkedBytes(record.bytesRx, data.byteLength, this.maxSessionBytes);
-          this.reportTelemetry(record);
         });
         stream.once("reset", (error) => {
           if (!record.committed) ready.reject(error);
@@ -382,6 +388,78 @@ export class RuntimeDirectTransport {
       }
     }
     this.rejectSource(input.streamId, input.grant.connectionId, lastError.message);
+  }
+
+  /** Only a fresh grant for this exact endpoint pair may replace the
+   * encrypted hop. The supervised stage sockets are never re-opened. */
+  async rotate(command: DirectRotationCommand): Promise<void> {
+    const { streamId, connectionId, nextId } = command;
+    const record = this.records.get(streamId);
+    const decline = () => this.callbacks.send("runtime.direct.rotation", {
+      streamId, connectionId, nextId, phase: "declined",
+    });
+    if (command.op !== "offer" && command.op !== "connect") {
+      if (record?.rotation?.grant.connectionId !== nextId) return;
+      if (command.op !== "cancel" && !this.canRotate(record)) {
+        return record.rotation.cancel(true, command.op === "switch");
+      }
+      return record.rotation.handle(command);
+    }
+    const { grant } = command;
+    if (!record || !this.canRotate(record) || this.sessionCount >= this.maxSessions
+      || record.channelId !== connectionId || nextId === connectionId || nextId === streamId
+      || record.rotation || this.rotations.has(nextId) || this.offers.has(nextId) || this.records.has(nextId)
+      || record.role !== (command.op === "offer" ? "destination" : "source")
+      || grant.connectionId !== nextId || grant.sourceNodeId !== record.grant.sourceNodeId
+      || grant.destinationNodeId !== record.grant.destinationNodeId || grant.targetPort !== record.grant.targetPort
+      || grant.expiresAt <= Date.now() || grant.expiresAt > Date.now() + 30_000) {
+      decline();
+      return;
+    }
+    const rotation = new DirectRotation(record, grant, {
+      send: report => this.callbacks.send("runtime.direct.rotation", report),
+      discard: () => {
+        if (record.rotation === rotation) delete record.rotation;
+        this.rotations.delete(nextId);
+      },
+      switched: started => {
+        record.reportedLimit = false;
+        this.setLifetime(record, started);
+      },
+      fail: () => this.finishRecord(record, new Error("direct_rotation_incomplete")),
+    });
+    record.rotation = rotation;
+    this.rotations.set(nextId, rotation);
+    if (command.op === "offer") return rotation.ready();
+    for (const candidate of orderDirectCandidates(command.candidates)) {
+      if (!rotation.active || grant.expiresAt <= Date.now()) break;
+      try {
+        const channel = await DirectSecureChannel.connect({
+          host: validateCandidateHost(candidate), port: boundedPort(candidate.port),
+          grant, timeoutMs: this.connectTimeoutMs, maximumFrameBytes: 128 * 1024,
+        });
+        rotation.connected(channel);
+        return;
+      } catch { /* Another advertised candidate may still be reachable. */ }
+    }
+    rotation.cancel(true);
+  }
+
+  private get sessionCount(): number {
+    return this.offers.size + this.records.size + this.rotations.size;
+  }
+
+  private canRotate(record: DirectRecord): boolean {
+    return !!this.advertisement?.rotation && !record.closed && record.committed
+      && (!record.draining || record.rotation?.frozen === true)
+      && this.callbacks.canRotate?.(record.role, record.grant.targetPort) === true;
+  }
+
+  private setLifetime(record: DirectRecord, started: number): void {
+    clearTimeout(record.lifetime);
+    record.lifetime = setTimeout(() => {
+      this.finishRecord(record, new Error("direct_session_lifetime_exceeded"));
+    }, Math.max(1, started + this.maxSessionMs - Date.now())).unref();
   }
 
   commit(streamId: string, connectionId: string): DirectRecord["role"] | false {
@@ -517,11 +595,7 @@ export class RuntimeDirectTransport {
         stream,
         connectRttMs: null,
       });
-      stream.setDataHandler(async (data) => {
-        await this.writeToSocket(record, data);
-        record.bytesRx = checkedBytes(record.bytesRx, data.byteLength, this.maxSessionBytes);
-        this.reportTelemetry(record);
-      });
+      stream.setDataHandler(data => this.writeToSocket(record, data));
       stream.once("reset", (error) => this.finishRecord(record, error));
       mux.on("error", (error) => this.finishRecord(record, error));
       this.records.set(record.streamId, record);
@@ -550,6 +624,8 @@ export class RuntimeDirectTransport {
     const record: DirectRecord = {
       ...input,
       committed: false,
+      channelId: input.grant.connectionId,
+      baseTx: 0, baseRx: 0,
       bytesTx: 0,
       bytesRx: 0,
       createdAt: Date.now(),
@@ -563,11 +639,7 @@ export class RuntimeDirectTransport {
       lifetime: setTimeout(() => undefined, this.maxSessionMs),
       closed: false,
     };
-    clearTimeout(record.lifetime);
-    record.lifetime = setTimeout(() => {
-      this.finishRecord(record, new Error("direct_session_lifetime_exceeded"));
-    }, this.maxSessionMs);
-    record.lifetime.unref();
+    this.setLifetime(record, record.createdAt);
     if (input.role === "destination") {
       input.socket.on("data", (data: Buffer) => {
         if (!record.committed) {
@@ -580,6 +652,7 @@ export class RuntimeDirectTransport {
     input.socket.once("end", () => {
       if (!this.beginDrain(record)) return;
       void record.writeQueue.then(async () => {
+        await record.rotation?.afterResume();
         if (record.closed) return;
         await record.stream.close();
         record.sentFin = true;
@@ -620,10 +693,10 @@ export class RuntimeDirectTransport {
     if (record.closed) return;
     record.socket.pause();
     record.writeQueue = record.writeQueue.then(async () => {
-      record.bytesTx = checkedBytes(record.bytesTx, data.byteLength, this.maxSessionBytes);
+      record.bytesTx = checkedBytes(record.bytesTx, data.byteLength, record.baseTx + this.maxSessionBytes);
       await record.stream.write(data);
       this.reportTelemetry(record);
-      if (record.committed && !record.closed) record.socket.resume();
+      if (record.committed && !record.closed && !record.rotation?.frozen) record.socket.resume();
     }).catch((error: unknown) => {
       this.finishRecord(record, error instanceof Error ? error : new Error(String(error)));
     });
@@ -634,6 +707,7 @@ export class RuntimeDirectTransport {
       throw new Error("direct_data_before_commit");
     }
     if (record.socket.destroyed) throw new Error("direct_target_socket_closed");
+    const delivered = checkedBytes(record.bytesRx, data.byteLength, record.baseRx + this.maxSessionBytes);
     if (record.socket.writableLength + data.byteLength > MAX_SOCKET_BUFFERED_BYTES) {
       throw new Error("direct_target_socket_backpressure_exceeded");
     }
@@ -642,16 +716,22 @@ export class RuntimeDirectTransport {
     await new Promise<void>((resolve, reject) => {
       record.socket.write(data, (error) => error ? reject(error) : resolve());
     });
+    record.bytesRx = delivered;
+    this.reportTelemetry(record);
   }
 
   private reportTelemetry(record: DirectRecord): void {
     if (!record.committed || record.closed) return;
     const now = Date.now();
     const total = record.bytesTx + record.bytesRx;
+    const nearLimit = !record.reportedLimit && Math.max(
+      record.bytesTx - record.baseTx, record.bytesRx - record.baseRx,
+    ) >= this.maxSessionBytes * 0.7;
     if (
-      now - record.lastTelemetryAt < 1_000
+      !nearLimit && now - record.lastTelemetryAt < 1_000
       && total - record.lastTelemetryBytes < 1024 * 1024
     ) return;
+    if (nearLimit) record.reportedLimit = true;
     record.lastTelemetryAt = now;
     record.lastTelemetryBytes = total;
     this.callbacks.send("runtime.direct.telemetry", {
@@ -665,6 +745,7 @@ export class RuntimeDirectTransport {
   private finishRecord(record: DirectRecord, error?: Error): void {
     if (record.closed) return;
     record.closed = true;
+    record.rotation?.cancel(false);
     clearTimeout(record.lifetime);
     clearTimeout(record.draining);
     this.records.delete(record.streamId);
