@@ -1748,6 +1748,8 @@ inputs on rented hardware.
    Keep the private key on the node. Issue a separate random 32-byte hex bearer
    per client. Protect all configuration outside Git with mode 0600.
 2. Install approved llama-server builds, shared libraries and read-only GGUFs.
+   Omit the entire optional CPU entry for a Muse-only node. Only configured,
+   healthy backends enter the catalog. Re-pin the manifest after any change.
    Pin the binaries, Muse Glimmer 1.5 30B INT4 Q4_K, its DFlash2 draft and every
    Qwen4 35B A3B split against independently approved SHA-256 values. Each FILE
    below is an object with absolute path and lowercase sha256. List all numbered
