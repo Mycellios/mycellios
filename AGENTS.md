@@ -126,6 +126,11 @@ These rules apply to the complete repository.
 - The public `/changelog` exposes the complete released Agent history from
   `src/agent/CHANGELOG.md`. Bundle recent releases and fetch the full history
   as a separate versioned asset; keep the changelog route within its bundle budget.
+  Keep the order of release-prints.json and assign covers by oldest-first version
+  from virtual:agent-changelog, independently of search and archive loading.
+  Desktop auto release checks the local Photochrom reserve and attempts to add
+  100 prints when 10 or fewer remain. Keep downloads out of web builds and
+  page views. Test with node --test scripts/refill-release-prints.test.mjs.
   Keep upgrade instructions under their own headings
   and link each version directly. The in-app dialog consumes recent product notes
   from the same source and omits instructions for operators.
