@@ -327,19 +327,17 @@ html:has(.home) { background:#fcfbf9; scroll-behavior:smooth; }
 }
 
 /* FAQ */
-.home-faq { position:relative; display:grid; grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr); gap:64px; align-items:start; }
-.home-faq::before, .home-faq::after {
-  content:""; position:absolute; pointer-events:none; width:48%; aspect-ratio:600/340;
-  background:url("/brand/mycelium-trails.svg") center/contain no-repeat;
+.home .home-faq {
+  display:grid; grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr); gap:64px; align-items:start;
+  width:100%; margin-top:clamp(68px,7vw,112px); scroll-margin-top:72px;
+  padding:clamp(64px,7vw,112px) max(40px,calc(50% - 600px));
+  background:#f1f5ee url("/brand/faq-pattern.svg") center repeat;
+  border-block:1px solid #dce5d9;
 }
-.home-faq::before { top:260px; right:64%; }
-.home-faq::after { top:140px; left:calc(100% + 24px); transform:scaleX(-1) rotate(24deg); }
-@media (max-width:1040px) {
-  .home-faq::before { display:none; }
-  .home-faq::after { top:130px; left:auto; right:-54px; width:42%; max-width:230px; transform:scaleX(-1); }
-}
+.home .home-faq-item:not([open]) .home-faq-sign { background:#dfe9dc; }
+.home .home-faq-list, .home .home-faq-item { border-color:#cddaca; }
 @media (max-width:760px) {
-  .home-faq::after { top:88px; width:calc(100% - 224px); right:-24px; }
+  .home .home-faq { padding-inline:20px; background-size:24px 24px; }
 }
 .home-faq-list { border-top:1px solid var(--home-line); }
 .home-faq-item { border-bottom:1px solid var(--home-line); }
@@ -390,7 +388,7 @@ html:has(.home) { background:#fcfbf9; scroll-behavior:smooth; }
 @keyframes home-bob { 0%,100% { transform:translateY(0); } 50% { transform:translateY(-6px); } }
 
 @media (max-width:1040px) {
-  .home-band-inner, .home-dev, .home-faq { grid-template-columns:1fr; gap:44px; }
+  .home-band-inner, .home-dev, .home .home-faq { grid-template-columns:1fr; gap:44px; }
   .home-stack-card { grid-template-columns:1fr; gap:28px; padding:32px; }
 }
 @media (max-width:760px) {
