@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.130.0] - 2026-12-21
+
+### Changed
+
+- Muse now gives short chats priority when several people share the server and keeps more of the context from long conversations ready for follow-up questions.
+
 ## [0.129.0] - 2026-12-21
 
 ### Changed
