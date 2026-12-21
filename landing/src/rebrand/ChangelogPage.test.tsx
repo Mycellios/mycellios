@@ -65,22 +65,22 @@ describe("Mycellios release history", () => {
     }
   });
 
-  it("renders complete notes, preserves the shared header and separates upcoming work", () => {
+  it("keeps a single searchable timeline of published releases", () => {
     const html = renderToStaticMarkup(<ChangelogPage />);
     expect(html).toContain('class="marketing-header"');
-    expect(html).toContain('aria-label="Filter product updates"');
+    expect(html).not.toContain('aria-label="Filter product updates"');
     expect(html).toContain('aria-label="Search updates"');
     expect(html).toContain('href="/downloads/desktop"');
-    expect(html).toContain('aria-controls="release-index"');
-    expect(html).toContain('aria-label="Release archive"');
+    expect(html).toContain('aria-label="Jump to month"');
+    expect(html).not.toContain("About this update");
     for (const entry of CHANGELOG_RELEASES) {
       expect(html).toContain(`id="${entry.id}"`);
       expect(html).toContain(`href="#${entry.id}"`);
       expect(html).toMatch(new RegExp(`datetime="${entry.date}"`, "i"));
       expect(html).toContain(`href="${entry.sourceUrl}"`);
     }
-    expect(html).toContain("Coming soon");
-    expect(html).toContain("when published");
+    expect(html).not.toContain("Explore Journal");
+    expect(html).toContain("Full release notes");
     // The shared footer intentionally links to the researched comparisons.
     expect(html).toContain('href="/compare/openclaw"');
     expect(html).not.toContain("mobile release");
