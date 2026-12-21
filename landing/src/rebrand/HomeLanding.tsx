@@ -15,8 +15,6 @@ import "./reference-landing.css";
 import "./agent-product.css";
 import "./home-landing.css";
 
-const ApiCover = lazy(() => import("./FieldHero").then(module => ({ default: module.WorldCover })));
-
 const TASKS = ["Plan a launch", "Summarize research", "Draft a clear brief", "Organize project notes", "Prepare a weekly wrap-up", "Compare options", "Review a document", "Turn notes into a plan", "Write a morning brief", "Outline a proposal"];
 
 const QUESTIONS = [
@@ -61,9 +59,33 @@ function VerbRotator() {
   return <span className="home-verb" data-mico={mico} key={verb}><MicoAvatar name={mico} />{verb}</span>;
 }
 
-const enginePrompt = "Set up Mycellios Engine for me: https://www.mycellios.com/engine.md";
+const setupGuides = { Agent: "/mico.md", Engine: "/engine.md" };
 
-function EnginePrompt({ compact = false }: { compact?: boolean }) {
+function SetupPrompt() {
+  const [product, setProduct] = useState<keyof typeof setupGuides>("Agent");
+  useEffect(() => {
+    const selectEngine = () => {
+      if (window.location.hash === "#build-api") setProduct("Engine");
+    };
+    selectEngine();
+    window.addEventListener("hashchange", selectEngine);
+    return () => window.removeEventListener("hashchange", selectEngine);
+  }, []);
+  return <div className="setup-prompt" id="build-api">
+    <div role="group" aria-label="Choose a setup guide">
+      {(["Agent", "Engine"] as const).map(name =>
+        <Button key={name} size="sm" variant={product === name ? "primary" : "secondary"}
+          aria-pressed={product === name} onClick={() => setProduct(name)}>
+          {name === "Agent" ? <MicoAvatar /> : <Cpu size={16} aria-hidden="true" />}{name}
+        </Button>)}
+    </div>
+    <Link href={setupGuides[product]}>Read the guide ↗</Link>
+    <PromptCopy key={product} product={product} />
+  </div>;
+}
+
+function PromptCopy({ product }: { product: keyof typeof setupGuides }) {
+  const prompt = `Set up Mycellios ${product} for me:\nhttps://www.mycellios.com${setupGuides[product]}`;
   const [status, setStatus] = useState("");
   useEffect(() => {
     if (!status) return;
@@ -72,27 +94,21 @@ function EnginePrompt({ compact = false }: { compact?: boolean }) {
   }, [status]);
   async function copy() {
     try {
-      await navigator.clipboard.writeText(enginePrompt);
+      await navigator.clipboard.writeText(prompt);
       setStatus("Copied");
     } catch {
       setStatus("Select the prompt and copy it manually.");
     }
   }
-  return <div className="engine-prompt">
-    {compact ? <Heading as="h2" id="home-dev-title">Copy to your agent</Heading> : <>
-      <strong>Mycellios Engine</strong>
-      <Link href="/engine.md">Read the guide ↗</Link>
-    </>}
-    <div>
-      <code>{enginePrompt}</code>
-      <Button size="sm" variant="secondary" aria-label="Copy Engine prompt" onClick={copy}>
+  return <>
+    <div className="setup-copy">
+      <code>{prompt}</code>
+      <Button size="sm" variant="secondary" aria-label={`Copy ${product} prompt`} onClick={copy}>
         {status === "Copied" ? <Check size={15} /> : <Copy size={15} />}Copy
       </Button>
     </div>
-    <span><span role="status">{status || "Paste into Codex, Claude Code or your coding agent."}</span>
-      {compact && <> <Link href="/engine.md">Read the guide ↗</Link></>}
-    </span>
-  </div>;
+    <span role="status">{status || "Paste into Codex, Claude Code or your AI assistant."}</span>
+  </>;
 }
 
 function HomeHero() {
@@ -109,7 +125,7 @@ function HomeHero() {
       </div>
       <div className="home-hero-note">Desktop app or browser · Free to start</div>
     </div>
-    <EnginePrompt />
+    <SetupPrompt />
   </section>;
 }
 
@@ -269,15 +285,6 @@ function NetworkBand() {
   </section>;
 }
 
-function EngineSetup() {
-  return <section className="home-shell home-dev" id="build-api" aria-labelledby="home-dev-title">
-    <Suspense fallback={<div className="home-api-placeholder" />}>
-      <ApiCover src="/assets/landing/worlds/api.webp" lazy />
-    </Suspense>
-    <EnginePrompt compact />
-  </section>;
-}
-
 function Questions() {
   return <section className="home-section home-shell home-faq" id="questions" aria-labelledby="home-faq-title">
     <div className="home-section-head" data-reveal><Kicker>Questions</Kicker><Heading as="h2" id="home-faq-title">Good to know.</Heading></div>
@@ -342,7 +349,6 @@ export function HomeLanding() {
     <HowItWorks />
     <NetworkBand />
     <ContributionEntry />
-    <EngineSetup />
     <Questions />
     <div className="home-end">
       <div className="home-end-pull">

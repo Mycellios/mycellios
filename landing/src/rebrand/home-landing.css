@@ -288,16 +288,6 @@ html:has(.home) { background:#fcfbf9; scroll-behavior:smooth; }
 .home-mesh-toggle svg { width:14px; height:14px; }
 .home .contribution-entry-visual { display:none; }
 
-/* Engine setup */
-.home .home-dev {
-  display:grid; grid-template-columns:39% minmax(0,1fr); align-items:center;
-  gap:clamp(24px,4vw,56px); margin-top:clamp(72px,8vw,120px); scroll-margin-top:96px;
-}
-.home .home-dev :is(.world-cover,.home-api-placeholder) { aspect-ratio:619/270; }
-@media (max-width:900px) {
-  .home .home-dev { grid-template-columns:minmax(0,1fr); max-width:660px; gap:16px; }
-}
-
 /* FAQ */
 .home .home-faq {
   display:grid; grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr); gap:64px; align-items:start;
@@ -445,29 +435,27 @@ html:has(.home) { background:#fcfbf9; scroll-behavior:smooth; }
   .home .engine-options span { display:none; }
 }
 
-.home .engine-prompt {
-  display:grid; grid-template-columns:1fr auto; align-items:center; gap:10px;
+.home .setup-prompt {
+  scroll-margin-top:96px; display:grid; grid-template-columns:1fr auto; align-items:center; gap:10px;
   max-width:660px; margin:30px auto 0; padding:16px 18px; border-radius:20px;
   background:#edf1e9; text-align:left; font-size:14px;
 }
-.home .engine-prompt > div {
+.home .setup-prompt .setup-copy {
   grid-column:1/-1; display:flex; align-items:center; gap:12px; padding:8px 8px 8px 14px;
   background:#fff; border-radius:12px;
 }
-.home .engine-prompt code { flex:1; min-width:0; overflow-wrap:anywhere; user-select:all; font-size:13px; line-height:1.5; }
-.home .engine-prompt .ui-button { gap:6px; }
-.home .engine-prompt > span { grid-column:1/-1; color:var(--home-muted); font-size:13px; }
-.home .engine-prompt .ui-link { font-size:13px; color:var(--home-moss); }
-.home .home-dev .engine-prompt {
-  width:100%; max-width:none; margin:0; padding:clamp(16px,2vw,26px); gap:18px;
-  border:1px solid #dbe3d6; background:#f0f4eb;
+.home .setup-prompt code { white-space:pre-wrap; flex:1; min-width:0; overflow-wrap:anywhere; user-select:all; font-size:13px; line-height:1.5; }
+.home .setup-prompt .ui-button { gap:6px; }
+.home .setup-prompt > span { grid-column:1/-1; color:var(--home-muted); font-size:13px; }
+.home .setup-prompt .ui-link { font-size:13px; color:var(--home-moss); }
+.home .setup-prompt [role="group"] { display:flex; gap:4px; }
+.home .setup-prompt .mico-avatar { width:18px; height:18px; }
+@media (max-width:380px) {
+  .home .setup-prompt > .ui-link { grid-row:3; grid-column:1/-1; justify-self:start; }
 }
-.home .home-dev h2 { grid-column:1/-1; font-size:18px; font-weight:560; letter-spacing:-.025em; }
-.home .home-dev .engine-prompt > div { background:#e1e8db; }
-.home .home-dev .engine-prompt .ui-link { white-space:nowrap; font-weight:550; }
 @media (max-width:480px) {
-  .home .engine-prompt { padding:12px; }
-  .home .engine-prompt > div { flex-direction:column; align-items:stretch; padding:10px; }
+  .home .setup-prompt { padding:12px; }
+  .home .setup-prompt .setup-copy { flex-direction:column; align-items:stretch; padding:10px; }
 }
 
 /* The hidden landscape travels with the footer, outside the scrollable area. */

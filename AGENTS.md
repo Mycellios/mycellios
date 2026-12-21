@@ -362,7 +362,8 @@ These rules apply to the complete repository.
   picker dismissible with Escape/outside click and separate browser entry available.
 - `HomeLanding` (`landing/src/rebrand`) is the default marketing page: hero with
   a centered rotating Mico headline, download split button, browser entry
-  and a copyable Engine API prompt pointing to `/engine.md`. The Agent demo at
+  and one setup prompt selector for Agent (`/mico.md`) and Engine
+  (`/engine.md`). The `#build-api` link selects Engine. The Agent demo at
   `#examples` opens with a completed launch chat
   with three Micos and an illustrated preview of the local sample brief.
   Keep the individual tasks. The compact illustration at `#mycelium` follows the live stats and
@@ -373,7 +374,7 @@ These rules apply to the complete repository.
   from `/public/v1/snapshot` (completed tasks and current
   node availability, hidden without a snapshot),
   an illustrated launch example,
-  a feature grid, stacked steps, the network chapter, the same copyable Engine prompt at `#build-api`,
+  a feature grid, stacked steps, the network chapter,
   FAQ and closing call to action, under the shared `MarketingHeader`/footer. Its
   optional GSAP scroll and pointer effects load after first paint; every section
   stays visible without them and reduced motion disables them. Extra wheel or touch

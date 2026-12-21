@@ -60,13 +60,23 @@ try{
     await page.locator('#mycellios-loader').waitFor({state:'detached'});
     assert.equal(await page.locator('.home-mesh-node').count(),17);
     assert.equal(await page.locator('#home-title .mico-avatar').count(),1);
-    const prompt=page.locator(".home-hero .engine-prompt");
-    const guide=await context.request.get(origin+await prompt.locator("a").getAttribute("href"));
-    assert.match(await guide.text(),/^# Mycellios Engine API setup/);
-    await page.evaluate(()=>Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async text=>{window.engineText=text;}}}));
-    await prompt.getByRole("button",{name:"Copy Engine prompt"}).click();
-    assert.equal(await page.evaluate(()=>window.engineText),await prompt.locator("code").textContent());
-    await prompt.getByText("Copied",{exact:true}).waitFor();
+    const prompt=page.locator(".home-hero .setup-prompt");
+    assert.equal(await page.locator('.setup-prompt').count(),1);
+    await page.evaluate(()=>Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async text=>{window.setupText=text;}}}));
+    for(const [product,path] of [['Agent','/mico.md'],['Engine','/engine.md']]){
+      const choice=prompt.getByRole('button',{name:product,exact:true});
+      if(product==='Engine') await choice.click();
+      assert.equal(await choice.getAttribute('aria-pressed'),'true');
+      assert.equal(await prompt.locator('a').getAttribute('href'),path);
+      const guide=await context.request.get(origin+path);
+      assert((await guide.text()).startsWith('# Mycellios '+product));
+      const text=await prompt.locator('code').textContent();
+      assert(text.endsWith('https://www.mycellios.com'+path));
+      await prompt.getByRole('button',{name:'Copy '+product+' prompt'}).click();
+      assert.equal(await page.evaluate(()=>window.setupText),text);
+      await prompt.getByText('Copied',{exact:true}).waitFor();
+      assert(await prompt.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Setup prompt overflow');
+    }
     const tasks=page.getByRole('group',{name:'Choose an example task'});
     const mission=page.locator('#agent .mission');
     await mission.waitFor();
@@ -162,17 +172,8 @@ try{
     await rewards.getByText(/no claim to future tokens/).waitFor();
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"Rewards overflow");
     await page.goto(`${origin}/#build-api`, {waitUntil:'networkidle'});
-    const api=page.locator('#build-api');
-    await api.getByRole('heading',{name:'Copy to your agent'}).waitFor();
-    await cover(api);
-    assert(await api.evaluate(el=>Math.abs(el.getBoundingClientRect().top)<120),'Direct link missed the Engine prompt');
-    assert.equal(await api.locator('pre').count(),0);
-    assert.equal(await api.locator('a').getAttribute('href'),'/engine.md');
-    assert(await api.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Engine prompt overflow');
-    await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.engineText=text;}}}));
-    await api.getByRole('button',{name:'Copy Engine prompt'}).click();
-    assert.equal(await page.evaluate(()=>window.engineText),await prompt.locator('code').textContent());
-    await api.getByText('Copied',{exact:true}).waitFor();
+    await prompt.getByRole('button',{name:'Copy Engine prompt'}).waitFor();
+    assert(await prompt.evaluate(el=>Math.abs(el.getBoundingClientRect().top)<120),'Direct link missed the Engine prompt');
     await page.goto(`${origin}/guides/`);
     const guideCover=await cover(page.locator('.guide-shelf'));
     await page.locator('.guide-language').click();
@@ -200,5 +201,5 @@ try{
     assert.deepEqual(errors,[],'Marketing pages raised a browser error');
     await context.close();
   }
-  console.log(JSON.stringify({passed:true,compiledChunks:true,desktopAndMobile:true,platformPicker:true,changelogArchive:true,rewards:true,enginePrompt:true,guides:true,comparisons:true,integrations:true,illustrations:true,externalRequestsBlocked:true,modelsCalled:0}));
+  console.log(JSON.stringify({passed:true,compiledChunks:true,desktopAndMobile:true,platformPicker:true,changelogArchive:true,rewards:true,setupPrompts:true,guides:true,comparisons:true,integrations:true,illustrations:true,externalRequestsBlocked:true,modelsCalled:0}));
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}
