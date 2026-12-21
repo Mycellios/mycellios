@@ -417,7 +417,7 @@ html:has(.home) { background:#fcfbf9; scroll-behavior:smooth; }
 .home .engine-pin { left:91%; margin-top:clamp(-22px,-1.5vw,-17px); margin-left:clamp(-22px,-1.5vw,-17px); }
 .home .engine-play { left:4%; top:4%; }
 :root[data-mycellios-design] .home .engine-art .ui-button:hover { background:var(--home-card-hover); }
-:root[data-mycellios-design] .home .engine-art .ui-button[aria-pressed="true"] { background:#ffda83; color:#142f2a; }
+:root[data-mycellios-design] .home .engine-art .ui-button[aria-pressed="true"] { background:var(--home-gold); color:var(--home-bg); }
 @media (max-width:960px) {
   .home .home-engine { grid-template-columns:minmax(0,1fr); grid-template-rows:auto; max-width:560px; }
   .home .engine-head h2 { margin-top:10px; font-size:clamp(32px,8.8vw,46px); }
@@ -447,8 +447,8 @@ html:has(.home) { background:#fcfbf9; scroll-behavior:smooth; }
 .home .setup-prompt .ui-button { scroll-margin-top:94px; --ui-space:7px; }
 .home .setup-prompt code { display:block; white-space:pre-wrap; overflow-wrap:anywhere; user-select:all; }
 html:has(.home.is-engine) { --engine-canvas:#030b08; background:var(--engine-canvas); }
-.home.is-engine { --home-bg:var(--engine-canvas); --home-card:#10231b; --home-muted:#b4cfc4; }
-.home.is-engine .product-switch .ui-button[aria-pressed="true"] { --ui-surface:#ffdf98; }
+.home.is-engine { --home-bg:var(--engine-canvas); --home-card:#10231b; --home-muted:#c2c5b9; --home-gold:#ffdf98; }
+.home.is-engine .product-switch .ui-button[aria-pressed="true"] { --ui-surface:var(--home-gold); }
 .home.is-engine .home-header, .home.is-engine .marketing-navigation-surface { background:var(--home-bg); }
 .home .opening-loading { min-height:65vh; }
 @media (prefers-reduced-motion:no-preference) {

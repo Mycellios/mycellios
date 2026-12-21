@@ -2,52 +2,42 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowUpRight, Pause, Play } from "lucide-react";
 import { Button, Heading, Link, Text } from "../ui/primitives";
 import { AGENT_API_KEYS_URL } from "../../../src/contracts/agent-account-links";
+import { mountSpore } from "./engine-spore";
 import "./engine-opening.css";
 
-// A conceptual spore print. Each strand curves through the same ring of light.
 function Spore() {
-  const host = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const player = useRef<ReturnType<typeof mountSpore>>(undefined);
   const [paused, setPaused] = useState(false);
-  const [visible, setVisible] = useState(false);
   useEffect(() => {
-    let inView = false;
-    const update = () => setVisible(inView && !document.hidden);
-    const observer = new IntersectionObserver(([entry]) => {
-      inView = !!entry?.isIntersecting;
-      update();
-    });
-    observer.observe(host.current!);
-    document.addEventListener("visibilitychange", update);
-    return () => { observer.disconnect(); document.removeEventListener("visibilitychange", update); };
+    const animation = mountSpore(canvas.current!);
+    player.current = animation;
+    return () => animation?.destroy();
   }, []);
-  return <div className="engine-spore" ref={host} data-running={visible && !paused}>
-    <svg viewBox="-340 -340 680 680" aria-hidden="true" fill="none">
+  function toggle() {
+    player.current?.setPaused(!paused);
+    setPaused(!paused);
+  }
+  return <div className="engine-spore">
+    <canvas ref={canvas} aria-hidden="true" />
+    <svg className="spore-core" viewBox="-55 -55 110 110" aria-hidden="true">
       <defs>
-        <path id="hypha" d="M65 0 C96 -106 236 -159 248 -46 S87 164 65 0" />
-        <path id="sparkle" fill="#fff0b3" d="M0 -7 Q1 -1 6 0 Q1 1 0 7 Q-1 1 -6 0 Q-1 -1 0 -7"/>
+        <filter id="engine-print" colorInterpolationFilters="sRGB">
+          <feColorMatrix type="saturate" values="0" />
+          <feComponentTransfer>
+            <feFuncR type="table" tableValues=".012 .05 .16 .45 .94 .98" />
+            <feFuncG type="table" tableValues=".043 .13 .25 .44 .78 .97" />
+            <feFuncB type="table" tableValues=".031 .10 .18 .25 .42 .91" />
+          </feComponentTransfer>
+        </filter>
       </defs>
-      {[120,180,259,305].map(r => <circle key={r} r={r} stroke="#8feac5" strokeOpacity=".28" strokeDasharray="1 8" />)}
-      {Array.from({length: 210}, (_,i) => <circle key={i} transform={`rotate(${137.5*i})`} cx={80+(i*73)%250} r={i%5===0?1.6:.8} fill={i%3?"#b3ffe2":"#ffdd8f"} opacity={.2+(i%7)/10} />)}
-      <g className="spore-ring">
-        {Array.from({length: 96}, (_,i) => {
-          const wave = Math.sin(i*Math.PI/8);
-          return <g key={i} transform={`rotate(${3.75*i}) scale(${.92+.17*wave} ${1-.24*wave})`}>
-            <use href="#hypha" stroke={i%4 ? "#60ecc1":"#ffe096"} strokeWidth={i%4 ? .8:1.4} opacity={i%4 ? .34:.64} />
-            {i%4===0 && <use href="#hypha" className="spore-trace" stroke="#fff1ba" strokeWidth="3" strokeLinecap="round" strokeDasharray="2 780" style={{animationDelay:`-${i*.41}s`}} />}
-            <circle cx="248" cy="-46" r={i%4?1.6:3.2} fill={i%4?"#a0f5cc":"#ffdf98"} />
-          </g>;
-        })}
-      </g>
-      <g className="spore-core">
-        {Array.from({length: 12}, (_,i) => <g key={i} transform={`rotate(${30*i})`}>
-          <path d={i%2?"M0 0 Q14 -19 0 -33":"M0 0 Q-12 -22 0 -46"} stroke="#ffdd93" strokeWidth="3"/>
-          <circle cy={i%2?-33:-46} r="5" fill="#fff3bf"/>
-          <use href="#sparkle" y={-184-(i*23)%113}/>
-        </g>)}
-        <circle r="10" fill="#fff4ce" />
-      </g>
+      {Array.from({length: 12}, (_,i) => <g key={i} transform={`rotate(${30*i})`}>
+        <path d={i%2?"M0 0 Q14 -19 0 -33":"M0 0 Q-12 -22 0 -46"} stroke="currentColor" fill="none" strokeWidth="3"/>
+        <circle cy={i%2?-33:-46} r="5" fill="currentColor"/>
+      </g>)}
+      <circle r="10" fill="var(--home-ink)" />
     </svg>
-    <Button variant="secondary" size="sm" aria-label={paused?"Play network animation":"Pause network animation"} onClick={() => setPaused(!paused)}>
+    <Button variant="secondary" size="sm" aria-label={paused?"Play network animation":"Pause network animation"} onClick={toggle}>
       {paused?<Play size={14}/>:<Pause size={14}/>}
     </Button>
   </div>;

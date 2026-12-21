@@ -364,7 +364,9 @@ These rules apply to the complete repository.
   a centered rotating Mico headline, download split button, browser entry
   and a product switch. Agent is the default. `?product=engine` opens the dark
   API and network view with a lazy `EngineOpening` and a decorative spore animation
-  that respects pause, visibility and reduced motion. Each view has its own copy
+  that respects pause, visibility and reduced motion. Scope the near-black green,
+  ivory and gold palette and artwork filter to Engine so Agent retains the original colors.
+  Each view has its own copy
   action (`/mico.md` or `/engine.md`). `#build-api`, `#engine` and `#mycelium` open Engine.
   The Agent demo at
   `#examples` opens with a completed launch chat

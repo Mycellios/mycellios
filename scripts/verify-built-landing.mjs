@@ -77,6 +77,20 @@ try{
     }
     assert.equal(await page.locator('.engine-spore').count(),1);
     assert.equal(await page.locator('.engine-spore button').isVisible(),false);
+    const spore=page.locator('.engine-spore canvas');
+    await page.waitForFunction(()=>document.querySelector('.engine-spore canvas')?.width===document.querySelector('.engine-spore canvas')?.height);
+    const render=()=>spore.evaluate(canvas=>canvas.toDataURL());
+    const reducedFrame=await render();
+    await page.waitForTimeout(120);
+    assert(reducedFrame===await render(),'Reduced motion must keep the spore still');
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await spore.scrollIntoViewIfNeeded();
+    await page.waitForFunction(frame=>document.querySelector('.engine-spore canvas').toDataURL()!==frame,reducedFrame);
+    await page.getByRole('button',{name:'Pause network animation'}).click();
+    const pausedFrame=await render();
+    await page.waitForTimeout(120);
+    assert(pausedFrame===await render(),'Pausing must freeze the Engine hero');
+    await page.emulateMedia({reducedMotion:'reduce'});
     assert.equal(await page.locator('#examples').count(),0);
     assert.equal(await page.locator('#engine').count(),1);
     await page.getByRole('group',{name:'Choose your product'}).getByRole('button',{name:/Agent/}).click();
