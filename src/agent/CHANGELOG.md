@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.131.0] - 2026-12-21
+
+### Changed
+
+- Micos now aim for one short sentence on simple questions and adapt technical detail to the conversation. You can still ask for a full explanation in any chat.
+
 ## [0.130.0] - 2026-12-21
 
 ### Changed
