@@ -1,3 +1,4 @@
+import { readMuseGpu } from "./muse-gpu.js";
 import { registerGguf } from "./standalone-gguf.js";
 import { Tripwires } from "./tripwires.js";
 import { CoordinatorHandoff } from "./coordinator-handoff.js";
@@ -3560,6 +3561,11 @@ export async function createCoordinator(
       object: "account",
       ...apiAccountJson((await apiAccess.grantTokens(userId, amount)), apiAccess.limits),
     };
+  });
+
+  app.get("/public/v1/muse-gpu", async (_request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    return { gpu: await readMuseGpu(process.env.MYCELLIOS_MUSE_GPU_FILE) };
   });
 
   app.get("/public/v1/snapshot", async (request) => {

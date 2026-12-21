@@ -1,3 +1,4 @@
+import { parseMuseGpu, type MuseGpu } from "../../src/contracts/muse-gpu";
 import { Badge as UiBadge } from "./ui/primitives";
 import { Button as UiButton, Card as UiCard, Heading as UiHeading, Link as UiLink, Text as UiText } from "./ui/primitives";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
@@ -136,7 +137,7 @@ export function nodeState(worker: NetworkWorker): NodeState {
   return "joining";
 }
 
-export function deriveNetworkMetrics(snapshot: NetworkSnapshot) {
+export function deriveNetworkMetrics(snapshot: NetworkSnapshot, muse: MuseGpu | null = null) {
   const connectedWorkers = snapshot.workers.filter((worker) => worker.connected);
   const activeWorkers = connectedWorkers.filter((worker) => worker.status === "online");
   const activeJobs = snapshot.jobs.filter((job) =>
@@ -149,6 +150,7 @@ export function deriveNetworkMetrics(snapshot: NetworkSnapshot) {
         return worker.country && placeByCountry(worker.country, worker.id) ? [worker.country.toUpperCase()] : [];
       }),
   );
+  if (muse) regions.add("CN");
   // Prefer the coordinator's inventory: it merges sessions of one host and skips virtual cells.
   const gpuCount = snapshot.summary.gpuCount ?? activeWorkers.reduce(
     (total, worker) => total + (worker.kind === "cell" ? 0 : worker.gpus.length || (worker.kind === "browser" ? 1 : 0)),
@@ -157,9 +159,9 @@ export function deriveNetworkMetrics(snapshot: NetworkSnapshot) {
   return {
     activeWorkers,
     activeJobs,
-    gpuCount,
+    gpuCount: gpuCount + (muse ? 1 : 0),
     regions: regions.size,
-    memoryGb: snapshot.summary.offeredVramMb / 1_024,
+    memoryGb: (snapshot.summary.offeredVramMb + (muse?.totalMiB ?? 0)) / 1_024,
     availableModels: snapshot.models.length,
     // Managed catalog entries count once, independently of public replica telemetry.
     listedModels: new Set(["muse", ...snapshot.models.map(({ id }) =>
@@ -221,9 +223,49 @@ interface GlobeNode {
 
 const INK = { serving: "34, 197, 94", standby: "255, 255, 255" };
 /** Connected machines are yellow; machines running inference right now are green. */
-// Managed hardware is catalog data, separate from public live GPU and memory totals.
-const MUSE_GPU = "RTX 3090";
+
 const CONNECTED_INK = "234, 179, 8";
+
+// Country-level position of the dedicated Muse installation, never a host address.
+const musePosition = sphere(104.2, 35.9);
+
+function useMuseGpu(enabled: boolean) {
+  const [gpu, setGpu] = useState<MuseGpu | null>(null);
+  useEffect(() => {
+    if (!enabled) return;
+    let current: AbortController | undefined;
+    let timer = 0;
+    const poll = async () => {
+      const controller = new AbortController();
+      current = controller;
+      let next = null;
+      try {
+        const response = await fetch("/public/v1/muse-gpu", {
+          cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(3000)]),
+        });
+        if (response.ok) next = parseMuseGpu((await response.json()).gpu);
+      } catch { /* Missing telemetry cannot count as online capacity. */ }
+      if (!controller.signal.aborted) setGpu(next);
+    };
+    const stop = () => {
+      window.clearInterval(timer);
+      current?.abort();
+    };
+    const sync = () => {
+      stop();
+      if (document.hidden) return setGpu(null);
+      void poll();
+      timer = window.setInterval(poll, 4000);
+    };
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      stop();
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, [enabled]);
+  return gpu;
+}
 
 export function NetworkPage({
   initialSnapshot,
@@ -365,7 +407,10 @@ export function NetworkPage({
     setHistoryError(null);
   }
 
-  const metrics = useMemo(() => deriveNetworkMetrics(snapshot), [snapshot]);
+  const muse = useMuseGpu(!initialSnapshot);
+  const museOnline = muse !== null;
+  const museDetail = muse ? `Muse · RTX 3090 · ${muse.utilization}%` : "Muse · no live data";
+  const metrics = useMemo(() => deriveNetworkMetrics(snapshot, muse), [snapshot, muse]);
 
   const dailyJobs = useMemo(() => deriveDailyJobs(visibleHistory?.samples ?? []), [visibleHistory]);
 
@@ -403,6 +448,8 @@ export function NetworkPage({
 
   // Refs mirror the render inputs so the animation loop never re-subscribes and
   // never forces a React render per frame.
+  const museRef = useRef(museOnline);
+  museRef.current = museOnline;
   const nodesRef = useRef(nodes);
   const reduceMotion = useReducedMotion();
   const cameraRef = useRef<{ yaw: number; tilt: number } | null>(null);
@@ -432,6 +479,7 @@ export function NetworkPage({
     let targetTilt = Math.max(-1, Math.min(1, visitor.lat * (Math.PI / 180) * 0.9));
 
     let focusPending = viewMode === "globe";
+    let includeMuse = focusPending;
     const view = {
       yaw: cameraRef.current?.yaw ?? (reduceMotion || !animate ? targetYaw : targetYaw - 0.55),
       tilt: cameraRef.current?.tilt ?? (reduceMotion || !animate ? targetTilt : 0.18),
@@ -514,7 +562,7 @@ export function NetworkPage({
       context.stroke();
 
       // Country-only placements are approximate.
-      // The public snapshot supplies no peer-link evidence, so no routes are drawn.
+
       // Nodes. Screen positions are cached here for pointer hit-testing.
       context.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
       context.textBaseline = "middle";
@@ -566,6 +614,35 @@ export function NetworkPage({
           context.fillText(label, textX, iy);
         }
       }
+
+      // Schematic arcs connect visible locations, never individual requests.
+      const pins = nodesRef.current.filter(n => n.front && n.worker.connected).slice(0, 12);
+      const remote = museRef.current ? project(musePosition, 0) : null;
+      const managed = remote && remote[2] > 0.02
+        ? { x: centerX + remote[0] * radius, y: centerY - remote[1] * radius } : null;
+      const anchor = managed ?? pins.shift();
+      if (!anchor) return;
+      context.save();
+      pins.slice(0, 5).forEach((pin, i) => {
+        const length = Math.hypot(pin.x - anchor.x, pin.y - anchor.y);
+        const lift = Math.min(radius * 0.68, 22 + length * (0.2 + 0.09 * i));
+        context.beginPath();
+        context.moveTo(pin.x, pin.y);
+        context.quadraticCurveTo((pin.x + anchor.x) / 2 + (i % 2 ? -1 : 1) * 12,
+          (pin.y + anchor.y) / 2 - lift, anchor.x, anchor.y);
+        context.strokeStyle = i === 0 ? "#c8ff85" : "#73eacf";
+        context.globalAlpha = i === 0 ? 0.9 : 0.55;
+        context.lineWidth = 1.25;
+        context.stroke();
+      });
+      if (managed) {
+        context.globalAlpha = 1;
+        context.fillStyle = "#d7ff90";
+        context.fillRect(managed.x - 4, managed.y - 4, 8, 8);
+        context.textAlign = managed.x + 48 > width ? "right" : "left";
+        context.fillText("Muse", managed.x + (context.textAlign === "right" ? -9 : 9), managed.y);
+      }
+      context.restore();
     };
 
     const shortestAngle = (from: number, to: number, fraction: number) => {
@@ -643,6 +720,7 @@ export function NetworkPage({
 
     const onPointerDown = (event: PointerEvent) => {
       focusPending = false;
+      includeMuse = false;
       dragRef.current = { x: event.clientX, y: event.clientY, moved: false };
       view.velocity = 0;
       view.easing = false;
@@ -717,12 +795,14 @@ export function NetworkPage({
 
     // Wait for the first mappable connection. Later refreshes leave the camera alone.
     drawRef.current = () => {
-      const focus = focusPending && nodesRef.current.find(node => node.worker.connected);
+      const focus = (focusPending || (includeMuse && museRef.current)) && nodesRef.current.find(node => node.worker.connected);
       if (focus) {
         focusPending = false;
         const [x, y, z] = focus.vector;
-        targetYaw = -Math.atan2(x, z);
-        targetTilt = Math.asin(y);
+        const [mx, my, mz] = museRef.current ? musePosition : [0, 0, 0] as const;
+        if (museRef.current) includeMuse = false;
+        targetYaw = -Math.atan2(x + mx, z + mz);
+        targetTilt = Math.atan2(y + my, Math.hypot(x + mx, z + mz));
         if (shouldAnimate()) {
           view.easing = true;
           updateAnimation();
@@ -755,7 +835,7 @@ export function NetworkPage({
     };
   }, [animate, viewMode, reduceMotion]);
 
-  useEffect(() => { drawRef.current?.(); }, [nodes, busyWorkerIds, selectedId]);
+  useEffect(() => { drawRef.current?.(); }, [nodes, busyWorkerIds, selectedId, museOnline]);
 
   const selectedNode = nodes.find((node) => node.worker.id === selectedId) ?? null;
   const hasData = snapshot.capturedAt !== EMPTY_SNAPSHOT.capturedAt;
@@ -826,7 +906,7 @@ export function NetworkPage({
               aria-label={hasData ? `Interactive globe showing ${nodes.length} Mycellios worker records with reported regional locations` : "Interactive globe awaiting network snapshot"}
               role="img"
             />
-            <div className="net-globe-key" aria-label="Machine states"><span><i className="busy" />running inference</span><span><i className="connected" />connected</span></div>
+            <div className="net-globe-key" aria-label="Machine states"><span><i className="busy" />running inference</span><span><i className="connected" />connected</span><span>Illustrative links</span></div>
             <header><span>NODE LOCATIONS</span><strong>{hasData ? metrics.regions ? `${metrics.regions} reported ${metrics.regions === 1 ? "region" : "regions"}` : snapshot.summary.connected ? "Locations not reported" : "No connected nodes" : "Awaiting snapshot"}</strong></header>
             <UiButton type="button" onClick={() => selectViewMode("globe")} aria-label="Open full-screen globe"><ArrowRight /></UiButton>
           </UiCard>
@@ -834,15 +914,16 @@ export function NetworkPage({
             <span><strong>{observed(snapshot.summary.completedJobs.toLocaleString("en-US"))}</strong>completed jobs</span>
             <span><strong>{observed(snapshot.summary.connected)}</strong>connected nodes</span>
             <span><strong>{observed(snapshot.summary.online)}</strong>nodes ready</span>
-            <span><strong>{observed(metrics.gpuCount)}</strong>Public GPUs online<small>Muse · 1 × {MUSE_GPU}</small></span>
+            <span><strong>{observed(metrics.gpuCount)}</strong>GPUs online<small>{museDetail}</small></span>
             <span><strong>{observed(metrics.listedModels)}</strong>models listed</span>
             <span><strong>{observed(metrics.activeJobs.length)}</strong>active tasks</span>
-            <span><strong>{observed(formatMemory(metrics.memoryGb))}</strong>shared memory</span>
+            <span><strong>{observed(formatMemory(metrics.memoryGb))}</strong>GPU memory</span>
           </div>
         </UiCard>
       </section>}
 
       <div className="net-hud net-legend" role="list" aria-label="Node state legend">
+        <span role="listitem">Illustrative links</span>
         {orbitWorkers.length > 0 && <span role="listitem">{orbitWorkers.length} connected · location unavailable</span>}
         <span role="listitem"><i style={{ background: "#22c55e" }} />running inference</span>
         <span role="listitem"><i className="linked" />connected</span>
@@ -850,7 +931,7 @@ export function NetworkPage({
       </div>
 
       <div className="net-hud net-stats net-stats-left" aria-label="Network capacity">
-        <Stat value={observed(metrics.gpuCount)} label="PUBLIC GPUS ONLINE" detail={`Muse · 1 × ${MUSE_GPU}`} />
+        <Stat value={observed(metrics.gpuCount)} label="GPUS ONLINE" detail={museDetail} />
         <Stat value={observed(metrics.regions)} label="REGIONS" />
         <Stat value={observed(metrics.listedModels)} label="MODELS LISTED" />
       </div>
@@ -989,7 +1070,7 @@ export function NetworkPage({
           <UiCard className="net-managed-model">
             <div>
               <strong>Muse Glimmer 1.5 30B</strong>
-              <span>Managed by Mycellios · 1 × {MUSE_GPU}</span>
+              <span>Managed by Mycellios{muse && ` · RTX 3090 · ${muse.utilization}% GPU · ${formatMemory(muse.usedMiB / 1024)} / 24 GB VRAM`}</span>
               <UiText>Check availability, Credit prices and external processing permissions in Agent under Settings → Models.</UiText>
             </div>
             {!embeddedInAgent() && <UiLink href={MARKETING_AGENT_URL}>Open Agent <ExternalLink size={14} /></UiLink>}

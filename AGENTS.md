@@ -317,6 +317,13 @@ These rules apply to the complete repository.
 - Agent spacing, surface radii and motion belong to `agent-style.css`. Native
   disclosures animate their real height; preserve reduced-motion preferences and
   the sidebar's geometry transitions when adding control transitions.
+- Network can include the dedicated Muse RTX 3090 in live GPU totals. Run
+  `bash scripts/collect-muse-gpu.sh FILE [ssh options] HOST` separately from
+  the web server on an authorized collector. Set `MYCELLIOS_MUSE_GPU_FILE` to
+  that absolute file on the coordinator or local Vite server. Only use this
+  for the dedicated China host outside the public worker inventory. The public
+  endpoint exposes aggregate utilization and VRAM only, expiring after 12 s.
+  Keep globe links illustrative and separate from measured inference jobs.
 - Overview is a public statistics page (`landing/src/NetworkOverview.tsx`): a KPI
   row (nodes online of registered, shared GPU memory, models in service, completed
   tasks), hourly completed and failed tasks for 24 h from `/public/v1/history`, then

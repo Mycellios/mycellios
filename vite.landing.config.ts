@@ -1,3 +1,4 @@
+import { readMuseGpu } from "./src/coordinator/muse-gpu.js";
 import { landingSeoAssets } from "./scripts/landing-seo-assets.js";
 import react from "@vitejs/plugin-react";
 import { createRequire } from "node:module";
@@ -121,7 +122,18 @@ export default defineConfig({
   define: {
     __MYCELLIOS_BUILD_IDENTITY__: JSON.stringify(landingBuildIdentity),
   },
-  plugins: [landingSeoAssets(), react(), preloadHeroRenderer(), marketingNavigationAssets(import.meta.dirname), agentChangelogRecent(import.meta.dirname)],
+  plugins: [{
+    name: "local-muse-gpu",
+    configureServer(server) {
+      const file = landingEnv.MYCELLIOS_MUSE_GPU_FILE;
+      if (!file) return;
+      server.middlewares.use("/public/v1/muse-gpu", async (_req, res) => {
+        res.setHeader("Cache-Control", "no-store");
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify({ gpu: await readMuseGpu(file) }));
+      });
+    },
+  }, landingSeoAssets(), react(), preloadHeroRenderer(), marketingNavigationAssets(import.meta.dirname), agentChangelogRecent(import.meta.dirname)],
   publicDir: "public",
   server: {
     host: LOCAL_UI_HOST,

@@ -123,14 +123,20 @@ describe("network observatory", () => {
     expect(deriveNetworkMetrics({ ...snapshot, workers, models })).toMatchObject({ regions: 2, listedModels: 1 });
   });
 
-  it("shows managed hardware without counting it as a public GPU", () => {
+  it("adds one dedicated GPU and its VRAM even when Muse is idle", () => {
+    const sample = { utilization: 0, totalMiB: 24576, usedMiB: 23000 };
+    expect(deriveNetworkMetrics(snapshot, sample)).toMatchObject({ gpuCount: 3, memoryGb: 80 });
+    expect(deriveNetworkMetrics(snapshot, null)).toMatchObject({ gpuCount: 2, memoryGb: 56 });
+  });
+
+  it("excludes Muse without fresh telemetry", () => {
     const initialSnapshot = { ...snapshot, summary: { ...snapshot.summary, gpuCount: 0, offeredVramMb: 0 } };
     const globe = renderToStaticMarkup(<NetworkPage initialSnapshot={initialSnapshot} initialViewMode="globe" animate={false} />);
-    expect(globe).toContain('class="net-stat-value">0</div><div class="net-stat-label">PUBLIC GPUS ONLINE');
-    expect(globe).toContain("Muse · 1 × RTX 3090");
+    expect(globe).toContain('class="net-stat-value">0</div><div class="net-stat-label">GPUS ONLINE');
+    expect(globe).toContain("Muse · no live data");
     expect(globe).toContain("REGISTERED GPU MEMORY");
     const overview = renderToStaticMarkup(<NetworkPage initialSnapshot={initialSnapshot} animate={false} />);
-    expect(overview).toContain("Public GPUs online<small>Muse · 1 × RTX 3090");
+    expect(overview).toContain("GPUs online<small>Muse · no live data");
   });
 
   it("classifies node state from real connection, status and deployments", () => {
@@ -244,7 +250,7 @@ describe("network observatory", () => {
 
   it("renders real metrics and an accessible globe without invented telemetry", () => {
     const html = renderToStaticMarkup(<NetworkPage initialSnapshot={snapshot} animate={false} />);
-    expect(html).toContain("PUBLIC GPUS ONLINE");
+    expect(html).toContain("GPUS ONLINE");
     expect(html).toContain("serving");
     expect(html).toContain("56.0");
     expect(html).toContain("Interactive globe showing 2 Mycellios worker records with reported regional locations");
