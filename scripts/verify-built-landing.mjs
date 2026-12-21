@@ -64,19 +64,19 @@ try{
     assert.equal(await page.locator('.setup-prompt').count(),1);
     await page.evaluate(()=>Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async text=>{window.setupText=text;}}}));
     for(const [product,path] of [['Agent','/mico.md'],['Engine','/engine.md']]){
-      const choice=prompt.getByRole('button',{name:product,exact:true});
-      if(product==='Engine') await choice.click();
-      assert.equal(await choice.getAttribute('aria-pressed'),'true');
+      await prompt.getByRole('button',{name:'Copy '+product+' prompt'}).click();
+      const text='Set up Mycellios '+product+' for me:\nhttps://www.mycellios.com'+path;
+      assert.equal(await page.evaluate(()=>window.setupText),text);
+      await prompt.getByText(product+' prompt copied.',{exact:false}).waitFor();
       assert.equal(await prompt.locator('a').getAttribute('href'),path);
       const guide=await context.request.get(origin+path);
       assert((await guide.text()).startsWith('# Mycellios '+product));
-      const text=await prompt.locator('code').textContent();
-      assert(text.endsWith('https://www.mycellios.com'+path));
-      await prompt.getByRole('button',{name:'Copy '+product+' prompt'}).click();
-      assert.equal(await page.evaluate(()=>window.setupText),text);
-      await prompt.getByText('Copied',{exact:true}).waitFor();
       assert(await prompt.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Setup prompt overflow');
     }
+    await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:undefined,configurable:true}));
+    await prompt.getByRole('button',{name:'Copy Agent prompt'}).click();
+    assert((await prompt.locator('code').textContent()).endsWith('/mico.md'));
+    await page.evaluate(()=>delete navigator.clipboard);
     const tasks=page.getByRole('group',{name:'Choose an example task'});
     const mission=page.locator('#agent .mission');
     await mission.waitFor();
@@ -172,8 +172,9 @@ try{
     await rewards.getByText(/no claim to future tokens/).waitFor();
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"Rewards overflow");
     await page.goto(`${origin}/#build-api`, {waitUntil:'networkidle'});
-    await prompt.getByRole('button',{name:'Copy Engine prompt'}).waitFor();
-    assert(await prompt.evaluate(el=>Math.abs(el.getBoundingClientRect().top)<120),'Direct link missed the Engine prompt');
+    const engineCopy=prompt.getByRole('button',{name:'Copy Engine prompt'});
+    await engineCopy.waitFor();
+    assert(await engineCopy.evaluate(el=>Math.abs(el.getBoundingClientRect().top)<120),'Direct link missed the Engine prompt');
     await page.goto(`${origin}/guides/`);
     const guideCover=await cover(page.locator('.guide-shelf'));
     await page.locator('.guide-language').click();

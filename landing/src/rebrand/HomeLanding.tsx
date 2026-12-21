@@ -61,54 +61,40 @@ function VerbRotator() {
 
 const setupGuides = { Agent: "/mico.md", Engine: "/engine.md" };
 
-function SetupPrompt() {
-  const [product, setProduct] = useState<keyof typeof setupGuides>("Agent");
-  useEffect(() => {
-    const selectEngine = () => {
-      if (window.location.hash === "#build-api") setProduct("Engine");
-    };
-    selectEngine();
-    window.addEventListener("hashchange", selectEngine);
-    return () => window.removeEventListener("hashchange", selectEngine);
-  }, []);
-  return <div className="setup-prompt" id="build-api">
-    <div role="group" aria-label="Choose a setup guide">
-      {(["Agent", "Engine"] as const).map(name =>
-        <Button key={name} size="sm" variant={product === name ? "primary" : "secondary"}
-          aria-pressed={product === name} onClick={() => setProduct(name)}>
-          {name === "Agent" ? <MicoAvatar /> : <Cpu size={16} aria-hidden="true" />}{name}
-        </Button>)}
-    </div>
-    <Link href={setupGuides[product]}>Read the guide ↗</Link>
-    <PromptCopy key={product} product={product} />
-  </div>;
-}
+type SetupProduct = keyof typeof setupGuides;
 
-function PromptCopy({ product }: { product: keyof typeof setupGuides }) {
-  const prompt = `Set up Mycellios ${product} for me:\nhttps://www.mycellios.com${setupGuides[product]}`;
-  const [status, setStatus] = useState("");
-  useEffect(() => {
-    if (!status) return;
-    const timer = window.setTimeout(() => setStatus(""), 3500);
-    return () => window.clearTimeout(timer);
-  }, [status]);
-  async function copy() {
+function SetupPrompt() {
+  const [result, setResult] = useState<{ product: SetupProduct; manual?: string }>();
+  const request = useRef(0);
+  async function copy(product: SetupProduct) {
+    const id = ++request.current;
+    const prompt = `Set up Mycellios ${product} for me:\nhttps://www.mycellios.com${setupGuides[product]}`;
     try {
       await navigator.clipboard.writeText(prompt);
-      setStatus("Copied");
+      if (id === request.current) setResult({ product });
     } catch {
-      setStatus("Select the prompt and copy it manually.");
+      if (id === request.current) setResult({ product, manual: prompt });
     }
   }
-  return <>
-    <div className="setup-copy">
-      <code>{prompt}</code>
-      <Button size="sm" variant="secondary" aria-label={`Copy ${product} prompt`} onClick={copy}>
-        {status === "Copied" ? <Check size={15} /> : <Copy size={15} />}Copy
-      </Button>
+  return <div className="setup-prompt" role="group" aria-labelledby="setup-label">
+    <span id="setup-label">Copy a setup prompt</span>
+    {(["Agent", "Engine"] as const).map(product => {
+      const copied = result?.product === product && !result.manual;
+      return <Button key={product} id={product === "Engine" ? "build-api" : undefined}
+        variant="secondary" aria-label={`Copy ${product} prompt`} onClick={() => copy(product)}>
+        {product === "Agent" ? <MicoAvatar /> : <Cpu size={18} aria-hidden="true" />}
+        {product}
+        {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+      </Button>;
+    })}
+    <div role="status">
+      {result && <>
+        {result.manual ? <>Select and copy this prompt manually.<code>{result.manual}</code></>
+          : <>{result.product} prompt copied. Paste it into your AI assistant. </>}
+        <Link href={setupGuides[result.product]}>Read the {result.product} guide ↗</Link>
+      </>}
     </div>
-    <span role="status">{status || "Paste into Codex, Claude Code or your AI assistant."}</span>
-  </>;
+  </div>;
 }
 
 function HomeHero() {

@@ -436,27 +436,27 @@ html:has(.home) { background:#fcfbf9; scroll-behavior:smooth; }
 }
 
 .home .setup-prompt {
-  scroll-margin-top:96px; display:grid; grid-template-columns:1fr auto; align-items:center; gap:10px;
-  max-width:660px; margin:30px auto 0; padding:16px 18px; border-radius:20px;
-  background:#edf1e9; text-align:left; font-size:14px;
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px;
+  width:min(100%,316px); margin:30px auto 0; color:var(--home-muted); font-size:13px;
 }
-.home .setup-prompt .setup-copy {
-  grid-column:1/-1; display:flex; align-items:center; gap:12px; padding:8px 8px 8px 14px;
-  background:#fff; border-radius:12px;
+.home .setup-prompt #setup-label {
+  grid-column:1/-1; display:flex; align-items:center; gap:12px;
 }
-.home .setup-prompt code { white-space:pre-wrap; flex:1; min-width:0; overflow-wrap:anywhere; user-select:all; font-size:13px; line-height:1.5; }
-.home .setup-prompt .ui-button { gap:6px; }
-.home .setup-prompt > span { grid-column:1/-1; color:var(--home-muted); font-size:13px; }
-.home .setup-prompt .ui-link { font-size:13px; color:var(--home-moss); }
-.home .setup-prompt [role="group"] { display:flex; gap:4px; }
-.home .setup-prompt .mico-avatar { width:18px; height:18px; }
-@media (max-width:380px) {
-  .home .setup-prompt > .ui-link { grid-row:3; grid-column:1/-1; justify-self:start; }
+.home .setup-prompt #setup-label::before, .home .setup-prompt #setup-label::after {
+  content:""; flex:1; height:1px; background:#dedfd8;
 }
-@media (max-width:480px) {
-  .home .setup-prompt { padding:12px; }
-  .home .setup-prompt .setup-copy { flex-direction:column; align-items:stretch; padding:10px; }
+.home .setup-prompt .ui-button {
+  scroll-margin-top:96px; display:flex; align-items:center; justify-content:center; gap:9px;
+  --ui-surface:#edf2eb; --ui-foreground:#1c4937;
 }
+.home .setup-prompt .ui-button:hover { --ui-surface:#dfeadf; }
+.home .setup-prompt .ui-button:last-of-type { --ui-surface:#eeedf8; --ui-foreground:#504998; }
+.home .setup-prompt .ui-button:last-of-type:hover { --ui-surface:#e3e1f5; }
+.home .setup-prompt .mico-avatar { width:23px; height:23px; }
+.home .setup-prompt [role="status"] { grid-column:1/-1; line-height:1.6; text-wrap:balance; }
+.home .setup-prompt [role="status"]:empty { display:none; }
+.home .setup-prompt code { display:block; white-space:pre-wrap; overflow-wrap:anywhere; user-select:all; }
+.home .setup-prompt .ui-link { white-space:nowrap; font-size:13px; color:var(--home-moss); }
 
 /* The hidden landscape travels with the footer, outside the scrollable area. */
 .home .home-end { overflow:clip; }
