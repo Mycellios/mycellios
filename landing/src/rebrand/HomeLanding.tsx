@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { ArrowRight, ArrowUpRight, Check, CalendarClock, Cpu, FileText, Globe2, KeyRound, Laptop, Plug, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Check, Copy, CalendarClock, Cpu, FileText, Globe2, KeyRound, Laptop, Plug, ShieldCheck, Sparkles } from "lucide-react";
 import { Button, Card, Disclosure, DisclosureSummary, Heading, Link, Text } from "../ui/primitives";
 import { MarketingHeader, MarketingFooter } from "./MarketingHeader";
 import { AGENT_URL } from "./AssemblageAgent";
@@ -63,6 +63,36 @@ function VerbRotator() {
   return <span className="home-verb" data-mico={mico} key={verb}><MicoAvatar name={mico} />{verb}</span>;
 }
 
+const enginePrompt = "Connect my project to Mycellios Engine using https://www.mycellios.com/engine.md";
+
+function EnginePrompt() {
+  const [status, setStatus] = useState("");
+  useEffect(() => {
+    if (!status) return;
+    const timer = window.setTimeout(() => setStatus(""), 3500);
+    return () => window.clearTimeout(timer);
+  }, [status]);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(enginePrompt);
+      setStatus("Copied");
+    } catch {
+      setStatus("Select the prompt and copy it manually.");
+    }
+  }
+  return <div className="engine-prompt">
+    <strong>Mycellios Engine</strong>
+    <Link href="/engine.md">Read the guide ↗</Link>
+    <div>
+      <code>{enginePrompt}</code>
+      <Button size="sm" variant="secondary" aria-label="Copy Engine prompt" onClick={copy}>
+        {status === "Copied" ? <Check size={15} /> : <Copy size={15} />}Copy
+      </Button>
+    </div>
+    <span role="status">{status || "Paste into Codex, Claude Code or your coding agent."}</span>
+  </div>;
+}
+
 function HomeHero() {
   const print = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("art") === "network";
   return <section className="home-hero home-shell" id="reference-content" aria-labelledby="home-title">
@@ -78,6 +108,7 @@ function HomeHero() {
       </div>
       <div className="home-hero-note">Desktop app or browser · Free to start</div>
     </div>
+    <EnginePrompt />
     {print && <div className="home-hero-art">
       <HomeArtwork src="/assets/landing/network-fruiting.webp" width={1774} height={877} label="Concept artwork: computers joined by mycelium, with mushrooms growing from the network" />
       <Text as="small" className="home-hero-art-caption">Concept artwork · Move your cursor to see it in color</Text>

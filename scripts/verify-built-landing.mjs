@@ -60,9 +60,17 @@ try{
     await page.locator('#mycellios-loader').waitFor({state:'detached'});
     assert.equal(await page.locator('.home-mesh-node').count(),17);
     assert.equal(await page.locator('#home-title .mico-avatar').count(),1);
+    const prompt=page.locator(".engine-prompt");
+    const guide=await context.request.get(origin+await prompt.locator("a").getAttribute("href"));
+    assert.match(await guide.text(),/^# Mycellios Engine API setup/);
+    await page.evaluate(()=>Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async text=>{window.engineText=text;}}}));
+    await prompt.getByRole("button",{name:"Copy Engine prompt"}).click();
+    assert.equal(await page.evaluate(()=>window.engineText),await prompt.locator("code").textContent());
+    await prompt.getByText("Copied",{exact:true}).waitFor();
     const tasks=page.getByRole('group',{name:'Choose an example task'});
     const mission=page.locator('#agent .mission');
     await mission.waitFor();
+    await mission.locator(".mission-output img").evaluate(image=>{image.loading="eager";return image.decode()});
     assert.equal(await mission.locator(".agent-demo-user").count(),2);
     assert.equal(await mission.locator(".agent-demo-composer").count(),1);
     await page.locator('#examples').evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));
