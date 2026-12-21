@@ -1391,6 +1391,16 @@ credential and enrollment data out of model files. See
    and the placement reserve. Changing a coordinator ceiling cannot opt a
    worker in. Remove the optional field before rolling back to a build that
    predates it. Neither the generic fallback nor GPU capacity needs this field.
+
+   On Linux, check the worker's cgroup and its parents as well as host RAM.
+   Compare `memory.current` with `memory.high` and `memory.max`. Leave room
+   for other processes and the context cache. If the `high` counter in
+   `memory.events` and the executor's disk reads keep rising after loading,
+   try a smaller memory offer on that worker. Check that another worker
+   can take the extra layers before starting a fresh activation. Record
+   verification, loading and generation times separately. See the
+   [two-host measurements](STATUS_AND_EVIDENCE.md#qwen3-32b-on-two-computers).
+
 5. Submit an authenticated administrative `POST /public/v1/requested-models`
    for that authority. For the example, use the following body.
 

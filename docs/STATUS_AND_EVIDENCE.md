@@ -1,5 +1,135 @@
 # Status and evidence
 
+## Qwen3-32B on two computers
+
+On 2026-12-21, revision `63c42cfe` ran
+[Qwen3-32B Q4_K_M](https://huggingface.co/Qwen/Qwen3-32B-GGUF/tree/938a7432affaec9157f883a87164e2646ae17555)
+on a Linux x64 VM and a separate Windows x64 PC. Both contributed to each
+generation over a private network. The 19,762,149,024-byte GGUF had SHA-256
+`efd971561896866f0e910cce52761ca77b1b138090c7f15fe284676d57d1f689`.
+The [configuration and tokenizer](https://huggingface.co/Qwen/Qwen3-32B/tree/9216db5781bf21249d130ec9da846c4624c16137)
+were pinned separately. Linux indexed the whole file before the trial.
+Windows fetched assigned tensor ranges. Neither machine held a complete
+set of weights during distributed generation. The index covered all 707
+tensors, with manifest ID
+`d1df5cebb25fdb24e46764c9f593a0b184da8816ac5659a39e50817433f128ce`.
+
+### Fixed layer boundaries
+
+The native pipeline used llama.cpp b12613 on CPU with four threads on
+Linux and two on Windows, one sequence, 512 context positions, no retained
+sessions and 5,120 FP32 values per position at each boundary. Two
+authenticated test channels opened from Linux carried the engine protocol.
+The first partition assigned 27 layers to Linux, 11 to Windows and the last
+26 to Linux. Startup with prepared packages took 337.6 s. Short greedy
+requests returned París and 42 in 230.12 s and 276.12 s. Linux executors
+read an additional 40.50 GB and 50.22 GB from storage during the requests.
+Stopping the Windows executor during a third request caused a transport
+failure on Linux. That request produced no answer. The test required
+forced cleanup and a fresh launch.
+
+Moving the boundary to 43 layers on Linux and 21 on Windows put 12.90 GB
+and 6.86 GB of tensor data on the two machines respectively. Startup took
+309.0 s. The same requests took 6.97 s and 6.87 s with no additional
+storage reads recorded by the Linux executor. A 184-token prompt returned
+PINO in 25.24 s. These timings exclude startup and measure generation
+through the engine, with three generated tokens per request including EOS.
+The number of stages, memory pressure and execution order also changed.
+Each timing represents one request under these conditions.
+
+The second partition completed eight requests, including five through the
+native chat API. The latter repeated the three answers, copied a fresh
+four-digit code and streamed a correct explanation of ice buoyancy in
+22 chunks. The explanation used eleven words against a ten-word limit.
+An over-context request returned HTTP 400. The Windows stage processed
+600 positions across the eight completions. The peers recorded matching
+byte counts and stream digests in both directions, including 12,298,304
+bytes sent to the Windows stage and 8,536 bytes on the token return path.
+The second partition shut down cleanly.
+
+After shutdown, an independent sequential replay of the 43/21 split and
+a separate whole-model control each agreed with the live greedy decoder
+at all nine output positions for París, 42 and PINO, including EOS. The
+latter used a reconstructed, SHA-256-verified GGUF on Linux. One causal
+batch scored the three recorded continuations in separate sequences,
+using only preceding tokens at each position. This checks the argmax for
+those prompts. It does not establish identical logits or parity on
+arbitrary text.
+
+### Private coordinator and memory limits
+
+Revision `028e1b37` used a private Windows coordinator, two temporary
+native CPU agents and a fixture authority for the same GGUF, tokenizer
+and pinned Linux and Windows builds. The test harness exported the
+coordinator instance to observe reservations and shut it down. The
+request required two nodes. The test fixed their head and tail roles,
+pre-staged the packages and required measured links. It left the layer
+boundary to the planner. The workload used three threads per stage, a
+4,096-token limit, one sequence and no retained sessions.
+
+The combined default CPU offers fell below the size of the weights.
+An explicit CPU memory offer raised the Linux allowance within its host
+and owner limits. In the first trial the offers were 15,040 MiB for Linux
+and 6,912 MiB for Windows with 256 MiB reserved per node. Four Windows
+calibrations were unavailable before a fifth succeeded. Engine reserved
+46 layers on Linux and 18 on Windows. The Windows stage became ready.
+During Linux startup, 14 samples over 322 seconds showed the shared group
+above 99.7% of its 17 GiB memory pressure threshold. The llama.cpp child
+read an additional 19.79 GB from storage in that interval. The harness
+stopped activation at 30 minutes and removed the reservation. No request
+was served. Host-wide available RAM did not capture the group pressure.
+
+With more free RAM on Windows, the second trial used 13,824 MiB for Linux
+and 7,952 MiB for Windows. Of 63 possible splits only 42/22 fit the two
+budgets at 4,096 positions. None fit at 8,192 in a separate cost check.
+Windows reused 6.00 GB of staged weights and downloaded 1.13 GB for four
+additional layers plus the GGUF header. Linux reused 12.63 GB of weights.
+The Windows CPU probe used 63 samples per series with unchanged confidence
+thresholds. Windows alone stayed out of service for 16 observations over
+39.39 s, including seven after calibration. No reservation was created.
+
+Windows was ready on the first 42/22 activation. The Linux executor
+still incurred 495,809 major page faults and 34.87 GB of storage reads
+by the last sample. The root launch hit its 20-minute readiness deadline.
+The coordinator marked the reservation failed and started a new attempt.
+Withdrawing the request released the reservations. Neither 4,096-token
+trial served a chat request.
+
+The next run reused the same packages and cached llama.cpp views with
+a 1,024-token limit. Offers of 13,312 and 7,680 MiB kept 42/22 as the only
+feasible split. The smaller context reduced estimated memory by 516 MiB
+and 264 MiB respectively. Windows alone produced no reservation across
+14 observations in 34.09 s.
+
+With both nodes connected, the private coordinator selected the 42/22
+split. The reservation first appeared 16.9 s after the request. Linux
+hosted the first 42 layers and Windows the last 22, with 12.63 and 7.13 GB
+of tensor data respectively. Both agents verified their own packages and
+reported ready. The coordinator observed CPU execution on both stages
+with no fallback. After eight startup inferences the client observed the
+active route 1,192.8 s after submission. The short arithmetic canary
+measured 1.70 generated tokens/s after the first token. This rate excludes
+startup and prompt processing.
+
+Five consecutive chat completions used the same reservation. The client
+received HTTP 200 and a stop reason on all five. París, 42 and PINO took
+23.90 s, 13.90 s and 44.62 s. Retrieving a fresh four-digit code from a
+643-token prompt took 119.81 s. A one-sentence explanation of a telescope
+took 37.99 s. These are client times to complete responses, including the
+chat template and empty reasoning block. The remote stage recorded 35,
+31, 190, 651 and 59 positions, matching each request's input and output
+minus the final token. Both channels advanced for every response.
+Including startup and shutdown, the direct link carried 29,250,064 bytes
+from Linux to Windows and the relay carried 43,828 bytes back. Both
+stages exited with code zero. The catalog entry and reservation were
+removed and both channels closed.
+
+The Windows agent reported as little as 568 MiB available in the saved
+coordinator snapshots. This leaves little margin for other applications.
+The run covers a single sequence and two prepared CPU machines in a
+private lab. It does not qualify public serving, sustained load, GPU
+execution or recovery during a 32B generation.
+
 ## Managed Qwen3-8B pipeline
 
 On 2026-12-21 a private coordinator ran
