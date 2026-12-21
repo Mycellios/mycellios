@@ -1,5 +1,81 @@
 # Status and evidence
 
+## Qwen3-32B prompt processing on three CPU stages
+
+On 2026-12-21, revision `2584ceb0` repeated the private 4,096-token
+experiment below on the same Windows laptop and two Linux VMs. The package
+IDs, 32/26/6 layer split, tokenizer, memory limits, FP32 transport, single
+sequence and three in-flight chunks were unchanged. The planner selected
+64-token blocks. This trial also set six threads per stage and enabled
+parallel startup on the three independent hosts. The root and the runners
+avoided redundant GGUF scans within a launch. Each launch still authenticated
+the pinned packages.
+
+With the weights already staged, activation took 391.54 s. The model
+retrieved two new four-digit codes at positions 11 and 2,034 in 248.10 s
+and 242.73 s. Both calls used 4,087 input and 9 output tokens, with zero
+reused KV tokens. The worker reported the first token after 243.05 s and
+237.51 s. Each downstream stage processed 4,095 positions in 72 frames,
+down from 264. Each FP32 boundary carried 83,874,000 bytes per long request.
+The short controls returned París and 42 in 7.46 s and 6.87 s. The root
+rejected 4,097 tokens and all three processes exited successfully.
+
+The four earlier full-context responses averaged 935.28 s. These two
+averaged 245.41 s. This comparison includes the launch settings and
+variation in system load. In an isolated first-stage test using the same
+32 layers and three threads, processing 64 input tokens as four blocks
+of 16 took 10.39–10.41 s. One block of 64 took 5.00–5.29 s. The executor's
+startup test grouped sizes 1 through 7 with single-token decoding. Each
+16-token block fell in its exact verification window and ran as 7, 7 and
+2 positions. A larger prompt block changed some floating-point values.
+These retrieval checks do not establish output parity for arbitrary prompts.
+
+Revision `fa040a6e` also skipped unused vocabulary scores on intermediate
+compact CPU stages and read the sealed packages in 1 MiB blocks. An earlier
+attempt on `84467e78` lost both worker connections through the laptop
+during startup. The coordinator removed the reservation before any user
+query completed. The cause of the missing heartbeats was not isolated.
+
+The completed repeat used the **same four inputs and outputs** as
+`55afd311` below, including the same token IDs for the two codes. With
+the 64-token blocks, six threads per stage and parallel startup, the two
+full-context calls took 235.83 s and 235.28 s. The mean fell from 997.30 s
+to 235.55 s (4.23× faster). Mean time to first token fell from 987.83 s to
+230.40 s. Each call used 4,087 input tokens and 9 output tokens without KV
+reuse. Both downstream stages again reported 4,095 positions in 72 frames.
+The short controls took 6.91 s and 6.79 s. Activation took 446.19 s with
+the packages staged. The 4,097-token control returned HTTP 400 and all
+three processes exited cleanly. The speedup includes both runtime settings
+and code changes on shared hosts. These short outputs measure primarily
+prompt processing.
+
+A further run on `4f5e4af5` kept the same split and settings and preserved
+the native completion reason. Its first startup lost both connections
+through the laptop, as on `84467e78`. A fresh run passed all eight internal
+checks. Activation took 721.02 s. Both requests supplied a four-digit
+code near the start and asked for Spanish prose longer than
+the 128-token output limit. Both returned the code and stopped at the cap
+with `finish_reason=length`. Neither reused KV tokens.
+
+With 91 input tokens, the first token took 10.53 s. The complete response
+took 105.08 s. With 3,968 input tokens and 128 generated tokens, the same
+measurements were 307.12 s and 422.86 s. The executor generated the remaining
+127 tokens at 1.35 and 1.10 tokens/s, respectively. On the long request
+both downstream stages processed 4,095 positions in 189 frames. The root
+again rejected 4,097 tokens. All three processes exited successfully.
+CPU availability varied during this run. The 4.23× figure above covers
+only the two matched retrieval queries.
+
+An isolated follow-up on the first 32 layers used a temporary 256-token
+native batch limit and six threads. For 256 input positions, the medians
+of three runs each were 10.97 s with blocks of 64, 10.59 s with 128 and
+10.04 s with 256. All nine hidden-state digests matched. For the same
+4,096-token context, llama.cpp reported a CPU compute buffer of 43.85 MiB
+with a native batch limit of 64 and 175.38 MiB with 256. This increase
+exceeded the first stage's 92 MiB of estimated headroom. The three-host
+test kept the compact CPU limit at 64. The larger native batches were
+tested only on the first stage.
+
 ## Qwen3-32B at 4,096 tokens on a laptop and two VMs
 
 On 2026-12-21, revision `a7c928b7` completed two full-context chat
