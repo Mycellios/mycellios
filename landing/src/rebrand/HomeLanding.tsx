@@ -94,7 +94,6 @@ function EnginePrompt() {
 }
 
 function HomeHero() {
-  const print = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("art") === "network";
   return <section className="home-hero home-shell" id="reference-content" aria-labelledby="home-title">
     <div className="home-hero-copy">
       <Link className="home-pill" href="/changelog"><span>New</span>Latest updates<ArrowRight size={13} aria-hidden="true" /></Link>
@@ -109,10 +108,10 @@ function HomeHero() {
       <div className="home-hero-note">Desktop app or browser · Free to start</div>
     </div>
     <EnginePrompt />
-    {print && <div className="home-hero-art">
+    <div className="home-hero-art" id="mycelium">
       <HomeArtwork src="/assets/landing/network-fruiting.webp" width={1774} height={877} label="Concept artwork: computers joined by mycelium, with mushrooms growing from the network" />
       <Text as="small" className="home-hero-art-caption">Concept artwork · Move your cursor to see it in color</Text>
-    </div>}
+    </div>
   </section>;
 }
 
@@ -220,20 +219,6 @@ function FeatureBento() {
   </section>;
 }
 
-const MyceliumPrint = lazy(() => import("./MyceliumPrint"));
-
-function Mycelium() {
-  return <section className="home-shell home-mycelium" id="mycelium" aria-labelledby="mycelium-title">
-    <div className="mycelium-intro">
-      <div>
-        <Kicker>The Mycellios network</Kicker>
-        <Heading as="h2" id="mycelium-title">Many devices.<br />One living network.</Heading>
-      </div>
-      <Text>Like mycelium beneath a forest, Mycellios connects computers so they can share the work of running AI. People who contribute earn Credits for verified tasks.</Text>
-    </div>
-    <Suspense fallback={<div className="mycelium-space" />}><MyceliumPrint /></Suspense>
-  </section>;
-}
 
 function GoalVisual() {
   return <div className="home-step-viz home-step-goal" aria-hidden="true">
@@ -362,7 +347,6 @@ export function HomeLanding() {
     <TaskMarquee />
     <HomeEngine />
     <HomeLiveStats />
-    <Mycelium />
     <FeatureBento />
     <HowItWorks />
     <NetworkBand />

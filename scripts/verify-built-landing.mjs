@@ -103,11 +103,10 @@ try{
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'Horizontal overflow');
     const print=page.locator('#mycelium');
     await print.evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));
-    const slider=print.getByRole('slider',{name:'Reveal the network in color'});
-    await slider.press('Home');
-    assert.equal(await slider.inputValue(),'0');
-    await slider.press('End');
-    assert.equal(await slider.inputValue(),'100');
+    const artwork=print.locator(".home-artwork img");
+    await artwork.evaluate(image=>image.decode());
+    assert.equal(await artwork.getAttribute("src"),"/assets/landing/network-fruiting.webp");
+    assert.equal(await print.getByRole("slider").count(),0);
     assert(await print.evaluate(el=>el.scrollWidth<=el.clientWidth+2),'Network print overflow');
     const engine=page.locator('#engine');
     await engine.evaluate(el=>el.scrollIntoView({block:"start",behavior:"instant"}));
