@@ -14,4 +14,4 @@ This is a client integration. It does not install a compute node or enable contr
 
 5. Verify the request shape locally with a mock. Only send a live request after the user agrees to the model, data and possible Credit charges. Report whether the check was local or live and what remains to configure.
 
-[API examples](https://www.mycellios.com/#build-api) · [Pricing](https://www.mycellios.com/pricing)
+[Documentation](https://www.mycellios.com/docs) · [Pricing](https://www.mycellios.com/pricing)

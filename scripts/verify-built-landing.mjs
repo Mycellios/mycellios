@@ -60,7 +60,7 @@ try{
     await page.locator('#mycellios-loader').waitFor({state:'detached'});
     assert.equal(await page.locator('.home-mesh-node').count(),17);
     assert.equal(await page.locator('#home-title .mico-avatar').count(),1);
-    const prompt=page.locator(".engine-prompt");
+    const prompt=page.locator(".home-hero .engine-prompt");
     const guide=await context.request.get(origin+await prompt.locator("a").getAttribute("href"));
     assert.match(await guide.text(),/^# Mycellios Engine API setup/);
     await page.evaluate(()=>Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async text=>{window.engineText=text;}}}));
@@ -163,17 +163,16 @@ try{
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"Rewards overflow");
     await page.goto(`${origin}/#build-api`, {waitUntil:'networkidle'});
     const api=page.locator('#build-api');
-    await api.locator('pre').waitFor();
+    await api.getByRole('heading',{name:'Copy to your agent'}).waitFor();
     await cover(api);
-    assert(await api.evaluate(el=>Math.abs(el.getBoundingClientRect().top)<120),'Direct link missed the API section');
-    await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copiedExample=text;}}}));
-    for(const language of ['Python','JavaScript','curl']){
-      await api.getByRole('button',{name:language,exact:true}).click();
-      const code=await api.locator('pre').textContent();
-      assert(code.includes('MYCELLIOS_API_KEY'));
-      await api.getByRole('button',{name:'Copy API example'}).click();
-      assert.equal(await page.evaluate(()=>window.copiedExample),code,'Syntax highlighting changed the copied example');
-    }
+    assert(await api.evaluate(el=>Math.abs(el.getBoundingClientRect().top)<120),'Direct link missed the Engine prompt');
+    assert.equal(await api.locator('pre').count(),0);
+    assert.equal(await api.locator('a').getAttribute('href'),'/engine.md');
+    assert(await api.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Engine prompt overflow');
+    await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.engineText=text;}}}));
+    await api.getByRole('button',{name:'Copy Engine prompt'}).click();
+    assert.equal(await page.evaluate(()=>window.engineText),await prompt.locator('code').textContent());
+    await api.getByText('Copied',{exact:true}).waitFor();
     await page.goto(`${origin}/guides/`);
     const guideCover=await cover(page.locator('.guide-shelf'));
     await page.locator('.guide-language').click();
@@ -201,5 +200,5 @@ try{
     assert.deepEqual(errors,[],'Marketing pages raised a browser error');
     await context.close();
   }
-  console.log(JSON.stringify({passed:true,compiledChunks:true,desktopAndMobile:true,platformPicker:true,changelogArchive:true,rewards:true,apiExamples:true,guides:true,comparisons:true,integrations:true,illustrations:true,externalRequestsBlocked:true,modelsCalled:0}));
+  console.log(JSON.stringify({passed:true,compiledChunks:true,desktopAndMobile:true,platformPicker:true,changelogArchive:true,rewards:true,enginePrompt:true,guides:true,comparisons:true,integrations:true,illustrations:true,externalRequestsBlocked:true,modelsCalled:0}));
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}

@@ -3,7 +3,6 @@ import { ArrowRight, ArrowUpRight, Check, Copy, CalendarClock, Cpu, FileText, Gl
 import { Button, Card, Disclosure, DisclosureSummary, Heading, Link, Text } from "../ui/primitives";
 import { MarketingHeader, MarketingFooter } from "./MarketingHeader";
 import { AGENT_URL } from "./AssemblageAgent";
-import { AGENT_API_KEYS_URL } from "../../../src/contracts/agent-account-links";
 import { AgentHeroDemo, MicoAvatar } from "./AgentHeroDemo";
 import { AgentDownloadAction } from "./AgentDownloadAction";
 import { ContributionEntry } from "./ContributionEntry";
@@ -17,7 +16,6 @@ import "./agent-product.css";
 import "./home-landing.css";
 
 const ApiCover = lazy(() => import("./FieldHero").then(module => ({ default: module.WorldCover })));
-const ApiQuickStart = lazy(() => import("./ApiQuickStart"));
 
 const TASKS = ["Plan a launch", "Summarize research", "Draft a clear brief", "Organize project notes", "Prepare a weekly wrap-up", "Compare options", "Review a document", "Turn notes into a plan", "Write a morning brief", "Outline a proposal"];
 
@@ -63,9 +61,9 @@ function VerbRotator() {
   return <span className="home-verb" data-mico={mico} key={verb}><MicoAvatar name={mico} />{verb}</span>;
 }
 
-const enginePrompt = "Connect my project to Mycellios Engine using https://www.mycellios.com/engine.md";
+const enginePrompt = "Set up Mycellios Engine for me: https://www.mycellios.com/engine.md";
 
-function EnginePrompt() {
+function EnginePrompt({ compact = false }: { compact?: boolean }) {
   const [status, setStatus] = useState("");
   useEffect(() => {
     if (!status) return;
@@ -81,15 +79,19 @@ function EnginePrompt() {
     }
   }
   return <div className="engine-prompt">
-    <strong>Mycellios Engine</strong>
-    <Link href="/engine.md">Read the guide ↗</Link>
+    {compact ? <Heading as="h2" id="home-dev-title">Copy to your agent</Heading> : <>
+      <strong>Mycellios Engine</strong>
+      <Link href="/engine.md">Read the guide ↗</Link>
+    </>}
     <div>
       <code>{enginePrompt}</code>
       <Button size="sm" variant="secondary" aria-label="Copy Engine prompt" onClick={copy}>
         {status === "Copied" ? <Check size={15} /> : <Copy size={15} />}Copy
       </Button>
     </div>
-    <span role="status">{status || "Paste into Codex, Claude Code or your coding agent."}</span>
+    <span><span role="status">{status || "Paste into Codex, Claude Code or your coding agent."}</span>
+      {compact && <> <Link href="/engine.md">Read the guide ↗</Link></>}
+    </span>
   </div>;
 }
 
@@ -267,23 +269,12 @@ function NetworkBand() {
   </section>;
 }
 
-function DeveloperSection() {
-  return <section className="home-section home-shell home-dev" id="build-api" aria-labelledby="home-dev-title">
-    <div className="home-dev-copy">
-      <Suspense fallback={<div className="home-api-placeholder" />}>
-        <ApiCover src="/assets/landing/worlds/api.webp" lazy />
-      </Suspense>
-      <Kicker>For developers</Kicker>
-      <Heading as="h2" id="home-dev-title">Build with<br />the API.</Heading>
-      <Text>One OpenAI-compatible endpoint. Keep your tools and clients, backed by an open compute network.</Text>
-      <ol className="home-dev-steps">
-        <li><span>1</span><div>Choose an available chat model in <Link href="/stats">Stats</Link>.</div></li>
-        <li><span>2</span><div>Create a key in <Link href={AGENT_API_KEYS_URL}>API keys</Link>.</div></li>
-        <li><span>3</span><div>Add the endpoint to your client and send a request.</div></li>
-      </ol>
-      <Link className="home-band-link" href="/docs">Read the docs<ArrowUpRight size={15} aria-hidden="true" /></Link>
-    </div>
-    <div className="home-dev-code"><Suspense fallback={<div className="home-dev-fallback"><Heading as="h3">Your first request</Heading><Link href="/docs">Open the API quickstart</Link></div>}><ApiQuickStart /></Suspense></div>
+function EngineSetup() {
+  return <section className="home-shell home-dev" id="build-api" aria-labelledby="home-dev-title">
+    <Suspense fallback={<div className="home-api-placeholder" />}>
+      <ApiCover src="/assets/landing/worlds/api.webp" lazy />
+    </Suspense>
+    <EnginePrompt compact />
   </section>;
 }
 
@@ -351,7 +342,7 @@ export function HomeLanding() {
     <HowItWorks />
     <NetworkBand />
     <ContributionEntry />
-    <DeveloperSection />
+    <EngineSetup />
     <Questions />
     <div className="home-end">
       <div className="home-end-pull">

@@ -373,7 +373,7 @@ These rules apply to the complete repository.
   from `/public/v1/snapshot` (completed tasks and current
   node availability, hidden without a snapshot),
   an illustrated launch example,
-  a feature grid, stacked steps, the network chapter, API quick start,
+  a feature grid, stacked steps, the network chapter, the same copyable Engine prompt at `#build-api`,
   FAQ and closing call to action, under the shared `MarketingHeader`/footer. Its
   optional GSAP scroll and pointer effects load after first paint; every section
   stays visible without them and reduced motion disables them. Extra wheel or touch
