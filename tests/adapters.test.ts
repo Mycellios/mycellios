@@ -77,14 +77,31 @@ describe("native Mycellios pipeline adapter", () => {
     expect(receivedSessionId).toBe("chat-stable");
     expect(chunks.at(-1)).toMatchObject({
       text: "",
+      finishReason: "stop",
       metrics: { reusedKvTokens: 9 },
     });
+  });
+
+  it("keeps the native token limit when usage follows the terminal event", async () => {
+    const adapter = await streamAdapter([
+      'data: {"choices":[{"delta":{"content":"42"}}]}',
+      'data: {"choices":[{"delta":{},"finish_reason":"length"}]}',
+      'data: {"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":2}}',
+      'data: [DONE]',
+      "",
+    ].join("\n\n"));
+    const chunks = [];
+    for await (const chunk of adapter.generate({
+      jobId: "limited", request: { model: "test-model", messages: [{role: "user", content: "test"}], max_tokens: 2 },
+    }, new AbortController().signal)) chunks.push(chunk);
+    expect(chunks.at(-1)).toMatchObject({ finishReason: "length", metrics: { outputTokens: 2 } });
   });
 
   it.each([
     ["GPU failure", 'data: {"error":{"message":"CUDA out of memory. private-diagnostic","type":"pipeline_error"}}\n\ndata: [DONE]\n\n', "mycellios_pipeline_memory_exhausted"],
     ["runtime failure", 'data: {"error":{"message":"private-diagnostic"}}\n\ndata: [DONE]\n\n', "mycellios_pipeline_generation_failed"],
     ["missing terminal", 'data: [DONE]\n\n', "mycellios_pipeline_truncated_stream"],
+    ["invalid finish reason", 'data: {"choices":[{"finish_reason":"invalid"}]}\n\ndata: [DONE]\n\n', "mycellios_pipeline_invalid_stream"],
     ["missing usage", 'data: {"choices":[{"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n', "mycellios_pipeline_truncated_stream"],
     ["missing DONE", 'data: {"choices":[{"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}\n\n', "mycellios_pipeline_truncated_stream"],
     ["invalid usage", 'data: {"choices":[{"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":-1}}\n\ndata: [DONE]\n\n', "mycellios_pipeline_invalid_stream"],

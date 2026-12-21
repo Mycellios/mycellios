@@ -1987,6 +1987,7 @@ export class WorkerAgent {
       const timeout = setTimeout(() => controller.abort(new Error("evidence_challenge_expired")), remainingMs);
       let output = "";
       let backendMetrics: AdapterChunk["metrics"] | undefined;
+      let finishReason: AdapterChunk["finishReason"];
       let nextObservedIndex = 0;
       try {
         if (publish) {
@@ -2014,6 +2015,7 @@ export class WorkerAgent {
           },
         }, controller.signal)) {
           if (chunk.metrics) backendMetrics = { ...backendMetrics, ...chunk.metrics };
+          if (chunk.finishReason) finishReason = chunk.finishReason;
           if (!chunk.text) continue;
           const chunkBytes = Buffer.byteLength(chunk.text, "utf8");
           if (
@@ -2049,7 +2051,7 @@ export class WorkerAgent {
             sessionId: challenge.sessionId,
             sampleIndex,
             outputTokens,
-            finishReason: outputTokens >= challenge.maxOutputTokens ? "length" : "stop",
+            finishReason: finishReason ?? (outputTokens >= challenge.maxOutputTokens ? "length" : "stop"),
           });
         }
       } finally {
@@ -2344,6 +2346,7 @@ export class WorkerAgent {
     let output = "";
     let outputBytes = 0;
     let backendMetrics: AdapterChunk["metrics"] | undefined;
+    let finishReason: AdapterChunk["finishReason"];
     const outputByteLimit = adapter.kind === "transcription" ? MAX_TRANSCRIPTION_RESULT_BYTES : adapter.kind === "decision" ? MAX_DECISION_RESPONSE_BYTES : adapter.kind === "embedding" ? (payload.request.model === MEMORY_EMBEDDING_MODEL ? MAX_MEMORY_EMBEDDING_RESPONSE_BYTES : MAX_EMBEDDING_RESPONSE_BYTES) : adapter.kind === "kokoro" ? MAX_OUTPUT_BYTES
       : Math.min(MAX_OUTPUT_BYTES, (payload.request.max_tokens ?? 256) * 32);
     try {
@@ -2352,6 +2355,7 @@ export class WorkerAgent {
         controller.signal,
       )) {
         if (chunk.metrics) backendMetrics = { ...backendMetrics, ...chunk.metrics };
+        if (chunk.finishReason) finishReason = chunk.finishReason;
         if (!chunk.text) continue;
         const chunkBytes = Buffer.byteLength(chunk.text, "utf8");
         if (chunkBytes > MAX_OUTPUT_CHUNK_BYTES) {
@@ -2418,14 +2422,13 @@ export class WorkerAgent {
           ),
         };
       }
+      const estimatedLimit = !["kokoro", "transcription", "embedding", "decision"].includes(adapter.kind)
+        && (adapter.kind === "magnitude" ? metrics.outputTokens : outputTokens) >= (payload.request.max_tokens ?? Infinity);
       const result: CompletionResult = {
         jobId: payload.jobId,
         leaseId: payload.leaseId,
         text: output,
-        finishReason:
-          !["kokoro", "transcription", "embedding", "decision"].includes(adapter.kind) && (adapter.kind === "magnitude" ? metrics.outputTokens : outputTokens) >= (payload.request.max_tokens ?? Number.POSITIVE_INFINITY)
-            ? "length"
-            : "stop",
+        finishReason: finishReason ?? (estimatedLimit ? "length" : "stop"),
         metrics,
       };
       this.sendMessage("task.complete", result);
