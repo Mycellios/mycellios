@@ -292,15 +292,17 @@ describe("network observatory", () => {
     expect(html).toContain("GPUs online");
   });
 
-  it("keeps economic claims out of telemetry and shows history first", () => {
+  it("keeps all network sections visible without disclosures or inactive reward metrics", () => {
     const html = renderToStaticMarkup(<NetworkPage initialSnapshot={snapshot} initialHistory={wallHistory} animate={false} />);
     expect(html).toContain("$SPORE rewards are not active");
     expect(html).not.toContain("net-wall-spore-title");
     expect(html).not.toContain("net-signal-index");
-    expect(html).toContain('aria-controls="history"');
-    expect(html).toContain('id="models" hidden=""');
-    expect(html).toContain('id="nodes" hidden=""');
-    expect(html).toContain('id="activity" hidden=""');
+    for (const id of ["history", "activity", "models", "nodes"]) {
+      expect(html).toContain(`id="${id}"`);
+      expect(html).not.toContain(`id="${id}" hidden`);
+    }
+    expect(html).not.toContain("<details");
+    expect(html).toContain("Memory availability");
   });
 
   it("lists the 8 most recent snapshot jobs as mono rows", () => {
@@ -342,14 +344,14 @@ describe("network observatory", () => {
     const css = readFileSync(new URL("./network-page.css", import.meta.url), "utf8");
     const dashboardRule = css.match(/\.net-dashboard\s*\{([\s\S]*?)\}/)?.[1] ?? "";
     expect(dashboardRule).toContain("margin-inline: auto");
-    expect(dashboardRule).toContain("width: min(1200px");
+    expect(dashboardRule).toContain("width: min(1100px");
     expect(dashboardRule).toContain("position: relative");
   });
 
   it("keeps the globe and snapshot together without a fixed-height stage", () => {
     const css = readFileSync(new URL("./network-page.css", import.meta.url), "utf8");
     expect(css).toContain(".net-view-overview .net-stage { min-height: 0;");
-    expect(css).toContain(".net-dashboard-visuals { grid-template-columns:minmax(0,1fr)");
+    expect(css).toContain(".net-dashboard-visuals { grid-template-columns:1fr");
   });
 
   it("offers one overview and one immersive globe mode without duplicating routes", () => {

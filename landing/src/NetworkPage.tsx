@@ -2,7 +2,6 @@ import { Badge as UiBadge } from "./ui/primitives";
 import { Button as UiButton, Card as UiCard, Heading as UiHeading, Link as UiLink, Text as UiText } from "./ui/primitives";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { ArrowRight, CheckCircle2, Database, ExternalLink, RefreshCw, ShieldCheck } from "lucide-react";
-import { Disclosure, DisclosureSummary } from "./ui/primitives";
 import { MarketingHeader as LandingHeader } from "./rebrand/MarketingHeader";
 import { useReducedMotion } from "./ui/use-reduced-motion";
 import {
@@ -220,12 +219,6 @@ const INK = { serving: "34, 197, 94", standby: "255, 255, 255" };
 /** Connected machines are yellow; machines running inference right now are green. */
 const CONNECTED_INK = "234, 179, 8";
 
-const sections = ["History", "Activity", "Nodes", "Models"] as const;
-function sectionFromHash() {
-  const hash = typeof window === "undefined" ? "" : window.location.hash;
-  return sections.find(section => "#" + section.toLowerCase() === hash) ?? "History";
-}
-
 export function NetworkPage({
   initialSnapshot,
   initialHistory,
@@ -239,17 +232,12 @@ export function NetworkPage({
 }) {
   const [viewMode, setViewMode] = useState<NetworkViewMode>(() => initialViewMode
     ?? (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("view") === "globe" ? "globe" : "overview"));
-  const [section, setSection] = useState(sectionFromHash);
   useEffect(() => {
-    const sync = () => {
-      setSection(sectionFromHash());
-      if (sections.some(item => "#" + item.toLowerCase() === window.location.hash)) {
-        document.getElementById("network-evidence")?.scrollIntoView();
-      }
-    };
-    sync();
-    window.addEventListener("hashchange", sync);
-    return () => window.removeEventListener("hashchange", sync);
+    // The lazy route can mount after the browser tries to follow a fragment.
+    const id = window.location.hash.slice(1);
+    if (["history", "activity", "nodes", "models"].includes(id)) {
+      document.getElementById(id)?.scrollIntoView();
+    }
   }, []);
   const [snapshot, setSnapshot] = useState(initialSnapshot ?? EMPTY_SNAPSHOT);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -800,7 +788,7 @@ export function NetworkPage({
           <UiHeading as="h1" className={embeddedInAgent() ? "net-visually-hidden" : "net-overview-title"}>Mycellios network</UiHeading>
           <span className="net-hero-kicker"><i className={error || stale ? "degraded" : ""} />{error ? hasData ? "LAST VERIFIED SNAPSHOT" : "NETWORK UNAVAILABLE" : loading ? "CONNECTING" : stale ? "STALE SNAPSHOT" : "LIVE NETWORK"}{hasData && <small>Updated {relativeTime(snapshot.capturedAt)}</small>}</span>
         </header>
-        <div className="net-dashboard-visuals">
+        <UiCard className="net-dashboard-visuals">
           <UiCard className="net-globe-card">
             <canvas
               ref={canvasRef}
@@ -812,7 +800,7 @@ export function NetworkPage({
             <header><span>NODE LOCATIONS</span><strong>{hasData ? metrics.regions ? `${metrics.regions} reported ${metrics.regions === 1 ? "region" : "regions"}` : snapshot.summary.connected ? "Locations not reported" : "No connected nodes" : "Awaiting snapshot"}</strong></header>
             <UiButton type="button" onClick={() => selectViewMode("globe")} aria-label="Open full-screen globe"><ArrowRight /></UiButton>
           </UiCard>
-          <div className="net-hero-metrics">
+          <div className="net-summary">
             <span><strong>{observed(snapshot.summary.completedJobs.toLocaleString("en-US"))}</strong>completed jobs</span>
             <span><strong>{observed(snapshot.summary.connected)}</strong>connected nodes</span>
             <span><strong>{observed(snapshot.summary.online)}</strong>nodes ready</span>
@@ -821,7 +809,7 @@ export function NetworkPage({
             <span><strong>{observed(metrics.activeJobs.length)}</strong>active tasks</span>
             <span><strong>{observed(formatMemory(metrics.memoryGb))}</strong>shared memory</span>
           </div>
-        </div>
+        </UiCard>
       </section>}
 
       <div className="net-hud net-legend" role="list" aria-label="Node state legend">
@@ -901,15 +889,7 @@ export function NetworkPage({
     <section className="net-data" id="network-evidence" aria-labelledby="net-data-title">
       <div className="net-data-shell">
         <UiHeading as="h2" className="net-visually-hidden" id="net-data-title">Network details</UiHeading>
-        <div className="net-sections" role="group" aria-label="Network details">
-          {sections.map(item => <UiButton variant="ghost" key={item} aria-pressed={section === item}
-            aria-controls={item.toLowerCase()} onClick={() => {
-              setSection(item);
-              window.history.replaceState(window.history.state, "", "#" + item.toLowerCase());
-              document.getElementById("network-evidence")?.scrollIntoView({ block: "start" });
-            }}>{item}</UiButton>)}
-        </div>
-        <section id="history" hidden={section !== "History"} className="net-wall" aria-labelledby="net-wall-network-title">
+        <section id="history" className="net-wall" aria-labelledby="net-wall-network-title">
           <header className="net-wall-head">
             <UiHeading as="h2" id="net-wall-network-title">Network history</UiHeading>
             <div className="net-range" role="group" aria-label="History range">
@@ -921,7 +901,6 @@ export function NetworkPage({
           {historyLoading && !visibleHistory && <div className="net-history-loading" role="status"><span />Reading persisted samples…</div>}
           {visibleHistory && visibleHistory.samples.length > 0 ? <div className="net-wall-grid">
             <StripedBarChart
-              full
               title="Jobs completed per day"
               note="Daily totals in UTC"
               buckets={dailyJobs}
@@ -944,20 +923,17 @@ export function NetworkPage({
               unit="nodes"
               tone="ivory"
             />
-            <Disclosure className="net-more">
-              <DisclosureSummary>Compare more metrics</DisclosureSummary>
-              <div className="net-comparisons">
-                <DashboardChart title="Memory availability" unit="GB" samples={visibleHistory.samples} series={[{ key: "offeredVramMb", label: "Online", tone: "bronze", divisor: 1024 }, { key: "freeVramMb", label: "Free", tone: "sage", divisor: 1024 }]} />
-                <DashboardChart title="Node availability" unit="nodes" samples={visibleHistory.samples} series={[{ key: "connectedNodes", label: "Connected", tone: "ink" }, { key: "onlineNodes", label: "Online", tone: "sage" }]} />
-                <DashboardChart title="Models and replicas" unit="models" samples={visibleHistory.samples} series={[{ key: "activeModels", label: "Models", tone: "ink" }, { key: "modelReplicas", label: "Replicas", tone: "bronze" }]} />
-                <DashboardChart title="Inference load" unit="jobs" samples={visibleHistory.samples} series={[{ key: "inflightJobs", label: "In flight", tone: "bronze" }, { key: "runningJobs", label: "Running", tone: "sage" }]} />
-                <DashboardChart title="Completed work" unit="jobs" samples={visibleHistory.samples} series={[{ key: "completedJobs", label: "Completed", tone: "sage" }]} />
-              </div>
-            </Disclosure>
+            <div className="net-comparisons">
+              <DashboardChart title="Memory availability" unit="GB" samples={visibleHistory.samples} series={[{ key: "offeredVramMb", label: "Online", tone: "bronze", divisor: 1024 }, { key: "freeVramMb", label: "Free", tone: "sage", divisor: 1024 }]} />
+              <DashboardChart title="Node availability" unit="nodes" samples={visibleHistory.samples} series={[{ key: "connectedNodes", label: "Connected", tone: "ink" }, { key: "onlineNodes", label: "Online", tone: "sage" }]} />
+              <DashboardChart title="Models and replicas" unit="models" samples={visibleHistory.samples} series={[{ key: "activeModels", label: "Models", tone: "ink" }, { key: "modelReplicas", label: "Replicas", tone: "bronze" }]} />
+              <DashboardChart title="Inference load" unit="jobs" samples={visibleHistory.samples} series={[{ key: "inflightJobs", label: "In flight", tone: "bronze" }, { key: "runningJobs", label: "Running", tone: "sage" }]} />
+              <DashboardChart title="Completed work" unit="jobs" samples={visibleHistory.samples} series={[{ key: "completedJobs", label: "Completed", tone: "sage" }]} />
+            </div>
           </div> : !historyLoading && !historyError ? <div className="net-no-history"><strong>No historical samples yet.</strong><span>The first observation will appear after the coordinator persists it.</span></div> : null}
         </section>
 
-        <section id="activity" hidden={section !== "Activity"} className="net-wall" aria-labelledby="net-wall-activity-title">
+        <section id="activity" className="net-wall" aria-labelledby="net-wall-activity-title">
           <header className="net-wall-head">
             <UiHeading as="h2" id="net-wall-activity-title">Recorded activity</UiHeading>
             <span className="net-wall-note">Latest jobs first</span>
@@ -976,12 +952,12 @@ export function NetworkPage({
           </div>
         </section>
 
-        <section className="net-ledger" id="models" hidden={section !== "Models"} aria-labelledby="net-models-title">
+        <section className="net-ledger" id="models" aria-labelledby="net-models-title">
           <header className="net-section-head">
             <div><span className="net-kicker">MODELS</span><UiHeading as="h2" id="net-models-title">Models in service</UiHeading></div>
           </header>
           <div className="net-ledger-table" role="table" aria-label="Models in service">
-            <div className="net-ledger-row head" role="row"><span>Model</span><span>Replicas</span><span>Pipelines</span><span>Recent tokens</span><span /></div>
+            {modelRows.length > 0 && <div className="net-ledger-row head" role="row"><span>Model</span><span>Replicas</span><span>Pipelines</span><span>Recent tokens</span><span /></div>}
             {modelRows.slice(0, 16).map((model) => <div className="net-ledger-row" role="row" key={model.id}>
               <span><strong>{publicModelLabel(model.id)}</strong><small>{model.id}</small></span>
               <span>{model.replicas.toLocaleString("en-US")}<small className="net-mobile-unit"> replicas</small></span>
@@ -993,7 +969,7 @@ export function NetworkPage({
           </div>
         </section>
 
-        <section id="nodes" hidden={section !== "Nodes"} className="net-ledger" aria-labelledby="net-ledger-title">
+        <section id="nodes" className="net-ledger" aria-labelledby="net-ledger-title">
           <header className="net-section-head">
             <div><span className="net-kicker">CURRENT SUPPLY</span><UiHeading as="h2" id="net-ledger-title">Network nodes</UiHeading></div>
             <UiLink href="/earn">Connect a device <ArrowRight /></UiLink>
@@ -1011,13 +987,13 @@ export function NetworkPage({
           </div>
         </section>
 
-        <Disclosure className="net-more net-about">
-          <DisclosureSummary>How we measure the network</DisclosureSummary>
-        <div className="net-proof-strip" aria-label="Evidence provenance">
-          <span><i className="physical" />Latest snapshot <strong>{hasData ? relativeTime(snapshot.capturedAt) : loading ? "connecting" : "unavailable"}</strong></span>
-          <span><i className="stored" />Persisted history <strong>{visibleHistory ? `every ${visibleHistory.intervalMinutes} min` : "awaiting samples"}</strong></span>
-          <span><i className="sealed" />Disclosure <strong>public, redacted</strong></span>
-        </div>
+        <section className="net-about" aria-labelledby="net-method-title">
+          <UiHeading as="h2" id="net-method-title">How we measure the network</UiHeading>
+          <div className="net-proof-strip" aria-label="Evidence provenance">
+            <span><i className="physical" />Latest snapshot <strong>{hasData ? relativeTime(snapshot.capturedAt) : loading ? "connecting" : "unavailable"}</strong></span>
+            <span><i className="stored" />Persisted history <strong>{visibleHistory ? `every ${visibleHistory.intervalMinutes} min` : "awaiting samples"}</strong></span>
+            <span><i className="sealed" />Disclosure <strong>public, redacted</strong></span>
+          </div>
 
           <div className="net-wall-stats">
             <WallStat value={observed(snapshot.summary.registered.toLocaleString("en-US"))} label="registered nodes" />
@@ -1030,7 +1006,7 @@ export function NetworkPage({
             <UiText><CheckCircle2 /> <span><strong>Deliberately absent</strong>Revenue and throughput are not reported here. $SPORE rewards are not active.</span></UiText>
           </div>
           <div className="net-method-links"><UiLink href="/docs/protocol">Read the architecture <ExternalLink /></UiLink><UiLink href="https://github.com/Mycellios/mycellios" target="_blank" rel="noreferrer">Inspect the source <ExternalLink /></UiLink></div>
-        </Disclosure>
+        </section>
       </div>
     </section>
   </main></>;
@@ -1096,7 +1072,7 @@ function WallChartFrame({ count, max, banded = false, compact = false, xLabels, 
   const baseWidth = compact ? 480 : 720;
   const baseHeight = compact ? 190 : 220;
   const width = observedWidth ?? baseWidth;
-  const height = observedWidth === null ? baseHeight : Math.max(compact ? 150 : 180, Math.round(width * baseHeight / baseWidth));
+  const height = observedWidth === null ? baseHeight : 144;
   const left = 46;
   const right = 14;
   const top = 16;
@@ -1315,16 +1291,16 @@ type ChartMetricKey = keyof Pick<NetworkTelemetrySample, "offeredVramMb" | "free
 function DashboardChart({ title, unit, samples, series }: { title: string; unit: string; samples: NetworkTelemetrySample[]; series: Array<{ key: ChartMetricKey; label: string; tone: "ink" | "sage" | "bronze"; divisor?: number }> }) {
   const points = downsample(samples, 48);
   const width = 360;
-  const height = 190;
+  const height = 104;
   const value = (sample: NetworkTelemetrySample, key: ChartMetricKey, divisor = 1) => sample[key] / divisor;
   const ceiling = Math.max(1, ...points.flatMap((sample) => series.map((item) => value(sample, item.key, item.divisor))));
   const x = (index: number) => 16 + (index / Math.max(points.length - 1, 1)) * 328;
-  const y = (amount: number) => 12 + (1 - amount / ceiling) * 154;
+  const y = (amount: number) => 12 + (1 - amount / ceiling) * (height - 24);
   const latest = points.at(-1);
   return <UiCard className="net-dashboard-chart">
     <header><div><UiHeading as="h2">{title}</UiHeading></div><strong>{latest ? formatChartValue(value(latest, series[0]!.key, series[0]!.divisor)) : "—"} <small>{unit}</small></strong></header>
-    {points.length > 0 ? <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${title}: ${samples.length} persisted observations`}>
-      {[0, .5, 1].map((ratio) => <line key={ratio} x1="16" x2="344" y1={12 + ratio * 154} y2={12 + ratio * 154} />)}
+    {points.length > 0 ? <svg preserveAspectRatio="none" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${title}: ${samples.length} persisted observations`}>
+      {[0, .5, 1].map((ratio) => <line key={ratio} x1="16" x2="344" y1={12 + ratio * (height - 24)} y2={12 + ratio * (height - 24)} />)}
       {series.map((item) => <polyline className={item.tone} key={item.key} points={points.map((sample, index) => `${x(index)},${y(value(sample, item.key, item.divisor))}`).join(" ")} />)}
     </svg> : <div className="net-dashboard-chart-empty">Waiting for persisted samples</div>}
     <footer>{series.map((item) => <span className={item.tone} key={item.key}><i />{item.label}</span>)}</footer>
