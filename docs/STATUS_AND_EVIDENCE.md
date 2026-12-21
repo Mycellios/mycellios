@@ -1,5 +1,44 @@
 # Status and evidence
 
+## Private Qwen3-32B draft and prefix experiments
+
+On 2026-12-21 two Linux VMs ran 32 target blocks each from the same
+Q4_K_M source below. The lab connected the native b12613 stage executors
+over private SSH with FP32 hidden rows, six threads per stage and one
+4,096-position sequence. It timed the loaded executors directly, excluding
+the coordinator, public API and client. Both stages measured exact batch
+sizes 1 through 7. Each accelerated output matched its ordinary greedy
+control on this split. The earlier 32/26/6 run produced a different story
+from token 9, including when the new split ran without proposals.
+
+For 91 input positions and 128 output tokens in Spanish, the ordinary run
+measured 0.95 tokens/s after the first token. A local Qwen3-0.6B Q8_0
+draft model proposing up to three tokens reduced the 127 target passes
+to 56 (71 of 167 proposals accepted) and measured 2.52 tokens/s. Running
+the drafter on the Windows laptop with Vulkan measured 2.41 tokens/s,
+54 passes and 73 of 161 proposals accepted. The laptop only proposed
+tokens. The target ran entirely on the two CPU stages.
+
+A second round used GOMP_SPINCOUNT=4000 and the Engine linear verifier
+with the request-scoped draft provider. On the first 64 tokens of the
+story, ordinary controls around the trials measured 2.57 and 1.54 tokens/s.
+One, two and three proposed tokens measured 0.89, 1.95 and 2.50 tokens/s.
+The one-token window reached 3.07 in the first round. Shared CPU load
+varied, so these samples cannot establish a stable speedup or an optimal
+window. On a separate 64-token verbatim copy task, prompt lookup proposed
+49 tokens, all accepted, reducing 63 passes to 14. Generation measured
+4.94 versus 3.14 tokens/s, with total time 23.21 versus 29.83 seconds.
+
+Two completed prefix tests reused 606 of 623 input positions after changing
+a capital question from France to Italy. Both returned the same seven tokens
+as fresh evaluation (Roma). First-token latency fell from 61.67 to 13.42 s
+and from 53.91 to 3.34 s. Total latency fell from 64.41 to 23.87 s and
+from 55.92 to 5.24 s. The second round was terminated after its writing
+tests and before the final cached result. The second pair above comes
+from a separate complete rerun. These are direct, single-session laboratory
+measurements with explicit cache truncation on both stages. No public
+deployment or automatic activation was tested.
+
 ## Qwen3-32B prompt processing on three CPU stages
 
 On 2026-12-21, revision `2584ceb0` repeated the private 4,096-token
