@@ -36,6 +36,16 @@ export async function verifyManifest(config: Config) {
   }
 }
 
+// Bound the logical prefill step, not the context. Keep smaller operator
+// batches and the pinned physical microbatch. Never split a paid request.
+function museArgs(gpu: Config["muse"]) {
+  const args = gpu.dflash2.map(s => s === "{draft}" ? gpu.draft.path : s);
+  const index = args.findIndex(s => s === "-b" || s === "--batch-size");
+  if (index < 0) args.push("-b", "1024");
+  else if (Number(args[index + 1]) > 1024) args[index + 1] = "1024";
+  return [...args, "--cont-batching"];
+}
+
 export function launchArgs(config: Config, model: Model) {
   const target = config[model];
   if (!target) throw new Error("model_disabled");
@@ -43,7 +53,7 @@ export function launchArgs(config: Config, model: Model) {
   const { slots, kv } = profiles[model];
   const gpu = config.muse;
   const args = model === "muse"
-    ? ["-m", gpu.weights.path, "-ngl", "all", "--kv-unified", ...gpu.dflash2.map(s => s === "{draft}" ? gpu.draft.path : s),
+    ? ["-m", gpu.weights.path, "-ngl", "all", "--kv-unified", ...museArgs(gpu),
       ...(gpu.projector ? ["--mmproj", gpu.projector.path, "--mmproj-offload", "--image-max-tokens", "1024"] : []),
       ...(gpu.prefix ? ["--api-prefix", gpu.prefix] : [])]
     : ["-m", config["qwen4-35b-a3b"]!.shards[0]!.path, "-ngl", "0", "--device", "none"];

@@ -121,6 +121,20 @@ it("registers only the pinned node, streams tools, cancels and withdraws on disc
     expect(await (await short).json()).toEqual({ model: "qwen4-35b-a3b" });
     expect(ping.mock.calls.filter(([data]) => data.length === 12).length).toBeGreaterThan(6);
     expect(backend.request.mock.calls.some(([, , input]) => input.messages[0].content === content)).toBe(true);
+    // A slow template call in the bulk lane must not serialize compact text.
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    backend.json.mockImplementationOnce(async () => {
+      entered.resolve();
+      await release.promise;
+      return { prompt: "document" };
+    });
+    const document = post({ messages: [{ role: "user", content }] });
+    await entered.promise;
+    try {
+      expect(await (await post({})).json()).toEqual({ model: "muse" });
+    } finally { release.resolve(); }
+    expect((await document).status).toBe(200);
     const response = await post({ stream: true });
     const reader = response.body!.getReader();
     expect(new TextDecoder().decode((await reader.read()).value)).toBe(chunk);
@@ -244,4 +258,94 @@ it("bounds conversation affinity and discards expired, failed or aborted entries
     for (let i = 0; i < 12; i++) expect(await request(String(i))).toBe(false);
     expect(await request("a")).toBe(false);
   } finally { now.mockRestore(); }
+});
+
+it("bounds continuous prefill without reducing the visual pool or the physical batch", () => {
+  const binary = { path: process.execPath, sha256: "0".repeat(64) };
+  for (const [flag, size, expected] of [["-b", "2048", "1024"], ["--batch-size", "512", "512"]] as const) {
+    const muse = { binary, weights: binary, draft: binary, projector: binary, prefix: "" as const,
+      dflash2: ["--dflash2", "{draft}", flag, size, "-ub", "256"], port: 2001 };
+    const args = launchArgs({ muse }, "muse");
+    expect(args[args.indexOf(flag) + 1]).toBe(expected);
+    expect(args).toEqual(expect.arrayContaining(["--cont-batching", "256", "524288", "12"]));
+    expect(muse.dflash2).toContain(size);
+  }
+});
+
+it("reserves an interactive slot under bulk load and serves a fresh owner first", async () => {
+  const gate = new GgufAdmission(true);
+  const signal = new AbortController().signal;
+  const hold = Promise.withResolvers<void>();
+  const first = Promise.withResolvers<void>();
+  const order: string[] = [];
+  const run = (owner: string, tokens: number, wait = hold) =>
+    gate.run(owner, "muse", signal, async () => tokens, async () => {
+      order.push(owner);
+      await wait.promise;
+    });
+  const bulk = Array.from({ length: 12 }, (_, i) => run(String(i), 20000));
+  const short = run("chat", 1200, first);
+  await vi.waitFor(() => expect(order).toHaveLength(12));
+  expect(order.at(-1)).toBe("chat");
+  const again = run("chat", 1200);
+  const fresh = run("other", 1200);
+  first.resolve();
+  await short;
+  await vi.waitFor(() => expect(order[12]).toBe("other"));
+  hold.resolve();
+  await Promise.all([...bulk, again, fresh]);
+});
+
+it("backfills beside a blocked aged document without delaying its admission", async () => {
+  vi.useFakeTimers();
+  try {
+    const gate = new GgufAdmission(true);
+    const signal = new AbortController().signal;
+    const hold = Promise.withResolvers<void>();
+    const first = gate.run("a", "muse", signal, async () => 400000, () => hold.promise);
+    const second = vi.fn(async () => 1);
+    const doc = gate.run("b", "muse", signal, async () => 490000, second);
+    await vi.advanceTimersByTimeAsync(41000);
+    await expect(gate.run("c", "muse", signal, async () => 1200, async () => 2)).resolves.toBe(2);
+    expect(second).not.toHaveBeenCalled();
+    hold.resolve();
+    await Promise.all([first, doc]);
+    expect(second).toHaveBeenCalledOnce();
+  } finally { vi.useRealTimers(); }
+});
+
+it("retains expensive prefixes under churn but expires them after ten minutes", async () => {
+  vi.useFakeTimers();
+  try {
+    const gate = new GgufAdmission(true);
+    const ask = (owner: string, tokens: number) => gate.run(owner, "muse", new AbortController().signal,
+      async () => tokens, async (_, reuse) => reuse, "thread");
+    expect(await ask("long", 524288)).toBe(false);
+    for (let i = 0; i < 12; i++) {
+      vi.advanceTimersByTime(100);
+      expect(await ask(String(i), 100)).toBe(false);
+    }
+    expect(await ask("long", 524288)).toBe(true);
+    vi.advanceTimersByTime(600000);
+    expect(await ask("long", 524288)).toBe(false);
+  } finally { vi.useRealTimers(); }
+});
+
+
+it("releases the KV reserve after 40 seconds even when no other ticket changes", async () => {
+  vi.useFakeTimers();
+  try {
+    const gate = new GgufAdmission(true);
+    const signal = new AbortController().signal;
+    const hold = Promise.withResolvers<void>();
+    const first = gate.run("a", "muse", signal, async () => 500000, () => hold.promise);
+    const medium = vi.fn(async () => 1);
+    const second = gate.run("b", "muse", signal, async () => 24000, medium);
+    await vi.advanceTimersByTimeAsync(39999);
+    expect(medium).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(medium).toHaveBeenCalledOnce();
+    hold.resolve();
+    await Promise.all([first, second]);
+  } finally { vi.useRealTimers(); }
 });
