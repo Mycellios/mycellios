@@ -3,7 +3,7 @@ import { parseMuseGpu, type MuseGpu } from "../../src/contracts/muse-gpu";
 import { Badge as UiBadge } from "./ui/primitives";
 import { Button as UiButton, Card as UiCard, Heading as UiHeading, Link as UiLink, Text as UiText } from "./ui/primitives";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { ArrowRight, Cpu, Database, ExternalLink, Pause, Play, RefreshCw } from "lucide-react";
+import { ArrowRight, Cpu, Database, ExternalLink, Globe2, LayoutDashboard, Pause, Play, RefreshCw } from "lucide-react";
 import { MARKETING_AGENT_URL, MarketingHeader as LandingHeader } from "./rebrand/MarketingHeader";
 import { useReducedMotion } from "./ui/use-reduced-motion";
 import {
@@ -934,27 +934,36 @@ export function NetworkPage({
         role="img"
       />}
 
-      {viewMode !== "overview" && <UiHeading as="h1" className="net-visually-hidden">Mycellios network</UiHeading>}
-
-      <div className="net-hud net-view-switcher" role="group" aria-label="Network view">
-        <UiButton type="button" className={viewMode === "overview" ? "active" : ""} aria-pressed={viewMode === "overview"} onClick={() => selectViewMode("overview")}>Overview</UiButton>
-        <UiButton type="button" className={viewMode === "globe" ? "active" : ""} aria-pressed={viewMode === "globe"} onClick={() => selectViewMode("globe")}>Globe</UiButton>
-        {viewMode === "globe" && animate && !reduceMotion && <UiButton type="button"
-          aria-label={paused ? "Resume rotation" : "Pause rotation"}
-          onClick={() => {
-            pauseRef.current = !paused;
-            setPaused(!paused);
-            playbackRef.current?.();
-          }}>
-          {paused ? <Play size={14} /> : <Pause size={14} />}
-        </UiButton>}
-      </div>
+      <header className={viewMode === "overview" ? "net-dashboard-head" : "net-globe-tools"}>
+        <div className="net-heading">
+          <UiHeading as="h1" className={viewMode === "globe" || embeddedInAgent() ? "net-visually-hidden" : "net-overview-title"}>Mycellios network</UiHeading>
+          {viewMode === "overview" && <div className="net-freshness">
+            <span role="status" className="net-freshness-badge" data-state={error || stale ? "warning" : loading ? "connecting" : "live"}>
+              {error ? hasData ? "Last verified snapshot" : "Network unavailable" : loading ? "Connecting" : stale ? "Delayed" : "Live"}
+            </span>
+            {hasData && <time dateTime={snapshot.capturedAt}>Updated {relativeTime(snapshot.capturedAt)}</time>}
+          </div>}
+        </div>
+        <div className="net-hud net-view-switcher" role="group" aria-label="Network view">
+          <UiButton type="button" className={viewMode === "overview" ? "active" : ""} aria-pressed={viewMode === "overview"} onClick={() => selectViewMode("overview")}>
+            <LayoutDashboard size={16} aria-hidden="true" /> Overview
+          </UiButton>
+          <UiButton type="button" className={viewMode === "globe" ? "active" : ""} aria-pressed={viewMode === "globe"} onClick={() => selectViewMode("globe")}>
+            <Globe2 size={16} aria-hidden="true" /> Globe
+          </UiButton>
+          {viewMode === "globe" && animate && !reduceMotion && <UiButton type="button"
+            aria-label={paused ? "Resume rotation" : "Pause rotation"}
+            onClick={() => {
+              pauseRef.current = !paused;
+              setPaused(!paused);
+              playbackRef.current?.();
+            }}>
+            {paused ? <Play size={14} /> : <Pause size={14} />}
+          </UiButton>}
+        </div>
+      </header>
 
       {viewMode === "overview" && <section className="net-dashboard" aria-label="Live network overview">
-        <header className="net-dashboard-head">
-          <UiHeading as="h1" className={embeddedInAgent() ? "net-visually-hidden" : "net-overview-title"}>Mycellios network</UiHeading>
-          <span className="net-hero-kicker"><i className={error || stale ? "degraded" : ""} />{error ? hasData ? "LAST VERIFIED SNAPSHOT" : "NETWORK UNAVAILABLE" : loading ? "CONNECTING" : stale ? "STALE SNAPSHOT" : "LIVE NETWORK"}{hasData && <small>Updated {relativeTime(snapshot.capturedAt)}</small>}</span>
-        </header>
         <UiCard className="net-dashboard-visuals">
           <UiCard className="net-globe-card">
             <canvas

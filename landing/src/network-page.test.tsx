@@ -90,6 +90,14 @@ describe("network observatory", () => {
     expect(html).not.toMatch(/\d+d ago/);
   });
 
+  it("marks delayed snapshots and keeps their capture time visible", () => {
+    const capturedAt = new Date(Date.now() - 120_000).toISOString();
+    const html = renderToStaticMarkup(<NetworkPage initialSnapshot={{ ...snapshot, capturedAt }} animate={false} />);
+    expect(html).toContain('data-state="warning">Delayed</span>');
+    expect(html).toContain(`<time dateTime="${capturedAt}">Updated`);
+    expect(html).not.toContain('data-state="live"');
+  });
+
   it("never shows samples from a different selected history range", () => {
     expect(historyForRange(wallHistory, "30d")).toBe(wallHistory);
     expect(historyForRange(wallHistory, "7d")).toBeNull();
