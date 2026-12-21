@@ -18,7 +18,7 @@ export const manifest = z.strictObject({
     // Fork-specific DFlash2 options, including the position of the pinned draft.
     dflash2: z.array(z.string()).refine(args => args.includes("{draft}") && args.some(s => /dflash/i.test(s))),
     prefix: z.enum(["", "/inference"]) }),
-  "qwen4-35b-a3b": z.strictObject({ binary: file, shards: z.array(file).min(2), port: z.int().min(1024).max(65535) }),
+  "qwen4-35b-a3b": z.strictObject({ binary: file, shards: z.array(file).min(2), port: z.int().min(1024).max(65535) }).optional(),
 });
 export function proof(nonce: string, sha: string) {
   return Buffer.from(JSON.stringify(["mycellios.gguf.v1", nonce, sha]));

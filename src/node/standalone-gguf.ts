@@ -13,7 +13,7 @@ const tokenResponse = z.object({ tokens: z.array(z.int()).min(1) });
 type Run = Extract<z.infer<typeof command>, { type: "run" }>;
 type Backend = Pick<ReturnType<typeof launch>, "json" | "request" | "ready">;
 
-export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backends: Record<Model, Backend>, vision = false) {
+export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backends: Partial<Record<Model, Backend>>, vision = false) {
   const jobs = new Map<string, AbortController>();
   const gate = new GgufAdmission(vision);
   let preflight = Promise.resolve();
@@ -28,7 +28,7 @@ export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backen
   async function health() {
     if (checking || !registered) return;
     checking = true;
-    const states = await Promise.all(modelId.options.map(m => backends[m].ready()));
+    const states = await Promise.all(modelId.options.map(m => backends[m]?.ready() ?? false));
     ready = modelId.options.filter((_, i) => states[i]);
     send({ type: "health", models: ready, conversationCache: true, ...(vision ? { vision: true } : {}) });
     checking = false;
@@ -49,7 +49,7 @@ export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backen
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(4 * 3600000)]);
     const backend = backends[model];
     try {
-      if (!ready.includes(model)) throw new Error("offline");
+      if (!backend || !ready.includes(model)) throw new Error("offline");
       const input = op === "chat" ? chat.parse(body) : undefined;
       const images = input ? imageCount(input.messages) : 0;
       if (images && !vision) return send({ type: "end", id, status: 400 });
@@ -114,7 +114,7 @@ export async function startNode(path: string, identity: string, port: number) {
   if (key.asymmetricKeyType !== "ed25519" || !Number.isInteger(port) || port < 1 || port > 65535)
     throw new Error("invalid_configuration");
   await verifyManifest(config);
-  const backends = { muse: launch(config, "muse"), "qwen4-35b-a3b": launch(config, "qwen4-35b-a3b") };
+  const backends = { muse: launch(config, "muse"), ...(config["qwen4-35b-a3b"] ? { "qwen4-35b-a3b": launch(config, "qwen4-35b-a3b") } : {}) };
   let socket: WebSocket | undefined;
   let stopped = false;
   const stop = () => { stopped = true; socket?.terminate(); };
