@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { totalmem } from "node:os";
 import { resolve } from "node:path";
 import type {
   WorkerAcceleratorDiagnostics,
@@ -68,6 +69,28 @@ export interface NativeNodeRuntime {
   preferredHardwareGpu?: HeadlessRuntime["preferredHardwareGpu"];
   acceleration: WorkerAcceleratorDiagnostics;
   physicalProbe: PhysicalProbeV1;
+}
+
+/** Keep the node's half-budget guard and leave at least half the host for other uses. */
+export function nativeCpuMemoryOffer(
+  config: Pick<NodeConfiguration, "runtime" | "limits">,
+  executor: Pick<NativeNodeRuntime["executor"], "computeMode" | "cpuEligible">,
+  hostMemoryMiB = Math.floor(totalmem() / 1024 ** 2),
+): WorkerAgentOptions["hardwareCapacityOverride"] {
+  const requested = config.runtime.cpuMemoryOfferMiB;
+  if (requested === undefined || config.runtime.executionBackend !== "cpu"
+    || executor.computeMode !== "cpu-only" || executor.cpuEligible !== true) return undefined;
+  const sharedMemoryMb = Math.min(
+    requested, Math.floor(config.limits.maxRamMiB / 2), Math.floor(hostMemoryMiB / 2),
+  );
+  // WorkerAgent has a 512 MiB minimum. Never round a smaller owner budget up.
+  if (!Number.isSafeInteger(sharedMemoryMb) || sharedMemoryMb < 512) {
+    throw new Error("node_cpu_memory_offer_below_minimum");
+  }
+  return {
+    id: "cpu-memory", vendor: "cpu", model: "CPU · system memory",
+    physicalVramMb: 0, sharedMemoryMb, unifiedMemory: true,
+  };
 }
 
 export function headlessEnvironmentFromNodeConfiguration(

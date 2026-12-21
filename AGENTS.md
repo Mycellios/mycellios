@@ -1053,6 +1053,10 @@ These rules apply to the complete repository.
   independently before adding its authority to production.
 - Pace native GGUF package hashing on Windows without skipping any digest checks.
   Cancellation must interrupt both streaming and pacing waits.
+- Only an explicitly CPU-configured native node may set `runtime.cpuMemoryOfferMiB`.
+  Preserve the default fallback, half-budget and half-host caps on explicit offers,
+  zero physical VRAM, live availability and reserves. Check node-config-store,
+  desktop-hardware-selection and connected-executor-activation.
 - Automatic llama.cpp routes reserve active sequence slots before allocating
   retained sessions. Keep their sum within the four native executor slots.
   Use the same pinned GGUF index, context and slot budget for capacity,

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { MYCELLIOS_NODE_CONFIGURATION_SCHEMA } from "../src/contracts/node-configuration.js";
 import { NodeConfigurationStore } from "../src/node/config-store.js";
+import { nativeCpuMemoryOffer } from "../src/worker/headless-runtime.js";
 
 const cleanup: string[] = [];
 afterEach(async () => Promise.all(cleanup.splice(0).map((path) => rm(path, { recursive: true, force: true }))));
@@ -82,6 +83,57 @@ describe("NodeConfigurationStore", () => {
       feedUrl: "https://updates.example.test",
       pinnedKeys: { dev: [], stable: [{ keyId: "stable-1", spki: Buffer.from("not-a-key").toString("base64url") }] },
     } })).rejects.toThrow();
+  });
+});
+
+describe("native CPU RAM offer", () => {
+  const cpu = { computeMode: "cpu-only", cpuEligible: true } as const;
+  const original = configuration(1);
+  const explicit = {
+    ...original,
+    runtime: { ...original.runtime, executionBackend: "cpu" as const, cpuMemoryOfferMiB: 12_800 },
+    limits: { ...original.limits, maxRamMiB: 25_600 },
+  };
+
+  it("persists the local opt-in, never advertises GPU RAM and rolls back to the normal fallback", async () => {
+    const store = new NodeConfigurationStore(join(await temporaryDirectory(), "node.json"));
+    await store.save(original);
+    await store.save({ ...explicit, revision: 2 });
+    const { config } = await store.load();
+    expect(nativeCpuMemoryOffer(config, cpu, 32_768)).toMatchObject({
+      vendor: "cpu", physicalVramMb: 0, sharedMemoryMb: 12_800, unifiedMemory: true,
+    });
+    expect(nativeCpuMemoryOffer(await store.rollback(), cpu, 32_768)).toBeUndefined();
+  });
+
+  it("bounds the offer by the local request, half the node budget and half the physical RAM", () => {
+    expect(nativeCpuMemoryOffer(explicit, cpu, 20_001)?.sharedMemoryMb).toBe(10_000);
+    expect(nativeCpuMemoryOffer({ ...explicit, limits: original.limits }, cpu, 32_768)?.sharedMemoryMb).toBe(4_096);
+    expect(nativeCpuMemoryOffer({
+      ...explicit, runtime: { ...explicit.runtime, cpuMemoryOfferMiB: 9_216 },
+    }, cpu, 32_768)?.sharedMemoryMb).toBe(9_216);
+    expect(() => nativeCpuMemoryOffer({
+      ...explicit, limits: { ...explicit.limits, maxRamMiB: 1_023 },
+    }, cpu, 32_768)).toThrow("node_cpu_memory_offer_below_minimum");
+  });
+
+  it("does not override an automatic, GPU, seed-only or unconfigured worker", () => {
+    expect(nativeCpuMemoryOffer(original, cpu, 32_768)).toBeUndefined();
+    expect(nativeCpuMemoryOffer({
+      ...original, runtime: { ...original.runtime, executionBackend: "cpu" },
+    }, cpu, 32_768)).toBeUndefined();
+    expect(nativeCpuMemoryOffer(explicit, { ...cpu, computeMode: "gpu-only" }, 32_768)).toBeUndefined();
+    expect(nativeCpuMemoryOffer(explicit, { ...cpu, cpuEligible: false }, 32_768)).toBeUndefined();
+  });
+
+  it("rejects malformed offers and accidental opt-in on automatic nodes", async () => {
+    const store = new NodeConfigurationStore(join(await temporaryDirectory(), "node.json"));
+    for (const override of [
+      { executionBackend: undefined }, { executionBackend: "automatic" },
+      { cpuMemoryOfferMiB: 511 }, { cpuMemoryOfferMiB: 8_192.5 }, { cpuMemoryOfferMiB: "12288" },
+    ]) {
+      await expect(store.save({ ...explicit, runtime: { ...explicit.runtime, ...override } })).rejects.toThrow();
+    }
   });
 });
 

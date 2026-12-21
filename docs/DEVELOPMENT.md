@@ -1379,8 +1379,18 @@ credential and enrollment data out of model files. See
    `MYCELLIOS_DYNAMIC_WORKER_ACTIVATION=1` on the coordinator. Start it and
    the paired workers from a matching build. Allow HTTPS range reads on
    workers and access to the pinned tokenizer on the head. Check the actual
-   advertised memory. The installed CPU node offers half its configured
-   RAM limit before placement reserves and live availability checks.
+   advertised memory. By default, a native CPU node offers the smaller of
+   half its configured RAM budget and one quarter of system RAM, with a
+   512 MiB floor. The owner of a CPU-only node can set
+   `runtime.executionBackend` to `"cpu"` and `runtime.cpuMemoryOfferMiB` to
+   an integer of at least 512 in its local node configuration before startup.
+   The offer is capped at half of `limits.maxRamMiB` and half of physical
+   RAM. An explicit offer fails closed if either cap is below 512 MiB.
+   For example, an offer of 12,800 MiB requires both limits to be at least
+   25,600 MiB. The coordinator still checks live availability, reservations
+   and the placement reserve. Changing a coordinator ceiling cannot opt a
+   worker in. Remove the optional field before rolling back to a build that
+   predates it. Neither the generic fallback nor GPU capacity needs this field.
 5. Submit an authenticated administrative `POST /public/v1/requested-models`
    for that authority. For the example, use the following body.
 

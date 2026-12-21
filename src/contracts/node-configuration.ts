@@ -55,8 +55,14 @@ export const nodeConfigurationSchema = z.object({
     cachePath: absolutePath,
     stagePort: z.number().int().min(1_024).max(65_535),
     executionBackend: z.enum(["automatic", "cpu"]).optional(),
+    /** Local CPU-only opt-in. Omit to keep the conservative hardware fallback. */
+    cpuMemoryOfferMiB: z.number().int().min(512).optional(),
     transport: z.enum(["automatic", "relay-only"]).optional(),
-  }).strict(),
+  }).strict().refine((runtime) =>
+    runtime.cpuMemoryOfferMiB === undefined || runtime.executionBackend === "cpu", {
+    path: ["cpuMemoryOfferMiB"],
+    message: "An explicit RAM offer requires CPU execution",
+  }),
   limits: z.object({
     maxConcurrency: z.number().int().min(1).max(64),
     maxCpuPercent: z.number().int().min(1).max(100),
