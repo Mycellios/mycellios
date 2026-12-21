@@ -1,8 +1,9 @@
+import { drawAtmosphere } from "./globe-atmosphere";
 import { parseMuseGpu, type MuseGpu } from "../../src/contracts/muse-gpu";
 import { Badge as UiBadge } from "./ui/primitives";
 import { Button as UiButton, Card as UiCard, Heading as UiHeading, Link as UiLink, Text as UiText } from "./ui/primitives";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { ArrowRight, Cpu, Database, ExternalLink, RefreshCw } from "lucide-react";
+import { ArrowRight, Cpu, Database, ExternalLink, Pause, Play, RefreshCw } from "lucide-react";
 import { MARKETING_AGENT_URL, MarketingHeader as LandingHeader } from "./rebrand/MarketingHeader";
 import { useReducedMotion } from "./ui/use-reduced-motion";
 import {
@@ -452,6 +453,10 @@ export function NetworkPage({
   museRef.current = museOnline;
   const nodesRef = useRef(nodes);
   const reduceMotion = useReducedMotion();
+  const [paused, setPaused] = useState(false);
+  const pauseRef = useRef(false);
+  const playbackRef = useRef<(() => void) | null>(null);
+  const clock = useRef(0);
   const cameraRef = useRef<{ yaw: number; tilt: number } | null>(null);
   const drawRef = useRef<(() => void) | null>(null);
   const selectedRef = useRef<string | null>(selectedId);
@@ -473,6 +478,7 @@ export function NetworkPage({
     };
     const ink = { serving: channels("--agent-success", INK.serving), standby: channels("--agent-fg", INK.standby) };
 
+    const full = viewMode === "globe";
     const landInk = channels("--net-land", ink.standby);
     const visitor = viewMode === "globe" ? { lon: 12, lat: 30 } : visitorLocation();
     let targetYaw = -visitor.lon * (Math.PI / 180);
@@ -503,8 +509,13 @@ export function NetworkPage({
       context.imageSmoothingEnabled = false;
       centerX = width / 2;
       if (viewMode === "globe") {
-        centerY = height / 2 + 20;
-        radius = Math.min(width, height) * 0.4;
+        if (width <= 820) {
+          centerY = (height - 204) / 2;
+          radius = Math.min(width * .435, Math.max(80, (height - 500) / 2));
+        } else {
+          centerY = height / 2 + 20;
+          radius = Math.min(width * .3, height * .39);
+        }
       } else {
         // Overview shows the upper half of a large globe, as a horizon.
         radius = Math.min(width * 0.42, height * 0.9);
@@ -523,6 +534,8 @@ export function NetworkPage({
 
       context.clearRect(0, 0, width, height);
 
+      if (full) drawAtmosphere(context, centerX, centerY, radius, project);
+
       // Sphere edge.
       context.strokeStyle = `rgba(${ink.standby},0.09)`;
       context.lineWidth = 1;
@@ -530,15 +543,17 @@ export function NetworkPage({
       context.arc(centerX, centerY, radius, 0, Math.PI * 2);
       context.stroke();
 
-      // Land cells on the near hemisphere, brightness by depth.
-      const landCount = LAND_POINTS.length / 3;
-      for (let index = 0; index < landCount; index += 1) {
-        const point = project(LAND_POINTS, index * 3);
-        if (point[2] <= 0.02) continue;
-        const alpha = 0.06 + 0.34 * point[2];
-        context.fillStyle = `rgba(${landInk},${alpha.toFixed(3)})`;
-        context.fillRect((centerX + point[0] * radius) | 0, (centerY - point[1] * radius) | 0, 2, 2);
+      // Dim far-side cells keep the ocean hemisphere legible as the globe turns.
+      const dot = full ? Math.min(3, Math.max(1.25, radius / 135)) : 2;
+      context.fillStyle = `rgb(${landInk})`;
+      for (let i = 0; i < LAND_POINTS.length; i += 3) {
+        const point = project(LAND_POINTS, i);
+        const z = point[2];
+        if (z <= .02 && !full) continue;
+        context.globalAlpha = full ? (z < 0 ? .065 : .16 + .63 * z) : .06 + .34 * z;
+        context.fillRect(centerX + point[0] * radius, centerY - point[1] * radius, dot, dot);
       }
+      context.globalAlpha = 1;
 
       // Country borders, cut wherever they cross the horizon.
       context.strokeStyle = `rgba(${ink.standby},0.2)`;
@@ -628,19 +643,38 @@ export function NetworkPage({
         const lift = Math.min(radius * 0.68, 22 + length * (0.2 + 0.09 * i));
         context.beginPath();
         context.moveTo(pin.x, pin.y);
-        context.quadraticCurveTo((pin.x + anchor.x) / 2 + (i % 2 ? -1 : 1) * 12,
-          (pin.y + anchor.y) / 2 - lift, anchor.x, anchor.y);
+        const cx = (pin.x + anchor.x) / 2 + (i % 2 ? -1 : 1) * 12;
+        const cy = (pin.y + anchor.y) / 2 - lift;
+        context.quadraticCurveTo(cx, cy, anchor.x, anchor.y);
         context.strokeStyle = i === 0 ? "#c8ff85" : "#73eacf";
         context.globalAlpha = i === 0 ? 0.9 : 0.55;
         context.lineWidth = 1.25;
         context.stroke();
+        if (full && animate && !reduceMotion && length > 45) {
+          const t = (clock.current / (5300 + 600 * i) + i * .37) % 1;
+          const u = 1 - t;
+          const x = u * u * pin.x + 2 * u * t * cx + t * t * anchor.x;
+          const y = u * u * pin.y + 2 * u * t * cy + t * t * anchor.y;
+          context.fillStyle = "#e5ffb0";
+          context.globalAlpha = .22;
+          context.beginPath();
+          context.arc(x, y, 5, 0, 2 * Math.PI);
+          context.fill();
+          context.globalAlpha = 1;
+          context.fillRect(x - 1.75, y - 1.75, 3.5, 3.5);
+        }
       });
       if (managed) {
         context.globalAlpha = 1;
         context.fillStyle = "#d7ff90";
         context.fillRect(managed.x - 4, managed.y - 4, 8, 8);
         context.textAlign = managed.x + 48 > width ? "right" : "left";
-        context.fillText("Muse", managed.x + (context.textAlign === "right" ? -9 : 9), managed.y);
+        const labelX = managed.x + (context.textAlign === "right" ? -9 : 9);
+        context.strokeStyle = "#0d2223";
+        context.lineWidth = 4;
+        context.lineJoin = "round";
+        context.strokeText("Muse", labelX, managed.y);
+        context.fillText("Muse", labelX, managed.y);
       }
       context.restore();
     };
@@ -652,14 +686,20 @@ export function NetworkPage({
 
     let frame = 0;
     let previous = 0;
+    let resumeAt = 0;
     let inViewport = typeof IntersectionObserver === "undefined";
-    const shouldAnimate = () => animate && !reduceMotion && document.visibilityState === "visible" && inViewport;
+    const shouldAnimate = () => animate && !reduceMotion && (!full || !pauseRef.current) && document.visibilityState === "visible" && inViewport;
     const tick = (timestamp: number) => {
       frame = 0;
       if (!shouldAnimate()) return;
+      if (full && previous && timestamp - previous < 30) {
+        frame = window.requestAnimationFrame(tick);
+        return;
+      }
       const elapsed = previous ? Math.min(timestamp - previous, 80) : 16;
       const frames = elapsed / (1000 / 60);
       previous = timestamp;
+      if (full) clock.current += elapsed;
       if (dragRef.current) {
         // The pointer owns the camera.
       } else if (Math.abs(view.velocity) > 0.0003) {
@@ -674,12 +714,11 @@ export function NetworkPage({
           && Math.abs(targetTilt - view.tilt) < 0.01) {
           view.easing = false;
         }
-      } else if (viewMode === "overview") {
-        // A slow idle spin keeps the overview globe visibly live.
-        view.yaw += 0.0016 * frames;
+      } else if (!full || (!selectedRef.current && !hoveredRef.current && timestamp >= resumeAt)) {
+        view.yaw += (full ? .00135 : .0016) * frames;
       }
       draw();
-      if (!dragRef.current && (viewMode === "overview" || view.easing || Math.abs(view.velocity) > 0.0003)) {
+      if (!dragRef.current) {
         frame = window.requestAnimationFrame(tick);
       } else previous = 0;
     };
@@ -692,6 +731,7 @@ export function NetworkPage({
       }
       if (!frame) frame = window.requestAnimationFrame(tick);
     };
+    playbackRef.current = updateAnimation;
     const intersectionObserver = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver((entries) => {
       inViewport = entries[0]?.isIntersecting ?? false;
       updateAnimation();
@@ -755,6 +795,9 @@ export function NetworkPage({
       const drag = dragRef.current;
       dragRef.current = null;
       canvas.classList.remove("dragging");
+      resumeAt = performance.now() + 2200;
+      hoveredRef.current = null;
+      if (!shouldAnimate()) view.velocity = 0;
       if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
       updateAnimation();
       if (drag && !drag.moved) {
@@ -766,8 +809,10 @@ export function NetworkPage({
     const onPointerCancel = () => {
       dragRef.current = null;
       canvas.classList.remove("dragging");
+      updateAnimation();
     };
-
+    const clearHover = () => { hoveredRef.current = null; };
+    canvas.addEventListener("pointerleave", clearHover);
     canvas.addEventListener("pointerdown", onPointerDown);
     canvas.addEventListener("pointermove", onPointerMove);
     canvas.addEventListener("pointerup", onPointerUp);
@@ -796,7 +841,7 @@ export function NetworkPage({
     // Wait for the first mappable connection. Later refreshes leave the camera alone.
     drawRef.current = () => {
       const focus = (focusPending || (includeMuse && museRef.current)) && nodesRef.current.find(node => node.worker.connected);
-      if (focus) {
+      if (focus && !pauseRef.current) {
         focusPending = false;
         const [x, y, z] = focus.vector;
         const [mx, my, mz] = museRef.current ? musePosition : [0, 0, 0] as const;
@@ -822,12 +867,15 @@ export function NetworkPage({
       dragRef.current = null;
       canvas.classList.remove("dragging");
       drawRef.current = null;
+      playbackRef.current = null;
+      hoveredRef.current = null;
       window.cancelAnimationFrame(frame);
       window.clearTimeout(resizeTimer);
       intersectionObserver?.disconnect();
       document.removeEventListener("visibilitychange", updateAnimation);
       resizeObserver?.disconnect();
       window.removeEventListener("resize", onResize);
+      canvas.removeEventListener("pointerleave", clearHover);
       canvas.removeEventListener("pointerdown", onPointerDown);
       canvas.removeEventListener("pointermove", onPointerMove);
       canvas.removeEventListener("pointerup", onPointerUp);
@@ -891,6 +939,15 @@ export function NetworkPage({
       <div className="net-hud net-view-switcher" role="group" aria-label="Network view">
         <UiButton type="button" className={viewMode === "overview" ? "active" : ""} aria-pressed={viewMode === "overview"} onClick={() => selectViewMode("overview")}>Overview</UiButton>
         <UiButton type="button" className={viewMode === "globe" ? "active" : ""} aria-pressed={viewMode === "globe"} onClick={() => selectViewMode("globe")}>Globe</UiButton>
+        {viewMode === "globe" && animate && !reduceMotion && <UiButton type="button"
+          aria-label={paused ? "Resume rotation" : "Pause rotation"}
+          onClick={() => {
+            pauseRef.current = !paused;
+            setPaused(!paused);
+            playbackRef.current?.();
+          }}>
+          {paused ? <Play size={14} /> : <Pause size={14} />}
+        </UiButton>}
       </div>
 
       {viewMode === "overview" && <section className="net-dashboard" aria-label="Live network overview">

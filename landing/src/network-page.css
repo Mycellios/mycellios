@@ -905,3 +905,15 @@ body:has(.net) { margin: 0; }
 
 .net .net-stat > small, .net .net-summary small { display:block; font:500 12px/1.35 Geist,system-ui,sans-serif; color:var(--net-dim); }
 .net .net-stat > small { margin-top:4px; }
+
+.net-view-globe:not(.net-embedded) .net-stage { min-height:max(640px,calc(100svh - 80px)); }
+.net-view-globe:not(.net-embedded) .net-view-switcher { top:20px; }
+.net-view-globe:not(.net-embedded) :is(.net-status,.net-legend) { top:36px; }
+.net-view-globe .net-view-switcher button[aria-label] { padding:0 10px; }
+@media (max-width:1100px) {
+  .net-view-globe:not(.net-embedded) .net-legend { top:78px; }
+}
+@media (max-width:820px) {
+  .net-view-globe:not(.net-embedded) .net-status { top:70px; }
+  .net-view-globe:not(.net-embedded) .net-view-switcher { left:50%; right:auto; transform:translateX(-50%); }
+}
