@@ -71,7 +71,7 @@ if (forestLoader?.dataset.mode === "forest") {
 const isRebrandRoute = window.location.pathname === "/rebrand" || window.location.pathname === "/rebrand/";
 if (isRebrandRoute) window.history.replaceState({}, "", "/");
 const retiredDestination = retiredMarketingDestination(window.location.pathname);
-if (retiredDestination) window.history.replaceState({}, "", `${retiredDestination}${window.location.search}`);
+if (retiredDestination) window.history.replaceState({}, "", `${retiredDestination}${window.location.search}${window.location.hash}`);
 // Account management moved to the Agent account; old dashboard links keep working.
 const movedAccountPage = legacyAccountRedirect(window.location.pathname, window.location.search);
 if (movedAccountPage) window.location.replace(movedAccountPage);
@@ -90,7 +90,7 @@ const unifiedNetworkUrl = window.location.pathname.replace(/\/+$/, "") === "/sta
 if (unifiedNetworkUrl) window.history.replaceState({}, "", `/network${window.location.search}${window.location.hash}`);
 // Public production routes already ship their own metadata and content as HTML.
 // Keep the complete editorial catalog off the initial application bundle.
-if (import.meta.env.DEV || unifiedNetworkUrl || ["stats.mycellios.com", "stats.localhost"].includes(window.location.hostname) || new URLSearchParams(window.location.search).has("view")) {
+if (import.meta.env.DEV || retiredDestination || unifiedNetworkUrl || ["stats.mycellios.com", "stats.localhost"].includes(window.location.hostname) || new URLSearchParams(window.location.search).has("view")) {
   void import("./seo").then(({ applySeoMetadata }) => applySeoMetadata());
 }
 

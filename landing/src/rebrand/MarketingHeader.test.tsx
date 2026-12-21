@@ -25,7 +25,8 @@ describe("shared public marketing navigation", () => {
       expect(markup).not.toContain("#build-api");
       expect(markup).not.toContain('href="/spore"');
       expect(markup).not.toContain('$SPORE');
-      expect(markup).toContain('href="/spore/rewards"');
+      expect(markup).not.toContain('href="/spore/rewards"');
+      expect(markup).toContain('href="/earn"');
       expect(markup).not.toContain('href="/blog"');
     }
   });

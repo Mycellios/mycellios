@@ -33,6 +33,9 @@ describe("the public contribution entry", () => {
     expect(html).toContain("doesn’t predict your earnings");
     expect(html).not.toContain("Connect your compute");
     expect(html).toContain("Credits are separate from $SPORE");
+    expect(html).toContain('id="reward-flow"');
+    expect(html).not.toContain('href="/spore/rewards"');
+    expect(html).toContain("no claim to future tokens");
     expect(html).not.toContain('href="/browser/?autostart=1"');
   });
   it.each([

@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { MARKETING_COMPARISONS, MARKETING_INDEXABLE_PATHS } from "../../src/contracts/marketing-pages.js";
+import { MARKETING_COMPARISONS, MARKETING_INDEXABLE_PATHS, marketingPageRedirect } from "../../src/contracts/marketing-pages.js";
 import { MARKETING_GUIDES, GUIDE_INDEXES } from "../../src/contracts/marketing-guides.js";
 import { MARKETING_INTEGRATIONS, MARKETING_INTEGRATIONS_PATH, agentIntegrationUrl, integrationPath, integrationText, publicIntegrationFaq } from "../../src/contracts/marketing-integrations.js";
 import { comparisons } from "./rebrand/comparison-data.js";
@@ -162,7 +162,6 @@ const basePages = {
   "/compare": extraPage("Compare AI agent apps | Mycellios", "Compare Mycellios with other agent apps, with original guidance and current product sources.", "/compare", { heading: "Find your kind of agent", paragraphs: ["Explore workspaces, personal assistants and coding agents.", "Compare how they run, what they connect to and how you pay. Start with your own task rather than a universal ranking."], links: MARKETING_COMPARISONS.map(([slug, name]) => ({ href: `/compare/${slug}`, label: slug === "best-ai-agent-apps" ? name : `Mycellios vs ${name}` })) }),
   "/stats": extraPage("Mycellios Stats — network observations", "Inspect observed node capacity, models, jobs and persisted history from Mycellios's public coordinator.", "/stats"),
   "/changelog": extraPage("Changelog & release notes | Mycellios", "Follow Mycellios Desktop and Agent updates, with dated release notes, improvements, fixes and links to the original publications.", "/changelog", { heading: "What’s new in Mycellios.", paragraphs: ["Read dated notes for Mycellios Desktop previews and Agent web updates.", "Browse new features, improvements and fixes, with original publication sources and guidance for manual preview updates."], links: [{ href: "/downloads/desktop", label: "Desktop downloads" }, { href: "/blog", label: "Mycellios Journal" }] }),
-  "/spore/rewards": { title: "AI Credits and Spore rewards | Mycellios", description: "Learn how verified work earns AI Credits and why proposed Spore rewards are separate.", canonicalPath: "/spore/rewards", robots: "noindex, nofollow, noarchive", staticContent: { heading: "What can you earn?", paragraphs: ["Completed, verified work earns AI Credits for use in Mycellios. Spore rewards are proposed and cannot be claimed."], links: [{ href: "/earn", label: "Connect your device" }] } },
   "/": {
     title: "Mycellios — AI agents, your models & shared compute",
     description:
@@ -290,7 +289,6 @@ export const LANDING_SEO_PATHS = [
   "/network",
   "/earn",
   "/spore",
-  "/spore/rewards",
   "/stats",
   "/pricing",
   "/changelog",
@@ -325,6 +323,7 @@ export function seoMarkdownPath(page: SeoPage): string {
 }
 
 export function seoPageForPath(pathname: string, search = ""): SeoPage {
+  pathname = marketingPageRedirect(pathname) ?? pathname;
   pathname = pathname.length > 1 && !pathname.startsWith("/browser") ? pathname.replace(/\/+$/, "") : pathname;
   if (["/network", "/downloads", "/browser", "/browser/"].includes(pathname) && new URLSearchParams(search).has("view")) return privatePage("Mycellios network console", "Private operational view of the Mycellios network.", pathname, "Mycellios console");
   if (pathname === "/dashboard" && new URLSearchParams(search).has("view")) return {

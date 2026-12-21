@@ -351,7 +351,8 @@ These rules apply to the complete repository.
 - The home page's contribution chapter uses ContributionEntry, the
   `HomeNetworkMesh` peer mesh and the shared UI kit; the reference page keeps
   DistributedEarnScene. Browser points to the account-bound Agent Earn credits control;
-  Desktop points to `/downloads/desktop`. Keep the Earn page consistent, explain
+  Desktop points to `/downloads/desktop`. Keep contribution and reward information
+  together on `/earn`. Redirect `/spore/rewards` there. Explain
   verified-work Credits separately from Spore, and never auto-start compute or
   display simulated earnings. Preserve the remaining landing composition.
   Terminal downloads use stable published native-node routes, with explicit platform

@@ -321,9 +321,9 @@ publication NOT RUN. Do not activate paused full CI for definition-only work.
 The public `/dashboard` and `/stats` entries render `StatsDashboard` from the
 coordinator's public snapshot and persisted history. Explicit console links retain
 `/dashboard?view=overview`, `?view=nodes`, and the other existing operational views.
-`MarketingHeader` is shared by the landing, Earn, Pricing, Compare and Rewards.
+`MarketingHeader` is shared by the landing, Earn, Pricing and Compare.
 Create and token Data are retired; their old URLs redirect to the landing and Stats.
-Treasury/Treasure bookmarks redirect to `/spore/rewards`.
+Rewards and Treasury/Treasure bookmarks redirect to `/earn`, which explains the difference between Credits and proposed Spore rewards.
 
 The shared navbar lifts its links and reveals an underline on hover or keyboard
 focus. FAQ disclosures share one native name group, so opening a question closes

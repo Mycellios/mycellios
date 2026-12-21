@@ -2,7 +2,6 @@ import { ArrowRight, LockKeyhole } from "lucide-react";
 import { Button, Heading, Link, Text } from "../ui/primitives";
 import { FieldHero, world } from "./FieldHero";
 import { MarketingFooter, MarketingHeader } from "./MarketingHeader";
-import { RewardsPage } from "./RewardsPage";
 import "./spore-studio.css";
 
 const steps = [
@@ -13,14 +12,13 @@ const steps = [
 ] as const;
 
 export function SporeStudio() {
-  if (window.location.pathname.endsWith("/rewards")) return <RewardsPage />;
   return <main className="marketing-page staking-page">
     <MarketingHeader />
     <div className="marketing-shell">
       <FieldHero cover={world("spore")}>
         <Heading as="h1">Grow with<br />$SPORE.</Heading>
         <Text>A proposed way to stake tokens from your own wallet and participate in the network. Token issuance, staking and contributor rewards are still in development.</Text>
-        <Link href="/spore/rewards">Explore proposed rewards <ArrowRight size={16} /></Link>
+        <Link href="/earn#reward-flow">How Credits and Spore differ <ArrowRight size={16} /></Link>
       </FieldHero>
       <section className="staking-status">
         <LockKeyhole aria-hidden="true" />

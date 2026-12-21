@@ -74,8 +74,9 @@ describe("panel information architecture", () => {
 
   it("retires marketing screens without leaving broken bookmarks", () => {
     expect(retiredMarketingDestination("/create/")).toBe("/");
-    expect(retiredMarketingDestination("/spore/treasury")).toBe("/spore/rewards");
-    expect(retiredMarketingDestination("/spore/treasure/")).toBe("/spore/rewards");
+    expect(retiredMarketingDestination("/spore/treasury")).toBe("/earn");
+    expect(retiredMarketingDestination("/spore/treasure/")).toBe("/earn");
+    expect(retiredMarketingDestination("/spore/rewards/")).toBe("/earn");
     expect(retiredMarketingDestination("/spore/data")).toBe("/stats");
     expect(retiredMarketingDestination("/spore")).toBeNull();
     expect(resolveLandingSurface("/pricing", "")).toBe("pricing");

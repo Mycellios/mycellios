@@ -53,7 +53,7 @@ describe("marketing route entries", () => {
   });
   it("preserves old bookmarks with permanent redirects and query strings", async () => {
     const app = await site();
-    for (const [from, to] of [["/create", "/"], ["/spore/data/", "/stats"], ["/spore/treasury", "/spore/rewards"], ["/spore/treasure/", "/spore/rewards"]]) {
+    for (const [from, to] of [["/create", "/"], ["/spore/data/", "/stats"], ["/spore/treasury", "/earn"], ["/spore/treasure/", "/earn"], ["/spore/rewards", "/earn"], ["/spore/rewards/", "/earn"]]) {
       const response = await app.inject(`${from}?from=bookmark`);
       expect(response.statusCode).toBe(308); expect(response.headers.location).toBe(`${to}?from=bookmark`);
     }

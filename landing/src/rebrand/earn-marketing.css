@@ -13,7 +13,16 @@
 .earn-steps li::before { content:counter(step); position:absolute; left:0; top:-2px; display:grid; place-items:center; width:27px; height:27px; border-radius:50%; background:#224738; color:#e3ffbb; font-size:14px; }
 .earn-steps strong { font-size:17px; line-height:1.35; font-weight:550; letter-spacing:-.02em; }
 .earn-steps p, .earn-rental summary small { display:block; margin:6px 0 0; color:#4d5c53; font-size:15px; line-height:1.5; font-weight:400; }
-.earn-steps a { display:inline-flex; align-items:center; gap:6px; font-size:14px; margin-top:10px; }
+.earn-spore {
+  display:grid; grid-template-columns:28% 1fr; gap:clamp(22px,3vw,38px); align-items:center;
+  margin-top:20px; overflow:hidden; border-radius:18px; background:#f2edf6; color:#392647;
+  scroll-margin-top:24px;
+}
+.earn-spore .world-cover { width:100%; height:100%; border-radius:0; }
+.earn-spore > div:last-child { padding:24px 28px 24px 0; }
+.earn-spore h2 { font-size:clamp(22px,2vw,26px); }
+.earn-spore p { margin:8px 0 0; color:#564960; line-height:1.5; font-size:16px; max-width:66ch; }
+.earn-spore a { display:inline-flex; align-items:center; gap:6px; font-size:14px; margin-top:10px; }
 .earn-rental { margin:24px 0 56px; border-block:1px solid #dedfd7; }
 .earn-rental > summary { display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:16px; padding:22px 4px; cursor:pointer; font-size:18px; font-weight:530; }
 .earn-rental > summary::-webkit-details-marker { display:none; }
@@ -23,6 +32,9 @@
   .earn-steps ol { grid-template-columns:1fr; gap:20px; }
 }
 @media (max-width:700px) {
+  .earn-spore { grid-template-columns:1fr; gap:0; }
+  .earn-spore .world-cover { aspect-ratio:3.4 / 1; height:auto; }
+  .earn-spore > div:last-child { padding:20px 22px; }
   .earn-marketing-options > .world-grid { grid-template-columns:1fr; gap:16px; margin-top:18px; }
   .earn-marketing-options { padding-bottom:28px; }
   .earn-marketing-options .world-cover { aspect-ratio:3.4 / 1; }

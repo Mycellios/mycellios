@@ -76,7 +76,6 @@ export function registerLandingEntryRoutes(app: FastifyInstance, assetsRoot: str
     "/earn": "earn/index.html",
     "/account": "account/index.html",
     "/spore": "spore/index.html",
-    "/spore/rewards": "spore/rewards/index.html",
     "/pricing": "pricing/index.html",
     "/changelog": "changelog/index.html",
     "/compare": "compare/index.html",
@@ -94,7 +93,7 @@ export function registerLandingEntryRoutes(app: FastifyInstance, assetsRoot: str
       const queryIndex = request.url.indexOf("?");
       const moved = legacyAccountRedirect(path, queryIndex === -1 ? "" : request.url.slice(queryIndex));
       if (moved) return reply.redirect(moved, 302);
-      if (["/account", "/admin", "/dashboard", "/spore", "/spore/rewards"].includes(path) || request.url.includes("view=")) reply.header("X-Robots-Tag", "noindex, nofollow, noarchive");
+      if (["/account", "/admin", "/dashboard", "/spore"].includes(path) || request.url.includes("view=")) reply.header("X-Robots-Tag", "noindex, nofollow, noarchive");
       return reply.sendFile(document);
     });
   }
@@ -135,7 +134,7 @@ export function registerLandingEntryRoutes(app: FastifyInstance, assetsRoot: str
   for (const [path, destination] of redirects) {
     app.get(path, async (_request, reply) => reply.redirect(destination));
   }
-  for (const path of ["/dashboard", "/account", "/spore", "/spore/rewards", "/stats", "/pricing", "/compare", "/changelog", "/terms", "/privacy"]) {
+  for (const path of ["/dashboard", "/account", "/spore", "/stats", "/pricing", "/compare", "/changelog", "/terms", "/privacy"]) {
     app.get(`${path}/`, async (request, reply) => {
       const queryIndex = request.url.indexOf("?");
       return reply.redirect(`${path}${queryIndex === -1 ? "" : request.url.slice(queryIndex)}`);

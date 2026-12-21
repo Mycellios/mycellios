@@ -17,8 +17,9 @@ export const MARKETING_INDEXABLE_PATHS = [
 
 export const RETIRED_MARKETING_PAGES: Readonly<Record<string, string>> = {
   "/create": "/",
-  "/spore/treasury": "/spore/rewards",
-  "/spore/treasure": "/spore/rewards",
+  "/spore/rewards": "/earn",
+  "/spore/treasury": "/earn",
+  "/spore/treasure": "/earn",
   "/spore/data": "/stats",
 };
 
