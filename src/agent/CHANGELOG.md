@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.131.1] - 2026-12-21
+
+### Fixed
+
+- Chromium uses less memory when navigating between pages on Mico computers with 1 GiB of RAM or less. Back and Forward can reload the page.
+
 ## [0.131.0] - 2026-12-21
 
 ### Changed
