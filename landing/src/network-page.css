@@ -884,7 +884,13 @@ body:has(.net) { margin: 0; }
     background-image:url("./network-margins.svg") !important;
     background-repeat:repeat-y;
     background-size:clamp(360px,100%,760px) auto;
-    opacity:.62;
+    opacity:.76;
+  }
+  @media (prefers-reduced-motion:no-preference) {
+    .net.net-view-overview[data-margin-motion]::before,
+    .net.net-view-overview[data-margin-motion]::after {
+      background-image:url("./network-margins.svg#motion") !important;
+    }
   }
   .net.net-view-overview:not(.net-embedded)::before { left:0; }
   .net.net-view-overview:not(.net-embedded)::after { right:0; transform:scaleX(-1); background-position:0 -340px; }

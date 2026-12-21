@@ -766,7 +766,7 @@ export function NetworkPage({
     done();
   }, []);
 
-  return <>{!embeddedInAgent() && <LandingHeader active="network" tone="dark" />}<main className={`net net-view-${viewMode}${embeddedInAgent() ? " net-embedded" : ""}`} data-qa="network">
+  return <>{!embeddedInAgent() && <LandingHeader active="network" tone="dark" />}<main className={`net net-view-${viewMode}${embeddedInAgent() ? " net-embedded" : ""}`} data-qa="network" data-margin-motion={animate && !reduceMotion && !embeddedInAgent() ? "" : undefined}>
     <div className="net-stage">
       {viewMode === "globe" && <canvas
         ref={canvasRef}
