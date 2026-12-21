@@ -279,9 +279,17 @@ export function bridge(sellerKey, accountKey, transport = fetch, decode = proces
           "x-mycellios-max-credit-microunits": "3000" },
         body: encoded,
       });
+      // AntSeed treats 400 probes as inconclusive. Signal an offline model
+      // separately, without retrying a purchase or exposing upstream details.
+      if (response.status === 400) {
+        const refusal = await readJson(response.body, 8192).catch(() => null);
+        const offline = refusal?.error?.code === "managed_model_unavailable";
+        console.warn(offline ? "muse_model_unavailable" : "muse_upstream_refused");
+        return send(offline ? 503 : 400);
+      }
       if (response.status !== 200) {
         await response.body?.cancel();
-        return send([400, 413, 429].includes(response.status) ? response.status : 502);
+        return send([413, 429].includes(response.status) ? response.status : 502);
       }
       const result = completion(await readJson(response.body, 256 * 1024), body.max_tokens);
       if (!result) return send(502);
