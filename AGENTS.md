@@ -1072,6 +1072,9 @@ These rules apply to the complete repository.
   Use an authenticated GGUF header only within its own launch. Always verify
   the sealed package again on the next launch, even with a cached view.
   Compact CPU stages need every hidden row but only the tail needs logits.
+  The private suggest_decode_split helper only proposes a new two-stage trial.
+  Supply memory-qualified cuts and two runs of paired decode times without network or
+  prompt work. Rebenchmark before changing placement. Check test_llama_cpp_rebalance.
   The private LlamaCppDraftProvider requires an isolated complete GGUF stage,
   matching token IDs and a separate memory budget. Keep its KV scoped to one
   request and verify every proposal with the target. Check test_llama_cpp_draft

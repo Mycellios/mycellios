@@ -1,5 +1,29 @@
 # Status and evidence
 
+## Private Qwen3 split trials
+
+On 2026-12-21 two Linux VMs ran loaded b12613 executors directly over SSH
+with FP32 activations, six CPU threads per stage and one 4,096-position
+sequence. Physical host separation was not established. After warmup, the
+same 95-token prompt was decoded twice for 48 tokens with a short quiz in
+between. Rates exclude the first token and include transport. The prompt
+uses an empty thinking block, so earlier prompt trials are not controls.
+
+- Qwen3-32B at 32/32 produced 2.23 and 3.16 tokens/s in Q4_K_M and 1.10
+  and 0.94 in Q3_K_M (bartowski revision 533fbb1ae5f2ce96c9171acc169e1f68f9352eca).
+  Moving the final eight Q4 blocks to a Windows laptop via a private bridge
+  gave 1.42 and 1.34 with Radeon 890M Vulkan, 1.32 and 1.93 with laptop CPU.
+- Qwen3-30B-A3B Q4_K_M (Qwen revision e4d4bafdfb96a411a163846265362aceb0b9c63a)
+  produced 5.24 and 1.97 tokens/s at 24/24. Paired compute times suggested
+  trying 16/32, which gave 9.26 and 12.00. Repeating 24/24 gave 11.82 and
+  10.29. One 128-token trial per final split gave 13.36 at 16/32 and 10.12
+  at 24/24. The large variation at unchanged placement prevents attributing
+  the difference to the split alone.
+
+These were experimental GGUF stage views outside normal MoE admission,
+coordinator and API. The offline suggestion does not migrate live sessions.
+Eight simple answers in a single prompt do not establish quality parity.
+
 ## Private Qwen3-32B draft and prefix experiments
 
 On 2026-12-21 two Linux VMs ran 32 target blocks each from the same
