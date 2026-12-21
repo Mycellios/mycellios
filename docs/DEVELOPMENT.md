@@ -1887,8 +1887,12 @@ network alone does not restrict destinations. Enforce egress at the host or
 gateway to DNS and HTTPS for www.mycellios.com only, denying private,
 metadata and host destinations. Verify those rules before activation.
 The application uses a fixed HTTPS path, refuses redirects and accepts a
-single non-streaming text request at a time, up to six starts per minute,
+single text request at a time, up to six starts per minute,
 32 KiB JSON, 32 messages, 2,048 output tokens and 0.003 Credits per call.
+Accept either max_tokens or max_completion_tokens. Streaming clients receive
+buffered SSE after validation of one non-streamed purchase. A length-limited
+result can have no visible text when the reported output exhausts the budget.
+Preserve the real usage and finish reason without retrying.
 Apply the account spending limit independently. A timeout may leave a charge
 pending. Reconcile it before retrying.
 
