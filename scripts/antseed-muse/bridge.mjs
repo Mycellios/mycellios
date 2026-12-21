@@ -1,6 +1,6 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { createServer } from "node:http";
+import { createServer, request as httpRequest } from "node:http";
 import { pathToFileURL } from "node:url";
 
 const service = "muse-glimmer-1.5";
@@ -46,6 +46,75 @@ function documentText(file) {
     return "\n" + JSON.stringify({ document: file.filename ?? "attachment",
       text: new TextDecoder("utf-8", { fatal: true }).decode(bytes) }) + "\n";
   } catch { return; }
+}
+
+function mediaPart(part) {
+  let url;
+  if (part?.type === "file" && fields(part, ["type", "file"]) &&
+      fields(part.file, ["filename", "file_data"]) &&
+      (part.file.filename === undefined || (typeof part.file.filename === "string" &&
+        /^[^/\\\x00-\x1f]{1,128}$/u.test(part.file.filename)))) {
+    url = part.file.file_data;
+  } else if (part?.type === "video_url" && fields(part, ["type", "video_url"]) &&
+      fields(part.video_url, ["url"])) {
+    url = part.video_url.url;
+    if (typeof url !== "string" || !url.startsWith("data:video/")) return;
+  } else if (part?.type === "input_audio" && fields(part, ["type", "input_audio"]) &&
+      fields(part.input_audio, ["format", "data"]) && ["wav", "mp3"].includes(part.input_audio.format) &&
+      typeof part.input_audio.data === "string") {
+    url = "data:audio/" + part.input_audio.format + ";base64," + part.input_audio.data;
+  }
+  if (typeof url !== "string") return;
+  const match = /^data:(application\/pdf|audio\/(?:wav|mpeg|mp3)|video\/(?:mp4|webm));base64,/.exec(url);
+  if (!match) return;
+  const raw = url.slice(match[0].length);
+  const bytes = Buffer.from(raw, "base64");
+  if (!bytes.length || bytes.toString("base64") !== raw) return;
+  return { kind: match[1].split("/")[1].replace("mpeg", "mp3"), bytes };
+}
+
+function convert({ kind, bytes }) {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest({ socketPath: "/run/muse/convert.sock", method: "POST", path: "/" + kind,
+      signal: AbortSignal.timeout(50000), headers: { "content-length": bytes.length } }, response => {
+      if (response.statusCode !== 200) {
+        response.resume();
+        return resolve(null);
+      }
+      readJson(response, maxBytes).then(resolve, reject);
+    });
+    req.on("error", reject);
+    req.end(bytes);
+  });
+}
+
+// Only replace one inline attachment. The normal chat validator then enforces
+// the combined text/image limits and rechecks every image from the decoder.
+async function expandMedia(input, decode) {
+  if (!Array.isArray(input?.messages) || input.messages.length > 32) return false;
+  let target;
+  for (const message of input.messages) {
+    if (message?.role !== "user" || !Array.isArray(message.content)) continue;
+    if (message.content.length > 64) return false;
+    for (const part of message.content) {
+      const media = mediaPart(part);
+      if (!media) continue;
+      if (target || !decode) return false;
+      target = { media, part, message };
+    }
+  }
+  if (!target) return true;
+  const { media, part, message } = target;
+  const result = await decode(media);
+  if (!result || !Array.isArray(result.images) || result.images.length > 4 ||
+      !result.images.every(image => typeof image === "string") || typeof result.text !== "string" ||
+      (!result.images.length && !result.text)) return false;
+  const parts = result.images.map(image => ({
+    type: "image_url", image_url: { url: "data:image/jpeg;base64," + image },
+  }));
+  if (result.text) parts.push({ type: "text", text: "\n" + JSON.stringify({ transcript: result.text }) + "\n" });
+  message.content.splice(message.content.indexOf(part), 1, ...parts);
+  return true;
 }
 
 function normalizeMessages(messages) {
@@ -150,7 +219,7 @@ function sendStream(res, result, includeUsage) {
   res.end("data: [DONE]\n\n");
 }
 
-export function bridge(sellerKey, accountKey, transport = fetch) {
+export function bridge(sellerKey, accountKey, transport = fetch, decode = process.env.MUSE_MEDIA === "1" ? convert : null) {
   if (!/^[a-f0-9]{64}$/.test(sellerKey) || !/^[!-~]{24,512}$/.test(accountKey) ||
       sellerKey === accountKey) throw new Error("invalid bridge credentials");
   const expected = Buffer.from("Bearer " + sellerKey);
@@ -176,6 +245,20 @@ export function bridge(sellerKey, accountKey, transport = fetch) {
     finally { reading = false; }
     if (Number(req.headers["content-length"]) > maxText &&
         !(Array.isArray(input?.messages) && input.messages.some(m => Array.isArray(m?.content)))) return send(413);
+    const now = Date.now();
+    let counted = false;
+    while (starts.length && starts[0] <= now - 60000) starts.shift();
+    if (starts.length >= 6) return send(429);
+    busy = true;
+    try {
+      if (!await expandMedia(input, media => {
+        if (!decode) return null;
+        counted = true;
+        starts.push(now);
+        return decode(media);
+      })) return send(400);
+    } catch { return send(503); }
+    finally { busy = false; }
     const body = requestBody(input);
     if (!body) {
       console.warn("muse_invalid_request", { stream: input?.stream === true,
@@ -186,11 +269,8 @@ export function bridge(sellerKey, accountKey, transport = fetch) {
     }
     const encoded = JSON.stringify(body);
     if (Buffer.byteLength(encoded) > maxBytes) return send(413);
-    const now = Date.now();
-    while (starts.length && starts[0] <= now - 60000) starts.shift();
-    if (busy || starts.length >= 6) return send(429);
     busy = true;
-    starts.push(now);
+    if (!counted) starts.push(now);
     try {
       const response = await transport("https://www.mycellios.com/v1/chat/completions", {
         method: "POST", redirect: "error", signal: AbortSignal.timeout(120000),
@@ -211,7 +291,7 @@ export function bridge(sellerKey, accountKey, transport = fetch) {
     finally { busy = false; }
   });
   server.maxConnections = 16;
-  server.setTimeout(130000);
+  server.setTimeout(180000);
   return server;
 }
 

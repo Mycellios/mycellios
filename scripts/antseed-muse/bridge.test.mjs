@@ -11,8 +11,8 @@ const result = { model, mycellios: { private: true }, id: "internal",
   choices: [{ finish_reason: "stop", message: { role: "assistant", content: "Hi", private: true } }],
   usage: { prompt_tokens: 12, completion_tokens: 2, private: true } };
 
-async function setup(t, transport) {
-  const server = bridge(seller, account, transport).listen(0, "127.0.0.1");
+async function setup(t, transport, decode) {
+  const server = bridge(seller, account, transport, decode).listen(0, "127.0.0.1");
   await once(server, "listening");
   t.after(() => server.close());
   return (body = request, path = "/v1/chat/completions", key = seller) =>
@@ -150,7 +150,7 @@ test("inline images and UTF-8 documents stay inside the managed user message", a
   assert.equal((await post(parts([data]))).status, 200);
   assert.match(body.messages[0].content, /Hi/);
   assert.equal((await post(parts(Array(4).fill(image(png))))).status, 200);
-  assert.deepEqual(config["mycellios-muse"].services[request.model].capabilities.inputs, ["text", "image"]);
+  assert.deepEqual(config["mycellios-muse"].services[request.model].capabilities.inputs, ["text", "image", "pdf", "audio", "video"]);
 });
 
 test("reject external, malformed, oversized or misplaced attachments before purchase", async t => {
@@ -163,4 +163,39 @@ test("reject external, malformed, oversized or misplaced attachments before purc
     assert.ok([400, 413].includes((await post(body)).status));
   }
   assert.equal((await post(parts([image("x".repeat(4194304))]))).status, 413);
+});
+
+test("inline media is converted once before a bounded purchase", async t => {
+  const kinds = [];
+  const post = await setup(t, async (_, options) => {
+    const body = JSON.parse(options.body);
+    assert.match(body.messages[0].content, /transcript/);
+    assert.doesNotMatch(options.body, /SGk=/);
+    return Response.json(result);
+  }, async ({ kind, bytes }) => {
+    assert.equal(bytes.toString(), "Hi");
+    kinds.push(kind);
+    return { text: "hello", images: [] };
+  });
+  for (const part of [file("data:application/pdf;base64,SGk="),
+    { type: "video_url", video_url: { url: "data:video/mp4;base64,SGk=" } },
+    { type: "input_audio", input_audio: { data: "SGk=", format: "wav" } }]) {
+    assert.equal((await post(parts([part]))).status, 200);
+  }
+  assert.deepEqual(kinds, ["pdf", "mp4", "wav"]);
+});
+
+test("invalid and external media never reach the model", async t => {
+  const media = file("data:application/pdf;base64,SGk=");
+  let conversions = 0;
+  const post = await setup(t, () => assert.fail("unexpected purchase"), async () => {
+    conversions++;
+    return { images: ["not an image"], text: "" };
+  });
+  for (const body of [parts([media, media]), parts([media], "system"),
+    parts([{ type: "video_url", video_url: { url: "https://example.com/a.mp4" } }]),
+    parts([file("data:audio/wav;base64,not!valid")]), parts([media])]) {
+    assert.equal((await post(body)).status, 400);
+  }
+  assert.equal(conversions, 1);
 });

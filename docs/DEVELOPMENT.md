@@ -1895,7 +1895,25 @@ Use user content parts with up to four inline PNG/JPEG image_url data URLs
 (4096 px per side, 9 MP each) and four file parts containing file.file_data
 as base64 data URLs for UTF-8 plain text, Markdown, CSV, TSV or JSON.
 The full request and its normalized body must each fit in 4 MiB minus 8 KiB.
-Remote URLs, local files, PDF, audio and video are not supported.
+Keep remote URLs and local file paths disabled. For the full provider catalog,
+build media.Dockerfile from scripts/antseed-muse on Linux x86-64, set
+MUSE_MEDIA_IMAGE to its immutable reference and MUSE_WHISPER_FILE to the
+verified whisper.cpp ggml-base.bin. Add media.yaml after the egress overlay.
+Run bash check-media.sh with Docker before activation. The test downloads
+the pinned model into a temporary directory and uses disposable credentials.
+Without this overlay, remove pdf, audio and video from the advertised inputs.
+
+Allow one inline media attachment per request. Use file.file_data with a
+base64 data URL for application/pdf, audio/wav, audio/mpeg, video/mp4 or
+video/webm. Also accept input_audio with format wav or mp3 and raw base64
+data, or video_url.url with an inline video data URL. PDFs are rendered as
+up to four pages. Clips must report a duration of at most 60 seconds.
+Video uses samples at 0, 25, 50 and 75 percent of the duration, so short
+events can be missed. Whisper transcribes speech locally. Images from
+conversion count toward the four-image limit and transcripts toward the
+text budget. Disclose that the pages, sampled frames and transcripts are
+sent for managed inference. Keep the converter offline with no credentials,
+a private Unix socket, bounded tmpfs, CPU and memory. Do not log uploads.
 Accept either max_tokens or max_completion_tokens. Streaming clients receive
 buffered SSE after validation of one non-streamed purchase. A length-limited
 result can have no visible text when the reported output exhausts the budget.
