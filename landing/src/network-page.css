@@ -133,8 +133,10 @@ body:has(.net) { margin: 0; }
   color: var(--dark-text);
 }
 .net .net-view-switcher button[aria-pressed="true"] {
-  background: #20483d;
-  color: #acffdb;
+  --agent-selected: #20483d;
+  --agent-fg: #acffdb;
+  background: var(--agent-selected);
+  color: var(--agent-fg);
 }
 .net-view-switcher {
   top: 108px;
@@ -462,25 +464,26 @@ body:has(.net) { margin: 0; }
   color: var(--net-dim);
   font-size: 13px;
 }
-.net-freshness-badge {
+.net .net-heading .net-freshness .net-freshness-badge {
   display: inline-flex;
   align-items: center;
   gap: 7px;
   padding: 3px 9px;
   border-radius: 99px;
-  background: color-mix(in srgb, currentColor 10%, transparent);
+  background: color-mix(in srgb, currentColor 10%, transparent) !important;
   font-size: 12px;
   line-height: 16px;
   font-weight: 550;
 }
-.net-freshness-badge[data-state="live"] { color: #80edc1; }
-.net-freshness-badge[data-state="warning"] { color: var(--net-amber); }
-.net-freshness-badge::before {
+.net .net-freshness .net-freshness-badge[data-state="live"] { color: #80edc1 !important; }
+.net .net-freshness .net-freshness-badge[data-state="warning"] { color: var(--net-amber) !important; }
+.net .net-heading .net-freshness time { color: var(--net-dim) !important; }
+.net .net-heading .net-freshness .net-freshness-badge::before {
   content: "";
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: currentColor;
+  background: currentColor !important;
 }
 .net-dashboard-head .net-view-switcher { position: static; transform: none; }
 @media (max-width: 600px) {
