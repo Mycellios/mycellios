@@ -1401,6 +1401,21 @@ credential and enrollment data out of model files. See
    verification, loading and generation times separately. See the
    [two-host measurements](STATUS_AND_EVIDENCE.md#qwen3-32b-on-two-computers).
 
+   For a CPU llama.cpp pipeline, set the coordinator workload's
+   `promptTokens` to a representative input length. Automatic plans for
+   at least 128 input tokens start the search at 64 tokens per block.
+   Smaller blocks can enter the executor's exact verification window and
+   require multiple passes over the same weights. A supplied phase plan
+   retains its explicit block size. Check `prefill_chunk_tokens` and
+   `prefill_window` on the root's local health response.
+
+   With one stage per independent host, `runtime.independentParallelStartup`
+   can be set to `true`. Allow time for the slowest peer to verify and
+   start before the connection deadline. Benchmark `runtime.threadsPerStage`
+   within the CPU quota of every host. Compare the same split, model,
+   input length and concurrency with cold prompts and no reused KV tokens.
+   Report activation, first token and complete response times separately.
+
 5. Submit an authenticated administrative `POST /public/v1/requested-models`
    for that authority. For the example, use the following body.
 

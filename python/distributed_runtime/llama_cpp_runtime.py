@@ -490,7 +490,13 @@ class LlamaCppStage:
         seq_value = (C.c_int32 * 1)(sequence.seq_id)
         seq_pointers = (C.POINTER(C.c_int32) * count)(*([C.cast(seq_value, C.POINTER(C.c_int32))] * count))
         outputs = np.zeros(count, dtype=np.int8)
-        if not is_tail or logits_rows == "all":
+        if not is_tail:
+            # b12613 extracts the full layer input independently of the logit
+            # mask. Avoid the discarded projection on qualified compact CPU
+            # stages. Keep other backends on their existing output policy.
+            if not self.options.compact_cpu or self.options.gpu_layers:
+                outputs[:] = 1
+        elif logits_rows == "all":
             outputs[:] = 1
         elif logits_rows == "last":
             outputs[-1] = 1
@@ -512,6 +518,8 @@ class LlamaCppStage:
         sequence.position += count
         if not is_tail:
             pointer = self.library.api.llama_get_embeddings_layer_inp(self._context, self.options.output_layer)
+            if not pointer:
+                raise LlamaCppRuntimeError("llama_cpp_layer_inputs_are_missing")
             states = np.ctypeslib.as_array(pointer, shape=(count, self.hidden_size)).copy()
             return StageOutput(hidden=states, logits=None)
         if logits_rows == "none":

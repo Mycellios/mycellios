@@ -512,6 +512,14 @@ class PhysicalTwoStageTests(unittest.TestCase):
     """A two-stage split equals one stage, and waves equal one-token steps."""
 
     def test_split_and_waves_match_one_stage(self) -> None:
+        self._check_split(compact_cpu=False)
+
+    def test_compact_cpu_full_prefill_block_and_waves_match_one_stage(self) -> None:
+        if int(os.environ.get("MYCELLIOS_LLAMA_CPP_GPU_LAYERS", "0")):
+            self.skipTest("the compact CPU profile requires a CPU-only campaign")
+        self._check_split(compact_cpu=True)
+
+    def _check_split(self, *, compact_cpu: bool) -> None:
         import torch
 
         from distributed_runtime.llama_cpp_stage_runner import LlamaCppExecutorConfig
@@ -526,7 +534,8 @@ class PhysicalTwoStageTests(unittest.TestCase):
             config = LlamaCppExecutorConfig(
                 build_dir=_BUILD_DIR, view_cache=str(root / "views"),
                 build=select_build(),
-                gpu_layers=int(os.environ.get("MYCELLIOS_LLAMA_CPP_GPU_LAYERS", "0")),
+                gpu_layers=0 if compact_cpu else int(os.environ.get("MYCELLIOS_LLAMA_CPP_GPU_LAYERS", "0")),
+                compact_cpu=compact_cpu, batch_tokens=64 if compact_cpu else 512,
                 max_sequences=1, context_tokens=512,
             )
             runners = []
@@ -547,6 +556,8 @@ class PhysicalTwoStageTests(unittest.TestCase):
             single, head, tail = runners
             try:
                 prompt = torch.tensor([[1, 9690, 198, 2683, 359, 253, 5356, 5646, 11173, 3365, 3511, 308]])
+                if compact_cpu:
+                    prompt = prompt.repeat(1, 6)[:, :64].contiguous()
                 for runner in runners:
                     runner.begin(0)
                 _, token = single.forward_ids_with_tokens(0, prompt, token_mode="last")

@@ -8,17 +8,20 @@ is skipped otherwise and never downloads anything.
 
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import Mock
 
 import numpy as np
 
 from distributed_runtime.llama_cpp_runtime import (
     PINNED_BUILDS,
     LlamaCppRuntimeError,
+    LlamaCppStage,
     LlamaCppStageOptions,
     PinnedLlamaCppBuild,
     batch_class_report,
@@ -40,6 +43,52 @@ def _fake_build(files: dict[str, bytes]) -> PinnedLlamaCppBuild:
         ggml_name="ggml.dll",
         libraries={name: hashlib.sha256(data).hexdigest() for name, data in files.items()},
     )
+
+
+class OutputSelectionTests(unittest.TestCase):
+    def test_compact_cpu_requests_vocabulary_rows_only_on_the_tail(self) -> None:
+        # The pinned runtime extracts every layer input independently of the
+        # logit mask. Cover both token input and hidden-state input.
+        hidden = np.arange(12, dtype=np.float32).reshape(3, 4)
+        logits = np.arange(5, dtype=np.float32)
+        masks = []
+
+        def decode(_context, batch):
+            masks.append(list(batch.logits[:batch.n_tokens]))
+            return 0
+
+        api = Mock()
+        api.llama_decode.side_effect = decode
+        api.llama_get_embeddings_layer_inp.return_value = hidden.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+        api.llama_get_logits_ith.return_value = logits.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+        api.llama_model_n_embd.return_value = 4
+        api.llama_model_n_layer.return_value = 3
+        api.llama_vocab_n_tokens.return_value = 5
+        library = Mock(api=api)
+        for output_layer, compact, gpu in ((2, False, 0), (2, True, 1), (2, True, 0), (None, True, 0)):
+            options = LlamaCppStageOptions(output_layer=output_layer, compact_cpu=compact, gpu_layers=gpu)
+            stage = LlamaCppStage(library, "test.gguf", options)
+            try:
+                stage.begin(1)
+                if output_layer is not None:
+                    for result in (stage.forward_tokens(1, [1, 2, 3]), stage.forward_hidden(1, hidden)):
+                        self.assertTrue(np.array_equal(result.hidden, hidden))
+                        self.assertIsNone(result.logits)
+                    api.llama_get_logits_ith.assert_not_called()
+                    if not compact or gpu:
+                        self.assertEqual(masks[-2:], [[1, 1, 1], [1, 1, 1]])
+                        continue
+                    self.assertEqual(masks[-2:], [[0, 0, 0], [0, 0, 0]])
+                    api.llama_get_embeddings_layer_inp.return_value = None
+                    with self.assertRaisesRegex(LlamaCppRuntimeError, "layer_inputs_are_missing"):
+                        stage.forward_tokens(1, [1, 2, 3])
+                else:
+                    self.assertIsNone(stage.forward_tokens(1, [1, 2, 3], logits_rows="none").logits)
+                    self.assertEqual(stage.forward_hidden(1, hidden, logits_rows="last").logits.shape, (1, 5))
+                    self.assertEqual(stage.forward_hidden(1, hidden, logits_rows="all").logits.shape, (3, 5))
+                    self.assertEqual(masks[-3:], [[0, 0, 0], [0, 0, 1], [1, 1, 1]])
+            finally:
+                stage.close()
 
 
 class BuildPinTests(unittest.TestCase):

@@ -1070,6 +1070,9 @@ These rules apply to the complete repository.
   automatic plans, preserving explicit phase plans and exact verification.
   Use an authenticated GGUF header only within its own launch. Always verify
   the sealed package again on the next launch, even with a cached view.
+  Compact CPU stages need every hidden row but only the tail needs logits.
+  Check full-block prefill, truncation and verification against one stage
+  when changing the pinned llama.cpp build or its output selection.
   Wait for a measured directed return path. Test
   native-gguf-model, connected-executor-activation and the affected Python
   llama_cpp suites. Direct renewal requires both peers to confirm delivered

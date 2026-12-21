@@ -234,6 +234,8 @@ describe("GGUF model profiles from a tensor manifest", () => {
     };
     const fixed = compileAutoDistribution(config, resolved!.profile, { prefill: explicit, decode: explicit });
     expect(fixed.manifest.plans.prefill.chunkTokens).toBe(16);
+    config.workload.promptTokens = 128;
+    expect(compileAutoDistribution(config, resolved!.profile).manifest.plans.prefill.chunkTokens).toBe(64);
     config.workload.promptTokens = 8;
     expect(compileAutoDistribution(config, resolved!.profile).manifest.plans.prefill.chunkTokens).toBe(16);
   });
