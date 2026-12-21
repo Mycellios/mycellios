@@ -1,9 +1,12 @@
 .home.is-engine {
-  --home-ink:#faf7e9; --home-muted:#b4cfc4; --home-card:#143930; --home-card-hover:#225545;
-  --home-line:#23453a; --home-green:#95e7bb; --home-moss:#30674f;
+  --home-ink:#faf7e9; --home-card-hover:#1e3b2e;
+  --home-line:#20342a; --home-green:#95e7bb; --home-moss:#23513a;
   --ui-accent:#ffdf98; --ui-accent-hover:#fff0b8; --ui-on-accent:#102d24;
-  --ui-foreground:#eefbf3; --ui-surface:#183c32;
+  --ui-foreground:#eefbf3; --ui-surface:#152d22;
 }
+.home.is-engine .marketing-header .marketing-stats.ui-link { background:var(--ui-surface) !important; }
+.home.is-engine .marketing-navigation-surface .marketing-mobile-nav { background:var(--home-bg); }
+.home.is-engine .marketing-navigation-surface .marketing-mobile-nav .marketing-popover { background:var(--home-card); }
 .home.is-engine .marketing-footer { color:#deede4; border-color:var(--home-line); margin-top:90px; }
 .home.is-engine .marketing-footer :is(.marketing-footer-bottom,.marketing-footer-group h2,.marketing-footer-intro p) { color:var(--home-muted); border-color:var(--home-line); }
 .home.is-engine .marketing-footer a:hover { color:#ffe099; }
@@ -52,7 +55,7 @@
   .home .engine-opening nav .ui-link { padding:14px 4px; justify-content:space-between; }
   .home .engine-links .ui-link { width:100%; justify-content:center; }
 }
-.home.is-engine .home-band { background:#0c302a; margin-top:clamp(60px,8vw,116px); }
+.home.is-engine .home-band { background:#091710; margin-top:clamp(60px,8vw,116px); }
 .home.is-engine .home-band .home-band-steps p { color:var(--home-muted); }
 .home.is-engine .home-band .home-band-link { color:#f6eedc; }
 .home.is-engine .setup-prompt .ui-link { color:#ffdf98; }
