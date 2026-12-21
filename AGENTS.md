@@ -1055,6 +1055,11 @@ These rules apply to the complete repository.
   Cancellation must interrupt both streaming and pacing waits.
 - Automatic llama.cpp routes reserve active sequence slots before allocating
   retained sessions. Keep their sum within the four native executor slots.
+  Use the same pinned GGUF index, context and slot budget for capacity,
+  placement and launch. Wait for a measured directed return path. Test
+  native-gguf-model, connected-executor-activation and the affected Python
+  llama_cpp suites. Direct renewal requires both peers to confirm delivered
+  offsets. Verify direct-route-lifetime and runtime-direct-transport-integration.
 - Contribution reconciliation may pause a node but must not resume a persisted
   owner pause. Resume requires a fresh explicit control command; component activation
   must also read the current persisted state. Verify node-command-applicator and

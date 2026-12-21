@@ -1,5 +1,67 @@
 # Status and evidence
 
+## Managed Qwen3-8B pipeline
+
+On 2026-12-21 a private coordinator ran
+[Qwen3-8B Q4_K_M](https://huggingface.co/Qwen/Qwen3-8B-GGUF/tree/7c41481f57cb95916b40956ab2f0b139b296d974)
+on a Linux x64 VM and a separate Windows x64 PC. Both used the CPU with
+llama.cpp b12613, 4,096 positions, one active sequence, zero retained
+sessions and FP32 stage boundaries. The 5,027,783,488-byte GGUF has SHA-256
+`d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785`.
+The [tokenizer and model configuration](https://huggingface.co/Qwen/Qwen3-8B/tree/b968826d9c46dd6066d109eabc6255188de91218)
+were pinned separately. Windows fetched its assigned ranges. Linux also
+held the whole file for indexing and independent reference runs.
+
+The [private procedure](DEVELOPMENT.md#private-managed-gguf-pipeline)
+used native worker and coordinator code with test identities, a fixture
+authority and an in-memory coordinator store. Workers loaded verified
+stage packages from private caches. Direct connections carried activations
+and the return stream used the coordinator relay. All inputs were synthetic.
+
+With each stage limited to well below the whole model's memory, the
+planner chose consecutive ranges of 18 and 18 layers. The model was active
+after 318 s. Three chat requests returned París, 42 and PINO,
+including replies after two channel renewals. With lower
+ceilings the same two nodes had 5,464 MiB usable against a 6,509 MiB lower
+bound. The coordinator waited with no stage plan. A second Linux process
+then joined. With no fixed layer counts the planner placed 9 and 9 layers
+on Linux and 18 on Windows. The first three-stage route became active
+after 359 s. Three control samples per route measured
+4.19 and 3.97 generated tokens/s respectively in these conditions.
+
+The intermediate process was disconnected between requests. The model
+left the serving catalog and the old reservation and activation plans
+were released within 1.85 s. A spare process on Linux took the same range.
+The next successful chat response arrived 317.9 s after disconnection,
+including validation and startup. Exactly one active reservation remained.
+
+Separate token comparisons used three short chat tasks twice per topology
+with greedy decoding. All six two-stage and six three-stage sequences
+matched the whole-model reference. Each topology rejected a request over
+the context limit with HTTP 400 and remained healthy. A prior exploratory
+run without a chat template matched the whole model on only three of five
+sequences across Linux and Windows. The two mismatches were identical on
+direct and relayed paths. A Linux-only two-stage control reproduced the
+whole model on all five. Exact agreement on arbitrary text across different
+CPU builds remains unproven.
+
+The channel lifetime was shortened to 75 seconds for the cross-host
+exercise. Separate loopback tests sent 800 MiB each way through the
+default 512 MiB channel budget, checking digests after two switches.
+A simulated clock covered four renewals in twelve hours. These tests
+do not establish twelve hours of continuous multi-host operation.
+The eight-stage case is a planning check with synthetic links. The
+multi-host trials do not qualify a third physical computer, GPU execution,
+seamless recovery during generation, or a public rollout.
+
+The managed trials used revision `5a956f42`. On the three-stage run the
+Windows stage reported exit code 1 after explicit stop commands. The worker
+agent exited normally and no test processes remained. A subsequent change
+to close local executor pipes was checked on Linux. A fresh single-host
+9/9/18 run replaced its middle executor between two groups of three chats.
+All six sequences matched the reference. All four executors exited with
+code zero and both pipes closed. This last check used one machine.
+
 ## Private 8B chat and packaged local model checks
 
 On 2026-12-20 the Linux CPU root and worker stayed running on the same

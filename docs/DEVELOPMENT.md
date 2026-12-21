@@ -1326,6 +1326,99 @@ campaign scripts ending in `.ps1` are Windows entry points. On Linux and macOS,
 use the portable preflight and Python runtime commands; Windows-only operations
 are unavailable rather than silently simulated.
 
+### Private managed GGUF pipeline
+
+Use a private coordinator and enrolled native workers whose owners have
+enabled contribution. Start with synthetic prompts. Keep the administrative
+credential and enrollment data out of model files. See
+[the evidence boundary](STATUS_AND_EVIDENCE.md#managed-qwen3-8b-pipeline).
+
+1. Copy `config/auto-distribute.managed-gguf.example.json` to ignored local
+   storage. Set `coordinator.url`, the node IDs and `eligibleNodeIds` to the
+   actual participants, including any spare. Give each a unique relay host,
+   stage port, memory ceiling and reserve. Copy a node entry to add a worker.
+   Leave roles open for automatic placement or set `stageRoles` and
+   `maxStageLayers` per node. A third stage needs an eligible middle.
+   Keep `measuredLinksOnly` enabled and allow the desired number of stages
+   up to eight. The dynamic coordinator obtains actual endpoints from workers.
+   `minRouteAvailability` applies to the product of participant and link
+   availability. Three new workers at 0.95 each yield at most 0.857375.
+   The private example uses 0.85. Choose a threshold consistent with the
+   intended service and the measured route. The planner never lowers it.
+2. Choose a reviewed single-file GGUF and pin its immutable HTTPS URL, SHA-256
+   and size. Pin the model's separate configuration and tokenizer revision.
+   On the preparation host, with `PYTHONPATH` pointing to this checkout's
+   `python` directory, generate the tensor index from those files.
+
+   ```bash
+   python -m distributed_runtime.native_gguf_remote manifest \
+     --source model.gguf --config config.json --output tensors.json
+   ```
+
+3. Prepare the authority builder input using the schema at the top of
+   `scripts/build-llama-cpp-engine-authority.mts`. Set `modelId` to the source
+   repository, `modelRevision` to its 40-character tokenizer revision and
+   `sourceRevision` to the tested Engine commit. Bind the artifact to the
+   index by `tensorManifestPath` and `tensorManifestId`. Omit
+   `tensorManifestUrl` to embed an index of at most 512 KiB. Larger indexes
+   require an HTTPS URL. Use the reviewed archive pins in
+   `src/contracts/llama-cpp-builds.ts`. For a pair of Linux and Windows x64
+   CPU workers use one build as the primary runtime and the other in
+   `additionalRuntimes`, each with `backends: ["cpu"]` and the hardware
+   class `cpu`. Supply the actual attention shape, measured reference costs
+   and parity files for this revision. The builder binds the supplied files
+   by digest. Verify their results independently and keep fixtures in the lab.
+
+   ```bash
+   npx tsx scripts/build-llama-cpp-engine-authority.mts input.json authority.json
+   ```
+
+4. Set `MYCELLIOS_AUTO_DISTRIBUTE_CONFIG` and
+   `MYCELLIOS_ENGINE_ACTIVATION_AUTHORITY` to the absolute paths of the
+   private configuration and authority, and set
+   `MYCELLIOS_DYNAMIC_WORKER_ACTIVATION=1` on the coordinator. Start it and
+   the paired workers from a matching build. Allow HTTPS range reads on
+   workers and access to the pinned tokenizer on the head. Check the actual
+   advertised memory. The installed CPU node offers half its configured
+   RAM limit before placement reserves and live availability checks.
+5. Submit an authenticated administrative `POST /public/v1/requested-models`
+   for that authority. For the example, use the following body.
+
+   ```json
+   {
+     "id": "qwen3-8b",
+     "source": "Qwen/Qwen3-8B",
+     "revision": "b968826d9c46dd6066d109eabc6255188de91218",
+     "contextTokens": 4096,
+     "minimumNodes": 2,
+     "autoActivate": true
+   }
+   ```
+
+6. Inspect `/public/v1/snapshot` and the requested model timeline.
+   `minimumNodes` is a floor. If capacity is short, connect another eligible
+   worker or reduce the requested context within the approved limits. For
+   `waiting_evidence`, check each runtime measurement and the directed links
+   from head through tail and back. Keep the example's single active sequence
+   and zero retained sessions for a first run. Compare a deterministic
+   `/v1/chat/completions` response with a whole-model reference and check
+   the canary, observed stage boundaries, transport and reservation together.
+   To exercise recovery in a private lab, stop a stage between requests.
+   Check withdrawal, release of the old reservation and a new canary before
+   sending a fresh request through a spare. Count distinct hosts separately
+   from worker processes.
+
+To check renewal separately, run the focused direct transport tests. The
+default stress case uses small asymmetric limits. On a host with adequate
+resources, the optional variant transfers 800 MiB in each direction through
+a local echo server with the normal 512 MiB channel limit. It checks the
+stream digest and both clean closures. It exercises loopback only.
+
+```bash
+npx vitest run tests/direct-route-lifetime.test.ts tests/runtime-direct-transport-integration.test.ts
+MYCELLIOS_DIRECT_QUOTA_TEST=1 npx vitest run tests/runtime-direct-transport-integration.test.ts -t "streams beyond"
+```
+
 ### Quality and architecture
 
 ```bash

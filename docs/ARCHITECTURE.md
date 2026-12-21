@@ -49,15 +49,38 @@ React and presentation libraries, never on coordinator or inference internals.
 - Activation-integrity evidence is accepted only when its committed seed,
   suspect/trusted sketches and recomputed verdict agree; an absent challenge is
   never inferred to have passed.
-- A direct channel cannot silently downgrade after application bytes move.
-- Model registration happens only after readiness and canary success.
+- A direct route cannot downgrade once application bytes move. Two peers
+  advertising `drain-v1` may establish a fresh authenticated channel for
+  the same stages. The coordinator starts at 70% of the smaller byte limit
+  in either direction or 75% of the negotiated lifetime. A fast writer
+  pauses local reads at the byte threshold while acknowledgements can still
+  drain. A declined offer releases this pause under the original hard cap.
+  Before switching, both writers pause, finish their queues
+  and check delivered offsets before resuming on the new channel. A partial
+  switch closes the route. Each channel keeps its hard limits. Explicit
+  caps require opt-in to renew. Artifact seed transfers keep their original
+  grant. A clean half-close allows the response to drain.
+- Managed GGUF placement uses the certified tensor index, pinned tokenizer,
+  backend, endpoint weights, boundary copies, context and sequence slots.
+  Admission uses the lower bound for the requested minimum. Placement must
+  cover each layer once in order, respect each participant's offered memory
+  and roles, and measure the directed path including tail to head. Each
+  worker verifies the shared header and every tensor in its assigned package.
+- Model registration follows readiness and canary success. Activation also
+  waits for the scheduler to observe the exact serving cell. On a lost
+  stage the coordinator retires the affected generation and considers a
+  new placement for subsequent requests. It must never replay uncertain work.
 - Stage checkpoint control is local to the supervised launch. Unix uses a
-  workspace socket; Windows uses an authenticated loopback endpoint whose
-  descriptor is signed with a per-launch secret. Capture and restore execute
+  workspace socket when the path fits. Windows and long Unix paths use an
+  authenticated loopback endpoint whose descriptor is signed with a
+  per-launch secret. Checkpoint capture and restore execute
   on the stage thread, and control requests retain bounded framing and timeout
   limits. Queued mutations are cancelled when the caller disconnects, times out
   or closes the launch. A mutation already executing remains stage-owned. The
-  launcher owns the secret and endpoint lifecycle.
+  launcher owns the secret and endpoint lifecycle. A separate profile-only
+  endpoint measures the resident stage under its execution lock. Foreground
+  requests take priority over synthetic measurements. Profiling must release
+  its temporary session and leave user state intact.
 - Simulations and loopback measurements never count as multi-host evidence.
 
 ## Supported execution shapes
