@@ -70,11 +70,11 @@ try{
     const tasks=page.getByRole('group',{name:'Choose an example task'});
     const mission=page.locator('#agent .mission');
     await mission.waitFor();
-    await mission.locator(".mission-output img").evaluate(image=>{image.loading="eager";return image.decode()});
+    assert.equal(await mission.locator(".mission-team .mico-avatar").count(),3);
     assert.equal(await mission.locator(".agent-demo-user").count(),2);
     assert.equal(await mission.locator(".agent-demo-composer").count(),1);
     await page.locator('#examples').evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));
-    await page.locator('.mission-forest').evaluate(image=>image.decode());
+    assert.equal(await page.locator("#agent-paper").count(),1);
     await mission.getByRole('button',{name:'Open launch brief'}).click();
     await mission.getByRole('heading',{name:'Search beta · Launch brief'}).waitFor();
     await mission.getByRole('button',{name:'Back to team'}).click();
@@ -87,8 +87,10 @@ try{
       assert((await page.locator('#agent .agent-demo-user').textContent()).startsWith(request));
     }
     const team=page.locator('#features .home-team');
-    assert.deepEqual(await team.getByRole('heading',{level:3}).allTextContents(),['Research','Planning','Review']);
-    await team.locator('img').evaluate(async image=>{image.loading='eager';await image.decode();});
+    const roles=team.locator("summary");
+    assert.deepEqual(await roles.allTextContents(),["Research","Planning","Review"]);
+    await roles.nth(1).click();
+    assert.match(await team.locator("details[open] p").innerText(),/weekend/);
     assert(await team.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Project example overflow');
     await page.getByRole('button',{name:'Choose a download platform',exact:true}).first().click();
     const menu=page.locator('#agent-download-platforms');await menu.waitFor();
@@ -164,7 +166,6 @@ try{
     await page.goto(`${origin}/#build-api`, {waitUntil:'networkidle'});
     const api=page.locator('#build-api');
     await api.locator('pre').waitFor();
-    await cover(api);
     assert(await api.evaluate(el=>Math.abs(el.getBoundingClientRect().top)<120),'Direct link missed the API section');
     await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copiedExample=text;}}}));
     for(const language of ['Python','JavaScript','curl']){

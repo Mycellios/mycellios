@@ -36,8 +36,8 @@ export function animateHome(root: HTMLElement): () => void {
 
     const giant = root.querySelector<HTMLElement>("[data-home-giant]");
     if (giant) {
-      gsap.fromTo(giant, { backgroundPosition: "0% 30%", scale: .9 }, {
-        backgroundPosition: "100% 70%", scale: 1, ease: "none",
+      gsap.fromTo(giant, { scale: .9 }, {
+        scale: 1, ease: "none",
         scrollTrigger: { trigger: giant, start: "top bottom", end: "bottom top", scrub: .6 },
       });
     }

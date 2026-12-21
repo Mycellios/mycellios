@@ -18,7 +18,10 @@
 .home .mission .agent-demo-composer { margin:0; font-size:14px; text-decoration:none !important; }
 .home .mission .agent-demo-send { margin-left:auto; background:#26332a; color:white; }
 .home .mission-output { width:34%; display:flex; flex-direction:column; background:#f0eee6; border-radius:14px; overflow:hidden; }
-.home .mission-output img { display:block; width:100%; height:auto; }
+.home .mission-team { display:flex; justify-content:center; align-items:center; flex:1; background:#e6e2fa; min-height:130px; }
+.home .mission-team .mico-avatar { width:29%; height:auto; aspect-ratio:1; transform:rotate(-12deg); }
+.home .mission-team .mico-avatar:nth-child(2) { transform:translateY(-16%) rotate(8deg); }
+.home .mission-team .mico-avatar:last-child { transform:rotate(15deg); }
 .home .mission-summary { flex:1; padding:18px 22px; }
 .home .mission-summary small { display:block; color:#52685a; }
 .home .mission-summary strong { font-size:26px; letter-spacing:-.04em; }
@@ -34,8 +37,7 @@
 .home .mission-document p:last-child { font-style:italic; color:var(--home-green); }
 @media (prefers-reduced-motion:no-preference) {
   .home .mission-member[data-ready="true"], .home .mission-document { animation:mission-arrive .38s var(--home-ease); }
-  .home .mission[data-brief="true"] .mission-output img { animation:mission-arrive .5s var(--home-ease); }
-  .home-product:has(.mission[data-running="true"]) .mission-forest { filter:brightness(1.18); }
+  .home .mission[data-running="true"] .mission-team .mico-avatar { animation:mission-arrive .55s var(--home-ease) alternate infinite; }
 }
 @keyframes mission-arrive { from { opacity:.5; transform:translateY(6px); } }
 @media (max-width:880px) {
@@ -50,12 +52,13 @@
   .home .mission-member { padding:4px 0; column-gap:6px; }
   .home .mission-member :is(p,strong) { font-size:13px; }
   .home .mission-output { flex-direction:row; align-items:center; gap:8px; width:100%; margin-top:10px; padding:6px; }
-  .home .mission-output img { width:52px; border-radius:9px; }
+  .home .mission-team { display:none; }
   .home .mission-summary :is(strong,ol) { display:none; }
   .home .mission-summary { padding:0; }
   .home .mission-output .ui-button { margin:0; gap:3px; }
 }
 @media (max-width:370px) {
   .home .mission-summary { display:none; }
+  .home .mission-team { display:flex; width:54px; max-width:70px; min-height:40px; border-radius:8px; }
   .home .mission-output { justify-content:space-between; }
 }

@@ -98,7 +98,9 @@ export default function LaunchMission() {
         </Link>
       </div>
       <aside className="mission-output" aria-label="Launch brief preview">
-        <img src="/assets/landing/mico-studio.webp" loading="lazy" width="1280" height="1024" alt="" />
+        <div className="mission-team" aria-hidden="true">
+          {crew.map(member => <MicoAvatar key={member.avatar} name={member.avatar} />)}
+        </div>
         <div className="mission-summary">
           <small aria-live="polite">{done ? "Launch brief.md" : `${crew.filter(m => tick >= m.duration).length} of 3 ready`}</small>
           <strong>Search beta</strong>

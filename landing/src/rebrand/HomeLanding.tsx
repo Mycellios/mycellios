@@ -16,7 +16,6 @@ import "./reference-landing.css";
 import "./agent-product.css";
 import "./home-landing.css";
 
-const ApiCover = lazy(() => import("./FieldHero").then(module => ({ default: module.WorldCover })));
 const ApiQuickStart = lazy(() => import("./ApiQuickStart"));
 
 const TASKS = ["Plan a launch", "Summarize research", "Draft a clear brief", "Organize project notes", "Prepare a weekly wrap-up", "Compare options", "Review a document", "Turn notes into a plan", "Write a morning brief", "Outline a proposal"];
@@ -118,10 +117,12 @@ const DEMO_TASKS = ["Create a Mico", "Review a project", "Research an idea", "Wr
 function ProductStage() {
   const [selected, setSelected] = useState(-1);
   return <section className="home-product" id="examples" aria-labelledby="home-product-title">
-    <picture>
-      <source media="(max-width: 650px)" srcSet="/assets/landing/mission-forest-mobile.webp" />
-      <img className="mission-forest" src="/assets/landing/mission-forest.webp" loading="lazy" alt="" />
-    </picture>
+    <svg className="home-dots" aria-hidden="true">
+      <defs><pattern id="agent-paper" width="20" height="20" patternUnits="userSpaceOnUse">
+        <circle cx="2" cy="2" r="1" />
+      </pattern></defs>
+      <rect width="100%" height="100%" fill="url(#agent-paper)" />
+    </svg>
     <div className="home-shell home-product-head">
       <Heading as="h2" id="home-product-title">Micos at work.</Heading>
       <div className="home-examples" role="group" aria-label="Choose an example task">
@@ -149,9 +150,9 @@ function TaskMarquee() {
 }
 
 const LAUNCH_TEAM = [
-  ["research", "Research", "Spots requests for offline maps in user feedback."],
-  ["planning", "Planning", "Outlines a launch email for hikers."],
-  ["writing", "Review", "Flags a missing step in the download instructions."],
+  ["research", "Research", "Hikers keep asking for maps they can use when they lose signal. Lead with offline access."],
+  ["planning", "Planning", "Send the announcement before the weekend. Include a link to download a trail map."],
+  ["writing", "Review", "Add one step before publishing. Remind hikers to save their route while they still have Wi-Fi."],
 ] as const;
 
 function ProjectTeam() {
@@ -161,14 +162,17 @@ function ProjectTeam() {
       <Heading as="h2" id="home-features-title">One project.<br /> Three Micos.</Heading>
       <Text>For a hiking app launch, three Micos work from the same brief. You decide what to send.</Text>
     </div>
-    <img className="home-team-art" src="/assets/landing/team-map.webp" width={1200} height={900}
-      alt="Three Micos gathered around a trail map in a forest library" loading="lazy" decoding="async" />
-    <ol className="home-team-roles">
-      {LAUNCH_TEAM.map(([name, role, example]) => <li key={name}>
-        <MicoAvatar name={name} />
-        <div><Heading as="h3">{role}</Heading><Text>{example}</Text></div>
-      </li>)}
-    </ol>
+    <div className="home-team-roles">
+      {LAUNCH_TEAM.map(([name, role, example], index) =>
+        <Disclosure key={name} name="launch-role" open={index === 0}>
+          <DisclosureSummary>
+            <MicoAvatar name={name} />{role}
+            <span className="home-faq-sign" aria-hidden="true"><i /><i /></span>
+          </DisclosureSummary>
+          <Text>{example}</Text>
+        </Disclosure>
+      )}
+    </div>
   </div>;
 }
 
@@ -270,9 +274,6 @@ function NetworkBand() {
 function DeveloperSection() {
   return <section className="home-section home-shell home-dev" id="build-api" aria-labelledby="home-dev-title">
     <div className="home-dev-copy">
-      <Suspense fallback={<div className="home-api-placeholder" />}>
-        <ApiCover src="/assets/landing/worlds/api.webp" lazy />
-      </Suspense>
       <Kicker>For developers</Kicker>
       <Heading as="h2" id="home-dev-title">Build with<br />the API.</Heading>
       <Text>One OpenAI-compatible endpoint. Keep your tools and clients, backed by an open compute network.</Text>
@@ -341,13 +342,13 @@ export function HomeLanding() {
     <HomeHero />
     <ProductStage />
     <TaskMarquee />
+    <FeatureBento />
     <HomeEngine />
     <HomeLiveStats />
     <figure className="home-network-art" id="mycelium">
       <HomeArtwork src="/assets/landing/network-fruiting.webp" width={1774} height={877} label="Concept artwork: computers joined by mycelium, with mushrooms growing from the network" />
       <Text as="small" className="home-network-art-caption">Concept artwork · Move your cursor to see it in color</Text>
     </figure>
-    <FeatureBento />
     <HowItWorks />
     <NetworkBand />
     <ContributionEntry />
