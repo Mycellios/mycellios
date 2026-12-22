@@ -13,7 +13,7 @@
 .agent-product-opening:has(.golden-mycelium) { background:#14251d; color:#f2f1e8; --ui-foreground:#f2f1e8; }
 .agent-product-opening:has(.golden-mycelium) .marketing-header { color:#e2e7df; }
 .agent-product-opening:has(.golden-mycelium) .marketing-navigation-surface { background:#14251d; color:#e2e7df; --agent-fg:#e2e7df; }
-.agent-product-opening:has(.golden-mycelium) .marketing-brand img { filter:url("/assets/brand/logo-filter.svg#remove-white") brightness(0) invert(1) !important; opacity:.86; }
+.agent-product-opening:has(.golden-mycelium) .marketing-brand img { opacity:.86; }
 .agent-product-opening:has(.golden-mycelium) .marketing-header .marketing-stats { background:#294438; color:#f2f1e8; }
 .agent-product-opening:has(.golden-mycelium) .agent-product-hero > p { color:#b7c5b9; }
 .agent-product-opening:has(.golden-mycelium) .agent-product-actions { --ui-accent:#f0eee1; --ui-accent-hover:#fffdf2; --ui-on-accent:#162c20; --ui-line:#718373; --ui-foreground:#f0eee1; }

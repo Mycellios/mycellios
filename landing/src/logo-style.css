@@ -2,7 +2,19 @@
 img:is([src$="/assets/brand/favicon.png"], [src$="/assets/brand/app-icon.png"],
   [src$="/assets/logos/logo.png"], [src$="/mycellios-logo.png"],
   [src$="/mycellios-favicon-v2.png"], [src$="/mycellios-app-icon-v2.png"]) {
-  filter: url("/assets/brand/logo-filter.svg#remove-white") !important;
+  filter: url("/assets/brand/logo-filter.svg#remove-white") var(--brand-mark-tone, ) !important;
   mix-blend-mode: normal !important;
   background: transparent !important;
+}
+
+/* Scope the tone to dark surfaces so adjacent light sections keep the original green. */
+.marketing-navigation-surface[data-tone="dark"] .marketing-brand,
+.home.is-engine .marketing-footer .marketing-brand,
+.agent-product-opening:has(.golden-mycelium) .marketing-brand,
+.assembly-workspace.theme-dark,
+.rb-closing .rb-brand,
+.public-panel.theme-dark :is(.panel-brand, .account-modal-brand),
+.net[class*="net-view-"] .net-topbar,
+:is(.net, .studio-page, .earn-page, .spore-page) .rb-brand {
+  --brand-mark-tone: brightness(0) invert(1);
 }

@@ -295,6 +295,10 @@ These rules apply to the complete repository.
   picker in isolated Chromium at desktop/mobile sizes, with external traffic blocked.
   Keep this browser startup gate: source-level rendering misses split-chunk cycles.
 
+- Keep the Mycellios mark green on light surfaces and white on dark ones.
+  Set `--brand-mark-tone` on the dark surface in `landing/src/logo-style.css`
+  so the shared transparency filter stays intact.
+
 - Reusable web controls live in `landing/src/ui`. Use the production kit in every
   surface and import the same components in Storybook; do not add parallel demo
   implementations or native controls outside the kit. Run `npm run verify:ui-kit`.
@@ -376,6 +380,7 @@ These rules apply to the complete repository.
   illustrates a request, routing and inference. Keep the example local,
   preserve playback controls and stop motion offscreen, in hidden tabs and
   for reduced motion. Keep `#mycelium` linked to the conceptual peer network.
+  Its full-width wave and pulsing nodes share one clock and pause control.
   Only the live statistics use network activity
   from `/public/v1/snapshot` (completed tasks and current
   node availability, hidden without a snapshot),

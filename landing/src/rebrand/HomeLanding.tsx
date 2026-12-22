@@ -249,6 +249,8 @@ function HowItWorks() {
   </section>;
 }
 
+const PeerStream = lazy(() => import("./PeerStream").catch(() => ({ default: () => <></> })));
+
 function EnginePeers() {
   return <section id="mycelium" className="engine-peers" aria-labelledby="peer-heading">
     <div id="network" className="home-shell">
@@ -260,19 +262,9 @@ function EnginePeers() {
         <Link href="/network">Explore the network <ArrowUpRight size={16} /></Link>
       </div>
     </div>
-    <svg className="peer-stream" viewBox="0 0 1200 240" fill="none" aria-hidden="true">
-      {Array.from({length: 46}, (_, i) => {
-        const points = Array.from({length: 49}, (_, j) => {
-          const phase = j * .15 + i * .062;
-          return [25 * j, 120 + Math.sin(phase) * (30 + 72 * Math.cos(j * .12 - i * .04)) + 7 * Math.sin(i * 42 + j * 7)] as const;
-        });
-        return <g key={i}>
-          <polyline points={points.join(" ")} stroke="currentColor" opacity={i % 9 ? .18 : .55} />
-          {points.map(([x,y], j) => (j * 7 + i * 13) % 23 === 0 &&
-            <circle key={j} cx={x} cy={y} r={i % 4 ? 2 : 4} fill="currentColor" />)}
-        </g>;
-      })}
-    </svg>
+    <div className="peer-stage">
+      <Suspense fallback={null}><PeerStream /></Suspense>
+    </div>
   </section>;
 }
 

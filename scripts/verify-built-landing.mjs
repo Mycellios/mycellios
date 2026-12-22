@@ -71,6 +71,12 @@ try{
       assert.equal(await page.evaluate(()=>window.setupText),text);
       await prompt.getByText('Copied. Paste into your AI assistant.').waitFor();
       assert.equal(await prompt.locator('a').getAttribute('href'),path);
+      const marks=await page.locator('.marketing-brand img').evaluateAll(images=>images.map(img=>getComputedStyle(img).filter));
+      assert.equal(marks.length,2);
+      for(const filter of marks){
+        assert(filter.includes('remove-white'),'Brand must retain its transparent cutout');
+        assert.equal(filter.includes('invert(1)'),product==='Engine',product+' header and footer logo contrast');
+      }
       const guide=await context.request.get(origin+path);
       assert((await guide.text()).startsWith('# Mycellios '+product));
       assert(await prompt.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Setup prompt overflow');
@@ -138,7 +144,46 @@ try{
     await page.locator('#mycellios-loader').waitFor({state:'detached'});
     const peers=page.locator('.home.is-engine #mycelium');
     await peers.locator('#network').waitFor();
-    assert(await peers.locator('.peer-stream polyline').count()>1);
+    const wave=peers.locator('canvas.peer-stream');
+    await page.locator('.engine-opening').waitFor();
+    await wave.scrollIntoViewIfNeeded();
+    const waveFrame=()=>wave.evaluate(el=>el.toDataURL());
+    const waitForWaveChange=previous=>page.waitForFunction(
+      image=>document.querySelector('#mycelium canvas.peer-stream').toDataURL()!==image,previous);
+    const waitForWaveSize=()=>page.waitForFunction(()=>{
+      const canvas=document.querySelector('#mycelium canvas.peer-stream');
+      const width=Math.min(3200,Math.round(canvas.clientWidth*Math.min(devicePixelRatio,2)));
+      return width>0 && canvas.width===width && canvas.height===Math.round(width/5);
+    });
+    await waitForWaveSize();
+    assert(await wave.evaluate(el=>el.clientWidth===el.closest('main').clientWidth &&
+      el.getContext('2d').getImageData(0,0,el.width,el.height).data.some((v,i)=>i%4===3 && v>0)),
+      'The full-width peer wave must be painted');
+    const fixedWave=await waveFrame();
+    await page.waitForTimeout(180);
+    assert(fixedWave===await waveFrame(),'Reduced motion must freeze the peer wave');
+    assert.equal(await peers.locator('button').count(),0);
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    const pauseWave=peers.getByRole('button',{name:'Pause peer animation'});
+    await pauseWave.waitFor();
+    await waitForWaveChange(fixedWave);
+    await pauseWave.click();
+    const playWave=peers.getByRole('button',{name:'Play peer animation'});
+    await playWave.waitFor();
+    const pausedWave=await waveFrame();
+    await page.waitForTimeout(180);
+    assert(pausedWave===await waveFrame(),'Pausing must freeze both traces and nodes');
+    await page.evaluate(()=>scrollTo({top:0,behavior:'instant'}));
+    await page.setViewportSize({...viewport,width:viewport.width-24});
+    await wave.scrollIntoViewIfNeeded();
+    await waitForWaveSize();
+    const resizedWave=await waveFrame();
+    await page.waitForTimeout(180);
+    assert(resizedWave===await waveFrame(),'Manual pause must survive resize and scroll');
+    await playWave.click();
+    await waitForWaveChange(resizedWave);
+    await page.setViewportSize(viewport);
+    await page.emulateMedia({reducedMotion:'reduce'});
     assert.equal(await peers.locator('a[href="/earn"]').count(),1);
     assert.equal(await peers.locator('a[href="/network"]').count(),1);
     assert.equal(await page.locator('.home-live-art,.home-undergrowth,.home-mesh-node,#mycelium img,#engine img').count(),0);
@@ -175,7 +220,7 @@ try{
     await fallback.addInitScript(()=>{
       const getContext=HTMLCanvasElement.prototype.getContext;
       HTMLCanvasElement.prototype.getContext=function(...args){
-        if(this.matches('#engine canvas')){ this.dataset.unavailable='true'; return null; }
+        if(this.matches('#engine canvas, canvas.peer-stream')){ this.dataset.unavailable='true'; return null; }
         return getContext.apply(this,args);
       };
     });
@@ -187,6 +232,9 @@ try{
     await fallback.getByRole('button',{name:'Show inference layer'}).click();
     assert(await fallback.locator('#engine svg.engine-paths').isVisible());
     assert.equal(await fallback.locator('#engine-explanation h3').textContent(),'The model generates a reply');
+    await fallback.locator('#mycelium svg.peer-stream').waitFor();
+    assert.equal(await fallback.locator('#mycelium svg.peer-stream path[d*="C"]').count(),46);
+    assert.equal(await fallback.locator('#mycelium button').count(),0);
     await fallback.close();
     const changelog=await page.goto(`${origin}/changelog/#desktop-0-4-0`);
     assert.equal(changelog?.status(),200,'Compiled changelog returned an HTTP error');
