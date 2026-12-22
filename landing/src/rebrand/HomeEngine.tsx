@@ -79,7 +79,6 @@ export function HomeEngine() {
   }
   return <section className="home-shell home-engine" ref={root} id="engine" aria-labelledby="engine-heading">
     <div className="engine-head">
-      <Text as="span" className="home-kicker">Mycellios Engine</Text>
       <Heading as="h2" id="engine-heading">How a Mico gets an answer.</Heading>
     </div>
     <div className="engine-art">

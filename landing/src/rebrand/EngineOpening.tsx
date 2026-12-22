@@ -29,7 +29,6 @@ function Swarm() {
 export default function EngineOpening({ prompt }: { prompt: ReactNode }) {
   return <section className="engine-opening home-shell" aria-labelledby="home-title">
     <div className="engine-intro">
-      <span className="home-kicker">Mycellios Engine</span>
       <Heading as="h1" id="home-title">Many models.<br/><span>One API.</span></Heading>
       <Text>Choose from the models available to your account. Run them on a distributed network with the OpenAI-compatible tools you already use.</Text>
       <div className="engine-links">
