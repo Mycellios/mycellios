@@ -1,0 +1,40 @@
+.home .engine-chat {
+  position:relative; align-self:center; justify-self:end; width:min(100%,270px); min-width:0;
+  display:grid; grid-template-columns:minmax(0,1fr); gap:12px; padding:14px;
+  background:#101b17; color:var(--brand-ivory); border-radius:18px; font-size:14px; line-height:1.4;
+}
+.home .engine-chat-heading,.home .engine-chat-actions { display:flex; align-items:center; justify-content:space-between; }
+.home .engine-chat-heading { gap:5px; color:var(--home-muted); font-size:12px; }
+.home .engine-chat-heading strong { margin-right:auto; color:var(--brand-ivory); font-size:15px; }
+.home .engine-chat .mico-avatar { width:30px; height:30px; }
+.home .engine-chat .mico-avatar > svg { width:100%; height:100%; }
+.home .engine-chat-question,:root[data-mycellios-design] .home.is-engine .engine-chat .journey-input {
+  justify-self:end; background:var(--brand-ivory); color:var(--brand-night); border-radius:14px 14px 3px 14px;
+  padding:10px; font:inherit;
+}
+:root[data-mycellios-design] .home.is-engine .engine-chat .journey-input {
+  width:100%; min-width:0; height:42px; border:none; cursor:default;
+}
+.home .engine-chat-status,.home .engine-chat .journey-answer {
+  justify-self:start; padding:10px; background:#20332b; border-radius:14px 14px 14px 3px;
+}
+.home .engine-chat-status { color:var(--brand-land); background:#29251b; }
+:root[data-mycellios-design] .home.is-engine .engine-chat .journey-example.ui-button {
+  padding:0 3px; font-size:13px; gap:5px; color:var(--home-muted); background:transparent;
+}
+:root[data-mycellios-design] .home.is-engine .engine-chat .journey-send.ui-button {
+  width:38px; height:38px; flex:none; border-radius:50%; padding:0; background:var(--brand-land); color:var(--brand-night);
+}
+@media (max-width:760px) {
+  .home .engine-chat {
+    width:100%; padding:6px 10px; gap:4px; border-radius:14px; font-size:12px; line-height:15px;
+  }
+  .home .engine-chat-heading strong { font-size:13px; }
+  .home .engine-chat .mico-avatar { width:20px; height:20px; }
+  .home .engine-chat-question,.home .engine-chat-status,.home .engine-chat .journey-answer { padding:4px 9px; }
+  .home .engine-chat:has(.engine-chat-actions) { grid-template-columns:minmax(0,1fr) auto; row-gap:8px; padding-block:10px; }
+  .home .engine-chat-heading { grid-column:1/-1; }
+  :root[data-mycellios-design] .home.is-engine .engine-chat .journey-input { height:36px; padding:0 7px; }
+  :root[data-mycellios-design] .home.is-engine .engine-chat .journey-example.ui-button { font-size:0; width:32px; gap:0; }
+  :root[data-mycellios-design] .home.is-engine .engine-chat .journey-send.ui-button { width:34px; height:34px; }
+}

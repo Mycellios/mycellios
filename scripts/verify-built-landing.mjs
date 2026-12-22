@@ -303,7 +303,7 @@ try{
     assert.equal(await engine.locator('#engine-explanation h3').textContent(),'The computers share the work');
     assert.equal(await wordCount(),0);
     assert.equal(await activeRoute(),1);
-    for (const [index,city,count] of [[0,'New York',2],[1,'Berlin',6],[2,'Singapore',11]]) {
+    for (const [index,city,count] of [[0,'New York',5],[1,'Berlin',20],[2,'Singapore',34]]) {
       await engine.locator('.journey-device').nth(index).click();
       assert.equal(await engine.locator('.journey-location').textContent(),city);
       assert.equal(await engine.locator('.device-meter [data-lit=true]').count(),count);
@@ -311,6 +311,8 @@ try{
     await options.nth(2).click();
     assert.equal(await activeRoute(),2);
     assert.equal(await wordCount(),7,'Manual reply must be complete');
+    assert.equal(await engine.locator('.device-meter [data-lit=true]').count(),36);
+    assert.equal(await engine.locator('.journey-device[data-complete=true]').count(),3);
     assert.match(await engine.locator('.journey-answer').textContent(),/hummus/);
     assert.equal(await engine.locator('.engine-play').count(),0);
     const still=await engine.innerHTML();

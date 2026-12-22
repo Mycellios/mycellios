@@ -384,7 +384,7 @@ These rules apply to the complete repository.
   Keep the individual tasks. Both views show live stats. Engine uses a lazy Three.js scene
   in `#engine` to illustrate a request, routing and inference. Keep the globe,
   device layer indicators and reply on the same timeline in `engine-route.ts`.
-  The three devices and twelve layers are illustrative. Keep the static
+  The 36 layers follow Qwen3-8B. The 10/20/6 split is illustrative. Keep the static
   device renders for reduced motion and unavailable WebGL. Keep the example local,
   preserve playback controls and stop motion offscreen, in hidden tabs and
   for reduced motion. Keep `#mycelium` linked to the conceptual peer network.
@@ -412,8 +412,8 @@ These rules apply to the complete repository.
   viewport sizes, including mobile.
 - The Engine walkthrough follows scroll only when the scene fits and motion is
   enabled. Keep manual steps available and use one timeline for the device route,
-  light pulses and reply at both #engine and #shared-model. Its two-node example follows
-  the layer split in `docs/STATUS_AND_EVIDENCE.md`, never live routing or telemetry.
+  light pulses and reply at both #engine and #shared-model. The example shows
+  intermediate results moving between nodes, never live routing or telemetry.
 - The reference page's Agent opening uses GoldenMycelium: original WebGL2 gold hyphae on deep moss,
   measured around the real download action and paper workspace. Keep its geometry
   and pixel ratio bounded, content exclusion masks, lazy graphics loading, static
