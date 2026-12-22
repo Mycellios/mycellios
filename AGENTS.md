@@ -1075,6 +1075,9 @@ These rules apply to the complete repository.
   The private suggest_decode_split helper only proposes a new two-stage trial.
   Supply memory-qualified cuts and two runs of paired decode times without network or
   prompt work. Rebenchmark before changing placement. Check test_llama_cpp_rebalance.
+  Keep probe_decode_group confined to private compact CPU trials. Compare
+  every stream against its own serial token IDs before reporting throughput.
+  Check test_llama_cpp_runtime and test_llama_cpp_stage.
   The private LlamaCppDraftProvider requires an isolated complete GGUF stage,
   matching token IDs and a separate memory budget. Keep its KV scoped to one
   request and verify every proposal with the target. Check test_llama_cpp_draft

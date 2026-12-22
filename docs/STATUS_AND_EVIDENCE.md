@@ -1,5 +1,40 @@
 # Status and evidence
 
+## Private Qwen3-4B grouped CPU decode, 2026-12-22
+
+Two Linux x64 VMs ran the official Qwen3-4B Q4_K_M GGUF (SHA-256
+`7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5`).
+The lab used llama.cpp b12613 compact CPU, 512 positions per sequence,
+four slots and private SSH. The head sent 2,560 FP32 values per stream
+and the tail returned greedy IDs. Physical host separation is unverified.
+This [private API](DEVELOPMENT.md#private-qwen-grouped-decode) has no
+public route. The 3090 did not participate.
+
+The initial 64-token prototype tried 24/12, 16/20, 20/16 and 12/24
+layers. Peak aggregate decode was 25.93 tokens/s for four streams
+at 12/24. Shared load varied strongly. The same split using the Engine
+method at 128 tokens per stream yielded the following rates. Individual
+controls ran immediately before and after the four-stream trial, with
+an additional two-stream run before the last control at 5/6 threads.
+
+| Threads per stage | One before | Four combined | Per stream | One after |
+| --- | ---: | ---: | ---: | ---: |
+| 5/6 | 5.04 | 10.13 | 2.53 | 5.86 |
+| 3/3 | 15.57 | 19.84 | 4.96 | 14.72 |
+
+At 3/3 threads the four streams took 29.59 s including 3.99 s for
+serial prefill. The rates above exclude the first token of each stream
+and include transport. The two Spanish inputs were enumeration and
+story generation (38 and 39 tokens), repeated twice for four slots.
+Every grouped output matched the corresponding single-model control
+for two and four streams. Six different sequence orders, including
+reversed and noncontiguous slots, reproduced the individual head
+states exactly for the tested step. An eight-stream full-model prototype
+diverged on the story and was excluded. Alternating two 32-token streams
+with overlapping stages yielded 5.55 and 8.20 aggregate tokens/s between
+serial controls of 6.83 and 14.98. No stable single-user speedup, optimal
+placement or general numerical equivalence was established.
+
 ## Private Qwen3-30B-A3B CPU follow-up
 
 On 2026-12-21 the same two-VM lab and 16/32 split below ran 18 ordinary
