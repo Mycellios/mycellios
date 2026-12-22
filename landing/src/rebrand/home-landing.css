@@ -39,10 +39,10 @@ html:has(.home) { background:#fcfbf9; scroll-behavior:smooth; }
 .home .home-hero-copy {
   position:relative; z-index:2; width:min(40%,570px); margin-left:var(--forest-inset); padding:24px 0 54px; color:#14291e;
 }
-.home .home-hero-copy h1, .home .engine-intro h1 {
+.home .home-hero-copy h1 {
   font-size:clamp(74px,min(10.5vw,17svh),158px); line-height:.96; letter-spacing:-.08em; font-weight:660;
 }
-.home :is(.home-hero-copy,.engine-intro) h1 small {
+.home .home-hero-copy h1 small {
   display:block; font-size:.42em; letter-spacing:-.065em; margin:0 0 5px .07em;
 }
 .home .home-hero-lede.ui-text {
@@ -81,8 +81,8 @@ html:has(.home) { background:#fcfbf9; scroll-behavior:smooth; }
   .home .home-hero-copy {
     width:89%; margin-inline:auto; padding:clamp(12px,3svh,32px) 0 0;
   }
-  .home .home-hero-copy h1, .home .engine-intro h1 { font-size:clamp(34px,11.7vw,80px); }
-  .home :is(.home-hero-copy,.engine-intro) h1 small { display:inline; font-size:inherit; margin:0; }
+  .home .home-hero-copy h1 { font-size:clamp(34px,11.7vw,80px); }
+  .home .home-hero-copy h1 small { display:inline; font-size:inherit; margin:0; }
   .home .home-hero-lede.ui-text { font-size:16px; margin-top:12px; max-width:23em; line-height:1.35; }
   .home .home-hero-actions:has(.agent-download) { align-items:flex-start; gap:8px; margin-top:16px; }
   .home .home-hero-copy .agent-download-menu { left:0; transform:none; }
