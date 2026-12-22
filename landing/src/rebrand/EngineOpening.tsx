@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowUpRight, Pause, Play } from "lucide-react";
 import { Button, Heading, Link, Text } from "../ui/primitives";
 import { AGENT_API_KEYS_URL } from "../../../src/contracts/agent-account-links";
+import { AGENT_URL } from "./AssemblageAgent";
 import { mountSwarm } from "./engine-swarm";
 import "./engine-opening.css";
 
@@ -29,10 +30,10 @@ function Swarm() {
 export default function EngineOpening({ prompt }: { prompt: ReactNode }) {
   return <section className="engine-opening home-shell" aria-labelledby="home-title">
     <div className="engine-intro">
-      <Heading as="h1" id="home-title">Distributed AI.<br/><span>One API.</span></Heading>
-      <Text>People share spare computing power and earn Credits for verified work. Developers use that power to run AI models through an OpenAI-compatible API.</Text>
+      <Heading as="h1" id="home-title">Like a torrent.<br/><span>But for AI.</span></Heading>
+      <Text>Torrents let people share files. Mycellios lets people share computing power. Ask AI a question, help power the network with your computer, or do both.</Text>
       <div className="engine-links">
-        <Link href={AGENT_API_KEYS_URL} variant="primary" size="xl">Get an API key <ArrowUpRight size={17}/></Link>
+        <Link href={AGENT_URL} variant="primary" size="xl">Start chatting <ArrowUpRight size={17}/></Link>
         <Link href="/network" variant="secondary" size="xl">Explore the network</Link>
       </div>
       {prompt}
@@ -41,7 +42,7 @@ export default function EngineOpening({ prompt }: { prompt: ReactNode }) {
     <nav aria-label="Engine resources">
       <Link href="/docs">Documentation <ArrowUpRight size={16}/></Link>
       <Link href="/pricing">Model pricing <ArrowUpRight size={16}/></Link>
-      <Link href="/earn">Contribute compute <ArrowUpRight size={16}/></Link>
+      <Link href={AGENT_API_KEYS_URL}>Get an API key <ArrowUpRight size={16}/></Link>
     </nav>
   </section>;
 }

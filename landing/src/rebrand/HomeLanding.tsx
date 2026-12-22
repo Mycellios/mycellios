@@ -254,7 +254,7 @@ const PeerStream = lazy(() => import("./PeerStream").catch(() => ({ default: () 
 function EnginePeers() {
   return <section id="mycelium" className="engine-peers" aria-labelledby="peer-heading">
     <div id="network" className="home-shell">
-      <Kicker>Contribute compute</Kicker>
+      <Kicker>Share your computing power</Kicker>
       <Heading as="h2" id="peer-heading">Join the network.</Heading>
       <Text>Connect your computer and earn Credits for verified work.</Text>
       <div className="engine-links">
@@ -359,7 +359,7 @@ export function HomeLanding() {
         <MicoAvatar /><span>Agent<small>Work with AI</small></span>
       </Button>
       <Button variant="secondary" aria-pressed={engine} onClick={() => choose(true)}>
-        <Cpu size={21} /><span>Engine<small>Build with AI</small></span>
+        <Cpu size={21} /><span>Engine<small>Power AI</small></span>
       </Button>
     </div>
     {engine ? <Suspense fallback={<div className="opening-loading" aria-busy="true" />}>
