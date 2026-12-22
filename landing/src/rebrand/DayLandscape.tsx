@@ -67,6 +67,6 @@ export default function DayLandscape({ slot }: { slot: number }) {
       </g>)}
     </svg>
     <div className="day-hiker"><MicoAvatar /></div>
-    <TrailStop slot={slot} />
+    <TrailStop key={slot} slot={slot} />
   </div>;
 }

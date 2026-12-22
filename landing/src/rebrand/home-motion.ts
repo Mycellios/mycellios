@@ -45,6 +45,10 @@ export function animateHome(root: HTMLElement): () => void {
   });
 
   media.add("(prefers-reduced-motion: no-preference)", () => footerBounce(root));
+  media.add("(prefers-reduced-motion: no-preference)", () => {
+    const cleanups = Array.from(root.querySelectorAll<HTMLElement>(".home-day, .home-choice"), followScene);
+    return () => cleanups.forEach(cleanup => cleanup());
+  });
   // Pointer-only polish: magnetic calls to action.
   media.add("(prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine)", () => {
     const cleanups: Array<() => void> = [];
@@ -98,4 +102,63 @@ export function assembleEngine(root: HTMLElement) {
     enter(".engine-model-index img", [0, 0, 0, 0], 12);
   });
   return () => media.revert();
+}
+
+function followScene(scene: HTMLElement) {
+  const day = scene.classList.contains("home-day");
+  let visible = false;
+  let frame = 0;
+  let stage = -1;
+
+  function update() {
+    frame = 0;
+    if (!visible || document.hidden || scene.dataset.manual) return;
+    const rect = scene.getBoundingClientRect();
+    const center = (rect.top + rect.height / 2) / window.innerHeight;
+    const progress = Math.max(0, Math.min(1, 1.5 - 2 * center));
+    if (day) {
+      scene.style.setProperty("--journey", String(progress));
+      scene.style.setProperty("--altitude", (24 * (progress - .5) ** 2) + "%");
+      scene.style.setProperty("--step", (-4 * Math.abs(Math.sin(progress * Math.PI * 12))) + "px");
+    }
+    // Keep the current stop through small reversals at a boundary.
+    const first = 1 / 3 + (stage < 0 ? 0 : stage === 0 ? .02 : -.02);
+    const last = 2 / 3 + (stage < 0 ? 0 : stage === 2 ? -.02 : .02);
+    const next = progress < first ? 0 : progress < last ? 1 : 2;
+    if (stage !== next) {
+      stage = next;
+      scene.dispatchEvent(new CustomEvent("home-stage", { detail: stage }));
+    }
+  }
+
+  function schedule() {
+    if (visible && !document.hidden && !scene.dataset.manual && !frame) frame = requestAnimationFrame(update);
+  }
+  function visibility() {
+    scene.toggleAttribute("data-moving", visible && !document.hidden);
+    schedule();
+  }
+  const observer = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      visible = entry.isIntersecting;
+      if (!visible) {
+        delete scene.dataset.manual;
+        stage = -1;
+      }
+    }
+    visibility();
+  });
+  observer.observe(scene);
+  window.addEventListener("scroll", schedule, { passive: true });
+  window.addEventListener("resize", schedule);
+  document.addEventListener("visibilitychange", visibility);
+  return () => {
+    observer.disconnect();
+    cancelAnimationFrame(frame);
+    window.removeEventListener("scroll", schedule);
+    window.removeEventListener("resize", schedule);
+    document.removeEventListener("visibilitychange", visibility);
+    scene.removeAttribute("data-moving");
+    for (const key of ["--journey", "--altitude", "--step"]) scene.style.removeProperty(key);
+  };
 }

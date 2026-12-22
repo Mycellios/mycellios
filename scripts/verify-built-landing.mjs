@@ -233,12 +233,41 @@ try{
     await letter.getByRole('button',{name:'Reset'}).click();
     assert.equal(await subject.innerText(),original);
     assert.equal(await letter.getByRole('status').innerText(),'Launch draft');
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    for (const selector of ['.home-day','.home-choice']) {
+      const section=page.locator(selector);
+      const moveTo=ratio=>section.evaluate((el,ratio)=>{
+        const box=el.getBoundingClientRect();
+        window.scrollBy({top:box.top+box.height/2-innerHeight*ratio,behavior:'instant'});
+      },ratio);
+      const buttons=section.getByRole('button');
+      for (const [ratio,index] of [[.75,0],[.5,1],[.25,2],[.5,1]]) {
+        await moveTo(ratio);
+        await section.locator('[aria-pressed="true"]').and(buttons.nth(index)).waitFor({timeout:5000});
+        assert.equal(await section.locator('[aria-live]').getAttribute('aria-live'),'off');
+      }
+      await buttons.first().click();
+      await moveTo(.25);
+      await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true)))));
+      assert.equal(await buttons.first().getAttribute('aria-pressed'),'true','Manual selection must take priority');
+      assert.equal(await section.locator('[aria-live]').getAttribute('aria-live'),'polite');
+      await moveTo(2);
+      await page.locator(selector+'[data-manual]').waitFor({state:'detached',timeout:5000});
+      await moveTo(.25);
+      await section.locator('[aria-pressed="true"]').and(buttons.last()).waitFor({timeout:5000});
+    }
+    await page.emulateMedia({reducedMotion:'reduce'});
     for (const [selector,options] of [
       ['.home-day',['12:00','18:00','09:00']],
       ['.home-choice',['Local model','Mycellios network','Your provider']],
     ]) {
       const chapter=page.locator(selector);
-      const result=chapter.locator('[aria-live="polite"]');
+      const result=chapter.locator('[aria-live]');
+      const selected=chapter.locator('[aria-pressed="true"]');
+      const beforeScroll=await selected.innerText();
+      await chapter.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+      await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true)))));
+      assert.equal(await selected.innerText(),beforeScroll,'Reduced motion keeps the selected option');
       for (const name of options) {
         const previous=await result.innerText();
         const option=chapter.getByRole('button',{name});

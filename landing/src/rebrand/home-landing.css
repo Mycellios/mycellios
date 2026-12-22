@@ -258,16 +258,16 @@ html:has(.home.is-engine) { background:var(--brand-night); }
 /* The horizon and trail share a sky, with a paper foreground under the controls. */
 .home .home-day {
   --sky:#ffe6a9; --far:#eaae81; --mid:#c48362; --near:#809061; --grass:#a9b96c;
-  --ground:#203f35; --pine:#305444; --sun:#ff9751; --stop:32%; --walker:19%;
+  --ground:#203f35; --pine:#305444; --sun:#ff9751; --stop:64%; --walker:19%;
   text-align:center; padding:clamp(50px,5vw,82px) 0 0; color:#20372d; background:var(--sky);
 }
 .home .home-day[data-slot="1"] {
   --sky:#a9e0f6; --far:#89b5c8; --mid:#628fa6; --near:#427d79; --grass:#9dc580;
-  --ground:#163f3c; --pine:#23594d; --sun:#fff4a7; --stop:60%; --walker:47%;
+  --ground:#163f3c; --pine:#23594d; --sun:#fff4a7; --stop:78%; --walker:47%;
 }
 .home .home-day[data-slot="2"] {
   --sky:#484570; --far:#85749e; --mid:#635986; --near:#384168; --grass:#59708a;
-  --ground:#1f2944; --pine:#252f52; --sun:#fff3cc; --stop:68%; --walker:81%; color:#fff7da;
+  --ground:#1f2944; --pine:#252f52; --sun:#fff3cc; --stop:40%; --walker:81%; color:#fff7da;
 }
 .home :is(.home-day,.home-choice) { scroll-margin-top:72px; }
 .home :is(.home-day,.home-choice) h2 { margin:0 auto; padding-inline:5%; }
@@ -324,17 +324,47 @@ html:has(.home.is-engine) { background:var(--brand-night); }
 @media (prefers-reduced-motion:no-preference) {
   .home .home-day,.home .day-track,.home .home-day [aria-live] { transition:background-color .55s,color .55s; }
   .home .day-landscape path { transition:fill .55s; }
-  .home .day-hiker,.home .day-sun,.home .day-stop { transition:left .75s var(--home-ease),top .75s ease,background-color .55s; }
-  .home .day-peaks,.home .day-hills,.home .choice-surface .mico-avatar,.home .choice-art { transition:transform .65s var(--home-ease); }
-  .home .choice-roots g { transition:stroke .45s; }
+  .home .home-day[data-manual] :is(.day-hiker,.day-sun) {
+    transition:left .65s var(--home-ease),top .65s ease,background-color .55s;
+  }
+  .home .home-day[data-manual] :is(.day-peaks,.day-hills) { transition:transform .65s var(--home-ease); }
+  .home .day-sun { transition:background-color .55s; }
+  .home .home-day[data-moving]:not([data-manual]) .day-hiker {
+    left:calc(var(--start,19%) + var(--distance,62%) * var(--journey,0));
+    transform:translate(-50%,var(--step,0px));
+  }
+  .home .home-day[data-moving]:not([data-manual]) .day-sun {
+    left:calc(16% + 65% * var(--journey,0)); top:var(--altitude,6%);
+  }
+  .home .home-day[data-moving] .day-stop { animation:home-stop-in .32s ease-out; }
+  .home .home-choice[data-moving] .choice-surface .mico-avatar { transition:transform .5s var(--home-ease); }
+  .home .home-choice[data-moving] .choice-art { transition:transform .32s var(--home-ease); }
+  .home .home-choice[data-moving] [aria-pressed="true"] .choice-art { animation:home-choice-pop .5s ease-out; }
+  .home .home-choice[data-moving] .choice-roots [data-lit="true"] path:not(:first-child) {
+    stroke-dasharray:1; animation:home-root-draw .5s ease-out;
+  }
+  .home .home-choice[data-moving] .choice-roots [data-lit="true"] path:first-child {
+    animation:home-branches .5s ease-out;
+  }
+}
+@media (prefers-reduced-motion:no-preference) and (min-width:741px) {
+  .home .home-day[data-moving]:not([data-manual]) .day-peaks { transform:translateX(calc(6% * var(--journey,0) - 3%)); }
+  .home .home-day[data-moving]:not([data-manual]) .day-hills { transform:translateX(calc(2% - 4% * var(--journey,0))); }
+}
+@keyframes home-stop-in { from { opacity:0; translate:0 6px; } }
+@keyframes home-root-draw { from { stroke-dashoffset:1; } to { stroke-dashoffset:0; } }
+@keyframes home-branches { 0%,35% { stroke:#91697e; } }
+@keyframes home-choice-pop {
+  0%,40% { transform:none; }
+  75% { transform:translateY(-9%) rotate(7deg) scale(1.12); }
 }
 @media (max-width:740px) {
   .home .day-landscape { height:clamp(248px,52vw,310px); }
   .home .day-hiker { width:clamp(100px,25vw,144px); }
   .home .day-stop { width:clamp(78px,20vw,120px); }
-  .home .home-day { --walker:22%; --stop:46%; }
-  .home .home-day[data-slot="1"] { --walker:43%; --stop:67%; }
-  .home .home-day[data-slot="2"] { --walker:78%; --stop:54%; }
+  .home .home-day { --start:24%; --distance:52%; --walker:22%; --stop:68%; }
+  .home .home-day[data-slot="1"] { --walker:43%; --stop:86%; }
+  .home .home-day[data-slot="2"] { --walker:78%; --stop:32%; }
   .home .day-track { padding-inline:2%; }
   .home .day-track .ui-button span { font-size:clamp(13px,3.6vw,17px); max-width:11ch; min-height:2.4em; }
   .home .home-day p { min-height:5.8em; }

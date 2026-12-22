@@ -263,9 +263,30 @@ function DayPlaceholder() {
 
 const DayLandscape = lazy(() => import("./DayLandscape").catch(() => ({ default: DayPlaceholder })));
 
+function useSceneStage() {
+  const scene = useRef<HTMLElement>(null);
+  const [stage, setStage] = useState(0);
+  const [manual, setManual] = useState(false);
+  useEffect(() => {
+    const element = scene.current!;
+    const follow = (event: Event) => {
+      setManual(false);
+      setStage((event as CustomEvent<number>).detail);
+    };
+    element.addEventListener("home-stage", follow);
+    return () => element.removeEventListener("home-stage", follow);
+  }, []);
+  function select(index: number) {
+    scene.current!.dataset.manual = "true";
+    setManual(true);
+    setStage(index);
+  }
+  return { scene, stage, select, live: manual ? "polite" as const : "off" as const };
+}
+
 function MicoDay() {
-  const [slot, setSlot] = useState(0);
-  return <section id="mico-day" className="home-day" data-slot={slot} aria-labelledby="home-steps-title">
+  const { scene, stage: slot, select: setSlot, live } = useSceneStage();
+  return <section ref={scene} id="mico-day" className="home-day" data-slot={slot} aria-labelledby="home-steps-title">
     <Heading as="h2" id="home-steps-title">A day with your Mico.</Heading>
     <Suspense fallback={<DayPlaceholder />}><DayLandscape slot={slot} /></Suspense>
     <div className="day-track" role="group" aria-label="Choose a time of day">
@@ -273,7 +294,7 @@ function MicoDay() {
         <time>{time}</time><span>{title}</span>
       </Button>)}
     </div>
-    <div aria-live="polite"><Text>{(DAY[slot] ?? DAY[0])[2]}</Text></div>
+    <div aria-live={live}><Text>{(DAY[slot] ?? DAY[0])[2]}</Text></div>
   </section>;
 }
 
@@ -322,9 +343,9 @@ function ModelArtifact({ index }: { index: number }) {
 }
 
 function ModelChoice() {
-  const [route, setRoute] = useState(0);
+  const { scene, stage: route, select: setRoute, live } = useSceneStage();
   const [Icon, , detail] = MODEL_ROUTES[route] ?? MODEL_ROUTES[0];
-  return <section id="model-choice" className="home-choice" data-route={route} aria-labelledby="home-choice-title">
+  return <section ref={scene} id="model-choice" className="home-choice" data-route={route} aria-labelledby="home-choice-title">
     <Heading as="h2" id="home-choice-title">Your model, your choice.</Heading>
     <div className="choice-surface" aria-hidden="true">
       <svg viewBox="0 0 1200 170" preserveAspectRatio="none">
@@ -348,8 +369,8 @@ function ModelChoice() {
       <svg className="choice-roots" viewBox="0 0 1200 180" preserveAspectRatio="none" fill="none" strokeLinecap="round" aria-hidden="true">
         {MODEL_ROUTES.map(([,label,,root,branches],index) => <g key={label} data-lit={route === index}>
           <path d={branches} strokeWidth="3" />
-          <path d={root} strokeWidth="8" />
-          <path d={root} strokeWidth="2" stroke="#fff4cb" opacity=".45" />
+          <path pathLength="1" d={root} strokeWidth="8" />
+          <path pathLength="1" d={root} strokeWidth="2" stroke="#fff4cb" opacity=".45" />
         </g>)}
       </svg>
       <div className="choice-layout" role="group" aria-label="Choose a model connection">
@@ -357,7 +378,7 @@ function ModelChoice() {
           <ModelArtifact index={index} /><span>{label}</span>
         </Button>)}
       </div>
-      <div aria-live="polite"><Text><Icon size={22} aria-hidden="true" />{detail}</Text></div>
+      <div aria-live={live}><Text><Icon size={22} aria-hidden="true" />{detail}</Text></div>
     </div>
   </section>;
 }
