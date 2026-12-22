@@ -250,8 +250,8 @@ function HowItWorks() {
 }
 
 function EnginePeers() {
-  return <section id="mycelium" className="home-shell engine-peers" aria-labelledby="peer-heading">
-    <div id="network">
+  return <section id="mycelium" className="engine-peers" aria-labelledby="peer-heading">
+    <div id="network" className="home-shell">
       <Kicker>Contribute compute</Kicker>
       <Heading as="h2" id="peer-heading">Join the network.</Heading>
       <Text>Connect your computer and earn Credits for verified work.</Text>
