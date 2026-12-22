@@ -231,11 +231,14 @@ describe("NativeReplicaPlacementBroker", () => {
     expect(operation.metadata).toMatchObject({ consumerId: "kokoro-consumer", coreSha256: "c".repeat(64) });
     expect(operation.status).toBe("succeeded");
 
-    // Renewals keep both reservations alive while nothing else is wanted.
+    // The coordinator reconciles autoActivate=false after the broker commits.
+    const control = new DeploymentControlPlane(store);
+    await control.setDesiredState("kokoro-gpu", "inactive", now + 5_000);
     for (let step = 0; step < 15; step += 1) {
       now += 2 * MINUTE;
       expect((await broker.tick(now)).keep).toEqual(["kokoro-consumer", "whisper-consumer"]);
     }
+    expect((await control.getReservation(reservation.id))?.expiresAt).toBeGreaterThan(reservation.expiresAt);
     broker.demand.record("kokoro", true, now - MINUTE);
     broker.demand.record("embedding", false, now);
     const second = await broker.tick(now);
