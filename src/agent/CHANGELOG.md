@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.133.3] - 2026-12-22
+
+### Fixed
+
+- When the server reports a temporary interruption before billing, Agent gives Muse and Qwen time to recover without asking you to restart the task.
+- Muse and Qwen share the model availability check when several requests arrive together. A brief interruption during that check could stop a routine before it started.
+
 ## [0.133.2] - 2026-12-22
 
 ### Fixed
