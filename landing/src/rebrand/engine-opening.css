@@ -210,3 +210,36 @@
   .home.is-engine .engine-model-index > div:not(.engine-qwen) img { width:44px; height:44px; }
   .home.is-engine .engine-wordmark { min-height:80px; font-size:clamp(32px,8vw,40px); }
 }
+
+@supports (animation-timeline:view()) and (animation-range:cover 0px cover 42svh) {
+  @media (prefers-reduced-motion:no-preference) {
+    /* Track the leading edge so tall diagrams and short model rows settle at the same height. */
+    .home.is-engine :is(.engine-use,.engine-art,.engine-story,.engine-connection > svg,.engine-model-index > div) {
+      animation:engine-enter auto cubic-bezier(.25,.65,.35,1) both;
+      animation-timeline:view(block);
+      animation-range:cover var(--engine-delay,0px) cover calc(42svh + var(--engine-delay,0px));
+    }
+    @keyframes engine-enter {
+      from {
+        translate:var(--engine-x,0px) var(--engine-y,24px);
+        scale:var(--engine-scale,1);
+        opacity:var(--engine-opacity,1);
+      }
+      to { translate:none; scale:none; opacity:1; }
+    }
+    .home.is-engine .engine-use { --engine-y:36px; --engine-opacity:.18; }
+    .home.is-engine .engine-use:focus-within { --engine-opacity:1; }
+    .home.is-engine .engine-art { --engine-y:0px; --engine-scale:.92; }
+    .home.is-engine .engine-connection > svg { --engine-y:0px; }
+    .home.is-engine .engine-app-window { --engine-x:-44px; }
+    .home.is-engine .engine-devices { --engine-x:44px; }
+    .home.is-engine :is(.engine-use,.engine-model-index > div):is(:nth-child(2),:nth-child(5)) { --engine-delay:4svh; }
+    .home.is-engine :is(.engine-use,.engine-model-index > div):nth-child(3) { --engine-delay:8svh; }
+
+    @media (max-width:900px) {
+      .home.is-engine :is(.engine-use,.engine-story,.engine-connection > svg,.engine-model-index > div) {
+        --engine-x:0px; --engine-y:16px;
+      }
+    }
+  }
+}
