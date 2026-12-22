@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { ArrowDown, ArrowUp, ArrowRight, ArrowUpRight, Check, Copy, Mail, Cpu, RotateCcw, Globe2, KeyRound, Laptop, Plug, Sparkles } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowRight, ArrowUpRight, Check, Copy, Mail, Cpu, RotateCcw, Plug, Sparkles } from "lucide-react";
 import { Button, Card, Disclosure, DisclosureSummary, Heading, Link, Text } from "../ui/primitives";
 import { MarketingHeader, MarketingFooter } from "./MarketingHeader";
 import { AGENT_URL } from "./AssemblageAgent";
@@ -252,16 +252,18 @@ function LaunchDesk() {
 }
 
 const DAY = [
-  ["09:00", "Morning brief", "Three hikers asked for offline maps overnight. Your Mico puts the launch email first on today’s list."],
-  ["12:00", "Desktop to browser", "Pick up your Desktop draft in the browser and check the download instructions over lunch."],
-  ["18:00", "Daily recap", "Your Mico rounds up the day. First thing tomorrow, test the saved map in airplane mode."],
+  ["09:00", "Morning brief", "Three hikers asked for offline maps. Your Mico puts their questions at the top of your brief."],
+  ["12:00", "Desktop to browser", "Open your Desktop draft in the browser and add the steps for downloading a map."],
+  ["18:00", "Daily recap", "Your Mico flags one last check for tomorrow. Try the map in airplane mode."],
 ] as const;
 
 function DayPlaceholder() {
-  return <div className="day-landscape" aria-hidden="true"><div className="day-hiker"><MicoAvatar /></div></div>;
+  return <div className="day-dial" aria-hidden="true"><MicoAvatar /></div>;
 }
 
-const DayLandscape = lazy(() => import("./DayLandscape").catch(() => ({ default: DayPlaceholder })));
+const DayDial = lazy(() => import("./DayLandscape").catch(() => ({ default: DayPlaceholder })));
+const ModelArtifact = lazy(() => import("./DayLandscape").then(module => ({ default: module.ModelArtifact }))
+  .catch(() => ({ default: () => <span className="choice-art" aria-hidden="true" /> })));
 
 function useSceneStage() {
   const scene = useRef<HTMLElement>(null);
@@ -288,7 +290,9 @@ function MicoDay() {
   const { scene, stage: slot, select: setSlot, live } = useSceneStage();
   return <section ref={scene} id="mico-day" className="home-day" data-slot={slot} aria-labelledby="home-steps-title">
     <Heading as="h2" id="home-steps-title">A day with your Mico.</Heading>
-    <Suspense fallback={<DayPlaceholder />}><DayLandscape slot={slot} /></Suspense>
+    <div className="day-scene">
+      <Suspense fallback={<DayPlaceholder />}><DayDial time={(DAY[slot] ?? DAY[0])[0]} /></Suspense>
+    </div>
     <div className="day-track" role="group" aria-label="Choose a time of day">
       {DAY.map(([time, title], index) => <Button key={time} variant="ghost" aria-pressed={slot === index} onClick={() => setSlot(index)}>
         <time>{time}</time><span>{title}</span>
@@ -299,86 +303,30 @@ function MicoDay() {
 }
 
 const MODEL_ROUTES = [
-  [KeyRound, "Your provider", "Connect your own API key to use a model you already pay for.", "M600 0C544 103 422 30 341 101S216 109 200 178", "M429 70q-32 3-61-21l-51-4m50 4-13-21M296 129q-42-4-78-40l-65-7m74 16-51 14m77 30-30 12-47-8"],
-  [Laptop, "Local model", "Point your Mico at a compatible model running on your computer.", "M600 0C648 80 545 104 600 178", "M611 52q-14 38-69 52l-41 33m41-33-41-5m83 30q35-5 69-31l37-5m-54 18 32 11 22 29"],
-  [Globe2, "Mycellios network", "Use shared computing power without setting up a model on your device.", "M600 0C686 104 743 20 840 88S968 97 1000 178", "M756 55q42-6 69-29l51 4m-69 10 41 11m27 57 56-24 35-38m-35 38 63-10 55 16m-94 42 68-14 40 14"],
+  ["Your provider", "Connect your own API key to use a model you already pay for.", "M600 0C600 95 200 48 200 180"],
+  ["Local model", "Point your Mico at a compatible model running on your computer.", "M600 0C600 65 600 115 600 180"],
+  ["Mycellios network", "Use shared computing power without setting up a model on your device.", "M600 0C600 95 1000 48 1000 180"],
 ] as const;
-
-function ModelArtifact({ index }: { index: number }) {
-  return <svg className="choice-art" viewBox="0 0 240 160" fill="var(--mineral)" stroke="#241932" strokeWidth="4" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
-    <ellipse cx="120" cy="143" rx="94" ry="9" fill="#21152c" stroke="none" />
-    {index === 0 ? <g transform="rotate(-31 120 80)">
-      <path d="M102 69h112v42h-20V99h-16v12h-22V93h-54a45 45 0 1 1 0-24Z" fill="#b75551" />
-      <path d="M102 59h112v42h-20V89h-16v12h-22V83h-54a45 45 0 1 1 0-24Z" />
-      <circle cx="48" cy="71" r="13" fill="#3d2945" />
-      <path d="M32 48q21-23 48-8m38 28h83" stroke="#ffe7c7" fill="none" />
-      <path d="m82 55 4 12 11 4-11 4-4 12-4-12-11-4 11-4Z" stroke="none" fill="#fff4d9" />
-    </g> : index === 1 ? <g transform="rotate(-5 120 80)">
-      <rect x="40" y="17" width="160" height="106" rx="10" />
-      <rect x="50" y="28" width="140" height="84" rx="4" fill="#48354b" />
-      <path d="M40 123h160l25 12-7 8H24l-8-8Z" />
-      <path d="M25 135h191m-115-6h38" fill="none" strokeWidth="2" />
-      <path d="m96 54-17 16 17 15m48-31 17 16-17 15m-16-42-17 51" stroke="var(--mineral)" strokeWidth="7" fill="none" />
-    </g> : <>
-      <path d="M50 103 117 36l75 70Z" stroke="var(--mineral)" fill="none" strokeDasharray="5 8" />
-      <g transform="rotate(7 125 50)">
-        <path d="M112 60h21v17h-21zm-12 17h45v6h-45Z" />
-        <rect x="78" y="9" width="90" height="57" rx="6" />
-        <rect x="85" y="16" width="76" height="41" rx="2" fill="#36505a" />
-        <path d="m104 37 13 10 23-22" stroke="#c1f3b0" fill="none" />
-      </g>
-      <g transform="rotate(-11 54 105)">
-        <rect x="16" y="80" width="81" height="52" rx="5" />
-        <path d="M23 87h67v38H23Z" fill="#36505a" />
-        <path d="M7 132h99l-7 8H14Z" />
-      </g>
-      <g transform="rotate(15 187 107)">
-        <rect x="164" y="68" width="47" height="78" rx="8" />
-        <rect x="170" y="76" width="35" height="56" rx="3" fill="#36505a" />
-        <path d="M184 139h6" />
-      </g>
-      <circle cx="128" cy="105" r="9" />
-    </>}
-  </svg>;
-}
 
 function ModelChoice() {
   const { scene, stage: route, select: setRoute, live } = useSceneStage();
-  const [Icon, , detail] = MODEL_ROUTES[route] ?? MODEL_ROUTES[0];
+  const [, detail, thread] = MODEL_ROUTES[route] ?? MODEL_ROUTES[0];
   return <section ref={scene} id="model-choice" className="home-choice" data-route={route} aria-labelledby="home-choice-title">
     <Heading as="h2" id="home-choice-title">Your model, your choice.</Heading>
-    <div className="choice-surface" aria-hidden="true">
-      <svg viewBox="0 0 1200 170" preserveAspectRatio="none">
-        <path fill="#aba0cf" d="M0 69Q165 114 253 95T508 133L765 126Q870 52 1030 87T1200 48V170H0Z" />
-        <path fill="#8375ab" d="M0 110Q135 71 301 125T648 132Q834 86 955 121T1200 81V170H0Z" />
-        <path fill="#68455f" d="M0 133Q108 160 234 142T479 136Q629 149 784 131T1022 138L1200 121V170H0Z" />
-        <path fill="#39283f" d="M0 145Q126 172 232 153T455 146Q631 164 794 141T1010 151L1200 136V172H0Z" />
-        {[46,132,274,315,430,755,810,906,1070,1150].map((x,i) =>
-          <g key={x} transform={`translate(${x} ${i%3===0?145:138}) scale(${i%2?1:.65})`} fill="#47334e">
-            <path d="M0 0Q-32-8-29-34-6-29 0 0Q-1-54 18-61 31-34 0 0Q18-31 39-24 30-1 0 0" />
-            <circle cx="-15" cy="-47" r="6" fill="#fff2cc" />
-          </g>)}
-      </svg>
-      <MicoAvatar />
-    </div>
-    <div className="choice-soil">
-      <svg className="choice-stones" viewBox="0 0 1200 400" preserveAspectRatio="none" aria-hidden="true">
-        {Array.from({length:65},(_,i) => <path key={i} transform={`translate(${i*173%1200} ${i*83%400}) rotate(${i*37}) scale(${.3+i%4*.25})`}
-          d={i%4 ? "M0 0l6-3 8 4-6 4Z" : "M0 0l7-16 9 11-6 14Zm9 10 17-12-2 9Z"} fill={i%5 ? "#5d405b" : "#95677a"} />)}
-      </svg>
-      <svg className="choice-roots" viewBox="0 0 1200 180" preserveAspectRatio="none" fill="none" strokeLinecap="round" aria-hidden="true">
-        {MODEL_ROUTES.map(([,label,,root,branches],index) => <g key={label} data-lit={route === index}>
-          <path d={branches} strokeWidth="3" />
-          <path pathLength="1" d={root} strokeWidth="8" />
-          <path pathLength="1" d={root} strokeWidth="2" stroke="#fff4cb" opacity=".45" />
-        </g>)}
-      </svg>
+    <div className="choice-studio">
+      <div className="choice-thread" aria-hidden="true">
+        <img src="/assets/brand/favicon.png" alt="" width="36" height="36" />
+        <svg viewBox="0 0 1200 180" preserveAspectRatio="none" fill="none">
+          <path key={route} d={thread} pathLength="1" stroke="currentColor" vectorEffect="non-scaling-stroke" />
+        </svg>
+      </div>
       <div className="choice-layout" role="group" aria-label="Choose a model connection">
-        {MODEL_ROUTES.map(([,label], index) => <Button key={label} variant="ghost" aria-pressed={route === index} onClick={() => setRoute(index)}>
-          <ModelArtifact index={index} /><span>{label}</span>
+        {MODEL_ROUTES.map(([label], index) => <Button key={label} variant="ghost" aria-pressed={route === index} onClick={() => setRoute(index)}>
+          <Suspense fallback={<span className="choice-art" aria-hidden="true" />}><ModelArtifact index={index} /></Suspense>
+          <span>{label}</span>
         </Button>)}
       </div>
-      <div aria-live={live}><Text><Icon size={22} aria-hidden="true" />{detail}</Text></div>
+      <div aria-live={live}><Text>{detail}</Text></div>
     </div>
   </section>;
 }
@@ -403,32 +351,32 @@ function EnginePeers() {
 }
 
 function NetworkBand() {
-  return <section className="home-band" id="network" aria-labelledby="home-network-title" data-home-band>
+  return <section className="home-band" id="network" aria-labelledby="home-network-title">
     <svg className="home-dots" aria-hidden="true"><defs><pattern id="home-dot-grid" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" /></pattern></defs><rect width="100%" height="100%" fill="url(#home-dot-grid)" /></svg>
     <div className="home-shell home-band-inner">
-      <div className="home-band-copy" data-reveal>
+      <div className="home-band-copy">
         <Kicker>The Mycellios network</Kicker>
         <Heading as="h2" id="home-network-title">Share your power.<br /><span>Use AI for free.</span></Heading>
         <Text>Phones, laptops, desktop PCs and servers can join one shared network. Connect a device, complete verified work and earn Credits to use with your Micos.</Text>
         <div className="home-band-actions"><Link variant="primary" size="xl" href="#join-network">Connect your device<ArrowRight size={16} aria-hidden="true" /></Link><Link className="home-band-link" href="/earn">How earning works<ArrowUpRight size={15} aria-hidden="true" /></Link></div>
       </div>
-      <div className="home-band-visual" data-reveal><HomeNetworkMesh /><Text as="small">Conceptual illustration of the network vision, not live network data.</Text></div>
+      <div className="home-band-visual"><HomeNetworkMesh /><Text as="small">Conceptual illustration of the network vision, not live network data.</Text></div>
     </div>
-    <div className="home-shell home-band-steps">{([[Plug, "Connect a device", "Start from the browser or the desktop app."], [Cpu, "Complete verified work", "Your device serves AI requests the network can verify."], [Sparkles, "Earn Credits", "Credits go to your wallet to use with your Micos."]] as const).map(([Icon, title, body]) => <div key={title} data-reveal><Icon size={18} aria-hidden="true" /><Heading as="h3">{title}</Heading><Text>{body}</Text></div>)}</div>
+    <div className="home-shell home-band-steps">{([[Plug, "Connect a device", "Start from the browser or the desktop app."], [Cpu, "Complete verified work", "Your device serves AI requests the network can verify."], [Sparkles, "Earn Credits", "Credits go to your wallet to use with your Micos."]] as const).map(([Icon, title, body]) => <div key={title}><Icon size={18} aria-hidden="true" /><Heading as="h3">{title}</Heading><Text>{body}</Text></div>)}</div>
   </section>;
 }
 
 function Questions() {
   return <section className="home-section home-shell home-faq" id="questions" aria-labelledby="home-faq-title">
-    <div className="home-section-head" data-reveal><Kicker>Questions</Kicker><Heading as="h2" id="home-faq-title">Good to know.</Heading></div>
-    <div className="home-faq-list" data-reveal>{QUESTIONS.map(item => <Disclosure key={item.q} className="home-faq-item"><DisclosureSummary>{item.q}<span className="home-faq-sign" aria-hidden="true"><i /><i /></span></DisclosureSummary><div className="home-faq-answer"><Text>{item.a}</Text></div></Disclosure>)}</div>
+    <div className="home-section-head"><Kicker>Questions</Kicker><Heading as="h2" id="home-faq-title">Good to know.</Heading></div>
+    <div className="home-faq-list">{QUESTIONS.map(item => <Disclosure key={item.q} className="home-faq-item"><DisclosureSummary>{item.q}<span className="home-faq-sign" aria-hidden="true"><i /><i /></span></DisclosureSummary><div className="home-faq-answer"><Text>{item.a}</Text></div></Disclosure>)}</div>
   </section>;
 }
 
 function ClosingCta() {
   return <section className="home-shell home-cta" aria-labelledby="home-cta-title">
-    <span className="home-giant" aria-hidden="true" data-home-giant>Grow with us.</span>
-    <div id="start" className="home-cta-card" data-reveal>
+    <span className="home-giant" aria-hidden="true">Grow with us.</span>
+    <div id="start" className="home-cta-card">
       <div className="home-cta-art">
         <img src="/assets/landing/team-map.webp" width="1200" height="900" loading="lazy" alt="Three Micos studying a map together in a forest at dusk" />
         {/* Trace the fur in the original image coordinates, leaving eyes and parchment clear. */}

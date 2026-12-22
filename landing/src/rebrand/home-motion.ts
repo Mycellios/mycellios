@@ -11,39 +11,10 @@ gsap.registerPlugin(ScrollTrigger);
  */
 export function animateHome(root: HTMLElement): () => void {
   const media = gsap.matchMedia();
-  media.add("(prefers-reduced-motion: no-preference)", () => {
-
-    const reveals = gsap.utils.toArray<HTMLElement>("[data-reveal]", root);
-    if (reveals.length) gsap.set(reveals, { autoAlpha: 0, y: 28 });
-    ScrollTrigger.batch(reveals, {
-      start: "top 88%",
-      once: true,
-      onEnter: batch => gsap.to(batch, { autoAlpha: 1, y: 0, duration: .8, ease: "power3.out", stagger: .08, overwrite: true }),
-    });
-
-    const desk = root.querySelector<HTMLElement>(".launch-desk");
-    if (desk) {
-      const entrance = gsap.timeline({ scrollTrigger: { trigger: desk, start: "top 85%", once: true } });
-      entrance.from(desk.querySelectorAll(".trail-notes"), { y: 68, rotation: -6, duration: .8, ease: "power3.out" })
-        .from(desk.querySelectorAll(".launch-letter"), { y: 36, rotation: 4, duration: .7, ease: "power3.out" }, .12);
-    }
-
-    for (const band of gsap.utils.toArray<HTMLElement>("[data-home-band]", root)) {
-      gsap.fromTo(band, { clipPath: "inset(4% 3% 0% 3% round 40px)" }, {
-        clipPath: "inset(0% 0% 0% 0% round 32px)", ease: "none",
-        scrollTrigger: { trigger: band, start: "top 95%", end: "top 30%", scrub: .5 },
-      });
-    }
-
-    const giant = root.querySelector<HTMLElement>("[data-home-giant]");
-    if (giant) {
-      gsap.fromTo(giant, { backgroundPosition: "0% 30%", scale: .9 }, {
-        backgroundPosition: "100% 70%", scale: 1, ease: "none",
-        scrollTrigger: { trigger: giant, start: "top bottom", end: "bottom top", scrub: .6 },
-      });
-    }
-  });
-
+  if (!root.classList.contains("is-engine")) {
+    const seen = new WeakSet<Element>();
+    media.add("(prefers-reduced-motion: no-preference)", () => revealChapters(root, seen));
+  }
   media.add("(prefers-reduced-motion: no-preference)", () => footerBounce(root));
   media.add("(prefers-reduced-motion: no-preference)", () => {
     const cleanups = Array.from(root.querySelectorAll<HTMLElement>(".home-day, .home-choice"), followScene);
@@ -70,6 +41,81 @@ export function animateHome(root: HTMLElement): () => void {
   // Lazy images and the demo change heights after the first layout.
   const refresh = window.setTimeout(() => ScrollTrigger.refresh(), 1200);
   return () => { window.clearTimeout(refresh); media.revert(); };
+}
+
+// Each entry is a stage. Use stable containers so lazy scene replacements
+// inherit the current animation and interactive children keep their transforms.
+const chapters = {
+  ".home-product": [".home-product-head", ".home-product-video"],
+  ".home-launch": [".home-kicker, h2", ".launch-desk", ".launch-roles, [aria-live]"],
+  ".home-day": ["h2", ".day-scene", ".day-track, [aria-live]"],
+  ".home-choice": ["h2", ".choice-thread", ".choice-layout, [aria-live]"],
+  ".home-live": [".home-live-copy", ".home-live-art"],
+  ".home-band": [".home-kicker, h2, .home-band-copy > p", ".home-band-visual", ".home-band-actions, .home-band-steps"],
+  ".contribution-entry": [".contribution-entry-copy", ".contribution-entry-setup"],
+  ".home-faq": [".home-section-head", ".home-faq-list"],
+  ".home-cta": [".home-giant", ".home-cta-art, .home-cta-copy > h2, .home-cta-copy > p", ".agent-product-actions"],
+};
+
+function revealChapters(root: HTMLElement, seen: WeakSet<Element>) {
+  const mobile = window.matchMedia("(max-width: 760px)");
+  const active = new Map<Element, gsap.core.Timeline>();
+  function finish(section: Element) {
+    const timeline = active.get(section);
+    active.delete(section);
+    timeline?.scrollTrigger?.kill();
+    timeline?.revert();
+    seen.add(section);
+  }
+  function protectTargets() {
+    for (const section of active.keys()) {
+      if (section.matches(":focus-within, :target") || section.querySelector(":target")) finish(section);
+    }
+  }
+  function register(section: Element, stages: string[]) {
+    if (seen.has(section) || active.has(section)) return;
+    if (section.getBoundingClientRect().top < window.innerHeight ||
+        section.matches(":focus-within, :target") || section.querySelector(":target")) {
+      seen.add(section);
+      return;
+    }
+    const small = mobile.matches;
+    const timeline = gsap.timeline({
+      scrollTrigger: { trigger: section, start: small ? "top 92%" : "top 85%", once: true },
+      onStart: () => { seen.add(section); },
+      onComplete: () => { active.delete(section); },
+    });
+    active.set(section, timeline);
+    stages.forEach((selector, index) => {
+      timeline.from(section.querySelectorAll(selector), {
+        opacity: 0, y: small ? 18 : 32, duration: small ? .5 : .7, ease: "power3.out",
+        clearProps: "opacity,transform",
+      }, index * (small ? .06 : .1));
+    });
+  }
+  for (const [selector, stages] of Object.entries(chapters)) {
+    const section = root.querySelector(selector);
+    if (section) register(section, stages);
+  }
+  // Only stats can insert a new top-level chapter after the first render.
+  const observer = new MutationObserver(() => {
+    const stats = root.querySelector(".home-live");
+    if (stats) register(stats, chapters[".home-live"]);
+    ScrollTrigger.refresh();
+  });
+  observer.observe(root, { childList: true });
+  root.addEventListener("focusin", protectTargets);
+  window.addEventListener("hashchange", protectTargets);
+  return () => {
+    observer.disconnect();
+    root.removeEventListener("focusin", protectTargets);
+    window.removeEventListener("hashchange", protectTargets);
+    for (const timeline of active.values()) {
+      timeline.scrollTrigger?.kill();
+      timeline.revert();
+    }
+    active.clear();
+  };
 }
 
 /** Bind to the mounted Engine view, which can load after the home animations. */
@@ -116,11 +162,7 @@ function followScene(scene: HTMLElement) {
     const rect = scene.getBoundingClientRect();
     const center = (rect.top + rect.height / 2) / window.innerHeight;
     const progress = Math.max(0, Math.min(1, 1.5 - 2 * center));
-    if (day) {
-      scene.style.setProperty("--journey", String(progress));
-      scene.style.setProperty("--altitude", (24 * (progress - .5) ** 2) + "%");
-      scene.style.setProperty("--step", (-4 * Math.abs(Math.sin(progress * Math.PI * 12))) + "px");
-    }
+    if (day) scene.style.setProperty("--journey", String(progress));
     // Keep the current stop through small reversals at a boundary.
     const first = 1 / 3 + (stage < 0 ? 0 : stage === 0 ? .02 : -.02);
     const last = 2 / 3 + (stage < 0 ? 0 : stage === 2 ? -.02 : .02);
@@ -159,6 +201,6 @@ function followScene(scene: HTMLElement) {
     window.removeEventListener("resize", schedule);
     document.removeEventListener("visibilitychange", visibility);
     scene.removeAttribute("data-moving");
-    for (const key of ["--journey", "--altitude", "--step"]) scene.style.removeProperty(key);
+    if (day) scene.style.removeProperty("--journey");
   };
 }
