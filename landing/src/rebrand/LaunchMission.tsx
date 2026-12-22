@@ -1,7 +1,7 @@
 import "./launch-mission.css";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowUp, FileText, ChevronDown, ArrowLeft, Check, Pause, Play, RotateCcw } from "lucide-react";
-import { Button, Disclosure, DisclosureSummary, Form, Heading, IconButton, Input, Link, Select, Text } from "../ui/primitives";
+import { ArrowUp, Bell, Search, SkipForward, FileText, ChevronDown, ArrowLeft, Check, Pause, Play, RotateCcw } from "lucide-react";
+import { Button, Disclosure, DisclosureSummary, Form, Heading, IconButton, Input, Link, Text } from "../ui/primitives";
 import { AGENT_URL } from "./AssemblageAgent";
 import { MicoAvatar } from "./AgentHeroDemo";
 
@@ -38,6 +38,9 @@ export default function LaunchMission() {
   const [brief, setBrief] = useState(false);
   const [reduced, setReduced] = useState(false);
   const [query, setQuery] = useState("");
+  const [listOpen, setListOpen] = useState(false);
+  const list = useRef<HTMLElement>(null);
+  const listButton = useRef<HTMLButtonElement>(null);
   const [selected, setSelected] = useState(0);
   const [drafts, setDrafts] = useState<Record<number, string>>({});
   const [history, setHistory] = useState<Record<number, Turn[]>>({});
@@ -61,6 +64,9 @@ export default function LaunchMission() {
   const running = visible && !paused && !done && !reduced;
 
   useEffect(() => {
+    const narrow = matchMedia("(max-width: 760px)");
+    const resetList = () => setListOpen(false);
+    narrow.addEventListener("change", resetList);
     const media = matchMedia("(prefers-reduced-motion: reduce)");
     let inView = false;
     function sync() {
@@ -78,6 +84,7 @@ export default function LaunchMission() {
     media.addEventListener("change", sync);
     return () => {
       observer.disconnect();
+      narrow.removeEventListener("change", resetList);
       document.removeEventListener("visibilitychange", sync);
       media.removeEventListener("change", sync);
     };
@@ -100,13 +107,19 @@ export default function LaunchMission() {
     box.scrollTop += card.current.getBoundingClientRect().top - box.getBoundingClientRect().top - 8;
   }, [jump]);
 
-  const shortcut = pending && <Button className="mission-needs" size="sm" variant="secondary" onClick={() => {
-    choose(0);
+  const shortcut = pending && <Button className="mission-needs" aria-label="Needs you" variant="ghost" onClick={() => {
+    choose(0, false);
     setQuery("");
     setJump(value => value + 1);
-  }}>Needs you</Button>;
+  }}><Bell size={17} /><span>Needs you<small>Review the invitation</small></span></Button>;
 
-  function choose(index: number) {
+  function closeList(restoreFocus = true) {
+    setListOpen(false);
+    if (restoreFocus) requestAnimationFrame(() => listButton.current?.focus({ preventScroll: true }));
+  }
+
+  function choose(index: number, restoreFocus = true) {
+    if (listOpen) closeList(restoreFocus);
     setSelected(index);
     setTick(finish);
     setBrief(false);
@@ -126,11 +139,13 @@ export default function LaunchMission() {
     requestAnimationFrame(() => (open ? back : file).current?.focus({ preventScroll: true }));
   }
 
-  return <figure ref={root} className="agent-demo-figure mission" data-running={running} data-brief={brief} aria-label="Example launch project">
+  return <figure ref={root} className="agent-demo-figure mission" data-list={listOpen} data-running={running} data-brief={brief} aria-label="Example launch project">
     <div className="agent-demo-window mission-window" data-ui="agent-product-demo">
-      <aside className="mission-sidebar" aria-label="Micos">
+      <aside ref={list} className="mission-sidebar" aria-label="Micos" tabIndex={-1}
+        onKeyDown={event => { if (listOpen && event.key === "Escape") closeList(); }}>
+        <IconButton className="mission-back" aria-label="Back to chat" variant="ghost" onClick={() => closeList()}><ArrowLeft size={20} /></IconButton>
         <strong>Micos</strong>
-        <Input type="search" aria-label="Search Micos" placeholder="Search Micos" value={query} onChange={event => setQuery(event.target.value)} />
+        <div className="mission-search"><Search size={16} /><Input type="search" aria-label="Search Micos" placeholder="Search Micos" value={query} onChange={event => setQuery(event.target.value)} /></div>
         {shortcut}
         {matches.map(mico => {
           const index = micos.indexOf(mico);
@@ -145,14 +160,14 @@ export default function LaunchMission() {
       </aside>
       <div className="mission-chat">
         <div className="mission-toolbar">
-          <MicoAvatar name={current.avatar} />
-          <strong>{current.name}</strong>
-          <Select aria-label="Choose Mico" value={selected} onChange={event => choose(Number(event.target.value))}>
-            {micos.map((mico, index) => <option key={mico.avatar} value={index}>{mico.name}</option>)}
-          </Select>
+          <IconButton className="mission-back" ref={listButton} aria-label="Choose Mico" variant="ghost" onClick={() => {
+            setListOpen(true);
+            requestAnimationFrame(() => list.current?.focus({ preventScroll: true }));
+          }}><ArrowLeft size={20} /></IconButton>
+          <div className="mission-title"><MicoAvatar name={current.avatar} /><strong>{current.name}</strong></div>
           {shortcut}
           <div className="mission-playback">
-            <Button size="sm" variant="ghost" onClick={() => {
+            <IconButton variant="ghost" aria-label={done ? "Replay" : paused ? "Resume" : "Pause"} onClick={() => {
               if (done) {
                 choose(0);
                 setHistory({});
@@ -167,16 +182,14 @@ export default function LaunchMission() {
                 if (messages.current) messages.current.scrollTop = 0;
               }
               else setPaused(value => !value);
-            }}>{done ? <RotateCcw size={14} /> : paused ? <Play size={14} /> : <Pause size={14} />}
-              {done ? "Replay" : paused ? "Resume" : "Pause"}
-            </Button>
-            {!done && <Button size="sm" variant="secondary" aria-label="Skip to results" onClick={() => { setTick(finish); composer.current?.focus({ preventScroll: true }); }}>Skip</Button>}
+            }}>{done ? <RotateCcw size={17} /> : paused ? <Play size={17} /> : <Pause size={17} />}</IconButton>
+            {!done && <IconButton variant="ghost" aria-label="Skip to results" onClick={() => { setTick(finish); composer.current?.focus({ preventScroll: true }); }}><SkipForward size={17} /></IconButton>}
           </div>
         </div>
         <div ref={messages} className="mission-body" role="log" aria-label="Conversation" tabIndex={0}>
           {selected === 0 ? <>
             <div className="agent-demo-message agent-demo-user">Plan next week’s search beta.</div>
-            <div className="mission-reply"><MicoAvatar /><span>{done ? "I asked three Micos to prepare the beta." : "I’ll ask Research, Planning and Writing to help…"}</span></div>
+            <div className="mission-reply"><span>{done ? "I asked three Micos to prepare the beta." : "I’ll ask Research, Planning and Writing to help…"}</span></div>
             <div className="mission-crew" key={replay}>
               {crew.map(member => {
                 const ready = tick >= member.duration;
@@ -199,7 +212,7 @@ export default function LaunchMission() {
               </Button>
               <div ref={card} className="mission-review" role="group" aria-label="Invitation review" tabIndex={-1}
                 data-state={approved ? "approved" : revised ? "revised" : "pending"}>
-                <div className="mission-review-title"><MicoAvatar name="writing" /><strong>Writing · Invitation</strong></div>
+                <div className="mission-review-title"><strong>Writing · Invitation</strong></div>
                 <Text>{invitation}</Text>
                 <div role="status">{approved ? "Approved · Nothing was sent" : revised ? "Shorter draft · Needs your approval" : "Needs your approval"}</div>
                 {!approved && <div className="mission-actions">
@@ -214,10 +227,10 @@ export default function LaunchMission() {
                 </div>}
               </div>
             </>}
-          </> : <div className="mission-reply"><MicoAvatar name={current.avatar} /><span>{current.avatar === "writing" ? writingStatus : current.finding}</span></div>}
+          </> : <div className="mission-reply"><span>{current.avatar === "writing" ? writingStatus : current.finding}</span></div>}
           {done && turns.map((turn, index) => <div className="mission-turn" key={index}>
             <div className="agent-demo-message agent-demo-user">{turn.question}</div>
-            <div className="mission-reply"><MicoAvatar name={current.avatar} /><span>{turn.answer}
+            <div className="mission-reply"><span>{turn.answer}
               {turn.fallback && <> <Link href={AGENT_URL}>Open Agent</Link></>}
             </span></div>
           </div>)}

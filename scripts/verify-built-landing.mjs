@@ -206,6 +206,16 @@ try{
     const tasks=page.getByRole('group',{name:'Choose an example task'});
     const mission=page.locator('#agent .mission');
     await mission.waitFor();
+    const appFrame=page.locator('#agent .agent-demo-window');
+    const frameSize=()=>appFrame.evaluate(el=>[el.offsetWidth,el.offsetHeight]);
+    const initialSize=await frameSize();
+    assert(initialSize[0]>=viewport.width*.9,'Agent preview should fill the product stage');
+    if(viewport.width===390){
+      await mission.getByRole('button',{name:'Choose Mico'}).click();
+      await mission.getByRole('button',{name:'Research',exact:true}).click();
+      await mission.getByRole('button',{name:'Choose Mico'}).click();
+      await mission.getByRole('button',{name:'My Mico',exact:true}).click();
+    }
     assert.equal(await mission.locator(".agent-demo-user").count(),1);
     assert.equal(await mission.locator(".agent-demo-composer").count(),1);
     await page.locator('#examples').evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));
@@ -233,6 +243,7 @@ try{
       const button=tasks.getByRole('button',{name:task});
       await button.click();
       assert.equal(await button.getAttribute('aria-pressed'),'true');
+      assert.deepEqual(await frameSize(),initialSize,'Changing example resized Agent');
       assert((await page.locator('#agent .agent-demo-user').textContent()).startsWith(request));
     }
     const team=page.locator('#features .home-team');
