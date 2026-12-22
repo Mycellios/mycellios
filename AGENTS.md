@@ -413,7 +413,9 @@ These rules apply to the complete repository.
   For visual changes, show before and after screenshots with matching data and
   viewport sizes, including mobile.
 - The Engine walkthrough plays automatically in view unless paused or reduced
-  motion is requested. Keep scrolling native. Never pin or seek the walkthrough on scroll.
+  motion is requested. Keep scrolling native. Briefly hold the full walkthrough
+  below the header with CSS sticky when it fits. Skip the hold for reduced
+  motion and short screens. Scrolling must never seek the animation.
   Keep manual steps available and use one timeline for the device route,
   light pulses and reply at both #engine and #shared-model. The example shows
   intermediate results moving between nodes, never live routing or telemetry.

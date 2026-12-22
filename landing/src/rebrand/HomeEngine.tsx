@@ -15,7 +15,25 @@ const answers = [
   ["A quick breakfast?", "Greek yogurt with berries, oats and honey."],
 ] as const;
 export function HomeEngine() {
+  const track = useRef<HTMLDivElement>(null);
   const art = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const wrapper = track.current!;
+    const section = wrapper.querySelector<HTMLElement>("#engine")!;
+    // The grid grows past its viewport minimum when text or controls need more room.
+    const measure = () => {
+      const available = parseFloat(getComputedStyle(section).minHeight);
+      wrapper.toggleAttribute("data-fits", section.offsetHeight <= Math.round(available));
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(section);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, []);
 
   const [running, setRunning] = useState(true);
   const [seconds, setSeconds] = useState(0);
@@ -71,7 +89,7 @@ export function HomeEngine() {
     if (seconds >= stops[3]) setSeconds(0);
     setRunning(true);
   }
-  return <div id="shared-model" className="engine-walk-track">
+  return <div ref={track} id="shared-model" className="engine-walk-track">
     <section className="home-shell home-engine" id="engine" aria-labelledby="engine-heading">
     <div className="engine-head">
       <Heading as="h2" id="engine-heading">One model. <br/>Three devices.</Heading>
