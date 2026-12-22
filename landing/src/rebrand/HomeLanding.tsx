@@ -8,7 +8,6 @@ import { AgentDownloadAction } from "./AgentDownloadAction";
 import { ContributionEntry } from "./ContributionEntry";
 import { HomeNetworkMesh } from "./HomeNetworkMesh";
 import { HomeLiveStats } from "./HomeLiveStats";
-import { HomeEngine } from "./HomeEngine";
 import { loadAfterFirstPaint } from "./deferred-agent-motion";
 import "./reference-landing.css";
 import "./agent-product.css";
@@ -75,13 +74,8 @@ function SetupPrompt({ product }: { product: SetupProduct }) {
       setStatus("manual");
     }
   }
-  useEffect(() => {
-    if (product === "Engine" && location.hash === "#build-api") {
-      document.getElementById("build-api")?.scrollIntoView({behavior:"instant"});
-    }
-  }, [product]);
   return <div className="setup-prompt">
-    <Button id={product === "Engine" ? "build-api" : undefined} variant="secondary" onClick={copy}>
+    <Button variant="secondary" onClick={copy}>
       {status === "Copied" ? <Check size={15} /> : <Copy size={15} />} Copy {product} prompt
     </Button>
     <span role="status">
@@ -315,7 +309,7 @@ function useScrolled() {
 }
 
 function engineSelected() {
-  return typeof window !== "undefined" && (["#build-api", "#engine", "#mycelium"].includes(location.hash) || new URLSearchParams(location.search).get("product") === "engine");
+  return typeof window !== "undefined" && (["#engine-uses", "#engine", "#build-api", "#engine-models", "#mycelium", "#engine-questions"].includes(location.hash) || new URLSearchParams(location.search).get("product") === "engine");
 }
 
 export function HomeLanding() {
@@ -339,10 +333,10 @@ export function HomeLanding() {
   // On a direct visit the browser looks for the fragment before React mounts.
   useEffect(() => {
     const id = window.location.hash.slice(1);
-    if (id !== "build-api" && id !== "engine" && id !== "examples" && id !== "mycelium" && id !== "network") return;
+    if (engine || (id !== "examples" && id !== "network")) return;
     const frame = requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: "instant" }));
     return () => cancelAnimationFrame(frame);
-  }, []);
+  }, [engine]);
   useEffect(() => { void import("../seo").then(module => module.applySeoMetadata("/")); }, []);
   useEffect(() => {
     let active = true, destroy: (() => void) | undefined;
@@ -363,15 +357,15 @@ export function HomeLanding() {
       </Button>
     </div>
     {engine ? <Suspense fallback={<div className="opening-loading" aria-busy="true" />}>
-      <EngineOpening prompt={<SetupPrompt product="Engine" />} />
+      <EngineOpening prompt={<SetupPrompt product="Engine" />}>
+        <HomeLiveStats engine />
+        <EnginePeers />
+      </EngineOpening>
     </Suspense> : <>
       <HomeHero />
       <ProductStage />
       <TaskMarquee />
-    </>}
-    {engine && <HomeEngine />}
-    <HomeLiveStats engine={engine} />
-    {engine ? <EnginePeers /> : <>
+      <HomeLiveStats />
       <FeatureBento />
       <HowItWorks />
       <NetworkBand />

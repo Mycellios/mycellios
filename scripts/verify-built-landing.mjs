@@ -99,6 +99,25 @@ try{
     await page.emulateMedia({reducedMotion:'reduce'});
     assert.equal(await page.locator('#examples').count(),0);
     assert.equal(await page.locator('#engine').count(),1);
+    assert.deepEqual(await page.locator('.engine-opening nav a').evaluateAll(links=>links.map(a=>a.hash)),
+      ['#engine-uses','#build-api','#engine-models','#mycelium']);
+    assert.equal(await page.locator('#engine-uses .engine-use').count(),3);
+    const api=page.locator('#build-api');
+    assert.equal(await api.locator('a[href="https://www.mycellios.com/agent/app?settings=api-keys"]').count(),1);
+    assert.equal(await api.locator('a[href="/docs"]').count(),1);
+    assert.equal(await page.locator('#engine-models a[href="/pricing"]').count(),1);
+    for(const name of ['Python','JavaScript','curl']){
+      await api.getByRole('button',{name,exact:true}).click();
+      const example=await api.locator('pre[aria-label="'+name+' API example"] code').textContent();
+      assert(example.includes('MODEL_ID') && example.includes('MYCELLIOS_API_KEY'));
+      await api.getByRole('button',{name:'Copy API example'}).click();
+      assert.equal(await page.evaluate(()=>window.setupText),example);
+      assert(await api.evaluate(el=>el.scrollWidth<=el.clientWidth+1),name+' API overflow');
+    }
+    const questions=page.locator('#engine-questions details');
+    assert.equal(await questions.count(),5);
+    await questions.first().locator('summary').press('Enter');
+    assert(await questions.first().locator('p').isVisible());
     await page.getByRole('group',{name:'Choose your product'}).getByRole('button',{name:/Agent/}).click();
     await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:undefined,configurable:true}));
     await prompt.getByRole('button',{name:'Copy Agent prompt'}).click();
@@ -140,6 +159,7 @@ try{
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'Horizontal overflow');
     assert.equal(await page.locator('#engine').count(),0,'Agent must not repeat the Engine walkthrough');
     assert.equal(await page.locator('#mycelium').count(),0,'The peer stream belongs to Engine');
+    assert.equal(await page.locator('.engine-section,.api-quick-start').count(),0,'Engine content leaked into Agent');
     await page.goto(origin+'/#mycelium');
     await page.locator('#mycellios-loader').waitFor({state:'detached'});
     const peers=page.locator('.home.is-engine #mycelium');
@@ -259,10 +279,16 @@ try{
     await rewards.getByText("Can I exchange Credits for cash or Spore?").click();
     await rewards.getByText(/no claim to future tokens/).waitFor();
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"Rewards overflow");
-    await page.goto(`${origin}/#build-api`, {waitUntil:'networkidle'});
-    const engineCopy=prompt.getByRole('button',{name:'Copy Engine prompt'});
-    await engineCopy.waitFor();
-    assert(await engineCopy.evaluate(el=>Math.abs(el.getBoundingClientRect().top)<120),'Direct link missed the Engine prompt');
+    for(const id of ['build-api','engine-uses','engine-models','engine-questions']){
+      await page.goto(`${origin}/#${id}`);
+      const section=page.locator('.home.is-engine #'+id);
+      await section.waitFor();
+      await page.waitForFunction(id=>{
+        const top=document.getElementById(id).getBoundingClientRect().top;
+        return top>=0 && top<innerHeight && (top<120 || scrollY+innerHeight>=document.documentElement.scrollHeight-1);
+      },id);
+    }
+    assert.equal(await api.getByRole('button',{name:'Copy Engine prompt'}).count(),1);
     await page.goto(`${origin}/guides/`);
     const guideCover=await cover(page.locator('.guide-shelf'));
     await page.locator('.guide-language').click();

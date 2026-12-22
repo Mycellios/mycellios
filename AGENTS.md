@@ -371,7 +371,10 @@ These rules apply to the complete repository.
   that respects pause, visibility and reduced motion. Scope the near-black green
   and white palette to Engine so Agent retains the original colors.
   Each view has its own copy
-  action (`/mico.md` or `/engine.md`). `#build-api`, `#engine` and `#mycelium` open Engine.
+  action (`/mico.md` or `/engine.md`). Engine owns `#engine-uses`, `#engine`,
+  `#build-api`, `#engine-models`, `#mycelium` and `#engine-questions`. Resolve
+  these anchors after the lazy view mounts. Keep the server-side API examples
+  and Engine setup prompt together in `#build-api`. Copying never sends a request.
   The Agent demo at
   `#examples` opens with a completed launch chat
   with three Micos and an illustrated preview of the local sample brief.
