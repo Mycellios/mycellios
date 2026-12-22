@@ -411,13 +411,18 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
     expect(await make().reconcile("alice",key)).toMatchObject({status:"completed",response:{mycellios:{creditsMicrounits:6}}});
     expect(f.inference()).toHaveLength(1);expect(await wallet.reserved("alice")).toBe(0);
   });
-  it("persists gateway overcharges as a safety stop rather than clearing the hold or allowing more spend",async()=>{
-    const f=antseedGatewayFixture();f.row.spent="1";
+  it.each([false,true])("retains the hold and stops the provider on gateway overcharge (late=%s)",async late=>{
+    const f=antseedGatewayFixture();f.pending(late);f.row.spent="1";
     const provider=new ManagedTextRouter([managedTextBackend("antseed-gateway",
       new ManagedAntseedGateway(gatewayKey,"http://127.0.0.1:8379",["*"],100,f.transport,"deepseek-bounded-v1"))]);
     const service=new ManagedGateway(db,purchases,api,provider,1000000),request={model:gatewayModel,messages:[{role:"user",content:"Hello"}],max_tokens:10};
     const q=await service.quote("alice",request);
     expect(await service.execute("alice",null,"gateway-overcharge",request,q.token)).toMatchObject({status:"pending_reconciliation"});
+    if (late) {
+      expect(await purchases.find("alice","gateway-overcharge")).toMatchObject({safety_stop:false});
+      f.pending(false);
+      await service.recoverPendingText();
+    }
     expect(await purchases.find("alice","gateway-overcharge")).toMatchObject({safety_stop:true,state:"uncertain"});
     expect(await wallet.reserved("alice")).toBeGreaterThan(0);
     await expect(service.quote("bob",request)).rejects.toThrow("safety_stop");expect(f.inference()).toHaveLength(1);
@@ -848,6 +853,21 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
       VALUES (?,'alice','native',1200000,'reserved',?)`).run(usage.id, Date.now());
     await expect(hold("external-request")).rejects.toThrow("insufficient");
     expect(await wallet.reserved("alice")).toBe(1200000);
+  });
+  it("reports a stale Muse submission once without releasing or resubmitting it", async () => {
+    const {service,transport}=await gateway();
+    const h=await hold("stale-muse");
+    await purchases.claim(h.id,"alice");
+    await db.raw.prepare("UPDATE economic_managed_purchases SET provider='vast-gguf',created_at=? WHERE usage_id=?")
+      .run(Date.now()-5*3600000,h.id);
+    const warning=vi.spyOn(console,"warn").mockImplementation(()=>{});
+    try {
+      await service.recoverPendingText();
+      await service.recoverPendingText();
+      expect(warning).toHaveBeenCalledExactlyOnceWith("managed_purchase_uncertain",{requestId:h.id,reason:"managed_receipt_missing"});
+      expect(transport).toHaveBeenCalledTimes(1);
+      expect(await wallet.reserved("alice")).toBe(1040000);
+    } finally { warning.mockRestore(); }
   });
   it("unknown outcomes retain the reservation through restart and cannot be casually refunded", async () => {
     const h = await hold("unknown-request"); await purchases.claim(h.id, "alice"); await purchases.uncertain(h.id);

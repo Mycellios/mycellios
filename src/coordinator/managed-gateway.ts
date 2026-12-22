@@ -21,6 +21,7 @@ function reportUncertain(id: string, error: unknown) {
     "managed_stream_incomplete", "managed_stream_error", "managed_stream_identity_changed",
     "managed_stream_tool_invalid", "managed_stream_tool_incomplete", "managed_usage_invalid",
     "managed_upstream_unavailable", "managed_receipt_binding_failed", "managed_settlement_outside_reservation",
+    "antseed_receipt_history_lost", "antseed_receipt_history_incomplete", "managed_receipt_missing",
     "antseed_receipt_pending", "antseed_receipt_mismatch", "antseed_receipts_ambiguous",
   ].includes(error.message) ? error.message : error instanceof Error && error.name === "TimeoutError" ? "timeout" : "unknown";
   console.warn("managed_purchase_uncertain", { requestId: id, reason });
@@ -216,25 +217,42 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
 
   private recovering = false;
   private recoveryCursor = "";
+  private readonly recoveryWarnings = new Map<string, number>();
+  private warnRecovery(id: string, error: unknown, now: number) {
+    // Bound both the log rate and the memory used for suppression. Never suppress a safety stop.
+    if (!(error instanceof Error && error.message === "managed_settlement_outside_reservation")) {
+      if ((this.recoveryWarnings.get(id) ?? 0) > now) return;
+      if (this.recoveryWarnings.size >= 512) this.recoveryWarnings.delete(this.recoveryWarnings.keys().next().value!);
+      this.recoveryWarnings.set(id, now + 3_600_000);
+    }
+    reportUncertain(id, error);
+  }
   async recoverPendingText(active: () => boolean = () => true) {
     if (this.recovering || !active()) return;
     this.recovering = true;
     try {
       // Rotate past inconclusive jobs. Age only protects live submissions, never authorizes release.
       const now = Date.now();
-      const rows = await this.db.raw.prepare(`SELECT usage_id,account_id FROM economic_managed_purchases
+      const rows = await this.db.raw.prepare(`SELECT usage_id,account_id,pending_receipt_json IS NOT NULL AS stored,remote_job_json IS NOT NULL AS remote FROM economic_managed_purchases
         WHERE usage_id>? AND poll_until<=? AND safety_stop=false
           AND EXISTS (SELECT 1 FROM economic_credit_holds h WHERE h.id=economic_managed_purchases.usage_id
             AND h.account_id=economic_managed_purchases.account_id AND h.status='reserved')
           AND (state='uncertain' OR (state='submitted' AND created_at<?))
           AND provider IN ('vast-gguf','antseed','antseed-gateway')
-          AND (pending_receipt_json IS NOT NULL OR (provider IN ('antseed','antseed-gateway') AND remote_job_json IS NOT NULL))
-        ORDER BY usage_id LIMIT 8`).all(this.recoveryCursor, now, now - 240_000);
+          AND (pending_receipt_json IS NOT NULL OR (provider IN ('antseed','antseed-gateway') AND remote_job_json IS NOT NULL) OR created_at<?)
+        ORDER BY usage_id LIMIT 8`).all(this.recoveryCursor, now, now - 240_000, now - 4 * 3_600_000);
       for (const row of rows) {
         if (!active() || Date.now() - now >= 25_000) return;
         this.recoveryCursor = String(row.usage_id);
-        try { await this.reconcileById(this.recoveryCursor, String(row.account_id)); }
-        catch (error) { reportUncertain(this.recoveryCursor,error); }
+        if (!row.stored && !row.remote) {
+          this.warnRecovery(this.recoveryCursor, new Error("managed_receipt_missing"), now);
+          continue;
+        }
+        try {
+          const result = await this.reconcileById(this.recoveryCursor, String(row.account_id));
+          if (result.status === "pending_reconciliation")
+            this.warnRecovery(this.recoveryCursor, new Error("antseed_receipt_pending"), now);
+        } catch (error) { this.warnRecovery(this.recoveryCursor, error, now); }
       }
       if (rows.length < 8) this.recoveryCursor = "";
     } finally { this.recovering = false; }
