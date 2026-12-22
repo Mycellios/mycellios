@@ -11,6 +11,7 @@
   <a href="#try-it-locally"><strong>Get started</strong></a> ·
   <a href="docs/DEVELOPMENT.md#try-muse-through-antseed">Try Muse</a> ·
   <a href="docs/DEVELOPMENT.md#multilingual-speech-through-antseed">16 Kitten voice samples</a> ·
+  <a href="docs/DEVELOPMENT.md#free-allowances-and-the-mycellios-pool">Free quotas and staking</a> ·
   <a href="docs/ARCHITECTURE.md">Architecture</a> ·
   <a href="docs/STATUS_AND_EVIDENCE.md">Project status</a> ·
   <a href="CONTRIBUTING.md">Contribute</a> ·

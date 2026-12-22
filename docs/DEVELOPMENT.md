@@ -2066,6 +2066,30 @@ curl --fail-with-body http://127.0.0.1:8377/v1/chat/completions \
   }'
 ```
 
+If your client returns `invalid_request`, start with the exact example
+above. Send a single user message, omit system prompts, history, tools and
+sampling parameters, and turn streaming off. The trial accepts only
+`model`, `messages`, `max_tokens` and `stream`. An invalid request may
+still count against the buyer allowance.
+
+#### Free allowances and the Mycellios pool
+
+Try the free models first. If this project helps you, a GitHub star helps
+other developers find it. You can use the base allowance without staking.
+
+Muse Free, Kokoro Free and Whisper Base Free share a rolling 24-hour
+allowance. The current base is 10 requests per buyer address and 30 per IP.
+At 52 or 520 units of active power in the Mycellios pool, the allowance
+becomes 20 or 50 requests respectively. Muse Free still has a separate
+global cap of 50 attempts a day. Paid services keep their listed prices.
+
+Check [live limits](https://antscan.co/api/free-tier?seller=0x5bebb66821636713c01d59c74b59370f7c9ea1c9)
+and [pool details](https://github.com/Mycellios/antseed-verification#how-to-find-the-right-pool)
+before deciding. Look for Mycellios, agent 46760, in the AntSeed Gateway.
+Power can fall each week as the lock runs down. Rewards are variable and
+early withdrawal can cost part of the amount locked.
+Read the [staking terms](https://antseed.com/docs/staked-free-tier/) first.
+
 #### Paid Muse for longer reviews
 
 For an OpenAI-compatible client, use the buyer's local base URL
