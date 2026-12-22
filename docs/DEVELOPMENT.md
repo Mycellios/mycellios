@@ -2141,3 +2141,42 @@ before announcement. Check the gas guard, advertised service, named provider
 and independent buyer receipt separately. To withdraw, remove only the added
 provider, disconnect the seller from the inference network, stop the bridge
 and revoke its dedicated key. Retain outstanding settlement records.
+
+## Private Muse CPU probe
+
+Use Linux x64, the Python distribution environment and the pinned
+`llama.cpp-b12613-ubuntu-x64` build on both hosts. Run from the repository
+root. The [source GGUF](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF/resolve/916bf4e6737f6e99751310a7d4c569f21da516aa/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf) needs about 16 GB and the two
+views together need another 18 GB. Choose a new output directory.
+
+```sh
+PYTHONPATH=python python -m distributed_runtime.muse_stage muse.gguf views
+PYTHONPATH=python python -m distributed_runtime.llama_cpp_install --cache builds
+```
+
+Copy `views/tail.gguf` to `lab/tail.gguf` on the second host and copy
+the complete installed `builds/llama.cpp-b12613-ubuntu-x64` directory
+under `lab/builds/`. Place the scripts in `lab/`. The worker needs NumPy
+and the three sibling scripts
+`muse_probe.py`, `llama_cpp_executor.py` and `llama_cpp_runtime.py`.
+Use a trusted private transport with clean binary stdin/stdout. Replace
+the example SSH alias and directory with your own. Set a deadline on both
+ends so a stalled connection cannot leave an unattended worker.
+
+```sh
+probe=python/distributed_runtime/muse_probe.py
+build=builds/llama.cpp-b12613-ubuntu-x64
+timeout 600 python "$probe" full muse.gguf "$build"
+timeout 600 python "$probe" --trials 3 head views/head.gguf "$build" \
+  ssh -T worker "cd lab && timeout 580 python muse_probe.py tail tail.gguf $build"
+```
+
+Compare `logits_sha256` and the complete `ids` arrays before interpreting
+throughput. The digest always covers the 15-position numeric prompt and
+all vocabulary scores in a separate pass. For a second continuation, put
+`--spanish --tokens 32` before both `head` and `full`. Only token IDs are
+compared for that input. Both runs use greedy decoding, 512 positions
+and a single sequence. Startup includes hashing, loading, self-test and worker
+startup. First-token time includes prompt evaluation. Decode includes the
+FP32 transfer and reply for each subsequent token. Keep this path out
+of coordinator admission, billing and automatic model selection.

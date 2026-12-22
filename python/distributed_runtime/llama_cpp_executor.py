@@ -117,6 +117,8 @@ class _Executor:
         if int(config["gpu_layers"]) > 0 and library.offload_backend == "cpu":
             raise runtime.LlamaCppRuntimeError("llama_cpp_gpu_offload_unavailable")
         self.head = bool(config["head"])
+        if self.head and config.get("muse_residual", False):
+            raise ValueError("Muse residuals require hidden input")
         self.stage = runtime.LlamaCppStage(
             library,
             config["view"],
@@ -128,6 +130,7 @@ class _Executor:
                 max_sequences=int(config["max_sequences"]),
                 output_layer=config["output_layer"],
                 compact_cpu=bool(config.get("compact_cpu", False)),
+                muse_residual=config.get("muse_residual", False),
             ),
         )
         self.exact_window = int(config["exact_window"])

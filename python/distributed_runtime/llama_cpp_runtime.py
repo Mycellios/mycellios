@@ -338,8 +338,11 @@ class LlamaCppStageOptions:
     max_sequences: int = 1
     output_layer: int | None = None
     compact_cpu: bool = False
+    muse_residual: bool = False
 
     def __post_init__(self) -> None:
+        if type(self.muse_residual) is not bool or (self.muse_residual and (self.gpu_layers or not self.compact_cpu)):
+            raise ValueError("muse_residual requires compact CPU execution")
         for name in ("threads", "context_tokens", "batch_tokens", "max_sequences"):
             value = getattr(self, name)
             if not isinstance(value, int) or isinstance(value, bool) or value < 1:
@@ -360,6 +363,73 @@ class StageOutput:
     logits: np.ndarray | None
 
 
+class _TensorPrefix(C.Structure):
+    # ggml.h b12613, through the shape only. GGML_TYPE_F32 is zero.
+    _fields_ = [("type", C.c_int), ("buffer", C.c_void_p), ("ne", C.c_int64 * 4)]
+
+
+_EvalCallback = C.CFUNCTYPE(C.c_bool, C.c_void_p, C.c_bool, C.c_void_p)
+
+
+class _MuseResidual:
+    """Muse normalizes even external embeddings. Restore the incoming residual
+    immediately after that operation, before any block consumes its output.
+    """
+
+    def __init__(self, base: C.CDLL) -> None:
+        self.base = base
+        for name, result, args in (
+            ("ggml_get_name", C.c_char_p, [C.c_void_p]),
+            ("ggml_is_contiguous", C.c_bool, [C.c_void_p]),
+            ("ggml_nbytes", C.c_size_t, [C.c_void_p]),
+            ("ggml_backend_tensor_set", None, [C.c_void_p, C.c_void_p, C.c_size_t, C.c_size_t]),
+        ):
+            function = getattr(base, name)
+            function.argtypes, function.restype = args, result
+        self.values: np.ndarray | None = None
+        self.callback = _EvalCallback(self._eval)  # must outlive the context
+        self.written = False
+        self.failed = False
+
+    def _eval(self, tensor: int, ask: bool, _data: int) -> bool:
+        try:
+            if not tensor or self.values is None:
+                self.failed = True
+                return False
+            if ask:
+                # This splits the CPU graph at embd_norm, preventing fusion
+                # with the next operation. ggml synchronizes before the write.
+                return self.base.ggml_get_name(tensor) == b"embd_norm"
+            values = self.values
+            info = _TensorPrefix.from_address(tensor)
+            if (self.failed or self.written or self.base.ggml_get_name(tensor) != b"embd_norm"
+                    or info.type != 0 or tuple(info.ne) != (values.shape[1], values.shape[0], 1, 1)
+                    or not self.base.ggml_is_contiguous(tensor)
+                    or self.base.ggml_nbytes(tensor) != values.nbytes):
+                self.failed = True
+                return False
+            self.base.ggml_backend_tensor_set(tensor, values.ctypes.data, 0, values.nbytes)
+            self.written = True
+            return True
+        except BaseException:  # ctypes cannot propagate Python exceptions through ggml
+            self.failed = True
+            return False
+
+    def decode(self, api, context, batch: _Batch, values: np.ndarray | None) -> int:
+        if (values is None or values.dtype != np.float32 or not values.flags.c_contiguous
+                or values.ndim != 2 or values.shape[0] != batch.n_tokens or self.values is not None):
+            raise LlamaCppRuntimeError("llama_cpp_muse_residual_input_invalid")
+        self.values = values
+        self.failed = self.written = False
+        try:
+            status = int(api.llama_decode(context, batch))
+            if status == 0 and (self.failed or not self.written):
+                raise LlamaCppRuntimeError("llama_cpp_muse_residual_not_applied")
+            return status
+        finally:
+            self.values = None
+
+
 class LlamaCppStage:
     """One GGUF layer-range package with one llama.cpp sequence per request.
 
@@ -371,6 +441,17 @@ class LlamaCppStage:
         self.library = library
         self.options = options
         api = library.api
+        self._residual = None
+        if options.muse_residual:
+            if not library.compact_cpu or library.build.runtime_abi != "llama.cpp-b12613-ubuntu-x64":
+                raise LlamaCppRuntimeError("llama_cpp_muse_residual_unsupported_build")
+            # Only the deterministic, privately qualified 24:52 view may
+            # bypass embedding normalization. Never enable it by model name.
+            if options.output_layer is not None or _sha256_file(Path(package)) != (
+                "a81eedf627a5b569fb20659a045a0ff25142db35392775d8a357021759f04603"
+            ):
+                raise LlamaCppRuntimeError("llama_cpp_muse_residual_unsupported_view")
+            self._residual = _MuseResidual(library._base)
         model_params = api.llama_model_default_params()
         model_params.n_gpu_layers = options.gpu_layers
         if options.compact_cpu and options.gpu_layers == 0:
@@ -388,6 +469,8 @@ class LlamaCppStage:
         context_params.n_threads = options.threads
         context_params.n_threads_batch = options.threads
         context_params.no_perf = True
+        if self._residual is not None:
+            context_params.cb_eval = C.cast(self._residual.callback, C.c_void_p)
         self._context = api.llama_init_from_model(self._model, context_params)
         if not self._context:
             api.llama_model_free(self._model)
@@ -510,7 +593,14 @@ class LlamaCppStage:
             batch.token = tokens.ctypes.data_as(C.POINTER(C.c_int32))
         else:
             batch.embd = hidden.ctypes.data_as(C.POINTER(C.c_float))  # type: ignore[union-attr]
-        status = int(self.library.api.llama_decode(self._context, batch))
+        if self._residual is None:
+            status = int(self.library.api.llama_decode(self._context, batch))
+        else:
+            try:
+                status = self._residual.decode(self.library.api, self._context, batch, hidden)
+            except LlamaCppRuntimeError:
+                self._remove(sequence.seq_id, sequence.position)
+                raise
         if status != 0:
             # A failed decode may leave part of the batch in the KV cache.
             self._remove(sequence.seq_id, sequence.position)

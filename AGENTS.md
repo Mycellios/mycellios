@@ -1075,6 +1075,9 @@ These rules apply to the complete repository.
   The private suggest_decode_split helper only proposes a new two-stage trial.
   Supply memory-qualified cuts and two runs of paired decode times without network or
   prompt work. Rebenchmark before changing placement. Check test_llama_cpp_rebalance.
+  The private Muse CPU probe pins a 24/28 split and b12613 Linux x64.
+  Keep the residual callback restricted to the verified tail. Check
+  test_muse_stage and test_muse_residual alongside the llama_cpp tests.
   The private LlamaCppDraftProvider requires an isolated complete GGUF stage,
   matching token IDs and a separate memory budget. Keep its KV scoped to one
   request and verify every proposal with the target. Check test_llama_cpp_draft

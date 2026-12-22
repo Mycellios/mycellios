@@ -1,5 +1,32 @@
 # Status and evidence
 
+## Private Muse Glimmer 1.5 CPU split, 2026-12-22
+
+The [private probe](DEVELOPMENT.md#private-muse-cpu-probe) ran the 30B
+INT4 Q4_K model on two Linux x64 VMs. Physical separation of the hosts
+was not established. Both used the pinned b12613 compact Haswell CPU
+backend, one sequence and 512 positions. The first VM ran 24 blocks
+and sent 6,656 FP32 values per position via private SSH. The second
+ran 28 blocks and returned greedy token IDs. The complete model then
+ran on the second VM with five threads. An earlier full-model load on
+the first VM was stopped due to disk pressure before measuring output.
+
+All six distributed numeric runs and both full controls matched on 24
+generated IDs. The SHA-256 of all 15 × 202,048 FP32 prompt scores was
+`c29eea0d5798c27beb8f664a0f3ae64cbb9fb378b244d1043a3c335439ba17a3`
+in both configurations. Decode rates include transport and exclude the
+first token. Two runs at four threads per VM yielded 2.24 and 1.99
+tokens/s, five yielded 3.56 and 3.39, and six yielded 3.42 and 3.43.
+The single VM yielded 4.09 and 4.19. Distributed startup took 18–59 s
+including verification and self-tests, excluding initial file transfer.
+
+The separate Spanish continuation matched all 32 IDs. At five threads
+per stage it reached 3.59 tokens/s with 1.10 s to first token versus
+4.25 tokens/s and 0.90 s on one VM. Load varied and samples were short.
+The split reduced the weights per VM (8.32 and 9.14 GB versus 15.69 GB)
+without accelerating this workload. No GPU, public routing, long-context
+equivalence or multi-user capacity was tested.
+
 ## Private Qwen3-30B-A3B CPU follow-up
 
 On 2026-12-21 the same two-VM lab and 16/32 split below ran 18 ordinary
