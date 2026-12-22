@@ -775,11 +775,7 @@ body:has(.net) { margin: 0; }
 .net-embedded .net-stage { margin-top: -80px; }
 
 /* The public overview has a page heading. Leave the embedded console compact. */
-.net:not(.net-embedded) { --net-land:#78e7c5; }
-.net-view-overview:not(.net-embedded) .net-globe-card { --agent-card:#102b27; --agent-card-line:#294139; }
 .net-view-overview:not(.net-embedded) .net-globe-key { right:64px; }
-.net-view-overview:not(.net-embedded) .net-globe-key i.busy { background:var(--agent-success,#22c55e) !important; }
-.net-view-overview:not(.net-embedded) .net-globe-key i.connected { background:var(--agent-fg,#fff) !important; }
 @media (max-width:820px) {
   .net-view-overview:not(.net-embedded) .net-globe-card header { bottom:12px; }
   .net-view-overview:not(.net-embedded) .net-globe-card header strong { font-size:16px; line-height:1.2; }
@@ -936,4 +932,98 @@ body:has(.net) { margin: 0; }
 @media (max-width:820px) {
   .net-view-globe:not(.net-embedded) .net-status { top:70px; }
   .net-view-globe:not(.net-embedded) .net-view-switcher { left:50%; right:auto; transform:translateX(-50%); }
+}
+
+/* Engine colors belong to the public observatory and its adjacent navigation. */
+:root .marketing-navigation-surface:has(+ .net:not(.net-embedded)),
+:root main.net[data-qa="network"]:not(.net-embedded) {
+  --net-bg:#020705;
+  --net-card:#0d1512;
+  --net-pop:#16201b;
+  --net-hover:#202b26;
+  --net-line:#20342a;
+  --net-text:#edf4f0;
+  --net-dim:#a9b8b1;
+  --net-accent:#ffffff;
+  --agent-fg:var(--net-text);
+  background:var(--net-bg);
+  color:var(--net-text);
+}
+
+:root .marketing-navigation-surface:has(+ .net:not(.net-embedded)) {
+  & :is(.marketing-header,.marketing-menu) { color:var(--net-text); }
+  & .marketing-brand img { filter:url("/assets/brand/logo-filter.svg#remove-white") brightness(0) invert(1) !important; }
+  & :is(.marketing-mobile-nav,.marketing-popover) { background:var(--net-card); color:var(--net-text); border-color:var(--net-line); }
+  & .marketing-header .marketing-stats.ui-link { background:var(--net-pop) !important; color:var(--net-accent) !important; }
+  & .marketing-header :is(a,summary):is(:hover,:focus-visible,[aria-current="page"]) { color:var(--net-accent) !important; }
+  & .marketing-header :is(.marketing-stats.ui-link,.marketing-popover a):is(:hover,:focus-visible) { background:var(--net-hover) !important; }
+}
+
+/* Agent resets descendant paint with !important. Keep overrides local to this page. */
+:root main.net[data-qa="network"]:not(.net-embedded) {
+  --net-land:#a9b8b1;
+  --net-ocean:var(--net-card);
+  --net-connected:var(--net-accent);
+  --net-offline:#89978f;
+  --net-label-outline:var(--net-bg);
+  --net-green:#22c55e;
+  --net-faint:var(--net-dim);
+  --net-amber:#ff9592;
+  --agent-bg:var(--net-bg);
+  --agent-card:var(--net-card);
+  --agent-card-line:var(--net-line);
+  --agent-line:var(--net-line);
+  --agent-muted:var(--net-dim);
+  --agent-secondary:var(--net-pop);
+  --agent-hover:var(--net-hover);
+  --agent-success:var(--net-green);
+  --agent-selected:var(--net-accent);
+  --dark-canvas:var(--net-bg);
+  --dark-surface:var(--net-card);
+  --dark-line:var(--net-line);
+  --rb-ivory:var(--net-accent);
+  --rb-bronze:var(--net-accent);
+
+  &::before, &::after { filter:grayscale(1); }
+  & .net-data { --rb-ink:var(--net-text); --rb-sage:var(--net-dim); --rb-line:var(--net-line); color:var(--net-text) !important; }
+  & :is(.net-dashboard-visuals,.net-managed-model,.net-globe-card,.net-panel,.net-empty,.net-error,.net-history-alert,.net-cmd code) {
+    --agent-card:var(--net-card);
+    --agent-card-line:var(--net-line);
+    background:var(--net-card) !important;
+    border-color:var(--net-line) !important;
+  }
+  & .net-summary span:first-child strong { --agent-fg:var(--net-accent); color:var(--net-accent) !important; }
+  & :is(.net-summary span,.net-managed-model span,.net-wall-panel-head span,.net-wall-note,.net-wall-empty span,
+    .net-dashboard-chart footer,.net-dashboard-chart-empty,.net-ledger-row.head,.net-wall-activity-row.head,
+    .net-globe-key,.net-legend,.net-stat-label,.net-ticker,.net-panel-id,.net-panel-cc,.net-panel-row .kk,.net-status) {
+    color:var(--net-dim) !important;
+  }
+  & :is(.net-view-switcher,.net-globe-card header,.ui-button) { background:var(--net-pop) !important; }
+  & .ui-button:is(:hover,:focus-visible) { background:var(--net-hover) !important; }
+  & .ui-button[aria-pressed="true"] {
+    --agent-selected:var(--net-accent);
+    --agent-fg:#000;
+    background:var(--net-accent) !important;
+    color:#000 !important;
+  }
+  & .ui-link:is(:hover,:focus-visible) { color:var(--net-accent) !important; }
+  & :is(.net-wall-activity-row,.net-ledger-row):not(.head):hover { background:var(--net-hover) !important; }
+  & :is(.net-error,.net-history-alert,.net-status .degraded,.net-freshness-badge[data-state="warning"],.status:is(.s-failed,.s-cancelled,.s-expired)) { color:var(--net-amber) !important; }
+  & :is(.net-freshness-badge[data-state="live"],.net-panel-state.serving,.status.s-completed) { color:var(--net-green) !important; }
+  & .net-globe-key span { color:var(--net-text); background:var(--net-card); }
+  & .net-status i, & :is(.net-globe-key,.net-legend) i.busy { background:var(--net-green) !important; }
+  & .net-status .degraded i { background:var(--net-amber) !important; }
+  & :is(.net-globe-key,.net-legend,.net-fleet-group) i:is(.connected,.linked) { background:var(--net-connected) !important; }
+  & :is(.net-legend,.net-fleet-group) i:is(.offline,.disconnected) { background:var(--net-offline) !important; }
+
+  /* One series color for each line, point, key and tooltip. */
+  & :is(.net-dashboard-chart,.net-wall-chart) { --series:var(--net-accent); }
+  & :is(.net-dashboard-chart,.net-wall-chart) .bronze { --series:var(--net-dim); }
+  & :is(.net-dashboard-chart,.net-wall-chart) .sage { --series:var(--net-green); }
+  & .net-dashboard-chart polyline, & .net-wall-chart .net-wall-line { stroke:var(--series) !important; }
+  & .net-comparisons .net-dashboard-chart footer i { background:var(--series) !important; }
+  & .net-wall-chart :is(.net-wall-dot,.net-wall-dots circle,.net-wall-bars rect,.tip-line,.tip-title) { fill:var(--series) !important; }
+  & .net-dashboard-chart line, & .net-wall-chart line.grid { stroke:var(--net-line); }
+  & .net-wall-tip rect { fill:var(--net-pop); stroke:var(--net-line); }
+  & .net-wall-tip .guide { stroke:var(--net-dim); }
 }

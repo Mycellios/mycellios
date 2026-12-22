@@ -10,14 +10,14 @@ for (let lon = 0; lon < 360; lon += 30) {
 }
 
 export function drawAtmosphere(ctx: CanvasRenderingContext2D, x: number, y: number, r: number,
-  project: (point: Vec3, offset: number) => Vec3) {
+  project: (point: Vec3, offset: number) => Vec3, ocean = "#0d2223", gridInk = "#74edcc") {
   ctx.save();
   ctx.translate(x, y);
-  ctx.fillStyle = "#0d2223";
+  ctx.fillStyle = ocean;
   ctx.beginPath();
   ctx.arc(0, 0, r, 0, 2 * Math.PI);
   ctx.fill();
-  ctx.strokeStyle = "#74edcc";
+  ctx.strokeStyle = gridInk;
   for (const [width, alpha] of [[14, .025], [6, .05], [1, .46]] as const) {
     ctx.lineWidth = width;
     ctx.globalAlpha = alpha;

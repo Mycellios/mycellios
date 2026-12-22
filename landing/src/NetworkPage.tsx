@@ -223,9 +223,7 @@ interface GlobeNode {
 }
 
 const INK = { serving: "34, 197, 94", standby: "255, 255, 255" };
-/** Connected machines are yellow; machines running inference right now are green. */
-
-const CONNECTED_INK = "234, 179, 8";
+const EMBEDDED_CONNECTED_INK = "234, 179, 8";
 
 // Country-level position of the dedicated Muse installation, never a host address.
 const musePosition = sphere(104.2, 35.9);
@@ -478,6 +476,12 @@ export function NetworkPage({
     };
     const ink = { serving: channels("--agent-success", INK.serving), standby: channels("--agent-fg", INK.standby) };
 
+    const connectedInk = channels("--net-connected", EMBEDDED_CONNECTED_INK);
+    const offlineInk = channels("--net-offline", ink.standby);
+    const accent = tokens.getPropertyValue("--net-accent").trim();
+    const linkInk = tokens.getPropertyValue("--net-land").trim();
+    const ocean = tokens.getPropertyValue("--net-ocean").trim();
+    const labelOutline = tokens.getPropertyValue("--net-label-outline").trim();
     const full = viewMode === "globe";
     const landInk = channels("--net-land", ink.standby);
     const visitor = viewMode === "globe" ? { lon: 12, lat: 30 } : visitorLocation();
@@ -534,7 +538,7 @@ export function NetworkPage({
 
       context.clearRect(0, 0, width, height);
 
-      if (full) drawAtmosphere(context, centerX, centerY, radius, project);
+      if (full) drawAtmosphere(context, centerX, centerY, radius, project, ocean || undefined, linkInk || undefined);
 
       // Sphere edge.
       context.strokeStyle = `rgba(${ink.standby},0.09)`;
@@ -607,14 +611,14 @@ export function NetworkPage({
 
         const busy = busyRef.current.has(node.worker.id);
         if (busy || node.worker.connected) {
-          const tone = busy ? ink.serving : CONNECTED_INK;
+          const tone = busy ? ink.serving : connectedInk;
           context.fillStyle = `rgba(${tone},${(0.2 * edge).toFixed(2)})`;
           context.fillRect(ix - 4, iy - 4, 8, 8);
           context.fillStyle = `rgba(${tone},${edge.toFixed(2)})`;
           context.fillRect(ix - 2, iy - 2, 4, 4);
         } else {
-          const alpha = (node.state === "standby" ? 0.8 : 0.34) * edge;
-          context.fillStyle = `rgba(${ink.standby},${alpha.toFixed(2)})`;
+          const alpha = (accent ? 1 : node.state === "standby" ? 0.8 : 0.34) * edge;
+          context.fillStyle = `rgba(${offlineInk},${alpha.toFixed(2)})`;
           context.fillRect(ix - 2, iy - 2, 4, 4);
         }
 
@@ -646,7 +650,7 @@ export function NetworkPage({
         const cx = (pin.x + anchor.x) / 2 + (i % 2 ? -1 : 1) * 12;
         const cy = (pin.y + anchor.y) / 2 - lift;
         context.quadraticCurveTo(cx, cy, anchor.x, anchor.y);
-        context.strokeStyle = i === 0 ? "#c8ff85" : "#73eacf";
+        context.strokeStyle = i === 0 ? accent || "#c8ff85" : linkInk || "#73eacf";
         context.globalAlpha = i === 0 ? 0.9 : 0.55;
         context.lineWidth = 1.25;
         context.stroke();
@@ -655,7 +659,7 @@ export function NetworkPage({
           const u = 1 - t;
           const x = u * u * pin.x + 2 * u * t * cx + t * t * anchor.x;
           const y = u * u * pin.y + 2 * u * t * cy + t * t * anchor.y;
-          context.fillStyle = "#e5ffb0";
+          context.fillStyle = accent || "#e5ffb0";
           context.globalAlpha = .22;
           context.beginPath();
           context.arc(x, y, 5, 0, 2 * Math.PI);
@@ -666,11 +670,11 @@ export function NetworkPage({
       });
       if (managed) {
         context.globalAlpha = 1;
-        context.fillStyle = "#d7ff90";
+        context.fillStyle = accent || "#d7ff90";
         context.fillRect(managed.x - 4, managed.y - 4, 8, 8);
         context.textAlign = managed.x + 48 > width ? "right" : "left";
         const labelX = managed.x + (context.textAlign === "right" ? -9 : 9);
-        context.strokeStyle = "#0d2223";
+        context.strokeStyle = labelOutline || "#0d2223";
         context.lineWidth = 4;
         context.lineJoin = "round";
         context.strokeText("Muse", labelX, managed.y);
@@ -991,9 +995,9 @@ export function NetworkPage({
       <div className="net-hud net-legend" role="list" aria-label="Node state legend">
         <span role="listitem">Illustrative links</span>
         {orbitWorkers.length > 0 && <span role="listitem">{orbitWorkers.length} connected · location unavailable</span>}
-        <span role="listitem"><i style={{ background: "#22c55e" }} />running inference</span>
+        <span role="listitem"><i className="busy" style={{ background: "#22c55e" }} />running inference</span>
         <span role="listitem"><i className="linked" />connected</span>
-        <span role="listitem"><i style={{ background: "rgba(255,255,255,0.28)" }} />offline</span>
+        <span role="listitem"><i className="offline" style={{ background: "rgba(255,255,255,0.28)" }} />offline</span>
       </div>
 
       <div className="net-hud net-stats net-stats-left" aria-label="Network capacity">

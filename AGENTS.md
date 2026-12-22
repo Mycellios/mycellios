@@ -329,6 +329,8 @@ These rules apply to the complete repository.
   for the dedicated China host outside the public worker inventory. The public
   endpoint exposes aggregate utilization and VRAM only, expiring after 12 s.
   Keep globe links illustrative and separate from measured inference jobs.
+  Keep the near-black green and white Network palette scoped to public views.
+  Match the globe markers to their state legends and leave the embedded Agent theme intact.
 - Overview is a public statistics page (`landing/src/NetworkOverview.tsx`): a KPI
   row (nodes online of registered, shared GPU memory, models in service, completed
   tasks), hourly completed and failed tasks for 24 h from `/public/v1/history`, then
