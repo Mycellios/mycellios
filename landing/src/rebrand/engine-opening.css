@@ -47,7 +47,6 @@
   .home .engine-links .ui-link { width:100%; justify-content:center; }
 }
 .home.is-engine .product-switch .mico-avatar { filter:grayscale(1); }
-.home.is-engine .setup-prompt .ui-link { color:var(--home-highlight); }
 .home.is-engine :is(.home-kicker,.home-live-status,.home-live strong,.engine-pin,.engine-story small) {
   font-family:ui-monospace,monospace; font-variant-numeric:tabular-nums;
 }
@@ -83,7 +82,7 @@
   font-size:clamp(38px,4.7vw,64px); line-height:1.05; font-weight:620; letter-spacing:-.05em; text-wrap:balance;
 }
 .home.is-engine .engine-section h3 { font-size:clamp(21px,2vw,28px); font-weight:550; letter-spacing:-.03em; line-height:1.2; }
-.home.is-engine .engine-section :is(p,ol) { color:var(--home-muted); font-size:clamp(16px,1.35vw,18px); line-height:1.6; }
+.home.is-engine .engine-section p { color:var(--home-muted); font-size:clamp(16px,1.35vw,18px); line-height:1.6; }
 .home.is-engine .engine-section .ui-link { display:inline-flex; align-items:center; gap:6px; min-height:44px; color:var(--home-ink); }
 .home.is-engine .engine-section .ui-link:hover { text-decoration:underline; text-underline-offset:4px; }
 .home.is-engine #engine-uses h2 { margin-bottom:clamp(30px,4vw,56px); }
@@ -143,24 +142,21 @@
 .home.is-engine .engine-orbit svg:first-child { width:100%; }
 .home.is-engine .engine-reward { margin-top:14px; font-size:14px; }
 .home.is-engine .engine-split { display:grid; grid-template-columns:minmax(0,5fr) minmax(0,7fr); gap:6%; align-items:start; }
-.home.is-engine #build-api ol { padding-left:1.3em; margin:24px 0; display:grid; gap:18px; }
-.home.is-engine #build-api li::marker { color:var(--home-ink); font-variant-numeric:tabular-nums; }
-.home.is-engine #build-api li .ui-link { text-decoration:underline; text-underline-offset:4px; }
-.home.is-engine #build-api li code { font-size:.88em; overflow-wrap:anywhere; color:var(--home-ink); }
-.home.is-engine #build-api .setup-prompt { justify-content:flex-start; }
-.home.is-engine #build-api .setup-prompt span { min-width:0; }
-.home.is-engine #build-api .ui-button { min-height:44px; }
-.home.is-engine .api-quick-start { background:var(--home-card); border:1px solid var(--home-line); }
-.home.is-engine .api-quick-start h3 { font-size:19px; }
-.home.is-engine .api-quick-start pre { background:var(--home-bg); color:var(--home-ink); }
-.home.is-engine .api-quick-start pre:focus-visible { outline:none; }
-.home.is-engine .api-quick-start .api-string { color:#abd8c2; }
-.home.is-engine .api-quick-start .api-keyword { color:#c3c8ff; }
-.home.is-engine .api-quick-start :is(.api-example-hint,small) { color:var(--home-muted); font-size:14px; }
-.home.is-engine .api-quick-start .api-example-hint { margin-top:16px; }
-.home.is-engine .api-quick-start .ui-button { color:var(--home-ink); padding-inline:12px; }
-.home.is-engine .api-quick-start .ui-button:hover { background:var(--home-card-hover); }
-.home.is-engine .api-quick-start .ui-button[aria-pressed="true"] { background:var(--home-ink); color:var(--home-bg); }
+.home.is-engine #build-api { text-align:center; }
+.home.is-engine #build-api h2 { font-size:clamp(34px,4vw,52px); margin-bottom:12px; }
+.home.is-engine #build-api .setup-prompt {
+  max-width:640px; padding:clamp(18px,3vw,30px); gap:16px 24px; font-size:15px;
+  background:var(--home-card); border:1px solid var(--home-line); border-radius:20px;
+}
+.home.is-engine #build-api .engine-prompt-text {
+  width:100%; text-align:left; color:var(--home-ink); user-select:text; overflow-wrap:anywhere;
+}
+.home.is-engine #build-api .ui-button { --agent-primary:var(--home-highlight); --agent-on-primary:var(--home-bg); --ui-accent:var(--home-highlight); --ui-on-accent:var(--home-bg); }
+.home.is-engine #build-api [role="status"] { width:100%; }
+.home.is-engine #build-api [role="status"]:empty { position:absolute; }
+@media (max-width:580px) {
+  .home.is-engine #build-api .ui-button { width:100%; }
+}
 .home.is-engine #engine-models { margin-bottom:clamp(60px,7vw,96px); }
 .home.is-engine .engine-model-index {
   display:grid; grid-template-columns:2fr 1fr 1fr; margin:clamp(30px,4vw,56px) 0 18px;
@@ -200,5 +196,4 @@
   .home.is-engine .engine-model-index > div:not(.engine-qwen) { font-size:clamp(16px,4vw,18px); gap:16px; }
   .home.is-engine .engine-model-index > div:not(.engine-qwen) img { width:44px; height:44px; }
   .home.is-engine .engine-wordmark { min-height:80px; font-size:clamp(32px,8vw,40px); }
-  .home.is-engine #build-api .setup-prompt { align-items:flex-start; }
 }

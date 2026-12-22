@@ -65,7 +65,9 @@ const EngineOpening = lazy(() => import("./EngineOpening"));
 
 function SetupPrompt({ product }: { product: SetupProduct }) {
   const [status, setStatus] = useState("");
-  const prompt = `Set up Mycellios ${product} for me:\nhttps://www.mycellios.com${setupGuides[product]}`;
+  const prompt = product === "Engine"
+    ? "Connect my app to Mycellios Engine using https://www.mycellios.com/engine.md. Keep my API key private. Test locally and ask before sending data or spending Credits."
+    : `Set up Mycellios ${product} for me:\nhttps://www.mycellios.com${setupGuides[product]}`;
   async function copy() {
     try {
       await navigator.clipboard.writeText(prompt);
@@ -74,6 +76,14 @@ function SetupPrompt({ product }: { product: SetupProduct }) {
       setStatus("manual");
     }
   }
+  if (product === "Engine") return <div className="setup-prompt">
+    <Text className="engine-prompt-text">{prompt}</Text>
+    <Button variant="primary" size="xl" onClick={copy}>
+      {status === "Copied" ? <Check size={17} /> : <Copy size={17} />} Copy prompt
+    </Button>
+    <Link href={setupGuides[product]}>Read the guide</Link>
+    <span role="status">{status === "manual" ? "Select the prompt above and copy it manually." : status}</span>
+  </div>;
   return <div className="setup-prompt">
     <Button variant="secondary" onClick={copy}>
       {status === "Copied" ? <Check size={15} /> : <Copy size={15} />} Copy {product} prompt

@@ -3,11 +3,8 @@ import { ArrowUpRight, Check, Copy } from "lucide-react";
 import { Button, Heading, Link, Text } from "../ui/primitives";
 import "./api-quick-start.css";
 
-function makeExamples(support: boolean) {
-  const messages = support ? [
-    { role: "system", content: "Return one label: Billing question, Bug report, or Feature request." },
-    { role: "user", content: "I was charged twice this month." },
-  ] : [{ role: "user", content: "Hello, Mycellios." }];
+function makeExamples() {
+  const messages = [{ role: "user", content: "Hello, Mycellios." }];
   // These string-only messages are valid literals in all three snippets.
   const formatted = (indent: string) => JSON.stringify(messages, null, 2).replaceAll("\n", "\n" + indent);
   return {
@@ -46,8 +43,7 @@ console.log(response.choices[0].message.content);`,
   };
 }
 
-const greetingExamples = makeExamples(false);
-const supportExamples = makeExamples(true);
+const examples = makeExamples();
 
 // Keep the examples as the single source for display and clipboard text.
 function highlight(code: string) {
@@ -57,8 +53,7 @@ function highlight(code: string) {
   });
 }
 
-export default function ApiQuickStart({ example = "greeting" }: { example?: "greeting" | "support" }) {
-  const examples = example === "support" ? supportExamples : greetingExamples;
+export default function ApiQuickStart() {
   const [language, setLanguage] = useState<keyof typeof examples>("Python"), [status, setStatus] = useState("");
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -68,5 +63,5 @@ export default function ApiQuickStart({ example = "greeting" }: { example?: "gre
     catch { setStatus("Select the code to copy it manually."); }
     timer.current = window.setTimeout(() => setStatus(""), 3000);
   }
-  return <div className="api-quick-start" data-ui="api-example"><header><Heading as="h3">{example === "support" ? "Sort a support message" : "Your first request"}</Heading><Button variant="ghost" className="api-copy" aria-label="Copy API example" onClick={() => void copy()}>{status === "Example copied" ? <Check size={16} /> : <Copy size={16} />}<span>{status === "Example copied" ? "Copied" : "Copy"}</span></Button></header><div className="api-languages" role="group" aria-label="API example language">{(Object.keys(examples) as Array<keyof typeof examples>).map(value => <Button key={value} variant="ghost" className="marketing-toggle" aria-pressed={language === value} onClick={() => { setLanguage(value); setStatus(""); }}>{value}</Button>)}</div><pre tabIndex={0} aria-label={`${language} API example`}><code key={language}>{highlight(examples[language])}</code></pre><Text className="api-example-hint">Replace MODEL_ID with a chat model available to your API key. Keep your API key on your server.</Text><div className="api-example-footer"><Text as="small" role="status">{status || "OpenAI-compatible API"}</Text><Link href="/docs">Read the quickstart<ArrowUpRight size={13} /></Link></div></div>;
+  return <div className="api-quick-start" data-ui="api-example"><header><Heading as="h3">Your first request</Heading><Button variant="ghost" className="api-copy" aria-label="Copy API example" onClick={() => void copy()}>{status === "Example copied" ? <Check size={16} /> : <Copy size={16} />}<span>{status === "Example copied" ? "Copied" : "Copy"}</span></Button></header><div className="api-languages" role="group" aria-label="API example language">{(Object.keys(examples) as Array<keyof typeof examples>).map(value => <Button key={value} variant="ghost" className="marketing-toggle" aria-pressed={language === value} onClick={() => { setLanguage(value); setStatus(""); }}>{value}</Button>)}</div><pre tabIndex={0} aria-label={`${language} API example`}><code key={language}>{highlight(examples[language])}</code></pre><Text className="api-example-hint">Replace MODEL_ID with a chat model available to your API key. Keep your API key on your server.</Text><div className="api-example-footer"><Text as="small" role="status">{status || "OpenAI-compatible API"}</Text><Link href="/docs">Read the quickstart<ArrowUpRight size={13} /></Link></div></div>;
 }

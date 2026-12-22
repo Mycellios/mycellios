@@ -373,8 +373,8 @@ These rules apply to the complete repository.
   Each view has its own copy
   action (`/mico.md` or `/engine.md`). Engine owns `#engine-uses`, `#engine`,
   `#build-api`, `#engine-models`, `#mycelium` and `#engine-questions`. Resolve
-  these anchors after the lazy view mounts. Keep the server-side API examples
-  and Engine setup prompt together in `#build-api`. Copying never sends a request.
+  these anchors after the lazy view mounts. Keep one visible, copyable agent setup
+  prompt and its `/engine.md` guide link in `#build-api`. Copying never sends a request.
   The Agent demo at
   `#examples` opens with a completed launch chat
   with three Micos and an illustrated preview of the local sample brief.
@@ -396,7 +396,7 @@ These rules apply to the complete repository.
   or intercepting native scrolling. Styles stay within
   `home-landing.css` and the lazy sections’ `launch-mission.css` and `engine-opening.css`
   under `.home`. `scripts/verify-built-landing.mjs` checks its
-  heading, mesh, download picker, direct API link, copied examples, bilingual
+  heading, mesh, download picker, direct setup link, copied prompts, bilingual
   guide navigation and comparison filters. Public marketing pages use local
   WebP illustrations through WorldCover. Keep covers consistent across filters,
   guide translations and detail pages. Pause the Changelog mushrooms offscreen,

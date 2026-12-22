@@ -4,9 +4,7 @@ import {
   Monitor, Pause, Play, Square,
 } from "lucide-react";
 import { Button, Disclosure, DisclosureSummary, Heading, Link, Text } from "../ui/primitives";
-import { AGENT_API_KEYS_URL } from "../../../src/contracts/agent-account-links";
 import { AGENT_URL } from "./AssemblageAgent";
-import ApiQuickStart from "./ApiQuickStart";
 import { HomeEngine } from "./HomeEngine";
 import { mountSwarm } from "./engine-swarm";
 import "./engine-opening.css";
@@ -45,7 +43,7 @@ function Introduction() {
     <Swarm />
     <nav aria-label="On this page">
       <Link href="#engine-uses">Use cases <ArrowDown size={16}/></Link>
-      <Link href="#build-api">API <ArrowDown size={16}/></Link>
+      <Link href="#build-api">Setup <ArrowDown size={16}/></Link>
       <Link href="#engine-models">Models <ArrowDown size={16}/></Link>
       <Link href="#mycelium">Contribute <ArrowDown size={16}/></Link>
     </nav>
@@ -82,7 +80,7 @@ function Uses() {
           </div>
         </div>
         <Heading as="h3">Sort support messages</Heading>
-        <Link href="#build-api">See code <ArrowDown size={16}/></Link>
+        <Link href="#build-api">Connect your app <ArrowDown size={16}/></Link>
       </div>
       <div className="engine-use">
         <div className="engine-scene">
@@ -113,18 +111,11 @@ function Uses() {
   </section>;
 }
 
-function ServerSetup({ prompt }: { prompt: ReactNode }) {
-  return <section className="home-shell engine-section engine-split" id="build-api" aria-labelledby="api-title">
-    <div>
-      <Heading as="h2" id="api-title">Call Engine from your server.</Heading>
-      <ol>
-        <li><Link href={AGENT_API_KEYS_URL}>Create an API key <ArrowUpRight size={15}/></Link> and store it server-side as <code>MYCELLIOS_API_KEY</code>.</li>
-        <li>Use a chat model ID from <code>GET /v1/models</code> for <code>MODEL_ID</code>.</li>
-        <li>Run the example. Expect the label “Billing question”.</li>
-      </ol>
-      {prompt}
-    </div>
-    <ApiQuickStart example="support" />
+function EngineSetup({ prompt }: { prompt: ReactNode }) {
+  return <section className="home-shell engine-section" id="build-api" aria-labelledby="api-title">
+    <Heading as="h2" id="api-title">Connect your app to Engine.</Heading>
+    <Text>Paste this prompt into Codex or Claude Code.</Text>
+    {prompt}
   </section>;
 }
 
@@ -186,7 +177,7 @@ export default function EngineOpening({ prompt, children }: { prompt: ReactNode;
     <Introduction />
     <Uses />
     <HomeEngine />
-    <ServerSetup prompt={prompt} />
+    <EngineSetup prompt={prompt} />
     <Models />
     {children}
     <Questions />

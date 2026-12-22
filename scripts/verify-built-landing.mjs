@@ -66,10 +66,15 @@ try{
     for(const [product,path] of [['Agent','/mico.md'],['Engine','/engine.md']]){
       const picker=page.getByRole('group',{name:'Choose your product'});
       await picker.getByRole('button',{name:new RegExp(product)}).click();
-      await prompt.getByRole('button',{name:'Copy '+product+' prompt'}).click();
-      const text='Set up Mycellios '+product+' for me:\nhttps://www.mycellios.com'+path;
+      const engine=product==='Engine';
+      const text=engine ? await prompt.locator('.engine-prompt-text').innerText()
+        : 'Set up Mycellios Agent for me:\nhttps://www.mycellios.com/mico.md';
+      assert(text.includes('https://www.mycellios.com'+path));
+      assert(text.includes('Mycellios '+product));
+      if(engine) assert(text.includes('Keep my API key private') && text.includes('ask before sending data or spending Credits'));
+      await prompt.getByRole('button',{name:engine?'Copy prompt':'Copy Agent prompt'}).click();
       assert.equal(await page.evaluate(()=>window.setupText),text);
-      await prompt.getByText('Copied. Paste into your AI assistant.').waitFor();
+      await prompt.getByText(engine?'Copied':'Copied. Paste into your AI assistant.',{exact:true}).waitFor();
       assert.equal(await prompt.locator('a').getAttribute('href'),path);
       const marks=await page.locator('.marketing-brand img').evaluateAll(images=>images.map(img=>getComputedStyle(img).filter));
       assert.equal(marks.length,2);
@@ -103,8 +108,9 @@ try{
       ['#engine-uses','#build-api','#engine-models','#mycelium']);
     assert.equal(await page.locator('#engine-uses .engine-use').count(),3);
     const api=page.locator('#build-api');
-    assert.equal(await api.locator('a[href="https://www.mycellios.com/agent/app?settings=api-keys"]').count(),1);
-    assert.equal(await api.locator('a[href="/docs"]').count(),1);
+    assert.equal(await api.locator('pre,code,.api-quick-start').count(),0);
+    assert.equal(await api.locator('a[href="/engine.md"]').count(),1);
+    assert.equal(await api.getByRole('button').count(),1);
     assert.equal(await page.locator('#engine-models a[href="/pricing"]').count(),1);
     const marks=page.locator('#engine-models img');
     assert.equal(await marks.count(),4);
@@ -120,17 +126,11 @@ try{
     for(const section of ['#engine-models','#engine-uses']){
       assert(await page.locator(section).evaluate(el=>el.scrollWidth<=el.clientWidth+1),section+' overflow');
     }
-    for(const name of ['Python','JavaScript','curl']){
-      await api.getByRole('button',{name,exact:true}).click();
-      const example=await api.locator('pre[aria-label="'+name+' API example"] code').textContent();
-      assert(example.includes('MODEL_ID') && example.includes('MYCELLIOS_API_KEY'));
-      for(const text of ['I was charged twice this month.', 'Billing question', 'Bug report', 'Feature request']){
-        assert(example.includes(text),name+' support example missing '+text);
-      }
-      await api.getByRole('button',{name:'Copy API example'}).click();
-      assert.equal(await page.evaluate(()=>window.setupText),example);
-      assert(await api.evaluate(el=>el.scrollWidth<=el.clientWidth+1),name+' API overflow');
-    }
+    await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:undefined,configurable:true}));
+    await api.getByRole('button',{name:'Copy prompt'}).click();
+    await api.getByText(/copy it manually/i).waitFor();
+    assert(await api.locator('.engine-prompt-text').isVisible());
+    assert(await api.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Engine prompt overflow');
     const questions=page.locator('#engine-questions details');
     assert.equal(await questions.count(),5);
     await questions.first().locator('summary').press('Enter');
@@ -305,7 +305,7 @@ try{
         return top>=0 && top<innerHeight && (top<120 || scrollY+innerHeight>=document.documentElement.scrollHeight-1);
       },id);
     }
-    assert.equal(await api.getByRole('button',{name:'Copy Engine prompt'}).count(),1);
+    assert.equal(await api.getByRole('button',{name:'Copy prompt'}).count(),1);
     await page.goto(`${origin}/guides/`);
     const guideCover=await cover(page.locator('.guide-shelf'));
     await page.locator('.guide-language').click();
