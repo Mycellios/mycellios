@@ -365,7 +365,10 @@ GPU choices do not establish runtime compatibility. Calculators create no charge
 subscription, token conversion or payout. Token, staking and payout marketing
 keeps the existing availability wording. Operational billing gates are unchanged.
 
-Pricing polls the anonymous `/public/v1/models` catalog while visible. The
+The Agent pricing page separates the free app from paid AI usage. Its
+one-time top-up examples mirror the amounts accepted by WalletTopups.
+Selecting an example does not start a purchase or set an account balance.
+The estimator polls the anonymous `/public/v1/models` catalog while visible. The
 coordinator caches the public projection for 15 seconds. Chat prices are in
 Credits per token, plus any per-request fee, with applicable fees already
 included. An empty or failed catalog must never imply free inference.

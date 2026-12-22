@@ -159,13 +159,13 @@ const basePages = {
   "/privacy": privatePage("Privacy Policy | Mycellios", "How Mycellios processes your personal data and the choices you have.", "/privacy", "Privacy Policy"),
   ...comparisonPages,
   "/pricing": extraPage(
-    "Mycellios Agent pricing | Monthly cost examples",
-    "Mycellios Agent is free to start. Compare monthly costs for email, research and coding using current model rates and measured text examples.",
+    "Mycellios Agent pricing | Free app, pay as you go",
+    "Get Mycellios Agent for $0 with no monthly app fee. Explore one-time Credit top-ups and estimate AI costs for email, research and coding.",
     "/pricing",
     {
       heading: "Pricing",
       paragraphs: [
-        "The Agent app is free. You can use Credits for paid AI requests. One dollar buys one Credit when you top up.",
+        "The Agent app is free. Paid AI requests use Credits. Eligible verified new accounts get 0.20 promotional Credits once. A $5 top-up adds 5 Credits, with no recurring charge.",
         "Each estimate applies the selected model’s current prices to a single text sample measured locally with Qwen3-0.6B. The monthly figure assumes 30 days of use.",
         "These examples are estimates. Models can have different rates, and one task can involve several requests. Media and tools are excluded.",
       ],

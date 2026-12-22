@@ -236,9 +236,15 @@ try{
     await page.locator('.pricing-total').getByText('$0.1278', { exact: true }).waitFor();
     assert.equal(await page.locator('#pricing-model').inputValue(), 'Bravo');
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'Pricing overflow');
+    const topUp = page.getByRole('button', { name: '$20', exact: true });
+    await topUp.click();
+    assert.equal(await page.locator('.pricing-conversion strong').textContent(), '20 Credits');
+    assert.equal(await topUp.getAttribute('aria-pressed'), 'true');
+    assert.equal(await total.textContent(), '$0.1278', 'Previewing a top-up must not change the model estimate');
     data = null;
     await refresh();
     await page.getByRole('button', { name: 'Try again' }).waitFor();
+    assert.equal(await topUp.getAttribute('aria-pressed'), 'true', 'Top-up preview must survive a catalog outage');
     assert.equal(await total.count(), 0);
     assert.deepEqual(errors,[],'Marketing pages raised a browser error');
     await context.close();
