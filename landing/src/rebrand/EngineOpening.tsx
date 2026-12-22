@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  ArrowDown, ArrowUpRight, BadgeCheck, CalendarDays, Check,
-  Monitor, Pause, Play, Square,
+  ArrowDown, ArrowUpRight, BadgeCheck, FileText,
+  Monitor, Pause, Play, Search, Volume2,
 } from "lucide-react";
 import { Button, Disclosure, DisclosureSummary, Heading, Link, Text } from "../ui/primitives";
 import { AGENT_URL } from "./AssemblageAgent";
@@ -56,31 +56,39 @@ function Uses() {
     <div className="engine-examples">
       <div className="engine-use">
         <div className="engine-scene">
-          <div className="engine-transcript">
-            <i aria-hidden="true"/>
-            <q>Maya will send the pricing draft by Friday.</q>
-            <i aria-hidden="true"/>
-          </div>
-          <div className="engine-task">
-            <span><Square size={16} aria-hidden="true"/>Send pricing draft</span>
-            <span><b aria-hidden="true">M</b>Maya</span>
-            <span><CalendarDays size={14} aria-hidden="true"/>Friday</span>
-          </div>
+          <q className="engine-question">Translate ‘I missed my train’.</q>
+          <svg className="engine-signal" viewBox="0 0 240 104" aria-hidden="true" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
+            {[4, 8, 14, 6, 12, 28, 44, 32, 18, 24, 12, 6, 4, 10, 22, 48, 70, 52, 34, 58,
+              82, 64, 38, 18, 10, 4, 8, 20, 32, 18, 12, 30, 54, 42, 22, 14, 8, 12, 6, 4]
+              .map((height, i) => <line key={i} x1={3 + i * 6} x2={3 + i * 6} y1={52 - height / 2} y2={52 + height / 2}/>)}
+          </svg>
+          <div className="engine-answer"><Volume2 size={19} aria-hidden="true"/><span lang="es">He perdido el tren.</span></div>
         </div>
-        <Heading as="h3">Summarize a meeting</Heading>
-        <Link href={AGENT_URL}>Start chatting <ArrowUpRight size={16}/></Link>
+        <Heading as="h3">Build a voice agent</Heading>
+        <Link href="#engine-models">Explore voice models <ArrowDown size={16}/></Link>
       </div>
       <div className="engine-use">
         <div className="engine-scene">
-          <q className="engine-bubble">I was charged twice this month.</q>
-          <div className="engine-labels">
-            <span><Check size={15} aria-label="Selected" role="img"/>Billing question</span>
-            <span>Bug report</span>
-            <span>Feature request</span>
-          </div>
+          <div className="engine-question"><Search size={18} aria-hidden="true"/>time off for a new baby</div>
+          <svg className="engine-signal" viewBox="0 0 240 104" aria-hidden="true" fill="currentColor">
+            <g fill="none" stroke="currentColor">
+              <path opacity=".25" d="M12 51 39 21 82 36 120 14 162 28 208 17 228 48 191 71 148 59 120 84 72 66 34 80 12 51 72 66 39 21M82 36 148 59 162 28 191 71M162 28 228 48"/>
+              <path d="M120 0V14L82 36 72 66 120 84 148 59 120 14M120 84V104"/>
+            </g>
+            <g opacity=".55">
+              <circle cx="12" cy="51" r="2"/><circle cx="39" cy="21" r="3"/>
+              <circle cx="34" cy="80" r="2.5"/><circle cx="162" cy="28" r="3"/>
+              <circle cx="208" cy="17" r="2"/><circle cx="228" cy="48" r="2.5"/>
+              <circle cx="191" cy="71" r="3"/>
+            </g>
+            <circle cx="120" cy="14" r="3"/><circle cx="82" cy="36" r="3.5"/>
+            <circle cx="72" cy="66" r="3"/><circle cx="148" cy="59" r="4"/>
+            <circle cx="120" cy="84" r="4"/>
+          </svg>
+          <div className="engine-answer engine-document"><FileText size={18} aria-hidden="true"/>Parental leave · p. 12</div>
         </div>
-        <Heading as="h3">Sort support messages</Heading>
-        <Link href="#build-api">Connect your app <ArrowDown size={16}/></Link>
+        <Heading as="h3">Search docs by meaning</Heading>
+        <Link href="#engine-models">Explore embeddings <ArrowDown size={16}/></Link>
       </div>
       <div className="engine-use">
         <div className="engine-scene">
