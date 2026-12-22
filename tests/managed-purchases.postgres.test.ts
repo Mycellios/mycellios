@@ -112,6 +112,49 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
       expect((await wallet.summary("account","alice")).availableMicrounits).toBe(1999993);
     } finally { await app.close(); }
   });
+  it("settles five Muse requests once each without reserving for waiting calls", async () => {
+    const gate = Promise.withResolvers<void>();
+    const posts: string[] = [];
+    const adapter = vastBackend({secret:"c".repeat(64),port:19130},{accepted: async () => true},async (url, init) => {
+      if (url.endsWith("/models")) return Response.json({data:[{id:"muse",context_length:573440}]});
+      const id = "muse-" + posts.length;
+      posts.push(id);
+      await gate.promise;
+      const reply = {id, choices:[{index:0,delta:{content:"ok"},finish_reason:"stop"}],
+        usage:{prompt_tokens:100, completion_tokens:10}};
+      return new Response("data: " + JSON.stringify(reply) + "\n\ndata: [DONE]\n\n");
+    });
+    const limited = new ApiAccessManager(db, { starterTokens: 0, requestsPerMinute: 100, maxConcurrent: 2, maxActiveKeys: 2 }, {}, true);
+    const occupy = () => limited.beginUsage("alice", null, {model:input.model, messages:[]}, true);
+    const occupied = [await occupy(), await occupy()];
+    const attempts = vi.spyOn(limited, "beginUsage");
+    const gateway = new ManagedGateway(db,purchases,limited,new ManagedTextRouter([adapter]),1000000);
+    const body = {...input,model:"mycellios/managed/vast/muse"};
+    const quote = await gateway.quote("alice",body);
+    const controller = new AbortController();
+    const execute = (key: string) => gateway.execute("alice",null,key,body,quote.token,undefined,undefined,controller.signal);
+    const keys = Array.from({length:5},(_,i) => "nereo-muse-" + i);
+    const batch = Promise.allSettled(keys.map(execute));
+    try {
+      await vi.waitFor(() => expect(attempts.mock.settledResults.slice(0,2)).toMatchObject([
+        {type:"rejected", value:{code:"concurrency_limit_exceeded"}},
+        {type:"rejected", value:{code:"concurrency_limit_exceeded"}},
+      ]), {timeout:5000});
+      expect(posts).toHaveLength(0);
+      expect(await wallet.reserved("alice")).toBe(0);
+      for (const slot of occupied) await limited.failUsage(slot.id, "fixture_finished");
+      await vi.waitFor(() => expect(posts).toHaveLength(2), {timeout:5000});
+      expect(await wallet.reserved("alice")).toBe(2 * quote.maximumMicrounits);
+    } catch (error) {
+      controller.abort();
+      throw error;
+    } finally { gate.resolve(); await batch; attempts.mockRestore(); }
+    for (const item of await batch) expect(item).toMatchObject({status:"fulfilled",value:{status:"completed"}});
+    for (const key of keys) expect((await execute(key)).status).toBe("completed");
+    expect(posts).toHaveLength(5);
+    expect(await wallet.reserved("alice")).toBe(0);
+    expect((await wallet.summary("account","alice")).availableMicrounits).toBe(2000000 - 5 * 7);
+  });
   it("serializes concurrent Lens reservations against one shared budget", async () => {
     const app = Fastify(), secret = "x".repeat(64), authorization = "Bearer fixture";
     mountVoiceWallet(app, db, wallet, purchases, api, () => ({ userId: "alice", apiKeyId: null }), secret, 100000, 100000);

@@ -5,7 +5,7 @@ import type {ManagedTextRequest,ManagedTextResult} from "./managed-openrouter.js
 
 type Chunk=(v:Record<string,unknown>)=>void;
 type Submitted=(job:unknown)=>Promise<void>;
-interface BackendQuote extends GatewayQuote {run(chunk?:Chunk,submitted?:Submitted,payload?:unknown):Promise<ManagedTextResult>}
+interface BackendQuote extends GatewayQuote {run(chunk?:Chunk,submitted?:Submitted,payload?:unknown,client?:AbortSignal):Promise<ManagedTextResult>}
 export interface ManagedTextBackend {
  readonly id:string;ensureFresh():Promise<void>;catalog():ManagedModel[];quote(request:ManagedTextRequest,accountId?:string):BackendQuote;
  recover?(job:unknown):Promise<ManagedTextResult|null>;
@@ -68,9 +68,9 @@ export class ManagedTextRouter {
    ...(inner.billingContext===undefined?{}:{billingContext:inner.billingContext}),
    body:{...(inner.body.max_tokens===undefined?{}:{max_tokens:inner.body.max_tokens}),route:{backend:entry.backend.id,model:entry.route.model,publicModel:request.model},request:inner.body}};
  }
- async execute(q:RoutedTextQuote,chunk?:Chunk,submitted?:Submitted,payload?:unknown):Promise<ManagedTextResult> {
+ async execute(q:RoutedTextQuote,chunk?:Chunk,submitted?:Submitted,payload?:unknown,client?:AbortSignal):Promise<ManagedTextResult> {
   const result=await q.inner.run(chunk?v=>chunk({...v,...(v.model?{model:q.publicModel}:{})}):undefined,
-   submitted?job=>submitted({backend:q.provider,publicModel:q.publicModel,job}):undefined,payload);
+   submitted?job=>submitted({backend:q.provider,publicModel:q.publicModel,job}):undefined,payload,client);
   return {...result,response:{...result.response,model:q.publicModel}};
  }
  async recover(value:unknown):Promise<ManagedTextResult|null> {
