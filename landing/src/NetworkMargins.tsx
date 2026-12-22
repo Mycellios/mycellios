@@ -3,11 +3,11 @@ import { useEffect, useRef } from "react";
 function createMesh(width: number, height: number, right: boolean) {
   let seed = right ? 8171 : 3917;
   const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  const columns = width < 140 ? 1 : Math.max(2, Math.round(width / 110));
+  const columns = Math.max(2, Math.round(width / 110));
   const rows = Math.max(4, Math.round(height / 110));
   const peers = Array.from({ length: columns * rows }, (_, i) => {
     const column = i % columns;
-    const offset = columns === 1 ? .23 + .36 * (i % 2) + random() * .18 : .16 + random() * .68;
+    const offset = .16 + random() * .68;
     const left = width * (column + offset) / columns;
     const top = height * (Math.floor(i / columns) + .16 + random() * .68) / rows;
     const phase = random() * 2 * Math.PI;
