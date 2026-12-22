@@ -14,6 +14,7 @@ import {
   type AutoDistributionConfig,
   type AutoDistributionProgressEvent,
   type AutoDistributionRunResult,
+  type DistributionCellIdentity,
 } from "../distribution/auto-distribute.js";
 import { HttpLaunchAgent } from "../distribution/launch-agent-rpc.js";
 import {
@@ -40,6 +41,8 @@ export interface ModelActivationManager {
   isManaging(modelId: string): boolean;
   recoveryLeaseForModel?(modelId: string): WarmRouteRecoveryLease | null;
   isBusy(): boolean;
+  readyToClaim?(model: StoredRequestedModel): Promise<boolean>;
+  waitingMessageForModel?(modelId: string): string | null;
   activate(model: StoredRequestedModel): Promise<void>;
   deactivate(modelId: string): Promise<boolean>;
   close(): Promise<void>;
@@ -47,8 +50,11 @@ export interface ModelActivationManager {
 
 export interface DynamicActivationSnapshot {
   capacityNodes: readonly ModelExecutionCapacityNode[];
+  capacityNodesByModel?: ReadonlyMap<string, readonly ModelExecutionCapacityNode[]>;
   config: AutoDistributionConfig | null;
   readinessDetails?: readonly string[];
+  /** Temporary absence of measurements. Never consumes an activation retry. */
+  pendingEvidence?: string;
   reservationCapacityMiBByNode?: Readonly<Record<string, number>>;
 }
 
@@ -75,6 +81,7 @@ export interface DynamicActivationRecoveryContext {
 }
 
 export interface DynamicModelActivationManagerOptions {
+  cellIsPublished?(cell: DistributionCellIdentity): Promise<boolean>;
   createRecoveryLease?(modelId: string,
     context: DynamicActivationRecoveryContext): WarmRouteRecoveryLease | null | Promise<WarmRouteRecoveryLease | null>;
   /** Operator-only bootstrap for real measurements; never a qualified fastest route. */
@@ -117,7 +124,7 @@ export interface DynamicModelActivationManagerOptions {
     reservationId: string | null,
     result: AutoDistributionRunResult,
   ): void | Promise<void>;
-  onStopped?(modelId: string): void | Promise<void>;
+  onStopped?(modelId: string, routeReservationId: string | null): void | Promise<void>;
   /**
    * A certified quantized GGUF for this model, if one is pinned. Its profile
    * replaces the safetensors profile, and every node builds its own stage
@@ -302,7 +309,8 @@ export class DynamicModelActivationManager implements ModelActivationManager {
   capacityNodesForModel(modelId: string): readonly ModelExecutionCapacityNode[] {
     if (this.closed) return [];
     if (this.activeModelId !== null && this.activeModelId !== modelId) return [];
-    return this.current.capacityNodes.map((node) => ({ ...node }));
+    const nodes = this.current.capacityNodesByModel?.get(modelId) ?? this.current.capacityNodes;
+    return nodes.map((node) => ({ ...node }));
   }
 
   isManaging(modelId: string): boolean {
@@ -315,6 +323,28 @@ export class DynamicModelActivationManager implements ModelActivationManager {
   }
 
   isBusy(): boolean { return this.activePromise !== null; }
+
+  waitingMessageForModel(modelId: string): string | null {
+    const last = this.progress.get(modelId)?.at(-1);
+    return last?.phase === "waiting_evidence" && last.state === "running" ? last.message : null;
+  }
+
+  async readyToClaim(model: StoredRequestedModel): Promise<boolean> {
+    if (this.closed || this.isBusy()) return false;
+    if (!model.profile?.nativeCapacityKey) return true;
+    // A newly connected node counts toward capacity before the runtime and
+    // directed probes have completed. Leave the operation lease free while
+    // those measurements arrive, so another model can activate meanwhile.
+    const snapshot = await this.options.snapshot(model);
+    if (this.closed || this.isBusy()) return false;
+    if (!snapshot.pendingEvidence) return true;
+    if (this.waitingMessageForModel(model.id) !== snapshot.pendingEvidence) {
+      this.progress.set(model.id, []);
+      this.appendProgress(model.id, "waiting_evidence", snapshot.pendingEvidence, "running",
+        snapshot.readinessDetails ? { details: [...snapshot.readinessDetails] } : {});
+    }
+    return false;
+  }
 
   async activationProgressForModel(modelId: string): Promise<readonly ModelActivationProgressEvent[]> {
     const cached = this.progress.get(modelId);
@@ -332,6 +362,7 @@ export class DynamicModelActivationManager implements ModelActivationManager {
     this.appendProgress(model.id, "queued", "Activation accepted by the coordinator.");
     const controller = new AbortController();
     const recoveryStartedAt = Date.now();
+    let ownedReservationId: string | null = null;
     this.activeModelId = model.id;
     this.activeAbort = controller;
     const cwd = this.options.cwd ?? process.cwd();
@@ -340,15 +371,17 @@ export class DynamicModelActivationManager implements ModelActivationManager {
       const initial = await this.options.snapshot(model);
       const base = initial.config;
       if (!base || base.nodes.length < model.minimumNodes) {
-        const error = new Error("distributed_activation_requires_two_connected_shard_executors");
+        const error = missingExecutors(model.minimumNodes);
         this.appendProgress(
           model.id,
           "failed",
-          "The connected PCs have not finished preparing a verified two-node execution route.",
+          model.minimumNodes === 2
+            ? "The connected PCs have not finished preparing a verified two-node execution route."
+            : `Waiting for a verified execution route with at least ${model.minimumNodes} eligible node(s).`,
           "failed",
           {
             details: initial.readinessDetails ?? [
-              "Two connected shard executors must finish runtime and reciprocal-link verification.",
+              "Verify the runtime of each selected executor and every link in the route, including the return path.",
             ],
           },
         );
@@ -389,7 +422,7 @@ export class DynamicModelActivationManager implements ModelActivationManager {
       const refreshed = await this.options.snapshot(model);
       const fresh = refreshed.config;
       if (!fresh || fresh.nodes.length < model.minimumNodes) {
-        throw new Error("distributed_activation_requires_two_connected_shard_executors");
+        throw missingExecutors(model.minimumNodes);
       }
       config = parseAutoDistributionConfig({
         ...structuredClone(fresh),
@@ -439,6 +472,7 @@ export class DynamicModelActivationManager implements ModelActivationManager {
           )
         : null;
       const routeReservationId = preparedRoute?.id ?? null;
+      ownedReservationId = routeReservationId;
       if (preparedRoute !== null) {
         compilation = {
           ...compilation,
@@ -468,7 +502,7 @@ export class DynamicModelActivationManager implements ModelActivationManager {
       this.appendProgress(
         model.id,
         "plan_ready",
-        `Distribution plan ready: ${compilation.manifest.plans.decode.stages.length} stages across ${config.nodes.length} nodes.`,
+        `Distribution plan ready: ${compilation.manifest.plans.decode.stages.length} stages across ${new Set(reservationStages.map(stage => stage.nodeId)).size} nodes.`,
         "running",
         {
           details: compilation.manifest.plans.decode.stages.map((stage, index, stages) => (
@@ -483,6 +517,7 @@ export class DynamicModelActivationManager implements ModelActivationManager {
       );
       if (controller.signal.aborted) return;
       const activation = runAutoDistribution(config, compilation, cwd, environment, controller.signal, {
+        ...(this.options.cellIsPublished ? { cellIsPublished: this.options.cellIsPublished } : {}),
         resolveManagedAgent: async (nodeId, launch) => (await this.options.resolveManagedAgent(nodeId, launch)),
         onProgress: (event) => this.appendRuntimeProgress(model.id, event),
         ...(this.options.workerBuildIdentity
@@ -519,7 +554,7 @@ export class DynamicModelActivationManager implements ModelActivationManager {
       this.recoveryLease = null;
       try { await this.progressWrites.drain(); }
       finally {
-        try { await this.options.onStopped?.(model.id); }
+        try { await this.options.onStopped?.(model.id, ownedReservationId); }
         finally { this.activePromise = null; this.activeModelId = null; this.activeAbort = null; }
       }
     });
@@ -588,6 +623,12 @@ export class DynamicModelActivationManager implements ModelActivationManager {
     if (this.activeModelId) await this.deactivate(this.activeModelId);
     await this.progressWrites.close();
   }
+}
+
+function missingExecutors(minimumNodes: number): Error {
+  return new Error(minimumNodes === 2
+    ? "distributed_activation_requires_two_connected_shard_executors"
+    : `distributed_activation_requires_verified_executors:${minimumNodes}`);
 }
 
 export async function runWithReservationHeartbeat<T>(

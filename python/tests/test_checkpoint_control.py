@@ -43,6 +43,38 @@ class _Runner:
 
 
 class StageCheckpointControlTest(unittest.TestCase):
+    @patch("distributed_runtime.checkpoint_control._unix_socket_available", return_value=False)
+    def test_profile_only_endpoint_authenticates_and_never_accepts_checkpoint_mutations(self, _availability):
+        seen = []
+
+        def profile(header, check):
+            check()
+            seen.append(header)
+            return {"samples": 7} if len(seen) == 1 else {"padding": "x" * 16384}
+
+        with TemporaryDirectory() as root:
+            control = StageCheckpointControl(root, None, auth_token=_TOKEN, profile_only=profile)
+            try:
+                endpoint = json.loads(control.path.read_text(encoding="utf-8"))
+
+                def send(operation, token=_TOKEN):
+                    with socket.create_connection(("127.0.0.1", endpoint["port"]), timeout=2) as client:
+                        client.sendall(json.dumps({"token": token, "operation": operation}).encode() + b"\n")
+                        with client.makefile("rb") as response:
+                            header = json.loads(response.readline())
+                            return header["ok"], response.read(header.get("payloadBytes", 0))
+
+                self.assertEqual(send("llama-cpp-profile", "0" * 64), (False, b""))
+                self.assertEqual(send("restore"), (False, b""))
+                self.assertEqual(send("capture"), (False, b""))
+                self.assertEqual(send("llama-cpp-profile"), (True, b'{"samples":7}'))
+                self.assertEqual(seen, [{"operation": "llama-cpp-profile"}])
+                self.assertEqual(send("llama-cpp-profile"), (False, b""))
+                self.assertTrue(control.requests.empty())
+            finally:
+                control.close()
+            self.assertFalse(control.path.exists())
+
     def test_capture_and_restore_run_only_when_stage_thread_services_queue(self) -> None:
         with TemporaryDirectory() as temporary:
             runner = _Runner()
@@ -119,6 +151,22 @@ class StageCheckpointControlTest(unittest.TestCase):
                 self.assertIsNone(runner.restored)
             finally:
                 control.close()
+
+    def test_long_workspace_uses_authenticated_loopback_without_truncating_the_socket_path(self) -> None:
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary) / ("ñ" * 55)
+            root.mkdir()
+            with self.assertRaisesRegex(ValueError, "authentication token"):
+                StageCheckpointControl(str(root), _Runner(), auth_token="")
+            control = StageCheckpointControl(str(root), _Runner(), auth_token=_TOKEN)
+            try:
+                self.assertEqual(control.listener.family, socket.AF_INET)
+                self.assertEqual(control.listener.getsockname()[0], "127.0.0.1")
+                self.assertEqual(control.path.name, CHECKPOINT_ENDPOINT_NAME)
+                self.assertNotIn(_TOKEN, control.path.read_text(encoding="utf-8"))
+            finally:
+                control.close()
+            self.assertEqual(list(root.iterdir()), [])
 
     @patch("distributed_runtime.checkpoint_control._unix_socket_available", return_value=False)
     def test_loopback_descriptor_is_signed_and_contains_no_secret(self, _availability) -> None:

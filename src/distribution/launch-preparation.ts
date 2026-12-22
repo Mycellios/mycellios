@@ -14,6 +14,9 @@ export async function prepareLaunchAgents(
   const required = nodes.map(nodeId => {
     const agent = agents.get(nodeId);
     if (!agent) throw new Error(`launch_agent_not_found:${nodeId}`);
+    if (snapshot.configuration?.nativeGgufSource && !agent.prepareRuntime) {
+      throw new Error(`native_gguf_requires_stage_preparation:${nodeId}`);
+    }
     return { nodeId, agent };
   });
   const results = await Promise.allSettled(required.map(async ({ nodeId, agent }) => {

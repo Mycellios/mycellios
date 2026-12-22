@@ -1,4 +1,8 @@
+import { directCandidateSchema, directGrantSchema, directRotationCommand } from "../contracts/direct-rotation.js";
+import { executorCapability } from "./executor-capability.js";
+import { measureEngineOnNode } from "./llama-cpp-engine-probe.js";
 import { MAX_TRANSCRIPTION_RESULT_BYTES } from "../contracts/transcription.js";
+import { llamaCppStageTarget, type LlamaCppStageBuild } from "../contracts/native-launch-compatibility.js";
 import { COORDINATOR_READY_TIMEOUT_MS, CoordinatorReadyDeadline, delay, readResponseTextLimited, withAbort } from "./connection-timing.js";
 export { COORDINATOR_READY_TIMEOUT_MS } from "./connection-timing.js";
 import WebSocket from "ws";
@@ -181,6 +185,8 @@ export interface WorkerAgentOptions {
     pythonExecutable?: string;
     computeMode?: ComputeMode;
     cpuEligible?: boolean;
+    llamaCppStageBuild?: LlamaCppStageBuild;
+    cpuHostFingerprintSha256?: string;
     acceleration?: WorkerAcceleratorDiagnostics;
     isolation?: WorkerExecutorIsolationCapability;
     /** Native peer transport. Enabled by default; options can pin listener/candidates. */
@@ -236,21 +242,6 @@ const runtimeStreamRecoveryTokenSchema = z.string()
   .regex(/^[A-Za-z0-9_-]+$/);
 const runtimeStreamGenerationSchema = z.number().int().nonnegative().max(1_000_000);
 const runtimeStreamOffsetSchema = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
-const directGrantSchema = z.object({
-  protocol: z.literal("mycellios-direct/1"),
-  connectionId: runtimeStreamIdSchema,
-  sourceNodeId: runtimeStreamIdSchema,
-  destinationNodeId: runtimeStreamIdSchema,
-  targetPort: z.number().int().min(1).max(65_535),
-  expiresAt: z.number().int().positive(),
-  secret: z.string().length(43).regex(/^[A-Za-z0-9_-]+$/),
-}).strict();
-const directCandidateSchema = z.object({
-  host: z.string().min(1).max(253),
-  port: z.number().int().min(1).max(65_535),
-  scope: z.enum(["lan", "configured", "public-mapped"]),
-}).strict();
-
 const serverMessageSchema = z.discriminatedUnion("type", [
   z
     .object({
@@ -334,6 +325,11 @@ const serverMessageSchema = z.discriminatedUnion("type", [
   }).strict(),
   z.object({
     ...envelopeFields,
+    type: z.literal("runtime.direct.rotate"),
+    payload: directRotationCommand,
+  }).strict(),
+  z.object({
+    ...envelopeFields,
     type: z.literal("runtime.direct.offer"),
     payload: z.object({
       streamId: runtimeStreamIdSchema,
@@ -357,6 +353,7 @@ const serverMessageSchema = z.discriminatedUnion("type", [
     payload: z.object({
       streamId: runtimeStreamIdSchema,
       connectionId: runtimeStreamIdSchema,
+      renewalBytes: z.number().int().min(1024 * 1024).max(16 * 1024 ** 3).optional(),
     }).strict(),
   }).strict(),
   z.object({
@@ -617,6 +614,8 @@ export class WorkerAgent {
             ...(options.distributedExecutor.directTransport
               ? { directTransport: options.distributedExecutor.directTransport }
               : {}),
+            mayRenewDirect: () => this.baseAcceptsNewWork() && [...this.preparedRuntimeModels.values()]
+              .every(model => !this.workPolicyRejection(model)),
             onDirectTransportAdvertisementChanged: (advertisement) => {
               this.applyDirectTransportAdvertisement(advertisement);
             },
@@ -1062,30 +1061,7 @@ export class WorkerAgent {
         downlinkMbps: 100,
       },
       ...(this.options.distributedExecutor
-        ? {
-            distributedExecutor: {
-              protocol: "gdlp-worker-tunnel/2" as const,
-              streamRecovery: "offset-ack-v1" as const,
-              nodeId: this.options.distributedExecutor.nodeId,
-              stageHost: this.options.distributedExecutor.stageHost,
-              stagePort: this.options.distributedExecutor.stagePort,
-              runtime: "python-safetensors" as const,
-              computeMode: this.options.distributedExecutor.computeMode ?? "automatic",
-              cpuEligible: this.options.distributedExecutor.cpuEligible === true,
-              ...(this.options.distributedExecutor.acceleration
-                ? { acceleration: structuredClone(this.options.distributedExecutor.acceleration) }
-                : {}),
-              ...(this.options.distributedExecutor.isolation
-                ? { isolation: structuredClone(this.options.distributedExecutor.isolation) }
-                : {}),
-              ...(this.directTransportAdvertisement
-                ? { directTransport: structuredClone(this.directTransportAdvertisement) }
-                : {}),
-              ...(this.options.distributedExecutor.physicalIdentity
-                ? { physicalIdentity: structuredClone(this.options.distributedExecutor.physicalIdentity) }
-                : {}),
-            },
-          }
+        ? { distributedExecutor: executorCapability(this.options.distributedExecutor, this.directTransportAdvertisement) }
         : {}),
     };
   }
@@ -1487,6 +1463,7 @@ export class WorkerAgent {
       case "runtime.stream.resumed":
       case "runtime.stream.end":
       case "runtime.stream.error":
+      case "runtime.direct.rotate":
       case "runtime.direct.offer":
       case "runtime.direct.connect":
       case "runtime.direct.commit":
@@ -1919,6 +1896,13 @@ export class WorkerAgent {
           profile,
         });
       } else {
+        if (challenge.probeKind === "llama-cpp-gguf-v1") {
+          const executor = this.options.distributedExecutor;
+          const target = executor && llamaCppStageTarget(executor);
+          if (!target || target.backend !== challenge.backend || target.runtimeAbi !== challenge.runtimeAbi) {
+            throw new Error("engine_runtime_probe_target_not_permitted");
+          }
+        }
         const measurement = await this.measureEngineRuntimeProfile(challenge);
         if (!measurement) throw new Error("engine_runtime_probe_unavailable");
         this.sendMessage("evidence.engine-runtime.complete", {
@@ -1951,12 +1935,10 @@ export class WorkerAgent {
     }
   }
 
-  private async measureEngineRuntimeProfile(
-    challenge: EngineRuntimeChallenge,
-  ): Promise<EngineRuntimeMeasurement | undefined> {
+  private async measureEngineRuntimeProfile(challenge: EngineRuntimeChallenge): Promise<EngineRuntimeMeasurement | undefined> {
     const probe = this.options.engineRuntimeProfileProbe;
     if (!this.options.distributedExecutor || !probe) return undefined;
-    const measured = await probe(challenge);
+    const measured = await measureEngineOnNode(challenge, this.runtimeProcesses, probe);
     if (!measured) return undefined;
     const measurement = engineRuntimeMeasurementSchema.parse(measured);
     if (
@@ -2005,6 +1987,7 @@ export class WorkerAgent {
       const timeout = setTimeout(() => controller.abort(new Error("evidence_challenge_expired")), remainingMs);
       let output = "";
       let backendMetrics: AdapterChunk["metrics"] | undefined;
+      let finishReason: AdapterChunk["finishReason"];
       let nextObservedIndex = 0;
       try {
         if (publish) {
@@ -2032,6 +2015,7 @@ export class WorkerAgent {
           },
         }, controller.signal)) {
           if (chunk.metrics) backendMetrics = { ...backendMetrics, ...chunk.metrics };
+          if (chunk.finishReason) finishReason = chunk.finishReason;
           if (!chunk.text) continue;
           const chunkBytes = Buffer.byteLength(chunk.text, "utf8");
           if (
@@ -2067,7 +2051,7 @@ export class WorkerAgent {
             sessionId: challenge.sessionId,
             sampleIndex,
             outputTokens,
-            finishReason: outputTokens >= challenge.maxOutputTokens ? "length" : "stop",
+            finishReason: finishReason ?? (outputTokens >= challenge.maxOutputTokens ? "length" : "stop"),
           });
         }
       } finally {
@@ -2099,6 +2083,9 @@ export class WorkerAgent {
       if (policyRejection) throw new Error(policyRejection);
       const local = description.launchOrder.filter((process) => process.anchor.memberId === executor.nodeId);
       if (local.length === 0) throw new Error("distributed_plan_has_no_process_for_this_node");
+      const llamaCpp = description.configuration.nativeGgufSource?.executor === "llama-cpp";
+      const target = llamaCpp ? llamaCppStageTarget(executor) : null;
+      if (llamaCpp && !target) throw new Error("llama_cpp_stage_target_not_permitted");
       const prepared = executor.launchAgent.prepareRuntime
         ? await executor.launchAgent.prepareRuntime(
             description,
@@ -2108,6 +2095,7 @@ export class WorkerAgent {
               ...event,
             }),
             signal,
+            target ?? undefined,
           )
         : local;
       const preparedById = new Map(prepared.map((process) => [process.processId, process]));
@@ -2169,6 +2157,15 @@ export class WorkerAgent {
       }
       const preparedProcess = this.preparedRuntimeProcesses.get(input.process.processId);
       if (!preparedProcess) throw new Error("distributed_launch_artifact_was_not_prepared");
+      const args = preparedProcess.command.args;
+      if (args.includes("--llama-cpp-build")) {
+        const target = llamaCppStageTarget(executor);
+        const offload = args[args.indexOf("--llama-cpp-gpu-layers") + 1];
+        if (!target || target.build !== args[args.indexOf("--llama-cpp-build") + 1]
+          || !args.includes("--llama-cpp-gpu-layers") || (offload === "0") !== (target.backend === "cpu")) {
+          throw new Error("llama_cpp_stage_target_not_permitted");
+        }
+      }
       const policyRejection = this.workPolicyRejection(this.preparedRuntimeModels.get(input.process.processId) ?? null);
       if (policyRejection) throw new Error(policyRejection);
       controller = new AbortController();
@@ -2349,6 +2346,7 @@ export class WorkerAgent {
     let output = "";
     let outputBytes = 0;
     let backendMetrics: AdapterChunk["metrics"] | undefined;
+    let finishReason: AdapterChunk["finishReason"];
     const outputByteLimit = adapter.kind === "transcription" ? MAX_TRANSCRIPTION_RESULT_BYTES : adapter.kind === "decision" ? MAX_DECISION_RESPONSE_BYTES : adapter.kind === "embedding" ? (payload.request.model === MEMORY_EMBEDDING_MODEL ? MAX_MEMORY_EMBEDDING_RESPONSE_BYTES : MAX_EMBEDDING_RESPONSE_BYTES) : adapter.kind === "kokoro" ? MAX_OUTPUT_BYTES
       : Math.min(MAX_OUTPUT_BYTES, (payload.request.max_tokens ?? 256) * 32);
     try {
@@ -2357,6 +2355,7 @@ export class WorkerAgent {
         controller.signal,
       )) {
         if (chunk.metrics) backendMetrics = { ...backendMetrics, ...chunk.metrics };
+        if (chunk.finishReason) finishReason = chunk.finishReason;
         if (!chunk.text) continue;
         const chunkBytes = Buffer.byteLength(chunk.text, "utf8");
         if (chunkBytes > MAX_OUTPUT_CHUNK_BYTES) {
@@ -2423,14 +2422,13 @@ export class WorkerAgent {
           ),
         };
       }
+      const estimatedLimit = !["kokoro", "transcription", "embedding", "decision"].includes(adapter.kind)
+        && (adapter.kind === "magnitude" ? metrics.outputTokens : outputTokens) >= (payload.request.max_tokens ?? Infinity);
       const result: CompletionResult = {
         jobId: payload.jobId,
         leaseId: payload.leaseId,
         text: output,
-        finishReason:
-          !["kokoro", "transcription", "embedding", "decision"].includes(adapter.kind) && (adapter.kind === "magnitude" ? metrics.outputTokens : outputTokens) >= (payload.request.max_tokens ?? Number.POSITIVE_INFINITY)
-            ? "length"
-            : "stop",
+        finishReason: finishReason ?? (estimatedLimit ? "length" : "stop"),
         metrics,
       };
       this.sendMessage("task.complete", result);

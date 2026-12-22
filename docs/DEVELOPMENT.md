@@ -1326,6 +1326,168 @@ campaign scripts ending in `.ps1` are Windows entry points. On Linux and macOS,
 use the portable preflight and Python runtime commands; Windows-only operations
 are unavailable rather than silently simulated.
 
+### Private managed GGUF pipeline
+
+Use a private coordinator and enrolled native workers whose owners have
+enabled contribution. Start with synthetic prompts. Keep the administrative
+credential and enrollment data out of model files. See
+[the evidence boundary](STATUS_AND_EVIDENCE.md#managed-qwen3-8b-pipeline).
+
+1. Copy `config/auto-distribute.managed-gguf.example.json` to ignored local
+   storage. Set `coordinator.url`, the node IDs and `eligibleNodeIds` to the
+   actual participants, including any spare. Give each a unique relay host,
+   stage port, memory ceiling and reserve. Copy a node entry to add a worker.
+   Leave roles open for automatic placement or set `stageRoles` and
+   `maxStageLayers` per node. A third stage needs an eligible middle.
+   Keep `measuredLinksOnly` enabled and allow the desired number of stages
+   up to eight. The dynamic coordinator obtains actual endpoints from workers.
+   `minRouteAvailability` applies to the product of participant and link
+   availability. Three new workers at 0.95 each yield at most 0.857375.
+   The private example uses 0.85. Choose a threshold consistent with the
+   intended service and the measured route. The planner never lowers it.
+2. Choose a reviewed single-file GGUF and pin its immutable HTTPS URL, SHA-256
+   and size. Pin the model's separate configuration and tokenizer revision.
+   On the preparation host, with `PYTHONPATH` pointing to this checkout's
+   `python` directory, generate the tensor index from those files.
+
+   ```bash
+   python -m distributed_runtime.native_gguf_remote manifest \
+     --source model.gguf --config config.json --output tensors.json
+   ```
+
+3. Prepare the authority builder input using the schema at the top of
+   `scripts/build-llama-cpp-engine-authority.mts`. Set `modelId` to the source
+   repository, `modelRevision` to its 40-character tokenizer revision and
+   `sourceRevision` to the tested Engine commit. Bind the artifact to the
+   index by `tensorManifestPath` and `tensorManifestId`. Omit
+   `tensorManifestUrl` to embed an index of at most 512 KiB. Larger indexes
+   require an HTTPS URL. Use the reviewed archive pins in
+   `src/contracts/llama-cpp-builds.ts`. For a pair of Linux and Windows x64
+   CPU workers use one build as the primary runtime and the other in
+   `additionalRuntimes`, each with `backends: ["cpu"]` and the hardware
+   class `cpu`. Supply the actual attention shape, measured reference costs
+   and parity files for this revision. The builder binds the supplied files
+   by digest. Verify their results independently and keep fixtures in the lab.
+
+   ```bash
+   npx tsx scripts/build-llama-cpp-engine-authority.mts input.json authority.json
+   ```
+
+4. Set `MYCELLIOS_AUTO_DISTRIBUTE_CONFIG` and
+   `MYCELLIOS_ENGINE_ACTIVATION_AUTHORITY` to the absolute paths of the
+   private configuration and authority, and set
+   `MYCELLIOS_DYNAMIC_WORKER_ACTIVATION=1` on the coordinator. Start it and
+   the paired workers from a matching build. Allow HTTPS range reads on
+   workers and access to the pinned tokenizer on the head. Check the actual
+   advertised memory. By default, a native CPU node offers the smaller of
+   half its configured RAM budget and one quarter of system RAM, with a
+   512 MiB floor. The owner of a CPU-only node can set
+   `runtime.executionBackend` to `"cpu"` and `runtime.cpuMemoryOfferMiB` to
+   an integer of at least 512 in its local node configuration before startup.
+   The offer is capped at half of `limits.maxRamMiB` and half of physical
+   RAM. An explicit offer fails closed if either cap is below 512 MiB.
+   For example, an offer of 12,800 MiB requires both limits to be at least
+   25,600 MiB. The coordinator still checks live availability, reservations
+   and the placement reserve. Changing a coordinator ceiling cannot opt a
+   worker in. Remove the optional field before rolling back to a build that
+   predates it. Neither the generic fallback nor GPU capacity needs this field.
+
+   On Linux, check the worker's cgroup and its parents as well as host RAM.
+   Compare `memory.current` with `memory.high` and `memory.max`. Leave room
+   for other processes and the context cache. If the `high` counter in
+   `memory.events` and the executor's disk reads keep rising after loading,
+   try a smaller memory offer on that worker. Check that another worker
+   can take the extra layers before starting a fresh activation. Record
+   verification, loading and generation times separately. See the
+   [two-host measurements](STATUS_AND_EVIDENCE.md#qwen3-32b-on-two-computers).
+
+   For a CPU llama.cpp pipeline, set the coordinator workload's
+   `promptTokens` to a representative input length. Automatic plans for
+   at least 128 input tokens start the search at 64 tokens per block.
+   Smaller blocks can enter the executor's exact verification window and
+   require multiple passes over the same weights. A supplied phase plan
+   retains its explicit block size. Check `prefill_chunk_tokens` and
+   `prefill_window` on the root's local health response.
+
+   With one stage per independent host, `runtime.independentParallelStartup`
+   can be set to `true`. Allow time for the slowest peer to verify and
+   start before the connection deadline. Benchmark `runtime.threadsPerStage`
+   within the CPU quota of every host. Compare the same split, model,
+   input length and concurrency with cold prompts and no reused KV tokens.
+   Report activation, first token and complete response times separately.
+
+5. Submit an authenticated administrative `POST /public/v1/requested-models`
+   for that authority. For the example, use the following body.
+
+   ```json
+   {
+     "id": "qwen3-8b",
+     "source": "Qwen/Qwen3-8B",
+     "revision": "b968826d9c46dd6066d109eabc6255188de91218",
+     "contextTokens": 4096,
+     "minimumNodes": 2,
+     "autoActivate": true
+   }
+   ```
+
+6. Inspect `/public/v1/snapshot` and the requested model timeline.
+   `minimumNodes` is a floor. If capacity is short, connect another eligible
+   worker or reduce the requested context within the approved limits. For
+   `waiting_evidence`, check each runtime measurement and the directed links
+   from head through tail and back. Keep the example's single active sequence
+   and zero retained sessions for a first run. Compare a deterministic
+   `/v1/chat/completions` response with a whole-model reference and check
+   the canary, observed stage boundaries, transport and reservation together.
+   To exercise recovery in a private lab, stop a stage between requests.
+   Check withdrawal, release of the old reservation and a new canary before
+   sending a fresh request through a spare. Count distinct hosts separately
+   from worker processes.
+
+To check renewal separately, run the focused direct transport tests. The
+default stress case uses small asymmetric limits. On a host with adequate
+resources, the optional variant transfers 800 MiB in each direction through
+a local echo server with the normal 512 MiB channel limit. It checks the
+stream digest and both clean closures. It exercises loopback only.
+
+```bash
+npx vitest run tests/direct-route-lifetime.test.ts tests/runtime-direct-transport-integration.test.ts
+MYCELLIOS_DIRECT_QUOTA_TEST=1 npx vitest run tests/runtime-direct-transport-integration.test.ts -t "streams beyond"
+```
+
+### Comparing private GGUF CPU trials
+
+The [CPU experiments](STATUS_AND_EVIDENCE.md#private-qwen3-30b-a3b-cpu-follow-up)
+used direct loaded executors outside public admission. Keep the synthetic
+workload separate from live conversations. Use the pinned b12613 CPU build,
+one 4,096-position sequence, 64-position prompt batches and FP32 hidden
+rows. Split Qwen3-30B-A3B Q4_K_M at block 16 of 48. Verify the artifact
+against SHA-256 `0d003f6662faee786ed5da3e31b29c978de5ae5d275c8794c606a7f3c01aa8f5`.
+Use one OpenBLAS thread and GOMP_SPINCOUNT=4000 on each stage.
+
+Use the following UTF-8 user message without a trailing newline.
+
+```text
+Código del cuaderno de campo: 6842.
+En la primera línea copia solo las cuatro cifras del código del cuaderno. En la línea siguiente, explica en español cómo cambia el paisaje cuando llega el otoño. Escribe un relato de al menos 300 palabras, en prosa y sin títulos. /no_think
+```
+
+Wrap the message token IDs between `[151644,872,198]` and
+`[151645,198,151644,77091,198,151667,271,151668,271]`. Check that the
+result has 95 positions. Clear both sequence states between trials. Discard
+a six-token warmup. Measure two greedy 48-token runs with four, six and
+eight threads per host. Record stage times separately. Confirm promising
+pairs with 128 tokens before and after each experiment. Report first-token
+latency separately and divide the remaining token count by elapsed decode
+time. Record host load, compare all IDs against the same greedy reference
+and retain failures separately from completed controls.
+
+For speculative trials, check vocabulary identity and exact batch classes
+on both stages. Keep the drafter request-local. Test one to four proposals
+and truncate rejected positions before continuing. For same-session prefix
+tests compare a cold replay to reuse of whole matching prompt batches.
+Reject divergence even when it only changes punctuation. Neither experiment
+enables automatic reuse, public MoE admission or live layer migration.
+
 ### Quality and architecture
 
 ```bash

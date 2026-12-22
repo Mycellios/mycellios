@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   buildConnectedExecutorActivationSnapshot,
+  requestedExecutorCapacitySnapshot,
   eligiblePlanningEngineProfile,
+  resolveConnectedExecutorAgent,
 } from "../src/coordinator/connected-executor-activation.js";
 import { parseAutoDistributionConfig } from "../src/distribution/auto-distribute.js";
 import type { StoredWorker } from "../src/storage/store.js";
@@ -14,15 +16,42 @@ import { sealEngineRuntimeProfile } from "../src/contracts/engine-runtime-profil
 import { sha256CanonicalEvidence } from "../src/core/json.js";
 
 describe("connected executor activation", () => {
+  it.each(["draining", "offline", "suspect"] as const)("excludes a %s worker even with a live socket and proof", (status) => {
+    const first = worker("a", "node-a", "node-a.relay", 9850, 4096, 3500, 10);
+    const second = worker("b", "node-b", "node-b.relay", 9850, 4096, 3500, 10);
+    second.status = status;
+    const connected = new Set([first.id, second.id]);
+    const snapshot = buildConnectedExecutorActivationSnapshot(
+      baseConfig(), [first, second], connected, measuredLinks("node-a", "node-b"),
+    );
+    expect(snapshot.capacityNodes.map(n => n.id)).toEqual(["node-a"]);
+    expect(snapshot.config).toBeNull();
+    expect(resolveConnectedExecutorAgent([first, second], connected,
+      { on: () => undefined } as never, "node-b", { launchOrder: [] } as never)).toBeUndefined();
+  });
+
+  it("cannot plan above today's free offer even when the nominal device is larger", () => {
+    const first = worker("a", "node-a", "node-a.relay", 9850, 8192, 1024, 10);
+    const second = worker("b", "node-b", "node-b.relay", 9850, 4096, 3500, 10);
+    const snapshot = buildConnectedExecutorActivationSnapshot(
+      baseConfig(), [first, second], new Set([first.id, second.id]),
+      measuredLinks("node-a", "node-b"), undefined, { "node-a": 256 },
+    );
+    const node = snapshot.config!.nodes.find(n => n.id === "node-a")!;
+    expect(node.memoryMiB - node.reserveMiB).toBeLessThanOrEqual(768);
+    expect(snapshot.reservationCapacityMiBByNode!["node-a"]).toBeLessThanOrEqual(1024);
+  });
+
   it("excludes clients whose sealed launch options predate the required native protocol", () => {
     const old = worker("worker-old", "node-old", "192.168.1.10", 9850, 4096, 3500, 12);
     old.capabilities.agentVersion = "0.2.16";
     expect(buildConnectedExecutorActivationSnapshot(baseConfig(), [old], new Set([old.id])).capacityNodes).toEqual([]);
   });
-  it("deducts live reservations while retaining the full reservation ceiling and owner roles", () => {
+  it("deducts live reservations from the free offer while retaining owner roles", () => {
     const config = baseConfig();
     config.nodes[0]!.id = "node-a";
     config.nodes[0]!.stageRoles = ["head"];
+    config.nodes[0]!.maxStageLayers = 7;
     const snapshot = buildConnectedExecutorActivationSnapshot(config, [
       worker("worker-a", "node-a", "192.168.1.10", 9_850, 4_096, 3_500, 12),
       worker("worker-b", "node-b", "192.168.1.11", 9_851, 6_144, 5_000, 20),
@@ -30,9 +59,9 @@ describe("connected executor activation", () => {
     { "node-a": 700 });
     expect(snapshot.capacityNodes.find(node => node.id === "node-a")?.availableVramMiB).toBe(2_800);
     expect(snapshot.config?.nodes.find(node => node.id === "node-a")).toMatchObject({
-      reserveMiB: 956, stageRoles: ["head"],
+      reserveMiB: 1_296, stageRoles: ["head"], maxStageLayers: 7,
     });
-    expect(snapshot.reservationCapacityMiBByNode?.["node-a"]).toBe(3_840);
+    expect(snapshot.reservationCapacityMiBByNode?.["node-a"]).toBe(3_500);
   });
   it("uses only connected unique desktop executors as model capacity", () => {
     const workers = [
@@ -86,6 +115,20 @@ describe("connected executor activation", () => {
       prefillScale: 0.5,
       codecScale: 0.5,
     });
+  });
+
+  it("keeps all measured directions of a three-stage ring including the tail to root return", () => {
+    const config = baseConfig();
+    config.distribution.minimumStages = 3;
+    config.distribution.maximumStages = 3;
+    const nodes = ["node-a", "node-b", "node-c"];
+    const workers = nodes.map((id, i) => worker("w" + i, id, id + ".relay", 9850, 4096, 3500, 10));
+    const links = nodes.map((id, i) => measuredLinks(id, nodes[(i + 1) % 3]!)[0]!);
+    const connected = new Set(workers.map(w => w.id));
+    const snapshot = buildConnectedExecutorActivationSnapshot(config, workers, connected, links);
+    expect(snapshot.config?.nodes.map(n => n.id)).toEqual(nodes);
+    expect(snapshot.config?.links.map(l => [l.from, l.to])).toEqual(links.map(l => [l.fromNodeId, l.toNodeId]));
+    expect(buildConnectedExecutorActivationSnapshot(config, workers, connected, links.slice(0, 2)).config).toBeNull();
   });
 
   it("prefers SLO-qualified direct evidence but falls back to measured relay", () => {
@@ -186,6 +229,155 @@ describe("connected executor activation", () => {
 
     expect(snapshot.capacityNodes.map((node) => node.id)).toEqual(["node-gpu", "node-cpu"]);
     expect(snapshot.config?.nodes.map((node) => node.id)).toEqual(["node-gpu", "node-cpu"]);
+
+    const config = baseConfig();
+    config.runtime.nativeGgufSource = {
+      schema: "mycellios-native-gguf-source/1", artifactUrl: "https://models.example/unit.gguf",
+      artifactSizeBytes: 4096, artifactSha256: "1".repeat(64), tensorManifestId: "2".repeat(64),
+      tensorManifestUrl: "https://models.example/tensors.json", executor: "llama-cpp",
+    };
+    const plan = () => buildConnectedExecutorActivationSnapshot(config, [gpuWorker, cpuWorker],
+      new Set([gpuWorker.id, cpuWorker.id]), measuredLinks("node-gpu", "node-cpu"));
+    expect(plan().capacityNodes).toEqual([]);
+    cpuWorker.capabilities.distributedExecutor!.llamaCppStageBuild = "llama.cpp-b12613-ubuntu-x64";
+    gpuWorker.capabilities.distributedExecutor!.llamaCppStageBuild = "llama.cpp-b12613-ubuntu-x64";
+    expect(plan().capacityNodes.map(node => node.id)).toEqual(["node-cpu"]);
+    gpuWorker.capabilities.distributedExecutor!.llamaCppStageBuild = "llama.cpp-b12613-win-vulkan-x64";
+    expect(plan().config?.nodes.map(node => node.id)).toEqual(["node-gpu", "node-cpu"]);
+    const target = { platform: "linux", arch: "x64", backend: "cpu",
+      runtimeAbi: "llama.cpp-b12613-ubuntu-x64-compact-cpu", quantizations: ["Q4_K_M"],
+      context: { minTokens: 128, maxTokens: 4_096 } };
+    const authority = { artifact: { executor: "llama-cpp" }, descriptor: { targets: [target] },
+      certification: { targets: [target] }, probe: { quantization: "Q4_K_M" } };
+    const snapshotByModel = requestedExecutorCapacitySnapshot(baseConfig(), [
+      { id: "unrelated", source: "other", contextTokens: 8192 },
+      { id: "cpu", source: "pinned", contextTokens: 4096 },
+      { id: "oversized", source: "pinned", contextTokens: 4097 },
+    ], [gpuWorker, cpuWorker], new Set([gpuWorker.id, cpuWorker.id]),
+    new Map([["pinned", authority as never]]), { "node-cpu": 128 });
+    expect(snapshotByModel.capacityNodesByModel?.get("unrelated")).toHaveLength(2);
+    expect(snapshotByModel.capacityNodesByModel?.get("cpu")).toEqual([{ id: "node-cpu", availableVramMiB: 3372 }]);
+    expect(snapshotByModel.capacityNodesByModel?.get("oversized")).toEqual([]);
+
+    // The GGUF stage has no spill path. Host observations can cap an
+    // existing CPU offer, never enlarge it or add RAM to a Vulkan offer.
+    const mib = 1024 ** 2;
+    const host = { schema: "mycellios-host-memory-observation/1" as const, totalBytes: 16_384 * mib,
+      availableBytes: 12_288 * mib, offeredBytes: 10_240 * mib, observedAt: Date.now() / 1000 };
+    cpuWorker.capabilities.hostMemory = { ...host, availableBytes: 2_560 * mib };
+    gpuWorker.capabilities.hostMemory = host;
+    config.nodes[0] = { ...config.nodes[0]!, id: "node-cpu", memoryMiB: 3_000, reserveMiB: 512 };
+    const bounded = () => buildConnectedExecutorActivationSnapshot(config, [gpuWorker, cpuWorker],
+      new Set([gpuWorker.id, cpuWorker.id]), measuredLinks("node-gpu", "node-cpu"),
+      undefined, { "node-cpu": 128 });
+    expect(bounded().capacityNodes).toEqual([
+      { id: "node-gpu", availableVramMiB: 3_500 },
+      { id: "node-cpu", availableVramMiB: 2_048 },
+    ]);
+    const cpu = bounded().config?.nodes.find(node => node.id === "node-cpu")!;
+    expect(cpu.memoryMiB - cpu.reserveMiB).toBe(2_048);
+    expect(bounded().reservationCapacityMiBByNode?.["node-cpu"]).toBe(2_176);
+    cpuWorker.capabilities.hostMemory = host;
+    expect(bounded().capacityNodes[1]?.availableVramMiB).toBe(3_000 - 512 - 128);
+    cpuWorker.capabilities.hostMemory = { ...host, offeredBytes: 0 };
+    expect(bounded().config).toBeNull();
+    cpuWorker.capabilities.hostMemory = { ...host, observedAt: host.observedAt - 200 };
+    expect(bounded().config).toBeNull();
+  });
+
+  it("uses a replacement when two profiled stages cannot cover a larger GGUF after a third drops out", () => {
+    const config = baseConfig();
+    config.distribution.maximumStages = 3;
+    const all = ["first", "last", "replacement"].map((id, i) =>
+      worker("worker-" + id, id, id + ".relay", 9_810 + i, 4_096, 3_500, 10));
+    const target = { platform: "win32", arch: "x64", backend: "vulkan",
+      runtimeAbi: "llama.cpp-b12613-win-vulkan-x64", quantizations: ["bf16"], context: { minTokens: 128, maxTokens: 4_096 } };
+    const authority = {
+      descriptor: { model: { modelId: "source-model", revision: "1".repeat(40) }, targets: [target] },
+      certification: { certificationId: `sha256:${"b".repeat(64)}`, artifactManifestDigest: `sha256:${"c".repeat(64)}`, targets: [target] },
+      artifact: { executor: "llama-cpp" }, probe: { quantization: "bf16" },
+    } as never;
+    const at = Date.now() - 1_000;
+    for (const [i, node] of all.entries()) {
+      const executor = node.capabilities.distributedExecutor!;
+      executor.llamaCppStageBuild = "llama.cpp-b12613-win-vulkan-x64";
+      if (i === 2) continue;
+      const { schema: _schema, profileId: _id, ...profile } = certifiedEngineProfile(node, authority, at, i ? "e" : "d");
+      executor.engineProfiles = [sealEngineRuntimeProfile({ ...profile, backend: "vulkan", runtimeAbi: target.runtimeAbi })];
+    }
+    const plan = (totalLayers: number, requiredVramMiB: number, measured = at + 5) =>
+      buildConnectedExecutorActivationSnapshot(config, all, new Set(all.map(w => w.id)), [
+        ...measuredLinks("first", "last", at + 5), ...measuredLinks("first", "replacement", measured),
+        ...measuredLinks("last", "replacement", measured),
+      ], authority, {}, { totalLayers, requiredVramMiB });
+    expect(plan(64, 7_000).config?.nodes).toHaveLength(2);
+    all[0]!.reliability = 0.81;
+    expect(plan(64, 7_000).config?.nodes).toHaveLength(3);
+    all[0]!.reliability = 0.99;
+    for (const result of [plan(65, 7_000), plan(64, 7_001)]) {
+      expect(result.config?.nodes).toHaveLength(3);
+      expect(result.config?.nodes.find(n => n.id === "first")?.maxStageLayers).toBe(32);
+      expect(result.config?.links.find(l => l.from === "first" && l.to === "last")?.evidence?.fromEngineProfileId).toBeDefined();
+      expect(result.config?.links.find(l => l.to === "replacement")?.evidence?.fromEngineProfileId).toBeUndefined();
+    }
+    const pending = plan(65, 7_000, at - 1);
+    expect(pending.config).toBeNull();
+    expect(pending.pendingEvidence).toContain("return path");
+    expect(pending.readinessDetails?.[0]).toContain("replacement");
+    expect(pending.capacityNodes).toHaveLength(3);
+    const lost = buildConnectedExecutorActivationSnapshot(config, all, new Set(all.slice(0, 2).map(w => w.id)),
+      measuredLinks("first", "last", at + 5), authority, {}, { totalLayers: 64, requiredVramMiB: 7_001 });
+    expect(lost.pendingEvidence).toContain("stage memory");
+    expect(lost.config).toBeNull();
+    // Two certified survivors may have enough bytes and layers but no tail.
+    for (const node of all.slice(0, 2)) {
+      const executor = node.capabilities.distributedExecutor!;
+      const { schema: _schema, profileId: _id, ...profile } = executor.engineProfiles![0]!;
+      executor.engineProfiles = [sealEngineRuntimeProfile({ ...profile, features: { ...profile.features, roles: ["head", "middle"] } })];
+    }
+    expect(plan(64, 7_000).config?.nodes).toHaveLength(3);
+
+    // On the first activation, the third node can still be warming up even
+    // though the connected pair meets the minimum node count.
+    for (const node of all) delete node.capabilities.distributedExecutor!.engineProfiles;
+    const early = buildConnectedExecutorActivationSnapshot(config, all, new Set(all.map(w => w.id)),
+      measuredLinks("first", "last", at + 5), authority, {}, { totalLayers: 64, requiredVramMiB: 7_001 });
+    expect(early.config).toBeNull();
+    expect(early.pendingEvidence).toContain("return path");
+    expect(plan(64, 7_001).pendingEvidence).toBeUndefined();
+
+    // A star has two complete return paths, neither can include all three
+    // distinct workers. The missing direction matters once roles are pinned.
+    const star = [...measuredLinks("first", "last", at + 5), ...measuredLinks("first", "replacement", at + 5)];
+    const missing = measuredLinks("replacement", "last", at + 5);
+    const graph = (links: typeof star, requiredVramMiB = 7_001) => buildConnectedExecutorActivationSnapshot(
+      config, all, new Set(all.map(w => w.id)), links, authority, {}, { totalLayers: 64, requiredVramMiB });
+    expect(graph(star, 7_000).config).not.toBeNull();
+    expect(graph(star).pendingEvidence).toContain("return path");
+    expect(graph(star).config).toBeNull();
+    config.nodes = all.map((node, index) => ({
+      ...config.nodes[0]!, id: node.capabilities.distributedExecutor!.nodeId, memoryMiB: 4_096, reserveMiB: 256,
+      stageRoles: [(["head", "tail", "middle"] as const)[index]!],
+    }));
+    expect(graph([...star, missing[1]!]).config).toBeNull();
+    const ring = graph([...star, missing[0]!]);
+    expect(ring.config?.nodes).toHaveLength(3);
+    expect(ring.config?.links).toHaveLength(5);
+    for (const n of all) n.reliability = 0.95;
+    expect(graph([...star, ...missing]).pendingEvidence).toContain("0.8574");
+    config.workload.minRouteAvailability = 0.85;
+    expect(graph([...star, missing[0]!]).config?.nodes).toHaveLength(3);
+    // A missing direction cannot fix a policy which disallows the tail.
+    config.nodes[1]!.stageRoles = ["middle"];
+    expect(graph(star).pendingEvidence).toBeUndefined();
+  });
+
+  it("does not exceed the owner's maximum even if a request asks for more stages", () => {
+    const config = baseConfig();
+    config.distribution.minimumStages = 3;
+    const snapshot = buildConnectedExecutorActivationSnapshot(config, [], new Set());
+    expect(snapshot.config).toBeNull();
+    expect(snapshot.readinessDetails?.[0]).toContain("exceed the configured limit");
   });
 
   it("withholds a launch topology until the current transport has measured both directions", () => {

@@ -217,11 +217,20 @@ export function buildTwoHostReceipt(input: TwoHostReceiptInput): PhysicalGateEvi
   }
   if (status.activationStartupObservation) add("activation-to-canary-ms", status.activationStartupObservation.totalMs, "ms", "sample");
 
-  const observed = new Map((benchmark.server_after_measurement.execution?.stages ?? []).map((entry) => [entry.stage, entry.execution]));
+  const observed = new Map<number, string>();
+  for (const entry of benchmark.server_after_measurement.execution?.stages ?? []) {
+    // Python metrics identify a stage by its layer range. Older benchmark
+    // records without a layer_end used the ordinal in the launch plan.
+    const match = stages.find(stage => entry.layer_end === undefined
+      ? entry.stage === stage.stageIndex
+      : entry.stage === stage.layerStart && entry.layer_end === stage.layerEnd);
+    if (!match || observed.has(match.stageIndex)) throw new Error("two_host_receipt_execution_stage_mismatch");
+    observed.set(match.stageIndex, entry.execution.backend);
+  }
   const hardware = run.hosts.map((host) => {
     const stage = stages.find((entry) => entry.anchor.memberId === host.nodeId);
     return { id: host.nodeId, fingerprint: host.probe.host.fingerprintSha256, platform: platformOf(host.probe.host),
-      backend: backendOf(host, stage ? observed.get(stage.stageIndex)?.backend : undefined), driverVersion: null };
+      backend: backendOf(host, stage ? observed.get(stage.stageIndex) : undefined), driverVersion: null };
   });
 
   return physicalGateEvidenceUnsignedSchema.parse({

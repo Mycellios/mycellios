@@ -469,6 +469,11 @@ export class DeploymentControlPlane {
     return (await this.store.database.transaction(async () => {
       const operation = (await this.getOperation(operationId));
       if (!operation || operation.status !== "running") return false;
+      // A cell may register between its canary and commitRoute. Only the
+      // reservation's own commit may publish that operation and its digest.
+      if (observedState === "active" && await this.store.database.raw.prepare(
+        "SELECT id FROM route_reservations WHERE operation_id = ? AND status = 'prepared' LIMIT 1",
+      ).get(operationId)) return false;
       (await this.store.database.raw.prepare(
         `UPDATE deployment_operations
          SET status = 'succeeded', metadata_json = ?, updated_at = ?, finished_at = ?
@@ -518,6 +523,61 @@ export class DeploymentControlPlane {
       "SELECT * FROM deployment_operations WHERE id = ?",
     ).get(operationId)) as DeploymentOperationRow | undefined;
     return row ? mapDeploymentOperation(row) : null;
+  }
+
+  /** The supervisor outlives its startup operation. A failure after the
+   * canary must retire its exact route, leaving the successful canary in
+   * history. A late callback must never tear down a replacement. */
+  async recordActivationFailure(
+    operationId: string,
+    code: string,
+    message: string,
+    retryAt: number | null,
+    now = Date.now(),
+  ): Promise<boolean> {
+    return this.store.database.transaction(async () => {
+      const operation = await this.getOperation(operationId);
+      if (!operation || operation.kind === "deactivate") return false;
+      const state = await this.getState(operation.modelId);
+      if (!state || state.desiredState !== "active" || state.generation !== operation.generation) return false;
+      if (operation.status === "running") {
+        if (state.activeOperationId !== operationId || state.controllerOwner !== this.ownerId) return false;
+        if (!await this.failOperation(operationId, code, message, { retryAt, now })) return false;
+      } else {
+        if (operation.status !== "succeeded" || state.activeOperationId !== null ||
+          state.observedGeneration !== operation.generation || !["active", "degraded"].includes(state.observedState)) return false;
+        const reservationId = operation.metadata.routeReservationId;
+        if (typeof reservationId !== "string") return false;
+        const route = await this.getReservation(reservationId);
+        if (!route || route.operationId !== operationId || route.modelId !== operation.modelId ||
+          route.generation !== operation.generation || route.routeDigest !== operation.metadata.routeDigest ||
+          route.status !== "committed") return false;
+        const changed = await this.store.database.raw.prepare(
+          `UPDATE deployment_states
+           SET observed_state = 'failed', retry_count = retry_count + 1, next_retry_at = ?,
+               last_error = ?, updated_at = ?
+           WHERE model_id = ? AND generation = ? AND desired_state = 'active'
+             AND active_operation_id IS NULL AND observed_state IN ('active', 'degraded')
+             AND NOT EXISTS (SELECT 1 FROM deployment_operations
+               WHERE model_id = ? AND generation = ? AND id <> ? AND started_at >= ?)`,
+        ).run(retryAt, message.slice(0, 2_000), now, operation.modelId, operation.generation,
+          operation.modelId, operation.generation, operationId, operation.finishedAt ?? operation.startedAt);
+        if (!Number(changed.changes)) return false;
+        await this.store.database.raw.prepare(
+          `UPDATE route_reservations SET status = 'failed', error = ?, released_at = ?, updated_at = ?
+           WHERE id = ? AND operation_id = ? AND status = 'committed'`,
+        ).run(message.slice(0, 2_000), now, now, reservationId, operationId);
+        await this.store.database.raw.prepare(
+          `UPDATE deployment_stage_leases SET status = 'released', updated_at = ?
+           WHERE reservation_id = ? AND status = 'committed'`,
+        ).run(now, reservationId);
+        await this.queueReservation(reservationId);
+        await this.queueState(operation.modelId);
+      }
+      if (retryAt === null) await this.store.setRequestedModelActivationError(operation.modelId, message);
+      else await this.store.setRequestedModelActivation(operation.modelId, false);
+      return true;
+    });
   }
 
   async listOperations(modelId: string, limit = 100): Promise<DeploymentOperation[]> {
@@ -638,6 +698,11 @@ export class DeploymentControlPlane {
         (await this.expireReservations(now));
         throw new Error(`route_reservation_expired:${reservationId}`);
       }
+      const state = await this.getState(reservation.modelId);
+      if (state?.activeOperationId !== reservation.operationId || state.generation !== reservation.generation ||
+        state.desiredState !== "active" || state.controllerOwner !== this.ownerId) {
+        throw new Error(`route_reservation_superseded:${reservationId}`);
+      }
       (await this.store.database.raw.prepare(
         `UPDATE route_reservations
          SET status = 'committed', canary_json = ?, committed_at = ?, updated_at = ?
@@ -648,12 +713,31 @@ export class DeploymentControlPlane {
          SET status = 'committed', updated_at = ?
          WHERE reservation_id = ? AND status = 'prepared'`,
       ).run(now, reservationId));
-      (await this.completeOperation(
+      const published = await this.completeOperation(
         reservation.operationId,
         "active",
         { routeReservationId: reservationId, routeDigest: reservation.routeDigest, canary },
         now,
-      ));
+      );
+      if (!published) throw new Error(`route_reservation_superseded:${reservationId}`);
+      // The managed model owns one live route. Keep the previous one reserved
+      // until its replacement has passed publication, then retire both its
+      // reservation and its stage leases in this same transaction.
+      const previous = await this.store.database.raw.prepare(
+        `SELECT id FROM route_reservations
+         WHERE model_id = ? AND id <> ? AND status = 'committed' AND generation <= ?`,
+      ).all(reservation.modelId, reservationId, reservation.generation) as unknown as Array<{ id: string }>;
+      for (const { id } of previous) {
+        await this.store.database.raw.prepare(
+          `UPDATE route_reservations SET status = 'released', released_at = ?, updated_at = ?
+           WHERE id = ? AND status = 'committed'`,
+        ).run(now, now, id);
+        await this.store.database.raw.prepare(
+          `UPDATE deployment_stage_leases SET status = 'released', updated_at = ?
+           WHERE reservation_id = ? AND status = 'committed'`,
+        ).run(now, id);
+        await this.queueReservation(id);
+      }
       (await this.queueReservation(reservationId));
       return (await this.getReservation(reservationId))!;
     }));

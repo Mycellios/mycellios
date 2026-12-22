@@ -128,6 +128,50 @@ class NativeGgufRuntimeConfig:
         return package, parsed
 
 
+def validate_native_stage_bindings(
+    stages: tuple[NativeGgufRuntimeConfig | None, ...],
+    stage_count: int,
+    *,
+    spawn_local_stages: bool,
+    sequence_slots: int,
+) -> None:
+    """Check node ownership and the full KV budget before touching any weights."""
+
+    if len(stages) != stage_count:
+        raise ValueError(
+            "native_gguf_stages must contain one entry per stage"
+        )
+    configured_native = tuple(
+        entry for entry in stages if entry is not None
+    )
+    if configured_native and stages[0] is None:
+        raise ValueError(
+            "native GGUF execution requires a root-stage binding"
+        )
+    if any(
+        not isinstance(entry, NativeGgufRuntimeConfig)
+        for entry in configured_native
+    ):
+        raise TypeError(
+            "native_gguf_stages entries must be NativeGgufRuntimeConfig"
+        )
+    for entry in configured_native:
+        if entry.llama_cpp is not None and sequence_slots > entry.llama_cpp.max_sequences:
+            raise ValueError("llama.cpp active and retained requests exceed stage capacity")
+    if spawn_local_stages and configured_native and (
+        len(configured_native) != stage_count
+    ):
+        raise ValueError(
+            "local native GGUF execution requires a binding for every stage"
+        )
+    if not spawn_local_stages and any(
+        entry is not None for entry in stages[1:]
+    ):
+        raise ValueError(
+            "remote child native GGUF bindings belong to stage_cli"
+        )
+
+
 def add_native_gguf_arguments(parser: argparse.ArgumentParser) -> None:
     """Add the mutually-required native GGUF stage launch arguments."""
 
@@ -147,6 +191,7 @@ def add_native_gguf_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--llama-cpp-gpu-layers", type=int, default=0, help="blocks offloaded to the GPU (0 keeps the stage on the CPU)")
     parser.add_argument("--llama-cpp-max-sequences", type=int, default=4, help="concurrent requests the stage can hold")
     parser.add_argument("--llama-cpp-context-tokens", type=int, default=4096, help="context tokens per request")
+    parser.add_argument("--llama-cpp-compact-cpu", action="store_true", help="avoid extra packed weight buffers on CPU")
 
 
 def native_gguf_runtime_from_args(
@@ -155,6 +200,8 @@ def native_gguf_runtime_from_args(
     package = getattr(args, "native_gguf_package", None)
     package_id = getattr(args, "native_gguf_package_id", None)
     executor = getattr(args, "native_gguf_executor", "torch")
+    if getattr(args, "llama_cpp_compact_cpu", False) and executor != "llama-cpp":
+        raise ValueError("compact CPU weights require the llama-cpp executor")
     if executor == "magnitude-lfm2":
         from .magnitude_lfm2 import MAX_REQUESTS
 
@@ -181,6 +228,7 @@ def native_gguf_runtime_from_args(
 
     if not args.llama_cpp_build_dir or not args.llama_cpp_view_cache:
         raise ValueError("llama.cpp execution needs --llama-cpp-build-dir and --llama-cpp-view-cache")
+    compact_cpu = getattr(args, "llama_cpp_compact_cpu", False)
     return NativeGgufRuntimeConfig(package=package, package_id=package_id, llama_cpp=LlamaCppExecutorConfig(
         build_dir=args.llama_cpp_build_dir,
         view_cache=args.llama_cpp_view_cache,
@@ -188,6 +236,9 @@ def native_gguf_runtime_from_args(
         gpu_layers=args.llama_cpp_gpu_layers,
         max_sequences=args.llama_cpp_max_sequences,
         context_tokens=args.llama_cpp_context_tokens,
+        compact_cpu=compact_cpu,
+        # Bound activation scratch space independently of the context and wire frame.
+        batch_tokens=64 if compact_cpu and args.llama_cpp_gpu_layers == 0 else 512,
     ))
 
 

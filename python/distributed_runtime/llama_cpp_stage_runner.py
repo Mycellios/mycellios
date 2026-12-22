@@ -14,24 +14,29 @@ capabilities as optional and reject configurations that need them.
 
 from __future__ import annotations
 
+from contextlib import nullcontext, suppress
 from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
+import platform
 import subprocess
 import sys
 import threading
-from typing import Any
+import time
+from typing import Any, Callable
 
 import numpy as np
 import torch
 
 from . import llama_cpp_executor as protocol
+from .checkpoint_control import CHECKPOINT_TOKEN_ENV, StageCheckpointControl
 from .executor_abi import build_stage_executor_manifest
+from .llama_cpp_profile import live_profile_args, profile_stage
 from .llama_cpp_runtime import PINNED_BUILDS
-from .llama_cpp_view import ensure_llama_cpp_view
+from .llama_cpp_view import LlamaCppView, _ensure_view_from_inspection
 from .model import StageModelSpec
-from .native_gguf import NativeGgufError, verify_native_gguf_stage
+from .native_gguf import NativeGgufError, NativeGgufStagePackage, inspect_native_gguf_stage
 
 DEFAULT_BUILD = "llama.cpp-b12613-win-vulkan-x64"
 # Verification waves are at most MAX_DRAFT_TOKENS + 1 = 17 positions. Longer
@@ -51,6 +56,7 @@ class LlamaCppExecutorConfig:
     max_sequences: int = 4
     context_tokens: int = 4096
     batch_tokens: int = 512
+    compact_cpu: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.build_dir, str) or not self.build_dir.strip():
@@ -59,14 +65,22 @@ class LlamaCppExecutorConfig:
             raise ValueError("llama.cpp view cache cannot be empty")
         if self.build not in PINNED_BUILDS:
             raise ValueError(f"llama.cpp build {self.build!r} is not pinned")
+        if type(self.compact_cpu) is not bool:
+            raise ValueError("llama.cpp compact_cpu is invalid")
         for name, minimum in (("gpu_layers", 0), ("max_sequences", 1), ("context_tokens", 1), ("batch_tokens", 1)):
             value = getattr(self, name)
             if not isinstance(value, int) or isinstance(value, bool) or value < minimum:
                 raise ValueError(f"llama.cpp {name} is invalid")
+        if self.max_sequences > 4 or not 128 <= self.context_tokens <= 1_048_576:
+            raise ValueError("llama.cpp sequence or context budget is invalid")
 
 
 class LlamaCppExecutorError(RuntimeError):
     """The llama.cpp child process refused or failed an operation."""
+
+
+class _YieldToInference(Exception):
+    """Discard an interrupted timing series and retry after the request ends."""
 
 
 class LlamaCppStageRunner:
@@ -75,7 +89,7 @@ class LlamaCppStageRunner:
     loader = "native-gdlp-gguf-stage-llama-cpp"
 
     def __init__(self, spec: StageModelSpec, package_root: str, package_id: str, config: LlamaCppExecutorConfig) -> None:
-        package = verify_native_gguf_stage(
+        package, source = inspect_native_gguf_stage(
             package_root,
             expected_package_id=package_id,
             expected_layer_start=spec.layer_start,
@@ -94,8 +108,14 @@ class LlamaCppStageRunner:
                 raise NativeGgufError(f"stage {field} differs from the native GGUF package")
         self.spec = spec
         self.config = config
-        view = ensure_llama_cpp_view(package, config.view_cache)
-        self._lock = threading.Lock()
+        view = _ensure_view_from_inspection(package, source, config.view_cache)
+        self.package_id = package.package_id
+        self.source_gguf_sha256 = package.source_gguf_sha256
+        self.kv_bytes_per_token = view.kv_bytes_per_token
+        self._lock = threading.RLock()
+        self._admission = threading.Lock()
+        self._profile_thread: int | None = None
+        self._profile_control: StageCheckpointControl | None = None
         self._positions: dict[int, int] = {}
         child_config = {
             "build": config.build,
@@ -108,6 +128,7 @@ class LlamaCppStageRunner:
             "context_tokens": config.context_tokens,
             "batch_tokens": config.batch_tokens,
             "max_sequences": config.max_sequences,
+            "compact_cpu": config.compact_cpu,
             "exact_window": EXACT_WINDOW_TOKENS,
             "self_test_positions": SELF_TEST_POSITIONS,
         }
@@ -118,17 +139,23 @@ class LlamaCppStageRunner:
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL if os.environ.get("MYCELLIOS_LLAMA_CPP_LOG") != "1" else None,
         )
+        try:
+            self._accept_executor(package, view)
+        except BaseException:
+            self._shutdown_executor(graceful=False)
+            raise
+
+    def _accept_executor(self, package: NativeGgufStagePackage, view: LlamaCppView) -> None:
+        spec, config = self.spec, self.config
         status, kind, _rows, payload = self._receive()
         info = json.loads(payload) if kind == protocol.KIND_JSON else {}
         if status != protocol.STATUS_OK:
-            self._terminate()
             raise LlamaCppExecutorError(str(info.get("error", "llama.cpp executor failed to start")))
         self.info = info
         self.hidden_size = int(info["hidden_size"])
         self.parameter_bytes = int(view.path.stat().st_size)
         self.tail = bool(info["tail"])
         if self.tail != spec.last:
-            self.close()
             raise NativeGgufError("llama.cpp view role differs from the stage range")
         self.executor_manifest = build_stage_executor_manifest(
             engine="llama.cpp",
@@ -145,16 +172,45 @@ class LlamaCppStageRunner:
             activation_dtype="float32",
             activation_codecs=("fp32", "fp16", "int8", "int8-grouped", "int8-hadamard"),
             max_context_tokens=config.context_tokens,
-            device_kinds=("gpu",) if config.gpu_layers > 0 else ("cpu",),
+            device_kinds=("gpu",) if info["backend"] != "cpu" else ("cpu",),
             compute_apis=("llama.cpp",),
             weight_dtypes=("gguf-quantized",),
             features=("layer-range", "rank-local-kv", "rollback"),
         )
+        workspace = os.environ.get("MYCELLIOS_EXECUTOR_WORKSPACE")
+        if workspace and os.environ.get(CHECKPOINT_TOKEN_ENV):
+            self._profile_control = StageCheckpointControl(workspace, self, profile_only=self._profile_idle)
+
+    def _profile_idle(self, header: dict[str, Any], check_caller: Callable[[], None]) -> dict[str, object]:
+        args = live_profile_args(self, header)
+
+        def check() -> None:
+            check_caller()
+            if self._admission.locked():
+                raise _YieldToInference
+
+        while True:
+            check_caller()
+            with self._lock:
+                # Both live requests and retained KV own positions. Never evict
+                # or borrow one to measure, even if another slot looks free.
+                if not self._positions and not self._admission.locked():
+                    self._profile_thread = threading.get_ident()
+                    try:
+                        return profile_stage(self, self.kv_bytes_per_token, args, check=check)
+                    except _YieldToInference:
+                        pass  # profile_stage ends its synthetic request in finally
+                    finally:
+                        self._profile_thread = None
+            time.sleep(0.05)
 
     # Lifecycle ------------------------------------------------------------
 
     def begin(self, request_id: int) -> None:
-        with self._lock:
+        # Advertise a waiting user before blocking on the per-runner lock.
+        # A calibration yields at its next sample boundary.
+        synthetic = self._profile_thread == threading.get_ident()
+        with nullcontext() if synthetic else self._admission, self._lock:
             self._call(protocol.OP_BEGIN, request_id)
             self._positions[request_id] = 0
 
@@ -175,16 +231,13 @@ class LlamaCppStageRunner:
             self._positions[request_id] = int(token_count)
 
     def close(self) -> None:
-        process = getattr(self, "_process", None)
-        if process is None or process.poll() is not None:
-            return
         try:
+            if self._profile_control is not None:
+                self._profile_control.close()
+                self._profile_control = None
+        finally:
             with self._lock:
-                protocol.write_request(process.stdin, protocol.OP_CLOSE, 0)
-                self._receive()
-            process.wait(timeout=10)
-        except Exception:
-            self._terminate()
+                self._shutdown_executor(graceful=True)
 
     # Execution ------------------------------------------------------------
 
@@ -235,8 +288,25 @@ class LlamaCppStageRunner:
         return hidden, None if mode == protocol.MODE_NONE else self._token_result(tokens, mode)
 
     def execution_snapshot(self) -> dict[str, Any]:
+        backend = self.info["backend"]
+        cpu = backend == "cpu"
+        devices = self.info.get("gpu_devices", [])
         return {
-            "backend": "llama.cpp",
+            "engine": "llama.cpp",
+            "backend": backend,
+            "requested_device": "cpu" if self.config.gpu_layers == 0 else "gpu",
+            "device": "cpu" if cpu else f"{backend}:0",
+            "device_kind": "cpu" if cpu else "gpu",
+            "device_name": (platform.processor() or platform.machine() or "CPU") if cpu else (
+                devices[0][1] if devices else None
+            ),
+            "accelerated": not cpu,
+            "precision": "gguf-quantized",
+            "weight_bytes": self.parameter_bytes,
+            "cpuVariant": self.info.get("cpu_variant"),
+            "contextTokens": self.config.context_tokens,
+            "maxSequences": self.config.max_sequences,
+            "compactCpu": self.config.compact_cpu and self.config.gpu_layers == 0,
             "runtimeAbi": self.info.get("runtime_abi"),
             "gpuLayers": self.config.gpu_layers,
             "exactMicroBatchSizes": list(self.info.get("exact_sizes", [])),
@@ -305,8 +375,27 @@ class LlamaCppStageRunner:
     def _receive(self) -> tuple[int, int, int, bytes]:
         return protocol.read_response(self._process.stdout)
 
-    def _terminate(self) -> None:
+    def _shutdown_executor(self, *, graceful: bool) -> None:
         process = getattr(self, "_process", None)
-        if process is not None and process.poll() is None:
-            process.kill()
+        if process is None:
+            return
+        try:
+            if process.poll() is not None:
+                return
+            if graceful:
+                try:
+                    protocol.write_request(process.stdin, protocol.OP_CLOSE, 0)
+                    # Drain the last reply and wait for exit under one deadline.
+                    process.communicate(timeout=10)
+                    return
+                except (OSError, ValueError, subprocess.TimeoutExpired):
+                    pass
+            if process.poll() is None:
+                process.kill()
             process.wait(timeout=10)
+        finally:
+            # A crash can leave both parent-side handles open even after wait().
+            for pipe in (process.stdin, process.stdout):
+                if pipe is not None:
+                    with suppress(OSError):
+                        pipe.close()

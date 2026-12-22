@@ -1,5 +1,6 @@
 import type { DenseStagePolicy } from "../contracts/dense-stage.js";
 export type ActivationCodecId =
+  | "fp32"
   | "fp16"
   | "int8"
   | "int8-grouped"
@@ -78,6 +79,8 @@ export interface DistributedModelProfile {
   largestLmHeadTensorBytes?: number;
   /** A single-device runtime can alias these weights; split endpoints cannot. */
   tiedEmbeddingAndHead?: boolean;
+  /** Additional tensors shared by every derived GGUF view (e.g. rope_freqs). */
+  ggufSharedBytes?: number;
   runtimeOverheadBytesPerStage: number;
   embeddingDecodeMsAtUnit: number;
   lmHeadDecodeMsAtUnit: number;
@@ -174,6 +177,8 @@ export interface DistributionWorkload {
   outputTokens: number;
   contextTokens: number;
   concurrentSequences: number;
+  /** All resident llama.cpp sequences, including idle retained sessions. */
+  llamaCppSlots?: number;
   maxStages: number;
   maxQualityLoss: number;
   minRouteAvailability: number;

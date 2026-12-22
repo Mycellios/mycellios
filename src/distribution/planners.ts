@@ -3,6 +3,7 @@ import {
   distributionObjective,
   evaluateDistributionPlan,
   rawTransferMs,
+  stageCacheTokens,
   stageMemoryBytes,
 } from "./cost-model.js";
 import { activationCodec } from "./codecs.js";
@@ -45,6 +46,21 @@ export const DEFAULT_SEARCH_OPTIONS: SearchOptions = {
     unavailability: 5,
   },
 };
+
+/** Defaults for automatic routes only. Explicit phase plans keep their block sizes. */
+export function automaticSearchOptions(workload: DistributionWorkload): SearchOptions {
+  // The linear prefill estimate misses weight rereads. On llama.cpp a 16-token
+  // block falls inside the exact verification window and may run as 7 + 7 + 2.
+  // Prefer full native batches once the prompt can fill at least two of them.
+  const batchTokens = 64;
+  if (workload.llamaCppSlots === undefined || workload.promptTokens < 2 * batchTokens) {
+    return DEFAULT_SEARCH_OPTIONS;
+  }
+  return {
+    ...DEFAULT_SEARCH_OPTIONS,
+    candidatePrefillChunks: DEFAULT_SEARCH_OPTIONS.candidatePrefillChunks.filter(size => size >= batchTokens),
+  };
+}
 
 export class VramGreedyPlanner implements DistributionPlanner {
   readonly id = "vram-greedy";
@@ -157,7 +173,10 @@ interface BeamState {
 export class TopologyBeamPlanner implements DistributionPlanner {
   readonly id = "topology-beam";
 
-  constructor(private readonly options: SearchOptions = DEFAULT_SEARCH_OPTIONS) {}
+  constructor(
+    private readonly options: SearchOptions = DEFAULT_SEARCH_OPTIONS,
+    private readonly minimumStages = 1,
+  ) {}
 
   plan(
     model: DistributedModelProfile,
@@ -170,6 +189,8 @@ export class TopologyBeamPlanner implements DistributionPlanner {
         (left, right) =>
           nodeLatencyScore(left, topology) - nodeLatencyScore(right, topology),
       );
+    const capacities = suffixCapacities(model, workload, nodes);
+    const remaining = optimisticRemainingCompute(model, nodes);
     let frontier: BeamState[] = [
       {
         stages: [],
@@ -177,7 +198,7 @@ export class TopologyBeamPlanner implements DistributionPlanner {
         nextLayer: 0,
         routeAvailability: 1,
         heuristic: 0,
-        lowerBound: optimisticRemainingCompute(model, nodes, 0),
+        lowerBound: remaining[0]!,
       },
     ];
     const completed: BeamState[] = [];
@@ -187,6 +208,16 @@ export class TopologyBeamPlanner implements DistributionPlanner {
         for (const node of nodes) {
           if (state.usedNodes.has(node.id)) continue;
           const first = state.stages.length === 0;
+          const previous = state.stages.at(-1);
+          const forward = previous ? directedLink(topology, previous.nodeId, node.id) : null;
+          if (previous && !forward) continue;
+          const availability = state.routeAvailability * node.availability * (forward?.availability ?? 1);
+          if (availability <= 0 || availability < workload.minRouteAvailability) continue;
+          const linkCost = forward ? rawTransferMs(
+            model.layers[state.nextLayer - 1]!.activationElements * (workload.llamaCppSlots ? 4 : 2),
+            forward, workload.p95,
+          ) : 0;
+          if (!Number.isFinite(linkCost)) continue;
           for (
             let layerEnd = state.nextLayer + 1;
             layerEnd <= model.layers.length;
@@ -195,25 +226,22 @@ export class TopologyBeamPlanner implements DistributionPlanner {
             if (exceedsStageLayerLimit(node, state.nextLayer, layerEnd)) break;
             const last = layerEnd === model.layers.length;
             if (!nodeSupportsStagePosition(node, first, last)) continue;
+            if (stageCount + 1 + model.layers.length - layerEnd < this.minimumStages) break;
+            if (last && !first) {
+              const back = directedLink(topology, node.id, state.stages[0]!.nodeId);
+              if (!back || availability * (back.availability ?? 1) < workload.minRouteAvailability) continue;
+            }
             const stage: StagePlacement = {
               nodeId: node.id,
               layerStart: state.nextLayer,
               layerEnd,
             };
             const memory = stageMemoryBytes(model, stage, workload, first, last);
-            if (memory > usableMemory(node)) break;
-            const previous = state.stages.at(-1);
-            const linkCost = previous
-              ? boundaryHeuristicMs(model, topology, previous, node.id, workload.p95)
-              : 0;
-            if (!Number.isFinite(linkCost)) continue;
-            const availability =
-              state.routeAvailability *
-              node.availability *
-              (previous
-                ? 1 - (directedLink(topology, previous.nodeId, node.id)?.lossRate ?? 1)
-                : 1);
-            if (availability <= 0) continue;
+            if (memory > usableMemory(node)) {
+              // The duplicated end block can shrink or disappear at the tail.
+              if (workload.llamaCppSlots) continue;
+              break;
+            }
             const local = stageHeuristicMs(model, stage, node, workload.promptTokens);
             const stages = [...state.stages, stage];
             const heuristic = state.heuristic + local + linkCost;
@@ -224,14 +252,13 @@ export class TopologyBeamPlanner implements DistributionPlanner {
               routeAvailability: availability,
               heuristic,
               lowerBound:
-                heuristic + optimisticRemainingCompute(model, nodes, layerEnd),
+                heuristic + remaining[layerEnd]!,
             };
             if (last) completed.push(candidate);
             else if (
               canStillCoverRemainingLayers(
                 model,
-                workload,
-                nodes,
+                capacities,
                 candidate.usedNodes,
                 layerEnd,
                 workload.maxStages - stages.length,
@@ -489,6 +516,7 @@ export class ExhaustiveTopologyPlanner implements DistributionPlanner {
               end === model.layers.length,
             ) > usableMemory(node)
           ) {
+            if (workload.llamaCppSlots) continue;
             break;
           }
           visit([...stages, stage], new Set([...used, node.id]), end);
@@ -679,6 +707,7 @@ function exhaustiveLocalBoundaryRefinement(
           stageMemoryBytes(model, stage, workload, index === 0, false) >
           usableMemory(nodes[index]!)
         ) {
+          if (workload.llamaCppSlots) continue;
           break;
         }
         visit([...stages, stage], end);
@@ -760,16 +789,13 @@ function orderedDpPlacement(
         const last = stageIndex === nodes.length - 1;
         if (last && end !== model.layers.length) continue;
         const stage: StagePlacement = { nodeId: node.id, layerStart: start, layerEnd: end };
-        // El techo de capas por etapa es un límite duro del motor, igual que la
-        // memoria: ambos crecen con `end`, así que la primera violación permite
-        // cortar el barrido. Sin esta comprobación el DP elegía por coste un
-        // reparto que el coste real rechazaba después, y el planificador devolvía
-        // `null` aunque existiera un reparto válido con el mismo número de nodos.
+        // The certified layer limit always grows monotonically with the end.
         if (exceedsStageLayerLimit(node, start, end)) break;
         if (
           stageMemoryBytes(model, stage, workload, stageIndex === 0, last) >
           usableMemory(node)
         ) {
+          if (workload.llamaCppSlots) continue;
           break;
         }
         const previous = cell.stages.at(-1);
@@ -882,7 +908,10 @@ function furthestLayerThatFits(
     if (!nodeSupportsStagePosition(node, first, end === model.layers.length)) continue;
     const stage = { nodeId: node.id, layerStart: start, layerEnd: end };
     const memory = stageMemoryBytes(model, stage, workload, first, end === model.layers.length);
-    if (memory > usableMemory(node)) break;
+    if (memory > usableMemory(node)) {
+      if (workload.llamaCppSlots) continue;
+      break;
+    }
     best = end;
   }
   return best;
@@ -900,7 +929,10 @@ function maximumLayerCount(
   for (let end = layerStart + 1; end <= model.layers.length; end += 1) {
     if (exceedsStageLayerLimit(node, layerStart, end)) break;
     const stage = { nodeId: node.id, layerStart, layerEnd: end };
-    if (stageMemoryBytes(model, stage, workload, first, last) > usableMemory(node)) break;
+    if (stageMemoryBytes(model, stage, workload, first, last) > usableMemory(node)) {
+      if (workload.llamaCppSlots) continue;
+      break;
+    }
     count = end - layerStart;
   }
   return count;
@@ -937,12 +969,11 @@ function boundaryHeuristicMs(
 function optimisticRemainingCompute(
   model: DistributedModelProfile,
   nodes: ComputeNodeProfile[],
-  fromLayer: number,
-): number {
+): number[] {
   const fastest = Math.min(...nodes.map((node) => node.decodeScale));
-  let result = 0;
-  for (let index = fromLayer; index < model.layers.length; index += 1) {
-    result += model.layers[index]!.decodeMsAtUnit * fastest;
+  const result = new Array<number>(model.layers.length + 1).fill(0);
+  for (let index = model.layers.length - 1; index >= 0; index -= 1) {
+    result[index] = result[index + 1]! + model.layers[index]!.decodeMsAtUnit * fastest;
   }
   return result;
 }
@@ -1051,7 +1082,7 @@ function deduplicateNodePools(pools: ComputeNodeProfile[][]): ComputeNodeProfile
 function deduplicateBeamStates(states: BeamState[]): BeamState[] {
   const best = new Map<string, BeamState>();
   for (const state of states) {
-    const key = `${state.nextLayer}|${[...state.usedNodes].sort().join(",")}|${state.stages.at(-1)?.nodeId ?? ""}`;
+    const key = JSON.stringify([state.nextLayer, [...state.usedNodes].sort(), state.stages[0]?.nodeId, state.stages.at(-1)?.nodeId]);
     const existing = best.get(key);
     if (!existing || state.lowerBound < existing.lowerBound) best.set(key, state);
   }
@@ -1088,44 +1119,51 @@ function stratifiedBeamPrune(states: BeamState[], beamWidth: number): BeamState[
     .slice(0, beamWidth);
 }
 
-function canStillCoverRemainingLayers(
+/** For every suffix, a safe upper bound on the layers each node can cover.
+ * We count only mandatory body weights and KV. The real placement still pays
+ * for endpoints and the (variable) duplicated block. Each layer enters and
+ * leaves this sliding window at most once per node. */
+function suffixCapacities(
   model: DistributedModelProfile,
   workload: DistributionWorkload,
   nodes: ComputeNodeProfile[],
+) {
+  const cacheTokens = stageCacheTokens(workload);
+  const sizes = model.layers.map(layer => layer.weightBytes + layer.kvBytesPerToken * cacheTokens);
+  return nodes.map(node => {
+    const available = usableMemory(node) - model.runtimeOverheadBytesPerStage;
+    const byStart = new Array<number>(sizes.length + 1).fill(0);
+    let end = 0;
+    let bytes = 0;
+    for (let start = 0; start < sizes.length; start += 1) {
+      while (end < sizes.length && !exceedsStageLayerLimit(node, start, end + 1)
+        && bytes + sizes[end]! <= available) {
+        bytes += sizes[end++]!;
+      }
+      byStart[start] = end - start;
+      if (end > start) bytes -= sizes[start]!;
+      else end = start + 1;
+    }
+    for (let start = sizes.length - 1; start >= 0; start -= 1) {
+      byStart[start] = Math.max(byStart[start]!, byStart[start + 1]!);
+    }
+    return { nodeId: node.id, byStart };
+  });
+}
+
+function canStillCoverRemainingLayers(
+  model: DistributedModelProfile,
+  capacities: ReturnType<typeof suffixCapacities>,
   usedNodes: Set<string>,
   nextLayer: number,
   stagesLeft: number,
 ): boolean {
-  const remainingLayers = model.layers.length - nextLayer;
-  if (remainingLayers <= 0) return true;
   if (stagesLeft <= 0) return false;
-  const capacities = nodes
-    .filter((node) => !usedNodes.has(node.id))
-    .map((node) => {
-      // Cada etapa restante empieza donde acaba la anterior, no todas en
-      // `nextLayer`: las capas no pesan igual, y medir la capacidad de todas
-      // desde el mismo inicio subestimaba los tramos posteriores y podaba
-      // rutas válidas (el beam devolvía `null` aunque `exhaustive-optimal`
-      // encontrara una ruta). Como esto es un filtro optimista —jamás debe
-      // descartar una ruta real— se toma la mayor capacidad que el nodo
-      // alcanza desde cualquier inicio dentro del tramo restante: es un
-      // límite superior seguro, porque una etapa real cubre un único tramo
-      // contiguo que nunca supera esa cota.
-      let best = 0;
-      for (let start = nextLayer; start < model.layers.length; start += 1) {
-        let count = 0;
-        for (let end = start + 1; end <= model.layers.length; end += 1) {
-          const stage = { nodeId: node.id, layerStart: start, layerEnd: end };
-          if (stageMemoryBytes(model, stage, workload, false, false) > usableMemory(node)) break;
-          count = end - start;
-        }
-        if (count > best) best = count;
-      }
-      return best;
-    })
+  const best = capacities.filter(({ nodeId }) => !usedNodes.has(nodeId))
+    .map(({ byStart }) => byStart[nextLayer]!)
     .sort((left, right) => right - left)
     .slice(0, stagesLeft);
-  return sum(capacities) >= remainingLayers;
+  return sum(best) >= model.layers.length - nextLayer;
 }
 
 function usableMemory(node: ComputeNodeProfile): number {

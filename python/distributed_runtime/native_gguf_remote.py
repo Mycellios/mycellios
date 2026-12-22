@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass, replace
 import hashlib
+from http.client import IncompleteRead
 import io
 import json
 import os
@@ -32,7 +33,7 @@ import shutil
 import sys
 import tempfile
 import time
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, BinaryIO, Callable, Mapping, Sequence
 import urllib.error
 import urllib.request
 import uuid
@@ -40,6 +41,7 @@ import uuid
 from .magnitude_profiles import LFM2_PROFILES
 from .native_gguf import (
     GgufDocument,
+    GgufTensor,
     NativeGgufError,
     NativeGgufStagePackage,
     _canonical_json,
@@ -54,6 +56,7 @@ TENSOR_MANIFEST_SCHEMA = "gdlp-gguf-tensor-manifest/1"
 MAX_HEADER_BYTES = 256 * 1024 * 1024
 MAX_MANIFEST_BYTES = 64 * 1024 * 1024
 _FETCH_CHUNK = 8 * 1024 * 1024
+_RANGE_BYTES = 32 * 1024 * 1024
 
 RangeFetcher = Callable[[int, int], bytes]
 """Return exactly ``length`` bytes starting at ``offset`` of the artifact."""
@@ -173,6 +176,38 @@ def load_tensor_manifest(value: Mapping[str, Any], *, expected_manifest_id: str 
     )
 
 
+def _write_stage_ranges(
+    fetch: RangeFetcher, manifest: TensorManifest, selected: Sequence[GgufTensor], output: BinaryIO,
+) -> dict[str, GgufTensor]:
+    """Share a bounded HTTP read across adjacent tensors, never over a gap."""
+    ordered = sorted(selected, key=lambda tensor: tensor.data_offset)
+    remapped: dict[str, GgufTensor] = {}
+    block = memoryview(b"")
+    run_end = 0
+    for index, tensor in enumerate(ordered):
+        pos = tensor.data_offset
+        end = pos + tensor.size_bytes
+        if pos >= run_end:
+            run_end = end
+            for following in range(index + 1, len(ordered)):
+                if ordered[following].data_offset != run_end:
+                    break
+                run_end += ordered[following].size_bytes
+        digest = hashlib.sha256()
+        remapped[tensor.name] = replace(tensor, data_offset=output.tell())
+        while pos < end:
+            if not block:
+                block = memoryview(_fetch_exact(fetch, pos, min(_RANGE_BYTES, run_end - pos)))
+            take = min(len(block), end - pos)
+            digest.update(block[:take])
+            output.write(block[:take])
+            block = block[take:] if take < len(block) else memoryview(b"")
+            pos += take
+        if digest.hexdigest() != manifest.tensors[tensor.name]["sha256"]:
+            raise TensorManifestError(f"tensor {tensor.name!r} does not match the tensor manifest")
+    return remapped
+
+
 def build_remote_native_gguf_stage(
     fetch: RangeFetcher,
     manifest: TensorManifest,
@@ -219,22 +254,8 @@ def build_remote_native_gguf_stage(
         # Selected tensors are packed into one local file; the document keeps the
         # complete artifact's identity and points each tensor at its local copy.
         compact = work / "tensors.bin"
-        remapped = {}
         with compact.open("wb") as output:
-            for tensor in selected:
-                entry = manifest.tensors[tensor.name]
-                local_offset = output.tell()
-                digest = hashlib.sha256()
-                fetched = 0
-                while fetched < tensor.size_bytes:
-                    length = min(_FETCH_CHUNK, tensor.size_bytes - fetched)
-                    block = _fetch_exact(fetch, tensor.data_offset + fetched, length)
-                    digest.update(block)
-                    output.write(block)
-                    fetched += length
-                if digest.hexdigest() != entry["sha256"]:
-                    raise TensorManifestError(f"tensor {tensor.name!r} does not match the tensor manifest")
-                remapped[tensor.name] = replace(tensor, data_offset=local_offset)
+            remapped = _write_stage_ranges(fetch, manifest, selected, output)
             output.flush()
             os.fsync(output.fileno())
         config = work / "config.json"
@@ -317,6 +338,8 @@ def fetch_tensor_manifest(
     request = urllib.request.Request(url, headers={"User-Agent": "mycellios-node"})
     try:
         with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
+            if not response.geturl().startswith("https://"):
+                raise TensorManifestError("tensor manifest redirects must use HTTPS")
             if response.status != 200:
                 raise TensorManifestError(f"tensor manifest request returned HTTP {response.status}")
             data = response.read(max_bytes + 1)
@@ -346,15 +369,24 @@ def http_range_fetcher(url: str, *, timeout_seconds: float = 60.0, attempts: int
             )
             try:
                 with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
+                    if not response.geturl().startswith("https://"):
+                        raise TensorManifestError("range redirects must use HTTPS")
                     if response.status != 206:
                         raise TensorManifestError(f"range request returned HTTP {response.status}")
+                    interval, _, total = response.headers.get("Content-Range", "").partition("/")
+                    if (interval != f"bytes {offset}-{offset + length - 1}"
+                            or not (total == "*" or (total.isdecimal() and int(total) >= offset + length))):
+                        raise TensorManifestError("range response has the wrong Content-Range")
                     data = response.read(length + 1)
-                if len(data) != length:
+                if len(data) < length:
+                    raise IncompleteRead(data, length - len(data))
+                if len(data) > length:
                     raise TensorManifestError("range response has the wrong length")
                 return data
-            except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+            except (urllib.error.URLError, TimeoutError, ConnectionError, IncompleteRead) as error:
                 last_error = error
-                time.sleep(min(8.0, 2.0 ** attempt))
+                if attempt + 1 < attempts:
+                    time.sleep(min(8.0, 2.0 ** attempt))
         raise TensorManifestError(f"range request failed: {last_error}")
 
     return fetch

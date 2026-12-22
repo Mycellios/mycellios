@@ -352,6 +352,7 @@ export interface CoordinatorRuntime {
 export interface CoordinatorActivationContext {
   store: MeshStore;
   hub: WorkerHub;
+  scheduler: Scheduler;
   deploymentController: DeploymentControlPlane;
 }
 
@@ -386,6 +387,7 @@ export async function createCoordinator(
     sporePayoutGateway?: PayoutGateway;
     payoutSettlementVerifier?: PayoutSettlementVerifier;
     modelCapacityInspector?: typeof inspectHubModelCapacity;
+    modelCapacityKey?: (source: string) => string | null;
     engineRuntimeProfileReconciliation?: boolean;
     studioInference?: StudioInference;
     globalRateLimitMax?: number;
@@ -1710,6 +1712,7 @@ export async function createCoordinator(
   const activationManager = options.activationManager ?? options.activationManagerFactory?.({
     store,
     hub,
+    scheduler,
     deploymentController,
   });
   if (handoff.leaderAtStartup) await activationManager?.initialize();
@@ -1981,7 +1984,7 @@ export async function createCoordinator(
   };
   const activationStatusMessageForModel = (modelId: string): string | null => {
     const retry = automaticActivationRetryState.get(modelId);
-    if (!retry) return null;
+    if (!retry) return activationManager?.waitingMessageForModel?.(modelId) ?? null;
     const incident = classifyActivationIncident({
       message: retry.lastError,
       retryCount: retry.retryCount,
@@ -2018,63 +2021,28 @@ export async function createCoordinator(
     });
   };
   const handleRequestedModelActivationFailure = async (
-    modelId: string,
     error: unknown,
-    operation?: DeploymentOperation | null,
+    operation: DeploymentOperation,
   ): Promise<void> => {
-    if (!(await store.getRequestedModel(modelId))) return;
+    const { modelId } = operation;
     const message = error instanceof Error ? error.message : String(error);
-    if (!automaticActivationFailureIsTransient(message)) {
-      automaticActivationRetryState.delete(modelId);
-      (await store.setRequestedModelActivationError(modelId, message));
-      if (operation) {
-        (await deploymentController.failOperation(
-          operation.id,
-          "activation_failed",
-          message,
-          { retryAt: null },
-        ));
-      }
-      return;
-    }
-    const previous = automaticActivationRetryState.get(modelId);
-    const retriesStarted = previous?.launching
-      ? previous.retryCount
-      : previous?.retryCount ?? 0;
-    const nextRetry = nextAutomaticActivationRetry(
-      retriesStarted,
-      message,
-      Date.now(),
-      automaticActivationRetryDelaysMs,
+    const transient = automaticActivationFailureIsTransient(message);
+    const retriesStarted = automaticActivationRetryState.get(modelId)?.retryCount ?? 0;
+    const now = Date.now();
+    const nextRetry = transient
+      ? nextAutomaticActivationRetry(retriesStarted, message, now, automaticActivationRetryDelaysMs)
+      : null;
+    const exhausted = transient && !nextRetry;
+    const recorded = await deploymentController.recordActivationFailure(
+      operation.id,
+      exhausted ? "activation_retries_exhausted" : transient ? "transient_activation_failure" : "activation_failed",
+      exhausted ? formatExhaustedActivationFailure(retriesStarted, runtimeVersion, message) : message,
+      nextRetry?.nextAttemptAt ?? null,
+      now,
     );
-    if (!nextRetry) {
-      automaticActivationRetryState.delete(modelId);
-      const exhausted = formatExhaustedActivationFailure(
-        retriesStarted,
-        runtimeVersion,
-        message,
-      );
-      (await store.setRequestedModelActivationError(modelId, exhausted));
-      if (operation) {
-        (await deploymentController.failOperation(
-          operation.id,
-          "activation_retries_exhausted",
-          exhausted,
-          { retryAt: null },
-        ));
-      }
-      return;
-    }
-    automaticActivationRetryState.set(modelId, nextRetry);
-    (await store.setRequestedModelActivation(modelId, false));
-    if (operation) {
-      (await deploymentController.failOperation(
-        operation.id,
-        "transient_activation_failure",
-        message,
-        { retryAt: nextRetry.nextAttemptAt },
-      ));
-    }
+    if (!recorded) return;
+    if (nextRetry) automaticActivationRetryState.set(modelId, nextRetry);
+    else automaticActivationRetryState.delete(modelId);
   };
   let claimingRequestedActivation = false;
   const launchRequestedModel = async (model: StoredRequestedModel): Promise<boolean> => {
@@ -2083,6 +2051,7 @@ export async function createCoordinator(
     }
     claimingRequestedActivation = true;
     try {
+      if (activationManager.readyToClaim && !(await activationManager.readyToClaim(model))) return false;
       (await deploymentController.ensureModel(model));
       (await deploymentController.setDesiredState(
         model.id,
@@ -2104,12 +2073,11 @@ export async function createCoordinator(
               automaticActivationRetryState.delete(model.id);
             }
           })
-          .catch(async (error: unknown) => {
-            (await handleRequestedModelActivationFailure(model.id, error, operation));
-          });
+          .catch((error: unknown) => background.run("requested-models:activation-failure",
+            () => handleRequestedModelActivationFailure(error, operation)));
         return true;
       } catch (error) {
-        (await handleRequestedModelActivationFailure(model.id, error, operation));
+        await handleRequestedModelActivationFailure(error, operation);
         return true;
       }
     } finally { claimingRequestedActivation = false; }
@@ -2202,6 +2170,25 @@ export async function createCoordinator(
   };
   const inferenceRouteRecovery = new InferenceRouteRecovery(hub, activationManager,
     modelsDependingOnExecutor, startInferenceRouteRepair);
+  const refreshingProfiles = new Set<string>();
+  const refreshCapacity = async (request: StoredRequestedModel) => {
+    const { id, source, revision, contextTokens, minimumNodes } = request;
+    refreshingProfiles.add(id);
+    try {
+      let profile;
+      try {
+        profile = await (options.modelCapacityInspector ?? inspectHubModelCapacity)({
+          source, revision, contextTokens, minimumNodes,
+        });
+      } catch (error) {
+        await store.refreshRequestedModelProfile(request, null, error instanceof Error ? error.message : String(error));
+        return;
+      }
+      await store.refreshRequestedModelProfile(request, { ...profile }, null);
+    } finally {
+      refreshingProfiles.delete(id);
+    }
+  };
   const reconcileRequestedModels = coalesceAsync(async () => {
     if (!handoff.singletonActive()) return; // Followers' local views would overwrite the leader's model state.
     const workers = (await store.listWorkers());
@@ -2277,7 +2264,17 @@ export async function createCoordinator(
         (await store.clearRequestedModelActivationError(request.id));
       }
     }
-    requests = (await store.listRequestedModels());
+    requests = (await store.listRequestedModels()).map(request => {
+      const expected = options.modelCapacityKey?.(request.source) ?? null;
+      if ((request.profile?.nativeCapacityKey ?? null) === expected) return request;
+      // A new authority or sequence budget invalidates cached capacity.
+      // Never block heartbeats/lease renewals on a remote manifest download.
+      if (!refreshingProfiles.has(request.id) && (!request.profileError || now - request.updatedAt >= 60_000)) {
+        refreshingProfiles.add(request.id);
+        background.run("requested-models:capacity", () => refreshCapacity(request));
+      }
+      return { ...request, profile: null };
+    });
     const views = (await requestedModelCapacityViews({
       requests,
       workers,
@@ -4163,21 +4160,7 @@ export async function createCoordinator(
       stored.id,
       stored.autoActivate ? "active" : "inactive",
     ));
-    try {
-      const profile = await (options.modelCapacityInspector ?? inspectHubModelCapacity)({
-        source: stored.source,
-        revision: stored.revision,
-        contextTokens: stored.contextTokens,
-        minimumNodes: stored.minimumNodes,
-      });
-      (await store.setRequestedModelProfile(stored.id, profile as unknown as Record<string, unknown>, null));
-    } catch (error) {
-      (await store.setRequestedModelProfile(
-        stored.id,
-        null,
-        error instanceof Error ? error.message : String(error),
-      ));
-    }
+    await refreshCapacity(stored);
     (await reconcileRequestedModels());
     const snapshot = (await publicSnapshot(store, scheduler, hub, mobileHub, activationManager, {
       activationProgressForModel,

@@ -1,11 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { totalmem } from "node:os";
 import { resolve } from "node:path";
 import type {
   WorkerAcceleratorDiagnostics,
   WorkerPhysicalIdentity,
 } from "../contracts/types.js";
 import { sha256Text } from "../core/json.js";
+import { LLAMA_CPP_STAGE_BUILDS } from "../contracts/native-launch-compatibility.js";
 import { browserLayerRuntimeEnvironment } from "../distribution/process-environment.js";
 import {
   LocalProcessAgent,
@@ -69,6 +71,28 @@ export interface NativeNodeRuntime {
   physicalProbe: PhysicalProbeV1;
 }
 
+/** Keep the node's half-budget guard and leave at least half the host for other uses. */
+export function nativeCpuMemoryOffer(
+  config: Pick<NodeConfiguration, "runtime" | "limits">,
+  executor: Pick<NativeNodeRuntime["executor"], "computeMode" | "cpuEligible">,
+  hostMemoryMiB = Math.floor(totalmem() / 1024 ** 2),
+): WorkerAgentOptions["hardwareCapacityOverride"] {
+  const requested = config.runtime.cpuMemoryOfferMiB;
+  if (requested === undefined || config.runtime.executionBackend !== "cpu"
+    || executor.computeMode !== "cpu-only" || executor.cpuEligible !== true) return undefined;
+  const sharedMemoryMb = Math.min(
+    requested, Math.floor(config.limits.maxRamMiB / 2), Math.floor(hostMemoryMiB / 2),
+  );
+  // WorkerAgent has a 512 MiB minimum. Never round a smaller owner budget up.
+  if (!Number.isSafeInteger(sharedMemoryMb) || sharedMemoryMb < 512) {
+    throw new Error("node_cpu_memory_offer_below_minimum");
+  }
+  return {
+    id: "cpu-memory", vendor: "cpu", model: "CPU · system memory",
+    physicalVramMb: 0, sharedMemoryMb, unifiedMemory: true,
+  };
+}
+
 export function headlessEnvironmentFromNodeConfiguration(
   config: NodeConfiguration,
   appVersion: string,
@@ -119,6 +143,7 @@ export class HeadlessStageLaunchAgent implements LaunchAgent {
     nodeId: string,
     onProgress?: (event: RuntimePreparationProgressEvent) => void,
     signal?: AbortSignal,
+    llamaCppTarget?: StageArtifactPreparationOptions["llamaCppTarget"],
   ): Promise<readonly PythonLaunchProcess[]> {
     if (nodeId !== this.config.nodeId) {
       throw new Error("headless_stage_artifact_node_mismatch");
@@ -136,6 +161,7 @@ export class HeadlessStageLaunchAgent implements LaunchAgent {
       },
       ...(onProgress ? { onProgress } : {}),
       ...(signal ? { signal } : {}),
+      ...(llamaCppTarget ? { llamaCppTarget } : {}),
       ...(this.config.artifactSeedEndpoint ? { artifactSeed: this.config.artifactSeedEndpoint } : {}),
     });
   }
@@ -271,6 +297,7 @@ export async function createHeadlessRuntime(
       pythonExecutable: config.pythonExecutable,
       computeMode: "gpu-only",
       cpuEligible: false,
+      ...nativeLlamaCppCapability(),
       acceleration,
       physicalIdentity,
     },
@@ -322,6 +349,8 @@ export async function createNativeNodeRuntime(
       pythonExecutable: config.pythonExecutable,
       computeMode: "cpu-only",
       cpuEligible: true,
+      ...nativeLlamaCppCapability(),
+      cpuHostFingerprintSha256: boundHostIdentity(config, physicalProbe).hostFingerprintSha256,
       acceleration,
     },
     acceleration,
@@ -354,6 +383,26 @@ function createHeadlessStageLaunchAgent(config: HeadlessWorkerEnvironment): Head
   return new HeadlessStageLaunchAgent(processAgent, config);
 }
 
+function nativeLlamaCppCapability() {
+  if (process.arch !== "x64") return {};
+  if (process.platform === "win32") return { llamaCppStageBuild: LLAMA_CPP_STAGE_BUILDS[0] };
+  if (process.platform === "linux") return { llamaCppStageBuild: LLAMA_CPP_STAGE_BUILDS[1] };
+  return {};
+}
+
+function boundHostIdentity(
+  config: Pick<HeadlessWorkerEnvironment, "provider" | "providerMachineId">,
+  probe: PhysicalProbeV1,
+) {
+  const providerMachineFingerprintSha256 = sha256Text(
+    `gdlp-provider-machine-v1\0${config.provider}\0${config.providerMachineId}`,
+  );
+  const hostFingerprintSha256 = sha256Text(
+    ["gdlp-provider-bound-host-v1", providerMachineFingerprintSha256, probe.host.fingerprintSha256].join("\0"),
+  );
+  return { providerMachineFingerprintSha256, hostFingerprintSha256 };
+}
+
 export function buildPhysicalIdentity(
   config: Pick<HeadlessWorkerEnvironment, "provider" | "providerMachineId">,
   probe: PhysicalProbeV1,
@@ -362,20 +411,12 @@ export function buildPhysicalIdentity(
   if (probe.devices.length === 0) {
     throw new Error("headless_worker_physical_identity_requires_gpu");
   }
-  const providerMachineFingerprintSha256 = sha256Text(
-    `gdlp-provider-machine-v1\0${config.provider}\0${config.providerMachineId}`,
-  );
+  const { providerMachineFingerprintSha256, hostFingerprintSha256 } = boundHostIdentity(config, probe);
   return {
     schema: "gdlp-worker-physical-identity/1",
     provider: config.provider,
     providerMachineFingerprintSha256,
-    hostFingerprintSha256: sha256Text(
-      [
-        "gdlp-provider-bound-host-v1",
-        providerMachineFingerprintSha256,
-        probe.host.fingerprintSha256,
-      ].join("\0"),
-    ),
+    hostFingerprintSha256,
     gpuFingerprintsSha256: probe.devices.map((device) =>
       sha256Text(
         [

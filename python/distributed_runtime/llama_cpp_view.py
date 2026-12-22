@@ -29,6 +29,7 @@ import struct
 import uuid
 
 from .native_gguf import (
+    GgufDocument,
     GgufMetadata,
     GgufTensor,
     NativeGgufError,
@@ -54,6 +55,7 @@ class LlamaCppView:
     block_count: int
     output_block: int | None
     vocabulary_size: int
+    kv_bytes_per_token: int | None = None
 
     @property
     def tail(self) -> bool:
@@ -77,10 +79,18 @@ def llama_cpp_view_path(package: NativeGgufStagePackage, cache_root: str | os.Pa
 def ensure_llama_cpp_view(package: NativeGgufStagePackage, cache_root: str | os.PathLike[str]) -> LlamaCppView:
     """Return the view for ``package``, writing it atomically when missing."""
 
-    destination = llama_cpp_view_path(package, cache_root)
     source = parse_gguf(package.root / NATIVE_GGUF_STAGE_WEIGHTS)
-    if source.file_sha256 != package.stage_gguf_sha256:
+    return _ensure_view_from_inspection(package, source, cache_root)
+
+
+def _ensure_view_from_inspection(
+    package: NativeGgufStagePackage, source: GgufDocument, cache_root: str | os.PathLike[str],
+) -> LlamaCppView:
+    """Consume the authenticated header immediately, never across launches."""
+
+    if source.path != package.root / NATIVE_GGUF_STAGE_WEIGHTS or source.file_sha256 != package.stage_gguf_sha256:
         raise NativeGgufError("native GGUF stage weights differ from the sealed package")
+    destination = llama_cpp_view_path(package, cache_root)
     plan, metadata, view = _plan_view(package, source, destination)
     if not destination.is_file():
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -96,7 +106,7 @@ def ensure_llama_cpp_view(package: NativeGgufStagePackage, cache_root: str | os.
 
 def _plan_view(
     package: NativeGgufStagePackage,
-    source,
+    source: GgufDocument,
     destination: Path,
 ) -> tuple[list[_Planned], list[GgufMetadata], LlamaCppView]:
     architecture = source.architecture
@@ -187,7 +197,18 @@ def _plan_view(
         GgufMetadata("tokenizer.ggml.model", _GGUF_STRING, "none"),
         GgufMetadata("mycellios.llama_cpp_view.version", _GGUF_UINT32, LLAMA_CPP_VIEW_VERSION),
     ))
-    view = LlamaCppView(destination, block_count, output_block, vocabulary)
+    # Reuse already verified metadata instead of rereading and hashing a
+    # multi-GiB package for each performance challenge. The logical rate
+    # excludes the extra output block, which is budgeted separately.
+    heads = metadata_map.get(f"{architecture}.attention.head_count")
+    kv_heads = metadata_map.get(f"{architecture}.attention.head_count_kv", heads)
+    kv_rate = None
+    if type(heads) is int and heads > 0 and type(kv_heads) is int and kv_heads > 0:
+        key = metadata_map.get(f"{architecture}.attention.key_length", hidden // heads)
+        value = metadata_map.get(f"{architecture}.attention.value_length", key)
+        if type(key) is int and key > 0 and type(value) is int and value > 0:
+            kv_rate = 2 * kv_heads * (key + value) * layers
+    view = LlamaCppView(destination, block_count, output_block, vocabulary, kv_rate)
     return planned, metadata, view
 
 

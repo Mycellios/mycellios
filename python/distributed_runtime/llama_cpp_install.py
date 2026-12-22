@@ -25,6 +25,7 @@ from pathlib import Path
 import platform
 import shutil
 import sys
+import tarfile
 import tempfile
 from typing import Callable, Sequence
 import urllib.error
@@ -97,6 +98,8 @@ def select_build(system: str | None = None, machine: str | None = None) -> str:
         # One archive covers every x64 CPU (per-generation CPU backends) and
         # any Vulkan GPU; without a GPU, llama.cpp keeps every block on the CPU.
         return "llama.cpp-b12613-win-vulkan-x64"
+    if system == "linux" and machine in {"amd64", "x86_64"}:
+        return "llama.cpp-b12613-ubuntu-x64"
     raise LlamaCppRuntimeError(f"llama_cpp_build_unavailable_for_platform:{system}-{machine}")
 
 
@@ -125,22 +128,13 @@ def install_pinned_build(
     root.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix=".llama-cpp-install-", dir=root))
     try:
-        archive = work / "archive.zip"
+        archive = work / "archive"
         (download or https_download)(build.archive_url, archive, build.archive_size)
         if archive.stat().st_size != build.archive_size or _sha256_file(archive) != build.archive_sha256:
             raise LlamaCppRuntimeError("llama_cpp_archive_does_not_match_its_pin")
         libraries = work / build_key
         libraries.mkdir()
-        with zipfile.ZipFile(archive) as bundle:
-            for name in sorted(build.libraries):
-                if "/" in name or "\\" in name:
-                    raise LlamaCppRuntimeError(f"llama_cpp_pinned_library_name_is_invalid:{name}")
-                try:
-                    info = bundle.getinfo(name)
-                except KeyError as error:
-                    raise LlamaCppRuntimeError(f"llama_cpp_archive_lacks_library:{name}") from error
-                with bundle.open(info) as source, (libraries / name).open("wb") as output:
-                    shutil.copyfileobj(source, output, _DOWNLOAD_CHUNK)
+        _extract_libraries(archive, build, libraries)
         verify_build_directory(libraries, build)
         try:
             os.replace(libraries, target)
@@ -151,6 +145,39 @@ def install_pinned_build(
         return verify_build_directory(target, build)
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def _extract_libraries(archive: Path, build: PinnedLlamaCppBuild, libraries: Path) -> None:
+    for name in build.libraries:
+        if not name or name in {".", ".."} or "/" in name or "\\" in name:
+            raise LlamaCppRuntimeError(f"llama_cpp_pinned_library_name_is_invalid:{name}")
+    if build.target == "ubuntu-x64":
+        # Stream only the regular files named in the pin. Never extract paths
+        # from the tarball or follow a link, even for a library alias.
+        wanted = {f"llama-{build.build}/{name}": name for name in build.libraries}
+        with tarfile.open(archive, "r|gz") as tar:
+            for member in tar:
+                name = wanted.pop(member.name, None)
+                if name is None:
+                    continue
+                if not member.isreg():
+                    raise LlamaCppRuntimeError(f"llama_cpp_archive_lacks_library:{name}")
+                source = tar.extractfile(member)
+                if source is None:
+                    raise LlamaCppRuntimeError(f"llama_cpp_archive_lacks_library:{name}")
+                with source, (libraries / name).open("xb") as output:
+                    shutil.copyfileobj(source, output, _DOWNLOAD_CHUNK)
+        if wanted:
+            raise LlamaCppRuntimeError(f"llama_cpp_archive_lacks_library:{min(wanted.values())}")
+        return
+    with zipfile.ZipFile(archive) as bundle:
+        for name in sorted(build.libraries):
+            try:
+                info = bundle.getinfo(name)
+            except KeyError as error:
+                raise LlamaCppRuntimeError(f"llama_cpp_archive_lacks_library:{name}") from error
+            with bundle.open(info) as source, (libraries / name).open("xb") as output:
+                shutil.copyfileobj(source, output, _DOWNLOAD_CHUNK)
 
 
 def https_download(url: str, path: Path, size: int) -> None:

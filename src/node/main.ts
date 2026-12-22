@@ -8,6 +8,7 @@ import { WorkerAgent } from "../worker/agent.js";
 import {
   createNativeNodeRuntime,
   headlessEnvironmentFromNodeConfiguration,
+  nativeCpuMemoryOffer,
 } from "../worker/headless-runtime.js";
 import { NodeConfigurationStore } from "./config-store.js";
 import { MycelliosNodeServiceHost } from "./service-host.js";
@@ -186,9 +187,10 @@ try {
   const detectedVramMiB = device
     ? Math.floor(Math.min(device.totalMemoryBytes, device.runtimeTotalMemoryBytes) / (1024 * 1024))
     : 0;
+  const cpuOffer = nativeCpuMemoryOffer(config, runtime.executor);
   const offeredMemoryMiB = device
     ? Math.min(detectedVramMiB, config.limits.maxVramMiB || detectedVramMiB)
-    : Math.max(512, Math.floor(config.limits.maxRamMiB / 2));
+    : cpuOffer?.sharedMemoryMb ?? Math.max(512, Math.floor(config.limits.maxRamMiB / 2));
   const workerConfig = loadWorkerConfig(environment.configPath);
   // Operator memory embeddings start here only on demand from this node's owner (specs/memory-embedding-qwen06).
   memoryReplica = seedOnly ? null : createNodeMemoryEmbeddingReplica({
@@ -248,6 +250,7 @@ try {
     ...(runtimeMetadata.buildIdentity ? { buildIdentity: runtimeMetadata.buildIdentity } : {}),
     ...(runtime.verifiedGpuRuntime ? { verifiedGpuRuntime: runtime.verifiedGpuRuntime } : {}),
     ...(runtime.preferredHardwareGpu ? { preferredHardwareGpu: runtime.preferredHardwareGpu } : {}),
+    ...(cpuOffer ? { hardwareCapacityOverride: cpuOffer } : {}),
     ...(device && runtime.preferredHardwareGpu ? { hardwareCapacityOverride: {
       id: `physical-${device.index}`,
       vendor: runtime.preferredHardwareGpu.vendor,

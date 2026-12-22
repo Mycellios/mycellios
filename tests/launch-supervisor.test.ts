@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import {
@@ -28,6 +29,7 @@ import type {
   DistributionWorkload,
 } from "../src/distribution/types.js";
 import { normalizeExecutorIsolationPolicy } from "../src/distribution/process-environment.js";
+import { WorkerTunnelLaunchAgent } from "../src/distribution/worker-tunnel-launch-agent.js";
 
 const MIB = 1024 * 1024;
 
@@ -256,6 +258,53 @@ describe("Python launch supervisor", () => {
     expect(setup.trace.stops).toHaveLength(3);
   });
 
+  it.each([true, false])("lets the root relay SHUTDOWN before stopping tunnel peers (peers exit: %s)", async (exitOnShutdown) => {
+    const description = fixtureDescription();
+    const order = [...description.launchOrder].reverse().map((p) => p.anchor.memberId);
+    const grace = description.launchOrder.at(-1)!.isolation.stopGraceMs;
+    const requests = new Map<string, string>();
+    const stops: string[] = [];
+    const hub = Object.assign(new EventEmitter(), {
+      async createRuntimeProxy(): Promise<never> { throw new Error("unexpected proxy"); },
+      send(workerId: string, type: string, payload: unknown) {
+        const { requestId } = payload as { requestId: string };
+        if (type === "runtime.stop") stops.push(workerId);
+        if (type === "runtime.start") requests.set(workerId, requestId);
+        queueMicrotask(() => {
+          if (type === "runtime.stop") exited(workerId);
+          else hub.emit("envelope", {
+            workerId, type: type === "runtime.prepare" ? "runtime.prepared" : "runtime.ready",
+            payload: { requestId, ok: true },
+          });
+        });
+        return true;
+      },
+    });
+    function exited(workerId: string) {
+      hub.emit("envelope", { workerId, type: "runtime.exited",
+        payload: { requestId: requests.get(workerId), exit: { code: 0, signal: null }, output: {} } });
+    }
+    const agents = new Map(order.map((id) => [id, new WorkerTunnelLaunchAgent(hub, id, id, description)]));
+    const runtime = new PythonLaunchSupervisor(description, { resolveAgent: (id) => agents.get(id) });
+    await runtime.start();
+    vi.useFakeTimers();
+    try {
+      const stopping = runtime.stop();
+      await vi.advanceTimersByTimeAsync(grace - 1);
+      const beforeFallback = [...stops];
+      if (exitOnShutdown) for (const peer of order.slice(1)) exited(peer);
+      await vi.advanceTimersByTimeAsync(1);
+      const stopped = await stopping;
+      expect(beforeFallback).toEqual(order.slice(0, 1));
+      expect(stops).toEqual(exitOnShutdown ? order.slice(0, 1) : order);
+      expect(stopped.processes.every((p) => p.state === "stopped" && p.exit?.code === 0)).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+      await Promise.all([...agents.values()].map((agent) => agent.close()));
+    }
+  });
+
   it("times out readiness and rolls back the current and prior handles", async () => {
     const description = fixtureDescription();
     const setup = harness(description, [[1, "hang"]]);
@@ -475,6 +524,7 @@ describe("Python launch supervisor", () => {
     const childScript = String.raw`
       const net = require("node:net");
       const path = require("node:path").join(process.env.MYCELLIOS_EXECUTOR_WORKSPACE, "activation-checkpoint.sock");
+      const loopback = process.platform === "win32" || Buffer.byteLength(path) > 103;
       const token = process.env.MYCELLIOS_CHECKPOINT_CONTROL_TOKEN;
       const server = net.createServer((socket) => {
         let bytes = Buffer.alloc(0);
@@ -483,7 +533,7 @@ describe("Python launch supervisor", () => {
           const newline = bytes.indexOf(10);
           if (newline < 0) return;
           const header = JSON.parse(bytes.subarray(0, newline).toString("utf8"));
-          if (process.platform === "win32" && header.token !== token) process.exit(92);
+          if (loopback && header.token !== token) process.exit(92);
           if (header.requestId === 18) { console.log("CHECKPOINT_CONTROL_WAITING"); return; }
           if (header.operation === "capture") {
             const payload = Buffer.from("live-kv");
@@ -495,7 +545,7 @@ describe("Python launch supervisor", () => {
           }
         });
       });
-      if (process.platform === "win32") {
+      if (loopback) {
         server.listen(0, "127.0.0.1", () => {
           const port = server.address().port;
           const schema = "mycellios-checkpoint-control/1";

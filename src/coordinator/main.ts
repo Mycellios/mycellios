@@ -7,6 +7,7 @@ import { loadCoordinatorConfig } from "../core/config.js";
 import { parseAutoDistributionConfig } from "../distribution/auto-distribute.js";
 import {
   buildConnectedExecutorActivationSnapshot,
+  requestedExecutorCapacitySnapshot,
   resolveConnectedExecutorAgent,
 } from "./connected-executor-activation.js";
 import {
@@ -21,7 +22,7 @@ import {
   parseEngineActivationAuthorities,
 } from "./engine-activation-authority.js";
 import { sha256CanonicalEvidence } from "../core/json.js";
-import { createNativeGgufModelResolver } from "./native-gguf-model.js";
+import { createNativeCapacityInspector, createNativeGgufModelResolver } from "./native-gguf-model.js";
 import { NativeDraftStrategyCatalog } from "../distribution/draft-strategy-catalog.js";
 import { readMeasuredActivationCatalog, buildMeasuredActivationCatalogEvidence } from "./measured-activation-catalog.js";
 import { loadNativeReplicaPlacementConfig, NativeReplicaPlacementBroker } from "./native-replica-placement.js";
@@ -104,12 +105,15 @@ const runtime = await createCoordinator(config, {
   logger: true,
   runtimeMetadata,
   engineRuntimeProfileReconciliation: engineAuthorities !== undefined,
+  ...(baseActivationConfig && engineAuthorities
+    ? createNativeCapacityInspector(engineAuthorities, ggufResolvers, baseActivationConfig) : {}),
   ...(activationManager ? { activationManager } : {}),
   ...(baseActivationConfig && dynamicWorkerActivation
     ? {
-        activationManagerFactory: ({ store, hub, deploymentController }) => {
+        activationManagerFactory: ({ store, hub, scheduler, deploymentController }) => {
           const recovery = new QualifiedWarmRouteAuthority(store, hub);
           return new DynamicModelActivationManager({
+          cellIsPublished: cell => scheduler.cellIsPublished(cell, hub.connectedWorkerIds()),
           createRecoveryLease: async (modelId, context) => (await recovery.capture(modelId, context)),
           ...(calibrationCandidateId ? { calibrationCandidateId } : {}),
           ...(measuredCatalogPath ? { measuredCandidateEvidence: async (modelId, currentConfig, profile) => {
@@ -132,15 +136,20 @@ const runtime = await createCoordinator(config, {
             ? { workerBuildIdentity: runtimeMetadata.buildIdentity }
             : {}),
           snapshot: async (model) => {
-            const config = model ? {
+            const workers = await store.listWorkers();
+            const reserved = await deploymentController.reservedMemoryByNode();
+            if (!model) return requestedExecutorCapacitySnapshot(
+              baseActivationConfig, await store.listRequestedModels(), workers, hub.connectedWorkerIds(), engineAuthorities, reserved,
+            );
+            const config = {
               ...baseActivationConfig,
               model: { source: model.source, revision: model.revision, publicName: model.id },
               distribution: { ...baseActivationConfig.distribution, minimumStages: model.minimumNodes },
               workload: { ...baseActivationConfig.workload, contextTokens: model.contextTokens },
-            } : baseActivationConfig;
+            };
             return buildConnectedExecutorActivationSnapshot(
-              config, await store.listWorkers(), hub.connectedWorkerIds(), hub.runtimeLinkObservations(),
-              engineAuthorities?.get(config.model.source), await deploymentController.reservedMemoryByNode(),
+              config, workers, hub.connectedWorkerIds(), hub.runtimeLinkObservations(),
+              engineAuthorities?.get(config.model.source), reserved, model.profile,
             );
           },
           resolveManagedAgent: async (nodeId, launch) => resolveConnectedExecutorAgent(
@@ -204,12 +213,7 @@ const runtime = await createCoordinator(config, {
           onActivated: async (modelId, reservationId, result) => {
             const canary = activationCanaryRecord(result);
             if (reservationId) {
-              try {
-                (await deploymentController.commitRoute(reservationId, canary));
-              } catch (error) {
-                (await store.removeEngineRuntimeActivationPlans(modelId));
-                throw error;
-              }
+              await deploymentController.commitRoute(reservationId, canary);
               const authority = engineAuthorities?.get(result.profile.source.model);
               if (authority) {
                 const record = await recordEngineRuntimeActivationPlans({
@@ -225,9 +229,9 @@ const runtime = await createCoordinator(config, {
             const operation = (await deploymentController.activeOperationForModel(modelId));
             if (operation) (await deploymentController.completeOperation(operation.id, "active", { canary }));
           },
-          onStopped: async (modelId) => {
+          onStopped: async (modelId, reservationId) => {
             recovery.forget(modelId);
-            (await store.removeEngineRuntimeActivationPlans(modelId));
+            if (reservationId) await store.removeEngineRuntimeActivationPlans(modelId, reservationId);
           },
         }); },
       }

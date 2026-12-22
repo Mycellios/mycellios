@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { DirectRotationCommand } from "../contracts/direct-rotation.js";
 import { createServer, type AddressInfo, type Server, type Socket } from "node:net";
 import { availableRuntimeApiPort, connectPreparedLoopback, listenLoopback } from "./loopback-connect.js";
 import { MAX_RUNTIME_STREAM_CHUNK_BYTES } from "../contracts/worker-protocol.js";
@@ -21,6 +22,7 @@ import {
 } from "./runtime-direct-transport.js";
 
 type RuntimeStreamServerMessage =
+  | { type: "runtime.direct.rotate"; payload: DirectRotationCommand }
   | {
       type: "runtime.stream.open";
       payload: {
@@ -113,6 +115,7 @@ type RuntimeStreamServerMessage =
       payload: {
         streamId: string;
         connectionId: string;
+        renewalBytes?: number | undefined;
       };
     }
   | {
@@ -183,6 +186,7 @@ export interface RuntimeStreamTunnelOptions {
   /** Tests can start with the relay intentionally unavailable. */
   transportInitiallyAvailable?: boolean;
   directTransport?: RuntimeDirectTransportOptions;
+  mayRenewDirect?: () => boolean;
   onDirectTransportAdvertisementChanged?: (
     advertisement: DirectTransportAdvertisement,
   ) => void;
@@ -256,6 +260,9 @@ export class RuntimeStreamTunnel {
         // must never reach the unrelated service on the original local port.
         isTargetPortAuthorized: (targetPort) => (this.allowedTargetPorts.has(targetPort) && !this.localApiPorts.has(targetPort))
           || this.seedPortAuthorized(targetPort),
+        canRotate: (role, port) => this.transportAvailable && (options.mayRenewDirect?.() ?? true)
+          && (role === "source" || (this.allowedTargetPorts.has(port) && !this.localApiPorts.has(port)
+            && !this.seedPortAuthorized(port))),
         onDestinationSocket: (streamId, targetPort, socket) => this.attachArtifactSeedStream(streamId, targetPort, socket),
         onSourceCommitted: (streamId) => {
           const session = this.sessions.get(streamId);
@@ -294,7 +301,7 @@ export class RuntimeStreamTunnel {
    * loopback port over the existing relay or direct route, as a local socket.
    */
   async openArtifactSeedStream(destinationNodeId: string, targetPort: number): Promise<Socket> {
-    const server = createServer();
+    const server = createServer({ allowHalfOpen: true });
     await listenLoopback(server);
     try {
       const accepted = new Promise<Socket>((resolve) => server.once("connection", resolve));
@@ -451,6 +458,9 @@ export class RuntimeStreamTunnel {
       case "runtime.stream.error":
         this.receiveError(message.payload);
         break;
+      case "runtime.direct.rotate":
+        await this.directTransport.rotate(message.payload);
+        break;
       case "runtime.direct.offer":
         this.directTransport.installDestinationOffer(
           message.payload.streamId,
@@ -485,6 +495,7 @@ export class RuntimeStreamTunnel {
         if (this.directTransport.commit(
           message.payload.streamId,
           message.payload.connectionId,
+          message.payload.renewalBytes,
         ) === "destination") {
           this.sendEnvelope("runtime.direct.committed", {
             streamId: message.payload.streamId,
@@ -618,7 +629,8 @@ export class RuntimeStreamTunnel {
   }
 
   private async createEgressProxy(destinationNodeId: string, targetPort: number): Promise<number> {
-    const server = createServer((socket) => this.openOutgoing(socket, destinationNodeId, targetPort));
+    const server = createServer({ allowHalfOpen: true },
+      (socket) => this.openOutgoing(socket, destinationNodeId, targetPort));
     this.proxyServers.add(server);
     await listenLoopback(server);
     return (server.address() as AddressInfo).port;
@@ -779,8 +791,13 @@ export class RuntimeStreamTunnel {
         if (!this.sendSocketChunk(session, piece)) return;
       }
     });
-    socket.once("end", () => this.closeSession(streamId, true));
-    socket.once("close", () => this.closeSession(streamId, true));
+    // Committed direct streams own both half-closes until their byte offsets
+    // have been acknowledged. Reset, errors and explicit revocation still abort.
+    const finishRelay = () => {
+      if (session.transportMode !== "direct") this.closeSession(streamId, true);
+    };
+    socket.once("end", finishRelay);
+    socket.once("close", finishRelay);
     socket.once("error", (error) => this.closeSession(streamId, true, error));
     return session;
   }

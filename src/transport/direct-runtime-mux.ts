@@ -47,7 +47,10 @@ interface StreamState {
   localOpened: boolean;
   remoteOpened: boolean;
   localClosed: boolean;
+  closeRequest?: PromiseWithResolvers<void>;
+  acknowledgement?: PromiseWithResolvers<void>;
   remoteClosed: boolean;
+  endEmitted: boolean;
   sendOffset: number;
   acknowledgedOffset: number;
   receiveOffset: number;
@@ -106,6 +109,10 @@ export class DirectRuntimeStream extends EventEmitter<StreamEvents> {
     return this.mux.closeStream(this.id);
   }
 
+  whenAcknowledged(): Promise<void> {
+    return this.mux.whenAcknowledged(this.id);
+  }
+
   reset(reason: string): Promise<void> {
     return this.mux.resetStream(this.id, reason);
   }
@@ -142,7 +149,7 @@ export class DirectRuntimeMux extends EventEmitter<MuxEvents> {
   private closed = false;
 
   constructor(
-    private readonly channel: DirectSecureChannel,
+    private channel: DirectSecureChannel,
     options: DirectRuntimeMuxOptions = {},
   ) {
     super();
@@ -171,9 +178,41 @@ export class DirectRuntimeMux extends EventEmitter<MuxEvents> {
       "direct_mux_pending_write_limit_is_invalid",
     );
     this.on("error", () => undefined);
-    channel.on("data", (value: Buffer) => this.receiveFrame(value));
-    channel.on("error", (error: Error) => this.fail(error));
-    channel.on("close", () => this.fail(new Error("direct_mux_channel_closed")));
+    this.bindChannel(channel);
+  }
+
+  private bindChannel(channel: DirectSecureChannel): void {
+    channel.on("data", (value: Buffer) => {
+      if (this.channel === channel) this.receiveFrame(value);
+      else this.fail(new Error("direct_mux_data_on_retired_channel"));
+    });
+    channel.on("error", (error: Error) => { if (this.channel === channel) this.fail(error); });
+    channel.on("close", () => {
+      if (this.channel === channel) this.fail(new Error("direct_mux_channel_closed"));
+    });
+  }
+
+  /** The sender has stopped reading its local socket. Wait for actual peer
+   * consumption, including frames that were delayed by receive credit. */
+  async whenAcknowledged(streamId: string): Promise<void> {
+    const state = this.requiredStream(streamId);
+    if (state.acknowledgedOffset === state.sendOffset) return;
+    state.acknowledgement ??= Promise.withResolvers<void>();
+    return state.acknowledgement.promise;
+  }
+
+  /** Both senders are stopped and all bytes have been acknowledged. Keep
+   * logical offsets, credits and the stage sockets through a fresh handshake. */
+  replaceIdleChannel(current: DirectSecureChannel, next: DirectSecureChannel): void {
+    this.ensureOpen();
+    if (current !== this.channel || next === current || this.pumping || this.controlFrames.length
+      || this.dataFrames.size || this.streams.size !== 1 || [...this.streams.values()].some(s =>
+        !s.remoteOpened || s.localClosed || s.remoteClosed || s.closeRequest || s.pendingWrites.length
+        || s.receiveBufferedBytes || s.drainingIncoming || s.acknowledgedOffset !== s.sendOffset)) {
+      throw new Error("direct_mux_channel_is_not_idle");
+    }
+    this.channel = next;
+    this.bindChannel(next);
   }
 
   async openStream(
@@ -206,7 +245,7 @@ export class DirectRuntimeMux extends EventEmitter<MuxEvents> {
   async write(streamId: string, value: Uint8Array): Promise<void> {
     this.ensureOpen();
     const state = this.requiredStream(streamId);
-    if (state.localClosed) throw new Error("direct_mux_stream_is_closed");
+    if (state.closeRequest || state.localClosed) throw new Error("direct_mux_stream_is_closed");
     if (value.byteLength < 1) throw new Error("direct_mux_write_is_empty");
     const projectedPendingBytes = Math.max(
       0,
@@ -245,16 +284,30 @@ export class DirectRuntimeMux extends EventEmitter<MuxEvents> {
 
   async closeStream(streamId: string): Promise<void> {
     const state = this.requiredStream(streamId);
-    if (state.localClosed) return;
+    if (!state.closeRequest) {
+      state.closeRequest = Promise.withResolvers<void>();
+      this.flushClose(state);
+    }
+    return state.closeRequest.promise;
+  }
+
+  // Control frames have priority over data. A FIN may only enter that queue
+  // once the peer has consumed the last byte, including writes awaiting credit.
+  private flushClose(state: StreamState): void {
+    const request = state.closeRequest;
+    if (!request || state.localClosed || !state.remoteOpened
+      || state.acknowledgedOffset !== state.sendOffset) return;
     state.localClosed = true;
-    await this.queueFrame({
+    void this.queueFrame({
       type: FrameType.Close,
       streamId: state.id,
       offset: state.sendOffset,
       creditBytes: 0,
       payload: Buffer.alloc(0),
-    }, true);
-    this.collectStream(state);
+    }, true).then(() => {
+      request.resolve();
+      this.collectStream(state);
+    }, request.reject);
   }
 
   async resetStream(streamId: string, reason: string): Promise<void> {
@@ -398,7 +451,7 @@ export class DirectRuntimeMux extends EventEmitter<MuxEvents> {
     const state = this.requiredStream(frame.streamId);
     if (
       frame.offset < state.acknowledgedOffset
-      || frame.offset > state.sendOffset
+      || frame.offset > state.sendOffset - state.pendingWriteBytes
     ) {
       throw new Error("direct_mux_ack_offset_is_invalid");
     }
@@ -411,6 +464,11 @@ export class DirectRuntimeMux extends EventEmitter<MuxEvents> {
       throw new Error("direct_mux_credit_overflow");
     }
     this.flushWrites(state);
+    if (state.acknowledgement && state.acknowledgedOffset === state.sendOffset) {
+      state.acknowledgement.resolve();
+      delete state.acknowledgement;
+    }
+    this.flushClose(state);
   }
 
   private receiveClose(frame: RuntimeFrame): void {
@@ -422,10 +480,14 @@ export class DirectRuntimeMux extends EventEmitter<MuxEvents> {
       throw new Error("direct_mux_close_offset_is_invalid");
     }
     state.remoteClosed = true;
-    if (state.receiveBufferedBytes === 0) {
-      state.stream.emit("end");
-      this.collectStream(state);
-    }
+    this.emitEndIfDrained(state);
+  }
+
+  private emitEndIfDrained(state: StreamState): void {
+    if (!state.remoteClosed || state.receiveBufferedBytes || state.endEmitted) return;
+    state.endEmitted = true;
+    state.stream.emit("end");
+    this.collectStream(state);
   }
 
   private receiveReset(frame: RuntimeFrame): void {
@@ -453,10 +515,7 @@ export class DirectRuntimeMux extends EventEmitter<MuxEvents> {
         state.receiveBufferedBytes -= chunk.data.byteLength;
         await this.queueAcknowledgement(state, chunk.data.byteLength);
       }
-      if (state.remoteClosed && state.receiveBufferedBytes === 0) {
-        state.stream.emit("end");
-        this.collectStream(state);
-      }
+      this.emitEndIfDrained(state);
     } finally {
       state.drainingIncoming = false;
     }
@@ -560,6 +619,7 @@ export class DirectRuntimeMux extends EventEmitter<MuxEvents> {
       remoteOpened,
       localClosed: false,
       remoteClosed: false,
+      endEmitted: false,
       sendOffset: 0,
       acknowledgedOffset: 0,
       receiveOffset: 0,
@@ -597,6 +657,8 @@ export class DirectRuntimeMux extends EventEmitter<MuxEvents> {
     if (!this.streams.delete(state.id)) return;
     state.localClosed = true;
     state.remoteClosed = true;
+    state.closeRequest?.reject(error);
+    state.acknowledgement?.reject(error);
     for (const write of state.pendingWrites.splice(0)) write.reject(error);
     state.pendingWriteBytes = 0;
     state.incoming.length = 0;

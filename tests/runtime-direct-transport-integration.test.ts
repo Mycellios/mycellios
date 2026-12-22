@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkerHub } from "../src/coordinator/worker-hub.js";
@@ -17,6 +18,126 @@ afterEach(async () => {
 });
 
 describe("coordinator-negotiated native direct runtime transport", () => {
+  it("rotates two real channels under load without replacing either stage socket or replaying a byte", async () => {
+    const fixture = await createFixture({ sessionLimit: 1024 * 1024, renewSessions: true, delaySwitchMs: 35 });
+    const client = await fixture.openClient();
+    const received: Buffer[] = [];
+    const written: Buffer[] = [];
+    client.on("data", (data: Buffer) => received.push(data));
+    const controls = (op: string) => fixture.sent.filter(s => s.type === "runtime.direct.rotate" && s.payload.op === op);
+    for (let n = 0; n < 2; n++) {
+      const chunk = Buffer.alloc(792 * 1024, n + 19);
+      written.push(chunk);
+      client.write(chunk);
+      await waitUntil(() => controls("switch").length === 2 * (n + 1));
+      // Queued in the same TCP socket while the destination is switching.
+      const during = Buffer.from("during-" + n);
+      client.write(during);
+      written.push(during);
+      await waitUntil(() => controls("resume").length === 2 * (n + 1));
+      await waitUntil(() => Buffer.concat(received).length >= Buffer.concat(written).length);
+    }
+    const last = Buffer.from("last packet");
+    client.end(last);
+    written.push(last);
+    await waitUntil(() => client.destroyed);
+    expect(Buffer.concat(received).equals(Buffer.concat(written))).toBe(true);
+    expect(fixture.accepted()).toBe(1);
+    expect(new Set(controls("offer").map(s => s.payload.nextId)).size).toBe(2);
+    expect(controls("offer")[1]!.payload.connectionId).toBe(controls("offer")[0]!.payload.nextId);
+    expect(fixture.sent.some(e => e.type === "runtime.stream.data")).toBe(false);
+    await waitUntil(() => fixture.sent.filter(e => e.type === "runtime.direct.closed").length === 2);
+    expect(fixture.sent.filter(e => e.type === "runtime.direct.closed").map(e => e.payload.reason)).toEqual([undefined, undefined]);
+  });
+
+  it("streams beyond one physical channel quota with bounded buffers and no pause at the sender", async () => {
+    const full = process.env.MYCELLIOS_DIRECT_QUOTA_TEST === "1";
+    const fixture = await createFixture(full ? {} : {
+      sessionLimit: 32 * 1024 ** 2, destinationLimit: 16 * 1024 ** 2, renewSessions: true, delayOfferMs: 60,
+    });
+    const client = await fixture.openClient();
+    const sent = createHash("sha256");
+    const received = createHash("sha256");
+    const size = (full ? 800 : 25) * 1024 ** 2;
+    let bytes = 0;
+    client.on("data", (chunk: Buffer) => { bytes += chunk.length; received.update(chunk); });
+    const chunk = Buffer.alloc(128 * 1024, 0x53);
+    try {
+      for (let offset = 0; offset < size; offset += chunk.length) {
+        chunk.writeUInt32LE(offset);
+        sent.update(chunk);
+        await new Promise<void>((resolve, reject) => {
+          client.write(chunk, error => error ? reject(error) : resolve());
+        });
+      }
+    } catch (cause) {
+      const phases = fixture.sent.filter(e => e.type.startsWith("runtime.direct."))
+        .map(({ payload: p }) => [p.op ?? p.phase ?? p.reason, p.bytesTx, p.bytesRx]);
+      throw new Error(`quota_stream_interrupted:${JSON.stringify(phases.slice(-16))}`, { cause });
+    }
+    client.end();
+    const closed = () => fixture.sent.filter(e => e.type === "runtime.direct.closed");
+    await waitUntil(() => client.destroyed && closed().length === 2, 15_000);
+    expect(bytes).toBe(size);
+    expect(received.digest("hex")).toBe(sent.digest("hex"));
+    expect(fixture.accepted()).toBe(1);
+    const limit = (full ? 512 : 16) * 1024 ** 2;
+    expect(fixture.sent.filter(e => e.type === "runtime.direct.commit").map(e => e.payload.renewalBytes)).toEqual([limit, limit]);
+    expect(fixture.sent.filter(e => e.type === "runtime.direct.rotate" && e.payload.op === "resume")).toHaveLength(4);
+    expect(closed().every(e => !e.payload.reason && e.payload.bytesTx === size && e.payload.bytesRx === size)).toBe(true);
+    expect(fixture.sent.some(e => e.type === "runtime.stream.data")).toBe(false);
+  }, 120_000);
+
+  it("holds a half-close during the switch until both ends confirm their offsets", async () => {
+    const fixture = await createFixture({ sessionLimit: 1024 * 1024, renewSessions: true, delaySwitchMs: 60 });
+    const client = await fixture.openClient();
+    const received: Buffer[] = [];
+    client.on("data", (data: Buffer) => received.push(data));
+    const chunk = Buffer.alloc(805 * 1024, 57);
+    client.write(chunk);
+    await waitUntil(() => fixture.sent.some(e => e.type === "runtime.direct.rotate" && e.payload.op === "switch"));
+    client.end("complete");
+    await waitUntil(() => client.destroyed && fixture.sent.filter(e => e.type === "runtime.direct.closed").length === 2);
+    expect(Buffer.concat(received).equals(Buffer.concat([chunk, Buffer.from("complete")]))).toBe(true);
+    expect(fixture.sent.filter(e => e.type === "runtime.direct.closed").map(e => e.payload.reason)).toEqual([undefined, undefined]);
+    expect(fixture.accepted()).toBe(1);
+  });
+
+  it("leaves an explicit byte cap terminal without opt-in", async () => {
+    const fixture = await createFixture({ sessionLimit: 1024 * 1024 });
+    const client = await fixture.openClient();
+    client.resume();
+    client.write(Buffer.alloc(1100 * 1024, 87));
+    await waitUntil(() => client.destroyed);
+    expect(fixture.sent.some(e => e.type === "runtime.direct.rotate")).toBe(false);
+    expect(fixture.sent.some(e => e.payload.reason === "direct_session_byte_limit_exceeded")).toBe(true);
+  });
+
+  it("keeps the original channel when the owner declines a replacement before the switch", async () => {
+    const fixture = await createFixture({ sessionLimit: 1024 * 1024, renewSessions: true, denyRotation: true });
+    const client = await fixture.openClient();
+    const received: Buffer[] = [];
+    client.on("data", (data: Buffer) => received.push(data));
+    const chunk = Buffer.alloc(810 * 1024, 8);
+    client.write(chunk);
+    await waitUntil(() => fixture.sent.some(m => m.type === "runtime.direct.rotate" && m.payload.op === "cancel"));
+    client.end("end");
+    await waitUntil(() => client.destroyed);
+    expect(Buffer.concat(received).equals(Buffer.concat([chunk, Buffer.from("end")]))).toBe(true);
+    expect(fixture.sent.some(e => e.type === "runtime.direct.rotate" && e.payload.op === "switch")).toBe(false);
+  });
+
+  it("closes both ends when a reported delivery offset disagrees during a channel change", async () => {
+    const fixture = await createFixture({ sessionLimit: 1024 * 1024, renewSessions: true, corruptSwitch: true });
+    const client = await fixture.openClient();
+    client.resume();
+    client.write(Buffer.alloc(785 * 1024, 12));
+    await waitUntil(() => client.destroyed);
+    expect(fixture.sent.some(e => e.type === "runtime.direct.rotate" && e.payload.op === "switch")).toBe(true);
+    expect(fixture.sent.some(e => e.type === "runtime.stream.data" || e.payload.op === "resume")).toBe(false);
+    expect(fixture.accepted()).toBe(1);
+  });
+
   it("carries a real loopback TCP stream directly and exposes secret-free telemetry", async () => {
     const fixture = await createFixture();
     const client = await fixture.openClient();
@@ -50,6 +171,27 @@ describe("coordinator-negotiated native direct runtime transport", () => {
       toNodeId: "stage-node",
       transportMode: "direct",
     }));
+  });
+
+  it.each([112, 256 * 1024 + 112])("delivers the last %i bytes and their response when the runtime sends FIN", async (size) => {
+    const fixture = await createFixture();
+    const client = await fixture.openClient();
+    const warmup = readOnce(client);
+    client.write("ready");
+    expect((await warmup).toString()).toBe("ready");
+    const received: Buffer[] = [];
+    client.on("data", (data: Buffer) => received.push(data));
+    const last = Buffer.alloc(size, 42);
+    client.end(last);
+    await waitUntil(() => client.destroyed);
+    expect(Buffer.concat(received).equals(last)).toBe(true);
+    await waitUntil(() => fixture.hub.runtimeTransportSnapshot().some((s) =>
+      s.mode === "direct" && s.state === "closed"
+    ));
+    expect(fixture.sent.some((item) => item.type === "runtime.stream.data")).toBe(false);
+    expect(fixture.sent.find((item) => item.type === "runtime.direct.closed")?.payload).toMatchObject({
+      bytesTx: size + 5, bytesRx: size + 5,
+    });
   });
 
   it("attributes an authenticated abnormal direct close without exposing the grant", async () => {
@@ -249,6 +391,13 @@ describe("coordinator-negotiated native direct runtime transport", () => {
 
 async function createFixture(
   options: {
+    sessionLimit?: number;
+    destinationLimit?: number;
+    delayOfferMs?: number;
+    renewSessions?: boolean;
+    denyRotation?: boolean;
+    delaySwitchMs?: number;
+    corruptSwitch?: boolean;
     advertiseUnreachableCandidate?: boolean;
     prependUnreachableCandidate?: boolean;
     delayDestinationCommitMs?: number;
@@ -256,7 +405,15 @@ async function createFixture(
     advertiseUnreachableRootCandidate?: boolean;
   } = {},
 ) {
-  const echo = createServer((socket) => socket.pipe(socket));
+  let accepted = 0;
+  const echo = createServer((socket) => {
+    accepted += 1;
+    socket.on("error", (error: NodeJS.ErrnoException) => {
+      // A deliberate cap or delivery mismatch resets the echo target mid-write.
+      if (!options.sessionLimit || !["EPIPE", "ECONNRESET"].includes(error.code ?? "")) throw error;
+    });
+    socket.pipe(socket);
+  });
   await listen(echo);
   cleanup.push(() => closeServer(echo));
   const targetPort = (echo.address() as AddressInfo).port;
@@ -273,6 +430,10 @@ async function createFixture(
   let hub!: WorkerHub;
   let left!: RuntimeStreamTunnel;
   let right!: RuntimeStreamTunnel;
+  const rotation = {
+    ...(options.sessionLimit ? { maxSessionBytes: options.sessionLimit } : {}),
+    ...(options.renewSessions !== undefined ? { renewSessions: options.renewSessions } : {}),
+  };
   const deliverWorker = (
     workerId: string,
     type: string,
@@ -302,6 +463,7 @@ async function createFixture(
     ),
     {
       directTransport: {
+        ...rotation,
         listenHost: "127.0.0.1",
         candidateHosts: ["127.0.0.1"],
         connectTimeoutMs: 500,
@@ -316,7 +478,10 @@ async function createFixture(
       payload as Record<string, unknown>,
     ),
     {
+      mayRenewDirect: () => !options.denyRotation,
       directTransport: {
+        ...rotation,
+        ...(options.destinationLimit ? { maxSessionBytes: options.destinationLimit } : {}),
         listenHost: "127.0.0.1",
         candidateHosts: ["127.0.0.1"],
         connectTimeoutMs: 500,
@@ -363,13 +528,19 @@ async function createFixture(
   } as unknown as MeshStore;
   hub = (await WorkerHub.create(store));
   vi.spyOn(hub, "isConnected").mockReturnValue(true);
+  vi.spyOn(hub, "currentWorkerSessionId").mockImplementation(id => "session-" + id);
   vi.spyOn(hub, "send").mockImplementation((workerId, type, payload) => {
     sent.push({ workerId, type, payload: payload as Record<string, unknown> });
     const tunnel = workerId === "worker-root" ? left : right;
     const deliver = () => {
       void tunnel.handle({ type, payload } as RuntimeStreamServerMessage);
     };
-    if (
+    if (type === "runtime.direct.rotate" && (payload as { op: string }).op === "offer" && options.delayOfferMs) {
+      setTimeout(deliver, options.delayOfferMs);
+    } else if (type === "runtime.direct.rotate" && (payload as { op: string }).op === "switch" && workerId === "worker-stage") {
+      if (options.corruptSwitch) (payload as { expectedRx: number }).expectedRx += 1;
+      setTimeout(deliver, options.delaySwitchMs ?? 0);
+    } else if (
       workerId === "worker-stage"
       && type === "runtime.direct.commit"
       && options.delayDestinationCommitMs
@@ -388,6 +559,7 @@ async function createFixture(
   const returnProxyPort = Number(flag(rewrittenStage.command.args, "--return-port"));
   const sockets: Socket[] = [];
   return {
+    accepted: () => accepted,
     hub,
     left,
     right,
@@ -433,6 +605,7 @@ function worker(
 ) {
   return {
     id,
+    status: "online" as const,
     capabilities: {
       distributedExecutor: {
         protocol: "gdlp-worker-tunnel/2",

@@ -675,9 +675,11 @@ These rules apply to the complete repository.
 
 ## Execution route admission
 
-- Long prompts on internal pipelines get a bounded first-token window within the
-  request deadline. Short requests retain the measured startup timeout. Verify
-  both paths in `tests/mesh-failover.test.ts`.
+- An explicit per-model deadline can extend the 120-second first-token cap for
+  internal pipelines with at least 1,024 estimated input tokens, up to half the
+  remaining request time. Keep other routes and shorter prompts on their existing
+  budgets. Idle SSE comments must never count as tokens or reset deadlines. Check
+  `tests/mesh-failover.test.ts`, `tests/adapters.test.ts` and `python/tests/test_server.py`.
 - For text models served only by internal pipelines, `/v1/models` publishes a
   client output ceiling based on the route's service claims and request deadline.
   Reserve half of that deadline for input processing and transport. Verify
@@ -1052,9 +1054,39 @@ These rules apply to the complete repository.
   manifests, runtime profiles and draft bindings separate. Qualify each model
   independently before adding its authority to production.
 - Pace native GGUF package hashing on Windows without skipping any digest checks.
-  Cancellation must interrupt both streaming and pacing waits.
+  Use bounded 1 MiB reads on every platform, including the final partial block.
+  Cancellation must interrupt both streaming and pacing waits. Check stage-artifact-preparer.
+- Only an explicitly CPU-configured native node may set `runtime.cpuMemoryOfferMiB`.
+  Preserve the default fallback, half-budget and half-host caps on explicit offers,
+  zero physical VRAM, live availability and reserves. Check node-config-store,
+  desktop-hardware-selection and connected-executor-activation.
+- On a planned stop of a running pipeline, let the root send SHUTDOWN before
+  aborting the shared launch signal. Give remote exits one bounded grace period.
+  Startup cancellation and runtime failure still abort immediately. Verify
+  `tests/launch-supervisor.test.ts` and the worker tunnel tests.
 - Automatic llama.cpp routes reserve active sequence slots before allocating
   retained sessions. Keep their sum within the four native executor slots.
+  Use the same pinned GGUF index, context and slot budget for capacity,
+  placement and launch. On long prompts prefer full llama.cpp batches in
+  automatic plans, preserving explicit phase plans and exact verification.
+  Use an authenticated GGUF header only within its own launch. Always verify
+  the sealed package again on the next launch, even with a cached view.
+  Compact CPU stages need every hidden row but only the tail needs logits.
+  The private suggest_decode_split helper only proposes a new two-stage trial.
+  Supply memory-qualified cuts and two runs of paired decode times without network or
+  prompt work. Rebenchmark before changing placement. Check test_llama_cpp_rebalance.
+  The private LlamaCppDraftProvider requires an isolated complete GGUF stage,
+  matching token IDs and a separate memory budget. Keep its KV scoped to one
+  request and verify every proposal with the target. Check test_llama_cpp_draft
+  and test_macro_wave_adapter. This adapter is not a public launch profile.
+  Preserve the native stream's validated finish reason for tasks and canaries.
+  EOS can coincide with the output cap. Check adapters and worker-hardening.
+  Check full-block prefill, truncation and verification against one stage
+  when changing the pinned llama.cpp build or its output selection.
+  Wait for a measured directed return path. Test
+  native-gguf-model, connected-executor-activation and the affected Python
+  llama_cpp suites. Direct renewal requires both peers to confirm delivered
+  offsets. Verify direct-route-lifetime and runtime-direct-transport-integration.
 - Contribution reconciliation may pause a node but must not resume a persisted
   owner pause. Resume requires a fresh explicit control command; component activation
   must also read the current persisted state. Verify node-command-applicator and
