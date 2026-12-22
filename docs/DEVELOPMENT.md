@@ -365,11 +365,18 @@ GPU choices do not establish runtime compatibility. Calculators create no charge
 subscription, token conversion or payout. Token, staking and payout marketing
 keeps the existing availability wording. Operational billing gates are unchanged.
 
-Pricing shows 30-day text usage examples using the default network rates
-from `EconomicLedger.registerDefaultInternalPricing`. Keep `pricing-estimate.ts`,
-the visible assumptions and the static pricing description aligned. Each example
-assumes 4,000 input tokens and 1,500 output tokens per request. These figures
-are illustrative and exclude promotions, media and tools.
+Pricing polls the anonymous `/public/v1/models` catalog while visible. The
+coordinator caches the public projection for 15 seconds. Chat prices are in
+Credits per token, plus any per-request fee, with applicable fees already
+included. An empty or failed catalog must never imply free inference.
+The monthly comparison reprices fixed text samples across the available
+models. These are single local CPU runs with Qwen3-0.6B-Q8_0 (2026-12-22),
+not production receipts or measurements of each selected model. To reproduce,
+copy `scripts/measure-pricing.mjs` into a disposable npm folder with
+`node-llama-cpp@3.22.4` and the pinned model described in that script.
+Run it with Node and review the responses and token counts before updating
+`pricing-estimate.ts` and the example date. No paid requests are made.
+
 Comparisons contain
 original copy and primary product sources with a review date.
 

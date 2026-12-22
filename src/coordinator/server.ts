@@ -24,6 +24,7 @@ import { completedParts, createInferenceSettlement, pieceSummary, withPieceRecei
 import { beginContributionUsage } from "./contribution-funding.js";
 import { ContributionCreditWallet } from "../economy/contribution-credit-wallet.js";
 import { initializeManagedProvider, isManagedModel } from "./managed-provider.js";
+import { cachedPublicModels, publicModels } from "./public-models.js";
 import { mycelliosModelCatalog } from "./model-credit-pricing.js";
 import { Referrals } from "../economy/referrals.js";
 import { grantWelcomeCredits } from "../economy/welcome-credits.js";
@@ -4678,6 +4679,19 @@ export async function createCoordinator(
       };
     },
   );
+
+  const readPublicModels = cachedPublicModels(async () => {
+    const models = await scheduler.listAvailableModels({ connectedWorkerIds: hub.connectedWorkerIds() }, config);
+    const [catalog, media] = await Promise.all([
+      mycelliosModelCatalog(models, economicLedger, managedGateway && { catalog: managedGateway.publicCatalog }),
+      managedGateway?.mediaCatalog() ?? [],
+    ]);
+    return publicModels(catalog, media);
+  });
+  app.get("/public/v1/models", async (_request, reply) => {
+    reply.header("Cache-Control", "public, max-age=15");
+    return { data: await readPublicModels() };
+  });
 
   app.get("/v1/models", async request => {
     const models = await scheduler.listAvailableModels({ connectedWorkerIds: hub.connectedWorkerIds() }, config);

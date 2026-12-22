@@ -160,13 +160,13 @@ const basePages = {
   ...comparisonPages,
   "/pricing": extraPage(
     "Mycellios Agent pricing | Monthly cost examples",
-    "Mycellios Agent is free to start. See what light, regular or heavy text use could cost on the Mycellios network over 30 days.",
+    "Mycellios Agent is free to start. Compare monthly costs for email, research and coding using current model rates and measured text examples.",
     "/pricing",
     {
       heading: "Pricing",
       paragraphs: [
         "The Agent app is free. You can use Credits for paid AI requests. One dollar buys one Credit when you top up.",
-        "For example, 10 text requests a day for 30 days would cost $3 at $0.01 per request. This example assumes 4,000 input and 1,500 output tokens per request at the default network rates of 1 and 4 Credits per million tokens respectively.",
+        "Each estimate applies the selected model’s current prices to a single text sample measured locally with Qwen3-0.6B. The monthly figure assumes 30 days of use.",
         "These examples are estimates. Models can have different rates, and one task can involve several requests. Media and tools are excluded.",
       ],
       links: [{ href: "/guides/models-and-credits", label: "How models and Credits work" }],

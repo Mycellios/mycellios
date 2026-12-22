@@ -23,7 +23,7 @@
 .pricing-hero p { margin-top: 12px; font-size: clamp(17px, 2vw, 20px); text-wrap: balance; }
 .pricing-layout {
   display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(310px, 2fr);
+  grid-template-columns: minmax(0, 3fr) minmax(330px, 2fr);
   grid-template-areas: "usage summary" "usage actions";
   column-gap: clamp(28px, 5vw, 64px);
   font-variant-numeric: tabular-nums;
@@ -34,9 +34,15 @@
   line-height: 1.2;
   letter-spacing: -.035em;
 }
-.pricing-usage { grid-area: usage; align-self: center; }
+.pricing-usage { grid-area: usage; align-self: center; min-width: 0; }
+.pricing-usage .ui-label { font-size: 16px; font-weight: 550; }
+.pricing-usage > .ui-select { margin-top: 8px; text-overflow: ellipsis; }
+.pricing-usage > p { margin-top: 12px; }
+.pricing-usage h2 { margin-top: 24px; }
+.pricing-frequency { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pricing-page .pricing-frequency .ui-select { width: 100px; }
 .pricing-options { display: grid; gap: 12px; margin: 22px 0 18px; }
-.pricing-options .marketing-option { gap: 14px; }
+.pricing-options .marketing-option { justify-content: flex-start; min-height: 74px; padding: 14px 18px; gap: 14px; }
 .pricing-options .marketing-option:hover { background: #eae8e1; }
 .pricing-options .marketing-option[aria-pressed="true"] { background: #dce8d7; }
 .pricing-marker {
@@ -50,21 +56,23 @@
   color: white;
 }
 .pricing-options [aria-pressed="true"] .pricing-marker { background: var(--ui-accent); border-color: transparent; }
-.pricing-options .marketing-option > span:last-child { margin-left: auto; text-align: right; }
+.pricing-options .marketing-option > span:nth-child(3) { margin-left: auto; text-align: right; overflow-wrap: anywhere; }
 .pricing-options strong { font-size: 18px; font-weight: 550; }
 .pricing-layout small { display: block; margin-top: 4px; font-size: 14px; font-weight: 400; color: var(--pricing-muted); }
 .pricing-layout p { color: var(--pricing-muted); font-size: 14px; line-height: 1.5; }
 
 .pricing-summary {
   grid-area: summary;
+  overflow-wrap: anywhere;
   background: var(--pricing-tint);
   border-radius: 20px 20px 0 0;
   padding: var(--pricing-inset) var(--pricing-inset) 0;
 }
 .pricing-layout .pricing-summary h2 { font-size: 19px; letter-spacing: -.02em; }
+.pricing-summary > :is(p, .ui-button, small) { margin-top: 10px; }
 .pricing-total { margin-top: 12px; font-size: 16px; color: var(--pricing-muted); }
 .pricing-total strong {
-  font-size: clamp(52px, 5.3vw, 72px);
+  font-size: clamp(34px, 4.1vw, 52px);
   font-weight: 550;
   letter-spacing: -.06em;
   line-height: 1.1;
@@ -82,6 +90,7 @@
   background: var(--pricing-tint);
   border-radius: 0 0 20px 20px;
 }
+.pricing-actions p { text-align: center; }
 .pricing-actions > a:last-child { display: flex; justify-content: center; font-size: 14px; text-decoration: underline; }
 .pricing-questions { max-width: 740px; margin: 0 auto; padding-bottom: 76px; }
 .pricing-questions > p { padding: 32px 0 64px; text-align: center; line-height: 1.5; text-wrap: balance; }
@@ -107,8 +116,12 @@
   .pricing-total { margin-top: 6px; }
   .pricing-summary dl { margin: 14px 0 12px; padding-top: 14px; gap: 10px; }
   .pricing-options { margin: 14px 0; gap: 8px; }
-  .pricing-options .marketing-option { min-height: 76px; padding: 14px; gap: 10px; }
+  .pricing-options .marketing-option { min-height: 66px; padding: 12px; gap: 10px; }
   .pricing-layout small { font-size: 13px; }
   .pricing-actions { padding: 0; background: transparent; }
   .pricing-questions > p { padding: 20px 0 44px; }
 }
+
+.pricing-rates summary { display: flex; align-items: center; gap: 6px; cursor: pointer; min-height: 44px; font-size: 14px; }
+.pricing-rates dl { margin-top: 0; font-size: 14px; }
+.pricing-summary dd { text-align: right; }

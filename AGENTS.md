@@ -332,6 +332,9 @@ These rules apply to the complete repository.
   Keep the neutral black, gray and white Network palette scoped to public views.
   Reserve ice blue for activity and coral for warnings or errors.
   Match the globe markers to their state legends and leave the embedded Agent theme intact.
+- Pricing uses current chat rates from /public/v1/models and the fixed local
+  text samples documented in docs/DEVELOPMENT.md. Hide estimates when prices
+  are unavailable and distinguish maximum rates from actual charges.
 - Overview is a public statistics page (`landing/src/NetworkOverview.tsx`): a KPI
   row (nodes online of registered, shared GPU memory, models in service, completed
   tasks), hourly completed and failed tasks for 24 h from `/public/v1/history`, then

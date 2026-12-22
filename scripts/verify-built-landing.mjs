@@ -219,6 +219,27 @@ try{
     await page.locator('.integration-directory a').click();
     await page.getByTestId('integration-endpoint').waitFor();
     assert.equal(await cover(page.locator('.field-hero')),integrationCover);
+    // Reprice a fixed email sample, retain the selected model and clear stale prices.
+    const chat = (id, output) => ({
+      id, name: id, source: 'network', kind: 'chat', launch: 'chat',
+      price: { input: '0.000001', output, maximum: true },
+    });
+    let data = [chat('Bravo', '0.000004')];
+    await page.route(origin + '/public/v1/models', route =>
+      data ? route.fulfill({ json: { data } }) : route.fulfill({ status: 503 }));
+    await page.goto(origin + '/pricing/');
+    const refresh = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    const total = page.locator('.pricing-total strong');
+    await page.locator('.pricing-total').getByText('$0.1089', { exact: true }).waitFor();
+    data = [chat('Alpha', '0.000004'), chat('Bravo', '0.000005')];
+    await refresh();
+    await page.locator('.pricing-total').getByText('$0.1278', { exact: true }).waitFor();
+    assert.equal(await page.locator('#pricing-model').inputValue(), 'Bravo');
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'Pricing overflow');
+    data = null;
+    await refresh();
+    await page.getByRole('button', { name: 'Try again' }).waitFor();
+    assert.equal(await total.count(), 0);
     assert.deepEqual(errors,[],'Marketing pages raised a browser error');
     await context.close();
   }

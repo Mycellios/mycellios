@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { computeScenario, scenarioNumber } from "./compute-scenario";
 import { ComputeCalculator } from "./ComputeCalculator";
-import { estimateUsage, usageExamples } from "./pricing-estimate";
+import { catalogRates, estimateUsage, formatCost, taskExamples } from "./pricing-estimate";
 
 const compute = { gpuId: "4090", hours: "8", rateOverride: "" };
 describe("transparent GPU rental references", () => {
@@ -48,12 +48,21 @@ describe("transparent GPU rental references", () => {
 });
 
 describe("Agent usage examples", () => {
-  it.each([
-    ["Light", 30, 0.30],
-    ["Regular", 300, 3],
-    ["Heavy", 1500, 15],
-  ] as const)("shows 30 days of %s usage without deducting a promotion", (name, requests, total) => {
-    const example = usageExamples.find(item => item.name === name)!;
-    expect(estimateUsage(example.daily)).toEqual({ requests, total, perRequest: 0.01 });
+  const row = { id: "chat", name: "Chat", kind: "chat", launch: "chat",
+    price: { input: "0.000002", output: "0.000010", request: "0.001", maximum: true } };
+  it.each(taskExamples)("uses the measured $name tokens and one request charge", sample => {
+    const [rate] = catalogRates({ data: [row] });
+    const price = estimateUsage(rate!, sample, 50);
+    expect(price.perTask).toBeCloseTo((sample.input * 2 + sample.output * 10 + 1000) / 1e6, 12);
+    expect(price.total).toBeCloseTo(price.perTask * 1500, 10);
+  });
+  it("distinguishes missing rates, exact zero and subcent amounts", () => {
+    expect(() => catalogRates({})).toThrow();
+    expect(catalogRates({ data: [null, { ...row, launch: "api" }, { ...row, kind: "video" },
+      { ...row, price: null }, { ...row, price: { ...row.price, input: "-1" } },
+      { ...row, price: { ...row.price, request: null } }] })).toEqual([]);
+    const [free] = catalogRates({ data: [{ ...row, price: { input: "0", output: "0", maximum: false } }] });
+    expect(estimateUsage(free!, taskExamples[0], 10).total).toBe(0);
+    expect(formatCost(0.000000000001)).toBe("<$0.000001");
   });
 });

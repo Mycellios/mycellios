@@ -1,3 +1,4 @@
+import { freshPublicCatalog } from "./public-models.js";
 import { mountVoiceWallet } from "./voice-wallet.js";
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import type { CoordinatorConfig } from "../core/config.js";
@@ -102,6 +103,8 @@ export async function initializeManagedProvider(config: CoordinatorConfig, datab
   }
   return {
     textGateway: gateway,
+    publicCatalog: () => freshPublicCatalog(provider),
+    mediaCatalog: () => (videoGateway ?? mediaGateway).catalog(),
     catalog: () => gateway.catalog(),
     inventory: async () => text.inventory(),
     mount: (app: FastifyInstance, principalFor: (request: FastifyRequest) => Principal) => {
