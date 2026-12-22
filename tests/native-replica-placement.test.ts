@@ -222,6 +222,8 @@ describe("NativeReplicaPlacementBroker", () => {
     const first = await broker.tick(now);
     expect(first.grant).toEqual(["kokoro-consumer", "whisper-consumer"]);
     const timeline = await new DeploymentControlPlane(store).timeline("kokoro-gpu");
+    expect(timeline?.state.desiredState).toBe("active");
+    expect((await store.getRequestedModel("kokoro-gpu"))?.autoActivate).toBe(false);
     const reservation = timeline!.reservations.at(-1)!;
     expect(reservation).toMatchObject({ status: "committed", stages: [{ nodeId: NODE, memoryMiB: 2048, layerStart: 0, layerEnd: 1 }] });
     expect(reservation.canary).toMatchObject({ consumerId: "kokoro-consumer", nodeId: NODE, backend: "cuda" });
@@ -265,9 +267,12 @@ describe("NativeReplicaPlacementBroker", () => {
     }
     now += 120_000;
     expect((await broker.tick(now)).release).toEqual(["kokoro-consumer"]);
+    const control = new DeploymentControlPlane(store);
+    expect((await control.getState("kokoro-gpu"))?.desiredState).toBe("inactive");
     now += 60_000;
     seenAt = now;
     expect((await broker.tick(now)).grant).toEqual(["kokoro-consumer"]);
+    expect((await control.getState("kokoro-gpu"))?.desiredState).toBe("active");
     await database.close();
   });
 });
