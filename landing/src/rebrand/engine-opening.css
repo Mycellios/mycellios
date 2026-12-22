@@ -68,5 +68,7 @@
 .home.is-engine .engine-peers .engine-links { justify-content:center; gap:24px; }
 .home.is-engine .peer-stream { display:block; margin:36px auto 0; width:100%; }
 @media (max-width:760px) {
+  .home.is-engine .peer-stream polyline { stroke-width:2; }
+  .home.is-engine .peer-stream circle { r:4px; }
   .home.is-engine .home-live-copy { flex-direction:column; text-align:center; gap:18px; }
 }

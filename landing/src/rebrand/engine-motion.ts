@@ -70,6 +70,9 @@ export function prepareEngine(canvas: HTMLCanvasElement, onStage: (index: number
     dot(packet, 38 + 7 * Math.sin(t * 5), "#ffffff30");
     dot(packet, 20, "#fff");
     const [x,y] = packet;
+    // Keep the moving caption clear of the wider lower lattices.
+    c.fillStyle = "#020705";
+    c.fillRect(50, y - 26, 226, 52);
     line([276,y], [x - 48,y], "#ffffff88");
     c.fillStyle = "#fff";
     c.font = "32px monospace";

@@ -171,6 +171,23 @@ try{
     assert.equal(await packet.getAttribute('data-leg'),'request');
     await page.emulateMedia({reducedMotion:'reduce'});
     assert.deepEqual(errors,[],'Compiled landing raised a browser error');
+    const fallback=await context.newPage();
+    await fallback.addInitScript(()=>{
+      const getContext=HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext=function(...args){
+        if(this.matches('#engine canvas')){ this.dataset.unavailable='true'; return null; }
+        return getContext.apply(this,args);
+      };
+    });
+    await fallback.goto(origin+'/?product=engine');
+    await fallback.locator('.engine-opening').waitFor();
+    assert.equal(await fallback.locator('.engine-links a').first().evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(255, 255, 255)');
+    await fallback.locator('#engine').scrollIntoViewIfNeeded();
+    await fallback.locator('#engine canvas[data-unavailable]').waitFor();
+    await fallback.getByRole('button',{name:'Show inference layer'}).click();
+    assert(await fallback.locator('#engine svg.engine-paths').isVisible());
+    assert.equal(await fallback.locator('#engine-explanation h3').textContent(),'The model generates a reply');
+    await fallback.close();
     const changelog=await page.goto(`${origin}/changelog/#desktop-0-4-0`);
     assert.equal(changelog?.status(),200,'Compiled changelog returned an HTTP error');
     await page.locator('#desktop-0-4-0').waitFor();

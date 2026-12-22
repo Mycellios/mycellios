@@ -83,6 +83,13 @@ export function HomeEngine() {
       <Heading as="h2" id="engine-heading">How a Mico gets an answer.</Heading>
     </div>
     <div className="engine-art">
+      {!player && <svg className="engine-paths" viewBox="0 0 1200 1200" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="4">
+        <path d="M540 186V906" />
+        {layers.map(({label, y}, index) => <g key={label} opacity={stage === index ? 1 : .45} transform={`translate(540 ${y / 1.045})`}>
+          <path d="M-300 0 0-120 300 0 0 120Z M-300 0H510 M-150-60 150 60 M-150 60 150-60" />
+          <circle r="26" fill="currentColor" />
+        </g>)}
+      </svg>}
       <canvas ref={canvas} aria-hidden="true" className="engine-paths" />
       {layers.map((layer, index) => <Button key={layer.label} variant="ghost" className="engine-pin"
         style={{ top: `${layer.y / 12.54}%` }} aria-label={`Show ${layer.label.toLowerCase()} layer`} aria-pressed={index === stage}
@@ -101,7 +108,7 @@ export function HomeEngine() {
         <Heading as="h3">{layers[stage]!.title}</Heading>
         <Text>{layers[stage]!.detail}</Text>
       </div>
-      <Text as="small">Illustrated example · No live requests</Text>
+      <Text as="small">Network diagrams are illustrative. No requests are sent.</Text>
     </div>
   </section>;
 }
