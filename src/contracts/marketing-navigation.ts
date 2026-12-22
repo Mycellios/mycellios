@@ -3,6 +3,7 @@ export const SOURCE_URL = "https://github.com/Mycellios/mycellios";
 
 export const MARKETING_PRIMARY_LINKS = [
   { id: "agent", label: "Agent", href: MARKETING_AGENT_URL },
+  { id: "engine", label: "Engine", href: "/?product=engine" },
   { id: "earn", label: "Earn", href: "/earn" },
   { id: "pricing", label: "Pricing", href: "/pricing" },
 ] as const;

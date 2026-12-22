@@ -13,6 +13,7 @@ describe("shared public marketing navigation", () => {
   it("keeps desktop and mobile destinations identical in React and the server-rendered journal", () => {
     const react = renderToStaticMarkup(<MarketingHeader />), journal = renderJournalNavigation();
     const expected = [...MARKETING_PRIMARY_LINKS, ...MARKETING_EXPLORE_LINKS].map(({ href, label }) => ({ href, label }));
+    expect(expected[1]).toEqual({ label: "Engine", href: "/?product=engine" });
     for (const markup of [react, journal]) {
       expect(navigationLinks(markup, "marketing-desktop-nav")).toEqual(expected);
       expect(navigationLinks(markup, "marketing-mobile-nav").slice(0, expected.length)).toEqual(expected);
