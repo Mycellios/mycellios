@@ -392,7 +392,9 @@ These rules apply to the complete repository.
   with no illustration on Engine. Agent shows an on-demand video in #examples
   with a WebP poster, native controls and preload="none". The Agent examples
   after the film demonstrate collaboration, draft approval, routines and model
-  choice. Keep interactions local. Never send an email, schedule a job or change
+  choice. The trail changes with the selected hour. Roots illustrate the selected
+  model connection. Both respond to user input and respect reduced motion.
+  Keep interactions local. Never send an email, schedule a job or change
   a real model connection from these examples. They precede the network chapter,
   FAQ and closing call to action, under the shared `MarketingHeader`/footer. Its
   optional GSAP scroll and pointer effects load after first paint; every section

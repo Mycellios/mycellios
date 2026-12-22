@@ -244,6 +244,8 @@ try{
         const option=chapter.getByRole('button',{name});
         await option.click();
         assert.equal(await option.getAttribute('aria-pressed'),'true');
+        assert.equal(await chapter.locator('button[aria-pressed="true"]').count(),1);
+        assert(await option.evaluate(el=>el.getBoundingClientRect().height>=44),'Small touch target in '+selector);
         assert.notEqual(await result.innerText(),previous);
         assert(await chapter.evaluate(el=>el.scrollWidth<=el.clientWidth+1),selector+' overflow');
       }
