@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.133.1] - 2026-12-22
+
+### Fixed
+
+- AntSeed could keep Credits reserved after rejecting a text request. Credits are now released when AntSeed confirms the rejection and reports no usage or charge.
+
 ## [0.133.0] - 2026-12-22
 
 ### Added
