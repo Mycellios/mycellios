@@ -83,6 +83,13 @@ try{
     }
     await page.locator('#mycellios-loader').waitFor({state:'detached'});
     assert.equal(await page.locator('.home-mesh-node').count(),17);
+    assert.equal(await page.locator('#network a[href="#join-network"]').count(), 1);
+    assert.equal(await page.locator('#join-network').count(), 1);
+    assert.equal(await page.locator('#network a[href="/earn"]').count(), 1);
+    assert.equal(await page.locator('#network .home-mesh[data-running="false"]').count(), 1);
+    const mesh = page.locator('#network .home-band-visual svg');
+    assert.equal(await mesh.evaluate(el => el.viewBox.baseVal.height > el.viewBox.baseVal.width), viewport.width <= 700);
+    assert.equal(await page.locator('#network .home-mesh-toggle').count(), 0);
     const explore = page.getByRole('button', { name: /Explore Engine/i });
     const back = page.getByRole('button', { name: /Back to Agent/i });
     assert(await explore.evaluate(el => {

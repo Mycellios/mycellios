@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { ArrowDown, ArrowUp, ArrowRight, ArrowUpRight, Check, Copy, Mail, Cpu, RotateCcw, Plug, Sparkles } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowRight, ArrowUpRight, Check, Copy, Mail, RotateCcw } from "lucide-react";
 import { Button, Card, Disclosure, DisclosureSummary, Heading, Link, Text } from "../ui/primitives";
 import { MarketingHeader, MarketingFooter } from "./MarketingHeader";
 import { AGENT_URL } from "./AssemblageAgent";
@@ -352,17 +352,20 @@ function EnginePeers() {
 
 function NetworkBand() {
   return <section className="home-band" id="network" aria-labelledby="home-network-title">
-    <svg className="home-dots" aria-hidden="true"><defs><pattern id="home-dot-grid" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" /></pattern></defs><rect width="100%" height="100%" fill="url(#home-dot-grid)" /></svg>
     <div className="home-shell home-band-inner">
-      <div className="home-band-copy">
+      <div>
         <Kicker>The Mycellios network</Kicker>
-        <Heading as="h2" id="home-network-title">Share your power.<br /><span>Use AI for free.</span></Heading>
-        <Text>Phones, laptops, desktop PCs and servers can join one shared network. Connect a device, complete verified work and earn Credits to use with your Micos.</Text>
-        <div className="home-band-actions"><Link variant="primary" size="xl" href="#join-network">Connect your device<ArrowRight size={16} aria-hidden="true" /></Link><Link className="home-band-link" href="/earn">How earning works<ArrowUpRight size={15} aria-hidden="true" /></Link></div>
+        <Heading as="h2" id="home-network-title">Share your power.<br />Earn AI Credits.</Heading>
       </div>
-      <div className="home-band-visual"><HomeNetworkMesh /><Text as="small">Conceptual illustration of the network vision, not live network data.</Text></div>
+      <div className="home-band-copy">
+        <Text>Share spare computing power for AI tasks. Earn Credits for verified work and spend them with your Micos.</Text>
+        <div className="home-band-actions">
+          <Link variant="primary" size="xl" href="#join-network">Connect your device<ArrowRight size={16} aria-hidden="true" /></Link>
+          <Link className="home-band-link" href="/earn">How earning works<ArrowUpRight size={15} aria-hidden="true" /></Link>
+        </div>
+      </div>
     </div>
-    <div className="home-shell home-band-steps">{([[Plug, "Connect a device", "Start from the browser or the desktop app."], [Cpu, "Complete verified work", "Your device serves AI requests the network can verify."], [Sparkles, "Earn Credits", "Credits go to your wallet to use with your Micos."]] as const).map(([Icon, title, body]) => <div key={title}><Icon size={18} aria-hidden="true" /><Heading as="h3">{title}</Heading><Text>{body}</Text></div>)}</div>
+    <HomeNetworkMesh />
   </section>;
 }
 
@@ -467,8 +470,21 @@ export function HomeLanding() {
   useEffect(() => {
     const id = window.location.hash.slice(1);
     if (engine || !["features", "examples", "agent", "network", "mico-day", "model-choice", "start"].includes(id)) return;
-    const frame = requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: "instant" }));
-    return () => cancelAnimationFrame(frame);
+    let observer: MutationObserver | undefined;
+    const frame = requestAnimationFrame(() => {
+      const target = document.getElementById(id);
+      target?.scrollIntoView({ behavior: "instant" });
+      // Live stats may mount above the network after the initial anchor jump.
+      if (id !== "network" || !target || !root.current || root.current.querySelector(".home-live")) return;
+      const anchorY = window.scrollY;
+      observer = new MutationObserver(() => {
+        if (!root.current?.querySelector(".home-live")) return;
+        observer?.disconnect();
+        if (window.scrollY === anchorY && location.hash === "#network") target.scrollIntoView({ behavior: "instant" });
+      });
+      observer.observe(root.current, { childList: true });
+    });
+    return () => { cancelAnimationFrame(frame); observer?.disconnect(); };
   }, [engine]);
   useEffect(() => { void import("../seo").then(module => module.applySeoMetadata("/")); }, []);
   useEffect(() => {
