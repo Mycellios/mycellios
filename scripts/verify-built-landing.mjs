@@ -133,13 +133,17 @@ try{
     await page.emulateMedia({reducedMotion:'no-preference'});
     await swarm.scrollIntoViewIfNeeded();
     await page.waitForFunction(frame=>document.querySelector('.engine-swarm canvas').toDataURL()!==frame,reducedFrame);
-    const zoomPoint=await page.locator('#engine-uses').evaluate(el=>
-      (scrollY+el.getBoundingClientRect().top-innerHeight*.55)*.6);
-    await page.evaluate(top=>scrollTo({top,behavior:'instant'}),zoomPoint);
-    await page.waitForFunction(()=>{
-      const canvas=document.querySelector('.engine-swarm canvas');
-      return canvas.getBoundingClientRect().width>canvas.clientWidth*(innerWidth>900?1.6:1.2);
-    });
+    const examplesTop=await page.locator('#engine-uses').evaluate(el=>scrollY+el.getBoundingClientRect().top);
+    const desktop=viewport.width>900;
+    for(const [fraction,minimum,maximum] of (desktop ? [[.3,1.12,1.45],[.6,1.42,1.7]] : [[.3,1.04,1.18],[.6,1.15,1.3]])){
+      await page.evaluate(top=>scrollTo({top,behavior:'instant'}),examplesTop*fraction);
+      await page.waitForFunction(min=>{
+        const canvas=document.querySelector('.engine-swarm canvas');
+        return canvas.getBoundingClientRect().width/canvas.clientWidth>min;
+      },minimum);
+      const zoom=await swarm.evaluate(canvas=>canvas.getBoundingClientRect().width/canvas.clientWidth);
+      assert(zoom<maximum,'Hero zoom grows too quickly at '+fraction+': '+zoom);
+    }
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Hero zoom causes horizontal overflow');
     await page.evaluate(()=>scrollTo({top:0,behavior:'instant'}));
     await page.waitForFunction(()=>{

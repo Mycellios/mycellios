@@ -37,7 +37,7 @@ export function mountSwarm(canvas: HTMLCanvasElement) {
     c.setTransform(scale, 0, 0, scale, canvas.width / 2, canvas.height / 2);
     c.clearRect(-340, -340, 680, 680);
     const mobile = window.innerWidth <= 900;
-    const yaw = time * .085 + x * .58 + progress * (mobile ? .24 : .38);
+    const yaw = time * .085 + x * .58 + progress * (mobile ? .14 : .22);
     const pitch = -.34 + y * .52 + .14 * sin(time * .27);
     const cy = cos(yaw), sy = sin(yaw), cp = cos(pitch), sp = sin(pitch);
     const tilt = -.36;
@@ -110,7 +110,7 @@ export function mountSwarm(canvas: HTMLCanvasElement) {
 
   function tick(now: number) {
     if (!previous || now - previous >= 1000 / 40) {
-      if (previous) time += Math.min(now - previous, 60) / 1000;
+      if (previous) time += Math.min(now - previous, 60) * .63 / 1000;
       previous = now;
       x += (targetX - x) * .09;
       y += (targetY - y) * .09;
@@ -131,13 +131,13 @@ export function mountSwarm(canvas: HTMLCanvasElement) {
     if (motion.matches && !progress) return sync();
     const scroll = Math.max(0, window.scrollY);
     const section = examples ? scroll + examples.getBoundingClientRect().top : 0;
-    const end = Math.max(section * .4, section - window.innerHeight * .55);
+    const end = Math.max(section * .55, section - window.innerHeight * .35);
     const next = motion.matches || !examples ? 0 : Math.min(1, scroll / Math.max(1, end));
     if (next === 1 && progress === 1) return;
     const mobile = window.innerWidth <= 900;
-    const ease = smoothstep(next / .85);
-    const zoom = 1 + ease * (mobile ? .6 : 1.4);
-    const drop = ease * (mobile ? 36 : 120);
+    const ease = smoothstep(next / .95);
+    const zoom = 1 + ease * (mobile ? .25 : .65);
+    const drop = ease * (mobile ? 20 : 64);
     const width = Math.max(1, canvas.clientWidth);
     const units = 680 / (width * zoom);
     // Match the mobile transform origin at 22% of the canvas height.
@@ -145,7 +145,7 @@ export function mountSwarm(canvas: HTMLCanvasElement) {
     edge = (width * (.5 - centerShift) - drop) * units;
     feather = Math.min(160, width * .25) * units * Math.min(1, ease * 5);
     canvas.style.transform = ease ? `translateY(${drop}px) scale(${zoom})` : originalTransform;
-    canvas.style.opacity = next > .78 ? String(1 - smoothstep((next - .78) / .22)) : originalOpacity;
+    canvas.style.opacity = next > .80 ? String(1 - smoothstep((next - .80) / .20)) : originalOpacity;
     const changed = progress !== next;
     progress = next;
     if (paused && changed) draw(ctx!);
