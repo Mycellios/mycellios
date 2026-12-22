@@ -508,7 +508,6 @@ html:has(.home.is-engine) { background:var(--brand-night); }
 .home-cta-card { scroll-margin-top:90px; display:grid; grid-template-columns:53% minmax(0,1fr); align-items:center; border-radius:32px; background:var(--home-card); border:1px solid var(--home-line); }
 .home-cta-art { position:relative; isolation:isolate; }
 .home-cta-art img { display:block; width:100%; height:auto; border-radius:31px; }
-.home-cta-art svg { position:absolute; inset:0; width:100%; height:100%; mix-blend-mode:color; pointer-events:none; }
 .home-cta-copy { padding:4cqi; }
 .home .home-cta h2 { margin-top:0; }
 .home .home-cta-copy > p { max-width:520px; margin-top:18px; color:var(--home-muted); font-size:18px; line-height:1.6; }
