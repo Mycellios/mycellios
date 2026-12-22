@@ -1152,6 +1152,11 @@ These rules apply to the complete repository.
   signing key off workers. See docs/DEVELOPMENT.md and exercise managed-provider,
   managed-purchases.postgres and standalone-gguf tests together.
 
+- The private Kitten AntSeed adapter uses offline INT4 inference on CPU and
+  a single authenticated chat message. Preserve the explicit language prefix,
+  input token accounting and 1 MiB WAV limit. Run python3 -m unittest discover
+  -s scripts/antseed-kitten and check one real clip before activation.
+
 - The private AntSeed Whisper adapter in scripts/antseed-whisper accepts one
   inline mono PCM16 WAV at 16 or 24 kHz. Keep the 30-second and byte limits,
   original digest, bearer authentication and fixed private engine destination.
