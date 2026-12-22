@@ -176,7 +176,12 @@ html:has(.home.is-engine) { background:var(--brand-night); }
 .home-dots circle { fill:#ffffff17; }
 .home .mission-forest { object-fit:cover; position:absolute; z-index:-1; inset:0; width:100%; height:100%; pointer-events:none; }
 .home-product > picture::after { content:""; position:absolute; inset:0; z-index:-1; background:#0c1b14a6; pointer-events:none; }
-.home .mission-loading { height:var(--demo-height); }
+.home .mission-loading aside { display:flex; flex-direction:column; gap:24px; width:min(30%,352px); background:#eeebe5; padding:20px; font-size:14px; }
+.home .mission-loading aside:last-child { width:18vw; background:#faf9f7; }
+.home .mission-loading aside span { display:flex; align-items:center; gap:12px; }
+@media(max-width:1199px) { .home .mission-loading aside:last-child { display:none; } }
+@media(max-width:760px) { .home .mission-loading aside { display:none; } }
+.home .mission-loading .agent-demo-thread { display:grid; gap:16px; margin-block:auto; font-size:15px; }
 .home-product-head { text-align:center; }
 .home-product .home-kicker, .home-band .home-kicker { color:#9fc8ad; }
 .home .home-product h2 { margin-top:0; font-size:clamp(28px,2.5vw,36px); font-weight:560; line-height:1; letter-spacing:-.05em; }

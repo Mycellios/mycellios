@@ -47,6 +47,11 @@ try{
       const firstVisit = await context.newPage();
       await firstVisit.emulateMedia({ reducedMotion: 'no-preference' });
       await firstVisit.goto(origin);
+      const launch=firstVisit.locator('#agent .mission');
+      await launch.waitFor();
+      assert.equal(await launch.getAttribute('data-running'),'false');
+      assert.equal(await launch.locator('.mission-member[data-ready="true"]').count(),3);
+      assert(await launch.getByLabel('Project tools').isVisible());
       await firstVisit.evaluate(() => {
         const start = document.startViewTransition.bind(document);
         document.startViewTransition = update => start(async () => {

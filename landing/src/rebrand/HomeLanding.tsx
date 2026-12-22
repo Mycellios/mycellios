@@ -160,6 +160,37 @@ function HomeHero({ explore }: { explore: () => void }) {
 const LaunchMission = lazy(() => import("./LaunchMission"));
 const DEMO_TASKS = ["Create a Mico", "Review a project", "Research an idea", "Write a brief"];
 
+// Keep the task and its result readable while the interactive workspace downloads.
+function LaunchPreview() {
+  return <div className="agent-demo-window mission-loading" aria-busy="true">
+    <aside>
+      <strong>Micos</strong>
+      <span>Needs you · Review the invitation</span>
+      <span><MicoAvatar /> My Mico</span>
+      <span><MicoAvatar name="research" /> Research</span>
+      <span><MicoAvatar name="planning" /> Planning</span>
+      <span><MicoAvatar name="writing" /> Writing</span>
+    </aside>
+    <div className="agent-demo-conversation">
+      <div className="agent-demo-toolbar"><span className="agent-demo-active"><MicoAvatar /> My Mico</span></div>
+      <div className="agent-demo-thread">
+        <div className="agent-demo-message agent-demo-user">Plan next week’s search beta.</div>
+        <div className="agent-demo-message agent-demo-answer">
+          <strong>Launch brief.md</strong>
+          <ul>
+            <li>Monday · Invite 20 testers</li>
+            <li>Wednesday · Time how long it takes to find a note</li>
+            <li>Friday · Review the results</li>
+          </ul>
+        </div>
+        <div className="agent-demo-message agent-demo-answer">The invitation is ready for your review.</div>
+      </div>
+      <div className="agent-demo-composer">Message My Mico</div>
+    </div>
+    <aside><strong>Search beta</strong><span>Conversations</span><span>Library · Launch brief.md</span><span>Friday · Review results</span></aside>
+  </div>;
+}
+
 function ProductStage() {
   const [selected, setSelected] = useState(-1);
   return <section className="home-product" id="examples" aria-labelledby="home-product-title">
@@ -177,7 +208,7 @@ function ProductStage() {
     <div className="home-stage-wrap">
       <div className="agent-product-stage home-stage" id="agent">
         {selected === -1
-          ? <Suspense fallback={<div className="mission-loading" />}><LaunchMission /></Suspense>
+          ? <Suspense fallback={<LaunchPreview />}><LaunchMission /></Suspense>
           : <AgentHeroDemo selection={{ selected, setSelected }} onPlaybackChange={ignorePlayback} />}
       </div>
     </div>
