@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.133.0] - 2026-12-22
+
+### Added
+
+- Self-hosters can split a GGUF model across eligible CPU workers using measured capacity, available memory and network links.
+
+### Fixed
+
+- Long distributed requests could lose the last part of a response when a direct connection closed. Workers now finish pending transfers before switching connections.
+- Micos running on your computer can now renew an expired ChatGPT session on the server before switching models.
+
+### Self-host upgrade notes
+
+- Upgrade the coordinator first and verify that workers can register before updating the remaining workers. Older coordinators can reject the new worker capabilities. If you need to roll back, revert the workers before the coordinator.
+
 ## [0.132.0] - 2026-12-22
 
 ### Added
