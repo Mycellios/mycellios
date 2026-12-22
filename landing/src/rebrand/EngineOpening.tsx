@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  ArrowDown, ArrowRight, ArrowUpRight, AudioLines, BadgeCheck, CalendarDays, Check,
-  Coins, MessageSquare, Mic, Monitor, Network, Pause, Play, Square,
+  ArrowDown, ArrowUpRight, BadgeCheck, CalendarDays, Check,
+  Monitor, Pause, Play, Square,
 } from "lucide-react";
 import { Button, Disclosure, DisclosureSummary, Heading, Link, Text } from "../ui/primitives";
 import { AGENT_API_KEYS_URL } from "../../../src/contracts/agent-account-links";
@@ -55,45 +55,59 @@ function Introduction() {
 function Uses() {
   return <section className="home-shell engine-section" id="engine-uses" aria-labelledby="uses-title">
     <Heading as="h2" id="uses-title">Engine examples</Heading>
-    <div className="engine-use">
-      <div>
+    <div className="engine-examples">
+      <div className="engine-use">
+        <div className="engine-scene">
+          <div className="engine-transcript">
+            <i aria-hidden="true"/>
+            <q>Maya will send the pricing draft by Friday.</q>
+            <i aria-hidden="true"/>
+          </div>
+          <div className="engine-task">
+            <span><Square size={16} aria-hidden="true"/>Send pricing draft</span>
+            <span><b aria-hidden="true">M</b>Maya</span>
+            <span><CalendarDays size={14} aria-hidden="true"/>Friday</span>
+          </div>
+        </div>
         <Heading as="h3">Summarize a meeting</Heading>
         <Link href={AGENT_URL}>Start chatting <ArrowUpRight size={16}/></Link>
       </div>
-      <div className="engine-scene">
-        <q>Maya will send the pricing draft by Friday.</q>
-        <div className="engine-task">
-          <span><Square size={17} aria-hidden="true"/>Send pricing draft</span>
-          <span className="engine-owner" role="img" aria-label="Assigned to Maya">M</span>
-          <span><CalendarDays size={16} aria-hidden="true"/>Friday</span>
+      <div className="engine-use">
+        <div className="engine-scene">
+          <q className="engine-bubble">I was charged twice this month.</q>
+          <div className="engine-labels">
+            <span><Check size={15} aria-label="Selected" role="img"/>Billing question</span>
+            <span>Bug report</span>
+            <span>Feature request</span>
+          </div>
         </div>
-      </div>
-    </div>
-    <div className="engine-use">
-      <div>
         <Heading as="h3">Sort support messages</Heading>
         <Link href="#build-api">See code <ArrowDown size={16}/></Link>
       </div>
-      <div className="engine-scene">
-        <q>I was charged twice this month.</q>
-        <div className="engine-labels">
-          <span><Check size={15} aria-label="Selected" role="img"/>Billing question</span>
-          <span>Bug report</span>
-          <span>Feature request</span>
+      <div className="engine-use">
+        <div className="engine-scene">
+          <div className="engine-orbit" aria-hidden="true">
+            <svg viewBox="0 0 240 176" fill="none">
+              <g stroke="var(--home-line)">
+                <circle cx="120" cy="88" r="40"/>
+                <circle cx="120" cy="88" r="62"/>
+                <circle cx="120" cy="88" r="86"/>
+              </g>
+              <g fill="currentColor">
+                <circle cx="40" cy="56" r="3"/>
+                <circle cx="83" cy="138" r="4"/>
+                <circle cx="120" cy="26" r="3"/>
+                <circle cx="153" cy="111" r="2.5"/>
+                <circle cx="175" cy="59" r="4"/>
+                <circle cx="199" cy="122" r="3"/>
+              </g>
+            </svg>
+            <Monitor size={36} strokeWidth={1.4}/>
+          </div>
+          <div className="engine-reward"><BadgeCheck size={17} aria-hidden="true"/>Verified work can earn Credits</div>
         </div>
-      </div>
-    </div>
-    <div className="engine-use">
-      <div>
         <Heading as="h3">Share spare power</Heading>
         <Link href="#mycelium">How to join <ArrowDown size={16}/></Link>
-      </div>
-      <div className="engine-scene engine-flow">
-        <span><Monitor aria-hidden="true"/>Idle device</span>
-        <ArrowRight aria-hidden="true"/>
-        <span><BadgeCheck aria-hidden="true"/>Verified work</span>
-        <ArrowRight aria-hidden="true"/>
-        <span><Coins aria-hidden="true"/>Can earn Credits</span>
       </div>
     </div>
   </section>;
@@ -114,22 +128,27 @@ function ServerSetup({ prompt }: { prompt: ReactNode }) {
   </section>;
 }
 
-const modelGroups = [
-  { task: "Chat families", icon: MessageSquare, names: ["Llama", "Qwen3", "Qwen3-MoE", "GLM-4.5-MoE"] },
-  { task: "Transcription", icon: Mic, names: ["Whisper Small"] },
-  { task: "Voice", icon: AudioLines, names: ["Kokoro"] },
-  { task: "Embeddings", icon: Network, names: ["Qwen3 Embedding"] },
+const models = [
+  { mark: "meta", name: "Llama", task: "Chat" },
+  { mark: "zai", name: "GLM-4.5-MoE", task: "Chat" },
+  { mark: "openai", name: "Whisper Small", task: "Transcription" },
+  { mark: null, name: "Kokoro", task: "Voice" },
 ];
 
 function Models() {
   return <section className="home-shell engine-section" id="engine-models" aria-labelledby="models-title">
-    <Heading as="h2" id="models-title">Models by task</Heading>
-    <dl className="engine-model-index">
-      {modelGroups.map(({ task, icon: Icon, names }) => <div key={task}>
-        <dt><Icon size={19} aria-hidden="true"/>{task}</dt>
-        <dd>{names.map(name => <span key={name}>{name}</span>)}</dd>
+    <Heading as="h2" id="models-title">Models</Heading>
+    <div className="engine-model-index">
+      <div className="engine-qwen">
+        <img src="/assets/landing/model-marks/qwen.svg" alt="" width="110" height="110"/>
+        <div><span>Qwen3</span> + <span>Qwen3-MoE</span><small>Chat</small></div>
+        <div><span>Qwen3 Embedding</span><small>Embeddings</small></div>
+      </div>
+      {models.map(({ mark, name, task }) => <div key={name}>
+        {mark && <img src={`/assets/landing/model-marks/${mark}.svg`} alt="" width="60" height="60"/>}
+        <div><span className={mark ? undefined : "engine-wordmark"}>{name}</span><small>{task}</small></div>
       </div>)}
-    </dl>
+    </div>
     <div className="engine-model-note">
       <Text>Examples only. Availability varies by device. Managed requests may go to external providers.</Text>
       <Link href="/pricing">How pricing works <ArrowUpRight size={16}/></Link>

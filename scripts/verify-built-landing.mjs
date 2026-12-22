@@ -106,7 +106,14 @@ try{
     assert.equal(await api.locator('a[href="https://www.mycellios.com/agent/app?settings=api-keys"]').count(),1);
     assert.equal(await api.locator('a[href="/docs"]').count(),1);
     assert.equal(await page.locator('#engine-models a[href="/pricing"]').count(),1);
-    const modelIndex=await page.locator('#engine-models dd span').allTextContents();
+    const marks=page.locator('#engine-models img');
+    assert.equal(await marks.count(),4);
+    await marks.evaluateAll(images=>Promise.all(images.map(image=>image.decode())));
+    for(const brand of ['qwen','meta','zai','openai']){
+      const logo=page.locator(`#engine-models img[src$="/${brand}.svg"]`);
+      assert(await logo.isVisible(),'Missing Engine mark '+brand);
+    }
+    const modelIndex=await page.locator('#engine-models span').allTextContents();
     for(const name of ['Llama','Qwen3','Qwen3-MoE','GLM-4.5-MoE','Whisper Small','Kokoro','Qwen3 Embedding']){
       assert(modelIndex.includes(name),'Engine missing model '+name);
     }
