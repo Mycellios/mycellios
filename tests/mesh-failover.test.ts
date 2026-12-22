@@ -72,7 +72,7 @@ describe("active-route recovery policy", () => {
     expect(await service.cancel(short.jobId)).toBe(true);
   });
 
-  it("keeps long-prompt first-token waiting bounded for a configured model", async () => {
+  it("keeps short-prompt first-token waiting bounded for a configured model", async () => {
     vi.useFakeTimers();
     try {
       const worker = await addWorker(store, { id: "slow-prefill", tokensPerSecond: 1.6 });
@@ -113,6 +113,38 @@ describe("active-route recovery policy", () => {
       await vi.advanceTimersByTimeAsync(20_000);
       expect((await store.getJob(handle.jobId))!.status).toBe(runningAfterShortTimeout ? "running" : "failed");
       await vi.advanceTimersByTimeAsync(39_001);
+      expect((await store.getJob(handle.jobId))!.failureCode).toBe("first_token_timeout");
+    } finally { vi.useRealTimers(); }
+  });
+
+  it.each([
+    { pipeline: true, characters: 12_000, deadline: 900_000, wait: 450_000 },
+    { pipeline: true, characters: 12_000, deadline: 320_000, wait: 160_000 },
+    { pipeline: true, characters: 160, deadline: 900_000, wait: 120_000 },
+    { pipeline: false, characters: 12_000, deadline: 900_000, wait: 120_000 },
+  ])("bounds configured prefill at $wait ms for $characters chars, pipeline=$pipeline, deadline=$deadline", async ({
+    pipeline, characters, deadline, wait,
+  }) => {
+    vi.useFakeTimers();
+    try {
+      const worker = await addWorker(store, {
+        id: "large-prefill", contextLimit: 4096, ttftMs: 1,
+        ...(pipeline ? { internalPipeline: { stageCount: 3, boundaries: [0, 32, 58, 64] } } : {}),
+      });
+      hub.connected.add(worker.id);
+      service = await MeshService.create(store, new Scheduler(store, FIXED_CHOICE), hub as unknown as WorkerHub,
+        60_000, { modelRequestTimeoutsMs: { "distributed-small": 900_000 } });
+      const handle = await service.submit({
+        model: "distributed-small", messages: [{ role: "user", content: "x".repeat(characters) }],
+        max_tokens: 9, deadline_ms: deadline,
+      });
+      hub.workerMessage({
+        v: 1, type: "lease.accept", workerId: worker.id,
+        payload: { jobId: handle.jobId, leaseId: leaseOffers(hub)[0]!.payload.leaseId },
+      });
+      await vi.advanceTimersByTimeAsync(wait - 1);
+      expect((await store.getJob(handle.jobId))!.status).toBe("running");
+      await vi.advanceTimersByTimeAsync(2);
       expect((await store.getJob(handle.jobId))!.failureCode).toBe("first_token_timeout");
     } finally { vi.useRealTimers(); }
   });

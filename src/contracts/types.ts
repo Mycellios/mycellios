@@ -251,6 +251,8 @@ export interface WorkerCapabilities {
         computeMode?: ComputeMode | undefined;
         /** True only when this registration explicitly permits CPU model stages. */
         cpuEligible?: boolean | undefined;
+        llamaCppStageBuild?: import("./llama-cpp-builds.js").LlamaCppStageBuild | undefined;
+        cpuHostFingerprintSha256?: string | undefined;
         /** Sanitized self-repair state; absent on legacy and non-desktop workers. */
         acceleration?: WorkerAcceleratorDiagnostics | undefined;
         /** Coordinator-observed physical calibration consumed by placement. */
@@ -267,6 +269,7 @@ export interface WorkerCapabilities {
             protocol: "mycellios-direct/1";
             /** Absent on legacy peers whose direct commit ordering is not race-free. */
             commitAck?: "destination-v1" | undefined;
+            rotation?: { protocol: "drain-v1"; maxSessionMs: number } | undefined;
             candidates: Array<{
                 host: string;
                 port: number;

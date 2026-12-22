@@ -5,6 +5,7 @@ import {
 } from "../contracts/engine-runtime-profile.js";
 import type { EngineRuntimeChallengeRequest } from "../contracts/evidence-challenge.js";
 import type { MeshStore } from "../storage/store.js";
+import { engineHostFingerprint } from "../contracts/native-launch-compatibility.js";
 
 /**
  * Publishes only profiles whose two physical observations already belong to
@@ -23,7 +24,6 @@ export async function publishCoordinatorEngineRuntimeProfile(
     throw new Error("engine_runtime_profile_worker_binding_is_invalid");
   }
   const build = worker.capabilities.buildIdentity;
-  const physical = executor.physicalIdentity;
   const performance = executor.performanceEvidence;
   const activationPlan = (await store.listEngineRuntimeActivationPlans()).find(
     (candidate) => candidate.workerId === workerId
@@ -34,8 +34,7 @@ export async function publishCoordinatorEngineRuntimeProfile(
   if (
     !build
     || build.sourceId !== profile.sourceId
-    || !physical
-    || physical.hostFingerprintSha256 !== profile.hardwareFingerprintSha256
+    || engineHostFingerprint(executor, profile.backend) !== profile.hardwareFingerprintSha256
     || !performance
     || performance.evidenceId !== profile.evidence.runtimePerformanceEvidenceId
     || performance.sessionId !== profile.sessionId

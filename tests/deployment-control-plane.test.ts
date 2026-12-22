@@ -4,6 +4,77 @@ import { MeshDatabase } from "../src/storage/database.js";
 import { MeshStore } from "../src/storage/store.js";
 
 describe("durable deployment control plane", () => {
+  it("releases only the failed live route and immediately admits a replacement on its nodes", async () => {
+    const database = await MeshDatabase.open(":memory:");
+    try {
+      const store = new MeshStore(database);
+      const model = await addModel(store, "large");
+      const control = new DeploymentControlPlane(store, "owner");
+      await control.initialize(1000);
+      const first = (await control.claimOperation(model.id, "activate", { now: 2000 }))!;
+      const stages = ["head", "middle", "tail"].map((nodeId, stageIndex) => ({
+        nodeId, stageIndex, layerStart: stageIndex * 10, layerEnd: (stageIndex + 1) * 10,
+        memoryMiB: 3000, capacityMiB: 3000,
+      }));
+      const route = await control.prepareRoute(first.id, stages, 60_000, 2100);
+      // Registration can arrive before the reservation's canary commit.
+      expect(await control.completeOperation(first.id, "active", { publication: "scheduler-observed-active" }, 2150)).toBe(false);
+      await control.commitRoute(route.id, { passed: true }, 2200);
+      await store.setRequestedModelActivation(model.id, true);
+      expect(await control.recordActivationFailure(first.id, "transient_activation_failure",
+        "distributed_worker_disconnected:tail", 5000, 3000)).toBe(true);
+      expect(await control.getState(model.id)).toMatchObject({
+        observedState: "failed", desiredState: "active", retryCount: 1, nextRetryAt: 5000,
+      });
+      expect(await control.getOperation(first.id)).toMatchObject({ status: "succeeded", finishedAt: 2200 });
+      expect(await control.getReservation(route.id)).toMatchObject({ status: "failed", releasedAt: 3000 });
+      expect(await control.reservedMemoryByNode(3001)).toEqual({});
+      expect(await control.renewRoute(route.id, 60000, 3001)).toBe(false);
+      expect(await store.getRequestedModel(model.id)).toMatchObject({ activationRequestedAt: null, activationError: null });
+      expect(await control.recordActivationFailure(first.id, "late", "duplicate", null, 3500)).toBe(false);
+      const next = (await control.claimOperation(model.id, "repair", { now: 5000 }))!;
+      const replacement = await control.prepareRoute(next.id, stages, 60_000, 5100);
+      await control.commitRoute(replacement.id, { passed: true }, 5200);
+      expect(await control.recordActivationFailure(first.id, "late", "previous activation", null, 5300)).toBe(false);
+      expect(await control.reservedMemoryByNode(5300)).toEqual({ head: 3000, middle: 3000, tail: 3000 });
+      expect(await control.getState(model.id)).toMatchObject({ observedState: "active", lastError: null });
+      expect(await control.recordActivationFailure(next.id, "activation_failed", "unknown stage exit", null, 5400)).toBe(true);
+      expect(await control.reservedMemoryByNode(5400)).toEqual({});
+      expect((await store.getRequestedModel(model.id))?.activationError).toBe("unknown stage exit");
+    } finally { await database.close(); }
+  });
+
+  it("ignores callbacks after a new operation or a changed generation, including the same model id", async () => {
+    const database = await MeshDatabase.open(":memory:");
+    try {
+      const store = new MeshStore(database);
+      const model = await addModel(store, "large");
+      const control = new DeploymentControlPlane(store, "owner");
+      await control.initialize(1000);
+      const launch = (await control.claimOperation(model.id, "activate", { now: 2000 }))!;
+      const stage = { nodeId: "first", stageIndex: 0, layerStart: 0, layerEnd: 30, memoryMiB: 512, capacityMiB: 1024 };
+      const old = await control.prepareRoute(launch.id, [stage], 60_000, 2100);
+      await control.commitRoute(old.id, { passed: true }, 2200);
+      const repair = (await control.claimOperation(model.id, "repair", { now: 2300 }))!;
+      const current = await control.prepareRoute(repair.id, [{ ...stage, nodeId: "second" }], 60_000, 2400);
+      expect(await control.recordActivationFailure(launch.id, "late", "old failure", 3000, 2450)).toBe(false);
+      expect(await control.reservedMemoryByNode(2450)).toEqual({ first: 512, second: 512 });
+      await control.commitRoute(current.id, { passed: true }, 2500);
+      expect(await control.getReservation(old.id)).toMatchObject({ status: "released", releasedAt: 2500 });
+      expect(await control.renewCommittedRoutesForModel(model.id, 60_000, 2501)).toBe(1);
+      expect(await control.reservedMemoryByNode(2502)).toEqual({ second: 512 });
+      await expect(control.commitRoute(old.id, { passed: true }, 2503)).rejects.toThrow("route_reservation_not_prepared");
+      expect(await control.recordActivationFailure(launch.id, "late", "old failure", null, 2550)).toBe(false);
+      expect((await control.getReservation(current.id))?.status).toBe("committed");
+      const pending = (await control.claimOperation(model.id, "replan", { now: 2600 }))!;
+      const retiring = await control.prepareRoute(pending.id, [{ ...stage, nodeId: "third" }], 60_000, 2650);
+      await control.setDesiredState(model.id, "inactive", 2700);
+      await expect(control.commitRoute(retiring.id, { passed: true }, 2750)).rejects.toThrow("route_reservation_superseded");
+      expect(await control.recordActivationFailure(pending.id, "late", "failure after stop", null, 2800)).toBe(false);
+      expect((await store.getRequestedModel(model.id))?.activationError).toBeNull();
+    } finally { await database.close(); }
+  });
+
   it("tracks desired and observed generations and claims operations idempotently", async () => {
     const database = (await MeshDatabase.open(":memory:"));
     const store = new MeshStore(database);

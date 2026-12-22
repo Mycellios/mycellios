@@ -1,14 +1,19 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { DynamicModelActivationManager } from "../src/coordinator/model-activation-manager.js";
+import { fetchNativeGgufStage } from "../src/worker/native-gguf-stage-preparer.js";
+import { engineRuntimeGgufSourceSchema } from "../src/contracts/evidence-challenge.js";
 import type { StoredRequestedModel } from "../src/storage/store.js";
 import {
   ENGINE_ACTIVATION_AUTHORITY_SCHEMA,
   engineActivationAuthoritySchema,
 } from "../src/coordinator/engine-activation-authority.js";
-import { createNativeGgufModelResolver } from "../src/coordinator/native-gguf-model.js";
+import { createNativeCapacityInspector, createNativeGgufModelResolver } from "../src/coordinator/native-gguf-model.js";
+import { requestedModelCapacityViews } from "../src/coordinator/model-catalog.js";
+import { minimumRouteMemory, stageMemoryBytes } from "../src/distribution/cost-model.js";
 import {
   ggufTensorManifestIdentity,
   ggufTensorManifestSchema,
@@ -20,8 +25,10 @@ import {
   sealEngineCertification,
 } from "../src/contracts/engine-family.js";
 import { sha256CanonicalEvidence } from "../src/core/json.js";
+import { LLAMA_CPP_ARCHIVE_SHA256, LLAMA_CPP_STAGE_BUILDS } from "../src/contracts/native-launch-compatibility.js";
 import {
   compileAutoDistribution,
+  profileCompatibleModel,
   parseAutoDistributionConfig,
   type AutoDistributionConfig,
 } from "../src/distribution/auto-distribute.js";
@@ -84,7 +91,7 @@ function authority(pinned: GgufTensorManifest, executor: "torch" | "llama-cpp" =
       schema: ENGINE_CERTIFICATION_SCHEMA,
       descriptorDigest: sha256CanonicalEvidence(descriptor), sourceId: `sha256:${"3".repeat(64)}`,
       artifactManifestDigest: manifestDigest, status: "certified",
-      validFrom: "2026-11-01T00:00:00.000Z", expiresAt: "2026-12-31T00:00:00.000Z",
+      validFrom: new Date(Date.now() - 60_000).toISOString(), expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
       targets: descriptor.targets, hardwareClasses: ["amd-test-gpu"],
       parity: [{ kind: "tokens", evidenceDigest: `sha256:${"4".repeat(64)}`, evidenceClass: "lan" }],
     }),
@@ -103,6 +110,20 @@ function authority(pinned: GgufTensorManifest, executor: "torch" | "llama-cpp" =
 }
 
 describe("GGUF model profiles from a tensor manifest", () => {
+  it("keeps the managed example bounded to opted-in workers and the coordinator's per-model source", () => {
+    const config = parseAutoDistributionConfig(JSON.parse(readFileSync("config/auto-distribute.managed-gguf.example.json", "utf8")));
+    expect(config.nodes.every(n => n.agent.kind === "managed")).toBe(true);
+    expect(config.distribution.eligibleNodeIds).toEqual(config.nodes.map(n => n.id));
+    expect(config.distribution.maximumStages).toBe(8);
+    expect(config.distribution.measuredLinksOnly).toBe(true);
+    // The route score includes each new worker's initial 0.95 reliability.
+    expect(config.workload.minRouteAvailability).toBeLessThanOrEqual(0.95 ** 3);
+    expect(config.workload.minRouteAvailability).toBeGreaterThanOrEqual(0.85);
+    expect(config.runtime.nativeGgufSource).toBeUndefined();
+    expect(config.coordinator?.url).toBe("http://127.0.0.1:8787");
+    expect(config.workload.concurrentSequences).toBe(1);
+  });
+
   it("computes the same model identity as the Python stage packages", () => {
     const pinned = manifest({ configText: '{"model_type": "llama", "name": "café"}\n' });
     // python: native_gguf._native_model_identity("a" * 64, sha256(configText))
@@ -147,30 +168,223 @@ describe("GGUF model profiles from a tensor manifest", () => {
     const config = configFixture();
     config.runtime = { ...config.runtime, nativeGgufSource: source };
     const { launch, manifest: routeManifest } = compileAutoDistribution(config, profile);
-    expect(launch.configuration.nativeGgufSource).toEqual(source);
+    expect(launch.configuration.nativeGgufSource).toMatchObject(source);
+    const withSource = (changes: Partial<typeof source>) => ({
+      ...config, runtime: { ...config.runtime, nativeGgufSource: { ...source, ...changes } },
+    });
+    for (const changes of [{ tensorManifestId: "e".repeat(64) }, { artifactSha256: "e".repeat(64) }, { artifactSizeBytes: 13 }]) {
+      expect(() => compileAutoDistribution(withSource(changes), profile)).toThrow("native_gguf_profile_artifact_mismatch");
+    }
+    for (const changes of [{ source: "org/different" }, { revision: "1".repeat(40) }]) {
+      expect(() => compileAutoDistribution({ ...config, model: { ...config.model, ...changes } }, profile))
+        .toThrow("native_gguf_profile_tokenizer_mismatch");
+    }
+    expect(routeManifest.plans.prefill.activationCodec).toBe("fp32");
+    expect(routeManifest.plans.decode.activationCodec).toBe("fp32");
     const activeSequences = Math.max(
       routeManifest.plans.prefill.microBatchSize,
       routeManifest.plans.decode.microBatchSize,
     );
-    expect(launch.configuration.maxRetainedSessions + activeSequences).toBe(4);
+    expect(launch.configuration.maxRetainedSessions).toBe(0);
     const root = launch.launchOrder.find((process) => process.kind === "root-engine")!;
     const retainedFlag = root.command.args.indexOf("--max-retained-sessions");
     expect(retainedFlag).toBeGreaterThanOrEqual(0);
-    expect(root.command.args[retainedFlag + 1]).toBe(String(4 - activeSequences));
+    expect(root.command.args[retainedFlag + 1]).toBe("0");
     expect(launch.runtimeModel).toMatchObject({ source: MODEL, revision: null,
       artifactIdentity: profile.source.artifactIdentity, canonicalSource: `hf://${MODEL}`, canonicalRevision: REVISION });
     expect(launch.launchOrder).toHaveLength(2);
     for (const process of launch.launchOrder) {
       const index = process.command.args.indexOf("--native-gguf-executor");
       expect(process.command.args[index + 1]).toBe("llama-cpp");
+      const args = process.command.args;
+      expect(args[args.indexOf("--llama-cpp-max-sequences") + 1]).toBe(String(activeSequences));
+      expect(args[args.indexOf("--llama-cpp-context-tokens") + 1]).toBe("128");
     }
     const { nativeGgufSource: _source, ...runtime } = config.runtime;
     expect(() => compileAutoDistribution({ ...config, runtime }, profile)).toThrow("model_is_not_automatically_distributable");
+  });
+
+  it("keeps long llama.cpp prompt blocks outside the exact decode window on fast links", async () => {
+    const pinned = manifest();
+    const resolved = await createNativeGgufModelResolver(authority(pinned, "llama-cpp"),
+      async () => JSON.stringify(pinned))({ id: "model", source: MODEL, revision: null });
+    const config = configFixture();
+    config.workload.contextTokens = 4_096;
+    config.workload.promptTokens = 384;
+    config.runtime.nativeGgufSource = { ...resolved!.source, executor: "llama-cpp" };
+    config.nodes[0]!.stageRoles = ["head"];
+    config.nodes[1]!.stageRoles = ["tail"];
+    config.links = ["node-a", "node-b"].map((from, i) => ({
+      from, to: i === 0 ? "node-b" : "node-a",
+      oneWayLatencyMs: 0.05, jitterP95Ms: 0, bandwidthMbps: 1_000, availability: 1, lossRate: 0,
+    }));
+    const { launch, manifest: route } = compileAutoDistribution(config, resolved!.profile);
+    expect(route.plans.prefill.chunkTokens).toBe(64);
+    expect(launch.launchOrder).toHaveLength(2);
+    for (const process of launch.launchOrder) {
+      const args = process.command.args;
+      expect(args[args.indexOf("--max-prefill-chunk-tokens") + 1]).toBe("64");
+      if (process.kind === "root-engine") {
+        expect(args[args.indexOf("--prefill-chunk-tokens") + 1]).toBe("64");
+      }
+    }
+    const explicit = {
+      algorithm: "pinned", codec: "fp32" as const, microBatchSize: 1, prefillChunkTokens: 16,
+      stages: [{ nodeId: "node-a", layerStart: 0, layerEnd: 4 }, { nodeId: "node-b", layerStart: 4, layerEnd: 8 }],
+    };
+    const fixed = compileAutoDistribution(config, resolved!.profile, { prefill: explicit, decode: explicit });
+    expect(fixed.manifest.plans.prefill.chunkTokens).toBe(16);
+    config.workload.promptTokens = 128;
+    expect(compileAutoDistribution(config, resolved!.profile).manifest.plans.prefill.chunkTokens).toBe(64);
+    config.workload.promptTokens = 8;
+    expect(compileAutoDistribution(config, resolved!.profile).manifest.plans.prefill.chunkTokens).toBe(16);
+  });
+
+  it("charges the non-tail view, cache alignment and explicitly retained sequences before placing", async () => {
+    const pinned = manifest();
+    const resolved = await createNativeGgufModelResolver(authority(pinned, "llama-cpp"),
+      async () => JSON.stringify(pinned))({ id: "model", source: MODEL, revision: null });
+    const config = configFixture();
+    config.workload.contextTokens = 513;
+    config.runtime.nativeGgufSource = { ...resolved!.source, executor: "llama-cpp" };
+    config.runtime.llamaCppRetainedSessions = 2;
+    const { request, launch } = compileAutoDistribution(config, resolved!.profile);
+    expect(request.topology.nodes[0]).toMatchObject({
+      backend: { engine: "llama.cpp", modelFormats: ["gdlp-layer-gguf"] },
+      capabilities: { computeApis: ["llama.cpp"], features: ["layer-range", "rank-local-kv", "rollback"] },
+    });
+    const stage = { nodeId: "node-a", layerStart: 0, layerEnd: 2 };
+    const bytes = stageMemoryBytes(request.model, stage, request.workload, true, false);
+    // Two owned blocks + a copy of block 1 for the boundary + synthetic output norm.
+    expect(bytes).toBe((512 + 80 + 90) * MIB + 2 + 8192 + 3 * 2048 * 768 * 3);
+    expect(launch.configuration.maxRetainedSessions).toBe(2);
+    for (const process of launch.launchOrder) {
+      const args = process.command.args;
+      expect(args[args.indexOf("--llama-cpp-max-sequences") + 1]).toBe("3");
+      expect(args[args.indexOf("--llama-cpp-context-tokens") + 1]).toBe("513");
+    }
+    config.workload.concurrentSequences = 3;
+    expect(() => compileAutoDistribution(config, resolved!.profile)).toThrow("automatic_llama_cpp_active_sequences_exceed_capacity");
   });
 });
 
 describe("certified GGUF resolution in the coordinator", () => {
   const model = { id: "smollm2-1.7b", source: MODEL, revision: null };
+
+  it("builds two CPU targets from the actual installer pins and refuses a different archive", () => {
+    const pins = readFileSync("python/distributed_runtime/llama_cpp_runtime.py", "utf8");
+    const [windows, linux] = LLAMA_CPP_STAGE_BUILDS.map(runtimeAbi => {
+      const runtimeArchiveSha256 = LLAMA_CPP_ARCHIVE_SHA256[runtimeAbi];
+      const start = pins.indexOf(`"${runtimeAbi}": PinnedLlamaCppBuild(`);
+      expect(start).toBeGreaterThan(0);
+      expect(pins.slice(start).match(/archive_sha256="([a-f0-9]{64})"/)?.[1]).toBe(runtimeArchiveSha256);
+      return { runtimeAbi, runtimeArchiveSha256, backends: ["cpu"] };
+    });
+    const root = mkdtempSync(join(tmpdir(), "engine-authority-"));
+    try {
+      const input = join(root, "input.json");
+      const output = join(root, "out.json");
+      const tensorManifestPath = join(root, "manifest.json");
+      const pinned = manifest();
+      writeFileSync(tensorManifestPath, JSON.stringify(pinned));
+      const build = (extra: object, inline = false) => {
+        writeFileSync(input, JSON.stringify({
+          ...windows, additionalRuntimes: [extra], hardwareClasses: ["cpu"],
+          modelId: MODEL, modelRevision: REVISION, quantization: "Q4_K_M", sourceRevision: "1".repeat(40),
+          contextTokens: 4096, validDays: 1,
+          artifact: { url: "https://models.example/model.gguf", ...pinned.source,
+            ...(!inline ? { tensorManifestUrl: "https://models.example/tensors.json" } : {}),
+            tensorManifestId: pinned.manifestId, tensorManifestPath },
+          probe: { attentionHeads: 32, kvHeads: 8, headDim: 64,
+            referenceDecodeMsPerToken: 10, referencePrefillMsPerToken: 1, minimumSamples: 7 },
+          parity: { evidenceClass: "fixture", files: [tensorManifestPath] },
+        }));
+        return spawnSync(process.execPath, ["--import", "tsx", "scripts/build-llama-cpp-engine-authority.mts", input, output],
+          { encoding: "utf8", timeout: 10_000 });
+      };
+      const good = build(linux!);
+      expect(good.status, good.stderr).toBe(0);
+      const { descriptor } = engineActivationAuthoritySchema.parse(JSON.parse(readFileSync(output, "utf8")));
+      expect(descriptor.targets.map(t => t.runtimeAbi).sort()).toEqual(
+        LLAMA_CPP_STAGE_BUILDS.map(name => `${name}-compact-cpu`).sort(),
+      );
+      expect(build({ ...linux, runtimeArchiveSha256: "9".repeat(64) }).stderr)
+        .toContain("llama_cpp_runtime_archive_does_not_match_installer");
+      expect(build({ ...linux, backends: ["vulkan"] }).stderr).toContain("llama_cpp_linux_requires_cpu");
+      expect(build(linux!, true).status).toBe(0);
+      const embedded = engineActivationAuthoritySchema.parse(JSON.parse(readFileSync(output, "utf8")));
+      expect(embedded.artifact?.tensorManifest).toEqual(pinned);
+      expect(embedded.artifact?.tensorManifestUrl).toBeUndefined();
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  }, 35_000);
+
+  it("carries one sealed manifest through planning and the worker without a second hosting service", async () => {
+    const pinned = manifest();
+    const owner = authority(pinned);
+    const { tensorManifestUrl, ...artifact } = owner.artifact!;
+    const embedded = { ...artifact, tensorManifest: pinned };
+    const parse = (value: object) => engineActivationAuthoritySchema.parse({ ...owner, artifact: value });
+    expect(() => parse(artifact)).toThrow("manifest_reference");
+    expect(() => parse({ ...embedded, tensorManifestUrl })).toThrow("manifest_reference");
+    expect(() => parse({ ...embedded, sizeBytes: artifact.sizeBytes + 1 })).toThrow("manifest_reference");
+    expect(() => parse({ ...embedded, tensorManifest: { ...pinned, configText: "{}" } })).toThrow("identity_mismatch");
+    const oversized = manifest({ configText: JSON.stringify({ note: "é".repeat(265_000) }) });
+    expect(() => parse({ ...embedded, tensorManifest: oversized, tensorManifestId: oversized.manifestId }))
+      .toThrow("embedded_tensor_manifest_too_large");
+    const download = vi.fn(async () => { throw new Error("unexpected fetch"); });
+    const resolved = (await createNativeGgufModelResolver(parse(embedded), download)(model))!;
+    expect(download).not.toHaveBeenCalled();
+    const config = configFixture();
+    config.runtime.nativeGgufSource = { ...resolved.source, executor: "llama-cpp" };
+    await expect(profileCompatibleModel(config)).rejects.toThrow("pinned_hub_tokenizer");
+    config.model.revision = REVISION;
+    expect(await profileCompatibleModel(config)).toEqual(resolved.profile);
+    const { launch } = compileAutoDistribution(parseAutoDistributionConfig(config), resolved.profile);
+    const source = launch.configuration.nativeGgufSource!;
+    expect(source.tensorManifest).toEqual(pinned);
+    expect(source.tensorManifestUrl).toBeUndefined();
+    const { schema: _schema, executor: _executor, llamaCpp: _budget, ...coordinates } = source;
+    const probe = engineRuntimeGgufSourceSchema.parse({ ...coordinates, modelSource: `hf://${MODEL}` });
+    const root = mkdtempSync(join(tmpdir(), "inline-gguf-"));
+    let path = "";
+    try {
+      const options = { source: probe, cacheDirectory: root, layerStart: 0, layerEnd: 4,
+        modelSource: probe.modelSource, modelRevision: REVISION };
+      const run = async (args: string[]) => {
+        expect(args).not.toContain("--manifest-url");
+        expect(args[args.indexOf("--manifest-id") + 1]).toBe(pinned.manifestId);
+        path = args[args.indexOf("--manifest") + 1]!;
+        expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(pinned);
+        return JSON.stringify({ destination: args[args.indexOf("--destination") + 1], packageId: "e".repeat(64),
+          packageIdentity: `sha256:${"e".repeat(64)}`, modelIdentity: ggufNativeModelIdentity(pinned),
+          layerStart: 0, layerEnd: 4, totalLayers: 8, weightsSizeBytes: 1024 });
+      };
+      await fetchNativeGgufStage(run, options);
+      expect(existsSync(path)).toBe(false);
+      await expect(fetchNativeGgufStage(async args => { await run(args); throw new Error("cancelled"); }, options))
+        .rejects.toThrow("cancelled");
+      expect(existsSync(path)).toBe(false);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
+  it("rejects early and expired authority even when a previous placement cached the index", async () => {
+    const pinned = manifest();
+    const owner = authority(pinned);
+    const fetcher = vi.fn(async () => JSON.stringify(pinned));
+    const resolve = createNativeGgufModelResolver(owner, fetcher);
+    const clock = vi.spyOn(Date, "now");
+    try {
+      const first = Date.parse(owner.certification.validFrom);
+      clock.mockReturnValue(first - 1);
+      await expect(resolve(model)).rejects.toThrow("certification_is_not_current");
+      expect(fetcher).not.toHaveBeenCalled();
+      clock.mockReturnValue(first);
+      expect((await resolve(model))?.source.tensorManifestId).toBe(pinned.manifestId);
+      clock.mockReturnValue(Date.parse(owner.certification.expiresAt));
+      await expect(resolve(model)).rejects.toThrow("certification_is_not_current");
+      expect(fetcher).toHaveBeenCalledTimes(1);
+    } finally { clock.mockRestore(); }
+  });
 
   it("fetches the pinned manifest once and returns its profile and source", async () => {
     const pinned = manifest();
@@ -183,6 +397,61 @@ describe("certified GGUF resolution in the coordinator", () => {
     expect(first?.source).toMatchObject({ tensorManifestId: pinned.manifestId, executor: "llama-cpp" });
     expect(first?.profile.source.artifactIdentity).toBe(ggufNativeModelIdentity(pinned));
     expect(await resolve({ ...model, source: "Qwen/Qwen3-0.6B" })).toBeNull();
+    await expect(resolve({ ...model, revision: "5".repeat(40) })).rejects.toThrow("gguf_requested_revision");
+  });
+
+  it("admits a large GGUF across three small contributors without pricing a safetensors checkpoint", async () => {
+    const pinned = manifest({ layers: 96, configText: JSON.stringify({ model_type: "llama",
+      architectures: ["LlamaForCausalLM"], num_hidden_layers: 96, hidden_size: 2048,
+      num_attention_heads: 32, num_key_value_heads: 8 }) });
+    const owner = authority(pinned);
+    const load = vi.fn(async () => JSON.stringify(pinned));
+    const resolve = createNativeGgufModelResolver(owner, load);
+    const config = configFixture();
+    const inspector = () => createNativeCapacityInspector(new Map([[MODEL, owner]]), new Map([[MODEL, resolve]]), config);
+    const input = { ...model, minimumNodes: 1, contextTokens: 513 };
+    const fetcher = vi.fn(async () => { throw new Error("must not fetch the Hub checkpoint"); });
+    const profile = await inspector().modelCapacityInspector(input, fetcher);
+    expect(profile).toMatchObject({ compatible: true, revision: REVISION, totalLayers: 96,
+      weightBytes: pinned.tensors.reduce((sum, tensor) => sum + tensor.sizeBytes, 0) });
+    expect(profile.minimumStageVramMiB).toBeLessThan(1_000);
+    expect(profile.nativeCapacityKey).toBe(inspector().modelCapacityKey(MODEL));
+    const capacities = async (n: number) => (await requestedModelCapacityViews({
+      requests: [{ ...input, autoActivate: true, profile: { ...profile }, profileError: null,
+        activationRequestedAt: null, activationError: null, createdAt: 0, updatedAt: 0 }],
+      workers: [], connectedWorkerIds: new Set(), activeModelIds: new Set(),
+      executionNodesForModel: () => Array.from({ length: n }, (_, i) => ({ id: String(i), availableVramMiB: 1_792 })),
+    }))[0]!.status;
+    expect(await capacities(1)).toBe("waiting_capacity");
+    expect(await capacities(3)).toBe("activating");
+    const native = (await resolve(model))!;
+    config.runtime.nativeGgufSource = { ...native.source, executor: "llama-cpp" };
+    config.workload.contextTokens = input.contextTokens;
+    config.distribution = { ...config.distribution, minimumStages: 1, maximumStages: 3 };
+    config.nodes.push({ ...config.nodes[0]!, id: "node-c", endpoint: { host: "node-c", port: 9853 } });
+    const { manifest: route } = compileAutoDistribution(config, native.profile);
+    expect(route.plans.decode.stages).toHaveLength(3);
+    expect(route.plans.decode.stages.every(stage => stage.memoryBytes <= 1_792 * MIB)).toBe(true);
+    config.runtime.llamaCppRetainedSessions = 1;
+    const increased = await inspector().modelCapacityInspector(input);
+    expect(increased.nativeCapacityKey).not.toBe(profile.nativeCapacityKey);
+    expect(increased.requiredVramMiB).toBeGreaterThan(profile.requiredVramMiB);
+    expect(load).toHaveBeenCalledOnce();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])("charges tied endpoints and duplicated boundary caches for every cut (tied=%s)", tied => {
+    const pinned = manifest({ tied });
+    const { model: profile } = compileGgufModelProfile(pinned, { modelId: MODEL, canonicalSource: MODEL, canonicalRevision: REVISION });
+    const workload = { contextTokens: 513, concurrentSequences: 1, llamaCppSlots: 3 };
+    const amount = (layerStart: number, layerEnd: number) => stageMemoryBytes(profile,
+      { nodeId: "a", layerStart, layerEnd }, workload, layerStart === 0, layerEnd === 8);
+    expect(minimumRouteMemory(profile, workload, 1).totalBytes).toBe(amount(0, 8));
+    const lower = minimumRouteMemory(profile, workload, 3);
+    // The fixture's smallest two blocks are also legal, distinct cuts.
+    expect(lower.totalBytes).toBe(amount(0, 1) + amount(1, 2) + amount(2, 8));
+    expect(lower.totalBytes).toBeLessThan(amount(0, 3) + amount(3, 6) + amount(6, 8));
+    expect(() => minimumRouteMemory(profile, workload, 9)).toThrow("minimum_stages_exceed_model_layers");
   });
 
   it("refuses a manifest other than the pinned one and retries after a failure", async () => {

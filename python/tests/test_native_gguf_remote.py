@@ -6,6 +6,7 @@ import copy
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from distributed_runtime.native_gguf import build_native_gguf_stage
 from distributed_runtime.native_gguf_remote import (
@@ -64,14 +65,28 @@ class RemoteStageTests(unittest.TestCase):
         self.assertEqual(self.calls[0], (0, self.manifest.header_size))
         self.assertEqual(fetched, self.manifest.header_size + middle)
 
+    def test_adjacent_tensors_share_bounded_ranges_without_fetching_gaps(self) -> None:
+        selected = [v for k, v in self.manifest.tensors.items() if k.startswith(("blk.1.", "blk.2."))]
+        with patch("distributed_runtime.native_gguf_remote._RANGE_BYTES", 75, create=True):
+            stage = self._remote(1, 3, "joined")
+        self.assertEqual(stage.package_id, self.fixture.package(1, 3).package_id)
+        ranges = self.calls[1:]
+        self.assertTrue(all(size <= 75 for _, size in ranges))
+        self.assertTrue(any(size == 75 for _, size in ranges))
+        expected = [i for t in selected for i in range(t["offset"], t["offset"] + t["sizeBytes"])]
+        for name in ("output_norm.weight", "output.weight"):
+            tensor = self.manifest.tensors[name]
+            expected.extend(range(tensor["offset"], tensor["offset"] + tensor["sizeBytes"]))
+        self.assertEqual([i for pos, size in ranges for i in range(pos, pos + size)], sorted(expected))
+
     def test_rejects_a_tampered_tensor(self) -> None:
         target = self.manifest.tensors["blk.1.attn_q.weight"]
         fetch = file_range_fetcher(self.fixture.source)
 
         def tampering(offset: int, length: int) -> bytes:
             data = bytearray(fetch(offset, length))
-            if offset == target["offset"]:
-                data[0] ^= 0xFF
+            if offset <= target["offset"] < offset + length:
+                data[target["offset"] - offset] ^= 0xFF
             return bytes(data)
 
         with self.assertRaisesRegex(TensorManifestError, "blk.1.attn_q.weight"):
@@ -128,6 +143,24 @@ class RemoteStageTests(unittest.TestCase):
             http_range_fetcher("http://example.invalid/model.gguf")
         with self.assertRaisesRegex(ValueError, "HTTPS"):
             fetch_tensor_manifest("http://example.invalid/manifest.json", expected_manifest_id="0" * 64)
+
+    def test_range_checks_position_and_final_url_before_consuming_body(self) -> None:
+        with patch("urllib.request.urlopen") as open_url:
+            response = open_url.return_value.__enter__.return_value
+            response.status = 206
+            response.geturl.return_value = "https://cdn.example.invalid/signed"
+            fetch = http_range_fetcher("https://example.invalid/model.gguf")
+            response.headers = {"Content-Range": "bytes 0-3/100"}
+            with self.assertRaisesRegex(TensorManifestError, "Content-Range"):
+                fetch(4, 4)
+            response.headers = {"Content-Range": "bytes 4-7/100"}
+            response.geturl.return_value = "http://example.invalid/file"
+            with self.assertRaisesRegex(TensorManifestError, "HTTPS"):
+                fetch(4, 4)
+            response.read.assert_not_called()
+            response.geturl.return_value = "https://cdn.example.invalid/signed"
+            response.read.return_value = b"data"
+            self.assertEqual(fetch(4, 4), b"data")
 
     def _prepare(self, name: str, **overrides):
         options = dict(layer_start=1, layer_end=2, model_source="hf://fixture/model", model_revision="a" * 40, reuse_verified=True)

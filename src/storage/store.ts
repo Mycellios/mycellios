@@ -582,7 +582,23 @@ export class MeshStore {
     return rows.map((row) => engineRuntimeActivationPlanSchema.parse(JSON.parse(row.plan_json)));
   }
 
-  async removeEngineRuntimeActivationPlans(modelId: string): Promise<number> {
+  async removeEngineRuntimeActivationPlans(modelId: string, reservationId?: string): Promise<number> {
+    if (reservationId !== undefined) {
+      return this.database.transaction(async () => {
+        const rows = await this.database.raw.prepare(
+          "SELECT plan_json FROM engine_runtime_activation_plans WHERE model_id = ?",
+        ).all(modelId) as unknown as EngineRuntimeActivationPlanRow[];
+        const remove = this.database.raw.prepare(
+          "DELETE FROM engine_runtime_activation_plans WHERE model_id = ? AND plan_json = ?",
+        );
+        let removed = 0;
+        for (const { plan_json } of rows) {
+          if (JSON.parse(plan_json).routeReservationId !== reservationId) continue;
+          removed += Number((await remove.run(modelId, plan_json)).changes);
+        }
+        return removed;
+      });
+    }
     return Number((await this.database.raw.prepare(
       "DELETE FROM engine_runtime_activation_plans WHERE model_id = ?",
     ).run(modelId)).changes);
@@ -602,6 +618,26 @@ export class MeshStore {
       ).run(profile ? JSON.stringify(profile) : null, error, Date.now(), id));
       (await this.queueRequestedModel(id));
     }));
+  }
+
+  /** A slow metadata fetch must neither overwrite a replacement request nor
+   * clear the activation/retry state of an already running request. */
+  async refreshRequestedModelProfile(
+    request: StoredRequestedModel,
+    profile: Record<string, unknown> | null,
+    error: string | null,
+  ): Promise<boolean> {
+    return this.database.transaction(async () => {
+      const result = await this.database.raw.prepare(
+        `UPDATE requested_models SET profile_json = ?, profile_error = ?, updated_at = ?
+         WHERE id = ? AND source = ? AND COALESCE(revision, '') = ?
+           AND context_tokens = ? AND minimum_nodes = ? AND created_at = ?`,
+      ).run(profile ? JSON.stringify(profile) : null, error, Date.now(), request.id, request.source,
+        request.revision ?? "", request.contextTokens, request.minimumNodes, request.createdAt);
+      if (!Number(result.changes)) return false;
+      await this.queueRequestedModel(request.id);
+      return true;
+    });
   }
 
   async setRequestedModelActivation(id: string, requested: boolean): Promise<void> {

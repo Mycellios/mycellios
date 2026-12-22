@@ -219,12 +219,12 @@ export class NodeCacheUsageTracker {
   wrap(agent: LaunchAgent): LaunchAgent {
     const tracked: LaunchAgent = Object.create(agent) as LaunchAgent;
     if (agent.prepareRuntime) {
-      tracked.prepareRuntime = async (description, nodeId, onProgress, signal) => {
+      tracked.prepareRuntime = async (description, ...args) => {
         this.preparations += 1;
         const keys = cacheKeysForDescription(this.cacheRoot, description);
         this.touch(keys, this.now() + PREPARED_ARTIFACT_RETENTION_MS);
         try {
-          const processes = await agent.prepareRuntime!(description, nodeId, onProgress, signal);
+          const processes = await agent.prepareRuntime!(description, ...args);
           for (const process of processes) for (const key of cacheKeysForProcess(this.cacheRoot, process)) keys.add(key);
           this.touch(keys, this.now() + PREPARED_ARTIFACT_RETENTION_MS);
           this.rememberLaunch(description.launchId, keys);
@@ -242,10 +242,11 @@ export class NodeCacheUsageTracker {
       this.touch(keys);
       try {
         const handle = await agent.start(request, signal);
-        void handle.exited.finally(() => {
+        const release = () => {
           this.running.delete(id);
           this.touch(keys, this.now() + PREPARED_ARTIFACT_RETENTION_MS);
-        });
+        };
+        void handle.exited.then(release, release);
         return handle;
       } catch (error) {
         this.running.delete(id);

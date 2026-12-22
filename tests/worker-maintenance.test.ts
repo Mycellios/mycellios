@@ -17,9 +17,21 @@ describe("bounded worker maintenance", () => {
     const sendSocket = vi.fn(() => true);
     const harness = { maintenance: f.maintenance, connections: new Map([["worker", { ready: true, socket: { OPEN: 1, readyState: 1 } }]]), sendSocket };
     expect(WorkerHub.prototype.send.call(harness as unknown as WorkerHub, "worker", "lease.offer", {})).toBe(false);
+    expect(WorkerHub.prototype.send.call(harness as unknown as WorkerHub, "worker", "runtime.prepare", {})).toBe(false);
+    expect(WorkerHub.prototype.send.call(harness as unknown as WorkerHub, "worker", "runtime.start", {})).toBe(false);
     expect(sendSocket).not.toHaveBeenCalled();
     expect(WorkerHub.prototype.send.call(harness as unknown as WorkerHub, "worker", "task.cancel", { jobId: "existing" })).toBe(true);
     expect(f.worker.status).toBe("draining");
+  });
+  it("blocks an already planned start after a draining heartbeat while still allowing stop", () => {
+    const state = { ready: true, draining: true, socket: { OPEN: 1, readyState: 1 } };
+    const hub = { maintenance: new WorkerMaintenance(), connections: new Map([["worker", state]]),
+      sendSocket: vi.fn(() => true) } as unknown as WorkerHub;
+    expect(WorkerHub.prototype.send.call(hub, "worker", "runtime.prepare", {})).toBe(false);
+    expect(WorkerHub.prototype.send.call(hub, "worker", "runtime.start", {})).toBe(false);
+    expect(WorkerHub.prototype.send.call(hub, "worker", "runtime.stop", {})).toBe(true);
+    state.draining = false;
+    expect(WorkerHub.prototype.send.call(hub, "worker", "runtime.start", {})).toBe(true);
   });
   it("does not let heartbeats undo maintenance, and preserves owner pause on release", async () => {
     const f = setup(); await f.maintenance.set("worker", true, f.store, true);

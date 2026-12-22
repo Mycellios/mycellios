@@ -118,7 +118,8 @@ export function trackStageActivity(agent: LaunchAgent, beforeStage: () => Promis
     active += 1;
     try {
       const handle = await agent.start(request, signal);
-      void handle.exited.finally(() => { active -= 1; });
+      const release = () => { active -= 1; };
+      void handle.exited.then(release, release);
       return handle;
     } catch (error) { active -= 1; throw error; }
   };

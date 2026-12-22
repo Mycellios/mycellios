@@ -1,0 +1,86 @@
+{
+  "schema": "gdlp-auto-distribute/1",
+  "model": {
+    "source": "Qwen/Qwen3-8B",
+    "revision": "b968826d9c46dd6066d109eabc6255188de91218",
+    "publicName": "qwen3-8b"
+  },
+  "nodes": [
+    {
+      "id": "worker-a",
+      "region": "private",
+      "endpoint": {
+        "host": "worker-a.relay",
+        "port": 9850
+      },
+      "memoryMiB": 4096,
+      "reserveMiB": 256,
+      "agent": {
+        "kind": "managed"
+      }
+    },
+    {
+      "id": "worker-b",
+      "region": "private",
+      "endpoint": {
+        "host": "worker-b.relay",
+        "port": 9850
+      },
+      "memoryMiB": 4096,
+      "reserveMiB": 256,
+      "agent": {
+        "kind": "managed"
+      }
+    }
+  ],
+  "distribution": {
+    "minimumStages": 2,
+    "maximumStages": 8,
+    "eligibleNodeIds": [
+      "worker-a",
+      "worker-b"
+    ],
+    "measuredLinksOnly": true,
+    "allowLossyActivation": false
+  },
+  "workload": {
+    "contextTokens": 4096,
+    "concurrentSequences": 1,
+    "promptTokens": 128,
+    "outputTokens": 64,
+    "minRouteAvailability": 0.85,
+    "batchWindowMs": 0,
+    "p95": true
+  },
+  "runtime": {
+    "pythonExecutable": "python",
+    "pythonPath": "python",
+    "hfHome": "runtime/hf-cache",
+    "apiEndpoint": {
+      "host": "127.0.0.1",
+      "port": 8081
+    },
+    "apiAdvertiseHost": "127.0.0.1",
+    "returnEndpoint": {
+      "host": "127.0.0.1",
+      "port": 18100
+    },
+    "returnBindHost": "127.0.0.1",
+    "threadsPerStage": 2,
+    "llamaCppRetainedSessions": 0,
+    "connectTimeoutSeconds": 600,
+    "operationTimeoutSeconds": 600,
+    "readinessTimeoutMs": 900000,
+    "maxOutputTokens": 256
+  },
+  "canary": {
+    "prompt": "Reply with just the result of 6 times 7. /no_think",
+    "maxTokens": 16,
+    "timeoutMs": 300000
+  },
+  "coordinator": {
+    "url": "http://127.0.0.1:8787",
+    "region": "private",
+    "maxConcurrency": 1
+  }
+}

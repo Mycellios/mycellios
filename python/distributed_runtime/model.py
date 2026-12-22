@@ -1676,8 +1676,8 @@ def _apply_dynamic_int8(
     return base, head
 
 
-def load_tokenizer(model_name: str):
-    return AutoTokenizer.from_pretrained(model_name)
+def load_tokenizer(model_name: str, *, revision: str | None = None):
+    return AutoTokenizer.from_pretrained(model_name, revision=revision, trust_remote_code=False)
 
 
 # Todo lo que NO son pesos: arquitectura, tokenizador e índice de safetensors.

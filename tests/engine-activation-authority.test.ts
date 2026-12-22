@@ -249,6 +249,34 @@ describe("engine activation authority", () => {
     // A llama.cpp probe without a llama.cpp artifact cannot be configured.
     expect(() => engineActivationAuthoritySchema.parse({ ...llama, artifact: { ...pin, executor: "torch" } }))
       .toThrow("engine_activation_authority_llama_cpp_probe_requires_llama_cpp_artifact");
+
+    // A mixed route must select the exact CPU build on each host, even on a
+    // Windows desktop that also has a GPU but contributes only its CPU.
+    const windows = worker("worker-a", "node-a", 0);
+    const linux = cpuOnly.capabilities.distributedExecutor!;
+    delete linux.physicalIdentity;
+    Object.assign(linux, { cpuEligible: true, computeMode: "cpu-only", cpuHostFingerprintSha256: digest("4"),
+      llamaCppStageBuild: "llama.cpp-b12613-ubuntu-x64" });
+    Object.assign(windows.capabilities.distributedExecutor!, { cpuEligible: true, computeMode: "cpu-only",
+      llamaCppStageBuild: "llama.cpp-b12613-win-vulkan-x64" });
+    Object.assign(route.launch.configuration.nativeGgufSource!, { llamaCpp: { contextTokens: 4096, maxSequences: 2 } });
+    route.request.workload.llamaCppSlots = 2;
+    const targets = [target("vulkan"), { ...target("cpu"), runtimeAbi: "llama.cpp-b12613-win-vulkan-x64-compact-cpu" },
+      { ...target("cpu"), platform: "linux" as const, runtimeAbi: "llama.cpp-b12613-ubuntu-x64-compact-cpu" }];
+    const mixedDescriptor = { ...descriptor, targets };
+    const mixed = { ...llama, descriptor: mixedDescriptor,
+      certification: sealEngineCertification({ ...llama.certification,
+        descriptorDigest: sha256CanonicalEvidence(mixedDescriptor), targets }) };
+    const activate = () => buildEngineRuntimeActivationPlans(mixed, "qwen-public", "activation-1", "reservation-1",
+      route, [windows, cpuOnly], now);
+    expect(activate().map(({ request }) => [request.runtimeAbi, request.gguf?.maxSequences])).toEqual([
+      ["llama.cpp-b12613-win-vulkan-x64-compact-cpu", 2], ["llama.cpp-b12613-ubuntu-x64-compact-cpu", 2],
+    ]);
+    route.request.workload.llamaCppSlots = 1;
+    expect(activate).toThrow("engine_activation_llama_cpp_budget_mismatch");
+    route.request.workload.llamaCppSlots = 2;
+    linux.computeMode = "gpu-only";
+    expect(activate).toThrow("engine_activation_certified_target_is_missing:node-b");
   });
 
   it("fails closed without exact verified stage evidence", () => {

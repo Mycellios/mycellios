@@ -11,6 +11,41 @@ import {
 } from "../src/transport/direct-runtime-mux.js";
 
 describe("direct runtime stream multiplexer", () => {
+  it("keeps FIN behind unacknowledged data even across multiple credit windows", async () => {
+    const pair = await muxPair({ receiveWindowBytes: 1_024, maximumChunkBytes: 512 });
+    const unblock = Promise.withResolvers<void>();
+    try {
+      const incoming = once(pair.serverMux, "stream");
+      const sender = await pair.clientMux.openStream("shutdown");
+      const [receiver] = await incoming as [DirectRuntimeStream];
+      const received: Buffer[] = [];
+      receiver.setDataHandler(async (data) => {
+        received.push(data);
+        await unblock.promise;
+      });
+      let ended = 0;
+      receiver.on("end", () => { ended++; });
+      const last = Buffer.alloc(3_184, 42);
+      const writing = sender.write(last);
+      let closed = false;
+      const closing = sender.close().then(() => { closed = true; });
+      const result = Promise.allSettled([writing, closing]);
+      await waitUntil(() => received.length > 0 || closed);
+      expect(closed).toBe(false);
+      expect(ended).toBe(0);
+      await expect(sender.write(last)).rejects.toThrow("direct_mux_stream_is_closed");
+      unblock.resolve();
+      expect((await result).map((r) => r.status)).toEqual(["fulfilled", "fulfilled"]);
+      await waitUntil(() => ended === 1);
+      expect(Buffer.concat(received).equals(last)).toBe(true);
+      expect(sender.snapshot().acknowledgedOffset).toBe(last.byteLength);
+      await receiver.close();
+    } finally {
+      unblock.resolve();
+      await pair.close();
+    }
+  });
+
   it("carries several bidirectional streams with exact offsets", async () => {
     const pair = await muxPair();
     const incoming: DirectRuntimeStream[] = [];

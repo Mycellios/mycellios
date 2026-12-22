@@ -68,6 +68,27 @@ test('dense memory policy and its tests independently trigger the GGUF CPU check
   }
 });
 
+test('distributed GGUF helpers and checkpoint control each run their own CPU tests', () => {
+  const modules = ['checkpoint_control', 'llama_cpp_draft', 'llama_cpp_rebalance'];
+  const paths = modules.flatMap(name => {
+    const suite = `test_${name}.py`;
+    const pair = [`python/distributed_runtime/${name}.py`, `python/tests/${suite}`];
+    for (const file of pair) {
+      assert.deepEqual(uncoveredNativeFiles([file]), []);
+      const plan = planChecks([file]);
+      assert.ok(plan.some(c => c.cwd === 'python' && c.args.includes('unittest') && c.args.includes(suite)), file);
+      assert.equal(plan.some(c => c.args.includes('--require-hashes')), name !== 'checkpoint_control');
+    }
+    return pair;
+  });
+  const combined = planChecks(paths);
+  for (const name of modules) {
+    assert.equal(combined.filter(c => c.args.includes(`test_${name}.py`)).length, 1);
+  }
+  const unknown = 'python/distributed_runtime/llama_cpp_unreviewed.py';
+  assert.deepEqual(uncoveredNativeFiles([...paths, unknown]), [unknown]);
+});
+
 test('LFM2 stages use the focused native GGUF checks', () => {
   const files = ['python/distributed_runtime/magnitude_lfm2.py', 'python/distributed_runtime/magnitude_profiles.py',
     'python/distributed_runtime/magnitude_disk.py', 'python/distributed_runtime/native_gguf_disk_tiering.py', 'python/tests/test_native_gguf_disk_tiering.py',

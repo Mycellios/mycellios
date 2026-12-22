@@ -49,6 +49,7 @@ from .native_gguf import NativeGgufStagePackage, verify_native_gguf_stage
 from .native_gguf_runtime import (
     NativeGgufRuntimeConfig,
     build_native_gguf_stage_runner,
+    validate_native_stage_bindings,
 )
 from .paged_stage import HFPagedStageRunner, HFPagedStageRuntimeConfig
 from .protocol import (
@@ -433,36 +434,11 @@ class PipelineEngineConfig:
                     "sealed per-stage device"
                 )
         if self.native_gguf_stages is not None:
-            if len(self.native_gguf_stages) != stage_count:
-                raise ValueError(
-                    "native_gguf_stages must contain one entry per stage"
-                )
-            configured_native = tuple(
-                entry for entry in self.native_gguf_stages if entry is not None
+            validate_native_stage_bindings(
+                self.native_gguf_stages, stage_count,
+                spawn_local_stages=self.spawn_local_stages,
+                sequence_slots=self.max_active_sequences + self.max_retained_sessions + self.max_speculative_branches,
             )
-            if configured_native and self.native_gguf_stages[0] is None:
-                raise ValueError(
-                    "native GGUF execution requires a root-stage binding"
-                )
-            if any(
-                not isinstance(entry, NativeGgufRuntimeConfig)
-                for entry in configured_native
-            ):
-                raise TypeError(
-                    "native_gguf_stages entries must be NativeGgufRuntimeConfig"
-                )
-            if self.spawn_local_stages and configured_native and (
-                len(configured_native) != stage_count
-            ):
-                raise ValueError(
-                    "local native GGUF execution requires a binding for every stage"
-                )
-            if not self.spawn_local_stages and any(
-                entry is not None for entry in self.native_gguf_stages[1:]
-            ):
-                raise ValueError(
-                    "remote child native GGUF bindings belong to stage_cli"
-                )
             ram_stages = self.ram_backed_moe_stages or (None,) * stage_count
             paged_stages = self.paged_kv_stages or (None,) * stage_count
             if any(
@@ -1426,6 +1402,10 @@ class DistributedPipelineEngine:
                 f"boundaries end at {config.boundaries[-1]}, model has {self.total_layers} layers"
             )
         self.maximum_context = int(getattr(model_config, "max_position_embeddings", 0) or 0)
+        for entry in native_stage_configs:
+            if entry is not None and entry.llama_cpp is not None:
+                limit = entry.llama_cpp.context_tokens
+                self.maximum_context = min(self.maximum_context or limit, limit)
         for paged in config.paged_kv_stages or ():
             if (
                 paged is not None
@@ -2489,17 +2469,8 @@ class DistributedPipelineEngine:
         root_ram_config = ram_stage_configs[0]
         root_paged_config = paged_stage_configs[0]
         root_native_config = native_stage_configs[0]
-        root_native_package = (
-            None
-            if root_native_config is None
-            else verify_native_gguf_stage(
-                root_native_config.package,
-                expected_package_id=root_native_config.package_id,
-                expected_layer_start=boundaries[0],
-                expected_layer_end=boundaries[1],
-                expected_total_layers=self.total_layers,
-            )
-        )
+        # Bind the requested identity. Each native runner authenticates the
+        # package, layer range and model against this spec before loading it.
         root_spec = StageModelSpec(
             self.model_snapshot,
             0,
@@ -2510,8 +2481,8 @@ class DistributedPipelineEngine:
             canonical_model_source=self.model_artifact.canonical_source,
             canonical_model_revision=self.model_artifact.canonical_revision,
             stage_package_identity=(
-                root_native_package.package_identity
-                if root_native_package is not None
+                "sha256:" + root_native_config.package_id
+                if root_native_config is not None
                 else config.stage_package_identity
             ),
         )
@@ -7141,7 +7112,7 @@ class LocalPipelineEngine:
                 device=config.device,
                 dense_tiering=config.dense_tiering,
             )
-            if native_config.magnitude_disk_prefix is not None:
+            if native_config.magnitude_disk_prefix is not None or native_config.llama_cpp is not None:
                 limit = self._runner.executor_manifest.max_context_tokens
                 self.maximum_context = min(self.maximum_context or limit, limit)
         elif ram_config is not None:

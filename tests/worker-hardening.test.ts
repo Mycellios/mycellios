@@ -392,6 +392,12 @@ describe("worker boundary hardening", () => {
       const evidenceSessionId = request.headers["x-session-id"];
       if (typeof evidenceSessionId === "string") evidenceSessionIds.push(evidenceSessionId);
       response.setHeader("content-type", "text/event-stream");
+      if (request.headers["x-mycellios-job-id"] === "cell-limited") {
+        response.write('data: {"choices":[{"delta":{"content":"42"}}]}\n\n');
+        response.write('data: {"choices":[{"delta":{},"finish_reason":"length"}],"usage":{"prompt_tokens":1,"completion_tokens":2}}\n\n');
+        response.end("data: [DONE]\n\n");
+        return;
+      }
       response.write('data: {"choices":[{"delta":{"content":"ok"}}]}\n\n');
       response.write('data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1},"distribution_metrics":{"ttft_ms":1,"pipeline_ms":1}}\n\n');
       response.end("data: [DONE]\n\n");
@@ -478,9 +484,12 @@ describe("worker boundary hardening", () => {
       activationId: CELL_ACTIVATION_ID,
       prompt: "measure",
       promptDigest: `sha256:${"c".repeat(64)}`,
-      maxOutputTokens: 8,
+      maxOutputTokens: 1,
       warmupSamples: 1,
       samples: 3,
+    });
+    expect(messagePayload(sent, "evidence.canary.complete")).toMatchObject({
+      outputTokens: 1, finishReason: "stop",
     });
     expect(evidenceSessionIds).toHaveLength(4);
     expect(new Set(evidenceSessionIds).size).toBe(4);
@@ -500,7 +509,27 @@ describe("worker boundary hardening", () => {
         max_tokens: 8,
       },
     }));
-    expect(messagePayload(sent, "task.complete")).toBeDefined();
+    expect(messagePayload(sent, "task.complete")).toMatchObject({ finishReason: "stop" });
+    sent.length = 0;
+    await harness.execute(payload({
+      jobId: "cell-limited",
+      leaseId: "limited-lease",
+      modelDigest: CELL_MODEL_DIGEST,
+      request: { model: "regional-large", messages: [{ role: "user", content: "test" }], max_tokens: 2 },
+    }));
+    expect(messagePayload(sent, "task.complete")).toMatchObject({
+      text: "42", finishReason: "length", metrics: { outputTokens: 2 },
+    });
+    sent.length = 0;
+    await harness.execute(payload({
+      jobId: "cell-stop-at-limit",
+      leaseId: "stop-lease",
+      modelDigest: CELL_MODEL_DIGEST,
+      request: { model: "regional-large", messages: [{ role: "user", content: "test" }], max_tokens: 1 },
+    }));
+    expect(messagePayload(sent, "task.complete")).toMatchObject({
+      text: "ok", finishReason: "stop", metrics: { outputTokens: 1 },
+    });
     expect(harness.capabilities.deployments[0]).toMatchObject({
       tokensPerSecond: 1,
       throughputSource: "default",

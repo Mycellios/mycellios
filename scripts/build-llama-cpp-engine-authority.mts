@@ -14,6 +14,8 @@ import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { z } from "zod";
 import { sha256CanonicalEvidence } from "../src/core/json.js";
+import { ggufTensorManifestSchema } from "../src/contracts/gguf-tensor-manifest.js";
+import { LLAMA_CPP_ARCHIVE_SHA256, LLAMA_CPP_STAGE_BUILDS } from "../src/contracts/native-launch-compatibility.js";
 import {
   ENGINE_CERTIFICATION_SCHEMA,
   ENGINE_FAMILY_DESCRIPTOR_SCHEMA,
@@ -25,14 +27,18 @@ import {
 } from "../src/coordinator/engine-activation-authority.js";
 
 const hex64 = z.string().regex(/^[0-9a-f]{64}$/);
+const runtimeFields = {
+  runtimeAbi: z.enum(LLAMA_CPP_STAGE_BUILDS),
+  runtimeArchiveSha256: hex64,
+  backends: z.array(z.enum(["cpu", "vulkan"])).min(1),
+};
 const inputSchema = z.object({
   modelId: z.string().min(1),
   modelRevision: z.string().regex(/^[0-9a-f]{40}$/),
   quantization: z.string().min(1),
-  runtimeAbi: z.string().min(1),
-  runtimeArchiveSha256: hex64,
+  ...runtimeFields,
+  additionalRuntimes: z.array(z.object(runtimeFields).strict()).max(1).default([]),
   sourceRevision: z.string().regex(/^[0-9a-f]{40}$/),
-  backends: z.array(z.enum(["cpu", "vulkan"])).min(1),
   hardwareClasses: z.array(z.string().min(1)).min(1),
   contextTokens: z.number().int().positive(),
   validDays: z.number().int().positive().max(365),
@@ -40,7 +46,8 @@ const inputSchema = z.object({
     url: z.string().url(),
     sha256: hex64,
     sizeBytes: z.number().int().positive(),
-    tensorManifestUrl: z.string().url(),
+    // Omit the URL to ship a small, pinned tensor index with the launch.
+    tensorManifestUrl: z.string().url().optional(),
     tensorManifestId: hex64,
     tensorManifestPath: z.string().min(1),
   }).strict(),
@@ -65,9 +72,7 @@ if (!inputPath || !outputPath) {
 }
 const input = inputSchema.parse(JSON.parse(await readFile(inputPath, "utf8")));
 
-const manifest = JSON.parse(await readFile(input.artifact.tensorManifestPath, "utf8")) as {
-  manifestId?: string; source?: { sha256?: string; sizeBytes?: number };
-};
+const manifest = ggufTensorManifestSchema.parse(JSON.parse(await readFile(input.artifact.tensorManifestPath, "utf8")));
 if (
   manifest.manifestId !== input.artifact.tensorManifestId
   || manifest.source?.sha256 !== input.artifact.sha256
@@ -78,22 +83,35 @@ const parityHash = createHash("sha256");
 for (const file of input.parity.files) parityHash.update(await readFile(file));
 
 const manifestDigest = `sha256:${input.artifact.tensorManifestId}` as const;
-const targets = input.backends.map((backend) => ({
-  platform: "win32" as const,
-  arch: "x64" as const,
-  backend,
-  runtimeAbi: input.runtimeAbi,
-  quantizations: [input.quantization],
-  context: { minTokens: 1, maxTokens: input.contextTokens },
-  graphMode: "optional" as const,
-  minDriver: null,
-}));
+const runtimes = [input, ...input.additionalRuntimes].sort((a, b) => a.runtimeAbi.localeCompare(b.runtimeAbi));
+if (new Set(runtimes.map(runtime => runtime.runtimeAbi)).size !== runtimes.length) {
+  throw new Error("llama_cpp_duplicate_runtime");
+}
+const targets = runtimes.flatMap(runtime => {
+  if (runtime.runtimeArchiveSha256 !== LLAMA_CPP_ARCHIVE_SHA256[runtime.runtimeAbi]) {
+    throw new Error("llama_cpp_runtime_archive_does_not_match_installer");
+  }
+  if (new Set(runtime.backends).size !== runtime.backends.length) throw new Error("llama_cpp_duplicate_backend");
+  if (runtime.backends.includes("cpu") && !input.hardwareClasses.includes("cpu")) {
+    throw new Error("llama_cpp_cpu_target_requires_cpu_hardware_class");
+  }
+  const platform = runtime.runtimeAbi === LLAMA_CPP_STAGE_BUILDS[0] ? "win32" : "linux";
+  if (platform === "linux" && runtime.backends.includes("vulkan")) throw new Error("llama_cpp_linux_requires_cpu");
+  return runtime.backends.map(backend => ({
+    platform, arch: "x64" as const, backend,
+    runtimeAbi: backend === "cpu" ? `${runtime.runtimeAbi}-compact-cpu` : runtime.runtimeAbi,
+    quantizations: [input.quantization],
+    context: { minTokens: 128, maxTokens: input.contextTokens },
+    graphMode: "optional" as const,
+    minDriver: null,
+  }));
+});
 const descriptor = {
   schema: ENGINE_FAMILY_DESCRIPTOR_SCHEMA,
   familyId: "llama-cpp-gguf",
   version: "1.0.0",
-  // The pinned llama.cpp archive is the implementation every stage runs.
-  implementationDigest: `sha256:${input.runtimeArchiveSha256}`,
+  implementationDigest: runtimes.length === 1 ? `sha256:${input.runtimeArchiveSha256}`
+    : sha256CanonicalEvidence(runtimes.map(({runtimeAbi, runtimeArchiveSha256}) => ({runtimeAbi, runtimeArchiveSha256}))),
   tensorAbi: "mycellios-tensor-v1",
   model: {
     modelId: input.modelId,
@@ -135,7 +153,8 @@ const authority = engineActivationAuthoritySchema.parse({
     url: input.artifact.url,
     sha256: input.artifact.sha256,
     sizeBytes: input.artifact.sizeBytes,
-    tensorManifestUrl: input.artifact.tensorManifestUrl,
+    ...(input.artifact.tensorManifestUrl ? { tensorManifestUrl: input.artifact.tensorManifestUrl }
+      : { tensorManifest: manifest }),
     tensorManifestId: input.artifact.tensorManifestId,
     executor: "llama-cpp",
   },

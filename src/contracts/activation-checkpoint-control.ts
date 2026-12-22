@@ -2,6 +2,8 @@
 export const CHECKPOINT_CONTROL_SCHEMA = "mycellios-checkpoint-control/1";
 export const CHECKPOINT_CONTROL_ENDPOINT_NAME = "activation-checkpoint.endpoint.json";
 export const CHECKPOINT_CONTROL_SOCKET_NAME = "activation-checkpoint.sock";
+/** Keep in sync with the portable Unix socket limit in checkpoint_control.py. */
+export const MAX_CHECKPOINT_SOCKET_PATH_BYTES = 103;
 export const CHECKPOINT_CONTROL_TOKEN_ENV = "MYCELLIOS_CHECKPOINT_CONTROL_TOKEN";
 export const MAX_CHECKPOINT_CONTROL_HEADER_BYTES = 4_096;
 

@@ -1,5 +1,6 @@
 import { magnitudeExecutorIdentity } from "../contracts/magnitude.js";
 import { canonicalJson } from "../core/json.js";
+import { engineHostFingerprint, llamaCppStageTarget } from "../contracts/native-launch-compatibility.js";
 import type { WorkerCapabilities } from "../contracts/types.js";
 
 /**
@@ -123,8 +124,8 @@ export function mergeCurrentSessionEvidence(
         && profile.evidence.runtimePerformanceEvidenceId
           === incomingExecutor.performanceEvidence?.evidenceId
         && profile.hardwareFingerprintSha256
-          === incomingExecutor.physicalIdentity?.hostFingerprintSha256
-        && engineRuntimeIdentityMatches(incomingExecutor, profile.backend),
+          === engineHostFingerprint(incomingExecutor, profile.backend)
+        && engineRuntimeIdentityMatches(incomingExecutor, profile.backend, profile.runtimeAbi),
     );
     if (profiles.length > 0) incomingExecutor.engineProfiles = structuredClone(profiles);
   }
@@ -163,7 +164,12 @@ function engineRuntimeIdentityMatches(
   backend: NonNullable<
     NonNullable<WorkerCapabilities["distributedExecutor"]>["engineProfiles"]
   >[number]["backend"],
+  runtimeAbi: string,
 ): boolean {
+  if (runtimeAbi.startsWith("llama.cpp-")) {
+    const target = llamaCppStageTarget(executor);
+    return target?.backend === backend && target.runtimeAbi === runtimeAbi;
+  }
   if (backend === "cpu") {
     return executor.cpuEligible === true && executor.computeMode !== "gpu-only";
   }

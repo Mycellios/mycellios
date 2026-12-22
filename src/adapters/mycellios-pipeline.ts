@@ -133,7 +133,7 @@ export class MycelliosPipelineAdapter implements InferenceAdapter {
         );
       }
       let index = 0;
-      let terminal = false;
+      let terminal: AdapterChunk["finishReason"];
       let reportedUsage = false;
       let done = false;
       for await (const payload of readSseData(response.body)) {
@@ -180,7 +180,7 @@ export class MycelliosPipelineAdapter implements InferenceAdapter {
           if (finish !== "stop" && finish !== "length") {
             throw new AdapterError("Native pipeline returned an invalid finish reason", "mycellios_pipeline_invalid_stream", false);
           }
-          terminal = true;
+          terminal = finish;
         }
         if (parsed.usage) {
           const input = parsed.usage.prompt_tokens, output = parsed.usage.completion_tokens;
@@ -188,13 +188,14 @@ export class MycelliosPipelineAdapter implements InferenceAdapter {
             throw new AdapterError("Native pipeline returned invalid usage", "mycellios_pipeline_invalid_stream", false);
           }
           if (reportedUsage) throw new AdapterError("Native pipeline repeated its usage", "mycellios_pipeline_invalid_stream", false);
-          reportedUsage = terminal;
+          reportedUsage = terminal !== undefined;
         }
         const metrics = parsed.distribution_metrics;
         if (metrics || parsed.usage) {
           yield {
             index,
             text: "",
+            ...(terminal && parsed.usage ? { finishReason: terminal } : {}),
             metrics: {
               inputTokens: parsed.usage?.prompt_tokens,
               outputTokens: parsed.usage?.completion_tokens,

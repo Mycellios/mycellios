@@ -102,6 +102,8 @@ describe("multi-objective scheduler", () => {
       connectedWorkerIds: new Set([local.id]),
     }));
     expect(decision.selected?.kind).toBe("local-complete");
+    expect(await scheduler.listAvailableModels({ connectedWorkerIds: new Set([local.id]) }))
+      .toEqual([{ id: request.model, replicas: 1, pipelines: 0, contextLimit: 8192 }]);
   });
 
   it("reuses a healthy session route", async () => {

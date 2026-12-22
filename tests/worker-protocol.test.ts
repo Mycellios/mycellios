@@ -562,6 +562,14 @@ describe("worker protocol schemas", () => {
       type: "runtime.direct.committed",
       payload: { streamId: "stream-direct", connectionId: "stream-direct" },
     }).success).toBe(true);
+    const handoff = { ...baseEnvelope, type: "runtime.direct.rotation" };
+    const pause = { streamId: "logical", connectionId: "original", nextId: "next", phase: "paused", bytesTx: 2 ** 33 };
+    expect(parseWorkerEnvelope({ ...handoff, payload: pause })?.type).toBe(handoff.type);
+    for (const payload of [{ ...pause, bytesTx: -1 }, { ...pause, bytesTx: 2 ** 53 },
+      { ...pause, bytesTx: undefined }, { ...pause, phase: "switched" }, { ...pause, nextId: "" },
+      { ...pause, grant: {} }]) {
+      expect(parseWorkerEnvelope({ ...handoff, payload })).toBeNull();
+    }
     expect(runtimeDirectFallbackEnvelopeSchema.safeParse({
       ...baseEnvelope,
       type: "runtime.direct.fallback",

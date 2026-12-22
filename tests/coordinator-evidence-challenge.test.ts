@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   createCoordinatorDeploymentCanaryEvidence,
+  deploymentMetricsFromCanaryEvidence,
 } from "../src/contracts/deployment-canary.js";
 import type {
   WorkerCapabilities,
@@ -17,6 +18,48 @@ import {
 import { Scheduler } from "../src/scheduler/scheduler.js";
 
 describe("coordinator evidence authority", () => {
+  it("requires the exact measured cell and counts its per-node reserves only once", async () => {
+    const worker = storedWorker(pipelineCapabilities());
+    worker.identityKind = "cell";
+    worker.identityId = "cell-test";
+    const gpu = worker.capabilities.gpus[0]!;
+    gpu.id = "cell-aggregate";
+    const publication = deploymentEvidence();
+    const cell = { workerId: worker.id, model: publication.model, modelDigest: publication.modelDigest,
+      activationId: publication.activationId };
+    const deployment = worker.capabilities.deployments[0]!;
+    deployment.internalPipeline = { stageCount: 2, boundaries: [0, 18, 36] };
+    deployment.peakVramMb = 3_950;
+    const connected = new Set([worker.id]);
+    let sessionId = publication.sessionId;
+    const scheduler = new Scheduler({
+      getWorker: (id: string) => id === worker.id ? worker : null,
+      listSchedulableWorkers: () => [worker], countActiveJobs: () => 0, getSessionRoute: () => null,
+    } as unknown as MeshStore, { currentWorkerSessionId: () => sessionId });
+    expect(await scheduler.cellIsPublished(cell, connected)).toBe(false);
+    const metrics = deploymentMetricsFromCanaryEvidence(publication, cell);
+    Object.assign(deployment, { verificationState: "verified", throughputSource: "measured",
+      tokensPerSecond: metrics.tokensPerSecond, ttftMs: metrics.ttftMs, canaryEvidence: publication });
+    expect(await scheduler.cellIsPublished(cell, connected)).toBe(true);
+    const request = { model: cell.model, messages: [{ role: "user" as const, content: "hi" }], max_tokens: 4 };
+    expect((await scheduler.selectRoute(request, "session"))?.stages[0]?.workerId).toBe(worker.id);
+    expect(await scheduler.cellIsPublished({ ...cell, activationId: "another-activation" }, connected)).toBe(false);
+    expect(await scheduler.cellIsPublished({ ...cell, modelDigest: "wrong" }, connected)).toBe(false);
+    expect(await scheduler.cellIsPublished(cell, new Set())).toBe(false);
+    sessionId = "reconnected";
+    expect(await scheduler.cellIsPublished(cell, connected)).toBe(false);
+    expect(await scheduler.listAvailableModels()).toEqual([]);
+    expect(await scheduler.selectRoute(request, "session")).toBeNull();
+    sessionId = publication.sessionId;
+    gpu.freeOfferedVramMb = 3_949;
+    await expect(scheduler.cellIsPublished(cell, connected)).rejects.toThrow("coordinator_cell_memory_exhausted");
+    expect(await scheduler.selectRoute(request, "session")).toBeNull();
+    gpu.freeOfferedVramMb = 4_096;
+    worker.identityKind = "device";
+    expect(await scheduler.cellIsPublished(cell, connected)).toBe(false);
+    expect(await scheduler.selectRoute(request, "session")).toBeNull();
+  });
+
   it("keeps a pipeline unschedulable until it observes every challenged sample", async () => {
     const worker = storedWorker(pipelineCapabilities());
     const { hub, socket, state, current } = (await harness(worker));
@@ -276,6 +319,10 @@ describe("coordinator evidence authority", () => {
         canaryEvidenceId: current.worker.capabilities.deployments[0]!.canaryEvidence!.evidenceId,
       },
     }];
+    const nativeBuild = current.worker.capabilities.buildIdentity!;
+    delete current.worker.capabilities.buildIdentity;
+    expect(await hub.startEngineRuntimeProfileChallenge(worker.id, engineRequest)).toBeNull();
+    current.worker.capabilities.buildIdentity = nativeBuild;
     const challengeId = (await hub.startEngineRuntimeProfileChallenge(worker.id, engineRequest));
     expect(challengeId).toMatch(/^challenge-/);
     const engineChallenge = socket.sent.find(

@@ -2,7 +2,7 @@ import { denseStagePolicyIdentity, validateDenseStagePolicy, type DenseStagePoli
 import { createHash } from "node:crypto";
 import { evaluateDistributionPlan } from "./cost-model.js";
 import {
-  DEFAULT_SEARCH_OPTIONS,
+  automaticSearchOptions,
   FleetTopologyPlanner,
   TopologyBeamPlanner,
 } from "./planners.js";
@@ -862,13 +862,13 @@ function planDefaultRoute(
     return result.plan;
   }
   const searchOptions: SearchOptions = {
-    ...DEFAULT_SEARCH_OPTIONS,
+    ...automaticSearchOptions(request.workload),
     // INT8 is implemented but not silently eligible: the real correctness
     // benchmark found deterministic token drift on SmolLM2. Q4 remains purely
     // analytical until a quality-checked kernel exists.
     candidateCodecs: request.allowLossyActivation
       ? ["fp16", "int8", "int8-grouped", "int8-hadamard"]
-      : ["fp16"],
+      : [request.workload.llamaCppSlots === undefined ? "fp16" : "fp32"],
   };
   const planner =
     topology.nodes.length > 64
@@ -953,7 +953,7 @@ function evaluateRuntimePlan(
     throw new Error(`runtime_${phase}_plan_exceeds_wan_stage_limit`);
   }
   const codec = runtimeCodec(plan.codec);
-  if (codec !== "fp16" && !request.allowLossyActivation) {
+  if (codec !== "fp16" && codec !== "fp32" && !request.allowLossyActivation) {
     throw new Error(`lossy_runtime_codec_requires_opt_in:${phase}`);
   }
   const predicted = evaluateDistributionPlan(
@@ -1675,12 +1675,7 @@ function runtimeCodec(codec: ActivationCodecId): RuntimeActivationCodec {
 }
 
 function isRuntimeActivationCodec(value: unknown): value is RuntimeActivationCodec {
-  return (
-    value === "fp16" ||
-    value === "int8" ||
-    value === "int8-grouped" ||
-    value === "int8-hadamard"
-  );
+  return typeof value === "string" && ["fp32", "fp16", "int8", "int8-grouped", "int8-hadamard"].includes(value);
 }
 
 function modelLayerLayoutHash(model: DistributedModelProfile): string {
@@ -3319,6 +3314,10 @@ function validatePlanRequest(request: RuntimePlanRequest): void {
     ["max_stages", request.workload.maxStages],
   ] as const) {
     assertPositiveInteger(value, `runtime_workload_${name}_is_invalid`);
+  }
+  const slots = request.workload.llamaCppSlots;
+  if (slots !== undefined && (!Number.isInteger(slots) || slots < request.workload.concurrentSequences || slots > 4)) {
+    throw new Error("runtime_workload_llama_cpp_slots_is_invalid");
   }
   assertProbability(
     request.workload.maxQualityLoss,

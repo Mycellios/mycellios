@@ -9,6 +9,7 @@ import json
 import math
 import multiprocessing as mp
 from pathlib import Path
+import re
 import secrets
 import struct
 import sys
@@ -79,6 +80,7 @@ DEFAULT_MODEL = "HuggingFaceTB/SmolLM2-135M-Instruct"
 # without letting the queue grow into work that will only ever time out; measured
 # overload with an unrelated flat queue drained to zero completions.
 PENDING_PER_ACTIVE_SLOT = 4
+STREAM_KEEPALIVE_SECONDS = 15
 OUTPUT_TOKEN_HASH_SCHEME = "gdlp-output-token-ids-v1"
 OUTPUT_TOKEN_DIGEST_DOMAIN = OUTPUT_TOKEN_HASH_SCHEME.encode("ascii") + b"\0"
 
@@ -744,7 +746,15 @@ class DistributedMycelliosServer:
         completed = False
         try:
             while True:
-                kind, payload = await pending.events.get()
+                # Long prefill can exceed the adapter's HTTP body idle timeout.
+                # SSE comments keep the stream open without reporting a token.
+                try:
+                    kind, payload = await asyncio.wait_for(
+                        pending.events.get(), timeout=STREAM_KEEPALIVE_SECONDS
+                    )
+                except TimeoutError:
+                    await response.write(b": keep-alive\n\n")
+                    continue
                 if kind == "token":
                     token_id, _, _ = payload
                     delta = decoder.push(token_id)
@@ -1255,6 +1265,20 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parsed
 
 
+def load_native_tokenizer(model: str, package):
+    # Local packages may provide a local tokenizer directory. A Hub tokenizer
+    # must come from the same revision as the authenticated stage metadata.
+    if package.model_source.startswith("hf://"):
+        repo = package.model_source.removeprefix("hf://")
+        # Transformers prefers a same-named local directory over a Hub id,
+        # silently ignoring revision in that case.
+        if (model not in (repo, package.model_source) or Path(repo).is_dir()
+                or not re.fullmatch(r"[a-f0-9]{40}", package.model_revision or "")):
+            raise ValueError("tokenizer differs from the authenticated native GGUF package")
+        return load_tokenizer(repo, revision=package.model_revision)
+    return load_tokenizer(model)
+
+
 def build_server(args: argparse.Namespace) -> DistributedMycelliosServer:
     if (args.sealed_wave_tokens is None) != (
         args.max_prefill_chunk_tokens is None
@@ -1595,15 +1619,12 @@ def build_server(args: argparse.Namespace) -> DistributedMycelliosServer:
             "multi-stage CLI native GGUF requires remote child stages with "
             "their own authenticated Mycellios packages"
         )
-    tokenizer = load_tokenizer(tokenizer_snapshot)
-    if native_package is not None:
-        verify_native_gguf_stage(
-            native_package.root,
-            expected_package_id=native_package.package_id,
-            expected_layer_start=boundaries[0],
-            expected_layer_end=boundaries[1],
-            expected_total_layers=total_layers,
-        )
+    tokenizer = (
+        load_native_tokenizer(tokenizer_snapshot, native_package)
+        if native_package is not None else load_tokenizer(tokenizer_snapshot)
+    )
+    # PipelineEngineConfig authenticates the package against these exact
+    # boundaries below. Do not scan all weights twice for the same check.
     codec = {
         "fp32": TensorCodec.FP32,
         "fp16": TensorCodec.FP16,

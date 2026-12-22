@@ -304,6 +304,30 @@ export class Scheduler {
     });
   }
 
+  /** A different replica of the same public model cannot qualify this launch. */
+  async cellIsPublished(
+    cell: { workerId: string; model: string; modelDigest: string; activationId: string },
+    connectedWorkerIds: ReadonlySet<string>,
+    now = Date.now(),
+  ): Promise<boolean> {
+    const session = this.evidence.currentWorkerSessionId?.(cell.workerId);
+    if (!session || !connectedWorkerIds.has(cell.workerId)) return false;
+    // Poll a single row during the independent canary, which may run for
+    // minutes on CPU. Read the whole fleet only to check final dependencies.
+    const worker = await this.store.getWorker(cell.workerId);
+    if (!worker || worker.identityKind !== "cell" || !workerHasTrustedIdentity(worker)
+        || worker.status !== "online" || worker.lastSeenAt < now - 15_000) return false;
+    const deployment = worker.capabilities.deployments.find(d => d.adapter === "mycellios-pipeline"
+      && d.mode === "replica" && d.internalPipeline && d.model === cell.model
+      && d.modelDigest === cell.modelDigest && d.activationId === cell.activationId
+      && d.canaryEvidence?.sessionId === session);
+    if (!deployment || !this.deploymentEvidenceIsEligible(worker, deployment, now)) return false;
+    if (!fitsMemory(worker, deployment, now)) throw new Error("coordinator_cell_memory_exhausted");
+    const nodes = (await this.store.listSchedulableWorkers(now)).filter(w => connectedWorkerIds.has(w.id));
+    return this.evidence.currentWorkerSessionId?.(worker.id) === session
+      && this.internalPipelineDependenciesConnected(deployment, nodes);
+  }
+
   async listAvailableModels(
     options: SchedulerOptions = {},
     outputBudget?: { requestTimeoutMs: number; modelRequestTimeoutsMs?: Readonly<Record<string, number>> | undefined },
@@ -328,7 +352,8 @@ export class Scheduler {
         };
         if (deployment.mode === "replica") {
           if (deployment.internalPipeline) {
-            entry.internalPipelines += 1;
+            if (deployment.internalPipeline.stageCount === 1) entry.replicas += 1;
+            else entry.internalPipelines += 1;
             if (outputBudget && !isDecisionDeployment(deployment)) {
               // Use the same service claims as route admission. Leave half of
               // the request budget for processing chat input and transport.
@@ -721,6 +746,8 @@ export class Scheduler {
       || deployment.throughputSource !== "measured"
       || !deployment.activationId
       || !deployment.canaryEvidence
+      || (this.evidence.currentWorkerSessionId
+        && this.evidence.currentWorkerSessionId(worker.id) !== deployment.canaryEvidence.sessionId)
     ) {
       return false;
     }
@@ -883,6 +910,13 @@ function identityIdIsAmbiguous(
 }
 
 function fitsMemory(worker: StoredWorker, deployment: ModelDeployment, now: number): boolean {
+  // The managed cell advertises the sum of *usable* memory on its actual
+  // stages. Each node already deducted its own reserve before placement.
+  if (worker.identityKind === "cell" && workerHasTrustedIdentity(worker) && deployment.internalPipeline
+      && deployment.adapter === "mycellios-pipeline" && deployment.verificationState === "verified") {
+    return worker.capabilities.gpus.some(gpu => gpu.id === "cell-aggregate" && gpu.vendor === "mycellios"
+      && gpu.physicalVramMb === 0 && Math.min(gpu.offeredVramMb, gpu.freeOfferedVramMb) >= deployment.peakVramMb);
+  }
   if (deployment.adapter === "magnitude" && deployment.execution?.backend === "cpu") {
     const ram = worker.capabilities.hostMemory;
     return !!ram && isFreshHostMemory(ram, now / 1000)

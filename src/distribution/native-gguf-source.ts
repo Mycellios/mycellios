@@ -3,13 +3,14 @@ import type {
   RuntimeVirtualStageManifest,
 } from "./runtime-manifest.js";
 import { isRecord } from "./python-value-guards.js";
+import { ggufManifestReferenceFields, matchesGgufManifestReference, type GgufTensorManifest } from "../contracts/gguf-tensor-manifest.js";
 
 /**
  * A pinned quantized GGUF from which every node builds its own stage package.
  *
  * The coordinator seals this source, and the engine that runs the stages,
- * into the launch description. It never names a host path: each node fetches
- * the tensor manifest, checks it against `tensorManifestId`, downloads only
+ * into the launch description. Each node receives or fetches the tensor
+ * manifest, checks it against `tensorManifestId`, downloads only
  * its stage's tensors by HTTPS range and verifies each one before building
  * the package (`python -m distributed_runtime.native_gguf_remote fetch-stage`).
  * The node's stage preparer then adds the package and, for llama.cpp, its own
@@ -46,9 +47,12 @@ export interface PythonNativeGgufSourceConfiguration {
   artifactUrl: string;
   artifactSha256: string;
   artifactSizeBytes: number;
-  tensorManifestUrl: string;
+  tensorManifestUrl?: string | undefined;
+  tensorManifest?: GgufTensorManifest | undefined;
   tensorManifestId: string;
   executor: NativeGgufExecutor;
+  /** Sealed by the coordinator. Older/manual launches may omit it. */
+  llamaCpp?: { contextTokens: number; maxSequences: number };
 }
 
 /** Host-local flags only a node's preparer may add, never the coordinator. */
@@ -89,9 +93,11 @@ export function normalizeNativeGgufSource(
     "artifactSizeBytes",
     "artifactUrl",
     "executor",
+    ...(value.llamaCpp === undefined ? [] : ["llamaCpp"]),
     "schema",
+    ...(value.tensorManifest === undefined ? [] : ["tensorManifest"]),
     "tensorManifestId",
-    "tensorManifestUrl",
+    ...(value.tensorManifestUrl === undefined ? [] : ["tensorManifestUrl"]),
   ];
   if (keys.join(",") !== expected.join(",")) {
     throw new Error("python_native_gguf_source_keys_are_invalid");
@@ -104,10 +110,29 @@ export function normalizeNativeGgufSource(
     artifactUrl: httpsUrl(value.artifactUrl, "artifact_url"),
     artifactSha256: digest(value.artifactSha256, "artifact_sha256"),
     artifactSizeBytes: positiveInteger(value.artifactSizeBytes, "artifact_size_bytes"),
-    tensorManifestUrl: httpsUrl(value.tensorManifestUrl, "tensor_manifest_url"),
+    ...(value.tensorManifest !== undefined
+      ? { tensorManifest: ggufManifestReferenceFields.tensorManifest.unwrap().parse(value.tensorManifest) } : {}),
+    ...(value.tensorManifestUrl !== undefined
+      ? { tensorManifestUrl: httpsUrl(value.tensorManifestUrl, "tensor_manifest_url") } : {}),
     tensorManifestId: digest(value.tensorManifestId, "tensor_manifest_id"),
     executor: executor(value.executor),
   };
+  if (!matchesGgufManifestReference(source)) throw new Error("python_native_gguf_source_manifest_reference_is_invalid");
+  if (value.llamaCpp !== undefined) {
+    const budget = value.llamaCpp;
+    if (source.executor !== "llama-cpp" || !isRecord(budget)
+        || Object.keys(budget).sort().join(",") !== "contextTokens,maxSequences") {
+      throw new Error("python_llama_cpp_budget_is_invalid");
+    }
+    const contextTokens = positiveInteger(budget.contextTokens, "context_tokens");
+    const maxSequences = positiveInteger(budget.maxSequences, "max_sequences");
+    const active = Math.max(manifest.plans.prefill.microBatchSize, manifest.plans.decode.microBatchSize);
+    if (contextTokens < 128 || contextTokens > 1_048_576 || maxSequences > 4
+      || active + context.retainedSessions > maxSequences) {
+      throw new Error("python_llama_cpp_budget_is_invalid");
+    }
+    source.llamaCpp = { contextTokens, maxSequences };
+  }
   const model = context.runtimeModel;
   if (
     model.snapshotIdentity === undefined
@@ -145,7 +170,13 @@ export function normalizeNativeGgufSource(
 export function nativeGgufSourceArguments(
   source: PythonNativeGgufSourceConfiguration | null | undefined,
 ): string[] {
-  return source ? ["--native-gguf-executor", source.executor] : [];
+  if (!source) return [];
+  const args = ["--native-gguf-executor", source.executor];
+  if (source.llamaCpp) {
+    args.push("--llama-cpp-max-sequences", String(source.llamaCpp.maxSequences),
+      "--llama-cpp-context-tokens", String(source.llamaCpp.contextTokens), "--llama-cpp-compact-cpu");
+  }
+  return args;
 }
 
 /**
@@ -167,9 +198,17 @@ export function validateNativeGgufExecutorArguments(
     throw new Error("magnitude_lfm2_executor_requires_native_gguf_package");
   }
   const hostFlags = LLAMA_CPP_HOST_FLAGS.filter((flag) => args.includes(flag));
+  const slots = flagValues(args, "--llama-cpp-max-sequences");
+  const context = flagValues(args, "--llama-cpp-context-tokens");
+  const compact = args.filter(arg => arg === "--llama-cpp-compact-cpu").length;
   if (chosen !== "llama-cpp") {
-    if (hostFlags.length > 0) throw new Error("llama_cpp_flags_require_llama_cpp_executor");
+    if (hostFlags.length || slots.length || context.length || compact) throw new Error("llama_cpp_flags_require_llama_cpp_executor");
     return;
+  }
+  if ((slots.length || context.length || compact) && (slots.length !== 1 || context.length !== 1
+    || compact !== 1 || !/^[1-4]$/.test(String(slots[0])) || !/^[1-9]\d{2,6}$/.test(String(context[0]))
+    || Number(context[0]) < 128 || Number(context[0]) > 1_048_576)) {
+    throw new Error("llama_cpp_budget_is_invalid");
   }
   if (!hasNativeBinding) throw new Error("llama_cpp_executor_requires_native_gguf_package");
   for (const flag of ["--llama-cpp-build-dir", "--llama-cpp-build", "--llama-cpp-view-cache"]) {
