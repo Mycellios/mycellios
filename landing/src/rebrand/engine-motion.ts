@@ -1,4 +1,5 @@
 import gsap from "gsap";
+import { stackAnchors } from "./ModelDevices";
 
 // Scroll gives each step the same distance. Playback gives the reply more time.
 const stops = [0, 4, 9, 16] as const;
@@ -7,21 +8,16 @@ export function prepareEngine(scene: HTMLElement, onStage: (index: number) => vo
   const stacks = scene.querySelectorAll<SVGGElement>("[data-stack]");
   const words = scene.querySelectorAll("[data-word]");
   const thinking = scene.querySelector("[data-thinking]")!;
-  // Keep the same mesh on screen throughout. Convert the flight path from
-  // scene coordinates into the local coordinates of each device's screen.
-  const destinations = [
-    { x: 250, y: 675, scale: .58, startY: 610 },
-    { x: 715, y: 690, scale: .46, startY: 866 },
-  ];
   function positionStacks(time: number) {
     stacks.forEach((stack, index) => {
-      const { x, y, scale, startY } = destinations[index]!;
+      const { x, y } = stackAnchors[index]!;
       const fraction = (time - stops[1] - index * .15) / 2.85;
       const p = .5 - .5 * Math.cos(Math.PI * Math.max(0, Math.min(1, fraction)));
-      const dx = (500 - x) * (1 - p);
-      const dy = (startY - y) * (1 - p) - Math.sin(p * Math.PI) * (index ? -46 : 38);
-      const size = (.96 + (scale - .96) * p) / scale;
-      stack.setAttribute("transform", `translate(${dx / scale} ${dy / scale}) scale(${size})`);
+      const startY = index ? 402 : 357;
+      const dx = 500 + (x - 500) * p;
+      const dy = startY + (y - startY) * p - Math.sin(p * Math.PI) * 38;
+      const size = .54 + (.38 - .54) * p;
+      stack.setAttribute("transform", `translate(${dx} ${dy}) scale(${size})`);
     });
   }
   positionStacks(0);
@@ -39,17 +35,19 @@ export function prepareEngine(scene: HTMLElement, onStage: (index: number) => vo
     },
   });
 
-  const devices = scene.querySelectorAll("[data-device]");
   const cables = scene.querySelectorAll("[data-cables]");
-  const peers = scene.querySelectorAll("[data-peers]");
-  gsap.set([devices, cables, words], { opacity: 0 });
-  gsap.set(peers, { opacity: .4 });
+  const planes = scene.querySelectorAll("[data-plane]");
+  gsap.set(words, { opacity: 0 });
+  gsap.set(cables, { opacity: .28 });
+  // Keep the whole network in view, including when scrubbing backwards.
+  planes.forEach((plane, index) => {
+    gsap.set(plane, { opacity: index === 0 ? 1 : .63 });
+    for (const step of [1, 2] as const) {
+      clock.to(plane, { opacity: index === step ? 1 : .63, duration: .9, ease: "sine.inOut" }, stops[step] - .45);
+    }
+  });
   gsap.set(thinking, { opacity: 1 });
-  clock.fromTo(scene.querySelectorAll("[data-stack] circle"), { opacity: .35 },
-    { opacity: 1, duration: .6, stagger: { amount: 3.2 } }, 0);
-  clock.to(devices, { opacity: 1, duration: 1.4, stagger: .12 }, 5.25)
-    .to(peers, { opacity: 1, duration: 1.2 }, 6.1)
-    .to(cables, { opacity: 1, duration: .8 }, 6.85)
+  clock.to(cables, { opacity: 1, duration: 1.2 }, 3.6)
     .fromTo(thinking.children, { opacity: .25 }, { opacity: 1, duration: .42, stagger: .12, repeat: 14, yoyo: true }, 0)
     .set(thinking, { opacity: 0 }, 10);
 
@@ -89,6 +87,9 @@ export function prepareEngine(scene: HTMLElement, onStage: (index: number) => vo
       else clock.play();
     },
     pause() { clock.pause(); },
-    destroy() { clock.kill(); },
+    destroy() {
+      clock.kill();
+      positionStacks(stops[3]);
+    },
   };
 }

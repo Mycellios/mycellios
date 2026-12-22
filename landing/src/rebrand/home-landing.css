@@ -526,7 +526,7 @@ html:has(.home.is-engine) { background:var(--brand-night); }
   min-height:0 !important; border-radius:50% !important; background:var(--home-card); color:var(--home-ink); font-weight:550;
 }
 .home .engine-art .engine-devices-scene > svg { display:block; width:100%; height:100%; }
-.home .engine-play { left:3%; top:3%; }
+.home .engine-play { left:2%; top:26%; }
 :root[data-mycellios-design] .home .engine-art .ui-button:hover { background:var(--home-card-hover); }
 :root[data-mycellios-design] .home .engine-art .ui-button[aria-pressed="true"] { background:var(--ui-accent); color:var(--home-bg); }
 @media (max-width:960px) {

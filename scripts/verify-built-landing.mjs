@@ -296,6 +296,14 @@ try{
     const illustration=engine.locator('.engine-devices-scene svg');
     await illustration.waitFor();
     assert.equal(await page.locator('.model-demo').count(),0,'Avoid a duplicate walkthrough');
+    const planes=illustration.locator('[data-plane]');
+    const checkPlanes=async active=>{
+      const opacity=await planes.evaluateAll(nodes=>nodes.map(node=>Number(getComputedStyle(node).opacity)));
+      assert.equal(opacity.length,3);
+      assert(opacity.every(value=>value>0),'All three network planes should remain visible');
+      assert.equal(opacity.indexOf(Math.max(...opacity)),active,'Highlight the current network plane');
+    };
+    await checkPlanes(0);
     assert.equal(await illustration.locator('[data-stack]').count(),2);
     assert.equal(await illustration.locator('[data-blade]').count(),28);
     assert.equal(await illustration.locator('[data-word]').count(),6);
@@ -307,9 +315,11 @@ try{
     const originStack=await stack();
     await options.nth(1).click();
     assert.equal(await engine.locator('#engine-explanation h3').textContent(),'The computers share one model');
+    await checkPlanes(1);
     const distributed=await stack();
     assert.notEqual(distributed,originStack);
     await options.nth(2).click();
+    await checkPlanes(2);
     assert.equal(await wordCount(),6,'Manual reply must be complete');
     assert.equal(await engine.locator('.engine-play').count(),0);
     const still=await illustration.innerHTML();
