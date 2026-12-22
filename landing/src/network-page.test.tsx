@@ -421,6 +421,7 @@ describe("network observatory", () => {
   it("offers one overview and one immersive globe mode without duplicating routes", () => {
     const overview = renderToStaticMarkup(<NetworkPage initialSnapshot={snapshot} initialViewMode="overview" animate={false} />);
     const globe = renderToStaticMarkup(<NetworkPage initialSnapshot={snapshot} initialViewMode="globe" animate={false} />);
+    expect(overview).toContain("The distributed AI network.");
     expect(overview).toContain("completed jobs");
     expect(overview).not.toContain("Waiting for verified data");
     expect(overview).toContain("NODE LOCATIONS");

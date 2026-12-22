@@ -522,7 +522,7 @@ export function NetworkPage({
           radius = Math.min(width * .3, height * .39);
         }
       } else {
-        // Overview shows the upper half of a large globe, as a horizon.
+        // A square overview canvas fits the globe. The compact embedded view crops it at the horizon.
         radius = Math.min(width * 0.42, height * 0.9);
         centerY = height * 0.08 + radius;
       }
@@ -942,7 +942,9 @@ export function NetworkPage({
 
       <header className={viewMode === "overview" ? "net-dashboard-head" : "net-globe-tools"}>
         <div className="net-heading">
-          <UiHeading as="h1" className={viewMode === "globe" || embeddedInAgent() ? "net-visually-hidden" : "net-overview-title"}>Mycellios network</UiHeading>
+          <UiHeading as="h1" className={viewMode === "globe" || embeddedInAgent() ? "net-visually-hidden" : "net-overview-title"}>
+            {embeddedInAgent() ? "Mycellios network" : "The distributed AI network."}
+          </UiHeading>
           {viewMode === "overview" && <div className="net-freshness">
             <span role="status" className="net-freshness-badge" data-state={error || stale ? "warning" : loading ? "connecting" : "live"}>
               {error ? hasData ? "Last verified snapshot" : "Network unavailable" : loading ? "Connecting" : stale ? "Delayed" : "Live"}

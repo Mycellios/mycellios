@@ -774,15 +774,6 @@ body:has(.net) { margin: 0; }
 /* Inside Mycellios Agent the site navigation is hidden, so the page starts at the top. */
 .net-embedded .net-stage { margin-top: -80px; }
 
-/* The public overview has a page heading. Leave the embedded console compact. */
-.net-view-overview:not(.net-embedded) .net-globe-key { right:64px; }
-@media (max-width:820px) {
-  .net-view-overview:not(.net-embedded) .net-globe-card header { bottom:12px; }
-  .net-view-overview:not(.net-embedded) .net-globe-card header strong { font-size:16px; line-height:1.2; }
-  .net-view-overview:not(.net-embedded) .net-globe-card .net-globe { top:20%; height:61%; }
-  .net-view-overview:not(.net-embedded) .net-globe-key { top:12px; font-size:9px; gap:3px 10px; }
-}
-
 /* Keep history and ledgers aligned with the overview. */
 .net .net-data-shell { width:min(1100px,calc(100% - 2 * var(--net-inset))); padding:0 0 44px; }
 .net .net-data { scroll-margin-top:74px; }
@@ -929,14 +920,14 @@ body:has(.net) { margin: 0; }
 /* Engine colors belong to the public observatory and its adjacent navigation. */
 :root .marketing-navigation-surface:has(+ .net:not(.net-embedded)),
 :root main.net[data-qa="network"]:not(.net-embedded) {
-  --net-bg:#050506;
-  --net-card:#0c0c0e;
-  --net-pop:#151518;
-  --net-hover:#202024;
-  --net-line:#28282d;
-  --net-text:#f2f2f4;
-  --net-dim:#a3a3ab;
-  --net-accent:#ffffff;
+  --net-bg:#020705;
+  --net-card:#0d110f;
+  --net-pop:#161c19;
+  --net-hover:#202622;
+  --net-line:#2a302d;
+  --net-text:#fff8e6;
+  --net-dim:#b9b8a8;
+  --net-accent:#ffe1a1;
   --agent-fg:var(--net-text);
   background:var(--net-bg);
   color:var(--net-text);
@@ -953,10 +944,10 @@ body:has(.net) { margin: 0; }
 
 /* Agent resets descendant paint with !important. Keep overrides local to this page. */
 :root main.net[data-qa="network"]:not(.net-embedded) {
-  --net-land:#9d9da6;
+  --net-land:#e4ab51;
   --net-ocean:var(--net-card);
   --net-connected:var(--net-accent);
-  --net-offline:#777780;
+  --net-offline:#85897f;
   --net-label-outline:var(--net-bg);
   --net-active:#8fd3ff;
   --net-green:var(--net-accent);
@@ -981,8 +972,83 @@ body:has(.net) { margin: 0; }
   --rb-ivory:var(--net-accent);
   --rb-bronze:var(--net-accent);
 
+  /* The overview canvas projects a circle with radius 42% of its width.
+     Keep it square and let the legend wrap outside the drawing area. */
+  & .net-dashboard-head { padding-block:clamp(24px,3vw,40px) 8px; }
+  & .net-overview-title {
+    font:540 clamp(34px,4.5vw,52px)/1.05 "Geist Variable",Geist,system-ui,sans-serif;
+    letter-spacing:-.055em;
+    text-wrap:balance;
+  }
+  & .net-dashboard-visuals {
+    grid-template-columns:minmax(0,1fr) minmax(0,46%);
+    align-items:center;
+    gap:clamp(24px,4vw,60px);
+  }
+  & :is(.net-dashboard-visuals,.net-globe-card) {
+    padding:0;
+    border:0;
+    border-radius:0 !important;
+    background:transparent !important;
+    box-shadow:none;
+  }
+  & .net-globe-card {
+    grid-column:2;
+    width:min(100%,480px);
+    justify-self:center;
+    display:grid;
+    grid-template-columns:minmax(0,1fr);
+  }
+  & .net-globe-card .net-globe {
+    position:relative;
+    display:block;
+    height:auto;
+    aspect-ratio:1;
+    opacity:1;
+  }
+  & .net-globe-card header { inset:8px auto auto 0; padding:0; background:transparent; }
+  & .net-globe-card header strong { color:var(--net-dim) !important; }
+  & .net-globe-card > button { top:0; right:0; padding:0; }
+  & .net-globe-key {
+    position:static;
+    justify-content:center;
+    gap:4px 16px;
+    font:400 12px/1.4 "Geist Variable",Geist,system-ui,sans-serif;
+    letter-spacing:normal;
+    text-transform:none;
+  }
+  & .net-globe-key i { border-radius:50%; }
+  & .net-summary {
+    grid-area:1 / 1;
+    padding:0;
+    gap:28px 12px;
+    align-items:start;
+    overflow-wrap:anywhere;
+  }
+  & .net-summary span { gap:6px; font-size:14px; }
+  & .net-summary strong { font-size:clamp(24px,2.6vw,32px); letter-spacing:-.045em; }
+  & .net-summary span:first-child {
+    display:grid;
+    padding-bottom:26px;
+    font-size:17px;
+  }
+  & .net-summary span:first-child strong {
+    font-size:clamp(54px,6.5vw,72px);
+    line-height:1;
+    letter-spacing:-.055em;
+  }
+  @media (max-width:850px) {
+    & .net-dashboard-visuals { grid-template-columns:minmax(0,1fr); padding-top:20px; }
+    & .net-globe-card { grid-column:1; grid-row:2; max-width:360px; }
+    & .net-summary { gap:18px 8px; }
+    & .net-summary span { font-size:12px; }
+    & .net-summary strong { font-size:clamp(18px,5.4vw,26px); }
+    & .net-summary span:first-child { padding-bottom:18px; font-size:15px; }
+    & .net-summary span:first-child strong { font-size:clamp(42px,12vw,60px); }
+  }
+
   & .net-data { --rb-ink:var(--net-text); --rb-sage:var(--net-dim); --rb-line:var(--net-line); color:var(--net-text) !important; }
-  & :is(.net-dashboard-visuals,.net-managed-model,.net-globe-card,.net-panel,.net-empty,.net-error,.net-history-alert,.net-cmd code) {
+  & :is(.net-managed-model,.net-panel,.net-empty,.net-error,.net-history-alert,.net-cmd code) {
     --agent-card:var(--net-card);
     --agent-card-line:var(--net-line);
     background:var(--net-card) !important;
@@ -996,7 +1062,7 @@ body:has(.net) { margin: 0; }
     .net-globe-key,.net-legend,.net-stat-label,.net-ticker,.net-panel-id,.net-panel-cc,.net-panel-row .kk,.net-status) {
     color:var(--net-dim) !important;
   }
-  & :is(.net-view-switcher,.net-globe-card header,.ui-button) { background:var(--net-pop) !important; }
+  & :is(.net-view-switcher,.ui-button) { background:var(--net-pop) !important; }
   & .ui-button { color:var(--net-text) !important; border-color:transparent !important; }
   & .ui-button:is(:hover,:focus-visible) { background:var(--net-hover) !important; color:var(--net-accent) !important; }
   & .ui-button[aria-pressed="true"] {
@@ -1005,14 +1071,16 @@ body:has(.net) { margin: 0; }
     background:var(--net-accent) !important;
     color:var(--net-bg) !important;
   }
-  & .ui-link:is(:hover,:focus-visible) { color:var(--net-accent) !important; }
+  & .ui-link { color:var(--net-accent) !important; }
+  & .ui-link:is(:hover,:focus-visible) { color:var(--net-text) !important; }
   & :is(.net-wall-activity-row,.net-ledger-row):not(.head):hover { background:var(--net-hover) !important; }
   & :is(.net-error,.net-history-alert,.net-status .degraded,.net-freshness-badge[data-state="warning"],.status:is(.s-failed,.s-cancelled,.s-expired)) { color:var(--net-warning) !important; }
-  & :is(.net-freshness-badge[data-state="live"],.net-panel-state.serving,.status.s-running,.status.s-streaming) { color:var(--net-active) !important; }
+  & .net-freshness-badge[data-state="live"] { color:var(--net-accent) !important; }
+  & :is(.net-panel-state.serving,.status.s-running,.status.s-streaming) { color:var(--net-active) !important; }
   & .status.s-completed { --agent-muted:var(--net-text); color:var(--net-text) !important; }
   & .net-panel-bar .fill { background:var(--net-accent) !important; }
-  & .net-globe-key span { color:var(--net-text); background:var(--net-card); }
-  & .net-status i, & :is(.net-globe-key,.net-legend) i.busy { background:var(--net-active) !important; }
+  & .net-status i { background:var(--net-accent) !important; }
+  & :is(.net-globe-key,.net-legend) i.busy { background:var(--net-active) !important; }
   & .net-status .degraded i { background:var(--net-warning) !important; }
   & :is(.net-globe-key,.net-legend,.net-fleet-group) i:is(.connected,.linked) { background:var(--net-connected) !important; }
   & :is(.net-legend,.net-fleet-group) i:is(.offline,.disconnected) { background:var(--net-offline) !important; }
@@ -1020,7 +1088,7 @@ body:has(.net) { margin: 0; }
   /* One series color for each line, point, key and tooltip. */
   & :is(.net-dashboard-chart,.net-wall-chart) { --series:var(--net-accent); }
   & .net-dashboard-chart :is(polyline + polyline,footer span + span),
-  & .net-wall-chart :is(.bronze,.sage) { --series:#85858e; }
+  & .net-wall-chart :is(.bronze,.sage) { --series:#b9b8a8; }
   & .net-dashboard-chart polyline, & .net-wall-chart .net-wall-line { stroke:var(--series) !important; }
   & .net-comparisons .net-dashboard-chart footer i { background:var(--series) !important; }
   & .net-wall-chart :is(.net-wall-dot,.net-wall-dots circle,.net-wall-bars rect,.tip-line,.tip-title) { fill:var(--series) !important; }
