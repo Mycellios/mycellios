@@ -5,11 +5,11 @@
 .guide-article section { margin-bottom:40px; scroll-margin-top:36px; border-top:1px solid #dadbd3; padding-top:28px; }
 .guide-article h2 { margin-bottom:18px; font-size:28px; font-weight:530; line-height:1.25; letter-spacing:-.035em; }
 .guide-article section p { margin-block:16px; font-size:16px; line-height:1.8; }
-.guide-related { display:grid; gap:8px; margin-top:48px; padding-top:32px; border-top:1px solid #d9d6d0; }
+.guide-related { display:grid; gap:8px; margin-top:48px; padding-top:32px; border-top:1px solid var(--brand-line); }
 .guide-related h2 { margin-bottom:10px; }
-.guide-related a { display:flex; align-items:center; justify-content:space-between; gap:16px; min-height:52px; padding:12px 16px; border-radius:12px; background:#efede7; color:#16221b; text-decoration:none; overflow-wrap:anywhere; }
+.guide-related a { display:flex; align-items:center; justify-content:space-between; gap:16px; min-height:52px; padding:12px 16px; border-radius:12px; background:var(--brand-stone); color:var(--brand-ink); text-decoration:none; overflow-wrap:anywhere; }
 .guide-related a:hover { background:#e5e2da; }
-.guide-related a svg { flex:none; color:#59635d; }
+.guide-related a svg { flex:none; color:var(--brand-muted); }
 .guide-page .guide-lead { margin:32px auto 0; font-size:15px; color:#526057; line-height:1.65; }
 .guide-page .guide-related { grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr)); margin:26px 0 55px; border:0; padding:0; gap:12px; }
 .guide-related h2 { grid-column:1/-1; margin:0 0 10px; font-weight:520; letter-spacing:-.035em; font-size:26px; }

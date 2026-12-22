@@ -1,6 +1,6 @@
 .earn-intro {
-  background:#04211d;
-  color:#fff9e8;
+  background:var(--brand-night);
+  color:var(--brand-ivory);
   display:grid;
   align-items:center;
   min-height:calc(100svh - 80px);
@@ -34,11 +34,11 @@
 .earn-actions {
   --ui-control-xl-gap:8px;
   --ui-control-xl-inline:16px;
-  --ui-accent:#ffc53a;
-  --ui-accent-hover:#ffd56d;
-  --ui-on-accent:#04211d;
-  --ui-foreground:#fff9e8;
-  --ui-surface:#20413b;
+  --ui-accent:var(--brand-ivory);
+  --ui-accent-hover:var(--brand-stone);
+  --ui-on-accent:var(--brand-night);
+  --ui-foreground:var(--brand-ivory);
+  --ui-surface:var(--brand-raised);
   display:flex;
   flex-wrap:wrap;
   gap:10px;
@@ -47,7 +47,7 @@
 .earn-actions .ui-link { gap:8px; font-size:15px; }
 .earn-actions .ui-link[data-variant="secondary"]:hover { --ui-surface:#325653; }
 .earn-start { grid-area:3/1; margin-top:20px; }
-.earn-start p { margin:0; color:#c5d9d2; line-height:1.55; font-size:15px; }
+.earn-start p { margin:0; color:var(--brand-night-muted); line-height:1.55; font-size:15px; }
 .earn-start svg { vertical-align:-2px; }
 .earn-mint { position:relative; grid-area:1/2/5/3; align-self:center; }
 .earn-art { position:relative; aspect-ratio:1000/820; }
@@ -65,8 +65,8 @@
   transform-origin:50% 88%;
 }
 .earn-mint .ui-button {
-  --ui-foreground:#fff9e8;
-  --ui-surface:#20413b;
+  --ui-foreground:var(--brand-ivory);
+  --ui-surface:var(--brand-raised);
   position:absolute;
   bottom:0;
   left:0;

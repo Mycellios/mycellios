@@ -1,11 +1,10 @@
 .changelog-page {
   --log-ink:#102b24;
-  --log-lime:#d6ff94;
-  --log-muted:#59635d;
-  --log-line:#dedfd9;
+  --log-muted:var(--brand-muted);
+  --log-line:var(--brand-line);
   --log-green:#276347;
   --log-tint:#e4eddf;
-  --log-paper:#faf9f7;
+  --log-paper:var(--brand-paper);
   --ui-control-height:44px;
 }
 .changelog-hero {
@@ -115,7 +114,7 @@
     width:44px; min-height:44px; padding:0; border:0; background:transparent; color:var(--log-paper);
   }
   .changelog-motion svg { box-sizing:content-box; padding:7px; border-radius:50%; background:var(--log-ink); }
-  .changelog-motion:is(:hover,:focus-visible) svg { color:var(--log-lime); }
+  .changelog-motion:is(:hover,:focus-visible) svg { color:var(--brand-ivory); }
   .changelog-page main :is(a,button,summary) { transition:color 180ms ease,background-color 180ms ease; }
   .changelog-page main svg { transition:transform 180ms ease; }
 }

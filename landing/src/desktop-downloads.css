@@ -1,4 +1,4 @@
-.desktop-download-page { --agent-fg:#16221b; --agent-muted:#59635d; --desktop-card:#efede7; --desktop-card-strong:#e4e8df; }
+.desktop-download-page { --agent-fg:var(--brand-ink); --agent-muted:var(--brand-muted); --desktop-card:var(--brand-stone); --desktop-card-strong:#e4e8df; }
 .desktop-downloads { max-width:1040px; margin:0 auto; padding:0 28px 56px; color:var(--agent-fg); }
 .desktop-downloads footer { display:flex; align-items:center; gap:24px; flex-wrap:wrap; }
 .desktop-downloads section { margin-top: 64px; }

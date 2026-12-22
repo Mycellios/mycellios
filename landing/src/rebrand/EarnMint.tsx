@@ -3,7 +3,7 @@ import { Pause, Play } from "lucide-react";
 import { Button } from "../ui/primitives";
 import { MicoAvatar } from "./AgentHeroDemo";
 
-const moss = "#04211d", gold = "#ffc53a", paper = "#fff9e8", coral = "#ff7156";
+const moss = "var(--brand-night)", stone = "var(--brand-stone)", paper = "var(--brand-ivory)", coral = "#ff7156";
 
 // Batch the halftone dots into staggered paths so a frame moves groups, not individual dots.
 function halftone(chat: boolean) {
@@ -146,23 +146,23 @@ export function EarnMint() {
           </g>
           <path id={id + "-spark"} d="M0-30Q3-3 27 0Q3 3 0 30Q-3 3-27 0Q-3-3 0-30" />
         </defs>
-        <use href={"#" + id + "-spark"} x="152" y="382" fill={gold} />
+        <use href={"#" + id + "-spark"} x="152" y="382" fill={stone} />
         <use href={"#" + id + "-spark"} x="935" y="536" />
         <use href={"#" + id + "-spark"} transform="translate(198 430) scale(.5)" />
         <use href={"#" + id + "-spark"} transform="translate(910 595) scale(.5)" fill={coral} />
-        <g data-part="burst" fill={gold} opacity="0">{spores}</g>
+        <g data-part="burst" fill={stone} opacity="0">{spores}</g>
         <g data-part="coin">
-          <circle cx="560" cy="360" r="300" fill={gold} />
+          <circle cx="560" cy="360" r="300" fill={stone} />
           <circle cx="560" cy="360" r="280" fill="none" stroke={moss} strokeWidth="2" />
           <text className="earn-credit-label" x="560" y="156" fill={moss}>AI Credits</text>
         </g>
-        <use href={"#" + id + "-dots"} color={gold} />
+        <use href={"#" + id + "-dots"} color={stone} />
         <use href={"#" + id + "-dots"} color={moss} clipPath={`url(#${id}-sun)`} />
         <g data-part="labels">
           <text x="245" y="84">Chats</text><text x="865" y="84">Images</text>
           <circle cx="907" cy="163" r="23" fill={coral} />
         </g>
-        <rect x="250" y="380" width="620" height="335" rx="32" />
+        <rect x="250" y="380" width="620" height="335" rx="32" stroke={moss} strokeWidth="3" />
         <rect x="267" y="397" width="586" height="303" rx="19" fill="#8f7bff" />
         <g fill="none" stroke={moss} strokeWidth="3">
           {[-1, 1].map(side => <g key={side} transform={`translate(560 0) scale(${side} 1)`}>
@@ -175,7 +175,7 @@ export function EarnMint() {
         </g>
         <g data-part="play" transform="scale(0)">
           <circle cx="560" cy="540" r="92" fill={moss} />
-          <path d="M535 497L605 540L535 583Z" fill={gold} stroke={gold} strokeWidth="12" strokeLinejoin="round" />
+          <path d="M535 497L605 540L535 583Z" fill={stone} stroke={stone} strokeWidth="12" strokeLinejoin="round" />
         </g>
       </svg>
       <div className="earn-character"><MicoAvatar /></div>

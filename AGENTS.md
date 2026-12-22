@@ -329,7 +329,9 @@ These rules apply to the complete repository.
   for the dedicated China host outside the public worker inventory. The public
   endpoint exposes aggregate utilization and VRAM only, expiring after 12 s.
   Keep globe links illustrative and separate from measured inference jobs.
-  Keep the Engine palette of near-black surfaces, ivory text and gold highlights scoped to public Network views.
+  Use the shared public brand colors in marketing-navigation.css. Agent uses paper,
+  stone and moss. Engine and public Network use near-black green and ivory.
+  Reserve gold for the globe, nodes and activity, never controls or totals.
   Link to current capacity at `/network#live` and historical usage at `/network#usage`.
   The completed job total is cumulative, independent of the selected chart range.
   Reserve ice blue for activity and coral for warnings or errors.
