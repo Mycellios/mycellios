@@ -14,7 +14,7 @@ const catalog={schema:'mycellios-desktop-downloads/1',version,runtimeVersion:ver
   packages:[file('windows-x64','EXE','exe'),file('linux-x64','DEB','deb'),file('macos-arm64','DMG','dmg'),file('macos-x64','DMG','dmg')],
   source:{path:`/downloads/desktop/releases/${version}/source.tar.gz`,sha256},
   fedora:{...file('fedora-x64','RPM','rpm'),source:{path:`/downloads/desktop/releases/${version}/source.tar.gz`,sha256}}};
-const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.woff2':'font/woff2'};
+const types={'.mp4':'video/mp4','.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.woff2':'font/woff2'};
 const server=createServer(async(req,res)=>{
   try{
     assert.equal(req.method,'GET');const url=new URL(req.url,'http://localhost');
@@ -47,14 +47,7 @@ try{
       const firstVisit = await context.newPage();
       await firstVisit.emulateMedia({ reducedMotion: 'no-preference' });
       await firstVisit.goto(origin);
-      const launch=firstVisit.locator('#agent .mission');
-      await launch.waitFor();
-      assert.equal(await launch.getAttribute('data-running'),'false');
-      assert.equal(await launch.locator('.mission-member[data-ready="true"]').count(),3);
-      assert.equal(await launch.getByLabel('Chat tools').getAttribute('aria-expanded'),'false');
-      await launch.getByLabel('Chat tools').click();
-      await launch.getByLabel('Project tools').waitFor();
-      await launch.getByLabel('Close tools').click();
+      await firstVisit.locator('#examples video#agent').waitFor();
       await firstVisit.evaluate(() => {
         const start = document.startViewTransition.bind(document);
         document.startViewTransition = update => start(async () => {
@@ -211,50 +204,17 @@ try{
     await prompt.getByRole('button',{name:'Copy Agent prompt'}).click();
     assert((await prompt.locator('code').textContent()).endsWith('/mico.md'));
     await page.evaluate(()=>delete navigator.clipboard);
-    const tasks=page.getByRole('group',{name:'Choose an example task'});
-    const mission=page.locator('#agent .mission');
-    await mission.waitFor();
-    const appFrame=page.locator('#agent .agent-demo-window');
-    const frameSize=()=>appFrame.evaluate(el=>[el.offsetWidth,el.offsetHeight]);
-    const initialSize=await frameSize();
-    assert(initialSize[0]>=viewport.width*.9,'Agent preview should fill the product stage');
-    if(viewport.width===390){
-      await mission.getByRole('button',{name:'Choose Mico'}).click();
-      await mission.getByRole('button',{name:'Research',exact:true}).click();
-      await mission.getByRole('button',{name:'Choose Mico'}).click();
-      await mission.getByRole('button',{name:'My Mico',exact:true}).click();
-    }
-    await mission.getByRole('heading',{name:'Plan a search beta'}).waitFor();
-    await mission.getByRole('group',{name:'Invitation review'}).getByRole('button',{name:'Approve',exact:true}).waitFor();
-    assert.equal(await mission.locator(".agent-demo-composer").count(),1);
-    await page.locator('#examples').evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));
-    await page.locator('.mission-forest').evaluate(image=>image.decode());
-    await mission.getByRole('button',{name:'Open launch brief'}).click();
-    await mission.getByRole('heading',{name:'Search beta · Launch brief'}).waitFor();
-    await mission.getByRole('button',{name:'Back to team'}).click();
-    assert.equal(await mission.locator('.mission-member[data-ready="true"]').count(),3);
-    const composer=mission.locator('.agent-demo-composer').getByRole('textbox');
-    await composer.fill('When do we invite the testers?');
-    await composer.press('Enter');
-    await mission.locator('.agent-demo-user').filter({hasText:'When do we invite the testers?'}).waitFor();
-    assert.equal(await composer.inputValue(),'');
-    await mission.locator('.mission-turn').last().getByText(/Invite 20 testers on Monday/).waitFor();
-    await mission.getByRole('button',{name:'Draft the invite'}).click();
-    await mission.locator('.mission-turn').last().getByText(/Can you spare five minutes/).waitFor();
-    const pending=mission.getByRole('button',{name:/Needs you/i});
-    await pending.click();
-    await mission.getByRole('button',{name:'Request changes'}).click();
-    await mission.getByRole('button',{name:'Approve',exact:true}).click();
-    await mission.getByRole('group',{name:'Invitation review'}).getByText(/Approved · Nothing was sent/i).waitFor();
-    assert.equal(await pending.count(),0);
-    assert(await mission.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Mission overflow');
-    for(const [task,request] of [['Research an idea','Help me research'],['Write a brief','Help me turn'],['Create a Mico','Create a Mico'],['Review a project','Review these']]){
-      const button=tasks.getByRole('button',{name:task});
-      await button.click();
-      assert.equal(await button.getAttribute('aria-pressed'),'true');
-      assert.deepEqual(await frameSize(),initialSize,'Changing example resized Agent');
-      assert((await page.locator('#agent .agent-demo-user').textContent()).startsWith(request));
-    }
+    const film=page.locator('#examples video#agent');
+    await film.waitFor();
+    assert.equal(await film.getAttribute('src'),'/assets/landing/micos-at-work.mp4');
+    assert(await film.evaluate(async video=>{
+      const cover=new Image();
+      cover.src=video.poster;
+      await cover.decode();
+      const {width,height}=video.getBoundingClientRect();
+      return video.controls && video.playsInline && !video.autoplay && video.preload==='none'
+        && width<=document.documentElement.clientWidth && Math.abs(width-height*16/9)<2;
+    }),'Agent film should fit the viewport and play on demand');
     const team=page.locator('#features .home-team');
     assert.deepEqual(await team.getByRole('heading',{level:3}).allTextContents(),['Research','Planning','Review']);
     await team.locator('img').evaluate(async image=>{image.loading='eager';await image.decode();});

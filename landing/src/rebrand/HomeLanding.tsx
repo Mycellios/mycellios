@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp, ArrowRight, ArrowUpRight, Check, Copy, CalendarCloc
 import { Button, Card, Disclosure, DisclosureSummary, Heading, Link, Text } from "../ui/primitives";
 import { MarketingHeader, MarketingFooter } from "./MarketingHeader";
 import { AGENT_URL } from "./AssemblageAgent";
-import { AgentHeroDemo, MicoAvatar } from "./AgentHeroDemo";
+import { MicoAvatar } from "./AgentHeroDemo";
 import { AgentDownloadAction } from "./AgentDownloadAction";
 import { ContributionEntry } from "./ContributionEntry";
 import { HomeNetworkMesh } from "./HomeNetworkMesh";
@@ -28,8 +28,6 @@ const QUESTIONS = [
 function Kicker({ children }: { children: string }) {
   return <Text as="span" className="home-kicker">{children}</Text>;
 }
-
-const ignorePlayback = () => {};
 
 const setupGuides = { Agent: "/mico.md", Engine: "/engine.md" };
 
@@ -156,43 +154,7 @@ function HomeHero({ explore }: { explore: () => void }) {
   </section>;
 }
 
-
-const LaunchMission = lazy(() => import("./LaunchMission"));
-const DEMO_TASKS = ["Create a Mico", "Review a project", "Research an idea", "Write a brief"];
-
-// Keep the task and its result readable while the interactive workspace downloads.
-function LaunchPreview() {
-  return <div className="agent-demo-window mission-loading" aria-busy="true">
-    <aside>
-      <strong>Micos</strong>
-      <span>Needs you · Review the invitation</span>
-      <span><MicoAvatar /> My Mico</span>
-      <span><MicoAvatar name="research" /> Research</span>
-      <span><MicoAvatar name="planning" /> Planning</span>
-      <span><MicoAvatar name="writing" /> Writing</span>
-    </aside>
-    <div className="agent-demo-conversation">
-      <div className="agent-demo-toolbar"><span className="agent-demo-active"><MicoAvatar /> My Mico</span></div>
-      <div className="agent-demo-thread">
-        <Heading as="h3">Plan a search beta</Heading>
-        <Text>Help 16 of 20 testers find an old note in under 30 seconds.</Text>
-        <div className="mission-preview-team">
-          <span><MicoAvatar name="research" />Research</span>
-          <span><MicoAvatar name="planning" />Planning</span>
-          <span><MicoAvatar name="writing" />Writing</span>
-        </div>
-        <div className="agent-demo-message agent-demo-answer">
-          <strong>Beta invitation</strong>
-          <Text>Can you spare five minutes on Wednesday? Try finding a note from last month with our new search and tell us what slowed you down.</Text>
-        </div>
-      </div>
-      <div className="agent-demo-composer">Message My Mico</div>
-    </div>
-  </div>;
-}
-
 function ProductStage() {
-  const [selected, setSelected] = useState(-1);
   return <section className="home-product" id="examples" aria-labelledby="home-product-title">
     <picture>
       <source media="(max-width: 650px)" srcSet="/assets/landing/mission-forest-mobile.webp" />
@@ -200,18 +162,17 @@ function ProductStage() {
     </picture>
     <div className="home-shell home-product-head">
       <Heading as="h2" id="home-product-title">Micos at work.</Heading>
-      <div className="home-examples" role="group" aria-label="Choose an example task">
-        <Button variant="ghost" aria-pressed={selected === -1} aria-controls="agent" onClick={() => setSelected(-1)}><Sparkles size={15} aria-hidden="true" />Plan a launch</Button>
-        {DEMO_TASKS.map((task, index) => <Button key={task} variant="ghost" aria-pressed={selected === index} aria-controls="agent" onClick={() => setSelected(index)}>{task}</Button>)}
-      </div>
     </div>
-    <div className="home-stage-wrap">
-      <div className="agent-product-stage home-stage" id="agent">
-        {selected === -1
-          ? <Suspense fallback={<LaunchPreview />}><LaunchMission /></Suspense>
-          : <AgentHeroDemo selection={{ selected, setSelected }} onPlaybackChange={ignorePlayback} />}
-      </div>
-    </div>
+    <video
+      id="agent"
+      className="home-product-video"
+      aria-label="Mycellios Agent video"
+      controls
+      playsInline
+      preload="none"
+      poster="/assets/landing/micos-at-work.webp"
+      src="/assets/landing/micos-at-work.mp4"
+    />
   </section>;
 }
 
@@ -446,7 +407,7 @@ export function HomeLanding() {
   // On a direct visit the browser looks for the fragment before React mounts.
   useEffect(() => {
     const id = window.location.hash.slice(1);
-    if (engine || (id !== "examples" && id !== "network")) return;
+    if (engine || (id !== "examples" && id !== "agent" && id !== "network")) return;
     const frame = requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: "instant" }));
     return () => cancelAnimationFrame(frame);
   }, [engine]);
