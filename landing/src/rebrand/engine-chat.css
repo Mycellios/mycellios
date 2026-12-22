@@ -5,9 +5,14 @@
   position:relative; margin:auto; top:50%; transform:translateY(-50%);
   width:min(96cqw,46cqh,220px); aspect-ratio:1/2; box-sizing:border-box;
   display:flex; flex-direction:column; align-items:stretch; gap:clamp(8px,3cqh,16px);
-  background:url("/assets/landing/engine-devices/origin.webp") center / 100% 100% no-repeat;
+  background:#0c1512; border:2px solid var(--brand-land); border-radius:16% / 8%;
   font-size:clamp(12px,3.6cqh,15px); line-height:1.35; color:var(--brand-ivory);
 }
+.home .engine-chat::before, .home .engine-chat::after {
+  content:""; position:absolute; left:50%; transform:translateX(-50%); border-radius:999px;
+}
+.home .engine-chat::before { top:3.5%; width:21%; height:2.8%; background:var(--brand-night); }
+.home .engine-chat::after { bottom:3%; width:30%; height:2px; background:var(--brand-ivory); }
 .home .engine-chat > :is(.engine-chat-heading,.engine-chat-actions,.engine-chat-status,.journey-answer,.engine-chat-question,.journey-input) { margin-inline:10%; }
 .home .origin-device::after {
   content:""; position:absolute; top:50%; left:calc(50% + min(48cqw,23cqh,110px)); right:0;
@@ -78,7 +83,7 @@
 }
 .home .flight-route { position:absolute; inset:0; width:100%; height:100%; overflow:visible; pointer-events:none; }
 .home .flight-route text { text-anchor:middle; font-size:12px; font-weight:650; fill:#ffdf9c; }
-.home .flight-route .flight-city { font-size:14px; fill:var(--brand-ivory); stroke:#060d0b; stroke-width:5; paint-order:stroke; }
+.home .flight-route .flight-city { font-size:14px; fill:var(--brand-ivory); stroke:var(--brand-night); stroke-width:5; paint-order:stroke; }
 .home .flight-packet { filter:drop-shadow(0 0 5px #ffae27); }
 @media (max-width:1000px) {
   .home .flight-route .flight-city { display:none; }

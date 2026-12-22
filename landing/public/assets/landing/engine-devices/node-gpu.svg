@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 160 112" stroke-linejoin="round" stroke-linecap="round">
+  <defs>
+    <path id="blade" d="M-4-7Q-9-17-2-24Q5-25 12-21Q3-18 2-8Z"/>
+    <g id="fan">
+      <circle r="29" fill="#0c1512" stroke="#e4ab51" stroke-width="2"/>
+      <g fill="#e4ab51">
+        <use xlink:href="#blade"/>
+        <use xlink:href="#blade" transform="rotate(45)"/>
+        <use xlink:href="#blade" transform="rotate(90)"/>
+        <use xlink:href="#blade" transform="rotate(135)"/>
+        <use xlink:href="#blade" transform="rotate(180)"/>
+        <use xlink:href="#blade" transform="rotate(225)"/>
+        <use xlink:href="#blade" transform="rotate(270)"/>
+        <use xlink:href="#blade" transform="rotate(315)"/>
+      </g>
+      <circle r="7" fill="#0c1512" stroke="#0c1512" stroke-width="2"/>
+      <circle r="4" fill="#faf8f4"/>
+    </g>
+  </defs>
+  <path fill="#e4ab51" d="M30 85h18v11H30Zm23 0h69v11H53Z"/>
+  <path fill="#0c1512" stroke="#e4ab51" stroke-width="3" d="M13 17h130l11 11v49l-11 11H13Z"/>
+  <path stroke="#e4ab51" stroke-width="4" fill="none" d="M4 12h8v87"/>
+  <path stroke="#faf8f4" stroke-width="3" d="M7 30v10m0 8v10m0 8v10"/>
+  <use xlink:href="#fan" x="50" y="52.5"/>
+  <use xlink:href="#fan" x="117" y="52.5"/>
+</svg>

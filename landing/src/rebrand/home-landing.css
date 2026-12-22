@@ -556,8 +556,8 @@ html:has(.home.is-engine) { background:var(--brand-night); }
 .home #engine-explanation p { color:var(--home-muted); margin-top:10px; font-size:clamp(16px,1.35vw,18px); line-height:1.5; }
 .home .engine-art {
   display:grid; grid-template-columns:24% 46% 30%; align-items:center;
-  position:relative; isolation:isolate; overflow:hidden; border-radius:24px;
-  grid-template-rows:72px 1fr; height:clamp(456px,56svh,570px); background:#060d0b; padding:0 3%;
+  position:relative; isolation:isolate; overflow:hidden;
+  grid-template-rows:72px 1fr; height:clamp(456px,56svh,570px); padding:0 3%;
 }
 .home .journey-earth { position:relative; height:100%; min-width:0; }
 .home .journey-earth :is(canvas,img) { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; }
@@ -582,11 +582,17 @@ html:has(.home.is-engine) { background:var(--brand-night); }
 .home .journey-nodes { display:grid; align-content:center; gap:8px; }
 :root[data-mycellios-design] .home.is-engine .engine-art .journey-device.ui-button {
   width:100%; height:clamp(106px,12.5svh,136px); display:grid; grid-template-columns:48% 1fr; gap:6%;
-  align-items:center; padding:0 6% 0 2%; text-align:left; color:var(--home-ink); background:#0c1512; border-radius:18px;
+  align-items:center; padding:0 6% 0 2%; text-align:left; color:var(--home-ink); background:transparent;
 }
-:root[data-mycellios-design] .home.is-engine .engine-art .journey-device.ui-button:hover { background:#15211d; }
-:root[data-mycellios-design] .home.is-engine .engine-art .journey-device[aria-pressed=true].ui-button { background:#262318; color:var(--brand-land); }
-.home .journey-device img { width:100%; max-height:100px; object-fit:contain; }
+:root[data-mycellios-design] .home.is-engine .engine-art .journey-device.ui-button:is(:hover,:focus-visible,[aria-pressed=true]) {
+  background:transparent;
+}
+:root[data-mycellios-design] .home.is-engine .engine-art .journey-device.ui-button[aria-pressed=true] { color:var(--brand-land); }
+.home .journey-device img { width:100%; max-height:100px; object-fit:contain; opacity:.59; }
+.home .journey-device:is(:hover,:focus-visible,[aria-pressed=true],:has(.node-state)) img { opacity:1; }
+@media (prefers-reduced-motion:no-preference) {
+  .home .journey-device img { transition:opacity .25s ease; }
+}
 .home .device-copy { display:grid; gap:3px; font-size:14px; font-weight:400; }
 .home .device-copy small { color:var(--home-muted); font-size:13px; }
 .home .device-copy strong { font-size:22px; font-weight:550; line-height:1.15; }
@@ -598,11 +604,11 @@ html:has(.home.is-engine) { background:var(--brand-night); }
   .home .device-copy { font-size:12px; }
 }
 @media(max-width:760px) {
-  .home .engine-art { height:452px; padding:0 10px 8px; grid-template-columns:1fr; grid-template-rows:78px 140px 122px 104px; border-radius:18px; }
+  .home .engine-art { height:452px; padding:0 10px 8px; grid-template-columns:1fr; grid-template-rows:78px 140px 122px 104px; }
   .home .journey-earth { grid-row:2; }
   .home .journey-location { bottom:0; font-size:12px; padding:3px 7px; }
   .home .journey-nodes { grid-row:3; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; }
-  :root[data-mycellios-design] .home.is-engine .engine-art .journey-device.ui-button { height:118px; gap:0; grid-template-columns:100%; grid-template-rows:40px auto; text-align:center; border-radius:12px; padding:3px 5px 7px; }
+  :root[data-mycellios-design] .home.is-engine .engine-art .journey-device.ui-button { height:118px; gap:0; grid-template-columns:100%; grid-template-rows:40px auto; text-align:center; padding:3px 5px 7px; }
   .home .journey-device img { height:41px; }
   .home .device-copy { font-size:11px; gap:2px; line-height:1.25; }
   .home .device-copy small { font-size:11px; }

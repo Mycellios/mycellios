@@ -390,7 +390,12 @@ try{
     const engine=page.locator('.home.is-engine #engine');
     await engine.evaluate(el=>el.scrollIntoView({block:"start",behavior:"instant"}));
     const illustration=engine.locator('.engine-art');
-    await illustration.locator('.journey-still').evaluate(img=>img.decode());
+    const nodeArt=illustration.locator('.journey-device img');
+    assert.equal(await nodeArt.count(),3);
+    await nodeArt.evaluateAll(images=>Promise.all(images.map(img=>img.decode())));
+    assert(await illustration.evaluate(el=>[el,...el.querySelectorAll('.journey-device')].every(
+      panel=>getComputedStyle(panel).backgroundColor==='rgba(0, 0, 0, 0)'
+    )),'The walkthrough and device buttons should share the page background');
     assert.equal(await page.locator('.model-demo').count(),0,'Avoid a duplicate walkthrough');
     const example=engine.locator('.journey-example');
     assert.equal(await engine.locator('.journey-input').inputValue(),'Plan dinner for six.');

@@ -57,7 +57,7 @@ export default function EngineStage({ seconds, visible, prompt, reply, stage, on
         {nodes.map((device, i) => <Button key={device.asset} variant="ghost" className="journey-device"
           aria-pressed={i === leg} data-complete={layers >= device.last}
           onClick={() => onSeek(device.arrival + 2)}>
-          <img className={i === 0 ? "journey-still" : undefined} alt="" src={`/assets/landing/engine-devices/node-${device.asset}.webp`}/>
+          <img className={i === 0 ? "journey-still" : undefined} alt="" src={`/assets/landing/engine-devices/node-${device.asset}.svg`}/>
           <span className="device-copy">
             <small>{i + 1} · {device.city}</small>
             <strong>{device.name}</strong>

@@ -418,6 +418,8 @@ These rules apply to the complete repository.
   motion is requested. Keep scrolling native. Briefly hold the full walkthrough
   below the header with CSS sticky when it fits. Skip the hold for reduced
   motion and short screens. Scrolling must never seek the animation.
+  Keep the walkthrough on the page background, with flat SVG devices and
+  the active route in Engine gold.
   Keep manual steps available and use one timeline for the device route,
   light pulses and reply at both #engine and #shared-model. The example shows
   intermediate results moving between nodes, never live routing or telemetry.
