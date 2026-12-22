@@ -33,7 +33,7 @@ export class ResidentModels {
 
 export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backends: Partial<Record<Model, Backend>>, vision = false, priority = new MusePriority(), resident?: ResidentModels) {
   const jobs = new Map<string, AbortController>();
-  const gate = new GgufAdmission(vision);
+  const gate = new GgufAdmission(vision, resident?.concurrency);
   // One bounded lane for compact text and one for bulk input. Both still
   // measure the entire templated prompt before admission.
   const preflight = { compact: Promise.resolve(), bulk: Promise.resolve() };
@@ -69,7 +69,6 @@ export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backen
   async function run({ id, owner, conversation, op, model, body }: Run) {
     if (resident) {
       if (!resident.snapshot().includes(model)) return send({ type: "end", id, status: 503 });
-      if (resident.active >= resident.concurrency) return send({ type: "end", id, status: 429 });
       resident.active++;
     }
     const controller = new AbortController();

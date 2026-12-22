@@ -2641,7 +2641,7 @@ export function validateCoordinatorUrl(raw: string): URL {
   if (!new Set(["http:", "https:", "ws:", "wss:"]).has(url.protocol)) {
     throw new Error("Coordinator URL must use HTTP(S) or WS(S)");
   }
-  if (new Set(["http:", "ws:"]).has(url.protocol) && !isLoopback(url.hostname)) {
+  if (new Set(["http:", "ws:"]).has(url.protocol) && !LOOPBACK_HOSTS.has(url.hostname.toLowerCase())) {
     throw new Error("Remote coordinators must use HTTPS/WSS");
   }
   if (url.username || url.password) {
@@ -2662,10 +2662,6 @@ function coordinatorWebSocketUrl(base: URL, path: string): URL {
   if (url.protocol === "http:") url.protocol = "ws:";
   if (url.protocol === "https:") url.protocol = "wss:";
   return url;
-}
-
-function isLoopback(hostname: string): boolean {
-  return LOOPBACK_HOSTS.has(hostname.toLowerCase());
 }
 
 function errorText(error: unknown): string {

@@ -308,6 +308,23 @@ it("starts both local processes, probes their protected ports and stops them", a
   expect(await Promise.all(children.map(b => b.ready()))).toEqual([false, false]);
 });
 
+it("queues at the configured host concurrency while preserving the per-owner cap", async () => {
+  const gate = new GgufAdmission(false, 1);
+  const hold = Promise.withResolvers<void>();
+  const start = vi.fn(async () => hold.promise);
+  const signal = new AbortController().signal;
+  const request = (owner: string) => gate.run(owner, "muse", signal, async () => 100, start);
+  const first = request("a");
+  const second = request("a");
+  const other = request("b");
+  await expect(request("a")).rejects.toThrow("busy");
+  expect(start).toHaveBeenCalledTimes(1);
+  hold.resolve();
+  await Promise.all([first, second, other]);
+  expect(start).toHaveBeenCalledTimes(3);
+  expect(() => new GgufAdmission(false, 0)).toThrow("invalid_concurrency");
+});
+
 it("bounds 12 GPU and one CPU requests independently and limits pending jobs to 48", async () => {
   const gate = new GgufAdmission();
   const wait = Promise.withResolvers<void>();

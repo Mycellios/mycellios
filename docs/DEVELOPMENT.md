@@ -1952,6 +1952,8 @@ inputs on rented hardware.
 
    The first acknowledged reconciliation permits launch. The same host enforces
    its contribution, schedule, allowlist, concurrency, resource and drain rules.
+   The node concurrency setting limits running generations within the existing
+   bounded fair queue. A larger setting cannot exceed the physical slot count.
    A missing control acknowledgement for 30 seconds blocks new work. A failed
    launch backs off for 60 seconds. The owner events response exposes
    `observed.runtime.residentModels` in the last snapshot. Check its timestamp
