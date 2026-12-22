@@ -1,4 +1,5 @@
 .home .home-stage .mission .mission-window {
+  min-height:620px;
   --paper:#faf9f7; --ink:#242b26; --stone:#eeebe5; --edge:#dedbd4;
   --ui-radius-control:16px; --ui-control-height:36px;
   font:400 14px/20px var(--agent-font,system-ui,sans-serif); background:var(--paper); color:var(--ink);
@@ -32,29 +33,34 @@
 .home .mission .agent-demo-user, .home .mission-reply { width:fit-content; max-width:92%; padding:10px 14px; border-radius:20px; }
 .home .mission .agent-demo-user { background:var(--ui-accent); color:var(--paper); }
 .home .mission-reply { background:var(--stone); }
-.home .mission-crew { padding:0 12px; background:#fffdf9; border:1px solid var(--edge); border-radius:16px; }
-.home .mission-member + .mission-member { border-top:1px solid var(--edge); }
-.home .mission-member summary { display:flex; align-items:center; gap:8px; cursor:pointer; padding:6px 0; list-style:none; }
+.home .mission-goal { text-align:center; margin-bottom:clamp(4px,2svh,22px); }
+.home .mission-goal h3 { margin:0; font-size:clamp(26px,2.5vw,36px); line-height:1.12; letter-spacing:-.045em; font-weight:600; }
+.home .mission-goal p { margin:7px 0 0; color:#565e54; font-size:15px; line-height:1.4; text-wrap:balance; }
+.home .mission-crew { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
+.home .mission-member { text-align:center; }
+.home .mission-member summary { display:flex; flex-direction:column; align-items:center; gap:4px; cursor:pointer; padding:0 6px; list-style:none; }
 .home .mission-member summary::-webkit-details-marker { display:none; }
-.home .mission-member[open] summary > svg:last-child { transform:rotate(180deg); }
-.home .mission-member .mico-avatar { width:30px; height:30px; }
-.home .mission-member summary > span:last-of-type { flex:1; min-width:0; }
-.home .mission-member summary > svg { flex:none; }
-.home .mission-member summary > svg:first-of-type:not(:last-child) { color:#306547; }
-.home .mission-member summary { min-height:44px; }
-
-.home .mission-member summary > span:last-of-type { display:flex; align-items:baseline; gap:10px; }
-.home .mission-member p { padding:0 8px 12px 38px; font-size:14px; line-height:20px; margin:0; }
+.home .mission-member summary > svg { flex:none; color:#777f75; }
+.home .mission-member[open] summary > svg { transform:rotate(180deg); }
+.home .mission-member summary:hover > svg { color:var(--ink); }
+.home .mission-member .mico-avatar { width:clamp(58px,9svh,86px); height:auto; aspect-ratio:1; }
+.home .mission-result strong { display:flex; align-items:center; justify-content:center; gap:5px; font-size:16px; }
+.home .mission-result strong svg { color:#397150; stroke-width:2.5; }
+.home .mission-result small { margin-top:3px; line-height:18px; text-wrap:balance; }
+.home .mission-member p { margin:6px 10px; font-size:14px; line-height:20px; }
+.home .mission-connectors { width:100%; height:clamp(24px,4svh,44px); color:#b7c4b5; margin-bottom:-8px; }
 .home .mission-review {
-  border-radius:16px; padding:12px 14px; background:#fffdf9; border:1px solid var(--edge);
-  display:flex; align-items:center; gap:8px; flex-wrap:wrap; min-width:0;
+  width:min(100%,590px); align-self:center; margin-bottom:auto;
+  border-radius:18px; padding:16px 20px; background:#fffefa; border:1px solid var(--edge);
+  display:flex; align-items:center; gap:10px; flex-wrap:wrap; min-width:0;
 }
-.home .mission-review-title { order:0; }
-.home .mission-review p { order:2; width:100%; margin:0; font:inherit; color:inherit; }
-.home .mission-review [role="status"] { order:1; color:#306547; font-size:13px; font-weight:500; }
+.home .mission-review-title { font-size:15px; }
+.home .mission-review p { order:2; width:100%; margin:0; font-size:15px; line-height:1.45; color:inherit; }
+.home .mission-review [role="status"] { order:1; margin-left:auto; color:#306547; font-size:13px; font-weight:500; }
 .home .mission-review[data-state="approved"] { background:#e4efe1; }
-.home .mission-actions { order:3; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.home .mission-actions { width:100%; order:3; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .home .mission .mission-file { align-self:flex-start; }
+.home .mission-actions .mission-file { margin-left:auto; color:#505d50; display:inline-flex; align-items:center; gap:6px; }
 .home .mission-suggestions { width:var(--column); flex-wrap:wrap; gap:6px; padding:6px 0 8px; }
 :root[data-mycellios-design] .home .mission .mission-window :is(.mission-suggestions,.mission-actions) .ui-button {
   min-height:32px !important; border-radius:999px !important; padding:5px 12px !important; font-size:13px !important;
@@ -111,12 +117,23 @@
 @media (min-width:761px) {
   .home .mission .mission-back, .home .mission-toolbar .mission-needs { display:none !important; }
 }
-@media (max-width:980px) {
-
-  .home .mission-member summary > span:last-of-type { display:block; }
-}
 @media (max-width:760px) {
-  .home .mission-summary { display:none; }
+  .home .home-stage .mission .mission-window { min-height:650px; }
+  .home .mission-goal { margin-bottom:0; }
+  .home .mission-goal h3 { font-size:24px; }
+  .home .mission-goal p { margin-top:4px; font-size:14px; }
+  .home .mission-crew { grid-template-columns:1fr; }
+  .home .mission-member { text-align:left; }
+  .home .mission-member summary { flex-direction:row; gap:9px; min-height:52px; }
+  .home .mission-member .mico-avatar { width:44px; height:44px; }
+  .home .mission-result { flex:1; }
+  .home .mission-result strong { justify-content:flex-start; font-size:14px; }
+  .home .mission-result small { margin-top:0; }
+  .home .mission-member p { margin:4px 8px 8px 59px; }
+  .home .mission-connectors { display:none; }
+  .home .mission-review p { font-size:14px; line-height:19px; }
+  .home .mission-review-title { font-size:14px; }
+  .home .mission-review [role="status"] { font-size:12px; }
   .home .mission:not([data-list="true"]) :is(.mission-sidebar,.mission-rail),
   .home .mission:is([data-list="true"],[data-brief="true"],[data-tools="true"]) .mission-chat,
   .home .mission-toolbar .mission-needs span { display:none; }
@@ -124,7 +141,7 @@
   .home .mission-sidebar .mission-back { float:left; margin:4px 8px 0 0; }
   .home .mission-search .ui-input { font-size:16px; min-height:44px; }
   .home .mission-chat { --column:calc(100% - 20px); }
-  .home .mission-toolbar { position:relative; gap:0; padding:0 4px; height:64px; }
+  .home .mission-toolbar { position:relative; gap:0; padding:0 4px; height:48px; }
   .home .mission-title { min-width:0; white-space:nowrap; gap:5px; font-size:14px; }
   .home .mission-title strong { overflow:hidden; text-overflow:ellipsis; }
   .home .mission-toolbar .mission-needs { display:grid; place-items:center; margin-left:auto; color:#35553c; }
@@ -136,7 +153,11 @@
   :root[data-mycellios-design] .home .mission .mission-window :is(.mission-actions,.mission-suggestions) .ui-button { padding-inline:8px !important; }
   .home .mission-body { padding:12px 10px; }
   .home .mission-title .mico-avatar { width:30px; height:30px; }
-  .home .mission-crew { padding:0 10px; }
   .home .mission .agent-demo-composer { padding:4px 5px; }
   .home .mission-output { flex:1; border:0; }
+}
+@media (max-width:400px) {
+  .home .mission-actions .mission-file span { display:none; }
+  .home .mission-actions .mission-file { min-width:44px; }
+  :root[data-mycellios-design] .home .mission .mission-window .mission-actions .ui-button { padding-inline:5px !important; font-size:12px !important; }
 }

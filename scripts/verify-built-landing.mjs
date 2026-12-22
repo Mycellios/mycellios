@@ -51,7 +51,10 @@ try{
       await launch.waitFor();
       assert.equal(await launch.getAttribute('data-running'),'false');
       assert.equal(await launch.locator('.mission-member[data-ready="true"]').count(),3);
-      assert(await launch.getByLabel('Project tools').isVisible());
+      assert.equal(await launch.getByLabel('Chat tools').getAttribute('aria-expanded'),'false');
+      await launch.getByLabel('Chat tools').click();
+      await launch.getByLabel('Project tools').waitFor();
+      await launch.getByLabel('Close tools').click();
       await firstVisit.evaluate(() => {
         const start = document.startViewTransition.bind(document);
         document.startViewTransition = update => start(async () => {
@@ -221,7 +224,8 @@ try{
       await mission.getByRole('button',{name:'Choose Mico'}).click();
       await mission.getByRole('button',{name:'My Mico',exact:true}).click();
     }
-    assert.equal(await mission.locator(".agent-demo-user").count(),1);
+    await mission.getByRole('heading',{name:'Plan a search beta'}).waitFor();
+    await mission.getByRole('group',{name:'Invitation review'}).getByRole('button',{name:'Approve',exact:true}).waitFor();
     assert.equal(await mission.locator(".agent-demo-composer").count(),1);
     await page.locator('#examples').evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));
     await page.locator('.mission-forest').evaluate(image=>image.decode());

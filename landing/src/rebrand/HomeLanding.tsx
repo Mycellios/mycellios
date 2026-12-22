@@ -174,20 +174,20 @@ function LaunchPreview() {
     <div className="agent-demo-conversation">
       <div className="agent-demo-toolbar"><span className="agent-demo-active"><MicoAvatar /> My Mico</span></div>
       <div className="agent-demo-thread">
-        <div className="agent-demo-message agent-demo-user">Plan next week’s search beta.</div>
-        <div className="agent-demo-message agent-demo-answer">
-          <strong>Launch brief.md</strong>
-          <ul>
-            <li>Monday · Invite 20 testers</li>
-            <li>Wednesday · Time how long it takes to find a note</li>
-            <li>Friday · Review the results</li>
-          </ul>
+        <Heading as="h3">Plan a search beta</Heading>
+        <Text>Help 16 of 20 testers find an old note in under 30 seconds.</Text>
+        <div className="mission-preview-team">
+          <span><MicoAvatar name="research" />Research</span>
+          <span><MicoAvatar name="planning" />Planning</span>
+          <span><MicoAvatar name="writing" />Writing</span>
         </div>
-        <div className="agent-demo-message agent-demo-answer">The invitation is ready for your review.</div>
+        <div className="agent-demo-message agent-demo-answer">
+          <strong>Beta invitation</strong>
+          <Text>Can you spare five minutes on Wednesday? Try finding a note from last month with our new search and tell us what slowed you down.</Text>
+        </div>
       </div>
       <div className="agent-demo-composer">Message My Mico</div>
     </div>
-    <aside><strong>Search beta</strong><span>Conversations</span><span>Library · Launch brief.md</span><span>Friday · Review results</span></aside>
   </div>;
 }
 
