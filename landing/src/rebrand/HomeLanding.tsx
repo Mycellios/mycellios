@@ -428,11 +428,21 @@ function Questions() {
 function ClosingCta() {
   return <section className="home-shell home-cta" aria-labelledby="home-cta-title">
     <span className="home-giant" aria-hidden="true" data-home-giant>Grow with us.</span>
-    <div className="home-cta-card" data-reveal>
-      <div className="home-cta-micos" aria-hidden="true">{(["research", "mico", "planning", "writing"] as const).map((name, index) => <span key={name} style={{ ["--i" as string]: index }}><MicoAvatar name={name} /></span>)}</div>
-      <Heading as="h2" id="home-cta-title">Start with a Mico today.</Heading>
-      <Text>Download the app or open Agent in your browser. Your projects, your models, your pace.</Text>
-      <div className="agent-product-actions"><AgentDownloadAction /><Link href={AGENT_URL} variant="secondary" size="xl" className="agent-product-browser"><ArrowUpRight size={16} aria-hidden="true" />Open in browser</Link></div>
+    <div id="start" className="home-cta-card" data-reveal>
+      <div className="home-cta-art">
+        <img src="/assets/landing/team-map.webp" width="1200" height="900" loading="lazy" alt="Three Micos studying a map together in a forest at dusk" />
+        {/* Trace the fur in the original image coordinates, leaving eyes and parchment clear. */}
+        <svg viewBox="0 0 1200 900" aria-hidden="true" fillRule="evenodd">
+          <path fill="#2f5fe0" opacity=".36" d="M191 344 C191 280 281 251 316 318 C329 349 358 350 370 319 C397 255 486 274 484 344 Q483 379 444 393 Q410 405 421 447 C435 501 404 515 344 515 C280 516 257 498 266 450 Q276 409 234 398 Q191 385 191 344 Z M322 422 a8.5 8.5 0 0 1 17 0 v19 a8.5 8.5 0 0 1 -17 0 Z M362 422 a8 8 0 0 1 16 0 v19 a8 8 0 0 1 -16 0 Z" />
+          <path fill="#ffc400" opacity=".23" d="M491 437 C491 379 541 333 592 324 C628 317 643 319 648 288 C656 244 723 241 737 283 C748 317 724 338 700 339 Q673 342 695 376 C742 441 715 498 660 501 C626 505 572 504 546 500 Q491 493 491 437 Z M584 413 a8.5 8.5 0 0 1 17 0 v20 a8.5 8.5 0 0 1 -17 0 Z M623 413 a8.5 8.5 0 0 1 17 0 v20 a8.5 8.5 0 0 1 -17 0 Z" />
+          <path fill="#df3040" opacity=".32" d="M774 446 C777 422 798 383 811 345 C837 282 898 286 933 332 C967 375 1021 399 1021 456 Q1021 496 984 509 Q956 486 932 516 C901 519 829 514 799 502 Q769 488 774 446 Z M864 425 a8.5 8.5 0 0 1 17 0 v19 a8.5 8.5 0 0 1 -17 0 Z M902 426 a8.5 8.5 0 0 1 17 0 v20 a8.5 8.5 0 0 1 -17 0 Z" />
+        </svg>
+      </div>
+      <div className="home-cta-copy">
+        <Heading as="h2" id="home-cta-title">Start with a Mico today.</Heading>
+        <Text>Download the app or open Agent in your browser. Your projects, your models, your pace.</Text>
+        <div className="agent-product-actions"><AgentDownloadAction /><Link href={AGENT_URL} variant="secondary" size="xl" className="agent-product-browser"><ArrowUpRight size={16} aria-hidden="true" />Open in browser</Link></div>
+      </div>
     </div>
   </section>;
 }
@@ -508,7 +518,7 @@ export function HomeLanding() {
   // On a direct visit the browser looks for the fragment before React mounts.
   useEffect(() => {
     const id = window.location.hash.slice(1);
-    if (engine || !["features", "examples", "agent", "network", "mico-day", "model-choice"].includes(id)) return;
+    if (engine || !["features", "examples", "agent", "network", "mico-day", "model-choice", "start"].includes(id)) return;
     const frame = requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: "instant" }));
     return () => cancelAnimationFrame(frame);
   }, [engine]);
