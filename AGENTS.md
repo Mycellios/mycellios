@@ -363,27 +363,28 @@ These rules apply to the complete repository.
 - `HomeLanding` (`landing/src/rebrand`) is the default marketing page: hero with
   a centered rotating Mico headline, download split button, browser entry
   and a product switch. Agent is the default. `?product=engine` opens the dark
-  API and network view with a lazy `EngineOpening` and a decorative spore animation
-  that respects pause, visibility and reduced motion. Scope the near-black green,
-  ivory and gold palette and artwork filter to Engine so Agent retains the original colors.
+  API and network view with a lazy `EngineOpening` and a decorative peer mesh
+  that respects pause, visibility and reduced motion. Scope the near-black green
+  and white palette to Engine so Agent retains the original colors.
   Each view has its own copy
   action (`/mico.md` or `/engine.md`). `#build-api`, `#engine` and `#mycelium` open Engine.
   The Agent demo at
   `#examples` opens with a completed launch chat
   with three Micos and an illustrated preview of the local sample brief.
-  Keep the individual tasks. Both views show live stats. Only Engine follows them with the compact illustration at `#mycelium`, which
-  uses the original `HomeArtwork` print with its pointer lens and image fallback. The Engine-only walkthrough at
-  `#engine` illustrates a request, routing and inference. Keep its example
-  local. Load the animated islands on demand, pause offscreen and use the
-  original illustration for reduced motion. The remaining sections include live network activity
+  Keep the individual tasks. Both views show live stats. Engine uses abstract
+  network diagrams instead of Agent illustrations. Its `#engine` walkthrough
+  illustrates a request, routing and inference. Keep the example local,
+  preserve playback controls and stop motion offscreen, in hidden tabs and
+  for reduced motion. Keep `#mycelium` linked to the conceptual peer network.
+  Only the live statistics use network activity
   from `/public/v1/snapshot` (completed tasks and current
   node availability, hidden without a snapshot),
-  an illustrated launch example,
+  with no illustration on Engine. Agent includes an illustrated launch example,
   a feature grid, stacked steps, the network chapter,
   FAQ and closing call to action, under the shared `MarketingHeader`/footer. Its
   optional GSAP scroll and pointer effects load after first paint; every section
   stays visible without them and reduced motion disables them. Extra wheel or touch
-  input at the bottom reveals the Mico landscape without extending the document
+  input at the bottom of Agent reveals the Mico landscape without extending the document
   or intercepting native scrolling. Styles stay within
   `home-landing.css` and the lazy sections’ `launch-mission.css` and `engine-opening.css`
   under `.home`. `scripts/verify-built-landing.mjs` checks its

@@ -15,12 +15,12 @@ function nodeStatus({ online, registered }: LiveFigures) {
     : `${number.format(registered)} registered nodes · None online`;
 }
 
-export function NetworkActivity({ figures }: { figures: LiveFigures }) {
+export function NetworkActivity({ figures, engine }: { figures: LiveFigures; engine?: boolean }) {
   const { online, completedJobs } = figures;
   return <section className="home-shell home-live" aria-label="Mycellios network activity">
-    <div className="home-live-art">
+    {!engine && <div className="home-live-art">
       <img src="/assets/landing/network-glade.webp" width={2172} height={724} loading="lazy" decoding="async" alt="" />
-    </div>
+    </div>}
     <div className="home-live-copy">
       <Heading><strong>{number.format(completedJobs)}</strong> {completedJobs === 1 ? "task completed" : "tasks completed"}</Heading>
       <Text className="home-live-status" data-online={online > 0}>{nodeStatus(figures)}</Text>
@@ -30,7 +30,7 @@ export function NetworkActivity({ figures }: { figures: LiveFigures }) {
 }
 
 /** Public snapshot only. Leave the section out when the coordinator is unavailable. */
-export function HomeLiveStats() {
+export function HomeLiveStats({ engine = false }: { engine?: boolean } = {}) {
   const [figures, setFigures] = useState<LiveFigures | null>(null);
   useEffect(() => {
     const controller = new AbortController();
@@ -45,5 +45,5 @@ export function HomeLiveStats() {
     void load().catch(() => { /* No fallback statistics. */ });
     return () => controller.abort();
   }, []);
-  return figures && <NetworkActivity figures={figures} />;
+  return figures && <NetworkActivity figures={figures} engine={engine} />;
 }

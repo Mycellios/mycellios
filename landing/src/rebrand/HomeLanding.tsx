@@ -7,7 +7,6 @@ import { AgentHeroDemo, MicoAvatar } from "./AgentHeroDemo";
 import { AgentDownloadAction } from "./AgentDownloadAction";
 import { ContributionEntry } from "./ContributionEntry";
 import { HomeNetworkMesh } from "./HomeNetworkMesh";
-import { HomeArtwork } from "./HomeArtwork";
 import { HomeLiveStats } from "./HomeLiveStats";
 import { HomeEngine } from "./HomeEngine";
 import { loadAfterFirstPaint } from "./deferred-agent-motion";
@@ -250,7 +249,34 @@ function HowItWorks() {
   </section>;
 }
 
-function NetworkBand({ engine = false }: { engine?: boolean }) {
+function EnginePeers() {
+  return <section id="mycelium" className="home-shell engine-peers" aria-labelledby="peer-heading">
+    <div id="network">
+      <Kicker>Contribute compute</Kicker>
+      <Heading as="h2" id="peer-heading">Join the network.</Heading>
+      <Text>Connect your computer and earn Credits for verified work.</Text>
+      <div className="engine-links">
+        <Link variant="primary" size="xl" href="/earn">Connect your device <ArrowRight size={16} /></Link>
+        <Link href="/network">Explore the network <ArrowUpRight size={16} /></Link>
+      </div>
+    </div>
+    <svg className="peer-stream" viewBox="0 0 1200 240" fill="none" aria-hidden="true">
+      {Array.from({length: 46}, (_, i) => {
+        const points = Array.from({length: 49}, (_, j) => {
+          const phase = j * .15 + i * .062;
+          return [25 * j, 120 + Math.sin(phase) * (30 + 72 * Math.cos(j * .12 - i * .04)) + 7 * Math.sin(i * 42 + j * 7)] as const;
+        });
+        return <g key={i}>
+          <polyline points={points.join(" ")} stroke="currentColor" opacity={i % 9 ? .18 : .55} />
+          {points.map(([x,y], j) => (j * 7 + i * 13) % 23 === 0 &&
+            <circle key={j} cx={x} cy={y} r={i % 4 ? 2 : 4} fill="currentColor" />)}
+        </g>;
+      })}
+    </svg>
+  </section>;
+}
+
+function NetworkBand() {
   return <section className="home-band" id="network" aria-labelledby="home-network-title" data-home-band>
     <svg className="home-dots" aria-hidden="true"><defs><pattern id="home-dot-grid" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" /></pattern></defs><rect width="100%" height="100%" fill="url(#home-dot-grid)" /></svg>
     <div className="home-shell home-band-inner">
@@ -258,7 +284,7 @@ function NetworkBand({ engine = false }: { engine?: boolean }) {
         <Kicker>The Mycellios network</Kicker>
         <Heading as="h2" id="home-network-title">Share your power.<br /><span>Use AI for free.</span></Heading>
         <Text>Phones, laptops, desktop PCs and servers can join one shared network. Connect a device, complete verified work and earn Credits to use with your Micos.</Text>
-        <div className="home-band-actions"><Link variant="primary" size="xl" href={engine ? "/earn" : "#join-network"}>Connect your device<ArrowRight size={16} aria-hidden="true" /></Link><Link className="home-band-link" href={engine ? "/network" : "/earn"}>{engine ? "View network stats" : "How earning works"}<ArrowUpRight size={15} aria-hidden="true" /></Link></div>
+        <div className="home-band-actions"><Link variant="primary" size="xl" href="#join-network">Connect your device<ArrowRight size={16} aria-hidden="true" /></Link><Link className="home-band-link" href="/earn">How earning works<ArrowUpRight size={15} aria-hidden="true" /></Link></div>
       </div>
       <div className="home-band-visual" data-reveal><HomeNetworkMesh /><Text as="small">Conceptual illustration of the network vision, not live network data.</Text></div>
     </div>
@@ -321,7 +347,7 @@ export function HomeLanding() {
   // On a direct visit the browser looks for the fragment before React mounts.
   useEffect(() => {
     const id = window.location.hash.slice(1);
-    if (id !== "build-api" && id !== "engine" && id !== "examples" && id !== "mycelium") return;
+    if (id !== "build-api" && id !== "engine" && id !== "examples" && id !== "mycelium" && id !== "network") return;
     const frame = requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: "instant" }));
     return () => cancelAnimationFrame(frame);
   }, []);
@@ -352,14 +378,8 @@ export function HomeLanding() {
       <TaskMarquee />
     </>}
     {engine && <HomeEngine />}
-    <HomeLiveStats />
-    {engine ? <>
-      <figure className="home-network-art" id="mycelium">
-        <HomeArtwork src="/assets/landing/network-fruiting.webp" width={1774} height={877} label="Concept artwork: computers joined by mycelium, with mushrooms growing from the network" />
-        <Text as="small" className="home-network-art-caption">Concept artwork · Move your cursor to see it in color</Text>
-      </figure>
-      <NetworkBand engine />
-    </> : <>
+    <HomeLiveStats engine={engine} />
+    {engine ? <EnginePeers /> : <>
       <FeatureBento />
       <HowItWorks />
       <NetworkBand />
@@ -370,10 +390,10 @@ export function HomeLanding() {
       <div className="home-end-pull">
         {!engine && <ClosingCta />}
         <MarketingFooter />
-        <div className="home-undergrowth" aria-hidden="true">
+        {!engine && <div className="home-undergrowth" aria-hidden="true">
           <MicoAvatar name="research" /><MicoAvatar /><MicoAvatar name="planning" />
           {Array.from({ length: 16 }, (_, i) => <i key={i} />)}
-        </div>
+        </div>}
       </div>
     </div>
   </main>;
