@@ -30,8 +30,8 @@ function Swarm() {
 export default function EngineOpening({ prompt }: { prompt: ReactNode }) {
   return <section className="engine-opening home-shell" aria-labelledby="home-title">
     <div className="engine-intro">
-      <Heading as="h1" id="home-title">Like a torrent.<br/><span>But for AI.</span></Heading>
-      <Text>Torrents let people share files. Mycellios lets people share computing power. Ask AI a question, help power the network with your computer, or do both.</Text>
+      <Heading as="h1" id="home-title">The open <span>distributed AI system.</span></Heading>
+      <Text>People share computing power to run AI together. Chat with AI, contribute your computer’s spare power, or do both.</Text>
       <div className="engine-links">
         <Link href={AGENT_URL} variant="primary" size="xl">Start chatting <ArrowUpRight size={17}/></Link>
         <Link href="/network" variant="secondary" size="xl">Explore the network</Link>
