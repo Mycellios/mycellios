@@ -29,6 +29,20 @@ interface DrainHarness {
 }
 
 describe("WorkerAgent runtime update drain", () => {
+  it("waits for resident requests without opening a second scheduling lane", async () => {
+    let count = 1;
+    const agent = new WorkerAgent(config, {
+      coordinatorUrl: "http://127.0.0.1:9999", reconnect: false,
+      residentJobCount: () => count, workAdmissionPolicy: () => "node_reserved_for_resident_model",
+    });
+    expect(agent.canServeResidentModel).toBe(false);
+    expect((agent as unknown as DrainHarness).acceptsNewWork()).toBe(false);
+    expect(agent.activeWorkCount).toBe(1);
+    await expect(agent.waitForIdle(0)).rejects.toThrow("worker_drain_timeout");
+    count = 0;
+    await expect(agent.waitForIdle(0)).resolves.toBeUndefined();
+  });
+
   it("rejects new work without aborting active leases and restores capacity", async () => {
     const agent = new WorkerAgent(config, {
       coordinatorUrl: "http://127.0.0.1:9999",

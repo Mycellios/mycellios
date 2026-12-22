@@ -17,7 +17,9 @@ const small = (t: Ticket) => t.tokens <= shortLimit;
 const large = (t: Ticket) => t.tokens > 65536;
 
 export class GgufAdmission {
-  constructor(private readonly vision = false) {}
+  constructor(private readonly vision = false, private readonly concurrency: number = profiles.muse.slots) {
+    if (!Number.isSafeInteger(concurrency) || concurrency < 1) throw new Error("invalid_concurrency");
+  }
   private queue: Ticket[] = [];
   private active = new Set<Ticket>();
   private pending = new Map<string, number>();
@@ -85,7 +87,9 @@ export class GgufAdmission {
   private dispatch(): void {
     for (const model of ["muse", "qwen4-35b-a3b"] as const) {
       const context = contextFor(model, this.vision);
-      const { slots } = profiles[model];
+      // A dedicated host can offer fewer concurrent jobs than the backend's
+      // physical slot count. Keep excess requests in the same bounded queue.
+      const slots = Math.min(profiles[model].slots, this.concurrency);
       const running = [...this.active.values()].filter(t => t.model === model);
       if (running.length >= slots) continue;
       const free = context - running.reduce((sum, t) => sum + t.tokens, 0);
