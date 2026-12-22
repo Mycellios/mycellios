@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.132.0] - 2026-12-22
+
+### Added
+
+- Micos with web access now get reading instructions automatically when you paste a public X or Twitter link, even during an ongoing reply.
+
 ## [0.131.2] - 2026-12-21
 
 ### Fixed
