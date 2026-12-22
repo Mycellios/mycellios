@@ -23,7 +23,7 @@ export function animateHome(root: HTMLElement): () => void {
   // Pointer-only polish: magnetic calls to action.
   media.add("(prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine)", () => {
     const cleanups: Array<() => void> = [];
-    for (const target of gsap.utils.toArray<HTMLElement>(".home .agent-product-actions > *, .home-band-actions > .ui-link[data-variant]", root)) {
+    for (const target of gsap.utils.toArray<HTMLElement>(".home .agent-product-actions > *, .home-band-actions > .ui-button", root)) {
       const x = gsap.quickTo(target, "x", { duration: .4, ease: "power3.out" });
       const y = gsap.quickTo(target, "y", { duration: .4, ease: "power3.out" });
       const move = (event: PointerEvent) => {
@@ -52,7 +52,6 @@ const chapters = {
   ".home-choice": ["h2", ".choice-thread", ".choice-layout, [aria-live]"],
   ".home-live": [".home-live-copy", ".home-live-art"],
   ".home-band": [".home-kicker, h2, .home-band-copy > p", ".home-band-visual", ".home-band-actions, .home-band-steps"],
-  ".contribution-entry": [".contribution-entry-copy", ".contribution-entry-setup"],
   ".home-faq": [".home-section-head", ".home-faq-list"],
   ".home-cta": [".home-giant", ".home-cta-art, .home-cta-copy > h2, .home-cta-copy > p", ".agent-product-actions"],
 };

@@ -83,9 +83,10 @@ try{
     }
     await page.locator('#mycellios-loader').waitFor({state:'detached'});
     assert.equal(await page.locator('.home-mesh-node').count(),17);
-    assert.equal(await page.locator('#network a[href="#join-network"]').count(), 1);
-    assert.equal(await page.locator('#join-network').count(), 1);
-    assert.equal(await page.locator('#network a[href="/earn"]').count(), 1);
+    const band = page.locator('#network');
+    assert.equal(await band.locator('#join-network').count(), 1);
+    assert.equal(await page.locator('.contribution-entry').count(), 0);
+    assert.equal(await band.locator('.home-band-actions :is(a,button)').count(), 1);
     assert.equal(await page.locator('#network .home-mesh[data-running="false"]').count(), 1);
     const mesh = page.locator('#network .home-band-visual svg');
     assert.equal(await mesh.evaluate(el => el.viewBox.baseVal.height > el.viewBox.baseVal.width), viewport.width <= 700);
@@ -210,6 +211,17 @@ try{
     await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:undefined,configurable:true}));
     await prompt.getByRole('button',{name:'Copy Agent prompt'}).click();
     assert((await prompt.locator('code').textContent()).endsWith('/mico.md'));
+    const setup = band.getByRole('button', {name:'Copy setup prompt'});
+    await setup.click();
+    const manual = await band.locator('code').innerText();
+    assert(manual.includes('https://www.mycellios.com/agent') && manual.includes('Earn credits'));
+    assert(manual.includes('Only I will press Play'));
+    assert(await band.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'Manual setup prompt overflow');
+    await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.setupText=text;}}}));
+    await setup.click();
+    await band.getByRole('button', {name:'Copied'}).waitFor();
+    assert.equal(await page.evaluate(()=>window.setupText), manual);
+    assert.equal(await band.locator('code').count(), 0);
     await page.evaluate(()=>delete navigator.clipboard);
     const film=page.locator('#examples video#agent');
     await film.waitFor();

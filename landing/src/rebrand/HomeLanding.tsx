@@ -6,7 +6,6 @@ import { MarketingHeader, MarketingFooter } from "./MarketingHeader";
 import { AGENT_URL } from "./AssemblageAgent";
 import { MicoAvatar } from "./AgentHeroDemo";
 import { AgentDownloadAction } from "./AgentDownloadAction";
-import { ContributionEntry } from "./ContributionEntry";
 import { HomeNetworkMesh } from "./HomeNetworkMesh";
 import { HomeLiveStats } from "./HomeLiveStats";
 import { loadAfterFirstPaint } from "./deferred-agent-motion";
@@ -353,8 +352,21 @@ function EnginePeers() {
   </section>;
 }
 
+const networkSetupPrompt = "Help me set up sharing spare computing power on this device with Mycellios. Start in the browser at https://www.mycellios.com/agent. Let me sign in privately, then open Earn credits and check device compatibility. Never ask for or handle passwords, codes, keys or other secrets. Desktop is optional: if needed, show me https://www.mycellios.com/downloads/desktop and ask before installing anything. Do not spend Credits or incur any charges. Stop before starting contribution. Only I will press Play. Show me how to pause and how to verify Credits for completed, verified work in my wallet.";
+
 function NetworkBand() {
+  const [status, setStatus] = useState<"idle" | "copied" | "manual">("idle");
+  async function copySetup() {
+    try {
+      await navigator.clipboard.writeText(networkSetupPrompt);
+      setStatus("copied");
+    } catch {
+      setStatus("manual");
+    }
+  }
+
   return <section className="home-band" id="network" aria-labelledby="home-network-title">
+    <span id="join-network" aria-hidden="true" />
     <div className="home-shell home-band-inner">
       <div>
         <Kicker>The Mycellios network</Kicker>
@@ -363,8 +375,15 @@ function NetworkBand() {
       <div className="home-band-copy">
         <Text>Share spare computing power for AI tasks. Earn Credits for verified work and spend them with your Micos.</Text>
         <div className="home-band-actions">
-          <Link variant="primary" size="xl" href="#join-network">Connect your device<ArrowRight size={16} aria-hidden="true" /></Link>
-          <Link className="home-band-link" href="/earn">How earning works<ArrowUpRight size={15} aria-hidden="true" /></Link>
+          <Button variant="primary" size="xl" onClick={copySetup}>
+            {status === "copied" ? <Check size={17} aria-hidden="true" /> : <Copy size={17} aria-hidden="true" />}
+            <span aria-live="polite">{status === "copied" ? "Copied" : "Copy setup prompt"}</span>
+          </Button>
+          <small>Paste into your AI agent. You decide when to start.</small>
+          {status === "manual" && <div role="status">
+            Select and copy this prompt manually.
+            <code>{networkSetupPrompt}</code>
+          </div>}
         </div>
       </div>
     </div>
@@ -471,7 +490,8 @@ export function HomeLanding() {
   const scrolled = useScrolled();
   // On a direct visit the browser looks for the fragment before React mounts.
   useEffect(() => {
-    const id = window.location.hash.slice(1);
+    const hash = window.location.hash;
+    const id = hash === "#join-network" ? "network" : hash.slice(1);
     if (engine || !["features", "examples", "agent", "network", "mico-day", "mico-chat", "model-choice", "start"].includes(id)) return;
     let observer: MutationObserver | undefined;
     const frame = requestAnimationFrame(() => {
@@ -483,7 +503,7 @@ export function HomeLanding() {
       observer = new MutationObserver(() => {
         if (!root.current?.querySelector(".home-live")) return;
         observer?.disconnect();
-        if (window.scrollY === anchorY && location.hash === "#network") target.scrollIntoView({ behavior: "instant" });
+        if (window.scrollY === anchorY && location.hash === hash) target.scrollIntoView({ behavior: "instant" });
       });
       observer.observe(root.current, { childList: true });
     });
@@ -528,7 +548,6 @@ export function HomeLanding() {
       <ModelChoice />
       <HomeLiveStats />
       <NetworkBand />
-      <ContributionEntry />
       <Questions />
     </>}
     <div className="home-end">

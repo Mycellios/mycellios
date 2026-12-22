@@ -340,9 +340,10 @@ These rules apply to the complete repository.
 - The panel has no built-in chat. Mycellios Agent owns the conversation UI; keep
   legacy `view=chat` and `view=inference` links mapped to Overview, without removing
   the coordinator API used by Agent and other clients.
-- The home page's contribution chapter uses ContributionEntry, the
-  `HomeNetworkMesh` peer mesh and the shared UI kit; the reference page keeps
-  DistributedEarnScene. Browser points to the account-bound Agent Earn credits control;
+- The home page combines `HomeNetworkMesh` and one copy-only setup prompt in
+  `#network`. Keep `#join-network` as an alias and allow manual copying when
+  the clipboard is unavailable. The reference page keeps DistributedEarnScene
+  and ContributionEntry. Browser points to the account-bound Agent Earn credits control;
   Desktop points to `/downloads/desktop`. Keep the Earn page consistent, explain
   verified-work Credits separately from Spore, and never auto-start compute or
   display simulated earnings. Preserve the remaining landing composition.
