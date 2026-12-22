@@ -8,6 +8,10 @@ const service = "muse-glimmer-1.5";
 const model = "mycellios/managed/vast/muse";
 const maxText = 32 * 1024;
 const maxBytes = 4 * 1024 * 1024 - 8192;
+const socketTimeoutMs = 180000;
+const purchaseTimeoutMs = 120000;
+// Leave ten seconds to deliver the response after a full purchase timeout.
+const prePurchaseTimeoutMs = socketTimeoutMs - purchaseTimeoutMs - 10000;
 const fields = (value, names) => value && typeof value === "object" &&
   !Array.isArray(value) && Object.keys(value).every(key => names.includes(key));
 
@@ -262,7 +266,7 @@ export function usageAdmission(accountKey, transport = fetch, { waitMs = 40000, 
 }
 
 export function bridge(sellerKey, accountKey, transport = fetch,
-  decode = process.env.MUSE_MEDIA === "1" ? convert : null, admission) {
+  decode = process.env.MUSE_MEDIA === "1" ? convert : null, admission, monotonicNow = () => performance.now()) {
   if (!/^[a-f0-9]{64}$/.test(sellerKey) || !/^[!-~]{24,512}$/.test(accountKey) ||
       sellerKey === accountKey) throw new Error("invalid bridge credentials");
   const expected = Buffer.from("Bearer " + sellerKey);
@@ -270,6 +274,7 @@ export function bridge(sellerKey, accountKey, transport = fetch,
   const starts = [];
   const server = createServer({ requestTimeout: 10000, headersTimeout: 5000,
     connectionsCheckingInterval: 1000, maxHeaderSize: 8192 }, async (req, res) => {
+    const purchaseDeadline = monotonicNow() + prePurchaseTimeoutMs;
     const send = (status, data = { error: { code: "request_refused" } }) => {
       if (res.destroyed) return;
       res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store",
@@ -316,20 +321,24 @@ export function bridge(sellerKey, accountKey, transport = fetch,
     busy = true;
     try {
       if (admission) {
+        const remainingMs = purchaseDeadline - monotonicNow();
+        if (remainingMs <= 0) return send(503);
+        const deadline = AbortSignal.timeout(Math.ceil(remainingMs));
         const disconnected = new AbortController();
         const onClose = () => disconnected.abort();
         res.once("close", onClose);
         try {
           if (res.destroyed) return;
-          const admitted = await admission(disconnected.signal);
+          const admitted = await admission(AbortSignal.any([disconnected.signal, deadline]));
           if (res.destroyed || disconnected.signal.aborted) return;
-          if (admitted === false) return send(503);
+          if (deadline.aborted || admitted === false) return send(503);
         } finally { res.off("close", onClose); }
       }
       if (res.destroyed) return;
+      if (monotonicNow() >= purchaseDeadline) return send(503);
       if (!counted) starts.push(Date.now());
       const response = await transport("https://www.mycellios.com/v1/chat/completions", {
-        method: "POST", redirect: "error", signal: AbortSignal.timeout(120000),
+        method: "POST", redirect: "error", signal: AbortSignal.timeout(purchaseTimeoutMs),
         headers: { authorization: "Bearer " + accountKey, "content-type": "application/json",
           "idempotency-key": randomUUID(), "x-mycellios-funding": "contribution-credits",
           "x-mycellios-max-credit-microunits": "3000" },
@@ -355,7 +364,7 @@ export function bridge(sellerKey, accountKey, transport = fetch,
     finally { busy = false; }
   });
   server.maxConnections = 16;
-  server.setTimeout(180000);
+  server.setTimeout(socketTimeoutMs);
   return server;
 }
 

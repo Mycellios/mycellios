@@ -11,8 +11,8 @@ const result = { model, mycellios: { private: true }, id: "internal",
   choices: [{ finish_reason: "stop", message: { role: "assistant", content: "Hi", private: true } }],
   usage: { prompt_tokens: 12, completion_tokens: 2, private: true } };
 
-async function setup(t, transport, decode, admission) {
-  const server = bridge(seller, account, transport, decode, admission).listen(0, "127.0.0.1");
+async function setup(t, transport, decode, admission, monotonicNow) {
+  const server = bridge(seller, account, transport, decode, admission, monotonicNow).listen(0, "127.0.0.1");
   await once(server, "listening");
   t.after(() => server.close());
   return (body = request, path = "/v1/chat/completions", key = seller, signal) =>
@@ -255,6 +255,50 @@ test("full admission returns 503 without purchasing", async t => {
 
 const usageRow = (changes = {}) => ({
   status: "pending", model, created_at: new Date(Date.now() - 1000).toISOString(), ...changes,
+});
+
+test("media conversion and admission share a 50-second budget before purchase", async t => {
+  let elapsed = 0;
+  let admissionTime = 38000;
+  const calls = [];
+  const transport = async (_, options) => {
+    calls.push(options.method);
+    if (options.method === "GET") {
+      elapsed += admissionTime;
+      return Response.json({ data: [] });
+    }
+    return Response.json(result);
+  };
+  const post = await setup(t, transport, async () => {
+    elapsed += 48000;
+    return { text: "hello", images: [] };
+  }, usageAdmission(account, transport), () => elapsed);
+  const body = parts([file("data:application/pdf;base64,SGk=")]);
+
+  assert.equal((await post(body)).status, 503);
+  assert.deepEqual(calls, ["GET"]);
+
+  admissionTime = 1000;
+  assert.equal((await post(body)).status, 200);
+  assert.deepEqual(calls, ["GET", "GET", "POST"]);
+});
+
+test("the remaining request budget aborts an in-flight admission check", async t => {
+  let elapsed = 0;
+  const calls = [];
+  const transport = async (_, options) => {
+    calls.push(options.method);
+    if (options.method === "POST") return Response.json(result);
+    await once(options.signal, "abort");
+    options.signal.throwIfAborted();
+  };
+  const post = await setup(t, transport, async () => {
+    elapsed += 49980;
+    return { text: "hello", images: [] };
+  }, usageAdmission(account, transport), () => elapsed);
+
+  assert.equal((await post(parts([file("data:application/pdf;base64,SGk=")]))).status, 503);
+  assert.deepEqual(calls, ["GET"]);
 });
 
 test("usage check polls until a recent Muse slot opens, then issues one purchase", async t => {

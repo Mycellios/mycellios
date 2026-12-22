@@ -2068,8 +2068,13 @@ single request at a time, up to six starts per minute,
 32 KiB of text (including decoded document wrappers), 32 messages, 2,048 output tokens and 0.003 Credits per call.
 Before the single inference POST, the bridge reads up to 100 account usage rows.
 When two Muse requests from the last five minutes are pending, it waits up to
-40 seconds for capacity. Persistent saturation and managed capacity refusals
-return HTTP 503. If usage is unavailable, the gateway decides admission.
+40 seconds for capacity. Pending purchases awaiting reconciliation can appear
+busy even after execution ends, until they leave that five-minute window.
+Request processing before purchase, including media conversion and waiting,
+has a combined 50-second budget. This leaves 120 seconds for inference and
+10 seconds of margin before the bridge's 180-second socket timeout.
+An exhausted budget, persistent saturation or a managed refusal returns
+HTTP 503. If usage is unavailable, the gateway decides admission.
 The bridge never retries a purchase.
 Use user content parts with up to four inline PNG/JPEG image_url data URLs
 (4096 px per side, 9 MP each) and four file parts containing file.file_data
