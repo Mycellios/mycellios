@@ -1,5 +1,6 @@
 .home.is-engine {
   --engine-spacing:clamp(56px,7vw,88px);
+  --engine-section-gap:clamp(128px,16vw,200px);
   --home-ink:#edf4f0; --home-card-hover:#202b26;
   --home-line:#20342a; --home-green:var(--home-highlight); --home-moss:#28342e;
   --ui-accent:var(--home-highlight); --ui-accent-hover:#dce9e2; --ui-on-accent:#020705;
@@ -79,10 +80,10 @@
   .home.is-engine .home-live-copy { flex-direction:column; text-align:center; gap:18px; }
 }
 
-.home.is-engine .engine-section { margin-top:clamp(76px,9vw,128px); scroll-margin-top:96px; }
-.home.is-engine :is(.home-engine,.engine-section:not(#engine-uses)),
+.home.is-engine .engine-section { scroll-margin-top:96px; }
+.home.is-engine :is(.engine-section,.home-engine),
 .home.is-engine #engine-models + .engine-peers {
-  margin-top:calc(2 * var(--engine-spacing));
+  margin-top:var(--engine-section-gap);
 }
 .home.is-engine #engine-models + .engine-peers { padding-top:0; }
 .home.is-engine .engine-section h2 {
