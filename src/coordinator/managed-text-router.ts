@@ -1,13 +1,16 @@
+import { isVast } from "./managed-vast-queue.js";
 import type {ManagedModel,ManagedTextRoute} from "../contracts/managed-provider.js";
 import {MANAGED_KOKORO_MODEL} from "../contracts/speech.js";
 import type {GatewayProvider,GatewayQuote} from "./managed-gateway.js";
 import type {ManagedTextRequest,ManagedTextResult} from "./managed-openrouter.js";
 
+export class VastCatalogUnavailable extends Error {}
+
 type Chunk=(v:Record<string,unknown>)=>void;
 type Submitted=(job:unknown)=>Promise<void>;
 interface BackendQuote extends GatewayQuote {run(chunk?:Chunk,submitted?:Submitted,payload?:unknown,client?:AbortSignal):Promise<ManagedTextResult>}
 export interface ManagedTextBackend {
- readonly id:string;ensureFresh():Promise<void>;catalog():ManagedModel[];quote(request:ManagedTextRequest,accountId?:string):BackendQuote;
+ readonly id:string;ensureFresh(request?:ManagedTextRequest):Promise<void>;catalog():ManagedModel[];quote(request:ManagedTextRequest,accountId?:string):BackendQuote;
  recover?(job:unknown):Promise<ManagedTextResult|null>;
 }
 /** Keep each adapter's quote type paired with its own execute implementation. */
@@ -37,7 +40,19 @@ export class ManagedTextRouter {
    ||Object.keys(r).some(k=>!["id","backend","model","name"].includes(k)))throw new Error("managed_routes_invalid");ids.add(r.id);}
   this.routes=routes.map(r=>({...r}));
  }
- async ensureFresh(){await Promise.all([...this.backends.values()].map(async b=>{try{await b.ensureFresh();this.unavailable.delete(b.id);}catch{this.unavailable.add(b.id);}}));}
+ async ensureFresh(request?:ManagedTextRequest, phase?:"quote"|"dispatch"){
+  const vast=request && isVast(request.model);
+  await Promise.all([...this.backends.values()].map(async backend=>{
+   if(request && vast !== (backend.id==="vast-gguf"))return;
+   try{
+    await backend.ensureFresh(request);
+    this.unavailable.delete(backend.id);
+   }catch(error){
+    this.unavailable.add(backend.id);
+    if(phase==="quote" && vast && error instanceof VastCatalogUnavailable)throw new Error("managed_vast_catalog_unavailable");
+   }
+  }));
+ }
  private entries(){
   const result:Array<{route:ManagedTextRoute;backend:ManagedTextBackend;model:ManagedModel}>=[];
   for(const backend of this.backends.values()) {

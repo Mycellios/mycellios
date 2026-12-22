@@ -534,3 +534,110 @@ describe("Vast shared usage slots", () => {
     } finally { await app.close(); }
   });
 });
+
+describe("Vast catalogue discovery", () => {
+  const body = { ...request, model: "mycellios/managed/vast/muse" };
+  const ready = () => Response.json({ data: [{ id: "muse", context_length: 573440 }] });
+  function setup(read: () => Promise<Response>) {
+    const post = vi.fn(async () => { throw new TypeError("connection lost"); });
+    const backend = vastBackend({ port: 19130, secret: "a".repeat(64) }, { accepted: async () => true },
+      async (_, init) => init.method ? post() : read());
+    const router = new ManagedTextRouter([backend]);
+    const reserve = vi.fn();
+    const gateway = new ManagedGateway({} as never, { find: vi.fn(), assertAdmitting: vi.fn(), reserve } as never,
+      {} as never, router, 100000);
+    return { gateway, router, post, reserve };
+  }
+
+  it("shares increasing retries across quotes, then never retries an uncertain POST", async () => {
+    vi.useFakeTimers();
+    const read = vi.fn(async () => ready()).mockRejectedValueOnce(new TypeError("fetch failed"))
+      .mockResolvedValueOnce(new Response(null, { status: 429 }));
+    const { router, gateway, post } = setup(read);
+    const quotes = Promise.all(Array.from({ length: 6 }, () => gateway.quote("alice", body)));
+    await vi.advanceTimersByTimeAsync(249);
+    expect(read).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(750);
+    expect(read).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await quotes).toHaveLength(6);
+    expect(read).toHaveBeenCalledTimes(3);
+    await expect(router.execute(router.quoteForAccount(body, "alice"))).rejects.toThrow("connection lost");
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it("rechecks a cached empty list only for configured Vast models", async () => {
+    vi.useFakeTimers();
+    const read = vi.fn(async () => Response.json({ data: [] }));
+    const { gateway, router } = setup(read);
+    await router.ensureFresh();
+    await expect(gateway.quote("alice", request)).rejects.toThrow("managed_model_unavailable");
+    await expect(gateway.quote("alice", { ...body, model: body.model+"x" })).rejects.toThrow("managed_model_unavailable");
+    expect(read).toHaveBeenCalledTimes(1);
+    const absent = expect(gateway.quote("alice", body)).rejects.toThrow("managed_model_unavailable");
+    await vi.advanceTimersByTimeAsync(1000);
+    await absent;
+    expect(read).toHaveBeenCalledTimes(4);
+    read.mockResolvedValueOnce(Response.json({ data: [] })).mockResolvedValueOnce(ready());
+    const quote = gateway.quote("alice", body);
+    await vi.advanceTimersByTimeAsync(250);
+    await expect(quote).resolves.toHaveProperty("token");
+  });
+
+  it("returns HTTP 400 only at initial quote after bounded transient failures", async () => {
+    const read = vi.fn(async () => new Response(null, { status: 503 }))
+      .mockRejectedValueOnce(new DOMException("timeout", "TimeoutError"))
+      .mockResolvedValueOnce(new Response(null, { status: 408 }));
+    const { gateway, reserve, post } = setup(read);
+    const app = Fastify();
+    app.post("/", (req, reply) => handleManagedChat(req, reply, gateway, { userId: "alice", apiKeyId: null }));
+    try {
+      const response = await app.inject({ method: "POST", url: "/", payload: { ...body, stream: true },
+        headers: { "idempotency-key": "test-key", "x-mycellios-funding": "contribution-credits" } });
+      expect(response.statusCode).toBe(400);
+      expect(response.json().error.code).toBe("managed_vast_catalog_unavailable");
+      expect(read).toHaveBeenCalledTimes(3);
+      expect(reserve).not.toHaveBeenCalled();
+      expect(post).not.toHaveBeenCalled();
+    } finally { await app.close(); }
+  });
+
+  it("keeps the last list visible during background refresh without allowing a stale quote", async () => {
+    vi.useFakeTimers();
+    const refresh = Promise.withResolvers<Response>();
+    const read = vi.fn(() => refresh.promise).mockResolvedValueOnce(ready());
+    const { gateway, router } = setup(read);
+    await gateway.quote("alice", body);
+    await vi.advanceTimersByTimeAsync(5001);
+    expect(await gateway.catalog()).toMatchObject([{ id: body.model }]);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(() => router.quoteForAccount(body, "alice")).toThrow("managed_model_unavailable");
+    refresh.resolve(ready());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(router.quoteForAccount(body, "alice").publicModel).toBe(body.model);
+  });
+
+  it("expires stale offers and keeps dispatch and invalid requests outside the retry signal", async () => {
+    vi.useFakeTimers();
+    const read = vi.fn(async () => new Response(null, { status: 502 })).mockResolvedValueOnce(ready());
+    const { gateway, router, post } = setup(read);
+    const { token } = await gateway.quote("alice", body);
+    await vi.advanceTimersByTimeAsync(5001);
+    const dispatch = expect(gateway.execute("alice", null, "test-key", body, token)).rejects.toThrow("managed_model_unavailable");
+    await vi.advanceTimersByTimeAsync(1000);
+    await dispatch;
+    expect(router.catalog()).toEqual([]);
+    const invalid = expect(gateway.quote("alice", { ...body, store: true })).rejects.toThrow("managed_model_unavailable");
+    await vi.advanceTimersByTimeAsync(1000);
+    await invalid;
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("does not retry rejected credentials or invalid catalogue data", async () => {
+    const read = vi.fn(async () => Response.json({ data: [{}] }))
+      .mockResolvedValueOnce(new Response(null, { status: 403 })).mockResolvedValueOnce(new Response("{"));
+    const { gateway } = setup(read);
+    for (let i = 0; i < 3; i++) await expect(gateway.quote("alice", body)).rejects.toThrow("managed_model_unavailable");
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+});

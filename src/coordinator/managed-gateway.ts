@@ -10,7 +10,7 @@ import type { ManagedModel } from "../contracts/managed-provider.js";
 import { usdAtoms } from "../economy/managed-pricing.js";
 export interface GatewayQuote { authorize?:()=>Promise<void>; maximumUsd:string; maximumMicrounits:number; expiresAt:number; body:{max_tokens?:number};provider?:string;fundingCostBasisPoints?:number;billingContext?:unknown }
 export interface GatewayProvider<R,Q,C> {
- provider:string; ensureFresh():Promise<void>; catalog():C[]; quote(request:R):Q; quoteForAccount?(request:R,accountId:string):Q;
+ provider:string; ensureFresh(request?:R, phase?:"quote"|"dispatch"):Promise<void>; catalog():C[]; quote(request:R):Q; quoteForAccount?(request:R,accountId:string):Q;
  execute(quote:Q,onChunk?: (v:Record<string,unknown>)=>void,onSubmitted?: (job:unknown)=>Promise<void>,privatePayload?:unknown,client?:AbortSignal):Promise<ManagedTextResult>;
   recover?(job:unknown):Promise<ManagedTextResult|null>;
 }
@@ -35,7 +35,7 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
     return this.provider.catalog();
   }
   async quote(accountId: string, request: R) {
-    await this.provider.ensureFresh();
+    await this.provider.ensureFresh(request, "quote");
     const quote = this.provider.quoteForAccount?.(request,accountId) ?? this.provider.quote(request);
     await quote.authorize?.();
     await this.purchases.assertAdmitting(quote.provider??this.provider.provider);
@@ -103,7 +103,7 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
   private async submit(accountId: string, apiKeyId: string | null, key: string, request: R, digest: string,
     accepted: { maximum: number; executionDigest: string }, deadline: number | undefined, onChunk?: (value: Record<string, unknown>) => void,
     privatePayload?: unknown, signal?: AbortSignal) {
-    await this.provider.ensureFresh();
+    await this.provider.ensureFresh(request, "dispatch");
     const quote = this.provider.quoteForAccount?.(request,accountId) ?? this.provider.quote(request);
     await quote.authorize?.();
     if (quote.maximumMicrounits > accepted.maximum || quote.maximumMicrounits > this.requestLimitMicrounits
