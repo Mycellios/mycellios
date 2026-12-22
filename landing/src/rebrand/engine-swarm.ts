@@ -18,6 +18,9 @@ export function mountSwarm(canvas: HTMLCanvasElement) {
   const highlight = colors.getPropertyValue("--brand-node").trim();
   const ink = colors.getPropertyValue("--brand-land").trim();
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  const examples = document.getElementById("engine-uses");
+  const originalTransform = canvas.style.transform;
+  let progress = 0;
   let paused = false;
   let time = 0, frame = 0, previous = 0, visible = false;
   let x = 0, y = 0, targetX = 0, targetY = 0;
@@ -26,9 +29,23 @@ export function mountSwarm(canvas: HTMLCanvasElement) {
     const scale = canvas.width / 680;
     c.setTransform(scale, 0, 0, scale, canvas.width / 2, canvas.height / 2);
     c.clearRect(-340, -340, 680, 680);
-    // A small additional turn as the hero leaves, without changing its silhouette.
-    const progress = motion.matches ? 0 : Math.min(1, Math.max(0, window.scrollY / window.innerHeight));
-    const yaw = time * .085 + x * .58 + progress * (window.innerWidth <= 900 ? .24 : .38);
+    const mobile = window.innerWidth <= 900;
+    if (motion.matches) {
+      progress = 0;
+      canvas.style.transform = originalTransform;
+    } else if (!paused) {
+      const scroll = Math.max(0, window.scrollY);
+      progress = Math.min(1, scroll / window.innerHeight);
+      if (examples) {
+        const end = scroll + examples.getBoundingClientRect().top - window.innerHeight * .4;
+        const t = Math.min(1, scroll / Math.max(1, end));
+        const ease = t * t * (3 - 2 * t);
+        const drop = ease * (mobile ? 36 : 90);
+        const zoom = 1 + ease * (mobile ? .06 : .12);
+        canvas.style.transform = ease ? `translateY(${drop}px) scale(${zoom})` : originalTransform;
+      }
+    }
+    const yaw = time * .085 + x * .58 + progress * (mobile ? .24 : .38);
     const pitch = -.34 + y * .52 + .14 * sin(time * .27);
     const cy = cos(yaw), sy = sin(yaw), cp = cos(pitch), sp = sin(pitch);
     c.rotate(-.36);
@@ -105,6 +122,10 @@ export function mountSwarm(canvas: HTMLCanvasElement) {
     previous = 0;
     if (visible && !paused && !document.hidden && !motion.matches) frame = requestAnimationFrame(tick);
   }
+  function motionChanged() {
+    sync();
+    if (motion.matches) draw(ctx!);
+  }
   const resize = new ResizeObserver(() => {
     const size = Math.min(1300, Math.round(canvas.clientWidth * Math.min(devicePixelRatio, 2)));
     if (!size || (size === canvas.width && size === canvas.height)) return;
@@ -114,23 +135,25 @@ export function mountSwarm(canvas: HTMLCanvasElement) {
   const observer = new IntersectionObserver(([entry]) => { visible = !!entry?.isIntersecting; sync(); });
   function move(event: PointerEvent) {
     if (event.pointerType === "touch") return;
-    targetX = 2 * event.offsetX / canvas.clientWidth - 1;
-    targetY = 2 * event.offsetY / canvas.clientHeight - 1;
+    const bounds = canvas.getBoundingClientRect();
+    targetX = 2 * (event.clientX - bounds.left) / bounds.width - 1;
+    targetY = 2 * (event.clientY - bounds.top) / bounds.height - 1;
   }
   function leave() { targetX = targetY = 0; }
   canvas.addEventListener("pointermove", move);
   canvas.addEventListener("pointerleave", leave);
   document.addEventListener("visibilitychange", sync);
-  motion.addEventListener("change", sync);
+  motion.addEventListener("change", motionChanged);
   resize.observe(canvas);
   observer.observe(canvas);
   return { setPaused(value: boolean) { paused = value; sync(); }, destroy() {
     cancelAnimationFrame(frame);
+    canvas.style.transform = originalTransform;
     resize.disconnect();
     observer.disconnect();
     canvas.removeEventListener("pointermove", move);
     canvas.removeEventListener("pointerleave", leave);
     document.removeEventListener("visibilitychange", sync);
-    motion.removeEventListener("change", sync);
+    motion.removeEventListener("change", motionChanged);
   }};
 }
