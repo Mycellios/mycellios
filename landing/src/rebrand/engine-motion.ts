@@ -639,8 +639,21 @@ const lineVertex = `
 
 // Rooftop computers, joined to their nearest neighbours.
 function buildNetwork(scene: THREE.Scene, roofs: THREE.Vector3[]) {
+  const radius = (p: THREE.Vector3) => Math.hypot(p.x, p.z);
+  roofs.sort((a, b) => radius(a) - radius(b));
   const nodes = roofs.map((roof, i) => v(roof.x, roof.y + 1.5 + (i * 7 % 5) * .35, roof.z));
-  const gem = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(.16, 1), new THREE.MeshBasicMaterial({ toneMapped: false }), nodes.length);
+  const gem = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(.16, 1), new THREE.MeshBasicMaterial({ toneMapped: false }), nodes.length + 8);
+  const glow = new THREE.InstancedMesh(gem.geometry, new THREE.MeshBasicMaterial({
+    color: GOLD, transparent: true, opacity: .24, depthWrite: false, blending: THREE.AdditiveBlending,
+  }), 17);
+  const paths = new THREE.BufferGeometry();
+  const vertices = new THREE.BufferAttribute(new Float32Array(8 * 16 * 6), 3);
+  paths.setAttribute("position", vertices);
+  const rays = new THREE.LineSegments(paths, new THREE.LineBasicMaterial({
+    color: 0xffc456, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  }));
+  rays.frustumCulled = glow.frustumCulled = false;
+  scene.add(glow, rays);
   const positions: number[] = [];
   const along: number[] = [];
   const links = new Set<string>();
@@ -679,7 +692,7 @@ function buildNetwork(scene: THREE.Scene, roofs: THREE.Vector3[]) {
       void main() {
         float spark = vAlong < 0.0 ? 0.0 : pow(1.0 - fract(vAlong - uTime), 14.0);
         float fade = 1.0 - smoothstep(28.0, 66.0, vDepth);
-        gl_FragColor = vec4(vec3(0.95, 0.66, 0.27) * (0.24 + spark * 1.3) * fade * uLevel, 1.0);
+        gl_FragColor = vec4(vec3(0.95, 0.66, 0.27) * (0.42 + spark * 1.3) * fade * uLevel, 1.0);
       }`,
   });
   const lines = new THREE.LineSegments(geometry, material);
@@ -687,16 +700,59 @@ function buildNetwork(scene: THREE.Scene, roofs: THREE.Vector3[]) {
   scene.add(gem, lines);
   const matrix = new THREE.Matrix4();
   const color = new THREE.Color();
+  const point = v(0, 0, 0);
+  const reunion = v(0, 0, 0);
+  const lit = new Float32Array(9);
   return (progress: number, pulse: THREE.Vector3, power: number) => {
+    const [start, spread, gather, end] = progress < .5
+      ? [.25, .285, .335, .38] as const : [.58, .606, .64, .67] as const;
+    const incoming = progress < spread;
+    const returning = progress >= gather;
+    const active = progress >= start && progress < end;
+    const count = active ? incoming ? 1 : 8 : 0;
+    gem.count = nodes.length + count;
+    glow.count = 9 + count;
+    rays.visible = active;
+    lit.fill(0);
+    lit[0] = ramp(progress, spread - .008, spread) * (1 - ramp(progress, gather, end));
+    const hub = nodes[0]!;
+    if (returning) reunion.lerpVectors(hub, pulse, ramp(progress, gather, end));
+    let cursor = 0;
+    for (let i = 0; i < count; i++) {
+      const roof = nodes[i + 1]!;
+      const from = incoming ? pulse : returning ? roof : hub;
+      const to = incoming ? hub : returning ? reunion : roof;
+      const delay = i * (gather - spread) * .035;
+      const head = incoming ? ramp(progress, start, spread) : returning
+        ? ramp(progress, gather + delay, end)
+        : ramp(progress, spread + delay, gather - (gather - spread) * .28 + delay);
+      if (!incoming) lit[i + 1] = returning ? 1 - head : ramp(head, .8, 1);
+      // Draw only the travelled arc, shrinking it towards the pulse on return.
+      for (let k = 0; k <= 16; k++) {
+        const t = returning ? lerp(1, head, k / 16) : head * k / 16;
+        point.lerpVectors(from, to, t);
+        point.y += 13 * t * (1 - t);
+        if (k) vertices.setXYZ(cursor++, point.x, point.y, point.z);
+        if (k < 16) vertices.setXYZ(cursor++, point.x, point.y, point.z);
+      }
+      gem.setMatrixAt(nodes.length + i, matrix.makeScale(1.4, 1.4, 1.4).setPosition(point));
+      gem.setColorAt(nodes.length + i, color.setHex(IVORY));
+      const shine = 3 * ramp(head, 0, .1) * (1 - ramp(head, .9, 1));
+      glow.setMatrixAt(9 + i, matrix.makeScale(shine, shine, shine).setPosition(point));
+    }
+    paths.setDrawRange(0, cursor);
+    if (active) vertices.needsUpdate = true;
     // Whole cycles keep the city in step when the journey loops.
     material.uniforms.uTime!.value = progress * 9;
     nodes.forEach((node, i) => {
-      const near = Math.exp(-node.distanceToSquared(pulse) / 60) * power;
+      const near = Math.exp(-node.distanceToSquared(pulse) / 60) * power + (lit[i] ?? 0);
       const beat = .5 + .5 * Math.sin(progress * TAU * 6 + i * 2.1);
-      const size = .75 + beat * .3 + near * 1.3;
+      const size = (i < 9 ? 1.8 : .75) + beat * .3 + near * 1.3;
       gem.setMatrixAt(i, matrix.makeScale(size, size, size).setPosition(node));
-      gem.setColorAt(i, color.setHex(GOLD).multiplyScalar(.45 + beat * .3 + near * 1.1));
+      gem.setColorAt(i, color.setHex(GOLD).multiplyScalar((i < 9 ? 1 : .45) + beat * .3 + near * 1.1));
+      if (i < 9) glow.setMatrixAt(i, matrix.scale(point.setScalar(2)));
     });
+    glow.instanceMatrix.needsUpdate = true;
     gem.instanceMatrix.needsUpdate = true;
     gem.instanceColor!.needsUpdate = true;
   };
@@ -989,21 +1045,25 @@ export function createJourney(canvas: HTMLCanvasElement): { draw: (progress: num
       target.copy(shot.target);
     } else {
       const next = (leg + 1) % 3;
-      const t = glide(progress, legs[leg]![0], legs[leg]![1]);
+      // Linger above the rooftops as the light branches out, preserving both close shots.
+      const travel = glide(progress, legs[leg]![0], legs[leg]![1]);
+      const t = travel + (leg === 2 ? 0 : .081 * Math.sin(TAU * travel));
+      const altitude = leg === 2 ? 15 : 23;
       const a = closeShot(leg, 1, aspect);
       const b = closeShot(next, 0, aspect);
       const middle = angleOf(leg) + TURN / 2;
       const outward = around(middle, 1, 0);
       const across = around(middle + Math.PI / 2, 1, 0);
-      const c0 = outward.clone().multiplyScalar(-15).addScaledVector(across, 7).setY(8);
-      const c1 = outward.clone().multiplyScalar(-15).addScaledVector(across, -7).setY(8);
+      const c0 = outward.clone().multiplyScalar(-15).addScaledVector(across, 7).setY(altitude);
+      const c1 = outward.clone().multiplyScalar(-15).addScaledVector(across, -7).setY(altitude);
       for (const axis of ["x", "y", "z"] as const) {
         position[axis] = bezier(a.position[axis], c0[axis], c1[axis], b.position[axis], t);
       }
-      const gap = outward.multiplyScalar(RADIUS * .8).setY(-1.6);
+      const gap = outward.multiplyScalar(RADIUS * .8).setY(-5);
       const u = 1 - t;
       target.set(0, 0, 0).addScaledVector(a.target, u * u).addScaledVector(gap, 2 * u * t).addScaledVector(b.target, t * t);
-      fov = lerp(30, aspect < 1.6 ? 60 : 42, Math.sin(t * Math.PI) ** 2);
+      if (leg !== 2) target.lerp(v(0, -4, 0), .94 * Math.sin(t * Math.PI) ** 4);
+      fov = lerp(30, aspect < 1.6 ? 60 : 52, Math.sin(t * Math.PI) ** 2);
     }
     camera.fov = fov;
     camera.aspect = aspect;

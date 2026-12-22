@@ -5,8 +5,8 @@ import SharedModel from "./SharedModel";
 
 const steps = [
   { label: "Ask", title: "You ask on your phone", detail: "Send a sample question and follow it through the network. Try asking about breakfast, lunch or dinner." },
-  { label: "Share", title: "The computers share the work", detail: "A laptop runs the first part of the AI model. A desktop picks up where it left off." },
-  { label: "Reply", title: "You get one reply", detail: "The two computers keep working together as your answer appears, word by word." },
+  { label: "Share", title: "The computers share the work", detail: "Each connected computer runs part of the AI model and passes its results to the next one." },
+  { label: "Reply", title: "You get one reply", detail: "The network sends the answer back to your phone, word by word." },
 ];
 const answers = [
   ["Plan dinner for six.", "Tomato bruschetta, mushroom risotto and lemon sorbet."],
@@ -49,7 +49,7 @@ export function HomeEngine() {
         return;
       }
       const top = Math.round((room + 72) / 2);
-      const travel = Math.round(Math.min(1350, height * 1.3));
+      const travel = Math.round(Math.min(1620, height * 1.56));
       setGuide(old => old?.top === top && old.travel === travel ? old : { top, travel });
     };
     measure();
@@ -116,7 +116,7 @@ export function HomeEngine() {
     const tick = (now: number) => {
       const elapsed = Math.max(0, now - previous);
       previous = now;
-      setProgress(p => Math.min(1, p + elapsed / 16500));
+      setProgress(p => Math.min(1, p + elapsed / 20000));
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
@@ -128,13 +128,17 @@ export function HomeEngine() {
 
   function choose(index: number) {
     setMode("pause");
-    setProgress([0, .49, 1][index]!);
+    setProgress([0, .32, 1][index]!);
   }
   function play() {
     if (progress >= 1) setProgress(0);
     setMode("play");
   }
-  const node = progress < .3 || progress >= .82 ? "Your phone" : progress < .61 ? "Node 01 · Laptop" : "Node 02 · Desktop";
+  const node = progress < .25 || progress >= .87 ? "Your phone"
+    : progress < .39 ? "Finding connected computers"
+    : progress < .58 ? "Node 01 · Laptop"
+    : progress < .68 ? "Sharing the work"
+    : progress < .81 ? "Node 02 · Desktop" : "Returning your answer";
   const words = Math.floor(Math.max(0, (progress - .86) / .135) * reply.split(" ").length);
   return <div id="shared-model" className="engine-walk-track" data-guided={!!guide}
     style={guide && { "--walk-top": guide.top + "px", "--walk-travel": guide.travel + "px" } as React.CSSProperties}>
