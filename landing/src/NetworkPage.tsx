@@ -931,7 +931,7 @@ export function NetworkPage({
   }, []);
 
   return <>{!embeddedInAgent() && <LandingHeader active="network" tone="dark" />}<main className={`net net-view-${viewMode}${embeddedInAgent() ? " net-embedded" : ""}`} data-qa="network">
-    {viewMode === "overview" && !embeddedInAgent() && <NetworkMargins animate={animate && !reduceMotion} />}
+    {viewMode === "overview" && !embeddedInAgent() && <NetworkMargins />}
     <div className="net-stage">
       {viewMode === "globe" && <canvas
         ref={canvasRef}
