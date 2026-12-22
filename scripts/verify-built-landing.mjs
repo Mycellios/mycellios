@@ -286,6 +286,23 @@ try{
         assert(await chapter.evaluate(el=>el.scrollWidth<=el.clientWidth+1),selector+' overflow');
       }
     }
+    const chatDemo = page.locator('#mico-chat');
+    await chatDemo.getByRole('button', {name:/change time/i}).click();
+    const action = chatDemo.getByRole('status');
+    assert.match(await action.innerText(), /09:25/);
+    const demoUrl = page.url();
+    await chatDemo.getByRole('button', {name:/add it/i}).click();
+    assert.match(await action.innerText(), /Added to Calendar.*09:25/);
+    assert.equal(page.url(), demoUrl, 'Example approval stays on the landing page');
+    assert(await chatDemo.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'Chat example overflow');
+    await chatDemo.getByRole('button', {name:/replay/i}).click();
+    assert.match(await action.innerText(), /09:10/);
+    const micos = chatDemo.getByRole('group', {name:'Choose a Mico'});
+    for (const [name, file] of [['Fern','Lunch menu.pdf'], ['Dot','Print brief.pdf'], ['Pip','Visit plan.pdf']]) {
+      await micos.getByRole('button', {name}).click();
+      assert((await chatDemo.innerText()).includes(file), name+' file missing');
+      assert(await chatDemo.evaluate(el => el.scrollWidth <= el.clientWidth + 1), name+' chat overflow');
+    }
     await page.getByRole('button',{name:'Choose a download platform',exact:true}).first().click();
     const menu=page.locator('#agent-download-platforms');await menu.waitFor();
     for(const [name,id] of [['macOS · Apple silicon','macos-arm64'],['macOS · Intel','macos-x64'],['Windows','windows-x64'],['Linux · DEB','linux-x64'],['Linux · RPM','fedora-x64']]){

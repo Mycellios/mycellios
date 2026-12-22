@@ -13,6 +13,7 @@ import { loadAfterFirstPaint } from "./deferred-agent-motion";
 import "./reference-landing.css";
 import "./agent-product.css";
 import "./home-landing.css";
+import "./mico-chat.css";
 
 const TASKS = ["Plan a launch", "Summarize research", "Draft a clear brief", "Organize project notes", "Prepare a weekly wrap-up", "Compare options", "Review a document", "Turn notes into a plan", "Write a morning brief", "Outline a proposal"];
 
@@ -302,6 +303,8 @@ function MicoDay() {
   </section>;
 }
 
+const MicoChat = lazy(() => import("./MicoChat"));
+
 const MODEL_ROUTES = [
   ["Your provider", "Connect your own API key to use a model you already pay for.", "M600 0C600 95 200 48 200 180"],
   ["Local model", "Point your Mico at a compatible model running on your computer.", "M600 0C600 65 600 115 600 180"],
@@ -469,7 +472,7 @@ export function HomeLanding() {
   // On a direct visit the browser looks for the fragment before React mounts.
   useEffect(() => {
     const id = window.location.hash.slice(1);
-    if (engine || !["features", "examples", "agent", "network", "mico-day", "model-choice", "start"].includes(id)) return;
+    if (engine || !["features", "examples", "agent", "network", "mico-day", "mico-chat", "model-choice", "start"].includes(id)) return;
     let observer: MutationObserver | undefined;
     const frame = requestAnimationFrame(() => {
       const target = document.getElementById(id);
@@ -514,6 +517,14 @@ export function HomeLanding() {
       <TaskMarquee />
       <LaunchDesk />
       <MicoDay />
+      <section id="mico-chat" className="mico-chat" aria-labelledby="mico-chat-title">
+        <Heading as="h2" id="mico-chat-title">One chat. Everything in it.</Heading>
+        <Text>Pick a Mico to see how it brings your files, apps and the web together.</Text>
+        <div className="mc-window">
+          <Suspense fallback={<span aria-busy="true">Loading example…</span>}><MicoChat /></Suspense>
+        </div>
+        <Text as="small">Demo only. No apps are connected.</Text>
+      </section>
       <ModelChoice />
       <HomeLiveStats />
       <NetworkBand />

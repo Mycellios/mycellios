@@ -391,8 +391,9 @@ These rules apply to the complete repository.
   node availability, hidden without a snapshot),
   with no illustration on Engine. Agent shows an on-demand video in #examples
   with a WebP poster, native controls and preload="none". The Agent examples
-  after the film demonstrate collaboration, draft approval, routines and model
-  choice. The sundial shadow follows the time of day. A single thread highlights
+  after the film demonstrate collaboration, draft approval, routines, chat and model
+  choice. Keep the #mico-chat conversations, app previews and approvals local.
+  The sundial shadow follows the time of day. A single thread highlights
   the selected model connection. Both follow natural scrolling. Keep a manual selection
   until the scene leaves view. With reduced motion, use manual controls only.
   Keep interactions local. Never send an email, schedule a job or change
@@ -402,7 +403,7 @@ These rules apply to the complete repository.
   stays visible without them and reduced motion disables them. Extra wheel or touch
   input at the bottom of Agent reveals the Mico landscape without extending the document
   or intercepting native scrolling. Styles stay within
-  `home-landing.css` and the lazy section’s `engine-opening.css`
+  `home-landing.css`, `mico-chat.css` and `engine-opening.css`
   under `.home`. `scripts/verify-built-landing.mjs` checks its
   heading, mesh, download picker, direct setup link, copied prompts, bilingual
   guide navigation and comparison filters. Public marketing pages use local
