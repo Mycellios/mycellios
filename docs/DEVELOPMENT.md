@@ -2078,7 +2078,9 @@ at the private adapter address. The optional seller-concurrency.patch targets
 the installed AntSeed CLI start.js with SHA-256
 b6b5d93ffc5d09005acaf9b7c5b2415195334de83ea0e357a38aefbcce789a81
 and the production provider mycellios-muse-vast-china. Keep other providers
-at their original limits. Roll back the adapter before removing the verifier.
+at their original limits. Apply outbound-concurrency.patch to the private
+CONNECT proxy to admit 12 tunnels without changing its destination allowlist.
+Roll back the adapter before removing the verifier.
 
 In this mode the adapter accepts up to 12 concurrent requests and 12 starts
 per minute. Only one large upload or media request may be active. The adapter
