@@ -93,8 +93,9 @@
 .home.is-engine .engine-section .ui-link { display:inline-flex; align-items:center; gap:6px; min-height:44px; color:var(--home-ink); }
 .home.is-engine .engine-section .ui-link:hover { text-decoration:underline; text-underline-offset:4px; }
 .home.is-engine #engine-uses h2 {
-  position:relative; isolation:isolate; width:fit-content; margin-bottom:clamp(30px,4vw,56px);
+  position:relative; isolation:isolate; margin-bottom:clamp(30px,4vw,56px);
 }
+.home.is-engine #engine-uses h2 .home-shell { display:block; }
 .home.is-engine #engine-uses h2::before {
   content:""; position:absolute; inset:0;
   z-index:-1; pointer-events:none; background:var(--home-highlight); opacity:.12;

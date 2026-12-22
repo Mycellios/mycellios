@@ -113,9 +113,9 @@ function MoonSequence() {
 }
 
 function Uses() {
-  return <section className="home-shell engine-section" id="engine-uses" aria-labelledby="uses-title">
-    <Heading as="h2" id="uses-title">Engine examples</Heading>
-    <div className="engine-examples">
+  return <section className="engine-section" id="engine-uses" aria-labelledby="uses-title">
+    <Heading as="h2" id="uses-title"><span className="home-shell">Engine examples</span></Heading>
+    <div className="home-shell engine-examples">
       <div className="engine-use">
         <div className="engine-scene">
           <q className="engine-question">Translate ‘I missed my train’.</q>
@@ -188,7 +188,7 @@ function Uses() {
         <q>A paper boat crossing the moon</q>
       </div>
     </div>
-    <Text className="engine-media-note">
+    <Text className="home-shell engine-media-note">
       Where available, external providers generate images and videos for Credits.{" "}
       <Link href="/pricing">How pricing works</Link>
     </Text>
