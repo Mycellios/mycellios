@@ -365,8 +365,10 @@ These rules apply to the complete repository.
   guess Mac CPU architecture or advertise unsupported installers. Keep the platform
   picker dismissible with Escape/outside click and separate browser entry available.
 - `HomeLanding` (`landing/src/rebrand`) is the default marketing page: hero with
-  a centered rotating Mico headline, download split button, browser entry
-  and a product switch. Agent is the default. `?product=engine` opens the dark
+  the Mico studio scene, download split button and browser entry. Keep the
+  full-width Explore Engine action in the first viewport. Switching views
+  requires an explicit action. Scrolling continues through the current page.
+  Agent is the default. `?product=engine` opens the dark
   API and network view with a lazy `EngineOpening` and a decorative peer mesh
   that respects pause, visibility and reduced motion. Scope the near-black green
   and white palette to Engine so Agent retains the original colors.

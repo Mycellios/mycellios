@@ -33,8 +33,8 @@ function Swarm() {
 function Introduction() {
   return <section className="engine-opening home-shell" aria-labelledby="home-title">
     <div className="engine-intro">
-      <Heading as="h1" id="home-title">The open <span>distributed AI system.</span></Heading>
-      <Text>People share computing power to run AI together. Chat with AI, contribute your computer’s spare power, or do both.</Text>
+      <Heading as="h1" id="home-title"><small>Mycellios</small> Engine</Heading>
+      <Text>Run AI models on a network of computers that share their computing power.</Text>
       <div className="engine-links">
         <Link href={AGENT_URL} variant="primary" size="xl">Start chatting <ArrowUpRight size={17}/></Link>
         <Link href="/network" variant="secondary" size="xl">Explore the network</Link>

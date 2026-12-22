@@ -57,6 +57,13 @@ try{
       await firstVisit.locator('.product-engine').click();
       await firstVisit.waitForFunction(() => window.engineSnapshot !== undefined);
       assert(await firstVisit.evaluate(() => window.engineSnapshot), 'First transition captured the loading placeholder');
+      await firstVisit.waitForFunction(() => !document.documentElement.dataset.homeTravel);
+      assert(await firstVisit.locator('.product-agent').evaluate(el => document.activeElement === el),
+        'The return action must receive keyboard focus');
+      await firstVisit.goBack();
+      await firstVisit.locator('.product-engine').waitFor();
+      await firstVisit.goForward();
+      await firstVisit.locator('.product-agent').waitFor();
       await firstVisit.close();
     }
     const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -64,7 +71,7 @@ try{
     const response=await page.goto(origin,{waitUntil:'networkidle'});
     assert.equal(response?.status(),200,'Compiled landing returned an HTTP error');
     try{
-      await page.getByRole('heading',{name:'AI agents that plan, research, write and grow with you.',exact:true}).waitFor();
+      await page.getByRole('heading',{name:/Mycellios\s*Agent/i,level:1}).waitFor();
     }catch(error){
       console.error('Compiled landing startup failed:',{
         viewport,
@@ -75,27 +82,27 @@ try{
     }
     await page.locator('#mycellios-loader').waitFor({state:'detached'});
     assert.equal(await page.locator('.home-mesh-node').count(),17);
-    assert.equal(await page.locator('#home-title .mico-avatar').count(),1);
+    const explore = page.getByRole('button', { name: /Explore Engine/i });
+    const back = page.getByRole('button', { name: /Back to Agent/i });
+    assert(await explore.evaluate(el => {
+      const box = el.getBoundingClientRect();
+      return box.top >= 0 && box.bottom <= innerHeight + 1 && box.width >= innerWidth * .9;
+    }), 'Explore Engine must be visible on arrival');
+    await page.mouse.wheel(0, viewport.height);
+    await page.waitForFunction(() => window.scrollY > 0);
+    assert.equal(await page.locator('.home.is-engine').count(), 0, 'Scrolling must stay in Agent');
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
     const prompt=page.locator(".setup-prompt");
     assert.equal(await page.locator('.setup-prompt').count(),1);
     await page.evaluate(()=>Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async text=>{window.setupText=text;}}}));
     for(const [product,path] of [['Agent','/mico.md'],['Engine','/engine.md']]){
-      const picker=page.getByRole('group',{name:'Choose your product'});
-      const choice = picker.getByRole('button', { name: product === 'Agent'
-        ? /Agent\s*Use AI agents/i : /Engine\s*Explore distributed AI/i });
-      await choice.click();
-      await picker.getByRole('button', { name: new RegExp(product), pressed: true }).waitFor();
-      assert.equal(await picker.getByRole('button', { pressed: true }).count(), 1);
-      assert(await picker.evaluate(group => {
-        const active = group.querySelector('[aria-pressed="true"]');
-        const other = group.querySelector('[aria-pressed="false"]');
-        return active.clientWidth > other.clientWidth
-          && getComputedStyle(active).backgroundColor !== getComputedStyle(other).backgroundColor
-          && other.querySelector('.product-arrow') !== null;
-      }), 'The selected product should be prominent in both themes');
-      assert(await picker.evaluate(group => [...group.querySelectorAll('button, small')].every(el =>
-        el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1)), 'Product labels clipped');
       const engine=product==='Engine';
+      if (engine) {
+        await explore.click();
+        await back.waitFor();
+        assert.equal(new URL(page.url()).searchParams.get('product'), 'engine');
+        assert(await back.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight), 'Agent return missing');
+      }
       const text=engine ? await prompt.locator('.engine-prompt-text').innerText()
         : 'Set up Mycellios Agent for me:\nhttps://www.mycellios.com/mico.md';
       assert(text.includes('https://www.mycellios.com'+path));
@@ -171,7 +178,10 @@ try{
     assert.equal(await questions.count(),5);
     await questions.first().locator('summary').press('Enter');
     assert(await questions.first().locator('p').isVisible());
-    await page.getByRole('group',{name:'Choose your product'}).getByRole('button',{name:/Agent/}).click();
+    await back.click();
+    await explore.waitFor();
+    assert.equal(new URL(page.url()).searchParams.has('product'), false);
+    assert.equal(await page.evaluate(() => window.scrollY), 0);
     await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:undefined,configurable:true}));
     await prompt.getByRole('button',{name:'Copy Agent prompt'}).click();
     assert((await prompt.locator('code').textContent()).endsWith('/mico.md'));
@@ -207,6 +217,8 @@ try{
       assert.equal(await link.getAttribute('href'),`/downloads/desktop/latest/${id}`,'An already open page must resolve the newest verified installer');
       assert.equal(await link.getAttribute('download'),null,'Do not pin an old filename across a release');
     }
+    // The final option must be clickable even when it extends past the hero.
+    await menu.getByRole('menuitem').last().click({ trial: true, timeout: 4000 });
     await page.keyboard.press('Escape');await menu.waitFor({state:'detached'});
     await page.waitForLoadState('networkidle');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'Horizontal overflow');

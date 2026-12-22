@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { ArrowLeft, ArrowRight, ArrowUpRight, Check, CircleCheck, Copy, CalendarClock, Cpu, FileText, Globe2, KeyRound, Laptop, Plug, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowRight, ArrowUpRight, Check, Copy, CalendarClock, Cpu, FileText, Globe2, KeyRound, Laptop, Plug, ShieldCheck, Sparkles } from "lucide-react";
 import { Button, Card, Disclosure, DisclosureSummary, Heading, Link, Text } from "../ui/primitives";
 import { MarketingHeader, MarketingFooter } from "./MarketingHeader";
 import { AGENT_URL } from "./AssemblageAgent";
@@ -30,33 +30,6 @@ function Kicker({ children }: { children: string }) {
 }
 
 const ignorePlayback = () => {};
-
-/** Each rotating verb belongs to one Mico and takes its color. */
-const VERBS = [["research", "research"], ["plan", "planning"], ["write", "writing"], ["grow", "mico"]] as const;
-
-function useReducedMotionPreference() {
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    const media = matchMedia("(prefers-reduced-motion: reduce)");
-    const update = () => setReduced(media.matches);
-    update();
-    media.addEventListener("change", update);
-    return () => media.removeEventListener("change", update);
-  }, []);
-  return reduced;
-}
-
-function VerbRotator() {
-  const [index, setIndex] = useState(0);
-  const reduced = useReducedMotionPreference();
-  useEffect(() => {
-    if (reduced) return;
-    const timer = window.setInterval(() => { if (!document.hidden) setIndex(value => (value + 1) % VERBS.length); }, 2400);
-    return () => window.clearInterval(timer);
-  }, [reduced]);
-  const [verb, mico] = VERBS[index]!;
-  return <span className="home-verb" data-mico={mico} key={verb}><MicoAvatar name={mico} />{verb}</span>;
-}
 
 const setupGuides = { Agent: "/mico.md", Engine: "/engine.md" };
 
@@ -101,20 +74,85 @@ function SetupPrompt({ product }: { product: SetupProduct }) {
   </div>;
 }
 
-function HomeHero() {
-  return <section className="home-hero home-shell" aria-labelledby="home-title">
-    <div className="home-hero-copy">
-      <Heading as="h1" id="home-title" aria-label="AI agents that plan, research, write and grow with you.">
-        <span aria-hidden="true">AI agents that<br /><VerbRotator /> <span className="home-tail">with you.</span></span>
-      </Heading>
-      <Text className="home-hero-lede">Micos are AI agents that research ideas, review notes and draft briefs. You choose the model and decide what they can access.</Text>
-      <div className="agent-product-actions home-hero-actions">
-        <AgentDownloadAction />
-        <Link href={AGENT_URL} variant="secondary" size="xl" className="agent-product-browser"><ArrowUpRight size={16} aria-hidden="true" />Open in browser</Link>
+function Forest({ slice = false }: { slice?: boolean }) {
+  return <div className="product-forest">
+    <svg width="0" height="0" aria-hidden="true"><defs>
+      <clipPath id="agent-soil" clipPathUnits="objectBoundingBox"><path d="M0 0H1V.95C.81 .88 .8 1 .65 .99S.46 .9 .33 .93S.14 .99 0 .94Z"/></clipPath>
+      <clipPath id="agent-edge" clipPathUnits="objectBoundingBox"><path d="M.3 0H1V1H0C.31 .76 .02 .56 .15 .34S.33 .16 .3 0"/></clipPath>
+      <clipPath id="agent-horizon" clipPathUnits="objectBoundingBox"><path d="M0 .13C.28 -.06 .52 .22 .76 .07Q.91 -.02 1 .01V1H0Z"/></clipPath>
+    </defs></svg>
+    <img src="/assets/landing/mico-studio.webp" alt={slice ? "" : "Three Micos gathered around a laptop in a forest"} fetchPriority="high" />
+  </div>;
+}
+
+// Only draw the upper cap of the sphere visible below the forest.
+function networkPreview() {
+  let seed = 13;
+  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const dot = (x: number, y: number, r: number) => <>
+    <circle cx={x} cy={y} r={r * 3} fill="#ffae33" opacity=".14"/>
+    <circle cx={x} cy={y} r={r} fill="#ffe1a1"/>
+  </>;
+  const roots: React.ReactElement[] = [];
+  function branch(x: number, y: number, dx: number, dy: number, depth: number) {
+    const u = x + dx, v = y + dy;
+    const d = `M${x} ${y}C${x + dx * .13} ${y + dy * .73} ${u - dx * .2} ${v - dy * .68} ${u} ${v}`;
+    roots.push(<g key={roots.length}>
+      <path d={d} stroke="#f7b64e" strokeWidth={depth * .4} opacity=".69"/>
+      <path className="root-spark" d={d} stroke="#fff7ba" strokeWidth="1.6" strokeDasharray="9 170" strokeDashoffset={random() * 170}/>
+      {dot(u, v, depth * .59)}
+    </g>);
+    if (depth > 1) for (const side of [-1, 1]) branch(u, v, dx * .46 + side * (16 + random() * 59), 15 + random() * 36, depth - 1);
+  }
+  for (const x of [411, 514, 615, 680]) branch(x, 2, random() * 89 - 47, 49 + random() * 18, 4);
+
+  const points: [number, number, number][] = [];
+  const mesh = [], lights = [];
+  for (let i = 0; i < 425; i++) {
+    const z = 1 - 2 * (i + .5) / 425, angle = 2.39996 * i;
+    const radius = Math.sqrt(1 - z * z) * (140 + random() * 27);
+    const x = radius * Math.cos(angle), y = radius * Math.sin(angle);
+    if (y > -40) continue;
+    let path = "";
+    for (const [u, v, w] of points) {
+      if (Math.hypot(u - x, v - y, (w - z) * 150) < 42) path += `M${u} ${v}L${x} ${y}`;
+    }
+    points.push([x, y, z]);
+    mesh.push(<path key={i} d={path} opacity={.24 + .18 * z}/>);
+    lights.push(<g key={i}>{dot(x, y, random() ** 5 * 2.3 + .47)}</g>);
+  }
+  return <>
+    <svg className="product-roots" viewBox="0 0 728 200" preserveAspectRatio="none" aria-hidden="true" fill="none">{roots}</svg>
+    <svg className="product-orb" viewBox="-200 -200 400 400" aria-hidden="true">
+      <g stroke="#ffc267" strokeWidth=".65" fill="none">
+        {mesh}
+        {Array.from({ length: 17 }, (_, i) => <ellipse key={i} rx={166 + random() * 25} ry={26 + random() * 113} transform={`rotate(${i * 37})`} opacity=".32"/>)}
+      </g>
+      {lights}
+    </svg>
+  </>;
+}
+
+function HomeHero({ explore }: { explore: () => void }) {
+  const [preview] = useState(networkPreview);
+  return <section className="agent-opening" id="reference-content" aria-labelledby="home-title">
+    <div className="agent-sky">
+      <Forest />
+      <div className="home-hero-copy">
+        <Heading as="h1" id="home-title"><small>Mycellios</small> Agent</Heading>
+        <Text className="home-hero-lede">Meet your Mico, a personal AI that works with your files, tools and ideas.</Text>
+        <div className="agent-product-actions home-hero-actions">
+          <AgentDownloadAction />
+          <Link href={AGENT_URL} variant="secondary" size="xl" className="agent-product-browser"><ArrowUpRight size={16} aria-hidden="true" />Open in browser</Link>
+        </div>
+        <div className="home-hero-note">Free to start · <Link href="/changelog">Latest updates ↗</Link></div>
+        <SetupPrompt product="Agent" />
       </div>
-      <div className="home-hero-note">Free to start · <Link href="/changelog">Latest updates ↗</Link></div>
     </div>
-    <SetupPrompt product="Agent" />
+    <div className="product-depth">{preview}</div>
+    <Button className="product-engine" variant="secondary" onPointerEnter={preloadEngine} onFocus={preloadEngine} onClick={explore}>
+      Explore Engine <ArrowDown aria-hidden="true" />
+    </Button>
   </section>;
 }
 
@@ -336,25 +374,41 @@ export function HomeLanding() {
     window.addEventListener("popstate", sync);
     return () => window.removeEventListener("popstate", sync);
   }, []);
+  const switching = useRef(false);
   function choose(next: boolean) {
-    if (next === engine) return;
+    if (next === engine || switching.current) return;
     const url = new URL(location.href);
     url.hash = "";
     if (next) url.searchParams.set("product", "engine");
     else url.searchParams.delete("product");
     history.pushState(null, "", url);
-    if (typeof document.startViewTransition === "function" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      document.startViewTransition(async () => {
-        // A first render through React.lazy would capture the Suspense placeholder.
-        const loaded = next && !opening ? await loadEngineOpening().catch(() => undefined) : undefined;
-        flushSync(() => {
-          if (loaded) setOpening(loaded);
-          setEngine(engineSelected());
-        });
+
+    const show = (loaded?: typeof opening) => {
+      if (engineSelected() !== next) return;
+      flushSync(() => {
+        if (loaded) setOpening(loaded);
+        setEngine(next);
       });
-    } else {
-      setEngine(next);
+      window.scrollTo({ top: 0, behavior: "instant" });
+      root.current?.querySelector<HTMLElement>(next ? ".product-agent" : ".product-engine")
+        ?.focus({ preventScroll: true });
+    };
+    if (typeof document.startViewTransition !== "function" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      show();
+      return;
     }
+    switching.current = true;
+    const html = document.documentElement;
+    html.dataset.homeTravel = next ? "down" : "up";
+    const transition = document.startViewTransition(async () => {
+      // Resolve the first lazy render before the browser captures the next scene.
+      const loaded = next && !opening ? await loadEngineOpening().catch(() => undefined) : undefined;
+      show(loaded);
+    });
+    void transition.finished.finally(() => {
+      delete html.dataset.homeTravel;
+      switching.current = false;
+    });
   }
   const root = useRef<HTMLElement>(null);
   const scrolled = useScrolled();
@@ -376,23 +430,19 @@ export function HomeLanding() {
   return <main ref={root} className={`mycellios-reference home${engine ? " is-engine" : ""}`} id="reference-top" data-ambient-running="true" data-qa="home">
     <Link className="assembly-skip" href="#reference-content">Skip to content</Link>
     <div className="home-header" data-scrolled={scrolled}>{engine ? <MarketingHeader tone="dark" /> : <MarketingHeader />}</div>
-    <div className="product-switch" role="group" aria-label="Choose your product" id="reference-content">
-      <Button className="product-agent" variant="secondary" aria-pressed={!engine} onClick={() => choose(false)}>
-        <MicoAvatar /><span>Agent</span><small>Use AI agents</small>
-        {engine ? <ArrowLeft className="product-arrow" aria-hidden="true" /> : <CircleCheck aria-hidden="true" />}
+    {engine && <div id="reference-content" className="agent-return">
+      <Forest slice />
+      <Button className="product-agent" variant="secondary" onClick={() => choose(false)}>
+        <ArrowUp aria-hidden="true" /> Back to Agent
       </Button>
-      <Button className="product-engine" onPointerEnter={preloadEngine} onFocus={preloadEngine} variant="secondary" aria-pressed={engine} onClick={() => choose(true)}>
-        <Cpu size={30} aria-hidden="true" /><span>Engine</span><small>Explore distributed AI</small>
-        {engine ? <CircleCheck aria-hidden="true" /> : <ArrowRight className="product-arrow" aria-hidden="true" />}
-      </Button>
-    </div>
+    </div>}
     {engine ? <Suspense fallback={<div className="opening-loading" aria-busy="true" />}>
       <EngineOpening prompt={<SetupPrompt product="Engine" />}>
         <HomeLiveStats engine />
         <EnginePeers />
       </EngineOpening>
     </Suspense> : <>
-      <HomeHero />
+      <HomeHero explore={() => choose(true)} />
       <ProductStage />
       <TaskMarquee />
       <HomeLiveStats />
