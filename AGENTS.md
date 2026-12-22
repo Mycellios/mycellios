@@ -1163,6 +1163,12 @@ These rules apply to the complete repository.
   Log only rejection codes. Check with python3 -m unittest discover -s
   scripts/antseed-whisper and verify a real Kokoro clip before activation.
 
+- Keep the Muse free trial on its own zero-price provider so the paid
+  provider retains its 12 slots. The trial shares the existing private bridge,
+  runs one replica with persistent state and counts health probes toward the
+  daily cap. Never retry or upgrade free requests to paid ones. Run node --test
+  scripts/antseed-muse/trial.test.mjs when changing these limits.
+
 - The optional Muse AntSeed seller adapter in scripts/antseed-muse uses only
   authenticated managed chat with inline PNG/JPEG and UTF-8 text attachments.
   PDF, audio and video require the offline media.yaml converter. Run bash
