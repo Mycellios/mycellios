@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { NetworkPage, groupDevices, deriveDailyJobs, deriveNetworkMetrics, publicNodeName, historyForRange, nodeState, type NetworkSnapshot, type NetworkTelemetryHistory } from "./NetworkPage";
 import {
   BORDER_LINES,
@@ -428,6 +428,9 @@ describe("network observatory", () => {
     expect(overview).not.toContain("30-DAY HISTORY");
     expect(overview).not.toContain("net-scroll-cue");
     expect(overview).toContain("Network nodes");
+    expect(overview).toContain('class="net-margin net-margin-left" aria-hidden="true"');
+    expect(overview).toContain('class="net-margin net-margin-right" aria-hidden="true"');
+    expect(globe).not.toContain("net-margin");
     expect(globe).not.toContain("net-hero-overview");
     expect(globe).toContain("TOKENS IN RECENT JOBS");
   });
@@ -440,6 +443,17 @@ describe("network observatory", () => {
     expect(html).not.toContain('href="/create"');
     expect(html).not.toContain(">Login</a>");
     expect(html).toMatch(/<a\b(?=[^>]*href="\/")(?=[^>]*class="[^"]*\bmarketing-brand\b)[^>]*>/);
+  });
+
+  it("keeps decorative margins out of embedded Agent views", () => {
+    vi.stubGlobal("window", { self: {}, top: {}, location: { search: "" } });
+    try {
+      const html = renderToStaticMarkup(<NetworkPage initialSnapshot={snapshot} animate={false} />);
+      expect(html).toContain("net-embedded");
+      expect(html).not.toContain("net-margin");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("does not animate canvas geometry between overview and globe", () => {

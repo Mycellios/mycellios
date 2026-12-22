@@ -1,3 +1,4 @@
+import { NetworkMargins } from "./NetworkMargins";
 import { drawAtmosphere } from "./globe-atmosphere";
 import { parseMuseGpu, type MuseGpu } from "../../src/contracts/muse-gpu";
 import { Badge as UiBadge } from "./ui/primitives";
@@ -929,7 +930,8 @@ export function NetworkPage({
     done();
   }, []);
 
-  return <>{!embeddedInAgent() && <LandingHeader active="network" tone="dark" />}<main className={`net net-view-${viewMode}${embeddedInAgent() ? " net-embedded" : ""}`} data-qa="network" data-margin-motion={animate && !reduceMotion && !embeddedInAgent() ? "" : undefined}>
+  return <>{!embeddedInAgent() && <LandingHeader active="network" tone="dark" />}<main className={`net net-view-${viewMode}${embeddedInAgent() ? " net-embedded" : ""}`} data-qa="network">
+    {viewMode === "overview" && !embeddedInAgent() && <NetworkMargins animate={animate && !reduceMotion} />}
     <div className="net-stage">
       {viewMode === "globe" && <canvas
         ref={canvasRef}

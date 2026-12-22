@@ -893,30 +893,28 @@ body:has(.net) { margin: 0; }
   .net .net-source span { width:100%; }
 }
 
-/* Keep the print outside the data column and the immersive globe. */
-@media (min-width: 1320px) {
+/* 1100px data column plus 40px clear space on each side. Keep the
+   backing stores viewport-sized even when the node list grows. */
+.net-margin { display:none; }
+@media (min-width:1320px) {
   .net.net-view-overview:not(.net-embedded) { position:relative; }
-  .net.net-view-overview:not(.net-embedded)::before,
-  .net.net-view-overview:not(.net-embedded)::after {
-    content:"";
+  .net-margin {
+    display:block;
     position:absolute;
     inset-block:0;
-    width:calc(50% - 590px);
+    width:min(760px, calc(50% - 590px));
     pointer-events:none;
     z-index:6;
-    background-image:url("./network-margins.svg") !important;
-    background-repeat:repeat-y;
-    background-size:clamp(360px,100%,760px) auto;
-    opacity:.76;
   }
-  @media (prefers-reduced-motion:no-preference) {
-    .net.net-view-overview[data-margin-motion]::before,
-    .net.net-view-overview[data-margin-motion]::after {
-      background-image:url("./network-margins.svg#motion") !important;
-    }
+  .net-margin-left { left:0; }
+  .net-margin-right { right:0; }
+  .net-margin canvas {
+    display:block;
+    position:sticky;
+    top:0;
+    width:100%;
+    height:min(100vh, 100%);
   }
-  .net.net-view-overview:not(.net-embedded)::before { left:0; }
-  .net.net-view-overview:not(.net-embedded)::after { right:0; transform:scaleX(-1); background-position:0 -340px; }
 }
 
 .net .net-stat > small, .net .net-summary small { display:block; font:500 12px/1.35 Geist,system-ui,sans-serif; color:var(--net-dim); }
@@ -989,7 +987,6 @@ body:has(.net) { margin: 0; }
   --rb-ivory:var(--net-accent);
   --rb-bronze:var(--net-accent);
 
-  &::before, &::after { filter:grayscale(1); }
   & .net-data { --rb-ink:var(--net-text); --rb-sage:var(--net-dim); --rb-line:var(--net-line); color:var(--net-text) !important; }
   & :is(.net-dashboard-visuals,.net-managed-model,.net-globe-card,.net-panel,.net-empty,.net-error,.net-history-alert,.net-cmd code) {
     --agent-card:var(--net-card);
