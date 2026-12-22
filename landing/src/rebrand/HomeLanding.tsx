@@ -362,7 +362,7 @@ function useScrolled() {
 }
 
 function engineSelected() {
-  return typeof window !== "undefined" && (["#engine-uses", "#engine", "#build-api", "#engine-models", "#mycelium", "#engine-questions"].includes(location.hash) || new URLSearchParams(location.search).get("product") === "engine");
+  return typeof window !== "undefined" && (["#engine-uses", "#engine", "#shared-model", "#build-api", "#engine-models", "#mycelium", "#engine-questions"].includes(location.hash) || new URLSearchParams(location.search).get("product") === "engine");
 }
 
 export function HomeLanding() {

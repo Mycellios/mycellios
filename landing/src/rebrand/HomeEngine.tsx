@@ -1,22 +1,30 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Pause, Play } from "lucide-react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Laptop, Monitor, Pause, Play, Smartphone } from "lucide-react";
 import { Button, Heading, Text } from "../ui/primitives";
+
+function StaticRoute() {
+  return <svg viewBox="0 0 400 400" aria-hidden="true" color="var(--brand-node)" width="100%">
+    <path d="M200 143V198H96V235M154 285H246" stroke="currentColor" fill="none" strokeWidth="2"/>
+    <Smartphone x={144} y={32} size={112} strokeWidth={1}/>
+    <Laptop x={36} y={226} size={120} strokeWidth={1}/>
+    <Monitor x={248} y={233} size={108} strokeWidth={1}/>
+  </svg>;
+}
+
+const SharedModel = lazy(() => import("./SharedModel").catch(() => ({ default: StaticRoute })));
 
 const layers = [
   {
-    label: "Request", title: "You ask your Mico",
-    detail: "“Why do leaves change color?” Your Mico sends your question to Engine with the name of the model you chose.",
-    y: 194,
+    label: "Ask", title: "You ask a question",
+    detail: "Your Mico sends your question to Engine. It looks for computers with enough memory to run your chosen model together.",
   },
   {
-    label: "Routing", title: "Engine connects two nodes",
-    detail: "Engine finds two computers that can run one model together. The laptop runs layers 0–13 and the desktop runs layers 14–27.",
-    y: 528,
+    label: "Distribute", title: "The computers share one model",
+    detail: "A model can span several computers. In this example, a laptop runs the first set of layers and a PC runs the rest.",
   },
   {
-    label: "Inference", title: "Two nodes build one reply",
-    detail: "The laptop passes its results to the desktop for each piece of the reply. Your Mico answers, “As chlorophyll fades, other colors appear.”",
-    y: 947,
+    label: "Reply", title: "One answer comes back",
+    detail: "The laptop passes its results to the PC. They repeat this for each piece of the answer, and your Mico shows it as it arrives.",
   },
 ];
 
@@ -24,7 +32,7 @@ type Player = Awaited<ReturnType<typeof import("./engine-motion")["prepareEngine
 
 export function HomeEngine() {
   const root = useRef<HTMLElement>(null);
-  const canvas = useRef<HTMLCanvasElement>(null);
+  const art = useRef<HTMLDivElement>(null);
 
   const selected = useRef(0);
   const [guide, setGuide] = useState<{ top: number; travel: number }>();
@@ -46,7 +54,7 @@ export function HomeEngine() {
         return;
       }
       const top = Math.round((room + 72) / 2);
-      const travel = Math.round(Math.min(960, height * 1.05));
+      const travel = Math.round(Math.min(1350, height * 1.3));
       setGuide(old => old?.top === top && old.travel === travel ? old : { top, travel });
     };
     measure();
@@ -71,7 +79,7 @@ export function HomeEngine() {
       inView = !!entry?.isIntersecting;
       update();
     });
-    observer.observe(canvas.current!);
+    observer.observe(art.current!);
     update();
     document.addEventListener("visibilitychange", update);
     media.addEventListener("change", update);
@@ -81,18 +89,9 @@ export function HomeEngine() {
       media.removeEventListener("change", update);
     };
   }, []);
-  useEffect(() => {
-    if (!visible || player) return;
-    let active = true;
-    const surface = canvas.current!;
-    void import("./engine-motion").then(({ prepareEngine }) => prepareEngine(surface, setStage))
-      .then(scene => {
-        if (!active) return;
-        scene.seek(selected.current);
-        setPlayer(scene);
-      }).catch(() => { /* Manual steps remain usable. */ });
-    return () => { active = false; };
-  }, [visible, player]);
+  useLayoutEffect(() => {
+    player?.show(selected.current);
+  }, [player, reduced]);
   useEffect(() => {
     if (!guide || !visible) return;
     const track = root.current!.parentElement!;
@@ -113,8 +112,7 @@ export function HomeEngine() {
       selected.current = index;
       setMode("auto");
       player?.pause();
-      // The last third covers seven seconds, including the return to Mico.
-      player?.seek(position > 2 ? 2 + (position - 2) * 1.75 : position);
+      player?.seek(position);
       setStage(index);
     }
     if (mode === "auto") follow();
@@ -129,30 +127,20 @@ export function HomeEngine() {
   function choose(index: number) {
     selected.current = index;
     player?.pause();
-    player?.seek(index);
+    player?.show(index);
     setStage(index);
     setMode("pause");
   }
-  return <div className="engine-walk-track" data-guided={!!guide}
+  return <div id="shared-model" className="engine-walk-track" data-guided={!!guide}
     style={guide && { "--walk-top": guide.top + "px", "--walk-travel": guide.travel + "px" } as React.CSSProperties}>
     <section className="home-shell home-engine" ref={root} id="engine" aria-labelledby="engine-heading">
     <div className="engine-head">
-      <Heading as="h2" id="engine-heading">How a Mico gets an answer.</Heading>
+      <Heading as="h2" id="engine-heading">One model.<br/>Many machines.</Heading>
     </div>
-    <div className="engine-art">
-      {!player && <svg className="engine-paths" viewBox="0 0 1200 1200" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="4">
-        <path d="M540 186V505L324 906H756" />
-        {layers.map(({label, y}, index) => <g key={label} opacity={stage === index ? 1 : .45} transform={`translate(540 ${y / 1.045})`}>
-          <g transform={`scale(${.72 + index * .36})`}>
-            <path d="M-300 0 0-120 300 0 0 120Z M-300 0H300 M-150-60 150 60 M-150 60 150-60" />
-          </g>
-          {(index === 2 ? [-216,216] : [0]).map(x => <circle key={x} cx={x} r="22" fill="currentColor" />)}
-        </g>)}
-      </svg>}
-      <canvas ref={canvas} aria-hidden="true" className="engine-paths" />
-      {layers.map((layer, index) => <Button key={layer.label} variant="ghost" className="engine-pin"
-        style={{ top: `${layer.y / 12.54}%` }} aria-label={`Show ${layer.label.toLowerCase()} layer`} aria-pressed={index === stage}
-        onClick={() => choose(index)}>{index + 1}</Button>)}
+    <div className="engine-art" ref={art}>
+      <Suspense fallback={<StaticRoute />}>
+        <SharedModel onReady={setPlayer} onStage={setStage} />
+      </Suspense>
       {player && !reduced && <Button variant="ghost" className="engine-play" aria-label={running ? "Pause Engine walkthrough" : "Play Engine walkthrough"} onClick={() => {
         setMode(running ? "pause" : "play");
       }}>
@@ -169,7 +157,7 @@ export function HomeEngine() {
         <Heading as="h3">{layers[stage]!.title}</Heading>
         <Text>{layers[stage]!.detail}</Text>
       </div>
-      <Text as="small">Experimental two-node example. No requests are sent.</Text>
+      <Text as="small">Experimental example. No requests are sent.</Text>
     </div>
   </section></div>;
 }

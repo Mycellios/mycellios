@@ -408,7 +408,8 @@ These rules apply to the complete repository.
   For visual changes, show before and after screenshots with matching data and
   viewport sizes, including mobile.
 - The Engine walkthrough follows scroll only when the scene fits and motion is
-  enabled. Keep manual steps available. Its experimental two-node example follows
+  enabled. Keep manual steps available and use one timeline for the model layers,
+  devices and reply at both #engine and #shared-model. Its two-node example follows
   the layer split in `docs/STATUS_AND_EVIDENCE.md`, never live routing or telemetry.
 - The reference page's Agent opening uses GoldenMycelium: original WebGL2 gold hyphae on deep moss,
   measured around the real download action and paper workspace. Keep its geometry

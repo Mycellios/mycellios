@@ -14,7 +14,7 @@ export function animateHome(root: HTMLElement): () => void {
   media.add("(prefers-reduced-motion: no-preference)", () => {
 
     const reveals = gsap.utils.toArray<HTMLElement>("[data-reveal]", root);
-    gsap.set(reveals, { autoAlpha: 0, y: 28 });
+    if (reveals.length) gsap.set(reveals, { autoAlpha: 0, y: 28 });
     ScrollTrigger.batch(reveals, {
       start: "top 88%",
       once: true,
