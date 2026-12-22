@@ -114,14 +114,21 @@ describe("network observatory", () => {
     const html = renderToStaticMarkup(<NetworkPage initialSnapshot={snapshot} initialHistory={{ ...wallHistory, range: "7d" }} animate={false} />);
     expect(html).toMatch(/<button\b[^>]*aria-pressed="true"[^>]*>7 days<\/button>/);
     expect(html).toContain("4 samples");
-    expect(html).toContain('aria-label="Usage metric"');
+    const usage = html.slice(html.indexOf('id="usage"'), html.indexOf("<details", html.indexOf('id="usage"')));
+    for (const title of ["Jobs completed per day", "Online capacity (GB)", "Nodes online", "Inference load", "Models and replicas"]) {
+      expect(usage).toContain(title);
+    }
+    expect(usage).not.toContain("Memory availability");
+    expect(usage).toContain("<strong>7</strong>peak jobs per UTC day");
+    expect(usage).toContain("<strong>56.0 GB</strong>peak GPU memory");
+    expect(usage).toContain("<strong>3</strong>peak online nodes");
     expect(html).toContain('<strong>11</strong>jobs completed in this period');
-    expect(html).not.toContain('class="net-wall-area bronze"');
-    expect(html).not.toContain('class="net-wall-line ivory"');
+    expect(usage).toContain('class="net-wall-area bronze"');
+    expect(usage).toContain('class="net-wall-line ivory"');
   });
 
   it("keeps intraday times on chart axes when the selected history covers about a day", () => {
-    const html = embeddedHistory({ ...wallHistory, range: "24h" });
+    const html = renderToStaticMarkup(<NetworkPage initialSnapshot={snapshot} initialHistory={{ ...wallHistory, range: "24h" }} animate={false} />);
     expect(html).toMatch(/<button\b[^>]*aria-pressed="true"[^>]*>24 hours<\/button>/);
     expect(html).toMatch(/class="axis"[^>]*>\d{1,2} \d{2}:\d{2}<\/text>/);
   });
@@ -290,6 +297,7 @@ describe("network observatory", () => {
     const html = renderToStaticMarkup(<NetworkPage initialSnapshot={snapshot} initialHistory={history} animate={false} />);
     expect(html).toContain("History sampled every 10 min");
     expect(html).toContain("1 sample · Waiting for the next reading");
+    expect(html).toContain("<strong>—</strong>peak jobs per UTC day");
     expect(html).toContain('<strong>—</strong>jobs completed in this period');
     expect(html).toContain("Network nodes");
     expect(html).toContain("Jobs completed");

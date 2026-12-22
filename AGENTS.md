@@ -334,8 +334,9 @@ These rules apply to the complete repository.
   Reserve gold for the globe, nodes and activity, never controls or totals.
   Link to current capacity at `/network#live` and historical usage at `/network#usage`.
   The completed job total is cumulative, independent of the selected chart range.
-  Public Usage shows one history metric at a time. Keep period figures tied to
-  the selected samples, comparisons and hardware accessible on demand, and
+  Public Usage shows jobs, GPU memory, online nodes, inference load and models
+  together. Keep period figures tied to the selected samples, additional
+  comparisons and hardware accessible on demand, and
   the latest five jobs expandable. Preserve the embedded Agent chart layout.
   Reserve ice blue for activity and coral for warnings or errors.
   Match the globe markers to their state legends and leave the embedded Agent theme intact.

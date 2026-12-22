@@ -130,8 +130,6 @@ const HISTORY_RANGES: Array<{ value: NetworkHistoryRange; label: string }> = [
   { value: "90d", label: "90 days" },
 ];
 
-const HISTORY_METRICS = ["Jobs", "GPU memory", "Nodes"] as const;
-type HistoryMetric = typeof HISTORY_METRICS[number];
 const PREVIEW_ROWS = 5;
 
 type NodeState = "serving" | "standby" | "joining" | "offline";
@@ -296,7 +294,6 @@ export function NetworkPage({
   const [loading, setLoading] = useState(initialSnapshot === undefined);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [metric, setMetric] = useState<HistoryMetric>("Jobs");
   const [comparisonsOpen, setComparisonsOpen] = useState(false);
   const [allJobs, setAllJobs] = useState(false);
   const [allModels, setAllModels] = useState(false);
@@ -1110,21 +1107,15 @@ export function NetworkPage({
           {historyError && <div className="net-history-alert" role="alert"><Database /><span><strong>History unavailable</strong>{historyError}</span><UiButton type="button" onClick={() => void refreshHistory()}><RefreshCw />Retry</UiButton></div>}
           {historyLoading && !visibleHistory && <div className="net-history-loading" role="status"><span />Reading persisted samples…</div>}
           {visibleHistory && visibleHistory.samples.length > 0 ? <div className="net-wall-grid">
-            {publicOverview && <div className="net-chart-tools">
-              <div className="net-metric" role="group" aria-label="Usage metric">
-                {HISTORY_METRICS.map(item => <UiButton key={item} type="button" aria-pressed={metric === item}
-                  onClick={() => setMetric(item)}>{item}</UiButton>)}
-              </div>
-              <PeriodStat metric={metric} samples={visibleHistory.samples} buckets={dailyJobs} />
-            </div>}
-            {(!publicOverview || metric === "Jobs") && <StripedBarChart
+            {publicOverview && <PeriodStats samples={visibleHistory.samples} buckets={dailyJobs} />}
+            <StripedBarChart
               full={publicOverview}
               title="Jobs completed per day"
               note={!publicOverview ? "Daily totals in UTC" : visibleHistory.samples.length < 2 ? "1 sample · Waiting for the next reading" : `Daily totals in UTC · ${visibleHistory.samples.length} samples`}
               buckets={dailyJobs}
-            />}
-            {(!publicOverview || metric === "GPU memory") && <StepAreaChart
-              full={publicOverview}
+            />
+            <StepAreaChart
+              featured={publicOverview}
               title="Online capacity (GB)"
               note="Shared GPU memory"
               samples={visibleHistory.samples}
@@ -1132,9 +1123,9 @@ export function NetworkPage({
               divisor={1024}
               unit="GB"
               tone="bronze"
-            />}
-            {(!publicOverview || metric === "Nodes") && <StepLineChart
-              full={publicOverview}
+            />
+            <StepLineChart
+              featured={publicOverview}
               highResolution
               title="Nodes online"
               note={`sampled every ${visibleHistory.intervalMinutes} min · ${visibleHistory.samples.length} sample${visibleHistory.samples.length === 1 ? "" : "s"}`}
@@ -1142,13 +1133,15 @@ export function NetworkPage({
               metric="onlineNodes"
               unit="nodes"
               tone="ivory"
-            />}
+            />
+            {publicOverview && <div className="net-comparisons net-usage-trends">
+              <LoadAndModels samples={visibleHistory.samples} />
+            </div>}
             <NetworkDisclosure enabled={publicOverview} label="More metrics" open={comparisonsOpen} onOpenChange={setComparisonsOpen}>
               <div className="net-comparisons">
                 <DashboardChart title="Memory availability" unit="GB" samples={visibleHistory.samples} series={[{ key: "offeredVramMb", label: "Online", tone: "bronze", divisor: 1024 }, { key: "freeVramMb", label: "Free", tone: "sage", divisor: 1024 }]} />
                 <DashboardChart title="Node availability" unit="nodes" samples={visibleHistory.samples} series={[{ key: "connectedNodes", label: "Connected", tone: "ink" }, { key: "onlineNodes", label: "Online", tone: "sage" }]} />
-                <DashboardChart title="Models and replicas" unit="models" samples={visibleHistory.samples} series={[{ key: "activeModels", label: "Models", tone: "ink" }, { key: "modelReplicas", label: "Replicas", tone: "bronze" }]} />
-                <DashboardChart title="Inference load" unit="jobs" samples={visibleHistory.samples} series={[{ key: "inflightJobs", label: "In flight", tone: "bronze" }, { key: "runningJobs", label: "Running", tone: "sage" }]} />
+                {!publicOverview && <LoadAndModels samples={visibleHistory.samples} embedded />}
                 <DashboardChart title="Completed work" unit="jobs" samples={visibleHistory.samples} series={[{ key: "completedJobs", label: "Completed", tone: "sage" }]} />
               </div>
             </NetworkDisclosure>
@@ -1267,16 +1260,23 @@ function ListToggle({ label, expanded, onChange }: { label: string; expanded: bo
   </UiButton>;
 }
 
-function PeriodStat({ metric, samples, buckets }: { metric: HistoryMetric; samples: NetworkTelemetrySample[]; buckets: DailyJobBucket[] }) {
-  const jobs = metric === "Jobs";
-  const memory = metric === "GPU memory";
+function LoadAndModels({ samples, embedded = false }: { samples: NetworkTelemetrySample[]; embedded?: boolean }) {
+  const models = <DashboardChart detailed={!embedded} title="Models and replicas" unit="models" samples={samples} series={[{ key: "activeModels", label: "Models", tone: "ink" }, { key: "modelReplicas", label: "Replicas", tone: "bronze" }]} />;
+  const load = <DashboardChart detailed={!embedded} title="Inference load" unit="jobs" samples={samples} series={[{ key: "inflightJobs", label: "In flight", tone: "bronze" }, { key: "runningJobs", label: "Running", tone: "sage" }]} />;
+  return embedded ? <>{models}{load}</> : <>{load}{models}</>;
+}
+
+function PeriodStats({ samples, buckets }: { samples: NetworkTelemetrySample[]; buckets: DailyJobBucket[] }) {
   const peak = (key: "offeredVramMb" | "onlineNodes") => samples.reduce((max, sample) => Math.max(max, sample[key]), 0);
-  const value = jobs
-    ? samples.length < 2 ? "—" : buckets.reduce((total, bucket) => total + bucket.count, 0).toLocaleString("en-US")
-    : memory ? formatMemory(peak("offeredVramMb") / 1024) : peak("onlineNodes").toLocaleString("en-US");
-  return <span className="net-period-stat" aria-live="polite">
-    <strong>{value}</strong>{jobs ? "jobs completed in this period" : memory ? "peak GPU memory" : "peak online nodes"}
-  </span>;
+  const jobs = buckets.reduce((total, bucket) => total + bucket.count, 0);
+  const peakJobs = buckets.reduce((max, bucket) => Math.max(max, bucket.count), 0);
+  const jobValue = (value: number) => samples.length < 2 ? "—" : value.toLocaleString("en-US");
+  return <div className="net-period-stats" aria-live="polite">
+    <span><strong>{jobValue(jobs)}</strong>jobs completed in this period</span>
+    <span><strong>{jobValue(peakJobs)}</strong>peak jobs per UTC day</span>
+    <span><strong>{formatMemory(peak("offeredVramMb") / 1024)}</strong>peak GPU memory</span>
+    <span><strong>{peak("onlineNodes").toLocaleString("en-US")}</strong>peak online nodes</span>
+  </div>;
 }
 
 export function groupDevices(workers: readonly NetworkWorker[]) {
@@ -1505,10 +1505,10 @@ function StripedBarChart({ title, note, full = false, buckets }: { title: string
 }
 
 /** Step-area series filled with a dot-grid pattern. */
-function StepAreaChart({ title, note, full = false, samples, metric, divisor = 1, unit, tone }: {
+function StepAreaChart({ title, note, featured = false, samples, metric, divisor = 1, unit, tone }: {
   title: string;
   note?: string;
-  full?: boolean;
+  featured?: boolean;
   samples: NetworkTelemetrySample[];
   metric: ChartMetricKey;
   divisor?: number;
@@ -1516,18 +1516,18 @@ function StepAreaChart({ title, note, full = false, samples, metric, divisor = 1
   tone: WallTone;
 }) {
   const patternId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
-  const points = full ? samples : downsample(samples, 180);
+  const points = featured ? samples : downsample(samples, 180);
   const values = points.map((sample) => sample[metric] / divisor);
   const max = Math.max(0, ...values);
   const seriesLabel = title.replace(/\s*\(.*\)$/, "");
-  return <WallPanel title={title} note={note} full={full}>
+  return <WallPanel title={title} note={note}>
     <WallChartFrame
       count={points.length}
       max={max}
-      featured={full}
-      compact={!full}
+      featured={featured}
+      compact={!featured}
       ariaLabel={`${title}: ${points.length} persisted observations`}
-      xLabels={sampleXLabels(points, !full)}
+      xLabels={sampleXLabels(points, !featured)}
       tooltip={(index) => ({
         title: formatChartDate(points[index]!.capturedAt),
         lines: [{ label: seriesLabel, value: `${formatChartValue(values[index]!)} ${unit}`, tone }],
@@ -1549,27 +1549,27 @@ function StepAreaChart({ title, note, full = false, samples, metric, divisor = 1
 }
 
 /** High-resolution step line over every persisted sample. */
-function StepLineChart({ title, note, full = false, highResolution = false, samples, metric, unit, tone }: {
+function StepLineChart({ title, note, featured = false, highResolution = false, samples, metric, unit, tone }: {
   title: string;
   note?: string;
-  full?: boolean;
+  featured?: boolean;
   highResolution?: boolean;
   samples: NetworkTelemetrySample[];
   metric: ChartMetricKey;
   unit: string;
   tone: WallTone;
 }) {
-  const points = full ? samples : downsample(samples, highResolution ? 400 : 180);
+  const points = featured ? samples : downsample(samples, highResolution ? 400 : 180);
   const values = points.map((sample) => sample[metric]);
   const max = Math.max(0, ...values);
-  return <WallPanel title={title} note={note} full={full}>
+  return <WallPanel title={title} note={note}>
     <WallChartFrame
       count={points.length}
       max={max}
-      featured={full}
-      compact={!full}
+      featured={featured}
+      compact={!featured}
       ariaLabel={`${title}: ${points.length} persisted observations`}
-      xLabels={sampleXLabels(points, !full)}
+      xLabels={sampleXLabels(points, !featured)}
       tooltip={(index) => ({
         title: formatChartDate(points[index]!.capturedAt),
         lines: [{ label: title, value: `${formatChartValue(values[index]!)} ${unit}`, tone }],
@@ -1583,8 +1583,8 @@ function StepLineChart({ title, note, full = false, highResolution = false, samp
 
 type ChartMetricKey = keyof Pick<NetworkTelemetrySample, "offeredVramMb" | "freeVramMb" | "connectedNodes" | "onlineNodes" | "browserNodes" | "activeModels" | "modelReplicas" | "modelPipelines" | "inflightJobs" | "runningJobs" | "completedJobs">;
 
-function DashboardChart({ title, unit, samples, series }: { title: string; unit: string; samples: NetworkTelemetrySample[]; series: Array<{ key: ChartMetricKey; label: string; tone: "ink" | "sage" | "bronze"; divisor?: number }> }) {
-  const points = downsample(samples, 48);
+function DashboardChart({ title, unit, samples, series, detailed = false }: { detailed?: boolean; title: string; unit: string; samples: NetworkTelemetrySample[]; series: Array<{ key: ChartMetricKey; label: string; tone: "ink" | "sage" | "bronze"; divisor?: number }> }) {
+  const points = detailed ? samples : downsample(samples, 48);
   const width = 360;
   const height = 104;
   const value = (sample: NetworkTelemetrySample, key: ChartMetricKey, divisor = 1) => sample[key] / divisor;
@@ -1596,7 +1596,11 @@ function DashboardChart({ title, unit, samples, series }: { title: string; unit:
     <header><div><UiHeading as="h2">{title}</UiHeading></div><strong>{latest ? formatChartValue(value(latest, series[0]!.key, series[0]!.divisor)) : "—"} <small>{unit}</small></strong></header>
     {points.length > 0 ? <svg preserveAspectRatio="none" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${title}: ${samples.length} persisted observations`}>
       {[0, .5, 1].map((ratio) => <line key={ratio} x1="16" x2="344" y1={12 + ratio * (height - 24)} y2={12 + ratio * (height - 24)} />)}
-      {series.map((item) => <polyline className={item.tone} key={item.key} points={points.map((sample, index) => `${x(index)},${y(value(sample, item.key, item.divisor))}`).join(" ")} />)}
+      {series.map((item) => <polyline className={item.tone} key={item.key} points={points.flatMap((sample, index) => {
+        // Skip only redundant points on flat stretches, preserving short bursts.
+        if (detailed && points[index - 1]?.[item.key] === sample[item.key] && points[index + 1]?.[item.key] === sample[item.key]) return [];
+        return [`${x(index)},${y(value(sample, item.key, item.divisor))}`];
+      }).join(" ")} />)}
     </svg> : <div className="net-dashboard-chart-empty">Waiting for persisted samples</div>}
     <footer>{series.map((item) => <span className={item.tone} key={item.key}><i />{item.label}</span>)}</footer>
   </UiCard>;
