@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.131.2] - 2026-12-21
+
+### Fixed
+
+- Renew expired ChatGPT sessions before offering a backup model when Codex rejects a request before answering.
+
 ## [0.131.1] - 2026-12-21
 
 ### Fixed
