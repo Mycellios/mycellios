@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, ArrowUpRight, CalendarDays, Check, FileText, Folder, Globe, Mail, RotateCcw, TrainFront } from "lucide-react";
+import { ArrowUpRight, Coffee, Leaf, Pause, Play, Soup, CalendarDays, Check, FileText, Folder, Globe, Mail, RotateCcw, TrainFront } from "lucide-react";
 import { Button, Link } from "../ui/primitives";
 import { MicoAvatar } from "./AgentHeroDemo";
 import { AGENT_URL } from "./AssemblageAgent";
@@ -31,35 +31,110 @@ const chats = [
   },
 ] as const;
 
+const durationMs = 9000;
+const completeMs = 5700;
+const venueIcons = [Leaf, Soup, Coffee] as const;
+
 export default function MicoChat() {
   const [index, setIndex] = useState(0);
   const [choice, setChoice] = useState(0);
   const [approved, setApproved] = useState(false);
-  const [play, setPlay] = useState(0);
+  const [manual, setManual] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [visible, setVisible] = useState(false);
+  const [reduced, setReduced] = useState(() =>
+    typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const [elapsed, setElapsed] = useState(0);
+  const clock = useRef(0);
   const thread = useRef<HTMLDivElement>(null);
   const chat = chats[index] ?? chats[0];
   const selected = (chat.options[choice] ?? chat.options[0])[0];
+  const time = reduced ? completeMs : elapsed;
+  const holding = manual && time >= completeMs;
+  const running = visible && !reduced && !paused && !holding;
+  const characters = Math.floor(Math.max(0, time - 1600) / 40);
+  const playbackLabel = paused || holding ? "Resume demo" : "Pause demo";
 
   useEffect(() => {
-    if (!thread.current || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(entries => {
-      if (entries.some(entry => entry.isIntersecting)) {
-        setPlay(1);
-        observer.disconnect();
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let onscreen = typeof IntersectionObserver === "undefined";
+    const update = () => setVisible(onscreen && !document.hidden);
+    const onMotion = () => {
+      setReduced(motion.matches);
+      if (motion.matches && !manual) {
+        setIndex(0);
+        setChoice(0);
+        setApproved(false);
+        clock.current = 0;
+        setElapsed(0);
       }
+    };
+    const observer = onscreen ? null : new IntersectionObserver(entries => {
+      onscreen = entries.some(entry => entry.isIntersecting);
+      update();
     });
-    observer.observe(thread.current);
-    return () => observer.disconnect();
-  }, []);
+    // On phones the selector can enter the viewport before the transcript.
+    if (thread.current) observer?.observe(thread.current.closest(".mc-window") ?? thread.current);
+    update();
+    motion.addEventListener("change", onMotion);
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      observer?.disconnect();
+      motion.removeEventListener("change", onMotion);
+      document.removeEventListener("visibilitychange", update);
+    };
+  }, [manual]);
+
+  useEffect(() => {
+    if (!running) return;
+    let previous = performance.now();
+    const timer = window.setInterval(() => {
+      const now = performance.now();
+      clock.current += now - previous;
+      previous = now;
+      const next = clock.current;
+      if (!manual && next >= durationMs) {
+        setIndex(current => (current + 1) % chats.length);
+        clock.current = 0;
+        setChoice(0);
+        setApproved(false);
+        setElapsed(0);
+        window.clearInterval(timer);
+      } else {
+        if (manual) clock.current = Math.min(next, completeMs);
+        setElapsed(clock.current);
+      }
+    }, 40);
+    return () => window.clearInterval(timer);
+  }, [running, manual, index]);
 
   function choose(next: number) {
+    setManual(true);
+    clock.current = completeMs;
+    setElapsed(completeMs);
     setChoice(next);
     setApproved(false);
   }
   function replay(next: number) {
+    const pane = thread.current;
+    if (pane && pane.getBoundingClientRect().top > window.innerHeight - 160) {
+      pane.closest(".mc-window")?.scrollIntoView({ block: "center", behavior: reduced ? "instant" : "smooth" });
+    }
+    setManual(true);
     setIndex(next);
-    choose(0);
-    setPlay(value => value + 1);
+    setChoice(0);
+    setApproved(false);
+    setPaused(false);
+    clock.current = 0;
+    setElapsed(0);
+  }
+  function togglePlayback() {
+    if (holding) {
+      setManual(false);
+      clock.current = completeMs;
+      setElapsed(completeMs);
+    }
+    setPaused(!paused && !holding);
   }
 
   return <>
@@ -85,30 +160,47 @@ export default function MicoChat() {
     <div className="mc-pane" ref={thread}>
       <div className="mc-head">
         <MicoAvatar name={chat.avatar} /><strong>{chat.name}</strong><span>{chat.topic}</span>
+        {!reduced && <Button variant="ghost" aria-label={playbackLabel} title={playbackLabel} onClick={togglePlayback}>
+          {paused || holding ? <Play size={16} /> : <Pause size={16} />}
+        </Button>}
         <Button variant="ghost" aria-label="Replay" title="Replay" onClick={() => replay(index)}><RotateCcw size={16} /></Button>
       </div>
-      <div className="mc-thread" key={play} data-playing={play > 0}>
+      <div className="mc-thread" data-playing={running} data-holding={holding} data-mico={chat.name}>
         <div className="mc-user">{chat.task}</div>
-        <div className="mc-tools"><Check size={16} />Read {chat.source} · Checked {chat.app}</div>
-        <div className="mc-reply">{chat.reply}</div>
-        <div className="mc-result">
+        <div className="mc-tools">
+          {time < 1100 ? <FileText size={16} /> : <Check size={16} />}
+          {time < 550 ? `Reading ${chat.source}…` : `Read ${chat.source} · ${time < 1100 ? "Checking" : "Checked"} ${chat.app}`}
+        </div>
+        <div className="mc-reply">
+          {characters === 0 ? <span className="mc-typing" aria-label={`${chat.name} is typing`} role="img"><i /><i /><i /></span>
+            : chat.reply.slice(0, characters)}
+        </div>
+        <div className="mc-result" onFocus={() => setManual(true)}>
           <div className="mc-route"><chat.icon size={17} /><strong>{chat.route}</strong><small>{chat.site}</small></div>
           <div className="mc-options" role="group" aria-label={chat.route}>
-            {chat.options.map(([label, detail, duration], i) => <Button key={label} variant="ghost" aria-pressed={i === choice} onClick={() => choose(i)}>
-              <span className="mc-radio" aria-hidden="true" />
-              {label}
-              {duration && <><ArrowRight size={15} /><span>{detail}</span></>}
-              <small>{duration ?? detail}</small>
-            </Button>)}
+            {chat.options.map(([label, detail, duration], i) => {
+              const Venue = venueIcons[i] ?? Leaf;
+              return <div key={label} className="mc-row" data-ready={time >= 4000 + i * 350}>
+                <Button variant="ghost" aria-pressed={i === choice} onClick={() => choose(i)}>
+                  <span className="mc-radio" aria-hidden="true" />
+                  {chat.name === "Fern" && <Venue size={17} aria-hidden="true" />}
+                  {chat.name === "Dot" && <span className="mc-swatch" aria-hidden="true" />}
+                  {label}
+                  {duration && <><span className="mc-track" aria-hidden="true" /><span>{detail}</span></>}
+                  <small>{duration ?? detail}</small>
+                </Button>
+              </div>;
+            })}
           </div>
-          <div className="mc-file">
-            <FileText size={20} />
-            <span>{chat.file}<small>{chat.detail} · {selected}</small></span>
+          <div className="mc-file" data-ready={time >= 5150}>
+            {chat.name === "Dot" ? <span className="mc-poster" aria-hidden="true">OAK</span>
+              : chat.name === "Fern" ? <Mail size={20} /> : <FileText size={20} />}
+            <span>{chat.file}<small>{chat.name === "Fern" ? `Draft · Team, lunch at ${selected} at 1?` : `${chat.detail} · ${selected}`}</small></span>
           </div>
-          <div className="mc-approval">
-            <span role="status">{approved ? <><Check size={16} />{chat.done} in example</> : chat.action} · {chat.prefix}{selected}</span>
+          <div className="mc-approval" data-ready={time >= completeMs}>
+            <span role="status" aria-live={manual ? "polite" : "off"}>{approved ? <><Check size={16} />{chat.done} in example</> : chat.action} · {chat.prefix}{selected}</span>
             <Button variant="ghost" onClick={() => choose((choice + 1) % chat.options.length)}>{chat.change}</Button>
-            {!approved && <Button variant="primary" onClick={() => setApproved(true)}>{chat.approve}</Button>}
+            {!approved && <Button variant="primary" onClick={() => { setManual(true); setApproved(true); }}>{chat.approve}</Button>}
           </div>
         </div>
       </div>

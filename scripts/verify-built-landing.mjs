@@ -322,6 +322,21 @@ try{
       assert((await chatDemo.innerText()).includes(file), name+' file missing');
       assert(await chatDemo.evaluate(el => el.scrollWidth <= el.clientWidth + 1), name+' chat overflow');
     }
+    assert.equal(await chatDemo.getByRole('button', {name:'Pause demo'}).count(), 0);
+    if (viewport.width === 1440) {
+      await page.emulateMedia({reducedMotion:'no-preference'});
+      await chatDemo.getByRole('button', {name:'Replay'}).click();
+      await page.waitForFunction(() => document.querySelector('#mico-chat .mc-reply')?.textContent.startsWith('These'));
+      await chatDemo.getByRole('button', {name:'Pause demo'}).click();
+      const reply = chatDemo.locator('.mc-reply');
+      const pausedText = await reply.innerText();
+      await page.waitForTimeout(200);
+      assert.equal(await reply.innerText(), pausedText);
+      await chatDemo.getByRole('button', {name:'Resume demo'}).click();
+      await page.waitForFunction(text => document.querySelector('#mico-chat .mc-reply')?.innerText !== text, pausedText);
+      await page.emulateMedia({reducedMotion:'reduce'});
+      await chatDemo.getByRole('button', {name:'Add it'}).waitFor();
+    }
     await page.getByRole('button',{name:'Choose a download platform',exact:true}).first().click();
     const menu=page.locator('#agent-download-platforms');await menu.waitFor();
     for(const [name,id] of [['macOS · Apple silicon','macos-arm64'],['macOS · Intel','macos-x64'],['Windows','windows-x64'],['Linux · DEB','linux-x64'],['Linux · RPM','fedora-x64']]){
