@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.133.2] - 2026-12-22
+
+### Fixed
+
+- Simultaneous automations could interrupt one another when using Muse or Qwen. Extra requests now wait for capacity before reserving Credits.
+- Muse could lose a tool call when its details arrived in several parts. The coordinator now keeps the call identifier and its arguments together.
+
 ## [0.133.1] - 2026-12-22
 
 ### Fixed
