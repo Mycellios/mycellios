@@ -545,8 +545,8 @@ export function HomeLanding() {
         <div className="mc-window">
           <Suspense fallback={<span aria-busy="true">Loading example…</span>}><MicoChat /></Suspense>
         </div>
-        <Text as="small">Demo only. No apps are connected.</Text>
       </section>
+      <div className="home-choice-divider" aria-hidden="true"><span /></div>
       <ModelChoice />
       <HomeLiveStats />
       <NetworkBand />

@@ -5,7 +5,6 @@
   margin:0; color:inherit; font-size:clamp(36px,4.4vw,64px); font-weight:520; letter-spacing:-.057em; line-height:1.04; text-wrap:balance;
 }
 .home .mico-chat > .ui-text { display:block; color:var(--home-muted); margin:16px auto 0; text-wrap:balance; font-size:clamp(16px,1.5vw,21px); line-height:1.45; }
-.home .mico-chat > small.ui-text { font-size:14px; }
 
 .home .mc-window {
   --mc-canvas:#202023; --mc-sidebar:#18181b; --mc-raised:#2a2a2e; --mc-accent:#343439;
