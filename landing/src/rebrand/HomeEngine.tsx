@@ -5,8 +5,8 @@ import { stops } from "./engine-route";
 const EngineStage = lazy(() => import("./EngineStage"));
 
 const steps = [
-  { label: "Ask", title: "You ask on your phone", detail: "A model too large for one device can fit across three. Send a question to follow it through all three." },
-  { label: "Share", title: "The computers share the work", detail: "The laptop runs the first layers. The GPU picks up where it left off. A second phone runs the last six." },
+  { label: "Ask", title: "You ask on your phone", detail: "Your phone sends a question. The model is too big for one device, so three devices each hold part of it." },
+  { label: "Share", title: "The computers share the work", detail: "Each device keeps its own layers. The laptop sends its result to the GPU, which passes its result to a second phone." },
   { label: "Reply", title: "You get one reply", detail: "After 36 layers, the model predicts one piece of text. All three devices repeat this until the reply is complete." },
 ];
 const answers = [
@@ -28,7 +28,8 @@ export function HomeEngine() {
     else { setSeconds(stops[1]); play(); }
   }
   const stage = seconds < stops[1] ? 0 : seconds < stops[2] ? 1 : 2;
-  const running = mode === "play";
+  const running = mode !== "pause";
+  const resumeAt = useRef(0);
   const [visible, setVisible] = useState(false);
   const [reduced, setReduced] = useState(() => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   // Reserve the track before EngineOpening resolves deep links below it.
@@ -65,9 +66,9 @@ export function HomeEngine() {
       setVisible(inView && !document.hidden);
     };
     const observer = new IntersectionObserver(([entry]) => {
-      inView = !!entry?.isIntersecting;
+      inView = (entry?.intersectionRatio ?? 0) >= .45;
       update();
-    });
+    }, { threshold: .45 });
     observer.observe(art.current!);
     update();
     document.addEventListener("visibilitychange", update);
@@ -82,24 +83,26 @@ export function HomeEngine() {
     if (!guide || !visible) return;
     const track = root.current!.parentElement!;
     const { top, travel } = guide;
-    const start = track.getBoundingClientRect().top;
+    let start = track.getBoundingClientRect().top;
     let last = -1;
     function follow() {
       const current = track.getBoundingClientRect().top;
       // Ignore tiny shifts after a manual selection or a pause.
-      if (mode !== "auto" && Math.abs(start - current) < 12) return;
+      if (Math.abs(start - current) < 8) return;
+      start = current;
       const fraction = (top - current) / travel;
       const progress = Math.min(1, Math.max(0, fraction));
-      if (last === progress) return;
+      if (last === progress || fraction < 0 || fraction > 1.01) return;
       last = progress;
       // Keep the text, split model and moving light on the same clock.
       const position = progress * 3;
       const index = Math.min(2, Math.floor(position));
       const from = stops[index]!;
       setSeconds(from + (stops[index + 1]! - from) * (position - index));
-      setMode("auto");
+      resumeAt.current = performance.now() + 650;
+      if (mode === "play") setMode("auto");
     }
-    if (mode === "auto") follow();
+
     window.addEventListener("scroll", follow, { passive: true });
     return () => window.removeEventListener("scroll", follow);
   }, [guide, visible, mode]);
@@ -110,15 +113,15 @@ export function HomeEngine() {
     const tick = (now: number) => {
       const elapsed = Math.max(0, now - previous);
       previous = now;
-      setSeconds(p => Math.min(stops[3], p + elapsed / 1000));
+      if (now >= resumeAt.current) {
+        // Leave the completed reply on screen before the next question.
+        setSeconds(p => p >= stops[3] + 4 ? 0 : p + elapsed / 1000);
+      }
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
   }, [running, visible, reduced]);
-  useEffect(() => {
-    if (running && (seconds >= stops[3] || reduced)) setMode("pause");
-  }, [seconds, reduced, running]);
 
   function choose(index: number) {
     setMode("pause");
@@ -126,6 +129,7 @@ export function HomeEngine() {
   }
   function play() {
     if (seconds >= stops[3]) setSeconds(0);
+    resumeAt.current = 0;
     setMode("play");
   }
   return <div id="shared-model" className="engine-walk-track" data-guided={!!guide}
@@ -141,10 +145,10 @@ export function HomeEngine() {
     <div className="engine-art" ref={art}>
       <Suspense fallback={null}>
         <EngineStage {...{ seconds, visible, prompt, reply, stage }} onSend={send}
-          onNext={() => setExample((example + 1) % answers.length)}
+          onNext={() => { setSeconds(0); setExample((example + 1) % answers.length); }}
           onSeek={time => { setMode("pause"); setSeconds(time); }}/>
       </Suspense>
-      <div className="journey-progress" style={{transform: `scaleX(${seconds / stops[3]})`}}/>
+      <div className="journey-progress" style={{transform: `scaleX(${Math.min(1, seconds / stops[3])})`}}/>
     </div>
     <div className="engine-story">
       <div className="engine-controls">

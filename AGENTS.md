@@ -409,8 +409,9 @@ These rules apply to the complete repository.
   are concepts, never telemetry, earnings or real tool execution.
   For visual changes, show before and after screenshots with matching data and
   viewport sizes, including mobile.
-- The Engine walkthrough follows scroll only when the scene fits and motion is
-  enabled. Keep manual steps available and use one timeline for the device route,
+- The Engine walkthrough plays automatically in view unless paused or reduced
+  motion is requested. Scroll can seek when the scene fits and motion is enabled.
+  Keep manual steps available and use one timeline for the device route,
   light pulses and reply at both #engine and #shared-model. The example shows
   intermediate results moving between nodes, never live routing or telemetry.
 - The reference page's Agent opening uses GoldenMycelium: original WebGL2 gold hyphae on deep moss,

@@ -312,6 +312,13 @@ try{
     assert.equal(await peers.locator('a[href="/network"]').count(),1);
     assert.equal(await page.locator('.home-live-art,.home-undergrowth,.home-mesh-node,#mycelium img,#engine img:not([src^="/assets/landing/engine-devices/"])').count(),0);
     assert(await peers.evaluate(el=>el.scrollWidth<=el.clientWidth+2),'Peer section overflow');
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await page.goto(origin+'/?product=engine#engine');
+    await page.locator('#engine .journey-input').waitFor();
+    await page.locator('#engine').evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+    await page.waitForFunction(()=>document.querySelector('#engine .journey-location')?.dataset.stage==='1');
+    await page.getByRole('button',{name:'Pause Engine walkthrough'}).click();
+    await page.emulateMedia({reducedMotion:'reduce'});
     await page.goto(origin+'/#engine');
     const engine=page.locator('.home.is-engine #engine');
     await engine.evaluate(el=>el.scrollIntoView({block:"start",behavior:"instant"}));
