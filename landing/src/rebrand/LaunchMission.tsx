@@ -1,6 +1,6 @@
 import "./launch-mission.css";
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, Plus, ArrowLeft, ArrowRight, Check, Pause, Play, RotateCcw } from "lucide-react";
+import { ArrowUp, FileText, Plus, ArrowLeft, ArrowRight, Check, Pause, Play, RotateCcw } from "lucide-react";
 import { Button, Heading, Link, Text } from "../ui/primitives";
 import { AGENT_URL } from "./AssemblageAgent";
 import { MicoAvatar } from "./AgentHeroDemo";
@@ -52,11 +52,16 @@ export default function LaunchMission() {
 
   return <figure ref={root} className="agent-demo-figure mission" data-running={running} data-brief={brief} aria-label="Example launch project">
     <div className="agent-demo-window mission-window" data-ui="agent-product-demo">
+      <aside className="mission-sidebar" aria-label="Micos">
+        <strong>Micos</strong>
+        <div className="mission-current"><MicoAvatar />My Mico</div>
+        <small>Launch team</small>
+        {crew.map(member => <div key={member.avatar}><MicoAvatar name={member.avatar} />{member.name}</div>)}
+      </aside>
       <div className="mission-chat">
         <div className="mission-toolbar">
           <MicoAvatar />
-          <strong>Search beta</strong>
-          <span>Example project</span>
+          <div><strong>Search beta</strong><small>Example project</small></div>
           {!reduced && <Button size="sm" variant="ghost" onClick={() => {
             if (done) { setTick(0); setBrief(false); setPaused(false); }
             else setPaused(value => !value);
@@ -66,31 +71,20 @@ export default function LaunchMission() {
         </div>
         <div className="mission-body">
           <div className="agent-demo-message agent-demo-user">Plan next week’s search beta.</div>
-          {brief ? <div className="mission-document">
-            <Heading as="h3">Search beta · Launch brief</Heading>
-            <Text>Can people find an old note in under 30 seconds?</Text>
-            <ol>
-              <li><strong>Monday</strong> Invite 20 testers to try search.</li>
-              <li><strong>Wednesday</strong> Ask each tester to find a note from last month. Time the search.</li>
-              <li><strong>Friday</strong> Review the results. Expand the beta if at least 16 testers hit the target.</li>
-            </ol>
-            <Text>“Find any note with just a few words.”</Text>
-          </div> : <>
-            <div className="mission-reply"><MicoAvatar />Three Micos worked on your launch.</div>
-            <div className="mission-crew">
-              {crew.map(member => {
-                const ready = tick >= member.duration;
-                return <div key={member.avatar} className="mission-member" data-ready={ready}>
-                  <MicoAvatar name={member.avatar} />
-                  <strong>{member.name}{ready && <Check size={15} aria-label="Complete" />}</strong>
-                  <Text>{ready ? member.finding : member.work + "…"}</Text>
-                </div>;
-              })}
-            </div>
-            {done && <>
-              <div className="agent-demo-message agent-demo-user">How do we know if it worked?</div>
-              <div className="mission-reply"><MicoAvatar />Aim for 16 of 20 testers finding an old note in under 30 seconds.</div>
-            </>}
+          <div className="mission-reply"><MicoAvatar /><span>{done ? "Three Micos worked on your launch." : "Three Micos are preparing your launch…"}</span></div>
+          <div className="mission-crew">
+            {crew.map(member => {
+              const ready = tick >= member.duration;
+              return <div key={member.avatar} className="mission-member" data-ready={ready}>
+                <MicoAvatar name={member.avatar} />
+                <strong>{member.name}<small>{ready ? <><Check size={14} />Done</> : "Working…"}</small></strong>
+                <Text>{ready ? member.finding : member.work + "…"}</Text>
+              </div>;
+            })}
+          </div>
+          {done && <>
+            <div className="agent-demo-message agent-demo-user">How do we know if it worked?</div>
+            <div className="mission-reply"><MicoAvatar /><span>Aim for 16 of 20 testers finding an old note in under 30 seconds.</span></div>
           </>}
         </div>
         <Link className="agent-demo-composer" href={AGENT_URL} aria-label="Open Mycellios Agent to send a message">
@@ -98,19 +92,35 @@ export default function LaunchMission() {
         </Link>
       </div>
       <aside className="mission-output" aria-label="Launch brief preview">
-        <img src="/assets/landing/mico-studio.webp" loading="lazy" width="1280" height="1024" alt="" />
-        <div className="mission-summary">
-          <small aria-live="polite">{done ? "Launch brief.md" : `${crew.filter(m => tick >= m.duration).length} of 3 ready`}</small>
-          <strong>Search beta</strong>
+        {brief ? <div className="mission-document">
+          <Heading as="h3">Search beta · Launch brief</Heading>
+          <Text>Can people find an old note in under 30 seconds?</Text>
           <ol>
-            <li><b>Mon</b>Invite 20 testers</li>
-            <li><b>Wed</b>Time a search</li>
-            <li><b>Fri</b>Review results</li>
+            <li><strong>Monday</strong> Invite 20 testers to try search.</li>
+            <li><strong>Wednesday</strong> Ask each tester to find a note from last month. Time the search.</li>
+            <li><strong>Friday</strong> Review the results. Expand the beta if at least 16 testers hit the target.</li>
           </ol>
-        </div>
-        <Button variant="primary" size="sm" onClick={() => {
+          <Text>“Find any note with just a few words.”</Text>
+        </div> : <>
+          <img src="/assets/landing/mico-studio.webp" loading="lazy" width="1280" height="1024" alt="" />
+          <div className="mission-summary">
+            <small aria-live="polite"><FileText size={16} aria-hidden="true" />{done ? "Launch brief.md" : `${crew.filter(m => tick >= m.duration).length} of 3 ready`}</small>
+            <strong>Search beta</strong>
+            <ol>
+              <li><b>Mon</b>Invite 20 testers</li>
+              <li><b>Wed</b>Time a search</li>
+              <li><b>Fri</b>Review results</li>
+            </ol>
+          </div>
+        </>}
+        <Button variant="primary" size="lg" aria-expanded={brief} onClick={() => {
           if (!done) setTick(finish);
-          else setBrief(value => !value);
+          else {
+            setBrief(value => !value);
+            if (matchMedia("(max-width: 760px)").matches) {
+              requestAnimationFrame(() => root.current?.scrollIntoView({ block: "start", behavior: "instant" }));
+            }
+          }
         }}>{brief && <ArrowLeft size={14} />}{brief ? "Back to team" : done ? "Open launch brief" : "Skip to results"}{!brief && <ArrowRight size={14} />}</Button>
       </aside>
     </div>
