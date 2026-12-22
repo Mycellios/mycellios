@@ -1,3 +1,4 @@
+import { getOpenModels } from "./open-models.js";
 import { registerGguf } from "./standalone-gguf.js";
 import { Tripwires } from "./tripwires.js";
 import { CoordinatorHandoff } from "./coordinator-handoff.js";
@@ -3561,6 +3562,8 @@ export async function createCoordinator(
       ...apiAccountJson((await apiAccess.grantTokens(userId, amount)), apiAccess.limits),
     };
   });
+
+  app.get("/public/v1/open-models", async () => getOpenModels());
 
   app.get("/public/v1/snapshot", async (request) => {
     (await reconcileRequestedModels());
