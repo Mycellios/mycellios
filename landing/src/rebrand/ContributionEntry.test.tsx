@@ -22,6 +22,13 @@ describe("the public contribution entry", () => {
     expect(html).toContain("device compatibility and network demand");
     expect(html).not.toContain("USDC");
   });
+  it("shows the equipment illustration and explains what verified work pays for", () => {
+    const html = renderToStaticMarkup(<EarnStudio />);
+    expect(html).toContain('src="/assets/landing/mycelium-bridge.webp"');
+    expect(html).toContain("Earn AI Credits with your computer");
+    expect(html).toContain("Once the work is verified");
+    expect(html).toContain("AI chats and image generation");
+  });
   it("keeps the Earn page on the same wallet-backed entry and current Desktop downloads", () => {
     const html = renderToStaticMarkup(<EarnStudio />);
     expect(html).toContain('href="https://www.mycellios.com/agent"');

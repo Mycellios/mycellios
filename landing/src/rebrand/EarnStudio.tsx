@@ -16,21 +16,17 @@ export function EarnStudio() {
     <MarketingHeader active="earn" />
     <div className="marketing-shell">
       <section className="earn-intro" id="earn-options" aria-labelledby="earn-title">
-        <div className="earn-scene">
-          <WorldCover src="/assets/landing/network-glade.webp" />
-          <div className="earn-copy">
-            <Heading as="h1" id="earn-title">Earn AI Credits</Heading>
-            <Text>Share your computer’s spare power with the Mycellios network. Earn Credits for verified AI tasks and spend them on your Micos.</Text>
-          </div>
-        </div>
-        <div className="earn-start">
-          <div>
-            <Heading as="h2">Sign in and press <Play size={16} fill="currentColor" aria-hidden="true" /> Play next to Earn credits</Heading>
-            <Text>In a browser, keep the tab open. Pause anytime.</Text>
-          </div>
+        <WorldCover src="/assets/landing/mycelium-bridge.webp" />
+        <div className="earn-copy">
+          <Heading as="h1" id="earn-title">Earn AI Credits with your computer</Heading>
+          <Text>Let Mycellios use your computer’s spare power for AI tasks. Once the work is verified, you get Credits to spend on AI chats and image generation.</Text>
           <div className="earn-actions">
             <Link variant="primary" size="xl" href={MARKETING_AGENT_URL}><Globe2 size={17} aria-hidden="true" />Start in browser</Link>
             <Link variant="secondary" size="xl" href="/downloads/desktop"><MonitorDown size={17} aria-hidden="true" />Download app</Link>
+          </div>
+          <div className="earn-start">
+            <Text>Sign in and press <Play size={14} fill="currentColor" aria-hidden="true" /> Play next to Earn credits.</Text>
+            <Text>In a browser, keep the tab open. Pause anytime.</Text>
           </div>
         </div>
       </section>
