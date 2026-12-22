@@ -1128,6 +1128,10 @@ These rules apply to the complete repository.
   the complete workspace suite. Shared contracts still typecheck web/API/worker/Desktop;
   keep executor sibling regressions and the dedicated PostgreSQL/native/browser gates.
 
+- An enrolled Linux node can supervise a dedicated Muse process with
+  MYCELLIOS_NODE_GGUF (docs/DEVELOPMENT.md). Keep runtime.residentModels
+  observational, preserve owner pause/drain and never offer the same GPU for
+  mesh work. Check standalone-gguf, node-reconciliation-store and worker-update-drain.
 - Private full-model GGUF nodes use the opt-in /gguf coordinator namespace
   and pinned operator manifest in docs/DEVELOPMENT.md. Keep them separate from
   mesh admission, billing and distributed evidence. Preserve acknowledged WebSocket

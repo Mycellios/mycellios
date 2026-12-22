@@ -43,6 +43,19 @@ function pause() {
 }
 
 describe("NodeReconciliationStore", () => {
+  it("records the enrolled device model without adding a mesh deployment and clears it on pause", async () => {
+    const database = await MeshDatabase.open(":memory:");
+    try {
+      const store = new NodeReconciliationStore(database, new NodeCommandStore(database), () => Date.parse(observedAt));
+      const runtime = { ready: true, abi: "runtime-v1", backend: "cuda" };
+      await store.reconcile(snapshot({ runtime: { ...runtime, residentModels: ["muse"] } }));
+      expect((await store.latestSnapshot("node-1"))?.runtime.residentModels).toEqual(["muse"]);
+      await expect(store.reconcile(snapshot({ runtime: { ...runtime, residentModels: ["invalid"] } }))).rejects.toThrow();
+      await store.reconcile(snapshot({ contributionEnabled: false, runtime: { ...runtime, residentModels: [] } }));
+      expect((await store.latestSnapshot("node-1"))?.runtime.residentModels).toEqual([]);
+    } finally { await database.close(); }
+  });
+
   it("seeds desired state and replays every missing event after loss or restart", async () => {
     const database = (await MeshDatabase.open(":memory:"));
     let clock = Date.parse(observedAt);

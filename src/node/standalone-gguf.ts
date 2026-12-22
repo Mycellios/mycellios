@@ -1,4 +1,5 @@
 import { createHash, createPrivateKey, createPublicKey, sign, type KeyObject } from "node:crypto";
+import { createServer } from "node:net";
 import { readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import WebSocket from "ws";
@@ -14,7 +15,23 @@ const tokenResponse = z.object({ tokens: z.array(z.int()).min(1) });
 type Run = Extract<z.infer<typeof command>, { type: "run" }>;
 type Backend = Pick<ReturnType<typeof launch>, "json" | "request" | "ready">;
 
-export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backends: Partial<Record<Model, Backend>>, vision = false, priority = new MusePriority()) {
+// Shared across private transport reconnects. Only the enrolled host can
+// expose these observations in its authenticated control snapshots.
+export class ResidentModels {
+  private models: Model[] = [];
+  private checked = 0;
+  active = 0;
+  constructor(readonly allowed: (model: Model) => boolean, readonly concurrency: number) {}
+  observe(models: Model[]) {
+    this.models = models;
+    this.checked = Date.now();
+  }
+  snapshot() {
+    return Date.now() - this.checked < 15000 ? this.models.filter(this.allowed) : [];
+  }
+}
+
+export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backends: Partial<Record<Model, Backend>>, vision = false, priority = new MusePriority(), resident?: ResidentModels) {
   const jobs = new Map<string, AbortController>();
   const gate = new GgufAdmission(vision);
   // One bounded lane for compact text and one for bulk input. Both still
@@ -32,7 +49,9 @@ export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backen
     if (checking || !registered) return;
     checking = true;
     const states = await Promise.all(modelId.options.map(m => backends[m]?.ready() ?? false));
-    ready = modelId.options.filter((_, i) => states[i]);
+    if (socket.readyState !== WebSocket.OPEN) return;
+    ready = modelId.options.filter((model, i) => states[i] && (!resident || resident.allowed(model)));
+    resident?.observe(ready);
     send({ type: "health", models: ready, conversationCache: true, ...(vision ? { vision: true } : {}) });
     checking = false;
   }
@@ -42,11 +61,17 @@ export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backen
   }, 5000);
   socket.once("close", () => {
     clearInterval(timer);
+    resident?.observe([]);
     for (const job of jobs.values()) job.abort();
   });
   socket.on("error", () => socket.terminate());
 
   async function run({ id, owner, conversation, op, model, body }: Run) {
+    if (resident) {
+      if (!resident.snapshot().includes(model)) return send({ type: "end", id, status: 503 });
+      if (resident.active >= resident.concurrency) return send({ type: "end", id, status: 429 });
+      resident.active++;
+    }
     const controller = new AbortController();
     jobs.set(id, controller);
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(4 * 3600000)]);
@@ -104,7 +129,7 @@ export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backen
           return total + contextMargin;
         } finally { next.resolve(); }
       }, async (slot, reuse) => {
-        if (!ready.includes(model)) throw new Error("offline");
+        if (!ready.includes(model) || (resident && !resident.snapshot().includes(model))) throw new Error("offline");
         let payload: unknown = input ?? body;
         if (input && model === "muse") {
           payload = { ...input, id_slot: slot, cache_prompt: reuse };
@@ -126,7 +151,7 @@ export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backen
         : e instanceof z.ZodError ? 400 : e instanceof Error && e.message === "context" ? 413
         : e instanceof Error && e.message === "busy" ? 429 : 503;
       send({ type: "end", id, status });
-    } finally { jobs.delete(id); }
+    } finally { jobs.delete(id); if (resident) resident.active--; }
   }
 
   socket.on("message", raw => {
@@ -143,7 +168,7 @@ export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backen
   });
 }
 
-export async function startNode(path: string, identity: string, port: number) {
+export async function startNode(path: string, identity: string, port: number, host?: { resident: ResidentModels; signal: AbortSignal }) {
   const bytes = await readFile(path);
   const sha = createHash("sha256").update(bytes).digest("hex");
   const config = manifest.parse(JSON.parse(bytes.toString()));
@@ -153,24 +178,39 @@ export async function startNode(path: string, identity: string, port: number) {
   const priorityFile = process.env.MUSE_PRIORITY_PUBLIC_KEY_FILE;
   const priority = new MusePriority(priorityFile ? createPublicKey(await readFile(priorityFile)) : undefined);
   await verifyManifest(config);
+  if (host) {
+    // Refuse a cutover while the previous standalone service still owns the port.
+    await new Promise<void>((resolve, reject) => {
+      const probe = createServer();
+      probe.once("error", reject);
+      probe.listen(config.muse.port, "127.0.0.1", () => probe.close(error => error ? reject(error) : resolve()));
+    });
+    host.signal.throwIfAborted();
+    if (config["qwen4-35b-a3b"] || !host.resident.allowed("muse")) throw new Error("resident_profile_unavailable");
+  }
   const backends = { muse: launch(config, "muse"), ...(config["qwen4-35b-a3b"] ? { "qwen4-35b-a3b": launch(config, "qwen4-35b-a3b") } : {}) };
   let socket: WebSocket | undefined;
   let stopped = false;
   const stop = () => { stopped = true; socket?.terminate(); };
-  process.once("SIGINT", stop);
-  process.once("SIGTERM", stop);
+  if (host) host.signal.addEventListener("abort", stop, { once: true });
+  else {
+    process.once("SIGINT", stop);
+    process.once("SIGTERM", stop);
+  }
   for (const backend of Object.values(backends)) void backend.closed.then(() => {
-    if (!stopped) process.exitCode = 1;
+    if (!stopped && !host) process.exitCode = 1;
     stop();
   });
   try {
     while (!stopped) {
       socket = new WebSocket("ws://127.0.0.1:" + port + "/gguf/connect", { handshakeTimeout: 5000, maxPayload: 10 << 20 });
-      serveNode(socket, key, sha, backends, !!config.muse.projector, priority);
+      serveNode(socket, key, sha, backends, !!config.muse.projector, priority, host?.resident);
       await new Promise<void>(resolve => socket!.once("close", () => resolve()));
       if (!stopped) await delay(2000);
     }
   } finally {
+    host?.signal.removeEventListener("abort", stop);
     await Promise.all(Object.values(backends).map(b => b.stop()));
   }
+  if (host && !host.signal.aborted) throw new Error("resident_backend_exited");
 }

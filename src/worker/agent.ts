@@ -141,6 +141,8 @@ export interface WorkerAgentOptions {
   }) => Promise<void>;
   /** Register the physical node without claiming that a model runtime exists. */
   advertiseDeployment?: boolean;
+  /** Local full-model jobs participate in drain, never in mesh capacity. */
+  residentJobCount?: () => number;
   /** Optional node-managed native replica advertised beside the executor (native-replica-slot.ts). */
   nativeReplica?: import("./native-replica-slot.js").NativeReplicaSlot | undefined;
   /** Deterministic hardware source for embedded agents and tests. */
@@ -706,6 +708,10 @@ export class WorkerAgent {
       : null;
   }
 
+  get canServeResidentModel(): boolean {
+    return !this.stopped && this.isReady && !!this.nodeControlSession && this.baseAcceptsNewWork();
+  }
+
   get isContributionEnabled(): boolean {
     return this.contributionEnabled;
   }
@@ -748,7 +754,7 @@ export class WorkerAgent {
 
   async waitForIdle(timeoutMs: number): Promise<void> {
     const deadline = Date.now() + Math.max(0, timeoutMs);
-    while (this.activeJobs.size > 0 || this.activeRuntimeOperations > 0) {
+    while (this.activeJobs.size > 0 || this.activeRuntimeOperations > 0 || (this.options.residentJobCount?.() ?? 0) > 0) {
       if (Date.now() >= deadline) throw new Error("worker_drain_timeout");
       await delay(Math.min(100, Math.max(1, deadline - Date.now())));
     }
@@ -878,7 +884,7 @@ export class WorkerAgent {
   get activeWorkCount(): number {
     return this.activeJobs.size
       + this.activeEvidenceChallenges.size
-      + this.activeRuntimeOperations;
+      + this.activeRuntimeOperations + (this.options.residentJobCount?.() ?? 0);
   }
 
   private applyDirectTransportAdvertisement(

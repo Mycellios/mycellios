@@ -1938,6 +1938,29 @@ inputs on rented hardware.
    Use a service group that stops all children and restarts on failure. A child
    exit stops both profiles. On connection loss jobs abort and registration
    retries. Key or manifest changes require fresh approval and restart.
+   For an enrolled dedicated Linux GPU, use the regular node service **instead**
+   of the standalone launcher. Upgrade the coordinator first, as older strict
+   snapshot readers reject the optional field. Enroll through the normal owner
+   account and confirm the device. The device identity and the GGUF signing key
+   are separate. Never send account credentials to the GPU.
+   Set the local service variable `MYCELLIOS_NODE_GGUF` to
+   `{"manifest":"/etc/mycellios/gguf.json","identity":"/etc/mycellios/gguf.pem","port":19130}`.
+   Use a Muse-only manifest and the existing private coordinator tunnel. Drain
+   and stop the previous launcher and its restart supervisor before cutover.
+   Require one verified CUDA device with its full VRAM available under the
+   node policy. Keep the service disabled on other hosts.
+
+   The first acknowledged reconciliation permits launch. The same host enforces
+   its contribution, schedule, allowlist, concurrency, resource and drain rules.
+   A missing control acknowledgement for 30 seconds blocks new work. A failed
+   launch backs off for 60 seconds. The owner events response exposes
+   `observed.runtime.residentModels` in the last snapshot. Check its timestamp
+   and the live private catalogue before declaring readiness. This is operator
+   inventory, never mesh deployment evidence. Mesh work is held on this device.
+   Managed purchases, consent, credit limits and accounting stay unchanged.
+   Verify one billed request, a pause and a resume before retiring the old
+   service. To revert, drain and stop the enrolled process before restoring
+   the original launcher.
 4. Require backend support for LLAMA_API_KEY, protected /v1/models, /health,
    /props, /apply-template, /tokenize, Jinja, no context shift, disabled prompt
    reuse and the selected KV types. Check startup options against each pinned
