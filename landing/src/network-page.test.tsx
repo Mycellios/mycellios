@@ -388,12 +388,19 @@ describe("network observatory", () => {
     expect(html).toContain("No jobs observed in the current snapshot");
   });
 
-  it("styles the chart wall with dedicated forest-panel rules", () => {
+  it("styles the chart wall with dedicated panel rules", () => {
     const css = readFileSync(new URL("./network-page.css", import.meta.url), "utf8");
     for (const selector of [".net-wall-grid", ".net-wall-panel", ".net-fleet", ".net-wall-bars", ".net-wall-dots", ".net-wall-tip", ".net-wall-activity-row"]) {
       expect(css).toContain(selector);
     }
-    // The evidence base stays deep forest; pure black is a non-goal.
+    // Keep the chart surfaces near black, without a green tint.
+    for (const token of ["bg", "card", "pop", "hover", "line"]) {
+      const hex = [...css.matchAll(new RegExp(`--net-${token}:\\s*#([0-9a-f]{6})`, "gi"))].at(-1)?.[1];
+      const channels = hex?.match(/../g)?.map(value => parseInt(value, 16)) ?? [];
+      expect(channels).toHaveLength(3);
+      expect(Math.max(...channels)).toBeLessThan(55);
+      expect(Math.max(...channels) - Math.min(...channels)).toBeLessThanOrEqual(6);
+    }
     expect(css).not.toMatch(/background:\s*#000/);
   });
 

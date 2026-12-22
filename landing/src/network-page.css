@@ -937,13 +937,13 @@ body:has(.net) { margin: 0; }
 /* Engine colors belong to the public observatory and its adjacent navigation. */
 :root .marketing-navigation-surface:has(+ .net:not(.net-embedded)),
 :root main.net[data-qa="network"]:not(.net-embedded) {
-  --net-bg:#020705;
-  --net-card:#0d1512;
-  --net-pop:#16201b;
-  --net-hover:#202b26;
-  --net-line:#20342a;
-  --net-text:#edf4f0;
-  --net-dim:#a9b8b1;
+  --net-bg:#050506;
+  --net-card:#0c0c0e;
+  --net-pop:#151518;
+  --net-hover:#202024;
+  --net-line:#28282d;
+  --net-text:#f2f2f4;
+  --net-dim:#a3a3ab;
   --net-accent:#ffffff;
   --agent-fg:var(--net-text);
   background:var(--net-bg);
@@ -961,14 +961,16 @@ body:has(.net) { margin: 0; }
 
 /* Agent resets descendant paint with !important. Keep overrides local to this page. */
 :root main.net[data-qa="network"]:not(.net-embedded) {
-  --net-land:#a9b8b1;
+  --net-land:#9d9da6;
   --net-ocean:var(--net-card);
   --net-connected:var(--net-accent);
-  --net-offline:#89978f;
+  --net-offline:#777780;
   --net-label-outline:var(--net-bg);
-  --net-green:#22c55e;
+  --net-active:#8fd3ff;
+  --net-green:var(--net-accent);
   --net-faint:var(--net-dim);
-  --net-amber:#ff9592;
+  --net-amber:var(--net-accent);
+  --net-warning:#ff9592;
   --agent-bg:var(--net-bg);
   --agent-card:var(--net-card);
   --agent-card-line:var(--net-line);
@@ -976,11 +978,14 @@ body:has(.net) { margin: 0; }
   --agent-muted:var(--net-dim);
   --agent-secondary:var(--net-pop);
   --agent-hover:var(--net-hover);
-  --agent-success:var(--net-green);
+  --agent-success:var(--net-active);
   --agent-selected:var(--net-accent);
+  --agent-warning:var(--net-warning);
+  --agent-danger:var(--net-warning);
   --dark-canvas:var(--net-bg);
   --dark-surface:var(--net-card);
   --dark-line:var(--net-line);
+  --rb-forest:var(--net-bg);
   --rb-ivory:var(--net-accent);
   --rb-bronze:var(--net-accent);
 
@@ -992,34 +997,39 @@ body:has(.net) { margin: 0; }
     background:var(--net-card) !important;
     border-color:var(--net-line) !important;
   }
+  & :is(.net-stat,.net-summary span:first-child,.net-fleet li,.net-view-switcher) { border-color:var(--net-line) !important; }
+  & :is(.net-summary strong,.net-fleet li,.net-fleet li strong) { color:var(--net-text) !important; }
   & .net-summary span:first-child strong { --agent-fg:var(--net-accent); color:var(--net-accent) !important; }
-  & :is(.net-summary span,.net-managed-model span,.net-wall-panel-head span,.net-wall-note,.net-wall-empty span,
+  & :is(.net-summary span,.net-fleet li small,.net-managed-model span,.net-wall-panel-head span,.net-wall-note,.net-wall-empty span,
     .net-dashboard-chart footer,.net-dashboard-chart-empty,.net-ledger-row.head,.net-wall-activity-row.head,
     .net-globe-key,.net-legend,.net-stat-label,.net-ticker,.net-panel-id,.net-panel-cc,.net-panel-row .kk,.net-status) {
     color:var(--net-dim) !important;
   }
   & :is(.net-view-switcher,.net-globe-card header,.ui-button) { background:var(--net-pop) !important; }
-  & .ui-button:is(:hover,:focus-visible) { background:var(--net-hover) !important; }
+  & .ui-button { color:var(--net-text) !important; border-color:transparent !important; }
+  & .ui-button:is(:hover,:focus-visible) { background:var(--net-hover) !important; color:var(--net-accent) !important; }
   & .ui-button[aria-pressed="true"] {
     --agent-selected:var(--net-accent);
-    --agent-fg:#000;
+    --agent-fg:var(--net-bg);
     background:var(--net-accent) !important;
-    color:#000 !important;
+    color:var(--net-bg) !important;
   }
   & .ui-link:is(:hover,:focus-visible) { color:var(--net-accent) !important; }
   & :is(.net-wall-activity-row,.net-ledger-row):not(.head):hover { background:var(--net-hover) !important; }
-  & :is(.net-error,.net-history-alert,.net-status .degraded,.net-freshness-badge[data-state="warning"],.status:is(.s-failed,.s-cancelled,.s-expired)) { color:var(--net-amber) !important; }
-  & :is(.net-freshness-badge[data-state="live"],.net-panel-state.serving,.status.s-completed) { color:var(--net-green) !important; }
+  & :is(.net-error,.net-history-alert,.net-status .degraded,.net-freshness-badge[data-state="warning"],.status:is(.s-failed,.s-cancelled,.s-expired)) { color:var(--net-warning) !important; }
+  & :is(.net-freshness-badge[data-state="live"],.net-panel-state.serving,.status.s-running,.status.s-streaming) { color:var(--net-active) !important; }
+  & .status.s-completed { --agent-muted:var(--net-text); color:var(--net-text) !important; }
+  & .net-panel-bar .fill { background:var(--net-accent) !important; }
   & .net-globe-key span { color:var(--net-text); background:var(--net-card); }
-  & .net-status i, & :is(.net-globe-key,.net-legend) i.busy { background:var(--net-green) !important; }
-  & .net-status .degraded i { background:var(--net-amber) !important; }
+  & .net-status i, & :is(.net-globe-key,.net-legend) i.busy { background:var(--net-active) !important; }
+  & .net-status .degraded i { background:var(--net-warning) !important; }
   & :is(.net-globe-key,.net-legend,.net-fleet-group) i:is(.connected,.linked) { background:var(--net-connected) !important; }
   & :is(.net-legend,.net-fleet-group) i:is(.offline,.disconnected) { background:var(--net-offline) !important; }
 
   /* One series color for each line, point, key and tooltip. */
   & :is(.net-dashboard-chart,.net-wall-chart) { --series:var(--net-accent); }
-  & :is(.net-dashboard-chart,.net-wall-chart) .bronze { --series:var(--net-dim); }
-  & :is(.net-dashboard-chart,.net-wall-chart) .sage { --series:var(--net-green); }
+  & .net-dashboard-chart :is(polyline + polyline,footer span + span),
+  & .net-wall-chart :is(.bronze,.sage) { --series:#85858e; }
   & .net-dashboard-chart polyline, & .net-wall-chart .net-wall-line { stroke:var(--series) !important; }
   & .net-comparisons .net-dashboard-chart footer i { background:var(--series) !important; }
   & .net-wall-chart :is(.net-wall-dot,.net-wall-dots circle,.net-wall-bars rect,.tip-line,.tip-title) { fill:var(--series) !important; }
