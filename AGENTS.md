@@ -1156,6 +1156,8 @@ These rules apply to the complete repository.
   Never fetch buyer URLs or read attachment paths. Keep the GGUF listener private, credentials
   separate and provider activation manual. Map managed_model_unavailable to HTTP 503
   so AntSeed probes detect downtime. Never retry a purchase in the bridge.
+  MUSE_EXTENDED=1 requires the v2 signed worker and a 0.028 Credit ceiling.
+  Verify long context and function calls through the seller before listing them.
   Emit buffered SSE only after validating
   a single bounded upstream completion. Check with node --test
   scripts/antseed-muse/bridge.test.mjs and bash scripts/antseed-muse/check-container.sh.
