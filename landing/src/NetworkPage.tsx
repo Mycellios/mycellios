@@ -2,9 +2,9 @@ import { NetworkMargins } from "./NetworkMargins";
 import { drawAtmosphere } from "./globe-atmosphere";
 import { parseMuseGpu, type MuseGpu } from "../../src/contracts/muse-gpu";
 import { Badge as UiBadge } from "./ui/primitives";
-import { Button as UiButton, Card as UiCard, Heading as UiHeading, Link as UiLink, Text as UiText } from "./ui/primitives";
+import { Button as UiButton, Disclosure, DisclosureSummary, Card as UiCard, Heading as UiHeading, Link as UiLink, Text as UiText } from "./ui/primitives";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { ArrowRight, Cpu, Database, ExternalLink, Globe2, LayoutDashboard, Pause, Play, RefreshCw } from "lucide-react";
+import { ArrowRight, ChevronDown, Cpu, Database, ExternalLink, Globe2, LayoutDashboard, Pause, Play, RefreshCw } from "lucide-react";
 import { MARKETING_AGENT_URL, MarketingHeader as LandingHeader } from "./rebrand/MarketingHeader";
 import { useReducedMotion } from "./ui/use-reduced-motion";
 import {
@@ -129,6 +129,10 @@ const HISTORY_RANGES: Array<{ value: NetworkHistoryRange; label: string }> = [
   { value: "30d", label: "30 days" },
   { value: "90d", label: "90 days" },
 ];
+
+const HISTORY_METRICS = ["Jobs", "GPU memory", "Nodes"] as const;
+type HistoryMetric = typeof HISTORY_METRICS[number];
+const PREVIEW_ROWS = 5;
 
 type NodeState = "serving" | "standby" | "joining" | "offline";
 
@@ -292,6 +296,10 @@ export function NetworkPage({
   const [loading, setLoading] = useState(initialSnapshot === undefined);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [metric, setMetric] = useState<HistoryMetric>("Jobs");
+  const [comparisonsOpen, setComparisonsOpen] = useState(false);
+  const [allJobs, setAllJobs] = useState(false);
+  const [allModels, setAllModels] = useState(false);
   const [historyRange, setHistoryRange] = useState<NetworkHistoryRange>(initialHistory?.range ?? "30d");
   const [history, setHistory] = useState<NetworkTelemetryHistory | null>(initialHistory ?? null);
   const [historyLoading, setHistoryLoading] = useState(initialSnapshot === undefined && initialHistory === undefined);
@@ -416,8 +424,7 @@ export function NetworkPage({
 
   const recentJobs = useMemo(() => snapshot.jobs
     .slice()
-    .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
-    .slice(0, 8), [snapshot.jobs]);
+    .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)), [snapshot.jobs]);
 
   const nodes = useMemo<GlobeNode[]>(() => snapshot.workers.flatMap((worker) => {
     const city = placeWorker(worker.region);
@@ -931,6 +938,8 @@ export function NetworkPage({
   }, []);
 
   const publicOverview = viewMode === "overview" && !embeddedInAgent();
+  const shownJobs = publicOverview && allJobs ? recentJobs : recentJobs.slice(0, publicOverview ? PREVIEW_ROWS : 8);
+  const shownModels = publicOverview && allModels ? modelRows : modelRows.slice(0, publicOverview ? PREVIEW_ROWS : 16);
   const heading = <div className="net-heading">
     <UiHeading as="h1" className={!publicOverview ? "net-visually-hidden" : "net-overview-title"}>
       {embeddedInAgent() ? "Mycellios network" : "The distributed AI network."}
@@ -945,7 +954,7 @@ export function NetworkPage({
   const completed = <span><strong>{observed(snapshot.summary.completedJobs.toLocaleString("en-US"))}</strong>completed jobs{publicOverview && " in total"}</span>;
   const connected = <span><strong>{observed(snapshot.summary.connected)}</strong>connected nodes</span>;
   const ready = <span><strong>{observed(snapshot.summary.online)}</strong>nodes ready</span>;
-  const gpus = <span><strong>{observed(metrics.gpuCount)}</strong>GPUs online<small>{museDetail}</small></span>;
+  const gpus = <span><strong>{observed(metrics.gpuCount)}</strong>GPUs online{!publicOverview && <small>{museDetail}</small>}</span>;
   const models = <span><strong>{observed(metrics.listedModels)}</strong>models listed</span>;
   const active = <span><strong>{observed(metrics.activeJobs.length)}</strong>active tasks</span>;
   const memory = <span><strong>{observed(formatMemory(metrics.memoryGb))}</strong>GPU memory</span>;
@@ -1003,7 +1012,6 @@ export function NetworkPage({
             <UiText>Computers on the network run AI models together. Share your computing power and earn Credits for verified work.</UiText>
             <UiLink href="/earn" variant="primary" size="lg" className="net-earn">Start earning <ArrowRight size={16} aria-hidden="true" /></UiLink>
             <div className="net-live-figures">{connected}{gpus}{memory}</div>
-            <div className="net-live-details">{ready}{models}{active}</div>
           </div> : <div className="net-summary">
             {completed}{connected}{ready}{gpus}{models}{active}{memory}
           </div>}
@@ -1102,13 +1110,21 @@ export function NetworkPage({
           {historyError && <div className="net-history-alert" role="alert"><Database /><span><strong>History unavailable</strong>{historyError}</span><UiButton type="button" onClick={() => void refreshHistory()}><RefreshCw />Retry</UiButton></div>}
           {historyLoading && !visibleHistory && <div className="net-history-loading" role="status"><span />Reading persisted samples…</div>}
           {visibleHistory && visibleHistory.samples.length > 0 ? <div className="net-wall-grid">
-            <StripedBarChart
+            {publicOverview && <div className="net-chart-tools">
+              <div className="net-metric" role="group" aria-label="Usage metric">
+                {HISTORY_METRICS.map(item => <UiButton key={item} type="button" aria-pressed={metric === item}
+                  onClick={() => setMetric(item)}>{item}</UiButton>)}
+              </div>
+              <PeriodStat metric={metric} samples={visibleHistory.samples} buckets={dailyJobs} />
+            </div>}
+            {(!publicOverview || metric === "Jobs") && <StripedBarChart
               full={publicOverview}
               title="Jobs completed per day"
-              note="Daily totals in UTC"
+              note={!publicOverview ? "Daily totals in UTC" : visibleHistory.samples.length < 2 ? "1 sample · Waiting for the next reading" : `Daily totals in UTC · ${visibleHistory.samples.length} samples`}
               buckets={dailyJobs}
-            />
-            <StepAreaChart
+            />}
+            {(!publicOverview || metric === "GPU memory") && <StepAreaChart
+              full={publicOverview}
               title="Online capacity (GB)"
               note="Shared GPU memory"
               samples={visibleHistory.samples}
@@ -1116,8 +1132,9 @@ export function NetworkPage({
               divisor={1024}
               unit="GB"
               tone="bronze"
-            />
-            <StepLineChart
+            />}
+            {(!publicOverview || metric === "Nodes") && <StepLineChart
+              full={publicOverview}
               highResolution
               title="Nodes online"
               note={`sampled every ${visibleHistory.intervalMinutes} min · ${visibleHistory.samples.length} sample${visibleHistory.samples.length === 1 ? "" : "s"}`}
@@ -1125,14 +1142,16 @@ export function NetworkPage({
               metric="onlineNodes"
               unit="nodes"
               tone="ivory"
-            />
-            <div className="net-comparisons">
-              <DashboardChart title="Memory availability" unit="GB" samples={visibleHistory.samples} series={[{ key: "offeredVramMb", label: "Online", tone: "bronze", divisor: 1024 }, { key: "freeVramMb", label: "Free", tone: "sage", divisor: 1024 }]} />
-              <DashboardChart title="Node availability" unit="nodes" samples={visibleHistory.samples} series={[{ key: "connectedNodes", label: "Connected", tone: "ink" }, { key: "onlineNodes", label: "Online", tone: "sage" }]} />
-              <DashboardChart title="Models and replicas" unit="models" samples={visibleHistory.samples} series={[{ key: "activeModels", label: "Models", tone: "ink" }, { key: "modelReplicas", label: "Replicas", tone: "bronze" }]} />
-              <DashboardChart title="Inference load" unit="jobs" samples={visibleHistory.samples} series={[{ key: "inflightJobs", label: "In flight", tone: "bronze" }, { key: "runningJobs", label: "Running", tone: "sage" }]} />
-              <DashboardChart title="Completed work" unit="jobs" samples={visibleHistory.samples} series={[{ key: "completedJobs", label: "Completed", tone: "sage" }]} />
-            </div>
+            />}
+            <NetworkDisclosure enabled={publicOverview} label="More metrics" open={comparisonsOpen} onOpenChange={setComparisonsOpen}>
+              <div className="net-comparisons">
+                <DashboardChart title="Memory availability" unit="GB" samples={visibleHistory.samples} series={[{ key: "offeredVramMb", label: "Online", tone: "bronze", divisor: 1024 }, { key: "freeVramMb", label: "Free", tone: "sage", divisor: 1024 }]} />
+                <DashboardChart title="Node availability" unit="nodes" samples={visibleHistory.samples} series={[{ key: "connectedNodes", label: "Connected", tone: "ink" }, { key: "onlineNodes", label: "Online", tone: "sage" }]} />
+                <DashboardChart title="Models and replicas" unit="models" samples={visibleHistory.samples} series={[{ key: "activeModels", label: "Models", tone: "ink" }, { key: "modelReplicas", label: "Replicas", tone: "bronze" }]} />
+                <DashboardChart title="Inference load" unit="jobs" samples={visibleHistory.samples} series={[{ key: "inflightJobs", label: "In flight", tone: "bronze" }, { key: "runningJobs", label: "Running", tone: "sage" }]} />
+                <DashboardChart title="Completed work" unit="jobs" samples={visibleHistory.samples} series={[{ key: "completedJobs", label: "Completed", tone: "sage" }]} />
+              </div>
+            </NetworkDisclosure>
           </div> : !historyLoading && !historyError ? <div className="net-no-history"><strong>No historical samples yet.</strong><span>The first observation will appear after the coordinator persists it.</span></div> : null}
         </section>
 
@@ -1144,7 +1163,7 @@ export function NetworkPage({
           <div className="net-wall-panel net-wall-activity">
             {recentJobs.length > 0 ? <div className="net-wall-activity-table" role="table" aria-label="Recent jobs">
               <div className="net-wall-activity-row head" role="row"><span>job</span><span>model</span><span>status</span><span>tokens</span><span>age</span></div>
-              {recentJobs.map((job) => <div className="net-wall-activity-row" role="row" key={job.id}>
+              {shownJobs.map((job) => <div className="net-wall-activity-row" role="row" key={job.id}>
                 <span className="id">{shortId(job.id)}</span>
                 <span title={job.model}>{publicModelLabel(job.model)}</span>
                 <UiBadge className={`status s-${job.status}`}>{job.status}</UiBadge>
@@ -1153,12 +1172,14 @@ export function NetworkPage({
               </div>)}
             </div> : <div className="net-wall-empty"><strong>No jobs observed in the current snapshot.</strong><span>Completed and in-flight jobs appear here as the coordinator records them.</span></div>}
           </div>
+          {publicOverview && recentJobs.length > PREVIEW_ROWS && <ListToggle label="recent jobs" expanded={allJobs} onChange={setAllJobs} />}
         </section>
 
         <section className="net-ledger" id="models" aria-labelledby="net-models-title">
           <header className="net-section-head">
             <div><span className="net-kicker">MODELS</span><UiHeading as="h2" id="net-models-title">Models</UiHeading></div>
           </header>
+          {publicOverview && <div className="net-live-details" role="group" aria-label="Live inventory">{ready}{models}{active}</div>}
           <UiCard className="net-managed-model">
             <div>
               <strong>Muse Glimmer 1.5 30B</strong>
@@ -1169,7 +1190,7 @@ export function NetworkPage({
           </UiCard>
           {modelRows.length > 0 ? <div className="net-ledger-table" role="table" aria-label="Models on public nodes">
             <div className="net-ledger-row head" role="row"><span>Model on public nodes</span><span>Replicas</span><span>Pipelines</span><span>Recent tokens</span><span /></div>
-            {modelRows.slice(0, 16).map((model) => <div className="net-ledger-row" role="row" key={model.id}>
+            {shownModels.map((model) => <div className="net-ledger-row" role="row" key={model.id}>
               <span><strong>{publicModelLabel(model.id)}</strong><small>{model.id}</small></span>
               <span>{model.replicas.toLocaleString("en-US")}<small className="net-mobile-unit"> replicas</small></span>
               <span>{model.pipelines.toLocaleString("en-US")}<small className="net-mobile-unit"> pipelines</small></span>
@@ -1179,6 +1200,7 @@ export function NetworkPage({
           </div> : <UiText className="net-inventory-note">
             {hasData ? "No models are currently running on public nodes." : "Waiting for public node data."}
           </UiText>}
+          {publicOverview && modelRows.length > PREVIEW_ROWS && <ListToggle label="public models" expanded={allModels} onChange={setAllModels} />}
         </section>
 
         <section id="nodes" className="net-ledger" aria-labelledby="net-ledger-title">
@@ -1189,28 +1211,30 @@ export function NetworkPage({
           {hasData && <UiText className="net-inventory-note">
             {snapshot.summary.registered.toLocaleString("en-US")} registered nodes · {snapshot.summary.online} ready for work
           </UiText>}
-          {devices.length ? <div className="net-fleet">
-            {(["Connected", "Offline"] as const).map(group => {
-              const rows = devices.filter(row => row.connected === (group === "Connected"));
-              if (!rows.length) return null;
-              return <UiCard key={group} className="net-fleet-group">
-                <UiHeading as="h3"><i aria-hidden="true" className={group === "Connected" ? "linked" : "disconnected"} />{group} · {rows.reduce((sum, row) => sum + row.count, 0)}</UiHeading>
-                <div className="net-device-head"><span>Hardware</span><span>Jobs completed</span></div>
-                <ul>
-                  {rows.map(row => <li key={row.key}>
-                    <Cpu size={17} aria-hidden="true" />
-                    <div>
-                      <strong>{row.count > 1 && `${row.count} × `}{row.label}</strong>
-                      <small>{row.memory > 0 && `${formatMemory(row.memory / 1024)}${row.count > 1 ? " each" : ""} · `}
-                        {row.connected ? row.ready ? "Ready" : "Not ready" : `${row.count > 1 ? "Most recent connection" : "Last seen"} ${relativeTime(row.lastSeen)}`}
-                      </small>
-                    </div>
-                    <span>{row.jobs.toLocaleString("en-US")}</span>
-                  </li>)}
-                </ul>
-              </UiCard>;
-            })}
-          </div> : <div className="net-ledger-empty">{hasData ? "No nodes are present in the current snapshot." : "Awaiting network snapshot."}</div>}
+          {devices.length ? <NetworkDisclosure enabled={publicOverview} label="Node hardware">
+            <div className="net-fleet">
+              {(["Connected", "Offline"] as const).map(group => {
+                const rows = devices.filter(row => row.connected === (group === "Connected"));
+                if (!rows.length) return null;
+                return <UiCard key={group} className="net-fleet-group">
+                  <UiHeading as="h3"><i aria-hidden="true" className={group === "Connected" ? "linked" : "disconnected"} />{group} · {rows.reduce((sum, row) => sum + row.count, 0)}</UiHeading>
+                  <div className="net-device-head"><span>Hardware</span><span>Jobs completed</span></div>
+                  <ul>
+                    {rows.map(row => <li key={row.key}>
+                      <Cpu size={17} aria-hidden="true" />
+                      <div>
+                        <strong>{row.count > 1 && `${row.count} × `}{row.label}</strong>
+                        <small>{row.memory > 0 && `${formatMemory(row.memory / 1024)}${row.count > 1 ? " each" : ""} · `}
+                          {row.connected ? row.ready ? "Ready" : "Not ready" : `${row.count > 1 ? "Most recent connection" : "Last seen"} ${relativeTime(row.lastSeen)}`}
+                        </small>
+                      </div>
+                      <span>{row.jobs.toLocaleString("en-US")}</span>
+                    </li>)}
+                  </ul>
+                </UiCard>;
+              })}
+            </div>
+          </NetworkDisclosure> : <div className="net-ledger-empty">{hasData ? "No nodes are present in the current snapshot." : "Awaiting network snapshot."}</div>}
           <UiText className="net-inventory-note">Only devices marked ready can take new jobs. Completed jobs are lifetime totals for each group.</UiText>
         </section>
         <footer className="net-source">
@@ -1221,6 +1245,38 @@ export function NetworkPage({
       </div>
     </section>
   </main></>;
+}
+
+function NetworkDisclosure({ enabled, label, children, open, onOpenChange }: {
+  enabled: boolean;
+  label: string;
+  children: ReactNode;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}) {
+  if (!enabled) return <>{children}</>;
+  return <Disclosure className="net-disclosure" open={open} onToggle={event => onOpenChange?.(event.currentTarget.open)}>
+    <DisclosureSummary>{label}<ChevronDown size={16} aria-hidden="true" /></DisclosureSummary>
+    {children}
+  </Disclosure>;
+}
+
+function ListToggle({ label, expanded, onChange }: { label: string; expanded: boolean; onChange: (next: boolean) => void }) {
+  return <UiButton type="button" className="net-list-toggle" aria-expanded={expanded} onClick={() => onChange(!expanded)}>
+    {expanded ? "Show fewer" : "Show all"} {label}<ChevronDown size={16} aria-hidden="true" />
+  </UiButton>;
+}
+
+function PeriodStat({ metric, samples, buckets }: { metric: HistoryMetric; samples: NetworkTelemetrySample[]; buckets: DailyJobBucket[] }) {
+  const jobs = metric === "Jobs";
+  const memory = metric === "GPU memory";
+  const peak = (key: "offeredVramMb" | "onlineNodes") => samples.reduce((max, sample) => Math.max(max, sample[key]), 0);
+  const value = jobs
+    ? samples.length < 2 ? "—" : buckets.reduce((total, bucket) => total + bucket.count, 0).toLocaleString("en-US")
+    : memory ? formatMemory(peak("offeredVramMb") / 1024) : peak("onlineNodes").toLocaleString("en-US");
+  return <span className="net-period-stat" aria-live="polite">
+    <strong>{value}</strong>{jobs ? "jobs completed in this period" : memory ? "peak GPU memory" : "peak online nodes"}
+  </span>;
 }
 
 export function groupDevices(workers: readonly NetworkWorker[]) {
@@ -1304,7 +1360,7 @@ function WallChartFrame({ count, max, banded = false, featured = false, compact 
   const baseHeight = compact ? 190 : 220;
   const width = observedWidth ?? baseWidth;
   const height = observedWidth === null ? baseHeight : featured ? Math.min(252, Math.max(176, width / 4)) : 144;
-  const left = 46;
+  const left = featured ? Math.max(46, 12 + formatChartValue(max).length * 8) : 46;
   const right = 14;
   const top = 16;
   const bottom = 30;
@@ -1315,7 +1371,10 @@ function WallChartFrame({ count, max, banded = false, featured = false, compact 
     ? (index: number) => left + ((index + 0.5) / Math.max(count, 1)) * plotWidth
     : (index: number) => count <= 1 ? left + plotWidth / 2 : left + (index / (count - 1)) * plotWidth;
   const y = (value: number) => top + (1 - value / ceiling) * plotHeight;
-  const geo: WallChartGeo = { width, height, left, right, top, bottom, plotWidth, plotHeight, ceiling, x, y };
+  // Pointer movement only changes the tooltip. Reuse the full-resolution paths.
+  const series = useMemo(() => count > 0 && children({
+    width, height, left, right, top, bottom, plotWidth, plotHeight, ceiling, x, y,
+  }), [children, count, width, height, left, ceiling, banded]);
 
   const [hover, setHover] = useState<number | null>(null);
 
@@ -1354,9 +1413,9 @@ function WallChartFrame({ count, max, banded = false, featured = false, compact 
       <line className="grid" x1={left} x2={width - right} y1={y(ceiling * ratio)} y2={y(ceiling * ratio)} />
       <text x={left - 8} y={y(ceiling * ratio) + 3.5} textAnchor="end">{formatChartValue(ceiling * ratio)}</text>
     </g>)}
-    {count > 0 && children(geo)}
+    {series}
     <text className="axis" x={left} y={height - 8}>{width < 500 ? xLabels[0].split(",")[0] : xLabels[0]}</text>
-    <text className="axis" x={left + plotWidth / 2} y={height - 8} textAnchor="middle">{width < 500 ? xLabels[1].split(",")[0] : xLabels[1]}</text>
+    {(!featured || plotWidth >= 210 || count === 1) && <text className="axis" x={left + plotWidth / 2} y={height - 8} textAnchor="middle">{width < 500 ? xLabels[1].split(",")[0] : xLabels[1]}</text>}
     <text className="axis" x={width - right} y={height - 8} textAnchor="end">{width < 500 ? xLabels[2].split(",")[0] : xLabels[2]}</text>
     {tip && hover !== null && <g className="net-wall-tip" pointerEvents="none">
       <line className="guide" x1={x(hover)} x2={x(hover)} y1={top} y2={top + plotHeight} />
@@ -1392,6 +1451,8 @@ function sampleXLabels(points: NetworkTelemetrySample[], compact = false): [stri
   const label = (sample: NetworkTelemetrySample) => span <= 36 * 60 * 60 * 1000
     ? formatChartShortTimestamp(sample.capturedAt)
     : compact ? formatChartShortDate(sample.capturedAt) : formatChartDate(sample.capturedAt);
+  if (!compact && points.length === 1) return ["", label(points[0]!), ""];
+  if (!compact && points.length === 2) return [label(points[0]!), "", label(points[1]!)];
   return [
     label(points[0]!),
     label(points[Math.floor((points.length - 1) / 2)]!),
@@ -1429,7 +1490,7 @@ function StripedBarChart({ title, note, full = false, buckets }: { title: string
       {buckets.map((bucket, index) => {
         if (bucket.count <= 0) return null;
         const band = geo.plotWidth / buckets.length;
-        const barWidth = Math.min(30, Math.max(2.5, band * 0.6));
+        const barWidth = full ? Math.min(80, band * 0.7) : Math.min(30, Math.max(2.5, band * 0.6));
         const cx = geo.x(index);
         const barTop = geo.y(bucket.count);
         const barBottom = geo.y(0);
@@ -1455,7 +1516,7 @@ function StepAreaChart({ title, note, full = false, samples, metric, divisor = 1
   tone: WallTone;
 }) {
   const patternId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
-  const points = downsample(samples, 180);
+  const points = full ? samples : downsample(samples, 180);
   const values = points.map((sample) => sample[metric] / divisor);
   const max = Math.max(0, ...values);
   const seriesLabel = title.replace(/\s*\(.*\)$/, "");
@@ -1463,6 +1524,7 @@ function StepAreaChart({ title, note, full = false, samples, metric, divisor = 1
     <WallChartFrame
       count={points.length}
       max={max}
+      featured={full}
       compact={!full}
       ariaLabel={`${title}: ${points.length} persisted observations`}
       xLabels={sampleXLabels(points, !full)}
@@ -1497,13 +1559,14 @@ function StepLineChart({ title, note, full = false, highResolution = false, samp
   unit: string;
   tone: WallTone;
 }) {
-  const points = downsample(samples, highResolution ? 400 : 180);
+  const points = full ? samples : downsample(samples, highResolution ? 400 : 180);
   const values = points.map((sample) => sample[metric]);
   const max = Math.max(0, ...values);
   return <WallPanel title={title} note={note} full={full}>
     <WallChartFrame
       count={points.length}
       max={max}
+      featured={full}
       compact={!full}
       ariaLabel={`${title}: ${points.length} persisted observations`}
       xLabels={sampleXLabels(points, !full)}
