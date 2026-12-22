@@ -1,35 +1,69 @@
 .earn-intro {
   display:grid;
-  grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);
+  grid-template-columns: 1fr 48%;
   align-items:center;
-  gap:clamp(32px,5vw,76px);
-  margin:clamp(32px,5vw,72px) 0 36px;
+  background:#103d31;
+  border-radius:28px;
+  overflow:hidden;
+  margin:24px 0 0;
   scroll-margin-top:24px;
 }
-.earn-intro .world-cover { grid-area:1 / 2; aspect-ratio:1.68; }
-.earn-copy h1 { margin:0; font-size:clamp(40px,4.6vw,64px); line-height:1.06; font-weight:520; letter-spacing:-.055em; }
-.earn-copy > p { margin:16px 0 0; color:#47574e; font-size:18px; line-height:1.55; max-width:46ch; }
-.earn-actions { display:flex; gap:10px; flex-wrap:wrap; margin-top:26px; }
-.earn-actions .ui-link { gap:8px; font-size:15px; }
-.earn-copy .earn-instruction { font-size:14px; line-height:1.6; margin-top:14px; max-width:none; }
-.earn-instruction strong { white-space:nowrap; color:#224738; font-weight:600; }
-.earn-instruction svg { vertical-align:-1px; }
-.earn-terms {
-  padding:20px 24px; margin-bottom:48px; border-radius:16px;
-  background:#edf1e7; color:#435348; font-size:15px; line-height:1.6; scroll-margin-top:24px;
+.earn-landscape {
+  position:relative;
+  grid-area:1 / 2;
+  align-self:stretch;
+  border-radius:60% 0 0 60% / 65% 0 0 65%;
+  margin-left:4%;
 }
-.earn-terms p { margin:0; }
-.earn-terms p + p { margin-top:4px; }
-@media(max-width:900px) {
+.earn-landscape::before, .earn-landscape::after {
+  content:""; position:absolute; inset:-15px;
+  border:1px solid #e9df924f; border-radius:inherit;
+}
+.earn-landscape::after { inset:-31px; opacity:.6; }
+.earn-landscape .world-cover { position:absolute; inset:0; border-radius:inherit; aspect-ratio:auto; }
+.earn-landscape img { object-position:70% center; transition:transform 1.2s ease-out; }
+.earn-stars { position:absolute; width:22%; left:0; top:5%; color:#ffdf60; }
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  .earn-intro:hover .earn-landscape img { transform:scale(1.04); }
+}
+.earn-copy { position:relative; padding:clamp(44px,5vw,72px) 32px clamp(44px,5vw,72px) clamp(32px,5vw,72px); }
+.earn-copy h1 { margin:0; color:#fffdf3; font-size:clamp(66px,7.6vw,104px); line-height:.96; font-weight:540; letter-spacing:-.065em; }
+.earn-copy h1 span { display:block; color:#ffdf60; }
+.earn-copy > p { margin:24px 0 0; color:#e2eee4; font-size:18px; line-height:1.55; max-width:38ch; }
+.earn-actions {
+  --ui-accent:#ffdf60;
+  --ui-accent-hover:#ffea92;
+  --ui-on-accent:#103d31;
+  --ui-surface:#2d594c;
+  --ui-foreground:#fffdf3;
+  display:flex; gap:10px; flex-wrap:wrap; margin-top:30px;
+}
+.earn-actions .ui-link { gap:8px; font-size:15px; }
+.earn-actions [data-variant="secondary"]:hover { --ui-surface:#386456; }
+.earn-terms { display:grid; grid-template-columns:repeat(3,1fr); margin:48px 0 56px; scroll-margin-top:24px; }
+.earn-terms > div { padding:0 clamp(18px,3vw,42px); }
+.earn-terms > div + div { border-left:1px solid #deded4; }
+.earn-terms > div > svg { color:#287257; }
+.earn-terms h2 { margin:12px 0 6px; font-size:19px; letter-spacing:-.035em; font-weight:580; line-height:1.25; }
+.earn-terms p { margin:0; color:#536057; font-size:15px; line-height:1.55; }
+@media(max-width:1000px) {
   .earn-actions .ui-link { flex:1 0 100%; }
-  .earn-intro .world-cover { aspect-ratio:1; }
 }
 @media(max-width:740px) {
-  .earn-intro { grid-template-columns:minmax(0,1fr); gap:22px; margin:10px 0 24px; }
-  .earn-intro .world-cover { grid-area:auto; aspect-ratio:2.3; }
-  .earn-copy > p { margin-top:12px; font-size:16px; }
+  .earn-intro { grid-template-columns:minmax(0,1fr); margin-top:10px; border-radius:20px; }
+  .earn-landscape { grid-area:auto; aspect-ratio:2.15; margin:0; border-radius:0 0 50% 50% / 0 0 23% 23%; }
+  .earn-landscape::before { inset:-7px; }
+  .earn-landscape::after { inset:-14px; }
+  .earn-stars { width:18%; top:89%; left:5%; }
+  .earn-copy { padding:36px 20px 22px; text-align:center; }
+  .earn-copy h1 { font-size:clamp(33px,9.8vw,58px); }
+  .earn-copy h1 span { display:inline; }
+  .earn-copy > p { margin:14px auto 0; font-size:16px; }
   .earn-actions { margin-top:20px; }
   .earn-actions .ui-link { flex:1 0 180px; }
-  .earn-terms { padding:16px 18px; font-size:14px; margin-bottom:28px; }
-  .earn-terms p + p { margin-top:10px; }
+  .earn-terms { grid-template-columns:1fr; gap:22px; margin:30px 4px 36px; }
+  .earn-terms > div { display:grid; grid-template-columns:34px 1fr; padding:0; }
+  .earn-terms > div + div { border:0; }
+  .earn-terms h2 { margin:0 0 5px; font-size:17px; }
+  .earn-terms p { grid-column:2; font-size:14px; }
 }
