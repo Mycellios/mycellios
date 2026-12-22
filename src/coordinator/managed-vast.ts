@@ -8,13 +8,13 @@ import type { MeshDatabase } from "../storage/database.js";
 import { chat, contextMargin, maxResponseTokens, contextFor, imageCount, type Model } from "../contracts/standalone-gguf.js";
 import { managedCharge, tokenCost } from "../economy/managed-pricing.js";
 import type { ManagedTextBackend } from "./managed-text-router.js";
+import { isVast, vastRoutes as routes } from "./managed-vast-queue.js";
+export { isVast };
 import { readManagedTextStream } from "./managed-text-stream.js";
 
 export const vastVersion = "vast-cn-text-v1-50-200";
-const prefix = "mycellios/managed/vast/";
 const names = { muse: "Muse Glimmer 1.5 30B", "qwen4-35b-a3b": "Qwen4 35B A3B" };
-const routes = (Object.keys(names) as Model[]).map(model => ({ model, id: prefix + model }));
-export const isVast = (id: string) => routes.some(route => route.id === id);
+
 
 const vastBytes = 4 * 1024 * 1024;
 
@@ -167,9 +167,11 @@ export function vastBackend(path: string | {secret:string;port:number}, consent:
         body, maximumUsd, maximumMicrounits: managedCharge(maximumUsd).totalMicrounits,
         expiresAt: Date.now() + 60_000, billingContext: { notice: vastVersion },
         authorize: () => requireConsent(account),
-        async run(chunk, _submitted, hint) {
+        async run(chunk, _submitted, hint, client) {
           try { await requireConsent(account); }
           catch { throw Object.assign(new Error("managed_vast_consent_required"), { notSubmitted: true }); }
+          // After dispatch only the worker deadline applies: retain the receipt on disconnect.
+          if (client?.aborted) throw Object.assign(new Error("managed_client_disconnected"), { notSubmitted: true });
           const signal = AbortSignal.timeout(4 * 3600000);
           // The private account bridge forwards JSON but strips custom headers.
           const payload = !images && conversationCache && route.model === "muse" && typeof hint === "string" && /^[0-9a-f]{64}$/.test(hint)

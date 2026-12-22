@@ -1,3 +1,5 @@
+import { ApiAccessError } from "./api-access.js";
+import { isVast, VastQueue, remainingAdmission, vastAdmissionMs, waitForUsage } from "./managed-vast-queue.js";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { MeshDatabase } from "../storage/database.js";
 import { sha256CanonicalEvidence } from "../core/json.js";
@@ -9,7 +11,7 @@ import { usdAtoms } from "../economy/managed-pricing.js";
 export interface GatewayQuote { authorize?:()=>Promise<void>; maximumUsd:string; maximumMicrounits:number; expiresAt:number; body:{max_tokens?:number};provider?:string;fundingCostBasisPoints?:number;billingContext?:unknown }
 export interface GatewayProvider<R,Q,C> {
  provider:string; ensureFresh():Promise<void>; catalog():C[]; quote(request:R):Q; quoteForAccount?(request:R,accountId:string):Q;
- execute(quote:Q,onChunk?: (v:Record<string,unknown>)=>void,onSubmitted?: (job:unknown)=>Promise<void>,privatePayload?:unknown):Promise<ManagedTextResult>;
+ execute(quote:Q,onChunk?: (v:Record<string,unknown>)=>void,onSubmitted?: (job:unknown)=>Promise<void>,privatePayload?:unknown,client?:AbortSignal):Promise<ManagedTextResult>;
   recover?(job:unknown):Promise<ManagedTextResult|null>;
 }
 
@@ -20,6 +22,7 @@ interface UsageAccess {
 }
 /** Explicit quote acceptance, account binding and one durable submission. No implicit paid fallback. */
 export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extends GatewayQuote=ReturnType<ManagedOpenRouter["quote"]>,C=ManagedModel> {
+  private readonly vastQueue = new VastQueue();
   private readonly signingKey = randomBytes(32);
   constructor(private readonly db: MeshDatabase, private readonly purchases: ManagedPurchases,
     private readonly usage: UsageAccess, private readonly provider: GatewayProvider<R,Q,C>,
@@ -71,38 +74,77 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
     return replay;
   }
   async execute(accountId: string, apiKeyId: string | null, key: string, request: R, token: string,
-    onChunk?: (value: Record<string, unknown>) => void, privatePayload?:unknown) {
+    onChunk?: (value: Record<string, unknown>) => void, privatePayload?:unknown, signal?: AbortSignal) {
     const digest = sha256CanonicalEvidence(request);
     if (key.length < 8 || key.length > 200) throw new Error("managed_idempotency_required");
     // A lost response can be recovered with the same account/key even after a quote expires.
     const previous = await this.purchases.find(accountId, key);
     if (previous) return this.replay(previous, digest);
     const accepted = this.verify(accountId, request, token);
+    // Accept the signed ceiling while valid. Rebuild the quote after admission
+    // and require the exact same execution digest even after a long wait.
+    const deadline = isVast(request.model) ? Date.now() + vastAdmissionMs : undefined;
+    const release = deadline === undefined ? undefined : await this.vastQueue.enter(accountId, signal, deadline);
+    try {
+      for (;;) {
+        if (deadline !== undefined) {
+          signal?.throwIfAborted();
+          remainingAdmission(deadline);
+          const saved = await this.purchases.find(accountId, key);
+          if (saved) return this.replay(saved, digest);
+          if (sha256CanonicalEvidence(request) !== digest) throw new Error("managed_quote_expired_or_changed");
+        }
+        const result = await this.submit(accountId, apiKeyId, key, request, digest, accepted, deadline, onChunk, privatePayload, signal);
+        if (result !== null) return result;
+        await waitForUsage(deadline!, signal);
+      }
+    } finally { release?.(); }
+  }
+  private async submit(accountId: string, apiKeyId: string | null, key: string, request: R, digest: string,
+    accepted: { maximum: number; executionDigest: string }, deadline: number | undefined, onChunk?: (value: Record<string, unknown>) => void,
+    privatePayload?: unknown, signal?: AbortSignal) {
     await this.provider.ensureFresh();
     const quote = this.provider.quoteForAccount?.(request,accountId) ?? this.provider.quote(request);
     await quote.authorize?.();
     if (quote.maximumMicrounits > accepted.maximum || quote.maximumMicrounits > this.requestLimitMicrounits
       || sha256CanonicalEvidence({body:quote.body,fundingCostBasisPoints:quote.fundingCostBasisPoints??0,billingContext:quote.billingContext??null})!==accepted.executionDigest)
       throw new Error("managed_price_changed");
+    // Only a refused beginUsage may request another admission attempt. Roll back
+    // before waiting, even if a later step could throw the same API error.
+    let occupied: ApiAccessError | undefined;
     const reservation = await this.db.transaction(async () => {
       // Serialize beginUsage with reservation, so a failed/replayed hold never leaves an orphan API usage.
       const existing = await this.purchases.find(accountId, key);
       if (existing) return { id: String(existing.usage_id), replay: existing };
+      signal?.throwIfAborted();
+      if (deadline !== undefined) remainingAdmission(deadline);
       const usage = await this.usage.beginUsage(accountId, apiKeyId, {
         // Credit-funded API admission counts requests/concurrency, not estimated prompt tokens.
-        model: request.model, messages: [], ...(quote.body.max_tokens===undefined?{}:{max_tokens:quote.body.max_tokens}) }, true);
+        model: request.model, messages: [], ...(quote.body.max_tokens===undefined?{}:{max_tokens:quote.body.max_tokens}) }, true)
+        .catch(error => {
+          if (deadline !== undefined && error instanceof ApiAccessError && error.code === "concurrency_limit_exceeded") occupied = error;
+          throw error;
+        });
+      signal?.throwIfAborted();
+      if (deadline !== undefined) remainingAdmission(deadline);
       await this.purchases.reserve({ usageId: usage.id, accountId, key, digest, provider: quote.provider??this.provider.provider,
         model: request.model, maximumUsd: quote.maximumUsd, fundingCostBasisPoints:quote.fundingCostBasisPoints??0 });
+      signal?.throwIfAborted();
       return { id: usage.id, replay: null };
+    }).catch(error => {
+      if (occupied && error === occupied) return null;
+      throw error;
     });
+    if (reservation === null) return null;
     if (reservation.replay) return this.replay(reservation.replay, digest);
     if (!(await this.purchases.claim(reservation.id, accountId))) throw new Error("managed_submission_in_progress");
     try {
+      if (signal?.aborted) throw Object.assign(new Error("managed_client_disconnected"), { notSubmitted: true });
       const result = await this.provider.execute(quote, onChunk, async job => {
         const saved = await this.db.raw.prepare("UPDATE economic_managed_purchases SET remote_job_json=? WHERE usage_id=? AND state='submitted'")
           .run(JSON.stringify(job),reservation.id);
         if (Number(saved.changes) !== 1) throw new Error("managed_submission_claim_lost");
-      },privatePayload);
+      },privatePayload,signal);
       await this.purchases.recordReceipt(reservation.id, accountId, result.receiptId, result);
       return await this.finish(reservation.id, accountId, result);
     } catch (error) {

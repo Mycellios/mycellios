@@ -557,6 +557,25 @@ dispatch. API keys cannot change this decision. Do not change defaults, use
 automatic paid fallback, or grant contributor rewards. Keep account credentials
 on the trusted coordinator. The rented host in China can see inference data.
 
+The managed gateway limits an account to two active Vast requests across
+Muse and Qwen. Additional requests wait in arrival order within that gateway
+process, up to 12 per account and 48 waiting overall, for at most 20 minutes.
+A queued request has no credit reservation. Validate the signed quote before
+waiting and recheck the request, consent and accepted price before submission.
+If pending usage already occupies the account limit, roll back the refused
+admission and wait outside the transaction within the same deadline. Only
+retry admission on a concurrency refusal before reservation. Never release
+an uncertain purchase to make room for another request.
+A disconnect while waiting cancels admission. After submission, preserve
+accounting even if the client leaves. A replay must never start a second
+inference.
+
+For Muse, keep the same tool identity and arguments in the streamed and saved
+responses. Only infer a missing index when the destination is unambiguous.
+Preserve nonempty identifiers across fragments. A complete argument object
+can be serialized once. Reject conflicting fragments and require the terminal
+usage receipt even when the tool arguments are complete.
+
 The operator rents capacity by the hour. The customer contract is 0.05 Credits
 per million input tokens and 0.20 per million output tokens including the
 existing fee. Reserve conservatively, then use the terminal stream usage and

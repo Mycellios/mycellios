@@ -1145,6 +1145,10 @@ These rules apply to the complete repository.
   conversation. Preserve full token admission, consent and billing. Keep cache
   metadata outside quotes and the model payload. Upgrade private node and
   bridge before enabling conversation affinity on the public route.
+- Keep managed Vast admission ahead of reservation and shared by Muse and Qwen
+  for each paying account. A waiting request must not hold Credits or send an
+  inference. Keep replay available and recheck consent and pricing on dispatch.
+  Exercise tests/managed-text-stream.test.ts when changing Muse tool calls.
 - Agent Settings → Models owns the Vast permission. The public account dialog links there.
   Accept only omitted or false `store` on Vast requests and keep it out of the GGUF payload.
   Optional managed Vast text uses the existing Credits gateway and versioned

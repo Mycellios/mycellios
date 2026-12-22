@@ -368,3 +368,169 @@ it("allows bounded inline images only on vision-ready Muse and reserves visual t
     }
   }
 });
+
+import { ManagedGateway } from "../src/coordinator/managed-gateway.js";
+import { ManagedTextRouter } from "../src/coordinator/managed-text-router.js";
+import { VastQueue } from "../src/coordinator/managed-vast-queue.js";
+
+describe("Vast owner admission", () => {
+  it("admits five in FIFO order before reservation and never retries uncertain POSTs", async () => {
+    const posts: string[] = [];
+    const gates = Array.from({ length: 5 }, () => Promise.withResolvers<void>());
+    let consent = true;
+    const backend = vastBackend({ port: 19130, secret: "a".repeat(64) }, { accepted: async () => consent },
+      async (_url, init) => {
+        if (!init.method) return Response.json({ data: [{ id: "muse", context_length: 573440 },
+          { id: "qwen4-35b-a3b", context_length: 262144 }] });
+        const index = posts.push(JSON.parse(init.body!).messages[0].content) - 1;
+        await gates[index]!.promise;
+        throw new Error("connection lost");
+      });
+    const reserved: string[] = [];
+    const rows = new Map<string, unknown>();
+    const purchases = {
+      assertAdmitting: async () => {}, find: async (_: string, key: string) => rows.get(key),
+      reserve: async ({ key, digest }: { key: string; digest: string }) => {
+        reserved.push(key);
+        rows.set(key, { request_digest: digest, state: "submitted", usage_id: key });
+      },
+      claim: async () => true, uncertain: vi.fn(),
+    };
+    const db = { transaction: (run: () => unknown) => run() };
+    const usage = { beginUsage: async () => ({ id: String(reserved.length) }), completeUsage: vi.fn(), failUsage: vi.fn() };
+    const gateway = new ManagedGateway(db as never, purchases as never, usage, new ManagedTextRouter([backend]), 1000000);
+    const inputs = await Promise.all(gates.map(async (_, i) => {
+      const body = { model: "mycellios/managed/vast/" + (i % 2 ? "qwen4-35b-a3b" : "muse"),
+        messages: [{ role: "user", content: String(i) }] };
+      const { token } = await gateway.quote("alice", body);
+      return (key = "request-" + i, signal?: AbortSignal) => gateway.execute("alice", null, key, body, token, undefined, undefined, signal);
+    }));
+    const batch = inputs.map(run => run());
+    await vi.waitFor(() => expect(posts).toEqual(["0", "1"]));
+    expect(reserved).toEqual(["request-0", "request-1"]);
+    rows.set("replayed", { ...rows.get("request-0")!, state: "settled", response_json: "{}" });
+    await expect(inputs[0]!("replayed")).resolves.toMatchObject({ status: "completed" });
+    const controller = new AbortController();
+    const cancelled = inputs[0]!("cancelled", controller.signal);
+    const revoked = inputs[0]!("revoked-key");
+    await new Promise(resolve => setImmediate(resolve));
+    controller.abort();
+    await expect(cancelled).rejects.toThrow();
+    for (let i = 0; i < 3; i++) {
+      gates[i]!.resolve();
+      await vi.waitFor(() => expect(posts[i + 2]).toBe(String(i + 2)));
+    }
+    consent = false;
+    gates[3]!.resolve();
+    gates[4]!.resolve();
+    await expect(revoked).rejects.toThrow("consent_required");
+    expect((await Promise.all(batch)).every(r => r.status === "pending_reconciliation")).toBe(true);
+    await expect(inputs[0]!()).resolves.toMatchObject({ status: "pending_reconciliation" });
+    expect(posts).toEqual(["0", "1", "2", "3", "4"]);
+    expect(reserved).toHaveLength(5);
+    expect(purchases.uncertain).toHaveBeenCalledTimes(5);
+  });
+  it("bounds waiters and cleans up expired tickets independently of other owners", async () => {
+    vi.useFakeTimers();
+    const queue = new VastQueue();
+    const first = await queue.enter("a"), second = await queue.enter("a");
+    const waiting = Array.from({ length: 12 }, () => expect(queue.enter("a")).rejects.toThrow("queue_busy"));
+    await expect(queue.enter("a")).rejects.toThrow("queue_busy");
+    (await queue.enter("b"))();
+    await vi.advanceTimersByTimeAsync(20 * 60_000);
+    await Promise.all(waiting);
+    first(); second();
+    (await queue.enter("a"))();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+import { ApiAccessError } from "../src/coordinator/api-access.js";
+import { handleManagedChat } from "../src/coordinator/managed-provider-routes.js";
+
+describe("Vast shared usage slots", () => {
+  const busy = new ApiAccessError("concurrency_limit_exceeded", "occupied", 429, 1);
+  const body = { ...request, model: "mycellios/managed/vast/muse", stream: true };
+  async function setup() {
+    vi.useFakeTimers();
+    const authorize = vi.fn(async () => {});
+    const quote = { authorize, maximumUsd: "0.01", maximumMicrounits: 10000, expiresAt: Date.now()+60000, body };
+    const execute = vi.fn(async (): Promise<never> => { throw busy; });
+    const beginUsage = vi.fn(async () => ({ id: "usage" })).mockRejectedValueOnce(busy);
+    const reserve = vi.fn();
+    const find = vi.fn(async (): Promise<unknown> => null);
+    let open = false;
+    const db = { transaction: async (run: () => Promise<unknown>) => {
+      open = true;
+      try { return await run(); } finally { open = false; }
+    } };
+    const gateway = new ManagedGateway(db as never, { find, reserve, assertAdmitting: vi.fn(), claim: async () => true,
+      uncertain: vi.fn() } as never, { beginUsage, completeUsage: vi.fn(), failUsage: vi.fn() },
+      { provider: "vast", ensureFresh: async () => {}, catalog: () => [], quote: () => quote, execute }, 100000);
+    const { token } = await gateway.quote("alice", body);
+    const controller = new AbortController();
+    const run = () => gateway.execute("alice", null, "test-key", body, token, undefined, undefined, controller.signal);
+    return { run, beginUsage, reserve, execute, authorize, quote, find, controller, open: () => open };
+  }
+  it("waits outside the transaction and never retries a POST even with the same error", async () => {
+    const f = await setup();
+    const result = f.run().catch(error => error);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(f.open()).toBe(false);
+    expect(f.reserve).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await result).toMatchObject({ status: "pending_reconciliation" });
+    expect(f.beginUsage).toHaveBeenCalledTimes(2);
+    expect(f.reserve).toHaveBeenCalledTimes(1);
+    expect(f.execute).toHaveBeenCalledTimes(1);
+  });
+  it.each(["consent", "price", "cancel", "duplicate"])("rechecks %s before reservation", async kind => {
+    const f = await setup();
+    const result = f.run().catch(error => error);
+    await vi.advanceTimersByTimeAsync(100);
+    if (kind === "consent") f.authorize.mockRejectedValueOnce(new Error("revoked"));
+    if (kind === "price") f.quote.maximumMicrounits++;
+    if (kind === "cancel") f.controller.abort();
+    if (kind === "duplicate") f.find.mockResolvedValue({ request_digest: "different" });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect((await result).message).toMatch({ consent: /revoked/, price: /price_changed/, cancel: /abort/i, duplicate: /idempotency/ }[kind]!);
+    expect(f.beginUsage).toHaveBeenCalledTimes(1);
+    expect(f.reserve).not.toHaveBeenCalled();
+  });
+  it("keeps one deadline even when concurrency stays occupied", async () => {
+    const f = await setup();
+    f.beginUsage.mockRejectedValue(busy);
+    const result = f.run().catch(error => error);
+    await vi.advanceTimersByTimeAsync(100);
+    vi.setSystemTime(Date.now() + 20 * 60_000 - 1100);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect((await result).message).toBe("managed_vast_queue_busy");
+    expect(f.beginUsage).toHaveBeenCalledTimes(2);
+    expect(f.reserve).not.toHaveBeenCalled();
+  });
+  it("does not retry another admission error or an error from reservation", async () => {
+    const f = await setup();
+    const rate = new ApiAccessError("rate_limit_exceeded", "rate", 429);
+    f.beginUsage.mockReset().mockRejectedValueOnce(rate).mockResolvedValue({ id: "usage" });
+    await expect(f.run()).rejects.toBe(rate);
+    f.reserve.mockRejectedValueOnce(busy);
+    await expect(f.run()).rejects.toBe(busy);
+    expect(f.beginUsage).toHaveBeenCalledTimes(2);
+    expect(f.reserve).toHaveBeenCalledTimes(1);
+    expect(f.execute).not.toHaveBeenCalled();
+  });
+  it("replays indexed calls and distinguishes released from pending", async () => {
+    const app = Fastify();
+    const replayFor = vi.fn().mockResolvedValueOnce({ status: "completed", response: {
+      choices: [{ index: 0, message: { tool_calls: [{ id: "first" }, { id: "second" }] } }] } })
+      .mockResolvedValueOnce({ status: "released" }).mockResolvedValueOnce({ status: "pending_reconciliation" });
+    app.post("/", (req, reply) => handleManagedChat(req, reply, { replayFor } as never, { userId: "alice", apiKeyId: null }));
+    const replay = async () => (await app.inject({ method: "POST", url: "/", payload: body,
+      headers: { "idempotency-key": "test-key", "x-mycellios-funding": "contribution-credits" } })).body;
+    try {
+      expect(await replay()).toContain('"id":"second","index":1');
+      expect(await replay()).toContain("managed_released");
+      expect(await replay()).toContain("managed_pending_reconciliation");
+    } finally { await app.close(); }
+  });
+});
