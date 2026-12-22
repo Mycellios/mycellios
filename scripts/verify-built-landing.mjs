@@ -312,6 +312,28 @@ try{
       if(progress===1) assert.equal(await packet.getAttribute('data-leg'),'reply');
     }
     await page.emulateMedia({reducedMotion:'reduce'});
+    const demo=page.locator('.model-demo');
+    await demo.scrollIntoViewIfNeeded();
+    await demo.locator('[data-word]').first().waitFor();
+    assert.equal(await demo.locator('[data-blade]').count(),28);
+    assert.equal(await demo.locator('[data-word]').count(),6);
+    assert(await demo.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Shared model overflow');
+    assert.equal(await demo.locator('button').isVisible(),false);
+    const complete=()=>demo.locator('[data-word]').evaluateAll(words=>words.every(w=>getComputedStyle(w).opacity==='1'));
+    assert(await complete(),'Reduced motion should show the whole reply');
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await track.waitFor({state:'attached'});
+    await demo.locator('.model-scene').evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+    await page.waitForFunction(()=>Array.from(document.querySelectorAll('.model-scene [data-pulse]')).some(el=>getComputedStyle(el).opacity==='1'));
+    await demo.getByRole('button',{name:'Pause model animation'}).click();
+    const frame=()=>demo.locator('svg').first().innerHTML();
+    const frozen=await frame();
+    await page.waitForTimeout(180);
+    assert.equal(await frame(),frozen,'Model animation must pause');
+    await demo.getByRole('button',{name:'Play model animation'}).click();
+    await page.waitForFunction(()=>getComputedStyle(document.querySelector('.model-scene [data-word]')).opacity==='1');
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await page.waitForFunction(()=>Array.from(document.querySelectorAll('.model-scene [data-word]')).every(el=>getComputedStyle(el).opacity==='1'));
     assert.deepEqual(errors,[],'Compiled landing raised a browser error');
     const fallback=await context.newPage();
     await fallback.addInitScript(()=>{

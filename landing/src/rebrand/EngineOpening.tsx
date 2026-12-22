@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
   ArrowDown, ArrowUpRight, BadgeCheck, FileText,
   Monitor, Pause, Play, Search, Volume2,
@@ -8,6 +8,8 @@ import { AGENT_URL } from "./AssemblageAgent";
 import { HomeEngine } from "./HomeEngine";
 import type { mountSwarm } from "./engine-swarm";
 import "./engine-opening.css";
+
+const SharedModel = lazy(() => import("./SharedModel").catch(() => ({ default: () => <></> })));
 
 function Swarm() {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -353,6 +355,9 @@ export default function EngineOpening({ prompt, children }: { prompt: ReactNode;
     <Introduction />
     <Uses />
     <HomeEngine />
+    <Suspense fallback={<div className="home-shell engine-section model-placeholder" />}>
+      <SharedModel />
+    </Suspense>
     <EngineSetup prompt={prompt} />
     <Models />
     {children}
