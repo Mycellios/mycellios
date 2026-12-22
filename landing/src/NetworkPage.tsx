@@ -283,7 +283,7 @@ export function NetworkPage({
   useEffect(() => {
     // The lazy route can mount after the browser tries to follow a fragment.
     const id = window.location.hash.slice(1);
-    if (["history", "activity", "nodes", "models"].includes(id)) {
+    if (["live", "usage", "history", "activity", "nodes", "models"].includes(id)) {
       document.getElementById(id)?.scrollIntoView();
     }
   }, []);
@@ -930,9 +930,29 @@ export function NetworkPage({
     done();
   }, []);
 
+  const publicOverview = viewMode === "overview" && !embeddedInAgent();
+  const heading = <div className="net-heading">
+    <UiHeading as="h1" className={!publicOverview ? "net-visually-hidden" : "net-overview-title"}>
+      {embeddedInAgent() ? "Mycellios network" : "The distributed AI network."}
+    </UiHeading>
+    {viewMode === "overview" && <div className="net-freshness">
+      <span role="status" className="net-freshness-badge" data-state={error || stale ? "warning" : loading ? "connecting" : "live"}>
+        {error ? hasData ? "Last verified snapshot" : "Network unavailable" : loading ? "Connecting" : stale ? "Delayed" : "Live"}
+      </span>
+      {hasData && <time dateTime={snapshot.capturedAt}>Updated {relativeTime(snapshot.capturedAt)}</time>}
+    </div>}
+  </div>;
+  const completed = <span><strong>{observed(snapshot.summary.completedJobs.toLocaleString("en-US"))}</strong>completed jobs{publicOverview && " in total"}</span>;
+  const connected = <span><strong>{observed(snapshot.summary.connected)}</strong>connected nodes</span>;
+  const ready = <span><strong>{observed(snapshot.summary.online)}</strong>nodes ready</span>;
+  const gpus = <span><strong>{observed(metrics.gpuCount)}</strong>GPUs online<small>{museDetail}</small></span>;
+  const models = <span><strong>{observed(metrics.listedModels)}</strong>models listed</span>;
+  const active = <span><strong>{observed(metrics.activeJobs.length)}</strong>active tasks</span>;
+  const memory = <span><strong>{observed(formatMemory(metrics.memoryGb))}</strong>GPU memory</span>;
+
   return <>{!embeddedInAgent() && <LandingHeader active="network" tone="dark" />}<main className={`net net-view-${viewMode}${embeddedInAgent() ? " net-embedded" : ""}`} data-qa="network">
-    {viewMode === "overview" && !embeddedInAgent() && <NetworkMargins />}
-    <div className="net-stage">
+    {publicOverview && <NetworkMargins />}
+    <div className="net-stage" id={publicOverview ? "live" : undefined}>
       {viewMode === "globe" && <canvas
         ref={canvasRef}
         className="net-globe"
@@ -941,17 +961,11 @@ export function NetworkPage({
       />}
 
       <header className={viewMode === "overview" ? "net-dashboard-head" : "net-globe-tools"}>
-        <div className="net-heading">
-          <UiHeading as="h1" className={viewMode === "globe" || embeddedInAgent() ? "net-visually-hidden" : "net-overview-title"}>
-            {embeddedInAgent() ? "Mycellios network" : "The distributed AI network."}
-          </UiHeading>
-          {viewMode === "overview" && <div className="net-freshness">
-            <span role="status" className="net-freshness-badge" data-state={error || stale ? "warning" : loading ? "connecting" : "live"}>
-              {error ? hasData ? "Last verified snapshot" : "Network unavailable" : loading ? "Connecting" : stale ? "Delayed" : "Live"}
-            </span>
-            {hasData && <time dateTime={snapshot.capturedAt}>Updated {relativeTime(snapshot.capturedAt)}</time>}
-          </div>}
-        </div>
+        {publicOverview ? <nav className="net-section-links" aria-label="Network sections">
+          <UiLink href="#live"><span>01</span> Live</UiLink>
+          <span aria-hidden="true">·</span>
+          <UiLink href="#usage"><span>02</span> Usage</UiLink>
+        </nav> : heading}
         <div className="net-hud net-view-switcher" role="group" aria-label="Network view">
           <UiButton type="button" className={viewMode === "overview" ? "active" : ""} aria-pressed={viewMode === "overview"} onClick={() => selectViewMode("overview")}>
             <LayoutDashboard size={16} aria-hidden="true" /> Overview
@@ -984,15 +998,15 @@ export function NetworkPage({
             <header><span>NODE LOCATIONS</span><strong>{hasData ? metrics.regions ? `${metrics.regions} reported ${metrics.regions === 1 ? "region" : "regions"}` : snapshot.summary.connected ? "Locations not reported" : "No connected nodes" : "Awaiting snapshot"}</strong></header>
             <UiButton type="button" onClick={() => selectViewMode("globe")} aria-label="Open full-screen globe"><ArrowRight /></UiButton>
           </UiCard>
-          <div className="net-summary">
-            <span><strong>{observed(snapshot.summary.completedJobs.toLocaleString("en-US"))}</strong>completed jobs</span>
-            <span><strong>{observed(snapshot.summary.connected)}</strong>connected nodes</span>
-            <span><strong>{observed(snapshot.summary.online)}</strong>nodes ready</span>
-            <span><strong>{observed(metrics.gpuCount)}</strong>GPUs online<small>{museDetail}</small></span>
-            <span><strong>{observed(metrics.listedModels)}</strong>models listed</span>
-            <span><strong>{observed(metrics.activeJobs.length)}</strong>active tasks</span>
-            <span><strong>{observed(formatMemory(metrics.memoryGb))}</strong>GPU memory</span>
-          </div>
+          {publicOverview ? <div className="net-live-copy">
+            {heading}
+            <UiText>Computers on the network run AI models together. Share your computing power and earn Credits for verified work.</UiText>
+            <UiLink href="/earn" variant="primary" size="lg" className="net-earn">Start earning <ArrowRight size={16} aria-hidden="true" /></UiLink>
+            <div className="net-live-figures">{connected}{gpus}{memory}</div>
+            <div className="net-live-details">{ready}{models}{active}</div>
+          </div> : <div className="net-summary">
+            {completed}{connected}{ready}{gpus}{models}{active}{memory}
+          </div>}
         </UiCard>
       </section>}
 
@@ -1075,9 +1089,12 @@ export function NetworkPage({
       <div className="net-data-shell">
         <UiHeading as="h2" className="net-visually-hidden" id="net-data-title">Network details</UiHeading>
         <section id="history" className="net-wall" aria-labelledby="net-wall-network-title">
-          <header className="net-wall-head">
-            <UiHeading as="h2" id="net-wall-network-title">Network history</UiHeading>
-            <div className="net-range" role="group" aria-label="History range">
+          <header className="net-wall-head" id={publicOverview ? "usage" : undefined}>
+            {publicOverview ? <div className="net-usage-total">
+              <UiHeading as="h2" id="net-wall-network-title"><span>02</span> Usage</UiHeading>
+              {completed}
+            </div> : <UiHeading as="h2" id="net-wall-network-title">Network history</UiHeading>}
+            <div className="net-range" role="group" aria-label={publicOverview ? "Network history range" : "History range"}>
               {HISTORY_RANGES.map(({ value, label }) => <UiButton type="button" key={value} className={historyRange === value ? "active" : ""} aria-pressed={historyRange === value} onClick={() => selectHistoryRange(value)}>{label}</UiButton>)}
             </div>
           </header>
@@ -1086,6 +1103,7 @@ export function NetworkPage({
           {historyLoading && !visibleHistory && <div className="net-history-loading" role="status"><span />Reading persisted samples…</div>}
           {visibleHistory && visibleHistory.samples.length > 0 ? <div className="net-wall-grid">
             <StripedBarChart
+              full={publicOverview}
               title="Jobs completed per day"
               note="Daily totals in UTC"
               buckets={dailyJobs}
@@ -1255,10 +1273,11 @@ interface WallTipLine {
  * vertical guide and a small mono tooltip. The hover is pure React state on
  * pointer events, so server rendering never touches window.
  */
-function WallChartFrame({ count, max, banded = false, compact = false, xLabels, tooltip, ariaLabel, children }: {
+function WallChartFrame({ count, max, banded = false, featured = false, compact = false, xLabels, tooltip, ariaLabel, children }: {
   count: number;
   max: number;
   banded?: boolean;
+  featured?: boolean;
   compact?: boolean;
   xLabels: [string, string, string];
   tooltip: (index: number) => { title: string; lines: WallTipLine[] };
@@ -1284,7 +1303,7 @@ function WallChartFrame({ count, max, banded = false, compact = false, xLabels, 
   const baseWidth = compact ? 480 : 720;
   const baseHeight = compact ? 190 : 220;
   const width = observedWidth ?? baseWidth;
-  const height = observedWidth === null ? baseHeight : 144;
+  const height = observedWidth === null ? baseHeight : featured ? Math.min(252, Math.max(176, width / 4)) : 144;
   const left = 46;
   const right = 14;
   const top = 16;
@@ -1395,6 +1414,7 @@ function StripedBarChart({ title, note, full = false, buckets }: { title: string
       count={buckets.length}
       max={max}
       banded
+      featured={full}
       ariaLabel={`${title}: ${buckets.length} daily buckets derived from the persisted counter`}
       xLabels={[
         buckets.length > 1 ? buckets[0]!.day.slice(5) : "",

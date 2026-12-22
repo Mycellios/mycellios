@@ -349,6 +349,22 @@ describe("network observatory", () => {
     expect(html).toContain("Memory availability");
   });
 
+  it("separates current capacity from completed work with direct section links", () => {
+    const html = renderToStaticMarkup(<NetworkPage initialSnapshot={snapshot} initialHistory={wallHistory} animate={false} />);
+    for (const id of ["live", "usage"]) {
+      expect(html).toContain(`href="#${id}"`);
+      expect(html.split(`id="${id}"`)).toHaveLength(2);
+    }
+    const live = html.slice(html.indexOf('id="live"'), html.indexOf('id="usage"'));
+    const usage = html.slice(html.indexOf('id="usage"'), html.indexOf('id="activity"'));
+    expect(live).toContain('href="/earn"');
+    expect(live).toContain("connected nodes");
+    expect(live).toContain("GPUs online");
+    expect(usage).toContain(">7</strong>");
+    expect(usage).toContain("completed jobs");
+    expect(usage).toContain("Jobs completed per day");
+  });
+
   it("lists the 8 most recent snapshot jobs as mono rows", () => {
     const manyJobs = {
       ...snapshot,
@@ -451,6 +467,9 @@ describe("network observatory", () => {
     try {
       const html = renderToStaticMarkup(<NetworkPage initialSnapshot={snapshot} animate={false} />);
       expect(html).toContain("net-embedded");
+      expect(html).not.toContain('href="#usage"');
+      expect(html).toContain("Mycellios network");
+      expect(html).toContain("completed jobs");
       expect(html).not.toContain("net-margin");
     } finally {
       vi.unstubAllGlobals();
