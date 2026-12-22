@@ -92,7 +92,7 @@ export function createWorld() {
     earth.add(cloud);
     return cloud;
   }
-  const continents = dots(land, "max(1.15 * pixel, .008 * scale)",
+  const continents = dots(land, "clamp(.008 * scale, 1.15 * pixel, 3.5 * pixel)",
     "gl_FragColor = vec4(.96, .86, .67, .77);");
   continents.renderOrder = 1;
   const hubs = cities.map(([lon, lat]) => surface(lon, lat, 1.006));
@@ -103,7 +103,7 @@ export function createWorld() {
     else if (r > .72 && r < .78) gl_FragColor = vec4(1., .77, .32, .52);
     else gl_FragColor = vec4(1., .58, .12, .09);
   `;
-  dots(hubs, "min(190. * pixel, 18. * pixel + .052 * scale)", beacon).renderOrder = 4;
+  dots(hubs, "min(100. * pixel, 18. * pixel + .052 * scale)", beacon).renderOrder = 4;
 
   // Great-circle paths lifted off the surface. Each packet and its short
   // luminous wake follow the same sampled arc, even when seeking backwards.
@@ -150,7 +150,7 @@ export function createWorld() {
     camera.updateProjectionMatrix();
     const lens = camera.projectionMatrix.elements[5]!;
     const far = Math.hypot(1, lens / (.8 * Math.min(1, aspect)));
-    const distance = 1 + .105 * Math.pow((far - 1) / .105, wide);
+    const distance = 1 + .19 * Math.pow((far - 1) / .19, wide);
     camera.position.z = distance;
     focal.value = renderer.getDrawingBufferSize(buffer).y * lens / 2;
     pixel.value = renderer.getPixelRatio();

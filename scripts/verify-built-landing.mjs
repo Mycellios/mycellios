@@ -364,6 +364,12 @@ try{
     }
     await options.nth(1).click();
     await engine.getByRole('button',{name:'Play Engine walkthrough'}).click();
+    await page.waitForFunction(()=>document.querySelector('#engine .journey-location')?.textContent.includes('Across the globe'));
+    await engine.getByRole('button',{name:'Pause Engine walkthrough'}).click();
+    const globeProgress=await engine.locator('.journey-progress').getAttribute('style');
+    await page.waitForTimeout(200);
+    assert.equal(await engine.locator('.journey-progress').getAttribute('style'),globeProgress,'Globe must pause');
+    await engine.getByRole('button',{name:'Play Engine walkthrough'}).click();
     await page.waitForFunction(()=>document.querySelector('#engine .journey-location')?.textContent.includes('Desktop'));
     await engine.getByRole('button',{name:'Pause Engine walkthrough'}).click();
     const frozen=await engine.innerHTML();

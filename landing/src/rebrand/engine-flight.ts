@@ -10,10 +10,15 @@ export function createFlight() {
   const eye = new THREE.Vector3();
   const aim = new THREE.Vector3();
   const direction = new THREE.Vector3();
-  const buffer = new THREE.WebGLRenderTarget(1, 1, { colorSpace: THREE.SRGBColorSpace });
-  const overlay = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({
-    map: buffer.texture, transparent: true, depthTest: false, depthWrite: false,
+  // Copy the finished city frame so the lights keep the same antialiasing and
+  // tone mapping throughout both dissolves. The pixels are already display RGB.
+  const overlay = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+    transparent: true, depthTest: false, depthWrite: false,
+    uniforms: { image: { value: null }, alpha: { value: 1 } },
+    vertexShader: "varying vec2 p; void main(){ p = uv; gl_Position = vec4(position.xy,0.,1.); }",
+    fragmentShader: "varying vec2 p; uniform sampler2D image; uniform float alpha; void main(){ gl_FragColor = vec4(texture2D(image,p).rgb,alpha); }",
   }));
+  let buffer: THREE.FramebufferTexture | undefined;
   const screen = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 2);
   screen.position.z = 1;
   return {
@@ -38,21 +43,25 @@ export function createFlight() {
       const blend = opacity(time);
       if (!blend) return renderer.render(city, camera);
       if (blend < 1) {
-        buffer.setSize(renderer.domElement.width, renderer.domElement.height);
-        renderer.setRenderTarget(buffer);
+        const { width, height } = renderer.domElement;
+        if (!buffer || buffer.image.width !== width || buffer.image.height !== height) {
+          buffer?.dispose();
+          buffer = new THREE.FramebufferTexture(width, height);
+          overlay.material.uniforms.image!.value = buffer;
+        }
         renderer.render(city, camera);
-        renderer.setRenderTarget(null);
+        renderer.copyFramebufferToTexture(buffer);
       }
       world.draw(renderer, (time - 3.5) / 9, aspect);
       if (blend === 1) return;
-      overlay.material.opacity = 1 - blend;
+      overlay.material.uniforms.alpha!.value = 1 - blend;
       const clear = renderer.autoClear;
       renderer.autoClear = false;
       renderer.render(overlay, screen);
       renderer.autoClear = clear;
     },
     destroy() {
-      buffer.dispose();
+      buffer?.dispose();
       overlay.geometry.dispose();
       overlay.material.dispose();
       world.destroy();

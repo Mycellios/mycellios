@@ -23,7 +23,7 @@ export default function SharedModel({ progress, flightTime, visible, reduced }: 
     surface.addEventListener("webglcontextlost", fallback);
     Promise.all([import("./engine-motion"), import("./engine-flight")]).then(([{ createJourney }, { createFlight }]) => {
       if (disposed) return;
-      if (!surface.getContext("webgl2", { alpha: false, antialias: true })) return fallback();
+      if (!surface.getContext("webgl2", { alpha: true, antialias: true })) return fallback();
       renderer.current = createJourney(surface, createFlight);
       setReady(true);
     }).catch(fallback);
