@@ -92,11 +92,17 @@
 .home.is-engine .engine-section p { color:var(--home-muted); font-size:clamp(16px,1.35vw,18px); line-height:1.6; }
 .home.is-engine .engine-section .ui-link { display:inline-flex; align-items:center; gap:6px; min-height:44px; color:var(--home-ink); }
 .home.is-engine .engine-section .ui-link:hover { text-decoration:underline; text-underline-offset:4px; }
-.home.is-engine #engine-uses h2 {
-  display:flex; align-items:center; gap:clamp(12px,3vw,40px); margin-bottom:clamp(30px,4vw,56px);
+.home.is-engine #engine-uses {
+  position:relative; isolation:isolate; width:100%;
+  padding-inline:max(40px,calc((100% - 1200px) / 2));
 }
-.home.is-engine #engine-uses h2::after {
-  content:""; flex:1; height:clamp(36px,4vw,60px); background:var(--home-highlight); opacity:.32;
+@media (max-width:760px) {
+  .home.is-engine #engine-uses { padding-inline:20px; }
+}
+.home.is-engine #engine-uses h2 { margin-bottom:clamp(30px,4vw,56px); }
+.home.is-engine #engine-uses::before {
+  content:""; position:absolute; inset:calc(var(--engine-section-gap) / -2) 0;
+  z-index:-1; pointer-events:none; background:var(--home-highlight); opacity:.12;
   mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12'%3E%3Ccircle cx='6' cy='6' r='1.2'/%3E%3C/svg%3E") center repeat;
 }
 .home.is-engine .engine-examples {
