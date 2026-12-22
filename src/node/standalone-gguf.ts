@@ -4,7 +4,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import WebSocket from "ws";
 import { z } from "zod";
 import { launch, verifyManifest } from "../adapters/standalone-gguf.js";
-import { chat, contextMargin, command, manifest, modelId, proof, type Model } from "../contracts/standalone-gguf.js";
+import { chat, imageCount, contextMargin, command, manifest, modelId, proof, type Model } from "../contracts/standalone-gguf.js";
 import { GgufAdmission } from "../scheduler/gguf-admission.js";
 
 const templateResponse = z.object({ prompt: z.string() });
@@ -13,10 +13,12 @@ const tokenResponse = z.object({ tokens: z.array(z.int()).min(1) });
 type Run = Extract<z.infer<typeof command>, { type: "run" }>;
 type Backend = Pick<ReturnType<typeof launch>, "json" | "request" | "ready">;
 
-export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backends: Record<Model, Backend>) {
+export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backends: Partial<Record<Model, Backend>>, vision = false) {
   const jobs = new Map<string, AbortController>();
-  const gate = new GgufAdmission();
-  let preflight = Promise.resolve();
+  const gate = new GgufAdmission(vision);
+  // One bounded lane for compact text and one for bulk input. Both still
+  // measure the entire templated prompt before admission.
+  const preflight = { compact: Promise.resolve(), bulk: Promise.resolve() };
   let ready: Model[] = [];
   let registered = false;
   let checking = false;
@@ -28,9 +30,9 @@ export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backen
   async function health() {
     if (checking || !registered) return;
     checking = true;
-    const states = await Promise.all(modelId.options.map(m => backends[m].ready()));
+    const states = await Promise.all(modelId.options.map(m => backends[m]?.ready() ?? false));
     ready = modelId.options.filter((_, i) => states[i]);
-    send({ type: "health", models: ready, conversationCache: true });
+    send({ type: "health", models: ready, conversationCache: true, ...(vision ? { vision: true } : {}) });
     checking = false;
   }
   const timer = setInterval(() => {
@@ -49,14 +51,18 @@ export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backen
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(4 * 3600000)]);
     const backend = backends[model];
     try {
-      if (!ready.includes(model)) throw new Error("offline");
+      if (!backend || !ready.includes(model)) throw new Error("offline");
       const input = op === "chat" ? chat.parse(body) : undefined;
+      const images = input ? imageCount(input.messages) : 0;
+      if (images && !vision) return send({ type: "end", id, status: 400 });
       if (input && input.model !== model) throw new Error("invalid");
       await gate.run(owner, model, signal, async () => {
         if (!input) return 1;
-        const previous = preflight;
+        const lane = model === "muse" && !images && Buffer.byteLength(JSON.stringify(input)) <= 32768
+          ? "compact" : "bulk";
+        const previous = preflight[lane];
         const next = Promise.withResolvers<void>();
-        preflight = next.promise;
+        preflight[lane] = next.promise;
         await previous;
         try {
           signal.throwIfAborted();
@@ -65,7 +71,8 @@ export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backen
           const { tokens } = tokenResponse.parse(await backend.json("/tokenize", timeout, {
             content: prompt, parse_special: true, add_special: true,
           }));
-          return tokens.length + input.max_tokens + contextMargin;
+          // The text tokenizer sees placeholders, not the image embeddings. Include delimiters.
+          return tokens.length + images * 1056 + input.max_tokens + contextMargin;
         } finally { next.resolve(); }
       }, async (slot, reuse) => {
         if (!ready.includes(model)) throw new Error("offline");
@@ -80,7 +87,7 @@ export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backen
           while (socket.bufferedAmount > 1024 * 1024) await delay(10, undefined, { signal });
           send({ type: "data", id, data: Buffer.from(chunk).toString("base64") });
         }
-      }, input ? conversation : undefined);
+      }, input && !images ? conversation : undefined);
       send({ type: "end", id, status: 200 });
     } catch (e) {
       const status = e instanceof z.ZodError ? 400 : e instanceof Error && e.message === "context" ? 413
@@ -111,7 +118,7 @@ export async function startNode(path: string, identity: string, port: number) {
   if (key.asymmetricKeyType !== "ed25519" || !Number.isInteger(port) || port < 1 || port > 65535)
     throw new Error("invalid_configuration");
   await verifyManifest(config);
-  const backends = { muse: launch(config, "muse"), "qwen4-35b-a3b": launch(config, "qwen4-35b-a3b") };
+  const backends = { muse: launch(config, "muse"), ...(config["qwen4-35b-a3b"] ? { "qwen4-35b-a3b": launch(config, "qwen4-35b-a3b") } : {}) };
   let socket: WebSocket | undefined;
   let stopped = false;
   const stop = () => { stopped = true; socket?.terminate(); };
@@ -124,7 +131,7 @@ export async function startNode(path: string, identity: string, port: number) {
   try {
     while (!stopped) {
       socket = new WebSocket("ws://127.0.0.1:" + port + "/gguf/connect", { handshakeTimeout: 5000, maxPayload: 10 << 20 });
-      serveNode(socket, key, sha, backends);
+      serveNode(socket, key, sha, backends, !!config.muse.projector);
       await new Promise<void>(resolve => socket!.once("close", () => resolve()));
       if (!stopped) await delay(2000);
     }

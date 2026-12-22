@@ -1876,6 +1876,8 @@ inputs on rented hardware.
    Keep the private key on the node. Issue a separate random 32-byte hex bearer
    per client. Protect all configuration outside Git with mode 0600.
 2. Install approved llama-server builds, shared libraries and read-only GGUFs.
+   Omit the entire optional CPU entry for a Muse-only node. Only configured,
+   healthy backends enter the catalog. Re-pin the manifest after any change.
    Pin the binaries, Muse Glimmer 1.5 30B INT4 Q4_K, its DFlash2 draft and every
    Qwen4 35B A3B split against independently approved SHA-256 values. Each FILE
    below is an object with absolute path and lowercase sha256. List all numbered
@@ -1961,15 +1963,28 @@ Vast chat and quote allow 4 MiB of JSON, with an extra 8 KiB for the execute
 envelope. Keep other routes at their existing limits. The catalog subtracts
 1,024 safety tokens and budgets up to 32,768 for output. The worker counts
 the templated prompt and requested output before admission. Muse shares
-573,440 tokens across up to 12 active requests. Qwen has one independent
+524,288 tokens with vision or 573,440 without across up to 12 active requests. Qwen has one independent
 262,144-token slot. Requests wait for capacity and cannot exceed the pool.
 A Muse reservation up to 16,384 tokens can overlap one above 65,536 for the
-same owner, within the two-request cap. The worker selects the slot. Its
-volatile map holds at most 12 scope identifiers and completion timestamps.
+same owner, within the two-request cap. Prepare compact Muse text (up to
+32 KiB JSON) separately from bulk inputs, one at a time in each lane.
+Use continuous batching with a logical step of at most 1,024 tokens on
+the pinned Muse profile, preserving the 256-token physical microbatch.
+One document remains a single prompt, generation and accounting operation.
+
+Short, medium and large reservations run in that order when queued. Within
+a class prefer another owner over the last served, then arrival order.
+While only bulk work runs, leave one slot and 16,384 tokens for short chats.
+An idle node admits a full-context request. After 40 seconds the oldest
+eligible ticket takes precedence, allowing short work only if it leaves
+room for that ticket once the running large document finishes.
+The worker selects the slot. Its volatile map holds at most 12 scope
+identifiers, token reservations and completion timestamps.
 A completed Muse turn can reuse an identical token prefix on that slot for
 ten idle minutes. A different account, thread, Mico or subagent starts cold.
 Unscoped requests, Qwen, errors, cancellation and reconnects cannot grant
-reuse. Prefer a free slot, then evict the least recently used idle entry.
+reuse. Prefer a free slot, then evict by completion time
+with a bonus of one millisecond per reserved token, capped at one minute.
 The time limit controls reuse, not physical erasure of GPU memory. This does
 not hide data from the host. Admission and pricing still count the full input.
 
@@ -2015,8 +2030,35 @@ network alone does not restrict destinations. Enforce egress at the host or
 gateway to DNS and HTTPS for www.mycellios.com only, denying private,
 metadata and host destinations. Verify those rules before activation.
 The application uses a fixed HTTPS path, refuses redirects and accepts a
-single non-streaming text request at a time, up to six starts per minute,
-32 KiB JSON, 32 messages, 2,048 output tokens and 0.003 Credits per call.
+single request at a time, up to six starts per minute,
+32 KiB of text (including decoded document wrappers), 32 messages, 2,048 output tokens and 0.003 Credits per call.
+Use user content parts with up to four inline PNG/JPEG image_url data URLs
+(4096 px per side, 9 MP each) and four file parts containing file.file_data
+as base64 data URLs for UTF-8 plain text, Markdown, CSV, TSV or JSON.
+The full request and its normalized body must each fit in 4 MiB minus 8 KiB.
+Keep remote URLs and local file paths disabled. For the full provider catalog,
+build media.Dockerfile from scripts/antseed-muse on Linux x86-64, set
+MUSE_MEDIA_IMAGE to its immutable reference and MUSE_WHISPER_FILE to the
+verified whisper.cpp ggml-base.bin. Add media.yaml after the egress overlay.
+Run bash check-media.sh with Docker before activation. The test downloads
+the pinned model into a temporary directory and uses disposable credentials.
+Without this overlay, remove pdf, audio and video from the advertised inputs.
+
+Allow one inline media attachment per request. Use file.file_data with a
+base64 data URL for application/pdf, audio/wav, audio/mpeg, video/mp4 or
+video/webm. Also accept input_audio with format wav or mp3 and raw base64
+data, or video_url.url with an inline video data URL. PDFs are rendered as
+up to four pages. Clips must report a duration of at most 60 seconds.
+Video uses samples at 0, 25, 50 and 75 percent of the duration, so short
+events can be missed. Whisper transcribes speech locally. Images from
+conversion count toward the four-image limit and transcripts toward the
+text budget. Disclose that the pages, sampled frames and transcripts are
+sent for managed inference. Keep the converter offline with no credentials,
+a private Unix socket, bounded tmpfs, CPU and memory. Do not log uploads.
+Accept either max_tokens or max_completion_tokens. Streaming clients receive
+buffered SSE after validation of one non-streamed purchase. A length-limited
+result can have no visible text when the reported output exhausts the budget.
+Preserve the real usage and finish reason without retrying.
 Apply the account spending limit independently. A timeout may leave a charge
 pending. Reconcile it before retrying.
 

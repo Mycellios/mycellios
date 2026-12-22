@@ -10,8 +10,8 @@
         "categories": ["chat"],
         "pricing": { "inputUsdPerMillion": 0.12, "cachedInputUsdPerMillion": 0.12, "outputUsdPerMillion": 0.48 },
         "capabilities": {
-          "contextWindow": 8192, "maxOutputTokens": 2048, "inputs": ["text"], "outputs": ["text"],
-          "toolUse": false, "reasoning": false, "supportedParameters": ["max_tokens", "temperature"]
+          "contextWindow": 8192, "maxOutputTokens": 2048, "inputs": ["text", "image", "pdf", "audio", "video"], "outputs": ["text"],
+          "toolUse": false, "reasoning": false, "supportedParameters": ["max_tokens", "max_completion_tokens", "temperature", "stream"]
         }
       }
     }

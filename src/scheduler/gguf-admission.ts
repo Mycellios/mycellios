@@ -1,4 +1,4 @@
-import { profiles, type Model } from "../contracts/standalone-gguf.js";
+import { contextFor, profiles, type Model } from "../contracts/standalone-gguf.js";
 
 interface Ticket {
   owner: string;
@@ -11,14 +11,20 @@ interface Ticket {
   start(): void;
 }
 
+const shortLimit = 16384;
+const small = (t: Ticket) => t.tokens <= shortLimit;
+const large = (t: Ticket) => t.tokens > 65536;
+
 export class GgufAdmission {
+  constructor(private readonly vision = false) {}
   private queue: Ticket[] = [];
   private active = new Set<Ticket>();
   private pending = new Map<string, number>();
   private count = 0;
+  private lastMuseOwner?: string;
   // Only metadata is kept here. llama-server checks the exact token prefix
   // in the assigned slot. Idle slots never reserve admission capacity.
-  private warm = new Map<number, { scope: string; completed: number }>();
+  private warm = new Map<number, { scope: string; completed: number; tokens: number }>();
 
   async run<T>(owner: string, model: Model, signal: AbortSignal,
     measure: () => Promise<number>, execute: (slot: number, reuse: boolean) => Promise<T>,
@@ -31,12 +37,18 @@ export class GgufAdmission {
     try {
       signal.throwIfAborted();
       const tokens = await measure();
-      if (!Number.isSafeInteger(tokens) || tokens <= 0 || tokens > profiles[model].context) throw new Error("context");
+      if (!Number.isSafeInteger(tokens) || tokens <= 0 || tokens > contextFor(model, this.vision)) throw new Error("context");
       signal.throwIfAborted();
       const waiting = AbortSignal.any([signal, AbortSignal.timeout(1200000)]);
       await new Promise<void>((resolve, reject) => {
-        const abort = () => reject(signal.aborted ? signal.reason : new Error("busy"));
+        const wake = setTimeout(() => this.dispatch(), 40000);
+        wake.unref();
+        const abort = () => {
+          clearTimeout(wake);
+          reject(signal.aborted ? signal.reason : new Error("busy"));
+        };
         ticket = { owner, model, tokens, since: Date.now(), slot: -1, scope, reuse: false, start() {
+          clearTimeout(wake);
           waiting.removeEventListener("abort", abort);
           resolve();
         } };
@@ -48,7 +60,7 @@ export class GgufAdmission {
       const result = await execute(ticket!.slot, ticket!.reuse);
       if (scope && !signal.aborted) {
         for (const [slot, entry] of this.warm) if (entry.scope === scope) this.warm.delete(slot);
-        this.warm.set(ticket!.slot, { scope, completed: Date.now() });
+        this.warm.set(ticket!.slot, { scope, completed: Date.now(), tokens });
       }
       return result;
     } finally {
@@ -66,33 +78,59 @@ export class GgufAdmission {
 
   private dispatch(): void {
     for (const model of ["muse", "qwen4-35b-a3b"] as const) {
-      const { slots, context } = profiles[model];
+      const context = contextFor(model, this.vision);
+      const { slots } = profiles[model];
       const running = [...this.active.values()].filter(t => t.model === model);
       if (running.length >= slots) continue;
       const free = context - running.reduce((sum, t) => sum + t.tokens, 0);
       // Keep the two-ticket owner cap. Only a small Muse request may overlap
       // a large one. All tickets still consume the same slots and KV budget.
-      const large = (t: Ticket) => t.tokens > 65536;
-      const small = (t: Ticket) => t.tokens <= 16384;
       const eligible = this.queue.filter(t => t.model === model && [...this.active].every(other =>
         other.owner !== t.owner || (model === "muse" && other.model === model &&
           ((large(t) && small(other)) || (small(t) && large(other))))));
       if (!eligible.length) continue;
-      const candidates = Date.now() - eligible[0]!.since >= 40000 ? eligible.slice(0, 1)
-        : eligible.sort((a, b) => Number(large(a)) - Number(large(b)));
-      const next = candidates.find(t => t.tokens <= free && !(large(t) && running.some(large)));
+      const fits = (t: Ticket) => t.tokens <= free && !(large(t) && running.some(large));
+      const head = eligible[0]!;
+      const age = Date.now() - head.since;
+      let next: Ticket | undefined;
+      if (model !== "muse") {
+        next = head;
+      } else if (age >= 40000) {
+        // Drain for an aged job. Backfill only if the next freed slot and
+        // the remaining KV can still accommodate it without waiting longer.
+        const blocker = large(head) ? running.find(large) : undefined;
+        next = fits(head) ? head : eligible.find(t => small(t) && fits(t) &&
+          t.owner !== head.owner && t.tokens + head.tokens <= free + (blocker?.tokens ?? 0));
+      } else {
+        // Leave one interactive slot and its KV budget while bulk work runs.
+        // A single request can always use the full pool on an idle node.
+        const reserve = running.length > 0 && !running.some(small);
+        const rank = (t: Ticket) => Number(!small(t)) * 4 + Number(large(t)) * 2
+          + Number(t.owner === this.lastMuseOwner);
+        next = eligible.filter(t => fits(t) && (small(t) || !reserve ||
+          (running.length < slots - 1 && free - t.tokens >= shortLimit)))
+          .sort((a, b) => rank(a) - rank(b))[0];
+      }
       if (!next) continue;
       this.queue.splice(this.queue.indexOf(next), 1);
-      const idle = Array.from({ length: slots }, (_, i) => large(next) ? i : slots - 1 - i)
+      const interactive = small(next);
+      const idle = Array.from({ length: slots }, (_, i) => interactive ? i : slots - 1 - i)
         .filter(slot => !running.some(t => t.slot === slot));
       next.slot = idle[0]!;
       if (model === "muse") {
+        this.lastMuseOwner = next.owner;
         const cutoff = Date.now() - 10 * 60_000;
         for (const [slot, entry] of this.warm) if (entry.completed <= cutoff) this.warm.delete(slot);
         const hit = next.scope ? idle.find(slot => this.warm.get(slot)?.scope === next.scope) : undefined;
         next.reuse = hit !== undefined;
-        next.slot = hit ?? idle.find(slot => !this.warm.has(slot)) ?? idle.reduce((a, b) =>
-          this.warm.get(a)!.completed <= this.warm.get(b)!.completed ? a : b);
+        // Give expensive prefixes a bounded eviction bonus. Never extend
+        // the actual ten-minute reuse window or hold capacity for a cache.
+        const retention = (slot: number) => {
+          const entry = this.warm.get(slot)!;
+          return entry.completed + Math.min(60000, entry.tokens);
+        };
+        next.slot = hit ?? idle.find(slot => !this.warm.has(slot)) ??
+          idle.reduce((a, b) => retention(a) <= retention(b) ? a : b);
         // A cancelled or failed call cannot leave behind a reusable slot.
         this.warm.delete(next.slot);
       }

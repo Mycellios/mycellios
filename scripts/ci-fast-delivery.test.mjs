@@ -16,6 +16,17 @@ test('isolated native revisions do not block newer builds and common publication
  }
 });
 
+test('Muse conversion requires container checks and admits only its tested Python files', () => {
+  const files = ['media.py', 'check-media.py'].map(name => 'scripts/antseed-muse/' + name);
+  const unknown = 'scripts/antseed-muse/other.py';
+  assert.deepEqual(uncoveredNativeFiles([...files, unknown]), [unknown]);
+  for (const file of [...files, 'scripts/antseed-muse/media.yaml']) {
+    const plan = planChecks([file]);
+    for (const script of ['check-container.sh', 'check-media.sh'])
+      assert.ok(plan.some(c => c.bin === 'bash' && c.args.includes('scripts/antseed-muse/' + script)));
+  }
+});
+
 test('transcription has real Python checks without admitting unrelated native changes', () => {
   const files = ['python/distributed_runtime/transcription_engine.py', 'python/tests/test_transcription_engine.py'];
   const plan = planChecks(files);

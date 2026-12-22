@@ -6,6 +6,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.131.2] - 2026-12-21
+
+### Fixed
+
+- Renew expired ChatGPT sessions before offering a backup model when Codex rejects a request before answering.
+
+## [0.131.1] - 2026-12-21
+
+### Fixed
+
+- Chromium uses less memory when navigating between pages on Mico computers with 1 GiB of RAM or less. Back and Forward can reload the page.
+
+## [0.131.0] - 2026-12-21
+
+### Changed
+
+- Micos now aim for one short sentence on simple questions and adapt technical detail to the conversation. You can still ask for a full explanation in any chat.
+
+## [0.130.0] - 2026-12-21
+
+### Changed
+
+- Muse now gives short chats priority when several people share the server and keeps more of the context from long conversations ready for follow-up questions.
+
+## [0.129.0] - 2026-12-21
+
+### Changed
+
+- Review pricing and external processing for Muse in Settings → Models after the retirement of the Mycellios Qwen node.
+
+## [0.128.0] - 2026-12-20
+
+### Added
+
+- Muse can read up to four PNG or JPEG images per request on Mycellios nodes with vision enabled. Images share the 4 MB request limit with the conversation. Avoid sensitive screenshots because the external server operator can see them.
+
 ## [0.127.0] - 2026-12-20
 
 ### Changed
