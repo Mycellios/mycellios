@@ -301,6 +301,27 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
       expect((await purchases.find("bob",headers["idempotency-key"]))?.provider).toBe("antseed-gateway");
     } finally {await app.close();}
   });
+  it.each([true, false])("releases only the confirmed gateway refusal and never resends (cost pending: %s)", async pending => {
+    const f = antseedGatewayFixture();
+    Object.assign(f.row, {status: 402, errorCode: "antseed_buyer_fault", errorMessage: "You are out of Antseed credits for this request.",
+      spent: null, inputTokens: 0, outputTokens: 0, cachedInputTokens: 0});
+    f.pending(pending);
+    const transport: typeof fetch = async (url, init) => {
+      const res = await f.transport(url, init);
+      return new URL(String(url)).pathname === "/v1/chat/completions" ? new Response(null, {status: 402}) : res;
+    };
+    const adapter = new ManagedAntseedGateway(gatewayKey, "http://127.0.0.1:8379", ["*"], 100, transport, "deepseek-bounded-v1");
+    const service = new ManagedGateway(db, purchases, api, new ManagedTextRouter([managedTextBackend("antseed-gateway", adapter)]), 1000000);
+    const request = {model: gatewayModel, messages: [{role:"user", content:"Hello"}], max_tokens: 10};
+    const q = await service.quote("alice", request), key = "gateway-refusal";
+    const execute = () => service.execute("alice", null, key, request, q.token);
+    if (pending) await expect(execute()).resolves.toMatchObject({status:"pending_reconciliation"});
+    else await expect(execute()).rejects.toThrow("managed_request_refused");
+    expect((await purchases.find("alice", key))?.state).toBe(pending ? "uncertain" : "released");
+    expect((await wallet.reserved("alice")) > 0).toBe(pending);
+    expect((await execute()).status).toBe(pending ? "pending_reconciliation" : "released");
+    expect(f.inference()).toHaveLength(1);
+  }, 15000);
   it("retains the gateway credit hold on partial cost, recovers after restart and rejects an unrelated account",async()=>{
     const f=antseedGatewayFixture();f.pending(true);
     const make=()=>new ManagedGateway(db,purchases,api,new ManagedTextRouter([managedTextBackend("antseed-gateway",

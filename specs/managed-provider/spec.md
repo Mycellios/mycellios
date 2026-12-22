@@ -181,6 +181,14 @@ Only signed spend matching the buyer identity, request, tag and pinned seller
 is billable. Token-bearing receipts must cover the returned input/output counts;
 unrelated, partial, lost-history or mismatched receipts cannot settle a paid
 request. Exact-zero offers enforce zero price caps and no paid fallback.
+For gateway text requests, an HTTP refusal alone does not release a reservation.
+A final record for the same key, request, seller, model and endpoint must confirm
+a supported rejection (insufficient AntSeed credits, oversized request, rate
+limit or busy seller), with zero token counts and no recorded or pending spend.
+When supplied, the response tag and seller header must also match. Missing or
+conflicting evidence leaves the reservation pending. Never repeat inference to
+obtain a receipt.
+
 Late receipts retain the credit hold and can be reconciled with GET-only reads
 after recreating the service. Never re-submit an uncertain request. Existing
 purchase overcharge protection retains the receipt and stops further admission
