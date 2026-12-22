@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { LAND_GRID_B64 } from "../network-land";
 
-import { routeAt } from "./engine-route";
+import { hops, routeAt } from "./engine-route";
 
 const rad = Math.PI / 180;
 const { lerp, smootherstep } = THREE.MathUtils;
@@ -25,7 +25,7 @@ const links = [
   [20, 9], [22, 20], [2, 22], [23, 18], [1, 23], [24, 18], [24, 7], [21, 11],
 ] as const;
 
-export function createJourney(canvas: HTMLCanvasElement) {
+export function createJourney(canvas: HTMLCanvasElement, overlay: SVGSVGElement) {
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
   const scene = new THREE.Scene();
@@ -98,20 +98,11 @@ export function createJourney(canvas: HTMLCanvasElement) {
     return cloud;
   }
   const continents = dots(land, "clamp(.008 * scale, 1.15 * pixel, 3.5 * pixel)",
-    "gl_FragColor = vec4(.96, .86, .67, .77);");
+    "gl_FragColor = vec4(.88, .84, .73, .58);");
   continents.renderOrder = 1;
   const hubs = cities.map(([lon, lat]) => surface(lon, lat, 1.006));
-  const beacon = `
-    if (r < .16) gl_FragColor = vec4(1., .98, .82, 1.);
-    else if (r < .29) gl_FragColor = vec4(1., .68, .19, .95);
-    else if (r < .52) gl_FragColor = vec4(1., .55, .08, .26);
-    else if (r > .72 && r < .78) gl_FragColor = vec4(1., .77, .32, .52);
-    else gl_FragColor = vec4(1., .58, .12, .09);
-  `;
-  dots(hubs, "min(100. * pixel, 18. * pixel + .052 * scale)", beacon).renderOrder = 4;
+  dots(hubs, "4. * pixel", "gl_FragColor = vec4(.95, .82, .54, .6);").renderOrder = 4;
 
-  // Great-circle paths lifted off the surface. Each packet and its short
-  // luminous wake follow the same sampled arc, even when seeking backwards.
   const paths: THREE.Vector3[] = [];
   const steps = 100;
   const routes = links.map(([a, b], i) => {
@@ -121,35 +112,27 @@ export function createJourney(canvas: HTMLCanvasElement) {
     const samples = Array.from({ length: steps + 1 }, (_, j) => {
       const t = j / steps;
       return start.clone().applyAxisAngle(axis, t * angle)
-        .setLength(1.006 + .118 * angle * Math.sin(Math.PI * t));
+        .setLength(1.006 + (i < 4 ? .25 : .08 * angle) * Math.sin(Math.PI * t));
     });
     for (let j = 0; j < steps; j++) paths.push(samples[j]!, samples[j + 1]!);
-    return { samples, phase: (i * .618034) % 1, speed: 4.6 / (.55 + angle) };
+    return samples;
   });
-  const wires = lines(paths, .34);
-  wires.material.color.setHex(0xf2ad43);
-  wires.renderOrder = 2;
-  earth.add(wires);
-  const tails = lines(paths.slice(0, routes.length * 16), 1);
-  tails.material.color.setHex(0xffdc87);
-  tails.renderOrder = 3;
-  tails.frustumCulled = false;
-  earth.add(tails);
-  const sparks = dots(routes.map(route => route.samples[0]!), "15. * pixel", beacon);
-  sparks.renderOrder = 5;
-  sparks.frustumCulled = false;
-  const point = new THREE.Vector3();
+  earth.add(lines(paths, .11));
   const buffer = new THREE.Vector2();
+  const projected = new THREE.Vector3();
+  const track = overlay.querySelector(".flight-track")!;
+  const progress = overlay.querySelector(".flight-progress")!;
+  const marker = overlay.querySelector("circle")!;
+  const labels = overlay.querySelectorAll<SVGGElement>(".flight-pin");
+  // Frame both endpoints during each flight. Turn toward the next pair
+  // while the receiving device is computing, always east across the Pacific.
+  const views = routes.slice(0, 4).map((samples, i) => {
+    const center = samples[steps / 2]!.clone().normalize();
+    const lon = Math.atan2(center.x, center.z);
+    return { lon: i === 3 && lon < 0 ? lon + 2 * Math.PI : lon, lat: Math.asin(center.y) };
+  });
+  views.push({ lon: views[0]!.lon + 2 * Math.PI, lat: views[0]!.lat });
 
-  const signal = dots([new THREE.Vector3()], "47. * pixel", beacon);
-  signal.frustumCulled = false;
-  signal.renderOrder = 7;
-  const trace = lines(paths.slice(0, 4 * steps * 2), 1);
-  trace.material.color.setHex(0xffde8f);
-  trace.renderOrder = 6;
-  earth.add(trace);
-  // Unwrap the last longitude so the return leg crosses the Pacific.
-  const stops = [[-122.4, 37.8], [-74, 40.7], [13.4, 52.5], [103.8, 1.3], [237.6, 37.8]];
   function draw(seconds: number) {
     const { clientWidth: width, clientHeight: height } = canvas;
     if (!width || !height) return;
@@ -158,20 +141,16 @@ export function createJourney(canvas: HTMLCanvasElement) {
     const aspect = width / height;
     const { index, fraction } = routeAt(seconds);
     const leg = Math.max(0, index);
-    const t = smootherstep(fraction, 0, 1);
-    const from = stops[leg]!, to = stops[leg+1]!;
-    const lon = lerp(from[0]!, to[0]!, t) + 14;
-    const lat = lerp(from[1]!, to[1]!, t) - 12;
-    earth.rotation.set(lat * rad, -lon * rad, -.09, "ZXY");
-    const step = Math.min(steps - 1, Math.floor(t * steps));
-    const route = routes[leg]!.samples;
-    signal.position.lerpVectors(route[step]!, route[step+1]!, t * steps - step);
-    trace.geometry.setDrawRange(0, 2 * (steps * leg + Math.round(t * steps)));
-    const progress = seconds / 30;
+    const end = hops[leg]! + 3;
+    const next = hops[leg + 1] ?? 34;
+    // Keep the selected leg in full view when seeking to arrival + 2.
+    const turn = smootherstep(seconds, Math.max(end + 2, next - 2.4), next);
+    const from = views[leg]!, to = views[leg + 1]!;
+    earth.rotation.set(lerp(from.lat, to.lat, turn) - .13, -lerp(from.lon, to.lon, turn), 0, "ZXY");
     camera.aspect = aspect;
     camera.updateProjectionMatrix();
     const lens = camera.projectionMatrix.elements[5]!;
-    const distance = Math.hypot(1, lens / (.84 * Math.min(1, aspect)));
+    const distance = Math.hypot(1, lens / ((width < 240 ? .81 : .74) * Math.min(1, aspect)));
 
     camera.position.z = distance;
     focal.value = renderer.getDrawingBufferSize(buffer).y * lens / 2;
@@ -180,22 +159,35 @@ export function createJourney(canvas: HTMLCanvasElement) {
     limb.position.z = 1 / distance;
     limb.scale.setScalar(Math.sqrt(1 - limb.position.z ** 2) * 1.001);
 
-    const trail = tails.geometry.getAttribute("position");
-    const heads = sparks.geometry.getAttribute("position");
-    routes.forEach(({ samples, phase, speed }, i) => {
-      const head = ((phase + progress * speed) % 1) * steps;
-      for (let j = 0; j <= 8; j++) {
-        const t = Math.max(0, head - j);
-        const k = Math.floor(t);
-        point.lerpVectors(samples[k]!, samples[k + 1]!, t - k);
-        const index = i * 16 + j * 2;
-        if (j === 0) heads.setXYZ(i, point.x, point.y, point.z);
-        if (j > 0) trail.setXYZ(index - 1, point.x, point.y, point.z);
-        if (j < 8) trail.setXYZ(index, point.x, point.y, point.z);
-      }
-    });
-    trail.needsUpdate = heads.needsUpdate = true;
     renderer.render(scene, camera);
+
+    // Project the same great-circle samples as the globe into CSS pixels,
+    // so the active route stays legible at every pixel density.
+    const route = routes[leg]!;
+    const path: string[] = [];
+    const head = fraction * steps;
+    const opacity = String(1 - smootherstep(turn, .1, .4));
+    track.setAttribute("opacity", opacity);
+    progress.setAttribute("opacity", opacity);
+    labels[0]!.style.opacity = opacity;
+    marker.setAttribute("opacity", fraction > 0 && fraction < 1 ? "1" : "0");
+    for (let j = 0; j <= steps; j++) {
+      if (turn >= .4 && j !== steps) continue;
+      projected.copy(route[j]!).applyMatrix4(earth.matrixWorld).project(camera);
+      const x = (1 + projected.x) * width / 2;
+      const y = (1 - projected.y) * height / 2;
+      path.push(x.toFixed(1) + "," + y.toFixed(1));
+      if (j === 0 || j === steps) {
+        labels[j === 0 ? 0 : 1]!.setAttribute("transform", "translate(" + x + " " + y + ")");
+      }
+      if (j === Math.round(head)) {
+        marker.setAttribute("cx", String(x));
+        marker.setAttribute("cy", String(y));
+      }
+    }
+    if (turn >= .4) return;
+    track.setAttribute("d", "M" + path.join(" L"));
+    progress.setAttribute("d", "M" + path.slice(0, Math.round(head) + 1).join(" L"));
   }
 
   return {

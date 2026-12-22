@@ -9,7 +9,7 @@ export default function EngineStage({ seconds, visible, prompt, reply, stage, on
   onNext: () => void; onSend: () => void; onSeek: (time: number) => void;
 }) {
   const { index: leg, node, layers, fraction } = routeAt(seconds);
-  const handingOff = (leg === 1 || leg === 2) && fraction < 1;
+  const handingOff = leg >= 0 && fraction < 1;
   const location = node ? (fraction < 1 ? "To " : "") + node.city
     : leg === 3 && fraction < 1 ? "To San Francisco" : "San Francisco";
   const activity = !node ? (leg < 0 ? "Your question" : fraction < 1 ? "Reply on its way" : "Reply received")
@@ -59,12 +59,13 @@ export default function EngineStage({ seconds, visible, prompt, reply, stage, on
           onClick={() => onSeek(device.arrival + 2)}>
           <img className={i === 0 ? "journey-still" : undefined} alt="" src={`/assets/landing/engine-devices/node-${device.asset}.webp`}/>
           <span className="device-copy">
-            <small>{handingOff && i === leg - 1 ? "Sending" : handingOff && i === leg ? "Receiving"
-              : <>{layers >= device.last ? "✓" : i + 1} · {device.city}</>}</small>
+            <small>{i + 1} · {device.city}</small>
             <strong>{device.name}</strong>
             <span>Layers {device.first}–{device.last}</span>
             <span className="node-size" title={["Includes input embeddings", "Transformer layers only", "Includes the output head"][i]}>≈{nodeParameters(device)}B params</span>
           </span>
+          {handingOff && (i === leg - 1 || i === leg) &&
+            <span className="node-state">{i === leg ? "Receiving" : "Sending"}</span>}
         </Button>)}
       </div>
   </>;

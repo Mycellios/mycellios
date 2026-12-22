@@ -76,3 +76,10 @@
   .home .journey-device img { height:30px; }
   .home.is-engine .engine-art { height:auto; grid-template-rows:68px clamp(216px,32svh,250px) 18px 102px; }
 }
+.home .flight-route { position:absolute; inset:0; width:100%; height:100%; overflow:visible; pointer-events:none; }
+.home .flight-route text { text-anchor:middle; font-size:12px; font-weight:650; fill:#ffdf9c; }
+.home .flight-route .flight-city { font-size:14px; fill:var(--brand-ivory); stroke:#060d0b; stroke-width:5; paint-order:stroke; }
+.home .flight-packet { filter:drop-shadow(0 0 5px #ffae27); }
+@media (max-width:1000px) {
+  .home .flight-route .flight-city { display:none; }
+}

@@ -1,9 +1,11 @@
 import { useEffect, useRef } from "react";
+import { nodes, routeAt } from "./engine-route";
 import { createJourney } from "./engine-world";
 
 export default function World({ seconds, visible, fail }: {
   seconds: number; visible: boolean; fail: () => void;
 }) {
+  const overlay = useRef<SVGSVGElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const renderer = useRef<ReturnType<typeof createJourney> | undefined>(undefined);
   const latest = useRef(seconds);
@@ -11,7 +13,7 @@ export default function World({ seconds, visible, fail }: {
     const surface = canvas.current!;
     if (!surface.getContext("webgl2", { alpha: true, antialias: true })) return fail();
     try {
-      renderer.current = createJourney(surface);
+      renderer.current = createJourney(surface, overlay.current!);
     } catch {
       return fail();
     }
@@ -36,5 +38,24 @@ export default function World({ seconds, visible, fail }: {
     resize.observe(canvas.current!);
     return () => resize.disconnect();
   }, [visible, fail]);
-  return <canvas ref={canvas} aria-hidden="true" data-ready="true"/>;
+  const leg = Math.max(0, routeAt(seconds).index);
+  return <>
+    <canvas ref={canvas} aria-hidden="true" data-ready="true"/>
+    <svg ref={overlay} className="flight-route" aria-hidden="true">
+      <path className="flight-track" fill="none" stroke="#f7d899" strokeWidth="2" strokeDasharray="4 5"/>
+      <path className="flight-progress" fill="none" stroke="#ffc258" strokeWidth="3" strokeLinecap="round"/>
+      <circle className="flight-packet" r="6" fill="#fff9df" stroke="#ef9e25" strokeWidth="2"/>
+      {[leg, leg + 1].map((stop, i) => {
+        const device = nodes[stop - 1];
+        return <g key={i} className="flight-pin">
+          <circle r="10" fill="#101612" stroke="#ffca6a" strokeWidth="2"/>
+          {device ? <text y="4">{stop}</text> : <>
+            <rect x="-3.5" y="-6" width="7" height="12" rx="1.5" stroke="#ffdf9c" strokeWidth="1.4" fill="none"/>
+            <path d="M-1 4h2" stroke="#ffdf9c"/>
+          </>}
+          <text className="flight-city" y="29">{device?.city ?? "San Francisco"}</text>
+        </g>;
+      })}
+    </svg>
+  </>;
 }
