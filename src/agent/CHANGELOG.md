@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.135.0] - 2026-12-22
+
+### Added
+
+- Desktop has an opt-in Google Meet preview. After admission and consent, a Mico can transcribe locally and answer aloud when called by name. When you leave, Desktop finishes transcribing buffered audio and flags missing segments in the notes. Review tasks before starting them and download the notes before closing the panel. Replies and summaries send text to the configured model.
+
 ## [0.134.1] - 2026-12-22
 
 ### Fixed
