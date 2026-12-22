@@ -34,7 +34,7 @@ function Introduction() {
   return <section className="engine-opening home-shell" aria-labelledby="home-title">
     <div className="engine-intro">
       <Heading as="h1" id="home-title"><small>Mycellios</small> Engine</Heading>
-      <Text>Run AI models on a network of computers that share their computing power.</Text>
+      <Text>The open distributed AI system. Chat with AI, share your computer’s spare power, or do both.</Text>
       <div className="engine-links">
         <Link href={AGENT_URL} variant="primary" size="xl">Start chatting <ArrowUpRight size={17}/></Link>
         <Link href="/network" variant="secondary" size="xl">Explore the network</Link>
