@@ -2078,10 +2078,30 @@ tests, explicitly approve any tool calls and keep credentials out of context.
 
 ### Multilingual speech through AntSeed
 
-For paid synthesis, check the live offer and budget first. In the speech
-example below use `5bebb66821636713c01d59c74b59370f7c9ea1c9@kitten-tts-2-mini`
-and one user message such as `[fr] Bonjour tout le monde.` Set `max_tokens`
-to 1 and disable streaming. Omit the prefix for English. Supported prefixes
+Download a short WAV generated locally with Kitten TTS 2 Mini INT4.
+Each sample uses the default voice for that language. Listening is free.
+
+[English](../assets/readme/kitten/en.wav) · [Español](../assets/readme/kitten/es.wav) · [Deutsch](../assets/readme/kitten/de.wav) · [Français](../assets/readme/kitten/fr.wav) ·
+[Italiano](../assets/readme/kitten/it.wav) · [Português](../assets/readme/kitten/pt.wav) · [Русский](../assets/readme/kitten/ru.wav) · [हिन्दी](../assets/readme/kitten/hi.wav) ·
+[Dansk](../assets/readme/kitten/da.wav) · [Suomi](../assets/readme/kitten/fi.wav) · [日本語](../assets/readme/kitten/ja.wav) · [한국어](../assets/readme/kitten/ko.wav) ·
+[Nederlands](../assets/readme/kitten/nl.wav) · [Svenska](../assets/readme/kitten/sv.wav) · [Kiswahili](../assets/readme/kitten/sw.wav) · [Türkçe](../assets/readme/kitten/tr.wav)
+
+To synthesize your own clip, check the live price and budget first. This
+example makes one paid call from your local AntSeed buyer. Run it from
+the repository root and use fresh output paths.
+
+```sh
+curl --fail-with-body http://127.0.0.1:8377/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "5bebb66821636713c01d59c74b59370f7c9ea1c9@kitten-tts-2-mini",
+    "messages": [{"role":"user","content":"[fr] Bonjour tout le monde."}],
+    "max_tokens": 1, "stream": false
+  }' > kitten.json &&
+node scripts/read-kokoro-audio.mjs kitten.json kitten.wav
+```
+
+Omit the prefix for English. Supported prefixes
 are en, de, es, it, pt, ru, hi, fr, da, fi, ja, ko, nl, sv, sw and tr.
 Use up to 300 characters, 512 model tokens and 1 MiB of WAV audio per call.
 The bridge counts model input tokens including boundary symbols. It uses the
