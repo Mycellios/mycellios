@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.134.1] - 2026-12-22
+
+### Fixed
+
+- Mycellios now checks for missing Muse and AntSeed text receipts automatically. If recovery is exhausted after at least 24 hours, Mycellios releases the reserved Credits and covers the risk of a late charge. It never sends the request again.
+
 ## [0.134.0] - 2026-12-22
 
 ### Added
