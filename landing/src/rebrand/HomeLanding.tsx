@@ -90,16 +90,16 @@ function networkPreview() {
   let seed = 13;
   const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
   const dot = (x: number, y: number, r: number) => <>
-    <circle cx={x} cy={y} r={r * 3} fill="#ffae33" opacity=".14"/>
-    <circle cx={x} cy={y} r={r} fill="#ffe1a1"/>
+    <circle cx={x} cy={y} r={r * 3} fill="var(--brand-land)" opacity=".14"/>
+    <circle cx={x} cy={y} r={r} fill="var(--brand-node)"/>
   </>;
   const roots: React.ReactElement[] = [];
   function branch(x: number, y: number, dx: number, dy: number, depth: number) {
     const u = x + dx, v = y + dy;
     const d = `M${x} ${y}C${x + dx * .13} ${y + dy * .73} ${u - dx * .2} ${v - dy * .68} ${u} ${v}`;
     roots.push(<g key={roots.length}>
-      <path d={d} stroke="#f7b64e" strokeWidth={depth * .4} opacity=".69"/>
-      <path className="root-spark" d={d} stroke="#fff7ba" strokeWidth="1.6" strokeDasharray="9 170" strokeDashoffset={random() * 170}/>
+      <path d={d} stroke="var(--brand-land)" strokeWidth={depth * .4} opacity=".69"/>
+      <path className="root-spark" d={d} stroke="var(--brand-node)" strokeWidth="1.6" strokeDasharray="9 170" strokeDashoffset={random() * 170}/>
       {dot(u, v, depth * .59)}
     </g>);
     if (depth > 1) for (const side of [-1, 1]) branch(u, v, dx * .46 + side * (16 + random() * 59), 15 + random() * 36, depth - 1);
@@ -124,7 +124,7 @@ function networkPreview() {
   return <>
     <svg className="product-roots" viewBox="0 0 728 200" preserveAspectRatio="none" aria-hidden="true" fill="none">{roots}</svg>
     <svg className="product-orb" viewBox="-200 -200 400 400" aria-hidden="true">
-      <g stroke="#ffc267" strokeWidth=".65" fill="none">
+      <g stroke="var(--brand-land)" strokeWidth=".65" fill="none">
         {mesh}
         {Array.from({ length: 17 }, (_, i) => <ellipse key={i} rx={166 + random() * 25} ry={26 + random() * 113} transform={`rotate(${i * 37})`} opacity=".32"/>)}
       </g>
@@ -252,10 +252,10 @@ function FeatureBento() {
   return <section className="home-section home-shell" id="features" aria-labelledby="home-features-title">
     <ProjectTeam />
     <div className="home-bento">
-      <Card className="home-card" data-tone="amber" data-reveal><ModelsVisual /><div className="home-card-copy"><Heading as="h3">Your model, your choice.</Heading><Text>Bring a provider, run a local model or use the network.</Text></div></Card>
+      <Card className="home-card" data-reveal><ModelsVisual /><div className="home-card-copy"><Heading as="h3">Your model, your choice.</Heading><Text>Bring a provider, run a local model or use the network.</Text></div></Card>
       <Card className="home-card" data-tone="moss" data-reveal><ApprovalVisual /><div className="home-card-copy"><Heading as="h3">Approval comes first.</Heading><Text>Review what is shared and allow actions one at a time.</Text></div></Card>
-      <Card className="home-card" data-tone="mint" data-reveal><RoutineVisual /><div className="home-card-copy"><Heading as="h3">Routines on your schedule.</Heading><Text>Give recurring work a goal and a time. Come back to a useful starting point.</Text></div></Card>
-      <Card className="home-card" data-tone="rose" data-reveal><SurfacesVisual /><div className="home-card-copy"><Heading as="h3">Desktop or browser.</Heading><Text>Use the app on your computer or open Agent in any browser.</Text></div></Card>
+      <Card className="home-card" data-reveal><RoutineVisual /><div className="home-card-copy"><Heading as="h3">Routines on your schedule.</Heading><Text>Give recurring work a goal and a time. Come back to a useful starting point.</Text></div></Card>
+      <Card className="home-card" data-reveal><SurfacesVisual /><div className="home-card-copy"><Heading as="h3">Desktop or browser.</Heading><Text>Use the app on your computer or open Agent in any browser.</Text></div></Card>
     </div>
   </section>;
 }
@@ -283,13 +283,13 @@ function ReviewVisual() {
 
 function HowItWorks() {
   const steps = [
-    ["01", "Give it a goal", "Describe the outcome you want. A Mico turns it into a plan with a clear next step.", "lavender", GoalVisual],
-    ["02", "Choose the context", "Attach notes and files and pick a model connection. Only what you share is used.", "amber", ContextVisual],
-    ["03", "Review the result", "Approve actions as they come up and shape the draft before it moves forward.", "mint", ReviewVisual],
+    ["01", "Give it a goal", "Describe the outcome you want. A Mico turns it into a plan with a clear next step.", GoalVisual],
+    ["02", "Choose the context", "Attach notes and files and pick a model connection. Only what you share is used.", ContextVisual],
+    ["03", "Review the result", "Approve actions as they come up and shape the draft before it moves forward.", ReviewVisual],
   ] as const;
   return <section className="home-section home-shell home-steps" aria-labelledby="home-steps-title">
     <div className="home-section-head" data-reveal><Kicker>How it works</Kicker><Heading as="h2" id="home-steps-title">From an idea to a plan<br /> you can act on.</Heading></div>
-    <ol className="home-stack">{steps.map(([number, title, body, tone, Visual], index) => <li key={number} className="home-stack-card" data-tone={tone} data-home-stack style={{ ["--i" as string]: index }}>
+    <ol className="home-stack">{steps.map(([number, title, body, Visual], index) => <li key={number} className="home-stack-card" data-home-stack style={{ ["--i" as string]: index }}>
       <div className="home-stack-copy"><span className="home-step-number">{number}</span><Heading as="h3">{title}</Heading><Text>{body}</Text></div>
       <Visual />
     </li>)}</ol>

@@ -11,6 +11,11 @@ export function prepareEngine(canvas: HTMLCanvasElement, onStage: (index: number
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas unavailable");
 
+  const colors = getComputedStyle(canvas);
+  const node = colors.getPropertyValue("--brand-node").trim();
+  const land = colors.getPropertyValue("--brand-land").trim();
+  const ink = colors.getPropertyValue("--brand-ivory").trim();
+  const background = colors.getPropertyValue("--brand-night").trim();
   const clock = { time: 0, last: 0, frame: 0, stage: -1 };
   const size = Math.min(1200, Math.max(640, Math.ceil(canvas.clientWidth * Math.min(devicePixelRatio, 2))));
   canvas.width = canvas.height = size;
@@ -23,7 +28,7 @@ export function prepareEngine(canvas: HTMLCanvasElement, onStage: (index: number
     if (canvas.dataset.leg !== leg) canvas.dataset.leg = leg;
     const path: Point[] = [[540,186], [540,505], [540,906]];
     c.setTransform(size / 1200, 0, 0, size / 1200, 0, 0);
-    c.fillStyle = "#020705";
+    c.fillStyle = background;
     c.fillRect(0, 0, 1200, 1200);
     c.lineCap = "round";
     const line = (a: Point, b: Point, color: string, width = 2) => {
@@ -46,15 +51,15 @@ export function prepareEngine(canvas: HTMLCanvasElement, onStage: (index: number
       for (let u = -n; u <= n; u++) {
         for (let v = -n; v <= n; v++) {
           const p = at(u,v);
-          const wire = active ? "#ffffff77" : "#a4c6b53d";
+          const wire = active ? land + "77" : "#a4c6b53d";
           if (u < n) line(p, at(u + 1,v), wire);
           if (v < n) line(p, at(u,v + 1), wire);
           const selected = (u + v * 3) % 5 === 0;
-          if (active && selected) dot(p, 14 + 5 * Math.sin(t * 4 + u + v), "#ffffff24");
-          dot(p, selected ? 7 : 3, active ? "#fff" : "#93a89f");
+          if (active && selected) dot(p, 14 + 5 * Math.sin(t * 4 + u + v), node + "24");
+          dot(p, selected ? 7 : 3, active ? node : "#93a89f");
         }
       }
-      line([cx + 2 * n * spacing + 25, cy], [1050,cy], active ? "#fff" : "#53625c");
+      line([cx + 2 * n * spacing + 25, cy], [1050,cy], active ? ink : "#53625c");
       if (layer) {
         for (const offset of [-2,-1,1,2]) {
           line([cx + offset * spacing, cy], [cx, path[layer - 1]![1]], "#ffffff40");
@@ -65,16 +70,16 @@ export function prepareEngine(canvas: HTMLCanvasElement, onStage: (index: number
     const packet = sample(path, progress);
     line(path[0]!, path[2]!, "#ffffffaa", 3);
     for (let i = 12; i > 0; i--) {
-      dot(sample(path, progress + (reply ? 1 : -1) * i * .009), 13 - i, "#ffffff99");
+      dot(sample(path, progress + (reply ? 1 : -1) * i * .009), 13 - i, node + "99");
     }
-    dot(packet, 38 + 7 * Math.sin(t * 5), "#ffffff30");
-    dot(packet, 20, "#fff");
+    dot(packet, 38 + 7 * Math.sin(t * 5), node + "30");
+    dot(packet, 20, node);
     const [x,y] = packet;
     // Keep the moving caption clear of the wider lower lattices.
-    c.fillStyle = "#020705";
+    c.fillStyle = background;
     c.fillRect(50, y - 26, 226, 52);
     line([276,y], [x - 48,y], "#ffffff88");
-    c.fillStyle = "#fff";
+    c.fillStyle = ink;
     c.font = "32px monospace";
     c.textBaseline = "middle";
     c.fillText(reply ? "↑ REPLY" : stage === 2 ? "COMPUTE" : "↓ REQUEST", 72, y);

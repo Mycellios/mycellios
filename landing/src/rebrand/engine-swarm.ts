@@ -15,8 +15,8 @@ export function mountSwarm(canvas: HTMLCanvasElement) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
   const colors = getComputedStyle(canvas);
-  const highlight = colors.getPropertyValue("--home-highlight").trim();
-  const ink = colors.getPropertyValue("--home-ink").trim();
+  const highlight = colors.getPropertyValue("--brand-node").trim();
+  const ink = colors.getPropertyValue("--brand-land").trim();
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   let paused = false;
   let time = 0, frame = 0, previous = 0, visible = false;

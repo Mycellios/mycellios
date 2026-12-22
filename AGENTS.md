@@ -370,8 +370,9 @@ These rules apply to the complete repository.
   requires an explicit action. Scrolling continues through the current page.
   Agent is the default. `?product=engine` opens the dark
   API and network view with a lazy `EngineOpening` and a decorative peer mesh
-  that respects pause, visibility and reduced motion. Scope the near-black green
-  and white palette to Engine so Agent retains the original colors.
+  that respects pause, visibility and reduced motion. Use the shared marketing-navigation.css
+  brand colors. Agent uses paper, stone and moss. Engine uses near-black green
+  and ivory. Reserve gold for network artwork, nodes and activity.
   Each view has its own copy
   action (`/mico.md` or `/engine.md`). Engine owns `#engine-uses`, `#engine`,
   `#build-api`, `#engine-models`, `#mycelium` and `#engine-questions`. Resolve
