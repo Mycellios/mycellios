@@ -106,6 +106,13 @@ try{
     assert.equal(await api.locator('a[href="https://www.mycellios.com/agent/app?settings=api-keys"]').count(),1);
     assert.equal(await api.locator('a[href="/docs"]').count(),1);
     assert.equal(await page.locator('#engine-models a[href="/pricing"]').count(),1);
+    const modelIndex=await page.locator('#engine-models dd span').allTextContents();
+    for(const name of ['Llama','Qwen3','Qwen3-MoE','GLM-4.5-MoE','Whisper Small','Kokoro','Qwen3 Embedding']){
+      assert(modelIndex.includes(name),'Engine missing model '+name);
+    }
+    for(const section of ['#engine-models','#engine-uses']){
+      assert(await page.locator(section).evaluate(el=>el.scrollWidth<=el.clientWidth+1),section+' overflow');
+    }
     for(const name of ['Python','JavaScript','curl']){
       await api.getByRole('button',{name,exact:true}).click();
       const example=await api.locator('pre[aria-label="'+name+' API example"] code').textContent();

@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUpRight, Pause, Play } from "lucide-react";
+import {
+  ArrowDown, ArrowRight, ArrowUpRight, AudioLines, BadgeCheck, CalendarDays, Check,
+  Coins, MessageSquare, Mic, Monitor, Network, Pause, Play, Square,
+} from "lucide-react";
 import { Button, Disclosure, DisclosureSummary, Heading, Link, Text } from "../ui/primitives";
 import { AGENT_API_KEYS_URL } from "../../../src/contracts/agent-account-links";
 import { AGENT_URL } from "./AssemblageAgent";
@@ -49,40 +52,49 @@ function Introduction() {
   </section>;
 }
 
-function UseExample({ input, output }: { input: string; output: string }) {
-  return <div className="engine-use-example">
-    <span>Example</span>
-    <span>{input}</span>
-    <span>→ {output}</span>
-  </div>;
-}
-
 function Uses() {
   return <section className="home-shell engine-section" id="engine-uses" aria-labelledby="uses-title">
-    <Heading as="h2" id="uses-title">What can you do with Engine?</Heading>
+    <Heading as="h2" id="uses-title">Engine examples</Heading>
     <div className="engine-use">
-      <Heading as="h3">Summarize a meeting</Heading>
       <div>
-        <Text>Turn meeting notes into tasks with owners and deadlines.</Text>
-        <UseExample input="Maya will send the pricing draft by Friday." output="Maya · Send pricing draft · Friday" />
+        <Heading as="h3">Summarize a meeting</Heading>
+        <Link href={AGENT_URL}>Start chatting <ArrowUpRight size={16}/></Link>
       </div>
-      <Link href={AGENT_URL}>Start chatting <ArrowUpRight size={16}/></Link>
+      <div className="engine-scene">
+        <q>Maya will send the pricing draft by Friday.</q>
+        <div className="engine-task">
+          <span><Square size={17} aria-hidden="true"/>Send pricing draft</span>
+          <span className="engine-owner" role="img" aria-label="Assigned to Maya">M</span>
+          <span><CalendarDays size={16} aria-hidden="true"/>Friday</span>
+        </div>
+      </div>
     </div>
     <div className="engine-use">
-      <Heading as="h3">Sort support messages</Heading>
       <div>
-        <Text>Label incoming messages so your team can route them faster.</Text>
-        <UseExample input="I was charged twice this month." output="Billing question" />
+        <Heading as="h3">Sort support messages</Heading>
+        <Link href="#build-api">See code <ArrowDown size={16}/></Link>
       </div>
-      <Link href="#build-api">See code <ArrowDown size={16}/></Link>
+      <div className="engine-scene">
+        <q>I was charged twice this month.</q>
+        <div className="engine-labels">
+          <span><Check size={15} aria-label="Selected" role="img"/>Billing question</span>
+          <span>Bug report</span>
+          <span>Feature request</span>
+        </div>
+      </div>
     </div>
     <div className="engine-use">
-      <Heading as="h3">Share spare power</Heading>
       <div>
-        <Text>Put spare computing power to work on AI requests.</Text>
-        <UseExample input="Idle computer" output="Verified work can earn Credits" />
+        <Heading as="h3">Share spare power</Heading>
+        <Link href="#mycelium">How to join <ArrowDown size={16}/></Link>
       </div>
-      <Link href="#mycelium">How to join <ArrowDown size={16}/></Link>
+      <div className="engine-scene engine-flow">
+        <span><Monitor aria-hidden="true"/>Idle device</span>
+        <ArrowRight aria-hidden="true"/>
+        <span><BadgeCheck aria-hidden="true"/>Verified work</span>
+        <ArrowRight aria-hidden="true"/>
+        <span><Coins aria-hidden="true"/>Can earn Credits</span>
+      </div>
     </div>
   </section>;
 }
@@ -92,9 +104,9 @@ function ServerSetup({ prompt }: { prompt: ReactNode }) {
     <div>
       <Heading as="h2" id="api-title">Call Engine from your server.</Heading>
       <ol>
-        <li><Link href={AGENT_API_KEYS_URL}>Create an API key <ArrowUpRight size={15}/></Link> and save it on your server as <code>MYCELLIOS_API_KEY</code>.</li>
-        <li>Call <code>GET /v1/models</code> with your API key. Replace <code>MODEL_ID</code> with the ID of a chat model from the response.</li>
-        <li>Run the example with curl or the OpenAI SDK. For this message, the expected label is “Billing question”.</li>
+        <li><Link href={AGENT_API_KEYS_URL}>Create an API key <ArrowUpRight size={15}/></Link> and store it server-side as <code>MYCELLIOS_API_KEY</code>.</li>
+        <li>Use a chat model ID from <code>GET /v1/models</code> for <code>MODEL_ID</code>.</li>
+        <li>Run the example. Expect the label “Billing question”.</li>
       </ol>
       {prompt}
     </div>
@@ -102,14 +114,24 @@ function ServerSetup({ prompt }: { prompt: ReactNode }) {
   </section>;
 }
 
+const modelGroups = [
+  { task: "Chat families", icon: MessageSquare, names: ["Llama", "Qwen3", "Qwen3-MoE", "GLM-4.5-MoE"] },
+  { task: "Transcription", icon: Mic, names: ["Whisper Small"] },
+  { task: "Voice", icon: AudioLines, names: ["Kokoro"] },
+  { task: "Embeddings", icon: Network, names: ["Qwen3 Embedding"] },
+];
+
 function Models() {
-  return <section className="home-shell engine-section engine-split" id="engine-models" aria-labelledby="models-title">
-    <Heading as="h2" id="models-title">Where does your model run?</Heading>
-    <div>
-      <Heading as="h3">Network models</Heading>
-      <Text>Computers connected to Mycellios run these models. Availability depends on which devices are online and ready for the work.</Text>
-      <Heading as="h3">Managed models</Heading>
-      <Text>Mycellios may send your request to an external provider. Model availability and prices can change, so check both before you send a request.</Text>
+  return <section className="home-shell engine-section" id="engine-models" aria-labelledby="models-title">
+    <Heading as="h2" id="models-title">Models by task</Heading>
+    <dl className="engine-model-index">
+      {modelGroups.map(({ task, icon: Icon, names }) => <div key={task}>
+        <dt><Icon size={19} aria-hidden="true"/>{task}</dt>
+        <dd>{names.map(name => <span key={name}>{name}</span>)}</dd>
+      </div>)}
+    </dl>
+    <div className="engine-model-note">
+      <Text>Examples only. Availability varies by device. Managed requests may go to external providers.</Text>
       <Link href="/pricing">How pricing works <ArrowUpRight size={16}/></Link>
     </div>
   </section>;
