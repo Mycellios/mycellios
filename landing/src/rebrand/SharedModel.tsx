@@ -3,8 +3,8 @@ import ModelDevices from "./ModelDevices";
 
 type Journey = ReturnType<typeof import("./engine-motion")["createJourney"]>;
 
-export default function SharedModel({ progress, visible, reduced }: {
-  progress: number; visible: boolean; reduced: boolean;
+export default function SharedModel({ progress, flightTime, visible, reduced }: {
+  progress: number; flightTime: number; visible: boolean; reduced: boolean;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const renderer = useRef<Journey | undefined>(undefined);
@@ -21,10 +21,10 @@ export default function SharedModel({ progress, visible, reduced }: {
     let disposed = false;
     const fallback = () => { if (!disposed) setFailed(true); };
     surface.addEventListener("webglcontextlost", fallback);
-    import("./engine-motion").then(({ createJourney }) => {
+    Promise.all([import("./engine-motion"), import("./engine-flight")]).then(([{ createJourney }, { createFlight }]) => {
       if (disposed) return;
       if (!surface.getContext("webgl2", { alpha: false, antialias: true })) return fallback();
-      renderer.current = createJourney(surface);
+      renderer.current = createJourney(surface, createFlight);
       setReady(true);
     }).catch(fallback);
     return () => {
@@ -36,17 +36,17 @@ export default function SharedModel({ progress, visible, reduced }: {
     };
   }, [mounted, reduced, failed]);
 
-  const latest = useRef(progress);
+  const latest = useRef({ progress, flightTime });
   useEffect(() => {
-    latest.current = progress;
+    latest.current = { progress, flightTime };
     if (ready && visible) {
-      try { renderer.current?.draw(progress); } catch { setFailed(true); }
+      try { renderer.current?.draw(progress, flightTime); } catch { setFailed(true); }
     }
-  }, [progress, visible, ready]);
+  }, [progress, flightTime, visible, ready]);
   useEffect(() => {
     if (!ready || !visible) return;
     const resize = new ResizeObserver(() => {
-      try { renderer.current?.draw(latest.current); } catch { setFailed(true); }
+      try { renderer.current?.draw(latest.current.progress, latest.current.flightTime); } catch { setFailed(true); }
     });
     resize.observe(canvas.current!);
     return () => resize.disconnect();

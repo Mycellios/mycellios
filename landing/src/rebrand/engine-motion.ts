@@ -613,7 +613,7 @@ function buildCity(scene: THREE.Scene, material: THREE.Material) {
     const depth = 2.5 + random() * 1.9;
     blocks.push(building(width, top - ground, depth, x, z, ground, Math.floor(random() * 32)));
     if (random() > .6) blocks.push(building(width * .5, 1.4, depth * .5, x, z, top, 0));
-    if (distance < 44) roofs.push(v(x, top, z));
+    if (distance < 59) roofs.push(v(x, top, z));
   }
   // Each room is the top floor of its own tower.
   for (let i = 0; i < 3; i++) {
@@ -691,7 +691,7 @@ function buildNetwork(scene: THREE.Scene, roofs: THREE.Vector3[]) {
       varying float vDepth;
       void main() {
         float spark = vAlong < 0.0 ? 0.0 : pow(1.0 - fract(vAlong - uTime), 14.0);
-        float fade = 1.0 - smoothstep(28.0, 66.0, vDepth);
+        float fade = 1.0 - smoothstep(38.0, 87.0, vDepth);
         gl_FragColor = vec4(vec3(0.95, 0.66, 0.27) * (0.42 + spark * 1.3) * fade * uLevel, 1.0);
       }`,
   });
@@ -703,7 +703,7 @@ function buildNetwork(scene: THREE.Scene, roofs: THREE.Vector3[]) {
   const point = v(0, 0, 0);
   const reunion = v(0, 0, 0);
   const lit = new Float32Array(9);
-  return (progress: number, pulse: THREE.Vector3, power: number) => {
+  return (progress: number, pulse: THREE.Vector3, power: number, wide: number) => {
     const [start, spread, gather, end] = progress < .5
       ? [.25, .285, .335, .38] as const : [.58, .606, .64, .67] as const;
     const incoming = progress < spread;
@@ -743,13 +743,14 @@ function buildNetwork(scene: THREE.Scene, roofs: THREE.Vector3[]) {
     paths.setDrawRange(0, cursor);
     if (active) vertices.needsUpdate = true;
     // Whole cycles keep the city in step when the journey loops.
-    material.uniforms.uTime!.value = progress * 9;
+    material.uniforms.uTime!.value = progress * 9 + 3 * ramp(progress, .30, .33);
+    material.uniforms.uLevel!.value = 1 + wide * 1.6;
     nodes.forEach((node, i) => {
       const near = Math.exp(-node.distanceToSquared(pulse) / 60) * power + (lit[i] ?? 0);
       const beat = .5 + .5 * Math.sin(progress * TAU * 6 + i * 2.1);
-      const size = (i < 9 ? 1.8 : .75) + beat * .3 + near * 1.3;
+      const size = (i < 9 ? 1.8 : .75 + wide * 1.05) + beat * .3 + near * 1.3;
       gem.setMatrixAt(i, matrix.makeScale(size, size, size).setPosition(node));
-      gem.setColorAt(i, color.setHex(GOLD).multiplyScalar((i < 9 ? 1 : .45) + beat * .3 + near * 1.1));
+      gem.setColorAt(i, color.setHex(GOLD).multiplyScalar((i < 9 ? 1 : .45 + wide * .55) + beat * .3 + near * 1.1));
       if (i < 9) glow.setMatrixAt(i, matrix.scale(point.setScalar(2)));
     });
     glow.instanceMatrix.needsUpdate = true;
@@ -895,7 +896,7 @@ const shots = [
   { target: [.85, 2.25, -.5], side: .22, rise: .15, width: 11.4, height: 7 },
 ] as const;
 
-export function createJourney(canvas: HTMLCanvasElement): { draw: (progress: number) => void; destroy: () => void } {
+export function createJourney(canvas: HTMLCanvasElement, createFlight: typeof import("./engine-flight").createFlight): { draw: (progress: number, flightTime: number) => void; destroy: () => void } {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.12;
@@ -983,6 +984,7 @@ export function createJourney(canvas: HTMLCanvasElement): { draw: (progress: num
   rim.position.set(6, 14, -4);
   scene.add(rim);
 
+  const flight = createFlight();
   const network = buildNetwork(scene, buildCity(scene, m.city));
   // The route runs along each desk, in from the left and out to the right,
   // so it never crosses a screen. `rest` is where the light works.
@@ -1087,10 +1089,15 @@ export function createJourney(canvas: HTMLCanvasElement): { draw: (progress: num
     return width / height;
   }
 
-  function draw(value: number) {
+  function draw(value: number, time: number) {
     const progress = clamp(value, 0, 1);
     const aspect = resize();
     frame(progress, aspect);
+    const wide = flight.frame(camera, time, aspect);
+    if (flight.worldOnly(time)) {
+      flight.draw(renderer, scene, camera, time, aspect);
+      return;
+    }
 
     phone(progress);
     const reply = ramp(progress, .88, .92);
@@ -1132,13 +1139,14 @@ export function createJourney(canvas: HTMLCanvasElement): { draw: (progress: num
     aura.material.uniforms.uPower!.value = power * lerp(.4, .95, near);
     pulseLight.position.copy(pulse).setY(pulse.y + .3).lerp(rests[device]!, arrived);
     pulseLight.intensity = power * lerp(9, 16, Math.max(near, arrived * .6)) * breath;
-    network(progress, pulse, travelling);
-    renderer.render(scene, camera);
+    network(progress, pulse, travelling, wide);
+    flight.draw(renderer, scene, camera, time, aspect);
   }
 
   return {
     draw,
     destroy() {
+      flight.destroy();
       scene.traverse(object => {
         if (object instanceof THREE.InstancedMesh) object.dispose();
         if (object instanceof THREE.SpotLight) object.dispose();

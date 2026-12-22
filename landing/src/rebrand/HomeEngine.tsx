@@ -5,7 +5,7 @@ import SharedModel from "./SharedModel";
 
 const steps = [
   { label: "Ask", title: "You ask on your phone", detail: "Send a sample question and follow it through the network. Try asking about breakfast, lunch or dinner." },
-  { label: "Share", title: "The computers share the work", detail: "Each connected computer runs part of the AI model and passes its results to the next one." },
+  { label: "Share", title: "The computers share the work", detail: "The network finds computers near and far. Each selected computer runs part of the model and passes the result along." },
   { label: "Reply", title: "You get one reply", detail: "The network sends the answer back to your phone, word by word." },
 ];
 const answers = [
@@ -13,7 +13,14 @@ const answers = [
   ["Suggest a picnic lunch.", "Fresh baguettes, hummus, cucumber salad and peaches."],
   ["What’s a quick breakfast?", "Greek yogurt with berries, oats and honey."],
 ] as const;
-const stops = [0, .3, .82, 1] as const;
+// Seconds, shared by playback, scroll scrubbing and the three chapter buttons.
+const stops = [0, 6, 28.4, 32] as const;
+function sceneProgress(seconds: number) {
+  if (seconds < 6) return seconds / 20;
+  if (seconds < 21) return .30 + (seconds - 6) * .03 / 15;
+  if (seconds < 28.4) return .33 + (seconds - 21) * .49 / 7.4;
+  return .82 + (seconds - 28.4) / 20;
+}
 
 export function HomeEngine() {
   const root = useRef<HTMLElement>(null);
@@ -21,7 +28,8 @@ export function HomeEngine() {
 
   const [guide, setGuide] = useState<{ top: number; travel: number }>();
   const [mode, setMode] = useState<"auto" | "play" | "pause">("auto");
-  const [progress, setProgress] = useState(0);
+  const [seconds, setSeconds] = useState(0);
+  const progress = sceneProgress(seconds);
   const [example, setExample] = useState(0);
   const [prompt, setPrompt] = useState<string>(answers[0][0]);
   const [hint, setHint] = useState(false);
@@ -31,9 +39,9 @@ export function HomeEngine() {
     if (match < 0) { setHint(true); return; }
     setExample(match);
     if (reduced) choose(1);
-    else { setProgress(.19); play(); }
+    else { setSeconds(3.8); play(); }
   }
-  const stage = progress < stops[1] ? 0 : progress < stops[2] ? 1 : 2;
+  const stage = seconds < stops[1] ? 0 : seconds < stops[2] ? 1 : 2;
   const running = mode === "play";
   const [visible, setVisible] = useState(false);
   const [reduced, setReduced] = useState(() => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
@@ -49,7 +57,7 @@ export function HomeEngine() {
         return;
       }
       const top = Math.round((room + 72) / 2);
-      const travel = Math.round(Math.min(1620, height * 1.56));
+      const travel = Math.round(Math.min(2260, height * 2.15));
       setGuide(old => old?.top === top && old.travel === travel ? old : { top, travel });
     };
     measure();
@@ -102,7 +110,7 @@ export function HomeEngine() {
       const position = progress * 3;
       const index = Math.min(2, Math.floor(position));
       const from = stops[index]!;
-      setProgress(from + (stops[index + 1]! - from) * (position - index));
+      setSeconds(from + (stops[index + 1]! - from) * (position - index));
       setMode("auto");
     }
     if (mode === "auto") follow();
@@ -116,25 +124,28 @@ export function HomeEngine() {
     const tick = (now: number) => {
       const elapsed = Math.max(0, now - previous);
       previous = now;
-      setProgress(p => Math.min(1, p + elapsed / 20000));
+      setSeconds(p => Math.min(stops[3], p + elapsed / 1000));
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
   }, [running, visible, reduced]);
   useEffect(() => {
-    if (running && (progress >= 1 || reduced)) setMode("pause");
-  }, [progress, reduced, running]);
+    if (running && (seconds >= stops[3] || reduced)) setMode("pause");
+  }, [seconds, reduced, running]);
 
   function choose(index: number) {
     setMode("pause");
-    setProgress([0, .32, 1][index]!);
+    setSeconds([0, 9, stops[3]][index]!);
   }
   function play() {
-    if (progress >= 1) setProgress(0);
+    if (seconds >= stops[3]) setSeconds(0);
     setMode("play");
   }
-  const node = progress < .25 || progress >= .87 ? "Your phone"
+  const node = reduced && stage === 1 ? "Connected computers"
+    : seconds >= 10 && seconds < 18 ? "Across the globe"
+    : seconds >= 6 && seconds < 21 ? "Connected rooftops"
+    : progress < .25 || progress >= .87 ? "Your phone"
     : progress < .39 ? "Finding connected computers"
     : progress < .58 ? "Node 01 · Laptop"
     : progress < .68 ? "Sharing the work"
@@ -151,7 +162,7 @@ export function HomeEngine() {
       </div>
     </div>
     <div className="engine-art" ref={art}>
-      <SharedModel progress={progress} visible={visible} reduced={reduced}/>
+      <SharedModel progress={progress} flightTime={seconds - stops[1]} visible={visible} reduced={reduced}/>
       <div className="journey-location" data-stage={stage}>{node}</div>
       {stage === 0 && progress < .22 && <div className="journey-message">
         {hint && <span role="status" className="journey-hint">Try dinner, lunch or breakfast.</span>}
@@ -169,7 +180,7 @@ export function HomeEngine() {
       {stage === 2 && <div className="journey-message journey-answer" aria-label={reply}>
         {reply.split(" ").map((word, i) => <span key={i} data-word="" style={{opacity: i < words ? 1 : 0}}>{word} </span>)}
       </div>}
-      <div className="journey-progress" style={{transform: `scaleX(${progress})`}}/>
+      <div className="journey-progress" style={{transform: `scaleX(${seconds / stops[3]})`}}/>
     </div>
     <div className="engine-story">
       <div className="engine-controls">
@@ -178,7 +189,7 @@ export function HomeEngine() {
             <span>{index + 1}</span>{step.label}
           </Button>)}
         </div>
-        {!reduced && <Button variant="ghost" className="engine-play" aria-label={running ? "Pause Engine walkthrough" : "Play Engine walkthrough"} onClick={() => {
+        {!reduced && <Button variant="ghost" className="engine-play" title={running ? "Pause" : seconds >= stops[3] ? "Replay" : "Play"} aria-label={running ? "Pause Engine walkthrough" : "Play Engine walkthrough"} onClick={() => {
           if (running) setMode("pause"); else play();
         }}>
           {running ? <Pause size={16} /> : <Play size={16} />}
