@@ -393,7 +393,8 @@ These rules apply to the complete repository.
   with no illustration on Engine. Agent shows an on-demand video in #examples
   with a WebP poster, native controls and preload="none". The Agent examples
   after the film demonstrate collaboration, draft approval, routines, chat and model
-  choice. Keep the #mico-chat conversations, app previews and approvals local.
+  choice. Use the neutral dark Agent palette for #mico-chat, with a single
+  conversation selector. Keep app previews and approvals local.
   The sundial shadow follows the time of day. A single thread highlights
   the selected model connection. Both follow natural scrolling. Keep a manual selection
   until the scene leaves view. With reduced motion, use manual controls only.

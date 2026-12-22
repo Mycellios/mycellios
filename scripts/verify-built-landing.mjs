@@ -299,7 +299,12 @@ try{
       }
     }
     const chatDemo = page.locator('#mico-chat');
+    const trip = chatDemo.getByRole('group', {name:/London.*Brighton/});
+    await trip.getByRole('button', {name:/09:40/}).click();
+    assert.match(await chatDemo.getByRole('status').innerText(), /09:40/);
+    await chatDemo.getByRole('button', {name:/09:10/}).click();
     await chatDemo.getByRole('button', {name:/change time/i}).click();
+    assert.match(await trip.getByRole('button', {pressed:true}).innerText(), /09:25/);
     const action = chatDemo.getByRole('status');
     assert.match(await action.innerText(), /09:25/);
     const demoUrl = page.url();
@@ -310,8 +315,10 @@ try{
     await chatDemo.getByRole('button', {name:/replay/i}).click();
     assert.match(await action.innerText(), /09:10/);
     const micos = chatDemo.getByRole('group', {name:'Choose a Mico'});
+    assert.equal(await micos.getByRole('button').count(), 3);
     for (const [name, file] of [['Fern','Lunch menu.pdf'], ['Dot','Print brief.pdf'], ['Pip','Visit plan.pdf']]) {
       await micos.getByRole('button', {name}).click();
+      assert.equal(await micos.getByRole('button', {name, pressed:true}).count(), 1);
       assert((await chatDemo.innerText()).includes(file), name+' file missing');
       assert(await chatDemo.evaluate(el => el.scrollWidth <= el.clientWidth + 1), name+' chat overflow');
     }
