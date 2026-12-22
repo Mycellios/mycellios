@@ -557,6 +557,13 @@ dispatch. API keys cannot change this decision. Do not change defaults, use
 automatic paid fallback, or grant contributor rewards. Keep account credentials
 on the trusted coordinator. The rented host in China can see inference data.
 
+Concurrent Vast requests share model discovery. Retry transient catalogue
+reads within a bounded window before admission. Only a confirmed temporary
+discovery failure at the initial quote may signal HTTP 400 with the code
+`managed_vast_catalog_unavailable`. Agent can then retry the same request
+with its original idempotency key and budget. Unknown models, invalid
+credentials and uncertain submissions never qualify for this signal.
+
 The managed gateway limits an account to two active Vast requests across
 Muse and Qwen. Additional requests wait in arrival order within that gateway
 process, up to 12 per account and 48 waiting overall, for at most 20 minutes.
