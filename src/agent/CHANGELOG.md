@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.134.0] - 2026-12-22
+
+### Added
+
+- Operators can run Muse on a registered Linux node with a dedicated NVIDIA GPU. The node reports when Muse is ready, respects pause and drain requests, and queues work when all configured slots are busy.
+
+### Self-host upgrade notes
+
+- Update the coordinator first. Before enabling Muse on the registered node, drain and stop the standalone Muse service and disable its automatic restart.
+
 ## [0.133.3] - 2026-12-22
 
 ### Fixed
