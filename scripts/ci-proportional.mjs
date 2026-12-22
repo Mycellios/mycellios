@@ -74,7 +74,9 @@ export const agentImageInputs = files => files.some(f => /^(?:\.dockerignore|pac
 const zonosPython = new Set(['python/distributed_runtime/zonos_engine.py', 'python/distributed_runtime/replica_gpu_guard.py', 'python/tests/test_zonos_engine.py']);
 const museMediaPython = new Set(['scripts/antseed-muse/media.py', 'scripts/antseed-muse/check-media.py']);
 const antseedWhisperPython = new Set(['scripts/antseed-whisper/bridge.py', 'scripts/antseed-whisper/test_bridge.py']);
-export const uncoveredNativeFiles = files => files.filter(f => /\.(py|cpp|cc|c|h|hpp|rs)$/.test(f) && !museMediaPython.has(f) && !antseedWhisperPython.has(f) && !transcriptionPython.has(f) && !installerPython.has(f) && !memoryEmbeddingPython.has(f) && !speculationPython.has(f) && !ggufStagePython.has(f) && !kokoroPython.has(f) && !checkpointControlPython.has(f) && !linkProbePython.has(f) && !speechServicePython.has(f) && !zonosPython.has(f) && !stageSeedPython.has(f) && !modelProfilePython.has(f) && !hostedAssetRotationPython.has(f) && !pageBrowserFile(f));
+const antseedKittenPython = new Set(['scripts/antseed-kitten/bridge.py', 'scripts/antseed-kitten/engine.py',
+  'scripts/antseed-kitten/test_bridge.py']);
+export const uncoveredNativeFiles = files => files.filter(f => /\.(py|cpp|cc|c|h|hpp|rs)$/.test(f) && !museMediaPython.has(f) && !antseedWhisperPython.has(f) && !antseedKittenPython.has(f) && !transcriptionPython.has(f) && !installerPython.has(f) && !memoryEmbeddingPython.has(f) && !speculationPython.has(f) && !ggufStagePython.has(f) && !kokoroPython.has(f) && !checkpointControlPython.has(f) && !linkProbePython.has(f) && !speechServicePython.has(f) && !zonosPython.has(f) && !stageSeedPython.has(f) && !modelProfilePython.has(f) && !hostedAssetRotationPython.has(f) && !pageBrowserFile(f));
 
 // Shared barrels must not expand a focused change into the complete Agent suite.
 // Keep executable tests in the source directory, including named regression siblings.
@@ -119,6 +121,10 @@ export function planChecks(files, availableAgentTests) {
   if (files.some(file => antseedWhisperPython.has(file))) {
     add('.', 'python3', ['-I', '-B', '-m', 'unittest', 'discover', '-s', 'scripts/antseed-whisper', '-p', 'test_bridge.py'],
       'AntSeed Whisper audio validation and HTTP routing (loopback only)');
+  }
+  if (files.some(file => antseedKittenPython.has(file))) {
+    add('.', 'python3', ['-I', '-B', '-m', 'unittest', 'discover', '-s', 'scripts/antseed-kitten', '-p', 'test_bridge.py'],
+      'AntSeed Kitten speech validation and HTTP routing (mocked engine)');
   }
   if (files.some(file => hostedAssetRotationPython.has(file) || hostedAssetRotationUnit.test(file))) {
     add('.', 'python3', ['-I', '-B', 'deploy/linux/test_renew_hosted_assets_session.py'],

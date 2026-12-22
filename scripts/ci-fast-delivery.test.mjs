@@ -40,6 +40,19 @@ test('AntSeed Whisper runs its bridge tests for either Python file and blocks ot
   }
 });
 
+test('AntSeed Kitten runs its bridge tests for each admitted Python file', () => {
+  const files = ['bridge.py', 'engine.py', 'test_bridge.py'].map(name => 'scripts/antseed-kitten/' + name);
+  const unknown = 'scripts/antseed-kitten/other.py';
+  assert.deepEqual(uncoveredNativeFiles([...files, unknown]), [unknown]);
+  for (const file of files) {
+    const plan = planChecks([file]);
+    assert.deepEqual(plan.filter(c => c.bin === 'python3').map(({ cwd, args }) => ({ cwd, args })), [{
+      cwd: '.',
+      args: ['-I', '-B', '-m', 'unittest', 'discover', '-s', 'scripts/antseed-kitten', '-p', 'test_bridge.py'],
+    }], file);
+  }
+});
+
 test('transcription has real Python checks without admitting unrelated native changes', () => {
   const files = ['python/distributed_runtime/transcription_engine.py', 'python/tests/test_transcription_engine.py'];
   const plan = planChecks(files);
