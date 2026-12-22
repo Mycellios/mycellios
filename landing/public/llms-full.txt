@@ -15,7 +15,7 @@ Each public page below has a Markdown version linked beside it. Spanish guides a
 - [Contribute compute and earn AI Credits | Mycellios](https://www.mycellios.com/earn): Activate compatible compute from your Mycellios account. Earn AI Credits for approved, independently verified work and pause contribution whenever you choose. [Markdown](https://www.mycellios.com/earn.md).
 - [Native package availability | Mycellios](https://www.mycellios.com/downloads): Check which mycellios native packages are published for Windows, macOS, and Linux, or contribute from your browser without installing software. [Markdown](https://www.mycellios.com/downloads.md).
 - [Browser contribution | Mycellios](https://www.mycellios.com/browser/): Connect a desktop, tablet, or phone browser to mycellios and contribute voluntary, measurable compute that you can pause anytime. [Markdown](https://www.mycellios.com/browser.md).
-- [Mycellios Agent pricing | Credits and provider costs](https://www.mycellios.com/pricing): See how to pay for AI in Mycellios Agent. Compare Credits with your own provider, see a fee example and estimate your provider bill. [Markdown](https://www.mycellios.com/pricing.md).
+- [Mycellios Agent pricing | Monthly cost examples](https://www.mycellios.com/pricing): Mycellios Agent is free to start. See what light, regular or heavy text use could cost on the Mycellios network over 30 days. [Markdown](https://www.mycellios.com/pricing.md).
 - [Compare AI agent apps | Mycellios](https://www.mycellios.com/compare): Compare Mycellios with other agent apps, with original guidance and current product sources. [Markdown](https://www.mycellios.com/compare.md).
 - [Mycellios Stats — network observations](https://www.mycellios.com/stats): Inspect observed node capacity, models, jobs and persisted history from Mycellios's public coordinator. [Markdown](https://www.mycellios.com/stats.md).
 - [Changelog & release notes | Mycellios](https://www.mycellios.com/changelog): Follow Mycellios Desktop and Agent updates, with dated release notes, improvements, fixes and links to the original publications. [Markdown](https://www.mycellios.com/changelog.md).
@@ -155,20 +155,19 @@ Source: https://www.mycellios.com/browser/
 
 ---
 
-# Pay for the AI you use
+# Pricing
 
-Micos are AI agents that help you plan, research and write. Use Mycellios Credits or connect a supported provider that bills you under its own terms.
+The Agent app is free. You can use Credits for paid AI requests. One dollar buys one Credit when you top up.
 
-When you top up, $1 buys 1 Credit. Models on the Mycellios network have their own rates. For external models managed by Mycellios, you pay the full provider amount, including applicable funding and network fees, plus a 4% service fee. For example, a $1.00 provider cost would use 1.04 Credits. The actual cost depends on the model and how much you use it.
+For example, 10 text requests a day for 30 days would cost $3 at $0.01 per request. This example assumes 4,000 input and 1,500 output tokens per request at the default network rates of 1 and 4 Credits per million tokens respectively.
 
-The optional calculator estimates your own provider and hosting costs from the rates you enter. It does not create a subscription or charge your account.
+These examples are estimates. Models can have different rates, and one task can involve several requests. Media and tools are excluded.
 
 
 
 ## Links
 
 - [How models and Credits work](https://www.mycellios.com/guides/models-and-credits)
-- [Earn Credits from verified work](https://www.mycellios.com/guides/contribute-compute)
 
 Source: https://www.mycellios.com/pricing
 

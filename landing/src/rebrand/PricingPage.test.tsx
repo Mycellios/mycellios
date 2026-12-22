@@ -4,28 +4,26 @@ import { MARKETING_AGENT_URL } from "./MarketingHeader";
 import { PricingPage } from "./PricingPage";
 
 describe("Agent pricing for first-time visitors", () => {
-  it("offers both payment paths before the optional rate calculator", () => {
+  it("shows a monthly estimate without asking for rates or a connection", () => {
     const html = renderToStaticMarkup(<PricingPage />);
     expect(html).toContain('data-qa="pricing"');
-    const calculator = html.match(/<details[^>]*pricing-estimator[^>]*>/);
-    expect(calculator).not.toBeNull();
-    expect(calculator?.[0]).not.toMatch(/\sopen(?:[\s=>])/);
-    const intro = html.slice(html.indexOf('class="pricing-hero"'), calculator?.index);
-    expect(intro).toContain("Mycellios Credits");
-    expect(intro).toContain("My own provider");
-    expect(intro).toContain(`href="${MARKETING_AGENT_URL}"`);
-    expect(html).toContain('href="/guides/models-and-credits"');
-    const closing = html.split('class="pricing-close"')[1]?.split("</section>")[0];
-    expect(closing).toContain('href="/downloads/desktop"');
-    expect(closing).toContain(`href="${MARKETING_AGENT_URL}"`);
+    expect(html).not.toMatch(/provider|pricing-estimator|API key/i);
+    const selected = html.match(/<button[^>]*aria-pressed="true"[^>]*>.*?<\/button>/s)?.[0];
+    expect(selected).toContain("Regular");
+    expect(html).toContain('aria-live="polite"');
+    expect(html).toContain("$3.00");
+    expect(html).toContain("$0.30");
+    expect(html).toContain("$15.00");
+    const body = html.split("</header>").at(-1)!.split("<footer")[0]!;
+    expect(body).toContain(`href="${MARKETING_AGENT_URL}"`);
+    expect(body).toContain('href="/downloads/desktop"');
   });
 
-  it("labels the fee example and keeps the welcome grant conditional", () => {
+  it("discloses the workload and the conditions of the one-time grant", () => {
     const text = renderToStaticMarkup(<PricingPage />).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
-    expect(text).toContain("not a price per task");
-    expect(text).toMatch(/external AI models managed by Mycellios.{0,90}4%/);
-    expect(text).toContain("network have their own rates without that fee");
-    expect(text).toContain("1.04 Credits");
+    expect(text).toContain("4,000");
+    expect(text).toContain("1,500");
+    expect(text).toContain("$0.01");
     expect(text).toMatch(/verified.{0,100}0\.20|0\.20.{0,100}verified/i);
     expect(text).toMatch(/once|one.time/i);
   });

@@ -158,7 +158,20 @@ const basePages = {
   "/terms": privatePage("Terms of Service | Mycellios", "The terms that govern your use of Mycellios.", "/terms", "Terms of Service"),
   "/privacy": privatePage("Privacy Policy | Mycellios", "How Mycellios processes your personal data and the choices you have.", "/privacy", "Privacy Policy"),
   ...comparisonPages,
-  "/pricing": extraPage("Mycellios Agent pricing | Credits and provider costs", "See how to pay for AI in Mycellios Agent. Compare Credits with your own provider, see a fee example and estimate your provider bill.", "/pricing", { heading: "Pay for the AI you use", paragraphs: ["Micos are AI agents that help you plan, research and write. Use Mycellios Credits or connect a supported provider that bills you under its own terms.", "When you top up, $1 buys 1 Credit. Models on the Mycellios network have their own rates. For external models managed by Mycellios, you pay the full provider amount, including applicable funding and network fees, plus a 4% service fee. For example, a $1.00 provider cost would use 1.04 Credits. The actual cost depends on the model and how much you use it.", "The optional calculator estimates your own provider and hosting costs from the rates you enter. It does not create a subscription or charge your account."], links: [{ href: "/guides/models-and-credits", label: "How models and Credits work" }, { href: "/guides/contribute-compute", label: "Earn Credits from verified work" }] }),
+  "/pricing": extraPage(
+    "Mycellios Agent pricing | Monthly cost examples",
+    "Mycellios Agent is free to start. See what light, regular or heavy text use could cost on the Mycellios network over 30 days.",
+    "/pricing",
+    {
+      heading: "Pricing",
+      paragraphs: [
+        "The Agent app is free. You can use Credits for paid AI requests. One dollar buys one Credit when you top up.",
+        "For example, 10 text requests a day for 30 days would cost $3 at $0.01 per request. This example assumes 4,000 input and 1,500 output tokens per request at the default network rates of 1 and 4 Credits per million tokens respectively.",
+        "These examples are estimates. Models can have different rates, and one task can involve several requests. Media and tools are excluded.",
+      ],
+      links: [{ href: "/guides/models-and-credits", label: "How models and Credits work" }],
+    },
+  ),
   "/compare": extraPage("Compare AI agent apps | Mycellios", "Compare Mycellios with other agent apps, with original guidance and current product sources.", "/compare", { heading: "Find your kind of agent", paragraphs: ["Explore workspaces, personal assistants and coding agents.", "Compare how they run, what they connect to and how you pay. Start with your own task rather than a universal ranking."], links: MARKETING_COMPARISONS.map(([slug, name]) => ({ href: `/compare/${slug}`, label: slug === "best-ai-agent-apps" ? name : `Mycellios vs ${name}` })) }),
   "/stats": extraPage("Mycellios Stats — network observations", "Inspect observed node capacity, models, jobs and persisted history from Mycellios's public coordinator.", "/stats"),
   "/changelog": extraPage("Changelog & release notes | Mycellios", "Follow Mycellios Desktop and Agent updates, with dated release notes, improvements, fixes and links to the original publications.", "/changelog", { heading: "What’s new in Mycellios.", paragraphs: ["Read dated notes for Mycellios Desktop previews and Agent web updates.", "Browse new features, improvements and fixes, with original publication sources and guidance for manual preview updates."], links: [{ href: "/downloads/desktop", label: "Desktop downloads" }, { href: "/blog", label: "Mycellios Journal" }] }),

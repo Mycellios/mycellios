@@ -362,16 +362,15 @@ source and an optional USD rate override in the details. The GPU selector only
 lists models with a published reference. These are rental-value references, not Mycellios contributor
 remuneration, demand forecasts or net profit. They exclude electricity and fees.
 GPU choices do not establish runtime compatibility. Calculators create no charge,
-subscription, token conversion or payout. Pricing leads with Coming soon states
-for unannounced Mycellios plans, network usage prices and contributor rewards.
-The optional provider-cost estimator is inside a closed disclosure and remains
-separate from commercial offers. Token, staking and payout marketing uses the
-same availability wording; operational account/billing gates are unchanged.
-Pricing can load dated
-OpenAI and Anthropic standard, uncached text-token rates from
-`provider-rate-presets.ts`; the UI links to each official source. These are
-editable reference snapshots, not a live quote. Changing currency clears model
-rates instead of inventing an exchange rate. Comparisons contain
+subscription, token conversion or payout. Token, staking and payout marketing
+keeps the existing availability wording. Operational billing gates are unchanged.
+
+Pricing shows 30-day text usage examples using the default network rates
+from `EconomicLedger.registerDefaultInternalPricing`. Keep `pricing-estimate.ts`,
+the visible assumptions and the static pricing description aligned. Each example
+assumes 4,000 input tokens and 1,500 output tokens per request. These figures
+are illustrative and exclude promotions, media and tools.
+Comparisons contain
 original copy and primary product sources with a review date.
 
 Globe pins require an announced, mappable city. Unknown regions remain in the
