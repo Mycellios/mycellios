@@ -357,25 +357,16 @@ try{
     await page.waitForTimeout(150);
     assert(still===await engine.innerHTML(),'Reduced motion must freeze the scene');
     await page.emulateMedia({reducedMotion:'no-preference'});
-    const track=page.locator('.engine-walk-track[data-guided="true"]');
-    await track.waitFor({state:'attached'});
-    for(const [progress,index] of [[.1,0],[.39,1],[.84,2],[1,2],[.39,1],[.1,0]]){
-      const top=await track.evaluate((el,fraction)=>{
-        const offset=parseFloat(el.style.getPropertyValue('--walk-top'));
-        const travel=parseFloat(el.style.getPropertyValue('--walk-travel'));
-        window.scrollTo({top:scrollY+el.getBoundingClientRect().top-offset+fraction*travel,behavior:'instant'});
-        return offset;
-      },progress);
-      await page.waitForFunction(i=>document.querySelectorAll('#engine .engine-options button')[i]?.getAttribute('aria-pressed')==='true',index);
-      assert(Math.abs((await engine.boundingBox()).y-top)<2,'The walkthrough should stay pinned');
-      assert.equal(await activeRoute(),index);
-      if(progress===.84) assert([2,3,4].includes(await wordCount()),'Reply should appear progressively');
-      if(progress===1) {
-        await page.waitForFunction(()=>document.querySelectorAll('#engine [data-word]').length===7 && Array.from(document.querySelectorAll('#engine [data-word]')).every(w=>getComputedStyle(w).opacity==='1'));
-        assert.equal(await activeRoute(),2);
-      }
-      if(progress===.1) assert.equal(await wordCount(),0);
-    }
+    await engine.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+    const beforeScroll=await engine.boundingBox();
+    const previousY=await page.evaluate(()=>scrollY);
+    await page.mouse.move(viewport.width/2,viewport.height/2);
+    await page.mouse.wheel(0,260);
+    await page.waitForFunction(y=>scrollY>y+200,previousY);
+    assert(beforeScroll.y-(await engine.boundingBox()).y>200,'Scroll should move past the walkthrough');
+    assert.equal(await wordCount(),7,'Scrolling must not rewind the reply');
+    assert(await engine.evaluate(el=>el.parentElement.offsetHeight<=el.offsetHeight+1),'No extra scroll track');
+    await engine.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
     await options.nth(1).click();
     await engine.getByRole('button',{name:'Play Engine walkthrough'}).click();
     await page.waitForFunction(()=>document.querySelector('#engine .journey-location')?.textContent.includes('New York'));
@@ -384,6 +375,11 @@ try{
     await page.waitForTimeout(200);
     assert.equal(await engine.locator('.journey-progress').getAttribute('style'),globeProgress,'Globe must pause');
     await engine.getByRole('button',{name:'Play Engine walkthrough'}).click();
+    for (const count of [10,30]) {
+      await page.waitForFunction(n=>document.querySelectorAll('#engine .device-meter [data-lit=true]').length===n &&
+        document.querySelector('#engine .journey-nodes')?.textContent.includes('Sending') &&
+        document.querySelector('#engine .journey-nodes')?.textContent.includes('Receiving'),count);
+    }
     await page.waitForFunction(()=>document.querySelector('#engine .journey-location')?.textContent.includes('Singapore'));
     await engine.getByRole('button',{name:'Pause Engine walkthrough'}).click();
     const frozen=await engine.innerHTML();
@@ -391,6 +387,8 @@ try{
     assert(frozen===await engine.innerHTML(),'Pause must stop the network and reply');
     await engine.getByRole('button',{name:'Play Engine walkthrough'}).click();
     await page.waitForFunction(()=>document.querySelector('#engine [data-word]')?.style.opacity==='1');
+    assert(await wordCount()<7,'Reply should appear progressively');
+    await page.waitForFunction(()=>document.querySelectorAll('#engine [data-word][style*="opacity: 1"]').length===7);
     await page.emulateMedia({reducedMotion:'reduce'});
     assert.deepEqual(errors,[],'Compiled landing raised a browser error');
     const fallback=await context.newPage();

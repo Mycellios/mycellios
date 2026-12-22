@@ -1,0 +1,84 @@
+.home .journey-nodes {
+  position:relative;
+  align-self:center;
+  padding-left:22px;
+  gap:var(--relay-gap);
+  --relay-gap:8px;
+}
+.home .node-relay {
+  /* Half a card from each edge, excluding both grid gaps. */
+  --end:calc((100% - 2 * var(--relay-gap)) / 6);
+  position:absolute;
+  inset:var(--end) auto var(--end) 10px;
+  width:1px;
+  background:#89612a;
+  color:var(--brand-land);
+  pointer-events:none;
+}
+.home .node-relay > span {
+  position:absolute;
+  left:50%;
+  top:var(--at);
+  transform:translate(-50%, -50%);
+}
+.home .relay-stop, .home .relay-packet, .home .relay-stop i {
+  box-sizing:border-box;
+  width:8px;
+  height:8px;
+  border-radius:50%;
+  border:1px solid currentColor;
+  background:var(--brand-night);
+}
+.home .relay-stop[data-reached=true] { background:currentColor; }
+.home .relay-stop i {
+  position:absolute;
+  inset:-1px;
+  background:transparent;
+}
+.home .node-relay .relay-arrow {
+  width:6px;
+  height:6px;
+  border:solid currentColor;
+  border-width:0 1px 1px 0;
+  transform:translate(-50%, -65%) rotate(45deg);
+}
+.home .relay-packet {
+  background:#fff3bd;
+  border:2px solid #ffbd43;
+  box-shadow:0 0 0 3px #ffb12b33;
+}
+.home .relay-packet::before {
+  content:"";
+  position:absolute;
+  bottom:100%;
+  left:0;
+  width:4px;
+  height:16px;
+  border-radius:4px;
+  background:#ffbf4766;
+  opacity:var(--wake);
+}
+@media(max-width:760px) {
+  .home .journey-nodes {
+    --relay-gap:5px;
+    padding:18px 0 0;
+    margin-top:-18px;
+  }
+  .home .node-relay {
+    inset:9px var(--end) auto;
+    height:1px;
+    width:auto;
+  }
+  .home .node-relay > span { left:var(--at); top:50%; }
+  .home .node-relay .relay-arrow { transform:translate(-65%, -50%) rotate(-45deg); }
+  .home .relay-packet::before { inset:0 100% auto auto; width:16px; height:4px; }
+}
+@media (min-width:761px) and (max-width:1000px) {
+  :root[data-mycellios-design] .home.is-engine .engine-art .journey-device.ui-button {
+    grid-template-columns:minmax(0,1fr) 90px;
+    gap:4px;
+    padding-inline:4px;
+  }
+  .home .device-copy small { font-size:12px; }
+  .home .device-copy strong { font-size:18px; }
+}

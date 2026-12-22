@@ -74,12 +74,6 @@
 }
 .home.is-engine .home-engine { margin-top:0; }
 .home.is-engine .engine-walk-track { scroll-margin-top:96px; }
-.home.is-engine .engine-walk-track[data-guided="true"]::after {
-  content:""; display:block; height:var(--walk-travel);
-}
-.home.is-engine .engine-walk-track[data-guided="true"] > .home-engine {
-  position:sticky; top:var(--walk-top);
-}
 /* When present, live stats share the space between models and the wave. */
 .home.is-engine .home-live,
 .home.is-engine .home-live + .engine-peers { margin-top:calc(var(--engine-section-gap) / 2); }

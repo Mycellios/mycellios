@@ -1,4 +1,5 @@
 import { Button } from "../ui/primitives";
+import NodeRelay from "./NodeRelay";
 import EngineChat from "./EngineChat";
 import SharedModel from "./SharedModel";
 import { nodes, nodeParameters, parametersPerLayer, routeAt, totalParameters } from "./engine-route";
@@ -8,6 +9,7 @@ export default function EngineStage({ seconds, visible, prompt, reply, stage, on
   onNext: () => void; onSend: () => void; onSeek: (time: number) => void;
 }) {
   const { index: leg, node, layers, fraction } = routeAt(seconds);
+  const handingOff = (leg === 1 || leg === 2) && fraction < 1;
   const location = node ? (fraction < 1 ? "To " : "") + node.city
     : leg === 3 && fraction < 1 ? "To San Francisco" : "San Francisco";
   const activity = !node ? (leg < 0 ? "Your question" : fraction < 1 ? "Reply on its way" : "Reply received")
@@ -34,8 +36,8 @@ export default function EngineStage({ seconds, visible, prompt, reply, stage, on
         <svg className="route-links" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
           {[50, 23, 50, 77].map((y, i) => {
             const path = i === 0 ? "M0 50 H50" : `M50 50 C82 50 79 ${y} 100 ${y}`;
-            const outgoing = i === leg && leg > 0 && fraction < .5;
-            const active = outgoing || (i === 0 ? seconds < 4 || leg === 3 : i === leg + 1 && (leg === 0 || fraction >= .5));
+            const outgoing = i === 3 && leg === 3 && fraction < .5;
+            const active = outgoing || (i === 0 ? seconds < 4 || leg === 3 : i === 1 && leg === 0 && fraction >= .5);
             const pulse = outgoing ? 1 - fraction * 2 : i !== 0 ? Math.max(0, 2 * fraction - 1)
               : leg === 3 ? Math.min(1, 2 - fraction * 2) : Math.max(0, seconds - 3);
             return <g key={i} opacity={active ? 1 : .25}>
@@ -51,12 +53,14 @@ export default function EngineStage({ seconds, visible, prompt, reply, stage, on
         </div>
       </div>
       <div className="journey-nodes" role="group" aria-label="Explore model layers">
+        <NodeRelay leg={leg} fraction={fraction}/>
         {nodes.map((device, i) => <Button key={device.asset} variant="ghost" className="journey-device"
           aria-pressed={i === leg} data-complete={layers >= device.last}
           onClick={() => onSeek(device.arrival + 2)}>
           <img className={i === 0 ? "journey-still" : undefined} alt="" src={`/assets/landing/engine-devices/node-${device.asset}.webp`}/>
           <span className="device-copy">
-            <small>{layers >= device.last ? "✓" : i + 1} · {device.city}</small>
+            <small>{handingOff && i === leg - 1 ? "Sending" : handingOff && i === leg ? "Receiving"
+              : <>{layers >= device.last ? "✓" : i + 1} · {device.city}</>}</small>
             <strong>{device.name}</strong>
             <span>Layers {device.first}–{device.last}</span>
             <span className="node-size" title={["Includes input embeddings", "Transformer layers only", "Includes the output head"][i]}>≈{nodeParameters(device)}B params</span>
