@@ -73,7 +73,8 @@ const pageBrowserFile = file => /^src\/agent\/infra\/sandboxes\/computer\/(?:[^/
 export const agentImageInputs = files => files.some(f => /^(?:\.dockerignore|package-lock\.json|src\/agent\/(?:\.dockerignore|package-lock\.json|scripts\/build-server\.mjs|infra\/compose\/(?:Dockerfile|docker-compose\.images\.yml|image-manifests\.mjs|check-runtime-externals\.mjs|check-image-boot\.sh|check-image\.sh|check-image-archive\.py)))$/.test(f));
 const zonosPython = new Set(['python/distributed_runtime/zonos_engine.py', 'python/distributed_runtime/replica_gpu_guard.py', 'python/tests/test_zonos_engine.py']);
 const museMediaPython = new Set(['scripts/antseed-muse/media.py', 'scripts/antseed-muse/check-media.py']);
-export const uncoveredNativeFiles = files => files.filter(f => /\.(py|cpp|cc|c|h|hpp|rs)$/.test(f) && !museMediaPython.has(f) && !transcriptionPython.has(f) && !installerPython.has(f) && !memoryEmbeddingPython.has(f) && !speculationPython.has(f) && !ggufStagePython.has(f) && !kokoroPython.has(f) && !checkpointControlPython.has(f) && !linkProbePython.has(f) && !speechServicePython.has(f) && !zonosPython.has(f) && !stageSeedPython.has(f) && !modelProfilePython.has(f) && !hostedAssetRotationPython.has(f) && !pageBrowserFile(f));
+const antseedWhisperPython = new Set(['scripts/antseed-whisper/bridge.py', 'scripts/antseed-whisper/test_bridge.py']);
+export const uncoveredNativeFiles = files => files.filter(f => /\.(py|cpp|cc|c|h|hpp|rs)$/.test(f) && !museMediaPython.has(f) && !antseedWhisperPython.has(f) && !transcriptionPython.has(f) && !installerPython.has(f) && !memoryEmbeddingPython.has(f) && !speculationPython.has(f) && !ggufStagePython.has(f) && !kokoroPython.has(f) && !checkpointControlPython.has(f) && !linkProbePython.has(f) && !speechServicePython.has(f) && !zonosPython.has(f) && !stageSeedPython.has(f) && !modelProfilePython.has(f) && !hostedAssetRotationPython.has(f) && !pageBrowserFile(f));
 
 // Shared barrels must not expand a focused change into the complete Agent suite.
 // Keep executable tests in the source directory, including named regression siblings.
@@ -114,6 +115,10 @@ export function planChecks(files, availableAgentTests) {
     if (!code.includes('scripts/antseed-muse/bridge.test.mjs')) add('.', 'node', ['--test', 'scripts/antseed-muse/bridge.test.mjs'], 'Muse request validation and streaming');
     add('.', 'bash', ['scripts/antseed-muse/check-container.sh'], 'Muse isolated bridge');
     add('.', 'bash', ['scripts/antseed-muse/check-media.sh'], 'Muse PDF, speech and video conversion on CPU');
+  }
+  if (files.some(file => antseedWhisperPython.has(file))) {
+    add('.', 'python3', ['-I', '-B', '-m', 'unittest', 'discover', '-s', 'scripts/antseed-whisper', '-p', 'test_bridge.py'],
+      'AntSeed Whisper audio validation and HTTP routing (loopback only)');
   }
   if (files.some(file => hostedAssetRotationPython.has(file) || hostedAssetRotationUnit.test(file))) {
     add('.', 'python3', ['-I', '-B', 'deploy/linux/test_renew_hosted_assets_session.py'],

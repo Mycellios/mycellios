@@ -27,6 +27,19 @@ test('Muse conversion requires container checks and admits only its tested Pytho
   }
 });
 
+test('AntSeed Whisper runs its bridge tests for either Python file and blocks other Python files', () => {
+  const files = ['scripts/antseed-whisper/bridge.py', 'scripts/antseed-whisper/test_bridge.py'];
+  const unknown = 'scripts/antseed-whisper/other.py';
+  assert.deepEqual(uncoveredNativeFiles([...files, unknown]), [unknown]);
+  for (const file of files) {
+    const plan = planChecks([file]);
+    assert.deepEqual(plan.filter(c => c.bin === 'python3').map(({ cwd, args }) => ({ cwd, args })), [{
+      cwd: '.',
+      args: ['-I', '-B', '-m', 'unittest', 'discover', '-s', 'scripts/antseed-whisper', '-p', 'test_bridge.py'],
+    }], file);
+  }
+});
+
 test('transcription has real Python checks without admitting unrelated native changes', () => {
   const files = ['python/distributed_runtime/transcription_engine.py', 'python/tests/test_transcription_engine.py'];
   const plan = planChecks(files);
