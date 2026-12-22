@@ -66,6 +66,7 @@ export function managedPurchasesAccessSchemaSql(runtimeRole: string): string {
 export const DEFAULT_FREE_DAILY_REQUESTS = 50;
 
 export { VOICE_PROVIDER };
+export const TEXT_RECEIPT_GRACE_MS = 24 * 3_600_000;
 
 function purchaseCharge(provider: unknown, usd: string, funding: number) {
   const charge = managedCharge(usd, funding);
@@ -103,7 +104,9 @@ export class ManagedPurchases {
     this.promotions = expiry ? new PromotionalCredits(this.db) : null;
   }
   async find(accountId: string, key: string) {
-    return await this.db.raw.prepare("SELECT * FROM economic_managed_purchases WHERE account_id=? AND key_digest=?")
+    return await this.db.raw.prepare(`SELECT p.*, EXISTS (
+      SELECT 1 FROM economic_credit_holds h WHERE h.id=p.usage_id AND h.account_id=p.account_id AND h.status='released'
+    ) AS hold_released FROM economic_managed_purchases p WHERE p.account_id=? AND p.key_digest=?`)
       .get(accountId, sha256CanonicalEvidence({ accountId, key }));
   }
   async reserve(input: { usageId: string; accountId: string; key: string; digest: string;
@@ -175,7 +178,9 @@ export class ManagedPurchases {
     const overcharged=usdAtoms(cost)>usdAtoms(String(row.maximum_usd));
     const result = await this.db.raw.prepare(`UPDATE economic_managed_purchases
       SET provider_receipt_id=?,pending_receipt_json=?,safety_stop=CASE WHEN ?=1 THEN true ELSE false END WHERE usage_id=? AND account_id=? AND state IN ('submitted','uncertain')
-      AND provider_receipt_id IS NULL`).run(receiptId, JSON.stringify(receipt), overcharged?1:0, id, accountId);
+      AND provider_receipt_id IS NULL AND EXISTS (SELECT 1 FROM economic_credit_holds h
+        WHERE h.id=economic_managed_purchases.usage_id AND h.account_id=economic_managed_purchases.account_id
+          AND h.status='reserved')`).run(receiptId, JSON.stringify(receipt), overcharged?1:0, id, accountId);
     if (Number(result.changes) !== 1) throw new Error("managed_receipt_binding_failed");
     });
   }
@@ -183,7 +188,9 @@ export class ManagedPurchases {
   async release(id: string, accountId: string, confirmedUncharged = false) {
     await this.db.transaction(async () => {
       const row = await this.db.raw.prepare("SELECT * FROM economic_managed_purchases WHERE usage_id=? AND account_id=?").get(id, accountId);
-      if (!row || row.state === "settled") throw new Error("managed_release_invalid");
+      if (!row || row.state === "settled" || (row.state === "uncertain" && await this.db.raw.prepare(
+        "SELECT 1 FROM economic_credit_holds WHERE id=? AND status='released'").get(id)))
+        throw new Error("managed_release_invalid");
       if (row.state !== "reserved" && row.state !== "released" && !confirmedUncharged) throw new Error("managed_charge_unconfirmed");
       await this.db.raw.prepare("UPDATE economic_managed_purchases SET state='released' WHERE usage_id=?").run(id);
       await this.wallet.release(id);
@@ -217,11 +224,47 @@ export class ManagedPurchases {
       return charge;
     });
   }
+  /** Absorb only the user's reservation. Both operator budgets still count the full uncertain purchase. */
+  async absorbMissingText(id: string, accountId: string, lease: number, provider: string, model: string, job: string | null) {
+    return this.db.transaction(async () => {
+      const now = Date.now();
+      const row = await this.db.raw.prepare(`
+        WITH eligible AS (
+          SELECT p.usage_id FROM economic_managed_purchases p
+          JOIN economic_credit_holds h ON h.id=p.usage_id AND h.account_id=p.account_id AND h.request_digest=p.request_digest
+          JOIN api_usage u ON u.id=p.usage_id AND u.user_id=p.account_id AND u.model=p.model
+          JOIN api_contribution_funded_usage f ON f.usage_id=u.id
+          WHERE p.usage_id=? AND p.account_id=? AND p.provider=? AND p.model=?
+            AND p.provider IN ('vast-gguf','antseed','antseed-gateway') AND p.model LIKE 'mycellios/managed/%'
+            AND p.state IN ('submitted','uncertain') AND p.created_at<=? AND p.poll_until=? AND p.poll_until>?
+            AND p.remote_job_json IS NOT DISTINCT FROM ? AND NOT p.safety_stop
+            AND p.provider_receipt_id IS NULL AND p.pending_receipt_json IS NULL AND p.response_json IS NULL
+            AND p.receipt_digest IS NULL AND p.settled_at IS NULL AND p.upstream_usd IS NULL
+            AND p.upstream_microunits IS NULL AND p.fee_microunits IS NULL AND p.funding_cost_microunits=0
+            AND p.total_microunits IS NULL AND h.status='reserved' AND h.job_id IS NULL
+            AND u.status='pending' AND u.reserved_tokens=0 AND u.job_id IS NULL AND u.completed_at IS NULL
+            AND u.input_tokens=0 AND u.output_tokens=0 AND u.error_code IS NULL
+          FOR UPDATE OF p,h,u
+        ), marked AS (
+          UPDATE economic_managed_purchases SET state='uncertain'
+          WHERE usage_id IN (SELECT usage_id FROM eligible) RETURNING usage_id
+        ), unlocked AS (
+          UPDATE economic_credit_holds SET status='released'
+          WHERE id IN (SELECT usage_id FROM marked) RETURNING id
+        )
+        UPDATE api_usage SET status='failed',error_code='managed_text_receipt_timeout',completed_at=?
+        WHERE id IN (SELECT id FROM unlocked) RETURNING id`).get(id,accountId,provider,model,now-TEXT_RECEIPT_GRACE_MS,
+          lease,now,job,now);
+      return !!row;
+    });
+  }
   /** Single-flight asynchronous recovery across coordinator instances. No inference POST. */
   async claimPoll(id:string,accountId:string) {
     const now=Date.now(),lease=now+240000;
     const claim=await this.db.raw.prepare(`UPDATE economic_managed_purchases SET poll_until=? WHERE usage_id=? AND account_id=?
-      AND state IN ('submitted','uncertain') AND COALESCE(poll_until,0)<=?`).run(lease,id,accountId,now);
+      AND state IN ('submitted','uncertain') AND COALESCE(poll_until,0)<=?
+      AND EXISTS (SELECT 1 FROM economic_credit_holds h WHERE h.id=economic_managed_purchases.usage_id
+        AND h.account_id=economic_managed_purchases.account_id AND h.status='reserved')`).run(lease,id,accountId,now);
     return Number(claim.changes)===1?lease:null;
   }
   async releasePoll(id:string,lease:number) {

@@ -174,7 +174,13 @@ describe("managed AntSeed gateway billing boundary (no paid upstream)", () => {
   it("recovers late billing with ledger GETs and never repeats inference", async () => {
     const f = antseedGatewayFixture(), a = create(f); await a.refresh(); f.pending(true); let saved: unknown;
     await expect(a.execute(a.quote(input), undefined, async j => {saved = structuredClone(j);})).rejects.toThrow("receipt_pending");
-    expect(await a.recover(saved)).toBeNull(); f.pending(false);
+    const missing = vi.fn();
+    expect(await a.recover(saved, undefined, missing)).toBeNull();
+    expect(missing).not.toHaveBeenCalled();
+    f.transport.mockImplementationOnce(async () => Response.json({requests: [], nextBefore: null}));
+    expect(await a.recover(saved, undefined, missing)).toBeNull();
+    expect(missing).toHaveBeenCalledTimes(1);
+    f.pending(false);
     expect(await a.recover(saved)).toMatchObject({usd: "0.000005"}); expect(f.inference()).toHaveLength(1);
   });
   it("waits for the signed spend feed after the final text frame using GETs only",async()=>{
@@ -192,6 +198,20 @@ describe("managed AntSeed gateway billing boundary (no paid upstream)", () => {
     const f = antseedGatewayFixture(), a = create(f); await a.refresh(); f.fail(); let saved: unknown;
     await expect(a.execute(a.quote(input), undefined, async j => {saved = structuredClone(j);})).rejects.toThrow("connection lost");
     expect(await a.recover(saved)).toBeNull(); expect(f.inference()).toHaveLength(1);
+    const missing = vi.fn();
+    await a.recover(saved,undefined,missing);
+    expect(missing).not.toHaveBeenCalled();
+    const audit=vi.fn();
+    expect(await a.recover(saved,undefined,undefined,audit)).toBeNull();
+    expect(audit).toHaveBeenCalledWith(f.row.spent,expect.stringContaining(f.row.tag));
+    Object.assign(f.row,{status:502,errorCode:"upstream_error",inputTokens:0,cachedInputTokens:0,outputTokens:0,spent:null});
+    f.pending(true);
+    await a.recover(saved,undefined,missing);
+    expect(missing).not.toHaveBeenCalled();
+    f.pending(false);
+    await a.recover(saved,undefined,missing);
+    expect(missing).toHaveBeenCalledTimes(1);
+    expect(f.inference()).toHaveLength(1);
   });
   it("recovers receipt settlement after the old 1.5 second window using only additional GETs", async () => {
     const f = antseedGatewayFixture(); f.pending(true); let reads = 0;

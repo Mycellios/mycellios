@@ -40,7 +40,7 @@ export function mountManagedProviderRoutes(app: FastifyInstance, context: {
       const input = parse(body.request);
       const result = await context.gateway.execute(account.userId, account.apiKeyId, key, input, body.quoteToken,
         undefined, undefined, disconnect(reply, input.model));
-      return reply.code(result.status === "completed" ? 200 : 202).send(result);
+      return reply.code(result.status === "completed" ? 200 : result.status === "released" ? 409 : 202).send(result);
     } catch (error) { return failure(reply, error); }
   });
   app.post("/v1/managed/reconcile", { bodyLimit: 2048 }, async (request, reply) => {
@@ -49,7 +49,7 @@ export function mountManagedProviderRoutes(app: FastifyInstance, context: {
       const key = (request.body as { idempotencyKey?: unknown } | null)?.idempotencyKey;
       if (typeof key !== "string" || key.length < 8 || key.length > 200) throw new Error("managed_idempotency_required");
       const result = await context.gateway.reconcile(account.userId, key);
-      return reply.code(result.status === "completed" ? 200 : 202).send(result);
+      return reply.code(result.status === "completed" ? 200 : result.status === "released" ? 409 : 202).send(result);
     } catch (error) { return failure(reply, error); }
   });
 }
@@ -89,7 +89,7 @@ export async function handleManagedChat(request: FastifyRequest, reply: import("
       result = replay ?? await gateway.execute(account.userId, account.apiKeyId, key, body, quote!.token,
         streaming ? chunk => { sent = true; send(chunk); } : undefined, conversation, disconnect(reply, body.model));
     } finally { if (heartbeat) clearInterval(heartbeat); }
-    if (!streaming) return reply.code(result.status === "completed" ? 200 : 202).send(result.status === "completed" ? result.response : result);
+    if (!streaming) return reply.code(result.status === "completed" ? 200 : result.status === "released" ? 409 : 202).send(result.status === "completed" ? result.response : result);
     if (result.status === "released") send({ error: { code: "managed_released",
       message: "The reservation was released. No Credits were charged.", requestId: result.requestId } });
     else if (result.status !== "completed") send({ error: { code: "managed_pending_reconciliation", message: "The provider result or charge is still being checked. Do not submit a new paid request.", requestId: result.requestId } });

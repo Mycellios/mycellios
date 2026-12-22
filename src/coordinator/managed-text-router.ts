@@ -11,11 +11,11 @@ type Submitted=(job:unknown)=>Promise<void>;
 interface BackendQuote extends GatewayQuote {run(chunk?:Chunk,submitted?:Submitted,payload?:unknown,client?:AbortSignal):Promise<ManagedTextResult>}
 export interface ManagedTextBackend {
  readonly id:string;ensureFresh(request?:ManagedTextRequest):Promise<void>;catalog():ManagedModel[];quote(request:ManagedTextRequest,accountId?:string):BackendQuote;
- recover?(job:unknown):Promise<ManagedTextResult|null>;
+ recover?(job:unknown,signal?:AbortSignal,onMissing?:()=>void,audit?:(usd:string,receiptId:string)=>void):Promise<ManagedTextResult|null>;
 }
 /** Keep each adapter's quote type paired with its own execute implementation. */
 export function managedTextBackend<Q extends GatewayQuote>(id:string,adapter:GatewayProvider<ManagedTextRequest,Q,ManagedModel>):ManagedTextBackend {
- return {id,ensureFresh:()=>adapter.ensureFresh(),catalog:()=>adapter.catalog(),...(adapter.recover?{recover:(job:unknown)=>adapter.recover!(job)}:{}),quote:request=>{
+ return {id,ensureFresh:()=>adapter.ensureFresh(),catalog:()=>adapter.catalog(),...(adapter.recover?{recover:(job:unknown,signal?:AbortSignal,onMissing?:()=>void,audit?:(usd:string,receiptId:string)=>void)=>adapter.recover!(job,signal,onMissing,audit)}:{}),quote:request=>{
   const q=adapter.quote(request);return {...q,run:(chunk,submitted,payload)=>adapter.execute(q,chunk,submitted,payload)};
  }};
 }
@@ -88,10 +88,13 @@ export class ManagedTextRouter {
    submitted?job=>submitted({backend:q.provider,publicModel:q.publicModel,job}):undefined,payload,client);
   return {...result,response:{...result.response,model:q.publicModel}};
  }
- async recover(value:unknown):Promise<ManagedTextResult|null> {
+ isConfiguredTextRoute(id:string,backend:string) {
+  return this.routes.some(r=>r.id===id && r.backend===backend && r.model!==MANAGED_KOKORO_MODEL);
+ }
+ async recover(value:unknown,signal?:AbortSignal,onMissing?:()=>void,audit?:(usd:string,receiptId:string)=>void):Promise<ManagedTextResult|null> {
   if(!value||typeof value!=="object"||Array.isArray(value))return null;
   const saved=value as {backend:string;publicModel:string;job:unknown};
-  const result=await this.backends.get(saved.backend)?.recover?.(saved.job);
+  const result=await this.backends.get(saved.backend)?.recover?.(saved.job,signal,onMissing,audit);
   return result?{...result,response:{...result.response,model:saved.publicModel}}:null;
  }
 }

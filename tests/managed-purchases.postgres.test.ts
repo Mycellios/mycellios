@@ -1,3 +1,4 @@
+import { sha256CanonicalEvidence } from "../src/core/json.js";
 import { VastConsent, vastBackend, vastVersion } from "../src/coordinator/managed-vast.js";
 import { mountVoiceWallet } from "../src/coordinator/voice-wallet.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -401,6 +402,11 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
     expect(await make().reconcile("alice",key)).toMatchObject({status:"pending_reconciliation"});
     f.row.inputTokens=4;
     const id = String((await purchases.find("alice",key))!.usage_id);
+    await db.raw.prepare("UPDATE economic_managed_purchases SET created_at=? WHERE usage_id=?").run(Date.now()-90000000,id);
+    f.pending(true);
+    await make().recoverPendingText();
+    expect(await wallet.reserved("alice")).toBeGreaterThan(0);
+    f.pending(false);
     const lease = await purchases.claimPoll(id,"alice");
     expect(lease).not.toBeNull();
     await make().recoverPendingText();
@@ -853,6 +859,93 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
       VALUES (?,'alice','native',1200000,'reserved',?)`).run(usage.id, Date.now());
     await expect(hold("external-request")).rejects.toThrow("insufficient");
     expect(await wallet.reserved("alice")).toBe(1200000);
+  });
+  it.each(["mycellios/managed/free","mycellios/managed/smart"])("covers a stale text request without a remote job (%s)",async model=>{
+    const f=antseedGatewayFixture();
+    const backend=managedTextBackend("antseed-gateway",new ManagedAntseedGateway(gatewayKey,
+      "http://127.0.0.1:8379",["*"],100,f.transport,"deepseek-bounded-v1"));
+    const service=new ManagedGateway(db,purchases,api,new ManagedTextRouter([backend],
+      [{id:"mycellios/managed/smart",backend:"antseed-gateway",model:gatewayModel}]),1000000);
+    const request={...input,model},key="free-missing-job";
+    const {id}=await api.beginUsage("alice",null,{model:request.model,messages:[]},true);
+    await purchases.reserve({usageId:id,accountId:"alice",key,digest:sha256CanonicalEvidence(request),
+      provider:"antseed-gateway",model:request.model,maximumUsd:"0"});
+    await purchases.claim(id,"alice");
+    await db.raw.prepare("UPDATE economic_managed_purchases SET created_at=? WHERE usage_id=?").run(Date.now()-90000000,id);
+    await service.recoverPendingText();
+    expect(await service.reconcile("alice",key)).toEqual({status:"released",requestId:id});
+    expect(f.transport).not.toHaveBeenCalled();
+  });
+  it("absorbs exhausted Muse exposure once and never permits a late charge or a second submission", async () => {
+    const {service,transport}=await gateway();
+    const request={...input,model:"mycellios/managed/vast/muse"},key="muse-missing-receipt";
+    const {id}=await api.beginUsage("alice",null,{model:request.model,messages:[]},true);
+    await purchases.reserve({usageId:id,accountId:"alice",key,digest:sha256CanonicalEvidence(request),
+      provider:"vast-gguf",model:request.model,maximumUsd:"1"});
+    await purchases.claim(id,"alice");
+    const age=async (hours:number)=>db.raw.prepare("UPDATE economic_managed_purchases SET created_at=? WHERE usage_id=?")
+      .run(Date.now()-hours*3600000,id);
+    await age(23);
+    await service.recoverPendingText();
+    expect(await wallet.reserved("alice")).toBe(1040000);
+    await age(25);
+    const lease=await purchases.claimPoll(id,"alice");
+    await service.recoverPendingText();
+    expect(await wallet.reserved("alice")).toBe(1040000);
+    await purchases.releasePoll(id,lease!);
+    await expect(db.transaction(async()=>{
+      await service.recoverPendingText();
+      expect(await wallet.reserved("alice")).toBe(0);
+      throw new Error("rollback coverage");
+    })).rejects.toThrow("rollback coverage");
+    expect(await wallet.reserved("alice")).toBe(1040000);
+    await service.recoverPendingText();
+    expect(await wallet.summary("account","alice")).toMatchObject({reservedMicrounits:0,availableMicrounits:2000000});
+    expect(await purchases.find("alice",key)).toMatchObject({state:"uncertain",provider_receipt_id:null,total_microunits:null});
+    expect(await db.raw.prepare("SELECT status,error_code FROM api_usage WHERE id=?").get(id))
+      .toMatchObject({status:"failed",error_code:"managed_text_receipt_timeout"});
+    expect(await service.execute("alice",null,key,request,"expired")).toEqual({status:"released",requestId:id});
+    expect(await service.replayFor("alice",key,request)).toEqual({status:"released",requestId:id});
+    expect(await service.reconcile("alice",key)).toEqual({status:"released",requestId:id});
+    expect(await purchases.claimPoll(id,"alice")).toBeNull();
+    await expect(purchases.recordReceipt(id,"alice","late",{usd:"0.1"})).rejects.toThrow("binding_failed");
+    await expect(purchases.settle({id,accountId:"alice",receiptId:"late",usd:"0.1",evidence:{}})).rejects.toThrow("outside_reservation");
+    await expect(purchases.release(id,"alice",true)).rejects.toThrow("release_invalid");
+    expect(transport).toHaveBeenCalledTimes(1);
+    for (const limited of [new ManagedPurchases(db,wallet,1040000),new ManagedPurchases(db,wallet,10000000,1040000)]) {
+      await limited.initialize();
+      const next=await api.beginUsage("alice",null,{model:request.model,messages:[]},true);
+      await expect(limited.reserve({usageId:next.id,accountId:"alice",key:"next-muse",digest:"next",provider:"vast-gguf",
+        model:request.model,maximumUsd:"0.01"})).rejects.toThrow("managed_operator_budget_exceeded");
+    }
+  });
+  it.each([true,false])("requires a successful final AntSeed lookup before coverage (receipt=%s)",async found=>{
+    const f=antseedFixture({late:true}),adapter=new ManagedAntseedText(operatorSecret,["*"],f.transport,0);
+    const service=new ManagedGateway(db,purchases,api,new ManagedTextRouter([managedTextBackend("antseed",adapter)]),2000000);
+    const request={...input,model:"mycellios/managed/antseed/deepseek-test",max_tokens:256},key="antseed-final-read";
+    const q=await service.quote("alice",request);
+    expect(await service.execute("alice",null,key,request,q.token)).toMatchObject({status:"pending_reconciliation"});
+    const id=String((await purchases.find("alice",key))!.usage_id);
+    await db.raw.prepare("UPDATE economic_managed_purchases SET created_at=? WHERE usage_id=?").run(Date.now()-90000000,id);
+    f.transport.mockRejectedValueOnce(new Error("offline"));
+    await service.recoverPendingText();
+    expect(await wallet.reserved("alice")).toBeGreaterThan(0);
+    if(found) f.confirm();
+    await service.recoverPendingText();
+    f.confirm();
+    if (!found) {
+      await db.raw.prepare("UPDATE economic_managed_purchases SET remote_job_json=(remote_job_json::jsonb #- '{job,response}')::text WHERE usage_id=?").run(id);
+      const late = f.feed(0);
+      late.events[0]!.amountUsdc="999999999";
+      f.transport.mockResolvedValueOnce(Response.json(late));
+      await db.raw.prepare("UPDATE economic_managed_purchases SET poll_until=0 WHERE usage_id=?").run(id);
+      await service.recoverPendingText();
+      expect(await purchases.find("alice",key)).toMatchObject({safety_stop:true,state:"uncertain",total_microunits:null});
+      await expect(purchases.assertAdmitting("antseed")).rejects.toThrow("safety_stop");
+    }
+    expect(await service.reconcile("alice",key)).toMatchObject({status:found?"completed":"released"});
+    expect(await wallet.reserved("alice")).toBe(0);
+    expect(f.posts()).toHaveLength(1);
   });
   it("reports a stale Muse submission once without releasing or resubmitting it", async () => {
     const {service,transport}=await gateway();

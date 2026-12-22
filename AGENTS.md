@@ -961,7 +961,11 @@ These rules apply to the complete repository.
   tests too. Keep models without an enforceable upstream cost contract disabled.
   For AntSeed text, release a refused request only after matching one final
   key-scoped receipt with the exact request, seller, model and refusal, zero
-  token counts and no pending or recorded spend. Preserve uncertain holds.
+  token counts and no pending or recorded spend. Preserve uncertain supplier exposure.
+  For managed Vast and AntSeed text only, operator coverage may release the
+  payer hold after 24 hours and exhausted recovery. Preserve the original
+  purchase and its maximum in both budgets. Never charge that payer later.
+  See the operator coverage rules in `specs/managed-provider/spec.md`.
   Exact-zero AntSeed offers are the free route: skip stakers-only sellers, assume a
   bounded window when undeclared, start accounts on the stable recommended
   `mycellios/managed/free` model over routes passing the coordinator's own zero-priced
