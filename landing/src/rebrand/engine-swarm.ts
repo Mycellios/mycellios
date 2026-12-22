@@ -26,7 +26,9 @@ export function mountSwarm(canvas: HTMLCanvasElement) {
     const scale = canvas.width / 680;
     c.setTransform(scale, 0, 0, scale, canvas.width / 2, canvas.height / 2);
     c.clearRect(-340, -340, 680, 680);
-    const yaw = time * .085 + x * .58;
+    // A small additional turn as the hero leaves, without changing its silhouette.
+    const progress = motion.matches ? 0 : Math.min(1, Math.max(0, window.scrollY / window.innerHeight));
+    const yaw = time * .085 + x * .58 + progress * (window.innerWidth <= 900 ? .24 : .38);
     const pitch = -.34 + y * .52 + .14 * sin(time * .27);
     const cy = cos(yaw), sy = sin(yaw), cp = cos(pitch), sp = sin(pitch);
     c.rotate(-.36);

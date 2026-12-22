@@ -97,3 +97,35 @@ export function animateHome(root: HTMLElement): () => void {
   const refresh = window.setTimeout(() => ScrollTrigger.refresh(), 1200);
   return () => { window.clearTimeout(refresh); media.revert(); };
 }
+
+/** Bind to the mounted Engine view, which can load after the home animations. */
+export function assembleEngine(root: HTMLElement) {
+  const media = gsap.matchMedia();
+  media.add({
+    desktop: "(min-width: 901px)",
+    motion: "(prefers-reduced-motion: no-preference)",
+  }, context => {
+    if (!context.conditions?.motion) return;
+    const wide = context.conditions.desktop;
+    const enter = (selector: string, sides: number[], rise = 0) => {
+      gsap.utils.toArray<HTMLElement | SVGSVGElement>(selector, root).forEach((item, index) => {
+        const offset = wide ? index * 2 : 0;
+        gsap.from(item, {
+          x: (sides[index] ?? 0) * (wide ? 75 : 26),
+          y: wide ? rise : rise / 2, scale: .93, opacity: .7, ease: "sine.inOut",
+          scrollTrigger: {
+            trigger: item, start: `top ${94 - offset}%`, end: `center ${52 - offset}%`,
+            scrub: .4, invalidateOnRefresh: true,
+          },
+        });
+      });
+    };
+
+    // Keep copy and interactive controls in place, including those inside scenes.
+    enter(".engine-signal, .engine-orbit", [-1, 0, 1]);
+    enter(".engine-print", [-1, 1], 22);
+    enter(".engine-connection > svg", [-1, 1], 20);
+    enter(".engine-model-index img", [0, 0, 0, 0], 12);
+  });
+  return () => media.revert();
+}

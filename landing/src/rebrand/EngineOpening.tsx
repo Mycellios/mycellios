@@ -6,7 +6,7 @@ import {
 import { Button, Disclosure, DisclosureSummary, Heading, Link, Text } from "../ui/primitives";
 import { AGENT_URL } from "./AssemblageAgent";
 import { HomeEngine } from "./HomeEngine";
-import { mountSwarm } from "./engine-swarm";
+import type { mountSwarm } from "./engine-swarm";
 import "./engine-opening.css";
 
 function Swarm() {
@@ -14,12 +14,20 @@ function Swarm() {
   const player = useRef<ReturnType<typeof mountSwarm>>(undefined);
   const [paused, setPaused] = useState(false);
   useEffect(() => {
-    const animation = mountSwarm(canvas.current!);
-    player.current = animation;
-    return () => animation?.destroy();
+    let active = true;
+    void import("./engine-swarm").then(({ mountSwarm }) => {
+      if (!active || !canvas.current) return;
+      player.current = mountSwarm(canvas.current);
+    }).catch(() => { /* The hero remains usable without the illustration. */ });
+    return () => {
+      active = false;
+      player.current?.destroy();
+      player.current = undefined;
+    };
   }, []);
   function toggle() {
-    player.current?.setPaused(!paused);
+    if (!player.current) return;
+    player.current.setPaused(!paused);
     setPaused(!paused);
   }
   return <div className="engine-swarm">
@@ -326,6 +334,16 @@ function Questions() {
 }
 
 export default function EngineOpening({ prompt, children }: { prompt: ReactNode; children: ReactNode }) {
+  useEffect(() => {
+    const root = document.querySelector<HTMLElement>(".home.is-engine");
+    if (!root) return;
+    let active = true;
+    let cleanup: (() => void) | undefined;
+    void import("./home-motion").then(({ assembleEngine }) => {
+      if (active) cleanup = assembleEngine(root);
+    }).catch(() => { /* The static layout is the final frame. */ });
+    return () => { active = false; cleanup?.(); };
+  }, []);
   // The browser may have looked for the fragment before this lazy view mounted.
   useEffect(() => {
     const target = document.getElementById(location.hash.slice(1));
