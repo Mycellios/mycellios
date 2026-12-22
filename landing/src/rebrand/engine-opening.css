@@ -48,7 +48,6 @@
   .home .engine-opening nav .ui-link { padding:14px 4px; justify-content:space-between; }
   .home .engine-links .ui-link { width:100%; justify-content:center; }
 }
-.home.is-engine .product-switch .mico-avatar { filter:grayscale(1); }
 .home.is-engine :is(.home-kicker,.home-live-status,.home-live strong,.engine-pin,.engine-story small) {
   font-family:ui-monospace,monospace; font-variant-numeric:tabular-nums;
 }

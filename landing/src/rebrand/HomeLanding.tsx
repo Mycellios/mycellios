@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { ArrowRight, ArrowUpRight, Check, Copy, CalendarClock, Cpu, FileText, Globe2, KeyRound, Laptop, Plug, ShieldCheck, Sparkles } from "lucide-react";
+import { flushSync } from "react-dom";
+import { ArrowLeft, ArrowRight, ArrowUpRight, Check, CircleCheck, Copy, CalendarClock, Cpu, FileText, Globe2, KeyRound, Laptop, Plug, ShieldCheck, Sparkles } from "lucide-react";
 import { Button, Card, Disclosure, DisclosureSummary, Heading, Link, Text } from "../ui/primitives";
 import { MarketingHeader, MarketingFooter } from "./MarketingHeader";
 import { AGENT_URL } from "./AssemblageAgent";
@@ -61,7 +62,11 @@ const setupGuides = { Agent: "/mico.md", Engine: "/engine.md" };
 
 type SetupProduct = keyof typeof setupGuides;
 
-const EngineOpening = lazy(() => import("./EngineOpening"));
+const loadEngineOpening = () => import("./EngineOpening");
+const LazyEngineOpening = lazy(loadEngineOpening);
+function preloadEngine() {
+  void loadEngineOpening().catch(() => { /* React retries on selection. */ });
+}
 
 function SetupPrompt({ product }: { product: SetupProduct }) {
   const [status, setStatus] = useState("");
@@ -324,6 +329,8 @@ function engineSelected() {
 
 export function HomeLanding() {
   const [engine, setEngine] = useState(engineSelected);
+  const [opening, setOpening] = useState<typeof import("./EngineOpening")>();
+  const EngineOpening = opening?.default ?? LazyEngineOpening;
   useEffect(() => {
     const sync = () => setEngine(engineSelected());
     window.addEventListener("popstate", sync);
@@ -336,7 +343,18 @@ export function HomeLanding() {
     if (next) url.searchParams.set("product", "engine");
     else url.searchParams.delete("product");
     history.pushState(null, "", url);
-    setEngine(next);
+    if (typeof document.startViewTransition === "function" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      document.startViewTransition(async () => {
+        // A first render through React.lazy would capture the Suspense placeholder.
+        const loaded = next && !opening ? await loadEngineOpening().catch(() => undefined) : undefined;
+        flushSync(() => {
+          if (loaded) setOpening(loaded);
+          setEngine(engineSelected());
+        });
+      });
+    } else {
+      setEngine(next);
+    }
   }
   const root = useRef<HTMLElement>(null);
   const scrolled = useScrolled();
@@ -359,11 +377,13 @@ export function HomeLanding() {
     <Link className="assembly-skip" href="#reference-content">Skip to content</Link>
     <div className="home-header" data-scrolled={scrolled}>{engine ? <MarketingHeader tone="dark" /> : <MarketingHeader />}</div>
     <div className="product-switch" role="group" aria-label="Choose your product" id="reference-content">
-      <Button variant="secondary" aria-pressed={!engine} onClick={() => choose(false)}>
-        <MicoAvatar /><span>Agent<small>Work with AI</small></span>
+      <Button className="product-agent" variant="secondary" aria-pressed={!engine} onClick={() => choose(false)}>
+        <MicoAvatar /><span>Agent</span><small>Use AI agents</small>
+        {engine ? <ArrowLeft className="product-arrow" aria-hidden="true" /> : <CircleCheck aria-hidden="true" />}
       </Button>
-      <Button variant="secondary" aria-pressed={engine} onClick={() => choose(true)}>
-        <Cpu size={21} /><span>Engine<small>Power AI</small></span>
+      <Button className="product-engine" onPointerEnter={preloadEngine} onFocus={preloadEngine} variant="secondary" aria-pressed={engine} onClick={() => choose(true)}>
+        <Cpu size={30} aria-hidden="true" /><span>Engine</span><small>Explore distributed AI</small>
+        {engine ? <CircleCheck aria-hidden="true" /> : <ArrowRight className="product-arrow" aria-hidden="true" />}
       </Button>
     </div>
     {engine ? <Suspense fallback={<div className="opening-loading" aria-busy="true" />}>

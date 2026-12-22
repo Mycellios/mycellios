@@ -43,6 +43,22 @@ try{
   for(const viewport of [{width:1440,height:1000},{width:390,height:844}]){
     const context=await browser.newContext({viewport,reducedMotion:'reduce'});
     await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+    if (viewport.width === 1440) {
+      const firstVisit = await context.newPage();
+      await firstVisit.emulateMedia({ reducedMotion: 'no-preference' });
+      await firstVisit.goto(origin);
+      await firstVisit.evaluate(() => {
+        const start = document.startViewTransition.bind(document);
+        document.startViewTransition = update => start(async () => {
+          await update();
+          window.engineSnapshot = Boolean(document.querySelector('.home.is-engine h1'));
+        });
+      });
+      await firstVisit.locator('.product-engine').click();
+      await firstVisit.waitForFunction(() => window.engineSnapshot !== undefined);
+      assert(await firstVisit.evaluate(() => window.engineSnapshot), 'First transition captured the loading placeholder');
+      await firstVisit.close();
+    }
     const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
     page.on('console',m=>{if(/Content Security Policy/i.test(m.text()))errors.push(m.text());});
     const response=await page.goto(origin,{waitUntil:'networkidle'});
@@ -65,7 +81,13 @@ try{
     await page.evaluate(()=>Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async text=>{window.setupText=text;}}}));
     for(const [product,path] of [['Agent','/mico.md'],['Engine','/engine.md']]){
       const picker=page.getByRole('group',{name:'Choose your product'});
-      await picker.getByRole('button',{name:new RegExp(product)}).click();
+      const choice = picker.getByRole('button', { name: product === 'Agent'
+        ? /Agent\s*Use AI agents/i : /Engine\s*Explore distributed AI/i });
+      await choice.click();
+      await picker.getByRole('button', { name: new RegExp(product), pressed: true }).waitFor();
+      assert.equal(await picker.getByRole('button', { pressed: true }).count(), 1);
+      assert(await picker.evaluate(group => [...group.querySelectorAll('button, small')].every(el =>
+        el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1)), 'Product labels clipped');
       const engine=product==='Engine';
       const text=engine ? await prompt.locator('.engine-prompt-text').innerText()
         : 'Set up Mycellios Agent for me:\nhttps://www.mycellios.com/mico.md';
