@@ -381,9 +381,9 @@ These rules apply to the complete repository.
   The Agent demo at
   `#examples` opens with a completed launch chat
   with three Micos and an illustrated preview of the local sample brief.
-  Keep the individual tasks. Both views show live stats. Engine uses abstract
-  network diagrams instead of Agent illustrations. Its `#engine` walkthrough
-  illustrates a request, routing and inference. Keep the example local,
+  Keep the individual tasks. Both views show live stats. Engine uses a lazy Three.js scene
+  in `#engine` to illustrate a request, routing and inference. Keep the static
+  device renders for reduced motion and unavailable WebGL. Keep the example local,
   preserve playback controls and stop motion offscreen, in hidden tabs and
   for reduced motion. Keep `#mycelium` linked to the conceptual peer network.
   Its full-width wave and pulsing nodes share one clock and pause control.
@@ -410,8 +410,8 @@ These rules apply to the complete repository.
   For visual changes, show before and after screenshots with matching data and
   viewport sizes, including mobile.
 - The Engine walkthrough follows scroll only when the scene fits and motion is
-  enabled. Keep manual steps available and use one timeline for the model layers,
-  devices and reply at both #engine and #shared-model. Its two-node example follows
+  enabled. Keep manual steps available and use one timeline for the device route,
+  light pulses and reply at both #engine and #shared-model. Its two-node example follows
   the layer split in `docs/STATUS_AND_EVIDENCE.md`, never live routing or telemetry.
 - The reference page's Agent opening uses GoldenMycelium: original WebGL2 gold hyphae on deep moss,
   measured around the real download action and paper workspace. Keep its geometry

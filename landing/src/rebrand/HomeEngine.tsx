@@ -1,47 +1,42 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Laptop, Monitor, Pause, Play, Smartphone } from "lucide-react";
-import { Button, Heading, Text } from "../ui/primitives";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ArrowUp, Pause, Play, RotateCcw } from "lucide-react";
+import { Button, Heading, Input, Text } from "../ui/primitives";
+import SharedModel from "./SharedModel";
 
-function StaticRoute() {
-  return <svg viewBox="0 0 400 400" aria-hidden="true" color="var(--brand-node)" width="100%">
-    <path d="M200 143V198H96V235M154 285H246" stroke="currentColor" fill="none" strokeWidth="2"/>
-    <Smartphone x={144} y={32} size={112} strokeWidth={1}/>
-    <Laptop x={36} y={226} size={120} strokeWidth={1}/>
-    <Monitor x={248} y={233} size={108} strokeWidth={1}/>
-  </svg>;
-}
-
-const SharedModel = lazy(() => import("./SharedModel").catch(() => ({ default: StaticRoute })));
-
-const layers = [
-  {
-    label: "Ask", title: "You ask a question",
-    detail: "Your Mico sends your question to Engine. It looks for computers with enough memory to run your chosen model together.",
-  },
-  {
-    label: "Distribute", title: "The computers share one model",
-    detail: "A model can span several computers. In this example, a laptop runs the first set of layers and a PC runs the rest.",
-  },
-  {
-    label: "Reply", title: "One answer comes back",
-    detail: "The laptop passes its results to the PC. They repeat this for each piece of the answer, and your Mico shows it as it arrives.",
-  },
+const steps = [
+  { label: "Ask", title: "You ask on your phone", detail: "Send a sample question and follow it through the network. Try asking about breakfast, lunch or dinner." },
+  { label: "Share", title: "The computers share the work", detail: "A laptop runs the first part of the AI model. A desktop picks up where it left off." },
+  { label: "Reply", title: "You get one reply", detail: "The two computers keep working together as your answer appears, word by word." },
 ];
-
-type Player = Awaited<ReturnType<typeof import("./engine-motion")["prepareEngine"]>>;
+const answers = [
+  ["Plan dinner for six.", "Tomato bruschetta, mushroom risotto and lemon sorbet."],
+  ["Suggest a picnic lunch.", "Fresh baguettes, hummus, cucumber salad and peaches."],
+  ["What’s a quick breakfast?", "Greek yogurt with berries, oats and honey."],
+] as const;
+const stops = [0, .3, .82, 1] as const;
 
 export function HomeEngine() {
   const root = useRef<HTMLElement>(null);
   const art = useRef<HTMLDivElement>(null);
 
-  const selected = useRef(0);
   const [guide, setGuide] = useState<{ top: number; travel: number }>();
   const [mode, setMode] = useState<"auto" | "play" | "pause">("auto");
-  const [player, setPlayer] = useState<Player>();
-  const [stage, setStage] = useState(0);
-  const running = mode === "play" || (!guide && mode === "auto");
+  const [progress, setProgress] = useState(0);
+  const [example, setExample] = useState(0);
+  const [prompt, setPrompt] = useState<string>(answers[0][0]);
+  const [hint, setHint] = useState(false);
+  const reply = answers[example]![1];
+  function send() {
+    const match = [/dinner|supper|cena/i, /picnic|lunch|almuerzo|comida/i, /breakfast|desayuno/i].findIndex(pattern => pattern.test(prompt));
+    if (match < 0) { setHint(true); return; }
+    setExample(match);
+    if (reduced) choose(1);
+    else { setProgress(.19); play(); }
+  }
+  const stage = progress < stops[1] ? 0 : progress < stops[2] ? 1 : 2;
+  const running = mode === "play";
   const [visible, setVisible] = useState(false);
-  const [reduced, setReduced] = useState(false);
+  const [reduced, setReduced] = useState(() => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   // Reserve the track before EngineOpening resolves deep links below it.
   useLayoutEffect(() => {
     const section = root.current!;
@@ -89,9 +84,6 @@ export function HomeEngine() {
       media.removeEventListener("change", update);
     };
   }, []);
-  useLayoutEffect(() => {
-    player?.show(selected.current);
-  }, [player, reduced]);
   useEffect(() => {
     if (!guide || !visible) return;
     const track = root.current!.parentElement!;
@@ -106,58 +98,89 @@ export function HomeEngine() {
       const progress = Math.min(1, Math.max(0, fraction));
       if (last === progress) return;
       last = progress;
-      // Keep the text, selected layer and moving packet on the same clock.
+      // Keep the text, split model and moving light on the same clock.
       const position = progress * 3;
       const index = Math.min(2, Math.floor(position));
-      selected.current = index;
+      const from = stops[index]!;
+      setProgress(from + (stops[index + 1]! - from) * (position - index));
       setMode("auto");
-      player?.pause();
-      player?.seek(position);
-      setStage(index);
     }
     if (mode === "auto") follow();
     window.addEventListener("scroll", follow, { passive: true });
     return () => window.removeEventListener("scroll", follow);
-  }, [guide, visible, player, mode]);
+  }, [guide, visible, mode]);
+
   useEffect(() => {
-    if (!player || !visible || reduced || !running) return;
-    player.play();
-    return () => player.pause();
-  }, [player, visible, reduced, running]);
+    if (!running || !visible || reduced) return;
+    let frame = 0, previous = performance.now();
+    const tick = (now: number) => {
+      const elapsed = Math.max(0, now - previous);
+      previous = now;
+      setProgress(p => Math.min(1, p + elapsed / 16500));
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [running, visible, reduced]);
+  useEffect(() => {
+    if (running && (progress >= 1 || reduced)) setMode("pause");
+  }, [progress, reduced, running]);
+
   function choose(index: number) {
-    selected.current = index;
-    player?.pause();
-    player?.show(index);
-    setStage(index);
     setMode("pause");
+    setProgress([0, .49, 1][index]!);
   }
+  function play() {
+    if (progress >= 1) setProgress(0);
+    setMode("play");
+  }
+  const node = progress < .3 || progress >= .82 ? "Your phone" : progress < .61 ? "Node 01 · Laptop" : "Node 02 · Desktop";
+  const words = Math.floor(Math.max(0, (progress - .86) / .135) * reply.split(" ").length);
   return <div id="shared-model" className="engine-walk-track" data-guided={!!guide}
     style={guide && { "--walk-top": guide.top + "px", "--walk-travel": guide.travel + "px" } as React.CSSProperties}>
     <section className="home-shell home-engine" ref={root} id="engine" aria-labelledby="engine-heading">
     <div className="engine-head">
-      <Heading as="h2" id="engine-heading">One model.<br/>Many machines.</Heading>
+      <Heading as="h2" id="engine-heading">One AI.<br/>Many computers.</Heading>
+      <div id="engine-explanation" aria-live={mode === "pause" || reduced ? "polite" : "off"}>
+        <Heading as="h3">{steps[stage]!.title}</Heading>
+        <Text>{steps[stage]!.detail}</Text>
+      </div>
     </div>
     <div className="engine-art" ref={art}>
-      <Suspense fallback={<StaticRoute />}>
-        <SharedModel onReady={setPlayer} onStage={setStage} />
-      </Suspense>
-      {player && !reduced && <Button variant="ghost" className="engine-play" aria-label={running ? "Pause Engine walkthrough" : "Play Engine walkthrough"} onClick={() => {
-        setMode(running ? "pause" : "play");
-      }}>
-        {running ? <Pause size={16} /> : <Play size={16} />}
-      </Button>}
+      <SharedModel progress={progress} visible={visible} reduced={reduced}/>
+      <div className="journey-location" data-stage={stage}>{node}</div>
+      {stage === 0 && progress < .22 && <div className="journey-message">
+        {hint && <span role="status" className="journey-hint">Try dinner, lunch or breakfast.</span>}
+        <Input className="journey-input" aria-label="Sample question" value={prompt} maxLength={120}
+          onChange={event => { setPrompt(event.target.value); setHint(false); }}
+          onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) send(); }}/>
+        <Button variant="ghost" className="journey-example" aria-label="Next example" onClick={() => {
+          const next = (example + 1) % answers.length;
+          setExample(next);
+          setPrompt(answers[next]![0]);
+          setHint(false);
+        }}><RotateCcw size={16}/></Button>
+        <Button className="journey-send" aria-label="Send sample question" onClick={send}><ArrowUp size={20}/></Button>
+      </div>}
+      {stage === 2 && <div className="journey-message journey-answer" aria-label={reply}>
+        {reply.split(" ").map((word, i) => <span key={i} data-word="" style={{opacity: i < words ? 1 : 0}}>{word} </span>)}
+      </div>}
+      <div className="journey-progress" style={{transform: `scaleX(${progress})`}}/>
     </div>
     <div className="engine-story">
-      <div className="engine-options" role="group" aria-label="Engine walkthrough">
-        {layers.map((layer, index) => <Button variant="ghost" key={layer.label} aria-controls="engine-explanation" aria-pressed={index === stage} onClick={() => choose(index)}>
-          <span>{index + 1}</span>{layer.label}
-        </Button>)}
+      <div className="engine-controls">
+        <div className="engine-options" role="group" aria-label="Engine walkthrough">
+          {steps.map((step, index) => <Button variant="ghost" key={step.label} aria-controls="engine-explanation" aria-pressed={index === stage} onClick={() => choose(index)}>
+            <span>{index + 1}</span>{step.label}
+          </Button>)}
+        </div>
+        {!reduced && <Button variant="ghost" className="engine-play" aria-label={running ? "Pause Engine walkthrough" : "Play Engine walkthrough"} onClick={() => {
+          if (running) setMode("pause"); else play();
+        }}>
+          {running ? <Pause size={16} /> : <Play size={16} />}
+        </Button>}
       </div>
-      <div id="engine-explanation" aria-live={mode === "pause" || reduced ? "polite" : "off"}>
-        <Heading as="h3">{layers[stage]!.title}</Heading>
-        <Text>{layers[stage]!.detail}</Text>
-      </div>
-      <Text as="small">Experimental example. No requests are sent.</Text>
+      <Text as="small">Interactive demo · Sample answers only. Nothing is sent.</Text>
     </div>
   </section></div>;
 }

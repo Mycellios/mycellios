@@ -80,18 +80,6 @@
 .home.is-engine .engine-walk-track[data-guided="true"] > .home-engine {
   position:sticky; top:var(--walk-top);
 }
-/* Keep the final reply from moving the controls or the following section. */
-.home.is-engine #engine-explanation { min-height:168px; }
-@media (max-width:960px) {
-  .home.is-engine .engine-art {
-    max-width:clamp(250px,39svh,440px); justify-self:center; margin-top:14px;
-  }
-  .home.is-engine .engine-story { padding-top:14px; }
-  .home.is-engine #engine-explanation { margin-top:16px; }
-}
-@media (max-width:370px) {
-  .home.is-engine #engine-explanation { min-height:212px; }
-}
 /* When present, live stats share the space between models and the wave. */
 .home.is-engine .home-live,
 .home.is-engine .home-live + .engine-peers { margin-top:calc(var(--engine-section-gap) / 2); }

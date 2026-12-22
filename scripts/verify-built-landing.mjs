@@ -295,47 +295,40 @@ try{
     await page.emulateMedia({reducedMotion:'reduce'});
     assert.equal(await peers.locator('a[href="/earn"]').count(),1);
     assert.equal(await peers.locator('a[href="/network"]').count(),1);
-    assert.equal(await page.locator('.home-live-art,.home-undergrowth,.home-mesh-node,#mycelium img,#engine img').count(),0);
+    assert.equal(await page.locator('.home-live-art,.home-undergrowth,.home-mesh-node,#mycelium img,#engine img:not([src^="/assets/landing/engine-devices/"])').count(),0);
     assert(await peers.evaluate(el=>el.scrollWidth<=el.clientWidth+2),'Peer section overflow');
     await page.goto(origin+'/#engine');
     const engine=page.locator('.home.is-engine #engine');
     await engine.evaluate(el=>el.scrollIntoView({block:"start",behavior:"instant"}));
-    const illustration=engine.locator('.engine-devices-scene svg');
-    await illustration.waitFor();
+    const illustration=engine.locator('.engine-art');
+    await illustration.locator('.journey-still').evaluate(img=>img.decode());
     assert.equal(await page.locator('.model-demo').count(),0,'Avoid a duplicate walkthrough');
-    const planes=illustration.locator('[data-plane]');
-    const checkPlanes=async active=>{
-      const opacity=await planes.evaluateAll(nodes=>nodes.map(node=>Number(getComputedStyle(node).opacity)));
-      assert.equal(opacity.length,3);
-      assert(opacity.every(value=>value>0),'All three network planes should remain visible');
-      assert.equal(opacity.indexOf(Math.max(...opacity)),active,'Highlight the current network plane');
-    };
-    await checkPlanes(0);
-    assert.equal(await illustration.locator('[data-stack]').count(),2);
-    assert.equal(await illustration.locator('[data-blade]').count(),28);
-    assert.equal(await illustration.locator('[data-word]').count(),6);
+    const example=engine.locator('.journey-example');
+    assert.equal(await engine.locator('.journey-input').inputValue(),'Plan dinner for six.');
+    await example.click();
+    assert.equal(await engine.locator('.journey-input').inputValue(),'Suggest a picnic lunch.');
+    const activeRoute=()=>engine.locator('.journey-location').evaluate(el=>Number(el.dataset.stage));
+    assert.equal(await activeRoute(),0);
     assert(await engine.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Engine walkthrough overflow');
     const options=engine.locator('.engine-options button');
-    const wordCount=()=>illustration.locator('[data-word]').evaluateAll(words=>
+    const wordCount=()=>engine.locator('[data-word]').evaluateAll(words=>
       words.filter(word=>getComputedStyle(word).opacity==='1').length);
-    const stack=()=>illustration.locator('[data-stack]').first().getAttribute('transform');
-    const originStack=await stack();
-    await options.nth(1).click();
-    assert.equal(await engine.locator('#engine-explanation h3').textContent(),'The computers share one model');
-    await checkPlanes(1);
-    const distributed=await stack();
-    assert.notEqual(distributed,originStack);
+    await engine.locator('.journey-send').click();
+    assert.equal(await engine.locator('#engine-explanation h3').textContent(),'The computers share the work');
+    assert.equal(await wordCount(),0);
+    assert.equal(await activeRoute(),1);
     await options.nth(2).click();
-    await checkPlanes(2);
-    assert.equal(await wordCount(),6,'Manual reply must be complete');
+    assert.equal(await activeRoute(),2);
+    assert.equal(await wordCount(),7,'Manual reply must be complete');
+    assert.match(await engine.locator('.journey-answer').textContent(),/hummus/);
     assert.equal(await engine.locator('.engine-play').count(),0);
-    const still=await illustration.innerHTML();
+    const still=await engine.innerHTML();
     await page.waitForTimeout(150);
-    assert(still===await illustration.innerHTML(),'Reduced motion must freeze the scene');
+    assert(still===await engine.innerHTML(),'Reduced motion must freeze the scene');
     await page.emulateMedia({reducedMotion:'no-preference'});
     const track=page.locator('.engine-walk-track[data-guided="true"]');
     await track.waitFor({state:'attached'});
-    for(const [progress,index] of [[.1,0],[.45,1],[.84,2],[1,2],[.45,1],[.1,0]]){
+    for(const [progress,index] of [[.1,0],[.39,1],[.84,2],[1,2],[.39,1],[.1,0]]){
       const top=await track.evaluate((el,fraction)=>{
         const offset=parseFloat(el.style.getPropertyValue('--walk-top'));
         const travel=parseFloat(el.style.getPropertyValue('--walk-travel'));
@@ -344,23 +337,23 @@ try{
       },progress);
       await page.waitForFunction(i=>document.querySelectorAll('#engine .engine-options button')[i]?.getAttribute('aria-pressed')==='true',index);
       assert(Math.abs((await engine.boundingBox()).y-top)<2,'The walkthrough should stay pinned');
-      if(progress===.45) assert(![originStack,distributed].includes(await stack()),'Layers should travel between positions');
+      assert.equal(await activeRoute(),index);
       if(progress===.84) assert([2,3,4].includes(await wordCount()),'Reply should appear progressively');
       if(progress===1) {
-        await page.waitForFunction(()=>Array.from(document.querySelectorAll('#engine [data-word]')).every(w=>getComputedStyle(w).opacity==='1'));
-        assert.equal(await stack(),distributed);
+        await page.waitForFunction(()=>document.querySelectorAll('#engine [data-word]').length===7 && Array.from(document.querySelectorAll('#engine [data-word]')).every(w=>getComputedStyle(w).opacity==='1'));
+        assert.equal(await activeRoute(),2);
       }
       if(progress===.1) assert.equal(await wordCount(),0);
     }
     await options.nth(1).click();
     await engine.getByRole('button',{name:'Play Engine walkthrough'}).click();
-    await page.waitForFunction(()=>Array.from(document.querySelectorAll('#engine [data-pulse]')).some(el=>getComputedStyle(el).opacity==='1'));
+    await page.waitForFunction(()=>document.querySelector('#engine .journey-location')?.textContent.includes('Desktop'));
     await engine.getByRole('button',{name:'Pause Engine walkthrough'}).click();
-    const frozen=await illustration.innerHTML();
+    const frozen=await engine.innerHTML();
     await page.waitForTimeout(180);
-    assert(frozen===await illustration.innerHTML(),'Pause must stop both devices and reply');
+    assert(frozen===await engine.innerHTML(),'Pause must stop the network and reply');
     await engine.getByRole('button',{name:'Play Engine walkthrough'}).click();
-    await page.waitForFunction(()=>getComputedStyle(document.querySelector('#engine [data-word]')).opacity==='1');
+    await page.waitForFunction(()=>document.querySelector('#engine [data-word]')?.style.opacity==='1');
     await page.emulateMedia({reducedMotion:'reduce'});
     assert.deepEqual(errors,[],'Compiled landing raised a browser error');
     const fallback=await context.newPage();
@@ -374,10 +367,10 @@ try{
     await fallback.goto(origin+'/#shared-model');
     await fallback.locator('.engine-opening').waitFor();
     assert.equal(await fallback.locator('.engine-links a').first().evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(250, 248, 244)');
-    await fallback.locator('#engine .engine-devices-scene svg').waitFor();
+    await fallback.locator('#engine .journey-still').waitFor();
     assert(await fallback.locator('#engine').evaluate(el=>el.getBoundingClientRect().top<innerHeight),'Legacy devices link must reach the merged walkthrough');
     await fallback.getByRole('button',{name:/3\s*Reply/}).click();
-    assert.equal(await fallback.locator('#engine-explanation h3').textContent(),'One answer comes back');
+    assert.equal(await fallback.locator('#engine-explanation h3').textContent(),'You get one reply');
     await fallback.locator('#mycelium svg.peer-stream').waitFor();
     assert.equal(await fallback.locator('#mycelium svg.peer-stream path[d*="C"]').count(),46);
     assert.equal(await fallback.locator('#mycelium button').count(),0);
