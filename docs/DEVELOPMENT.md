@@ -2076,6 +2076,25 @@ full pinned model ID and set the output limit to 2,048 tokens or less.
 Allow several minutes for very large prompts. Start with one diff and its
 tests, explicitly approve any tool calls and keep credentials out of context.
 
+### Multilingual speech through AntSeed
+
+For paid synthesis, check the live offer and budget first. In the speech
+example below use `5bebb66821636713c01d59c74b59370f7c9ea1c9@kitten-tts-2-mini`
+and one user message such as `[fr] Bonjour tout le monde.` Set `max_tokens`
+to 1 and disable streaming. Omit the prefix for English. Supported prefixes
+are en, de, es, it, pt, ru, hi, fr, da, fi, ja, ko, nl, sv, sw and tr.
+Use up to 300 characters, 512 model tokens and 1 MiB of WAV audio per call.
+The bridge counts model input tokens including boundary symbols. It uses the
+default voice per language and KittenML's lightweight eSpeak fallback for
+English. The same WAV extraction command works for both speech models.
+
+Build the private adapter from a clean directory containing the Dockerfile,
+bridge.py and engine.py from scripts/antseed-kitten. Put config.json, vocab.json,
+kitten_tts_2_mini_int4.onnx and all voices_*.npz from KittenML/kitten-tts-2-mini
+revision `8e89ae2a718ee4bb893c67d67657e520e6112faf` under weights/.
+Use a private network on port 8091, mount the bearer token read-only at
+/voice/token and allow eSpeak to load its temporary library from tmpfs.
+
 ### Try Spanish speech and transcription through AntSeed
 
 Use the same buyer and seller prefix as above. Start with the free Spanish
