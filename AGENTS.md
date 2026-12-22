@@ -394,7 +394,8 @@ These rules apply to the complete repository.
   with a WebP poster, native controls and preload="none". The Agent examples
   after the film demonstrate collaboration, draft approval, routines, chat and model
   choice. Use the neutral dark Agent palette for #mico-chat, with a single
-  conversation selector. Rotate examples only while visible. Keep manual choices
+  conversation selector. Animate both sides of the chat locally, without sending
+  demo messages to Agent. Rotate examples only while visible. Keep manual choices
   until resumed and show complete examples for reduced motion. App previews
   and approvals stay local.
   The sundial shadow follows the time of day. A single thread highlights

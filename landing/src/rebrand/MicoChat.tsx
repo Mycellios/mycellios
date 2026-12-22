@@ -6,7 +6,8 @@ import { AGENT_URL } from "./AssemblageAgent";
 
 const chats = [
   {
-    name: "Pip", time: "10:42", avatar: "planning", topic: "Oak Studio visit", task: "Plan Thursday’s visit to Oak Studio.",
+    name: "Pip", time: "10:42", avatar: "planning", topic: "Oak Studio visit", task: "Find a train to Brighton.",
+    greeting: "Where are we headed?", question: "When do you need to arrive?", answer: "Before the 11 AM tour.",
     source: "visit-notes.pdf", app: "Calendar", reply: "These trains get you there before the 11 AM tour.",
     site: "North Rail", route: "London → Brighton", icon: TrainFront,
     options: [["09:10", "10:08", "58 min"], ["09:25", "10:23", "58 min"], ["09:40", "10:38", "58 min"]],
@@ -14,7 +15,8 @@ const chats = [
     approve: "Add it", change: "Change time", done: "Added to Calendar",
   },
   {
-    name: "Fern", time: "10:16", avatar: "research", topic: "Team lunch", task: "Find a lunch spot near Oak Studio for six.",
+    name: "Fern", time: "10:16", avatar: "research", topic: "Team lunch", task: "Find lunch for six near Oak Studio.",
+    greeting: "What can I help you find?", question: "Any dietary needs?", answer: "Two of us are vegan.",
     source: "team-diets.pdf", app: "Mail", reply: "All three have vegan options. I drafted a note to the team.",
     site: "City guide", route: "Brighton · Lunch", icon: Globe,
     options: [["The Fig", "3 min walk"], ["Olive", "5 min walk"], ["Rye", "8 min walk"]],
@@ -22,7 +24,8 @@ const chats = [
     approve: "Send it", change: "Change spot", done: "Sent to team",
   },
   {
-    name: "Dot", time: "09:35", avatar: "writing", topic: "Print brief", task: "Prepare a print brief for the studio posters.",
+    name: "Dot", time: "09:35", avatar: "writing", topic: "Print brief", task: "Draft a poster print brief.",
+    greeting: "What are we making?", question: "What paper size?", answer: "A2, please.",
     source: "poster-specs.pdf", app: "Files", reply: "I found three papers in stock. Pick a finish for the brief.",
     site: "Paper Mill", route: "A2 · Paper stock", icon: FileText,
     options: [["Matte", "180 gsm"], ["Satin", "200 gsm"], ["Gloss", "250 gsm"]],
@@ -31,8 +34,27 @@ const chats = [
   },
 ] as const;
 
-const durationMs = 9000;
-const completeMs = 5700;
+const firstSendMs = 2600;
+const questionMs = 3160;
+const answerMs = 4520;
+const secondSendMs = 6480;
+const replyMs = 7600;
+const resultsMs = 9400;
+const completeMs = 10800;
+const durationMs = completeMs + 3000;
+
+// Fit each line to its turn, lingering a little longer at word boundaries.
+function typed(line: string, elapsed: number, duration: number) {
+  if (elapsed >= duration) return line;
+  const weight = (char: string) => char === " " ? 1.6 : char === "," ? 2.5 : 1;
+  let remaining = Array.from(line).reduce((sum, char) => sum + weight(char), 0) * elapsed / duration;
+  for (let i = 0; i < line.length; i++) {
+    remaining -= weight(line.charAt(i));
+    if (remaining <= 0) return line.slice(0, i + 1);
+  }
+  return line;
+}
+
 const venueIcons = [Leaf, Soup, Coffee] as const;
 
 export default function MicoChat() {
@@ -52,7 +74,9 @@ export default function MicoChat() {
   const time = reduced ? completeMs : elapsed;
   const holding = manual && time >= completeMs;
   const running = visible && !reduced && !paused && !holding;
-  const characters = Math.floor(Math.max(0, time - 1600) / 40);
+  const draft = time < firstSendMs ? typed(chat.task, time, firstSendMs - 360)
+    : time >= answerMs && time < secondSendMs ? typed(chat.answer, time - answerMs, secondSendMs - answerMs - 360)
+    : "";
   const playbackLabel = paused || holding ? "Resume demo" : "Pause demo";
 
   useEffect(() => {
@@ -116,10 +140,6 @@ export default function MicoChat() {
     setApproved(false);
   }
   function replay(next: number) {
-    const pane = thread.current;
-    if (pane && pane.getBoundingClientRect().top > window.innerHeight - 160) {
-      pane.closest(".mc-window")?.scrollIntoView({ block: "center", behavior: reduced ? "instant" : "smooth" });
-    }
     setManual(true);
     setIndex(next);
     setChoice(0);
@@ -145,11 +165,11 @@ export default function MicoChat() {
       </div>
       <div className="mc-history" role="group" aria-label="Choose a Mico">
         <small>Conversations</small>
-        {chats.map(({ name, avatar, time, reply }, i) => <Button key={name} variant="ghost" aria-pressed={i === index} onClick={() => replay(i)}>
+        {chats.map(({ name, avatar, time, topic }, i) => <Button key={name} variant="ghost" aria-pressed={i === index} onClick={() => replay(i)}>
           <MicoAvatar name={avatar} />
           <span className="mc-preview">
             <strong>{name}</strong><time>{time}</time>
-            <small>{reply}</small>
+            <small>{topic}</small>
           </span>
         </Button>)}
       </div>
@@ -166,21 +186,30 @@ export default function MicoChat() {
         <Button variant="ghost" aria-label="Replay" title="Replay" onClick={() => replay(index)}><RotateCcw size={16} /></Button>
       </div>
       <div className="mc-thread" data-playing={running} data-holding={holding} data-mico={chat.name}>
-        <div className="mc-user">{chat.task}</div>
-        <div className="mc-tools">
-          {time < 1100 ? <FileText size={16} /> : <Check size={16} />}
-          {time < 550 ? `Reading ${chat.source}…` : `Read ${chat.source} · ${time < 1100 ? "Checking" : "Checked"} ${chat.app}`}
-        </div>
-        <div className="mc-reply">
-          {characters === 0 ? <span className="mc-typing" aria-label={`${chat.name} is typing`} role="img"><i /><i /><i /></span>
-            : chat.reply.slice(0, characters)}
-        </div>
-        <div className="mc-result" onFocus={() => setManual(true)}>
+        {time < resultsMs && <div className="mc-welcome">
+          <MicoAvatar name={chat.avatar} />
+          <strong>{chat.greeting}</strong>
+        </div>}
+        {time >= firstSendMs && <>
+          <div className="mc-user">{chat.task}</div>
+          {time < questionMs
+            ? <span className="mc-typing" aria-label={`${chat.name} is typing`} role="img"><i /><i /><i /></span>
+            : <div className="mc-question">{typed(chat.question, time - questionMs, 960)}</div>}
+        </>}
+        {time >= secondSendMs && <>
+          <div className="mc-user">{chat.answer}</div>
+          <div className="mc-tools">
+            {time < replyMs ? <FileText size={16} /> : <Check size={16} />}
+            {time < secondSendMs + 560 ? `Reading ${chat.source}…` : `Read ${chat.source} · ${time < replyMs ? "Checking" : "Checked"} ${chat.app}`}
+          </div>
+        </>}
+        {time >= replyMs && <div className="mc-reply">{typed(chat.reply, time - replyMs, 1680)}</div>}
+        {time >= resultsMs && <div className="mc-result" onFocus={() => setManual(true)}>
           <div className="mc-route"><chat.icon size={17} /><strong>{chat.route}</strong><small>{chat.site}</small></div>
           <div className="mc-options" role="group" aria-label={chat.route}>
             {chat.options.map(([label, detail, duration], i) => {
               const Venue = venueIcons[i] ?? Leaf;
-              return <div key={label} className="mc-row" data-ready={time >= 4000 + i * 350}>
+              return <div key={label} className="mc-row" data-ready={time >= resultsMs + i * 280}>
                 <Button variant="ghost" aria-pressed={i === choice} onClick={() => choose(i)}>
                   <span className="mc-radio" aria-hidden="true" />
                   {chat.name === "Fern" && <Venue size={17} aria-hidden="true" />}
@@ -192,7 +221,7 @@ export default function MicoChat() {
               </div>;
             })}
           </div>
-          <div className="mc-file" data-ready={time >= 5150}>
+          <div className="mc-file" data-ready={time >= resultsMs + 920}>
             {chat.name === "Dot" ? <span className="mc-poster" aria-hidden="true">OAK</span>
               : chat.name === "Fern" ? <Mail size={20} /> : <FileText size={20} />}
             <span>{chat.file}<small>{chat.name === "Fern" ? `Draft · Team, lunch at ${selected} at 1?` : `${chat.detail} · ${selected}`}</small></span>
@@ -202,11 +231,14 @@ export default function MicoChat() {
             <Button variant="ghost" onClick={() => choose((choice + 1) % chat.options.length)}>{chat.change}</Button>
             {!approved && <Button variant="primary" onClick={() => { setManual(true); setApproved(true); }}>{chat.approve}</Button>}
           </div>
-        </div>
+        </div>}
       </div>
-      <Link className="mc-composer" href={AGENT_URL}>
-        Start a chat in Agent<ArrowUpRight size={18} aria-hidden="true" />
-      </Link>
+      <div className="mc-composer" data-playing={running}>
+        {draft ? <span className="mc-draft" aria-hidden="true">{draft}</span> : <span>Message {chat.name}…</span>}
+        <Link className="mc-agent" href={AGENT_URL} aria-label="Start a chat in Agent">
+          Agent<ArrowUpRight size={16} aria-hidden="true" />
+        </Link>
+      </div>
     </div>
   </>;
 }

@@ -319,6 +319,7 @@ try{
     for (const [name, file] of [['Fern','Lunch menu.pdf'], ['Dot','Print brief.pdf'], ['Pip','Visit plan.pdf']]) {
       await micos.getByRole('button', {name}).click();
       assert.equal(await micos.getByRole('button', {name, pressed:true}).count(), 1);
+      assert.equal(await chatDemo.locator('.mc-user').count(), 2);
       assert((await chatDemo.innerText()).includes(file), name+' file missing');
       assert(await chatDemo.evaluate(el => el.scrollWidth <= el.clientWidth + 1), name+' chat overflow');
     }
@@ -326,14 +327,22 @@ try{
     if (viewport.width === 1440) {
       await page.emulateMedia({reducedMotion:'no-preference'});
       await chatDemo.getByRole('button', {name:'Replay'}).click();
-      await page.waitForFunction(() => document.querySelector('#mico-chat .mc-reply')?.textContent.startsWith('These'));
+      await page.waitForFunction(() => document.querySelector('#mico-chat .mc-draft')?.textContent.startsWith('Find'));
       await chatDemo.getByRole('button', {name:'Pause demo'}).click();
-      const reply = chatDemo.locator('.mc-reply');
-      const pausedText = await reply.innerText();
+      const draft = chatDemo.locator('.mc-draft');
+      const pausedText = await draft.innerText();
       await page.waitForTimeout(200);
-      assert.equal(await reply.innerText(), pausedText);
+      assert.equal(await draft.innerText(), pausedText);
       await chatDemo.getByRole('button', {name:'Resume demo'}).click();
-      await page.waitForFunction(text => document.querySelector('#mico-chat .mc-reply')?.innerText !== text, pausedText);
+      const messages = chatDemo.locator('.mc-user');
+      assert.equal(await messages.first().innerText(), 'Find a train to Brighton.');
+      await page.waitForFunction(() => document.querySelector('#mico-chat .mc-draft')?.textContent.startsWith('Before'));
+      assert.equal(await chatDemo.locator('.mc-question').innerText(), 'When do you need to arrive?');
+      assert.equal(await messages.nth(1).innerText(), 'Before the 11 AM tour.');
+      await page.waitForFunction(() => document.querySelector('#mico-chat .mc-reply')?.textContent.startsWith('These'));
+      await chatDemo.locator('.mc-result').waitFor();
+      assert.equal(await chatDemo.locator('[data-ready=false]:visible').count(), 0);
+      await chatDemo.getByRole('button', {name:'Add it'}).waitFor();
       await page.emulateMedia({reducedMotion:'reduce'});
       await chatDemo.getByRole('button', {name:'Add it'}).waitFor();
     }
