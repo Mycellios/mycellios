@@ -39,15 +39,17 @@ export function prepareEngine(canvas: HTMLCanvasElement, onStage: (index: number
       c.beginPath(); c.arc(...p, radius, 0, Math.PI * 2);
       c.fillStyle = color; c.fill();
     };
-    // Three isometric lattices widen as the request fans out to compute.
+    const planes = path.map(([cx, cy], layer) => {
+      const spacing = [54, 43.2, 36][layer]!;
+      return (u: number, v: number): Point => [
+        cx + (u - v) * spacing,
+        cy + (u + v) * spacing * .41 + (layer === 2 ? 0 : 6 * Math.sin(t * 1.5 + u - v)),
+      ];
+    });
     path.forEach(([cx, cy], layer) => {
       const n = 2 + layer * 2;
-      const spacing = [54, 41, 36][layer]!;
+      const at = planes[layer]!;
       const active = layer === stage;
-      const at = (u: number, v: number): Point => [
-        cx + (u - v) * spacing,
-        cy + (u + v) * spacing * .41 + 6 * Math.sin(t * 1.5 + u - v),
-      ];
       for (let u = -n; u <= n; u++) {
         for (let v = -n; v <= n; v++) {
           const p = at(u,v);
@@ -55,34 +57,70 @@ export function prepareEngine(canvas: HTMLCanvasElement, onStage: (index: number
           if (u < n) line(p, at(u + 1,v), wire);
           if (v < n) line(p, at(u,v + 1), wire);
           const selected = (u + v * 3) % 5 === 0;
-          if (active && selected) dot(p, 14 + 5 * Math.sin(t * 4 + u + v), node + "24");
-          dot(p, selected ? 7 : 3, active ? node : "#93a89f");
+          const group = layer === 2 && Math.abs(Math.abs(u - v) - 6) + Math.abs(u + v) <= 4;
+          const hub = group && u + v === 0 && Math.abs(u) === 3;
+          const lit = layer === 2 ? group && t >= 6 : active;
+          if (lit && hub) dot(p, 32, node + "1a");
+          if (lit && layer !== 2 && selected) dot(p, 14 + 5 * Math.sin(t * 4 + u + v), node + "24");
+          const color = lit ? node : "#93a89f";
+          dot(p, group ? 5 : selected ? 7 : 3, group ? color + "99" : color);
         }
       }
-      line([cx + 2 * n * spacing + 25, cy], [1050,cy], active ? ink : "#53625c");
-      if (layer) {
-        for (const offset of [-2,-1,1,2]) {
-          line([cx + offset * spacing, cy], [cx, path[layer - 1]![1]], "#ffffff40");
-        }
-      }
+      line([at(n, -n)[0] + 25, cy], [1050,cy], active ? ink : "#53625c");
     });
-    const progress = reply ? 1 - Math.min(1, (t - 10) / 5) : Math.min(1, t / 8);
-    const packet = sample(path, progress);
-    line(path[0]!, path[2]!, "#ffffffaa", 3);
-    for (let i = 12; i > 0; i--) {
-      dot(sample(path, progress + (reply ? 1 : -1) * i * .009), 13 - i, node + "99");
+
+    const origin = planes[0]!(0, 0);
+    const middle = planes[1]!;
+    const laptop = planes[2]!(-3, 3);
+    const desktop = planes[2]!(3, -3);
+    // One continuous route. Only the laptop receives the request from Engine.
+    const route = [origin, middle(0, 0), middle(0, 3), middle(-2, 3), laptop, desktop];
+    for (let i = 1; i < route.length; i++) {
+      const chosen = i === 1 || t >= (i <= 3 ? 4 : 6);
+      line(route[i - 1]!, route[i]!, chosen ? land : "#ffffff40", chosen ? 5 : 2);
     }
-    dot(packet, 38 + 7 * Math.sin(t * 5), node + "30");
-    dot(packet, 20, node);
-    const [x,y] = packet;
-    // Keep the moving caption clear of the wider lower lattices.
-    c.fillStyle = background;
-    c.fillRect(50, y - 26, 226, 52);
-    line([276,y], [x - 48,y], "#ffffff88");
-    c.fillStyle = ink;
-    c.font = "32px monospace";
+    route.forEach((p, i) => {
+      const chosen = i === 0 || t >= (i <= 3 ? 4 : 6);
+      const radius = i === 0 || i >= 4 ? 21 : 13;
+      dot(p, radius + 5, background);
+      dot(p, radius, chosen ? node : "#93a89f");
+      dot(p, radius - 5, background);
+      dot(p, radius / 3, chosen ? node : "#93a89f");
+    });
+
     c.textBaseline = "middle";
-    c.fillText(reply ? "↑ REPLY" : stage === 2 ? "COMPUTE" : "↓ REQUEST", 72, y);
+    c.textAlign = "center";
+    const labelScale = Math.min(1.5, Math.max(1, 420 / canvas.clientWidth));
+    function label(x: number, name: string, layers: string) {
+      c.fillStyle = node;
+      c.font = `600 ${40 * labelScale}px "Geist Variable", sans-serif`;
+      c.fillText(name, x, 1116 - 28 * (labelScale - 1));
+      c.fillStyle = ink + "c2";
+      c.font = `500 ${35 * labelScale}px "Geist Variable", sans-serif`;
+      c.fillText(layers, x, 1164, 390);
+    }
+    label(laptop[0], "Laptop", "Layers 0–13");
+    label(desktop[0], "Desktop", "Layers 14–27");
+
+    // Sample the same timeline for scrolling, manual selection and playback.
+    const times = [0, 4, 5.2, 6, 8, 10, 11.5, 13, 13.4, 14, 15];
+    const journey = [...route, ...route.slice(0, -1).reverse()];
+    function position(time: number) {
+      const i = times.findIndex(end => end > time);
+      if (i <= 0) return origin;
+      const start = times[i - 1]!;
+      return sample([journey[i - 1]!, journey[i]!], (time - start) / (times[i]! - start));
+    }
+    if (t > 0 && t < 15) {
+      for (let i = 6; i > 0; i--) {
+        const behind = t - i * .016;
+        if (behind > 0) dot(position(behind), 9 - i, node + "99");
+      }
+      const packet = position(t);
+      dot(packet, 24, node + "30");
+      dot(packet, 12, node);
+      dot(packet, 6, ink);
+    }
   }
 
   function tick(now: number) {

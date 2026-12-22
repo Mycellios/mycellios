@@ -282,7 +282,7 @@ try{
     assert.equal(await engine.locator('canvas').evaluate(el=>el.toDataURL()),staticRoute,'Reduced motion must freeze routing');
     assert(await engine.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Engine walkthrough overflow');
     await engine.getByRole('button',{name:'Show routing layer'}).click();
-    assert.equal(await engine.locator('#engine-explanation h3').textContent(),'Engine finds a route');
+    assert.equal(await engine.locator('#engine-explanation h3').textContent(),'Engine connects two nodes');
     await engine.getByRole('button',{name:/Inference/}).click();
     assert.equal(await engine.getByRole('button',{name:'Show inference layer'}).getAttribute('aria-pressed'),'true');
     assert.equal(await engine.locator('.engine-play').count(),0);
@@ -299,6 +299,18 @@ try{
     await page.waitForFunction(previous=>document.querySelector("#engine canvas").toDataURL()!==previous,still);
     await engine.getByRole('button',{name:'Show request layer'}).click();
     assert.equal(await packet.getAttribute('data-leg'),'request');
+    const track=page.locator('.engine-walk-track[data-guided="true"]');
+    for(const [progress,index] of [[.1,0],[.45,1],[.84,2],[1,2],[.45,1],[.1,0]]){
+      const top=await track.evaluate((el,fraction)=>{
+        const offset=parseFloat(el.style.getPropertyValue('--walk-top'));
+        const travel=parseFloat(el.style.getPropertyValue('--walk-travel'));
+        window.scrollTo({top:scrollY+el.getBoundingClientRect().top-offset+fraction*travel,behavior:'instant'});
+        return offset;
+      },progress);
+      await page.waitForFunction(i=>document.querySelectorAll('#engine .engine-pin')[i]?.getAttribute('aria-pressed')==='true',index);
+      assert(Math.abs((await engine.boundingBox()).y-top)<2,'The walkthrough should stay pinned');
+      if(progress===1) assert.equal(await packet.getAttribute('data-leg'),'reply');
+    }
     await page.emulateMedia({reducedMotion:'reduce'});
     assert.deepEqual(errors,[],'Compiled landing raised a browser error');
     const fallback=await context.newPage();
@@ -316,7 +328,7 @@ try{
     await fallback.locator('#engine canvas[data-unavailable]').waitFor();
     await fallback.getByRole('button',{name:'Show inference layer'}).click();
     assert(await fallback.locator('#engine svg.engine-paths').isVisible());
-    assert.equal(await fallback.locator('#engine-explanation h3').textContent(),'The model generates a reply');
+    assert.equal(await fallback.locator('#engine-explanation h3').textContent(),'Two nodes build one reply');
     await fallback.locator('#mycelium svg.peer-stream').waitFor();
     assert.equal(await fallback.locator('#mycelium svg.peer-stream path[d*="C"]').count(),46);
     assert.equal(await fallback.locator('#mycelium button').count(),0);

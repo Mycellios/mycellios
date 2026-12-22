@@ -407,6 +407,9 @@ These rules apply to the complete repository.
   are concepts, never telemetry, earnings or real tool execution.
   For visual changes, show before and after screenshots with matching data and
   viewport sizes, including mobile.
+- The Engine walkthrough follows scroll only when the scene fits and motion is
+  enabled. Keep manual steps available. Its experimental two-node example follows
+  the layer split in `docs/STATUS_AND_EVIDENCE.md`, never live routing or telemetry.
 - The reference page's Agent opening uses GoldenMycelium: original WebGL2 gold hyphae on deep moss,
   measured around the real download action and paper workspace. Keep its geometry
   and pixel ratio bounded, content exclusion masks, lazy graphics loading, static

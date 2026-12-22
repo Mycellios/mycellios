@@ -65,8 +65,27 @@
 }
 
 .home.is-engine :is(.engine-section,.engine-peers) { scroll-margin-top:96px; }
-.home.is-engine :is(.engine-section,.home-engine,.engine-peers) {
+.home.is-engine :is(.engine-section,.engine-walk-track,.engine-peers) {
   margin-top:var(--engine-section-gap);
+}
+.home.is-engine .home-engine { margin-top:0; }
+.home.is-engine .engine-walk-track[data-guided="true"]::after {
+  content:""; display:block; height:var(--walk-travel);
+}
+.home.is-engine .engine-walk-track[data-guided="true"] > .home-engine {
+  position:sticky; top:var(--walk-top);
+}
+/* Keep the final reply from moving the controls or the following section. */
+.home.is-engine #engine-explanation { min-height:168px; }
+@media (max-width:960px) {
+  .home.is-engine .engine-art {
+    max-width:clamp(220px,34svh,420px); justify-self:center; margin-top:14px;
+  }
+  .home.is-engine .engine-story { padding-top:14px; }
+  .home.is-engine #engine-explanation { margin-top:16px; }
+}
+@media (max-width:370px) {
+  .home.is-engine #engine-explanation { min-height:212px; }
 }
 /* When present, live stats share the space between models and the wave. */
 .home.is-engine .home-live,
