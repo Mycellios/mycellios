@@ -106,7 +106,14 @@ try{
     assert.equal(await page.locator('#engine').count(),1);
     assert.deepEqual(await page.locator('.engine-opening nav a').evaluateAll(links=>links.map(a=>a.hash)),
       ['#engine-uses','#build-api','#engine-models','#mycelium']);
-    assert.equal(await page.locator('#engine-uses .engine-use').count(),3);
+    const uses=page.locator('#engine-uses');
+    assert.equal(await uses.locator('.engine-use').count(),5);
+    for(const name of ['Generate images','Generate video']){
+      const example=uses.locator('.engine-use').filter({has:page.getByRole('heading',{name,exact:true})});
+      assert(await example.locator('svg').first().isVisible(),name+' illustration missing');
+    }
+    assert.match(await uses.innerText(),/external providers.*Credits/i);
+    assert.equal(await uses.locator('a[href="/pricing"]').count(),1);
     const api=page.locator('#build-api');
     assert.equal(await api.locator('pre,code,.api-quick-start').count(),0);
     assert.equal(await api.locator('a[href="/engine.md"]').count(),1);

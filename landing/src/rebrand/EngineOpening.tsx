@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
   ArrowDown, ArrowUpRight, BadgeCheck, FileText,
   Monitor, Pause, Play, Search, Volume2,
@@ -48,6 +48,68 @@ function Introduction() {
       <Link href="#mycelium">Contribute <ArrowDown size={16}/></Link>
     </nav>
   </section>;
+}
+
+function LighthousePrint() {
+  const dots = useId();
+  return <svg className="engine-print" viewBox="0 0 480 220" aria-hidden="true" fill="currentColor">
+    <defs>
+      {[0.65, 1.1, 1.65, 2.2].map((r, i) =>
+        <pattern key={r} id={dots + i} width="7" height="7" patternUnits="userSpaceOnUse">
+          <circle cx="3.5" cy="3.5" r={r}/>
+        </pattern>)}
+    </defs>
+    {[0, 1, 2, 3].map(i => <path key={i} fill={`url(#${dots}${i})`}
+      transform={`translate(${i * 49} 0)`} d="M0 28H49L77 191H28Z"/>)}
+    <path opacity=".15" d="M130 18 305 55 464 22V98L305 59 130 119Z"/>
+    <path d="M126 40 305 55 462 38 305 59Z M154 94 305 57 448 89 305 60Z"/>
+    <g stroke="currentColor" fill="none">
+      <path opacity=".45" d="M192 19 305 57 452 13M174 111 305 57 461 110M222 51 305 57 430 63"/>
+      <path opacity=".6" d="M221 9l-22 27m42-24-13 16m37-9-30 37m48-42-14 17m94-14-23 28m54-37-16 20m52 1-23 28m49-9-35 44m43-13-17 21M206 68l-34 42m77-43-51 63m66-44-28 35m44-35-16 20m100-30-42 52m61-36-14 18m44-28-32 40"/>
+    </g>
+    <g fill="var(--home-bg)" stroke="currentColor" strokeWidth="2">
+      <path d="M284 152 296 73H314L326 152Z"/>
+      <path d="M287 64H323V70H287ZM294 64V48H316V64M305 38V26"/>
+      <path fill="currentColor" d="M290 48 305 37 320 48ZM290 70 296 76H314L320 70Z"/>
+    </g>
+    <circle cx="305" cy="56" r="5"/>
+    <path d="M296 76H309L311 90 293 97ZM290 112 312 102 314 116 287 129ZM286 140 315 130 317 151H284Z"/>
+    <path fill="var(--home-bg)" d="M301 80h4v8h-4zm-2 31h4v8h-4z"/>
+    <path d="M205 172 247 148 264 146 278 135 296 143 324 136 351 151 364 148 412 178Z"/>
+    <path fill="var(--home-bg)" d="M225 169 262 150 253 161 282 141 270 160 303 146 284 166 321 140 313 154 344 151 336 162 365 153 400 177H225Z"/>
+    <path fill="var(--home-bg)" stroke="currentColor" strokeWidth="2" d="M31 172Q91 194 146 146T223 136Q192 128 207 154T299 173Q340 156 379 165T461 141V193H31"/>
+    <path d="M42 191Q95 195 154 151Q178 132 201 137Q170 141 191 164T265 186Q191 189 172 154Q122 194 42 191M331 179Q363 160 397 171T467 155Q441 190 397 179T331 179"/>
+    <g fill="none" stroke="currentColor" strokeLinecap="round">
+      <path d="M86 164Q108 164 152 130T219 126M119 139Q167 102 195 115M176 149Q186 183 240 182M149 181Q180 169 201 186T291 190T380 186T462 175M91 201Q135 202 169 187M189 198Q231 212 313 196T424 194M313 205Q356 195 384 200"/>
+      <path strokeWidth="3" d="M133 194l24-7m108 12 26-6m102-7 35 1m-207-51h1m-7-12h1m-14-14h1m24 17h1"/>
+    </g>
+  </svg>;
+}
+
+function MoonSequence() {
+  return <svg className="engine-print" viewBox="0 0 480 220" aria-hidden="true" fill="currentColor">
+    {[43, 76, 109].map((x, i) =>
+      <svg key={x} x={i * 162} y="14" width="156" height="162" viewBox="0 0 156 162" overflow="hidden">
+        <rect width="156" height="162" fill="var(--ui-surface)"/>
+        <circle cx="78" cy="72" r="46"/>
+        <path opacity=".24" fill="var(--home-muted)" d="M39 65Q43 36 75 30L64 39 70 45 58 49 55 61 45 58ZM94 35 114 56 107 68 99 61 88 64 90 54 80 48Z"/>
+        <path stroke="currentColor" strokeWidth="2" strokeLinecap="round" d="M16 41h.1M34 18h.1M120 26h.1M138 67h.1M88 12h.1M23 73h.1M145 33h.1"/>
+        <path fill="var(--home-bg)" d="M0 74 17 82 26 79 51 97 98 98 136 80 143 82 156 74V162H0Z"/>
+        <g stroke="currentColor" fill="none">
+          <path opacity=".45" d="M0 100H156M5 109H31M120 108H151M0 119H48M109 117H142M19 129H40M121 132H156M8 145H21M126 150H146"/>
+          <path strokeWidth="2" d="M42 103H114M55 107H98M46 111H82M88 111H108M63 116H101M49 121H91M95 121H111M67 126H98M56 132H82M84 132H94M73 138H105M61 144H84M75 151H91"/>
+        </g>
+        <g transform={`translate(${x} ${i === 1 ? 100 : 105}) rotate(${i * 4 - 5})`} stroke="var(--home-bg)" strokeWidth="1.6" strokeLinejoin="round">
+          <path d="M-35-15 0-4 35-15 18 8H-18Z"/>
+          <path d="M-18 8 5-31 19 8Z"/>
+          <path fill="var(--home-moss)" d="M5-31 2-4 19 8Z"/>
+          <path d="M-35-15 18 8H-18ZM35-15 18 8H-18Z"/>
+        </g>
+      </svg>)}
+    <path stroke="currentColor" opacity=".5" d="M0 193H480"/>
+    {Array.from({length: 49}, (_, i) =>
+      <path key={i} stroke="currentColor" d={`M${i * 10} 193v${i % 8 ? 5 : 12}`}/>)}
+  </svg>;
 }
 
 function Uses() {
@@ -115,7 +177,21 @@ function Uses() {
         <Heading as="h3">Share spare power</Heading>
         <Link href="#mycelium">How to join <ArrowDown size={16}/></Link>
       </div>
+      <div className="engine-use engine-media">
+        <LighthousePrint />
+        <Heading as="h3">Generate images</Heading>
+        <q>A lighthouse in a storm</q>
+      </div>
+      <div className="engine-use engine-media">
+        <MoonSequence />
+        <Heading as="h3">Generate video</Heading>
+        <q>A paper boat crossing the moon</q>
+      </div>
     </div>
+    <Text className="engine-media-note">
+      Where available, external providers generate images and videos for Credits.{" "}
+      <Link href="/pricing">How pricing works</Link>
+    </Text>
   </section>;
 }
 
