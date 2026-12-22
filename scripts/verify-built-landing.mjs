@@ -14,7 +14,7 @@ const catalog={schema:'mycellios-desktop-downloads/1',version,runtimeVersion:ver
   packages:[file('windows-x64','EXE','exe'),file('linux-x64','DEB','deb'),file('macos-arm64','DMG','dmg'),file('macos-x64','DMG','dmg')],
   source:{path:`/downloads/desktop/releases/${version}/source.tar.gz`,sha256},
   fedora:{...file('fedora-x64','RPM','rpm'),source:{path:`/downloads/desktop/releases/${version}/source.tar.gz`,sha256}}};
-const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.webm':'video/webm','.mp3':'audio/mpeg','.woff2':'font/woff2'};
+const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.woff2':'font/woff2'};
 const server=createServer(async(req,res)=>{
   try{
     assert.equal(req.method,'GET');const url=new URL(req.url,'http://localhost');
@@ -101,15 +101,7 @@ try{
     assert.equal(await page.locator('#engine').count(),1);
     assert.deepEqual(await page.locator('.engine-opening nav a').evaluateAll(links=>links.map(a=>a.hash)),
       ['#engine-uses','#build-api','#engine-models','#mycelium']);
-    const showcase=page.locator('#engine-uses');
-    assert.equal(await showcase.locator('.engine-looks button').count(),6);
-    await showcase.getByRole('button',{name:'Noir',exact:true}).click();
-    await showcase.getByRole('button',{name:'Play video',exact:true}).waitFor();
-    assert.match(await showcase.locator('video').getAttribute('poster'),/style-noir.webp$/);
-    assert(await showcase.locator('video').evaluate(video=>video.paused && !video.hasAttribute('src')));
-    assert.equal(await showcase.locator('audio[preload="none"]').count(),1);
-    await page.locator('#engine-models .engine-radar').getByText('Release feed offline.').waitFor();
-    await page.locator('#engine-models .engine-requests').getByText('Requests offline.').waitFor();
+    assert.equal(await page.locator('#engine-uses .engine-use').count(),3);
     const api=page.locator('#build-api');
     assert.equal(await api.locator('a[href="https://www.mycellios.com/agent/app?settings=api-keys"]').count(),1);
     assert.equal(await api.locator('a[href="/docs"]').count(),1);

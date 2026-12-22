@@ -1,4 +1,3 @@
-import { getOpenModels } from "./src/coordinator/open-models.js";
 import { landingSeoAssets } from "./scripts/landing-seo-assets.js";
 import react from "@vitejs/plugin-react";
 import { createRequire } from "node:module";
@@ -122,18 +121,7 @@ export default defineConfig({
   define: {
     __MYCELLIOS_BUILD_IDENTITY__: JSON.stringify(landingBuildIdentity),
   },
-  plugins: [{
-    name: "open-models",
-    configureServer(server) {
-      server.middlewares.use((req, res, next) => {
-        if (req.method !== "GET" || req.url?.split("?")[0] !== "/public/v1/open-models") return next();
-        void getOpenModels().then(data => {
-          res.setHeader("Content-Type", "application/json");
-          res.end(JSON.stringify(data));
-        }).catch(next);
-      });
-    },
-  }, landingSeoAssets(), react(), preloadHeroRenderer(), marketingNavigationAssets(import.meta.dirname), agentChangelogRecent(import.meta.dirname)],
+  plugins: [landingSeoAssets(), react(), preloadHeroRenderer(), marketingNavigationAssets(import.meta.dirname), agentChangelogRecent(import.meta.dirname)],
   publicDir: "public",
   server: {
     host: LOCAL_UI_HOST,

@@ -384,18 +384,10 @@ These rules apply to the complete repository.
   preserve playback controls and stop motion offscreen, in hidden tabs and
   for reduced motion. Keep `#mycelium` linked to the conceptual peer network.
   Its full-width wave and pulsing nodes share one clock and pause control.
-  Engine's `#engine-uses` media samples come from Agent's
-  `src/agent/apps/web/public/app-launch/video-studio` (262cd410). Keep the
-  local posters, clips and Spanish voice transcript together under
-  `landing/public/assets/landing/showcase-262cd410`. These are studio examples.
-  The network statistics and model requests come from `/public/v1/snapshot`.
-  Keep requested models separate from new releases and serving status.
-  `/public/v1/open-models` checks selected publishers on Hugging Face on
-  demand, filtering the 40 newest entries per publisher to the past year.
-  Cache complete results for six hours and retry failures after five minutes. Keep the license and
-  access filters, dated fallback and single shared refresh. Run
-  `tests/open-models.test.ts` when changing the feed.
-  Hide live statistics without a snapshot. Agent includes an illustrated launch example,
+  Only the live statistics use network activity
+  from `/public/v1/snapshot` (completed tasks and current
+  node availability, hidden without a snapshot),
+  with no illustration on Engine. Agent includes an illustrated launch example,
   a feature grid, stacked steps, the network chapter,
   FAQ and closing call to action, under the shared `MarketingHeader`/footer. Its
   optional GSAP scroll and pointer effects load after first paint; every section

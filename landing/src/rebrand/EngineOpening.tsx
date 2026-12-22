@@ -6,8 +6,6 @@ import { AGENT_URL } from "./AssemblageAgent";
 import ApiQuickStart from "./ApiQuickStart";
 import { HomeEngine } from "./HomeEngine";
 import { mountSwarm } from "./engine-swarm";
-import { Uses } from "./EngineShowcase";
-import { Models } from "./EngineModels";
 import "./engine-opening.css";
 
 function Swarm() {
@@ -51,18 +49,52 @@ function Introduction() {
   </section>;
 }
 
+function Uses() {
+  return <section className="home-shell engine-section" id="engine-uses" aria-labelledby="uses-title">
+    <Heading as="h2" id="uses-title">What can you do with Engine?</Heading>
+    <div className="engine-use">
+      <Heading as="h3">Summarize a meeting</Heading>
+      <Text>Give your Mico (your AI agent) a sample meeting transcript and ask “What did we decide, and who owns each next step?”</Text>
+      <Link href={AGENT_URL}>Start chatting <ArrowUpRight size={16}/></Link>
+    </div>
+    <div className="engine-use">
+      <Heading as="h3">Sort support messages</Heading>
+      <Text>Send a message from your app’s server and ask a model to label it as a billing question, a bug report or a feature request.</Text>
+      <Link href="#build-api">See code <ArrowDown size={16}/></Link>
+    </div>
+    <div className="engine-use">
+      <Heading as="h3">Share spare power</Heading>
+      <Text>Connect an idle computer to help run AI requests. You can earn Credits when the network verifies its work.</Text>
+      <Link href="#mycelium">How to join <ArrowDown size={16}/></Link>
+    </div>
+  </section>;
+}
+
 function ServerSetup({ prompt }: { prompt: ReactNode }) {
   return <section className="home-shell engine-section engine-split" id="build-api" aria-labelledby="api-title">
     <div>
       <Heading as="h2" id="api-title">Call Engine from your server.</Heading>
       <ol>
         <li><Link href={AGENT_API_KEYS_URL}>Create an API key <ArrowUpRight size={15}/></Link> and save it on your server as <code>MYCELLIOS_API_KEY</code>.</li>
-        <li>Replace <code>MODEL_ID</code> with a chat model from <code>GET /v1/models</code>.</li>
-        <li>Run the example with curl or the OpenAI SDK.</li>
+        <li>Call <code>GET /v1/models</code> with your API key. Replace <code>MODEL_ID</code> with the ID of a chat model from the response.</li>
+        <li>Run the example with curl or the OpenAI SDK. To sort support messages, replace the greeting with a sample message and the labels you want.</li>
       </ol>
       {prompt}
     </div>
     <ApiQuickStart />
+  </section>;
+}
+
+function Models() {
+  return <section className="home-shell engine-section engine-split" id="engine-models" aria-labelledby="models-title">
+    <Heading as="h2" id="models-title">Where does your model run?</Heading>
+    <div>
+      <Heading as="h3">Network models</Heading>
+      <Text>Computers connected to Mycellios run these models. Availability depends on which devices are online and ready for the work.</Text>
+      <Heading as="h3">Managed models</Heading>
+      <Text>Mycellios may send your request to an external provider. Model availability and prices can change, so check both before you send a request.</Text>
+      <Link href="/pricing">How pricing works <ArrowUpRight size={16}/></Link>
+    </div>
   </section>;
 }
 
