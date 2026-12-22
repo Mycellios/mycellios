@@ -1454,6 +1454,40 @@ npx vitest run tests/direct-route-lifetime.test.ts tests/runtime-direct-transpor
 MYCELLIOS_DIRECT_QUOTA_TEST=1 npx vitest run tests/runtime-direct-transport-integration.test.ts -t "streams beyond"
 ```
 
+### Comparing private GGUF CPU trials
+
+The [CPU experiments](STATUS_AND_EVIDENCE.md#private-qwen3-30b-a3b-cpu-follow-up)
+used direct loaded executors outside public admission. Keep the synthetic
+workload separate from live conversations. Use the pinned b12613 CPU build,
+one 4,096-position sequence, 64-position prompt batches and FP32 hidden
+rows. Split Qwen3-30B-A3B Q4_K_M at block 16 of 48. Verify the artifact
+against SHA-256 `0d003f6662faee786ed5da3e31b29c978de5ae5d275c8794c606a7f3c01aa8f5`.
+Use one OpenBLAS thread and GOMP_SPINCOUNT=4000 on each stage.
+
+Use the following UTF-8 user message without a trailing newline.
+
+```text
+Código del cuaderno de campo: 6842.
+En la primera línea copia solo las cuatro cifras del código del cuaderno. En la línea siguiente, explica en español cómo cambia el paisaje cuando llega el otoño. Escribe un relato de al menos 300 palabras, en prosa y sin títulos. /no_think
+```
+
+Wrap the message token IDs between `[151644,872,198]` and
+`[151645,198,151644,77091,198,151667,271,151668,271]`. Check that the
+result has 95 positions. Clear both sequence states between trials. Discard
+a six-token warmup. Measure two greedy 48-token runs with four, six and
+eight threads per host. Record stage times separately. Confirm promising
+pairs with 128 tokens before and after each experiment. Report first-token
+latency separately and divide the remaining token count by elapsed decode
+time. Record host load, compare all IDs against the same greedy reference
+and retain failures separately from completed controls.
+
+For speculative trials, check vocabulary identity and exact batch classes
+on both stages. Keep the drafter request-local. Test one to four proposals
+and truncate rejected positions before continuing. For same-session prefix
+tests compare a cold replay to reuse of whole matching prompt batches.
+Reject divergence even when it only changes punctuation. Neither experiment
+enables automatic reuse, public MoE admission or live layer migration.
+
 ### Quality and architecture
 
 ```bash

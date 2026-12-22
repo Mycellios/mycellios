@@ -8,6 +8,21 @@ was 15.05 tokens/s (4.67–19.56). Four head and five tail threads reached
 19.56 then 14.81. Five threads on both reached 18.32 and 18.71. Shared
 load varied. Neither a stable 20 tokens/s nor an optimal split was established.
 
+The seven repeat pairs below used the same 95-token input. Rates exclude
+the first token and include transport. The other four controls bracketed
+the draft and overlap experiments below. One interrupted 4/4 repeat was
+excluded and rerun. All completed story outputs matched token for token.
+
+| Threads (head / tail) | First run (tokens/s) | Repeat (tokens/s) |
+| --- | ---: | ---: |
+| 4 / 4 | 15.30 | 17.01 |
+| 4 / 5 | 19.56 | 14.81 |
+| 4 / 6 | 7.17 | 4.67 |
+| 5 / 4 | 17.26 | 15.41 |
+| 5 / 5 | 18.32 | 18.71 |
+| 5 / 6 | 4.73 | 4.69 |
+| 6 / 6 | 6.01 | 4.79 |
+
 Both stages classified only batch size one as exact among sizes 1–5. With
 four threads per stage, Qwen3-0.6B Q8_0 drafts of one through four tokens
 peaked at 10.00 tokens/s (two proposals) between controls of 12.04 and 9.81.
