@@ -1,15 +1,27 @@
 import "./launch-mission.css";
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, FileText, Plus, ArrowLeft, ArrowRight, Check, Pause, Play, RotateCcw } from "lucide-react";
-import { Button, Heading, Link, Text } from "../ui/primitives";
+import { ArrowUp, FileText, ChevronDown, ArrowLeft, Check, Pause, Play, RotateCcw } from "lucide-react";
+import { Button, Disclosure, DisclosureSummary, Form, Heading, IconButton, Input, Link, Select, Text } from "../ui/primitives";
 import { AGENT_URL } from "./AssemblageAgent";
 import { MicoAvatar } from "./AgentHeroDemo";
 
-const crew = [
-  { name: "Research", avatar: "research", work: "Reading feedback", finding: "Finding old notes takes too long.", duration: 5 },
-  { name: "Planning", avatar: "planning", work: "Planning the beta", finding: "Invite 20 testers. Review on Friday.", duration: 11 },
-  { name: "Writing", avatar: "writing", work: "Writing the invite", finding: "“Find any note with just a few words.”", duration: 17 },
+const goal = "Aim for 16 of 20 testers finding an old note in under 30 seconds.";
+const feedback = "People remember a phrase from a note but forget which folder it’s in. Let’s test search without folder hints.";
+const plan = "Invite 20 testers on Monday, time their searches on Wednesday and review the results on Friday.";
+const invite = "Can you spare five minutes on Wednesday? Try finding a note from last month with our new search and tell us what slowed you down.";
+const prompts = [
+  { label: "Show the plan", match: /\b(plan|schedule|timeline|when|dates?|steps?)\b/i, answer: plan },
+  { label: "Draft the invite", match: /\b(invite|invitation|email|copy|draft)\b/i, answer: invite },
+  { label: "What did users say?", match: /\b(users?|feedback|research|problem|pain)\b/i, answer: feedback },
+  { label: "How do we measure it?", match: /\b(measure|goal|success|target|metrics?|worked|kpi)\b/i, answer: goal },
 ];
+const crew = [
+  { name: "Research", avatar: "research", work: "Reading feedback", finding: "Finding old notes takes too long.", detail: feedback, duration: 12, suggestions: [2, 3] },
+  { name: "Planning", avatar: "planning", work: "Planning the beta", finding: "Invite 20 testers. Review on Friday.", detail: plan, duration: 25, suggestions: [0, 3] },
+  { name: "Writing", avatar: "writing", work: "Writing the invite", finding: "“Find any note with just a few words.”", detail: invite, duration: 38, suggestions: [1, 2] },
+];
+const micos = [{ name: "My Mico", avatar: "mico", finding: goal, suggestions: [0, 1] }, ...crew];
+type Turn = { question: string; answer: string; fallback: boolean };
 const finish = crew[2]!.duration;
 
 export default function LaunchMission() {
@@ -19,6 +31,18 @@ export default function LaunchMission() {
   const [visible, setVisible] = useState(false);
   const [brief, setBrief] = useState(false);
   const [reduced, setReduced] = useState(false);
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState(0);
+  const [drafts, setDrafts] = useState<Record<number, string>>({});
+  const [history, setHistory] = useState<Record<number, Turn[]>>({});
+  const composer = useRef<HTMLInputElement>(null);
+  const messages = useRef<HTMLDivElement>(null);
+  const file = useRef<HTMLButtonElement>(null);
+  const back = useRef<HTMLButtonElement>(null);
+  const current = micos[selected]!;
+  const draft = drafts[selected] ?? "";
+  const turns = history[selected] ?? [];
+  const matches = micos.filter(mico => mico.name.toLowerCase().includes(query.trim().toLowerCase()));
   const done = tick >= finish;
   const running = visible && !paused && !done && !reduced;
 
@@ -50,79 +74,129 @@ export default function LaunchMission() {
     return () => window.clearInterval(timer);
   }, [running]);
 
+  useEffect(() => {
+    const box = messages.current;
+    if (box) box.scrollTop = turns.length && done ? box.scrollHeight : 0;
+  }, [selected, turns.length]);
+
+  function choose(index: number) {
+    setSelected(index);
+    setTick(finish);
+    setBrief(false);
+  }
+
+  function send(value: string) {
+    const question = value.trim();
+    if (!question) return;
+    const prompt = prompts.find(item => item.match.test(question));
+    const answer = prompt?.answer ?? "This local demo has prepared replies about the beta plan, feedback, invitations and goals. For other questions, try Agent.";
+    setHistory(previous => ({ ...previous, [selected]: [...turns, { question, answer, fallback: !prompt }] }));
+    setTick(finish);
+  }
+
+  function showBrief(open: boolean) {
+    setBrief(open);
+    requestAnimationFrame(() => (open ? back : file).current?.focus({ preventScroll: true }));
+  }
+
   return <figure ref={root} className="agent-demo-figure mission" data-running={running} data-brief={brief} aria-label="Example launch project">
     <div className="agent-demo-window mission-window" data-ui="agent-product-demo">
       <aside className="mission-sidebar" aria-label="Micos">
         <strong>Micos</strong>
-        <div className="mission-current"><MicoAvatar />My Mico</div>
-        <small>Launch team</small>
-        {crew.map(member => <div key={member.avatar}><MicoAvatar name={member.avatar} />{member.name}</div>)}
+        <Input type="search" aria-label="Search Micos" placeholder="Search Micos" value={query} onChange={event => setQuery(event.target.value)} />
+        {matches.map(mico => {
+          const index = micos.indexOf(mico);
+          const preview = history[index]?.at(-1)?.answer ?? (index === 0 && !done ? "Preparing your launch…" : mico.finding);
+          return <Button key={mico.avatar} variant="ghost" aria-label={mico.name} aria-pressed={selected === index} onClick={() => choose(index)}>
+            <MicoAvatar name={mico.avatar} /><span><strong>{mico.name}</strong><small>{preview}</small></span>
+          </Button>;
+        })}
+        {!matches.length && <small>No matching Micos.</small>}
       </aside>
       <div className="mission-chat">
         <div className="mission-toolbar">
-          <MicoAvatar />
-          <div><strong>Search beta</strong><small>Example project</small></div>
-          {!reduced && <Button size="sm" variant="ghost" onClick={() => {
-            if (done) { setTick(0); setBrief(false); setPaused(false); }
-            else setPaused(value => !value);
-          }}>{done ? <RotateCcw size={14} /> : paused ? <Play size={14} /> : <Pause size={14} />}
-            {done ? "Replay" : paused ? "Resume" : "Pause"}
-          </Button>}
+          <MicoAvatar name={current.avatar} />
+          <strong>{current.name}</strong>
+          <Select aria-label="Choose Mico" value={selected} onChange={event => choose(Number(event.target.value))}>
+            {micos.map((mico, index) => <option key={mico.avatar} value={index}>{mico.name}</option>)}
+          </Select>
+          {!reduced && <div className="mission-playback">
+            <Button size="sm" variant="ghost" onClick={() => {
+              if (done) {
+                choose(0);
+                setHistory({});
+                setDrafts({});
+                setTick(0);
+                setPaused(false);
+                setQuery("");
+                if (messages.current) messages.current.scrollTop = 0;
+              }
+              else setPaused(value => !value);
+            }}>{done ? <RotateCcw size={14} /> : paused ? <Play size={14} /> : <Pause size={14} />}
+              {done ? "Replay" : paused ? "Resume" : "Pause"}
+            </Button>
+            {!done && <Button size="sm" variant="secondary" aria-label="Skip to results" onClick={() => { setTick(finish); composer.current?.focus({ preventScroll: true }); }}>Skip</Button>}
+          </div>}
         </div>
-        <div className="mission-body">
-          <div className="agent-demo-message agent-demo-user">Plan next week’s search beta.</div>
-          <div className="mission-reply"><MicoAvatar /><span>{done ? "Three Micos worked on your launch." : "Three Micos are preparing your launch…"}</span></div>
-          <div className="mission-crew">
-            {crew.map(member => {
-              const ready = tick >= member.duration;
-              return <div key={member.avatar} className="mission-member" data-ready={ready}>
-                <MicoAvatar name={member.avatar} />
-                <strong>{member.name}<small>{ready ? <><Check size={14} />Done</> : "Working…"}</small></strong>
-                <Text>{ready ? member.finding : member.work + "…"}</Text>
-              </div>;
-            })}
-          </div>
-          {done && <>
-            <div className="agent-demo-message agent-demo-user">How do we know if it worked?</div>
-            <div className="mission-reply"><MicoAvatar /><span>Aim for 16 of 20 testers finding an old note in under 30 seconds.</span></div>
-          </>}
+        <div ref={messages} className="mission-body" role="log" aria-label="Conversation" tabIndex={0}>
+          {selected === 0 ? <>
+            <div className="agent-demo-message agent-demo-user">Plan next week’s search beta.</div>
+            <div className="mission-reply"><MicoAvatar /><span>{done ? "Three Micos worked on your launch." : "Three Micos are preparing your launch…"}</span></div>
+            <div className="mission-crew">
+              {crew.map(member => {
+                const ready = tick >= member.duration;
+                return <Disclosure key={member.avatar} className="mission-member" data-ready={ready}>
+                  <DisclosureSummary>
+                    <MicoAvatar name={member.avatar} /><strong>{member.name}</strong>
+                    <small>{ready ? <><Check size={14} />Done</> : "Working…"}</small><ChevronDown size={15} />
+                  </DisclosureSummary>
+                  <Text>{ready ? member.detail : member.work + "…"}</Text>
+                </Disclosure>;
+              })}
+            </div>
+            {done && <>
+              <Button ref={file} className="mission-file" variant="secondary" aria-label="Open launch brief" aria-expanded={brief} onClick={() => showBrief(!brief)}>
+                <FileText size={20} />Launch brief.md
+              </Button>
+              <div className="agent-demo-message agent-demo-user">How do we know if it worked?</div>
+              <div className="mission-reply"><MicoAvatar /><span>{goal}</span></div>
+            </>}
+          </> : <div className="mission-reply"><MicoAvatar name={current.avatar} /><span>{current.finding}</span></div>}
+          {done && turns.map((turn, index) => <div className="mission-turn" key={index}>
+            <div className="agent-demo-message agent-demo-user">{turn.question}</div>
+            <div className="mission-reply"><MicoAvatar name={current.avatar} /><span>{turn.answer}
+              {turn.fallback && <> <Link href={AGENT_URL}>Open Agent</Link></>}
+            </span></div>
+          </div>)}
         </div>
-        <Link className="agent-demo-composer" href={AGENT_URL} aria-label="Open Mycellios Agent to send a message">
-          <span><Plus size={16} /></span>Message Mico<span className="agent-demo-send"><ArrowUp size={16} /></span>
-        </Link>
+        <div className="mission-suggestions">
+          {current.suggestions.map(index => <Button key={index} variant="secondary" size="sm" onClick={() => send(prompts[index]!.label)}>{prompts[index]!.label}</Button>)}
+        </div>
+        <Form className="agent-demo-composer" onSubmit={event => {
+          event.preventDefault();
+          send(draft);
+          composer.current?.focus({ preventScroll: true });
+          setDrafts(previous => ({ ...previous, [selected]: "" }));
+        }}>
+          <Input ref={composer} aria-label="Message Mico" placeholder={`Message ${current.name}`} value={draft} maxLength={1000}
+            onChange={event => setDrafts(previous => ({ ...previous, [selected]: event.target.value }))} />
+          <IconButton type="submit" variant="primary" aria-label="Send message" disabled={!draft.trim()}><ArrowUp size={17} /></IconButton>
+        </Form>
+        <small className="mission-note">Interactive demo · Sample replies</small>
       </div>
-      <aside className="mission-output" aria-label="Launch brief preview">
-        {brief ? <div className="mission-document">
+      {brief && <aside className="mission-output" aria-label="Launch brief preview">
+        <Button ref={back} variant="ghost" size="sm" onClick={() => showBrief(false)}><ArrowLeft size={14} />Back to team</Button>
+        <div className="mission-document">
           <Heading as="h3">Search beta · Launch brief</Heading>
           <Text>Can people find an old note in under 30 seconds?</Text>
           <ol>
             <li><strong>Monday</strong> Invite 20 testers to try search.</li>
             <li><strong>Wednesday</strong> Ask each tester to find a note from last month. Time the search.</li>
-            <li><strong>Friday</strong> Review the results. Expand the beta if at least 16 testers hit the target.</li>
+            <li><strong>Friday</strong> Expand the beta if at least 16 testers hit the target.</li>
           </ol>
           <Text>“Find any note with just a few words.”</Text>
-        </div> : <>
-          <img src="/assets/landing/mico-studio.webp" loading="lazy" width="1280" height="1024" alt="" />
-          <div className="mission-summary">
-            <small aria-live="polite"><FileText size={16} aria-hidden="true" />{done ? "Launch brief.md" : `${crew.filter(m => tick >= m.duration).length} of 3 ready`}</small>
-            <strong>Search beta</strong>
-            <ol>
-              <li><b>Mon</b>Invite 20 testers</li>
-              <li><b>Wed</b>Time a search</li>
-              <li><b>Fri</b>Review results</li>
-            </ol>
-          </div>
-        </>}
-        <Button variant="primary" size="lg" aria-expanded={brief} onClick={() => {
-          if (!done) setTick(finish);
-          else {
-            setBrief(value => !value);
-            if (matchMedia("(max-width: 760px)").matches) {
-              requestAnimationFrame(() => root.current?.scrollIntoView({ block: "start", behavior: "instant" }));
-            }
-          }
-        }}>{brief && <ArrowLeft size={14} />}{brief ? "Back to team" : done ? "Open launch brief" : "Skip to results"}{!brief && <ArrowRight size={14} />}</Button>
-      </aside>
+        </div>
+      </aside>}
     </div>
   </figure>;
 }

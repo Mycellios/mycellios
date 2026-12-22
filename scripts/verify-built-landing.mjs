@@ -206,7 +206,6 @@ try{
     const tasks=page.getByRole('group',{name:'Choose an example task'});
     const mission=page.locator('#agent .mission');
     await mission.waitFor();
-    await mission.locator(".mission-output img").evaluate(image=>{image.loading="eager";return image.decode()});
     assert.equal(await mission.locator(".agent-demo-user").count(),2);
     assert.equal(await mission.locator(".agent-demo-composer").count(),1);
     await page.locator('#examples').evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));
@@ -215,6 +214,14 @@ try{
     await mission.getByRole('heading',{name:'Search beta · Launch brief'}).waitFor();
     await mission.getByRole('button',{name:'Back to team'}).click();
     assert.equal(await mission.locator('.mission-member[data-ready="true"]').count(),3);
+    const composer=mission.locator('.agent-demo-composer').getByRole('textbox');
+    await composer.fill('When do we invite the testers?');
+    await composer.press('Enter');
+    await mission.locator('.agent-demo-user').filter({hasText:'When do we invite the testers?'}).waitFor();
+    assert.equal(await composer.inputValue(),'');
+    await mission.locator('.mission-turn').last().getByText(/Invite 20 testers on Monday/).waitFor();
+    await mission.getByRole('button',{name:'Draft the invite'}).click();
+    await mission.locator('.mission-turn').last().getByText(/Can you spare five minutes/).waitFor();
     assert(await mission.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Mission overflow');
     for(const [task,request] of [['Research an idea','Help me research'],['Write a brief','Help me turn'],['Create a Mico','Create a Mico'],['Review a project','Review these']]){
       const button=tasks.getByRole('button',{name:task});

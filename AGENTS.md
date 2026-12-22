@@ -390,7 +390,9 @@ These rules apply to the complete repository.
   Only the live statistics use network activity
   from `/public/v1/snapshot` (completed tasks and current
   node availability, hidden without a snapshot),
-  with no illustration on Engine. Agent includes an illustrated launch example,
+  with no illustration on Engine. Agent includes an interactive launch example
+  with local scripted replies. Keep demo messages in memory and never submit them
+  to Agent. The rest of the page includes
   a feature grid, stacked steps, the network chapter,
   FAQ and closing call to action, under the shared `MarketingHeader`/footer. Its
   optional GSAP scroll and pointer effects load after first paint; every section
