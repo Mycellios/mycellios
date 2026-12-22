@@ -958,6 +958,9 @@ These rules apply to the complete repository.
   Gateway API keys use the separate `antseed-gateway` adapter and its scoped
   receipt session, never the local buyer control-secret field. Run its gateway
   tests too. Keep models without an enforceable upstream cost contract disabled.
+  For AntSeed text, release a refused request only after matching one final
+  key-scoped receipt with the exact request, seller, model and refusal, zero
+  token counts and no pending or recorded spend. Preserve uncertain holds.
   Exact-zero AntSeed offers are the free route: skip stakers-only sellers, assume a
   bounded window when undeclared, start accounts on the stable recommended
   `mycellios/managed/free` model over routes passing the coordinator's own zero-priced

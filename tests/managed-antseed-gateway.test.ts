@@ -90,6 +90,52 @@ describe("managed AntSeed gateway billing boundary (no paid upstream)", () => {
     expect(JSON.stringify(jobs)).not.toContain(gatewayKey);
     expect(new Headers(f.inference()[0]![1]?.headers).get("x-antseed-provider")).toBe("openai");
   });
+  async function rejection(status: number, code: string, overrides: Record<string, unknown> = {}, mode = "") {
+    const f = antseedGatewayFixture();
+    Object.assign(f.row, { status, errorCode: code, errorMessage: "You are out of Antseed credits for this request. Add funds",
+      inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, spent: null }, overrides);
+    let submitted = false, reads = 0;
+    const transport: typeof fetch = async (url, init) => {
+      const res = await f.transport(url, init);
+      const path = new URL(String(url)).pathname;
+      if (path === "/v1/chat/completions") {
+        submitted = true;
+        if (mode === "timeout") throw new DOMException("timeout", "TimeoutError");
+        return new Response(null, { status, headers: mode === "legacy" ? {} : res.headers });
+      }
+      if (submitted && path === "/console/api/requests") {
+        reads++;
+        expect(init?.method ?? "GET").toBe("GET");
+        if (mode === "missing" || (mode === "delayed" && reads === 1)) return Response.json({requests: []});
+        if (mode === "wrong nonce") return Response.json({requests: [{...f.row, endUser: "wrong"}]});
+        if (mode === "unavailable") throw Error("offline");
+      }
+      return res;
+    };
+    const gateway = new ManagedAntseedGateway(gatewayKey, "http://127.0.0.1:8379", ["*"], 100, transport, "deepseek-bounded-v1");
+    await gateway.refresh();
+    if (mode === "duplicate") f.duplicates();
+    const error = await gateway.execute(gateway.quote(input), undefined, async () => {}).catch(e => e);
+    expect(error).toBeInstanceOf(Error);
+    expect(f.inference()).toHaveLength(1);
+    return { released: error.notSubmitted === true, reads };
+  }
+  it.each([[402, "antseed_buyer_fault"], [413, "request_too_large"], [429, "rate_limit_exceeded"],
+    [429, "seller_busy"], [429, "upstream_rate_limited"]] as const)("confirms %i %s via one scoped receipt", async (status, code) => {
+    expect(await rejection(status, code)).toEqual({released: true, reads: 1});
+    expect(await rejection(status, code, {}, "legacy")).toEqual({released: true, reads: 1});
+  });
+  it("keeps the hold on missing, ambiguous, mismatched or non-final evidence", async () => {
+    expect(await rejection(429, "seller_busy", {}, "delayed")).toEqual({released: true, reads: 2});
+    for (const mode of ["missing", "duplicate", "wrong nonce", "unavailable", "timeout"])
+      expect((await rejection(429, "seller_busy", {}, mode)).released, mode).toBe(false);
+    for (const change of [{status: 402}, {errorCode: "other"}, {spent: "0.1"}, {spent: undefined}, {costPending: true},
+      {finishedAt: null}, {inputTokens: 1}, {cachedInputTokens: 1}, {outputTokens: 1}, {method: "GET"}, {path: "/wrong"},
+      {model: "wrong"}, {keyId: "wrong"}, {sellerPeerId: "wrong"}, {tag: "gw_00000000-0000-0000-0000-000000000000"}])
+      expect((await rejection(429, "seller_busy", change)).released, JSON.stringify(change)).toBe(false);
+    expect((await rejection(402, "antseed_buyer_fault", {errorMessage: "other"})).released).toBe(false);
+    expect(await rejection(502, "upstream_error")).toEqual({released: false, reads: 0});
+  }, 30000);
   it("does not submit inference if the durable intent cannot be saved", async () => {
     const f = antseedGatewayFixture(), a = create(f); await a.refresh();
     await expect(a.execute(a.quote(input), undefined, async () => {throw Error("db down");})).rejects.toThrow("db down");
