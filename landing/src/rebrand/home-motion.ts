@@ -21,11 +21,11 @@ export function animateHome(root: HTMLElement): () => void {
       onEnter: batch => gsap.to(batch, { autoAlpha: 1, y: 0, duration: .8, ease: "power3.out", stagger: .08, overwrite: true }),
     });
 
-    for (const rail of gsap.utils.toArray<HTMLElement>("[data-home-rail]", root)) {
-      gsap.fromTo(rail, { scaleX: 0 }, {
-        scaleX: 1, ease: "none", transformOrigin: "0 50%",
-        scrollTrigger: { trigger: rail.parentElement, start: "top 75%", end: "bottom 60%", scrub: .5 },
-      });
+    const desk = root.querySelector<HTMLElement>(".launch-desk");
+    if (desk) {
+      const entrance = gsap.timeline({ scrollTrigger: { trigger: desk, start: "top 85%", once: true } });
+      entrance.from(desk.querySelectorAll(".trail-notes"), { y: 68, rotation: -6, duration: .8, ease: "power3.out" })
+        .from(desk.querySelectorAll(".launch-letter"), { y: 36, rotation: 4, duration: .7, ease: "power3.out" }, .12);
     }
 
     for (const band of gsap.utils.toArray<HTMLElement>("[data-home-band]", root)) {
@@ -42,42 +42,12 @@ export function animateHome(root: HTMLElement): () => void {
         scrollTrigger: { trigger: giant, start: "top bottom", end: "bottom top", scrub: .6 },
       });
     }
-
-    // Stacking cards: each card settles back while the next one covers it.
-    const cards = gsap.utils.toArray<HTMLElement>("[data-home-stack]", root);
-    cards.forEach((card, index) => {
-      const next = cards[index + 1];
-      if (!next) return;
-      gsap.to(card, {
-        scale: .93 - (cards.length - index - 2) * .02, filter: "brightness(.97)", ease: "none", transformOrigin: "50% 0",
-        scrollTrigger: { trigger: next, start: "top 85%", end: "top 25%", scrub: .4 },
-      });
-    });
-
-    const art = root.querySelector<HTMLElement>(".home-hero-art");
-    if (art) {
-      gsap.to(art, { yPercent: -8, ease: "none", scrollTrigger: { trigger: art, start: "top 70%", end: "bottom top", scrub: .6 } });
-    }
   });
 
   media.add("(prefers-reduced-motion: no-preference)", () => footerBounce(root));
-  // Pointer-only polish: tilted bento cards and magnetic calls to action.
+  // Pointer-only polish: magnetic calls to action.
   media.add("(prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine)", () => {
     const cleanups: Array<() => void> = [];
-    for (const card of gsap.utils.toArray<HTMLElement>(".home-card", root)) {
-      const rotateX = gsap.quickTo(card, "rotationX", { duration: .5, ease: "power3.out" });
-      const rotateY = gsap.quickTo(card, "rotationY", { duration: .5, ease: "power3.out" });
-      gsap.set(card, { transformPerspective: 900 });
-      const move = (event: PointerEvent) => {
-        const rect = card.getBoundingClientRect();
-        rotateY(((event.clientX - rect.left) / rect.width - .5) * 7);
-        rotateX(-((event.clientY - rect.top) / rect.height - .5) * 7);
-      };
-      const leave = () => { rotateX(0); rotateY(0); };
-      card.addEventListener("pointermove", move);
-      card.addEventListener("pointerleave", leave);
-      cleanups.push(() => { card.removeEventListener("pointermove", move); card.removeEventListener("pointerleave", leave); });
-    }
     for (const target of gsap.utils.toArray<HTMLElement>(".home .agent-product-actions > *, .home-band-actions > .ui-link[data-variant]", root)) {
       const x = gsap.quickTo(target, "x", { duration: .4, ease: "power3.out" });
       const y = gsap.quickTo(target, "y", { duration: .4, ease: "power3.out" });

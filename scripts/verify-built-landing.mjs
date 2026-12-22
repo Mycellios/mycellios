@@ -215,10 +215,39 @@ try{
       return video.controls && video.playsInline && !video.autoplay && video.preload==='none'
         && width<=document.documentElement.clientWidth && Math.abs(width-height*16/9)<2;
     }),'Agent film should fit the viewport and play on demand');
-    const team=page.locator('#features .home-team');
-    assert.deepEqual(await team.getByRole('heading',{level:3}).allTextContents(),['Research','Planning','Review']);
-    await team.locator('img').evaluate(async image=>{image.loading='eager';await image.decode();});
-    assert(await team.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Project example overflow');
+    const launch=page.locator('#features');
+    const letter=launch.getByRole('article');
+    for (const name of ['Planning','Review','Research']) {
+      const role=launch.getByRole('button',{name,exact:true});
+      await role.click();
+      assert.equal(await role.getAttribute('aria-pressed'),'true');
+    }
+    const subject=letter.getByRole('heading');
+    const original=await subject.innerText();
+    await letter.getByRole('button',{name:'Ask for a change'}).click();
+    assert.notEqual(await subject.innerText(),original);
+    const approval=letter.getByRole('button',{name:'Approve',exact:true});
+    await approval.press('Enter');
+    assert(await letter.getByRole('button',{name:'Approved',exact:true}).evaluate(el=>el===document.activeElement));
+    assert.equal(await letter.getByRole('status').innerText(),'Approved');
+    await letter.getByRole('button',{name:'Reset'}).click();
+    assert.equal(await subject.innerText(),original);
+    assert.equal(await letter.getByRole('status').innerText(),'Launch draft');
+    for (const [selector,options] of [
+      ['.home-day',['12:00','18:00','09:00']],
+      ['.home-choice',['Local model','Mycellios network','Your provider']],
+    ]) {
+      const chapter=page.locator(selector);
+      const result=chapter.locator('[aria-live="polite"]');
+      for (const name of options) {
+        const previous=await result.innerText();
+        const option=chapter.getByRole('button',{name});
+        await option.click();
+        assert.equal(await option.getAttribute('aria-pressed'),'true');
+        assert.notEqual(await result.innerText(),previous);
+        assert(await chapter.evaluate(el=>el.scrollWidth<=el.clientWidth+1),selector+' overflow');
+      }
+    }
     await page.getByRole('button',{name:'Choose a download platform',exact:true}).first().click();
     const menu=page.locator('#agent-download-platforms');await menu.waitFor();
     for(const [name,id] of [['macOS · Apple silicon','macos-arm64'],['macOS · Intel','macos-x64'],['Windows','windows-x64'],['Linux · DEB','linux-x64'],['Linux · RPM','fedora-x64']]){

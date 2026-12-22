@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { ArrowDown, ArrowUp, ArrowRight, ArrowUpRight, Check, Copy, CalendarClock, Cpu, FileText, Globe2, KeyRound, Laptop, Plug, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowRight, ArrowUpRight, Check, Copy, Mail, Cpu, RotateCcw, Globe2, KeyRound, Laptop, Plug, Sparkles } from "lucide-react";
 import { Button, Card, Disclosure, DisclosureSummary, Heading, Link, Text } from "../ui/primitives";
 import { MarketingHeader, MarketingFooter } from "./MarketingHeader";
 import { AGENT_URL } from "./AssemblageAgent";
@@ -186,105 +186,115 @@ function TaskMarquee() {
 }
 
 const LAUNCH_TEAM = [
-  ["research", "Research", "Spots requests for offline maps in user feedback."],
-  ["planning", "Planning", "Outlines a launch email for hikers."],
-  ["writing", "Review", "Flags a missing step in the download instructions."],
+  ["research", "Research", "I found the same request in three trail reports. Hikers want maps that work without a signal."],
+  ["planning", "Planning", "I put the benefit first, then gave hikers one thing to do before leaving home."],
+  ["writing", "Review", "I caught a missing step. Hikers need to tap Download while they’re still online."],
 ] as const;
 
-function ProjectTeam() {
-  return <div className="home-team" data-reveal>
-    <div className="home-section-head">
-      <Kicker>Mycellios Agent</Kicker>
-      <Heading as="h2" id="home-features-title">One project.<br /> Three Micos.</Heading>
-      <Text>For a hiking app launch, three Micos work from the same brief. You decide what to send.</Text>
+function TrailNotes() {
+  return <div className="trail-notes" aria-hidden="true">
+    <svg className="trail-thread" viewBox="0 0 600 410" aria-hidden="true">
+      <path d="M2 349C104 280 2 114 98 164S12 258 43 130S237 67 267 41S260 1 243 21S323 105 464 55S611 111 553 163S545 211 591 238" />
+      <path d="M574 239l18 1-4-17M26 100l-12-9m20 2-3-16m13 14 10-9" />
+    </svg>
+    <div className="trail-feedback">“Lost signal at the ridge. Can I save <mark>offline maps?</mark>”
+      <svg viewBox="0 0 130 14"><path d="M2 10 Q55 0 126 5 Q65 5 17 12" /></svg>
     </div>
-    <img className="home-team-art" src="/assets/landing/team-map.webp" width={1200} height={900}
-      alt="Three Micos gathered around a trail map in a forest library" loading="lazy" decoding="async" />
-    <ol className="home-team-roles">
-      {LAUNCH_TEAM.map(([name, role, example]) => <li key={name}>
-        <MicoAvatar name={name} />
-        <div><Heading as="h3">{role}</Heading><Text>{example}</Text></div>
-      </li>)}
-    </ol>
-  </div>;
-}
-
-function ModelsVisual() {
-  return <div className="home-viz home-viz-models" aria-hidden="true">
-    <span className="home-models-highlight" />
-    {([[KeyRound, "Your provider", "A connection you configure"], [Laptop, "Local model", "A compatible endpoint"], [Globe2, "Mycellios network", "Shared network capacity"]] as const).map(([Icon, title, detail]) => <div key={title} className="home-models-row"><Icon size={16} /><span><strong>{title}</strong><small>{detail}</small></span></div>)}
-  </div>;
-}
-
-function RoutineVisual() {
-  return <div className="home-viz home-viz-routine" aria-hidden="true">
-    <div className="home-routine-head"><CalendarClock size={15} /><strong>Morning brief</strong><span>09:00</span></div>
-    <div className="home-routine-days">{["Mon", "Tue", "Wed", "Thu", "Fri"].map((day, index) => <span key={day} style={{ ["--i" as string]: index }}><small>{day}</small><i /></span>)}</div>
-  </div>;
-}
-
-function ApprovalVisual() {
-  return <div className="home-viz home-viz-approval" aria-hidden="true">
-    <div className="home-approval-card"><span className="home-approval-title"><ShieldCheck size={15} />Read README.md</span><small>Use the notes attached to this project.</small>
-      <span className="home-approval-actions"><span>Deny</span><span className="home-approval-allow">Allow once</span></span>
-      <span className="home-approval-done"><Check size={13} />Allowed once</span>
+    <div className="trail-map">
+      <svg viewBox="0 0 180 110">
+        <path fill="#a8c8a5" stroke="none" d="M0 80Q25 60 32 25T106 0H0ZM180 40Q130 30 110 70T50 110H180Z" />
+        {[0, 12, 24, 36].map(y => <path key={y} transform={`translate(0 ${y})`} stroke="#799c77" strokeWidth=".9" d="M-10 65C50 67 34 0 96 4S150 40 196 10" />)}
+        <path d="M26 85Q97 90 68 62T139 30" stroke="#a4472c" strokeWidth="3" strokeDasharray="4 6" />
+        <circle cx="26" cy="85" r="5" fill="#fff" /><path d="m134 23 12 13m0-13-12 13M79 29l11-17 13 17H79l-12-13-10 13h22" />
+      </svg>
     </div>
-    <svg className="home-approval-cursor" viewBox="0 0 24 24"><path d="M4 3l7.5 17 2.2-6.8L20.5 11z" /></svg>
+    <div className="trail-list"><span>✓ &nbsp; Audience</span><span>✓ &nbsp; Subject</span><strong>+ Download!</strong></div>
   </div>;
 }
 
-function SurfacesVisual() {
-  return <div className="home-viz home-viz-surfaces" aria-hidden="true">
-    <div className="home-surface-window"><span className="home-surface-bar"><i /><i /><i /></span><span className="home-surface-body"><MicoAvatar name="mico" /><span><i /><i /></span></span></div>
-    <div className="home-surface-window home-surface-browser"><span className="home-surface-bar"><i /><i /><i /><em>mycellios.com/agent</em></span><span className="home-surface-body"><MicoAvatar name="planning" /><span><i /><i /></span></span></div>
-  </div>;
-}
-
-function FeatureBento() {
-  return <section className="home-section home-shell" id="features" aria-labelledby="home-features-title">
-    <ProjectTeam />
-    <div className="home-bento">
-      <Card className="home-card" data-reveal><ModelsVisual /><div className="home-card-copy"><Heading as="h3">Your model, your choice.</Heading><Text>Bring a provider, run a local model or use the network.</Text></div></Card>
-      <Card className="home-card" data-tone="moss" data-reveal><ApprovalVisual /><div className="home-card-copy"><Heading as="h3">Approval comes first.</Heading><Text>Review what is shared and allow actions one at a time.</Text></div></Card>
-      <Card className="home-card" data-reveal><RoutineVisual /><div className="home-card-copy"><Heading as="h3">Routines on your schedule.</Heading><Text>Give recurring work a goal and a time. Come back to a useful starting point.</Text></div></Card>
-      <Card className="home-card" data-reveal><SurfacesVisual /><div className="home-card-copy"><Heading as="h3">Desktop or browser.</Heading><Text>Use the app on your computer or open Agent in any browser.</Text></div></Card>
+function LaunchDesk() {
+  const [role, setRole] = useState(0);
+  const [revised, setRevised] = useState(false);
+  const [approved, setApproved] = useState(false);
+  return <section id="features" className="home-launch" aria-labelledby="home-features-title">
+    <div className="home-shell launch-layout">
+      <div>
+        <Kicker>Three Micos, one project</Kicker>
+        <Heading as="h2" id="home-features-title">From scattered notes to a launch email.</Heading>
+        <div className="launch-roles" role="group" aria-label="Explore each Mico’s work">
+          {LAUNCH_TEAM.map(([name, label], index) => <Button key={name} variant="ghost" aria-pressed={role === index} onClick={() => setRole(index)}>
+            <MicoAvatar name={name} /><span>{label}</span>
+          </Button>)}
+        </div>
+        <div aria-live="polite"><Text key={role} className="launch-quote">{(LAUNCH_TEAM[role] ?? LAUNCH_TEAM[0])[2]}</Text></div>
+      </div>
+      <div className="launch-desk" data-role={role}>
+        <TrailNotes />
+        <Card className="launch-letter">
+          <div className="letter-meta"><Mail size={17} aria-hidden="true" /><span role="status">{approved ? "Approved" : revised ? "Revised draft" : "Launch draft"}</span>
+            <Button variant="ghost" onClick={() => { setApproved(false); setRevised(false); setRole(0); }}><RotateCcw size={14} aria-hidden="true" />Reset</Button>
+          </div>
+          <div key={role + Number(revised) * 3} className="letter-copy">
+            <Heading as="h3">{revised ? "Save your map before you hike" : "No signal? Keep hiking."}</Heading>
+            <Text>Hi trail friends,</Text>
+            <Text>Head beyond cell coverage with <mark>offline maps</mark>. Your trail stays on screen, even on the far side of the ridge.</Text>
+            <Text>{revised ? <>Before you go, connect to Wi-Fi, open your trail and <mark>tap Download</mark>. Look for the green check.</> : <>While you’re online, open your trail and <mark>tap Download</mark>.</>}</Text>
+          </div>
+          <div className="letter-actions">
+            <Button variant="primary" aria-disabled={approved} onClick={() => { if (!approved) setApproved(true); }}><Check size={16} aria-hidden="true" />{approved ? "Approved" : "Approve"}</Button>
+            <Button variant="secondary" onClick={() => { setApproved(false); setRevised(!revised); }}>{revised ? "Restore original" : "Ask for a change"}</Button>
+          </div>
+        </Card>
+        <small>Interactive example. Nothing is sent.</small>
+      </div>
     </div>
   </section>;
 }
 
+const DAY = [
+  ["09:00", "Morning brief", "Your scheduled brief is ready. Three hikers asked for offline maps overnight. The launch email is first on today’s list."],
+  ["12:00", "Desktop to browser", "You started the draft on Desktop. Open the same chat in your browser to check the download instructions over lunch."],
+  ["18:00", "Daily recap", "Tomorrow’s first task is to test the saved map in airplane mode before the launch."],
+] as const;
 
-function GoalVisual() {
-  return <div className="home-step-viz home-step-goal" aria-hidden="true">
-    <div className="home-goal-input"><span className="home-goal-typed">Plan our launch for next month</span><span className="home-goal-send"><ArrowRight size={14} /></span></div>
-    <div className="home-goal-reply"><MicoAvatar name="planning" /><span><strong>Here is a first plan.</strong><small>Three milestones, one owner each and a clear next step for Monday.</small></span></div>
-  </div>;
+function MicoDay() {
+  const [slot, setSlot] = useState(0);
+  return <section className="home-day home-shell" aria-labelledby="home-steps-title">
+    <Heading as="h2" id="home-steps-title">A day with your Mico.</Heading>
+    <div className="day-track" role="group" aria-label="Choose a time of day" style={{ "--slot": slot } as React.CSSProperties}>
+      <MicoAvatar />
+      {DAY.map(([time, title], index) => <Button key={time} variant="ghost" aria-pressed={slot === index} onClick={() => setSlot(index)}>
+        <time>{time}</time><span>{title}</span>
+      </Button>)}
+    </div>
+    <div aria-live="polite"><Text key={slot}>{(DAY[slot] ?? DAY[0])[2]}</Text></div>
+  </section>;
 }
 
-function ContextVisual() {
-  return <div className="home-step-viz home-step-context" aria-hidden="true">
-    {["Launch notes.md", "Audience brief.pdf", "Budget.xlsx"].map((file, index) => <span key={file} className="home-context-file" style={{ ["--i" as string]: index }}><FileText size={14} />{file}<Check size={13} /></span>)}
-    <span className="home-context-model"><Globe2 size={14} />Model connection<strong>Your choice</strong></span>
-  </div>;
-}
+const MODEL_ROUTES = [
+  [KeyRound, "Your provider", "Connect your own API key to use a model you already pay for.", "M0 50 C150 50 90 150 240 150"],
+  [Laptop, "Local model", "Point your Mico at a compatible model running on your computer.", "M0 150 C80 150 125 85 125 135 S57 150 240 150"],
+  [Globe2, "Mycellios network", "Use shared computing power without setting up a model on your device.", "M0 250 C150 250 90 150 240 150"],
+] as const;
 
-function ReviewVisual() {
-  return <div className="home-step-viz home-step-review" aria-hidden="true">
-    <div className="home-collab-doc"><span className="home-collab-file"><FileText size={12} />Launch plan.md</span><strong>Ready for your review.</strong>{["Shape the scope", "Build the full path", "Make room to learn"].map((item, index) => <span key={item} className="home-review-item" style={{ ["--i" as string]: index }}><Check size={13} />{item}</span>)}</div>
-  </div>;
-}
-
-function HowItWorks() {
-  const steps = [
-    ["01", "Give it a goal", "Describe the outcome you want. A Mico turns it into a plan with a clear next step.", GoalVisual],
-    ["02", "Choose the context", "Attach notes and files and pick a model connection. Only what you share is used.", ContextVisual],
-    ["03", "Review the result", "Approve actions as they come up and shape the draft before it moves forward.", ReviewVisual],
-  ] as const;
-  return <section className="home-section home-shell home-steps" aria-labelledby="home-steps-title">
-    <div className="home-section-head" data-reveal><Kicker>How it works</Kicker><Heading as="h2" id="home-steps-title">From an idea to a plan<br /> you can act on.</Heading></div>
-    <ol className="home-stack">{steps.map(([number, title, body, Visual], index) => <li key={number} className="home-stack-card" data-home-stack style={{ ["--i" as string]: index }}>
-      <div className="home-stack-copy"><span className="home-step-number">{number}</span><Heading as="h3">{title}</Heading><Text>{body}</Text></div>
-      <Visual />
-    </li>)}</ol>
+function ModelChoice() {
+  const [route, setRoute] = useState(0);
+  const [Icon, , detail, curve] = (MODEL_ROUTES[route] ?? MODEL_ROUTES[0]);
+  return <section className="home-choice" data-route={route} aria-labelledby="home-choice-title">
+    <div className="home-shell">
+      <Heading as="h2" id="home-choice-title">Your model, your choice.</Heading>
+      <div className="choice-layout">
+        <div role="group" aria-label="Choose a model connection">
+          {MODEL_ROUTES.map(([, label], index) => <Button key={label} variant="ghost" aria-pressed={route === index} onClick={() => setRoute(index)}>{label}</Button>)}
+        </div>
+        <svg key={route} viewBox="0 0 240 300" preserveAspectRatio="none" aria-hidden="true">
+          <path d={curve} fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" pathLength="1" />
+          <circle cx="4" cy={50 + 100 * route} r="4" />
+        </svg>
+        <MicoAvatar />
+      </div>
+      <div aria-live="polite"><Text key={route}><Icon size={22} aria-hidden="true" />{detail}</Text></div>
+    </div>
   </section>;
 }
 
@@ -381,9 +391,15 @@ export function HomeLanding() {
         if (loaded) setOpening(loaded);
         setEngine(next);
       });
+      const target = root.current?.querySelector<HTMLElement>(next ? ".product-agent" : ".product-engine");
+      target?.focus({ preventScroll: true });
       window.scrollTo({ top: 0, behavior: "instant" });
-      root.current?.querySelector<HTMLElement>(next ? ".product-agent" : ".product-engine")
-        ?.focus({ preventScroll: true });
+      // The browser can finish restoring the focused control on the following frame.
+      requestAnimationFrame(() => {
+        if (target?.isConnected && target === document.activeElement && !location.hash && window.scrollY < 8) {
+          window.scrollTo({ top: 0, behavior: "instant" });
+        }
+      });
     };
     if (typeof document.startViewTransition !== "function" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       show();
@@ -407,7 +423,7 @@ export function HomeLanding() {
   // On a direct visit the browser looks for the fragment before React mounts.
   useEffect(() => {
     const id = window.location.hash.slice(1);
-    if (engine || (id !== "examples" && id !== "agent" && id !== "network")) return;
+    if (engine || (id !== "features" && id !== "examples" && id !== "agent" && id !== "network")) return;
     const frame = requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: "instant" }));
     return () => cancelAnimationFrame(frame);
   }, [engine]);
@@ -437,9 +453,10 @@ export function HomeLanding() {
       <HomeHero explore={() => choose(true)} />
       <ProductStage />
       <TaskMarquee />
+      <LaunchDesk />
+      <MicoDay />
+      <ModelChoice />
       <HomeLiveStats />
-      <FeatureBento />
-      <HowItWorks />
       <NetworkBand />
       <ContributionEntry />
       <Questions />

@@ -378,10 +378,7 @@ These rules apply to the complete repository.
   `#build-api`, `#engine-models`, `#mycelium` and `#engine-questions`. Resolve
   these anchors after the lazy view mounts. Keep one visible, copyable agent setup
   prompt and its `/engine.md` guide link in `#build-api`. Copying never sends a request.
-  The Agent demo at
-  `#examples` opens with a completed launch chat
-  with three Micos and an illustrated preview of the local sample brief.
-  Keep the individual tasks. Both views show live stats. Engine uses a lazy Three.js scene
+  Both views show live stats. Engine uses a lazy Three.js scene
   in `#engine` to illustrate a request, routing and inference. Keep the globe,
   device layer indicators and reply on the same timeline in `engine-route.ts`.
   The 36 layers follow Qwen3-8B. The 10/20/6 split is illustrative. Keep the static
@@ -393,8 +390,10 @@ These rules apply to the complete repository.
   from `/public/v1/snapshot` (completed tasks and current
   node availability, hidden without a snapshot),
   with no illustration on Engine. Agent shows an on-demand video in #examples
-  with a WebP poster, native controls and preload="none". The rest of the page includes
-  a feature grid, stacked steps, the network chapter,
+  with a WebP poster, native controls and preload="none". The Agent examples
+  after the film demonstrate collaboration, draft approval, routines and model
+  choice. Keep interactions local. Never send an email, schedule a job or change
+  a real model connection from these examples. They precede the network chapter,
   FAQ and closing call to action, under the shared `MarketingHeader`/footer. Its
   optional GSAP scroll and pointer effects load after first paint; every section
   stays visible without them and reduced motion disables them. Extra wheel or touch
