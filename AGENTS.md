@@ -382,7 +382,9 @@ These rules apply to the complete repository.
   `#examples` opens with a completed launch chat
   with three Micos and an illustrated preview of the local sample brief.
   Keep the individual tasks. Both views show live stats. Engine uses a lazy Three.js scene
-  in `#engine` to illustrate a request, routing and inference. Keep the static
+  in `#engine` to illustrate a request, routing and inference. Keep the globe,
+  device layer indicators and reply on the same timeline in `engine-route.ts`.
+  The three devices and twelve layers are illustrative. Keep the static
   device renders for reduced motion and unavailable WebGL. Keep the example local,
   preserve playback controls and stop motion offscreen, in hidden tabs and
   for reduced motion. Keep `#mycelium` linked to the conceptual peer network.

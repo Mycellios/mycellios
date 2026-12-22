@@ -303,6 +303,11 @@ try{
     assert.equal(await engine.locator('#engine-explanation h3').textContent(),'The computers share the work');
     assert.equal(await wordCount(),0);
     assert.equal(await activeRoute(),1);
+    for (const [index,city,count] of [[0,'New York',2],[1,'Berlin',6],[2,'Singapore',11]]) {
+      await engine.locator('.journey-device').nth(index).click();
+      assert.equal(await engine.locator('.journey-location').textContent(),city);
+      assert.equal(await engine.locator('.device-meter [data-lit=true]').count(),count);
+    }
     await options.nth(2).click();
     assert.equal(await activeRoute(),2);
     assert.equal(await wordCount(),7,'Manual reply must be complete');
@@ -333,13 +338,13 @@ try{
     }
     await options.nth(1).click();
     await engine.getByRole('button',{name:'Play Engine walkthrough'}).click();
-    await page.waitForFunction(()=>document.querySelector('#engine .journey-location')?.textContent.includes('Across the globe'));
+    await page.waitForFunction(()=>document.querySelector('#engine .journey-location')?.textContent.includes('New York'));
     await engine.getByRole('button',{name:'Pause Engine walkthrough'}).click();
     const globeProgress=await engine.locator('.journey-progress').getAttribute('style');
     await page.waitForTimeout(200);
     assert.equal(await engine.locator('.journey-progress').getAttribute('style'),globeProgress,'Globe must pause');
     await engine.getByRole('button',{name:'Play Engine walkthrough'}).click();
-    await page.waitForFunction(()=>document.querySelector('#engine .journey-location')?.textContent.includes('Desktop'));
+    await page.waitForFunction(()=>document.querySelector('#engine .journey-location')?.textContent.includes('Singapore'));
     await engine.getByRole('button',{name:'Pause Engine walkthrough'}).click();
     const frozen=await engine.innerHTML();
     await page.waitForTimeout(180);
