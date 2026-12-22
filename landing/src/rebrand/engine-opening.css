@@ -1,6 +1,6 @@
 .home.is-engine {
-  --engine-spacing:clamp(56px,7vw,88px);
-  --engine-section-gap:clamp(128px,16vw,200px);
+  --engine-spacing:clamp(48px,5vw,64px);
+  --engine-section-gap:clamp(72px,8vw,112px);
   --home-ink:#edf4f0; --home-card-hover:#202b26;
   --home-line:#20342a; --home-green:var(--home-highlight); --home-moss:#28342e;
   --ui-accent:var(--home-highlight); --ui-accent-hover:#dce9e2; --ui-on-accent:#020705;
@@ -93,7 +93,13 @@
 .home.is-engine .engine-section p { color:var(--home-muted); font-size:clamp(16px,1.35vw,18px); line-height:1.6; }
 .home.is-engine .engine-section .ui-link { display:inline-flex; align-items:center; gap:6px; min-height:44px; color:var(--home-ink); }
 .home.is-engine .engine-section .ui-link:hover { text-decoration:underline; text-underline-offset:4px; }
-.home.is-engine #engine-uses h2 { margin-bottom:clamp(30px,4vw,56px); }
+.home.is-engine #engine-uses h2 {
+  display:flex; align-items:center; gap:clamp(12px,3vw,40px); margin-bottom:clamp(30px,4vw,56px);
+}
+.home.is-engine #engine-uses h2::after {
+  content:""; flex:1; height:clamp(36px,4vw,60px); background:var(--home-highlight); opacity:.32;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12'%3E%3Ccircle cx='6' cy='6' r='1.2'/%3E%3C/svg%3E") center repeat;
+}
 .home.is-engine .engine-examples {
   --media-spacing:clamp(32px,4vw,56px);
   display:grid; grid-template-columns:repeat(6,minmax(0,1fr));
@@ -132,11 +138,16 @@
 .home.is-engine .engine-orbit svg:first-child { width:100%; }
 .home.is-engine .engine-reward { margin-top:14px; font-size:14px; }
 .home.is-engine .engine-split { display:grid; grid-template-columns:minmax(0,5fr) minmax(0,7fr); gap:6%; align-items:start; }
-.home.is-engine #build-api { text-align:center; }
+.home.is-engine #build-api,
+.home.is-engine #build-api + #engine-models { margin-top:calc(var(--engine-section-gap) / 2); }
+.home.is-engine #build-api {
+  box-sizing:border-box; width:100%; padding:calc(var(--engine-section-gap) / 2) clamp(20px,5vw,40px);
+  text-align:center; background:var(--home-card);
+}
 .home.is-engine #build-api h2 { font-size:clamp(34px,4vw,52px); margin-bottom:12px; }
 .home.is-engine #build-api .setup-prompt {
   max-width:640px; padding:clamp(18px,3vw,30px); gap:16px 24px; font-size:15px;
-  background:var(--home-card); border:1px solid var(--home-line); border-radius:20px;
+  background:var(--home-bg); border:0; border-radius:20px;
 }
 .home.is-engine #build-api .engine-prompt-text {
   width:100%; text-align:left; color:var(--home-ink); user-select:text; overflow-wrap:anywhere;
