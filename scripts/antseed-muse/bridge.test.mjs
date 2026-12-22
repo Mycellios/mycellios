@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { test } from "node:test";
-import { bridge } from "./bridge.mjs";
+import { bridge, usageAdmission } from "./bridge.mjs";
 import config from "./provider.json" with { type: "json" };
 
 const seller = "a".repeat(64), account = "b".repeat(64);
@@ -11,15 +11,15 @@ const result = { model, mycellios: { private: true }, id: "internal",
   choices: [{ finish_reason: "stop", message: { role: "assistant", content: "Hi", private: true } }],
   usage: { prompt_tokens: 12, completion_tokens: 2, private: true } };
 
-async function setup(t, transport, decode) {
-  const server = bridge(seller, account, transport, decode).listen(0, "127.0.0.1");
+async function setup(t, transport, decode, admission) {
+  const server = bridge(seller, account, transport, decode, admission).listen(0, "127.0.0.1");
   await once(server, "listening");
   t.after(() => server.close());
-  return (body = request, path = "/v1/chat/completions", key = seller) =>
+  return (body = request, path = "/v1/chat/completions", key = seller, signal) =>
     fetch("http://127.0.0.1:" + server.address().port + path, {
       method: "POST", headers: { authorization: "Bearer " + key, "content-type": "application/json",
         "x-mycellios-max-credit-microunits": "999999", "idempotency-key": "client" },
-      body: JSON.stringify(body),
+      body: JSON.stringify(body), signal,
     });
 }
 
@@ -203,6 +203,7 @@ test("invalid and external media never reach the model", async t => {
 test("offline Muse fails AntSeed health checks without retrying or disclosing upstream errors", async t => {
   const cases = [
     [Response.json({ error: { code: "managed_model_unavailable", message: "private" } }, { status: 400 }), 503],
+    [Response.json({ error: { code: "managed_request_refused", message: "private" } }, { status: 400 }), 503],
     [Response.json({ error: { code: "managed_request_invalid" } }, { status: 400 }), 400],
     [new Response("not JSON", { status: 400 }), 400],
     [new Response("x".repeat(8193), { status: 400 }), 400],
@@ -216,4 +217,112 @@ test("offline Muse fails AntSeed health checks without retrying or disclosing up
     assert.equal(calls, i + 1);
     if (status !== 200) assert.deepEqual(await response.json(), { error: { code: "request_refused" } });
   }
+});
+
+test("admission runs after validation and allows only one purchase when capacity clears", async t => {
+  const started = Promise.withResolvers(), available = Promise.withResolvers();
+  t.after(() => available.resolve(true));
+  const calls = [];
+  const post = await setup(t, async () => {
+    calls.push("purchase");
+    return Response.json(result);
+  }, null, async () => {
+    calls.push("admission");
+    started.resolve();
+    return available.promise;
+  });
+  assert.equal((await post({ ...request, max_tokens: 2049 })).status, 400);
+  assert.deepEqual(calls, []);
+  const first = post();
+  const atAdmission = await Promise.race([started.promise.then(() => true), first.then(() => false)]);
+  assert.equal(atAdmission, true);
+  assert.deepEqual(calls, ["admission"]);
+  assert.equal((await post()).status, 429);
+  available.resolve(true);
+  assert.equal((await first).status, 200);
+  assert.deepEqual(calls, ["admission", "purchase"]);
+});
+
+test("full admission returns 503 without purchasing", async t => {
+  let purchases = 0;
+  const post = await setup(t, async () => {
+    purchases++;
+    return Response.json(result);
+  }, null, async () => false);
+  assert.equal((await post()).status, 503);
+  assert.equal(purchases, 0);
+});
+
+const usageRow = (changes = {}) => ({
+  status: "pending", model, created_at: new Date(Date.now() - 1000).toISOString(), ...changes,
+});
+
+test("usage check polls until a recent Muse slot opens, then issues one purchase", async t => {
+  const calls = [];
+  const transport = async (url, options) => {
+    calls.push(options.method);
+    if (options.method === "POST") return Response.json(result);
+    assert.equal(url, "https://www.mycellios.com/v1/account/usage?limit=100");
+    assert.equal(options.redirect, "error");
+    assert.equal(options.headers.authorization, "Bearer " + account);
+    const other = calls.length === 1 ? usageRow() : usageRow({ status: "completed" });
+    return Response.json({ data: [
+      usageRow({ created_at: new Date(Date.now() - 155000).toISOString() }), other, usageRow({ model: "other" }),
+      usageRow({ created_at: new Date(Date.now() - 301000).toISOString() }),
+    ] });
+  };
+  const post = await setup(t, transport, null, usageAdmission(account, transport, { pollMs: 1 }));
+  assert.equal((await post()).status, 200);
+  assert.deepEqual(calls, ["GET", "GET", "POST"]);
+});
+
+test("persistently full usage reaches the deadline without a purchase", async t => {
+  const calls = [];
+  const transport = async (_, options) => {
+    calls.push(options.method);
+    return Response.json({ data: [usageRow(), usageRow()] });
+  };
+  const post = await setup(t, transport, null, usageAdmission(account, transport, { waitMs: 50, pollMs: 1 }));
+  assert.equal((await post()).status, 503);
+  assert.ok(calls.length > 1);
+  assert.ok(calls.every(method => method === "GET"));
+});
+
+test("unavailable, oversized or invalid history permits one purchase and no paid retries", async t => {
+  const histories = [
+    () => { throw new Error("private"); },
+    () => new Response(null, { status: 401 }),
+    () => new Response("x".repeat(256 * 1024 + 1)),
+    () => Response.json({ data: [usageRow(), usageRow(), usageRow({ created_at: "invalid" })] }),
+  ];
+  const calls = [];
+  const transport = async (_, options) => {
+    calls.push(options.method);
+    if (options.method === "GET") return histories.shift()();
+    return Response.json({ error: { code: "managed_request_refused" } }, { status: 400 });
+  };
+  const post = await setup(t, transport, null, usageAdmission(account, transport));
+  for (let i = 0; i < 4; i++) assert.equal((await post()).status, 503);
+  assert.deepEqual(calls, Array.from({ length: 4 }, () => ["GET", "POST"]).flat());
+});
+
+test("disconnect aborts an in-flight history check without a purchase", { timeout: 2000 }, async t => {
+  const started = Promise.withResolvers(), aborted = Promise.withResolvers();
+  const client = new AbortController();
+  const calls = [];
+  const transport = async (_, options) => {
+    calls.push(options.method);
+    if (options.method === "POST") return Response.json(result);
+    started.resolve();
+    await once(options.signal, "abort");
+    aborted.resolve();
+    options.signal.throwIfAborted();
+  };
+  const post = await setup(t, transport, null, usageAdmission(account, transport));
+  const response = post(request, undefined, seller, client.signal);
+  assert.equal(await Promise.race([started.promise.then(() => true), response.then(() => false)]), true);
+  client.abort();
+  await assert.rejects(response, { name: "AbortError" });
+  await aborted.promise;
+  assert.deepEqual(calls, ["GET"]);
 });

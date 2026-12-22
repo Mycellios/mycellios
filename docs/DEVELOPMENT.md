@@ -2063,9 +2063,14 @@ to its internal inference network. Publish no ports. The outbound Docker
 network alone does not restrict destinations. Enforce egress at the host or
 gateway to DNS and HTTPS for www.mycellios.com only, denying private,
 metadata and host destinations. Verify those rules before activation.
-The application uses a fixed HTTPS path, refuses redirects and accepts a
+The application uses fixed HTTPS paths, refuses redirects and accepts a
 single request at a time, up to six starts per minute,
 32 KiB of text (including decoded document wrappers), 32 messages, 2,048 output tokens and 0.003 Credits per call.
+Before the single inference POST, the bridge reads up to 100 account usage rows.
+When two Muse requests from the last five minutes are pending, it waits up to
+40 seconds for capacity. Persistent saturation and managed capacity refusals
+return HTTP 503. If usage is unavailable, the gateway decides admission.
+The bridge never retries a purchase.
 Use user content parts with up to four inline PNG/JPEG image_url data URLs
 (4096 px per side, 9 MP each) and four file parts containing file.file_data
 as base64 data URLs for UTF-8 plain text, Markdown, CSV, TSV or JSON.

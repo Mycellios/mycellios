@@ -1,6 +1,7 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer, request as httpRequest } from "node:http";
+import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
 const service = "muse-glimmer-1.5";
@@ -219,7 +220,49 @@ function sendStream(res, result, includeUsage) {
   res.end("data: [DONE]\n\n");
 }
 
-export function bridge(sellerKey, accountKey, transport = fetch, decode = process.env.MUSE_MEDIA === "1" ? convert : null) {
+export function usageAdmission(accountKey, transport = fetch, { waitMs = 40000, pollMs = 2000 } = {}) {
+  return async disconnected => {
+    const deadline = AbortSignal.timeout(waitMs);
+    const signal = AbortSignal.any([disconnected, deadline]);
+    let full = false;
+    try {
+      while (!signal.aborted) {
+        const response = await transport("https://www.mycellios.com/v1/account/usage?limit=100", {
+          method: "GET", redirect: "error",
+          signal: AbortSignal.any([signal, AbortSignal.timeout(2000)]),
+          headers: { authorization: "Bearer " + accountKey },
+        });
+        if (!response.ok) {
+          await response.body?.cancel();
+          return true;
+        }
+        const { data } = await readJson(response.body, 256 * 1024);
+        if (!Array.isArray(data) || data.length > 100) return true;
+        const now = Date.now();
+        let pending = 0;
+        for (const row of data) {
+          if (typeof row?.status !== "string" || typeof row.model !== "string" ||
+              typeof row.created_at !== "string" ||
+              !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(row.created_at)) return true;
+          const age = now - Date.parse(row.created_at);
+          if (!Number.isFinite(age)) return true;
+          // Other clients can hold both slots beyond this bridge’s two-minute timeout.
+          if (row.status === "pending" && row.model === model && age >= 0 && age < 300000) pending++;
+        }
+        full = pending >= 2;
+        if (!full) return true;
+        await delay(pollMs, undefined, { signal });
+      }
+    } catch {
+      // History is advisory. If the read fails, allow the usual single POST.
+      if (!signal.aborted) return true;
+    }
+    return !disconnected.aborted && !full;
+  };
+}
+
+export function bridge(sellerKey, accountKey, transport = fetch,
+  decode = process.env.MUSE_MEDIA === "1" ? convert : null, admission) {
   if (!/^[a-f0-9]{64}$/.test(sellerKey) || !/^[!-~]{24,512}$/.test(accountKey) ||
       sellerKey === accountKey) throw new Error("invalid bridge credentials");
   const expected = Buffer.from("Bearer " + sellerKey);
@@ -228,6 +271,7 @@ export function bridge(sellerKey, accountKey, transport = fetch, decode = proces
   const server = createServer({ requestTimeout: 10000, headersTimeout: 5000,
     connectionsCheckingInterval: 1000, maxHeaderSize: 8192 }, async (req, res) => {
     const send = (status, data = { error: { code: "request_refused" } }) => {
+      if (res.destroyed) return;
       res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store",
         connection: "close" }).end(JSON.stringify(data));
     };
@@ -270,8 +314,20 @@ export function bridge(sellerKey, accountKey, transport = fetch, decode = proces
     const encoded = JSON.stringify(body);
     if (Buffer.byteLength(encoded) > maxBytes) return send(413);
     busy = true;
-    if (!counted) starts.push(now);
     try {
+      if (admission) {
+        const disconnected = new AbortController();
+        const onClose = () => disconnected.abort();
+        res.once("close", onClose);
+        try {
+          if (res.destroyed) return;
+          const admitted = await admission(disconnected.signal);
+          if (res.destroyed || disconnected.signal.aborted) return;
+          if (admitted === false) return send(503);
+        } finally { res.off("close", onClose); }
+      }
+      if (res.destroyed) return;
+      if (!counted) starts.push(Date.now());
       const response = await transport("https://www.mycellios.com/v1/chat/completions", {
         method: "POST", redirect: "error", signal: AbortSignal.timeout(120000),
         headers: { authorization: "Bearer " + accountKey, "content-type": "application/json",
@@ -283,9 +339,9 @@ export function bridge(sellerKey, accountKey, transport = fetch, decode = proces
       // separately, without retrying a purchase or exposing upstream details.
       if (response.status === 400) {
         const refusal = await readJson(response.body, 8192).catch(() => null);
-        const offline = refusal?.error?.code === "managed_model_unavailable";
-        console.warn(offline ? "muse_model_unavailable" : "muse_upstream_refused");
-        return send(offline ? 503 : 400);
+        const unavailable = ["managed_model_unavailable", "managed_request_refused"].includes(refusal?.error?.code);
+        console.warn(unavailable ? "muse_model_unavailable" : "muse_upstream_refused");
+        return send(unavailable ? 503 : 400);
       }
       if (response.status !== 200) {
         await response.body?.cancel();
@@ -305,5 +361,6 @@ export function bridge(sellerKey, accountKey, transport = fetch, decode = proces
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const secret = name => readFileSync("/run/secrets/" + name, "utf8").trim();
-  bridge(secret("seller"), secret("account")).listen(8080, "muse-ingress");
+  const account = secret("account");
+  bridge(secret("seller"), account, fetch, undefined, usageAdmission(account)).listen(8080, "muse-ingress");
 }
