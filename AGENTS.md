@@ -953,6 +953,7 @@ These rules apply to the complete repository.
   AntSeed is the default operator upstream; keep its buyer identity separate
   from customer BYOK providers. Use signed attributed spend, durable credit holds
   and GET-only recovery for late receipts; never retry an uncertain paid request.
+  Keep background text recovery and manual reconciliation on the same purchase lease.
   Run the managed provider/AntSeed text tests and the isolated managed-purchases
   PostgreSQL suite for changes to that boundary. No local fixture activates it.
   Gateway API keys use the separate `antseed-gateway` adapter and its scoped

@@ -300,6 +300,25 @@ it("accepts the Agent SDK store opt-out on Vast without forwarding storage optio
     expect(() => backend.quote({...request,store:false,unknown:true}, "alice")).toThrow("managed_request_invalid");
   }
 });
+it("retains a validated Muse receipt when delivery fails and the upstream socket stays open", async () => {
+  const controller = new AbortController();
+  const chunk = vi.fn(() => { controller.abort(); throw new Error("closed"); });
+  const backend = vastBackend({port:19130,secret:"a".repeat(64)}, {accepted:async()=>true}, async (_, init) => {
+    if (!init.method) return Response.json({data:[{id:"muse",context_length:573440}]});
+    const rows = [{id:"proof", choices:[{index:0,delta:{content:"hello"},finish_reason:"stop"}]},
+      {id:"proof",choices:[],usage:{prompt_tokens:5,completion_tokens:1}}];
+    return new Response(new ReadableStream({start(stream) {
+      for (const row of rows) stream.enqueue(Buffer.from("data: "+JSON.stringify(row)+"\n\n"));
+      stream.enqueue(Buffer.from("data: [DONE]\n\n"));
+    }}));
+  });
+  await backend.ensureFresh();
+  const quote = backend.quote({...request, model:"mycellios/managed/vast/muse"}, "alice");
+  await expect(quote.run(chunk,undefined,undefined,controller.signal)).resolves.toMatchObject({
+    receiptId:"vast:proof",inputTokens:5,outputTokens:1,
+  });
+  expect(chunk).toHaveBeenCalledTimes(1);
+});
 it("extends only Vast chat, quote and nested execute HTTP bodies", async () => {
   const app = Fastify();
   try {

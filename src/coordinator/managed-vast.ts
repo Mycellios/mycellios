@@ -228,7 +228,13 @@ export function vastBackend(path: string | {secret:string;port:number}, consent:
             await r.body?.cancel();
             throw Object.assign(new Error("managed_request_refused"), { notSubmitted: true });
           }
-          const response = await readManagedTextStream(r, signal, JSON.parse, route.id, chunk);
+          // Client delivery is best effort. Keep consuming the paid stream through its receipt.
+          const detach = () => { chunk = undefined; };
+          const response = await readManagedTextStream(r, signal, JSON.parse, route.id, value => {
+            if (!chunk || client?.aborted) return;
+            try { void Promise.resolve(chunk(value)).catch(detach); }
+            catch { detach(); }
+          });
           const usage = z.object({ prompt_tokens: z.int().positive(), completion_tokens: z.int().nonnegative() }).parse(response.usage);
           const inputTokens = usage.prompt_tokens, outputTokens = usage.completion_tokens;
           if (outputTokens > body.max_tokens || inputTokens + outputTokens > limit)

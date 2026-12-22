@@ -265,6 +265,13 @@ received before payment confirmation; they never mint legacy token quota.
 Refunds after consumption may leave debt rather than fabricate balance.
 
 Stored successful responses are private and support lost-response recovery.
+The active coordinator scans bounded batches of managed text purchases.
+It uses the same per-purchase lease as the reconciliation endpoint. Recovery
+can finish settlement from a stored receipt or query an existing AntSeed
+job for evidence. A missing receipt alone never permits release or replay.
+For Muse, a failed client write must not interrupt consumption of the
+provider stream. Require the final usage and completion marker before
+accepting a result, even when the provider leaves the socket open.
 Retention/deletion, automated reconciliation of submissions with no known
 provider request ID, and a bounded operational review surface remain pending.
 

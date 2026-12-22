@@ -15,6 +15,17 @@ export interface GatewayProvider<R,Q,C> {
   recover?(job:unknown):Promise<ManagedTextResult|null>;
 }
 
+function reportUncertain(id: string, error: unknown) {
+  // Never log upstream bodies, prompts, credentials or arbitrary exception messages.
+  const reason = error instanceof Error && [
+    "managed_stream_incomplete", "managed_stream_error", "managed_stream_identity_changed",
+    "managed_stream_tool_invalid", "managed_stream_tool_incomplete", "managed_usage_invalid",
+    "managed_upstream_unavailable", "managed_receipt_binding_failed", "managed_settlement_outside_reservation",
+    "antseed_receipt_pending", "antseed_receipt_mismatch", "antseed_receipts_ambiguous",
+  ].includes(error.message) ? error.message : error instanceof Error && error.name === "TimeoutError" ? "timeout" : "unknown";
+  console.warn("managed_purchase_uncertain", { requestId: id, reason });
+}
+
 interface UsageAccess {
   beginUsage(account: string, key: string | null, request: ChatCompletionRequest, funded: true): Promise<{ id: string }>;
   completeUsage(id: string, input: number, output: number): unknown;
@@ -163,6 +174,7 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
       }
       // Timeout, rejected response or missing actual-cost receipt: retain the hold for reconciliation.
       // Never retry a paid POST, invent usage, or mark this account's pending purchase as refunded.
+      reportUncertain(reservation.id, error);
       await this.purchases.uncertain(reservation.id);
       return { status: "pending_reconciliation" as const, requestId: reservation.id };
     }
@@ -182,17 +194,50 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
     if (!row || row.state === "released") throw new Error("managed_receipt_missing");
     if (row.state === "settled" && typeof row.response_json === "string")
       return {status:"completed" as const,response:JSON.parse(row.response_json) as Record<string,unknown>};
-    if (typeof row.pending_receipt_json !== "string" && this.provider.recover && typeof row.remote_job_json === "string") {
-      const lease = await this.purchases.claimPoll(String(row.usage_id),accountId);
-      if (lease === null) return {status:"pending_reconciliation" as const,requestId:String(row.usage_id)};
-      try {
-        const result = await this.provider.recover(JSON.parse(row.remote_job_json));
-        if (result) return await this.completeKnown(String(row.usage_id),accountId,result);
-        return {status:"pending_reconciliation" as const,requestId:String(row.usage_id)};
-      } finally { await this.purchases.releasePoll(String(row.usage_id),lease); }
-    }
-    if (typeof row.pending_receipt_json !== "string") throw new Error("managed_receipt_missing");
-    return await this.finish(String(row.usage_id), accountId, JSON.parse(row.pending_receipt_json) as ManagedTextResult);
+    return this.reconcileById(String(row.usage_id), accountId);
+  }
+
+  private async reconcileById(id: string, accountId: string) {
+    const pending = {status:"pending_reconciliation" as const, requestId:id};
+    const lease = await this.purchases.claimPoll(id, accountId);
+    if (lease === null) return pending;
+    try {
+      // Reread after claiming. Another coordinator may have saved a receipt since selection.
+      const row = await this.db.raw.prepare(`SELECT pending_receipt_json,remote_job_json FROM economic_managed_purchases
+        WHERE usage_id=? AND account_id=? AND poll_until=? AND state IN ('submitted','uncertain')`).get(id,accountId,lease);
+      if (!row) return pending;
+      if (typeof row.pending_receipt_json === "string")
+        return await this.finish(id,accountId,JSON.parse(row.pending_receipt_json) as ManagedTextResult);
+      if (!this.provider.recover || typeof row.remote_job_json !== "string") throw new Error("managed_receipt_missing");
+      const result = await this.provider.recover(JSON.parse(row.remote_job_json));
+      return result ? await this.completeKnown(id,accountId,result) : pending;
+    } finally { await this.purchases.releasePoll(id,lease); }
+  }
+
+  private recovering = false;
+  private recoveryCursor = "";
+  async recoverPendingText(active: () => boolean = () => true) {
+    if (this.recovering || !active()) return;
+    this.recovering = true;
+    try {
+      // Rotate past inconclusive jobs. Age only protects live submissions, never authorizes release.
+      const now = Date.now();
+      const rows = await this.db.raw.prepare(`SELECT usage_id,account_id FROM economic_managed_purchases
+        WHERE usage_id>? AND poll_until<=? AND safety_stop=false
+          AND EXISTS (SELECT 1 FROM economic_credit_holds h WHERE h.id=economic_managed_purchases.usage_id
+            AND h.account_id=economic_managed_purchases.account_id AND h.status='reserved')
+          AND (state='uncertain' OR (state='submitted' AND created_at<?))
+          AND provider IN ('vast-gguf','antseed','antseed-gateway')
+          AND (pending_receipt_json IS NOT NULL OR (provider IN ('antseed','antseed-gateway') AND remote_job_json IS NOT NULL))
+        ORDER BY usage_id LIMIT 8`).all(this.recoveryCursor, now, now - 240_000);
+      for (const row of rows) {
+        if (!active() || Date.now() - now >= 25_000) return;
+        this.recoveryCursor = String(row.usage_id);
+        try { await this.reconcileById(this.recoveryCursor, String(row.account_id)); }
+        catch (error) { reportUncertain(this.recoveryCursor,error); }
+      }
+      if (rows.length < 8) this.recoveryCursor = "";
+    } finally { this.recovering = false; }
   }
   private async finish(id: string, accountId: string, result: ManagedTextResult) {
       const settled = await this.db.transaction(async () => {

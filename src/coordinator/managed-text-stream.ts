@@ -100,6 +100,8 @@ export async function readManagedTextStream(response: Response, signal: AbortSig
       while ((boundary = buffer.indexOf("\n\n")) >= 0) {
         frame(buffer.slice(0, boundary)); buffer = buffer.slice(boundary + 2);
       }
+      // Muse has no receipt endpoint. Do not wait for socket closure after its final SSE frame.
+      if (muse && terminal) break;
     }
     if (buffer.trim()) frame(buffer);
     if (!terminal || !id || !usage || !["stop", "length", "tool_calls", "function_call", "content_filter"].includes(String(finish)))
@@ -108,5 +110,9 @@ export async function readManagedTextStream(response: Response, signal: AbortSig
     return { id, object: "chat.completion", created, model: publicModel, usage,
       choices: [{ index: 0, message: { role: "assistant", content: content || null,
         ...(tools.size ? { tool_calls: [...tools.entries()].sort(([a], [b]) => a - b).map(([, value]) => value) } : {}) }, finish_reason: finish }] };
-  } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
+  } finally {
+    const cleanup = reader.cancel().catch(() => {});
+    if (!muse || !terminal) await cleanup;
+    reader.releaseLock();
+  }
 }

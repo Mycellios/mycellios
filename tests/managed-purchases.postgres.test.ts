@@ -112,6 +112,29 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
       expect((await wallet.summary("account","alice")).availableMicrounits).toBe(1999993);
     } finally { await app.close(); }
   });
+  it("settles stored Muse evidence after a billing failure without repeating inference", async () => {
+    let posts = 0;
+    const adapter = vastBackend({secret:"c".repeat(64),port:19130},{accepted: async () => true},async (_, init) => {
+      if (!init.method) return Response.json({data:[{id:"muse",context_length:573440}]});
+      posts++;
+      const reply = {id:"saved-muse",choices:[{index:0,delta:{content:"ok"},finish_reason:"stop"}],
+        usage:{prompt_tokens:100,completion_tokens:10}};
+      return new Response("data: "+JSON.stringify(reply)+"\n\ndata: [DONE]\n\n");
+    });
+    const make = () => new ManagedGateway(db,purchases,api,new ManagedTextRouter([adapter]),1000000);
+    const service = make(), body = {...input,model:"mycellios/managed/vast/muse"};
+    const quote = await service.quote("alice",body);
+    const complete = vi.spyOn(api,"completeUsage").mockRejectedValueOnce(new Error("billing failure"));
+    try {
+      expect((await service.execute("alice",null,"saved-muse",body,quote.token)).status).toBe("pending_reconciliation");
+      expect((await purchases.find("alice","saved-muse"))?.pending_receipt_json).toBeTruthy();
+      await Promise.all([make().recoverPendingText(),make().recoverPendingText()]);
+      expect((await purchases.find("alice","saved-muse"))?.state).toBe("settled");
+      expect(complete).toHaveBeenCalledTimes(2);
+      expect(posts).toBe(1);
+      expect(await wallet.reserved("alice")).toBe(0);
+    } finally { complete.mockRestore(); }
+  });
   it("settles five Muse requests once each without reserving for waiting calls", async () => {
     const gate = Promise.withResolvers<void>();
     const posts: string[] = [];
@@ -377,6 +400,14 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
     f.pending(false);f.row.inputTokens=1;
     expect(await make().reconcile("alice",key)).toMatchObject({status:"pending_reconciliation"});
     f.row.inputTokens=4;
+    const id = String((await purchases.find("alice",key))!.usage_id);
+    const lease = await purchases.claimPoll(id,"alice");
+    expect(lease).not.toBeNull();
+    await make().recoverPendingText();
+    expect((await purchases.find("alice",key))?.state).toBe("uncertain");
+    await purchases.releasePoll(id,lease!);
+    await Promise.all([make().recoverPendingText(),make().recoverPendingText()]);
+    expect((await purchases.find("alice",key))?.state).toBe("settled");
     expect(await make().reconcile("alice",key)).toMatchObject({status:"completed",response:{mycellios:{creditsMicrounits:6}}});
     expect(f.inference()).toHaveLength(1);expect(await wallet.reserved("alice")).toBe(0);
   });
