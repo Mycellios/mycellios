@@ -86,6 +86,13 @@ try{
       await choice.click();
       await picker.getByRole('button', { name: new RegExp(product), pressed: true }).waitFor();
       assert.equal(await picker.getByRole('button', { pressed: true }).count(), 1);
+      assert(await picker.evaluate(group => {
+        const active = group.querySelector('[aria-pressed="true"]');
+        const other = group.querySelector('[aria-pressed="false"]');
+        return active.clientWidth > other.clientWidth
+          && getComputedStyle(active).backgroundColor !== getComputedStyle(other).backgroundColor
+          && other.querySelector('.product-arrow') !== null;
+      }), 'The selected product should be prominent in both themes');
       assert(await picker.evaluate(group => [...group.querySelectorAll('button, small')].every(el =>
         el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1)), 'Product labels clipped');
       const engine=product==='Engine';
