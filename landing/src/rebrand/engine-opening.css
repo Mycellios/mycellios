@@ -3,7 +3,7 @@
 }
 .home.is-engine .marketing-header .marketing-brand img { opacity:1; }
 .home.is-engine .marketing-footer { margin-top:var(--engine-section-gap); }
-.home .engine-opening { display:grid; grid-template-columns:45% 55%; align-items:center; }
+.home .engine-opening { overflow-y:clip; display:grid; grid-template-columns:45% 55%; align-items:center; }
 .home .engine-intro { position:relative; z-index:1; padding-block:48px; }
 .home .engine-intro h1 {
   margin:0 0 24px; font-size:clamp(42px,6.1vw,84px); line-height:1.01; letter-spacing:-.058em; font-weight:540;
@@ -12,11 +12,14 @@
 .home .engine-intro p { max-width:18em; font-size:clamp(17px,1.6vw,22px); line-height:1.42; letter-spacing:-.025em; color:var(--home-muted); }
 .home .engine-links { display:flex; flex-wrap:wrap; gap:10px; margin-top:32px; }
 .home .engine-links .ui-link { display:inline-flex; align-items:center; gap:8px; }
-.home .engine-opening nav { grid-column:1/-1; z-index:1; display:flex; justify-content:space-around; }
+.home .engine-opening nav {
+  grid-column:1/-1; z-index:1; display:flex; justify-content:space-around;
+  background:var(--home-bg);
+}
 .home .engine-opening nav .ui-link { display:flex; align-items:center; gap:12px; padding:16px 0; color:var(--home-ink); font-size:15px; text-decoration:none !important; }
 .home .engine-opening nav .ui-link:is(:hover,:focus-visible) { color:var(--home-muted); }
 .home .engine-swarm { position:relative; width:108%; margin-left:-4%; }
-.home .engine-swarm canvas { width:100%; height:auto; aspect-ratio:1; display:block; }
+.home .engine-swarm canvas { width:100%; height:auto; aspect-ratio:1; display:block; transform-origin:10% 50%; }
 .home .engine-swarm .ui-button { position:absolute; bottom:6%; right:7%; }
 @media (prefers-reduced-motion:no-preference) {
   .home .engine-intro { animation:home-fade-up .65s var(--home-ease) both; }
@@ -28,6 +31,7 @@
   .home .engine-intro p { margin-inline:auto; }
   .home .engine-intro h1 { font-size:clamp(38px,12vw,72px); margin:0 0 16px; }
   .home .engine-links { justify-content:center; margin-top:22px; }
+  .home .engine-swarm canvas { transform-origin:50% 22%; }
   .home .engine-swarm { width:min(100%,490px); margin:0 auto; }
 }
 @media (max-width:580px) {

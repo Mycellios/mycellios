@@ -133,6 +133,19 @@ try{
     await page.emulateMedia({reducedMotion:'no-preference'});
     await swarm.scrollIntoViewIfNeeded();
     await page.waitForFunction(frame=>document.querySelector('.engine-swarm canvas').toDataURL()!==frame,reducedFrame);
+    const zoomPoint=await page.locator('#engine-uses').evaluate(el=>
+      (scrollY+el.getBoundingClientRect().top-innerHeight*.55)*.6);
+    await page.evaluate(top=>scrollTo({top,behavior:'instant'}),zoomPoint);
+    await page.waitForFunction(()=>{
+      const canvas=document.querySelector('.engine-swarm canvas');
+      return canvas.getBoundingClientRect().width>canvas.clientWidth*(innerWidth>900?1.6:1.2);
+    });
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Hero zoom causes horizontal overflow');
+    await page.evaluate(()=>scrollTo({top:0,behavior:'instant'}));
+    await page.waitForFunction(()=>{
+      const canvas=document.querySelector('.engine-swarm canvas');
+      return Math.abs(canvas.getBoundingClientRect().width-canvas.clientWidth)<1;
+    });
     await page.getByRole('button',{name:'Pause network animation'}).click();
     const pausedFrame=await render();
     await page.waitForTimeout(120);
