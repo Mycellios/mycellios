@@ -1149,6 +1149,12 @@ These rules apply to the complete repository.
   signing key off workers. See docs/DEVELOPMENT.md and exercise managed-provider,
   managed-purchases.postgres and standalone-gguf tests together.
 
+- The private AntSeed Whisper adapter in scripts/antseed-whisper accepts one
+  inline mono PCM16 WAV at 16 or 24 kHz. Keep the 30-second and byte limits,
+  original digest, bearer authentication and fixed private engine destination.
+  Log only rejection codes. Check with python3 -m unittest discover -s
+  scripts/antseed-whisper and verify a real Kokoro clip before activation.
+
 - The optional Muse AntSeed seller adapter in scripts/antseed-muse uses only
   authenticated managed chat with inline PNG/JPEG and UTF-8 text attachments.
   PDF, audio and video require the offline media.yaml converter. Run bash

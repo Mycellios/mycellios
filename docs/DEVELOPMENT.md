@@ -2070,6 +2070,61 @@ If the listing reports tool support, a client can include
 and `"tool_choice":"auto"`. Validate the requested function and arguments
 against a local allowlist before acting. The seller never runs client tools.
 
+For OpenCode, start with a single review in a public repository. Use an
+OpenAI-compatible provider pointed at the local buyer above, select the
+full pinned model ID and set the output limit to 2,048 tokens or less.
+Allow several minutes for very large prompts. Start with one diff and its
+tests, explicitly approve any tool calls and keep credentials out of context.
+
+### Try Spanish speech and transcription through AntSeed
+
+Use the same buyer and seller prefix as above. Start with the free Spanish
+voice. To continue beyond the free allowance, explicitly select
+`mycellios-kokoro-es` after checking the live price and buyer budget.
+The paid service uses the same voice. The example never switches automatically.
+The two services use chat completions and return a WAV in a JSON envelope.
+Run from the repository root with Node.js and use fresh output paths.
+
+```sh
+curl --fail-with-body http://127.0.0.1:8377/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "5bebb66821636713c01d59c74b59370f7c9ea1c9@mycellios-kokoro-free",
+    "messages": [{"role":"user","content":"Buenos días. Hoy vamos a probar la voz en español."}],
+    "max_tokens": 1, "stream": false
+  }' > speech.json &&
+node scripts/read-kokoro-audio.mjs speech.json speech.wav
+```
+
+For `mycellios-whisper-base-free`, send one user message with an
+`input_audio` part in the chat completions request. Use public speech in
+Spanish or English. A text prompt alone cannot be transcribed. The following
+example converts the sample to mono 16 kHz PCM16 and requires FFmpeg and Python 3.
+The optional adapter in `scripts/antseed-whisper` also accepts mono PCM16
+at 24 kHz, including direct Kokoro clips. Use at most 30 seconds, 8 KiB of
+WAV headers and metadata and 1,950,000 bytes per JSON request. The original
+audio digest is checked before conversion when supplied. Only inline audio
+is accepted. Keep the engine and adapter private, with the bearer token
+mounted read-only at `/voice/token`. A health ping checks availability.
+Verify transcription separately using the sample below.
+
+```sh
+ffmpeg -nostdin -n -i speech.wav -ac 1 -ar 16000 -c:a pcm_s16le -fflags +bitexact sample.wav &&
+python3 - <<'PYTHON'
+import base64, json, pathlib, urllib.request
+wav = pathlib.Path("sample.wav").read_bytes()
+assert 44 < len(wav) <= 960044
+audio = {"format": "wav", "data": base64.b64encode(wav).decode("ascii")}
+payload = {"model": "5bebb66821636713c01d59c74b59370f7c9ea1c9@mycellios-whisper-base-free",
+           "messages": [{"role": "user", "content": [{"type": "input_audio", "input_audio": audio}]}],
+           "stream": False, "max_tokens": 1}
+req = urllib.request.Request("http://127.0.0.1:8377/v1/chat/completions",
+                             json.dumps(payload).encode(), {"Content-Type": "application/json"})
+with urllib.request.urlopen(req, timeout=60) as response:
+    print(json.load(response)["choices"][0]["message"]["content"])
+PYTHON
+```
+
 ### Optional AntSeed seller for Muse Glimmer 1.5
 
 The operator example in `scripts/antseed-muse` is disabled by default. It has
