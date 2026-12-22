@@ -1,12 +1,13 @@
 import { manifest } from "../src/contracts/standalone-gguf.js";
 import { createServer } from "node:net";
 import { resolve } from "node:path";
-import { createHmac, createHash, generateKeyPairSync, randomBytes } from "node:crypto";
+import { createHmac, createHash, generateKeyPairSync, randomBytes, randomUUID, sign } from "node:crypto";
 import { once } from "node:events";
 import { createCoordinator } from "../src/coordinator/server.js";
 import WebSocket from "ws";
 import { expect, it, vi } from "vitest";
 import { launch, launchArgs, verifyManifest } from "../src/adapters/standalone-gguf.js";
+import { MusePriority } from "../src/node/muse-priority.js";
 import { serveNode } from "../src/node/standalone-gguf.js";
 import { GgufAdmission } from "../src/scheduler/gguf-admission.js";
 
@@ -77,11 +78,13 @@ it("registers only the pinned node, streams tools, cancels and withdraws on disc
       } }));
     }),
   };
+  const seller = generateKeyPairSync("ed25519");
+  const priority = new MusePriority(seller.publicKey);
   let hold = false;
   const connect = (hash: string, key = privateKey, solo = false) => {
     const ws = new WebSocket(base.replace("http:", "ws:") + "/connect", { autoPong: false });
     ws.on("ping", data => { if (!hold || !data.length) ws.pong(data); });
-    serveNode(ws, key, hash, solo ? { muse: backend } : { muse: backend, "qwen4-35b-a3b": backend });
+    serveNode(ws, key, hash, solo ? { muse: backend } : { muse: backend, "qwen4-35b-a3b": backend }, false, priority);
     return ws;
   };
   const catalog = async () => (await (await fetch(base + "/v1/models", { headers })).json()).data;
@@ -166,6 +169,40 @@ it("registers only the pinned node, streams tools, cancels and withdraws on disc
       await (await post({})).json();
       expect(backend.request.mock.lastCall?.[2]).toMatchObject({ cache_prompt: false });
     }
+    const signedSale = (age = 0) => {
+      const stamp = String(Date.now() - age), nonce = randomUUID();
+      const bytes = Buffer.from(JSON.stringify(["muse-seller-v1", stamp, nonce, 128, null, [["user", "hello"]]]));
+      const marker = [stamp, nonce, sign(null, bytes, seller.privateKey).toString("base64url")].join(".");
+      return { stream: true, stream_options: { include_usage: true }, tools: undefined, max_tokens: 128,
+        messages: [{ role: "user", content: "hello", mycellios_muse_priority: marker }] };
+    };
+    const sale = signedSale();
+    const marker = sale.messages[0]!.mycellios_muse_priority;
+    backend.request.mockImplementationOnce(async () => new Response(chunk));
+    backend.json.mockClear();
+    const delivered = await post(sale);
+    expect(delivered.status).toBe(200);
+    expect(await delivered.text()).toBe(chunk);
+    expect(JSON.stringify(backend.json.mock.calls)).not.toContain(marker);
+    expect(backend.request.mock.lastCall?.[2].messages).toEqual([{ role: "user", content: "hello" }]);
+    expect((await post(sale)).status).toBe(400);
+    backend.request.mockImplementationOnce(async () => new Response(chunk));
+    expect((await post(signedSale(46000))).status).toBe(429);
+    // A queued sale must expire even if a previous preflight has not returned.
+    const measuring = Promise.withResolvers<void>(), unblock = Promise.withResolvers<void>();
+    backend.json.mockImplementationOnce(async () => {
+      measuring.resolve();
+      await unblock.promise;
+      return { prompt: "slow" };
+    });
+    const slow = post({});
+    await measuring.promise;
+    const before = backend.request.mock.calls.length;
+    try {
+      expect((await post(signedSale(44700))).status).toBe(429);
+      expect(backend.request).toHaveBeenCalledTimes(before);
+    } finally { unblock.resolve(); }
+    expect((await slow).status).toBe(200);
     node.terminate();
     await vi.waitFor(async () => expect(await catalog()).toEqual([]));
     expect((await post({})).status).toBe(503);
@@ -174,6 +211,7 @@ it("registers only the pinned node, streams tools, cancels and withdraws on disc
     await vi.waitFor(async () => expect(await catalog()).toEqual([expect.objectContaining({ id: "muse" })]));
     expect((await post({ model: "qwen4-35b-a3b" })).status).toBe(503);
     expect((await post({})).status).toBe(200);
+    expect((await post(sale)).status).toBe(400);
   } finally {
     for (const client of app.websocketServer.clients) client.terminate();
     await runtime.close();
@@ -348,4 +386,57 @@ it("releases the KV reserve after 40 seconds even when no other ticket changes",
     hold.resolve();
     await Promise.all([first, second]);
   } finally { vi.useRealTimers(); }
+});
+
+it("shares all 12 slots with verified sales without starving personal work", async () => {
+  const signal = new AbortController().signal;
+  for (const aged of [false, true]) {
+    const now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    const gate = new GgufAdmission(true);
+    const first = Promise.withResolvers<void>(), rest = Promise.withResolvers<void>();
+    const order: string[] = [];
+    const run = (label: string, sale: boolean, wait = rest) =>
+      gate.run("shared", "muse", signal, async () => 1000, async () => {
+        order.push(label);
+        await wait.promise;
+      }, undefined, sale);
+    try {
+      const jobs = [run("personal", false, first), ...Array.from({length: 11}, () => run("sale", true))];
+      await vi.waitFor(() => expect(order).toHaveLength(12));
+      const personal = run("waiting personal", false);
+      await expect(run("overflow", false)).rejects.toThrow("busy");
+      if (aged) now.mockReturnValue(42000);
+      const sale = run("waiting sale", true);
+      await expect(run("overflow", true)).rejects.toThrow("busy");
+      expect(order).toHaveLength(12);
+      first.resolve();
+      await jobs[0];
+      await vi.waitFor(() => expect(order[12]).toBe(aged ? "waiting personal" : "waiting sale"));
+      rest.resolve();
+      await Promise.all([...jobs, personal, sale]);
+    } finally { first.resolve(); rest.resolve(); now.mockRestore(); }
+  }
+});
+
+it("verifies and strips seller metadata before preflight and refuses forged or replayed requests", async () => {
+  const { chat } = await import("../src/contracts/standalone-gguf.js");
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const verifier = new MusePriority(publicKey);
+  const make = (stamp = String(Date.now())) => {
+    const uuid = randomUUID();
+    const data = JSON.stringify(["muse-seller-v1", stamp, uuid, 128, null, [["user", "hello"]]]);
+    const signature = sign(null, Buffer.from(data), privateKey).toString("base64url");
+    return chat.parse({ model: "muse", stream: true, stream_options: { include_usage: true }, max_tokens: 128,
+      messages: [{ role: "user", content: "hello", mycellios_muse_priority: [stamp, uuid, signature].join(".") }] });
+  };
+  const valid = make();
+  const replay = structuredClone(valid);
+  expect(verifier.consume({ ...make(), tools: [] })).toBeUndefined();
+  expect(verifier.consume({ ...make(), max_tokens: 129 })).toBeUndefined();
+  expect(verifier.consume(make(String(Date.now() - 62000)))).toBeUndefined();
+  expect(new MusePriority().consume(make())).toBeUndefined();
+  expect(verifier.consume(valid)).toBe(true);
+  expect(valid.messages).toEqual([{ role: "user", content: "hello" }]);
+  expect(verifier.consume(valid)).toBe(false);
+  expect(verifier.consume(replay)).toBeUndefined();
 });

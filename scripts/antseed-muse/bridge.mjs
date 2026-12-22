@@ -1,12 +1,17 @@
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { createPrivateKey, randomUUID, sign, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer, request as httpRequest } from "node:http";
+import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
 const service = "muse-glimmer-1.5";
 const model = "mycellios/managed/vast/muse";
 const maxText = 32 * 1024;
 const maxBytes = 4 * 1024 * 1024 - 8192;
+const socketTimeoutMs = 180000;
+const purchaseTimeoutMs = 120000;
+// Leave ten seconds to deliver the response after a full purchase timeout.
+const prePurchaseTimeoutMs = socketTimeoutMs - purchaseTimeoutMs - 10000;
 const fields = (value, names) => value && typeof value === "object" &&
   !Array.isArray(value) && Object.keys(value).every(key => names.includes(key));
 
@@ -219,15 +224,75 @@ function sendStream(res, result, includeUsage) {
   res.end("data: [DONE]\n\n");
 }
 
-export function bridge(sellerKey, accountKey, transport = fetch, decode = process.env.MUSE_MEDIA === "1" ? convert : null) {
+export function usageAdmission(accountKey, transport = fetch, { waitMs = 40000, pollMs = 2000 } = {}) {
+  return async disconnected => {
+    const deadline = AbortSignal.timeout(waitMs);
+    const signal = AbortSignal.any([disconnected, deadline]);
+    let full = false;
+    try {
+      while (!signal.aborted) {
+        const response = await transport("https://www.mycellios.com/v1/account/usage?limit=100", {
+          method: "GET", redirect: "error",
+          signal: AbortSignal.any([signal, AbortSignal.timeout(2000)]),
+          headers: { authorization: "Bearer " + accountKey },
+        });
+        if (!response.ok) {
+          await response.body?.cancel();
+          return true;
+        }
+        const { data } = await readJson(response.body, 256 * 1024);
+        if (!Array.isArray(data) || data.length > 100) return true;
+        const now = Date.now();
+        let pending = 0;
+        for (const row of data) {
+          if (typeof row?.status !== "string" || typeof row.model !== "string" ||
+              typeof row.created_at !== "string" ||
+              !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(row.created_at)) return true;
+          const age = now - Date.parse(row.created_at);
+          if (!Number.isFinite(age)) return true;
+          // Other clients can hold both slots beyond this bridge’s two-minute timeout.
+          if (row.status === "pending" && row.model === model && age >= 0 && age < 300000) pending++;
+        }
+        full = pending >= 2;
+        if (!full) return true;
+        await delay(pollMs, undefined, { signal });
+      }
+    } catch {
+      // History is advisory. If the read fails, allow the usual single POST.
+      if (!signal.aborted) return true;
+    }
+    return !disconnected.aborted && !full;
+  };
+}
+
+function signPriority(body, privateKey) {
+  const time = String(Date.now()), nonce = randomUUID();
+  const messages = body.messages.map(m => [m.role, typeof m.content === "string" ? m.content :
+    m.content.map(p => p.type === "text" ? ["text", p.text] :
+      ["image_url", p.image_url.url, p.image_url.detail ?? null])]);
+  const bytes = Buffer.from(JSON.stringify(["muse-seller-v1", time, nonce, body.max_tokens,
+    body.temperature ?? null, messages]));
+  const signature = sign(null, bytes, privateKey).toString("base64url");
+  body.messages[0].mycellios_muse_priority = [time, nonce, signature].join(".");
+}
+
+export function bridge(sellerKey, accountKey, transport = fetch,
+  decode = process.env.MUSE_MEDIA === "1" ? convert : null, admission, monotonicNow = () => performance.now(),
+  priorityKey) {
   if (!/^[a-f0-9]{64}$/.test(sellerKey) || !/^[!-~]{24,512}$/.test(accountKey) ||
       sellerKey === accountKey) throw new Error("invalid bridge credentials");
   const expected = Buffer.from("Bearer " + sellerKey);
-  let busy = false, reading = false;
+  if (priorityKey && (priorityKey.type !== "private" || priorityKey.asymmetricKeyType !== "ed25519"))
+    throw new Error("invalid Muse priority key");
+  const maxActive = priorityKey ? 12 : 1;
+  const maxStarts = priorityKey ? 12 : 6;
+  let active = 0, mediaBusy = false;
   const starts = [];
   const server = createServer({ requestTimeout: 10000, headersTimeout: 5000,
     connectionsCheckingInterval: 1000, maxHeaderSize: 8192 }, async (req, res) => {
+    const purchaseDeadline = monotonicNow() + prePurchaseTimeoutMs;
     const send = (status, data = { error: { code: "request_refused" } }) => {
+      if (res.destroyed) return;
       res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store",
         connection: "close" }).end(JSON.stringify(data));
     };
@@ -237,43 +302,70 @@ export function bridge(sellerKey, accountKey, transport = fetch, decode = proces
     if (!/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers["content-type"] ?? "") ||
         req.headers["content-encoding"]) return send(415);
     if (Number(req.headers["content-length"]) > maxBytes) return send(413);
-    if (reading || busy) return send(429);
-    reading = true;
-    let input;
-    try { input = await readJson(req.iterator({ destroyOnReturn: false }), maxBytes); }
-    catch (error) { return send(error.message === "size" ? 413 : 400); }
-    finally { reading = false; }
-    if (Number(req.headers["content-length"]) > maxText &&
-        !(Array.isArray(input?.messages) && input.messages.some(m => Array.isArray(m?.content)))) return send(413);
-    const now = Date.now();
-    let counted = false;
-    while (starts.length && starts[0] <= now - 60000) starts.shift();
-    if (starts.length >= 6) return send(429);
-    busy = true;
+    if (active >= maxActive) return send(429);
+    // Unknown lengths must reserve the full upload budget before reading.
+    let media = !req.headers["content-length"] || Number(req.headers["content-length"]) > maxText;
+    if (media && mediaBusy) return send(429);
+    if (media) mediaBusy = true;
+    active++;
     try {
-      if (!await expandMedia(input, media => {
-        if (!decode) return null;
-        counted = true;
-        starts.push(now);
-        return decode(media);
-      })) return send(400);
-    } catch { return send(503); }
-    finally { busy = false; }
-    const body = requestBody(input);
-    if (!body) {
-      console.warn("muse_invalid_request", { stream: input?.stream === true,
-        options: !!input?.stream_options, messages: Array.isArray(input?.messages),
-        modelMatches: input?.model === service, overBudget: Number.isInteger(input?.max_tokens) && input.max_tokens > 2048,
-        tools: !!input?.tools, format: !!input?.response_format, sampling: input?.top_p !== undefined });
-      return send(400);
-    }
-    const encoded = JSON.stringify(body);
-    if (Buffer.byteLength(encoded) > maxBytes) return send(413);
-    busy = true;
-    if (!counted) starts.push(now);
-    try {
+      let input;
+      try { input = await readJson(req.iterator({ destroyOnReturn: false }), maxBytes); }
+      catch (error) { return send(error.message === "size" ? 413 : 400); }
+      if (Number(req.headers["content-length"]) > maxText &&
+          !(Array.isArray(input?.messages) && input.messages.some(m => Array.isArray(m?.content)))) return send(413);
+      // Even a small compressed attachment can expand to several MiB.
+      if (!media && Array.isArray(input?.messages) && input.messages.some(m =>
+        Array.isArray(m?.content) && m.content.some(part => part?.type !== "text"))) {
+        if (mediaBusy) return send(429);
+        media = mediaBusy = true;
+      }
+      const now = monotonicNow();
+      while (starts.length && starts[0] <= now - 60000) starts.shift();
+      if (starts.length >= maxStarts) return send(429);
+      // Reserve synchronously before conversion or submission can yield.
+      let counted = false;
+      try {
+        if (!await expandMedia(input, media => {
+          if (!decode) return null;
+          counted = true;
+          starts.push(now);
+          return decode(media);
+        })) return send(400);
+      } catch { return send(503); }
+      const body = requestBody(input);
+      if (!body) {
+        console.warn("muse_invalid_request", { stream: input?.stream === true,
+          options: !!input?.stream_options, messages: Array.isArray(input?.messages),
+          modelMatches: input?.model === service, overBudget: Number.isInteger(input?.max_tokens) && input.max_tokens > 2048,
+          tools: !!input?.tools, format: !!input?.response_format, sampling: input?.top_p !== undefined });
+        return send(400);
+      }
+      if (priorityKey) signPriority(body, priorityKey);
+      const encoded = JSON.stringify(body);
+      if (Buffer.byteLength(encoded) > maxBytes) return send(413);
+      if (admission) {
+        const remainingMs = purchaseDeadline - monotonicNow();
+        if (remainingMs <= 0) return send(503);
+        const deadline = AbortSignal.timeout(Math.ceil(remainingMs));
+        const disconnected = new AbortController();
+        const onClose = () => disconnected.abort();
+        res.once("close", onClose);
+        try {
+          if (res.destroyed) return;
+          const admitted = await admission(AbortSignal.any([disconnected.signal, deadline]));
+          if (res.destroyed || disconnected.signal.aborted) return;
+          if (deadline.aborted || admitted === false) return send(503);
+        } finally { res.off("close", onClose); }
+      }
+      if (res.destroyed) return;
+      if (monotonicNow() >= purchaseDeadline) return send(503);
+      if (!counted) {
+        if (starts.length >= maxStarts) return send(429);
+        starts.push(monotonicNow());
+      }
       const response = await transport("https://www.mycellios.com/v1/chat/completions", {
-        method: "POST", redirect: "error", signal: AbortSignal.timeout(120000),
+        method: "POST", redirect: "error", signal: AbortSignal.timeout(purchaseTimeoutMs),
         headers: { authorization: "Bearer " + accountKey, "content-type": "application/json",
           "idempotency-key": randomUUID(), "x-mycellios-funding": "contribution-credits",
           "x-mycellios-max-credit-microunits": "3000" },
@@ -283,9 +375,9 @@ export function bridge(sellerKey, accountKey, transport = fetch, decode = proces
       // separately, without retrying a purchase or exposing upstream details.
       if (response.status === 400) {
         const refusal = await readJson(response.body, 8192).catch(() => null);
-        const offline = refusal?.error?.code === "managed_model_unavailable";
-        console.warn(offline ? "muse_model_unavailable" : "muse_upstream_refused");
-        return send(offline ? 503 : 400);
+        const unavailable = ["managed_model_unavailable", "managed_request_refused"].includes(refusal?.error?.code);
+        console.warn(unavailable ? "muse_model_unavailable" : "muse_upstream_refused");
+        return send(unavailable ? 503 : 400);
       }
       if (response.status !== 200) {
         await response.body?.cancel();
@@ -296,14 +388,22 @@ export function bridge(sellerKey, accountKey, transport = fetch, decode = proces
       if (input.stream) return sendStream(res, result, input.stream_options?.include_usage === true);
       return send(200, result);
     } catch { return send(502); }
-    finally { busy = false; }
+    finally {
+      active--;
+      if (media) mediaBusy = false;
+    }
   });
   server.maxConnections = 16;
-  server.setTimeout(180000);
+  server.setTimeout(socketTimeoutMs);
   return server;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const secret = name => readFileSync("/run/secrets/" + name, "utf8").trim();
-  bridge(secret("seller"), secret("account")).listen(8080, "muse-ingress");
+  const account = secret("account");
+  const path = process.env.MUSE_PRIORITY_KEY_FILE;
+  if (path && !/^\/run\/secrets\/[A-Za-z0-9_-]+$/.test(path)) throw new Error("invalid priority secret path");
+  const priorityKey = path ? createPrivateKey(readFileSync(path)) : undefined;
+  bridge(secret("seller"), account, fetch, undefined, priorityKey ? undefined : usageAdmission(account),
+    undefined, priorityKey).listen(8080, "muse-ingress");
 }

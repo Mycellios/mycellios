@@ -2000,13 +2000,14 @@ the templated prompt and requested output before admission. Muse shares
 524,288 tokens with vision or 573,440 without across up to 12 active requests. Qwen has one independent
 262,144-token slot. Requests wait for capacity and cannot exceed the pool.
 A Muse reservation up to 16,384 tokens can overlap one above 65,536 for the
-same owner, within the two-request cap. Prepare compact Muse text (up to
+same owner, within the two-request cap for ordinary work. Prepare compact Muse text (up to
 32 KiB JSON) separately from bulk inputs, one at a time in each lane.
 Use continuous batching with a logical step of at most 1,024 tokens on
 the pinned Muse profile, preserving the 256-token physical microbatch.
 One document remains a single prompt, generation and accounting operation.
 
-Short, medium and large reservations run in that order when queued. Within
+Verified Muse seller work takes priority before the 40-second aging threshold.
+Ordinary short, medium and large reservations run in that order when queued. Within
 a class prefer another owner over the last served, then arrival order.
 While only bulk work runs, leave one slot and 16,384 tokens for short chats.
 An idle node admits a full-context request. After 40 seconds the oldest
@@ -2063,9 +2064,46 @@ to its internal inference network. Publish no ports. The outbound Docker
 network alone does not restrict destinations. Enforce egress at the host or
 gateway to DNS and HTTPS for www.mycellios.com only, denying private,
 metadata and host destinations. Verify those rules before activation.
-The application uses a fixed HTTPS path, refuses redirects and accepts a
-single request at a time, up to six starts per minute,
+The application uses fixed HTTPS paths, refuses redirects and accepts a
+single request at a time by default, up to six starts per minute,
 32 KiB of text (including decoded document wrappers), 32 messages, 2,048 output tokens and 0.003 Credits per call.
+For optional shared capacity, provision a separate Ed25519 pair. Give only
+the private GPU worker the public PEM path via MUSE_PRIORITY_PUBLIC_KEY_FILE
+and start that worker first. Mount the private PEM only in the seller
+adapter at MUSE_PRIORITY_KEY_FILE=/run/secrets/priority. Verify the signed
+path before increasing the Muse provider's concurrency. Check the effective
+account override, allowing 12 sales plus headroom for ordinary requests.
+Use the actual deployment's provider name and confirm it serves only Muse
+at the private adapter address. The optional seller-concurrency.patch targets
+the installed AntSeed CLI start.js with SHA-256
+b6b5d93ffc5d09005acaf9b7c5b2415195334de83ea0e357a38aefbcce789a81
+and the production provider mycellios-muse-vast-china. Keep other providers
+at their original limits. Apply outbound-concurrency.patch to the private
+CONNECT proxy to admit 12 tunnels without changing its destination allowlist.
+Roll back the adapter before removing the verifier.
+
+In this mode the adapter accepts up to 12 concurrent requests and 12 starts
+per minute. Only one large upload or media request may be active. The adapter
+signs normalized content and generation settings in mycellios_muse_priority
+on the first message. The worker checks freshness, signature and nonce before
+tokenization and strips the field. Seller work has a separate limit of 12
+outstanding requests and no prefix reuse. All clients share the same 12
+active slots and token pool. No slots are dedicated to a customer. The
+worker schedules requests directly without an account history check. Signed
+sales that cannot start within 45 seconds of signing expire before inference.
+That deadline does not cancel inference already in progress. The
+managed route still enforces its own account limits, consent and charges.
+
+Without the signing key the bridge reads up to 100 account usage rows.
+When two Muse requests from the last five minutes are pending, it waits up to
+40 seconds for capacity. Pending purchases awaiting reconciliation can appear
+busy even after execution ends, until they leave that five-minute window.
+Request processing before purchase, including media conversion and waiting,
+has a combined 50-second budget. This leaves 120 seconds for inference and
+10 seconds of margin before the bridge's 180-second socket timeout.
+An exhausted budget, persistent saturation or a managed refusal returns
+HTTP 503. If usage is unavailable, the gateway decides admission.
+The bridge never retries a purchase.
 Use user content parts with up to four inline PNG/JPEG image_url data URLs
 (4096 px per side, 9 MP each) and four file parts containing file.file_data
 as base64 data URLs for UTF-8 plain text, Markdown, CSV, TSV or JSON.

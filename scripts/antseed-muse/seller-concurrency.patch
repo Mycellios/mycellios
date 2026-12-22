@@ -1,0 +1,7 @@
+--- a/cli/dist/cli/commands/seller/start.js
++++ b/cli/dist/cli/commands/seller/start.js
+@@ -304,3 +304,3 @@
+     const runtimeEnv = {
+-        ANTSEED_MAX_CONCURRENCY: String(sellerConfig.maxConcurrentBuyers),
++        ANTSEED_MAX_CONCURRENCY: providerName === 'mycellios-muse-vast-china' && providerCfg?.baseUrl === 'http://muse-ingress:8080' && Object.keys(providerCfg.services).length === 1 && Object.hasOwn(providerCfg.services, 'muse-glimmer-1.5') ? '12' : String(sellerConfig.maxConcurrentBuyers),
+     };

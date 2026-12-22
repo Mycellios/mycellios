@@ -2,6 +2,7 @@ import { contextFor, profiles, type Model } from "../contracts/standalone-gguf.j
 
 interface Ticket {
   owner: string;
+  seller: boolean;
   model: Model;
   tokens: number;
   since: number;
@@ -21,6 +22,7 @@ export class GgufAdmission {
   private active = new Set<Ticket>();
   private pending = new Map<string, number>();
   private count = 0;
+  private sales = 0;
   private lastMuseOwner?: string;
   // Only metadata is kept here. llama-server checks the exact token prefix
   // in the assigned slot. Idle slots never reserve admission capacity.
@@ -28,11 +30,12 @@ export class GgufAdmission {
 
   async run<T>(owner: string, model: Model, signal: AbortSignal,
     measure: () => Promise<number>, execute: (slot: number, reuse: boolean) => Promise<T>,
-    conversation?: string): Promise<T> {
-    if (this.count >= 48 || (this.pending.get(owner) ?? 0) >= 2) throw new Error("busy");
-    const scope = model === "muse" && conversation ? JSON.stringify([owner, conversation]) : undefined;
+    conversation?: string, seller = false): Promise<T> {
+    if (this.count >= 48 || (seller ? model !== "muse" || this.sales >= profiles.muse.slots : (this.pending.get(owner) ?? 0) >= 2)) throw new Error("busy");
+    const scope = !seller && model === "muse" && conversation ? JSON.stringify([owner, conversation]) : undefined;
     this.count++;
-    this.pending.set(owner, (this.pending.get(owner) ?? 0) + 1);
+    if (seller) this.sales++;
+    else this.pending.set(owner, (this.pending.get(owner) ?? 0) + 1);
     let ticket: Ticket | undefined;
     try {
       signal.throwIfAborted();
@@ -47,7 +50,7 @@ export class GgufAdmission {
           clearTimeout(wake);
           reject(signal.aborted ? signal.reason : new Error("busy"));
         };
-        ticket = { owner, model, tokens, since: Date.now(), slot: -1, scope, reuse: false, start() {
+        ticket = { owner, seller, model, tokens, since: Date.now(), slot: -1, scope, reuse: false, start() {
           clearTimeout(wake);
           waiting.removeEventListener("abort", abort);
           resolve();
@@ -65,9 +68,12 @@ export class GgufAdmission {
       return result;
     } finally {
       this.count--;
-      const left = this.pending.get(owner)! - 1;
-      if (left) this.pending.set(owner, left);
-      else this.pending.delete(owner);
+      if (seller) this.sales--;
+      else {
+        const left = this.pending.get(owner)! - 1;
+        if (left) this.pending.set(owner, left);
+        else this.pending.delete(owner);
+      }
       if (ticket) {
         this.queue = this.queue.filter(t => t !== ticket);
         this.active.delete(ticket);
@@ -83,10 +89,9 @@ export class GgufAdmission {
       const running = [...this.active.values()].filter(t => t.model === model);
       if (running.length >= slots) continue;
       const free = context - running.reduce((sum, t) => sum + t.tokens, 0);
-      // Keep the two-ticket owner cap. Only a small Muse request may overlap
-      // a large one. All tickets still consume the same slots and KV budget.
+      // Verified sales share slots and KV with ordinary work, independently of its owner cap.
       const eligible = this.queue.filter(t => t.model === model && [...this.active].every(other =>
-        other.owner !== t.owner || (model === "muse" && other.model === model &&
+        t.seller || other.seller || other.owner !== t.owner || (model === "muse" && other.model === model &&
           ((large(t) && small(other)) || (small(t) && large(other))))));
       if (!eligible.length) continue;
       const fits = (t: Ticket) => t.tokens <= free && !(large(t) && running.some(large));
@@ -105,7 +110,7 @@ export class GgufAdmission {
         // Leave one interactive slot and its KV budget while bulk work runs.
         // A single request can always use the full pool on an idle node.
         const reserve = running.length > 0 && !running.some(small);
-        const rank = (t: Ticket) => Number(!small(t)) * 4 + Number(large(t)) * 2
+        const rank = (t: Ticket) => Number(!t.seller) * 8 + Number(!small(t)) * 4 + Number(large(t)) * 2
           + Number(t.owner === this.lastMuseOwner);
         next = eligible.filter(t => fits(t) && (small(t) || !reserve ||
           (running.length < slots - 1 && free - t.tokens >= shortLimit)))

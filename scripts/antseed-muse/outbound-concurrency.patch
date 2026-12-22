@@ -1,0 +1,7 @@
+--- a/outbound.mjs
++++ b/outbound.mjs
+@@ -26,3 +26,3 @@
+ });
+-server.maxConnections = 8;
++server.maxConnections = 12;
+ server.listen(8888, "muse-outbound");
