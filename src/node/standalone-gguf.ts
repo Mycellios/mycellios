@@ -1,10 +1,11 @@
-import { createHash, createPrivateKey, sign, type KeyObject } from "node:crypto";
+import { createHash, createPrivateKey, createPublicKey, sign, type KeyObject } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import WebSocket from "ws";
 import { z } from "zod";
 import { launch, verifyManifest } from "../adapters/standalone-gguf.js";
 import { chat, imageCount, contextMargin, command, manifest, modelId, proof, type Model } from "../contracts/standalone-gguf.js";
+import { MusePriority } from "./muse-priority.js";
 import { GgufAdmission } from "../scheduler/gguf-admission.js";
 
 const templateResponse = z.object({ prompt: z.string() });
@@ -13,7 +14,7 @@ const tokenResponse = z.object({ tokens: z.array(z.int()).min(1) });
 type Run = Extract<z.infer<typeof command>, { type: "run" }>;
 type Backend = Pick<ReturnType<typeof launch>, "json" | "request" | "ready">;
 
-export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backends: Partial<Record<Model, Backend>>, vision = false) {
+export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backends: Partial<Record<Model, Backend>>, vision = false, priority = new MusePriority()) {
   const jobs = new Map<string, AbortController>();
   const gate = new GgufAdmission(vision);
   // One bounded lane for compact text and one for bulk input. Both still
@@ -50,23 +51,45 @@ export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backen
     jobs.set(id, controller);
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(4 * 3600000)]);
     const backend = backends[model];
+    let deadline = Infinity;
+    let admissionTimeout: AbortSignal | undefined;
+    let submitted = false;
     try {
       if (!backend || !ready.includes(model)) throw new Error("offline");
       const input = op === "chat" ? chat.parse(body) : undefined;
+      const seller = input ? priority.consume(input, signedAt => { deadline = Math.min(Date.now(), signedAt) + 45000; }) : false;
+      if (seller === undefined) return send({ type: "end", id, status: 400 });
       const images = input ? imageCount(input.messages) : 0;
       if (images && !vision) return send({ type: "end", id, status: 400 });
       if (input && input.model !== model) throw new Error("invalid");
-      await gate.run(owner, model, signal, async () => {
+      if (seller) {
+        // Leave generation time within the adapter's 120-second deadline.
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) throw new Error("busy");
+        admissionTimeout = AbortSignal.timeout(remaining);
+      }
+      const admission = admissionTimeout ? AbortSignal.any([signal, admissionTimeout]) : signal;
+      await gate.run(owner, model, admission, async () => {
         if (!input) return 1;
         const lane = model === "muse" && !images && Buffer.byteLength(JSON.stringify(input)) <= 32768
           ? "compact" : "bulk";
         const previous = preflight[lane];
         const next = Promise.withResolvers<void>();
-        preflight[lane] = next.promise;
-        await previous;
+        // A timed-out waiter must not unblock the lane ahead of its predecessor.
+        preflight[lane] = previous.then(() => next.promise);
         try {
-          signal.throwIfAborted();
-          const timeout = AbortSignal.any([signal, AbortSignal.timeout(120000)]);
+          if (seller) {
+            await new Promise<void>(resolve => {
+              admission.addEventListener("abort", resolveWait, { once: true });
+              function resolveWait() {
+                admission.removeEventListener("abort", resolveWait);
+                resolve();
+              }
+              void previous.then(resolveWait);
+            });
+          } else await previous;
+          admission.throwIfAborted();
+          const timeout = AbortSignal.any([admission, AbortSignal.timeout(120000)]);
           const { prompt } = templateResponse.parse(await backend.json("/apply-template", timeout, input));
           const { tokens } = tokenResponse.parse(await backend.json("/tokenize", timeout, {
             content: prompt, parse_special: true, add_special: true,
@@ -80,6 +103,9 @@ export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backen
         if (input && model === "muse") {
           payload = { ...input, id_slot: slot, cache_prompt: reuse };
         }
+        admission.throwIfAborted();
+        if (seller && Date.now() >= deadline) throw new Error("busy");
+        submitted = true;
         const response = await backend.request(input ? "/v1/chat/completions" : "/" + op, signal,
           op === "props" ? undefined : payload);
         if (!response.body) throw new Error("empty");
@@ -87,10 +113,11 @@ export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backen
           while (socket.bufferedAmount > 1024 * 1024) await delay(10, undefined, { signal });
           send({ type: "data", id, data: Buffer.from(chunk).toString("base64") });
         }
-      }, input && !images ? conversation : undefined);
+      }, input && !images ? conversation : undefined, seller);
       send({ type: "end", id, status: 200 });
     } catch (e) {
-      const status = e instanceof z.ZodError ? 400 : e instanceof Error && e.message === "context" ? 413
+      const status = !submitted && admissionTimeout?.aborted ? 429
+        : e instanceof z.ZodError ? 400 : e instanceof Error && e.message === "context" ? 413
         : e instanceof Error && e.message === "busy" ? 429 : 503;
       send({ type: "end", id, status });
     } finally { jobs.delete(id); }
@@ -117,6 +144,8 @@ export async function startNode(path: string, identity: string, port: number) {
   const key = createPrivateKey(await readFile(identity));
   if (key.asymmetricKeyType !== "ed25519" || !Number.isInteger(port) || port < 1 || port > 65535)
     throw new Error("invalid_configuration");
+  const priorityFile = process.env.MUSE_PRIORITY_PUBLIC_KEY_FILE;
+  const priority = new MusePriority(priorityFile ? createPublicKey(await readFile(priorityFile)) : undefined);
   await verifyManifest(config);
   const backends = { muse: launch(config, "muse"), ...(config["qwen4-35b-a3b"] ? { "qwen4-35b-a3b": launch(config, "qwen4-35b-a3b") } : {}) };
   let socket: WebSocket | undefined;
@@ -131,7 +160,7 @@ export async function startNode(path: string, identity: string, port: number) {
   try {
     while (!stopped) {
       socket = new WebSocket("ws://127.0.0.1:" + port + "/gguf/connect", { handshakeTimeout: 5000, maxPayload: 10 << 20 });
-      serveNode(socket, key, sha, backends, !!config.muse.projector);
+      serveNode(socket, key, sha, backends, !!config.muse.projector, priority);
       await new Promise<void>(resolve => socket!.once("close", () => resolve()));
       if (!stopped) await delay(2000);
     }

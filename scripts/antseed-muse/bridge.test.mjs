@@ -1,3 +1,4 @@
+import { generateKeyPairSync, verify } from "node:crypto";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { test } from "node:test";
@@ -11,8 +12,8 @@ const result = { model, mycellios: { private: true }, id: "internal",
   choices: [{ finish_reason: "stop", message: { role: "assistant", content: "Hi", private: true } }],
   usage: { prompt_tokens: 12, completion_tokens: 2, private: true } };
 
-async function setup(t, transport, decode, admission, monotonicNow) {
-  const server = bridge(seller, account, transport, decode, admission, monotonicNow).listen(0, "127.0.0.1");
+async function setup(t, transport, decode, admission, monotonicNow, priorityKey) {
+  const server = bridge(seller, account, transport, decode, admission, monotonicNow, priorityKey).listen(0, "127.0.0.1");
   await once(server, "listening");
   t.after(() => server.close());
   return (body = request, path = "/v1/chat/completions", key = seller, signal) =>
@@ -369,4 +370,70 @@ test("disconnect aborts an in-flight history check without a purchase", { timeou
   await assert.rejects(response, { name: "AbortError" });
   await aborted.promise;
   assert.deepEqual(calls, ["GET"]);
+});
+
+const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+
+test("signed Muse admits twelve simultaneous calls, then enforces the rolling start limit", async t => {
+  const entered = Promise.withResolvers(), release = Promise.withResolvers();
+  const nonces = new Set();
+  let now = 0;
+  const post = await setup(t, async (_, options) => {
+    assert.equal(options.method, "POST");
+    assert.equal(options.headers["x-mycellios-max-credit-microunits"], "3000");
+    const body = JSON.parse(options.body);
+    const [time, nonce, signature] = body.messages[0].mycellios_muse_priority.split(".");
+    const bytes = Buffer.from(JSON.stringify(["muse-seller-v1", time, nonce, 8, null, [["user", "Hello"]]]));
+    assert.ok(verify(null, bytes, publicKey, Buffer.from(signature, "base64url")));
+    nonces.add(nonce);
+    if (nonces.size === 12) entered.resolve();
+    await release.promise;
+    return Response.json(result);
+  }, null, undefined, () => now, privateKey);
+  const requests = Array.from({ length: 12 }, () => post());
+  try {
+    assert.equal(await Promise.race([entered.promise.then(() => "ready"), ...requests.map(p => p.then(r => r.status))]), "ready");
+    assert.equal((await post()).status, 429);
+  } finally { release.resolve(); }
+  assert.ok((await Promise.all(requests)).every(r => r.status === 200));
+  assert.equal((await post()).status, 429);
+  assert.equal(nonces.size, 12);
+  now = 60000;
+  assert.equal((await post()).status, 200);
+  assert.equal(nonces.size, 13);
+});
+
+test("signed Muse authenticates normalized image content and rejects buyer priority", async t => {
+  let calls = 0;
+  const post = await setup(t, async (_, options) => {
+    calls++;
+    const body = JSON.parse(options.body);
+    const [time, nonce, signature] = body.messages[0].mycellios_muse_priority.split(".");
+    const bytes = Buffer.from(JSON.stringify(["muse-seller-v1", time, nonce, 8, 0,
+      [["user", [["text", "Hi"], ["image_url", png, "low"]]]]]));
+    assert.ok(verify(null, bytes, publicKey, Buffer.from(signature, "base64url")));
+    return Response.json(result);
+  }, null, undefined, undefined, privateKey);
+  assert.equal((await post({ ...request, messages: [{ ...request.messages[0], mycellios_muse_priority: "fake" }] })).status, 400);
+  const image = { type: "image_url", image_url: { url: png, detail: "low" } };
+  assert.equal((await post({ ...parts([{ type: "text", text: "Hi" }, image]), temperature: 0 })).status, 200);
+  assert.equal(calls, 1);
+});
+
+test("signed Muse keeps a single media lane while admitting text", async t => {
+  const entered = Promise.withResolvers(), release = Promise.withResolvers();
+  const post = await setup(t, async () => Response.json(result), async () => {
+    entered.resolve();
+    await release.promise;
+    return { text: "test", images: [] };
+  }, undefined, undefined, privateKey);
+  const pdf = parts([file("data:application/pdf;base64,SGk=")]);
+  const first = post(pdf);
+  try {
+    await entered.promise;
+    assert.equal((await post()).status, 200);
+    assert.equal((await post(pdf)).status, 429);
+    assert.equal((await post(parts([file("data:text/plain;base64," + "YWFh".repeat(9000))]))).status, 429);
+  } finally { release.resolve(); }
+  assert.equal((await first).status, 200);
 });
