@@ -484,11 +484,28 @@ export class ManagedAntseedGateway {
       || row.model !== (job.offer.service ?? "deepseek-v4-flash") || row.method !== "POST" || row.path !== "/v1/chat/completions") throw new Error("antseed_receipt_mismatch");
     return row;
   }
-  async recover(value: unknown, signal = AbortSignal.timeout(12_000)): Promise<ManagedTextResult | null> {
+  async recover(value: unknown, signal = AbortSignal.timeout(12_000), onMissing?: () => void, audit?: (usd:string,receiptId:string)=>void): Promise<ManagedTextResult | null> {
     const job = object(value) as Job;
-    if (job.kind !== "antseed-gateway-v1" || !job.response) return null;
-    const row = await this.matchedReceipt(job, signal);
-    if (!row) return null;
+    if (job.kind !== "antseed-gateway-v1" || (!job.response && !onMissing && !audit)) return null;
+    const row = await this.matchedReceipt(job, signal, !!onMissing || !!audit);
+    if (!row) {
+      if (job.offer?.public?.modality === "text" && job.offer.seller) onMissing?.();
+      return null;
+    }
+    if (audit && row.finishedAt && row.status === 200 && (row.costPending === false || row.costPending === undefined)
+      && typeof row.spent === "string" && usdAtoms(row.spent)>0n)
+      audit(row.spent,"antseed-gateway:" + job.keyId + ":" + row.tag);
+    if (!job.response) {
+      // Only the final operator sweep can cover a lost response. This is not a refund
+      // or a zero invoice. The full maximum stays in the operator budget.
+      const finalFailure = (row.status === 502 && row.errorCode === "upstream_error")
+        || (row.status === 503 && row.errorCode === "upstream_unavailable");
+      const servedFree = row.status === 200 && job.offer.free === true && row.servedFree === true;
+      if (job.offer.public.modality === "text" && (finalFailure || servedFree) && row.finishedAt
+        && (row.costPending === undefined || row.costPending === false) && row.spent === null
+        && row.inputTokens === 0 && row.cachedInputTokens === 0 && row.outputTokens === 0) onMissing?.();
+      return null;
+    }
     // The gateway records a request a free seller served as servedFree with no spend at all
     // (spent null). Only for an exact-zero offer does that count as an explicit zero invoice;
     // a priced offer still needs its signed amount.

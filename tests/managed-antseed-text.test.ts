@@ -98,7 +98,13 @@ describe("managed AntSeed catalog and receipts",()=>{
     const router=new ManagedTextRouter([managedTextBackend("antseed",adapter)],[{id:"mycellios/managed/smart",backend:"antseed",model:input.model}]);
     await router.ensureFresh();let saved:unknown;
     await expect(router.execute(router.quote({...input,model:"mycellios/managed/smart"}),undefined,async job=>{saved=structuredClone(job);})).rejects.toThrow("receipt_pending");
-    expect(await router.recover(saved)).toBeNull();f.confirm();
+    const missing = vi.fn();
+    expect(await router.recover(saved, undefined, missing)).toBeNull();
+    expect(missing).toHaveBeenCalledTimes(1);
+    f.confirm();
+    f.transport.mockImplementationOnce(async()=>Response.json({...f.feed(0),events:[{...f.events()[0],inputTokens:"1"}]}));
+    expect(await router.recover(saved, undefined, missing)).toBeNull();
+    expect(missing).toHaveBeenCalledTimes(1);
     expect(await router.recover(saved)).toMatchObject({usd:"0.000403",response:{model:"mycellios/managed/smart"}});
     expect(f.posts()).toHaveLength(1);
   });

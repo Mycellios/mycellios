@@ -105,7 +105,7 @@ compatible response. Recover with scoped ledger GETs only. Require exact key,
 nonce, tag, model, seller, route and complete input/cache/output token coverage.
 The gateway's `costPending=false` alone does not prove a complete invoice.
 Missing responses/receipts, partial token coverage and ambiguous logs retain the
-hold; an explicit verified free receipt bills zero. An invoice above the accepted
+hold during recovery. An explicit verified free receipt bills zero. An invoice above the accepted
 maximum persists a safety stop across accounts and restarts. This limits exposure;
 it cannot guarantee that an upstream provider will never violate its contract.
 
@@ -265,8 +265,33 @@ received before payment confirmation; they never mint legacy token quota.
 Refunds after consumption may leave debt rather than fabricate balance.
 
 Stored successful responses are private and support lost-response recovery.
-Retention/deletion, automated reconciliation of submissions with no known
-provider request ID, and a bounded operational review surface remain pending.
+The active coordinator scans bounded batches of managed text purchases.
+It uses the same per-purchase lease as the reconciliation endpoint. Recovery
+can finish settlement from a stored receipt or query an existing AntSeed
+job for evidence. A missing receipt alone never permits release or replay.
+For Muse, a failed client write must not interrupt consumption of the
+provider stream. Require the final usage and completion marker before
+accepting a result, even when the provider leaves the socket open.
+Retention/deletion and a bounded operational review surface remain pending.
+
+### Operator coverage for managed text
+
+For Vast and AntSeed text, allow at least 24 hours from submission before
+covering a missing receipt. A purchase with no recoverable response can
+exhaust recovery without a provider lookup. When recovery is possible, try
+the receipt lookup first. A transient lookup failure cannot establish that
+recovery is exhausted. Preserve active leases, safety stops and receipts.
+Never send another inference request.
+
+Coverage releases only the payer's hold and closes outstanding API usage.
+Keep the supplier purchase uncertain and include its original maximum in the
+operator's daily and lifetime exposure. Never fabricate a zero invoice.
+The same account and request key must see a terminal release. A late receipt
+must never charge the user or reopen the request. This rule does not extend
+to media or change the separate voice policy. For newly covered AntSeed
+jobs with a stored provider reference, check for a late supplier invoice at most
+hourly per job. An invoice above the maximum stops provider admission.
+This audit cannot settle the purchase or debit the account.
 
 ### Managed Kokoro for Mico calls
 
@@ -586,7 +611,7 @@ usage receipt even when the tool arguments are complete.
 The operator rents capacity by the hour. The customer contract is 0.05 Credits
 per million input tokens and 0.20 per million output tokens including the
 existing fee. Reserve conservatively, then use the terminal stream usage and
-the normal wallet rounding. An uncertain stream stays pending without replay.
+the normal wallet rounding. An uncertain stream stays pending without replay until settlement or operator coverage.
 See docs/DEVELOPMENT.md for activation and withdrawal.
 
 Vast chat and quote allow 4 MiB of JSON, with an extra 8 KiB for the execute

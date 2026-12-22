@@ -953,6 +953,7 @@ These rules apply to the complete repository.
   AntSeed is the default operator upstream; keep its buyer identity separate
   from customer BYOK providers. Use signed attributed spend, durable credit holds
   and GET-only recovery for late receipts; never retry an uncertain paid request.
+  Keep background text recovery and manual reconciliation on the same purchase lease.
   Run the managed provider/AntSeed text tests and the isolated managed-purchases
   PostgreSQL suite for changes to that boundary. No local fixture activates it.
   Gateway API keys use the separate `antseed-gateway` adapter and its scoped
@@ -960,7 +961,11 @@ These rules apply to the complete repository.
   tests too. Keep models without an enforceable upstream cost contract disabled.
   For AntSeed text, release a refused request only after matching one final
   key-scoped receipt with the exact request, seller, model and refusal, zero
-  token counts and no pending or recorded spend. Preserve uncertain holds.
+  token counts and no pending or recorded spend. Preserve uncertain supplier exposure.
+  For managed Vast and AntSeed text only, operator coverage may release the
+  payer hold after 24 hours and exhausted recovery. Preserve the original
+  purchase and its maximum in both budgets. Never charge that payer later.
+  See the operator coverage rules in `specs/managed-provider/spec.md`.
   Exact-zero AntSeed offers are the free route: skip stakers-only sellers, assume a
   bounded window when undeclared, start accounts on the stable recommended
   `mycellios/managed/free` model over routes passing the coordinator's own zero-priced
