@@ -110,6 +110,9 @@ try{
       await api.getByRole('button',{name,exact:true}).click();
       const example=await api.locator('pre[aria-label="'+name+' API example"] code').textContent();
       assert(example.includes('MODEL_ID') && example.includes('MYCELLIOS_API_KEY'));
+      for(const text of ['I was charged twice this month.', 'Billing question', 'Bug report', 'Feature request']){
+        assert(example.includes(text),name+' support example missing '+text);
+      }
       await api.getByRole('button',{name:'Copy API example'}).click();
       assert.equal(await page.evaluate(()=>window.setupText),example);
       assert(await api.evaluate(el=>el.scrollWidth<=el.clientWidth+1),name+' API overflow');

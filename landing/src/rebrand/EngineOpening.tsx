@@ -49,22 +49,39 @@ function Introduction() {
   </section>;
 }
 
+function UseExample({ input, output }: { input: string; output: string }) {
+  return <div className="engine-use-example">
+    <span>Example</span>
+    <span>{input}</span>
+    <span>→ {output}</span>
+  </div>;
+}
+
 function Uses() {
   return <section className="home-shell engine-section" id="engine-uses" aria-labelledby="uses-title">
     <Heading as="h2" id="uses-title">What can you do with Engine?</Heading>
     <div className="engine-use">
       <Heading as="h3">Summarize a meeting</Heading>
-      <Text>Give your Mico (your AI agent) a sample meeting transcript and ask “What did we decide, and who owns each next step?”</Text>
+      <div>
+        <Text>Turn meeting notes into tasks with owners and deadlines.</Text>
+        <UseExample input="Maya will send the pricing draft by Friday." output="Maya · Send pricing draft · Friday" />
+      </div>
       <Link href={AGENT_URL}>Start chatting <ArrowUpRight size={16}/></Link>
     </div>
     <div className="engine-use">
       <Heading as="h3">Sort support messages</Heading>
-      <Text>Send a message from your app’s server and ask a model to label it as a billing question, a bug report or a feature request.</Text>
+      <div>
+        <Text>Label incoming messages so your team can route them faster.</Text>
+        <UseExample input="I was charged twice this month." output="Billing question" />
+      </div>
       <Link href="#build-api">See code <ArrowDown size={16}/></Link>
     </div>
     <div className="engine-use">
       <Heading as="h3">Share spare power</Heading>
-      <Text>Connect an idle computer to help run AI requests. You can earn Credits when the network verifies its work.</Text>
+      <div>
+        <Text>Put spare computing power to work on AI requests.</Text>
+        <UseExample input="Idle computer" output="Verified work can earn Credits" />
+      </div>
       <Link href="#mycelium">How to join <ArrowDown size={16}/></Link>
     </div>
   </section>;
@@ -77,11 +94,11 @@ function ServerSetup({ prompt }: { prompt: ReactNode }) {
       <ol>
         <li><Link href={AGENT_API_KEYS_URL}>Create an API key <ArrowUpRight size={15}/></Link> and save it on your server as <code>MYCELLIOS_API_KEY</code>.</li>
         <li>Call <code>GET /v1/models</code> with your API key. Replace <code>MODEL_ID</code> with the ID of a chat model from the response.</li>
-        <li>Run the example with curl or the OpenAI SDK. To sort support messages, replace the greeting with a sample message and the labels you want.</li>
+        <li>Run the example with curl or the OpenAI SDK. For this message, the expected label is “Billing question”.</li>
       </ol>
       {prompt}
     </div>
-    <ApiQuickStart />
+    <ApiQuickStart example="support" />
   </section>;
 }
 
