@@ -176,6 +176,22 @@ it("registers only the pinned node, streams tools, cancels and withdraws on disc
       return { stream: true, stream_options: { include_usage: true }, tools: undefined, max_tokens: 128,
         messages: [{ role: "user", content: "hello", mycellios_muse_priority: marker }] };
     };
+    const extendedSale = () => {
+      const stamp = String(Date.now()), nonce = randomUUID();
+      const tools = [{ type: "function", function: { name: "lookup" } }];
+      const bytes = Buffer.from(JSON.stringify(["muse-seller-v2", stamp, nonce, 128, null, body.messages, tools, "auto"]));
+      const marker = ["v2", stamp, nonce, sign(null, bytes, seller.privateKey).toString("base64url")].join(".");
+      return { stream: true, stream_options: { include_usage: true }, tools, tool_choice: "auto", max_tokens: 128,
+        messages: [{ ...body.messages[0], mycellios_muse_priority: marker }] };
+    };
+    expect((await post({ ...extendedSale(), tool_choice: "required" })).status).toBe(400);
+    const count = backend.request.mock.calls.length;
+    backend.json.mockImplementation(async path => path === "/apply-template" ? { prompt: "long" } : { tokens: Array(130945).fill(1) });
+    expect((await post(extendedSale())).status).toBe(413);
+    expect(backend.request).toHaveBeenCalledTimes(count);
+    backend.json.mockImplementation(async path => path === "/apply-template" ? { prompt: "long" } : { tokens: Array(130944).fill(1) });
+    backend.request.mockImplementationOnce(async () => new Response(chunk));
+    expect((await post(extendedSale())).status).toBe(200);
     const sale = signedSale();
     const marker = sale.messages[0]!.mycellios_muse_priority;
     backend.request.mockImplementationOnce(async () => new Response(chunk));

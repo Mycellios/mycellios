@@ -1,0 +1,10 @@
+services:
+  muse-bridge:
+    environment:
+      MUSE_PRIORITY_KEY_FILE: /run/secrets/priority
+      MUSE_EXTENDED: "1"
+    secrets:
+      - priority
+secrets:
+  priority:
+    file: ${MUSE_PRIORITY_FILE:?provide the signing key path}

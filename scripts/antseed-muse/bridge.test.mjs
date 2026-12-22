@@ -12,8 +12,8 @@ const result = { model, mycellios: { private: true }, id: "internal",
   choices: [{ finish_reason: "stop", message: { role: "assistant", content: "Hi", private: true } }],
   usage: { prompt_tokens: 12, completion_tokens: 2, private: true } };
 
-async function setup(t, transport, decode, admission, monotonicNow, priorityKey) {
-  const server = bridge(seller, account, transport, decode, admission, monotonicNow, priorityKey).listen(0, "127.0.0.1");
+async function setup(t, transport, decode, admission, monotonicNow, priorityKey, extended) {
+  const server = bridge(seller, account, transport, decode, admission, monotonicNow, priorityKey, extended).listen(0, "127.0.0.1");
   await once(server, "listening");
   t.after(() => server.close());
   return (body = request, path = "/v1/chat/completions", key = seller, signal) =>
@@ -436,4 +436,89 @@ test("signed Muse keeps a single media lane while admitting text", async t => {
     assert.equal((await post(parts([file("data:text/plain;base64," + "YWFh".repeat(9000))]))).status, 429);
   } finally { release.resolve(); }
   assert.equal((await first).status, 200);
+});
+
+test("extended signed Muse accepts long inputs and validates tool calls and followups", async t => {
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const call = { id: "call_1", type: "function", function: { name: "lookup", arguments: '{"id":1}' } };
+  const offer = { type: "function", function: { name: "lookup", parameters: { type: "object" } } };
+  const query = { ...request, tools: [offer], tool_choice: "required",
+    messages: [{ role: "user", content: "x".repeat(400000) }] };
+  let n = 0;
+  const post = await setup(t, async (_, options) => {
+    n++;
+    assert.equal(options.headers["x-mycellios-max-credit-microunits"], "28000");
+    const body = JSON.parse(options.body);
+    const [version, stamp, nonce, sig] = body.messages[0].mycellios_muse_priority.split(".");
+    assert.equal(version, "v2");
+    delete body.messages[0].mycellios_muse_priority;
+    if (body.messages.length > 1) {
+      const [user, assistant, tool] = body.messages;
+      assert.deepEqual(Object.keys(user.content[0]), ["type", "image_url"]);
+      assert.deepEqual(Object.keys(user.content[0].image_url), ["url", "detail"]);
+      assert.deepEqual(Object.keys(assistant), ["role", "content", "tool_calls"]);
+      assert.deepEqual(Object.keys(tool), ["role", "content", "tool_call_id"]);
+    }
+    const data = ["muse-seller-v2", stamp, nonce, body.max_tokens, body.temperature ?? null,
+      body.messages, body.tools ?? null, body.tool_choice ?? null];
+    assert.ok(verify(null, Buffer.from(JSON.stringify(data)), publicKey, Buffer.from(sig, "base64url")));
+    assert.equal(body.stream, true);
+    const frame = (delta, finish_reason = null) => ({ model, choices: [{ index: 0, delta, finish_reason }] });
+    const frames = body.messages.length > 1 ? [frame({ content: "Hi" }), frame({}, "stop")] : [
+      frame({ role: "assistant", tool_calls: [{ index: 0, id: call.id, type: "function",
+        function: { name: n === 3 ? "unoffered" : "lookup", arguments: '{"id":' } }] }),
+      frame({ tool_calls: [{ index: 0, function: { arguments: n === 5 ? "" : "1}" } }] }),
+      frame({}, "tool_calls"),
+    ];
+    frames.push({ model, choices: [], usage: { prompt_tokens: 131064, completion_tokens: 2 } });
+    return new Response(": heartbeat\n\n" + frames.map(f => "data: " + JSON.stringify(f) + "\n\n").join("") +
+      (n === 6 ? "" : "data: [DONE]\n\n"));
+  }, null, undefined, undefined, privateKey, true);
+  const response = await post(query);
+  assert.equal(response.status, 200);
+  const message = (await response.json()).choices[0].message;
+  assert.deepEqual(message.tool_calls, [call]);
+  const stream = await (await post({ ...query, stream: true })).text();
+  assert.match(stream, /"index":0,"id":"call_1"/);
+  assert.match(stream, /"finish_reason":"tool_calls"/);
+  assert.equal((await post(query)).status, 502);
+  const followup = { ...query, tool_choice: "auto", messages: [
+    { content: [{ image_url: { detail: "low", url: png }, type: "image_url" }], role: "user" },
+    { tool_calls: message.tool_calls, role: "assistant", content: null },
+    { role: "tool", tool_call_id: call.id, content: "answer" }] };
+  assert.equal((await post(followup)).status, 200);
+  assert.equal((await post({ ...query, tools: [{ type: "other" }] })).status, 400);
+  assert.equal((await post({ ...query, tool_choice: "bad" })).status, 400);
+  assert.equal((await post({ ...query, messages: [followup.messages.at(-1)] })).status, 400);
+  assert.equal((await post(query)).status, 502);
+  assert.equal((await post(query)).status, 502);
+  assert.equal(n, 6);
+});
+
+test("extended node refusal is unavailable and truncated arguments never reach a client", async t => {
+  const { privateKey } = generateKeyPairSync("ed25519");
+  let attempts = 0;
+  const post = await setup(t, async (_, options) => {
+    attempts++;
+    if (attempts === 1) return new Response('data: {"error":{"code":"managed_request_failed"}}\n\n');
+    const body = JSON.parse(options.body);
+    assert.equal(body.tool_choice, "required");
+    assert.deepEqual(body.tools.map(t => t.function.name), ["lookup"]);
+    const frames = [
+      { model, choices: [{ index: 0, delta: { tool_calls: [{ function: { arguments: "{" } }] } }] },
+      { model, choices: [{ index: 0, delta: {}, finish_reason: "length" }] },
+      { model, choices: [], usage: { prompt_tokens: 15, completion_tokens: request.max_tokens } },
+    ];
+    return new Response(frames.map(f => "data: " + JSON.stringify(f) + "\n\n").join("") + "data: [DONE]\n\n");
+  }, null, undefined, undefined, privateKey, true);
+  assert.equal((await post()).status, 503);
+  assert.equal(attempts, 1);
+  const tool = name => ({ type: "function", function: { name } });
+  const reply = await post({ ...request, tools: [tool("other"), tool("lookup")], tool_choice: tool("lookup") });
+  assert.equal(reply.status, 200);
+  const data = await reply.json();
+  assert.equal(data.choices[0].finish_reason, "length");
+  assert.equal(data.choices[0].message.tool_calls, undefined);
+  assert.equal(data.usage.completion_tokens, request.max_tokens);
+  assert.equal(attempts, 2);
 });

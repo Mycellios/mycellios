@@ -2039,6 +2039,37 @@ of the heartbeat. Keep automatic pong handling enabled on the worker. The
 worker still sees one JSON command. A missing acknowledgement closes the
 connection after 25 seconds without replaying a paid request.
 
+### Try Muse through AntSeed
+
+Use a funded local [AntSeed buyer](https://antseed.com/docs/api/routing/).
+Check the [Mycellios seller](https://antscan.co/account/0x5bebb66821636713c01d59c74b59370f7c9ea1c9)
+and current prices before sending a paid request. Mycellios processes the
+request on a rented Vast.ai GPU in China. The host can read prompts and
+Mycellios retains responses for settlement and replay. Use public data only.
+
+For an OpenAI-compatible client, use the buyer's local base URL
+`http://127.0.0.1:8377/v1` and the full model identifier below. The seller
+pin prevents fallback to another seller. This example asks for a regression
+test using a public snippet. It sends one paid request.
+
+```sh
+curl --fail-with-body http://127.0.0.1:8377/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "5bebb66821636713c01d59c74b59370f7c9ea1c9@muse-glimmer-1.5",
+    "messages": [{"role":"user","content":"Review this Python function and give a minimal failing test with a fix: def mean(xs): return sum(xs) // len(xs)"}],
+    "max_tokens": 512
+  }'
+```
+
+For longer reviews, send a public diff and its relevant tests together,
+then ask for findings with file and line references. Check the advertised
+context window first. Leave room for the response (up to 2,048 tokens).
+If the listing reports tool support, a client can include
+`"tools":[{"type":"function","function":{"name":"list_tests","parameters":{"type":"object","properties":{}}}}]`
+and `"tool_choice":"auto"`. Validate the requested function and arguments
+against a local allowlist before acting. The seller never runs client tools.
+
 ### Optional AntSeed seller for Muse Glimmer 1.5
 
 The operator example in `scripts/antseed-muse` is disabled by default. It has
@@ -2094,6 +2125,19 @@ sales that cannot start within 45 seconds of signing expire before inference.
 That deadline does not cancel inference already in progress. The
 managed route still enforces its own account limits, consent and charges.
 
+The optional `MUSE_EXTENDED=1` mode requires the signing key and a worker
+with the v2 verifier. Deploy the worker first. For Compose, add
+`extended.yaml` with `MUSE_PRIORITY_FILE` set to the private PEM path on
+the host, readable by UID 1000. Keep the existing egress restrictions. This raises the per-request
+ceiling to 0.028 Credits and allows 128 messages, 1 MiB of serialized text
+and function definitions, and 131,072 tokens including template, images and
+reserved output. Requests over 32 KiB share the single large upload slot.
+The v2 signature covers messages, tool calls, results, tools and tool choice.
+The adapter buffers managed SSE for up to 220 seconds, requiring final
+usage and completion before replying. Its socket timeout is 285 seconds.
+Keep the default listing until a long request and a full tool round trip
+succeed via the seller. Revert the listing before disabling extended mode.
+
 Without the signing key the bridge reads up to 100 account usage rows.
 When two Muse requests from the last five minutes are pending, it waits up to
 40 seconds for capacity. Pending purchases awaiting reconciliation can appear
@@ -2128,7 +2172,7 @@ text budget. Disclose that the pages, sampled frames and transcripts are
 sent for managed inference. Keep the converter offline with no credentials,
 a private Unix socket, bounded tmpfs, CPU and memory. Do not log uploads.
 Accept either max_tokens or max_completion_tokens. Streaming clients receive
-buffered SSE after validation of one non-streamed purchase. A length-limited
+buffered SSE after validation of one purchase. A length-limited
 result can have no visible text when the reported output exhausts the budget.
 Preserve the real usage and finish reason without retrying.
 Apply the account spending limit independently. A timeout may leave a charge

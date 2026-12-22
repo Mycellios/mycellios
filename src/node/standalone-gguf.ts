@@ -57,13 +57,17 @@ export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backen
     try {
       if (!backend || !ready.includes(model)) throw new Error("offline");
       const input = op === "chat" ? chat.parse(body) : undefined;
-      const seller = input ? priority.consume(input, signedAt => { deadline = Math.min(Date.now(), signedAt) + 45000; }) : false;
+      let extended = false;
+      const seller = input ? priority.consume(input, (signedAt, v2) => {
+        extended = v2;
+        deadline = Math.min(Date.now(), signedAt) + 45000;
+      }) : false;
       if (seller === undefined) return send({ type: "end", id, status: 400 });
       const images = input ? imageCount(input.messages) : 0;
       if (images && !vision) return send({ type: "end", id, status: 400 });
       if (input && input.model !== model) throw new Error("invalid");
       if (seller) {
-        // Leave generation time within the adapter's 120-second deadline.
+        // Leave generation time within the adapter's deadline.
         const remaining = deadline - Date.now();
         if (remaining <= 0) throw new Error("busy");
         admissionTimeout = AbortSignal.timeout(remaining);
@@ -95,7 +99,9 @@ export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backen
             content: prompt, parse_special: true, add_special: true,
           }));
           // The text tokenizer sees placeholders, not the image embeddings. Include delimiters.
-          return tokens.length + images * 1056 + input.max_tokens + contextMargin;
+          const total = tokens.length + images * 1056 + input.max_tokens;
+          if (extended && total > 131072) throw new Error("context");
+          return total + contextMargin;
         } finally { next.resolve(); }
       }, async (slot, reuse) => {
         if (!ready.includes(model)) throw new Error("offline");
