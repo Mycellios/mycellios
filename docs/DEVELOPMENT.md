@@ -2047,6 +2047,27 @@ and current prices before sending a paid request. Mycellios processes the
 request on a rented Vast.ai GPU in China. The host can read prompts and
 Mycellios retains responses for settlement and replay. Use public data only.
 
+#### Free code review
+
+Run this from a local AntSeed buyer that allows the Mycellios seller. Check
+the live price is zero first. Use one plain text question of up to 1,000 UTF-8
+bytes, with at most 256 output tokens. The free offer handles one request
+at a time. Up to 50 attempts are shared across all buyers each UTC day,
+including health checks. The seller's per-address and IP limits also apply.
+If busy or out of quota, try again later. This command never switches to paid Muse.
+
+```sh
+curl --fail-with-body http://127.0.0.1:8377/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "5bebb66821636713c01d59c74b59370f7c9ea1c9@muse-glimmer-1.5-free",
+    "messages": [{"role":"user","content":"What does Python return for 5 // 2? Show a failing test for a mean function that uses //."}],
+    "max_tokens": 128, "stream": false
+  }'
+```
+
+#### Paid Muse for longer reviews
+
 For an OpenAI-compatible client, use the buyer's local base URL
 `http://127.0.0.1:8377/v1` and the full model identifier below. The seller
 pin prevents fallback to another seller. This example asks for a regression
@@ -2218,6 +2239,17 @@ worker schedules requests directly without an account history check. Signed
 sales that cannot start within 45 seconds of signing expire before inference.
 That deadline does not cancel inference already in progress. The
 managed route still enforces its own account limits, consent and charges.
+
+Run the optional trial as a single private Node 24 process with a writable
+persistent /state directory. Route only `muse-glimmer-1.5-free` through a
+separate OpenAI provider at zero input, cached input and output prices.
+Set TRIAL_TOKEN to the dedicated trial bearer and MUSE_TOKEN to the private
+Muse bridge bearer. Never expose either to buyers. Keep the paid provider
+unchanged and the seller's free-tier limiter enabled. Space synthetic trial
+requests at least six hours apart during normal operation. Each attempt
+uses the trial quota and may consume the existing managed budget. The trial
+shares capacity with paid requests. To roll back, withdraw only the trial
+provider before stopping its proxy and preserve the usage counter.
 
 The optional `MUSE_EXTENDED=1` mode requires the signing key and a worker
 with the v2 verifier. Deploy the worker first. For Compose, add

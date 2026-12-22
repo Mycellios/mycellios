@@ -20,8 +20,9 @@ test('Muse conversion requires container checks and admits only its tested Pytho
   const files = ['media.py', 'check-media.py'].map(name => 'scripts/antseed-muse/' + name);
   const unknown = 'scripts/antseed-muse/other.py';
   assert.deepEqual(uncoveredNativeFiles([...files, unknown]), [unknown]);
-  for (const file of [...files, 'scripts/antseed-muse/media.yaml']) {
+  for (const file of [...files, 'scripts/antseed-muse/media.yaml', 'scripts/antseed-muse/trial.mjs']) {
     const plan = planChecks([file]);
+    assert.ok(plan.some(c => c.bin === 'node' && c.args.includes('scripts/antseed-muse/trial.test.mjs')));
     for (const script of ['check-container.sh', 'check-media.sh'])
       assert.ok(plan.some(c => c.bin === 'bash' && c.args.includes('scripts/antseed-muse/' + script)));
   }

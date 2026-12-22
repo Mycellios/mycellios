@@ -114,6 +114,7 @@ export function planChecks(files, availableAgentTests) {
   const add = (cwd, bin, args, label) => commands.push({ cwd, bin, args, label });
   add('.', 'node', ['--test', 'scripts/ci-fast-delivery.test.mjs'], 'CI policy tests');
   if (files.some(file => file.startsWith('scripts/antseed-muse/'))) {
+    if (!code.includes('scripts/antseed-muse/trial.test.mjs')) add('.', 'node', ['--test', 'scripts/antseed-muse/trial.test.mjs'], 'Muse free request bounds and daily quota');
     if (!code.includes('scripts/antseed-muse/bridge.test.mjs')) add('.', 'node', ['--test', 'scripts/antseed-muse/bridge.test.mjs'], 'Muse request validation and streaming');
     add('.', 'bash', ['scripts/antseed-muse/check-container.sh'], 'Muse isolated bridge');
     add('.', 'bash', ['scripts/antseed-muse/check-media.sh'], 'Muse PDF, speech and video conversion on CPU');
