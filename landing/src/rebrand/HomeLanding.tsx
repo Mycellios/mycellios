@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { ArrowDown, ArrowUp, ArrowRight, ArrowUpRight, Check, Copy, Mail, RotateCcw } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowRight, ArrowUpRight, Check, Copy, Cpu, KeyRound, Mail, Network, RotateCcw } from "lucide-react";
 import { Button, Card, Disclosure, DisclosureSummary, Heading, Link, Text } from "../ui/primitives";
 import { MarketingHeader, MarketingFooter } from "./MarketingHeader";
 import { AGENT_URL } from "./AssemblageAgent";
@@ -262,8 +262,6 @@ function DayPlaceholder() {
 }
 
 const DayDial = lazy(() => import("./DayLandscape").catch(() => ({ default: DayPlaceholder })));
-const ModelArtifact = lazy(() => import("./DayLandscape").then(module => ({ default: module.ModelArtifact }))
-  .catch(() => ({ default: () => <span className="choice-art" aria-hidden="true" /> })));
 
 function useSceneStage() {
   const scene = useRef<HTMLElement>(null);
@@ -305,30 +303,40 @@ function MicoDay() {
 const MicoChat = lazy(() => import("./MicoChat"));
 
 const MODEL_ROUTES = [
-  ["Your provider", "Connect your own API key to use a model you already pay for.", "M600 0C600 95 200 48 200 180"],
-  ["Local model", "Point your Mico at a compatible model running on your computer.", "M600 0C600 65 600 115 600 180"],
-  ["Mycellios network", "Use shared computing power without setting up a model on your device.", "M600 0C600 95 1000 48 1000 180"],
+  { label: "Your provider", detail: "Use your API key to connect a provider you already pay for.", Icon: KeyRound,
+    path: "M600 0 C600 94 200 26 200 150", mobilePath: "M0 0 V76 Q0 100 24 100 H48" },
+  { label: "Local model", detail: "Run a compatible model on your own computer.", Icon: Cpu,
+    path: "M600 0 V150", mobilePath: "M0 0 V276 Q0 300 24 300 H48" },
+  { label: "Mycellios network", detail: "Use shared computing power without installing a model.", Icon: Network,
+    path: "M600 0 C600 94 1000 26 1000 150", mobilePath: "M0 0 V476 Q0 500 24 500 H48" },
 ] as const;
 
 function ModelChoice() {
   const { scene, stage: route, select: setRoute, live } = useSceneStage();
-  const [, detail, thread] = MODEL_ROUTES[route] ?? MODEL_ROUTES[0];
+  const selected = MODEL_ROUTES[route] ?? MODEL_ROUTES[0];
   return <section ref={scene} id="model-choice" className="home-choice" data-route={route} aria-labelledby="home-choice-title">
-    <Heading as="h2" id="home-choice-title">Your model, your choice.</Heading>
-    <div className="choice-studio">
-      <div className="choice-thread" aria-hidden="true">
-        <img src="/assets/brand/favicon.png" alt="" width="36" height="36" />
-        <svg viewBox="0 0 1200 180" preserveAspectRatio="none" fill="none">
-          <path key={route} d={thread} pathLength="1" stroke="currentColor" vectorEffect="non-scaling-stroke" />
-        </svg>
+    <div className="home-shell">
+      <Heading as="h2" id="home-choice-title">Your model, your choice.</Heading>
+      <div className="choice-studio">
+        <div className="choice-thread" aria-hidden="true">
+          <span className="choice-origin">Your Mico</span>
+          {(["path", "mobilePath"] as const).map(key =>
+            <svg key={key} className={key === "path" ? "choice-wide" : "choice-narrow"}
+              viewBox={key === "path" ? "0 0 1200 150" : "0 0 48 600"} preserveAspectRatio="none" fill="none">
+              {MODEL_ROUTES.map(option => <path key={option.label} d={option[key]} vectorEffect="non-scaling-stroke" />)}
+              <path key={route} className="choice-active" d={selected[key]} pathLength="1" vectorEffect="non-scaling-stroke" />
+            </svg>)}
+        </div>
+        <div className="choice-layout" role="group" aria-label="Choose a model connection">
+          {MODEL_ROUTES.map(({ label, detail, Icon }, index) => <Button key={label} variant="ghost" aria-label={label}
+            aria-describedby={`choice-description-${index}`} aria-pressed={route === index} onClick={() => setRoute(index)}>
+            <Icon size={52} strokeWidth={1.15} aria-hidden="true" />
+            <span className="choice-label">{label}</span>
+            <span className="choice-description" id={`choice-description-${index}`}>{detail}</span>
+          </Button>)}
+        </div>
+        <div aria-live={live}>Previewing {selected.label}</div>
       </div>
-      <div className="choice-layout" role="group" aria-label="Choose a model connection">
-        {MODEL_ROUTES.map(([label], index) => <Button key={label} variant="ghost" aria-pressed={route === index} onClick={() => setRoute(index)}>
-          <Suspense fallback={<span className="choice-art" aria-hidden="true" />}><ModelArtifact index={index} /></Suspense>
-          <span>{label}</span>
-        </Button>)}
-      </div>
-      <div aria-live={live}><Text>{detail}</Text></div>
     </div>
   </section>;
 }

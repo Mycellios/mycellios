@@ -282,6 +282,11 @@ try{
     ]) {
       const chapter=page.locator(selector);
       const result=chapter.locator('[aria-live]');
+      if (selector === '.home-choice') {
+        for (const benefit of [/your API key/i, /on your own computer/i, /shared computing power/i]) {
+          assert(await chapter.getByRole('button').getByText(benefit).isVisible(), 'Compare all model connections at once');
+        }
+      }
       const selected=chapter.locator('[aria-pressed="true"]');
       const beforeScroll=await selected.innerText();
       await chapter.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
