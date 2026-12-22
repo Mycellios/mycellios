@@ -195,11 +195,85 @@ function Uses() {
   </section>;
 }
 
+function ConnectionArt({ app = false }: { app?: boolean }) {
+  const dots = useId();
+  return <svg className={app ? "engine-app-window" : "engine-devices"} viewBox="0 0 260 220" aria-hidden="true"
+    fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <defs>
+      <pattern id={dots} width="5" height="5" patternUnits="userSpaceOnUse">
+        <circle cx="2.5" cy="2.5" r="1" fill="currentColor" stroke="none"/>
+      </pattern>
+    </defs>
+    {app ? <AppWindow dots={dots}/> : <DeviceBranches dots={dots}/>}
+  </svg>;
+}
+
+function AppWindow({ dots }: { dots: string }) {
+  return <>
+    <rect x="8" y="58" width="158" height="115" rx="9" fill={`url(#${dots})`}/>
+    <rect x="18" y="47" width="158" height="115" rx="9" fill="var(--home-card)"/>
+    <path d="M18 69H176M51 69V162"/>
+    <path strokeWidth="4" d="M30 58h.1M39 58h.1M48 58h.1"/>
+    <path strokeWidth="3" d="M29 84H40M29 94H37M29 104H40M29 147H34"/>
+    <rect x="65" y="83" width="97" height="45" rx="4" fill={`url(#${dots})`} stroke="none"/>
+    <path fill="var(--home-card)" stroke="none" d="M84 82h59v47H84z"/>
+    <path strokeWidth="3" d="m102 97-9 8 9 8m23-16 9 8-9 8m-8-20-7 24"/>
+    <path d="M66 139H111M66 146H95"/>
+    <rect x="133" y="139" width="28" height="8" rx="4" fill="currentColor"/>
+    <path d="M176 110C207 110 212 93 230 105Q237 110 260 110"/>
+    <path opacity=".6" strokeWidth="1" d="M176 110C211 110 210 128 236 113L246 110M193 108Q211 96 209 87"/>
+    <circle cx="176" cy="110" r="6" fill="var(--home-card)"/>
+    <path strokeWidth="5" d="M176 110h.1M215 118h.1M230 105h.1"/>
+    <path strokeWidth="3" d="M209 87h.1M200 94h.1M225 127h.1"/>
+  </>;
+}
+
+function DeviceBranches({ dots }: { dots: string }) {
+  return <>
+    <path d="M0 110C62 110 59 65 91 65S119 32 156 32M38 102C83 79 85 114 125 105S153 96 185 96M38 102C75 102 67 161 103 161S132 185 159 185"/>
+    <g strokeWidth="1" opacity=".7">
+      <path d="M9 110C66 110 54 82 96 92S143 96 165 96M60 87Q79 71 77 45M77 54Q74 44 61 40M91 65Q121 65 139 78M114 57Q119 36 109 26"/>
+      <path d="M21 109C62 109 56 142 73 164T107 197M88 158C125 177 115 132 143 133M123 158Q134 151 143 159M74 128Q98 134 106 121M45 112Q59 127 43 142"/>
+      <path strokeDasharray="1 5" d="M14 101Q51 99 55 69M85 39Q100 48 98 58M119 72Q147 88 171 85M62 163Q67 189 86 195M133 145Q155 143 167 122"/>
+    </g>
+    <path strokeWidth="5" d="M77 45h.1M139 78h.1M109 26h.1M143 133h.1M73 164h.1M106 121h.1M43 142h.1"/>
+    <path strokeWidth="3" d="M61 40h.1M107 197h.1M143 159h.1M90 123h.1M51 58h.1M130 124h.1"/>
+    <g fill="var(--home-card)">
+      {[[38,102],[91,65],[125,105],[103,161]].map(([x,y]) =>
+        <circle key={x} cx={x} cy={y} r="5"/>)}
+    </g>
+    <path strokeWidth="3" d="M38 102h.1M91 65h.1M125 105h.1M103 161h.1"/>
+    <g transform="translate(156 10)">
+      <rect width="61" height="40" rx="4"/>
+      <path fill={`url(#${dots})`} d="M5 5H56V35H5Z" stroke="none"/>
+      <path fill="currentColor" d="M-7 40H68L63 45H-2Z"/>
+      <path stroke="var(--home-card)" d="M25 42H36"/>
+    </g>
+    <g transform="translate(185 73)">
+      <rect width="70" height="45" rx="5"/>
+      <path fill={`url(#${dots})`} stroke="none" d="M5 5H65V37H5Z"/>
+      <path d="M0 38H70M30 45 28 54H42L40 45M20 54H50"/>
+      <path strokeWidth="2.6" d="M35 41.5h.1"/>
+    </g>
+    <g transform="translate(159 158)">
+      {[0,18,36].map(y => <g key={y} transform={`translate(0 ${y})`}>
+        <rect width="66" height="15" rx="3"/>
+        <path strokeWidth="3" d="M8 7.5h.1M15 7.5h.1"/>
+        <path strokeWidth="1.3" d="M34 5v5m5-5v5m5-5v5m5-5v5m5-5v5m5-5v5"/>
+      </g>)}
+    </g>
+  </>;
+}
+
 function EngineSetup({ prompt }: { prompt: ReactNode }) {
   return <section className="home-shell engine-section" id="build-api" aria-labelledby="api-title">
     <Heading as="h2" id="api-title">Connect your app to Engine.</Heading>
     <Text>Paste this prompt into Codex or Claude Code.</Text>
-    {prompt}
+    <div className="engine-connection">
+      <ConnectionArt app />
+      {prompt}
+      <ConnectionArt />
+    </div>
   </section>;
 }
 
