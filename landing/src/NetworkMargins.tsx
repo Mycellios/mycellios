@@ -1,91 +1,159 @@
 import { useEffect, useRef } from "react";
 
+const turn = 2 * Math.PI;
+const far = { radius: 1, alpha: .20, link: .06, drift: 2 };
+const mid = { radius: 2, alpha: .42, link: .12, drift: 4 };
+const near = { radius: 3.2, alpha: .78, link: .20, drift: 7 };
+
 function createMesh(width: number, height: number, right: boolean) {
   let seed = right ? 8171 : 3917;
   const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  const columns = Math.max(2, Math.round(width / 110));
-  const rows = Math.max(4, Math.round(height / 110));
+  const jitter = () => (random() - .5) * .64;
+  const columns = Math.max(2, Math.round(width / 92));
+  const rows = Math.max(5, Math.round(height / 92));
+  const ring = Math.min(11, width * .16);
+  const arc = Math.min(18, width * .25);
+  const inset = (value: number, size: number, padding: number) =>
+    Math.max(padding, Math.min(size - padding, value));
   const peers = Array.from({ length: columns * rows }, (_, i) => {
     const column = i % columns;
-    const offset = .16 + random() * .68;
-    const left = width * (column + offset) / columns;
-    const top = height * (Math.floor(i / columns) + .16 + random() * .68) / rows;
-    const phase = random() * 2 * Math.PI;
-    const speed = 2 * Math.PI / (60 + random() * 30);
-    const fade = 1 - (left / width) ** 2;
-    return { left, top, phase, speed, fade, x: left, y: top, links: [] as number[] };
+    const row = Math.floor(i / columns);
+    const depth = random();
+    const tier = depth < .45 ? far : depth < .85 ? mid : near;
+    const padding = tier.radius + tier.drift + 1;
+    const left = inset(width * (column + .5 + jitter()) / columns, width, padding);
+    const top = inset(height * (row + (column % 2 ? .65 : .35) + jitter()) / rows, height, padding);
+    const phase = random() * turn;
+    const speed = turn / (60 + random() * 30);
+    return { i, left, top, phase, speed, tier, x: left, y: top, fade: 1,
+      anchor: false, separation: Infinity, links: new Set<number>() };
   });
+  type Peer = typeof peers[number];
+  const distance = (a: Peer, b: Peer) => (a.left - b.left) ** 2 + (a.top - b.top) ** 2;
 
-  // Vertical chains with staggered cross-links give each interior peer two or three neighbors.
-  const link = (a: number, b: number) => {
-    peers[a]!.links.push(b);
-    peers[b]!.links.push(a);
-  };
-  for (let i = columns; i < peers.length; i++) link(i - columns, i);
-  for (let row = 0; row < rows; row++) {
-    const edge = row === 0 || row === rows - 1;
-    for (let col = edge ? 0 : row % 2; col < columns - 1; col += edge ? 1 : 2) {
-      const i = row * columns + col;
-      link(i, i + 1);
+  // Spread the anchors across the margin before measuring the final links.
+  const anchors: Peer[] = [];
+  const count = Math.max(2, Math.round(peers.length / 9));
+  let next = peers[Math.floor(random() * peers.length)]!;
+  while (anchors.length < count) {
+    const anchor = next;
+    anchor.anchor = true;
+    anchors.push(anchor);
+    const padding = arc + anchor.tier.drift + 1;
+    anchor.left = inset(anchor.left, width, padding);
+    anchor.top = inset(anchor.top, height, padding);
+    let best = -1;
+    for (const peer of peers) {
+      if (peer.anchor) continue;
+      peer.separation = Math.min(peer.separation, distance(peer, anchor));
+      if (peer.separation > best) {
+        best = peer.separation;
+        next = peer;
+      }
     }
   }
 
-  let cycle = -1;
-  const path: number[] = [];
+  const edges: { a: Peer; b: Peer; alpha: number }[] = [];
+  const groups = peers.map(peer => peer.i);
+  const link = (a: Peer, b: Peer) => {
+    if (a.links.has(b.i)) return;
+    a.links.add(b.i);
+    b.links.add(a.i);
+    edges.push({ a, b, alpha: Math.max(a.tier.link, b.tier.link) });
+    const from = groups[b.i];
+    const to = groups[a.i]!;
+    if (from !== to) groups.forEach((group, i) => {
+      if (group === from) groups[i] = to;
+    });
+  };
+  const nearest = peers.map(a => peers.filter(b => b !== a).sort((b, c) => distance(a, b) - distance(a, c)));
+  for (const peer of peers) {
+    for (const neighbor of nearest[peer.i]!.slice(0, 3)) link(peer, neighbor);
+  }
+  // Bridge only disconnected clusters, using their shortest available edge.
+  while (groups.some(group => group !== groups[0])) {
+    let bridge: [Peer, Peer] | undefined;
+    let shortest = Infinity;
+    for (const a of peers) {
+      const b = nearest[a.i]!.find(other => groups[a.i] !== groups[other.i]);
+      if (b && distance(a, b) < shortest) {
+        shortest = distance(a, b);
+        bridge = [a, b];
+      }
+    }
+    if (!bridge) break;
+    link(...bridge);
+  }
+
+  const events = anchors.map(anchor => {
+    const targets = nearest[anchor.i]!.slice(0, 3);
+    const pairs = targets.flatMap((a, i) => targets.slice(i + 1).map(b => ({ a, b })));
+    pairs.sort((p, q) => distance(p.a, p.b) - distance(q.a, q.b));
+    const faces = pairs.filter(({ a, b }) => a.links.has(b.i)).slice(0, 2);
+    if (!faces.length) {
+      const pair = pairs[0]!;
+      link(pair.a, pair.b);
+      faces.push(pair);
+    }
+    return { anchor, targets, faces };
+  });
+
   return (pen: CanvasRenderingContext2D, time: number, animate: boolean) => {
     pen.lineWidth = 1;
     pen.fillStyle = pen.strokeStyle = "#fff";
+    const clock = animate ? time + (right ? 4.5 : 0) : 0;
+    const age = clock % 9;
+    const { anchor, targets, faces } = events[Math.floor(clock / 9) % events.length]!;
     for (const peer of peers) {
-      const angle = peer.phase + time * peer.speed;
-      peer.x = peer.left + 3 * Math.cos(angle);
-      peer.y = peer.top + 3 * Math.sin(angle);
+      const angle = peer.phase + (animate ? time * peer.speed : 0);
+      peer.x = peer.left + peer.tier.drift * Math.cos(angle);
+      peer.y = peer.top + peer.tier.drift * Math.sin(angle);
+      peer.fade = 1 - .85 * Math.max(0, (peer.x / width - .65) / .35);
     }
-    peers.forEach((peer, i) => {
-      for (const j of peer.links) {
-        if (j < i) continue;
-        const other = peers[j]!;
-        pen.globalAlpha = .06 * (peer.fade + other.fade) / 2;
-        pen.beginPath();
-        pen.moveTo(peer.x, peer.y);
-        pen.lineTo(other.x, other.y);
-        pen.stroke();
-      }
-      pen.globalAlpha = .18 * peer.fade;
-      pen.beginPath();
-      pen.arc(peer.x, peer.y, 1.5, 0, 2 * Math.PI);
-      pen.fill();
-    });
 
-    const clock = time + (right ? 3.5 : 0);
-    const progress = (clock % 7) / 1.2;
-    if (animate && progress < 3.5) {
-      if (cycle !== Math.floor(clock / 7)) {
-        cycle = Math.floor(clock / 7);
-        const down = random() < .5;
-        const start = Math.floor(random() * (rows - 3) * columns);
-        path[0] = down ? start : start + 3 * columns;
-        for (let i = 0; i < 3; i++) {
-          const from = path[i]!;
-          const across = peers[from]!.links.filter(j => Math.abs(j - from) < columns && j !== path[i - 1]);
-          path[i + 1] = across.length && random() < .45 ? across[0]! : from + (down ? columns : -columns);
-        }
-      }
-      const hop = Math.min(2, Math.floor(progress));
-      const a = peers[path[hop]!]!;
-      const b = peers[path[hop + 1]!]!;
-      const t = Math.min(1, progress - hop);
-      pen.globalAlpha = .35 * (a.fade + (b.fade - a.fade) * t) * Math.min(1, progress * 5, (3.5 - progress) * 2);
-      pen.beginPath();
-      pen.arc(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, 2, 0, 2 * Math.PI);
-      pen.fill();
-      const arrival = Math.floor(progress);
-      const age = (progress - arrival) * 2;
-      if (arrival && age < 1) {
-        const peer = peers[path[arrival]!]!;
-        pen.globalAlpha = .35 * peer.fade * (1 - age);
+    const light = animate ? Math.sin(Math.PI * (age - 2.4) / 1.8) : 1;
+    if (!animate || (age > 2.4 && age < 4.2)) {
+      for (const { a, b } of faces) {
+        pen.globalAlpha = .055 * light * (anchor.fade + a.fade + b.fade) / 3;
         pen.beginPath();
-        pen.arc(peer.x, peer.y, 2 + 7 * age, 0, 2 * Math.PI);
-        pen.stroke();
+        pen.moveTo(anchor.x, anchor.y);
+        pen.lineTo(a.x, a.y);
+        pen.lineTo(b.x, b.y);
+        pen.closePath();
+        pen.fill();
+        if (!animate) break;
+      }
+    }
+    for (const { a, b, alpha } of edges) {
+      pen.globalAlpha = alpha * (a.fade + b.fade) / 2;
+      pen.beginPath();
+      pen.moveTo(a.x, a.y);
+      pen.lineTo(b.x, b.y);
+      pen.stroke();
+    }
+    for (const peer of peers) {
+      pen.globalAlpha = (peer.anchor ? 1 : peer.tier.alpha) * peer.fade;
+      pen.beginPath();
+      pen.arc(peer.x, peer.y, peer.anchor ? 4 : peer.tier.radius, 0, turn);
+      pen.fill();
+      if (!peer.anchor) continue;
+      pen.globalAlpha = .45 * peer.fade;
+      pen.beginPath();
+      pen.arc(peer.x, peer.y, ring, 0, turn);
+      pen.stroke();
+      const start = peer.phase + turn * clock / 48;
+      pen.globalAlpha = .28 * peer.fade;
+      pen.beginPath();
+      pen.arc(peer.x, peer.y, arc, start, start + turn * 100 / 360);
+      pen.stroke();
+    }
+    if (animate && (age < 2.4 || (age >= 4.2 && age < 6.6))) {
+      const t = age < 2.4 ? age / 2.4 : (6.6 - age) / 2.4;
+      for (const target of targets) {
+        pen.globalAlpha = (anchor.fade + (target.fade - anchor.fade) * t) * Math.min(1, t * 8, (1 - t) * 8);
+        pen.beginPath();
+        pen.arc(anchor.x + (target.x - anchor.x) * t, anchor.y + (target.y - anchor.y) * t, 2, 0, turn);
+        pen.fill();
       }
     }
     pen.globalAlpha = 1;
