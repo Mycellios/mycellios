@@ -144,7 +144,10 @@ These rules apply to the complete repository.
 - Artificial Analysis is a private coordinator reference. Keep the API key
   server-side, refresh at most once per 24 hours, and replace the cache only
   after validating all pages. Rank only explicitly supplied candidate slugs.
-  The free API returns null for the retired coding and agentic indices.
+  Keep the free endpoint by default. Only opt into the detailed catalog with
+  `ARTIFICIAL_ANALYSIS_PRO=true`. Use FrontierCode 2.0 for coding and
+  AutomationBench-AA for workflows, never the retired coding/agentic indices
+  or a general score in place of missing evidence.
   Scores do not authorize a model change, a fallback or a purchase. Check
   `tests/artificial-analysis.test.ts` when changing this integration.
 

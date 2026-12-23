@@ -38,6 +38,16 @@ Choose `intelligence` for a general comparison. The six capability indices are
 `engineering` and `economics`. [Artificial Analysis](https://artificialanalysis.ai/data-api/docs)
 retired its coding and agentic indices. Do not use engineering as a proxy
 for coding.
+
+With an existing Pro or Commercial API key, set `ARTIFICIAL_ANALYSIS_PRO=true`
+to fetch the detailed model catalog instead of the free catalog on the next
+scheduled refresh. This option does not change the account subscription.
+Use `coding` for [FrontierCode 2.0](https://artificialanalysis.ai/evaluations/frontiercode-2-0)
+(repository changes) and `agentic` for [AutomationBench-AA](https://artificialanalysis.ai/evaluations/automationbench-aa)
+(workflows across applications). These are individual benchmark scores,
+not the retired indices. A free snapshot has neither score. If access is
+denied the previous snapshot stays in place.
+
 A missing score means there is no comparison for that model. Check the
 snapshot date before relying on a result. Keep the data internal and
 attribute Artificial Analysis. The reference does not select providers,

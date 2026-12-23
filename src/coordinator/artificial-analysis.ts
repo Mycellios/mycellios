@@ -3,13 +3,15 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { dirname, join } from "node:path";
 import { z } from "zod";
 
-const endpoint = "https://artificialanalysis.ai/api/v2/language/models/free";
+const freeEndpoint = "https://artificialanalysis.ai/api/v2/language/models/free";
+const proEndpoint = "https://artificialanalysis.ai/api/v2/language/models";
 export const referenceSpecialties = [
   "intelligence", "finance_and_accounting", "strategy_and_ops", "legal",
-  "healthcare_and_medical", "engineering", "economics",
+  "healthcare_and_medical", "engineering", "economics", "coding", "agentic",
 ] as const;
 const specialty = z.enum(referenceSpecialties);
 const score = z.number().finite().nullable();
+const benchmarkScore = z.number().min(0).max(1).nullable().optional();
 const model = z.object({
   id: z.string().min(1).max(256),
   slug: z.string().min(1).max(256),
@@ -21,8 +23,14 @@ const model = z.object({
     artificial_analysis_healthcare_and_medical_index: score,
     artificial_analysis_engineering_index: score,
     artificial_analysis_economics_index: score,
+    frontiercode_v2_0: benchmarkScore,
+    automationbench_aa: benchmarkScore,
   }),
 });
+const benchmarkSpecialties = {
+  coding: { field: "frontiercode_v2_0", benchmark: "FrontierCode 2.0" },
+  agentic: { field: "automationbench_aa", benchmark: "AutomationBench-AA" },
+} as const;
 const models = z.array(model).nonempty();
 const pageSchema = z.object({
   intelligence_index_version: z.number().positive().optional(),
@@ -61,13 +69,16 @@ async function readPage(response: Response) {
 // The coordinator leader is the sole writer. Reserve synchronously before the first await.
 export async function refreshReference(
   directory: string, key: string,
-  { get = fetch, now = Date.now(), shutdown }: {
+  { get = fetch, now = Date.now(), shutdown, pro }: {
     get?: (url: string, options: RequestInit) => Promise<Response>;
     now?: number;
     shutdown?: AbortSignal;
+    pro?: boolean;
   } = {},
 ) {
   if (!key.trim() || shutdown?.aborted) return;
+  const endpoint = (pro ?? process.env.ARTIFICIAL_ANALYSIS_PRO?.trim() === "true")
+    ? proEndpoint : freeEndpoint;
   const marker = join(directory, "attempt.json");
   try {
     const previous = z.number().int().parse(JSON.parse(readFileSync(marker, "utf8")));
@@ -116,11 +127,14 @@ export function rankReference(directory: string, name: string, slugs: string[]) 
   const field = specialty.parse(name);
   const allowed = new Set(z.array(z.string().min(1)).nonempty().parse(slugs));
   const { updatedAt, version, data } = snapshot.parse(JSON.parse(readFileSync(join(directory, "models.json"), "utf8")));
+  const metric = field === "coding" || field === "agentic"
+    ? benchmarkSpecialties[field]
+    : { field: `artificial_analysis_${field}_index` as const, benchmark: undefined };
   const ranking = data.flatMap(({ slug, evaluations }) => {
-    const value = evaluations[`artificial_analysis_${field}_index`];
-    return allowed.has(slug) && value !== null ? [{ slug, score: value }] : [];
+    const value = evaluations[metric.field];
+    return allowed.has(slug) && value != null ? [{ slug, score: value }] : [];
   }).sort((a, b) => b.score - a.score || a.slug.localeCompare(b.slug));
-  return { updatedAt, intelligenceIndexVersion: version, specialty: field, ranking };
+  return { updatedAt, intelligenceIndexVersion: version, specialty: field, ...(metric.benchmark && { benchmark: metric.benchmark }), ranking };
 }
 
 export function startReferenceSync(options: {
