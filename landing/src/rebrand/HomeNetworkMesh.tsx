@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Pause, Play } from "lucide-react";
 import { Button, Text } from "../ui/primitives";
-import { drawRelief } from "./network-relief";
+
 
 export function HomeNetworkMesh() {
   const root = useRef<HTMLDivElement>(null);
-  const [mobile, setMobile] = useState(() => typeof matchMedia !== "undefined" && matchMedia("(max-width: 700px)").matches);
+  const [globe, setGlobe] = useState<typeof import("./contribution-globe")>();
   const surface = useRef<HTMLCanvasElement>(null);
   const clock = useRef(0);
   const view = useRef({x:0,y:0});
@@ -17,11 +17,9 @@ export function HomeNetworkMesh() {
     const element = root.current!;
     const page = element.closest<HTMLElement>("[data-ambient-running]");
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
-    const compact = matchMedia("(max-width: 700px)");
     let visible = false;
     function sync() {
       setReduced(motion.matches);
-      setMobile(compact.matches);
       setActive(visible && !document.hidden && page?.dataset.ambientRunning !== "false");
     }
     const observer = new IntersectionObserver(entries => { visible = entries.some(entry => entry.isIntersecting); sync(); });
@@ -30,22 +28,30 @@ export function HomeNetworkMesh() {
     if (page) playback.observe(page, { attributeFilter: ["data-ambient-running"] });
     document.addEventListener("visibilitychange", sync);
     motion.addEventListener("change", sync);
-    compact.addEventListener("change", sync);
     sync();
     return () => {
       observer.disconnect();
       playback.disconnect();
       document.removeEventListener("visibilitychange", sync);
       motion.removeEventListener("change", sync);
-      compact.removeEventListener("change", sync);
     };
   }, []);
   useEffect(() => {
+    if (!active || globe) return;
+    let disposed = false;
+    void import("./contribution-globe").then(module => {
+      if (!disposed) setGlobe(module);
+    }).catch(() => { /* The setup action remains available offline. */ });
+    return () => { disposed = true; };
+  }, [active, globe]);
+  useEffect(() => {
+    if (!globe) return;
     const canvas = surface.current!;
     const context = canvas.getContext("2d");
     if (!context) return;
     const ctx = context;
-    let frame = 0, last = 0, x = 0, y = 0;
+    let frame = 0, last = 0;
+    let drag: PointerEvent | undefined;
     const camera = view.current;
     const draw = () => {
       const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -58,47 +64,50 @@ export function HomeNetworkMesh() {
       }
       ctx.setTransform(width / w, 0, 0, height / h, 0, 0);
       ctx.clearRect(0, 0, w, h);
-      const t = reduced ? 5 : clock.current;
-      drawRelief(ctx, w, h, t, reduced ? 0 : camera.x, reduced ? 0 : camera.y, mobile);
-      root.current!.style.setProperty("--progress", reduced ? "1" : String(Math.min(1, t % 9 / 7.5)));
+      globe.drawGlobe(ctx, w, h, clock.current, camera.x, camera.y);
     };
     function tick(now: number) {
       frame = requestAnimationFrame(tick);
       if (now - last < 32) return;
-      clock.current += last ? Math.min(now - last, 100) / 1000 : 0;
+      if (!drag) {
+        clock.current += last ? Math.min(now - last, 100) / 1000 : 0;
+        draw();
+      }
       last = now;
-      camera.x += (x - camera.x) * .12;
-      camera.y += (y - camera.y) * .12;
+    }
+    function start(event: PointerEvent) {
+      if (!event.isPrimary || event.button !== 0) return;
+      drag = event;
+      canvas.setPointerCapture(event.pointerId);
+    }
+    function move(event: PointerEvent) {
+      if (!drag || drag.pointerId !== event.pointerId) return;
+      camera.x += (event.clientX - drag.clientX) * 3 / canvas.clientWidth;
+      camera.y = Math.max(-1, Math.min(1, camera.y + (event.clientY - drag.clientY) * 3 / canvas.clientHeight));
+      drag = event;
       draw();
     }
-    function point(event: PointerEvent) {
-      if (event.pointerType !== "mouse") return;
-      x = 2 * event.offsetX / canvas.clientWidth - 1;
-      y = 2 * event.offsetY / canvas.clientHeight - 1;
-    }
-    function reset() { x = y = 0; }
+    function stop() { drag = undefined; }
     const resize = new ResizeObserver(draw);
     resize.observe(canvas);
-    if (running) {
-      canvas.addEventListener("pointermove", point);
-      canvas.addEventListener("pointerleave", reset);
-      frame = requestAnimationFrame(tick);
-    }
+    canvas.addEventListener("pointerdown", start);
+    canvas.addEventListener("pointermove", move);
+    canvas.addEventListener("lostpointercapture", stop);
+    if (running) frame = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(frame);
       resize.disconnect();
-      canvas.removeEventListener("pointermove", point);
-      canvas.removeEventListener("pointerleave", reset);
+      canvas.removeEventListener("pointerdown", start);
+      canvas.removeEventListener("pointermove", move);
+      canvas.removeEventListener("lostpointercapture", stop);
     };
-  }, [running, reduced, mobile]);
+  }, [running, globe]);
 
   return <div ref={root} className="home-mesh" data-running={running}>
     <div className="home-band-visual">
-      <canvas ref={surface} role="img" aria-label="Network illustration. An AI task splits across phones, laptops, desktops and servers, then rejoins for verification." />
+      <canvas ref={surface} role="img" aria-label="Illustration of connections between computers around the world." />
     </div>
-    <div className="home-shell home-mesh-footer">
-      <ol className="home-band-steps">{["Connect", "Contribute", "Earn Credits"].map((step, i) =>
-        <li key={step} style={{ ["--step" as string]: i }}><span>0{i + 1}</span>{step}</li>)}</ol>
+    <div className="home-mesh-footer">
       <Text as="small">Network illustration · No live data</Text>
       {!reduced && <Button variant="ghost" className="home-mesh-toggle" aria-label={paused ? "Play network animation" : "Pause network animation"} onClick={() => setPaused(value => !value)}>
         {paused ? <Play size={18} aria-hidden="true" /> : <Pause size={18} aria-hidden="true" />}

@@ -51,7 +51,7 @@ const chapters = {
   ".home-day": ["h2", ".day-scene", ".day-track, [aria-live]"],
   ".home-choice": ["h2", ".choice-thread", ".choice-layout, [aria-live]"],
   ".home-live": [".home-live-copy", ".home-live-art"],
-  ".home-band": [".home-kicker, h2, .home-band-copy > p", ".home-band-visual", ".home-band-actions, .home-band-steps"],
+  ".home-band": [".home-kicker, h2, .home-band-copy > p", ".home-band-visual", ".home-band-actions"],
   ".home-faq": [".home-section-head", ".home-faq-list"],
   ".home-cta": [".home-giant", ".home-cta-art, .home-cta-copy > h2, .home-cta-copy > p", ".agent-product-actions"],
 };

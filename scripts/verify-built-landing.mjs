@@ -88,11 +88,6 @@ try{
     assert.equal(await band.locator('.home-band-actions :is(a,button)').count(), 1);
     assert.equal(await page.locator('#network .home-mesh[data-running="false"]').count(), 1);
     const mesh = page.locator('#network .home-band-visual canvas');
-    await page.waitForFunction(() => {
-      const canvas = document.querySelector("#network .home-band-visual canvas");
-      return canvas?.width > 300 && canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data.some(value => value > 0);
-    });
-    assert.equal(await mesh.evaluate(el => el.clientHeight > el.clientWidth), viewport.width <= 700);
     assert.equal(await page.locator('#network .home-mesh-toggle').count(), 0);
     const explore = page.getByRole('button', { name: /Explore Engine/i });
     const back = page.getByRole('button', { name: /Back to Agent/i });
@@ -214,6 +209,12 @@ try{
     await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:undefined,configurable:true}));
     await prompt.getByRole('button',{name:'Copy prompt'}).click();
     assert((await prompt.locator('code').textContent()).endsWith('/mico.md'));
+    await mesh.scrollIntoViewIfNeeded();
+    await page.waitForFunction(() => {
+      const canvas = document.querySelector("#network .home-band-visual canvas");
+      return canvas?.width > 0 && canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data.some(value => value > 0);
+    });
+    assert.equal(await mesh.evaluate(el => el.clientHeight), await mesh.evaluate(el => el.clientWidth));
     const setup = band.getByRole('button', {name:'Copy setup prompt'});
     await setup.click();
     const manual = await band.locator('code').innerText();
