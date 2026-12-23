@@ -8,7 +8,11 @@ import { refreshReference, rankReference } from "../src/coordinator/artificial-a
 
 let directory: string;
 const day = 86_400_000;
-beforeEach(() => { vi.stubEnv("ARTIFICIAL_ANALYSIS_PRO", undefined); directory = mkdtempSync(join(tmpdir(), "aa-")); });
+beforeEach(() => {
+  vi.stubEnv("ARTIFICIAL_ANALYSIS_PRO", undefined);
+  vi.stubEnv("ARTIFICIAL_ANALYSIS_WEB", undefined);
+  directory = mkdtempSync(join(tmpdir(), "aa-"));
+});
 afterEach(() => { vi.unstubAllEnvs(); rmSync(directory, { recursive: true, force: true }); });
 function page(n: number, benchmarks: { frontiercode_v2_0?: number | null; automationbench_aa?: number | null } = {}) {
   return {
@@ -96,6 +100,7 @@ it("uses the Pro catalog for coding and agentic benchmarks only when opted in", 
 it("reads ARTIFICIAL_ANALYSIS_PRO=true and keeps the free endpoint by default", async () => {
   const get = request();
   vi.stubEnv("ARTIFICIAL_ANALYSIS_PRO", "true");
+  vi.stubEnv("ARTIFICIAL_ANALYSIS_WEB", "true");
   try {
     await refreshReference(directory, "fake-secret", { get, now: day });
   } finally {
@@ -115,6 +120,71 @@ it("reads ARTIFICIAL_ANALYSIS_PRO=true and keeps the free endpoint by default", 
     "https://artificialanalysis.ai/api/v2/language/models/free",
     "https://artificialanalysis.ai/api/v2/language/models/free?page=2",
   ]);
+});
+
+const coding = "frontiercode-2-0";
+const agentic = "automationbench-aa";
+const first = { id: "1", slug: "model-1", score: 0 };
+const second = { id: "2", slug: "model-2", score: 1 };
+function html(route: string, rows: unknown[]) {
+  const payload = `0:{"c":["","en","evaluations","${route}"]}\n75:` +
+    JSON.stringify({ initialModels: rows, defaultSlugs: [] });
+  const cut = payload.indexOf("initialModels") + 4;
+  return [payload.slice(0, cut), payload.slice(cut)].map(fragment =>
+    `<script>self.__next_f.push(${JSON.stringify([1, fragment])})</script>`).join("");
+}
+
+it("enriches the free catalog once without sending credentials and joins both identifiers", async () => {
+  vi.stubEnv("ARTIFICIAL_ANALYSIS_WEB", "true");
+  const api = request();
+  const get = vi.fn(async (url: string, options: RequestInit) => {
+    if (!url.includes("/evaluations/")) return api(url, options);
+    expect(options.credentials).toBe("omit");
+    expect([...new Headers(options.headers)]).toEqual([]);
+    expect(options.redirect).toBe("error");
+    expect(options.signal).toBeInstanceOf(AbortSignal);
+    return new Response(url.endsWith(coding) ? html(coding, [second, first]) :
+      html(agentic, [{ ...first, score: 0.7 }, { ...second, slug: "different" }]));
+  });
+  await refreshReference(directory, "fake-secret", { get, now: day });
+  await refreshReference(directory, "fake-secret", { get, now: day + 1 });
+  expect(get.mock.calls.map(([url]) => url)).toEqual([
+    "https://artificialanalysis.ai/api/v2/language/models/free",
+    "https://artificialanalysis.ai/api/v2/language/models/free?page=2",
+    "https://artificialanalysis.ai/evaluations/frontiercode-2-0",
+    "https://artificialanalysis.ai/evaluations/automationbench-aa",
+  ]);
+  const allowed = [first.slug, second.slug];
+  expect(rankReference(directory, "coding", allowed).ranking).toEqual([
+    { slug: second.slug, score: 1 }, { slug: first.slug, score: 0 },
+  ]);
+  expect(rankReference(directory, "agentic", allowed).ranking).toEqual([{ slug: first.slug, score: 0.7 }]);
+});
+
+it.each([
+  () => new Response(null, { status: 403 }),
+  () => new Response(" ".repeat(2 ** 21) + html(agentic, [first])),
+  () => new Response(html(coding, [first])),
+  () => new Response(html(agentic, [first]).repeat(2)),
+  () => new Response(html(agentic, [first, { ...second, id: first.id }])),
+  () => new Response(html(agentic, [first, { ...second, slug: first.slug }])),
+  () => new Response(html(agentic, [{ ...first, id: "unknown" }])),
+  () => new Response(html(agentic, [first, { ...second, score: 1.1 }])),
+  () => new Response(html(agentic, [first]).replace("defaultSlugs", "other")),
+  () => new Response(html(agentic, [first]).replace("[]}", "[")),
+  () => new Response(html(agentic, [first]).replace("score", '"')),
+])("keeps the previous snapshot and throttles failed web enrichment %#", async failure => {
+  const get = request();
+  await refreshReference(directory, "fake-secret", { get, now: day });
+  const path = join(directory, "models.json");
+  const previous = readFileSync(path, "utf8");
+  vi.stubEnv("ARTIFICIAL_ANALYSIS_WEB", "true");
+  get.mockResolvedValueOnce(Response.json(page(1))).mockResolvedValueOnce(Response.json(page(2)))
+    .mockResolvedValueOnce(new Response(html(coding, [second]))).mockImplementationOnce(async () => failure());
+  await expect(refreshReference(directory, "fake-secret", { get, now: 2 * day })).rejects.toThrow("Reference sync failed");
+  await refreshReference(directory, "fake-secret", { get, now: 3 * day - 1 });
+  expect(get).toHaveBeenCalledTimes(6);
+  expect(readFileSync(path, "utf8")).toBe(previous);
 });
 
 it("reads old snapshots without benchmark fields", () => {

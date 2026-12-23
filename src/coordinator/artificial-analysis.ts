@@ -28,8 +28,8 @@ const model = z.object({
   }),
 });
 const benchmarkSpecialties = {
-  coding: { field: "frontiercode_v2_0", benchmark: "FrontierCode 2.0" },
-  agentic: { field: "automationbench_aa", benchmark: "AutomationBench-AA" },
+  coding: { field: "frontiercode_v2_0", benchmark: "FrontierCode 2.0", route: "frontiercode-2-0" },
+  agentic: { field: "automationbench_aa", benchmark: "AutomationBench-AA", route: "automationbench-aa" },
 } as const;
 const models = z.array(model).nonempty();
 const pageSchema = z.object({
@@ -54,7 +54,7 @@ function publish(path: string, value: unknown) {
   }
 }
 
-async function readPage(response: Response) {
+async function readBody(response: Response) {
   if (!response.ok || !response.body) throw new Error();
   const chunks: Uint8Array[] = [];
   let bytes = 0;
@@ -63,7 +63,44 @@ async function readPage(response: Response) {
     if (bytes > 2 ** 21) throw new Error();
     chunks.push(chunk);
   }
-  return pageSchema.parse(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+  return new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks));
+}
+
+const webModels = z.array(model.pick({ id: true, slug: true }).extend({
+  score: z.number().finite().min(0).max(1),
+})).nonempty();
+
+function evaluationRows(html: string, route: string) {
+  // Next.js may split a single record across scripts. Decode only JSON text frames.
+  const fragments: string[] = [];
+  for (const [, frame] of html.matchAll(/<script\b[^>]*>self\.__next_f\.push\((\[1,[^<]*)\)<\/script>/g)) {
+    fragments.push(z.tuple([z.literal(1), z.string()]).parse(JSON.parse(frame!))[1]);
+  }
+  const records = fragments.join("").split("\n");
+  const roots = records.filter(line => line.startsWith("0:"));
+  const lists = records.filter(line => line.includes('"initialModels":'));
+  if (roots.length !== 1 || lists.length !== 1) throw new Error();
+  z.object({
+    c: z.tuple([z.literal(""), z.literal("en"), z.literal("evaluations"), z.literal(route)]),
+  }).parse(JSON.parse(roots[0]!.slice(2)));
+
+  // Validate the complete record, including the sibling list after the scores.
+  const record = lists[0]!;
+  if (!/^[a-f0-9]+:/.test(record) || record.split('"initialModels":').length !== 2) throw new Error();
+  const candidates: unknown[] = [];
+  JSON.parse(record.slice(record.indexOf(":") + 1), function (key, value: unknown) {
+    if (key === "initialModels") {
+      const keys = Object.keys(this);
+      if (keys[keys.indexOf(key) + 1] !== "defaultSlugs" || !Array.isArray(this.defaultSlugs)) throw new Error();
+      candidates.push(value);
+    }
+    return value;
+  });
+  if (candidates.length !== 1) throw new Error();
+  const rows = webModels.parse(candidates[0]);
+  if (new Set(rows.map(row => row.id)).size !== rows.length ||
+      new Set(rows.map(row => row.slug)).size !== rows.length) throw new Error();
+  return rows;
 }
 
 // The coordinator leader is the sole writer. Reserve synchronously before the first await.
@@ -79,6 +116,7 @@ export async function refreshReference(
   if (!key.trim() || shutdown?.aborted) return;
   const endpoint = (pro ?? process.env.ARTIFICIAL_ANALYSIS_PRO?.trim() === "true")
     ? proEndpoint : freeEndpoint;
+  const web = endpoint === freeEndpoint && process.env.ARTIFICIAL_ANALYSIS_WEB?.trim() === "true";
   const marker = join(directory, "attempt.json");
   try {
     const previous = z.number().int().parse(JSON.parse(readFileSync(marker, "utf8")));
@@ -100,7 +138,7 @@ export async function refreshReference(
       const response = await get(n === 1 ? endpoint : endpoint + "?page=" + n, {
         headers: { "x-api-key": key }, redirect: "error", signal,
       });
-      const { pagination, data: rows, intelligence_index_version: currentVersion } = await readPage(response);
+      const { pagination, data: rows, intelligence_index_version: currentVersion } = pageSchema.parse(JSON.parse(await readBody(response)));
       signal.throwIfAborted();
       if (n === 1) {
         version = currentVersion;
@@ -113,7 +151,25 @@ export async function refreshReference(
       }
       data.push(...rows);
     }
-    if (new Set(data.map(row => row.id)).size !== data.length) throw new Error();
+    const byId = new Map(data.map(row => [row.id, row]));
+    if (byId.size !== data.length) throw new Error();
+    if (web) {
+      for (const { route, field } of Object.values(benchmarkSpecialties)) {
+        const response = await get("https://artificialanalysis.ai/evaluations/" + route, {
+          credentials: "omit", redirect: "error", signal,
+        });
+        const rows = evaluationRows(await readBody(response), route);
+        signal.throwIfAborted();
+        let matched = false;
+        for (const row of rows) {
+          const target = byId.get(row.id);
+          if (target?.slug !== row.slug) continue;
+          target.evaluations[field] = row.score;
+          matched = true;
+        }
+        if (!matched) throw new Error();
+      }
+    }
     publish(join(directory, "models.json"), { updatedAt: now, version, data });
   } catch {
     throw new Error("Reference sync failed");

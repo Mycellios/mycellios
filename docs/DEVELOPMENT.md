@@ -39,14 +39,20 @@ Choose `intelligence` for a general comparison. The six capability indices are
 retired its coding and agentic indices. Do not use engineering as a proxy
 for coding.
 
-With an existing Pro or Commercial API key, set `ARTIFICIAL_ANALYSIS_PRO=true`
-to fetch the detailed model catalog instead of the free catalog on the next
-scheduled refresh. This option does not change the account subscription.
+For authorized private use, set `ARTIFICIAL_ANALYSIS_WEB=true` alongside the
+free API key to include two public evaluations in the daily refresh.
 Use `coding` for [FrontierCode 2.0](https://artificialanalysis.ai/evaluations/frontiercode-2-0)
 (repository changes) and `agentic` for [AutomationBench-AA](https://artificialanalysis.ai/evaluations/automationbench-aa)
-(workflows across applications). These are individual benchmark scores,
-not the retired indices. A free snapshot has neither score. If access is
-denied the previous snapshot stays in place.
+(workflows across applications). The coordinator requests each page once
+without the API key. It reads the scores embedded in the initial page and
+matches both the model ID and slug to the free catalog. These scores cover
+only the variants listed on each page. They are fractions from 0 to 1.
+If a page fails validation, check the published page format before changing
+the parser. The last complete snapshot remains available.
+
+The free API alone supplies neither benchmark. For existing Pro or Commercial
+access, `ARTIFICIAL_ANALYSIS_PRO=true` selects the detailed API instead and
+takes precedence over web collection. Neither setting changes the subscription.
 
 A missing score means there is no comparison for that model. Check the
 snapshot date before relying on a result. Keep the data internal and
