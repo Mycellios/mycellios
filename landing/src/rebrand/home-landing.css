@@ -80,7 +80,6 @@ html:has(.home.is-engine) { background:var(--brand-night); }
   text-wrap:pretty; color:inherit; margin-top:clamp(14px,2.6svh,26px);
 }
 .home .home-hero-actions { justify-content:flex-start; margin-top:clamp(16px,3svh,30px); }
-.home .home-hero-note { margin-top:12px; color:var(--home-muted); font-size:13px; }
 .home .home-hero-copy .setup-prompt { justify-content:flex-start; margin:16px 0 0; }
 .home .product-depth { position:absolute; inset:auto 0 0; height:calc(var(--depth) + 9%); overflow:hidden; pointer-events:none; }
 .home .product-roots { position:absolute; width:100%; height:150%; top:0; }
@@ -118,7 +117,6 @@ html:has(.home.is-engine) { background:var(--brand-night); }
   .home .home-hero-actions:has(.agent-download) { align-items:flex-start; gap:8px; margin-top:16px; }
   .home .home-hero-copy .agent-download-menu { left:0; transform:none; }
   .home .home-hero-copy .setup-prompt { flex-direction:row; margin-top:10px; gap:6px; }
-  .home .home-hero-note { margin-top:8px; }
   .home .agent-sky .product-forest img {
     width:100%; height:100%; bottom:0; clip-path:url(#agent-horizon); object-position:center 57%;
   }
@@ -162,7 +160,6 @@ html:has(.home.is-engine) { background:var(--brand-night); }
   .home .product-orb { top:65%; }
   .home .product-engine { grid-area:2/1; }
   .home .agent-opening .home-hero-actions, .home .agent-opening .setup-prompt { justify-content:center; align-items:center; }
-  .home .agent-opening .home-hero-note { text-align:center; }
   .home .agent-opening .setup-prompt { margin-bottom:20px; }
 }
 

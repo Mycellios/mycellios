@@ -117,9 +117,9 @@ try{
       assert(text.includes('https://www.mycellios.com'+path));
       assert(text.includes('Mycellios '+product));
       if(engine) assert(text.includes('Keep my API key private') && text.includes('ask before sending data or spending Credits'));
-      await prompt.getByRole('button',{name:engine?'Copy prompt':'Copy Agent prompt'}).click();
+      await prompt.getByRole('button',{name:'Copy prompt'}).click();
       assert.equal(await page.evaluate(()=>window.setupText),text);
-      await prompt.getByText(engine?'Copied':'Copied. Paste into your AI assistant.',{exact:true}).waitFor();
+      await prompt.getByText(engine?'Copied':'Copied. Paste it into your AI agent to get started.',{exact:true}).waitFor();
       assert.equal(await prompt.locator('a').getAttribute('href'),path);
       const marks=await page.locator('.marketing-brand img').evaluateAll(images=>images.map(img=>getComputedStyle(img).filter));
       assert.equal(marks.length,2);
@@ -209,7 +209,7 @@ try{
     assert.equal(new URL(page.url()).searchParams.has('product'), false);
     assert.equal(await page.evaluate(() => window.scrollY), 0);
     await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:undefined,configurable:true}));
-    await prompt.getByRole('button',{name:'Copy Agent prompt'}).click();
+    await prompt.getByRole('button',{name:'Copy prompt'}).click();
     assert((await prompt.locator('code').textContent()).endsWith('/mico.md'));
     const setup = band.getByRole('button', {name:'Copy setup prompt'});
     await setup.click();

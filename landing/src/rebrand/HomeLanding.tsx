@@ -62,11 +62,11 @@ function SetupPrompt({ product }: { product: SetupProduct }) {
   </div>;
   return <div className="setup-prompt">
     <Button variant="secondary" onClick={copy}>
-      {status === "Copied" ? <Check size={15} /> : <Copy size={15} />} Copy {product} prompt
+      {status === "Copied" ? <Check size={15} /> : <Copy size={15} />} Copy prompt
     </Button>
     <span role="status">
       {status === "manual" ? <>Copy manually<code>{prompt}</code></> :
-        status ? "Copied. Paste into your AI assistant." : "For Codex or Claude Code"}
+        status ? "Copied. Paste it into your AI agent to get started." : "Paste it into your AI agent for step-by-step setup."}
     </span>
     {status && <Link href={setupGuides[product]}>Read the guide ↗</Link>}
   </div>;
@@ -143,7 +143,6 @@ function HomeHero({ explore }: { explore: () => void }) {
           <AgentDownloadAction />
           <Link href={AGENT_URL} variant="secondary" size="xl" className="agent-product-browser"><ArrowUpRight size={16} aria-hidden="true" />Open in browser</Link>
         </div>
-        <div className="home-hero-note">Free to start · <Link href="/changelog">Latest updates ↗</Link></div>
         <SetupPrompt product="Agent" />
       </div>
     </div>
