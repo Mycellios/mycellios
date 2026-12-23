@@ -138,7 +138,7 @@ function HomeHero({ explore }: { explore: () => void }) {
       <Forest />
       <div className="home-hero-copy">
         <Heading as="h1" id="home-title"><small>Mycellios</small> Agent</Heading>
-        <Text className="home-hero-lede">Meet your Mico, a personal AI that works with your files, tools and ideas.</Text>
+        <Text className="home-hero-lede">Your personal agent, powered by distributed AI.</Text>
         <div className="agent-product-actions home-hero-actions">
           <AgentDownloadAction />
           <Link href={AGENT_URL} variant="secondary" size="xl" className="agent-product-browser"><ArrowUpRight size={16} aria-hidden="true" />Open in browser</Link>
@@ -537,7 +537,6 @@ export function HomeLanding() {
       <ProductStage />
       <TaskMarquee />
       <LaunchDesk />
-      <MicoDay />
       <section id="mico-chat" className="mico-chat" aria-labelledby="mico-chat-title">
         <Heading as="h2" id="mico-chat-title">One chat. Everything in it.</Heading>
         <Text>Pick a Mico to see how it brings your files, apps and the web together.</Text>
@@ -545,6 +544,7 @@ export function HomeLanding() {
           <Suspense fallback={<span aria-busy="true">Loading example…</span>}><MicoChat /></Suspense>
         </div>
       </section>
+      <MicoDay />
       <div className="home-choice-divider" aria-hidden="true"><span /></div>
       <ModelChoice />
       <HomeLiveStats />
