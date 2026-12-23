@@ -86,7 +86,7 @@ export function HomeNetworkMesh({ snapshot, onVisible }: {
       }
       ctx.setTransform(width / w, 0, 0, height / h, 0, 0);
       ctx.clearRect(0, 0, w, h);
-      globe.drawGlobe(ctx, w, h, clock.current, camera.x, camera.y, sample);
+      globe.drawGlobe(ctx, w, h, clock.current, camera.x, camera.y, sample, running);
     };
     function tick(now: number) {
       frame = requestAnimationFrame(tick);
@@ -111,6 +111,7 @@ export function HomeNetworkMesh({ snapshot, onVisible }: {
     }
     function stop() { drag = undefined; }
     repaint.current = draw;
+    draw();
     const resize = new ResizeObserver(draw);
     resize.observe(canvas);
     canvas.addEventListener("pointerdown", start);
@@ -129,7 +130,7 @@ export function HomeNetworkMesh({ snapshot, onVisible }: {
 
   return <div ref={root} className="home-mesh" data-running={running}>
     <div className="home-band-visual">
-      <canvas ref={surface} role="img" aria-label="Connected computers with reported locations. Pulses indicate active tasks or Muse GPU use." />
+      <canvas ref={surface} role="img" aria-label="Connected computers with reported locations. Pulses indicate active tasks or Muse GPU use. Curved lines and traveling lights are illustrative and do not represent actual traffic." />
     </div>
     <div className="home-mesh-footer">
       <div className="home-mesh-readout">
