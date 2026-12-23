@@ -174,7 +174,7 @@ function world({ head = revision, mainHead = revision, ancestors = [], deployRun
 }
 
 test('plan names the commit, its builds and leaves deploy.yml the amd64 computer', async () => {
-  const { deps, logs } = world({ deployRuns: () => [{ status: 'in_progress', jobs: [{ name: 'Publish computer image', status: 'in_progress', conclusion: null }] }] });
+  const { deps, logs } = world({ deployRuns: () => [{ status: 'in_progress', jobs: [{ name: 'Publish computer image', status: 'completed', conclusion: 'success' }] }] });
   await main(['plan'], deps);
   const output = Object.fromEntries(logs.find(line => line.startsWith('output:')).slice('output:'.length).trim().split('\n').map(line => line.split(/=(.*)/s).slice(0, 2)));
   assert.equal(output.revision, revision);
@@ -190,7 +190,7 @@ test('plan builds amd64 when the deployment matrix has not yet been selected and
   const { deps, logs } = world({ deployRuns: () => [{ status: 'in_progress', jobs: [{ name: 'release-plan', status: 'in_progress' }] }] });
   await main(['plan'], deps);
   assert.deepEqual(computerBuilds(logs), ['amd64', 'arm64']);
-  // Bounded, and inside the plan job's 10 minute timeout.
+  // Waiting for matrix selection alone remains bounded.
   assert.equal(deps.now(), 5 * 60_000);
 });
 
@@ -203,10 +203,11 @@ test('plan waits for deploy.yml to select its matrix, so amd64 is built only onc
   // The run is not listed at first, then only its release plan, then the computer job.
   const { deps, logs } = world({ deployRuns: time => (time < 15_000 ? []
     : time < 60_000 ? [{ status: 'in_progress', jobs: [releasePlan] }]
-      : [matrix('Publish computer image', 'queued')]) });
+      : time < 90_000 ? [matrix('Publish computer image', 'queued')]
+        : [matrix('Publish computer image', 'completed', 'success')]) });
   await main(['plan'], deps);
   assert.deepEqual(computerBuilds(logs), ['arm64']);
-  assert.equal(deps.now(), 60_000);
+  assert.equal(deps.now(), 90_000);
 });
 
 test('plan builds amd64 as soon as deploy.yml will not publish it', async () => {
@@ -219,6 +220,56 @@ test('plan builds amd64 as soon as deploy.yml will not publish it', async () => 
     await main(['plan'], deps);
     assert.deepEqual(computerBuilds(logs), ['amd64', 'arm64']);
     assert.equal(deps.now(), 30_000);
+  }
+});
+
+test('plan through publish recovers amd64 when the selected computer job fails', async () => {
+  for (const pushed of [false, true]) {
+    const { deps, logs, put, tags, created } = world({ deployRuns: time => [
+      time < 30_000 ? matrix('Publish computer image', 'queued')
+        : time < 90_000 ? matrix('Publish computer image', 'in_progress')
+          : matrix('Publish computer image', 'completed', 'failure'),
+    ] });
+    const target = `${repo('computer')}:sha-${revision}`;
+    const sleep = deps.sleep;
+    deps.sleep = async ms => {
+      await sleep(ms);
+      if (pushed && deps.now() >= 90_000) tags.set(target, put('deploy', ['linux/amd64']));
+    };
+    await main(['plan'], deps);
+    deps.env.BUILDS = logs.find(line => line.startsWith('output:')).match(/\nbuilds=(.*)/)[1];
+    for (const arch of computerBuilds(logs)) put(`built-${arch}`, [`linux/${arch}`]);
+    await main(['publish', 'computer'], deps);
+    assert.deepEqual(computerBuilds(logs), pushed ? ['arm64'] : ['amd64', 'arm64']);
+    assert.deepEqual(created, [{ target, sources: [digest(pushed ? 'deploy' : 'built-amd64'), digest('built-arm64')], annotated: true }]);
+  }
+});
+
+test('an unresolved or disappearing computer job never authorizes publication', async () => {
+  for (const after of [[], [matrix('Publish computer image', 'completed')]]) {
+    const { deps, created } = world({ deployRuns: time => time ? after : [matrix('Publish computer image', 'queued')] });
+    await assert.rejects(main(['plan'], deps), /Lost track|still publishing/);
+    assert.deepEqual(created, []);
+  }
+});
+
+test('publish stops if GitHub omits part of the deploy run list', async () => {
+  const { deps, created } = world();
+  deps.fetch = async () => ({ ok: true, json: async () => ({ total_count: 1, workflow_runs: [] }) });
+  await assert.rejects(main(['publish', 'computer'], deps), /Incomplete deploy.yml/);
+  assert.deepEqual(created, []);
+});
+
+test('publish refuses to replace an unverified computer digest even with both builds', async () => {
+  for (const denied of [false, true]) {
+    const { deps, put, created } = world({ deployRuns: () => [
+      matrix('Publish computer image', 'completed', denied ? 'failure' : 'success'),
+    ] });
+    deps.env.BUILDS = JSON.stringify(Object.keys(ARCHES).map(arch => ({ image: 'computer', arch })));
+    for (const arch of Object.keys(ARCHES)) put(`built-${arch}`, [`linux/${arch}`]);
+    if (denied) deps.run = async () => ({ code: 1, stderr: 'denied' });
+    await assert.rejects(main(['publish', 'computer'], deps), denied ? /verify access/ : /verify the amd64 digest/);
+    assert.deepEqual(created, []);
   }
 });
 

@@ -46,7 +46,7 @@ const ABSENT = /not found|manifest unknown|name unknown|denied|unauthorized/i;
 const DEPLOY_WAIT_MS = 75 * 60_000;
 const DEPLOY_POLL_MS = 30_000;
 // plan starts beside deploy.yml, whose release-plan selects the image matrix about a minute later.
-// Stays within the plan job's 10 minute timeout.
+// The plan job allows this selection window plus DEPLOY_WAIT_MS for a selected build.
 const DEPLOY_SELECT_MS = 5 * 60_000;
 const DEPLOY_SELECT_POLL_MS = 15_000;
 const TAG_VISIBILITY_DELAYS_MS = [0, 2_000, 4_000, 8_000];
@@ -104,7 +104,7 @@ export function deployComputerState(runs) {
     // A run that has not listed its jobs yet, or skipped them, settles when it completes.
     if (jobs.length === 0 && run.status !== 'completed') pending = true;
     for (const job of jobs) {
-      if (job.status !== 'completed') pending = true;
+      if (job.status !== 'completed' || !job.conclusion) pending = true;
       else if (job.conclusion === 'success') published = true;
     }
   }
@@ -201,6 +201,9 @@ const imagetools = (deps, args) => command(deps, 'docker', ['buildx', 'imagetool
 export async function inspect(deps, repository, tag) {
   const head = await deps.run('docker', ['buildx', 'imagetools', 'inspect', `${repository}:${tag}`, '--format', '{{.Manifest.Digest}}']);
   if (head.code !== 0) {
+    if (repository.endsWith('/computer') && tag.startsWith('sha-') && /denied|unauthorized/i.test(head.stderr)) {
+      throw new Error(`Could not verify access to ${repository}:${tag}.`);
+    }
     if (ABSENT.test(head.stderr)) return null;
     throw new Error(`Could not read ${repository}:${tag}: ${lastLine(head.stderr)}`);
   }
@@ -231,23 +234,40 @@ async function githubJson(deps, resource) {
   return response.json();
 }
 
+const hasComputerJob = run => run.jobs.some(job => job.name === DEPLOY_COMPUTER_JOB);
+
 async function deployRuns(deps, revision) {
-  const { workflow_runs: runs = [] } = await githubJson(deps, `actions/workflows/${DEPLOY_WORKFLOW}/runs?head_sha=${revision}&per_page=100`);
+  const list = async (resource, key) => {
+    const page = await githubJson(deps, resource);
+    if (!Array.isArray(page[key]) || page.total_count > page[key].length) {
+      throw new Error(`Incomplete ${DEPLOY_WORKFLOW} ${key} for ${revision}.`);
+    }
+    return page[key];
+  };
+  const runs = await list(`actions/workflows/${DEPLOY_WORKFLOW}/runs?head_sha=${revision}&per_page=100`, 'workflow_runs');
   return Promise.all(runs.map(async run => ({
+    id: run.id,
     status: run.status,
-    jobs: (await githubJson(deps, `actions/runs/${run.id}/jobs?filter=latest&per_page=100`)).jobs ?? [],
+    jobs: await list(`actions/runs/${run.id}/jobs?filter=latest&per_page=100`, 'jobs'),
   })));
 }
 
 /** Waits while deploy.yml may still push computer:sha-<revision>, so the two never race for it. */
-async function settleDeployComputer(deps, revision) {
+async function settleDeployComputer(deps, revision, initialRuns) {
   const deadline = deps.now() + DEPLOY_WAIT_MS;
+  let runs = initialRuns ?? await deployRuns(deps, revision);
   for (;;) {
-    const state = deployComputerState(await deployRuns(deps, revision));
+    const state = deployComputerState(runs);
     if (state !== 'pending') return state;
     if (deps.now() >= deadline) throw new Error(`${DEPLOY_WORKFLOW} is still publishing computer:sha-${revision}.`);
     deps.log(`Waiting for ${DEPLOY_WORKFLOW} to publish computer:sha-${revision}.`);
     await deps.sleep(DEPLOY_POLL_MS);
+    const next = await deployRuns(deps, revision);
+    const listed = new Set(next.filter(hasComputerJob).map(run => run.id));
+    for (const run of runs.filter(hasComputerJob)) {
+      if (!listed.has(run.id)) throw new Error(`Lost track of the computer job in deploy run ${run.id}.`);
+    }
+    runs = next;
   }
 }
 
@@ -260,8 +280,9 @@ async function selectedDeployComputer(deps, revision) {
   const deadline = deps.now() + DEPLOY_SELECT_MS;
   for (;;) {
     const runs = await deployRuns(deps, revision);
-    const state = deployComputerState(runs.filter(run => run.jobs.some(job => job.name === DEPLOY_COMPUTER_JOB)));
-    if (state !== 'none') return state;
+    const state = deployComputerState(runs.filter(hasComputerJob));
+    if (state === 'pending') return settleDeployComputer(deps, revision, runs);
+    if (state === 'published') return state;
     const answered = run => run.status === 'completed' || run.jobs.some(job => job.name === DEPLOY_COMPUTER_JOB
       || (job.name === DEPLOY_SKIPPED_MATRIX_JOB && job.conclusion === 'skipped'));
     // No run yet means GitHub has not listed it: a push starts both workflows together.
@@ -293,7 +314,12 @@ async function plan(deps) {
     published[image] = await inspect(deps, imageRepository(deps.env.GITHUB_REPOSITORY, image), `sha-${revision}`);
   }
   // publish still waits for every deploy.yml run and prefers its digest.
-  const deploy = published.computer?.revisions['linux/amd64'] ? 'published' : await selectedDeployComputer(deps, revision);
+  let deploy = 'published';
+  if (!published.computer?.revisions['linux/amd64']) {
+    deploy = await selectedDeployComputer(deps, revision);
+    // A failed job may already have pushed its digest. Check again before scheduling a replacement.
+    published.computer = await inspect(deps, imageRepository(deps.env.GITHUB_REPOSITORY, 'computer'), `sha-${revision}`);
+  }
   const builds = planBuilds({ revision, published, deploy });
   const built = [...new Set(builds.map(build => build.image))];
   if (!deps.env.GITHUB_OUTPUT) throw new Error('GITHUB_OUTPUT is not set.');
@@ -318,8 +344,11 @@ async function publish(deps, image) {
   const revision = revisionFrom(deps.env);
   const repository = imageRepository(deps.env.GITHUB_REPOSITORY, image);
   const built = await builtDigests(deps, image);
-  if (image === 'computer') await settleDeployComputer(deps, revision);
+  const deploy = image === 'computer' ? await settleDeployComputer(deps, revision) : null;
   const published = await inspect(deps, repository, `sha-${revision}`);
+  if (deploy === 'published' && !published?.revisions['linux/amd64']) {
+    throw new Error(`Cannot verify the amd64 digest published by ${DEPLOY_WORKFLOW} for ${revision}.`);
+  }
   const sources = publishSources({ image, revision, published, built });
   if (sources === null) {
     deps.log(`${repository}:sha-${revision} already holds both architectures; kept.`);
