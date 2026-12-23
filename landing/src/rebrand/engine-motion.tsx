@@ -42,16 +42,16 @@ export default function World({ seconds, visible, fail }: {
   return <>
     <canvas ref={canvas} aria-hidden="true" data-ready="true"/>
     <svg ref={overlay} className="flight-route" aria-hidden="true">
-      <path className="flight-track" fill="none" stroke="#f7d899" strokeWidth="2" strokeDasharray="4 5"/>
-      <path className="flight-progress" fill="none" stroke="#ffc258" strokeWidth="3" strokeLinecap="round"/>
-      <circle className="flight-packet" r="6" fill="#fff9df" stroke="#ef9e25" strokeWidth="2"/>
+      <path className="flight-track" fill="none" stroke="var(--engine-secondary)" strokeWidth="1" strokeDasharray="4 5"/>
+      <path className="flight-progress" fill="none" stroke="var(--brand-land)" strokeWidth="1.5" strokeLinecap="round"/>
+      <circle className="flight-packet" r="4" fill="var(--brand-ivory)" stroke="var(--brand-land)" strokeWidth="1"/>
       {[leg, leg + 1].map((stop, i) => {
         const device = nodes[stop - 1];
         return <g key={i} className="flight-pin">
-          <circle r="10" fill="#101612" stroke="#ffca6a" strokeWidth="2"/>
+          <circle r="10" fill="#101612" stroke="var(--brand-land)" strokeWidth="1"/>
           {device ? <text y="4">{stop}</text> : <>
-            <rect x="-3.5" y="-6" width="7" height="12" rx="1.5" stroke="#ffdf9c" strokeWidth="1.4" fill="none"/>
-            <path d="M-1 4h2" stroke="#ffdf9c"/>
+            <rect x="-3.5" y="-6" width="7" height="12" rx="1.5" stroke="var(--brand-ivory)" strokeWidth="1" fill="none"/>
+            <path d="M-1 4h2" stroke="var(--brand-ivory)"/>
           </>}
           <text className="flight-city" y="29">{device?.city ?? "San Francisco"}</text>
         </g>;

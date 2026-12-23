@@ -41,8 +41,8 @@ export default function EngineStage({ seconds, visible, prompt, reply, stage, on
             const pulse = outgoing ? 1 - fraction * 2 : i !== 0 ? Math.max(0, 2 * fraction - 1)
               : leg === 3 ? Math.min(1, 2 - fraction * 2) : Math.max(0, seconds - 3);
             return <g key={i} opacity={active ? 1 : .25}>
-              <path d={path} strokeWidth=".25"/>
-              {active && <path d={path} pathLength="1" strokeLinecap="round" strokeWidth="1.15" strokeDasharray=".045 1" strokeDashoffset={-pulse}/>}
+              <path d={path} strokeWidth=".15"/>
+              {active && <path d={path} pathLength="1" strokeLinecap="round" strokeWidth=".5" strokeDasharray=".045 1" strokeDashoffset={-pulse}/>}
             </g>;
           })}
         </svg>

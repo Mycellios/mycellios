@@ -11,7 +11,7 @@
   position:absolute;
   inset:var(--end) auto var(--end) 10px;
   width:1px;
-  background:#89612a;
+  background:var(--engine-secondary);
   color:var(--brand-land);
   pointer-events:none;
 }
@@ -23,8 +23,8 @@
 }
 .home .relay-stop, .home .relay-packet, .home .relay-stop i {
   box-sizing:border-box;
-  width:8px;
-  height:8px;
+  width:7px;
+  height:7px;
   border-radius:50%;
   border:1px solid currentColor;
   background:var(--brand-night);
@@ -43,19 +43,21 @@
   transform:translate(-50%, -65%) rotate(45deg);
 }
 .home .relay-packet {
-  background:#fff3bd;
-  border:2px solid #ffbd43;
-  box-shadow:0 0 0 3px #ffb12b33;
+  width:8px;
+  height:8px;
+  background:var(--brand-ivory);
+  border:1px solid var(--brand-land);
+  box-shadow:0 0 0 2px #b5a68a26;
 }
 .home .relay-packet::before {
   content:"";
   position:absolute;
   bottom:100%;
-  left:0;
-  width:4px;
+  left:2px;
+  width:2px;
   height:16px;
   border-radius:4px;
-  background:#ffbf4766;
+  background:#b5a68a66;
   opacity:var(--wake);
 }
 @media(max-width:760px) {
@@ -71,7 +73,7 @@
   }
   .home .node-relay > span { left:var(--at); top:50%; }
   .home .node-relay .relay-arrow { transform:translate(-65%, -50%) rotate(-45deg); }
-  .home .relay-packet::before { inset:0 100% auto auto; width:16px; height:4px; }
+  .home .relay-packet::before { inset:2px 100% auto auto; width:16px; height:2px; }
 }
 @media (min-width:761px) and (max-width:1000px) {
   :root[data-mycellios-design] .home.is-engine .engine-art .journey-device.ui-button {
@@ -84,23 +86,17 @@
 }
 
 .home .journey-device .node-state {
-  color:#ffc35c;
+  color:var(--brand-ivory);
   font-weight:550;
   white-space:nowrap;
 }
 @media (min-width:1001px) {
   .home.is-engine .engine-art { grid-template-columns:23% 39% 38%; }
-  .home .node-relay { width:2px; background:#b88436; }
-  .home .relay-stop, .home .relay-stop i { width:10px; height:10px; }
-  .home .node-relay .relay-arrow { width:9px; height:9px; border-width:0 2px 2px 0; }
-  .home .relay-packet { width:13px; height:13px; box-shadow:0 0 0 4px #ffb12b38; }
+  .home .node-relay .relay-arrow { width:9px; height:9px; }
   .home .relay-packet::before {
-    left:50%;
-    transform:translateX(-50%);
-    width:6px;
     height:27px;
-    background:#ffbf4799;
-    box-shadow:0 -10px 0 -1px #ffbf4733;
+    background:#b5a68a80;
+    box-shadow:0 -10px 0 0 #b5a68a26;
   }
   :root[data-mycellios-design] .home.is-engine .engine-art .journey-device.ui-button {
     /* Reserve the status column even between transfers so the art stays still. */

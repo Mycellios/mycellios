@@ -38,7 +38,7 @@ export function createJourney(canvas: HTMLCanvasElement, overlay: SVGSVGElement)
 
   function lines(points: THREE.Vector3[], opacity: number) {
     return new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(points),
-      new THREE.LineBasicMaterial({ color: 0xe5c990, transparent: true, opacity,
+      new THREE.LineBasicMaterial({ color: 0xb5a68a, transparent: true, opacity,
         depthWrite: false, toneMapped: false }));
   }
   const grid: THREE.Vector3[] = [];
@@ -98,10 +98,10 @@ export function createJourney(canvas: HTMLCanvasElement, overlay: SVGSVGElement)
     return cloud;
   }
   const continents = dots(land, "clamp(.008 * scale, 1.15 * pixel, 3.5 * pixel)",
-    "gl_FragColor = vec4(.88, .84, .73, .58);");
+    "gl_FragColor = vec4(.85, .83, .78, .58);");
   continents.renderOrder = 1;
   const hubs = cities.map(([lon, lat]) => surface(lon, lat, 1.006));
-  dots(hubs, "4. * pixel", "gl_FragColor = vec4(.95, .82, .54, .6);").renderOrder = 4;
+  dots(hubs, "4. * pixel", "gl_FragColor = vec4(.71, .65, .54, .6);").renderOrder = 4;
 
   const paths: THREE.Vector3[] = [];
   const steps = 100;
