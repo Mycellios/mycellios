@@ -6,6 +6,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.140.0] - 2026-12-23
+
+### Added
+
+- Choose a primary Mico in Settings → Proactivity to spot scheduling conflicts and suggest next steps across your private chats with that Mico. Review the sources, edit a draft or snooze a suggestion. Suggestions stay in Follow-ups unless you turn on messages. You can set alert hours, adjust the frequency and limit spending in Credits.
+- With a proactive look enabled, you can select a connected Gmail account to check for approvals that match a pending plan. Your Mico checks the thread and Sent before suggesting a reply. It never sends the draft.
+- Open Follow-ups from a private notice without showing the suggestion in the notification. Use Check now to request a mailbox check for a pending approval. A primary Mico can also flag conflicting travel plans in French and Japanese when the original messages confirm both times and the place.
+- In Sources, choose whether to look for unanswered Gmail messages or draft suggestions with your Mico during budgeted chat reviews. Mail stays out of the model. A provider or relay can request an immediate check using a revocable key. Active waits also refresh every two minutes.
+- Connect GitHub to follow up to five pull requests you share in private chats. Your Mico checks them hourly for seven days and can alert you when checks fail on the current commit. Stop or resume tracking in Follow-ups.
+
+### Changed
+
+- Automatic model selection can now choose among your subscriptions for coding,
+  tool use and general conversation. It takes recent connection failures and
+  quota limits into account. Custom model order and Credit permissions stay intact.
+- Choose Automatic or Custom for your Micos in AI models. Move your preferred model
+  to the top and add alternatives in the order you want to try them. Your list
+  stays saved when you switch to Automatic. Open these settings from the chat header.
+
+### Fixed
+
+- Event guests now see the model assigned by the organizer in the chat header
+  instead of Automatic.
+
 ## [0.139.1] - 2026-12-23
 
 ### Fixed
