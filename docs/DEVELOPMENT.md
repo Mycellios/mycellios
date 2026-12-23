@@ -16,6 +16,30 @@ npm run demo
 The application has its own [source checkout and build guide](https://github.com/Mycellios/agent).
 Commands below that use `src/agent` require a prepared integration checkout.
 
+## Private model reference
+
+Set `ARTIFICIAL_ANALYSIS_API_KEY` in the coordinator's secret environment to
+enable the [Artificial Analysis data API](https://artificialanalysis.ai/data-api/docs/reference).
+Leave it unset to disable collection. The active coordinator attempts one
+refresh per 24 hours. Each refresh may fetch multiple pages. A failed refresh
+keeps the last complete snapshot and does not restart the daily allowance.
+
+The cache lives in the `artificial-analysis` directory beside the coordinator
+database path. In-memory coordinators skip collection. Run the read-only
+comparison locally with the cache directory and exact Artificial Analysis
+slugs for eligible models.
+
+```bash
+npx tsx src/benchlab/reference-cli.ts "$CACHE_DIR" coding "$SLUG_A" "$SLUG_B"
+```
+
+Use the same command to compare the
+`coding`, `agentic` or `intelligence` index appropriate to the task.
+A missing score means there is no comparison for that model. Check the
+snapshot date before relying on a result. Keep the data internal and
+attribute Artificial Analysis. The reference does not select providers,
+change Mico preferences or authorize spending.
+
 ## Local Magnitude inference
 
 Start [Magnitude](https://docs.magnitude.dev/installation/cli-only) on this machine

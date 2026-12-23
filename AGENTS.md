@@ -141,6 +141,12 @@ These rules apply to the complete repository.
 
 ## Changes and verification
 
+- Artificial Analysis is a private coordinator reference. Keep the API key
+  server-side, refresh at most once per 24 hours, and replace the cache only
+  after validating all pages. Rank only explicitly supplied candidate slugs.
+  Scores do not authorize a model change, a fallback or a purchase. Check
+  `tests/artificial-analysis.test.ts` when changing this integration.
+
 - `npm run local:magnitude` is an opt-in, loopback-only Engine client
   (see `docs/DEVELOPMENT.md`). Keep it out of worker deployment, qualification,
   routing and settlement. The benchmark uses fixed prompts and reports only

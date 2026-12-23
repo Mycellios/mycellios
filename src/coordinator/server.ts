@@ -1,3 +1,4 @@
+import { refreshReference } from "./artificial-analysis.js";
 import { vastBodyLimits, visibleModels } from "./managed-vast.js";
 import { registerGguf } from "./standalone-gguf.js";
 import { Tripwires } from "./tripwires.js";
@@ -2443,6 +2444,15 @@ export async function createCoordinator(
     NETWORK_TELEMETRY_INTERVAL_MS,
   );
   networkTelemetryTimer.unref();
+  const referenceKey = process.env.ARTIFICIAL_ANALYSIS_API_KEY?.trim();
+  const syncReference = () => {
+    if (referenceKey && config.databasePath !== ":memory:" && handoff.singletonActive()) {
+      background.run("artificial-analysis", () => refreshReference(join(dirname(config.databasePath), "artificial-analysis"), referenceKey)
+        .catch(() => app.log.warn("Artificial Analysis reference sync failed")));
+    }
+  };
+  syncReference();
+  const referenceTimer = referenceKey ? setInterval(syncReference, 300_000).unref() : undefined;
   const receiptTimer = managedGateway && setInterval(() => background.run("managed-receipts", async () => {
     await managedGateway.textGateway.recoverPendingText(() => handoff.singletonActive());
   }, "setInterval"), 30_000);
@@ -5266,6 +5276,7 @@ export async function createCoordinator(
       const attempt = async (action: () => unknown | Promise<unknown>) => { try { await action(); } catch (error) { failures.push(error); } };
       clearInterval(staleTimer);
       clearInterval(networkTelemetryTimer);
+      clearInterval(referenceTimer);
       if (receiptTimer) clearInterval(receiptTimer);
       for (const timer of automaticBenchmarkRetryTimers) clearTimeout(timer);
       automaticBenchmarkRetryTimers.clear();
