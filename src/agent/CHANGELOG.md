@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.138.0] - 2026-12-23
+
+### Changed
+
+- Muse can now process two long text conversations at once when the client identifies each conversation and the GPU has enough room. Each conversation can reuse its own cached context on later turns.
+
 ## [0.137.0] - 2026-12-23
 
 ### Added
