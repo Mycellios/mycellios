@@ -2,6 +2,8 @@ import { z } from "zod";
 
 export const contextMargin = 1024;
 export const maxResponseTokens = 32768;
+// Shared by managed pre-admission and the worker's measured token gate.
+export const museCapacity = { shortTokens: 16384, bulk: 4, total: 6, ordinary: 2 } as const;
 export const profiles = {
   muse: { slots: 12, context: 573440, kv: "q8_0" },
   "qwen4-35b-a3b": { slots: 1, context: 262144, kv: "q4_0" },

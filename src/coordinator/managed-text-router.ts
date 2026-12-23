@@ -1,4 +1,4 @@
-import { isVast } from "./managed-vast-queue.js";
+import { isVast, type MuseAdmission } from "./managed-vast-queue.js";
 import type {ManagedModel,ManagedTextRoute} from "../contracts/managed-provider.js";
 import {MANAGED_KOKORO_MODEL} from "../contracts/speech.js";
 import type {GatewayProvider,GatewayQuote} from "./managed-gateway.js";
@@ -10,6 +10,7 @@ type Chunk=(v:Record<string,unknown>)=>void;
 type Submitted=(job:unknown)=>Promise<void>;
 interface BackendQuote extends GatewayQuote {run(chunk?:Chunk,submitted?:Submitted,payload?:unknown,client?:AbortSignal):Promise<ManagedTextResult>}
 export interface ManagedTextBackend {
+ museAdmission?(request: ManagedTextRequest, hint: unknown): MuseAdmission | undefined;
  readonly id:string;ensureFresh(request?:ManagedTextRequest):Promise<void>;catalog():ManagedModel[];quote(request:ManagedTextRequest,accountId?:string):BackendQuote;
  recover?(job:unknown,signal?:AbortSignal,onMissing?:()=>void,audit?:(usd:string,receiptId:string)=>void):Promise<ManagedTextResult|null>;
 }
@@ -39,6 +40,9 @@ export class ManagedTextRouter {
    ||(r.name!==undefined&&(typeof r.name!=="string"||!r.name.trim()||r.name.length>200))
    ||Object.keys(r).some(k=>!["id","backend","model","name"].includes(k)))throw new Error("managed_routes_invalid");ids.add(r.id);}
   this.routes=routes.map(r=>({...r}));
+ }
+ museAdmission(request: ManagedTextRequest, hint: unknown) {
+  return this.backends.get("vast-gguf")?.museAdmission?.(request, hint);
  }
  async ensureFresh(request?:ManagedTextRequest, phase?:"quote"|"dispatch"){
   const vast=request && isVast(request.model);

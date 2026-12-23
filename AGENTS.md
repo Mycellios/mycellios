@@ -1156,8 +1156,11 @@ These rules apply to the complete repository.
   Muse vision requires a verified projector and the worker vision flag. Keep its shared pool at 512K,
   restrict inputs to inline PNG and JPEG, reserve visual tokens and disable prefix reuse on image turns.
   Serialize each identified Muse conversation, even across short and large turns.
-  Allow two large requests only for distinct identified conversations, including
-  one owner's pair. Preserve short/large overlap, owner caps and KV limits.
+  Share museCapacity between Vast and the worker for identified Muse text.
+  Limit identified conversations to six per owner, including Vast usage retries.
+  Keep all 12 worker slots available across owners and cap identified medium
+  and large requests together at four per node. Preserve
+  the two-request mixed owner limit, short/large overlap and measured KV limits.
   Verified Muse sales have a separate pending limit of 12. Share the same 12 active
   slots and KV pool, honor aged requests and never trust unsigned priority metadata.
   Keep seller signing keys off the GPU and strip signed metadata before tokenization.

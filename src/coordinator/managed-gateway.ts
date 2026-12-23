@@ -1,7 +1,7 @@
 import { FREE_ROUTE_ID } from "./managed-free-offers.js";
 import { MANAGED_KOKORO_MODEL } from "../contracts/speech.js";
 import { ApiAccessError } from "./api-access.js";
-import { isVast, VastQueue, remainingAdmission, vastAdmissionMs, waitForUsage } from "./managed-vast-queue.js";
+import { isVast, VastQueue, type MuseAdmission, remainingAdmission, vastAdmissionMs, waitForUsage } from "./managed-vast-queue.js";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { MeshDatabase } from "../storage/database.js";
 import { sha256CanonicalEvidence } from "../core/json.js";
@@ -12,6 +12,7 @@ import type { ManagedModel } from "../contracts/managed-provider.js";
 import { usdAtoms } from "../economy/managed-pricing.js";
 export interface GatewayQuote { authorize?:()=>Promise<void>; maximumUsd:string; maximumMicrounits:number; expiresAt:number; body:{max_tokens?:number};provider?:string;fundingCostBasisPoints?:number;billingContext?:unknown }
 export interface GatewayProvider<R,Q,C> {
+ museAdmission?(request:R, hint:unknown): MuseAdmission | undefined;
  provider:string; ensureFresh(request?:R, phase?:"quote"|"dispatch"):Promise<void>; catalog():C[]; quote(request:R):Q; quoteForAccount?(request:R,accountId:string):Q;
  execute(quote:Q,onChunk?: (v:Record<string,unknown>)=>void,onSubmitted?: (job:unknown)=>Promise<void>,privatePayload?:unknown,client?:AbortSignal):Promise<ManagedTextResult>;
   isConfiguredTextRoute?(id:string,backend:string):boolean;
@@ -99,7 +100,8 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
     // Accept the signed ceiling while valid. Rebuild the quote after admission
     // and require the exact same execution digest even after a long wait.
     const deadline = isVast(request.model) ? Date.now() + vastAdmissionMs : undefined;
-    const release = deadline === undefined ? undefined : await this.vastQueue.enter(accountId, signal, deadline);
+    const muse = deadline === undefined ? undefined : this.provider.museAdmission?.(request, privatePayload);
+    const release = deadline === undefined ? undefined : await this.vastQueue.enter(accountId, signal, deadline, muse);
     try {
       for (;;) {
         if (deadline !== undefined) {
@@ -109,7 +111,7 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
           if (saved) return this.replay(saved, digest);
           if (sha256CanonicalEvidence(request) !== digest) throw new Error("managed_quote_expired_or_changed");
         }
-        const result = await this.submit(accountId, apiKeyId, key, request, digest, accepted, deadline, onChunk, privatePayload, signal);
+        const result = await this.submit(accountId, apiKeyId, key, request, digest, accepted, deadline, onChunk, privatePayload, signal, muse);
         if (result !== null) return result;
         await waitForUsage(deadline!, signal);
       }
@@ -117,8 +119,10 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
   }
   private async submit(accountId: string, apiKeyId: string | null, key: string, request: R, digest: string,
     accepted: { maximum: number; executionDigest: string }, deadline: number | undefined, onChunk?: (value: Record<string, unknown>) => void,
-    privatePayload?: unknown, signal?: AbortSignal) {
+    privatePayload?: unknown, signal?: AbortSignal, muse?: MuseAdmission) {
     await this.provider.ensureFresh(request, "dispatch");
+    // A bridge downgrade must not turn an expanded admission into ordinary work.
+    if (muse && !this.provider.museAdmission?.(request, privatePayload)) throw new Error("managed_model_unavailable");
     const quote = this.provider.quoteForAccount?.(request,accountId) ?? this.provider.quote(request);
     await quote.authorize?.();
     if (quote.maximumMicrounits > accepted.maximum || quote.maximumMicrounits > this.requestLimitMicrounits
