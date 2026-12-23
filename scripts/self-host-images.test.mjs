@@ -186,6 +186,13 @@ test('plan names the commit, its builds and leaves deploy.yml the amd64 computer
   await assert.rejects(main(['plan'], invalid), /full lowercase commit/);
 });
 
+test('plan builds amd64 when the deployment matrix has not yet been selected and can still be skipped', async () => {
+  const { deps, logs } = world({ deployRuns: () => [{ status: 'in_progress', jobs: [{ name: 'release-plan', status: 'in_progress' }] }] });
+  await main(['plan'], deps);
+  const builds = JSON.parse(logs.find(line => line.startsWith('output:')).match(/\nbuilds=(.*)/)[1]);
+  assert.ok(builds.some(build => build.image === 'computer' && build.arch === 'amd64'));
+});
+
 test('publish waits for the Jarvis computer image and adds arm64 to that exact manifest', async () => {
   const state = world({ deployRuns: time => [{ status: 'in_progress', jobs: [{ name: 'Publish computer image', status: time < 60_000 ? 'in_progress' : 'completed', conclusion: time < 60_000 ? null : 'success' }] }] });
   const { deps, tags, created, put } = state;

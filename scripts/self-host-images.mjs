@@ -266,7 +266,11 @@ async function plan(deps) {
   for (const image of Object.keys(IMAGES)) {
     published[image] = await inspect(deps, imageRepository(deps.env.GITHUB_REPOSITORY, image), `sha-${revision}`);
   }
-  const deploy = published.computer?.revisions['linux/amd64'] ? 'published' : deployComputerState(await deployRuns(deps, revision));
+  // A pending release-plan may skip the whole image matrix. Only hand off amd64
+  // to an actual computer job. Publish still waits for every run and prefers its digest.
+  const deploy = published.computer?.revisions['linux/amd64'] ? 'published'
+    : deployComputerState((await deployRuns(deps, revision)).filter(run =>
+      run.jobs.some(job => job.name === DEPLOY_COMPUTER_JOB)));
   const builds = planBuilds({ revision, published, deploy });
   const built = [...new Set(builds.map(build => build.image))];
   if (!deps.env.GITHUB_OUTPUT) throw new Error('GITHUB_OUTPUT is not set.');
