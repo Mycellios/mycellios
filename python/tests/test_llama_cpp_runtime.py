@@ -110,6 +110,12 @@ class GroupProbeTests(unittest.TestCase):
         self.api.llama_memory_seq_rm.reset_mock()
         self.api.llama_decode.reset_mock()
 
+    def test_group_rejects_muse_residual_before_decode(self):
+        self.stage._residual = Mock()
+        with self.assertRaisesRegex(LlamaCppRuntimeError, "Muse"):
+            self.stage.probe_decode_group([12, 31], hidden=np.ones((2, 3)))
+        self.api.llama_decode.assert_not_called()
+
     def test_noncontiguous_request_order_and_independent_positions(self):
         def decode(_, batch):
             self.assertEqual(list(batch.pos[:2]), [0, 1])

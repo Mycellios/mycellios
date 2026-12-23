@@ -568,6 +568,8 @@ class LlamaCppStage:
         count = len(ids)
         if self._closed or not self.options.compact_cpu or self.options.gpu_layers:
             raise LlamaCppRuntimeError("group probe requires an open compact CPU stage")
+        if self._residual is not None:
+            raise LlamaCppRuntimeError("group probe cannot bypass the Muse residual callback")
         if (count not in (2, 4) or count > self.options.batch_tokens
                 or any(type(i) is not int for i in ids) or len(set(ids)) != count):
             raise ValueError("expected two or four different request IDs within batch capacity")

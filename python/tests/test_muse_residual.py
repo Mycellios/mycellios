@@ -75,6 +75,7 @@ class MuseResidualTests(unittest.TestCase):
 
     def test_residual_failure_removes_only_uncommitted_positions(self):
         stage = object.__new__(LlamaCppStage)
+        stage._closed = False
         stage.library = Mock()
         stage.options = LlamaCppStageOptions(compact_cpu=True, muse_residual=True)
         stage.hidden_size = 4
