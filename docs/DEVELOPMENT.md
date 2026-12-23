@@ -2025,7 +2025,11 @@ the templated prompt and requested output before admission. Muse shares
 524,288 tokens with vision or 573,440 without across up to 12 active requests. Qwen has one independent
 262,144-token slot. Requests wait for capacity and cannot exceed the pool.
 A Muse reservation up to 16,384 tokens can overlap one above 65,536 for the
-same owner, within the two-request cap for ordinary work. Prepare compact Muse text (up to
+same owner, within the two-request cap for ordinary work. Identified turns
+of the same conversation always execute serially. Up to two large Muse
+requests can run per node when both have distinct account/conversation
+identities, even for one owner. A large sale or unscoped request still
+runs alone among large requests. Prepare compact Muse text (up to
 32 KiB JSON) separately from bulk inputs, one at a time in each lane.
 Use continuous batching with a logical step of at most 1,024 tokens on
 the pinned Muse profile, preserving the 256-token physical microbatch.
@@ -2037,7 +2041,8 @@ a class prefer another owner over the last served, then arrival order.
 While only bulk work runs, leave one slot and 16,384 tokens for short chats.
 An idle node admits a full-context request. After 40 seconds the oldest
 eligible ticket takes precedence, allowing short work only if it leaves
-room for that ticket once the running large document finishes.
+room for that ticket. When the large-request limit blocks it, count only
+the smaller KV reservation if either of two documents could finish first.
 The worker selects the slot. Its volatile map holds at most 12 scope
 identifiers, token reservations and completion timestamps.
 A completed Muse turn can reuse an identical token prefix on that slot for

@@ -16,6 +16,14 @@ const shortLimit = 16384;
 const small = (t: Ticket) => t.tokens <= shortLimit;
 const large = (t: Ticket) => t.tokens > 65536;
 
+function compatibleOwner(a: Ticket, b: Ticket): boolean {
+  if (a.seller || b.seller || a.owner !== b.owner) return true;
+  if (a.model !== "muse" || b.model !== "muse") return false;
+  if (a.scope && a.scope === b.scope) return false;
+  return (large(a) && small(b)) || (small(a) && large(b)) ||
+    (large(a) && large(b) && !!a.scope && !!b.scope);
+}
+
 export class GgufAdmission {
   constructor(private readonly vision = false, private readonly concurrency: number = profiles.muse.slots) {
     if (!Number.isSafeInteger(concurrency) || concurrency < 1) throw new Error("invalid_concurrency");
@@ -94,11 +102,14 @@ export class GgufAdmission {
       if (running.length >= slots) continue;
       const free = context - running.reduce((sum, t) => sum + t.tokens, 0);
       // Verified sales share slots and KV with ordinary work, independently of its owner cap.
-      const eligible = this.queue.filter(t => t.model === model && [...this.active].every(other =>
-        t.seller || other.seller || other.owner !== t.owner || (model === "muse" && other.model === model &&
-          ((large(t) && small(other)) || (small(t) && large(other))))));
+      const eligible = this.queue.filter(t => t.model === model && [...this.active].every(other => compatibleOwner(t, other)));
       if (!eligible.length) continue;
-      const fits = (t: Ticket) => t.tokens <= free && !(large(t) && running.some(large));
+      // Only two identified Muse conversations may share large prefill.
+      // Sales and unscoped work retain exclusive access among large requests.
+      const documents = running.filter(large);
+      const blocked = (t: Ticket) => large(t) && documents.length > 0 &&
+        (documents.length >= 2 || !t.scope || !documents[0]!.scope);
+      const fits = (t: Ticket) => t.tokens <= free && !blocked(t);
       const head = eligible[0]!;
       const age = Date.now() - head.since;
       let next: Ticket | undefined;
@@ -107,9 +118,10 @@ export class GgufAdmission {
       } else if (age >= 40000) {
         // Drain for an aged job. Backfill only if the next freed slot and
         // the remaining KV can still accommodate it without waiting longer.
-        const blocker = large(head) ? running.find(large) : undefined;
+        // Either document may finish first. Count only guaranteed reclaimed KV.
+        const released = blocked(head) ? Math.min(...documents.map(t => t.tokens)) : 0;
         next = fits(head) ? head : eligible.find(t => small(t) && fits(t) &&
-          t.owner !== head.owner && t.tokens + head.tokens <= free + (blocker?.tokens ?? 0));
+          t.owner !== head.owner && t.tokens + head.tokens <= free + released);
       } else {
         // Leave one interactive slot and its KV budget while bulk work runs.
         // A single request can always use the full pool on an idle node.
