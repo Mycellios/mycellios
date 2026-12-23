@@ -370,7 +370,7 @@ it("allows bounded inline images only on vision-ready Muse and reserves visual t
   });
   for (const vision of [false, true]) {
     const backend = vastBackend({port:19130,secret:"a".repeat(64)}, {accepted:async()=>true},
-      async () => Response.json({data:[{id:"muse",context_length:vision ? 524288 : 573440,vision},
+      async () => Response.json({data:[{id:"muse",context_length:vision ? 524288 : 573440,vision,conversation_cache:true},
         {id:"qwen4-35b-a3b",context_length:262144}]}));
     await backend.ensureFresh();
     if (!vision) {
@@ -378,6 +378,7 @@ it("allows bounded inline images only on vision-ready Muse and reserves visual t
       continue;
     }
     expect(backend.catalog()[0]).toMatchObject({context_length:523264,input_modalities:["text","image"]});
+    expect(backend.museAdmission?.(request(png), "a".repeat(64))).toBeUndefined();
     const quote = backend.quote(request(png),"alice");
     expect(quote.body).toMatchObject({messages:request(png).messages});
     expect(backend.quote(request(png,"muse","user",2),"alice").maximumMicrounits).toBeGreaterThan(quote.maximumMicrounits);
@@ -393,6 +394,65 @@ import { ManagedTextRouter } from "../src/coordinator/managed-text-router.js";
 import { VastQueue } from "../src/coordinator/managed-vast-queue.js";
 
 describe("Vast owner admission", () => {
+  it("waits before usage and holds for bulk, duplicate and mixed Muse requests", async () => {
+    const hold = Promise.withResolvers<void>();
+    const sent: string[] = [];
+    const backend = vastBackend({ port: 19130, secret: "a".repeat(64) }, { accepted: async () => true },
+      async (_url, init) => {
+        if (!init.method) return Response.json({ data: [{ id: "muse", context_length: 573440, conversation_cache: true },
+          { id: "qwen4-35b-a3b", context_length: 262144 }] });
+        sent.push(JSON.parse(init.body!).prompt_cache_key);
+        await hold.promise;
+        throw new Error("connection lost");
+      });
+    const reserve = vi.fn(), beginUsage = vi.fn(async () => ({ id: "usage" }));
+    const purchases = { assertAdmitting: vi.fn(), find: async () => null, reserve, claim: async () => true, uncertain: vi.fn() };
+    const gateway = new ManagedGateway({ transaction: (run: () => unknown) => run() } as never, purchases as never,
+      { beginUsage, completeUsage: vi.fn(), failUsage: vi.fn() }, new ManagedTextRouter([backend]), 1000000);
+    const controller = new AbortController();
+    const run = async (i: number, hint: string, bulk = false, model = "muse") => {
+      const body = { ...request, model: "mycellios/managed/vast/" + model, max_tokens: bulk ? 20000 : 10 };
+      const { token } = await gateway.quote("alice", body);
+      return gateway.execute("alice", null, "request-" + i, body, token, undefined, hint, controller.signal);
+    };
+    const active = Array.from({ length: 4 }, (_, i) => run(i, String(i).repeat(64), true));
+    try {
+      await vi.waitFor(() => expect(sent).toHaveLength(4));
+      const blocked = [run(4, "4".repeat(64), true), run(5, "0".repeat(64)), run(6, "bad"),
+        run(7, "7".repeat(64), false, "qwen4-35b-a3b")];
+      active.push(...Array.from({ length: 2 }, (_, i) => run(i + 8, (i + 8).toString(16).repeat(64))));
+      await vi.waitFor(() => expect(sent).toHaveLength(6));
+      expect(new Set(sent).size).toBe(6);
+      const waiting = Promise.all([...blocked, run(12, "c".repeat(64))].map(p => expect(p).rejects.toThrow()));
+      await new Promise(resolve => setImmediate(resolve));
+      expect(beginUsage).toHaveBeenCalledTimes(6);
+      expect(reserve).toHaveBeenCalledTimes(6);
+      controller.abort();
+      await waiting;
+    } finally { controller.abort(); hold.resolve(); }
+    await Promise.all(active);
+    expect(reserve).toHaveBeenCalledTimes(6);
+  });
+
+  it("keeps mixed owner limits in either order and drains all eligible waiters", async () => {
+    const queue = new VastQueue();
+    const enter = (conversation: string) => queue.enter("a", undefined, undefined, { conversation, short: true });
+    const first = await queue.enter("a"), second = await enter("a");
+    const started: string[] = [];
+    const waiting = ["b", "c", "d"].map(async id => {
+      const release = await enter(id);
+      started.push(id);
+      return release;
+    });
+    await Promise.resolve();
+    expect(started).toEqual([]);
+    first();
+    const releases = await Promise.all(waiting);
+    expect(started).toEqual(["b", "c", "d"]);
+    second();
+    releases.forEach(release => release());
+  });
+
   it("admits five in FIFO order before reservation and never retries uncertain POSTs", async () => {
     const posts: string[] = [];
     const gates = Array.from({ length: 5 }, () => Promise.withResolvers<void>());
@@ -475,7 +535,7 @@ describe("Vast shared usage slots", () => {
     const authorize = vi.fn(async () => {});
     const quote = { authorize, maximumUsd: "0.01", maximumMicrounits: 10000, expiresAt: Date.now()+60000, body };
     const execute = vi.fn(async (): Promise<never> => { throw busy; });
-    const beginUsage = vi.fn(async () => ({ id: "usage" })).mockRejectedValueOnce(busy);
+    const beginUsage = vi.fn(async (_account: string) => ({ id: "usage" })).mockRejectedValueOnce(busy);
     const reserve = vi.fn();
     const find = vi.fn(async (): Promise<unknown> => null);
     let open = false;
@@ -485,12 +545,42 @@ describe("Vast shared usage slots", () => {
     } };
     const gateway = new ManagedGateway(db as never, { find, reserve, assertAdmitting: vi.fn(), claim: async () => true,
       uncertain: vi.fn() } as never, { beginUsage, completeUsage: vi.fn(), failUsage: vi.fn() },
-      { provider: "vast", ensureFresh: async () => {}, catalog: () => [], quote: () => quote, execute }, 100000);
+      { provider: "vast", ensureFresh: async () => {}, catalog: () => [], quote: () => quote, execute,
+        museAdmission: (_, hint) => typeof hint === "string" ? { conversation: hint, short: true } : undefined }, 100000);
     const { token } = await gateway.quote("alice", body);
     const controller = new AbortController();
     const run = () => gateway.execute("alice", null, "test-key", body, token, undefined, undefined, controller.signal);
-    return { run, beginUsage, reserve, execute, authorize, quote, find, controller, open: () => open };
+    return { gateway, run, beginUsage, reserve, execute, authorize, quote, find, controller, open: () => open };
   }
+  it("lets another owner reserve while four identified chats wait for API usage", async () => {
+    const f = await setup();
+    const hold = Promise.withResolvers<void>();
+    let attempts = 0;
+    f.beginUsage.mockReset().mockImplementation(async account => {
+      if (account === "alice" && ++attempts > 2) throw busy;
+      return { id: account + attempts };
+    });
+    f.execute.mockImplementation(async () => { await hold.promise; throw busy; });
+    const run = async (owner: string, i: number) => {
+      const { token } = await f.gateway.quote(owner, body);
+      return f.gateway.execute(owner, null, "request-" + i, body, token, undefined,
+        String(i).repeat(64), f.controller.signal);
+    };
+    const jobs = Array.from({ length: 6 }, (_, i) => run("alice", i));
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(attempts).toBe(6);
+      expect(f.reserve).toHaveBeenCalledTimes(2);
+      jobs.push(run("bob", 0));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(f.reserve).toHaveBeenLastCalledWith(expect.objectContaining({ accountId: "bob" }));
+      expect(f.execute).toHaveBeenCalledTimes(3);
+    } finally {
+      f.controller.abort();
+      hold.resolve();
+      await Promise.allSettled(jobs);
+    }
+  });
   it("waits outside the transaction and never retries a POST even with the same error", async () => {
     const f = await setup();
     const result = f.run().catch(error => error);

@@ -361,10 +361,119 @@ it("admits a short Muse chat alongside a long chat for the same owner", async ()
   await Promise.all([long, queued]);
 });
 
+const conversationId = (label: string) => createHash("sha256").update(label).digest("hex");
+
+it("fills four bulk and two short Muse slots, then reuses independent prefixes", async () => {
+  const gate = new GgufAdmission(true);
+  const signal = new AbortController().signal;
+  const hold = Promise.withResolvers<void>();
+  const starts: number[] = [];
+  const run = (i: number, tokens: number, owner = "a") => gate.run(owner, "muse", signal, async () => tokens,
+    async (slot, reuse) => {
+      starts.push(i);
+      await hold.promise;
+      return { slot, reuse };
+    }, conversationId(String(i)));
+  const jobs = [84000, 84000, 84000, 30000, 1, 16384].map((tokens, i) => run(i, tokens));
+  try {
+    await vi.waitFor(() => expect(starts).toHaveLength(6));
+    await expect(run(6, 1)).rejects.toThrow("busy");
+    await expect(gate.run("a", "muse", signal, async () => 1, async () => true)).rejects.toThrow("busy");
+  } finally { hold.resolve(); }
+  const results = await Promise.all(jobs);
+  expect(new Set(results.slice(0, 6).map(t => t.slot)).size).toBe(6);
+  expect(results.every(t => !t.reuse)).toBe(true);
+  for (let i = 0; i < 6; i++) expect(await run(i, 100)).toEqual({ slot: results[i]!.slot, reuse: true });
+});
+
+it("fills all twelve short Muse slots across owners with at most six each", async () => {
+  const gate = new GgufAdmission(true);
+  const signal = new AbortController().signal;
+  const hold = Promise.withResolvers<void>();
+  const slots = new Set<number>();
+  const run = (owner: string, i: number) => gate.run(owner, "muse", signal, async () => 100,
+    async slot => { slots.add(slot); await hold.promise; }, conversationId(String(i)));
+  const jobs = Array.from({ length: 6 }, (_, i) => run("a", i));
+  try {
+    await expect(run("a", 6)).rejects.toThrow("busy");
+    jobs.push(...Array.from({ length: 6 }, (_, i) => run("b", i)));
+    await vi.waitFor(() => expect(slots.size).toBe(12));
+  } finally { hold.resolve(); }
+  await Promise.all(jobs);
+});
+
+it("fills multiple freed places after exclusive work and limits medium plus large across owners", async () => {
+  const gate = new GgufAdmission(true);
+  const signal = new AbortController().signal;
+  const first = Promise.withResolvers<void>(), hold = Promise.withResolvers<void>();
+  const blocker = gate.run("other", "muse", signal, async () => 524288, () => first.promise);
+  const starts: number[] = [];
+  const jobs = [84000, 84000, 84000, 84000, 20000].map((tokens, i) =>
+    gate.run(String(i), "muse", signal, async () => tokens, async () => {
+      starts.push(i);
+      await hold.promise;
+    }, conversationId("same")));
+  try {
+    await new Promise(resolve => setImmediate(resolve));
+    expect(starts).toEqual([]);
+    first.resolve();
+    await blocker;
+    await vi.waitFor(() => expect(starts).toHaveLength(4));
+    expect(starts[0]).toBe(4);
+  } finally { first.resolve(); hold.resolve(); }
+  await Promise.all(jobs);
+});
+
+it("keeps mixed pending work at two even when an invalid hint arrives first", async () => {
+  const gate = new GgufAdmission();
+  const signal = new AbortController().signal;
+  const hold = Promise.withResolvers<void>();
+  const run = (id: string) => gate.run("a", "muse", signal, async () => 5, () => hold.promise, id);
+  const jobs = [run("invalid"), run(conversationId("a"))];
+  try { await expect(run(conversationId("b"))).rejects.toThrow("busy"); }
+  finally { hold.resolve(); }
+  await Promise.all(jobs);
+});
+
+it.each([[84000, 1400], [1400, 84000], [84000, 84000]])(
+  "serializes the same Muse conversation across %i and %i tokens", async (before, after) => {
+    const gate = new GgufAdmission();
+    const signal = new AbortController().signal;
+    const hold = Promise.withResolvers<void>();
+    const first = gate.run("a", "muse", signal, async () => before, async slot => {
+      await hold.promise;
+      return slot;
+    }, conversationId("thread"));
+    const start = vi.fn(async (slot: number, reuse: boolean) => ({ slot, reuse }));
+    const second = gate.run("a", "muse", signal, async () => after, start, conversationId("thread"));
+    await gate.run("observer", "muse", signal, async () => 1, async () => true);
+    expect(start).not.toHaveBeenCalled();
+    hold.resolve();
+    expect(await second).toEqual({ slot: await first, reuse: true });
+  });
+
+it("keeps large unscoped and seller requests exclusive and admits two identified owners", async () => {
+  const gate = new GgufAdmission();
+  const signal = new AbortController().signal;
+  const hold = Promise.withResolvers<void>();
+  const starts: string[] = [];
+  const run = (owner: string, thread?: string, sale = false) =>
+    gate.run(owner, "muse", signal, async () => 84000, async () => {
+      starts.push(owner);
+      await hold.promise;
+    }, thread && conversationId(thread), sale);
+  const jobs = [run("a", "same"), run("anonymous"), run("sale", "ignored", true), run("b", "same")];
+  await gate.run("observer", "muse", signal, async () => 1, async () => true);
+  expect(starts).toEqual(["a", "b"]);
+  hold.resolve();
+  await Promise.all(jobs);
+  expect(starts).toEqual(["a", "b", "sale", "anonymous"]);
+});
+
 it("bounds conversation affinity and discards expired, failed or aborted entries", async () => {
   const gate = new GgufAdmission();
   const request = (scope: string, model: "muse" | "qwen4-35b-a3b" = "muse") =>
-    gate.run("a", model, new AbortController().signal, async () => 21000, async (_, reuse) => reuse, scope);
+    gate.run("a", model, new AbortController().signal, async () => 21000, async (_, reuse) => reuse, conversationId(scope));
   const now = vi.spyOn(Date, "now").mockReturnValue(10000);
   try {
     expect(await request("a")).toBe(false);
@@ -373,10 +482,10 @@ it("bounds conversation affinity and discards expired, failed or aborted entries
     now.mockReturnValue(610000);
     expect(await request("a")).toBe(false);
     await expect(gate.run("a", "muse", new AbortController().signal, async () => 1,
-      async () => { throw Error("offline"); }, "a")).rejects.toThrow("offline");
+      async () => { throw Error("offline"); }, conversationId("a"))).rejects.toThrow("offline");
     expect(await request("a")).toBe(false);
     const abort = new AbortController();
-    await gate.run("a", "muse", abort.signal, async () => 1, async () => abort.abort(), "a");
+    await gate.run("a", "muse", abort.signal, async () => 1, async () => abort.abort(), conversationId("a"));
     expect(await request("a")).toBe(false);
     now.mockReturnValue(610001);
     for (let i = 0; i < 12; i++) expect(await request(String(i))).toBe(false);
@@ -438,12 +547,43 @@ it("backfills beside a blocked aged document without delaying its admission", as
   } finally { vi.useRealTimers(); }
 });
 
+it("protects aged Muse admission even when the smaller of two documents finishes first", async () => {
+  vi.useFakeTimers();
+  const big = Promise.withResolvers<void>(), little = Promise.withResolvers<void>();
+  try {
+    const gate = new GgufAdmission(true);
+    const signal = new AbortController().signal;
+    const order: string[] = [];
+    const run = (owner: string, tokens: number, wait?: Promise<void>) =>
+      gate.run(owner, "muse", signal, async () => tokens, async () => {
+        order.push(owner);
+        await wait;
+      }, conversationId("thread"));
+    const jobs = [run("big", 320000, big.promise), run("little", 84000, little.promise), run("aged", 200000)];
+    await vi.advanceTimersByTimeAsync(40000);
+    // Only 4,288 tokens will remain beside big and aged.
+    const short = run("short", 5000);
+    await run("tiny", 1000);
+    expect(order).toEqual(["big", "little", "tiny"]);
+    little.resolve();
+    await jobs[1];
+    await short;
+    expect(order).toEqual(["big", "little", "tiny", "aged", "short"]);
+    big.resolve();
+    await Promise.all(jobs);
+  } finally {
+    big.resolve();
+    little.resolve();
+    vi.useRealTimers();
+  }
+});
+
 it("retains expensive prefixes under churn but expires them after ten minutes", async () => {
   vi.useFakeTimers();
   try {
     const gate = new GgufAdmission(true);
     const ask = (owner: string, tokens: number) => gate.run(owner, "muse", new AbortController().signal,
-      async () => tokens, async (_, reuse) => reuse, "thread");
+      async () => tokens, async (_, reuse) => reuse, conversationId("thread"));
     expect(await ask("long", 524288)).toBe(false);
     for (let i = 0; i < 12; i++) {
       vi.advanceTimersByTime(100);

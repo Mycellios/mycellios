@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import type { FastifyInstance, FastifyRequest, RouteShorthandOptions } from "fastify";
 import { z } from "zod";
 import type { MeshDatabase } from "../storage/database.js";
-import { chat, contextMargin, maxResponseTokens, contextFor, imageCount, type Model } from "../contracts/standalone-gguf.js";
+import { chat, digest, museCapacity, contextMargin, maxResponseTokens, contextFor, imageCount, type Model } from "../contracts/standalone-gguf.js";
 import { managedCharge, tokenCost } from "../economy/managed-pricing.js";
 import type { ManagedTextRequest } from "./managed-openrouter.js";
 import { VastCatalogUnavailable, type ManagedTextBackend } from "./managed-text-router.js";
@@ -164,6 +164,15 @@ export function vastBackend(path: string | {secret:string;port:number}, consent:
   }
   return {
     id: "vast-gguf",
+    museAdmission(request, hint) {
+      if (!conversationCache || request.model !== "mycellios/managed/vast/muse" ||
+        typeof hint !== "string" || !digest.safeParse(hint).success) return;
+      const { body, bytes } = prepare(request, "muse", vision);
+      if (imageCount(body.messages)) return;
+      // Use the quote's conservative input estimate until the worker tokenizes the template.
+      const tokens = bytes + 4096 + body.messages.length * 64 + body.max_tokens + contextMargin;
+      return { conversation: hint, short: tokens <= museCapacity.shortTokens };
+    },
     async ensureFresh(request) {
       const route = routes.find(x => x.id === request?.model);
       if (last && Date.now() - last < 5000 && (!route || available.has(route.id))) return;
@@ -206,6 +215,7 @@ export function vastBackend(path: string | {secret:string;port:number}, consent:
         ...body, messages: body.messages.map(m => Array.isArray(m.content)
           ? { ...m, content: m.content.filter(p => p.type === "text") } : m),
       })) + images * 1056 : bytes;
+      const cacheEnabled = conversationCache;
       const limit = contextFor(route.model, vision);
       const maximumUsd = vastPrice(Math.min(limit - contextMargin - body.max_tokens, estimated + 4096 + body.messages.length * 64), body.max_tokens);
       return {
@@ -219,7 +229,7 @@ export function vastBackend(path: string | {secret:string;port:number}, consent:
           if (client?.aborted) throw Object.assign(new Error("managed_client_disconnected"), { notSubmitted: true });
           const signal = AbortSignal.timeout(4 * 3600000);
           // The private account bridge forwards JSON but strips custom headers.
-          const payload = !images && conversationCache && route.model === "muse" && typeof hint === "string" && /^[0-9a-f]{64}$/.test(hint)
+          const payload = !images && cacheEnabled && route.model === "muse" && typeof hint === "string" && digest.safeParse(hint).success
             ? { ...body, prompt_cache_key: mac(JSON.stringify(["muse", account, hint])) } : body;
           const r = await transport(base + "chat/completions", {
             method: "POST", headers: headers(account), signal, redirect: "error", body: JSON.stringify(payload),

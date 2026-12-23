@@ -1,4 +1,4 @@
-import { modelId } from "../contracts/standalone-gguf.js";
+import { modelId, museCapacity } from "../contracts/standalone-gguf.js";
 
 export const vastRoutes = modelId.options.map(model => ({ model, id: "mycellios/managed/vast/" + model }));
 export const isVast = (id: string) => vastRoutes.some(route => route.id === id);
@@ -24,40 +24,70 @@ export async function waitForUsage(deadline: number, signal?: AbortSignal) {
   });
 }
 
-// Match the ordinary GGUF owner limit across both Vast models. Waiting requests
-// hold neither a usage slot nor Credits. Only the gateway may submit a purchase.
-export class VastQueue {
-  private readonly owners = new Map<string, { active: number; waiting: Set<() => void> }>();
-  private waiting = 0;
+export interface MuseAdmission { conversation: string; short: boolean }
+interface Entry { owner: string; muse: MuseAdmission | undefined }
+interface Waiter extends Entry { since: number; start(): void }
 
-  async enter(owner: string, signal?: AbortSignal, deadline = Date.now() + vastAdmissionMs) {
+// API usage retries occupy only their owner's lane. The worker enforces
+// physical slots, measured KV and the shared bulk limit across accounts.
+export class VastQueue {
+  private readonly active = new Set<Entry>();
+  private readonly waiting = new Set<Waiter>();
+
+  private fits(entry: Entry) {
+    const { owner, muse } = entry;
+    // Never overtake an earlier turn of this conversation. Let an aged
+    // ordinary request drain an expanded owner lane even under steady arrivals.
+    for (const prior of this.waiting) {
+      if (prior === entry) break;
+      if (prior.owner !== owner) continue;
+      if (muse && prior.muse?.conversation === muse.conversation) return false;
+      if (!prior.muse && Date.now() - prior.since >= 40000) return false;
+    }
+    let owned = 0, bulk = 0;
+    let ordinary = !muse;
+    for (const item of this.active) {
+      if (item.owner !== owner) continue;
+      owned++;
+      if (!item.muse) ordinary = true;
+      else if (item.muse.conversation === muse?.conversation) return false;
+      else if (!item.muse.short) bulk++;
+    }
+    if (ordinary) return owned < museCapacity.ordinary;
+    return owned < museCapacity.total && (muse?.short || bulk < museCapacity.bulk);
+  }
+
+  private dispatch() {
+    for (const waiter of this.waiting) if (this.fits(waiter)) waiter.start();
+  }
+
+  async enter(owner: string, signal?: AbortSignal, deadline = Date.now() + vastAdmissionMs, muse?: MuseAdmission) {
     signal?.throwIfAborted();
-    const lane = this.owners.get(owner) ?? { active: 0, waiting: new Set<() => void>() };
-    this.owners.set(owner, lane);
-    if (lane.active < 2) lane.active++;
+    const entry = { owner, muse };
+    if (this.fits(entry)) this.active.add(entry);
     else {
-      if (lane.waiting.size >= 12 || this.waiting >= 48) throw new Error("managed_vast_queue_busy");
+      if (this.waiting.size >= 48 || [...this.waiting].filter(t => t.owner === owner).length >= 12)
+        throw new Error("managed_vast_queue_busy");
       await new Promise<void>((resolve, reject) => {
         const cleanup = () => {
           clearTimeout(timer);
           signal?.removeEventListener("abort", cancel);
-          lane.waiting.delete(start);
-          this.waiting--;
+          this.waiting.delete(waiter);
         };
-        const cancel = () => { cleanup(); reject(signal?.reason ?? new Error("managed_vast_queue_busy")); };
-        const start = () => { cleanup(); resolve(); };
+        const cancel = () => {
+          cleanup();
+          reject(signal?.reason ?? new Error("managed_vast_queue_busy"));
+          this.dispatch();
+        };
+        const waiter = { ...entry, since: Date.now(), start: () => { cleanup(); this.active.add(entry); resolve(); } };
         const timer = setTimeout(cancel, remainingAdmission(deadline));
         timer.unref();
-        lane.waiting.add(start);
-        this.waiting++;
+        this.waiting.add(waiter);
         signal?.addEventListener("abort", cancel, { once: true });
       });
     }
     return () => {
-      // Transfer the occupied slot directly so a new arrival cannot jump ahead.
-      const next = lane.waiting.values().next().value;
-      if (next) next();
-      else if (--lane.active === 0) this.owners.delete(owner);
+      if (this.active.delete(entry)) this.dispatch();
     };
   }
 }

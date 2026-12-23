@@ -361,6 +361,8 @@ These rules apply to the complete repository.
   self-hosted runners on this public repository or the retired server/Dokploy routes.
   Verify workflow changes with `node --test scripts/ci-fast-delivery.test.mjs`
   through the shared queue; do not re-enable the paused full suites implicitly.
+  Self-host planning waits for a selected computer build to finish and checks GHCR
+  again before scheduling amd64. Preserve the published digest even after job failure.
   For self-host tag recovery, use `self-host-release-recovery.yml` on main with the
   original verified installer run ID. Reuse its immutable image digests.
 
@@ -1168,7 +1170,12 @@ These rules apply to the complete repository.
   tests/standalone-gguf.test.ts on Linux and qualify the actual pinned llama-server builds independently.
   Muse vision requires a verified projector and the worker vision flag. Keep its shared pool at 512K,
   restrict inputs to inline PNG and JPEG, reserve visual tokens and disable prefix reuse on image turns.
-  Only overlap short and large ordinary Muse requests within the existing owner and KV limits.
+  Serialize each identified Muse conversation, even across short and large turns.
+  Share museCapacity between Vast and the worker for identified Muse text.
+  Limit identified conversations to six per owner, including Vast usage retries.
+  Keep all 12 worker slots available across owners and cap identified medium
+  and large requests together at four per node. Preserve
+  the two-request mixed owner limit, short/large overlap and measured KV limits.
   Verified Muse sales have a separate pending limit of 12. Share the same 12 active
   slots and KV pool, honor aged requests and never trust unsigned priority metadata.
   Keep seller signing keys off the GPU and strip signed metadata before tokenization.
