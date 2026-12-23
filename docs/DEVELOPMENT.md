@@ -2025,7 +2025,7 @@ the templated prompt and requested output before admission. Muse shares
 524,288 tokens with vision or 573,440 without across up to 12 active requests. Qwen has one independent
 262,144-token slot. Requests wait for capacity and cannot exceed the pool.
 With a cache-capable bridge and a valid conversation digest, Muse text
-admits up to eight distinct conversations per account. Vast counts requests
+admits up to six distinct conversations per account. Vast counts requests
 waiting for API usage only against their own account. The worker can fill all
 12 slots across accounts and admits at most four identified requests above
 16,384 tokens across the node (medium and large combined).

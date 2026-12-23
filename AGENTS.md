@@ -1157,7 +1157,7 @@ These rules apply to the complete repository.
   restrict inputs to inline PNG and JPEG, reserve visual tokens and disable prefix reuse on image turns.
   Serialize each identified Muse conversation, even across short and large turns.
   Share museCapacity between Vast and the worker for identified Muse text.
-  Limit identified conversations to eight per owner, including Vast usage retries.
+  Limit identified conversations to six per owner, including Vast usage retries.
   Keep all 12 worker slots available across owners and cap identified medium
   and large requests together at four per node. Preserve
   the two-request mixed owner limit, short/large overlap and measured KV limits.

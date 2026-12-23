@@ -363,7 +363,7 @@ it("admits a short Muse chat alongside a long chat for the same owner", async ()
 
 const conversationId = (label: string) => createHash("sha256").update(label).digest("hex");
 
-it("fills four bulk and four short Muse slots, then reuses independent prefixes", async () => {
+it("fills four bulk and two short Muse slots, then reuses independent prefixes", async () => {
   const gate = new GgufAdmission(true);
   const signal = new AbortController().signal;
   const hold = Promise.withResolvers<void>();
@@ -374,29 +374,29 @@ it("fills four bulk and four short Muse slots, then reuses independent prefixes"
       await hold.promise;
       return { slot, reuse };
     }, conversationId(String(i)));
-  const jobs = [84000, 84000, 84000, 30000, 1, 2, 3, 16384].map((tokens, i) => run(i, tokens));
+  const jobs = [84000, 84000, 84000, 30000, 1, 16384].map((tokens, i) => run(i, tokens));
   try {
-    await vi.waitFor(() => expect(starts).toHaveLength(8));
-    await expect(run(8, 1)).rejects.toThrow("busy");
+    await vi.waitFor(() => expect(starts).toHaveLength(6));
+    await expect(run(6, 1)).rejects.toThrow("busy");
     await expect(gate.run("a", "muse", signal, async () => 1, async () => true)).rejects.toThrow("busy");
   } finally { hold.resolve(); }
   const results = await Promise.all(jobs);
-  expect(new Set(results.slice(0, 8).map(t => t.slot)).size).toBe(8);
+  expect(new Set(results.slice(0, 6).map(t => t.slot)).size).toBe(6);
   expect(results.every(t => !t.reuse)).toBe(true);
-  for (let i = 0; i < 8; i++) expect(await run(i, 100)).toEqual({ slot: results[i]!.slot, reuse: true });
+  for (let i = 0; i < 6; i++) expect(await run(i, 100)).toEqual({ slot: results[i]!.slot, reuse: true });
 });
 
-it("fills all twelve short Muse slots across owners with at most eight each", async () => {
+it("fills all twelve short Muse slots across owners with at most six each", async () => {
   const gate = new GgufAdmission(true);
   const signal = new AbortController().signal;
   const hold = Promise.withResolvers<void>();
   const slots = new Set<number>();
   const run = (owner: string, i: number) => gate.run(owner, "muse", signal, async () => 100,
     async slot => { slots.add(slot); await hold.promise; }, conversationId(String(i)));
-  const jobs = Array.from({ length: 8 }, (_, i) => run("a", i));
+  const jobs = Array.from({ length: 6 }, (_, i) => run("a", i));
   try {
-    await expect(run("a", 8)).rejects.toThrow("busy");
-    jobs.push(...Array.from({ length: 4 }, (_, i) => run("b", i)));
+    await expect(run("a", 6)).rejects.toThrow("busy");
+    jobs.push(...Array.from({ length: 6 }, (_, i) => run("b", i)));
     await vi.waitFor(() => expect(slots.size).toBe(12));
   } finally { hold.resolve(); }
   await Promise.all(jobs);

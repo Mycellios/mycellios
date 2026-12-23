@@ -420,18 +420,18 @@ describe("Vast owner admission", () => {
       await vi.waitFor(() => expect(sent).toHaveLength(4));
       const blocked = [run(4, "4".repeat(64), true), run(5, "0".repeat(64)), run(6, "bad"),
         run(7, "7".repeat(64), false, "qwen4-35b-a3b")];
-      active.push(...Array.from({ length: 4 }, (_, i) => run(i + 8, (i + 8).toString(16).repeat(64))));
-      await vi.waitFor(() => expect(sent).toHaveLength(8));
-      expect(new Set(sent).size).toBe(8);
+      active.push(...Array.from({ length: 2 }, (_, i) => run(i + 8, (i + 8).toString(16).repeat(64))));
+      await vi.waitFor(() => expect(sent).toHaveLength(6));
+      expect(new Set(sent).size).toBe(6);
       const waiting = Promise.all([...blocked, run(12, "c".repeat(64))].map(p => expect(p).rejects.toThrow()));
       await new Promise(resolve => setImmediate(resolve));
-      expect(beginUsage).toHaveBeenCalledTimes(8);
-      expect(reserve).toHaveBeenCalledTimes(8);
+      expect(beginUsage).toHaveBeenCalledTimes(6);
+      expect(reserve).toHaveBeenCalledTimes(6);
       controller.abort();
       await waiting;
     } finally { controller.abort(); hold.resolve(); }
     await Promise.all(active);
-    expect(reserve).toHaveBeenCalledTimes(8);
+    expect(reserve).toHaveBeenCalledTimes(6);
   });
 
   it("keeps mixed owner limits in either order and drains all eligible waiters", async () => {
@@ -552,7 +552,7 @@ describe("Vast shared usage slots", () => {
     const run = () => gateway.execute("alice", null, "test-key", body, token, undefined, undefined, controller.signal);
     return { gateway, run, beginUsage, reserve, execute, authorize, quote, find, controller, open: () => open };
   }
-  it("lets another owner reserve while six identified chats wait for API usage", async () => {
+  it("lets another owner reserve while four identified chats wait for API usage", async () => {
     const f = await setup();
     const hold = Promise.withResolvers<void>();
     let attempts = 0;
@@ -566,10 +566,10 @@ describe("Vast shared usage slots", () => {
       return f.gateway.execute(owner, null, "request-" + i, body, token, undefined,
         String(i).repeat(64), f.controller.signal);
     };
-    const jobs = Array.from({ length: 8 }, (_, i) => run("alice", i));
+    const jobs = Array.from({ length: 6 }, (_, i) => run("alice", i));
     try {
       await vi.advanceTimersByTimeAsync(0);
-      expect(attempts).toBe(8);
+      expect(attempts).toBe(6);
       expect(f.reserve).toHaveBeenCalledTimes(2);
       jobs.push(run("bob", 0));
       await vi.advanceTimersByTimeAsync(0);
