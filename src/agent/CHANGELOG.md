@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.139.0] - 2026-12-23
+
+### Changed
+
+- Muse can now run more than two separate text conversations at once when capacity allows. Turns in the same conversation still run one at a time.
+
 ## [0.138.0] - 2026-12-23
 
 ### Changed
