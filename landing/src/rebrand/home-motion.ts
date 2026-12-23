@@ -23,7 +23,7 @@ export function animateHome(root: HTMLElement): () => void {
   // Pointer-only polish: magnetic calls to action.
   media.add("(prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine)", () => {
     const cleanups: Array<() => void> = [];
-    for (const target of gsap.utils.toArray<HTMLElement>(".home .agent-product-actions > *, .home-band-actions > .ui-button", root)) {
+    for (const target of gsap.utils.toArray<HTMLElement>(".home .agent-product-actions > :not(.agent-download), .home-band-actions > .ui-button", root)) {
       const x = gsap.quickTo(target, "x", { duration: .4, ease: "power3.out" });
       const y = gsap.quickTo(target, "y", { duration: .4, ease: "power3.out" });
       const move = (event: PointerEvent) => {
