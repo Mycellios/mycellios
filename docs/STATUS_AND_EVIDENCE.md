@@ -1,5 +1,67 @@
 # Status and evidence
 
+## Private Muse Glimmer 1.5 CPU split, 2026-12-22
+
+The [private probe](DEVELOPMENT.md#private-muse-cpu-probe) ran the 30B
+INT4 Q4_K model on two Linux x64 VMs. Physical separation of the hosts
+was not established. Both used the pinned b12613 compact Haswell CPU
+backend, one sequence and 512 positions. The first VM ran 24 blocks
+and sent 6,656 FP32 values per position via private SSH. The second
+ran 28 blocks and returned greedy token IDs. The complete model then
+ran on the second VM with five threads. An earlier full-model load on
+the first VM was stopped due to disk pressure before measuring output.
+
+All six distributed numeric runs and both full controls matched on 24
+generated IDs. The SHA-256 of all 15 × 202,048 FP32 prompt scores was
+`c29eea0d5798c27beb8f664a0f3ae64cbb9fb378b244d1043a3c335439ba17a3`
+in both configurations. Decode rates include transport and exclude the
+first token. Two runs at four threads per VM yielded 2.24 and 1.99
+tokens/s, five yielded 3.56 and 3.39, and six yielded 3.42 and 3.43.
+The single VM yielded 4.09 and 4.19. Distributed startup took 18–59 s
+including verification and self-tests, excluding initial file transfer.
+
+The separate Spanish continuation matched all 32 IDs. At five threads
+per stage it reached 3.59 tokens/s with 1.10 s to first token versus
+4.25 tokens/s and 0.90 s on one VM. Load varied and samples were short.
+The split reduced the weights per VM (8.32 and 9.14 GB versus 15.69 GB)
+without accelerating this workload. No GPU, public routing, long-context
+equivalence or multi-user capacity was tested.
+
+## Private Qwen3-4B grouped CPU decode, 2026-12-22
+
+Two Linux x64 VMs ran the official Qwen3-4B Q4_K_M GGUF (SHA-256
+`7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5`).
+The lab used llama.cpp b12613 compact CPU, 512 positions per sequence,
+four slots and private SSH. The head sent 2,560 FP32 values per stream
+and the tail returned greedy IDs. Physical host separation is unverified.
+This [private API](DEVELOPMENT.md#private-qwen-grouped-decode) has no
+public route. The 3090 did not participate.
+
+The initial 64-token prototype tried 24/12, 16/20, 20/16 and 12/24
+layers. Peak aggregate decode was 25.93 tokens/s for four streams
+at 12/24. Shared load varied strongly. The same split using the Engine
+method at 128 tokens per stream yielded the following rates. Individual
+controls ran immediately before and after the four-stream trial, with
+an additional two-stream run before the last control at 5/6 threads.
+
+| Threads per stage | One before | Four combined | Per stream | One after |
+| --- | ---: | ---: | ---: | ---: |
+| 5/6 | 5.04 | 10.13 | 2.53 | 5.86 |
+| 3/3 | 15.57 | 19.84 | 4.96 | 14.72 |
+
+At 3/3 threads the four streams took 29.59 s including 3.99 s for
+serial prefill. The rates above exclude the first token of each stream
+and include transport. The two Spanish inputs were enumeration and
+story generation (38 and 39 tokens), repeated twice for four slots.
+Every grouped output matched the corresponding single-model control
+for two and four streams. Six different sequence orders, including
+reversed and noncontiguous slots, reproduced the individual head
+states exactly for the tested step. An eight-stream full-model prototype
+diverged on the story and was excluded. Alternating two 32-token streams
+with overlapping stages yielded 5.55 and 8.20 aggregate tokens/s between
+serial controls of 6.83 and 14.98. No stable single-user speedup, optimal
+placement or general numerical equivalence was established.
+
 ## Private Qwen3-30B-A3B CPU follow-up
 
 On 2026-12-21 the same two-VM lab and 16/32 split below ran 18 ordinary

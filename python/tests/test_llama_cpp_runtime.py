@@ -91,6 +91,89 @@ class OutputSelectionTests(unittest.TestCase):
                 stage.close()
 
 
+class GroupProbeTests(unittest.TestCase):
+    def setUp(self):
+        self.api = Mock()
+        self.api.llama_model_n_embd.return_value = 3
+        self.api.llama_model_n_layer.return_value = 4
+        self.api.llama_vocab_n_tokens.return_value = 5
+        self.api.llama_decode.return_value = 0
+        self.logits = np.arange(10, dtype=np.float32).reshape(2, 5)
+        self.api.llama_get_logits_ith.side_effect = lambda _, i: self.logits[i].ctypes.data_as(
+            ctypes.POINTER(ctypes.c_float))
+        self.stage = LlamaCppStage(Mock(api=self.api), "test.gguf", LlamaCppStageOptions(
+            compact_cpu=True, max_sequences=4, context_tokens=16))
+        self.addCleanup(self.stage.close)
+        self.stage.begin(12)
+        self.stage.begin(31)
+        self.stage.forward_tokens(12, [2])
+        self.api.llama_memory_seq_rm.reset_mock()
+        self.api.llama_decode.reset_mock()
+
+    def test_group_rejects_muse_residual_before_decode(self):
+        self.stage._residual = Mock()
+        with self.assertRaisesRegex(LlamaCppRuntimeError, "Muse"):
+            self.stage.probe_decode_group([12, 31], hidden=np.ones((2, 3)))
+        self.api.llama_decode.assert_not_called()
+
+    def test_noncontiguous_request_order_and_independent_positions(self):
+        def decode(_, batch):
+            self.assertEqual(list(batch.pos[:2]), [0, 1])
+            self.assertEqual([batch.seq_id[i][0] for i in range(2)], [1, 0])
+            self.assertEqual(list(batch.token[:2]), [3, 1])
+            self.assertEqual(list(batch.logits[:2]), [1, 1])
+            return 0
+        self.api.llama_decode.side_effect = decode
+        output = self.stage.probe_decode_group([31, 12], tokens=[3, 1])
+        np.testing.assert_array_equal(output.logits, self.logits)
+        self.assertEqual([self.stage.sequence_length(i) for i in (31, 12)], [1, 2])
+
+    def test_invalid_inputs_do_not_decode(self):
+        for ids, tokens in (([12, 12], [2, 3]), ([12, 31], [1]), ([12, 31], [1, 2**32]),
+                            ([12, 31], [-1, 2]), ([12, 7], [1, 2]), ([12], [1])):
+            with self.assertRaises(ValueError):
+                self.stage.probe_decode_group(ids, tokens=tokens)
+        with self.assertRaises(ValueError):
+            self.stage.probe_decode_group([12, 31], hidden=np.full((2, 3), np.nan))
+        self.api.llama_decode.assert_not_called()
+
+    def test_missing_row_rolls_back_both_caches(self):
+        self.api.llama_get_logits_ith.side_effect = [self.logits.ctypes.data_as(ctypes.POINTER(ctypes.c_float)), None]
+        with self.assertRaisesRegex(LlamaCppRuntimeError, "logits_are_missing"):
+            self.stage.probe_decode_group([12, 31], hidden=np.ones((2, 3)))
+        self.assertEqual([c.args[1:] for c in self.api.llama_memory_seq_rm.call_args_list],
+                         [(0, 1, -1), (1, 0, -1)])
+        self.assertEqual([self.stage.sequence_length(i) for i in (12, 31)], [1, 0])
+
+    def test_hidden_output_and_missing_layer_rollback(self):
+        stage = LlamaCppStage(Mock(api=self.api), "test.gguf", LlamaCppStageOptions(
+            compact_cpu=True, output_layer=2, max_sequences=2))
+        self.addCleanup(stage.close)
+        stage.begin(12)
+        stage.begin(31)
+        rows = np.arange(6, dtype=np.float32).reshape(2, 3)
+        self.api.llama_get_embeddings_layer_inp.return_value = rows.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+        output = stage.probe_decode_group([12, 31], tokens=[2, 3])
+        self.assertIsNone(output.logits)
+        np.testing.assert_array_equal(output.hidden, rows)
+        self.api.llama_get_embeddings_layer_inp.return_value = None
+        self.api.llama_memory_seq_rm.reset_mock()
+        with self.assertRaisesRegex(LlamaCppRuntimeError, "layer_inputs_are_missing"):
+            stage.probe_decode_group([12, 31], tokens=[1, 2])
+        self.assertEqual([c.args[1:] for c in self.api.llama_memory_seq_rm.call_args_list],
+                         [(0, 1, -1), (1, 1, -1)])
+        self.assertEqual([stage.sequence_length(i) for i in (12, 31)], [1, 1])
+
+    def test_failed_rollback_closes_stage(self):
+        self.api.llama_decode.return_value = 1
+        self.api.llama_memory_seq_rm.return_value = False
+        with self.assertRaisesRegex(LlamaCppRuntimeError, "truncate_failed"):
+            self.stage.probe_decode_group([12, 31], tokens=[1, 2])
+        self.api.llama_free.assert_called_once()
+        with self.assertRaisesRegex(LlamaCppRuntimeError, "closed"):
+            self.stage.begin(42)
+
+
 class BuildPinTests(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
