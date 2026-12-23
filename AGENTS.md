@@ -346,6 +346,8 @@ These rules apply to the complete repository.
   self-hosted runners on this public repository or the retired server/Dokploy routes.
   Verify workflow changes with `node --test scripts/ci-fast-delivery.test.mjs`
   through the shared queue; do not re-enable the paused full suites implicitly.
+  Self-host planning waits for a selected computer build to finish and checks GHCR
+  again before scheduling amd64. Preserve the published digest even after job failure.
   For self-host tag recovery, use `self-host-release-recovery.yml` on main with the
   original verified installer run ID. Reuse its immutable image digests.
 
