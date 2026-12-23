@@ -4,7 +4,7 @@ html:has(.home) {
 }
 html:has(.home.is-engine) { background:var(--brand-night); }
 .home {
-  --home-section-green:#101913;
+  --home-section-green:#0a110c;
   --home-bg:var(--brand-paper); --home-ink:var(--brand-ink); --home-muted:var(--brand-muted); --home-faint:#8a918b;
   --home-card:var(--brand-stone); --home-card-hover:#eae6de; --home-line:var(--brand-line); --home-moss:var(--brand-moss);
   --home-green:#2f6b4f; --home-ease:cubic-bezier(.2,.8,.2,1);
