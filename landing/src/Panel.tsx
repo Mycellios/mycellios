@@ -2,6 +2,7 @@ import { AccountModal } from "./AccountModal";
 import { PanelI18nProvider, usePanelI18n, type PanelLocale } from "./i18n/panel-i18n";
 import type { PanelMessageKey } from "./i18n/messages";
 import { Overview } from "./NetworkOverview";
+import { panelLocation } from "./routing";
 import { AgentNavigationLink, Sidebar, SidebarFooter } from "./ui/Sidebar";
 import { Badge as UiBadge, DialogPanel as UiDialogPanel, Button as UiButton, Card as UiCard, Disclosure as UiDisclosure, DisclosureSummary as UiDisclosureSummary, FieldLabel as UiFieldLabel, Form as UiForm, Heading as UiHeading, Input as UiInput, Link as UiLink, Table as UiTable, TableBody as UiTableBody, TableCell as UiTableCell, TableHead as UiTableHead, TableHeader as UiTableHeader, TableRow as UiTableRow, Text as UiText, Textarea as UiTextarea } from "./ui/primitives";
 import { AppSelect, Toggle, PageTitle, PanelDisclosure, SummaryStrip, Metric, Empty, PanelLoading } from "./ui/patterns";
@@ -605,24 +606,15 @@ function PanelScreen({ mobileEntry = false, accountEntry = false }: PanelProps) 
   }
 
   function navigate(next: PanelView) {
-    if (next === "overview" && !mobileEntry) {
-      window.location.assign("/engine");
-      return;
-    }
     if (!panelViewAllowed(next, advancedAccess)) next = "overview";
+    const target = panelLocation(next, mobileEntry, dashboardEntry);
+    if (target === "/engine") return window.location.assign(target);
     setView(next);
     setMenuOpen(false);
-    const path = mobileEntry ? "/browser/" : dashboardEntry ? "/dashboard" : next === "downloads" ? "/downloads" : next === "admin" ? "/admin" : "/network";
-    const query = mobileEntry
-      ? next === "contribute" ? "" : `?view=${next}`
-      : dashboardEntry
-        ? next === "overview" ? "" : `?view=${next}`
-      : next === "overview" || next === "downloads" || next === "admin" ? "" : `?view=${next}`;
-    const target = `${path}${query}`;
     if (`${window.location.pathname}${window.location.search}` !== target) {
       window.history.pushState({}, "", target);
     }
-    applySeoMetadata(path);
+    applySeoMetadata();
     window.requestAnimationFrame(() => mainContentRef.current?.focus());
   }
 

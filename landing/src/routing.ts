@@ -80,12 +80,13 @@ export function panelViewFromLocation(pathname: string, search: string, mobile =
   return "overview";
 }
 
-export function panelLocation(view: PanelView, mobile = false, dashboard = false): string {
+export function panelLocation(view: PanelView | "history" | "join", mobile = false, dashboard = false): string {
   if (mobile) return view === "contribute" ? "/browser/" : `/browser/?view=${view}`;
+  if (view === "overview") return "/engine";
   if (dashboard) return `/dashboard?view=${view}`;
   if (view === "downloads") return "/downloads";
   if (view === "admin") return "/admin";
-  return view === "overview" ? "/network?view=overview" : `/network?view=${view}`;
+  return `/network?view=${view}`;
 }
 
 const PANEL_PATHS = new Set(["/network", "/dashboard", "/admin", "/downloads", "/account", "/browser", "/mobile"]);

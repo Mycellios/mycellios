@@ -47,8 +47,11 @@ describe("panel information architecture", () => {
     expect(panelViewFromLocation("/join", "")).toBe("contribute");
     expect(normalizePanelView("join")).toBe("contribute");
     expect(normalizePanelView("unknown")).toBeNull();
-    expect(panelLocation("overview")).toBe("/network?view=overview");
-    expect(panelLocation("overview", false, true)).toBe("/dashboard?view=overview");
+    expect(panelLocation("overview")).toBe("/engine");
+    expect(panelLocation("overview", false, true)).toBe("/engine");
+    expect(panelLocation("overview", true)).toBe("/browser/?view=overview");
+    expect(panelLocation("history")).toBe("/network?view=history");
+    expect(panelLocation("nodes", false, true)).toBe("/dashboard?view=nodes");
     expect(normalizePanelView("inference")).toBe("overview");
     expect(normalizePanelView("chat")).toBe("overview");
     expect(visiblePanelRoutes("simple", "public").some((route) => /chat|inference/i.test(route.label))).toBe(false);
