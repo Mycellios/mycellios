@@ -1,18 +1,26 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { z } from "zod";
 
 const endpoint = "https://artificialanalysis.ai/api/v2/language/models/free";
-const specialty = z.enum(["intelligence", "coding", "agentic"]);
+export const referenceSpecialties = [
+  "intelligence", "finance_and_accounting", "strategy_and_ops", "legal",
+  "healthcare_and_medical", "engineering", "economics",
+] as const;
+const specialty = z.enum(referenceSpecialties);
 const score = z.number().finite().nullable();
 const model = z.object({
   id: z.string().min(1).max(256),
   slug: z.string().min(1).max(256),
   evaluations: z.object({
     artificial_analysis_intelligence_index: score,
-    artificial_analysis_coding_index: score,
-    artificial_analysis_agentic_index: score,
+    artificial_analysis_finance_and_accounting_index: score,
+    artificial_analysis_strategy_and_ops_index: score,
+    artificial_analysis_legal_index: score,
+    artificial_analysis_healthcare_and_medical_index: score,
+    artificial_analysis_engineering_index: score,
+    artificial_analysis_economics_index: score,
   }),
 });
 const models = z.array(model).nonempty();
@@ -53,10 +61,13 @@ async function readPage(response: Response) {
 // The coordinator leader is the sole writer. Reserve synchronously before the first await.
 export async function refreshReference(
   directory: string, key: string,
-  get: (url: string, options: RequestInit) => Promise<Response> = fetch,
-  now = Date.now(),
+  { get = fetch, now = Date.now(), shutdown }: {
+    get?: (url: string, options: RequestInit) => Promise<Response>;
+    now?: number;
+    shutdown?: AbortSignal;
+  } = {},
 ) {
-  if (!key.trim()) return;
+  if (!key.trim() || shutdown?.aborted) return;
   const marker = join(directory, "attempt.json");
   try {
     const previous = z.number().int().parse(JSON.parse(readFileSync(marker, "utf8")));
@@ -67,6 +78,7 @@ export async function refreshReference(
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   publish(marker, now);
   const controller = new AbortController();
+  const signal = shutdown ? AbortSignal.any([shutdown, controller.signal]) : controller.signal;
   const timeout = setTimeout(() => controller.abort(), 30_000);
   try {
     const data: z.infer<typeof model>[] = [];
@@ -75,9 +87,10 @@ export async function refreshReference(
     let size = 0;
     for (let n = 1; n <= pages; n++) {
       const response = await get(n === 1 ? endpoint : endpoint + "?page=" + n, {
-        headers: { "x-api-key": key }, redirect: "error", signal: controller.signal,
+        headers: { "x-api-key": key }, redirect: "error", signal,
       });
       const { pagination, data: rows, intelligence_index_version: currentVersion } = await readPage(response);
+      signal.throwIfAborted();
       if (n === 1) {
         version = currentVersion;
         pages = pagination.total_pages;
@@ -108,4 +121,32 @@ export function rankReference(directory: string, name: string, slugs: string[]) 
     return allowed.has(slug) && value !== null ? [{ slug, score: value }] : [];
   }).sort((a, b) => b.score - a.score || a.slug.localeCompare(b.slug));
   return { updatedAt, intelligenceIndexVersion: version, specialty: field, ranking };
+}
+
+export function startReferenceSync(options: {
+  databasePath: string;
+  active: () => boolean;
+  run: (task: () => Promise<void>) => void;
+  warn: () => void;
+}) {
+  const key = process.env.ARTIFICIAL_ANALYSIS_API_KEY?.trim();
+  if (!key || options.databasePath === ":memory:") return () => {};
+  const directory = join(dirname(options.databasePath), "artificial-analysis");
+  const shutdown = new AbortController();
+  const sync = () => {
+    if (!options.active()) return;
+    options.run(async () => {
+      try {
+        await refreshReference(directory, key, { shutdown: shutdown.signal });
+      } catch {
+        if (!shutdown.signal.aborted) options.warn();
+      }
+    });
+  };
+  sync();
+  const timer = setInterval(sync, 300_000).unref();
+  return () => {
+    clearInterval(timer);
+    shutdown.abort();
+  };
 }

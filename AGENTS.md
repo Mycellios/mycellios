@@ -144,6 +144,7 @@ These rules apply to the complete repository.
 - Artificial Analysis is a private coordinator reference. Keep the API key
   server-side, refresh at most once per 24 hours, and replace the cache only
   after validating all pages. Rank only explicitly supplied candidate slugs.
+  The free API returns null for the retired coding and agentic indices.
   Scores do not authorize a model change, a fallback or a purchase. Check
   `tests/artificial-analysis.test.ts` when changing this integration.
 

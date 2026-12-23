@@ -30,11 +30,14 @@ comparison locally with the cache directory and exact Artificial Analysis
 slugs for eligible models.
 
 ```bash
-npx tsx src/benchlab/reference-cli.ts "$CACHE_DIR" coding "$SLUG_A" "$SLUG_B"
+npx tsx src/benchlab/reference-cli.ts "$CACHE_DIR" intelligence "$SLUG_A" "$SLUG_B"
 ```
 
-Use the same command to compare the
-`coding`, `agentic` or `intelligence` index appropriate to the task.
+Choose `intelligence` for a general comparison. The six capability indices are
+`finance_and_accounting`, `strategy_and_ops`, `legal`, `healthcare_and_medical`,
+`engineering` and `economics`. [Artificial Analysis](https://artificialanalysis.ai/data-api/docs)
+retired its coding and agentic indices. Do not use engineering as a proxy
+for coding.
 A missing score means there is no comparison for that model. Check the
 snapshot date before relying on a result. Keep the data internal and
 attribute Artificial Analysis. The reference does not select providers,
