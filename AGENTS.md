@@ -1153,7 +1153,9 @@ These rules apply to the complete repository.
   tests/standalone-gguf.test.ts on Linux and qualify the actual pinned llama-server builds independently.
   Muse vision requires a verified projector and the worker vision flag. Keep its shared pool at 512K,
   restrict inputs to inline PNG and JPEG, reserve visual tokens and disable prefix reuse on image turns.
-  Only overlap short and large ordinary Muse requests within the existing owner and KV limits.
+  Serialize each identified Muse conversation, even across short and large turns.
+  Allow two large requests only for distinct identified conversations, including
+  one owner's pair. Preserve short/large overlap, owner caps and KV limits.
   Verified Muse sales have a separate pending limit of 12. Share the same 12 active
   slots and KV pool, honor aged requests and never trust unsigned priority metadata.
   Keep seller signing keys off the GPU and strip signed metadata before tokenization.

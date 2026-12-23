@@ -361,6 +361,67 @@ it("admits a short Muse chat alongside a long chat for the same owner", async ()
   await Promise.all([long, queued]);
 });
 
+it("overlaps two 84k Muse conversations and reuses their separate slots on alternating turns", async () => {
+  const gate = new GgufAdmission(true);
+  const signal = new AbortController().signal;
+  const hold = Promise.withResolvers<void>();
+  const starts: { thread: string; slot: number; reuse: boolean }[] = [];
+  const run = (thread: string, owner = "a") => gate.run(owner, "muse", signal, async () => 84000,
+    async (slot, reuse) => {
+      starts.push({ thread, slot, reuse });
+      await hold.promise;
+      return { slot, reuse };
+    }, thread);
+  const a = run("alpha"), b = run("beta"), third = run("alpha", "b");
+  try {
+    await expect(run("overflow")).rejects.toThrow("busy");
+    await vi.waitFor(() => expect(starts).toHaveLength(2));
+    expect(starts.map(t => t.thread)).toEqual(["alpha", "beta"]);
+    expect(starts[0]!.slot).not.toBe(starts[1]!.slot);
+    expect(starts.map(t => t.reuse)).toEqual([false, false]);
+  } finally { hold.resolve(); }
+  const [alpha, beta, other] = await Promise.all([a, b, third]);
+  expect(other.reuse).toBe(false);
+  for (const [thread, first] of [["alpha", alpha], ["beta", beta], ["alpha", alpha], ["beta", beta]] as const) {
+    expect(await run(thread)).toEqual({ slot: first.slot, reuse: true });
+  }
+});
+
+it.each([[84000, 1400], [1400, 84000], [84000, 84000]])(
+  "serializes the same Muse conversation across %i and %i tokens", async (before, after) => {
+    const gate = new GgufAdmission();
+    const signal = new AbortController().signal;
+    const hold = Promise.withResolvers<void>();
+    const first = gate.run("a", "muse", signal, async () => before, async slot => {
+      await hold.promise;
+      return slot;
+    }, "thread");
+    const start = vi.fn(async (slot: number, reuse: boolean) => ({ slot, reuse }));
+    const second = gate.run("a", "muse", signal, async () => after, start, "thread");
+    await gate.run("observer", "muse", signal, async () => 1, async () => true);
+    expect(start).not.toHaveBeenCalled();
+    hold.resolve();
+    expect(await second).toEqual({ slot: await first, reuse: true });
+  });
+
+it("keeps large unscoped and seller requests exclusive and admits two identified owners", async () => {
+  const gate = new GgufAdmission();
+  const signal = new AbortController().signal;
+  const hold = Promise.withResolvers<void>();
+  const starts: string[] = [];
+  const run = (owner: string, thread?: string, sale = false) =>
+    gate.run(owner, "muse", signal, async () => 84000, async () => {
+      starts.push(owner);
+      await hold.promise;
+    }, thread, sale);
+  const jobs = [run("a", "same"), run("anonymous"), run("sale", "ignored", true), run("b", "same")];
+  await gate.run("observer", "muse", signal, async () => 1, async () => true);
+  expect(starts).toEqual(["a", "b"]);
+  hold.resolve();
+  await Promise.all(jobs);
+  expect(starts).toEqual(["a", "b", "sale", "anonymous"]);
+});
+
 it("bounds conversation affinity and discards expired, failed or aborted entries", async () => {
   const gate = new GgufAdmission();
   const request = (scope: string, model: "muse" | "qwen4-35b-a3b" = "muse") =>
@@ -436,6 +497,37 @@ it("backfills beside a blocked aged document without delaying its admission", as
     await Promise.all([first, doc]);
     expect(second).toHaveBeenCalledOnce();
   } finally { vi.useRealTimers(); }
+});
+
+it("protects aged Muse admission even when the smaller of two documents finishes first", async () => {
+  vi.useFakeTimers();
+  const big = Promise.withResolvers<void>(), little = Promise.withResolvers<void>();
+  try {
+    const gate = new GgufAdmission(true);
+    const signal = new AbortController().signal;
+    const order: string[] = [];
+    const run = (owner: string, tokens: number, wait?: Promise<void>) =>
+      gate.run(owner, "muse", signal, async () => tokens, async () => {
+        order.push(owner);
+        await wait;
+      }, "thread");
+    const jobs = [run("big", 320000, big.promise), run("little", 84000, little.promise), run("aged", 200000)];
+    await vi.advanceTimersByTimeAsync(40000);
+    // Only 4,288 tokens will remain beside big and aged.
+    const short = run("short", 5000);
+    await run("tiny", 1000);
+    expect(order).toEqual(["big", "little", "tiny"]);
+    little.resolve();
+    await jobs[1];
+    await short;
+    expect(order).toEqual(["big", "little", "tiny", "aged", "short"]);
+    big.resolve();
+    await Promise.all(jobs);
+  } finally {
+    big.resolve();
+    little.resolve();
+    vi.useRealTimers();
+  }
 });
 
 it("retains expensive prefixes under churn but expires them after ten minutes", async () => {
