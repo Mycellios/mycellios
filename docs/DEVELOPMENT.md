@@ -1938,6 +1938,31 @@ inputs on rented hardware.
    Use a service group that stops all children and restarts on failure. A child
    exit stops both profiles. On connection loss jobs abort and registration
    retries. Key or manifest changes require fresh approval and restart.
+   For an enrolled dedicated Linux GPU, use the regular node service **instead**
+   of the standalone launcher. Upgrade the coordinator first, as older strict
+   snapshot readers reject the optional field. Enroll through the normal owner
+   account and confirm the device. The device identity and the GGUF signing key
+   are separate. Never send account credentials to the GPU.
+   Set the local service variable `MYCELLIOS_NODE_GGUF` to
+   `{"manifest":"/etc/mycellios/gguf.json","identity":"/etc/mycellios/gguf.pem","port":19130}`.
+   Use a Muse-only manifest and the existing private coordinator tunnel. Drain
+   and stop the previous launcher and its restart supervisor before cutover.
+   Require one verified CUDA device with its full VRAM available under the
+   node policy. Keep the service disabled on other hosts.
+
+   The first acknowledged reconciliation permits launch. The same host enforces
+   its contribution, schedule, allowlist, concurrency, resource and drain rules.
+   The node concurrency setting limits running generations within the existing
+   bounded fair queue. A larger setting cannot exceed the physical slot count.
+   A missing control acknowledgement for 30 seconds blocks new work. A failed
+   launch backs off for 60 seconds. The owner events response exposes
+   `observed.runtime.residentModels` in the last snapshot. Check its timestamp
+   and the live private catalogue before declaring readiness. This is operator
+   inventory, never mesh deployment evidence. Mesh work is held on this device.
+   Managed purchases, consent, credit limits and accounting stay unchanged.
+   Verify one billed request, a pause and a resume before retiring the old
+   service. To revert, drain and stop the enrolled process before restoring
+   the original launcher.
 4. Require backend support for LLAMA_API_KEY, protected /v1/models, /health,
    /props, /apply-template, /tokenize, Jinja, no context shift, disabled prompt
    reuse and the selected KV types. Check startup options against each pinned
@@ -2039,6 +2064,176 @@ of the heartbeat. Keep automatic pong handling enabled on the worker. The
 worker still sees one JSON command. A missing acknowledgement closes the
 connection after 25 seconds without replaying a paid request.
 
+### Try Muse through AntSeed
+
+Use a funded local [AntSeed buyer](https://antseed.com/docs/api/routing/).
+Check the [Mycellios seller](https://antscan.co/account/0x5bebb66821636713c01d59c74b59370f7c9ea1c9)
+and current prices before sending a paid request. Mycellios processes the
+request on a rented Vast.ai GPU in China. The host can read prompts and
+Mycellios retains responses for settlement and replay. Use public data only.
+
+#### Free code review
+
+Run this from a local AntSeed buyer that allows the Mycellios seller. Check
+the live price is zero first. Use one plain text question of up to 1,000 UTF-8
+bytes, with at most 256 output tokens. The free offer handles one request
+at a time. Up to 50 attempts are shared across all buyers each UTC day,
+including health checks. The seller's per-address and IP limits also apply.
+If busy or out of quota, try again later. This command never switches to paid Muse.
+
+```sh
+curl --fail-with-body http://127.0.0.1:8377/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "5bebb66821636713c01d59c74b59370f7c9ea1c9@muse-glimmer-1.5-free",
+    "messages": [{"role":"user","content":"What does Python return for 5 // 2? Show a failing test for a mean function that uses //."}],
+    "max_tokens": 128, "stream": false
+  }'
+```
+
+If your client returns `invalid_request`, start with the exact example
+above. Send a single user message, omit system prompts, history, tools and
+sampling parameters, and turn streaming off. The trial accepts only
+`model`, `messages`, `max_tokens` and `stream`. An invalid request may
+still count against the buyer allowance.
+
+#### Free allowances and the Mycellios pool
+
+Try the free models first. If this project helps you, a GitHub star helps
+other developers find it. You can use the base allowance without staking.
+
+Muse Free, Kokoro Free and Whisper Base Free share a rolling 24-hour
+allowance. The current base is 10 requests per buyer address and 30 per IP.
+At 52 or 520 units of active power in the Mycellios pool, the allowance
+becomes 20 or 50 requests respectively. Muse Free still has a separate
+global cap of 50 attempts a day. Paid services keep their listed prices.
+
+Check [live limits](https://antscan.co/api/free-tier?seller=0x5bebb66821636713c01d59c74b59370f7c9ea1c9)
+and [pool details](https://github.com/Mycellios/antseed-verification#how-to-find-the-right-pool)
+before deciding. Look for Mycellios, agent 46760, in the AntSeed Gateway.
+Power can fall each week as the lock runs down. Rewards are variable and
+early withdrawal can cost part of the amount locked.
+Read the [staking terms](https://antseed.com/docs/staked-free-tier/) first.
+
+#### Paid Muse for longer reviews
+
+For an OpenAI-compatible client, use the buyer's local base URL
+`http://127.0.0.1:8377/v1` and the full model identifier below. The seller
+pin prevents fallback to another seller. This example asks for a regression
+test using a public snippet. It sends one paid request.
+
+```sh
+curl --fail-with-body http://127.0.0.1:8377/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "5bebb66821636713c01d59c74b59370f7c9ea1c9@muse-glimmer-1.5",
+    "messages": [{"role":"user","content":"Review this Python function and give a minimal failing test with a fix: def mean(xs): return sum(xs) // len(xs)"}],
+    "max_tokens": 512
+  }'
+```
+
+For longer reviews, send a public diff and its relevant tests together,
+then ask for findings with file and line references. Check the advertised
+context window first. Leave room for the response (up to 2,048 tokens).
+If the listing reports tool support, a client can include
+`"tools":[{"type":"function","function":{"name":"list_tests","parameters":{"type":"object","properties":{}}}}]`
+and `"tool_choice":"auto"`. Validate the requested function and arguments
+against a local allowlist before acting. The seller never runs client tools.
+
+For OpenCode, start with a single review in a public repository. Use an
+OpenAI-compatible provider pointed at the local buyer above, select the
+full pinned model ID and set the output limit to 2,048 tokens or less.
+Allow several minutes for very large prompts. Start with one diff and its
+tests, explicitly approve any tool calls and keep credentials out of context.
+
+### Multilingual speech through AntSeed
+
+Download a short WAV generated locally with Kitten TTS 2 Mini INT4.
+Each sample uses the default voice for that language. Listening is free.
+
+[English](../assets/readme/kitten/en.wav) · [Español](../assets/readme/kitten/es.wav) · [Deutsch](../assets/readme/kitten/de.wav) · [Français](../assets/readme/kitten/fr.wav) ·
+[Italiano](../assets/readme/kitten/it.wav) · [Português](../assets/readme/kitten/pt.wav) · [Русский](../assets/readme/kitten/ru.wav) · [हिन्दी](../assets/readme/kitten/hi.wav) ·
+[Dansk](../assets/readme/kitten/da.wav) · [Suomi](../assets/readme/kitten/fi.wav) · [日本語](../assets/readme/kitten/ja.wav) · [한국어](../assets/readme/kitten/ko.wav) ·
+[Nederlands](../assets/readme/kitten/nl.wav) · [Svenska](../assets/readme/kitten/sv.wav) · [Kiswahili](../assets/readme/kitten/sw.wav) · [Türkçe](../assets/readme/kitten/tr.wav)
+
+To synthesize your own clip, check the live price and budget first. This
+example makes one paid call from your local AntSeed buyer. Run it from
+the repository root and use fresh output paths.
+
+```sh
+curl --fail-with-body http://127.0.0.1:8377/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "5bebb66821636713c01d59c74b59370f7c9ea1c9@kitten-tts-2-mini",
+    "messages": [{"role":"user","content":"[fr] Bonjour tout le monde."}],
+    "max_tokens": 1, "stream": false
+  }' > kitten.json &&
+node scripts/read-kokoro-audio.mjs kitten.json kitten.wav
+```
+
+Omit the prefix for English. Supported prefixes
+are en, de, es, it, pt, ru, hi, fr, da, fi, ja, ko, nl, sv, sw and tr.
+Use up to 300 characters, 512 model tokens and 1 MiB of WAV audio per call.
+The bridge counts model input tokens including boundary symbols. It uses the
+default voice per language and KittenML's lightweight eSpeak fallback for
+English. The same WAV extraction command works for both speech models.
+
+Build the private adapter from a clean directory containing the Dockerfile,
+bridge.py and engine.py from scripts/antseed-kitten. Put config.json, vocab.json,
+kitten_tts_2_mini_int4.onnx and all voices_*.npz from KittenML/kitten-tts-2-mini
+revision `8e89ae2a718ee4bb893c67d67657e520e6112faf` under weights/.
+Use a private network on port 8091, mount the bearer token read-only at
+/voice/token and allow eSpeak to load its temporary library from tmpfs.
+
+### Try Spanish speech and transcription through AntSeed
+
+Use the same buyer and seller prefix as above. Start with the free Spanish
+voice. To continue beyond the free allowance, explicitly select
+`mycellios-kokoro-es` after checking the live price and buyer budget.
+The paid service uses the same voice. The example never switches automatically.
+The two services use chat completions and return a WAV in a JSON envelope.
+Run from the repository root with Node.js and use fresh output paths.
+
+```sh
+curl --fail-with-body http://127.0.0.1:8377/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "5bebb66821636713c01d59c74b59370f7c9ea1c9@mycellios-kokoro-free",
+    "messages": [{"role":"user","content":"Buenos días. Hoy vamos a probar la voz en español."}],
+    "max_tokens": 1, "stream": false
+  }' > speech.json &&
+node scripts/read-kokoro-audio.mjs speech.json speech.wav
+```
+
+For `mycellios-whisper-base-free`, send one user message with an
+`input_audio` part in the chat completions request. Use public speech in
+Spanish or English. A text prompt alone cannot be transcribed. The following
+example converts the sample to mono 16 kHz PCM16 and requires FFmpeg and Python 3.
+The optional adapter in `scripts/antseed-whisper` also accepts mono PCM16
+at 24 kHz, including direct Kokoro clips. Use at most 30 seconds, 8 KiB of
+WAV headers and metadata and 1,950,000 bytes per JSON request. The original
+audio digest is checked before conversion when supplied. Only inline audio
+is accepted. Keep the engine and adapter private, with the bearer token
+mounted read-only at `/voice/token`. A health ping checks availability.
+Verify transcription separately using the sample below.
+
+```sh
+ffmpeg -nostdin -n -i speech.wav -ac 1 -ar 16000 -c:a pcm_s16le -fflags +bitexact sample.wav &&
+python3 - <<'PYTHON'
+import base64, json, pathlib, urllib.request
+wav = pathlib.Path("sample.wav").read_bytes()
+assert 44 < len(wav) <= 960044
+audio = {"format": "wav", "data": base64.b64encode(wav).decode("ascii")}
+payload = {"model": "5bebb66821636713c01d59c74b59370f7c9ea1c9@mycellios-whisper-base-free",
+           "messages": [{"role": "user", "content": [{"type": "input_audio", "input_audio": audio}]}],
+           "stream": False, "max_tokens": 1}
+req = urllib.request.Request("http://127.0.0.1:8377/v1/chat/completions",
+                             json.dumps(payload).encode(), {"Content-Type": "application/json"})
+with urllib.request.urlopen(req, timeout=60) as response:
+    print(json.load(response)["choices"][0]["message"]["content"])
+PYTHON
+```
+
 ### Optional AntSeed seller for Muse Glimmer 1.5
 
 The operator example in `scripts/antseed-muse` is disabled by default. It has
@@ -2094,6 +2289,30 @@ sales that cannot start within 45 seconds of signing expire before inference.
 That deadline does not cancel inference already in progress. The
 managed route still enforces its own account limits, consent and charges.
 
+Run the optional trial as a single private Node 24 process with a writable
+persistent /state directory. Route only `muse-glimmer-1.5-free` through a
+separate OpenAI provider at zero input, cached input and output prices.
+Set TRIAL_TOKEN to the dedicated trial bearer and MUSE_TOKEN to the private
+Muse bridge bearer. Never expose either to buyers. Keep the paid provider
+unchanged and the seller's free-tier limiter enabled. Space synthetic trial
+requests at least six hours apart during normal operation. Each attempt
+uses the trial quota and may consume the existing managed budget. The trial
+shares capacity with paid requests. To roll back, withdraw only the trial
+provider before stopping its proxy and preserve the usage counter.
+
+The optional `MUSE_EXTENDED=1` mode requires the signing key and a worker
+with the v2 verifier. Deploy the worker first. For Compose, add
+`extended.yaml` with `MUSE_PRIORITY_FILE` set to the private PEM path on
+the host, readable by UID 1000. Keep the existing egress restrictions. This raises the per-request
+ceiling to 0.028 Credits and allows 128 messages, 1 MiB of serialized text
+and function definitions, and 131,072 tokens including template, images and
+reserved output. Requests over 32 KiB share the single large upload slot.
+The v2 signature covers messages, tool calls, results, tools and tool choice.
+The adapter buffers managed SSE for up to 220 seconds, requiring final
+usage and completion before replying. Its socket timeout is 285 seconds.
+Keep the default listing until a long request and a full tool round trip
+succeed via the seller. Revert the listing before disabling extended mode.
+
 Without the signing key the bridge reads up to 100 account usage rows.
 When two Muse requests from the last five minutes are pending, it waits up to
 40 seconds for capacity. Pending purchases awaiting reconciliation can appear
@@ -2128,7 +2347,7 @@ text budget. Disclose that the pages, sampled frames and transcripts are
 sent for managed inference. Keep the converter offline with no credentials,
 a private Unix socket, bounded tmpfs, CPU and memory. Do not log uploads.
 Accept either max_tokens or max_completion_tokens. Streaming clients receive
-buffered SSE after validation of one non-streamed purchase. A length-limited
+buffered SSE after validation of one purchase. A length-limited
 result can have no visible text when the reported output exhausts the budget.
 Preserve the real usage and finish reason without retrying.
 Apply the account spending limit independently. A timeout may leave a charge

@@ -105,7 +105,7 @@ compatible response. Recover with scoped ledger GETs only. Require exact key,
 nonce, tag, model, seller, route and complete input/cache/output token coverage.
 The gateway's `costPending=false` alone does not prove a complete invoice.
 Missing responses/receipts, partial token coverage and ambiguous logs retain the
-hold; an explicit verified free receipt bills zero. An invoice above the accepted
+hold during recovery. An explicit verified free receipt bills zero. An invoice above the accepted
 maximum persists a safety stop across accounts and restarts. This limits exposure;
 it cannot guarantee that an upstream provider will never violate its contract.
 
@@ -181,6 +181,14 @@ Only signed spend matching the buyer identity, request, tag and pinned seller
 is billable. Token-bearing receipts must cover the returned input/output counts;
 unrelated, partial, lost-history or mismatched receipts cannot settle a paid
 request. Exact-zero offers enforce zero price caps and no paid fallback.
+For gateway text requests, an HTTP refusal alone does not release a reservation.
+A final record for the same key, request, seller, model and endpoint must confirm
+a supported rejection (insufficient AntSeed credits, oversized request, rate
+limit or busy seller), with zero token counts and no recorded or pending spend.
+When supplied, the response tag and seller header must also match. Missing or
+conflicting evidence leaves the reservation pending. Never repeat inference to
+obtain a receipt.
+
 Late receipts retain the credit hold and can be reconciled with GET-only reads
 after recreating the service. Never re-submit an uncertain request. Existing
 purchase overcharge protection retains the receipt and stops further admission
@@ -257,8 +265,33 @@ received before payment confirmation; they never mint legacy token quota.
 Refunds after consumption may leave debt rather than fabricate balance.
 
 Stored successful responses are private and support lost-response recovery.
-Retention/deletion, automated reconciliation of submissions with no known
-provider request ID, and a bounded operational review surface remain pending.
+The active coordinator scans bounded batches of managed text purchases.
+It uses the same per-purchase lease as the reconciliation endpoint. Recovery
+can finish settlement from a stored receipt or query an existing AntSeed
+job for evidence. A missing receipt alone never permits release or replay.
+For Muse, a failed client write must not interrupt consumption of the
+provider stream. Require the final usage and completion marker before
+accepting a result, even when the provider leaves the socket open.
+Retention/deletion and a bounded operational review surface remain pending.
+
+### Operator coverage for managed text
+
+For Vast and AntSeed text, allow at least 24 hours from submission before
+covering a missing receipt. A purchase with no recoverable response can
+exhaust recovery without a provider lookup. When recovery is possible, try
+the receipt lookup first. A transient lookup failure cannot establish that
+recovery is exhausted. Preserve active leases, safety stops and receipts.
+Never send another inference request.
+
+Coverage releases only the payer's hold and closes outstanding API usage.
+Keep the supplier purchase uncertain and include its original maximum in the
+operator's daily and lifetime exposure. Never fabricate a zero invoice.
+The same account and request key must see a terminal release. A late receipt
+must never charge the user or reopen the request. This rule does not extend
+to media or change the separate voice policy. For newly covered AntSeed
+jobs with a stored provider reference, check for a late supplier invoice at most
+hourly per job. An invoice above the maximum stops provider admission.
+This audit cannot settle the purchase or debit the account.
 
 ### Managed Kokoro for Mico calls
 
@@ -549,10 +582,36 @@ dispatch. API keys cannot change this decision. Do not change defaults, use
 automatic paid fallback, or grant contributor rewards. Keep account credentials
 on the trusted coordinator. The rented host in China can see inference data.
 
+Concurrent Vast requests share model discovery. Retry transient catalogue
+reads within a bounded window before admission. Only a confirmed temporary
+discovery failure at the initial quote may signal HTTP 400 with the code
+`managed_vast_catalog_unavailable`. Agent can then retry the same request
+with its original idempotency key and budget. Unknown models, invalid
+credentials and uncertain submissions never qualify for this signal.
+
+The managed gateway limits an account to two active Vast requests across
+Muse and Qwen. Additional requests wait in arrival order within that gateway
+process, up to 12 per account and 48 waiting overall, for at most 20 minutes.
+A queued request has no credit reservation. Validate the signed quote before
+waiting and recheck the request, consent and accepted price before submission.
+If pending usage already occupies the account limit, roll back the refused
+admission and wait outside the transaction within the same deadline. Only
+retry admission on a concurrency refusal before reservation. Never release
+an uncertain purchase to make room for another request.
+A disconnect while waiting cancels admission. After submission, preserve
+accounting even if the client leaves. A replay must never start a second
+inference.
+
+For Muse, keep the same tool identity and arguments in the streamed and saved
+responses. Only infer a missing index when the destination is unambiguous.
+Preserve nonempty identifiers across fragments. A complete argument object
+can be serialized once. Reject conflicting fragments and require the terminal
+usage receipt even when the tool arguments are complete.
+
 The operator rents capacity by the hour. The customer contract is 0.05 Credits
 per million input tokens and 0.20 per million output tokens including the
 existing fee. Reserve conservatively, then use the terminal stream usage and
-the normal wallet rounding. An uncertain stream stays pending without replay.
+the normal wallet rounding. An uncertain stream stays pending without replay until settlement or operator coverage.
 See docs/DEVELOPMENT.md for activation and withdrawal.
 
 Vast chat and quote allow 4 MiB of JSON, with an extra 8 KiB for the execute

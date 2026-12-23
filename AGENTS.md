@@ -953,11 +953,19 @@ These rules apply to the complete repository.
   AntSeed is the default operator upstream; keep its buyer identity separate
   from customer BYOK providers. Use signed attributed spend, durable credit holds
   and GET-only recovery for late receipts; never retry an uncertain paid request.
+  Keep background text recovery and manual reconciliation on the same purchase lease.
   Run the managed provider/AntSeed text tests and the isolated managed-purchases
   PostgreSQL suite for changes to that boundary. No local fixture activates it.
   Gateway API keys use the separate `antseed-gateway` adapter and its scoped
   receipt session, never the local buyer control-secret field. Run its gateway
   tests too. Keep models without an enforceable upstream cost contract disabled.
+  For AntSeed text, release a refused request only after matching one final
+  key-scoped receipt with the exact request, seller, model and refusal, zero
+  token counts and no pending or recorded spend. Preserve uncertain supplier exposure.
+  For managed Vast and AntSeed text only, operator coverage may release the
+  payer hold after 24 hours and exhausted recovery. Preserve the original
+  purchase and its maximum in both budgets. Never charge that payer later.
+  See the operator coverage rules in `specs/managed-provider/spec.md`.
   Exact-zero AntSeed offers are the free route: skip stakers-only sellers, assume a
   bounded window when undeclared, start accounts on the stable recommended
   `mycellios/managed/free` model over routes passing the coordinator's own zero-priced
@@ -1128,6 +1136,10 @@ These rules apply to the complete repository.
   the complete workspace suite. Shared contracts still typecheck web/API/worker/Desktop;
   keep executor sibling regressions and the dedicated PostgreSQL/native/browser gates.
 
+- An enrolled Linux node can supervise a dedicated Muse process with
+  MYCELLIOS_NODE_GGUF (docs/DEVELOPMENT.md). Keep runtime.residentModels
+  observational, preserve owner pause/drain and never offer the same GPU for
+  mesh work. Check standalone-gguf, node-reconciliation-store and worker-update-drain.
 - Private full-model GGUF nodes use the opt-in /gguf coordinator namespace
   and pinned operator manifest in docs/DEVELOPMENT.md. Keep them separate from
   mesh admission, billing and distributed evidence. Preserve acknowledged WebSocket
@@ -1145,12 +1157,35 @@ These rules apply to the complete repository.
   conversation. Preserve full token admission, consent and billing. Keep cache
   metadata outside quotes and the model payload. Upgrade private node and
   bridge before enabling conversation affinity on the public route.
+- Keep managed Vast admission ahead of reservation and shared by Muse and Qwen
+  for each paying account. A waiting request must not hold Credits or send an
+  inference. Keep replay available and recheck consent and pricing on dispatch.
+  Exercise tests/managed-text-stream.test.ts when changing Muse tool calls.
+  Reserve managed_vast_catalog_unavailable for transient discovery failures
+  before the initial quote. Agent relies on this to retry before any charge.
 - Agent Settings → Models owns the Vast permission. The public account dialog links there.
   Accept only omitted or false `store` on Vast requests and keep it out of the GGUF payload.
   Optional managed Vast text uses the existing Credits gateway and versioned
   account consent before dispatch. Keep the GGUF bridge private and the account
   signing key off workers. See docs/DEVELOPMENT.md and exercise managed-provider,
   managed-purchases.postgres and standalone-gguf tests together.
+
+- The private Kitten AntSeed adapter uses offline INT4 inference on CPU and
+  a single authenticated chat message. Preserve the explicit language prefix,
+  input token accounting and 1 MiB WAV limit. Run python3 -m unittest discover
+  -s scripts/antseed-kitten and check one real clip before activation.
+
+- The private AntSeed Whisper adapter in scripts/antseed-whisper accepts one
+  inline mono PCM16 WAV at 16 or 24 kHz. Keep the 30-second and byte limits,
+  original digest, bearer authentication and fixed private engine destination.
+  Log only rejection codes. Check with python3 -m unittest discover -s
+  scripts/antseed-whisper and verify a real Kokoro clip before activation.
+
+- Keep the Muse free trial on its own zero-price provider so the paid
+  provider retains its 12 slots. The trial shares the existing private bridge,
+  runs one replica with persistent state and counts health probes toward the
+  daily cap. Never retry or upgrade free requests to paid ones. Run node --test
+  scripts/antseed-muse/trial.test.mjs when changing these limits.
 
 - The optional Muse AntSeed seller adapter in scripts/antseed-muse uses only
   authenticated managed chat with inline PNG/JPEG and UTF-8 text attachments.
@@ -1159,6 +1194,8 @@ These rules apply to the complete repository.
   Never fetch buyer URLs or read attachment paths. Keep the GGUF listener private, credentials
   separate and provider activation manual. Map managed_model_unavailable to HTTP 503
   so AntSeed probes detect downtime. Never retry a purchase in the bridge.
+  MUSE_EXTENDED=1 requires the v2 signed worker and a 0.028 Credit ceiling.
+  Verify long context and function calls through the seller before listing them.
   Emit buffered SSE only after validating
   a single bounded upstream completion. Check with node --test
   scripts/antseed-muse/bridge.test.mjs and bash scripts/antseed-muse/check-container.sh.

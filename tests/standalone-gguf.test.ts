@@ -8,7 +8,9 @@ import WebSocket from "ws";
 import { expect, it, vi } from "vitest";
 import { launch, launchArgs, verifyManifest } from "../src/adapters/standalone-gguf.js";
 import { MusePriority } from "../src/node/muse-priority.js";
-import { serveNode } from "../src/node/standalone-gguf.js";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { serveNode, ResidentModels, startNode } from "../src/node/standalone-gguf.js";
 import { GgufAdmission } from "../src/scheduler/gguf-admission.js";
 
 it("pins the split, files, CPU isolation and shared GPU pool", async () => {
@@ -81,10 +83,10 @@ it("registers only the pinned node, streams tools, cancels and withdraws on disc
   const seller = generateKeyPairSync("ed25519");
   const priority = new MusePriority(seller.publicKey);
   let hold = false;
-  const connect = (hash: string, key = privateKey, solo = false) => {
+  const connect = (hash: string, key = privateKey, solo = false, resident?: ResidentModels) => {
     const ws = new WebSocket(base.replace("http:", "ws:") + "/connect", { autoPong: false });
     ws.on("ping", data => { if (!hold || !data.length) ws.pong(data); });
-    serveNode(ws, key, hash, solo ? { muse: backend } : { muse: backend, "qwen4-35b-a3b": backend }, false, priority);
+    serveNode(ws, key, hash, solo ? { muse: backend } : { muse: backend, "qwen4-35b-a3b": backend }, false, priority, resident);
     return ws;
   };
   const catalog = async () => (await (await fetch(base + "/v1/models", { headers })).json()).data;
@@ -176,6 +178,22 @@ it("registers only the pinned node, streams tools, cancels and withdraws on disc
       return { stream: true, stream_options: { include_usage: true }, tools: undefined, max_tokens: 128,
         messages: [{ role: "user", content: "hello", mycellios_muse_priority: marker }] };
     };
+    const extendedSale = () => {
+      const stamp = String(Date.now()), nonce = randomUUID();
+      const tools = [{ type: "function", function: { name: "lookup" } }];
+      const bytes = Buffer.from(JSON.stringify(["muse-seller-v2", stamp, nonce, 128, null, body.messages, tools, "auto"]));
+      const marker = ["v2", stamp, nonce, sign(null, bytes, seller.privateKey).toString("base64url")].join(".");
+      return { stream: true, stream_options: { include_usage: true }, tools, tool_choice: "auto", max_tokens: 128,
+        messages: [{ ...body.messages[0], mycellios_muse_priority: marker }] };
+    };
+    expect((await post({ ...extendedSale(), tool_choice: "required" })).status).toBe(400);
+    const count = backend.request.mock.calls.length;
+    backend.json.mockImplementation(async path => path === "/apply-template" ? { prompt: "long" } : { tokens: Array(130945).fill(1) });
+    expect((await post(extendedSale())).status).toBe(413);
+    expect(backend.request).toHaveBeenCalledTimes(count);
+    backend.json.mockImplementation(async path => path === "/apply-template" ? { prompt: "long" } : { tokens: Array(130944).fill(1) });
+    backend.request.mockImplementationOnce(async () => new Response(chunk));
+    expect((await post(extendedSale())).status).toBe(200);
     const sale = signedSale();
     const marker = sale.messages[0]!.mycellios_muse_priority;
     backend.request.mockImplementationOnce(async () => new Response(chunk));
@@ -207,16 +225,67 @@ it("registers only the pinned node, streams tools, cancels and withdraws on disc
     await vi.waitFor(async () => expect(await catalog()).toEqual([]));
     expect((await post({})).status).toBe(503);
     hold = false;
-    connect(sha, privateKey, true);
+    let enabled = true;
+    const resident = new ResidentModels(() => enabled, 1);
+    const enrolled = connect(sha, privateKey, true, resident);
     await vi.waitFor(async () => expect(await catalog()).toEqual([expect.objectContaining({ id: "muse" })]));
     expect((await post({ model: "qwen4-35b-a3b" })).status).toBe(503);
     expect((await post({})).status).toBe(200);
     expect((await post(sale)).status).toBe(400);
+    expect(resident.snapshot()).toEqual(["muse"]);
+    enabled = false;
+    expect(resident.snapshot()).toEqual([]);
+    const calls = backend.request.mock.calls.length;
+    expect((await post({})).status).toBe(503);
+    expect(backend.request).toHaveBeenCalledTimes(calls);
+    expect(resident.active).toBe(0);
+    enabled = true;
+    enrolled.terminate();
+    await once(enrolled, "close");
+    expect(resident.snapshot()).toEqual([]);
   } finally {
     for (const client of app.websocketServer.clients) client.terminate();
     await runtime.close();
   }
 });
+
+it("runs a pinned resident backend only once and withdraws it on host shutdown", async () => {
+  const directory = await mkdtemp(resolve(tmpdir(), "resident-"));
+  const controller = new AbortController();
+  const resident = new ResidentModels(() => true, 1);
+  const endpoint = createServer().listen(0, "127.0.0.1");
+  await once(endpoint, "listening");
+  const port = (endpoint.address() as { port: number }).port;
+  const path = resolve("tests/fixtures/gguf-server.mjs");
+  const binary = { path, sha256: createHash("sha256").update(await readFile(path)).digest("hex") };
+  const bytes = JSON.stringify({ muse: { binary, weights: binary, draft: binary, port, prefix: "", dflash2: ["--dflash2", "{draft}"] } });
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const file = resolve(directory, "manifest.json");
+  const pem = resolve(directory, "identity.pem");
+  await writeFile(file, bytes);
+  await writeFile(pem, privateKey.export({ format: "pem", type: "pkcs8" }), { mode: 0o600 });
+  const runtime = await createCoordinator({ host: "127.0.0.1", port: 0, databasePath: ":memory:", requestTimeoutMs: 5000,
+    allowDevelopmentAdapters: false }, { ggufTrust: { publicKey: publicKey.export({ format: "pem", type: "spki" }).toString(),
+      manifestSha256: createHash("sha256").update(bytes).digest("hex"), accountSecret: "b".repeat(64), clientDigests: ["c".repeat(64)] } });
+  const base = await runtime.app.listen({ host: "127.0.0.1", port: 0 });
+  const start = () => startNode(file, pem, Number(new URL(base).port), { resident, signal: controller.signal });
+  let running: Promise<void> | undefined;
+  try {
+    await expect(start()).rejects.toMatchObject({ code: "EADDRINUSE" });
+    endpoint.close();
+    await once(endpoint, "close");
+    running = start();
+    await vi.waitFor(() => expect(resident.snapshot()).toEqual(["muse"]), { timeout: 9000 });
+    await expect(start()).rejects.toMatchObject({ code: "EADDRINUSE" });
+  } finally {
+    if (endpoint.listening) endpoint.close();
+    controller.abort();
+    await running;
+    await runtime.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+  expect(resident.snapshot()).toEqual([]);
+}, 15000);
 
 it("starts both local processes, probes their protected ports and stops them", async () => {
   async function freePort() {
@@ -237,6 +306,23 @@ it("starts both local processes, probes their protected ports and stops them", a
     await vi.waitFor(async () => expect(await Promise.all(children.map(b => b.ready()))).toEqual([true, true]), { timeout: 5000 });
   } finally { await Promise.all(children.map(b => b.stop())); }
   expect(await Promise.all(children.map(b => b.ready()))).toEqual([false, false]);
+});
+
+it("queues at the configured host concurrency while preserving the per-owner cap", async () => {
+  const gate = new GgufAdmission(false, 1);
+  const hold = Promise.withResolvers<void>();
+  const start = vi.fn(async () => hold.promise);
+  const signal = new AbortController().signal;
+  const request = (owner: string) => gate.run(owner, "muse", signal, async () => 100, start);
+  const first = request("a");
+  const second = request("a");
+  const other = request("b");
+  await expect(request("a")).rejects.toThrow("busy");
+  expect(start).toHaveBeenCalledTimes(1);
+  hold.resolve();
+  await Promise.all([first, second, other]);
+  expect(start).toHaveBeenCalledTimes(3);
+  expect(() => new GgufAdmission(false, 0)).toThrow("invalid_concurrency");
 });
 
 it("bounds 12 GPU and one CPU requests independently and limits pending jobs to 48", async () => {

@@ -95,8 +95,8 @@ function convert({ kind, bytes }) {
 
 // Only replace one inline attachment. The normal chat validator then enforces
 // the combined text/image limits and rechecks every image from the decoder.
-async function expandMedia(input, decode) {
-  if (!Array.isArray(input?.messages) || input.messages.length > 32) return false;
+async function expandMedia(input, decode, extended) {
+  if (!Array.isArray(input?.messages) || input.messages.length > (extended ? 128 : 32)) return false;
   let target;
   for (const message of input.messages) {
     if (message?.role !== "user" || !Array.isArray(message.content)) continue;
@@ -122,10 +122,63 @@ async function expandMedia(input, decode) {
   return true;
 }
 
-function normalizeMessages(messages) {
-  let images = 0, files = 0, remaining = maxText;
+const functionName = name => typeof name === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(name);
+const object = value => value !== null && typeof value === "object" && !Array.isArray(value);
+function validTools(tools, choice) {
+  if (tools === undefined) return choice === undefined;
+  if (!Array.isArray(tools) || !tools.length || tools.length > 128) return false;
+  const names = new Set();
+  for (const tool of tools) {
+    const fn = tool?.function;
+    if (!fields(tool, ["type", "function"]) || tool.type !== "function" ||
+        !fields(fn, ["name", "description", "parameters", "strict"]) ||
+        !functionName(fn.name) || names.has(fn.name) ||
+        (fn.description !== undefined && typeof fn.description !== "string") ||
+        (fn.strict !== undefined && typeof fn.strict !== "boolean") ||
+        (fn.parameters !== undefined && (!object(fn.parameters) || fn.parameters.type !== "object"))) return false;
+    names.add(fn.name);
+  }
+  return [undefined, "auto", "none", "required"].includes(choice) ||
+    (fields(choice, ["type", "function"]) && choice.type === "function" &&
+      fields(choice.function, ["name"]) && names.has(choice.function.name));
+}
+
+// Never execute model calls. Accept only complete, bounded OpenAI function records.
+function validCalls(calls) {
+  if (!Array.isArray(calls) || !calls.length || calls.length > 128) return false;
+  const ids = new Set();
+  for (const call of calls) {
+    if (!fields(call, ["id", "type", "function"]) || call.type !== "function" ||
+        typeof call.id !== "string" || !/^[a-zA-Z0-9_.:-]{1,256}$/.test(call.id) || ids.has(call.id) ||
+        !fields(call.function, ["name", "arguments"]) || !functionName(call.function.name) ||
+        typeof call.function.arguments !== "string") return false;
+    try { if (!object(JSON.parse(call.function.arguments))) return false; }
+    catch { return false; }
+    ids.add(call.id);
+  }
+  return true;
+}
+
+function normalizeMessages(messages, extended) {
+  const pending = new Set();
+  let images = 0, files = 0, remaining = extended ? 1024 * 1024 : maxText;
   const normalized = [];
   for (const m of messages) {
+    if (extended && m?.role === "tool") {
+      if (!fields(m, ["role", "content", "tool_call_id"]) || !pending.delete(m.tool_call_id) ||
+          typeof m.content !== "string") return;
+      normalized.push({ role: m.role, content: m.content, tool_call_id: m.tool_call_id });
+      continue;
+    }
+    if (pending.size) return;
+    if (extended && m?.role === "assistant" && m.tool_calls !== undefined) {
+      if (!fields(m, ["role", "content", "tool_calls"]) || !validCalls(m.tool_calls) ||
+          (m.content != null && typeof m.content !== "string")) return;
+      for (const call of m.tool_calls) pending.add(call.id);
+      normalized.push({ role: m.role, content: m.content ?? null, tool_calls: m.tool_calls });
+      continue;
+    }
+
     if (!fields(m, ["role", "content"]) || !["user", "system", "assistant"].includes(m.role)) return;
     let content = m.content;
     if (Array.isArray(content)) {
@@ -134,7 +187,7 @@ function normalizeMessages(messages) {
       let hasImage = false;
       for (const part of content) {
         if (part?.type === "text" && fields(part, ["type", "text"]) && typeof part.text === "string") {
-          parts.push(part);
+          parts.push({ type: "text", text: part.text });
         } else if (m.role === "user" && part?.type === "file" && fields(part, ["type", "file"])) {
           if (++files > 4) return;
           const text = documentText(part.file);
@@ -145,7 +198,7 @@ function normalizeMessages(messages) {
           if (++images > 4 || !fields(data, ["url", "detail"]) || typeof data.url !== "string" ||
               ![undefined, "auto", "high", "low"].includes(data.detail) || !validImage(data.url)) return;
           hasImage = true;
-          parts.push(part);
+          parts.push({ type: "image_url", image_url: { url: data.url, detail: data.detail } });
         } else return;
       }
       content = hasImage ? parts : parts.map(p => p.text).join("");
@@ -157,30 +210,39 @@ function normalizeMessages(messages) {
     if (remaining < 0) return;
     normalized.push({ role: m.role, content });
   }
-  return normalized;
+  return pending.size ? undefined : normalized;
 }
 
-function requestBody(input) {
+function requestBody(input, extended) {
   if (!fields(input, ["model", "messages", "max_tokens", "max_completion_tokens", "temperature",
-      "stream", "stream_options", "n"]) ||
+      "stream", "stream_options", "n", ...(extended ? ["tools", "tool_choice"] : [])]) ||
+      !validTools(input.tools, input.tool_choice) ||
       input.model !== service || ![undefined, false, true].includes(input.stream) ||
       (input.n !== undefined && input.n !== 1) ||
       (input.stream_options !== undefined && (!input.stream ||
         !fields(input.stream_options, ["include_usage"]) ||
         typeof input.stream_options.include_usage !== "boolean")) ||
       (input.max_tokens !== undefined && input.max_completion_tokens !== undefined) ||
-      !Array.isArray(input.messages) || !input.messages.length || input.messages.length > 32 ||
+      !Array.isArray(input.messages) || !input.messages.length || input.messages.length > (extended ? 128 : 32) ||
       (input.temperature !== undefined && !(Number.isFinite(input.temperature) &&
         input.temperature >= 0 && input.temperature <= 2))) return;
   const { max_tokens: max = input.max_completion_tokens === undefined ? 1024 : input.max_completion_tokens } = input;
   if (!Number.isInteger(max) || max < 1 || max > 2048) return;
-  const messages = normalizeMessages(input.messages);
+  const messages = normalizeMessages(input.messages, extended);
   if (!messages) return;
-  return { model, messages,
-    max_tokens: max, temperature: input.temperature, stream: false };
+  if (extended) {
+    const text = JSON.stringify([messages.map(m => Array.isArray(m.content)
+      ? { ...m, content: m.content.filter(p => p.type === "text") } : m), input.tools, input.tool_choice]);
+    if (Buffer.byteLength(text) > 1024 * 1024) return;
+  }
+  // A required single function also works with backends that ignore named choices.
+  const selected = object(input.tool_choice) ? input.tool_choice.function.name : undefined;
+  return { model, messages, tools: selected ? input.tools.filter(t => t.function.name === selected) : input.tools,
+    tool_choice: selected ? "required" : input.tool_choice,
+    max_tokens: max, temperature: input.temperature, stream: extended };
 }
 
-async function readJson(stream, limit) {
+async function readText(stream, limit) {
   const chunks = [];
   let bytes = 0;
   for await (const chunk of stream) {
@@ -188,26 +250,91 @@ async function readJson(stream, limit) {
     if (bytes > limit) throw new Error("size");
     chunks.push(chunk);
   }
-  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  return Buffer.concat(chunks).toString("utf8");
 }
 
-function completion(value, max) {
+async function readJson(stream, limit) {
+  return JSON.parse(await readText(stream, limit));
+}
+
+// The managed route sends heartbeats during prefill. Buffer until its settled
+// usage and terminal frame arrive, never exposing partial tool arguments.
+async function readManagedStream(stream) {
+  const text = await readText(stream, maxBytes);
+  const calls = new Map();
+  let content = "", finish, usage, done = false;
+  for (const line of text.split(/\r?\n/)) {
+    if (!line || line.startsWith(":")) continue;
+    if (done || !line.startsWith("data:")) throw new Error("frame");
+    const data = line.slice(5).trim();
+    if (data === "[DONE]") { done = true; continue; }
+    const frame = JSON.parse(data);
+    if (frame.error) return { error: frame.error };
+    if (frame.model !== model || !Array.isArray(frame.choices) || frame.choices.length > 1 || usage)
+      throw new Error("chunk");
+    if (!frame.choices.length) {
+      if (finish) usage = frame.usage;
+      continue;
+    }
+    const { index, delta, finish_reason } = frame.choices[0];
+    if (index !== 0 || finish || !object(delta) || delta.function_call ||
+        (delta.role != null && delta.role !== "assistant") ||
+        (delta.content != null && typeof delta.content !== "string") ||
+        (delta.tool_calls != null && !Array.isArray(delta.tool_calls))) throw new Error("delta");
+    content += delta.content ?? "";
+    for (const [position, part] of (delta.tool_calls ?? []).entries()) {
+      const i = part.index ?? position;
+      if (!Number.isInteger(i) || i < 0 || i >= 128 || (part.type != null && part.type !== "function"))
+        throw new Error("tool");
+      const call = calls.get(i) ?? { id: "", type: "function", function: { name: "", arguments: "" } };
+      if (part.id != null) {
+        if (call.id && call.id !== part.id) throw new Error("id");
+        call.id = part.id;
+      }
+      for (const key of ["name", "arguments"]) {
+        const value = part.function?.[key];
+        if (value != null && typeof value !== "string") throw new Error("function");
+        call.function[key] += value ?? "";
+      }
+      calls.set(i, call);
+    }
+    finish = finish_reason;
+  }
+  if (!done || !finish || !usage) throw new Error("incomplete");
+  const message = { role: "assistant", content: content || null };
+  if (calls.size) message.tool_calls = Array.from({ length: calls.size }, (_, i) => calls.get(i));
+  return { model, usage, choices: [{ message, finish_reason: finish }] };
+}
+
+function completion(value, body, extended) {
+  const max = body.max_tokens;
   const choice = value?.choices?.[0];
   // A short budget can be exhausted before the first visible token.
   const content = choice?.message?.content;
+  // A length stop may cut through JSON. Report usage without forwarding partial calls.
+  const calls = extended && body.tools && choice?.finish_reason === "length" &&
+    value.usage?.completion_tokens === max ? undefined : choice?.message?.tool_calls;
+  const usingTools = choice?.finish_reason === "tool_calls";
+  if (usingTools) {
+    if (!extended || !body.tools || body.tool_choice === "none" || !validCalls(calls) ||
+        (content != null && typeof content !== "string") ||
+        calls.some(call => !body.tools.some(tool => tool.function.name === call.function.name) ||
+          (object(body.tool_choice) && call.function.name !== body.tool_choice.function.name))) return;
+  } else if (calls != null || (choice?.finish_reason === "stop" &&
+      (body.tool_choice === "required" || object(body.tool_choice)))) return;
   const truncated = choice?.finish_reason === "length" && value.usage?.completion_tokens === max &&
     (content === null || content === "");
   const { prompt_tokens: input, completion_tokens: output } = value?.usage ?? {};
   if (value?.model !== model || value.choices?.length !== 1 ||
-      !["stop", "length"].includes(choice?.finish_reason) ||
-      choice.message?.role !== "assistant" || (!truncated && (typeof content !== "string" || !content)) ||
-      choice.message.tool_calls || choice.message.function_call ||
-      !Number.isSafeInteger(input) || input < 1 || input > 40960 ||
+      !["stop", "length", "tool_calls"].includes(choice?.finish_reason) ||
+      choice.message?.role !== "assistant" || (!usingTools && !truncated && (typeof content !== "string" || !content)) ||
+      choice.message.function_call ||
+      !Number.isSafeInteger(input) || input < 1 || input > (extended ? 131072 - max : 40960) ||
       !Number.isSafeInteger(output) || output < 1 || output > max) return;
   return { id: "chatcmpl-" + randomUUID(), object: "chat.completion",
     created: Math.floor(Date.now() / 1000), model: service,
     choices: [{ index: 0, finish_reason: choice.finish_reason,
-      message: { role: "assistant", content: content ?? "" } }],
+      message: { role: "assistant", content: content ?? (usingTools ? null : ""), ...(usingTools ? { tool_calls: calls } : {}) } }],
     usage: { prompt_tokens: input, completion_tokens: output, total_tokens: input + output } };
 }
 
@@ -218,7 +345,9 @@ function sendStream(res, result, includeUsage) {
   const event = data => "data: " + JSON.stringify({ ...base, ...data }) + "\n\n";
   res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store",
     connection: "close" });
-  res.write(event({ choices: [{ index: 0, delta: choice.message, finish_reason: null }] }));
+  const delta = choice.message.tool_calls ? { ...choice.message,
+    tool_calls: choice.message.tool_calls.map((call, index) => ({ index, ...call })) } : choice.message;
+  res.write(event({ choices: [{ index: 0, delta, finish_reason: null }] }));
   res.write(event({ choices: [{ index: 0, delta: {}, finish_reason: choice.finish_reason }] }));
   if (includeUsage) res.write(event({ choices: [], usage }));
   res.end("data: [DONE]\n\n");
@@ -265,20 +394,24 @@ export function usageAdmission(accountKey, transport = fetch, { waitMs = 40000, 
   };
 }
 
-function signPriority(body, privateKey) {
+function signPriority(body, privateKey, extended) {
   const time = String(Date.now()), nonce = randomUUID();
-  const messages = body.messages.map(m => [m.role, typeof m.content === "string" ? m.content :
+  const messages = extended ? body.messages : body.messages.map(m => [m.role, typeof m.content === "string" ? m.content :
     m.content.map(p => p.type === "text" ? ["text", p.text] :
       ["image_url", p.image_url.url, p.image_url.detail ?? null])]);
-  const bytes = Buffer.from(JSON.stringify(["muse-seller-v1", time, nonce, body.max_tokens,
+  const bytes = Buffer.from(JSON.stringify(extended ?
+    ["muse-seller-v2", time, nonce, body.max_tokens, body.temperature ?? null, messages,
+      body.tools ?? null, body.tool_choice ?? null] :
+    ["muse-seller-v1", time, nonce, body.max_tokens,
     body.temperature ?? null, messages]));
   const signature = sign(null, bytes, privateKey).toString("base64url");
-  body.messages[0].mycellios_muse_priority = [time, nonce, signature].join(".");
+  body.messages[0].mycellios_muse_priority = [...(extended ? ["v2"] : []), time, nonce, signature].join(".");
 }
 
 export function bridge(sellerKey, accountKey, transport = fetch,
   decode = process.env.MUSE_MEDIA === "1" ? convert : null, admission, monotonicNow = () => performance.now(),
-  priorityKey) {
+  priorityKey, extended = false) {
+  if (extended && !priorityKey) throw new Error("extended Muse requires signing");
   if (!/^[a-f0-9]{64}$/.test(sellerKey) || !/^[!-~]{24,512}$/.test(accountKey) ||
       sellerKey === accountKey) throw new Error("invalid bridge credentials");
   const expected = Buffer.from("Bearer " + sellerKey);
@@ -312,7 +445,7 @@ export function bridge(sellerKey, accountKey, transport = fetch,
       let input;
       try { input = await readJson(req.iterator({ destroyOnReturn: false }), maxBytes); }
       catch (error) { return send(error.message === "size" ? 413 : 400); }
-      if (Number(req.headers["content-length"]) > maxText &&
+      if (!extended && Number(req.headers["content-length"]) > maxText &&
           !(Array.isArray(input?.messages) && input.messages.some(m => Array.isArray(m?.content)))) return send(413);
       // Even a small compressed attachment can expand to several MiB.
       if (!media && Array.isArray(input?.messages) && input.messages.some(m =>
@@ -331,9 +464,9 @@ export function bridge(sellerKey, accountKey, transport = fetch,
           counted = true;
           starts.push(now);
           return decode(media);
-        })) return send(400);
+        }, extended)) return send(400);
       } catch { return send(503); }
-      const body = requestBody(input);
+      const body = requestBody(input, extended);
       if (!body) {
         console.warn("muse_invalid_request", { stream: input?.stream === true,
           options: !!input?.stream_options, messages: Array.isArray(input?.messages),
@@ -341,7 +474,7 @@ export function bridge(sellerKey, accountKey, transport = fetch,
           tools: !!input?.tools, format: !!input?.response_format, sampling: input?.top_p !== undefined });
         return send(400);
       }
-      if (priorityKey) signPriority(body, priorityKey);
+      if (priorityKey) signPriority(body, priorityKey, extended);
       const encoded = JSON.stringify(body);
       if (Buffer.byteLength(encoded) > maxBytes) return send(413);
       if (admission) {
@@ -365,10 +498,10 @@ export function bridge(sellerKey, accountKey, transport = fetch,
         starts.push(monotonicNow());
       }
       const response = await transport("https://www.mycellios.com/v1/chat/completions", {
-        method: "POST", redirect: "error", signal: AbortSignal.timeout(purchaseTimeoutMs),
+        method: "POST", redirect: "error", signal: AbortSignal.timeout(extended ? 220000 : purchaseTimeoutMs),
         headers: { authorization: "Bearer " + accountKey, "content-type": "application/json",
           "idempotency-key": randomUUID(), "x-mycellios-funding": "contribution-credits",
-          "x-mycellios-max-credit-microunits": "3000" },
+          "x-mycellios-max-credit-microunits": extended ? "28000" : "3000" },
         body: encoded,
       });
       // AntSeed treats 400 probes as inconclusive. Signal an offline model
@@ -383,7 +516,12 @@ export function bridge(sellerKey, accountKey, transport = fetch,
         await response.body?.cancel();
         return send([413, 429].includes(response.status) ? response.status : 502);
       }
-      const result = completion(await readJson(response.body, 256 * 1024), body.max_tokens);
+      const value = extended ? await readManagedStream(response.body) : await readJson(response.body, 256 * 1024);
+      // Streaming hides node refusals behind managed_request_failed.
+      if (extended && ["managed_model_unavailable", "managed_request_refused", "managed_request_failed",
+        "managed_submission_in_progress"].includes(value.error?.code))
+        return send(503);
+      const result = completion(value, body, extended);
       if (!result) return send(502);
       if (input.stream) return sendStream(res, result, input.stream_options?.include_usage === true);
       return send(200, result);
@@ -394,7 +532,7 @@ export function bridge(sellerKey, accountKey, transport = fetch,
     }
   });
   server.maxConnections = 16;
-  server.setTimeout(socketTimeoutMs);
+  server.setTimeout(extended ? 285000 : socketTimeoutMs);
   return server;
 }
 
@@ -405,5 +543,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (path && !/^\/run\/secrets\/[A-Za-z0-9_-]+$/.test(path)) throw new Error("invalid priority secret path");
   const priorityKey = path ? createPrivateKey(readFileSync(path)) : undefined;
   bridge(secret("seller"), account, fetch, undefined, priorityKey ? undefined : usageAdmission(account),
-    undefined, priorityKey).listen(8080, "muse-ingress");
+    undefined, priorityKey, process.env.MUSE_EXTENDED === "1").listen(8080, "muse-ingress");
 }

@@ -20,10 +20,37 @@ test('Muse conversion requires container checks and admits only its tested Pytho
   const files = ['media.py', 'check-media.py'].map(name => 'scripts/antseed-muse/' + name);
   const unknown = 'scripts/antseed-muse/other.py';
   assert.deepEqual(uncoveredNativeFiles([...files, unknown]), [unknown]);
-  for (const file of [...files, 'scripts/antseed-muse/media.yaml']) {
+  for (const file of [...files, 'scripts/antseed-muse/media.yaml', 'scripts/antseed-muse/trial.mjs']) {
     const plan = planChecks([file]);
+    assert.ok(plan.some(c => c.bin === 'node' && c.args.includes('scripts/antseed-muse/trial.test.mjs')));
     for (const script of ['check-container.sh', 'check-media.sh'])
       assert.ok(plan.some(c => c.bin === 'bash' && c.args.includes('scripts/antseed-muse/' + script)));
+  }
+});
+
+test('AntSeed Whisper runs its bridge tests for either Python file and blocks other Python files', () => {
+  const files = ['scripts/antseed-whisper/bridge.py', 'scripts/antseed-whisper/test_bridge.py'];
+  const unknown = 'scripts/antseed-whisper/other.py';
+  assert.deepEqual(uncoveredNativeFiles([...files, unknown]), [unknown]);
+  for (const file of files) {
+    const plan = planChecks([file]);
+    assert.deepEqual(plan.filter(c => c.bin === 'python3').map(({ cwd, args }) => ({ cwd, args })), [{
+      cwd: '.',
+      args: ['-I', '-B', '-m', 'unittest', 'discover', '-s', 'scripts/antseed-whisper', '-p', 'test_bridge.py'],
+    }], file);
+  }
+});
+
+test('AntSeed Kitten runs its bridge tests for each admitted Python file', () => {
+  const files = ['bridge.py', 'engine.py', 'test_bridge.py'].map(name => 'scripts/antseed-kitten/' + name);
+  const unknown = 'scripts/antseed-kitten/other.py';
+  assert.deepEqual(uncoveredNativeFiles([...files, unknown]), [unknown]);
+  for (const file of files) {
+    const plan = planChecks([file]);
+    assert.deepEqual(plan.filter(c => c.bin === 'python3').map(({ cwd, args }) => ({ cwd, args })), [{
+      cwd: '.',
+      args: ['-I', '-B', '-m', 'unittest', 'discover', '-s', 'scripts/antseed-kitten', '-p', 'test_bridge.py'],
+    }], file);
   }
 });
 

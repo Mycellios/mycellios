@@ -1,8 +1,16 @@
-import { vastBodyLimits, visibleModels } from "./managed-vast.js";
+import { isVast, vastBodyLimits, visibleModels } from "./managed-vast.js";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { ManagedGateway } from "./managed-gateway.js";
 import type { ManagedTextRequest } from "./managed-openrouter.js";
 type TextGateway=Pick<ManagedGateway,"catalog"|"quote"|"execute"|"reconcile"|"replayFor">;
+
+function disconnect(reply: import("fastify").FastifyReply, model: string) {
+  if (!isVast(model)) return;
+  const controller = new AbortController();
+  if (reply.raw.destroyed) controller.abort();
+  else reply.raw.once("close", () => controller.abort());
+  return controller.signal;
+}
 
 /** Mounted only by an explicitly configured, migrated, account-authenticated coordinator. */
 export function mountManagedProviderRoutes(app: FastifyInstance, context: {
@@ -29,8 +37,10 @@ export function mountManagedProviderRoutes(app: FastifyInstance, context: {
         throw new Error("managed_request_invalid");
       const key = request.headers["idempotency-key"];
       if (typeof key !== "string") throw new Error("managed_idempotency_required");
-      const result = await context.gateway.execute(account.userId, account.apiKeyId, key, parse(body.request), body.quoteToken);
-      return reply.code(result.status === "completed" ? 200 : 202).send(result);
+      const input = parse(body.request);
+      const result = await context.gateway.execute(account.userId, account.apiKeyId, key, input, body.quoteToken,
+        undefined, undefined, disconnect(reply, input.model));
+      return reply.code(result.status === "completed" ? 200 : result.status === "released" ? 409 : 202).send(result);
     } catch (error) { return failure(reply, error); }
   });
   app.post("/v1/managed/reconcile", { bodyLimit: 2048 }, async (request, reply) => {
@@ -39,7 +49,7 @@ export function mountManagedProviderRoutes(app: FastifyInstance, context: {
       const key = (request.body as { idempotencyKey?: unknown } | null)?.idempotencyKey;
       if (typeof key !== "string" || key.length < 8 || key.length > 200) throw new Error("managed_idempotency_required");
       const result = await context.gateway.reconcile(account.userId, key);
-      return reply.code(result.status === "completed" ? 200 : 202).send(result);
+      return reply.code(result.status === "completed" ? 200 : result.status === "released" ? 409 : 202).send(result);
     } catch (error) { return failure(reply, error); }
   });
 }
@@ -77,15 +87,17 @@ export async function handleManagedChat(request: FastifyRequest, reply: import("
     let result: Awaited<ReturnType<ManagedGateway["execute"]>>;
     try {
       result = replay ?? await gateway.execute(account.userId, account.apiKeyId, key, body, quote!.token,
-        streaming ? chunk => { sent = true; send(chunk); } : undefined, conversation);
+        streaming ? chunk => { sent = true; send(chunk); } : undefined, conversation, disconnect(reply, body.model));
     } finally { if (heartbeat) clearInterval(heartbeat); }
-    if (!streaming) return reply.code(result.status === "completed" ? 200 : 202).send(result.status === "completed" ? result.response : result);
-    if (result.status !== "completed") send({ error: { code: "managed_pending_reconciliation", message: "The provider result or charge is still being checked. Do not submit a new paid request.", requestId: result.requestId } });
+    if (!streaming) return reply.code(result.status === "completed" ? 200 : result.status === "released" ? 409 : 202).send(result.status === "completed" ? result.response : result);
+    if (result.status === "released") send({ error: { code: "managed_released",
+      message: "The reservation was released. No Credits were charged.", requestId: result.requestId } });
+    else if (result.status !== "completed") send({ error: { code: "managed_pending_reconciliation", message: "The provider result or charge is still being checked. Do not submit a new paid request.", requestId: result.requestId } });
     else {
       const choices = result.response.choices as Array<{ index: number; message: unknown; finish_reason: unknown }>;
       if (!sent) { // Durable replay delivers the same result without calling inference again.
         send({ id: result.response.id, object: "chat.completion.chunk", model: body.model,
-          choices: choices.map(c => ({ index: c.index, delta: c.message, finish_reason: null })) });
+          choices: choices.map(c => ({ index: c.index, delta: replayDelta(body.model, c.message), finish_reason: null })) });
       }
       send({ id: result.response.id, object: "chat.completion.chunk", created: result.response.created, model: body.model,
         choices: choices.map(c => ({ index: c.index, delta: {}, finish_reason: c.finish_reason })) });
@@ -103,6 +115,13 @@ export async function handleManagedChat(request: FastifyRequest, reply: import("
     }
   }
 }
+function replayDelta(model: string, message: unknown) {
+  if (model !== "mycellios/managed/vast/muse" || !message || typeof message !== "object"
+    || !("tool_calls" in message) || !Array.isArray(message.tool_calls)) return message;
+  return { ...message, tool_calls: message.tool_calls.map((call, index) =>
+    call && typeof call === "object" && call.index === undefined ? { ...call, index } : call) };
+}
+
 function parse(body: unknown): ManagedTextRequest {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("managed_request_invalid");
   const value = body as Record<string, unknown>;
@@ -111,6 +130,7 @@ function parse(body: unknown): ManagedTextRequest {
 }
 /** Expected limits and refusals, not failures: tell the person what happened and what to do next. */
 const EXPECTED_REFUSALS: Record<string, { status: 400 | 402 | 409 | 429; message: string }> = {
+  managed_vast_queue_busy: { status: 429, message: "This model is busy. No request was submitted. Try again later." },
   managed_vast_consent_required: { status: 409, message: "Review and accept external processing in China and Credit prices in Agent Settings → Models before using this model." },
   managed_free_daily_limit_reached: { status: 429,
     message: "You have used today's free Mycellios messages. They renew at 00:00 UTC, or choose another model." },

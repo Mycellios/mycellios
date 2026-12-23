@@ -6,6 +6,48 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.135.0] - 2026-12-22
+
+### Added
+
+- Desktop has an opt-in Google Meet preview. After admission and consent, a Mico can transcribe locally and answer aloud when called by name. When you leave, Desktop finishes transcribing buffered audio and flags missing segments in the notes. Review tasks before starting them and download the notes before closing the panel. Replies and summaries send text to the configured model.
+
+## [0.134.1] - 2026-12-22
+
+### Fixed
+
+- Mycellios now checks for missing Muse and AntSeed text receipts automatically. If recovery is exhausted after at least 24 hours, Mycellios releases the reserved Credits and covers the risk of a late charge. It never sends the request again.
+
+## [0.134.0] - 2026-12-22
+
+### Added
+
+- Operators can run Muse on a registered Linux node with a dedicated NVIDIA GPU. The node reports when Muse is ready, respects pause and drain requests, and queues work when all configured slots are busy.
+
+### Self-host upgrade notes
+
+- Update the coordinator first. Before enabling Muse on the registered node, drain and stop the standalone Muse service and disable its automatic restart.
+
+## [0.133.3] - 2026-12-22
+
+### Fixed
+
+- When the server reports a temporary interruption before billing, Agent gives Muse and Qwen time to recover without asking you to restart the task.
+- Muse and Qwen share the model availability check when several requests arrive together. A brief interruption during that check could stop a routine before it started.
+
+## [0.133.2] - 2026-12-22
+
+### Fixed
+
+- Simultaneous automations could interrupt one another when using Muse or Qwen. Extra requests now wait for capacity before reserving Credits.
+- Muse could lose a tool call when its details arrived in several parts. The coordinator now keeps the call identifier and its arguments together.
+
+## [0.133.1] - 2026-12-22
+
+### Fixed
+
+- AntSeed could keep Credits reserved after rejecting a text request. Credits are now released when AntSeed confirms the rejection and reports no usage or charge.
+
 ## [0.133.0] - 2026-12-22
 
 ### Added

@@ -2443,6 +2443,10 @@ export async function createCoordinator(
     NETWORK_TELEMETRY_INTERVAL_MS,
   );
   networkTelemetryTimer.unref();
+  const receiptTimer = managedGateway && setInterval(() => background.run("managed-receipts", async () => {
+    await managedGateway.textGateway.recoverPendingText(() => handoff.singletonActive());
+  }, "setInterval"), 30_000);
+  receiptTimer?.unref();
   handoff.attach({ background, creditWallet, service, hub, mobileHub, persistence, apiAccess, takeover: async () => {
     (await deploymentController.initialize()); await activationManager?.initialize();
     if (handoff.singletonActive()) { (await captureNetworkTelemetry()); (await reconcileRequestedModels()); }
@@ -5262,6 +5266,7 @@ export async function createCoordinator(
       const attempt = async (action: () => unknown | Promise<unknown>) => { try { await action(); } catch (error) { failures.push(error); } };
       clearInterval(staleTimer);
       clearInterval(networkTelemetryTimer);
+      if (receiptTimer) clearInterval(receiptTimer);
       for (const timer of automaticBenchmarkRetryTimers) clearTimeout(timer);
       automaticBenchmarkRetryTimers.clear();
       fleetContribution.close();
