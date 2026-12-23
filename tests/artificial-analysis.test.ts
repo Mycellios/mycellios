@@ -4,12 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createCoordinator } from "../src/coordinator/server.js";
-import { refreshReference, rankReference } from "../src/coordinator/artificial-analysis.js";
+import { refreshReference, rankReference, startReferenceSync } from "../src/coordinator/artificial-analysis.js";
 
 let directory: string;
 const day = 86_400_000;
 beforeEach(() => {
   vi.stubEnv("ARTIFICIAL_ANALYSIS_PRO", undefined);
+  vi.stubEnv("MYCELLIOS_MODEL_RANKINGS_PATH", undefined);
   vi.stubEnv("ARTIFICIAL_ANALYSIS_WEB", undefined);
   directory = mkdtempSync(join(tmpdir(), "aa-"));
 });
@@ -283,4 +284,128 @@ it("aborts the in-flight reference request when the coordinator closes", async (
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   }
+});
+
+function rankingSync() {
+  const output = join(directory, "private", "rankings.json");
+  const cache = join(directory, "artificial-analysis", "models.json");
+  vi.useFakeTimers();
+  vi.setSystemTime(day);
+  vi.stubEnv("ARTIFICIAL_ANALYSIS_API_KEY", "fake-secret");
+  vi.stubEnv("MYCELLIOS_MODEL_RANKINGS_PATH", output);
+  const get = request(n => page(n, { frontiercode_v2_0: n / 2, automationbench_aa: 0 }));
+  vi.stubGlobal("fetch", get);
+  let pending: Promise<void> | undefined;
+  const active = vi.fn(() => true);
+  const warn = vi.fn();
+  const start = () => startReferenceSync({
+    databasePath: join(directory, "coordinator.db"), active, warn,
+    run: task => { pending = task(); },
+  });
+  const read = () => JSON.parse(readFileSync(output, "utf8"));
+  const advance = async (ms = 0) => {
+    if (ms > 300_000) vi.setSystemTime(Date.now() + ms - 300_000);
+    vi.advanceTimersByTime(Math.min(ms, 300_000));
+    await pending;
+  };
+  return { output, cache, get, active, warn, start, read, advance };
+}
+
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+it("publishes private slug lists immediately and every 12h across restarts with only daily requests", async () => {
+  const { output, get, warn, start, read, advance } = rankingSync();
+  const stop = start();
+  await advance();
+  const initial = {
+    version: 1, generatedAt: day, sourceUpdatedAt: day,
+    rankings: { coding: ["model-2", "model-1"], agentic: ["model-1", "model-2"], intelligence: ["model-1", "model-2"] },
+  };
+  expect(read()).toEqual(initial);
+  expect(statSync(output).mode & 0o777).toBe(0o600);
+  stop();
+  vi.setSystemTime(day + 300_000);
+  const close = start();
+  await advance();
+  await advance(day / 2 - 600_000);
+  expect(read()).toEqual(initial);
+  await advance(300_000);
+  expect(read()).toEqual({ ...initial, generatedAt: 1.5 * day });
+  expect(get).toHaveBeenCalledTimes(2);
+  await advance(day / 2);
+  expect(read()).toEqual({ ...initial, generatedAt: 2 * day, sourceUpdatedAt: 2 * day });
+  expect(get).toHaveBeenCalledTimes(4);
+  expect(warn).not.toHaveBeenCalled();
+  close();
+});
+
+it("publishes a newer cache early without credentials and preserves good rankings on incomplete or invalid input", async () => {
+  const { output, cache, get, warn, start, read, advance } = rankingSync();
+  const stop = start();
+  await advance();
+  stop();
+  vi.stubEnv("ARTIFICIAL_ANALYSIS_API_KEY", undefined);
+  const source = JSON.parse(readFileSync(cache, "utf8"));
+  source.updatedAt += 1;
+  writeFileSync(cache, JSON.stringify(source));
+  vi.setSystemTime(day + 1);
+  const close = start();
+  await advance();
+  expect(read().sourceUpdatedAt).toBe(day + 1);
+  const previous = readFileSync(output, "utf8");
+  source.updatedAt++;
+  for (const row of source.data) row.evaluations.automationbench_aa = null;
+  writeFileSync(cache, JSON.stringify(source));
+  await advance(300_000);
+  expect(readFileSync(output, "utf8")).toBe(previous);
+  writeFileSync(cache, "{");
+  await advance(300_000);
+  expect(readFileSync(output, "utf8")).toBe(previous);
+  expect(warn).toHaveBeenCalledTimes(2);
+  expect(get).toHaveBeenCalledTimes(2);
+  close();
+});
+
+it("stops before further requests or publication on leadership loss and shutdown", async () => {
+  const { output, get, active, start, advance } = rankingSync();
+  active.mockReturnValue(false);
+  const stop = start();
+  expect(get).not.toHaveBeenCalled();
+  active.mockReturnValue(true);
+  const pending = Promise.withResolvers<Response>();
+  get.mockImplementationOnce(() => pending.promise);
+  const done = advance(300_000);
+  active.mockReturnValue(false);
+  pending.resolve(Response.json(page(1)));
+  await done;
+  active.mockReturnValue(true);
+  stop();
+  await advance(day);
+  expect(get).toHaveBeenCalledTimes(1);
+  expect(() => readFileSync(output)).toThrow(/ENOENT/);
+});
+
+it("retains the file on daily API failure and resumes from cache without retrying the API", async () => {
+  const { output, get, warn, start, read, advance } = rankingSync();
+  const stop = start();
+  await advance();
+  const previous = readFileSync(output, "utf8");
+  get.mockResolvedValueOnce(new Response(null, { status: 503 }));
+  await advance(day);
+  expect(readFileSync(output, "utf8")).toBe(previous);
+  expect(warn).toHaveBeenCalledTimes(1);
+  await advance(300_000);
+  expect(read()).toMatchObject({ generatedAt: 2 * day + 300_000, sourceUpdatedAt: day });
+  expect(get).toHaveBeenCalledTimes(3);
+  stop();
+});
+
+it("refuses a relative ranking path without interrupting daily collection", async () => {
+  const { cache, warn, start, advance } = rankingSync();
+  vi.stubEnv("MYCELLIOS_MODEL_RANKINGS_PATH", "relative-rankings.json");
+  const stop = start();
+  await advance();
+  expect(warn).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(readFileSync(cache, "utf8")).updatedAt).toBe(day);
+  stop();
 });

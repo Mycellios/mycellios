@@ -54,6 +54,19 @@ The free API alone supplies neither benchmark. For existing Pro or Commercial
 access, `ARTIFICIAL_ANALYSIS_PRO=true` selects the detailed API instead and
 takes precedence over web collection. Neither setting changes the subscription.
 
+Optionally set `MYCELLIOS_MODEL_RANKINGS_PATH` to an absolute file path in
+a dedicated private directory. Mount that directory read-only in Agent under
+the same UID (file mode 0600). A single-file bind mount misses atomic
+replacements. Never share the coordinator cache. The leader writes version 1
+JSON with `generatedAt` and `sourceUpdatedAt` in Unix milliseconds and
+`rankings` containing only ordered `coding`, `agentic` and `intelligence` slug
+arrays. Agent must intersect them with explicitly eligible local candidates.
+The writer uses the existing cache every 12 hours and immediately after a
+successful refresh, even if the previous publication was recent. It makes
+no extra requests and can run from cache without an API key. Use source time
+to assess freshness. Invalid snapshots or an empty list leave the last good
+file in place.
+
 A missing score means there is no comparison for that model. Check the
 snapshot date before relying on a result. Keep the data internal and
 attribute Artificial Analysis. The reference does not select providers,

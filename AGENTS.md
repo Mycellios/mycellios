@@ -143,7 +143,10 @@ These rules apply to the complete repository.
 
 - Artificial Analysis is a private coordinator reference. Keep the API key
   server-side, refresh at most once per 24 hours, and replace the cache only
-  after validating all pages. Rank only explicitly supplied candidate slugs.
+  after validating all pages. BenchLab ranks only explicit candidate slugs.
+  An absolute `MYCELLIOS_MODEL_RANKINGS_PATH` enables private atomic v1
+  slug lists for Agent every 12 hours and on new complete sources. Keep
+  timestamps in milliseconds, scores private and eligibility local to Agent.
   With authorized `ARTIFICIAL_ANALYSIS_WEB=true`, enrich the free catalog
   from the two public pages without credentials. Match both ID and slug.
   `ARTIFICIAL_ANALYSIS_PRO=true` selects the detailed API instead.

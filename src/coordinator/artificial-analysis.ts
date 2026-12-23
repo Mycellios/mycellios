@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
 
 const freeEndpoint = "https://artificialanalysis.ai/api/v2/language/models/free";
@@ -106,11 +106,12 @@ function evaluationRows(html: string, route: string) {
 // The coordinator leader is the sole writer. Reserve synchronously before the first await.
 export async function refreshReference(
   directory: string, key: string,
-  { get = fetch, now = Date.now(), shutdown, pro }: {
+  { get = fetch, now = Date.now(), shutdown, pro, active = () => true }: {
     get?: (url: string, options: RequestInit) => Promise<Response>;
     now?: number;
     shutdown?: AbortSignal;
     pro?: boolean;
+    active?: () => boolean;
   } = {},
 ) {
   if (!key.trim() || shutdown?.aborted) return;
@@ -140,6 +141,7 @@ export async function refreshReference(
       });
       const { pagination, data: rows, intelligence_index_version: currentVersion } = pageSchema.parse(JSON.parse(await readBody(response)));
       signal.throwIfAborted();
+      if (!active()) return;
       if (n === 1) {
         version = currentVersion;
         pages = pagination.total_pages;
@@ -160,6 +162,7 @@ export async function refreshReference(
         });
         const rows = evaluationRows(await readBody(response), route);
         signal.throwIfAborted();
+        if (!active()) return;
         let matched = false;
         for (const row of rows) {
           const target = byId.get(row.id);
@@ -179,18 +182,56 @@ export async function refreshReference(
   }
 }
 
-export function rankReference(directory: string, name: string, slugs: string[]) {
-  const field = specialty.parse(name);
-  const allowed = new Set(z.array(z.string().min(1)).nonempty().parse(slugs));
-  const { updatedAt, version, data } = snapshot.parse(JSON.parse(readFileSync(join(directory, "models.json"), "utf8")));
+function readSnapshot(directory: string) {
+  return snapshot.parse(JSON.parse(readFileSync(join(directory, "models.json"), "utf8")));
+}
+
+function rank({ updatedAt, version, data }: z.infer<typeof snapshot>, field: z.infer<typeof specialty>, allowed?: Set<string>) {
   const metric = field === "coding" || field === "agentic"
     ? benchmarkSpecialties[field]
     : { field: `artificial_analysis_${field}_index` as const, benchmark: undefined };
   const ranking = data.flatMap(({ slug, evaluations }) => {
     const value = evaluations[metric.field];
-    return allowed.has(slug) && value != null ? [{ slug, score: value }] : [];
+    return (!allowed || allowed.has(slug)) && value != null ? [{ slug, score: value }] : [];
   }).sort((a, b) => b.score - a.score || a.slug.localeCompare(b.slug));
   return { updatedAt, intelligenceIndexVersion: version, specialty: field, ...(metric.benchmark && { benchmark: metric.benchmark }), ranking };
+}
+
+export function rankReference(directory: string, name: string, slugs: string[]) {
+  const allowed = new Set(z.array(z.string().min(1)).nonempty().parse(slugs));
+  return rank(readSnapshot(directory), specialty.parse(name), allowed);
+}
+
+const rankedSlugs = z.array(model.shape.slug).nonempty();
+const rankingsFile = z.object({
+  version: z.literal(1),
+  generatedAt: z.number().int().positive(),
+  sourceUpdatedAt: z.number().int().positive(),
+  rankings: z.object({ coding: rankedSlugs, agentic: rankedSlugs, intelligence: rankedSlugs }).strict(),
+}).strict();
+
+function publishRankings(directory: string, path: string) {
+  if (!isAbsolute(path) || ["models.json", "attempt.json"].some(file => resolve(directory, file) === resolve(path))) {
+    throw new Error("Invalid ranking destination");
+  }
+  const source = readSnapshot(directory);
+  const now = Date.now();
+  if (source.updatedAt > now || new Set(source.data.map(row => row.id)).size !== source.data.length ||
+      new Set(source.data.map(row => row.slug)).size !== source.data.length) throw new Error("Invalid reference");
+  try {
+    const previous = rankingsFile.parse(JSON.parse(readFileSync(path, "utf8")));
+    if (previous.sourceUpdatedAt > source.updatedAt ||
+        (previous.sourceUpdatedAt === source.updatedAt && now - previous.generatedAt < 43_200_000)) return;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT" && !(error instanceof SyntaxError || error instanceof z.ZodError)) throw error;
+  }
+  const slugs = (field: "coding" | "agentic" | "intelligence") => rank(source, field).ranking.map(row => row.slug);
+  const value = rankingsFile.parse({
+    version: 1, generatedAt: now, sourceUpdatedAt: source.updatedAt,
+    rankings: { coding: slugs("coding"), agentic: slugs("agentic"), intelligence: slugs("intelligence") },
+  });
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  publish(path, value);
 }
 
 export function startReferenceSync(options: {
@@ -200,14 +241,18 @@ export function startReferenceSync(options: {
   warn: () => void;
 }) {
   const key = process.env.ARTIFICIAL_ANALYSIS_API_KEY?.trim();
-  if (!key || options.databasePath === ":memory:") return () => {};
+  const path = process.env.MYCELLIOS_MODEL_RANKINGS_PATH?.trim();
+  if ((!key && !path) || options.databasePath === ":memory:") return () => {};
   const directory = join(dirname(options.databasePath), "artificial-analysis");
   const shutdown = new AbortController();
+  const active = () => !shutdown.signal.aborted && options.active();
   const sync = () => {
-    if (!options.active()) return;
+    if (!active()) return;
     options.run(async () => {
       try {
-        await refreshReference(directory, key, { shutdown: shutdown.signal });
+        if (!active()) return;
+        if (key) await refreshReference(directory, key, { shutdown: shutdown.signal, active });
+        if (path && active()) publishRankings(directory, path);
       } catch {
         if (!shutdown.signal.aborted) options.warn();
       }
