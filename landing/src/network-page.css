@@ -920,14 +920,14 @@ body:has(.net) { margin: 0; }
 /* Engine colors belong to the public observatory and its adjacent navigation. */
 :root .marketing-navigation-surface:has(+ .net:not(.net-embedded)),
 :root main.net[data-qa="network"]:not(.net-embedded) {
-  --net-bg:#020705;
-  --net-card:#0d110f;
-  --net-pop:#161c19;
-  --net-hover:#202622;
-  --net-line:#2a302d;
-  --net-text:var(--brand-ivory);
-  --net-dim:var(--brand-night-muted);
-  --net-accent:var(--net-text);
+  --net-bg:#000000;
+  --net-card:#101010;
+  --net-pop:#191919;
+  --net-hover:#242424;
+  --net-line:#303030;
+  --net-text:#eee9df;
+  --net-dim:#c2bdb2;
+  --net-accent:#b5a68a;
   --agent-fg:var(--net-text);
   background:var(--net-bg);
   color:var(--net-text);
@@ -937,19 +937,19 @@ body:has(.net) { margin: 0; }
   & :is(.marketing-header,.marketing-menu) { color:var(--net-text); }
   & .marketing-brand img { filter:url("/assets/brand/logo-filter.svg#remove-white") brightness(0) invert(1) !important; }
   & :is(.marketing-mobile-nav,.marketing-popover) { background:var(--net-card); color:var(--net-text); border-color:var(--net-line); }
-  & .marketing-header .marketing-stats.ui-link { background:var(--net-pop) !important; color:var(--net-accent) !important; }
-  & .marketing-header :is(a,summary):is(:hover,:focus-visible,[aria-current="page"]) { color:var(--net-accent) !important; }
+  & .marketing-header .marketing-stats.ui-link { background:var(--net-pop) !important; color:var(--net-text) !important; }
+  & .marketing-header :is(a,summary):is(:hover,:focus-visible,[aria-current="page"]) { color:var(--net-text) !important; }
   & .marketing-header :is(.marketing-stats.ui-link,.marketing-popover a):is(:hover,:focus-visible) { background:var(--net-hover) !important; }
 }
 
 /* Agent resets descendant paint with !important. Keep overrides local to this page. */
 :root main.net[data-qa="network"]:not(.net-embedded) {
-  --net-land:var(--brand-land);
+  --net-land:var(--net-accent);
   --net-ocean:var(--net-card);
   --net-connected:var(--brand-node);
-  --net-offline:#85897f;
+  --net-offline:#777777;
   --net-label-outline:var(--net-bg);
-  --net-active:#8fd3ff;
+  --net-active:var(--net-text);
   --net-green:var(--net-connected);
   --net-faint:var(--net-dim);
   --net-amber:var(--net-accent);
@@ -962,14 +962,14 @@ body:has(.net) { margin: 0; }
   --agent-secondary:var(--net-pop);
   --agent-hover:var(--net-hover);
   --agent-success:var(--net-active);
-  --agent-selected:var(--net-accent);
+  --agent-selected:var(--net-active);
   --agent-warning:var(--net-warning);
   --agent-danger:var(--net-warning);
   --dark-canvas:var(--net-bg);
   --dark-surface:var(--net-card);
   --dark-line:var(--net-line);
   --rb-forest:var(--net-bg);
-  --rb-ivory:var(--net-accent);
+  --rb-ivory:var(--net-text);
   --rb-bronze:var(--net-accent);
 
   & .net-dashboard-head { padding-block:24px 20px; }
@@ -1007,10 +1007,10 @@ body:has(.net) { margin: 0; }
   }
   & .net-live-copy .net-earn.ui-link {
     --agent-fg:var(--net-bg);
-    background:var(--net-accent) !important;
+    background:var(--net-active) !important;
     color:var(--net-bg) !important;
   }
-  & .net-live-copy .net-earn.ui-link:is(:hover,:focus-visible) { background:var(--brand-stone) !important; }
+  & .net-live-copy .net-earn.ui-link:is(:hover,:focus-visible) { background:var(--net-hover) !important; color:var(--net-text) !important; }
   & :is(.net-live-figures,.net-live-details) {
     display:grid;
     grid-template-columns:1fr 1.08fr 1.15fr;
@@ -1039,7 +1039,7 @@ body:has(.net) { margin: 0; }
     letter-spacing:-.05em;
     font-variant-numeric:tabular-nums;
     margin-bottom:5px;
-    color:var(--net-accent) !important;
+    color:var(--net-text) !important;
   }
   & .net-live-details strong {
     margin-right:8px;
@@ -1204,7 +1204,7 @@ body:has(.net) { margin: 0; }
   }
   & :is(.net-stat,.net-summary span:first-child,.net-fleet li,.net-view-switcher) { border-color:var(--net-line) !important; }
   & :is(.net-summary strong,.net-fleet li,.net-fleet li strong) { color:var(--net-text) !important; }
-  & .net-summary span:first-child strong { --agent-fg:var(--net-accent); color:var(--net-accent) !important; }
+  & .net-summary span:first-child strong { --agent-fg:var(--net-text); color:var(--net-text) !important; }
   & :is(.net-summary span,.net-fleet li small,.net-managed-model span,.net-wall-panel-head span,.net-wall-note,.net-wall-empty span,
     .net-dashboard-chart footer,.net-dashboard-chart-empty,.net-ledger-row.head,.net-wall-activity-row.head,
     .net-globe-key,.net-legend,.net-stat-label,.net-ticker,.net-panel-id,.net-panel-cc,.net-panel-row .kk,.net-status) {
@@ -1212,11 +1212,11 @@ body:has(.net) { margin: 0; }
   }
   & :is(.net-view-switcher,.ui-button) { background:var(--net-pop) !important; }
   & .ui-button { color:var(--net-text) !important; border-color:transparent !important; }
-  & .ui-button:is(:hover,:focus-visible) { background:var(--net-hover) !important; color:var(--net-accent) !important; }
+  & .ui-button:is(:hover,:focus-visible) { background:var(--net-hover) !important; color:var(--net-text) !important; }
   & .ui-button[aria-pressed="true"] {
-    --agent-selected:var(--net-accent);
+    --agent-selected:var(--net-active);
     --agent-fg:var(--net-bg);
-    background:var(--net-accent) !important;
+    background:var(--net-active) !important;
     color:var(--net-bg) !important;
   }
   & .ui-link { color:var(--net-accent) !important; }
@@ -1236,7 +1236,7 @@ body:has(.net) { margin: 0; }
   /* One series color for each line, point, key and tooltip. */
   & :is(.net-dashboard-chart,.net-wall-chart) { --series:var(--net-connected); }
   & .net-dashboard-chart :is(polyline + polyline,footer span + span),
-  & .net-wall-chart :is(.bronze,.sage) { --series:var(--brand-night-muted); }
+  & .net-wall-chart :is(.bronze,.sage) { --series:var(--net-dim); }
   & .net-dashboard-chart polyline, & .net-wall-chart .net-wall-line { stroke:var(--series) !important; }
   & .net-comparisons .net-dashboard-chart footer i { background:var(--series) !important; }
   & .net-wall-chart :is(.net-wall-dot,.net-wall-dots circle,.net-wall-bars rect,.tip-line,.tip-title) { fill:var(--series) !important; }
