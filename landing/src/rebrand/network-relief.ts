@@ -172,10 +172,23 @@ export function drawRelief(
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     peers.forEach((p, i) => {
-      const label = mesh.anchors[i]![2];
+      const device = mesh.anchors[i]![2];
+      const verified = device === "Server" && clock >= 7.5;
+      const label = verified ? "Verified" : device;
       dot(p, 10 + flash * 4, ivory, .13 + flash * .12);
-      dot(p, 5.3, moss, .86);
-      dot(p, label ? 3.6 : 2.9, ivory, 1);
+      if (verified) {
+        dot(p, 10, amber, 1);
+        ctx.strokeStyle = moss;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(p.x - 4, p.y);
+        ctx.lineTo(p.x - 1, p.y + 3);
+        ctx.lineTo(p.x + 5, p.y - 3);
+        ctx.stroke();
+      } else {
+        dot(p, 5.3, moss, .86);
+        dot(p, label ? 3.6 : 2.9, ivory, 1);
+      }
       if (!label) return;
       const x = Math.max(32, Math.min(w - 32, p.x));
       const y = Math.max(11, Math.min(h - 11, p.y + (label === "Desktop" ? 20 : -20)));
