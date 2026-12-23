@@ -1,9 +1,19 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Pause, Play } from "lucide-react";
 import { Button, Text } from "../ui/primitives";
+import type { NetworkSnapshot } from "../NetworkPage";
+import { parseMuseGpu } from "../../../src/contracts/muse-gpu";
+import { useObservation } from "./HomeLiveStats";
 
+async function readMuse(signal: AbortSignal) {
+  const response = await fetch("/public/v1/muse-gpu", { cache: "no-store", signal });
+  return response.ok ? parseMuseGpu((await response.json()).gpu)?.utilization ?? null : null;
+}
 
-export function HomeNetworkMesh() {
+export function HomeNetworkMesh({ snapshot, onVisible }: {
+  snapshot: NetworkSnapshot | null;
+  onVisible: (visible: boolean) => void;
+}) {
   const root = useRef<HTMLDivElement>(null);
   const [globe, setGlobe] = useState<typeof import("./contribution-globe")>();
   const surface = useRef<HTMLCanvasElement>(null);
@@ -12,6 +22,15 @@ export function HomeNetworkMesh() {
   const [paused, setPaused] = useState(false);
   const [reduced, setReduced] = useState(false);
   const [active, setActive] = useState(false);
+  const muse = useObservation(readMuse, active, 4000);
+  const activity = useMemo(() => globe?.globeActivity(snapshot, muse), [globe, snapshot, muse]);
+  const latest = useRef(activity);
+  const repaint = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    latest.current = activity;
+    repaint.current?.();
+  }, [activity]);
+  const jobs = snapshot?.jobs.filter(job => ["leasing", "running", "streaming"].includes(job.status)).length;
   const running = active && !paused && !reduced;
   useEffect(() => {
     const element = root.current!;
@@ -20,6 +39,7 @@ export function HomeNetworkMesh() {
     let visible = false;
     function sync() {
       setReduced(motion.matches);
+      onVisible(visible);
       setActive(visible && !document.hidden && page?.dataset.ambientRunning !== "false");
     }
     const observer = new IntersectionObserver(entries => { visible = entries.some(entry => entry.isIntersecting); sync(); });
@@ -35,7 +55,7 @@ export function HomeNetworkMesh() {
       document.removeEventListener("visibilitychange", sync);
       motion.removeEventListener("change", sync);
     };
-  }, []);
+  }, [onVisible]);
   useEffect(() => {
     if (!active || globe) return;
     let disposed = false;
@@ -54,6 +74,8 @@ export function HomeNetworkMesh() {
     let drag: PointerEvent | undefined;
     const camera = view.current;
     const draw = () => {
+      const sample = latest.current;
+      if (!sample) return;
       const w = canvas.clientWidth, h = canvas.clientHeight;
       if (!w || !h) return;
       const scale = Math.min(devicePixelRatio, 2, 3200 / w);
@@ -64,7 +86,7 @@ export function HomeNetworkMesh() {
       }
       ctx.setTransform(width / w, 0, 0, height / h, 0, 0);
       ctx.clearRect(0, 0, w, h);
-      globe.drawGlobe(ctx, w, h, clock.current, camera.x, camera.y);
+      globe.drawGlobe(ctx, w, h, clock.current, camera.x, camera.y, sample);
     };
     function tick(now: number) {
       frame = requestAnimationFrame(tick);
@@ -88,6 +110,7 @@ export function HomeNetworkMesh() {
       draw();
     }
     function stop() { drag = undefined; }
+    repaint.current = draw;
     const resize = new ResizeObserver(draw);
     resize.observe(canvas);
     canvas.addEventListener("pointerdown", start);
@@ -95,6 +118,7 @@ export function HomeNetworkMesh() {
     canvas.addEventListener("lostpointercapture", stop);
     if (running) frame = requestAnimationFrame(tick);
     return () => {
+      repaint.current = null;
       cancelAnimationFrame(frame);
       resize.disconnect();
       canvas.removeEventListener("pointerdown", start);
@@ -105,10 +129,13 @@ export function HomeNetworkMesh() {
 
   return <div ref={root} className="home-mesh" data-running={running}>
     <div className="home-band-visual">
-      <canvas ref={surface} role="img" aria-label="Illustration of connections between computers around the world." />
+      <canvas ref={surface} role="img" aria-label="Connected computers with reported locations. Pulses indicate active tasks or Muse GPU use." />
     </div>
     <div className="home-mesh-footer">
-      <Text as="small">Network illustration · No live data</Text>
+      <div className="home-mesh-readout">
+        <Text as="small">{snapshot ? `${snapshot.summary.connected} connected · ${jobs} active ${jobs === 1 ? "task" : "tasks"}` : "Network data unavailable"}</Text>
+        <Text as="small">Muse GPU {muse === null ? "—" : `${muse}%`}</Text>
+      </div>
       {!reduced && <Button variant="ghost" className="home-mesh-toggle" aria-label={paused ? "Play network animation" : "Pause network animation"} onClick={() => setPaused(value => !value)}>
         {paused ? <Play size={18} aria-hidden="true" /> : <Pause size={18} aria-hidden="true" />}
       </Button>}

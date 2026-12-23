@@ -341,7 +341,7 @@ These rules apply to the complete repository.
   legacy `view=chat` and `view=inference` links mapped to Overview, without removing
   the coordinator API used by Agent and other clients.
 - The home page combines `HomeNetworkMesh` and one copy-only setup prompt in
-  `#network`. The globe shares the Stats geography and atmosphere. Its arcs are illustrative.
+  `#network`. The globe shares the Stats geography and atmosphere. Show only reported locations of connected workers and the dedicated Muse GPU when measured. Never infer peer routes.
   Keep a populated still frame for reduced motion. Keep `#join-network` as an alias and allow manual copying when
   the clipboard is unavailable. The reference page keeps DistributedEarnScene
   and ContributionEntry. Browser points to the account-bound Agent Earn credits control;
@@ -351,7 +351,7 @@ These rules apply to the complete repository.
   Terminal downloads use stable published native-node routes, with explicit platform
   selection and copy-only commands; installing still requires account pairing.
   Do not offer unavailable installers or execute downloaded scripts from the page.
-  The distributed scene and the mesh are deterministic conceptual artwork, not
+  The reference distributed scene is deterministic conceptual artwork, not
   telemetry or a wallet. Its money symbols represent AI Credits, not cash payouts. Pause motion
   offscreen, in hidden tabs, for reduced motion and with page/scene controls.
 - The landing startup mark mirrors Agent's `public/mycellios/loader.svg` in
@@ -388,9 +388,9 @@ These rules apply to the complete repository.
   preserve playback controls and stop motion offscreen, in hidden tabs and
   for reduced motion. Keep `#mycelium` linked to the conceptual peer network.
   Its full-width wave and pulsing nodes share one clock and pause control.
-  Only the live statistics use network activity
+  The live statistics and Agent globe share network activity
   from `/public/v1/snapshot` (completed tasks and current
-  node availability, hidden without a snapshot),
+  node availability, with a waiting state without a fresh snapshot),
   with no illustration on Engine. Agent shows an on-demand video in #examples
   with a WebP poster, native controls and preload="none". The Agent examples
   after the film demonstrate collaboration, draft approval, routines, chat and model
@@ -416,7 +416,7 @@ These rules apply to the complete repository.
   guide navigation and comparison filters. Public marketing pages use local
   WebP illustrations through WorldCover. Keep covers consistent across filters,
   guide translations and detail pages. Pause the Changelog mushrooms offscreen,
-  in hidden tabs and on request. Respect reduced motion. Artwork, mesh and demo
+  in hidden tabs and on request. Respect reduced motion. Decorative artwork and demo
   are concepts, never telemetry, earnings or real tool execution.
   For visual changes, show before and after screenshots with matching data and
   viewport sizes, including mobile.

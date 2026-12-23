@@ -7,7 +7,7 @@ import { AGENT_URL } from "./AssemblageAgent";
 import { MicoAvatar } from "./AgentHeroDemo";
 import { AgentDownloadAction } from "./AgentDownloadAction";
 import { HomeNetworkMesh } from "./HomeNetworkMesh";
-import { HomeLiveStats } from "./HomeLiveStats";
+import { HomeLiveStats, NetworkActivity, useNetworkSnapshot } from "./HomeLiveStats";
 import { loadAfterFirstPaint } from "./deferred-agent-motion";
 import "./reference-landing.css";
 import "./agent-product.css";
@@ -362,6 +362,10 @@ function EnginePeers() {
 const networkSetupPrompt = "Help me set up sharing spare computing power on this device with Mycellios. Start in the browser at https://www.mycellios.com/agent. Let me sign in privately, then open Earn credits and check device compatibility. Never ask for or handle passwords, codes, keys or other secrets. Desktop is optional: if needed, show me https://www.mycellios.com/downloads/desktop and ask before installing anything. Do not spend Credits or incur any charges. Stop before starting contribution. Only I will press Play. Show me how to pause and how to verify Credits for completed, verified work in my wallet.";
 
 function NetworkBand() {
+  const [watching, setWatching] = useState(false);
+  const snapshot = useNetworkSnapshot(watching);
+  const [hasStats, setHasStats] = useState(false);
+  useEffect(() => { if (snapshot) setHasStats(true); }, [snapshot]);
   const [status, setStatus] = useState<"idle" | "copied" | "manual">("idle");
   async function copySetup() {
     try {
@@ -372,30 +376,33 @@ function NetworkBand() {
     }
   }
 
-  return <section className="home-band" id="network" aria-labelledby="home-network-title">
-    <span id="join-network" aria-hidden="true" />
-    <div className="home-shell home-band-inner">
-      <div>
-        <Kicker>The Mycellios network</Kicker>
-        <Heading as="h2" id="home-network-title">Share your power.<br /><span>Earn AI Credits.</span></Heading>
-      </div>
-      <div className="home-band-copy">
-        <Text>Let your computer take on AI tasks when it’s idle. Verified work earns Credits you can use with your Micos.</Text>
-        <div className="home-band-actions">
-          <Button variant="primary" size="xl" onClick={copySetup}>
-            {status === "copied" ? <Check size={17} aria-hidden="true" /> : <Copy size={17} aria-hidden="true" />}
-            <span aria-live="polite">{status === "copied" ? "Copied" : "Copy setup prompt"}</span>
-          </Button>
-          <small>Paste into your AI agent. You decide when to start.</small>
-          {status === "manual" && <div role="status">
-            Select and copy this prompt manually.
-            <code>{networkSetupPrompt}</code>
-          </div>}
+  return <>
+    {hasStats && <NetworkActivity figures={snapshot?.summary ?? null} />}
+    <section className="home-band" id="network" aria-labelledby="home-network-title">
+      <span id="join-network" aria-hidden="true" />
+      <div className="home-shell home-band-inner">
+        <div>
+          <Kicker>The Mycellios network</Kicker>
+          <Heading as="h2" id="home-network-title">Share your power.<br /><span>Earn AI Credits.</span></Heading>
+        </div>
+        <div className="home-band-copy">
+          <Text>Let your computer take on AI tasks when it’s idle. Verified work earns Credits you can use with your Micos.</Text>
+          <div className="home-band-actions">
+            <Button variant="primary" size="xl" onClick={copySetup}>
+              {status === "copied" ? <Check size={17} aria-hidden="true" /> : <Copy size={17} aria-hidden="true" />}
+              <span aria-live="polite">{status === "copied" ? "Copied" : "Copy setup prompt"}</span>
+            </Button>
+            <small>Paste into your AI agent. You decide when to start.</small>
+            {status === "manual" && <div role="status">
+              Select and copy this prompt manually.
+              <code>{networkSetupPrompt}</code>
+            </div>}
+          </div>
         </div>
       </div>
-    </div>
-    <HomeNetworkMesh />
-  </section>;
+      <HomeNetworkMesh snapshot={snapshot} onVisible={setWatching} />
+    </section>
+  </>;
 }
 
 function Questions() {
@@ -547,7 +554,6 @@ export function HomeLanding() {
       <MicoDay />
       <div className="home-choice-divider" aria-hidden="true"><span /></div>
       <ModelChoice />
-      <HomeLiveStats />
       <NetworkBand />
       <Questions />
     </>}
