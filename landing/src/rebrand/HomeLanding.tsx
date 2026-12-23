@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { ArrowDown, ArrowUp, ArrowRight, ArrowUpRight, Check, Copy, Cpu, KeyRound, Mail, Network, RotateCcw } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowRight, ArrowUpRight, Check, Copy, Mail, RotateCcw } from "lucide-react";
 import { Button, Card, Disclosure, DisclosureSummary, Heading, Link, Text } from "../ui/primitives";
 import { MarketingHeader, MarketingFooter } from "./MarketingHeader";
 import { AGENT_URL } from "./AssemblageAgent";
@@ -301,13 +301,48 @@ function MicoDay() {
 
 const MicoChat = lazy(() => import("./MicoChat"));
 
+type Cell = [number, number];
+
+function modelShapes() {
+  const key: Cell[] = [];
+  const chip: Cell[] = [];
+  const network: Cell[] = [];
+  for (let x = 0; x < 16; x++) {
+    for (let y = 0; y < 7; y++) {
+      const rim = x < 7 && Math.max(Math.abs(x - 3), Math.abs(y - 3)) >= 2
+        && !((x === 0 || x === 6) && (y === 0 || y === 6));
+      const shaft = x >= 7 && (y === 3 || y === 4);
+      const teeth = (x >= 14 && y >= 5) || ((x === 11 || x === 12) && y === 5);
+      if (rim || shaft || teeth) key.push([x + 1.5, y + 3]);
+    }
+  }
+  for (let x = 0; x <= 8; x++) {
+    for (let y = 0; y <= 8; y++) {
+      const radius = Math.max(Math.abs(x - 4), Math.abs(y - 4));
+      if (radius === 4 || radius === 1) chip.push([x + 5, y + 2]);
+    }
+    if (x % 2 === 0) chip.push([x + 5, 1], [x + 5, 11], [4, x + 2], [14, x + 2]);
+  }
+  const nodes: Cell[] = [
+    [3, 1], [9, 1], [15, 1], [6, 4], [12, 4], [1, 5], [17, 5],
+    [6, 8], [12, 8], [3, 11], [9, 11], [15, 11],
+  ];
+  for (const [x, y] of nodes) {
+    network.push([x, y], [x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]);
+  }
+
+  // Keep the Mico first and pair the remaining pieces in column order across poses.
+  function pose(mico: Cell, cells: Cell[]) {
+    return [mico, ...cells.sort(([x, y], [a, b]) => x - a || y - b)];
+  }
+  return [pose([4.5, 6], key), pose([9, 6], chip), pose([9, 6], network)] as const;
+}
+
+const [keyShape, chipShape, networkShape] = modelShapes();
 const MODEL_ROUTES = [
-  { label: "Your provider", detail: "Use your API key to connect a provider you already pay for.", Icon: KeyRound,
-    path: "M600 0 C600 94 200 26 200 150", mobilePath: "M0 0 V76 Q0 100 24 100 H48" },
-  { label: "Local model", detail: "Run a compatible model on your own computer.", Icon: Cpu,
-    path: "M600 0 V150", mobilePath: "M0 0 V276 Q0 300 24 300 H48" },
-  { label: "Mycellios network", detail: "Use shared computing power without installing a model.", Icon: Network,
-    path: "M600 0 C600 94 1000 26 1000 150", mobilePath: "M0 0 V476 Q0 500 24 500 H48" },
+  { label: "Your provider", detail: "Use your API key to connect a provider you already pay for.", shape: keyShape },
+  { label: "Local model", detail: "Run a compatible model on your own computer.", shape: chipShape },
+  { label: "Mycellios network", detail: "Use shared computing power without installing a model.", shape: networkShape },
 ] as const;
 
 function ModelChoice() {
@@ -315,27 +350,24 @@ function ModelChoice() {
   const selected = MODEL_ROUTES[route] ?? MODEL_ROUTES[0];
   return <section ref={scene} id="model-choice" className="home-choice" data-route={route} aria-labelledby="home-choice-title">
     <div className="home-shell">
-      <Heading as="h2" id="home-choice-title">Your model, your choice.</Heading>
       <div className="choice-studio">
-        <div className="choice-thread" aria-hidden="true">
-          <span className="choice-origin">Your Mico</span>
-          {(["path", "mobilePath"] as const).map(key =>
-            <svg key={key} className={key === "path" ? "choice-wide" : "choice-narrow"}
-              viewBox={key === "path" ? "0 0 1200 150" : "0 0 48 600"} preserveAspectRatio="none" fill="none">
-              {MODEL_ROUTES.map(option => <path key={option.label} d={option[key]} vectorEffect="non-scaling-stroke" />)}
-              <path key={route} className="choice-active" d={selected[key]} pathLength="1" vectorEffect="non-scaling-stroke" />
-            </svg>)}
-        </div>
-        <div className="choice-layout" role="group" aria-label="Choose a model connection">
-          {MODEL_ROUTES.map(({ label, detail, Icon }, index) => <Button key={label} variant="ghost" aria-label={label}
-            aria-describedby={`choice-description-${index}`} aria-pressed={route === index} onClick={() => setRoute(index)}>
-            <Icon size={52} strokeWidth={1.15} aria-hidden="true" />
-            <span className="choice-label">{label}</span>
-            <span className="choice-description" id={`choice-description-${index}`}>{detail}</span>
-          </Button>)}
-        </div>
-        <div aria-live={live}>Previewing {selected.label}</div>
+        <Heading as="h2" id="home-choice-title">Your model, <span>your choice.</span></Heading>
+        <svg className="choice-thread" aria-hidden="true" viewBox="0 0 19 13">
+          <path className="choice-links" fill="none" vectorEffect="non-scaling-stroke" transform="translate(.5 .5)"
+            d="M3 1H15L17 5 15 11H3L1 5Z M3 1L6 4 9 1 12 4 15 1 M1 5L6 4V8L1 5 M17 5L12 4V8L17 5
+              M3 11L6 8 9 11 12 8 15 11 M6 4L12 8H6L12 4Z M9 1V11" />
+          {selected.shape.map(([x, y], index) => <rect key={index} x=".07" y=".07" width=".86" height=".86"
+            style={{ transform: `translate(${x}px, ${y}px)`, transitionDelay: `${index * 5}ms` }} />)}
+        </svg>
       </div>
+      <div className="choice-layout" role="group" aria-label="Choose a model connection">
+        {MODEL_ROUTES.map(({ label, detail }, index) => <Button key={label} variant="ghost" aria-label={label}
+          aria-describedby={`choice-description-${index}`} aria-pressed={route === index} onClick={() => setRoute(index)}>
+          <span className="choice-label">{label}</span>
+          <span className="choice-description" id={`choice-description-${index}`}>{detail}</span>
+        </Button>)}
+      </div>
+      <div aria-live={live}>Previewing {selected.label}</div>
     </div>
   </section>;
 }
@@ -552,7 +584,6 @@ export function HomeLanding() {
         </div>
       </section>
       <MicoDay />
-      <div className="home-choice-divider" aria-hidden="true"><span /></div>
       <ModelChoice />
       <NetworkBand />
       <Questions />

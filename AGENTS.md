@@ -400,7 +400,7 @@ These rules apply to the complete repository.
   until resumed and show complete examples for reduced motion. App previews
   and approvals stay local.
   The sundial shadow follows the time of day. Keep all three model connection
-  descriptions visible for comparison. A single thread highlights
+  descriptions visible for comparison. The same tiles form a key, chip or network for
   the selected model connection. Both follow natural scrolling. Keep a manual selection
   until the scene leaves view. With reduced motion, use manual controls only.
   Keep interactions local. Never send an email, schedule a job or change
