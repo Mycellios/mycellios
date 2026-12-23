@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.136.0] - 2026-12-23
+
+### Added
+
+- Self-hosters can run private CPU trials of Muse Glimmer across two Linux machines and compare several independent Qwen3-4B responses in one batch. Both options are opt-in and leave live model routing unchanged.
+
 ## [0.135.0] - 2026-12-22
 
 ### Added
