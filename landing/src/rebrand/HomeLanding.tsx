@@ -377,10 +377,10 @@ function NetworkBand() {
     <div className="home-shell home-band-inner">
       <div>
         <Kicker>The Mycellios network</Kicker>
-        <Heading as="h2" id="home-network-title">Share your power.<br />Earn AI Credits.</Heading>
+        <Heading as="h2" id="home-network-title">Share your power.<br /><span>Earn AI Credits.</span></Heading>
       </div>
       <div className="home-band-copy">
-        <Text>Share spare computing power for AI tasks. Earn Credits for verified work and spend them with your Micos.</Text>
+        <Text>Let your computer take on AI tasks when it’s idle. Verified work earns Credits you can use with your Micos.</Text>
         <div className="home-band-actions">
           <Button variant="primary" size="xl" onClick={copySetup}>
             {status === "copied" ? <Check size={17} aria-hidden="true" /> : <Copy size={17} aria-hidden="true" />}

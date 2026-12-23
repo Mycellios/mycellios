@@ -341,7 +341,8 @@ These rules apply to the complete repository.
   legacy `view=chat` and `view=inference` links mapped to Overview, without removing
   the coordinator API used by Agent and other clients.
 - The home page combines `HomeNetworkMesh` and one copy-only setup prompt in
-  `#network`. Keep `#join-network` as an alias and allow manual copying when
+  `#network`. The canvas illustrates peer connections as a filament landscape.
+  Keep a populated still frame for reduced motion. Keep `#join-network` as an alias and allow manual copying when
   the clipboard is unavailable. The reference page keeps DistributedEarnScene
   and ContributionEntry. Browser points to the account-bound Agent Earn credits control;
   Desktop points to `/downloads/desktop`. Keep the Earn page consistent, explain

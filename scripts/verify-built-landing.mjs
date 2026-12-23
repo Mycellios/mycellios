@@ -82,14 +82,17 @@ try{
       throw error;
     }
     await page.locator('#mycellios-loader').waitFor({state:'detached'});
-    assert.equal(await page.locator('.home-mesh-node').count(),17);
     const band = page.locator('#network');
     assert.equal(await band.locator('#join-network').count(), 1);
     assert.equal(await page.locator('.contribution-entry').count(), 0);
     assert.equal(await band.locator('.home-band-actions :is(a,button)').count(), 1);
     assert.equal(await page.locator('#network .home-mesh[data-running="false"]').count(), 1);
-    const mesh = page.locator('#network .home-band-visual svg');
-    assert.equal(await mesh.evaluate(el => el.viewBox.baseVal.height > el.viewBox.baseVal.width), viewport.width <= 700);
+    const mesh = page.locator('#network .home-band-visual canvas');
+    await page.waitForFunction(() => {
+      const canvas = document.querySelector("#network .home-band-visual canvas");
+      return canvas?.width > 300 && canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data.some(value => value > 0);
+    });
+    assert.equal(await mesh.evaluate(el => el.clientHeight > el.clientWidth), viewport.width <= 700);
     assert.equal(await page.locator('#network .home-mesh-toggle').count(), 0);
     const explore = page.getByRole('button', { name: /Explore Engine/i });
     const back = page.getByRole('button', { name: /Back to Agent/i });
@@ -413,7 +416,7 @@ try{
     await page.emulateMedia({reducedMotion:'reduce'});
     assert.equal(await peers.locator('a[href="/earn"]').count(),1);
     assert.equal(await peers.locator('a[href="/network"]').count(),1);
-    assert.equal(await page.locator('.home-live-art,.home-undergrowth,.home-mesh-node,#mycelium img,#engine img:not([src^="/assets/landing/engine-devices/"])').count(),0);
+    assert.equal(await page.locator('.home-live-art,.home-undergrowth,.home-mesh,#mycelium img,#engine img:not([src^="/assets/landing/engine-devices/"])').count(),0);
     assert(await peers.evaluate(el=>el.scrollWidth<=el.clientWidth+2),'Peer section overflow');
     await page.emulateMedia({reducedMotion:'no-preference'});
     await page.goto(origin+'/?product=engine#engine');
