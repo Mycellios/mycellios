@@ -16,6 +16,62 @@ npm run demo
 The application has its own [source checkout and build guide](https://github.com/Mycellios/agent).
 Commands below that use `src/agent` require a prepared integration checkout.
 
+## Private model reference
+
+Set `ARTIFICIAL_ANALYSIS_API_KEY` in the coordinator's secret environment to
+enable the [Artificial Analysis data API](https://artificialanalysis.ai/data-api/docs/reference).
+Leave it unset to disable collection. The active coordinator attempts one
+refresh per 24 hours. Each refresh may fetch multiple pages. A failed refresh
+keeps the last complete snapshot and does not restart the daily allowance.
+
+The cache lives in the `artificial-analysis` directory beside the coordinator
+database path. In-memory coordinators skip collection. Run the read-only
+comparison locally with the cache directory and exact Artificial Analysis
+slugs for eligible models.
+
+```bash
+npx tsx src/benchlab/reference-cli.ts "$CACHE_DIR" intelligence "$SLUG_A" "$SLUG_B"
+```
+
+Choose `intelligence` for a general comparison. The six capability indices are
+`finance_and_accounting`, `strategy_and_ops`, `legal`, `healthcare_and_medical`,
+`engineering` and `economics`. [Artificial Analysis](https://artificialanalysis.ai/data-api/docs)
+retired its coding and agentic indices. Do not use engineering as a proxy
+for coding.
+
+For authorized private use, set `ARTIFICIAL_ANALYSIS_WEB=true` alongside the
+free API key to include two public evaluations in the daily refresh.
+Use `coding` for [FrontierCode 2.0](https://artificialanalysis.ai/evaluations/frontiercode-2-0)
+(repository changes) and `agentic` for [AutomationBench-AA](https://artificialanalysis.ai/evaluations/automationbench-aa)
+(workflows across applications). The coordinator requests each page once
+without the API key. It reads the scores embedded in the initial page and
+matches both the model ID and slug to the free catalog. These scores cover
+only the variants listed on each page. They are fractions from 0 to 1.
+If a page fails validation, check the published page format before changing
+the parser. The last complete snapshot remains available.
+
+The free API alone supplies neither benchmark. For existing Pro or Commercial
+access, `ARTIFICIAL_ANALYSIS_PRO=true` selects the detailed API instead and
+takes precedence over web collection. Neither setting changes the subscription.
+
+Optionally set `MYCELLIOS_MODEL_RANKINGS_PATH` to an absolute file path in
+a dedicated private directory. Mount that directory read-only in Agent under
+the same UID (file mode 0600). A single-file bind mount misses atomic
+replacements. Never share the coordinator cache. The leader writes version 1
+JSON with `generatedAt` and `sourceUpdatedAt` in Unix milliseconds and
+`rankings` containing only ordered `coding`, `agentic` and `intelligence` slug
+arrays. Agent must intersect them with explicitly eligible local candidates.
+The writer uses the existing cache every 12 hours and immediately after a
+successful refresh, even if the previous publication was recent. It makes
+no extra requests and can run from cache without an API key. Use source time
+to assess freshness. Invalid snapshots or an empty list leave the last good
+file in place.
+
+A missing score means there is no comparison for that model. Check the
+snapshot date before relying on a result. Keep the data internal and
+attribute Artificial Analysis. The reference does not select providers,
+change Mico preferences or authorize spending.
+
 ## Local Magnitude inference
 
 Start [Magnitude](https://docs.magnitude.dev/installation/cli-only) on this machine

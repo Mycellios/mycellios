@@ -141,6 +141,21 @@ These rules apply to the complete repository.
 
 ## Changes and verification
 
+- Artificial Analysis is a private coordinator reference. Keep the API key
+  server-side, refresh at most once per 24 hours, and replace the cache only
+  after validating all pages. BenchLab ranks only explicit candidate slugs.
+  An absolute `MYCELLIOS_MODEL_RANKINGS_PATH` enables private atomic v1
+  slug lists for Agent every 12 hours and on new complete sources. Keep
+  timestamps in milliseconds, scores private and eligibility local to Agent.
+  With authorized `ARTIFICIAL_ANALYSIS_WEB=true`, enrich the free catalog
+  from the two public pages without credentials. Match both ID and slug.
+  `ARTIFICIAL_ANALYSIS_PRO=true` selects the detailed API instead.
+  Use FrontierCode 2.0 for coding and
+  AutomationBench-AA for workflows, never the retired coding/agentic indices
+  or a general score in place of missing evidence.
+  Scores do not authorize a model change, a fallback or a purchase. Check
+  `tests/artificial-analysis.test.ts` when changing this integration.
+
 - `npm run local:magnitude` is an opt-in, loopback-only Engine client
   (see `docs/DEVELOPMENT.md`). Keep it out of worker deployment, qualification,
   routing and settlement. The benchmark uses fixed prompts and reports only
