@@ -52,10 +52,10 @@ export default function EngineStage({ seconds, visible, prompt, reply, stage, on
           <div className="journey-location" data-stage={stage}>{location}</div>
         </div>
       </div>
-      <div className="journey-nodes" role="group" aria-label="Explore model layers">
+      <div className="journey-nodes" data-has-active={!!node} role="group" aria-label="Explore model layers">
         <NodeRelay leg={leg} fraction={fraction}/>
         {nodes.map((device, i) => <Button key={device.asset} variant="ghost" className="journey-device"
-          aria-pressed={i === leg} data-complete={layers >= device.last}
+          aria-pressed={i === leg} data-sending={handingOff && i === leg - 1} data-complete={layers >= device.last}
           onClick={() => onSeek(device.arrival + 2)}>
           <img className={i === 0 ? "journey-still" : undefined} alt="" src={`/assets/landing/engine-devices/node-${device.asset}.svg`}/>
           <span className="device-copy">
@@ -64,8 +64,8 @@ export default function EngineStage({ seconds, visible, prompt, reply, stage, on
             <span>Layers {device.first}–{device.last}</span>
             <span className="node-size" title={["Includes input embeddings", "Transformer layers only", "Includes the output head"][i]}>≈{nodeParameters(device)}B params</span>
           </span>
-          {handingOff && (i === leg - 1 || i === leg) &&
-            <span className="node-state">{i === leg ? "Receiving" : "Sending"}</span>}
+          {(i === leg || (handingOff && i === leg - 1)) &&
+            <span className="node-state">{i !== leg ? "Sending" : handingOff ? "Receiving" : "Computing"}</span>}
         </Button>)}
       </div>
   </>;
