@@ -535,7 +535,7 @@ describe("Vast shared usage slots", () => {
     const authorize = vi.fn(async () => {});
     const quote = { authorize, maximumUsd: "0.01", maximumMicrounits: 10000, expiresAt: Date.now()+60000, body };
     const execute = vi.fn(async (): Promise<never> => { throw busy; });
-    const beginUsage = vi.fn(async () => ({ id: "usage" })).mockRejectedValueOnce(busy);
+    const beginUsage = vi.fn(async (_account: string) => ({ id: "usage" })).mockRejectedValueOnce(busy);
     const reserve = vi.fn();
     const find = vi.fn(async (): Promise<unknown> => null);
     let open = false;
@@ -545,12 +545,42 @@ describe("Vast shared usage slots", () => {
     } };
     const gateway = new ManagedGateway(db as never, { find, reserve, assertAdmitting: vi.fn(), claim: async () => true,
       uncertain: vi.fn() } as never, { beginUsage, completeUsage: vi.fn(), failUsage: vi.fn() },
-      { provider: "vast", ensureFresh: async () => {}, catalog: () => [], quote: () => quote, execute }, 100000);
+      { provider: "vast", ensureFresh: async () => {}, catalog: () => [], quote: () => quote, execute,
+        museAdmission: (_, hint) => typeof hint === "string" ? { conversation: hint, short: true } : undefined }, 100000);
     const { token } = await gateway.quote("alice", body);
     const controller = new AbortController();
     const run = () => gateway.execute("alice", null, "test-key", body, token, undefined, undefined, controller.signal);
-    return { run, beginUsage, reserve, execute, authorize, quote, find, controller, open: () => open };
+    return { gateway, run, beginUsage, reserve, execute, authorize, quote, find, controller, open: () => open };
   }
+  it("lets another owner reserve while six identified chats wait for API usage", async () => {
+    const f = await setup();
+    const hold = Promise.withResolvers<void>();
+    let attempts = 0;
+    f.beginUsage.mockReset().mockImplementation(async account => {
+      if (account === "alice" && ++attempts > 2) throw busy;
+      return { id: account + attempts };
+    });
+    f.execute.mockImplementation(async () => { await hold.promise; throw busy; });
+    const run = async (owner: string, i: number) => {
+      const { token } = await f.gateway.quote(owner, body);
+      return f.gateway.execute(owner, null, "request-" + i, body, token, undefined,
+        String(i).repeat(64), f.controller.signal);
+    };
+    const jobs = Array.from({ length: 8 }, (_, i) => run("alice", i));
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(attempts).toBe(8);
+      expect(f.reserve).toHaveBeenCalledTimes(2);
+      jobs.push(run("bob", 0));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(f.reserve).toHaveBeenLastCalledWith(expect.objectContaining({ accountId: "bob" }));
+      expect(f.execute).toHaveBeenCalledTimes(3);
+    } finally {
+      f.controller.abort();
+      hold.resolve();
+      await Promise.allSettled(jobs);
+    }
+  });
   it("waits outside the transaction and never retries a POST even with the same error", async () => {
     const f = await setup();
     const result = f.run().catch(error => error);

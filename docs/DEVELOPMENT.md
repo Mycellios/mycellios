@@ -2025,8 +2025,10 @@ the templated prompt and requested output before admission. Muse shares
 524,288 tokens with vision or 573,440 without across up to 12 active requests. Qwen has one independent
 262,144-token slot. Requests wait for capacity and cannot exceed the pool.
 With a cache-capable bridge and a valid conversation digest, Muse text
-admits up to eight distinct account/conversation pairs, at most four above
-16,384 tokens (medium and large combined). One owner can use the full profile.
+admits up to eight distinct conversations per account. Vast counts requests
+waiting for API usage only against their own account. The worker can fill all
+12 slots across accounts and admits at most four identified requests above
+16,384 tokens across the node (medium and large combined).
 Turns of the same conversation execute serially. Tune both gates together in
 `museCapacity`. Before reserving usage or Credits, Vast estimates input from
 normalized JSON bytes plus 4,096 tokens and 64 per message, then adds requested
@@ -2048,8 +2050,8 @@ a class prefer another owner over the last served, then arrival order.
 While only bulk work runs, leave one slot and 16,384 tokens for short chats.
 An idle node admits a full-context request. After 40 seconds the oldest
 eligible ticket takes precedence, allowing short work only if it leaves
-room for that ticket. Protect the last required conversation slot and count only the
-smallest guaranteed KV release among blocking requests.
+room for that ticket. Count only the smallest guaranteed KV release among
+blocking requests.
 The worker selects the slot. Its volatile map holds at most 12 scope
 identifiers, token reservations and completion timestamps.
 A completed Muse turn can reuse an identical token prefix on that slot for

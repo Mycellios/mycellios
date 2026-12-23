@@ -116,11 +116,10 @@ export class GgufAdmission {
     const eligible = this.queue.filter(t => t.model === model && [...this.active].every(other => compatibleOwner(t, other)));
     if (!eligible.length) return false;
     const documents = running.filter(large);
-    const scoped = running.filter(t => t.scope);
-    const bulk = scoped.filter(t => !small(t));
+    const bulk = running.filter(t => t.scope && !small(t));
     const blocked = (t: Ticket) =>
       (large(t) && documents.some(other => !t.scope || !other.scope)) ||
-      (t.scope && (scoped.length >= museCapacity.total || (!small(t) && bulk.length >= museCapacity.bulk)));
+      (t.scope && !small(t) && bulk.length >= museCapacity.bulk);
     const fits = (t: Ticket) => t.tokens <= free && !blocked(t);
     const head = eligible[0]!;
     const age = Date.now() - head.since;
@@ -130,12 +129,11 @@ export class GgufAdmission {
     } else if (age >= 40000) {
       // Drain for an aged job. Backfill only if the next freed slot and
       // the remaining KV can still accommodate it without waiting longer.
-      // Reserve the last scoped place too. Count only guaranteed reclaimed KV.
+      // Count only guaranteed reclaimed KV.
       const blockers = large(head) && documents.some(t => !head.scope || !t.scope) ? documents
         : head.scope && !small(head) && bulk.length >= museCapacity.bulk ? bulk : running;
       const released = Math.min(...blockers.map(t => t.tokens));
       next = fits(head) ? head : eligible.find(t => small(t) && fits(t) &&
-        (!head.scope || !t.scope || scoped.length + 1 < museCapacity.total) &&
         t.owner !== head.owner && t.tokens + head.tokens <= free + released);
     } else {
       // Leave one interactive slot and its KV budget while bulk work runs.

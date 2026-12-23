@@ -379,14 +379,27 @@ it("fills four bulk and four short Muse slots, then reuses independent prefixes"
     await vi.waitFor(() => expect(starts).toHaveLength(8));
     await expect(run(8, 1)).rejects.toThrow("busy");
     await expect(gate.run("a", "muse", signal, async () => 1, async () => true)).rejects.toThrow("busy");
-    jobs.push(run(9, 1, "b"));
-    await gate.run("observer", "muse", signal, async () => 1, async () => true);
-    expect(starts).toHaveLength(8);
   } finally { hold.resolve(); }
   const results = await Promise.all(jobs);
   expect(new Set(results.slice(0, 8).map(t => t.slot)).size).toBe(8);
   expect(results.every(t => !t.reuse)).toBe(true);
   for (let i = 0; i < 8; i++) expect(await run(i, 100)).toEqual({ slot: results[i]!.slot, reuse: true });
+});
+
+it("fills all twelve short Muse slots across owners with at most eight each", async () => {
+  const gate = new GgufAdmission(true);
+  const signal = new AbortController().signal;
+  const hold = Promise.withResolvers<void>();
+  const slots = new Set<number>();
+  const run = (owner: string, i: number) => gate.run(owner, "muse", signal, async () => 100,
+    async slot => { slots.add(slot); await hold.promise; }, conversationId(String(i)));
+  const jobs = Array.from({ length: 8 }, (_, i) => run("a", i));
+  try {
+    await expect(run("a", 8)).rejects.toThrow("busy");
+    jobs.push(...Array.from({ length: 4 }, (_, i) => run("b", i)));
+    await vi.waitFor(() => expect(slots.size).toBe(12));
+  } finally { hold.resolve(); }
+  await Promise.all(jobs);
 });
 
 it("fills multiple freed places after exclusive work and limits medium plus large across owners", async () => {

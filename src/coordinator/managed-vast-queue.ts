@@ -28,8 +28,8 @@ export interface MuseAdmission { conversation: string; short: boolean }
 interface Entry { owner: string; muse: MuseAdmission | undefined }
 interface Waiter extends Entry { since: number; start(): void }
 
-// Share the worker profile across paying accounts. Ordinary requests still
-// share a two-place owner lane with Qwen, including mixed traffic.
+// API usage retries occupy only their owner's lane. The worker enforces
+// physical slots, measured KV and the shared bulk limit across accounts.
 export class VastQueue {
   private readonly active = new Set<Entry>();
   private readonly waiting = new Set<Waiter>();
@@ -44,21 +44,17 @@ export class VastQueue {
       if (muse && prior.muse?.conversation === muse.conversation) return false;
       if (!prior.muse && Date.now() - prior.since >= 40000) return false;
     }
-    let owned = 0, scoped = 0, bulk = 0;
+    let owned = 0, bulk = 0;
     let ordinary = !muse;
     for (const item of this.active) {
-      if (item.owner === owner) {
-        owned++;
-        if (!item.muse) ordinary = true;
-        else if (item.muse.conversation === muse?.conversation) return false;
-      }
-      if (item.muse) {
-        scoped++;
-        if (!item.muse.short) bulk++;
-      }
+      if (item.owner !== owner) continue;
+      owned++;
+      if (!item.muse) ordinary = true;
+      else if (item.muse.conversation === muse?.conversation) return false;
+      else if (!item.muse.short) bulk++;
     }
-    if (ordinary && owned >= museCapacity.ordinary) return false;
-    return !muse || (scoped < museCapacity.total && (muse.short || bulk < museCapacity.bulk));
+    if (ordinary) return owned < museCapacity.ordinary;
+    return owned < museCapacity.total && (muse?.short || bulk < museCapacity.bulk);
   }
 
   private dispatch() {
