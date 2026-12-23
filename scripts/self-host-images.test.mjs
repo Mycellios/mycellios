@@ -189,8 +189,37 @@ test('plan names the commit, its builds and leaves deploy.yml the amd64 computer
 test('plan builds amd64 when the deployment matrix has not yet been selected and can still be skipped', async () => {
   const { deps, logs } = world({ deployRuns: () => [{ status: 'in_progress', jobs: [{ name: 'release-plan', status: 'in_progress' }] }] });
   await main(['plan'], deps);
-  const builds = JSON.parse(logs.find(line => line.startsWith('output:')).match(/\nbuilds=(.*)/)[1]);
-  assert.ok(builds.some(build => build.image === 'computer' && build.arch === 'amd64'));
+  assert.deepEqual(computerBuilds(logs), ['amd64', 'arm64']);
+  // Bounded, and inside the plan job's 10 minute timeout.
+  assert.equal(deps.now(), 5 * 60_000);
+});
+
+const computerBuilds = logs => JSON.parse(logs.find(line => line.startsWith('output:')).match(/\nbuilds=(.*)/)[1])
+  .filter(build => build.image === 'computer').map(build => build.arch);
+const releasePlan = { name: 'release-plan', status: 'in_progress', conclusion: null };
+const matrix = (name, status, conclusion = null) => ({ status: 'in_progress', jobs: [{ name, status, conclusion }] });
+
+test('plan waits for deploy.yml to select its matrix, so amd64 is built only once', async () => {
+  // The run is not listed at first, then only its release plan, then the computer job.
+  const { deps, logs } = world({ deployRuns: time => (time < 15_000 ? []
+    : time < 60_000 ? [{ status: 'in_progress', jobs: [releasePlan] }]
+      : [matrix('Publish computer image', 'queued')]) });
+  await main(['plan'], deps);
+  assert.deepEqual(computerBuilds(logs), ['arm64']);
+  assert.equal(deps.now(), 60_000);
+});
+
+test('plan builds amd64 as soon as deploy.yml will not publish it', async () => {
+  for (const after of [
+    matrix('Publish ${{ matrix.image }} image', 'completed', 'skipped'),
+    matrix('Publish computer image', 'completed', 'failure'),
+    { status: 'completed', jobs: [] },
+  ]) {
+    const { deps, logs } = world({ deployRuns: time => [time < 30_000 ? { status: 'in_progress', jobs: [releasePlan] } : after] });
+    await main(['plan'], deps);
+    assert.deepEqual(computerBuilds(logs), ['amd64', 'arm64']);
+    assert.equal(deps.now(), 30_000);
+  }
 });
 
 test('publish waits for the Jarvis computer image and adds arm64 to that exact manifest', async () => {

@@ -34,6 +34,8 @@ export const PLATFORMS = Object.freeze(Object.keys(ARCHES).map(arch => `linux/${
 /** deploy.yml publishes computer:sha-<commit>, amd64 only, for Nucleus in this job. */
 export const DEPLOY_WORKFLOW = 'deploy.yml';
 export const DEPLOY_COMPUTER_JOB = 'Publish computer image';
+// GitHub lists a matrix skipped by its job condition once, under its unexpanded name.
+const DEPLOY_SKIPPED_MATRIX_JOB = 'Publish ${{ matrix.image }} image';
 export const REVISION_LABEL = 'org.opencontainers.image.revision';
 const SOURCE_LABEL = 'org.opencontainers.image.source';
 const COMMIT = /^[0-9a-f]{40}$/;
@@ -43,6 +45,10 @@ const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const ABSENT = /not found|manifest unknown|name unknown|denied|unauthorized/i;
 const DEPLOY_WAIT_MS = 75 * 60_000;
 const DEPLOY_POLL_MS = 30_000;
+// plan starts beside deploy.yml, whose release-plan selects the image matrix about a minute later.
+// Stays within the plan job's 10 minute timeout.
+const DEPLOY_SELECT_MS = 5 * 60_000;
+const DEPLOY_SELECT_POLL_MS = 15_000;
 const TAG_VISIBILITY_DELAYS_MS = [0, 2_000, 4_000, 8_000];
 
 export function imageRepository(repository, image) {
@@ -245,6 +251,26 @@ async function settleDeployComputer(deps, revision) {
   }
 }
 
+/**
+ * What plan can leave to deploy.yml. Only an actual computer job takes the amd64 build: a release
+ * plan may still skip the whole matrix. Waits a bounded time for that answer, so the same image is
+ * not built twice, and builds it here when none arrives.
+ */
+async function selectedDeployComputer(deps, revision) {
+  const deadline = deps.now() + DEPLOY_SELECT_MS;
+  for (;;) {
+    const runs = await deployRuns(deps, revision);
+    const state = deployComputerState(runs.filter(run => run.jobs.some(job => job.name === DEPLOY_COMPUTER_JOB)));
+    if (state !== 'none') return state;
+    const answered = run => run.status === 'completed' || run.jobs.some(job => job.name === DEPLOY_COMPUTER_JOB
+      || (job.name === DEPLOY_SKIPPED_MATRIX_JOB && job.conclusion === 'skipped'));
+    // No run yet means GitHub has not listed it: a push starts both workflows together.
+    if ((runs.length && runs.every(answered)) || deps.now() >= deadline) return 'none';
+    deps.log(`Waiting for ${DEPLOY_WORKFLOW} to select the images of ${revision}.`);
+    await deps.sleep(DEPLOY_SELECT_POLL_MS);
+  }
+}
+
 function revisionFrom(env) {
   const revision = String(env.REVISION ?? '').trim();
   if (!COMMIT.test(revision)) throw new Error('REVISION must be a full lowercase commit.');
@@ -266,11 +292,8 @@ async function plan(deps) {
   for (const image of Object.keys(IMAGES)) {
     published[image] = await inspect(deps, imageRepository(deps.env.GITHUB_REPOSITORY, image), `sha-${revision}`);
   }
-  // A pending release-plan may skip the whole image matrix. Only hand off amd64
-  // to an actual computer job. Publish still waits for every run and prefers its digest.
-  const deploy = published.computer?.revisions['linux/amd64'] ? 'published'
-    : deployComputerState((await deployRuns(deps, revision)).filter(run =>
-      run.jobs.some(job => job.name === DEPLOY_COMPUTER_JOB)));
+  // publish still waits for every deploy.yml run and prefers its digest.
+  const deploy = published.computer?.revisions['linux/amd64'] ? 'published' : await selectedDeployComputer(deps, revision);
   const builds = planBuilds({ revision, published, deploy });
   const built = [...new Set(builds.map(build => build.image))];
   if (!deps.env.GITHUB_OUTPUT) throw new Error('GITHUB_OUTPUT is not set.');
