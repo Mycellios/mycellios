@@ -536,6 +536,7 @@ class LlamaCppStage:
         if getattr(self, "_closed", True):
             return
         self._closed = True
+        self._sequences.clear()
         self.library.api.llama_free(self._context)
         self.library.api.llama_model_free(self._model)
 
@@ -548,8 +549,69 @@ class LlamaCppStage:
         return sequence
 
     def _remove(self, seq_id: int, start: int) -> None:
+        if self._closed:
+            raise LlamaCppRuntimeError("llama_cpp_stage_closed")
         if not self.library.api.llama_memory_seq_rm(self._memory, seq_id, start, -1):
             raise LlamaCppRuntimeError("llama_cpp_kv_truncate_failed")
+
+    def probe_decode_group(
+        self, request_ids: Sequence[int], *, tokens: Sequence[int] | None = None,
+        hidden: np.ndarray | None = None,
+    ) -> StageOutput:
+        """Private CPU experiment: one position per live request, in input order.
+
+        This is not a batch-class guarantee. Compare generated IDs against
+        independent controls before interpreting any throughput measurement.
+        As for ordinary forward calls, the caller owns the stage exclusively.
+        """
+        ids = tuple(request_ids)
+        count = len(ids)
+        if self._closed or not self.options.compact_cpu or self.options.gpu_layers:
+            raise LlamaCppRuntimeError("group probe requires an open compact CPU stage")
+        if (count not in (2, 4) or count > self.options.batch_tokens
+                or any(type(i) is not int for i in ids) or len(set(ids)) != count):
+            raise ValueError("expected two or four different request IDs within batch capacity")
+        sequences = [self._sequence(i) for i in ids]
+        if any(q.position >= self.options.context_tokens // self.options.max_sequences for q in sequences):
+            raise LlamaCppRuntimeError("llama_cpp_context_is_exhausted")
+        if (tokens is None) == (hidden is None):
+            raise ValueError("provide exactly one input kind")
+        batch = _Batch()
+        batch.n_tokens = count
+        batch.pos = (C.c_int32 * count)(*(q.position for q in sequences))
+        batch.n_seq_id = (C.c_int32 * count)(*([1] * count))
+        batch.seq_id = (C.POINTER(C.c_int32) * count)(*(C.pointer(C.c_int32(q.seq_id)) for q in sequences))
+        is_tail = self.options.output_layer is None
+        batch.logits = (C.c_int8 * count)(*([int(is_tail)] * count))
+        if tokens is not None:
+            raw = np.asarray(tokens)
+            if (raw.shape != (count,) or raw.dtype.kind not in "iu"
+                    or np.any(raw < 0) or np.any(raw >= self.vocabulary_size)):
+                raise ValueError("expected one valid token per request")
+            values = np.ascontiguousarray(raw, dtype=np.int32)
+            batch.token = values.ctypes.data_as(C.POINTER(C.c_int32))
+        else:
+            values = np.ascontiguousarray(hidden, dtype=np.float32)
+            if values.shape != (count, self.hidden_size) or not np.isfinite(values).all():
+                raise ValueError("expected one finite hidden row per request")
+            batch.embd = values.ctypes.data_as(C.POINTER(C.c_float))
+        try:
+            status = int(self.library.api.llama_decode(self._context, batch))
+            if status:
+                raise LlamaCppRuntimeError(f"llama_cpp_decode_failed:{status}")
+            result = self._read_output(count, "all")
+        except Exception:
+            # Restore every row even when only one output was unavailable.
+            for q in sequences:
+                try:
+                    self._remove(q.seq_id, q.position)
+                except LlamaCppRuntimeError:
+                    self.close()
+                    raise
+            raise
+        for q in sequences:
+            q.position += 1
+        return result
 
     def _forward(
         self,
@@ -606,7 +668,10 @@ class LlamaCppStage:
             self._remove(sequence.seq_id, sequence.position)
             raise LlamaCppRuntimeError(f"llama_cpp_decode_failed:{status}")
         sequence.position += count
-        if not is_tail:
+        return self._read_output(count, logits_rows)
+
+    def _read_output(self, count: int, logits_rows: str) -> StageOutput:
+        if self.options.output_layer is not None:
             pointer = self.library.api.llama_get_embeddings_layer_inp(self._context, self.options.output_layer)
             if not pointer:
                 raise LlamaCppRuntimeError("llama_cpp_layer_inputs_are_missing")

@@ -2399,3 +2399,34 @@ and a single sequence. Startup includes hashing, loading, self-test and worker
 startup. First-token time includes prompt evaluation. Decode includes the
 FP32 transfer and reply for each subsequent token. Keep this path out
 of coordinator admission, billing and automatic model selection.
+
+## Private Qwen grouped decode
+
+Use the pinned Linux x64 b12613 compact CPU runtime in an isolated
+experiment. Give both stages the same slot budget and at least one
+batch position per active request. Begin each request and prefill its
+own prompt as usual, retaining the first greedy token from the tail.
+Use two or four independent live request IDs in a stable order. For
+each subsequent step the local calls on the two workers are
+
+```python
+states = head.probe_decode_group(ids, tokens=last_tokens).hidden
+# Transfer the complete FP32 matrix, preserving the request order.
+scores = tail.probe_decode_group(ids, hidden=states).logits
+last_tokens = scores.argmax(axis=1).tolist()
+```
+
+Each call advances one position per request on that stage. Serialize
+access to each stage. On a transport failure discard both sides of
+the trial, even if the receiving stage rolled back locally. End each
+request on both workers in cleanup. Use the ordinary single-request
+forward path for individual controls. The grouped method is an explicit
+lab API. It has no coordinator route, automatic admission, production
+batching, cancellation protocol or per-user billing.
+
+For a fixed-length run, compare every generated token ID to the serial
+run of the same prompt, including the first token. Report mismatches
+separately. Divide total tokens after the first token of each request
+by elapsed time between completion of all prefills and completion of
+all streams. Also report per-stream speed, prefill and concurrent load.
+A change in aggregate throughput alone cannot establish a latency gain.
