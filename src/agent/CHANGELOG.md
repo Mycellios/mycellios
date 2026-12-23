@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.137.0] - 2026-12-23
+
+### Added
+
+- Added an experimental GPU Turbo flow for private Linux hardware testing. Public installers keep it disabled while we verify startup and recovery on a physical RTX 3090.
+
 ## [0.136.0] - 2026-12-23
 
 ### Added

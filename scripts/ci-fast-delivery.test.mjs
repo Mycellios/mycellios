@@ -54,6 +54,25 @@ test('AntSeed Kitten runs its bridge tests for each admitted Python file', () =>
   }
 });
 
+test('Desktop Turbo checks every helper and the installer without admitting other native scripts', () => {
+  const dir = 'src/agent/apps/desktop/scripts';
+  const helpers = ['turbo', 'turbo-build', 'turbo-python', 'turbo-lock.py'];
+  const tests = ['turbo_test.py', 'turbo_python_test.py'];
+  const files = [...helpers, ...tests, 'turbo-prerm', 'turbo-requirements.txt', 'mycellios-turbo.service',
+    'linux-installer.mjs', 'linux-installer.test.mjs'].map(name => `${dir}/${name}`);
+  const unknown = [`${dir}/turbo-extra.py`, `${dir}/turbo.cpp`, 'src/agent/scripts/turbo-lock.py'];
+  assert.deepEqual(uncoveredNativeFiles([...files, ...unknown]), unknown);
+  for (const changed of [...files.map(file => [file]), files]) {
+    const plan = planChecks(changed);
+    const local = plan.filter(c => c.cwd === dir);
+    assert.ok(local.some(c => c.bin === 'python3' && c.args.includes('-c') && helpers.every(h => c.args.includes(h))));
+    for (const test of tests) assert.ok(local.some(c => c.bin === 'python3' && c.args.at(-1) === test));
+    assert.ok(local.some(c => c.bin === 'sh' && c.args.join(' ') === '-n turbo-prerm'));
+    assert.equal(plan.filter(c => c.cwd === '.' && c.bin === 'node' &&
+      c.args.join(' ') === `--test ${dir}/linux-installer.test.mjs`).length, 1);
+  }
+});
+
 test('transcription has real Python checks without admitting unrelated native changes', () => {
   const files = ['python/distributed_runtime/transcription_engine.py', 'python/tests/test_transcription_engine.py'];
   const plan = planChecks(files);

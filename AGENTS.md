@@ -304,6 +304,9 @@ These rules apply to the complete repository.
   Full suites remain paused. The receipt lists actual checks and NOT RUN items;
   related-test discovery is not proof of complete behavioral coverage. Security,
   auth, billing, migrations, dependencies and native changes retain focused gates.
+  For Desktop Turbo, keep the exact Agent helper paths in the proportional
+  gate. Run the offline Python tests, Python and removal script syntax checks
+  and Linux packaging test. These do not qualify physical GPU activation.
   Real release builds, artifact identity, rollback and health checks remain required.
   Production web/API/coordinator deploys go only through Jarvis. With
   `MYCELLIOS_UNIFIED_RELEASE=enabled`, the version-increasing main commit owns

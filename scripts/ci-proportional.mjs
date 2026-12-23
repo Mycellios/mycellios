@@ -12,6 +12,12 @@ const transcriptionPython = new Set(['python/distributed_runtime/transcription_e
   'python/distributed_runtime/replica_gpu_guard.py', 'python/tests/test_transcription_engine.py',
   'python/tests/test_transcription_gpu_guard.py', 'scripts/qualify-transcription-gpu.py', 'scripts/qualify-nano-transcription-gpu.py',
   'python/distributed_runtime/nano_transcription_engine.py', 'python/distributed_runtime/nano_transcription_service.py']);
+const desktopScripts = 'src/agent/apps/desktop/scripts';
+const turboPython = ['turbo', 'turbo-build', 'turbo-python', 'turbo-lock.py'];
+const turboTests = ['turbo_test.py', 'turbo_python_test.py'];
+const linuxInstallerTest = `${desktopScripts}/linux-installer.test.mjs`;
+const turboFiles = new Set([...turboPython, ...turboTests, 'turbo-prerm', 'turbo-requirements.txt',
+  'mycellios-turbo.service', 'linux-installer.mjs', 'linux-installer.test.mjs'].map(name => `${desktopScripts}/${name}`));
 const installerPython = new Set(['deploy/installers/publisher.py', 'deploy/installers/test_publisher.py']);
 // The private memory-embedding replica and forwarder tests use only the standard library.
 const memoryEmbeddingPython = new Set(['python/distributed_runtime/qwen06_embedding_service.py',
@@ -78,7 +84,7 @@ const museMediaPython = new Set(['scripts/antseed-muse/media.py', 'scripts/antse
 const antseedWhisperPython = new Set(['scripts/antseed-whisper/bridge.py', 'scripts/antseed-whisper/test_bridge.py']);
 const antseedKittenPython = new Set(['scripts/antseed-kitten/bridge.py', 'scripts/antseed-kitten/engine.py',
   'scripts/antseed-kitten/test_bridge.py']);
-export const uncoveredNativeFiles = files => files.filter(f => /\.(py|cpp|cc|c|h|hpp|rs)$/.test(f) && !museMediaPython.has(f) && !antseedWhisperPython.has(f) && !antseedKittenPython.has(f) && !transcriptionPython.has(f) && !installerPython.has(f) && !memoryEmbeddingPython.has(f) && !speculationPython.has(f) && !ggufStagePython.has(f) && !kokoroPython.has(f) && !checkpointControlPython.has(f) && !linkProbePython.has(f) && !speechServicePython.has(f) && !zonosPython.has(f) && !stageSeedPython.has(f) && !modelProfilePython.has(f) && !hostedAssetRotationPython.has(f) && !pageBrowserFile(f));
+export const uncoveredNativeFiles = files => files.filter(f => /\.(py|cpp|cc|c|h|hpp|rs)$/.test(f) && !museMediaPython.has(f) && !antseedWhisperPython.has(f) && !antseedKittenPython.has(f) && !transcriptionPython.has(f) && !turboFiles.has(f) && !installerPython.has(f) && !memoryEmbeddingPython.has(f) && !speculationPython.has(f) && !ggufStagePython.has(f) && !kokoroPython.has(f) && !checkpointControlPython.has(f) && !linkProbePython.has(f) && !speechServicePython.has(f) && !zonosPython.has(f) && !stageSeedPython.has(f) && !modelProfilePython.has(f) && !hostedAssetRotationPython.has(f) && !pageBrowserFile(f));
 
 // Shared barrels must not expand a focused change into the complete Agent suite.
 // Keep executable tests in the source directory, including named regression siblings.
@@ -145,6 +151,14 @@ export function planChecks(files, availableAgentTests) {
   if (files.some(pageBrowserFile)) {
     add('.', 'python3', ['-B', '-m', 'unittest', 'discover', '-s', 'src/agent/infra/sandboxes/computer', '-p', 'test_page_browser.py'], 'conversation browser tab protocol');
   }
+  if (files.some(f => turboFiles.has(f))) {
+    add(desktopScripts, 'python3', ['-I', '-B', '-c',
+      'import pathlib,sys; [compile(pathlib.Path(p).read_bytes(), p, "exec") for p in sys.argv[1:]]',
+      ...turboPython], 'Desktop Turbo Python syntax');
+    for (const test of turboTests) add(desktopScripts, 'python3', ['-I', '-B', test], `Desktop Turbo ${test}`);
+    add(desktopScripts, 'sh', ['-n', 'turbo-prerm'], 'Desktop Turbo removal script syntax');
+    add('.', 'node', ['--test', linuxInstallerTest], 'Desktop Turbo Linux installer');
+  }
   if (files.some(f => installerPython.has(f))) {
     add('.', 'python3', ['-B', '-m', 'unittest', 'discover', '-s', 'deploy/installers', '-p', 'test_*.py'], 'installer promotion ownership, signing and recovery boundaries');
     add('.', 'python3', ['-c', 'import ast,pathlib,sys; [ast.parse(pathlib.Path(p).read_text(encoding="utf8"),filename=p) for p in sys.argv[1:]]', ...installerPython], 'installer publisher Python syntax');
@@ -188,7 +202,7 @@ export function planChecks(files, availableAgentTests) {
   }
   for (const file of code.filter(f => /\.[cm]?js$/.test(f))) {
     add('.', 'node', ['--check', file], `syntax: ${file}`);
-    if (/\.test\.[cm]js$/.test(file) && file !== 'scripts/ci-fast-delivery.test.mjs' && file !== desktopDownloadBrowserTest) {
+    if (/\.test\.[cm]js$/.test(file) && file !== 'scripts/ci-fast-delivery.test.mjs' && file !== desktopDownloadBrowserTest && file !== linuxInstallerTest) {
       if (file.startsWith('src/agent/')) agentScriptTests.push(file);
       else if (!file.startsWith('sidecars/demo-video/')) add('.', 'node', ['--test', file], `test: ${file}`);
     }
