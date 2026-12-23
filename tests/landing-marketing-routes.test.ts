@@ -104,6 +104,15 @@ describe("marketing route entries", () => {
     expect((await app.inject("/account/?tab=usage")).headers.location).toBe("/account?tab=usage");
     expect((await app.inject("/dashboard")).statusCode).toBe(200);
   });
+  it("serves private Engine pages without indexing and normalizes trailing slashes", async () => {
+    const app = await site();
+    for (const path of ["/engine", "/engine/models", "/engine/keys", "/engine/devices", "/engine/billing"]) {
+      const page = await app.inject(path);
+      expect(page.statusCode).toBe(200);
+      expect(page.headers["x-robots-tag"]).toContain("noindex");
+      expect((await app.inject(path + "/?source=app")).headers.location).toBe(path + "?source=app");
+    }
+  });
   it("serves the legal pages and the Desktop downloads screen instead of a 404", async () => {
     const app = await site();
     for (const url of ["/terms", "/privacy", "/downloads/desktop"]) {

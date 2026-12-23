@@ -971,6 +971,8 @@ export function NetworkPage({
           <UiLink href="#live"><span>01</span> Live</UiLink>
           <span aria-hidden="true">·</span>
           <UiLink href="#usage"><span>02</span> Usage</UiLink>
+          <span aria-hidden="true">·</span>
+          <UiLink href="/engine">Engine <ExternalLink size={14} aria-hidden="true" /></UiLink>
         </nav> : heading}
         <div className="net-hud net-view-switcher" role="group" aria-label="Network view">
           <UiButton type="button" className={viewMode === "overview" ? "active" : ""} aria-pressed={viewMode === "overview"} onClick={() => selectViewMode("overview")}>

@@ -343,7 +343,13 @@ These rules apply to the complete repository.
 - Pricing uses current chat rates from /public/v1/models and the fixed local
   text samples documented in docs/DEVELOPMENT.md. Hide estimates when prices
   are unavailable and distinguish maximum rates from actual charges.
-- Overview is a public statistics page (`landing/src/NetworkOverview.tsx`): a KPI
+- The private Engine console at `/engine` uses `landing/src/engine` and the
+  shared panel translations. Keep its five routes out of public discovery.
+  Legacy overview links open Engine. Public `/network` and operator views stay
+  separate. Engine uses the signed-in account for key creation, usage, balances,
+  devices and single-request model tests. Managed tests require an explicit
+  quote acceptance. Revocation and plan changes stay in Agent Settings.
+- The classic panel overview is a statistics component (`landing/src/NetworkOverview.tsx`): a KPI
   row (nodes online of registered, shared GPU memory, models in service, completed
   tasks), hourly completed and failed tasks for 24 h from `/public/v1/history`, then
   plain models and devices tables. History `failedJobs` is a cumulative count of
@@ -444,7 +450,7 @@ These rules apply to the complete repository.
 - The dashboard panel (`/dashboard` and its screens, account dialog included) is
   bilingual through the typed catalogs in `landing/src/i18n/messages` (one module
   per area, `es` and `en`) and `usePanelI18n`; it does not use Agent's Lingui. Only
-  the Panel mounts `PanelI18nProvider`: `es*` browsers get Spanish, others English,
+  the Panel and Engine console mount `PanelI18nProvider`: `es*` browsers get Spanish, others English,
   the sidebar switch persists `mycellios.panel-locale` (try/catch) and `<html lang>`
   follows it. Components outside the provider (marketing, standalone downloads)
   keep English text, so public pages and SEO are unchanged. Add every new panel

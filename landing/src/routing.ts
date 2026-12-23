@@ -1,8 +1,9 @@
+import { isEnginePath } from "../../src/contracts/engine-pages.js";
 import { marketingPageRedirect } from "../../src/contracts/marketing-pages.js";
 import { MARKETING_GUIDE_PATHS } from "../../src/contracts/marketing-guides.js";
 import { MARKETING_INTEGRATION_PATHS } from "../../src/contracts/marketing-integrations.js";
 
-export type LandingSurface = "landing" | "network" | "panel" | "stats" | "pricing" | "compare" | "changelog" | "guide" | "integration" | "terms" | "privacy" | "downloads";
+export type LandingSurface = "engine" | "landing" | "network" | "panel" | "stats" | "pricing" | "compare" | "changelog" | "guide" | "integration" | "terms" | "privacy" | "downloads";
 
 export type PanelView =
   | "overview"
@@ -94,6 +95,7 @@ export function retiredMarketingDestination(pathname: string): string | null {
 }
 
 export function resolveLandingSurface(pathname: string, search: string, hostname = ""): LandingSurface {
+  if (isEnginePath(pathname)) return "engine";
   if (MARKETING_GUIDE_PATHS.includes(pathname)) return "guide";
   if (MARKETING_INTEGRATION_PATHS.includes(pathname)) return "integration";
   const view = new URLSearchParams(search).get("view");

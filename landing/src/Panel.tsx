@@ -605,6 +605,10 @@ function PanelScreen({ mobileEntry = false, accountEntry = false }: PanelProps) 
   }
 
   function navigate(next: PanelView) {
+    if (next === "overview" && !mobileEntry) {
+      window.location.assign("/engine");
+      return;
+    }
     if (!panelViewAllowed(next, advancedAccess)) next = "overview";
     setView(next);
     setMenuOpen(false);

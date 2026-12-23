@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { ENGINE_PATHS } from "../../src/contracts/engine-pages.js";
 import { MARKETING_COMPARISONS, MARKETING_INDEXABLE_PATHS, marketingPageRedirect } from "../../src/contracts/marketing-pages.js";
 import { MARKETING_GUIDES, GUIDE_INDEXES } from "../../src/contracts/marketing-guides.js";
 import { MARKETING_INTEGRATIONS, MARKETING_INTEGRATIONS_PATH, agentIntegrationUrl, integrationPath, integrationText, publicIntegrationFaq } from "../../src/contracts/marketing-integrations.js";
@@ -288,6 +289,11 @@ const basePages = {
     },
   },
   "/admin": privatePage("Network administration | Mycellios", "Operational administration for the Mycellios network.", "/admin", "Mycellios network administration"),
+  "/engine": privatePage("Mycellios Engine", "Track API usage, Credits and devices.", "/engine", "Engine overview"),
+  "/engine/models": privatePage("Model playground | Mycellios Engine", "Browse and test available models.", "/engine/models", "Model playground"),
+  "/engine/keys": privatePage("API keys | Mycellios Engine", "Create API keys and review account limits.", "/engine/keys", "API keys"),
+  "/engine/devices": privatePage("Devices | Mycellios Engine", "Review your connected devices.", "/engine/devices", "Devices"),
+  "/engine/billing": privatePage("Billing | Mycellios Engine", "Review Credits and token balances.", "/engine/billing", "Billing"),
   "/dashboard": privatePage("Mycellios Stats dashboard", "Inspect Mycellios capacity, model availability and recorded network work.", "/dashboard", "Mycellios dashboard"),
   "/account": privatePage("Account and subscription | Mycellios", "Secure account, subscription, billing and usage management for Mycellios.", "/account", "Mycellios account and subscription"),
 } satisfies Record<string, SeoPage>;
@@ -311,6 +317,7 @@ export const LANDING_SEO_PATHS = [
   ...Object.keys(integrationPages),
   "/downloads",
   "/admin",
+  ...ENGINE_PATHS,
   "/dashboard",
   "/account",
   "/terms",

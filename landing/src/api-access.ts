@@ -202,13 +202,20 @@ function commandScopes(type: NodeCommand["type"]): Array<"node:control" | "node:
   return ["node:control"];
 }
 
-async function apiRequest<T>(
+export class ApiResponseError extends Error {
+  constructor(message: string, readonly status: number, readonly code?: string) {
+    super(message);
+  }
+}
+
+export async function apiRequest<T>(
   path: string,
   accessToken: string,
   init: RequestInit = {},
   apiBaseUrl?: string,
 ): Promise<T> {
-  const timeout = AbortSignal.timeout(init.method && init.method !== "GET" ? 30_000 : 15_000);
+  const inference = path === "/v1/chat/completions" || path === "/v1/managed/execute";
+  const timeout = AbortSignal.timeout(inference ? 180_000 : init.method && init.method !== "GET" ? 30_000 : 15_000);
   let response: Response;
   try {
     response = await fetch(apiRequestUrl(path, apiBaseUrl), {
@@ -229,7 +236,7 @@ async function apiRequest<T>(
     error?: { code?: string; message?: string };
   } | null;
   if (!response.ok) {
-    throw new Error(payload?.error?.message ?? payload?.error?.code ?? `API request failed (HTTP ${response.status}).`);
+    throw new ApiResponseError(payload?.error?.message ?? payload?.error?.code ?? `API request failed (HTTP ${response.status}).`, response.status, payload?.error?.code);
   }
   return payload as T;
 }
