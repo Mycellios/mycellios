@@ -276,7 +276,7 @@ function DeviceBranches({ dots }: { dots: string }) {
 function EngineSetup({ prompt }: { prompt: ReactNode }) {
   return <section className="home-shell engine-section" id="build-api" aria-labelledby="api-title">
     <Heading as="h2" id="api-title">Connect your app to Engine.</Heading>
-    <Text>Paste this prompt into Codex or Claude Code.</Text>
+    <Text>Paste the prompt into your AI agent.</Text>
     <div className="engine-connection">
       <ConnectionArt app />
       {prompt}

@@ -378,8 +378,8 @@ These rules apply to the complete repository.
   Each view has its own copy
   action (`/mico.md` or `/engine.md`). Engine owns `#engine-uses`, `#engine`,
   `#build-api`, `#engine-models`, `#mycelium` and `#engine-questions`. Resolve
-  these anchors after the lazy view mounts. Keep one visible, copyable agent setup
-  prompt and its `/engine.md` guide link in `#build-api`. Copying never sends a request.
+  these anchors after the lazy view mounts. Keep one copy button and the `/engine.md` guide link
+  in `#build-api`. Show the full setup prompt only if copying fails. Copying never sends a request.
   Both views show live stats. Engine uses a lazy Three.js scene
   in `#engine` to illustrate a request, routing and inference. Keep the globe,
   device layer indicators and reply on the same timeline in `engine-route.ts`.

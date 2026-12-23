@@ -53,11 +53,11 @@ function SetupPrompt({ product }: { product: SetupProduct }) {
     }
   }
   if (product === "Engine") return <div className="setup-prompt">
-    <Text className="engine-prompt-text">{prompt}</Text>
     <Button variant="primary" size="xl" onClick={copy}>
       {status === "Copied" ? <Check size={17} /> : <Copy size={17} />} Copy prompt
     </Button>
     <Link href={setupGuides[product]}>Read the guide</Link>
+    {status === "manual" && <Text className="engine-prompt-text">{prompt}</Text>}
     <span role="status">{status === "manual" ? "Select the prompt above and copy it manually." : status}</span>
   </div>;
   return <div className="setup-prompt">

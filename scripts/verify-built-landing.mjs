@@ -110,7 +110,8 @@ try{
         assert.equal(new URL(page.url()).searchParams.get('product'), 'engine');
         assert(await back.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight), 'Agent return missing');
       }
-      const text=engine ? await prompt.locator('.engine-prompt-text').innerText()
+      if (engine) assert.equal(await prompt.locator('.engine-prompt-text').count(),0);
+      const text=engine ? 'Connect my app to Mycellios Engine using https://www.mycellios.com/engine.md. Keep my API key private. Test locally and ask before sending data or spending Credits.'
         : 'Set up Mycellios Agent for me:\nhttps://www.mycellios.com/mico.md';
       assert(text.includes('https://www.mycellios.com'+path));
       assert(text.includes('Mycellios '+product));
@@ -197,6 +198,7 @@ try{
     await api.getByRole('button',{name:'Copy prompt'}).click();
     await api.getByText(/copy it manually/i).waitFor();
     assert(await api.locator('.engine-prompt-text').isVisible());
+    assert.equal(await api.locator('.engine-prompt-text').innerText(),await page.evaluate(()=>window.setupText));
     assert(await api.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Engine prompt overflow');
     const questions=page.locator('#engine-questions details');
     assert.equal(await questions.count(),5);
@@ -431,6 +433,7 @@ try{
     await engine.evaluate(el=>el.scrollIntoView({block:"start",behavior:"instant"}));
     const illustration=engine.locator('.engine-art');
     const nodeArt=illustration.locator('.journey-device img');
+    await nodeArt.first().waitFor({state:'attached'}); // EngineStage loads after its section mounts.
     assert.equal(await nodeArt.count(),3);
     await nodeArt.evaluateAll(images=>Promise.all(images.map(img=>img.decode())));
     assert(await illustration.evaluate(el=>[el,...el.querySelectorAll('.journey-device')].every(
