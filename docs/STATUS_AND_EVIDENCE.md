@@ -170,10 +170,27 @@ of them and the other two in the other one, so every hop crossed an SSH tunnel:
 | Three answers | 134–138 | 128–144 | 17.7 | 16.9–17.3 |
 | Four answers | 152–158 | 138–157 | 20.1 | 19.1–19.3 |
 
+Qwen3-14B Q4_K_M in four stages of ten layers between the same two VMs, with one
+thread per stage, one answer of 64 words at a time and two runs. The small model
+had two threads. Milliseconds per word:
+
+| Answer | No guesses | Qwen3-0.6B guesses | Qwen3-4B Q4_K_M guesses |
+| --- | ---: | ---: | ---: |
+| Edit a program | 475–478 | 168–171 | 176–184 |
+| Tell a story | 479–492 | 324–326 | 290–292 |
+| Write an email | 478–496 | 259–263 | 222–227 |
+| Explain | 489–622 | 327–335 | 278–286 |
+
+A third run with Qwen3-4B, while other jobs loaded one VM, needed 175, 433, 232
+and 456 ms.
+
 - **Slow networks gain more**, 1.5 to 3.3 times faster in this test, because a
   right guess avoids a complete trip.
 - **Repeated text alone** helps when a text or a program is edited. With free
   text it made no clear difference.
+- **A better guesser fits behind a larger model**, because each stage takes
+  longer. Each word of free text took 10 to 15 % less time, for 2.5 GB in the
+  root instead of 0.6 GB. It made no difference when a program was edited.
 - **Two answers at once also end sooner.** With three or four, the four stages
   already have enough work, and the difference is small.
 

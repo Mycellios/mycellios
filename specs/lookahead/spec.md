@@ -43,7 +43,8 @@ half of the guesses right, that is 63 % of the time without guesses.
 - **A small model.** A complete model with the same tokens runs beside the root,
   in its own process. It reads the last 256 tokens of the prompt while the route
   finishes it, so the first word is not delayed. It must guess a word in less
-  time than a node takes for its part.
+  time than a node takes for its part. Behind a larger model that time is longer,
+  and a better small model fits.
 
 The source that has been right more often guesses each word.
 
