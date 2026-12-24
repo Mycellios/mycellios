@@ -30,6 +30,7 @@ from .ram_backed_moe_runtime import (
     build_ram_backed_moe_stage_runner,
     validate_ram_backed_moe_binding,
 )
+from .sampled_words import WordDice, can_score, next_scores
 
 
 class LocalPipelineEngine:
@@ -315,6 +316,11 @@ class LocalPipelineEngine:
             began = True
             current = consume_prefill(self._runner, self.config, request, cancelled)
             finish_reason = "length"
+            dice = (
+                WordDice.of(request)
+                if request.sampling and can_score(self._runner)
+                else None
+            )
             for step in range(request.max_new_tokens):
                 if cancelled.is_set():
                     raise GenerationCancelledError(
@@ -325,7 +331,13 @@ class LocalPipelineEngine:
                     raise RuntimeError(
                         "single-stage runner does not implement direct token projection"
                     )
-                _, token_value = project(request.client_id, current, token_mode="last")
+                if dice is None:
+                    _, token_value = project(request.client_id, current, token_mode="last")
+                else:
+                    (token_value,) = dice.words(
+                        next_scores(self._runner, request.client_id, current),
+                        dice.prompt_tokens + step,
+                    )
                 if not isinstance(token_value, int):
                     raise RuntimeError("single-stage runner returned an invalid token")
                 token = int(token_value)

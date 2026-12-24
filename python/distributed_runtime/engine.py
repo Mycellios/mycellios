@@ -4,7 +4,7 @@ from concurrent.futures import CancelledError as FutureCancelledError, Future
 from collections import deque
 from collections.abc import Sequence
 import copy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import math
 import multiprocessing as mp
 import queue
@@ -33,7 +33,8 @@ from .macro_wave_adapter import (
     resolve_linear_sampling_macro_wave,
 )
 from .lookahead import MAX_LOOKAHEAD_TOKENS, Lookahead, WordsAhead
-from .lossless_sampling import CounterSamplingRng, probabilities_from_logits
+from .lossless_sampling import CounterSamplingRng
+from .sampled_words import announce_sampling, draw_word
 from .model import (
     StageModelSpec,
     StageRunner,
@@ -53,6 +54,7 @@ from .protocol import (
     HEADER_BYTES,
     FrameType,
     LinkEmulator,
+    StageAbility,
     TensorCodec,
     TreePrepareStatus,
     branch_request_payload,
@@ -1076,6 +1078,8 @@ class _GenerationJob:
     # continuation. It includes batch-window and sibling-drafter queueing.
     next_decode_ready_at: float = 0.0
     sampling_rng: CounterSamplingRng | None = None
+    # The last stage draws its words, so to the root they are like the likeliest.
+    drawn_by_route: bool = False
     # Its guesses of the next words, from the first word of the answer on.
     ahead: WordsAhead | None = None
 
@@ -1088,6 +1092,10 @@ class _GenerationJob:
                 self.request.sampling_seed,
                 self.request.sampling_counter,
             )
+
+    @property
+    def draws_here(self) -> bool:
+        return self.request.sampling and not self.drawn_by_route
 
 
 @dataclass
@@ -1180,6 +1188,8 @@ class DistributedPipelineEngine:
     ``generate`` may overlap: new requests are admitted between decode rounds and
     every request advances with its own wire step and KV cache.
     """
+
+    _route_abilities = StageAbility(0)  # of every later stage, from READY
 
     def __init__(
         self,
@@ -1717,6 +1727,17 @@ class DistributedPipelineEngine:
         return {"configured": False} if self._lookahead is None else self._lookahead.stats()
 
     @property
+    def route_abilities(self) -> list[str]:
+        return [str(ability.name).lower() for ability in self._route_abilities]
+
+    @property
+    def draws_words(self) -> bool:
+        """False when a sampled request would break the route: its last stage scores no words."""
+
+        known = StageAbility.DECLARED | StageAbility.DRAWS_WORDS
+        return self._route_abilities & known != StageAbility.DECLARED
+
+    @property
     def speculation_stats(self) -> dict[str, Any]:
         controller = self.speculation_controller
         route_rtt_ms, route_probe_count = self._route_probe_snapshot()
@@ -2118,6 +2139,8 @@ class DistributedPipelineEngine:
                 raise ValueError(
                     f"request {request.client_id} exceeds model context {self.maximum_context}"
                 )
+            if request.sampling and not self.draws_words:
+                raise ValueError("this model supports greedy decoding only")
             self._validate_prefill_credit_capacity(request)
         jobs = [_GenerationJob(request=request, callback=on_token) for request in requests]
         with self._state_lock:
@@ -2179,6 +2202,11 @@ class DistributedPipelineEngine:
             job = self._jobs_by_client.get(client_id)
             if job is None or job.sampling_rng is None:
                 return None
+            if job.drawn_by_route:  # one number for each word
+                return replace(
+                    job.sampling_rng.checkpoint(),
+                    counter=job.request.sampling_counter + len(job.token_ids),
+                )
             return job.sampling_rng.checkpoint()
 
     def close(self) -> None:
@@ -2637,6 +2665,7 @@ class DistributedPipelineEngine:
             raise RuntimeError("pipeline did not return READY")
         if ready.request_id != self.pipeline_id:
             raise RuntimeError("pipeline READY has a different model identity")
+        self._route_abilities = StageAbility(ready.flags)
         downstream.settimeout(None)
         # A duplex connection already carries READY. Preserve its sequence
         # counters and assign a single reader for both tokens and errors.
@@ -2964,6 +2993,10 @@ class DistributedPipelineEngine:
                     with self._callback_lock:
                         self._callback_routes[wire_id] = job
                     self._open_wire(job, runner, downstream)
+                if StageAbility.DRAWS_WORDS in self._route_abilities:
+                    job.drawn_by_route = announce_sampling(
+                        downstream, job.wire_id, job.request, retained=session is not None
+                    )
             except BaseException as error:
                 if job.wire_id not in active:
                     self._retire_job(job, runner, exception=error, began=False)
@@ -2987,7 +3020,10 @@ class DistributedPipelineEngine:
 
         assert job.wire_id is not None
         source, count = None, 0
-        if self.config.share_common_beginnings:
+        if (
+            self.config.share_common_beginnings
+            and StageAbility.COPIES_BEGINNINGS in self._route_abilities
+        ):
             ids = job.request.input_ids.reshape(-1).tolist()
             # The last token is always forwarded, to produce the next one.
             cut = min(job.request.common_tokens, len(ids) - 1)
@@ -4075,12 +4111,12 @@ class DistributedPipelineEngine:
                     runner,
                     active_sequences=len(active),
                 )
-            probabilities = probabilities_from_logits(
+            sampled_token = draw_word(
                 rows[-1],
                 temperature=float(job.request.temperature),
                 top_p=float(job.request.top_p),
+                number=job.sampling_rng.uniform(),
             )
-            sampled_token = job.sampling_rng.categorical(probabilities)
 
         if job.verify_proposal is not None:
             raise RuntimeError(
@@ -4654,7 +4690,10 @@ class DistributedPipelineEngine:
         if getattr(self, "_lookahead", None) is not None:
             return self._prepare_pending_word(job)
         remaining = job.request.max_new_tokens - len(job.token_ids)
-        tree_provider = getattr(self, "tree_draft_provider", None)
+        # The leaves of a tree return their likeliest words.
+        tree_provider = (
+            None if job.request.sampling else getattr(self, "tree_draft_provider", None)
+        )
         coordinator = getattr(self, "_physical_tree", None)
         if (
             tree_provider is not None
@@ -4980,17 +5019,13 @@ class DistributedPipelineEngine:
             job.verify_base_tokens = verify_base_tokens
             input_tokens = (job.token_ids[-1], *proposal.linear_tokens)
             frame_type = (
-                FrameType.SAMPLING_VERIFY
-                if job.request.sampling
-                else FrameType.VERIFY
+                FrameType.SAMPLING_VERIFY if job.draws_here else FrameType.VERIFY
             )
         else:
             job.verify_base_tokens = 0
             input_tokens = (job.token_ids[-1],)
             frame_type = (
-                FrameType.SAMPLING_VERIFY
-                if job.request.sampling
-                else FrameType.ACTIVATION
+                FrameType.SAMPLING_VERIFY if job.draws_here else FrameType.ACTIVATION
             )
         sealed_wave_token_limit = _sealed_wave_token_limit(self.config)
         if len(input_tokens) > sealed_wave_token_limit:
@@ -5064,9 +5099,7 @@ class DistributedPipelineEngine:
             job=job,
             input_ids=torch.tensor([[word]], dtype=torch.long),
             frame_type=(
-                FrameType.SAMPLING_VERIFY
-                if job.request.sampling
-                else FrameType.ACTIVATION
+                FrameType.SAMPLING_VERIFY if job.draws_here else FrameType.ACTIVATION
             ),
             step=job.next_step,
             verify_generation=job.verify_generation,
@@ -5287,9 +5320,7 @@ class DistributedPipelineEngine:
             job=job,
             input_ids=torch.tensor([input_tokens], dtype=torch.long),
             frame_type=(
-                FrameType.SAMPLING_VERIFY
-                if job.request.sampling
-                else FrameType.VERIFY
+                FrameType.SAMPLING_VERIFY if job.draws_here else FrameType.VERIFY
             ),
             step=next_step,
             reserved_bytes=reserved_bytes,
@@ -7094,7 +7125,7 @@ class DistributedPipelineEngine:
             frame_type=(
                 (
                     FrameType.SAMPLING_VERIFY
-                    if job.request.sampling
+                    if job.draws_here
                     else FrameType.ACTIVATION
                 )
                 if end == total

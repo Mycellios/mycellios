@@ -1,5 +1,43 @@
 # Status and evidence
 
+## Words drawn by the last node, 2026-12-24
+
+A request with a temperature now gets its words from the
+[last node of the route](../specs/sampled-words/spec.md) instead of from the first one.
+
+The previous and the new code ran in turns on a loopback route of two Torch
+stages on one host. The model was small, with random weights and the vocabulary
+of Qwen3 (151,936 words), so almost all of the time is the cost of drawing. Each
+figure is the best of three answers of 24 words, in two runs. Every answer had
+the same words with both versions:
+
+| Request | First word of a 64-token prompt, before | Now | Each later word, before | Now |
+| --- | ---: | ---: | ---: | ---: |
+| Likeliest words | 11–12 ms | 11–12 ms | 9–11 ms | 10 ms |
+| Temperature 0.7 | 1,396–1,483 ms | 13 ms | 153–210 ms | 11–12 ms |
+| Temperature 0.7, `top_p` 0.9 | 1,415–1,420 ms | 14–15 ms | 311–354 ms | 13 ms |
+
+The quantized models could not do it before: a request with a temperature failed
+and took its route down. The real server then ran Qwen3-4B Q4_K_M in four
+stages of nine layers on one VM, with one thread per stage and the pinned b12613
+compact Haswell CPU backend. Milliseconds per word after the first one, one
+request at a time, up to 96 words and one run of each:
+
+| Answer | Likeliest words | Temperature 0.7, three requests | Likeliest, with words in advance | Temperature 0.7, with words in advance |
+| --- | ---: | ---: | ---: | ---: |
+| Edit a program | 129 | 130–137 | 54 | 50–57 |
+| Tell a story | 129 | 132–137 | 106 | 100–104 |
+| Write an email | 131 | 130–131 | 86 | 85–102 |
+
+- **Drawing a word adds no measurable time** on this route.
+- **[Words in advance](../specs/lookahead/spec.md) help as much with a
+  temperature.** Each of the 12 requests gave the same text with and without them.
+- A SmolLM2-135M divided between three real processes drew the same words as the
+  complete model on one node.
+
+No GPU, public route or pair of hosts was tested. The scores cross no network
+now, but how much that saves between two hosts was not measured.
+
 ## Words in advance, 2026-12-24
 
 The private engine ran Qwen3-4B Q4_K_M in four stages of nine layers, with the
@@ -37,9 +75,10 @@ flight, 72 words and one run:
   code, one run went from 104–115 to 55–79 ms per word.
 - **Repeated text alone** helps when a text or a program is edited. With free
   text it made no clear difference.
-- **The server gained less with a story.** Two answers through its HTTP API went
-  from 12.2 to 7.3 s when editing a program, but only from 12.0 to 11.6 s when
-  telling a story.
+- **The complete server gains the same.** Through its HTTP API, an answer of 63
+  words that edits a program went from 11.8–11.9 to 7.0–7.1 s, and a story of 72
+  words from 11.6–12.1 to 9.4–9.8 s, with the prompt included. An earlier run of
+  that story only went from 12.0 to 11.6 s.
 
 The VM also ran other jobs, so differences of a few milliseconds mean nothing.
 No GPU, public route or concurrent request was tested, and physical separation

@@ -33,6 +33,7 @@ from distributed_runtime.engine import (
 )
 from distributed_runtime.protocol import (
     FrameType,
+    StageAbility,
     TensorCodec,
     decode_branch_request_id,
     recv_frame,
@@ -134,6 +135,7 @@ def _bare_engine(
         share_common_beginnings=share_common_beginnings,
         prefill_chunk_tokens=prefill_chunk_tokens,
     )
+    engine._route_abilities = StageAbility.COPIES_BEGINNINGS
     engine._retained_sessions = {}
     engine._session_retained_tokens = 0
     engine._session_reuse_hits = 0
@@ -370,9 +372,14 @@ class SessionStateMachineTests(unittest.TestCase):
                 self._open([1, 2, 3, 4, 70], common=4, known=known)
 
     def test_chats_stay_apart_unless_every_stage_can_share(self) -> None:
-        self._retain_first_turn(common=3)
-        self._open([1, 2, 3, 70, 71], common=3)
-        self.assertEqual(self.engine.session_stats["shared_beginnings"], 0)
+        for option, abilities in ((False, StageAbility.COPIES_BEGINNINGS), (True, StageAbility.DRAWS_WORDS)):
+            with self.subTest(option=option, abilities=abilities):
+                self.engine = _bare_engine(share_common_beginnings=option)
+                self.engine._route_abilities = abilities
+                self._retain_first_turn(common=3)
+                self.runner.tokens.pop(20, None)
+                self._open([1, 2, 3, 70, 71], common=3)
+                self.assertEqual(self.engine.session_stats["shared_beginnings"], 0)
         for invalid in (dict(max_retained_sessions=0), dict(share_common_beginnings=1)):
             with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "share_common_beginnings"):
                 PipelineEngineConfig(

@@ -78,7 +78,9 @@ class LocalPrefillTests(unittest.TestCase):
             _state_lock=threading.Lock(), _cancel={41: signal},
             _runner=runner, config=SimpleNamespace(prefill_chunk_tokens=chunk),
         )
-        request = SimpleNamespace(client_id=41, input_ids=Tensor([list(range(1, 8))]), max_new_tokens=limit, eos_token_ids={9})
+        request = SimpleNamespace(
+            client_id=41, input_ids=Tensor([list(range(1, 8))]), max_new_tokens=limit, eos_token_ids={9}, sampling=False,
+        )
         callbacks = []
         def run():
             return generation_method()(engine, request, lambda *args: callbacks.append(args[:3]))

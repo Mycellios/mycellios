@@ -2564,8 +2564,8 @@ model are divided between nodes. Both are off by default and the launcher does
 not set them. See [how they work](../specs/shared-beginnings/spec.md).
 
 - `--share-common-beginnings` lets a new chat begin with a copy of what a
-  retained one has read. It needs `--max-retained-sessions` and stages that know
-  the `BEGIN_FROM` frame. A caller declares how many of the first messages many
+  retained one has read. It needs `--max-retained-sessions`. It has no effect
+  unless `/health` lists `copies_beginnings` in `route_abilities`. A caller declares how many of the first messages many
   users have in common with the header `X-Common-Messages`. Never forward that
   header from a client, since a faster answer reveals that the text was read.
 - `--short-prefill-tokens 7` reads what a turn adds in pieces when it fits in one
@@ -2581,6 +2581,27 @@ Other options may round a tie differently.
 Run `test_session_reuse`, `test_engine`, `test_recovery`, `test_server`,
 `test_protocol`, `test_model` and the `test_llama_cpp` suites after any change.
 `RUN_DISTRIBUTED_MODEL_TESTS=1` adds real stage processes.
+
+## Words drawn by the last node
+
+A request with a temperature needs no option. See
+[how it works](../specs/sampled-words/spec.md). `route_abilities` in `/health`
+lists what every node of the route can do, and it is empty when one of them runs
+an older version.
+
+- With `draws_words`, the last node draws the words. Without it, the root draws
+  them from the scores of the complete vocabulary, which takes far longer.
+- With `declared` and without `draws_words`, the last node cannot score words.
+  Then the server answers a request that has a temperature with status 400.
+
+An executor draws words if its last stage has `forward_scores`, or
+`project_sampling_logits` for the hidden state that `forward_hidden` returns.
+
+Run `test_sampled_words`, `test_lossless_sampling`, `test_protocol`,
+`test_engine`, `test_recovery`, `test_server` and `test_llama_cpp_stage` after any
+change. `test_sampled_words` runs the real loops of the stages with a tiny model
+and compares each answer with the reference in plain Python.
+`RUN_DISTRIBUTED_MODEL_TESTS=1` adds a real model in real processes.
 
 ## Words in advance
 

@@ -54,6 +54,7 @@ from distributed_runtime.protocol import (
     verify_result_payload,
 )
 from distributed_runtime.model import StageModelSpec
+from distributed_runtime.sampled_words import forward_frames
 from distributed_runtime.stage_cli import JsonMetricSink
 from distributed_runtime.stage import (
     StageProcessConfig,
@@ -1202,11 +1203,14 @@ class PersistentStageDataPlaneTests(unittest.TestCase):
         metrics: dict[str, object] = {"bytes_out": 0}
         stage_return, root_return = socket.socketpair()
         try:
+            runner.begin(91)
+            ((output, scores),) = forward_frames(
+                runner, (frame,), (decode_tensor(frame),), token_mode="all", last=True, dice={}
+            )
             route_stage_result(
                 frame,
-                torch.ones(1, 2, runner.hidden_size),
-                (42, 42),
-                runner=runner,
+                output,
+                scores,
                 config=config,
                 metrics=metrics,
                 downstream=None,

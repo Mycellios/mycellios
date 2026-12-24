@@ -47,6 +47,9 @@ SOURCE_REQUEST_ID = struct.Struct("<q")
 MODE_NONE = 0
 MODE_LAST = 1
 MODE_ALL = 2
+# The scores of every word instead of the likeliest one, for sampled answers.
+MODE_LAST_SCORES = 3
+MODE_ALL_SCORES = 4
 
 KIND_EMPTY = 0
 KIND_HIDDEN = 1
@@ -202,6 +205,7 @@ class _Executor:
         outputs: list[np.ndarray] = []
         start = 0
         tail = self.stage.options.output_layer is None
+        scores = raw or mode in (MODE_LAST_SCORES, MODE_ALL_SCORES)
         committed = self.stage.sequence_length(request_id)
         try:
             for size in sizes:
@@ -211,7 +215,7 @@ class _Executor:
                 if tail and not raw:
                     # A prompt normally needs only the final vocabulary row.
                     # Verification and the exactness self-test still see every row.
-                    if mode == MODE_LAST:
+                    if mode in (MODE_LAST, MODE_LAST_SCORES):
                         rows = "last" if start == count else "none"
                     elif mode == MODE_NONE:
                         rows = "none"
@@ -222,7 +226,7 @@ class _Executor:
                 if not tail:
                     outputs.append(result.hidden)
                 elif result.logits is not None:
-                    outputs.append(result.logits if raw else result.logits.argmax(axis=1).astype(np.int32))
+                    outputs.append(result.logits if scores else result.logits.argmax(axis=1).astype(np.int32))
             if not outputs:
                 return None
             return outputs[0] if len(outputs) == 1 else np.concatenate(outputs)

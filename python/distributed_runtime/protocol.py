@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass
-from enum import IntEnum
+from enum import IntEnum, IntFlag
 import hashlib
 import hmac
 import json
@@ -15,6 +15,7 @@ from typing import Callable, Sequence
 from weakref import WeakKeyDictionary
 import zlib
 
+import numpy as np
 import torch
 
 from .tcp_writes import send_frame_bytes
@@ -104,11 +105,22 @@ class FrameType(IntEnum):
     SAMPLING_VERIFY = 26
     SAMPLING_VERIFY_RESULT = 27
     SAMPLING_RNG_CHECKPOINT = 28
+    # A root only sends these two when READY says that every stage knows them, so
+    # mixed deployments keep working and the version does not change.
     # BEGIN_FROM opens a request with the first token_count positions that every
-    # stage holds of another one, named by the payload. A root only sends it when
-    # its operator states that all the stages know it, so mixed deployments keep
-    # working and the version does not change.
+    # stage holds of another one, named by the payload.
     BEGIN_FROM = 29
+    # SAMPLING tells the last stage how to draw the words of a request whose
+    # prompt has token_count positions. Empty, it takes the likeliest ones again.
+    SAMPLING = 30
+
+
+class StageAbility(IntFlag):
+    """What a stage and every later one can do. READY carries it as its flags."""
+
+    DECLARED = 1  # an older stage says nothing of what it can do
+    DRAWS_WORDS = 2
+    COPIES_BEGINNINGS = 4
 
 
 class TreePrepareStatus(IntEnum):
@@ -181,6 +193,7 @@ RECEIPT_ACK_FRAME_TYPES = frozenset((FrameType.RECEIPT_ACK,))
 SAMPLING_RESULT_FRAME_TYPES = frozenset((FrameType.SAMPLING_VERIFY_RESULT,))
 SAMPLING_RNG_FRAME_TYPES = frozenset((FrameType.SAMPLING_RNG_CHECKPOINT,))
 SAMPLING_RNG_PAYLOAD = struct.Struct("<32sQ")
+SAMPLING_PAYLOAD = struct.Struct("<32sQdd")  # seed, counter, temperature, top_p
 ZERO_METADATA_CONTROL_FRAME_TYPES = frozenset(
     (FrameType.BEGIN, FrameType.END, FrameType.CANCEL, FrameType.SHUTDOWN)
 )
@@ -1489,31 +1502,19 @@ def decode_verify_result(frame: Frame) -> tuple[int, ...]:
 
 
 def sampling_logits_payload(
-    rows: Sequence[Sequence[float]],
+    rows: Sequence[Sequence[float]] | np.ndarray,
 ) -> tuple[bytes, int, int]:
-    if not isinstance(rows, Sequence) or isinstance(rows, (str, bytes)) or not rows:
-        raise ValueError("sampling logits must contain at least one row")
-    token_count = len(rows)
-    hidden_size = len(rows[0])
-    if hidden_size < 1:
-        raise ValueError("sampling logits vocabulary cannot be empty")
-    values: list[float] = []
-    for row in rows:
-        if not isinstance(row, Sequence) or isinstance(row, (str, bytes)):
-            raise ValueError("sampling logits row must be a sequence")
-        if len(row) != hidden_size:
-            raise ValueError("sampling logits rows have different vocabulary sizes")
-        for value in row:
-            if (
-                not isinstance(value, (int, float))
-                or isinstance(value, bool)
-                or not math.isfinite(float(value))
-            ):
-                raise ValueError("sampling logits must contain finite numbers")
-            values.append(float(value))
-    if token_count * hidden_size * 4 > MAX_PAYLOAD_BYTES:
+    try:
+        values = np.asarray(rows, dtype="<f4")
+    except ValueError as error:
+        raise ValueError("sampling logits rows have different vocabulary sizes") from error
+    if values.ndim != 2 or not values.size:
+        raise ValueError("sampling logits must be rows of one vocabulary")
+    if not np.isfinite(values).all():
+        raise ValueError("sampling logits must contain finite numbers")
+    if values.nbytes > MAX_PAYLOAD_BYTES:
         raise ValueError("sampling logits exceed the frame payload limit")
-    return struct.pack(f"<{len(values)}f", *values), token_count, hidden_size
+    return values.tobytes(), values.shape[0], values.shape[1]
 
 
 def decode_sampling_logits(frame: Frame) -> tuple[tuple[float, ...], ...]:
@@ -1528,13 +1529,10 @@ def decode_sampling_logits(frame: Frame) -> tuple[tuple[float, ...], ...]:
         raise ValueError(
             f"sampling logits have {len(frame.payload)} bytes, expected {expected}"
         )
-    values = struct.unpack(f"<{frame.token_count * frame.hidden_size}f", frame.payload)
-    if not all(math.isfinite(value) for value in values):
+    values = np.frombuffer(frame.payload, dtype="<f4").reshape(-1, frame.hidden_size)
+    if not np.isfinite(values).all():
         raise ValueError("sampling logits must contain finite numbers")
-    return tuple(
-        tuple(values[start : start + frame.hidden_size])
-        for start in range(0, len(values), frame.hidden_size)
-    )
+    return tuple(tuple(row) for row in values.tolist())
 
 
 def sampling_rng_checkpoint_payload(seed: bytes, counter: int) -> bytes:
@@ -1637,6 +1635,12 @@ def _validate_frame_metadata(
             )
         if payload_size != BRANCH_REQUEST_ID.size:
             raise ValueError("BEGIN_FROM payload must contain exactly one uint64")
+        return
+    if frame_type == FrameType.SAMPLING:
+        if flags != 0 or step != 0 or hidden_size != 0:
+            raise ValueError("SAMPLING frames require flags=step=hidden_size=0")
+        if payload_size != (SAMPLING_PAYLOAD.size if token_count else 0):
+            raise ValueError("SAMPLING payload does not match its token_count")
         return
     if frame_type in BRANCH_CONTROL_FRAME_TYPES:
         if flags != 0 or step != 0 or token_count != 0 or hidden_size != 0:

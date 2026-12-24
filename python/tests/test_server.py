@@ -19,6 +19,7 @@ from distributed_runtime.engine import (
 )
 from distributed_runtime.lookahead_options import load_lookahead_model
 from distributed_runtime.protocol import TensorCodec
+from distributed_runtime.sampled_words import answer_seed
 from distributed_runtime.server import (
     load_native_tokenizer,
     ContinuousMicroBatcher,
@@ -809,6 +810,7 @@ class HttpInferenceEvidenceTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(health["prefill_window"]["high_water_chunks"], 2)
             self.assertEqual(health["lookahead"], {"configured": False})
+            self.assertEqual(health["route_abilities"], [])
 
             non_stream_response = await client.post(
                 "/v1/chat/completions",
@@ -982,6 +984,20 @@ class RequestValidationTests(unittest.TestCase):
         self.assertFalse(stream)
         self.assertEqual(pending.max_new_tokens, 4)
         self.assertEqual(pending.common_tokens, 0)
+
+    def test_a_chosen_seed_belongs_to_its_prompt(self) -> None:
+        body = {**self.valid(), "temperature": 0.7, "seed": 5}
+        pending, _ = self.server._prepare_request(body)
+        self.assertEqual(pending.sampling_seed, answer_seed(5, pending.input_ids))
+        self.assertIsNone(self.server._prepare_request({**body, "temperature": 0})[0].sampling_seed)
+
+    def test_random_words_are_refused_where_no_stage_can_draw_them(self) -> None:
+        body = {**self.valid(), "temperature": 0.7, "top_p": 0.9}
+        self.assertEqual(self.server._prepare_request(body)[0].temperature, 0.7)
+        self.server.engine.draws_words = False
+        with self.assertRaisesRegex(ValueError, "greedy decoding only"):
+            self.server._prepare_request(body)
+        self.assertEqual(self.server._prepare_request({**body, "temperature": 0})[0].temperature, 0)
 
     def test_common_messages_become_their_first_tokens(self) -> None:
         class Tokenizer:

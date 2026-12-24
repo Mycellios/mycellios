@@ -1216,8 +1216,14 @@ These rules apply to the complete repository.
   A new chat of a layer pipeline may begin with a copy of the common text that a
   retained one has read (specs/shared-beginnings/spec.md). Only the coordinator
   may declare text common, never a client. Keep every chunk within that text or
-  outside it, so a copy gives what reading it all would. Keep the option off
-  unless every stage knows BEGIN_FROM. Check test_session_reuse and test_engine.
+  outside it, so a copy gives what reading it all would. Check test_session_reuse
+  and test_engine.
+  The last stage draws the words of a request with a temperature
+  (specs/sampled-words/spec.md). The number of a word depends only on its seed and
+  place, so keep it that way for guesses, retries and recovery. Send a frame that
+  older stages do not know only when StageAbility in READY says that all of them
+  do. A route whose last stage cannot score words refuses such a request instead
+  of failing. Check test_sampled_words and test_lossless_sampling.
   The root of a layer pipeline may send guessed words behind the pending one
   (specs/lookahead/spec.md). Each travels alone in an ordinary frame and only with
   one active request, so answers do not change. Only the root needs to know the

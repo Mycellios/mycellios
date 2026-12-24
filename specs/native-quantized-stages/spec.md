@@ -461,8 +461,6 @@ contributor work.
   for one sequence only.
 - Which architectures to certify first. The prototype covers the Llama
   architecture only; the current adapters also certify Qwen3.
-- Sampling needs the logits, not only the greedy token. They are available
-  from the tail, but the lossless sampling path is not prototyped.
 - Context size and KV precision per stage.
 - How Apple GPUs are named in the backend enum (`mps` or a new `metal`).
 - Whether a route may mix backends when speculation is off.

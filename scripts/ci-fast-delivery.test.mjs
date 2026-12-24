@@ -92,7 +92,7 @@ test('speculation changes run locked CPU engine and server tests without admitti
   assert.deepEqual(uncoveredNativeFiles([...files, 'python/distributed_runtime/engine.py']), []);
   assert.deepEqual(uncoveredNativeFiles([...files, 'python/distributed_runtime/cell_stage.py']), ['python/distributed_runtime/cell_stage.py']);
   for (const test of ['test_session_reuse.py', 'test_recovery.py']) assert.ok(planChecks(['python/distributed_runtime/engine.py']).some(c => c.args.includes(test)));
-  for (const name of ['lookahead', 'recovery', 'protocol']) {
+  for (const name of ['lookahead', 'recovery', 'protocol', 'sampled_words']) {
     const pair = [`python/distributed_runtime/${name}.py`, `python/tests/test_${name}.py`];
     assert.deepEqual(uncoveredNativeFiles(pair), []);
     for (const file of pair) assert.ok(planChecks([file]).some(c => c.args.includes(`test_${name}.py`)), file);

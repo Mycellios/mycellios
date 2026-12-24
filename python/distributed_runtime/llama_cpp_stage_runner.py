@@ -7,9 +7,9 @@ derives the llama.cpp view (``llama_cpp_view.py``) and converts tensors at the
 process boundary.
 
 Not supported, and therefore not advertised: physical speculative trees
-(``fork_request``/``promote_request``), activation checkpoints, multi-request
-physical batches and sampling logits. The stage and engine already treat those
-capabilities as optional and reject configurations that need them.
+(``fork_request``/``promote_request``), activation checkpoints and multi-request
+physical batches. The stage and engine already treat those capabilities as
+optional and reject configurations that need them.
 """
 
 from __future__ import annotations
@@ -288,12 +288,8 @@ class LlamaCppStageRunner:
         *,
         token_mode: str = "last",
     ) -> tuple[torch.Tensor, int | tuple[int, ...] | None]:
-        if hidden.ndim != 3 or hidden.shape[0] != 1 or hidden.shape[2] != self.hidden_size:
-            raise ValueError(f"hidden state must have shape [1, tokens, {self.hidden_size}]")
-        if not hidden.is_floating_point():
-            raise TypeError("hidden state must be floating point")
-        rows = np.ascontiguousarray(hidden[0].detach().to(device="cpu", dtype=torch.float32).numpy())
-        count = int(rows.shape[0])
+        rows = self._hidden_values(hidden)
+        count = len(rows)
         if not self.tail:
             with self._lock:
                 output = self._run(protocol.OP_HIDDEN, request_id, rows.tobytes(), protocol.MODE_ALL, count)
@@ -302,6 +298,25 @@ class LlamaCppStageRunner:
         with self._lock:
             tokens = self._run(protocol.OP_HIDDEN, request_id, rows.tobytes(), mode, count)
         return hidden, None if mode == protocol.MODE_NONE else self._token_result(tokens, mode)
+
+    def forward_scores(
+        self, request_id: int, values: torch.Tensor, *, all_rows: bool = False
+    ) -> np.ndarray:
+        """Run token IDs or hidden states in the last stage and score every word
+        after the last position, or after each one."""
+
+        if not self.tail:
+            raise RuntimeError("only the last stage scores words")
+        op, rows = (
+            (protocol.OP_TOKENS, self._token_values(values)) if self.spec.first
+            else (protocol.OP_HIDDEN, self._hidden_values(values))
+        )
+        mode = protocol.MODE_ALL_SCORES if all_rows else protocol.MODE_LAST_SCORES
+        with self._lock:
+            scores = self._run(op, request_id, rows.tobytes(), mode, len(rows))
+        if scores is None or len(scores) != (len(rows) if all_rows else 1):
+            raise LlamaCppExecutorError("llama.cpp executor returned no scores")
+        return scores
 
     def execution_snapshot(self) -> dict[str, Any]:
         backend = self.info["backend"]
@@ -348,6 +363,13 @@ class LlamaCppStageRunner:
             raise TypeError("input_ids must contain integer token IDs")
         return np.ascontiguousarray(input_ids[0].to(device="cpu").numpy().astype(np.int32))
 
+    def _hidden_values(self, hidden: torch.Tensor) -> np.ndarray:
+        if hidden.ndim != 3 or hidden.shape[0] != 1 or hidden.shape[2] != self.hidden_size:
+            raise ValueError(f"hidden state must have shape [1, tokens, {self.hidden_size}]")
+        if not hidden.is_floating_point():
+            raise TypeError("hidden state must be floating point")
+        return np.ascontiguousarray(hidden[0].detach().to(device="cpu", dtype=torch.float32).numpy())
+
     @staticmethod
     def _token_result(tokens: np.ndarray | None, mode: int) -> int | tuple[int, ...]:
         if tokens is None or tokens.size < 1:
@@ -371,7 +393,7 @@ class LlamaCppStageRunner:
         if kind == protocol.KIND_TOKENS:
             return np.frombuffer(data, dtype=np.int32).copy()
         if kind == protocol.KIND_HIDDEN:
-            return np.frombuffer(data, dtype=np.float32).reshape(rows, self.hidden_size).copy()
+            return np.frombuffer(data, dtype=np.float32).reshape(rows, -1).copy()  # states or scores
         raise LlamaCppExecutorError("llama.cpp executor returned an unexpected payload")
 
     def _call(self, op: int, request_id: int, *, payload: bytes = b"", mode: int = 0, arg: int = 0) -> tuple[int, int, bytes]:

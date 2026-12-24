@@ -36,7 +36,8 @@ grows and nothing is gained.
 4. The new chat reads the rest of its prompt as usual.
 
 The copy takes some milliseconds: about as long as reading one token. It is not
-used for fewer than 32 tokens. The copied chat keeps its place and can end or
+used for fewer than 32 tokens, or when a node of the route does not
+[say that it can copy](../sampled-words/spec.md#nodes-with-different-versions). The copied chat keeps its place and can end or
 continue at any time.
 
 ## What stays exact
@@ -84,7 +85,5 @@ chunks keeps them.
    it belongs to the owner of the product.
 2. **The declaration.** The adapter of a node must turn the coordinator's
    declaration into `X-Common-Messages`, and drop any that a client sends.
-3. **Stages that know the frame.** An older stage ends the route when it gets
-   `BEGIN_FROM`. The launcher may only pass the option when all of them know it.
-4. **The size of the pieces.** The planner has the profile of every stage and
+3. **The size of the pieces.** The planner has the profile of every stage and
    could choose it. A constant is enough for equal CPU stages.

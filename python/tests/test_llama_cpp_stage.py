@@ -17,6 +17,7 @@ import struct
 import subprocess
 import tempfile
 import threading
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -353,6 +354,23 @@ class ExecutorTests(unittest.TestCase):
         self.assertEqual(stage.requested_rows[-3:], ["none", "none", "last"])
         self.assertEqual(wave.tolist(), every[4:5].tolist())
 
+    def test_last_stage_scores_every_word_when_it_draws_them(self) -> None:
+        stage = _FakeStage(tail=True)
+        tokens = np.arange(5, dtype=np.int32)
+        responses = _serve(_executor(stage, head=True, max_exact=2), [
+            (protocol.OP_BEGIN, 1, {}),
+            (protocol.OP_TOKENS, 1, {"mode": protocol.MODE_ALL_SCORES, "payload": tokens.tobytes()}),
+            (protocol.OP_TOKENS, 1, {"mode": protocol.MODE_LAST_SCORES, "payload": tokens.tobytes()}),
+            (protocol.OP_CLOSE, 0, {}),
+        ])
+        self.assertEqual(stage.calls, [2, 2, 1] * 2)
+        self.assertEqual(stage.requested_rows, ["all"] * 3 + ["none", "none", "last"])
+        every = np.zeros((5, 16), dtype=np.float32)
+        every[np.arange(5), tokens + 1] = 1.0
+        for (status, kind, rows, data), wanted in zip(responses[1:3], (every, every[-1:])):
+            self.assertEqual((status, kind, rows), (protocol.STATUS_OK, protocol.KIND_HIDDEN, len(wanted)))
+            self.assertEqual(np.frombuffer(data, dtype=np.float32).reshape(rows, -1).tolist(), wanted.tolist())
+
     def test_failed_later_microbatch_restores_the_previous_kv_cursor(self) -> None:
         class Failure(_FakeStage):
             def forward_tokens(self, request_id, tokens, *, logits_rows="all"):
@@ -442,6 +460,36 @@ class RunnerShutdownTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "has not received BEGIN"):
             runner.begin_from(7, 9, 32)
         self.assertEqual(runner._positions, {5: 40, 6: 32})
+
+    def test_only_the_last_stage_returns_the_scores_of_the_words(self) -> None:
+        import torch
+
+        scores = np.arange(12, dtype=np.float32).reshape(2, 6)
+        replies = io.BytesIO()
+        for rows in (scores, scores[-1:], scores[-1:]):
+            protocol.write_response(replies, protocol.STATUS_OK, protocol.KIND_HIDDEN, len(rows), rows.tobytes())
+        replies.seek(0)
+        process = Mock(stdin=io.BytesIO(), stdout=replies)
+        process.poll.return_value = None
+        runner = self._runner(process)
+        runner._positions, runner.hidden_size, runner.tail = {5: 40}, 3, True
+        hidden = torch.arange(6, dtype=torch.float32).reshape(1, 2, 3)
+        runner.spec = SimpleNamespace(first=False)
+        self.assertEqual(runner.forward_scores(5, hidden, all_rows=True).tolist(), scores.tolist())
+        self.assertEqual(runner.forward_scores(5, hidden).tolist(), scores[-1:].tolist())
+        runner.spec = SimpleNamespace(first=True)  # a complete model reads words
+        runner.forward_scores(5, torch.tensor([[7, 8]]))
+        self.assertEqual(runner.sequence_length(5), 46)
+        process.stdin.seek(0)
+        for op, mode, payload in (
+            (protocol.OP_HIDDEN, protocol.MODE_ALL_SCORES, hidden.numpy().tobytes()),
+            (protocol.OP_HIDDEN, protocol.MODE_LAST_SCORES, hidden.numpy().tobytes()),
+            (protocol.OP_TOKENS, protocol.MODE_LAST_SCORES, np.array([7, 8], dtype=np.int32).tobytes()),
+        ):
+            self.assertEqual(protocol.read_request(process.stdin), (op, mode, 5, 0, payload))
+        runner.tail = False
+        with self.assertRaisesRegex(RuntimeError, "only the last stage"):
+            runner.forward_scores(5, hidden)
 
     def test_close_releases_both_pipes_even_after_an_independent_exit(self) -> None:
         for exit_code in (None, 1):
@@ -622,6 +670,16 @@ class PhysicalTwoStageTests(unittest.TestCase):
                     waves.extend(tokens)
                 self.assertEqual(waves, reference[1:])
                 self.assertEqual(head.sequence_length(0), prompt.shape[1] + 23)
+
+                # The scores that draw a word are those behind the likeliest one.
+                for runner in runners:
+                    runner.truncate(0, prompt.shape[1])
+                chunk = torch.tensor([reference[:6]])
+                scores = tail.forward_scores(0, head.forward_ids(0, chunk), all_rows=True)
+                self.assertEqual(scores.argmax(axis=1).tolist(), reference[1:7])
+                self.assertTrue(np.array_equal(scores, single.forward_scores(0, chunk, all_rows=True)))
+                last = tail.forward_scores(0, head.forward_ids(0, torch.tensor([[reference[6]]])))
+                self.assertEqual((last.shape[0], int(last.argmax())), (1, reference[7]))
             finally:
                 for runner in runners:
                     runner.close()

@@ -11,6 +11,7 @@ import select
 import socket
 import threading
 import time
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -35,6 +36,7 @@ from .model import (
 )
 from .native_gguf_runtime import NativeGgufRuntimeConfig
 from .prefill import begin_request
+from .sampled_words import WordDice, follow_sampling, forward_frames, route_abilities
 from .protocol import (
     Frame,
     FrameType,
@@ -252,6 +254,7 @@ _REQUEST_SCOPED_FRAMES = frozenset(
         FrameType.VERIFY,
         FrameType.SAMPLING_VERIFY,
         FrameType.TRUNCATE,
+        FrameType.SAMPLING,
         FrameType.END,
         FrameType.CANCEL,
     )
@@ -368,6 +371,8 @@ def run_stage_process(
     branch_parents = branch_lineage.logical_owners
     tree_reservations = TreeReservationBook()
     tree_leaf_shapes: dict[int, TreeLeafShape] = {}
+    dice: dict[int, WordDice] = {}
+    abilities_after = 0
     emulator: LinkEmulator | None = None
     stage_failed = False
     try:
@@ -439,6 +444,7 @@ def run_stage_process(
                 raise RuntimeError("downstream stage did not become ready")
             if ready.request_id != hello.request_id:
                 raise RuntimeError("downstream READY belongs to another pipeline session")
+            abilities_after = ready.flags
             control_thread = threading.Thread(
                 target=monitor_downstream_control,
                 args=(
@@ -477,7 +483,10 @@ def run_stage_process(
         # immediate ERROR. Serialize both writes so their headers/payloads can
         # never interleave on the shared upstream TCP stream.
         with upstream_send_lock:
-            send_frame(upstream, FrameType.READY, config.pipeline_id)
+            send_frame(
+                upstream, FrameType.READY, config.pipeline_id,
+                flags=route_abilities(runner, last=downstream is None, later=abilities_after),
+            )
         while True:
             expire_tree_reservation(tree_reservations)
             frame = (
@@ -593,6 +602,7 @@ def run_stage_process(
                     tree_leaf_shapes=tree_leaf_shapes,
                     tree_reservations=tree_reservations,
                     downstream=downstream,
+                    dice=dice,
                 )
                 process_activation_frames(
                     frames,
@@ -603,6 +613,7 @@ def run_stage_process(
                     downstream=downstream,
                     return_socket=return_socket,
                     emulator=emulator,
+                    dice=dice,
                 )
                 consume_tree_reservation_verifies(frames, tree_reservations)
             elif frame.frame_type == FrameType.TRUNCATE:
@@ -614,7 +625,10 @@ def run_stage_process(
                         frame.request_id,
                         token_count=frame.token_count,
                     )
+            elif frame.frame_type == FrameType.SAMPLING:
+                follow_sampling(frame, dice, request_metrics, downstream)
             elif frame.frame_type in (FrameType.END, FrameType.CANCEL):
+                dice.pop(frame.request_id, None)
                 metrics = end_physical_stage_request(
                     frame.request_id,
                     operation=frame.frame_type.name,
@@ -818,6 +832,7 @@ def tree_reservation_defers_frame(
         FrameType.VERIFY,
         FrameType.SAMPLING_VERIFY,
         FrameType.TRUNCATE,
+        FrameType.SAMPLING,
         FrameType.PROMOTE,
         FrameType.END,
         FrameType.CANCEL,
@@ -1826,6 +1841,7 @@ def collect_compatible_activation_frames(
     tree_leaf_shapes: Mapping[int, TreeLeafShape] | None = None,
     tree_reservations: TreeReservationBook | None = None,
     downstream: socket.socket | None,
+    dice: Mapping[int, WordDice] = MappingProxyType({}),
 ) -> tuple[Frame, ...]:
     """Read a bounded run of activations that can share one model forward.
 
@@ -1947,6 +1963,7 @@ def collect_compatible_activation_frames(
         )
         compatible = (
             candidate.frame_type == first.frame_type
+            and (candidate.request_id in dice) == (first.request_id in dice)
             and candidate.flags == first.flags
             and candidate.token_count == first.token_count
             and candidate.hidden_size == first.hidden_size
@@ -1970,6 +1987,7 @@ def process_activation_frames(
     downstream: socket.socket | None,
     return_socket: socket.socket | None,
     emulator: LinkEmulator,
+    dice: Mapping[int, WordDice] = MappingProxyType({}),
 ) -> None:
     """Execute and route one sequential or genuinely batched model operation."""
 
@@ -1991,42 +2009,22 @@ def process_activation_frames(
     validate_speculative_kv_preflight(frames, config, runner, branch_parents)
     token_mode = activation_token_mode(frames[0].frame_type)
     hidden_states = tuple(decode_tensor(frame) for frame in frames)
-    timings_ms: tuple[float, ...]
     # El régimen de medida viaja con el dato. Sin `GDLP_COMPUTE_TIMING=sync`
     # esto cronometra el DESPACHO del forward, no su ejecución en el
     # dispositivo, y por eso se publica bajo `compute_dispatch_ms`. Ver
     # `compute_timing.py`: publicar un tiempo sin sincronizar bajo el nombre
     # `compute_ms` es lo que convertiría el término C en otro número fantasma.
     timer = ComputeTimer()
-    if len(frames) > 1:
-        batch_forward = getattr(runner, "forward_hidden_batch", None)
-        if not callable(batch_forward):
-            raise TypeError("runner advertised a physical batch key without a batch forward")
-        with timer.measure() as measurement:
-            results = tuple(
-                batch_forward(
-                    tuple(frame.request_id for frame in frames),
-                    hidden_states,
-                    token_mode=token_mode,
-                )
-            )
-        if len(results) != len(frames):
-            raise RuntimeError("physical batch returned the wrong number of results")
-        timings_ms = (measurement.elapsed_ms,) * len(frames)
-    else:
-        with timer.measure() as measurement:
-            results = (
-                runner.forward_hidden(
-                    frames[0].request_id,
-                    hidden_states[0],
-                    token_mode=token_mode,
-                ),
-            )
-        timings_ms = (measurement.elapsed_ms,)
+    with timer.measure() as measurement:
+        results = forward_frames(
+            runner, frames, hidden_states,
+            token_mode=token_mode, last=config.spec.last, dice=dice,
+        )
+    compute_ms = measurement.elapsed_ms
     compute_metric_key = measurement.metric_key()
 
     physical_size = len(frames)
-    for frame, result, compute_ms in zip(frames, results, timings_ms, strict=True):
+    for frame, result in zip(frames, results, strict=True):
         if not isinstance(result, tuple) or len(result) != 2:
             raise TypeError("stage runner result must be an (output, token) pair")
         output, token = result
@@ -2048,7 +2046,6 @@ def process_activation_frames(
             frame,
             output,
             token,
-            runner=runner,
             config=config,
             metrics=metrics,
             downstream=downstream,
@@ -2060,9 +2057,8 @@ def process_activation_frames(
 def route_stage_result(
     frame: Frame,
     output: torch.Tensor,
-    token: int | tuple[int, ...] | None,
+    token: Any,
     *,
-    runner: StageRunnerContract,
     config: StageProcessConfig,
     metrics: dict[str, Any],
     downstream: socket.socket | None,
@@ -2081,22 +2077,9 @@ def route_stage_result(
                 emulator=emulator,
             )
         elif frame.frame_type == FrameType.SAMPLING_VERIFY:
-            projector = getattr(runner, "project_sampling_logits", None)
-            if not callable(projector):
-                raise RuntimeError(
-                    "last-stage backend does not expose certified sampling logits"
-                )
-            logits = projector(output)
-            if (
-                not isinstance(logits, torch.Tensor)
-                or logits.ndim != 3
-                or logits.shape[0] != 1
-                or logits.shape[1] != frame.token_count
-            ):
+            payload, token_count, vocabulary_size = sampling_logits_payload(token)
+            if token_count != frame.token_count:
                 raise RuntimeError("last stage returned an invalid sampling distribution")
-            payload, token_count, vocabulary_size = sampling_logits_payload(
-                logits[0].tolist()
-            )
             metrics["bytes_out"] += send_frame(
                 return_socket,
                 FrameType.SAMPLING_VERIFY_RESULT,

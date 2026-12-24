@@ -10,7 +10,6 @@ import math
 import multiprocessing as mp
 from pathlib import Path
 import re
-import secrets
 import struct
 import sys
 import time
@@ -46,6 +45,7 @@ from .engine import (
 )
 from .llama_cpp_draft import SealedDraftProvider
 from .local_engine import LocalPipelineEngine
+from .sampled_words import answer_seed
 from .lookahead_options import (
     add_lookahead_arguments,
     check_lookahead_arguments,
@@ -508,6 +508,7 @@ class DistributedMycelliosServer:
                 "lookahead": getattr(
                     self.engine, "lookahead_stats", {"configured": False}
                 ),
+                "route_abilities": getattr(self.engine, "route_abilities", []),
                 "speculative_window": getattr(
                     self.engine,
                     "speculative_window_stats",
@@ -699,16 +700,11 @@ class DistributedMycelliosServer:
         top_p = exact_number(body.get("top_p", 1.0), "top_p")
         if not 0 < top_p <= 1:
             raise ValueError("top_p must be greater than 0 and at most 1")
+        if temperature > 0 and not getattr(self.engine, "draws_words", True):
+            raise ValueError("this model supports greedy decoding only")
         if exact_integer(body.get("n", 1), "n") != 1:
             raise ValueError("n must be 1")
         seed = exact_integer(body["seed"], "seed") if "seed" in body else None
-        sampling_seed = (
-            hashlib.sha256(
-                b"mycellios-sampling-seed-v1\0" + str(seed).encode("ascii")
-            ).digest()
-            if seed is not None and temperature > 0
-            else secrets.token_bytes(32) if temperature > 0 else None
-        )
         if "stream" in body and type(body["stream"]) is not bool:
             raise ValueError("stream must be a boolean")
         messages = body.get("messages")
@@ -758,7 +754,7 @@ class DistributedMycelliosServer:
                 common_tokens=self._common_tokens(normalized, header_common_messages, input_ids),
                 temperature=temperature,
                 top_p=top_p,
-                sampling_seed=sampling_seed,
+                sampling_seed=answer_seed(seed, input_ids) if temperature > 0 else None,
             ),
             body.get("stream", False),
         )
@@ -1280,7 +1276,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help=(
             "Begin a new chat with a copy of what a retained one has already "
             "read of the messages that X-Common-Messages declares common to "
-            "many users. Every stage must run a version that supports it."
+            "many users. It has no effect if a stage does not support it."
         ),
     )
     parser.add_argument("--max-output-tokens", type=int, default=512)

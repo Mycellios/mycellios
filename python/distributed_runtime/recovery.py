@@ -382,6 +382,16 @@ class RecoveringPipelineEngine:
             return self._engine.lookahead_stats
 
     @property
+    def route_abilities(self) -> list[str]:
+        with self._condition:
+            return self._engine.route_abilities
+
+    @property
+    def draws_words(self) -> bool:
+        with self._condition:
+            return self._engine.draws_words
+
+    @property
     def root_batch_stats(self) -> dict[str, int | float]:
         with self._condition:
             return self._engine.root_batch_stats
