@@ -1307,7 +1307,9 @@ These rules apply to the complete repository.
 - Keep the Muse free trial on its own zero-price provider so the paid
   provider retains its 12 slots. The trial shares the existing private bridge,
   runs one replica with persistent state and counts health probes toward the
-  daily cap. Never retry or upgrade free requests to paid ones. Run node --test
+  daily cap. Keep text-only history within 1,000 UTF-8 bytes in total and
+  buffer streaming responses until validation. Log only fixed reason codes.
+  Never retry or upgrade free requests to paid ones. Run node --test
   scripts/antseed-muse/trial.test.mjs when changing these limits.
 
 - The optional Muse AntSeed seller adapter in scripts/antseed-muse uses only

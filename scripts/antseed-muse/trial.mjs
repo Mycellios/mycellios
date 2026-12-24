@@ -29,17 +29,68 @@ async function readJson(stream, limit) {
   return JSON.parse(utf8.decode(Buffer.concat(chunks, size)));
 }
 
-function upstreamPayload(input) {
-  if (!fields(input, ['model', 'messages', 'max_tokens', 'stream']) ||
-      input.model !== freeModel || (input.stream !== undefined && input.stream !== false) ||
-      !Array.isArray(input.messages) || input.messages.length !== 1) return;
-  const [message] = input.messages;
-  if (!fields(message, ['role', 'content']) || message.role !== 'user' ||
-      typeof message.content !== 'string' || !message.content.isWellFormed() ||
-      !message.content.length || Buffer.byteLength(message.content) > 1000) return;
-  const { max_tokens = 128 } = input;
-  if (!Number.isInteger(max_tokens) || max_tokens < 1 || max_tokens > 256) return;
-  return { model: bridgeModel, messages: [{ role: 'user', content: message.content }], max_tokens, stream: false };
+function normalizeContent(content) {
+  if (typeof content === 'string') {
+    return content.isWellFormed() && content.length ? content : undefined;
+  }
+  if (!Array.isArray(content) || !content.length || content.length > 64) return;
+  const parts = [];
+  for (const part of content) {
+    if (!fields(part, ['type', 'text']) || part.type !== 'text' ||
+        typeof part.text !== 'string' || !part.text.isWellFormed()) return;
+    parts.push(part.text);
+  }
+  const joined = parts.join('');
+  return joined.length ? joined : undefined;
+}
+
+function parseInput(input) {
+  const fail = reason => ({ reason });
+  if (!fields(input, ['model', 'messages', 'max_tokens', 'max_completion_tokens', 'temperature',
+      'stream', 'stream_options', 'n'])) return fail('invalid_fields');
+  if (input.model !== freeModel) return fail('invalid_model');
+  if (input.stream !== undefined && input.stream !== false && input.stream !== true) {
+    return fail('invalid_stream');
+  }
+  if (input.stream_options !== undefined &&
+      (input.stream !== true || !fields(input.stream_options, ['include_usage']) ||
+       typeof input.stream_options.include_usage !== 'boolean')) {
+    return fail('invalid_stream_options');
+  }
+  if (input.n !== undefined && input.n !== 1) return fail('invalid_n');
+  if (input.temperature !== undefined &&
+      !(typeof input.temperature === 'number' && Number.isFinite(input.temperature) &&
+        input.temperature >= 0 && input.temperature <= 2)) {
+    return fail('invalid_temperature');
+  }
+  if (input.max_tokens !== undefined && input.max_completion_tokens !== undefined) {
+    return fail('invalid_max_tokens');
+  }
+  const requested = input.max_tokens !== undefined ? input.max_tokens : input.max_completion_tokens;
+  if (requested !== undefined && (!Number.isSafeInteger(requested) || requested < 1)) {
+    return fail('invalid_max_tokens');
+  }
+  if (!Array.isArray(input.messages) || !input.messages.length || input.messages.length > 8) {
+    return fail('invalid_messages');
+  }
+  const messages = [];
+  let totalBytes = 0;
+  for (const [index, message] of input.messages.entries()) {
+    const allowedRoles = index === 0 ? ['system', 'user', 'assistant'] : ['user', 'assistant'];
+    if (!fields(message, ['role', 'content']) || !allowedRoles.includes(message.role)) {
+      return fail('invalid_message');
+    }
+    const content = normalizeContent(message.content);
+    if (content === undefined) return fail('invalid_message');
+    totalBytes += Buffer.byteLength(content);
+    if (totalBytes > 1000) return fail('content_too_large');
+    messages.push({ role: message.role, content });
+  }
+  if (messages.at(-1).role !== 'user') return fail('invalid_history');
+  return { payload: { model: bridgeModel, messages,
+    max_tokens: Math.min(requested ?? 128, 256),
+    ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
+    stream: false } };
 }
 
 async function reserveAttempt(stateDirectory, today) {
@@ -113,8 +164,23 @@ function publicCompletion(value, maxTokens) {
   };
 }
 
+// Buffered SSE: only emit after the single upstream response has been
+// fully validated and rewritten with the free alias.
+function sendStream(res, result, includeUsage) {
+  if (res.destroyed) return;
+  const { id, created, model, choices: [choice], usage } = result;
+  const base = { id, created, model, object: 'chat.completion.chunk' };
+  const event = data => 'data: ' + JSON.stringify({ ...base, ...data }) + '\n\n';
+  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store',
+    connection: 'close' });
+  res.write(event({ choices: [{ index: 0, delta: choice.message, finish_reason: null }] }));
+  res.write(event({ choices: [{ index: 0, delta: {}, finish_reason: choice.finish_reason }] }));
+  if (includeUsage) res.write(event({ choices: [], usage }));
+  res.end('data: [DONE]\n\n');
+}
+
 export function createTrial({ trialToken, museToken, stateDirectory = '/state', transport = fetch,
-  now = () => new Date(), upstreamTimeoutMs = 180_000 } = {}) {
+  now = () => new Date(), upstreamTimeoutMs = 230_000 } = {}) {
   const tokenPattern = /^[A-Za-z0-9._~+/-]+=*$/;
   if (typeof trialToken !== 'string' || typeof museToken !== 'string' ||
       !tokenPattern.test(trialToken) || !tokenPattern.test(museToken) || trialToken === museToken) {
@@ -150,8 +216,12 @@ export function createTrial({ trialToken, museToken, stateDirectory = '/state', 
       } finally {
         clearTimeout(uploadDeadline);
       }
-      const payload = upstreamPayload(input);
-      if (!payload) return refuse(400, 'invalid_request');
+      const parsed = parseInput(input);
+      if (!parsed.payload) {
+        console.warn('trial_invalid_request', { reason: parsed.reason });
+        return refuse(400, 'invalid_request');
+      }
+      const { payload } = parsed;
       try {
         if (!await reserveAttempt(stateDirectory, now().toISOString().slice(0, 10))) {
           return refuse(429, 'daily_quota_exhausted');
@@ -173,7 +243,11 @@ export function createTrial({ trialToken, museToken, stateDirectory = '/state', 
         }
         const result = publicCompletion(await readJson(response.body, 256 * 1024), payload.max_tokens);
         if (!result) return refuse(502, 'upstream_unavailable');
-        send(200, result);
+        if (input.stream === true) {
+          sendStream(res, result, input.stream_options?.include_usage === true);
+        } else {
+          send(200, result);
+        }
       } catch {
         return signal.aborted ? refuse(504, 'upstream_timeout') : refuse(502, 'upstream_unavailable');
       }
