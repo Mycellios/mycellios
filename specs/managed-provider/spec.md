@@ -149,7 +149,10 @@ only bounded inline WAV input. Both IDs are reserved even without configuration.
 They stay outside automatic routing, use zero-price account admission and
 idempotency, and never fall back to a paid model or an AntSeed buyer. Store the
 request digest and response without retaining the input recording. A trial may
-consume operator resources even when the user's charge is zero.
+consume operator resources even when the user's charge is zero. After dispatch,
+a timeout or lost connection counts once toward the account's daily allowance.
+Release the zero-cost reservation and record the failure atomically. A bridge
+refusal for lack of capacity (HTTP 429) leaves the allowance unchanged.
 
 Exact-zero offers (input, cached input and output all zero, no unit charges) are
 the free route behind the Agent's "Use free models" start. They cannot charge, so
