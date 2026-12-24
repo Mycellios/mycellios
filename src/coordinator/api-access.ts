@@ -1,3 +1,5 @@
+import { DIRECT_MUSE } from "../contracts/managed-provider.js";
+import { profiles } from "../contracts/standalone-gguf.js";
 import { readFileSync, statSync } from "node:fs";
 import { z } from "zod";
 import { parseOperatorQuotaModels } from "../core/operator-quota-config.js";
@@ -298,6 +300,7 @@ export class ApiAccessManager {
     apiKeyId: string | null,
     request: ChatCompletionRequest,
     contributionFunded = false,
+    managedProvider?: string,
   ): Promise<ApiUsageReservation> {
     if (contributionFunded && !this.contributionFundingEnabled)
       throw new ApiAccessError("unsupported_funding_mode", "Contribution funding is unavailable.", 503);
@@ -326,16 +329,23 @@ export class ApiAccessManager {
       // pending row whose job already ended, or older than any request can
       // live, is a leaked reservation; counting it would block the account
       // permanently once leaks reach its limit.
+      // Only a trusted, zero-price Muse quote can use the dedicated GPU pool.
+      // Leave room for four waiters per account without filling all 48 node reservations.
+      const muse = contributionFunded && managedProvider === "direct-free" && request.model === DIRECT_MUSE;
+      if (request.model === DIRECT_MUSE && !muse)
+        throw new ApiAccessError("unsupported_funding_mode", "Use the managed free Muse route.", 400);
+      const maxConcurrent = muse ? profiles.muse.slots + 4 : limits.maxConcurrent;
       const pending = (await this.database.raw.prepare(
         `SELECT COUNT(*) AS count FROM api_usage u
          WHERE u.user_id = ? AND u.status = 'pending' AND u.created_at >= ?
+           AND u.model ${muse ? '=' : '<>'} ?
            AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.id = u.job_id
              AND j.status IN ('completed', 'failed', 'cancelled', 'expired'))`,
-      ).get(userId, now - LIVE_USAGE_WINDOW_MS)) as { count: number };
-      if (Number(pending.count) >= limits.maxConcurrent) {
+      ).get(userId, now - LIVE_USAGE_WINDOW_MS, DIRECT_MUSE)) as { count: number };
+      if (Number(pending.count) >= maxConcurrent) {
         throw new ApiAccessError(
           "concurrency_limit_exceeded",
-          `The account can run at most ${limits.maxConcurrent} concurrent requests.`,
+          `The account can run at most ${maxConcurrent} concurrent requests.`,
           429,
           1,
         );

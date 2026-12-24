@@ -1320,7 +1320,9 @@ These rules apply to the complete repository.
   seller credentials out of this path. Use private HTTPS for Whisper and keep
   raw Whisper audio out of durable state. Check tests/managed-text-router.test.ts.
   Exempt only the trusted direct-free provider from the daily allowance at
-  quote and reservation. Queue Whisper only. Send free Muse directly to the node. Keep the
+  quote and reservation. Serialize only Whisper. Keep the zero-price direct Muse
+  concurrency budget separate from ordinary API calls. Deploy the worker
+  before the coordinator and keep the
   external free allowance. Check tests/managed-purchases.postgres.test.ts.
   Keep the legacy seller trial separate from Mycellios. That trial uses its private bridge,
   runs one replica with persistent state and counts health probes toward the

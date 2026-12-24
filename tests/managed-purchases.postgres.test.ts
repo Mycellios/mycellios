@@ -1,3 +1,4 @@
+import { GgufAdmission } from "../src/scheduler/gguf-admission.js";
 import { DirectFreeQueue } from "../src/coordinator/direct-free-queue.js";
 import { directFreeBackend } from "../src/coordinator/managed-direct-free.js";
 import { wavFromSamples } from "../src/coordinator/long-form-transcription.js";
@@ -648,32 +649,47 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
         .rejects.toThrow("managed_free_daily_limit_reached");
     }
   });
-  it("dispatches three independent free Muse calls for one account without a coordinator queue", async () => {
+  it("runs 12 free Muse calls under default account limits and starts the 13th when a slot opens", async () => {
+    const apiDefault = new ApiAccessManager(db,{starterTokens:0,requestsPerMinute:30,maxConcurrent:2,maxActiveKeys:2},{},true);
     const hold = Promise.withResolvers<void>();
+    const first = Promise.withResolvers<void>();
     const consent = {accepted:async () => true};
-    const transport = vi.fn(async () => {
-      await hold.promise;
-      return new Response(null,{status:429});
+    const gate = new GgufAdmission();
+    const execute = vi.fn(async () => {
+      const n = execute.mock.calls.length;
+      await (n === 1 ? first : hold).promise;
+      return new Response("data: "+JSON.stringify({id:"node-"+n,choices:[{index:0,delta:{content:"Hello"},finish_reason:"stop"}],
+        usage:{prompt_tokens:5,completion_tokens:2}})+"\n\ndata: [DONE]\n\n");
     });
+    const transport = vi.fn(() => gate.run("bob","muse",new AbortController().signal,async()=>100,execute));
     const native = vastBackend({secret:"b".repeat(64),port:19130},consent,
-      async (_url,init) => init.method ? transport() : Response.json({data:[{id:"muse",context_length:573440}]}),10000);
+      async (_url,init) => init.method ? transport() : Response.json({data:[{id:"muse",context_length:573440}]}),30000);
     const direct = directFreeBackend({museNative:true},consent,fetch,native);
-    const service = new ManagedGateway(db,purchases,api,new ManagedTextRouter([direct]),1000000);
+    const service = new ManagedGateway(db,purchases,apiDefault,new ManagedTextRouter([direct]),1000000);
     const request = {...input,model:"mycellios/managed/direct/muse-glimmer-1.5-free"};
     const {token} = await service.quote("bob",request);
-    const calls = Promise.allSettled([1,2,3].map(n =>
+    await expect(apiDefault.beginUsage("bob",null,{model:request.model,messages:[]},true)).rejects.toMatchObject({code:"unsupported_funding_mode"});
+    const other = {model:"mycellios/managed/vast/muse",messages:[]};
+    const occupied = await Promise.all([1,2].map(()=>apiDefault.beginUsage("bob",null,other,true)));
+    await expect(apiDefault.beginUsage("bob",null,other,true)).rejects.toMatchObject({code:"concurrency_limit_exceeded"});
+    const calls = Promise.allSettled(Array.from({length:13},(_,n) =>
       service.execute("bob",null,"parallel-muse-"+n,request,token)));
     try {
-      await vi.waitFor(()=>expect(transport).toHaveBeenCalledTimes(3),{timeout:3000});
+      await vi.waitFor(()=>expect(transport).toHaveBeenCalledTimes(13),{timeout:5000});
+      expect(execute).toHaveBeenCalledTimes(12);
+      first.resolve();
+      await vi.waitFor(()=>expect(execute).toHaveBeenCalledTimes(13));
     } finally {
+      first.resolve();
       hold.resolve();
       await calls;
+      for (const usage of occupied) await apiDefault.completeUsage(usage.id,1,1);
     }
     for (const result of await calls) expect(result).toMatchObject({
-      status:"rejected",reason:{message:"managed_free_tier_exhausted"},
+      status:"fulfilled",value:{status:"completed",response:{mycellios:{creditsMicrounits:0}}},
     });
-    expect(transport).toHaveBeenCalledTimes(3);
-  });
+    expect(transport).toHaveBeenCalledTimes(13);
+  },15000);
   it("queues before usage, skips disconnected audio and replays a queued key after quote expiry", async () => {
     const limited = new ManagedPurchases(db,wallet,10000000,undefined,undefined,0);
     await limited.initialize();

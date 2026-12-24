@@ -9,7 +9,7 @@ import { sha256CanonicalEvidence } from "../core/json.js";
 import { TEXT_RECEIPT_GRACE_MS, type ManagedPurchases } from "../economy/managed-purchases.js";
 import type { ManagedOpenRouter, ManagedTextRequest, ManagedTextResult } from "./managed-openrouter.js";
 import type { ChatCompletionRequest } from "../contracts/types.js";
-import { DIRECT_WHISPER, type ManagedModel } from "../contracts/managed-provider.js";
+import { DIRECT_MUSE, DIRECT_WHISPER, type ManagedModel } from "../contracts/managed-provider.js";
 import { usdAtoms } from "../economy/managed-pricing.js";
 export interface GatewayQuote { authorize?:()=>Promise<void>; maximumUsd:string; maximumMicrounits:number; expiresAt:number; body:{max_tokens?:number};provider?:string;fundingCostBasisPoints?:number;billingContext?:unknown }
 export interface GatewayProvider<R,Q,C> {
@@ -42,7 +42,7 @@ function reportUncertain(id: string, error: unknown) {
 }
 
 interface UsageAccess {
-  beginUsage(account: string, key: string | null, request: ChatCompletionRequest, funded: true): Promise<{ id: string }>;
+  beginUsage(account: string, key: string | null, request: ChatCompletionRequest, funded: true, managedProvider?: string): Promise<{ id: string }>;
   completeUsage(id: string, input: number, output: number): unknown;
   failUsage(id: string, code: string): unknown;
 }
@@ -116,15 +116,16 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
     const accepted = this.verify(accountId, request, token);
     // Accept the signed ceiling while valid. Rebuild the quote after admission
     // and require the exact same execution digest even after a long wait.
-    const deadline = isVast(request.model) ? Date.now() + vastAdmissionMs : undefined;
-    const muse = deadline === undefined ? undefined : this.provider.museAdmission?.(request, privatePayload);
+    const vast = isVast(request.model);
+    const deadline = vast || request.model === DIRECT_MUSE ? Date.now() + vastAdmissionMs : undefined;
+    const muse = vast ? this.provider.museAdmission?.(request, privatePayload) : undefined;
     // The native Muse worker admits independent calls against its shared GPU budget.
-    const release = deadline !== undefined
+    const release = vast
       ? await this.vastQueue.enter(accountId, signal, deadline, muse)
       : request.model === DIRECT_WHISPER ? await this.whisperQueue.enter(accountId, signal) : undefined;
     try {
       for (;;) {
-        if (release) {
+        if (release || deadline !== undefined) {
           signal?.throwIfAborted();
           if (deadline !== undefined) remainingAdmission(deadline);
           const saved = await this.purchases.find(accountId, key);
@@ -160,7 +161,8 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
       if (deadline !== undefined) remainingAdmission(deadline);
       const usage = await this.usage.beginUsage(accountId, apiKeyId, {
         // Credit-funded API admission counts requests/concurrency, not estimated prompt tokens.
-        model: request.model, messages: [], ...(quote.body.max_tokens===undefined?{}:{max_tokens:quote.body.max_tokens}) }, true)
+        model: request.model, messages: [], ...(quote.body.max_tokens===undefined?{}:{max_tokens:quote.body.max_tokens}) }, true,
+        quote.maximumUsd === "0" && quote.maximumMicrounits === 0 ? quote.provider : undefined)
         .catch(error => {
           if (deadline !== undefined && error instanceof ApiAccessError && error.code === "concurrency_limit_exceeded") occupied = error;
           throw error;

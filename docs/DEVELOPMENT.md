@@ -2301,7 +2301,15 @@ and Qwen. Accepting this notice alone does not submit an inference request.
 Whisper requires no Vast permission.
 
 Direct Muse and Whisper have no daily quota. The coordinator sends independent
-free Muse requests directly to the node without serializing them. Whisper
+free Muse requests directly to the node without serializing them. Only a
+server-verified zero-price direct Muse quote uses its own concurrency budget.
+Per account, up to 16 calls can reach the worker (12 GPU slots plus four
+waiting places). Additional calls wait for API admission for up to 20 minutes
+before reservation. Per-minute limits still apply. The shared node admits
+up to 48 outstanding jobs across accounts and models, including active jobs.
+It can report busy at that ceiling. Native free Muse has a 24-minute timeout
+including node waiting and generation. Update the GPU worker before enabling
+parallel dispatch on the coordinator. Whisper
 processes one request per coordinator at a time in arrival order.
 Whisper can hold 12 waiting requests, up to four per account, for at most
 20 minutes. A full queue or expired wait returns a busy response before
