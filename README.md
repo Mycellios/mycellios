@@ -9,9 +9,9 @@
 
 <p align="center">
   <a href="#try-it-locally"><strong>Get started</strong></a> ·
-  <a href="docs/DEVELOPMENT.md#try-muse-through-antseed">Try Muse</a> ·
+  <a href="https://github.com/Mycellios/antseed-verification#review-a-change-with-muse">Review code with Muse</a> ·
   <a href="docs/DEVELOPMENT.md#multilingual-speech-through-antseed">16 Kitten voice samples</a> ·
-  <a href="docs/DEVELOPMENT.md#free-allowances-and-the-mycellios-pool">Free quotas and staking</a> ·
+  <a href="https://github.com/Mycellios/antseed-verification#free-access-and-staking">Kokoro Free and staking</a> ·
   <a href="docs/ARCHITECTURE.md">Architecture</a> ·
   <a href="docs/STATUS_AND_EVIDENCE.md">Project status</a> ·
   <a href="CONTRIBUTING.md">Contribute</a> ·
@@ -70,6 +70,14 @@ the hardware and runtime; verified capabilities are listed in
 
 For the technical design and trust boundaries, read the
 [architecture](docs/ARCHITECTURE.md) and [security guide](docs/SECURITY.md).
+
+## Use Mycellios through AntSeed
+
+[Check our live offers and copy the pinned requests](https://github.com/Mycellios/antseed-verification#check-availability-and-cost) from a local AntSeed buyer. Each example selects Mycellios directly. Check your budget before running a paid example.
+
+- **Code review** · Ask [Muse Glimmer 1.5](docs/DEVELOPMENT.md#try-muse-through-antseed) for a failing test and a fix. Use public code only. A rented GPU in China processes the request and Mycellios retains responses for settlement and replay.
+- **Voice prompts** · [Listen to Kitten in 16 languages](docs/DEVELOPMENT.md#multilingual-speech-through-antseed) for free, then [make your own WAV](https://github.com/Mycellios/antseed-verification#make-a-multilingual-voice-clip-with-kitten) with a paid request.
+- **Spanish speech** · [Try Kokoro Free](docs/DEVELOPMENT.md#try-spanish-speech-through-antseed). You choose whether to switch to paid Kokoro when you reach the free limit.
 
 ## Try it locally
 

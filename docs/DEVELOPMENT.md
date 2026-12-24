@@ -2174,6 +2174,8 @@ configured provider, including private trials. Keep the deferred free-channel
 opening fix when replacing the seller. Check the selected services and prices
 after restart. A running daemon can still have advertising paused for low gas.
 
+#### Free allowances and the Mycellios pool
+
 Kokoro Free is the only free AntSeed offer. The rolling 24-hour allowance
 starts at 2 requests per buyer address and 6 per IP. With 52 or 520 units
 of active power in the Mycellios pool, the allowance rises to 4 or 10
