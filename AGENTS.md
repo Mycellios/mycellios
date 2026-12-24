@@ -1089,7 +1089,10 @@ These rules apply to the complete repository.
   probes. Never add a fallback, free or paid. Admit every currently scheduled chat
   model with a zero price on every available route, at least 32K context, signed
   node identity and a passing tool probe, as nodes join; spread turns over them
-  and move to another only when nothing was submitted. Recheck on dispatch, require
+  and move to another only when nothing was submitted. Keep the tool probe at
+  temperature zero and reject answers without a valid call. A busy slot does not
+  invalidate qualification. Recheck price and capacity before each bounded
+  pre-dispatch retry. Never replay accepted work. Recheck on dispatch, require
   a signed execution receipt and exclude guests from native job storage, so guest
   chat has no free route. MYCELLIOS_FREE_NATIVE_MODELS optionally restricts the
   models (set but empty admits none). `MYCELLIOS_MANAGED_UPSTREAM=native` needs no

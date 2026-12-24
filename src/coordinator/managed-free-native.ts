@@ -88,6 +88,55 @@ const toolReply = z.union([
 ]);
 type Candidate = { id: string; context: number; output: number };
 
+/** A node announces its freed slot with the heartbeat that follows a job, so "busy" is often momentary. */
+const CAPACITY_WAIT_MS = 10_000;
+const CAPACITY_POLL_MS = 250;
+const BUSY_PROBE_RETRY_MS = 5_000;
+
+class SlotBusy extends Error {
+  readonly notSubmitted = true;
+  readonly reason = "no_capacity";
+  constructor() {
+    super("managed_model_unavailable");
+  }
+}
+const unavailable = () => Object.assign(new Error("managed_model_unavailable"), { notSubmitted: true });
+const failed = (message: string, reason: string) => Object.assign(new Error(message), { reason });
+/** A fixed code, never content: model replies and error messages stay out of the logs. */
+function diagnostic(error: unknown) {
+  const { reason, code } = (error ?? {}) as { reason?: unknown; code?: unknown };
+  const value = reason ?? code;
+  return typeof value === "string" && /^[a-z0-9_]{1,64}$/.test(value) ? value : "unexpected_error";
+}
+
+function pause(ms: number, signal?: AbortSignal) {
+  return new Promise<void>((resolve) => {
+    if (signal?.aborted) return resolve();
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener("abort", done, { once: true });
+  });
+}
+
+/** Repeats only attempts that found no free slot and therefore submitted nothing. */
+async function whileBusy<T>(attempt: () => Promise<T>, client?: AbortSignal) {
+  const until = Date.now() + CAPACITY_WAIT_MS;
+  for (;;) {
+    try {
+      return await attempt();
+    } catch (error) {
+      if (!(error instanceof SlotBusy) || Date.now() >= until) throw error;
+      await pause(Math.min(CAPACITY_POLL_MS, until - Date.now()), client);
+      if (client?.aborted) throw unavailable();
+      if (Date.now() >= until) throw error;
+    }
+  }
+}
+
 // Native workers speak text. Only a complete, explicitly requested envelope can yield a call.
 // The Agent still owns validation against the tool schema, permissions and execution.
 function prepare(request: ManagedTextRequest, model: Candidate, probe = false) {
@@ -111,8 +160,12 @@ function prepare(request: ManagedTextRequest, model: Candidate, probe = false) {
     history.unshift({
       role: "system",
       content:
-        'Return only one JSON object. To use a function return {"call":"function_name","arguments":{...}}. ' +
-        (required ? "A function call is required. " : 'Otherwise return {"reply":"your answer"}. ') +
+        "Return only one JSON object. Never invent function results. " +
+        (required
+          ? "You must call a function. "
+          : 'If the user asks to use a tool or needs live data, call the appropriate available function. ' +
+            'Only when no call is needed, return {"reply":"your answer"}. ') +
+        'To call a function, return {"call":"function_name","arguments":{...}} using the schema below. ' +
         "Available functions: " +
         JSON.stringify(functions),
     });
@@ -137,15 +190,26 @@ function prepare(request: ManagedTextRequest, model: Candidate, probe = false) {
 }
 
 function completion(result: CompletionResult, plan: ReturnType<typeof prepare>): ManagedTextResult {
-  if (!result.executionReceiptId || !["length", "stop"].includes(result.finishReason) || !result.text.trim())
-    throw new Error("managed_response_invalid");
+  if (!result.executionReceiptId) throw failed("managed_response_invalid", "receipt_missing");
+  if (!["length", "stop"].includes(result.finishReason))
+    throw failed("managed_response_invalid", "unfinished_reply");
+  if (!result.text.trim()) throw failed("managed_response_invalid", "empty_reply");
   let message: Record<string, unknown> = { role: "assistant", content: result.text };
   let reason: string = result.finishReason;
   if (plan.functions.length) {
-    const reply = toolReply.parse(JSON.parse(result.text));
+    let json: unknown;
+    try {
+      json = JSON.parse(result.text);
+    } catch {
+      throw failed("managed_response_invalid", reason === "length" ? "reply_truncated" : "reply_not_json");
+    }
+    const parsed = toolReply.safeParse(json);
+    if (!parsed.success) throw failed("managed_response_invalid", "reply_not_envelope");
+    const reply = parsed.data;
     if ("call" in reply) {
-      if (reason !== "stop" || !plan.functions.some((fn) => fn.name === reply.call))
-        throw new Error("managed_stream_tool_invalid");
+      if (reason !== "stop") throw failed("managed_stream_tool_invalid", "reply_truncated");
+      if (!plan.functions.some((fn) => fn.name === reply.call))
+        throw failed("managed_stream_tool_invalid", "unrequested_tool");
       reason = "tool_calls";
       message = {
         role: "assistant",
@@ -160,7 +224,7 @@ function completion(result: CompletionResult, plan: ReturnType<typeof prepare>):
         ],
       };
     } else {
-      if (plan.required) throw new Error("managed_stream_tool_invalid");
+      if (plan.required) throw failed("managed_stream_tool_invalid", "no_tool_call");
       message.content = reply.reply;
     }
   }
@@ -187,9 +251,13 @@ function completion(result: CompletionResult, plan: ReturnType<typeof prepare>):
 
 async function execute(host: NativeHost, plan: ReturnType<typeof prepare>, client?: AbortSignal) {
   const { chat } = plan;
-  if (!(await host.service.hasCapacity(chat)) || client?.aborted)
-    throw Object.assign(new Error("managed_model_unavailable"), { notSubmitted: true });
-  const handle = await host.service.submit(chat);
+  const free = await host.service.hasCapacity(chat);
+  if (client?.aborted) throw unavailable();
+  if (!free) throw new SlotBusy();
+  // The slot can be taken between the check and the submission; that refusal precedes any dispatch.
+  const handle = await host.service.submit(chat).catch((error: unknown) => {
+    throw (error as { code?: unknown } | null)?.code === "no_capacity" ? new SlotBusy() : error;
+  });
   const cancel = () => {
     void host.service.cancel(handle.jobId).catch(() => {});
   };
@@ -197,13 +265,17 @@ async function execute(host: NativeHost, plan: ReturnType<typeof prepare>, clien
   if (client?.aborted) cancel();
   try {
     let route: "replica" | "pipeline" = "replica";
+    let code: string | undefined;
     for await (const event of handle.events) {
       if (event.type === "accepted") route = event.route.routeClass;
-      if (event.type === "failed") break;
+      if (event.type === "failed") {
+        code = event.code;
+        break;
+      }
       if (event.type === "completed")
         return completion((await host.receipt(event, chat.model, route)).result, plan);
     }
-    throw new Error("managed_upstream_unavailable");
+    throw failed("managed_upstream_unavailable", code ?? "no_result");
   } finally {
     client?.removeEventListener("abort", cancel);
   }
@@ -217,16 +289,13 @@ const isChatModel = (id: string) =>
   !isTranscriptionModel(id) &&
   !requiresOwnerScopedPlacement(id);
 
-async function eligible(host: NativeHost, model: AvailableModel): Promise<Candidate | null> {
-  if (
-    !model.contextLimit ||
-    model.contextLimit < FREE_RECOMMENDED_MIN_CONTEXT ||
-    model.id.startsWith("mycellios/managed/") ||
-    !isChatModel(model.id)
-  )
-    return null;
+/** The candidate, or why connected capacity cannot serve Free (null when it never could). */
+async function eligible(host: NativeHost, model: AvailableModel): Promise<Candidate | string | null> {
+  if (model.id.startsWith("mycellios/managed/") || !isChatModel(model.id)) return null;
+  if (!model.contextLimit || model.contextLimit < FREE_RECOMMENDED_MIN_CONTEXT) return "context_too_small";
   const metadata = await nativeCreditMetadata(host.ledger, model);
-  if (!metadata.creditEligible || metadata.pricing?.input !== "0" || metadata.pricing.output !== "0") return null;
+  if (!metadata.creditEligible || metadata.pricing?.input !== "0" || metadata.pricing.output !== "0")
+    return "price_not_zero";
   return { id: model.id, context: model.contextLimit, output: Math.min(4096, model.maxOutputTokens ?? 4096) };
 }
 
@@ -237,6 +306,7 @@ async function eligible(host: NativeHost, model: AvailableModel): Promise<Candid
 export function nativeFreeBackend(
   database: MeshDatabase,
   configured = process.env.MYCELLIOS_FREE_NATIVE_MODELS,
+  log: (line: string) => void = (line) => console.warn(line),
 ): ManagedTextBackend {
   const allowed =
     configured === undefined
@@ -258,10 +328,32 @@ export function nativeFreeBackend(
     return !!probe?.passed && probe.expires > Date.now();
   };
   const current = () => ready.filter((m) => qualified(m.id));
-  const rest = (id: string) => probes.set(id, { passed: false, expires: Date.now() + 30_000 });
+  const report = (model: string, reason: string) =>
+    log(`mycellios_free_native model=${model.replace(/[^a-zA-Z0-9_.:/-]/g, "_").slice(0, 256)} reason=${reason}`);
+  const rest = (id: string, reason: string) => {
+    probes.set(id, { passed: false, expires: Date.now() + 30_000 });
+    report(id, reason);
+  };
+  const excluded = new Map<string, string>();
+  // Exclusions are steady states: report each change once, not on every refresh.
+  const exclude = (id: string, reason: string | null) => {
+    if (reason === null) excluded.delete(id);
+    else if (excluded.get(id) !== reason) {
+      excluded.set(id, reason);
+      report(id, reason);
+    }
+  };
   async function refresh(host: NativeHost) {
     const models = (await host.models()).filter((m) => !allowed || allowed.has(m.id));
-    const candidates = (await Promise.all(models.map((m) => eligible(host, m)))).filter((m) => m !== null);
+    exclude("-", models.length ? null : "no_models_listed");
+    const checked = await Promise.all(
+      models.map(async (model) => {
+        const result = await eligible(host, model);
+        exclude(model.id, typeof result === "string" ? result : null);
+        return typeof result === "object" ? result : null;
+      }),
+    );
+    const candidates = checked.filter((m) => m !== null);
     ready = candidates.filter((m) => qualified(m.id)).sort((a, b) => b.context - a.context);
     refreshAt = Date.now() + 5000;
     // Never await inference on the catalog path, including at startup.
@@ -274,24 +366,36 @@ export function nativeFreeBackend(
       const probe = { passed: false, expires: Date.now() + 30_000 };
       probes.set(model.id, probe);
       void Promise.resolve()
-        .then(() =>
-          execute(
-            host,
-            prepare(
-              { ...FREE_PROBE_REQUEST, model: FREE_ROUTE_ID, messages: [...FREE_PROBE_REQUEST.messages] },
-              model,
-              true,
-            ),
-          ),
-        )
+        .then(() => {
+          const plan = prepare(
+            {
+              ...FREE_PROBE_REQUEST,
+              model: FREE_ROUTE_ID,
+              messages: [...FREE_PROBE_REQUEST.messages],
+              // Sampling would make a small model pass or fail by chance.
+              temperature: 0,
+            },
+            model,
+            true,
+          );
+          // A busy probe goes through discovery again to recheck price and eligibility.
+          return execute(host, plan);
+        })
         .then((result) => {
           if (freeProbePassed(result.response)) {
             probe.passed = true;
             probe.expires = Date.now() + 300_000;
             refreshAt = 0;
+            return;
           }
+          const [choice] = result.response.choices as { message: { tool_calls?: unknown } }[];
+          report(model.id, choice?.message.tool_calls ? "wrong_arguments" : "no_tool_call");
         })
-        .catch(() => {});
+        .catch((error: unknown) => {
+          // A busy node proved nothing about the model, so ask again soon.
+          if (error instanceof SlotBusy) probe.expires = Date.now() + BUSY_PROBE_RETRY_MS;
+          report(model.id, diagnostic(error));
+        });
     }
   }
   return {
@@ -300,7 +404,8 @@ export function nativeFreeBackend(
       const host = hosts.get(database);
       if (!host || Date.now() < refreshAt) return;
       pending ??= refresh(host)
-        .catch(() => {
+        .catch((error: unknown) => {
+          exclude("-", diagnostic(error));
           ready = [];
         })
         .finally(() => {
@@ -335,25 +440,32 @@ export function nativeFreeBackend(
         async run(_chunk, _submitted, _payload, client) {
           // Least recently used first, so work spreads over every qualified model.
           fitting.sort((a, b) => (used.get(a.model.id) ?? 0) - (used.get(b.model.id) ?? 0));
-          let unavailable: unknown = Object.assign(new Error("managed_model_unavailable"), {
-            notSubmitted: true,
-          });
-          for (const { model, plan } of fitting) {
-            try {
-              const live = (await host.models()).find((m) => m.id === model.id);
-              const fresh = live && (await eligible(host, live));
-              if (!fresh || fresh.context < model.context || fresh.output < model.output || !qualified(model.id))
-                throw Object.assign(new Error("managed_model_unavailable"), { notSubmitted: true });
-              used.set(model.id, ++dispatches);
-              return await execute(host, plan, client);
-            } catch (error) {
-              if (!client?.aborted) rest(model.id);
-              // Only work that provably never started may move to another node.
-              if (client?.aborted || (error as { notSubmitted?: unknown }).notSubmitted !== true) throw error;
-              unavailable = error;
+          const pass = async () => {
+            let busy = false;
+            let refused: unknown = unavailable();
+            for (const { model, plan } of fitting) {
+              if (!qualified(model.id)) continue;
+              try {
+                const live = (await host.models()).find((m) => m.id === model.id);
+                const fresh = live && (await eligible(host, live));
+                if (typeof fresh !== "object" || !fresh || fresh.context < model.context || fresh.output < model.output)
+                  throw Object.assign(unavailable(), { reason: "no_longer_eligible" });
+                used.set(model.id, ++dispatches);
+                return await execute(host, plan, client);
+              } catch (error) {
+                if (error instanceof SlotBusy) {
+                  busy = true;
+                  continue;
+                }
+                if (!client?.aborted) rest(model.id, diagnostic(error));
+                // Only work that provably never started may move to another node.
+                if (client?.aborted || (error as { notSubmitted?: unknown }).notSubmitted !== true) throw error;
+                refused = error;
+              }
             }
-          }
-          throw unavailable;
+            throw busy ? new SlotBusy() : refused;
+          };
+          return await whileBusy(pass, client);
         },
       };
     },

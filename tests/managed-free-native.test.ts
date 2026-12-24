@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import type { MeshDatabase } from "../src/storage/database.js";
 import type { EconomicLedger } from "../src/economy/economic-ledger.js";
 import type { CompletionResult } from "../src/contracts/types.js";
@@ -10,7 +10,8 @@ const request = { model: FREE_ROUTE_ID, messages: [{ role: "user", content: "hol
 const weather = JSON.stringify({ call: "get_weather", arguments: { city: "Madrid" } });
 function fixture(probe = weather, allowed: string | null = "a,b") {
   const db = {} as MeshDatabase;
-  const backend = nativeFreeBackend(db, allowed ?? undefined);
+  const log = vi.fn((_line: string) => {});
+  const backend = nativeFreeBackend(db, allowed ?? undefined, log);
   const models = vi.fn(async () => [{ id: "a", replicas: 1, pipelines: 1, contextLimit: 65_536 }]);
   const price = vi.fn(async (_id: string, _route: string) => ({
     inputMicrounitsPerToken: 0,
@@ -41,7 +42,7 @@ function fixture(probe = weather, allowed: string | null = "a,b") {
     await new Promise<void>((r) => setImmediate(r));
     await backend.ensureFresh();
   }
-  return { backend, models, price, hasCapacity, submit, refresh, answers };
+  return { backend, models, price, hasCapacity, submit, refresh, answers, log };
 }
 
 describe("native capacity for Mycellios Free", () => {
@@ -108,13 +109,12 @@ describe("native capacity for Mycellios Free", () => {
     });
     expect(submit).toHaveBeenCalledTimes(2);
   });
-  it.each(["price", "offline", "capacity"])("rechecks %s before dispatch", async (reason) => {
-    const { backend, models, price, hasCapacity, refresh, submit } = fixture();
+  it.each(["price", "offline"])("rechecks %s before dispatch", async (reason) => {
+    const { backend, models, price, refresh, submit } = fixture();
     await refresh();
     const quote = backend.quote(request);
     if (reason === "price") price.mockResolvedValue({ inputMicrounitsPerToken: 1, outputMicrounitsPerToken: 0 });
     if (reason === "offline") models.mockResolvedValue([]);
-    if (reason === "capacity") hasCapacity.mockResolvedValue(false);
     await expect(quote.run()).rejects.toMatchObject({ notSubmitted: true });
     expect(submit).toHaveBeenCalledTimes(1);
     expect(backend.catalog()).toEqual([]);
@@ -145,5 +145,111 @@ describe("native capacity for Mycellios Free", () => {
     answers[0] = weather;
     const quote = backend.quote({ ...request, tools: [{ type: "function", function: { name: "ask_user" } }] });
     await expect(quote.run()).rejects.toThrow("managed_stream_tool_invalid");
+  });
+
+  const fakeClock = () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  afterEach(() => vi.useRealTimers());
+
+  it("waits for the slot to be announced free after the probe instead of cooling the model down", async () => {
+    const { backend, refresh, hasCapacity, submit } = fixture();
+    await refresh();
+    fakeClock();
+    hasCapacity.mockResolvedValueOnce(false).mockResolvedValueOnce(false);
+    const outcome = expect(backend.quote(request).run()).resolves.toMatchObject({ receiptId: "signed" });
+    await vi.advanceTimersByTimeAsync(1_000);
+    await outcome;
+    expect(submit).toHaveBeenCalledTimes(2);
+    expect(backend.catalog()).toHaveLength(1);
+  });
+  it("rechecks zero pricing while waiting for the slot", async () => {
+    const { backend, refresh, hasCapacity, price, submit } = fixture();
+    await refresh();
+    fakeClock();
+    hasCapacity.mockResolvedValueOnce(false);
+    const outcome = expect(backend.quote(request).run()).rejects.toMatchObject({ notSubmitted: true });
+    await vi.advanceTimersByTimeAsync(100);
+    price.mockResolvedValue({ inputMicrounitsPerToken: 1, outputMicrounitsPerToken: 0 });
+    await vi.advanceTimersByTimeAsync(500);
+    await outcome;
+    expect(submit).toHaveBeenCalledTimes(1);
+  });
+  it("gives up on a node that stays busy without submitting or losing its qualification", async () => {
+    const { backend, refresh, hasCapacity, submit } = fixture();
+    await refresh();
+    fakeClock();
+    hasCapacity.mockResolvedValue(false);
+    const outcome = expect(backend.quote(request).run()).rejects.toMatchObject({ notSubmitted: true });
+    await vi.advanceTimersByTimeAsync(11_000);
+    await outcome;
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(backend.catalog()).toHaveLength(1);
+  });
+  it("stops waiting for capacity as soon as the client cancels", async () => {
+    const { backend, refresh, hasCapacity, submit } = fixture();
+    await refresh();
+    fakeClock();
+    hasCapacity.mockResolvedValue(false);
+    const client = new AbortController();
+    const outcome = expect(
+      backend.quote(request).run(undefined, undefined, undefined, client.signal),
+    ).rejects.toMatchObject({ notSubmitted: true });
+    await vi.advanceTimersByTimeAsync(100);
+    client.abort();
+    await outcome;
+    expect(vi.getTimerCount()).toBe(0);
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(backend.catalog()).toHaveLength(1);
+  });
+  it("retries a submission refused for capacity but never any other one", async () => {
+    const { backend, refresh, submit } = fixture();
+    await refresh();
+    fakeClock();
+    submit.mockRejectedValueOnce(Object.assign(new Error("busy"), { code: "no_capacity" }));
+    const outcome = expect(backend.quote(request).run()).resolves.toMatchObject({ receiptId: "signed" });
+    await vi.advanceTimersByTimeAsync(1_000);
+    await outcome;
+    expect(submit).toHaveBeenCalledTimes(3);
+    submit.mockRejectedValueOnce(Object.assign(new Error("uncertain"), { busy: true }));
+    await expect(backend.quote(request).run()).rejects.toThrow("uncertain");
+    expect(submit).toHaveBeenCalledTimes(4);
+  });
+  it("retries a probe that found the node busy without the failure cooldown", async () => {
+    const { backend, refresh, hasCapacity, submit, log } = fixture();
+    fakeClock();
+    hasCapacity.mockResolvedValue(false);
+    await backend.ensureFresh();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(submit).not.toHaveBeenCalled();
+    expect(log.mock.calls.flat().join()).toContain("reason=no_capacity");
+    hasCapacity.mockResolvedValue(true);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await backend.ensureFresh();
+    await vi.advanceTimersByTimeAsync(0);
+    await backend.ensureFresh();
+    expect(backend.catalog()).toHaveLength(1);
+  });
+  it.each([
+    ["Claro, Madrid secreto", "reply_not_json"],
+    ['{"answer":"secreto"}', "reply_not_envelope"],
+    ['{"reply":"secreto"}', "no_tool_call"],
+    ['{"call":"get_secreto","arguments":{}}', "unrequested_tool"],
+    ['{"call":"get_weather","arguments":{"city":"secreto"}}', "wrong_arguments"],
+  ])("probes deterministically and names why %s did not qualify", async (reply, reason) => {
+    const { backend, refresh, submit, log } = fixture(reply);
+    await refresh();
+    expect(backend.catalog()).toEqual([]);
+    expect(submit.mock.calls[0]![0]).toMatchObject({ temperature: 0 });
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log.mock.calls[0]![0]).toContain(`model=a reason=${reason}`);
+    expect(log.mock.calls[0]![0]).not.toContain("secreto");
+  });
+  it("says once why connected capacity is not eligible", async () => {
+    const { backend, models, refresh, log } = fixture();
+    models.mockResolvedValue([{ id: "a", replicas: 1, pipelines: 0, contextLimit: 2_048 }]);
+    await refresh();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 6_000);
+    await backend.ensureFresh();
+    clock.mockRestore();
+    expect(log.mock.calls).toEqual([["mycellios_free_native model=a reason=context_too_small"]]);
   });
 });
