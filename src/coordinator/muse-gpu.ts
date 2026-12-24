@@ -7,7 +7,8 @@ export async function readMuseGpu(file: string | undefined) {
     const handle = await open(file, "r");
     try {
       const info = await handle.stat();
-      const age = Date.now() - info.mtimeMs;
+      // Compare at the millisecond precision of Date.now(), including same-tick writes.
+      const age = Date.now() - Math.floor(info.mtimeMs);
       if (!info.isFile() || info.size > 512 || age < 0 || age >= 12000) return null;
       return parseMuseGpu(JSON.parse(await handle.readFile("utf8")));
     } finally {
