@@ -1,8 +1,11 @@
+import { FREE_ROUTE_ID } from "./managed-free-offers.js";
 import { isVast, type MuseAdmission } from "./managed-vast-queue.js";
 import type {ManagedModel,ManagedTextRoute} from "../contracts/managed-provider.js";
 import {MANAGED_KOKORO_MODEL} from "../contracts/speech.js";
 import type {GatewayProvider,GatewayQuote} from "./managed-gateway.js";
 import type {ManagedTextRequest,ManagedTextResult} from "./managed-openrouter.js";
+
+const zero = (price: string) => /^0(?:\.0+)?$/.test(price);
 
 export class VastCatalogUnavailable extends Error {}
 
@@ -46,7 +49,7 @@ export class ManagedTextRouter {
  }
  async ensureFresh(request?:ManagedTextRequest, phase?:"quote"|"dispatch"){
   const vast=request && isVast(request.model);
-  const pooled=request?.model==="mycellios/managed/free" && this.backends.has("free-pool");
+  const pooled=request?.model===FREE_ROUTE_ID && this.backends.has("free-pool");
   await Promise.all([...this.backends.values()].map(async backend=>{
    if(pooled && backend.id!=="free-pool")return;
    if(request && vast !== (backend.id==="vast-gguf"))return;
@@ -72,18 +75,22 @@ export class ManagedTextRouter {
   }
   // Colliding automatic names are unavailable rather than silently choosing another payer/backend.
   const counts=new Map<string,number>();for(const e of result)counts.set(e.route.id,(counts.get(e.route.id)??0)+1);
-  return result.filter(e=>counts.get(e.route.id)===1);
+  return result.filter(({route,model})=>counts.get(route.id)===1 && (route.id!==FREE_ROUTE_ID ||
+    [model.pricing.input,model.pricing.output,model.pricing.request??"0"].every(zero)));
  }
  catalog():ManagedModel[]{return this.entries().filter(({model})=>model.modality==="text").map(({route,model})=>({...model,id:route.id,name:route.name??model.name,owned_by:"mycellios",processing:"external"}));}
  quoteForAccount(request:ManagedTextRequest,accountId:string):RoutedTextQuote {
-  return (request.model.startsWith("mycellios/managed/vast/") || request.model==="mycellios/managed/free") ? this.quote(request,accountId) : this.quote(request);
+  return (request.model.startsWith("mycellios/managed/vast/") || request.model===FREE_ROUTE_ID) ? this.quote(request,accountId) : this.quote(request);
  }
  quote(request:ManagedTextRequest,accountId?:string):RoutedTextQuote {
   const entries=this.entries();
-  const aliases=this.routes.length || request.model.startsWith("mycellios/managed/vast/") ? [] : entries.filter(e=>e.model.aliases?.includes(request.model));
+  const aliases=request.model===FREE_ROUTE_ID || this.routes.length || request.model.startsWith("mycellios/managed/vast/") ? [] : entries.filter(e=>e.model.aliases?.includes(request.model));
   const entry=entries.find(e=>e.route.id===request.model)??(aliases.length===1?aliases[0]:undefined);
   if(!entry)throw new Error("managed_model_unavailable");
   const inner=entry.backend.quote({...request,model:entry.route.model},(entry.backend.id==="vast-gguf" || entry.backend.id==="free-pool")?accountId:undefined);
+  // A stale catalog or an operator alias must never make the automatic first turn billable.
+  if(request.model===FREE_ROUTE_ID && (inner.maximumMicrounits!==0 || !zero(inner.maximumUsd)))
+   throw new Error("managed_model_unavailable");
   return {...(inner.authorize ? {authorize:inner.authorize} : {}),maximumUsd:inner.maximumUsd,maximumMicrounits:inner.maximumMicrounits,expiresAt:inner.expiresAt,
    provider:entry.backend.id,publicModel:request.model,inner,fundingCostBasisPoints:inner.fundingCostBasisPoints??0,
    ...(inner.billingContext===undefined?{}:{billingContext:inner.billingContext}),
