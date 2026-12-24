@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.146.0] - 2026-12-24
+
+### Changed
+
+- When signed out, Agent now opens the sign-in screen directly instead of showing a separate welcome page. Web visitors can still try guest chat where available.
+- Desktop now recognizes the sign-in screen on servers that only offer single sign-on, including when sign-in options need to be reloaded.
+- You can now create a key for models and all your Micos in account Settings without opening a Space. It covers your Micos across Spaces, including those you create during the 90-day access period. Existing keys keep their original permissions.
+
 ## [0.145.0] - 2026-12-24
 
 ### Added
