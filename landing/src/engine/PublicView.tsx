@@ -9,10 +9,17 @@ import { Figures } from "./AccountView";
 type ModelStatus = StatsRequestedModel["status"] | "registered" | "unknown";
 const statuses = new Set<ModelStatus>(["profiling", "waiting_capacity", "ready", "activating", "active", "incompatible", "failed"]);
 
-function publicModels(data: unknown, models: { id: string }[]) {
+function internalModel(id: string) {
+  return isTestModel(id) || /^(?:qa-|tiny-random-)|-mrpucchi(?:-|$)/i.test(id.trim());
+}
+
+export function publicModels(data: unknown, models: { id: string; replicas: number; pipelines: number }[]) {
   const rows = new Map<string, { id: string; status: ModelStatus }>();
-  for (const { id } of models) {
-    if (!isTestModel(id)) rows.set(id.toLowerCase(), { id, status: "registered" });
+  for (const { id, replicas, pipelines } of models) {
+    if (internalModel(id)) continue;
+    const key = id.toLowerCase();
+    if (replicas > 0 || pipelines > 0) rows.set(key, { id, status: "active" });
+    else if (!rows.has(key)) rows.set(key, { id, status: "registered" });
   }
   // The shared statistics parser only checks deployed models.
   if (data && typeof data === "object" && "requestedModels" in data) {
@@ -20,7 +27,10 @@ function publicModels(data: unknown, models: { id: string }[]) {
     for (const request of data.requestedModels) {
       if (typeof request?.id !== "string" || typeof request.status !== "string") throw new Error("Invalid model");
       const { id, status } = request;
-      if (!isTestModel(id)) rows.set(id.toLowerCase(), { id, status: statuses.has(status) ? status : "unknown" });
+      // A pending activation can coexist with a deployment already serving traffic.
+      const key = id.toLowerCase();
+      if (internalModel(id) || rows.get(key)?.status === "active") continue;
+      rows.set(key, { id, status: statuses.has(status) ? status : "unknown" });
     }
   }
   return [...rows.values()];
