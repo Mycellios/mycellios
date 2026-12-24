@@ -2280,10 +2280,12 @@ node scripts/read-kokoro-audio.mjs speech.json speech.wav
 
 With managed inference enabled, mount a read-only secret JSON file and set
 `MYCELLIOS_MANAGED_DIRECT_FREE_CONFIG` to its absolute path. Omit the setting
-to disable both routes. Include one or both keys, `muse` and `whisper`. Each
-value contains a distinct private HTTPS `url` ending in `/v1/chat/completions`
-and its own `token`. Forward only to the corresponding trial or transcription
-bridge. Keep both engines private and verify TLS from the coordinator.
+to disable both routes. Enable the enrolled GPU with `"museNative": true`
+and configure `MYCELLIOS_MANAGED_VAST_CONFIG` for the private node transport.
+Omit the legacy `muse` endpoint when using native Muse. Never combine the two.
+If the node is offline the catalog hides native Muse. The coordinator still
+serves Whisper when its `whisper` object supplies a private HTTPS `url`
+ending in `/v1/chat/completions` and its own `token`. Verify TLS from the coordinator.
 Do not place the tokens in the repository or in client settings.
 
 In the signed-in Engine Playground, select Whisper Base Free and choose a
@@ -2303,7 +2305,8 @@ buyer. The automatic free model and paid model IDs remain separate.
 - `mycellios/managed/direct/muse-glimmer-1.5-free` requires consent for
   processing in China. Send up to eight text messages ending with a user
   question, at most 1,000 UTF-8 bytes altogether. Output is capped at 256
-  tokens. The operator's trial capacity and budget still apply.
+  tokens. Native inference shares the GPU with other work and retains the
+  account's free allowance. It does not use the seller trial budget.
 - `mycellios/managed/direct/whisper-base-free` requires one user message
   containing a single `input_audio` part with `input_audio.format` set to
   `wav` and `input_audio.data` containing inline base64. Use mono PCM16 at

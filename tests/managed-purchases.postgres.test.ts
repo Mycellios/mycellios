@@ -582,7 +582,7 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
       expect((await wallet.summary("account", "bob")).availableMicrounits).toBe(999989);
     } finally { await app.close(); }
   });
-  it("counts disconnected Muse dispatches once against the daily limit but exempts bridge refusals", async () => {
+  it.each(["bridge","native"])("counts disconnected Muse dispatches once but exempts %s refusals", async mode => {
     const limited = new ManagedPurchases(db,wallet,10000000,undefined,undefined,1);
     await limited.initialize();
     const client = new AbortController();
@@ -592,8 +592,11 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
         init?.signal?.throwIfAborted();
         throw new Error("unexpected dispatch");
       });
-    const direct = directFreeBackend({muse:{url:"https://muse.internal/v1/chat/completions",token:"m".repeat(32)}},
-      {accepted:async () => true},transport);
+    const consent = {accepted:async () => true};
+    const direct = mode === "native"
+      ? directFreeBackend({museNative:true},consent,fetch,vastBackend({secret:"b".repeat(64),port:19130},consent,
+        async (url,init) => init.method ? transport(url,init) : Response.json({data:[{id:"muse",context_length:573440}]}),1000))
+      : directFreeBackend({muse:{url:"https://muse.internal/v1/chat/completions",token:"m".repeat(32)}},consent,transport);
     const service = new ManagedGateway(db,limited,api,new ManagedTextRouter([direct]),1000000);
     const request = {...input,model:"mycellios/managed/direct/muse-glimmer-1.5-free"};
     const refused = await service.quote("bob",request);

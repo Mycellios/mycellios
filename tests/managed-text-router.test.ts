@@ -1,5 +1,5 @@
 import {directFreeBackend} from "../src/coordinator/managed-direct-free.js";
-import {visibleModels} from "../src/coordinator/managed-vast.js";
+import {visibleModels,vastBackend} from "../src/coordinator/managed-vast.js";
 import {wavFromSamples} from "../src/coordinator/long-form-transcription.js";
 import {describe,it,expect,vi} from "vitest";
 import {managedTextBackend,ManagedTextRouter} from "../src/coordinator/managed-text-router.js";
@@ -114,5 +114,51 @@ describe("direct free bridges", () => {
    await expect(router.execute(router.quoteForAccount(chat,"owner"))).rejects.toThrow(error);
   expect(transport).toHaveBeenCalledTimes(3);
   expect(paid.execute).not.toHaveBeenCalled();
+ });
+ it("serves native Muse over the private node transport at zero cost and never over HTTPS",async()=>{
+  let content = "Hello", gate: Promise<void> | undefined;
+  const node = vi.fn(async (_url:string, init:{method?:string;body?:string;headers:Record<string,string>}) => {
+    if (!init.method) return Response.json({data:[{id:"muse",context_length:573440}]});
+    await gate;
+    return new Response("data: "+JSON.stringify({id:"node-1",choices:[{index:0,delta:{content},finish_reason:"stop"}],
+      usage:{prompt_tokens:5,completion_tokens:2}})+"\n\ndata: [DONE]\n\n");
+  });
+  const https = vi.fn<typeof fetch>();
+  const native = vastBackend({port:19130,secret:"a".repeat(64)},consent,node,1000);
+  const config = {museNative:true,whisper:settings.whisper};
+  expect(()=>directFreeBackend(config,consent)).toThrow("managed_direct_config_invalid");
+  expect(()=>directFreeBackend({...config,muse:settings.muse},consent,https,native)).toThrow("managed_direct_config_invalid");
+  const router = new ManagedTextRouter([directFreeBackend(config,consent,https,native)]);
+  expect(router.catalog().map(m=>m.id)).toEqual([whisper]);
+  await router.ensureFresh(chat,"quote");
+  expect(router.catalog().map(m=>m.id)).toEqual([muse,whisper]);
+  const chunk = vi.fn();
+  const q = router.quoteForAccount(chat,"owner");
+  expect(q).toMatchObject({maximumUsd:"0",maximumMicrounits:0,provider:"direct-free"});
+  expect(await router.execute(q,chunk)).toMatchObject({usd:"0",receiptId:"vast:node-1",inputTokens:5,outputTokens:2,
+    response:{model:muse,choices:[{message:{content:"Hello"}}],usage:{total_tokens:7}}});
+  expect(chunk).not.toHaveBeenCalled();
+  expect(JSON.parse(node.mock.calls.at(-1)![1].body!)).toMatchObject({model:"muse",max_tokens:256});
+  await expect(router.execute(router.quoteForAccount(chat,"other"))).rejects.toThrow("managed_vast_consent_required");
+  node.mockResolvedValueOnce(new Response(null,{status:429}));
+  await expect(router.execute(q)).rejects.toThrow("managed_free_tier_exhausted");
+  node.mockResolvedValueOnce(new Response(null,{status:413}));
+  await expect(router.execute(q)).rejects.toMatchObject({notSubmitted:true});
+  node.mockRejectedValueOnce(new Error("connection lost"));
+  await expect(router.execute(q)).rejects.toThrow("managed_direct_unavailable");
+  const hold = Promise.withResolvers<void>(); gate = hold.promise;
+  const first = router.execute(router.quoteForAccount(chat,"owner"));
+  await expect(router.execute(router.quoteForAccount(chat,"owner"))).rejects.toThrow("managed_free_tier_exhausted");
+  hold.resolve(); await first;
+  content = " ";
+  await expect(router.execute(router.quoteForAccount(chat,"owner"))).rejects.toThrow("managed_direct_unavailable");
+  expect(https).not.toHaveBeenCalled();
+ });
+ it("hides native Muse but keeps Whisper while the node is offline",async()=>{
+  const native = vastBackend({port:19130,secret:"a".repeat(64)},consent,async()=>new Response(null,{status:503}));
+  const router = new ManagedTextRouter([directFreeBackend({museNative:true,whisper:settings.whisper},consent,fetch,native)]);
+  await router.ensureFresh(chat,"quote");
+  expect(router.catalog().map(m=>m.id)).toEqual([whisper]);
+  expect(()=>router.quoteForAccount(chat,"owner")).toThrow("managed_model_unavailable");
  });
 });
