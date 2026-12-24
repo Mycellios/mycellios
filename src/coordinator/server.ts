@@ -213,7 +213,7 @@ import {
   apiAccountJson,
   apiKeyJson,
   apiUsageJson,
-  type ApiKeyPrincipal,
+  type ApiRequestPrincipal,
 } from "./api-access.js";
 import { StudioAgentError, StudioAgentStore } from "./studio-agent-store.js";
 import { StudioContextStore } from "./studio-context-store.js";
@@ -880,16 +880,6 @@ export async function createCoordinator(
         options.stablecoinCheckout.config,
       )
     : null;
-  type ApiRequestPrincipal =
-    | { kind: "system" }
-    | {
-        kind: "user";
-        userId: string;
-        email: string | null;
-        emailVerified?: boolean;
-        role: AuthenticatedNetworkUser["role"];
-      }
-    | ApiKeyPrincipal;
   const apiPrincipals = new WeakMap<FastifyRequest, ApiRequestPrincipal>();
   const principalFor = (request: FastifyRequest): ApiRequestPrincipal => {
     const principal = apiPrincipals.get(request);

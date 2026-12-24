@@ -5,6 +5,7 @@ import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypt
 import type { ChatCompletionRequest } from "../contracts/types.js";
 import { newId } from "../core/ids.js";
 import { estimateInputTokens } from "../core/request.js";
+import type { AuthenticatedNetworkUser } from "./supabase-auth.js";
 import type { MeshDatabase } from "../storage/database.js";
 
 export const API_KEY_PREFIX = "myc_live_";
@@ -85,6 +86,17 @@ export interface ApiKeyRecord {
 export interface ApiKeyCreation extends ApiKeyRecord {
   secret: string;
 }
+
+export type ApiRequestPrincipal =
+  | { kind: "system" }
+  | {
+      kind: "user";
+      userId: string;
+      email: string | null;
+      emailVerified?: boolean;
+      role: AuthenticatedNetworkUser["role"];
+    }
+  | ApiKeyPrincipal;
 
 export interface ApiKeyPrincipal {
   kind: "api_key";
