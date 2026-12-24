@@ -156,19 +156,12 @@ export class ManagedPurchases {
       return { id: input.usageId, replay: false };
     });
   }
-  /**
-   * Zero-priced upstream allowances are shared by every account through one operator buyer.
-   * Bound each account per UTC day, with the direct-free routes counted apart from every other
-   * provider so neither pool blocks the other. Direct bridge failures consume a dispatch even after release.
-   */
+  // Only external free offers share the operator buyer's daily allowance.
   async assertFreeAllowance(accountId: string, provider: string, now = Date.now()) {
+    if (provider === "direct-free") return;
     const row = await this.db.raw.prepare(`SELECT COUNT(*) AS used FROM economic_managed_purchases p
       WHERE p.account_id=? AND p.maximum_usd='0' AND p.created_at>=?
-        AND (CASE WHEN p.provider='direct-free' THEN 1 ELSE 0 END)=?
-        AND (p.state<>'released' OR (p.provider='direct-free' AND EXISTS (
-          SELECT 1 FROM api_usage u WHERE u.id=p.usage_id AND u.user_id=p.account_id
-            AND u.status='failed' AND u.error_code='managed_direct_unavailable'
-        )))`).get(accountId, now - now % 86_400_000, provider === "direct-free" ? 1 : 0);
+        AND p.provider<>'direct-free' AND p.state<>'released'`).get(accountId, now - now % 86_400_000);
     if (Number(row?.used ?? 0) >= this.freeDailyRequests) throw new Error("managed_free_daily_limit_reached");
   }
   async assertAdmitting(provider:string) {

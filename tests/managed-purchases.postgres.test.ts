@@ -1,5 +1,6 @@
 import { FREE_ROUTE_ID, freeRouteModel } from "../src/coordinator/managed-free-offers.js";
 import type { ManagedTextBackend } from "../src/coordinator/managed-text-router.js";
+import { DirectFreeQueue } from "../src/coordinator/direct-free-queue.js";
 import { directFreeBackend } from "../src/coordinator/managed-direct-free.js";
 import { wavFromSamples } from "../src/coordinator/long-form-transcription.js";
 import { sha256CanonicalEvidence } from "../src/core/json.js";
@@ -584,8 +585,8 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
       expect((await wallet.summary("account", "bob")).availableMicrounits).toBe(999989);
     } finally { await app.close(); }
   });
-  it.each(["bridge","native"])("counts disconnected Muse dispatches once but exempts %s refusals", async mode => {
-    const limited = new ManagedPurchases(db,wallet,10000000,undefined,undefined,1);
+  it.each(["bridge","native"])("keeps disconnected Muse dispatches idempotent and preserves %s refusals even at zero allowance", async mode => {
+    const limited = new ManagedPurchases(db,wallet,10000000,undefined,undefined,0);
     await limited.initialize();
     const client = new AbortController();
     const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(null,{status:429}))
@@ -607,17 +608,18 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
     await expect(service.execute("bob",null,"muse-abort",request,token,undefined,undefined,client.signal))
       .rejects.toThrow("managed_direct_unavailable");
     expect(await service.execute("bob",null,"muse-abort",request,token)).toMatchObject({status:"released"});
-    await expect(service.execute("bob",null,"muse-next",request,token)).rejects.toThrow("managed_free_daily_limit_reached");
-    await expect(service.quote("bob",request)).rejects.toThrow("managed_free_daily_limit_reached");
-    expect(transport).toHaveBeenCalledTimes(2);
+    const next = await service.quote("bob",request);
+    transport.mockResolvedValueOnce(new Response(null,{status:429}));
+    await expect(service.execute("bob",null,"muse-next",request,next.token)).rejects.toThrow("managed_free_tier_exhausted");
+    expect(transport).toHaveBeenCalledTimes(3);
     expect((await wallet.summary("account","bob")).availableMicrounits).toBe(0);
   });
-  it.each(["direct","external"])("keeps a spent %s free allowance from blocking the other pool", async first => {
+  it.each(["direct","external"])("limits only external free usage when %s goes first", async first => {
     const limited = new ManagedPurchases(db,wallet,10000000,undefined,undefined,1);
     await limited.initialize();
     const direct = directFreeBackend({whisper:{url:"https://whisper.internal/v1/chat/completions",token:"w".repeat(32)}},
       new VastConsent(db),async () => Response.json({
-        id:"chatcmpl-pool", object:"chat.completion", model:"mycellios-whisper-base-free",
+        id:"chatcmpl-pool-"+Math.random().toString(36).slice(2), object:"chat.completion", model:"mycellios-whisper-base-free",
         choices:[{index:0,finish_reason:"stop",message:{role:"assistant",content:"Hola"}}],
         usage:{prompt_tokens:0,completion_tokens:0,total_tokens:0},
       }));
@@ -632,15 +634,85 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
           messages:[{role:"user",content:[{type:"input_audio",input_audio:{format:"wav",data}}]}]} },
       external: { service: new ManagedGateway(db,limited,api,external as never,1000000), request: input },
     };
-    const [spent, open] = first === "direct" ? [pools.direct, pools.external] : [pools.external, pools.direct];
-    for (const [index, pool] of [spent, open].entries()) {
+    const ordered = first === "direct" ? [pools.direct, pools.external] : [pools.external, pools.direct];
+    for (const [index, pool] of ordered.entries()) {
       const quote = await pool.service.quote("bob", pool.request);
       const late = await pool.service.quote("bob", pool.request);
       expect(await pool.service.execute("bob", null, `pool-${index}-first`, pool.request, quote.token)).toMatchObject({ status: "completed" });
+      if (pool === pools.direct) {
+        expect((await pool.service.quote("bob",pool.request)).maximumMicrounits).toBe(0);
+        expect(await pool.service.execute("bob",null,"pool-direct-late",pool.request,late.token))
+          .toMatchObject({status:"completed",response:{mycellios:{creditsMicrounits:0}}});
+        continue;
+      }
       await expect(pool.service.quote("bob", pool.request)).rejects.toThrow("managed_free_daily_limit_reached");
       await expect(pool.service.execute("bob", null, `pool-${index}-late`, pool.request, late.token))
         .rejects.toThrow("managed_free_daily_limit_reached");
     }
+  });
+  it("queues before usage, skips disconnected audio and replays a queued key after quote expiry", async () => {
+    const limited = new ManagedPurchases(db,wallet,10000000,undefined,undefined,0);
+    await limited.initialize();
+    const hold = Promise.withResolvers<void>();
+    const started = Promise.withResolvers<void>();
+    const sent: string[] = [];
+    const direct = directFreeBackend({
+      muse:{url:"https://muse.internal/v1/chat/completions",token:"m".repeat(32)},
+      whisper:{url:"https://whisper.internal/v1/chat/completions",token:"w".repeat(32)},
+    },{accepted:async()=>true},async (_url,init) => {
+      const {model,max_tokens} = JSON.parse(String(init?.body));
+      sent.push(model+"-"+max_tokens);
+      if (sent.length === 1) {
+        started.resolve();
+        await hold.promise;
+        throw new Error("lost connection");
+      }
+      const n = model.startsWith("muse") ? 1 : 0;
+      return Response.json({id:"chatcmpl-"+sent.length,object:"chat.completion",model,
+        choices:[{index:0,finish_reason:"stop",message:{role:"assistant",content:"Hola"}}],
+        usage:{prompt_tokens:n,completion_tokens:n,total_tokens:2*n}});
+    });
+    const service = new ManagedGateway(db,limited,api,new ManagedTextRouter([direct]),1000000);
+    const data = wavFromSamples(new Int16Array(1600)).toString("base64");
+    const audio = {model:"mycellios/managed/direct/whisper-base-free",
+      messages:[{role:"user",content:[{type:"input_audio",input_audio:{format:"wav",data}}]}]};
+    const enter = vi.spyOn(DirectFreeQueue.prototype,"enter");
+    const send = async (key:string,max_tokens:number,signal?:AbortSignal) => {
+      const request = {...audio,max_tokens};
+      const {token} = await service.quote("bob",request);
+      return service.execute("bob",null,key,request,token,undefined,undefined,signal);
+    };
+    const now = vi.spyOn(Date,"now");
+    try {
+      const failed = expect(send("audio-first",1)).rejects.toThrow("managed_direct_unavailable");
+      await started.promise;
+      const client = new AbortController();
+      const cancelled = expect(send("audio-cancel",2,client.signal)).rejects.toThrow("disconnected");
+      await vi.waitFor(()=>expect(enter).toHaveBeenCalledTimes(2));
+      client.abort(new Error("disconnected"));
+      await cancelled;
+      const next = send("audio-next",3);
+      await vi.waitFor(()=>expect(enter).toHaveBeenCalledTimes(3));
+      const last = send("audio-last",4);
+      await vi.waitFor(()=>expect(enter).toHaveBeenCalledTimes(4));
+      const duplicate = send("audio-next",3);
+      await vi.waitFor(()=>expect(enter).toHaveBeenCalledTimes(5));
+      expect(await db.raw.prepare("SELECT COUNT(*)::int AS n FROM api_usage").get()).toMatchObject({n:1});
+      const muse = {...input,model:"mycellios/managed/direct/muse-glimmer-1.5-free"};
+      const quote = await service.quote("bob",muse);
+      expect(await service.execute("bob",null,"muse-during",muse,quote.token)).toMatchObject({status:"completed"});
+      expect(sent).toEqual(["mycellios-whisper-base-free-1","muse-glimmer-1.5-free-10"]);
+      now.mockReturnValue(Date.now()+61_000);
+      hold.resolve();
+      await failed;
+      const result = await next;
+      expect(result).toMatchObject({status:"completed",response:{mycellios:{creditsMicrounits:0}}});
+      expect(await last).toMatchObject({status:"completed"});
+      expect(await duplicate).toEqual(result);
+      expect(sent.slice(2)).toEqual(["mycellios-whisper-base-free-3","mycellios-whisper-base-free-4"]);
+      expect(await limited.find("bob","audio-cancel")).toBeFalsy();
+      await expect(limited.assertFreeAllowance("bob","antseed")).rejects.toThrow("managed_free_daily_limit_reached");
+    } finally { hold.resolve(); enter.mockRestore(); now.mockRestore(); }
   });
   it("settles direct Whisper once through chat without persisting the audio or spending Credits", async () => {
     const limited = new ManagedPurchases(db,wallet,10000000,undefined,undefined,2);
@@ -668,8 +740,9 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
       expect(response.statusCode).toBe(200);
       expect(response.json()).toMatchObject({model:payload.model,mycellios:{creditsMicrounits:0}});
       expect((await post("direct-success")).json()).toEqual(response.json());
-      expect((await post("direct-limit")).statusCode).toBe(429);
-      expect(transport).toHaveBeenCalledTimes(2);
+      transport.mockResolvedValueOnce(new Response(null,{status:429}));
+      expect((await post("direct-refused")).json().error.code).toBe("managed_free_tier_exhausted");
+      expect(transport).toHaveBeenCalledTimes(3);
       const row = await limited.find("bob","direct-success");
       expect(row).toMatchObject({provider:"direct-free",state:"settled",maximum_usd:"0"});
       expect(JSON.stringify(row)).not.toContain(data.slice(0,100));

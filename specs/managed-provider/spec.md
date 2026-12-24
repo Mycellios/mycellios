@@ -152,10 +152,11 @@ only bounded inline WAV input. Both IDs are reserved even without configuration.
 They stay outside automatic routing, use zero-price account admission and
 idempotency, and never fall back to a paid model or an AntSeed buyer. Store the
 request digest and response without retaining the input recording. A trial may
-consume operator resources even when the user's charge is zero. After dispatch,
-a timeout or lost connection counts once toward the account's direct allowance.
-Release the zero-cost reservation and record the failure atomically. A bridge
-refusal for lack of capacity (HTTP 429) leaves the allowance unchanged.
+consume operator resources even when the user's charge is zero. Direct Muse and
+Whisper have no daily request quota. When a model is busy, requests wait in
+its own queue. Waiting for Muse must never block a Whisper transcription.
+Cancel disconnected waiters before dispatch. After a failed dispatch, release
+the zero-cost reservation and record the failure atomically.
 
 Exact-zero AntSeed offers (input, cached input and output all zero, no unit
 charges) stay listed under their own model ids. They cannot charge, so they need
@@ -191,7 +192,8 @@ key. With `MYCELLIOS_MANAGED_TEXT_ROUTES`, registered Free exists only when the
 map has a `free-native` route for it; the guest AntSeed pool ignores those routes.
 
 Each account may start `MYCELLIOS_MANAGED_FREE_DAILY_REQUESTS` free requests per
-UTC day (default 50); refused attempts do not count. The limit answers 429 with a
+UTC day (default 50). Only the direct-free provider is exempt. Both quote and
+reservation use the server-selected provider. Refused attempts do not count. The limit answers 429 with a
 plain explanation, also inside a stream. A free request never falls back to a
 priced offer.
 
