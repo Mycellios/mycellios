@@ -33,6 +33,12 @@ export function missingReceipt(checking: boolean, reason: unknown) {
   return checking && reason instanceof ApiResponseError && reason.code === "managed_receipt_missing";
 }
 
+export function definitiveExecutionFailure(checking: boolean, reason: unknown) {
+  return !checking && reason instanceof ApiResponseError && !!reason.code &&
+    ["insufficient_contribution_credits", "managed_free_daily_limit_reached", "managed_free_tier_exhausted", "managed_direct_unavailable",
+      "managed_quote_expired_or_changed", "managed_price_changed", "managed_operator_budget_exceeded"].includes(reason.code);
+}
+
 export function Playground({ getSession, apiBaseUrl }: EngineAccess) {
   const { t, locale } = usePanelI18n();
   const [models, setModels] = useState<Model[]>();
@@ -123,10 +129,7 @@ export function Playground({ getSession, apiBaseUrl }: EngineAccess) {
         setOutput(t("playground.missing"));
         return;
       }
-      // Explicit admission refusals do not create a purchase. A lost response is different.
-      if (!pending && reason instanceof ApiResponseError && reason.code &&
-        ["insufficient_contribution_credits", "managed_free_daily_limit_reached", "managed_free_tier_exhausted",
-          "managed_quote_expired_or_changed", "managed_price_changed", "managed_operator_budget_exceeded"].includes(reason.code)) {
+      if (definitiveExecutionFailure(Boolean(pending), reason)) {
         setPending("");
       }
       setError(true);

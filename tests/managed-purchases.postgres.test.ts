@@ -582,8 +582,33 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
       expect((await wallet.summary("account", "bob")).availableMicrounits).toBe(999989);
     } finally { await app.close(); }
   });
-  it("settles direct Whisper once through chat without persisting the audio or spending Credits", async () => {
+  it("counts disconnected Muse dispatches once against the daily limit but exempts bridge refusals", async () => {
     const limited = new ManagedPurchases(db,wallet,10000000,undefined,undefined,1);
+    await limited.initialize();
+    const client = new AbortController();
+    const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(null,{status:429}))
+      .mockImplementation(async (_url,init) => {
+        client.abort();
+        init?.signal?.throwIfAborted();
+        throw new Error("unexpected dispatch");
+      });
+    const direct = directFreeBackend({muse:{url:"https://muse.internal/v1/chat/completions",token:"m".repeat(32)}},
+      {accepted:async () => true},transport);
+    const service = new ManagedGateway(db,limited,api,new ManagedTextRouter([direct]),1000000);
+    const request = {...input,model:"mycellios/managed/direct/muse-glimmer-1.5-free"};
+    const refused = await service.quote("bob",request);
+    await expect(service.execute("bob",null,"muse-refused",request,refused.token)).rejects.toThrow("managed_free_tier_exhausted");
+    const {token} = await service.quote("bob",request);
+    await expect(service.execute("bob",null,"muse-abort",request,token,undefined,undefined,client.signal))
+      .rejects.toThrow("managed_direct_unavailable");
+    expect(await service.execute("bob",null,"muse-abort",request,token)).toMatchObject({status:"released"});
+    await expect(service.execute("bob",null,"muse-next",request,token)).rejects.toThrow("managed_free_daily_limit_reached");
+    await expect(service.quote("bob",request)).rejects.toThrow("managed_free_daily_limit_reached");
+    expect(transport).toHaveBeenCalledTimes(2);
+    expect((await wallet.summary("account","bob")).availableMicrounits).toBe(0);
+  });
+  it("settles direct Whisper once through chat without persisting the audio or spending Credits", async () => {
+    const limited = new ManagedPurchases(db,wallet,10000000,undefined,undefined,2);
     await limited.initialize();
     const transport = vi.fn<typeof fetch>().mockRejectedValueOnce(new Error("timeout")).mockResolvedValueOnce(Response.json({
       id:"chatcmpl-whisper", object:"chat.completion", model:"mycellios-whisper-base-free",
