@@ -52,7 +52,7 @@ export function createNodeSession(vision: boolean, resident?: ResidentModels) {
     id: randomBytes(32).toString("hex"), jobs, stop, forget,
     gate: new GgufAdmission(vision, resident?.concurrency),
     preflight: { compact: Promise.resolve(), bulk: Promise.resolve() },
-    buffered: () => current?.bufferedAmount ?? 0,
+    backpressured: () => current?.readyState !== WebSocket.OPEN || current.bufferedAmount > 1024 * 1024,
     detach(socket: WebSocket) {
       if (current !== socket) return;
       current = undefined;
@@ -204,7 +204,9 @@ export function serveNode(socket: WebSocket, key: KeyObject, sha: string, backen
           op === "props" ? undefined : payload);
         if (!response.body) throw new Error("empty");
         for await (const chunk of response.body) {
-          while ((resumable ? session!.buffered() : socket.bufferedAmount) > 1024 * 1024) await delay(10, undefined, { signal });
+          // Stop consuming the backend during a disconnect so new frames cannot evict the missing suffix.
+          while (resumable ? session!.backpressured() : socket.bufferedAmount > 1024 * 1024)
+            await delay(10, undefined, { signal });
           emit({ type: "data", id, data: Buffer.from(chunk).toString("base64") });
         }
       }, input && !images ? conversation : undefined, seller);
