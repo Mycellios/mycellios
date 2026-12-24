@@ -46,15 +46,15 @@ it("shares context dynamically, limits long requests and releases cancelled owne
   const overflow = run("extra", 1);
   const queued = new AbortController();
   const same = run("a", 1, queued.signal);
-  await expect(run("a", 1)).rejects.toThrow("busy");
+  const third = run("a", 1);
   await expect(run("d", 573441)).rejects.toThrow("context");
   await gate.run("cpu", "qwen4-35b-a3b", signal, async () => 262144, async () => true);
   expect(start).toHaveBeenCalledTimes(3);
   queued.abort();
   await expect(same).rejects.toThrow();
   wait.resolve();
-  await Promise.all([first, large, short, remainder, overflow]);
-  expect(start).toHaveBeenCalledTimes(5);
+  await Promise.all([first, large, short, remainder, overflow, third]);
+  expect(start).toHaveBeenCalledTimes(6);
 });
 
 it("registers only the pinned node, streams tools, cancels and withdraws on disconnect", async () => {
@@ -374,7 +374,7 @@ it("starts both local processes, probes their protected ports and stops them", a
   expect(await Promise.all(children.map(b => b.ready()))).toEqual([false, false]);
 });
 
-it("queues at the configured host concurrency while preserving the per-owner cap", async () => {
+it("respects configured host concurrency across independent requests", async () => {
   const gate = new GgufAdmission(false, 1);
   const hold = Promise.withResolvers<void>();
   const start = vi.fn(async () => hold.promise);
@@ -383,11 +383,12 @@ it("queues at the configured host concurrency while preserving the per-owner cap
   const first = request("a");
   const second = request("a");
   const other = request("b");
-  await expect(request("a")).rejects.toThrow("busy");
+  const third = request("a");
+  await new Promise(resolve => setImmediate(resolve));
   expect(start).toHaveBeenCalledTimes(1);
   hold.resolve();
-  await Promise.all([first, second, other]);
-  expect(start).toHaveBeenCalledTimes(3);
+  await Promise.all([first, second, third, other]);
+  expect(start).toHaveBeenCalledTimes(4);
   expect(() => new GgufAdmission(false, 0)).toThrow("invalid_concurrency");
 });
 
@@ -397,7 +398,7 @@ it("bounds 12 GPU and one CPU requests independently and limits pending jobs to 
   const signal = new AbortController().signal;
   const gpu = vi.fn(() => wait.promise);
   const cpu = vi.fn(() => wait.promise);
-  const jobs = Array.from({ length: 46 }, (_, i) => gate.run(String(i), "muse", signal, async () => 100, gpu));
+  const jobs = Array.from({ length: 46 }, () => gate.run("same", "muse", signal, async () => 100, gpu));
   jobs.push(...["x", "y"].map(owner => gate.run(owner, "qwen4-35b-a3b", signal, async () => 100, cpu)));
   await expect(gate.run("overflow", "muse", signal, async () => 1, gpu)).rejects.toThrow("busy");
   expect(gpu).toHaveBeenCalledTimes(12);
@@ -408,7 +409,7 @@ it("bounds 12 GPU and one CPU requests independently and limits pending jobs to 
   expect(cpu).toHaveBeenCalledTimes(2);
 });
 
-it("admits a short Muse chat alongside a long chat for the same owner", async () => {
+it("admits short and medium Muse requests alongside a long request for the same owner", async () => {
   const gate = new GgufAdmission();
   const wait = Promise.withResolvers<void>();
   const signal = new AbortController().signal;
@@ -419,12 +420,13 @@ it("admits a short Muse chat alongside a long chat for the same owner", async ()
   await Promise.resolve();
   expect(quick).toHaveBeenCalledOnce();
   expect(await short).toBe("ok");
-  const medium = vi.fn(async () => "later");
-  const queued = gate.run("a", "muse", signal, async () => 30000, medium);
-  await expect(gate.run("a", "muse", signal, async () => 1400, quick)).rejects.toThrow("busy");
-  expect(medium).not.toHaveBeenCalled();
-  wait.resolve();
-  await Promise.all([long, queued]);
+  const started = vi.fn(() => wait.promise);
+  const medium = gate.run("a", "muse", signal, async () => 30000, started);
+  try {
+    await expect(gate.run("a", "muse", signal, async () => 1400, quick)).resolves.toBe("ok");
+    expect(started).toHaveBeenCalledOnce();
+  } finally { wait.resolve(); }
+  await Promise.all([long, medium]);
 });
 
 const conversationId = (label: string) => createHash("sha256").update(label).digest("hex");
@@ -444,7 +446,7 @@ it("fills four bulk and two short Muse slots, then reuses independent prefixes",
   try {
     await vi.waitFor(() => expect(starts).toHaveLength(6));
     await expect(run(6, 1)).rejects.toThrow("busy");
-    await expect(gate.run("a", "muse", signal, async () => 1, async () => true)).rejects.toThrow("busy");
+    await expect(gate.run("a", "muse", signal, async () => 1, async () => true)).resolves.toBe(true);
   } finally { hold.resolve(); }
   const results = await Promise.all(jobs);
   expect(new Set(results.slice(0, 6).map(t => t.slot)).size).toBe(6);
@@ -490,15 +492,37 @@ it("fills multiple freed places after exclusive work and limits medium plus larg
   await Promise.all(jobs);
 });
 
-it("keeps mixed pending work at two even when an invalid hint arrives first", async () => {
+it.each([true, false])("mixes independent ordinary and identified Muse requests (ordinary first: %s)", async ordinaryFirst => {
   const gate = new GgufAdmission();
   const signal = new AbortController().signal;
   const hold = Promise.withResolvers<void>();
-  const run = (id: string) => gate.run("a", "muse", signal, async () => 5, () => hold.promise, id);
-  const jobs = [run("invalid"), run(conversationId("a"))];
-  try { await expect(run(conversationId("b"))).rejects.toThrow("busy"); }
-  finally { hold.resolve(); }
+  const slots = new Set<number>();
+  const ids = [conversationId("a"), conversationId("b"), undefined, "invalid"];
+  const jobs = (ordinaryFirst ? ids.reverse() : ids).map(id =>
+    gate.run("a", "muse", signal, async () => 5, async slot => {
+      slots.add(slot);
+      await hold.promise;
+    }, id));
+  try {
+    await new Promise(resolve => setImmediate(resolve));
+    expect(slots.size).toBe(4);
+  } finally { hold.resolve(); }
   await Promise.all(jobs);
+});
+
+it("preserves Qwen's mixed owner limit and serialization", async () => {
+  const gate = new GgufAdmission();
+  const signal = new AbortController().signal;
+  const hold = Promise.withResolvers<void>();
+  const start = vi.fn(async () => hold.promise);
+  const cpu = gate.run("a", "qwen4-35b-a3b", signal, async () => 5, start);
+  const gpu = gate.run("a", "muse", signal, async () => 5, start);
+  try {
+    await expect(gate.run("a", "muse", signal, async () => 5, start)).rejects.toThrow("busy");
+    expect(start).toHaveBeenCalledOnce();
+  } finally { hold.resolve(); }
+  await Promise.all([cpu, gpu]);
+  expect(start).toHaveBeenCalledTimes(2);
 });
 
 it.each([[84000, 1400], [1400, 84000], [84000, 84000]])(
@@ -696,7 +720,9 @@ it("shares all 12 slots with verified sales without starving personal work", asy
       const jobs = [run("personal", false, first), ...Array.from({length: 11}, () => run("sale", true))];
       await vi.waitFor(() => expect(order).toHaveLength(12));
       const personal = run("waiting personal", false);
-      await expect(run("overflow", false)).rejects.toThrow("busy");
+      const extra = run("extra personal", false);
+      // Finish preflight before advancing the age of the waiting requests.
+      await new Promise(resolve => setImmediate(resolve));
       if (aged) now.mockReturnValue(42000);
       const sale = run("waiting sale", true);
       await expect(run("overflow", true)).rejects.toThrow("busy");
@@ -705,7 +731,7 @@ it("shares all 12 slots with verified sales without starving personal work", asy
       await jobs[0];
       await vi.waitFor(() => expect(order[12]).toBe(aged ? "waiting personal" : "waiting sale"));
       rest.resolve();
-      await Promise.all([...jobs, personal, sale]);
+      await Promise.all([...jobs, personal, extra, sale]);
     } finally { first.resolve(); rest.resolve(); now.mockRestore(); }
   }
 });

@@ -1299,7 +1299,7 @@ These rules apply to the complete repository.
   Limit identified conversations to six per owner, including Vast usage retries.
   Keep all 12 worker slots available across owners and cap identified medium
   and large requests together at four per node. Preserve
-  the two-request mixed owner limit, short/large overlap and measured KV limits.
+  measured KV limits. Allow independent ordinary Muse calls from one owner to run in parallel.
   Verified Muse sales have a separate pending limit of 12. Share the same 12 active
   slots and KV pool, honor aged requests and never trust unsigned priority metadata.
   Keep seller signing keys off the GPU and strip signed metadata before tokenization.
@@ -1341,7 +1341,9 @@ These rules apply to the complete repository.
   seller credentials out of this path. Use private HTTPS for Whisper and keep
   raw Whisper audio out of durable state. Check tests/managed-text-router.test.ts.
   Exempt only the trusted direct-free provider from the daily allowance at
-  quote and reservation. Queue Muse and Whisper independently. Keep the
+  quote and reservation. Serialize only Whisper. Keep the zero-price direct Muse
+  concurrency budget separate from ordinary API calls. Deploy the worker
+  before the coordinator and keep the
   external free allowance. Check tests/managed-purchases.postgres.test.ts.
   Keep the legacy seller trial separate from Mycellios. That trial uses its private bridge,
   runs one replica with persistent state and counts health probes toward the
