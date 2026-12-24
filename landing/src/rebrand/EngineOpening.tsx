@@ -4,7 +4,6 @@ import {
   Monitor, Pause, Play, Search, Volume2,
 } from "lucide-react";
 import { Button, Disclosure, DisclosureSummary, Heading, Link, Text } from "../ui/primitives";
-import { AGENT_URL } from "./AssemblageAgent";
 import { HomeEngine } from "./HomeEngine";
 import type { mountSwarm } from "./engine-swarm";
 import "./engine-opening.css";
@@ -44,7 +43,7 @@ function Introduction() {
       <Heading as="h1" id="home-title">The open <span>distributed AI system.</span></Heading>
       <Text>Chat with AI, share your computer’s spare power, or do both.</Text>
       <div className="engine-links">
-        <Link href={AGENT_URL} variant="primary" size="xl">Start chatting <ArrowUpRight size={17}/></Link>
+        <Link href="/engine" variant="primary" size="xl">Open Engine console <ArrowUpRight size={17}/></Link>
         <Link href="/network" variant="secondary" size="xl">Explore the network</Link>
       </div>
     </div>

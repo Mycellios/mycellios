@@ -14,6 +14,7 @@ describe("shared public marketing navigation", () => {
     const react = renderToStaticMarkup(<MarketingHeader />), journal = renderJournalNavigation();
     const expected = [...MARKETING_PRIMARY_LINKS, ...MARKETING_EXPLORE_LINKS].map(({ href, label }) => ({ href, label }));
     expect(expected[1]).toEqual({ label: "Engine", href: "/?product=engine" });
+    expect(MARKETING_EXPLORE_LINKS).toContainEqual({ id: "engine-console", label: "Engine console", href: "/engine" });
     for (const markup of [react, journal]) {
       expect(navigationLinks(markup, "marketing-desktop-nav")).toEqual(expected);
       expect(navigationLinks(markup, "marketing-mobile-nav").slice(0, expected.length)).toEqual(expected);

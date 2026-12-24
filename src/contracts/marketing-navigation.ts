@@ -9,6 +9,7 @@ export const MARKETING_PRIMARY_LINKS = [
 ] as const;
 
 export const MARKETING_EXPLORE_LINKS = [
+  { id: "engine-console", label: "Engine console", href: "/engine" },
   { id: "guides", label: "Guides", href: "/guides" },
   { id: "compare", label: "Compare agents", href: "/compare" },
   { id: "docs", label: "Documentation", href: "/docs" },
