@@ -570,15 +570,6 @@ try{
     await page.emulateMedia({reducedMotion:"reduce"});
     await earn.locator('.earn-mint[data-state="static"]').waitFor();
     assert.equal(await earnMint.getByRole("button").count(),0);
-    await page.goto(`${origin}/spore/rewards`);
-    const rewards = page.locator(".rewards-page");
-    await rewards.getByRole("heading",{name:"AI Credits"}).waitFor();
-    await cover(rewards);
-    assert.equal(await rewards.locator(".reward-card").count(),2);
-    assert.equal(await rewards.getByRole("link",{name:"See how to contribute"}).getAttribute("href"),"/earn");
-    await rewards.getByText("Can I exchange Credits for cash or Spore?").click();
-    await rewards.getByText(/no claim to future tokens/).waitFor();
-    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"Rewards overflow");
     for(const id of ['build-api','engine-uses','engine-models','engine-questions']){
       await page.goto(`${origin}/#${id}`);
       const section=page.locator('.home.is-engine #'+id);
@@ -643,5 +634,5 @@ try{
     assert.deepEqual(errors,[],'Marketing pages raised a browser error');
     await context.close();
   }
-  console.log(JSON.stringify({passed:true,compiledChunks:true,desktopAndMobile:true,platformPicker:true,changelogArchive:true,rewards:true,setupPrompts:true,guides:true,comparisons:true,integrations:true,illustrations:true,externalRequestsBlocked:true,modelsCalled:0}));
+  console.log(JSON.stringify({passed:true,compiledChunks:true,desktopAndMobile:true,platformPicker:true,changelogArchive:true,earn:true,setupPrompts:true,guides:true,comparisons:true,integrations:true,illustrations:true,externalRequestsBlocked:true,modelsCalled:0}));
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}

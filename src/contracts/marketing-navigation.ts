@@ -13,7 +13,6 @@ export const MARKETING_EXPLORE_LINKS = [
   { id: "compare", label: "Compare agents", href: "/compare" },
   { id: "docs", label: "Documentation", href: "/docs" },
   { id: "changelog", label: "Changelog", href: "/changelog" },
-  { id: "rewards", label: "Rewards", href: "/spore/rewards" },
 ] as const;
 
 export const MARKETING_FOOTER_GROUPS = [
@@ -35,7 +34,7 @@ export const MARKETING_FOOTER_LINKS = [
   { label: "Docs", href: "/docs" },
   { label: "Pricing", href: "/pricing" },
   { label: "Compare", href: "/compare" },
-  { label: "Rewards", href: "/spore/rewards" },
+  { label: "Earn", href: "/earn" },
   { label: "Download", href: "/downloads/desktop" },
   { label: "Agent", href: MARKETING_AGENT_URL },
 ] as const;
