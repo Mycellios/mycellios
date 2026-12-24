@@ -33,6 +33,7 @@ body:has(.engine) { margin:0; background:#000; }
   border-right:1px solid var(--ui-line); padding:26px 15px 18px; gap:44px; overflow:auto;
 }
 .eng-brand { display:flex; gap:10px; align-items:center; padding:0 9px; font-size:16px; letter-spacing:-.04em; font-weight:550; }
+.eng-brand img { margin:-5px; flex:none; }
 .eng-brand img, .engine .account-modal-brand img { filter:url("/assets/brand/logo-filter.svg#remove-white") brightness(0) invert(.92); }
 .eng-brand em { color:var(--eng-gold); font-style:normal; font-weight:400; }
 .eng-side nav, .eng-tools { display:grid; gap:4px; }

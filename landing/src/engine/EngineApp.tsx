@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { type MouseEvent, useEffect, useState } from "react";
 import {
   ArrowRight, ArrowUpRight, Boxes, CircleUserRound, Globe2, KeyRound,
   LayoutDashboard, Monitor, Network, Sprout, Wallet,
 } from "lucide-react";
+import { isEnginePath } from "../../../src/contracts/engine-pages.js";
+import brandMark from "../assets/mycellios-mark-ivory.png";
 import { AccountModal } from "../AccountModal";
 import { PanelI18nProvider, usePanelI18n } from "../i18n/panel-i18n";
 import { Button, Heading, Link, Text } from "../ui/primitives";
@@ -51,12 +53,16 @@ function PublicActivity() {
   </section>;
 }
 
+function currentPath() {
+  return globalThis.location?.pathname.replace(/\/+$/, "") ?? "/engine";
+}
+
 function Console() {
   const { t, locale, setLocale } = usePanelI18n();
   const [open, setOpen] = useState(false);
   const auth = useEngineSession();
   const { session, ready, config, getSession, retryRole, identity } = auth;
-  const path = globalThis.location?.pathname.replace(/\/+$/, "");
+  const [path, setPath] = useState(currentPath);
   const [page] = pages.find(([, href]) => href === path) ?? pages[0];
   const account = session ? session.user.email ?? t("shell.account.fallbackName") : t("shell.account.signIn");
   const props = { getSession, ...(config.publicApiBaseUrl ? { apiBaseUrl: config.publicApiBaseUrl } : {}) };
@@ -64,9 +70,30 @@ function Console() {
     if (open && session && !identity) void retryRole().catch(() => undefined);
   }, [open, session, identity, retryRole]);
 
-  return <div className="engine">
+  useEffect(() => {
+    const syncPath = () => setPath(currentPath());
+    window.addEventListener("popstate", syncPath);
+    return () => window.removeEventListener("popstate", syncPath);
+  }, []);
+
+  function navigate(event: MouseEvent<HTMLDivElement>) {
+    if (open || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey ||
+        event.shiftKey || event.altKey || !(event.target instanceof Element)) return;
+    const link = event.target.closest<HTMLAnchorElement>("a[href]");
+    if (!link || link.hasAttribute("download") || (link.target && link.target !== "_self") ||
+        link.origin !== window.location.origin || link.hash) return;
+    const next = link.pathname.replace(/\/+$/, "");
+    if (!isEnginePath(next)) return;
+    event.preventDefault();
+    if (next === currentPath() && link.search === window.location.search && !window.location.hash) return;
+    window.history.pushState(null, "", link.href);
+    setPath(next);
+    window.scrollTo(0, 0);
+  }
+
+  return <div className="engine" onClick={navigate}>
     <aside className="eng-side" inert={open}>
-      <Link href="/" className="eng-brand" aria-label="Mycellios"><img src="/assets/brand/favicon.png" width="30" height="30" alt="" /><span>Mycellios <em>Engine</em></span></Link>
+      <Link href="/" className="eng-brand" aria-label="Mycellios"><img src={brandMark} width="40" height="40" alt="" /><span>Mycellios <em>Engine</em></span></Link>
       <nav aria-label="Engine">{pages.map(([id, href, Icon]) =>
         <Link key={id} href={href} aria-current={page === id ? "page" : undefined} title={t(`engine.${id}`)} aria-label={t(`engine.${id}`)}>
           <Icon size={18} /><span>{t(`engine.${id}`)}</span>
@@ -90,7 +117,7 @@ function Console() {
         <PublicActivity />
       </> : page === "models" ? <Playground key={session.user.id} {...props} />
         : page === "keys" ? <EngineKeys key={session.user.id} {...props} />
-        : <AccountView key={session.user.id} page={page} {...props} />}
+        : <AccountView key={`${session.user.id}:${page}`} page={page} {...props} />}
     </main>
     {open && <AccountModal key={session?.user.id ?? "guest"} ready={ready} config={config} onConfigLoaded={auth.setConfig}
       session={session} identity={identity} onRetryRole={retryRole} onClose={() => setOpen(false)}
