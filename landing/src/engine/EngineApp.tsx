@@ -82,12 +82,10 @@ function Console() {
     <main className="eng-main" inert={open}>
       <header><small>Mycellios Engine</small><Heading as="h1">{t(`engine.${page}`)}</Heading></header>
       {!ready ? <Text role="status">{t("engine.loading")}</Text> : !session ? <>
-        <section className="eng-welcome">
-          <div><Heading>{t(welcomeTitles[page])}</Heading><Text>{t("engine.description")}</Text>
-            {config.enabled ? <Button variant="primary" size="lg" onClick={() => setOpen(true)}>{t("shell.account.signInTitle")} <ArrowRight size={17} /></Button>
-              : <><Text role="alert">{t("engine.unavailable")}</Text><Button variant="secondary" onClick={auth.retry}>{t("engine.retry")}</Button></>}
-          </div>
-          <img src="/assets/landing/engine-layers.webp" alt="" />
+        <section className="eng-actions eng-welcome">
+          <div><Heading>{t(welcomeTitles[page])}</Heading><Text>{t("engine.description")}</Text></div>
+          {config.enabled ? <Button variant="primary" size="lg" onClick={() => setOpen(true)}>{t("shell.account.signInTitle")} <ArrowRight size={17} /></Button>
+            : <><Text role="alert">{t("engine.unavailable")}</Text><Button variant="secondary" onClick={auth.retry}>{t("engine.retry")}</Button></>}
         </section>
         <PublicActivity />
       </> : page === "models" ? <Playground key={session.user.id} {...props} />
