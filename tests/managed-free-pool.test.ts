@@ -104,9 +104,9 @@ describe("managed free sources",()=>{
     expect(sources[0]!.catalog()).toEqual([]);
   });
   it("recognizes only documented Workers AI refusals without evidence of work",async()=>{
-    for (const [code, retry] of [[3036,true],[3040,true],[9999,false]] as const) {
+    for (const [code, retry, payload] of [[3036,true,null],[3040,true,{}],[3036,false,{usage:{}}],[9999,false,null]] as const) {
       const transport=vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(answer))
-        .mockResolvedValueOnce(Response.json({success:false,errors:[{code}],result:null},{status:429}));
+        .mockResolvedValueOnce(Response.json({success:false,errors:[{code}],result:payload},{status:429}));
       const [backend]=freeCloudBackends(["*"],{
         MYCELLIOS_FREE_CLOUDFLARE_KEY:"test",MYCELLIOS_FREE_CLOUDFLARE_FREE_ONLY:"true",
         MYCELLIOS_FREE_CLOUDFLARE_ACCOUNT_ID:"a".repeat(32),MYCELLIOS_FREE_CLOUDFLARE_MODEL:"@cf/vendor/chat",

@@ -131,7 +131,9 @@ class CloudFree implements ManagedTextBackend {
       const workersRefused = this.service === "cloudflare" && refusal?.success === false
         && Array.isArray(refusal.errors) && refusal.errors.length === 1
         && [3036, 3040].includes(refusal.errors[0]?.code);
-      if (!refusal?.id && !refusal?.usage && !refusal?.choices && refusal?.result == null
+      const emptyResult = refusal?.result == null || (workersRefused && typeof refusal.result === "object"
+        && !Array.isArray(refusal.result) && Object.keys(refusal.result).length === 0);
+      if (!refusal?.id && !refusal?.usage && !refusal?.choices && emptyResult
         && refusal?.cost == null && refusal?.total_cost == null && refusal?.cost_usd == null
         && (workersRefused || code === 429 || code === "rate_limit_exceeded" || code === "insufficient_quota"))
         throw new Error("managed_free_tier_exhausted");
