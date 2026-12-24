@@ -18,7 +18,7 @@ import {
 import type { EngineActivationAuthority } from "./engine-activation-authority.js";
 import { sha256CanonicalEvidence } from "../core/json.js";
 import { requireEligibleEngineRuntimeProfile } from "../contracts/engine-runtime-profile.js";
-import { supportsCurrentNativeLaunch } from "../contracts/native-launch-compatibility.js";
+import { llamaCppStageTarget, supportsCurrentNativeLaunch } from "../contracts/native-launch-compatibility.js";
 import { denseHostAdmissionAllows } from "./dense-host-admission.js";
 import { hostMemoryObservationSchema, isFreshHostMemory } from "../contracts/host-memory.js";
 
@@ -86,6 +86,95 @@ export function estimateLinkLatencyMs(fromRttMs: number, toRttMs: number): numbe
   return Math.max(MIN_LINK_LATENCY_MS, average);
 }
 
+/** A native GGUF stage must fit its selected backend. The system's free RAM
+ * is a ceiling on CPU placement, never a second pool for the same weights.
+ * OS free memory already excludes resident work. Only subtract reservations
+ * from the offer, then intersect the result with the live ceiling. */
+function llamaCppCapacityMiB(
+  { worker, executor }: ConnectedExecutor,
+  owner: AutoDistributionConfig["nodes"][number] | undefined,
+  reserved: number,
+  now: number,
+): number {
+  const offer = worker.capabilities.gpus.reduce((sum, gpu) => sum + gpu.offeredVramMb, 0);
+  const reserve = Math.max(256, owner?.reserveMiB ?? 0);
+  const ceiling = Math.min(offer, owner?.memoryMiB ?? offer);
+  const available = Math.min(freeOfferedMiB(worker), ceiling - reserve);
+  if (llamaCppStageTarget(executor)?.backend !== "cpu" || !worker.capabilities.hostMemory) {
+    return Math.max(0, available);
+  }
+  const host = hostMemoryObservationSchema.safeParse(worker.capabilities.hostMemory);
+  if (!host.success || !isFreshHostMemory(host.data, now / 1_000)) return 0;
+  const offered = host.data.offeredBytes === undefined ? offer : Math.floor(host.data.offeredBytes / (1024 ** 2));
+  const live = Math.floor(host.data.availableBytes / (1024 ** 2));
+  return Math.max(0, Math.min(available, offered - reserve, live - reserve + reserved));
+}
+
+function modelExecutorCapacity(
+  baseConfig: AutoDistributionConfig,
+  pool: readonly ConnectedExecutor[],
+  engineAuthority: EngineActivationAuthority | undefined,
+  reservedMemoryByNode: Readonly<Record<string, number>>,
+  activationNow: number,
+) {
+  const eligibleNodeIds = baseConfig.distribution.eligibleNodeIds;
+  const llamaCpp = engineAuthority?.artifact?.executor === "llama-cpp"
+    || baseConfig.runtime.nativeGgufSource?.executor === "llama-cpp";
+  const executors = pool
+    .filter(({ executor }) => eligibleNodeIds === undefined || eligibleNodeIds.includes(executor.nodeId))
+    .filter(({ executor }) => {
+      if (!llamaCpp) return true;
+      const selected = llamaCppStageTarget(executor);
+      if (!selected) return false;
+      if (!engineAuthority) return true;
+      const context = baseConfig.workload.contextTokens;
+      return [engineAuthority.descriptor.targets, engineAuthority.certification.targets].every(targets =>
+        targets.some(target => target.platform === selected.platform && target.arch === "x64"
+          && target.runtimeAbi === selected.runtimeAbi && target.backend === selected.backend
+          && target.quantizations.includes(engineAuthority.probe.quantization)
+          && target.context.minTokens <= context && context <= target.context.maxTokens));
+    });
+  const stageCapacity = new Map<string, number>();
+  const capacityNodes = executors.map((entry) => {
+    const { worker, executor } = entry;
+    if (llamaCpp) {
+      const reserved = reservedMemoryByNode[executor.nodeId] ?? 0;
+      const owner = baseConfig.nodes.find(node => node.id === executor.nodeId);
+      const capacity = llamaCppCapacityMiB(entry, owner, reserved, activationNow);
+      stageCapacity.set(executor.nodeId, capacity);
+      return { id: executor.nodeId, availableVramMiB: Math.max(0, capacity - reserved) };
+    }
+    const memory = hostMemoryObservationSchema.safeParse(worker.capabilities.hostMemory);
+    const fresh = memory.success && isFreshHostMemory(memory.data, activationNow / 1000)
+      && eligiblePlannerPerformance(entry) !== null;
+    return {
+      id: executor.nodeId,
+      availableVramMiB: Math.max(0, freeOfferedMiB(worker) - (reservedMemoryByNode[executor.nodeId] ?? 0)),
+      ...(fresh ? { availableHostMemoryMiB: Math.floor(Math.min(memory.data.availableBytes, memory.data.offeredBytes ?? 0) / (1024 * 1024)) } : {}),
+    };
+  });
+  return { capacityNodes, executors, llamaCpp, stageCapacity };
+}
+
+/** Refresh capacity without rebuilding a link graph for every catalog entry. */
+export function requestedExecutorCapacitySnapshot(
+  baseConfig: AutoDistributionConfig,
+  requests: readonly Pick<StoredRequestedModel, "id" | "source" | "contextTokens">[],
+  workers: readonly StoredWorker[],
+  connectedWorkerIds: ReadonlySet<string>,
+  authorities: ReadonlyMap<string, EngineActivationAuthority> | undefined,
+  reservedMemoryByNode: Readonly<Record<string, number>>,
+): DynamicActivationSnapshot {
+  const now = Date.now();
+  const pool = connectedExecutors(workers, connectedWorkerIds);
+  const capacityNodesByModel = new Map(requests.map(request => {
+    const config = { ...baseConfig, workload: { ...baseConfig.workload, contextTokens: request.contextTokens } };
+    const { capacityNodes } = modelExecutorCapacity(config, pool, authorities?.get(request.source), reservedMemoryByNode, now);
+    return [request.id, capacityNodes] as const;
+  }));
+  return { config: null, capacityNodes: [], capacityNodesByModel };
+}
+
 /**
  * Converts live desktop shard executors into the activation topology consumed by
  * DynamicModelActivationManager. Only connected workers count as capacity.
@@ -97,34 +186,39 @@ export function buildConnectedExecutorActivationSnapshot(
   runtimeLinkObservations: readonly RuntimeLinkObservation[] = [],
   engineAuthority?: EngineActivationAuthority,
   reservedMemoryByNode: Readonly<Record<string, number>> = {},
+  modelProfile: StoredRequestedModel["profile"] = null,
 ): DynamicActivationSnapshot {
   const activationNow = Date.now();
   const minimumStages = baseConfig.distribution.minimumStages;
-  const eligibleNodeIds = baseConfig.distribution.eligibleNodeIds;
-  const executors = connectedExecutors(workers, connectedWorkerIds).filter(({ executor }) => eligibleNodeIds === undefined || eligibleNodeIds.includes(executor.nodeId));
+  const { capacityNodes, executors, llamaCpp, stageCapacity } = modelExecutorCapacity(
+    baseConfig, connectedExecutors(workers, connectedWorkerIds), engineAuthority, reservedMemoryByNode, activationNow,
+  );
   const reservationCapacityMiBByNode: Record<string, number> = {};
-  const capacityNodes = executors.map((entry) => {
-    const { worker, executor } = entry;
-    const memory = hostMemoryObservationSchema.safeParse(worker.capabilities.hostMemory);
-    const fresh = memory.success && isFreshHostMemory(memory.data, activationNow / 1000)
-      && eligiblePlannerPerformance(entry) !== null;
-    return {
-      id: executor.nodeId,
-      availableVramMiB: Math.max(0, worker.capabilities.gpus.reduce((sum, gpu) => sum + gpu.freeOfferedVramMb, 0) - (reservedMemoryByNode[executor.nodeId] ?? 0)),
-      ...(fresh ? { availableHostMemoryMiB: Math.floor(Math.min(memory.data.availableBytes, memory.data.offeredBytes ?? 0) / (1024 * 1024)) } : {}),
-    };
-  });
+  if (minimumStages > baseConfig.distribution.maximumStages) {
+    return { capacityNodes, config: null, readinessDetails: [
+      `The requested ${minimumStages} stages exceed the configured limit of ${baseConfig.distribution.maximumStages}.`,
+    ] };
+  }
   const profiledExecutors = executors.flatMap((entry) => {
     const performance = eligiblePlannerPerformance(entry);
+    if (llamaCpp && (llamaCppStageTarget(entry.executor)?.backend === "cpu")
+      !== (entry.executor.performanceEvidence?.profile.backend === "cpu")) return [];
     return performance ? [{ ...entry, performance }] : [];
   });
   const profiledNodeIds = new Set(
     profiledExecutors.map(({ executor }) => executor.nodeId),
   );
+  const awaitingRuntime = llamaCpp ? {
+    pendingEvidence: "Waiting for verified runtime measurements from the connected nodes.",
+  } : {};
+  const awaitingLinks = llamaCpp ? {
+    pendingEvidence: "Waiting for measured links and a return path across enough nodes to fit the model.",
+  } : {};
   if (profiledExecutors.length < minimumStages) {
     return {
       capacityNodes,
       config: null,
+      ...awaitingRuntime,
       readinessDetails: executors.map(({ executor }) =>
         profiledNodeIds.has(executor.nodeId)
           ? `${executor.nodeId}: runtime performance verified.`
@@ -155,15 +249,43 @@ export function buildConnectedExecutorActivationSnapshot(
   const certifiedExecutors = engineAuthority
     ? profiledExecutors.filter(({ executor }) => engineProfilesByNode.has(executor.nodeId))
     : profiledExecutors;
-  // Engine profiles come from challenges stored when a route commits, so a
-  // network without enough of them could never activate and never get one.
-  // Until enough nodes hold a profile, plan from runtime performance profiles
-  // alone, without engine-bound link evidence; the challenges of that first
-  // route create the profiles that later activations require.
-  const engineBootstrap = engineAuthority !== undefined && certifiedExecutors.length < minimumStages;
+  // Profiles are issued after a route commits. The two surviving profiles of
+  // a three-stage model may meet minimumStages but cover only part of its
+  // layers. A replacement still needs the approved build, measured runtime,
+  // fresh links, real placement, reservations and both canary checks.
+  const profiledCapacity = certifiedExecutors.map(({ executor, worker }) => {
+    const id = executor.nodeId;
+    return {
+      memory: Math.max(0, (stageCapacity.get(id) ?? 0) - (reservedMemoryByNode[id] ?? 0)),
+      availability: Math.max(0.01, Math.min(1, worker.reliability)),
+      layers: Math.min(engineProfilesByNode.get(id)?.capacity.maxLayerCount ?? 0,
+        baseConfig.nodes.find(n => n.id === id)?.maxStageLayers ?? Infinity),
+    };
+  });
+  const requiredMemory = positiveProfileNumber(modelProfile, "requiredVramMiB") ?? 0;
+  const requiredLayers = positiveProfileNumber(modelProfile, "totalLayers") ?? 0;
+  // The cached catalog view used for admission can precede a disconnect.
+  // Recheck that even the live aggregate can meet its lower bound.
+  if (llamaCpp && capacityNodes.reduce((sum, node) => sum + node.availableVramMiB, 0) < requiredMemory) {
+    return { capacityNodes, config: null, pendingEvidence: "Waiting for sufficient connected stage memory." };
+  }
+  const covered = (values: number[]) => values.sort((a, b) => b - a)
+    .slice(0, baseConfig.distribution.maximumStages).reduce((sum, n) => sum + n, 0);
+  const missingRole = (["head", "tail", ...(minimumStages > 2 ? ["middle"] : [])] as const).some(role =>
+    !certifiedExecutors.some(({ executor }) => {
+      const owner = baseConfig.nodes.find(node => node.id === executor.nodeId);
+      return (!owner?.stageRoles || owner.stageRoles.some(r => r === role))
+        && engineProfilesByNode.get(executor.nodeId)?.features.roles.some(r => r === role);
+    }));
+  const needsMoreCapacity = llamaCpp && (covered(profiledCapacity.map(n => n.memory)) < requiredMemory
+    || covered(profiledCapacity.map(n => n.layers)) < requiredLayers || missingRole
+    || (certifiedExecutors.length < profiledExecutors.length && requiredLayers > 0
+      && availabilityShortfall(profiledCapacity, baseConfig, requiredMemory, requiredLayers) !== null));
+  const engineBootstrap = engineAuthority !== undefined
+    && (certifiedExecutors.length < minimumStages || needsMoreCapacity);
   const planningExecutors = engineBootstrap ? profiledExecutors : certifiedExecutors;
-  const planningEngineAuthority = engineBootstrap ? undefined : engineAuthority;
-  const planningEngineProfiles = engineBootstrap ? new Map<string, never>() : engineProfilesByNode;
+  const planningEngineAuthority = engineBootstrap && !llamaCpp ? undefined : engineAuthority;
+  const planningEngineProfiles = engineBootstrap && !llamaCpp ? new Map<string, never>() : engineProfilesByNode;
 
   const decodeScales = deriveDecodeScales(planningExecutors.map(({ executor, worker }) => ({
     nodeId: executor.nodeId,
@@ -177,7 +299,8 @@ export function buildConnectedExecutorActivationSnapshot(
     const host = hostMemoryObservationSchema.safeParse(worker.capabilities.hostMemory);
     const hostFresh = host.success && isFreshHostMemory(host.data, activationNow / 1000);
     const engineProfile = planningEngineProfiles.get(executor.nodeId) ?? null;
-    const ownerRoles = baseConfig.nodes.find(node => node.id === executor.nodeId)?.stageRoles;
+    const owner = baseConfig.nodes.find(node => node.id === executor.nodeId);
+    const ownerRoles = owner?.stageRoles;
     const memoryMiB = worker.capabilities.gpus.reduce(
       (sum, gpu) => sum + gpu.offeredVramMb,
       0,
@@ -186,15 +309,18 @@ export function buildConnectedExecutorActivationSnapshot(
       (sum, gpu) => sum + (gpu.powerW ?? 0),
       0,
     );
-    reservationCapacityMiBByNode[executor.nodeId] = Math.max(0, memoryMiB - Math.min(256, Math.max(0, memoryMiB - 1)));
+    // The coordinator's reservations are subtracted once by the planner and
+    // once independently by the transactional placement check.
+    const capacity = stageCapacity.get(executor.nodeId) ?? Math.max(0, Math.min(memoryMiB - 256, freeOfferedMiB(worker)));
+    reservationCapacityMiBByNode[executor.nodeId] = capacity;
     return {
       id: executor.nodeId,
       region: worker.capabilities.region,
       endpoint: { host: executor.stageHost, port: executor.stagePort },
       memoryMiB,
-      ...(hostFresh && Math.min(host.data.availableBytes, host.data.offeredBytes ?? 0) >= 1024 * 1024
+      ...(!llamaCpp && hostFresh && Math.min(host.data.availableBytes, host.data.offeredBytes ?? 0) >= 1024 * 1024
         ? { hostMemoryMiB: Math.floor(Math.min(host.data.availableBytes, host.data.offeredBytes ?? 0) / (1024 * 1024)) } : {}),
-      reserveMiB: Math.min(memoryMiB, Math.min(256, Math.max(0, memoryMiB - 1)) + (reservedMemoryByNode[executor.nodeId] ?? 0)),
+      reserveMiB: memoryMiB - capacity + (reservedMemoryByNode[executor.nodeId] ?? 0),
       decodeScale: decodeScaleById.get(executor.nodeId)?.measured
         ? decodeScaleById.get(executor.nodeId)!.decodeScale
         : performance.decodeScale,
@@ -211,11 +337,15 @@ export function buildConnectedExecutorActivationSnapshot(
           }
         : {}),
       ...(ownerRoles ? { stageRoles: ownerRoles.filter(role => !engineProfile || engineProfile.features.roles.includes(role)) } : {}),
+      ...(owner?.maxStageLayers !== undefined ? {
+        maxStageLayers: Math.min(owner.maxStageLayers, engineProfile?.capacity.maxLayerCount ?? owner.maxStageLayers),
+      } : {}),
       powerWatts: measuredPower > 0 ? measuredPower : 1,
       availability: Math.max(0.01, Math.min(1, worker.reliability)),
       agent: { kind: "managed" as const },
     };
-  });
+  }).filter(node => node.memoryMiB >= 512 && node.reserveMiB < node.memoryMiB
+    && (node.stageRoles === undefined || node.stageRoles.length > 0));
   const observationsByLink = new Map<string, RuntimeLinkObservation[]>();
   for (const observation of runtimeLinkObservations) {
     const key = linkKey(observation.fromNodeId, observation.toNodeId);
@@ -230,12 +360,11 @@ export function buildConnectedExecutorActivationSnapshot(
             if (!planningEngineAuthority) return true;
             const fromProfile = planningEngineProfiles.get(from.executor.nodeId);
             const toProfile = planningEngineProfiles.get(to.executor.nodeId);
-            return fromProfile !== undefined
-              && toProfile !== undefined
+            return (engineBootstrap || (fromProfile !== undefined && toProfile !== undefined))
               && candidate.measuredAt <= activationNow
               && candidate.measuredAt >= Math.max(
-                Date.parse(fromProfile.measuredAt),
-                Date.parse(toProfile.measuredAt),
+                fromProfile ? Date.parse(fromProfile.measuredAt) : 0,
+                toProfile ? Date.parse(toProfile.measuredAt) : 0,
               );
           }),
         baseConfig.workload.minRouteAvailability,
@@ -275,16 +404,26 @@ export function buildConnectedExecutorActivationSnapshot(
         },
       }];
     }));
-  const reciprocalNodeIds = new Set(measuredLinks.flatMap((link) => (
-    measuredLinks.some((candidate) =>
-      candidate.from === link.to && candidate.to === link.from
-    )
-      ? [link.from, link.to]
-      : []
-  )));
-  // A complete single-host plan needs no inter-host link. Missing links still
-  // reject any multi-host placement in the distribution cost model.
-  const routableNodes = nodes.filter((node) => minimumStages === 1 || reciprocalNodeIds.has(node.id));
+  // With three or more stages the return edge is tail -> root. The reverse
+  // of every intermediate edge need not be on the route. Never infer a link.
+  const cyclicNodeIds = nodesOnMeasuredCycles(nodes, measuredLinks, baseConfig.distribution.maximumStages);
+  const routableNodes = nodes.filter((node) => minimumStages === 1 || cyclicNodeIds.has(node.id));
+  // Capacity reporting includes peers while probes are in flight. The
+  // measured subset can be large enough in node count but too small for
+  // the model. Do not burn a retry on a plan known to be impossible yet.
+  if (llamaCpp && routableNodes.length < executors.length
+    && (covered(routableNodes.map(n => n.memoryMiB - n.reserveMiB)) < requiredMemory
+      || covered(routableNodes.map(n => n.maxStageLayers ?? requiredLayers)) < requiredLayers)) {
+    const ready = new Set(routableNodes.map(node => node.id));
+    return {
+      capacityNodes, config: null,
+      ...(profiledExecutors.length < executors.length ? awaitingRuntime : awaitingLinks),
+      readinessDetails: executors.filter(({ executor }) => !ready.has(executor.nodeId)).map(({ executor }) =>
+        profiledNodeIds.has(executor.nodeId)
+          ? `${executor.nodeId}: waiting for a measured return path and available stage memory.`
+          : `${executor.nodeId}: waiting for verified runtime performance.`),
+    };
+  }
   if (routableNodes.length < minimumStages) {
     const [first, second] = nodes;
     if (minimumStages === 2 && nodes.length === 2 && first && second) {
@@ -293,6 +432,7 @@ export function buildConnectedExecutorActivationSnapshot(
       return {
         capacityNodes,
         config: null,
+        ...awaitingLinks,
         readinessDetails: missingDirections
           .filter(([from, to]) => !measuredDirections.has(linkKey(from, to)))
           .map(([from, to]) => `${from} → ${to}: waiting for a qualifying network link measurement.`),
@@ -301,16 +441,33 @@ export function buildConnectedExecutorActivationSnapshot(
     return {
       capacityNodes,
       config: null,
+      ...awaitingLinks,
       readinessDetails: executors.map(({ executor }) =>
-        reciprocalNodeIds.has(executor.nodeId)
-          ? `${executor.nodeId}: runtime and reciprocal network link verified.`
-          : `${executor.nodeId}: runtime verified; waiting for a reciprocal network link measurement.`
+        cyclicNodeIds.has(executor.nodeId)
+          ? `${executor.nodeId}: runtime and network return path verified.`
+          : `${executor.nodeId}: waiting for available memory and a measured network return path.`
       ),
     };
   }
   const links = measuredLinks.filter(
-    (link) => reciprocalNodeIds.has(link.from) && reciprocalNodeIds.has(link.to),
+    (link) => cyclicNodeIds.has(link.from) && cyclicNodeIds.has(link.to),
   );
+  if (llamaCpp && requiredLayers > 0) {
+    const limit = availabilityShortfall(nodes.map(node => ({
+      memory: node.memoryMiB - node.reserveMiB, layers: node.maxStageLayers ?? requiredLayers,
+      availability: node.availability,
+    })), baseConfig, requiredMemory, requiredLayers);
+    if (limit) return { capacityNodes, config: null, pendingEvidence:
+      `At least ${limit.stages} stages are needed. Their best possible availability is ${limit.best.toFixed(4)}, `
+      + `below the configured minimum of ${baseConfig.workload.minRouteAvailability}. Connect more reliable or larger nodes.` };
+  }
+  // Several disjoint pairs, or a hub with two leaves, can all have return
+  // paths without forming a single route large enough for this model.
+  if (llamaCpp && minimumStages > 1 && requiredLayers > 0
+    && needsMoreLinkEvidence(nodes, measuredLinks, baseConfig, requiredLayers, requiredMemory)) {
+    return { capacityNodes, config: null, ...awaitingLinks,
+      readinessDetails: ["Waiting for one measured head-to-tail route with enough layers, memory and a return link."] };
+  }
   const rootHost = routableNodes[0]!.endpoint.host;
   const config = parseAutoDistributionConfig({
     ...structuredClone(baseConfig),
@@ -319,6 +476,7 @@ export function buildConnectedExecutorActivationSnapshot(
     distribution: {
       ...baseConfig.distribution,
       minimumStages,
+      measuredLinksOnly: true,
       maximumStages: Math.min(baseConfig.distribution.maximumStages, routableNodes.length),
     },
     runtime: {
@@ -341,9 +499,11 @@ export function eligiblePlanningEngineProfile(
 ) {
   const executor = worker.capabilities.distributedExecutor;
   const descriptorDigest = sha256CanonicalEvidence(authority.descriptor);
+  const selected = executor && authority.artifact?.executor === "llama-cpp" ? llamaCppStageTarget(executor) : null;
   return (executor?.engineProfiles ?? [])
     .filter((profile) =>
       profile.workerId === worker.id
+      && (!selected || (profile.runtimeAbi === selected.runtimeAbi && profile.backend === selected.backend))
       && profile.modelId === modelId
       && profile.modelRevision === authority.descriptor.model.revision
       && authority.descriptor.targets.some((target) =>
@@ -447,10 +607,120 @@ export function resolveConnectedExecutorAgent(
 ): LaunchAgent | undefined {
   const entry = connectedExecutors(workers, connectedWorkerIds)
     .find(({ executor }) => executor.nodeId === nodeId);
+  if (entry && launch.configuration?.nativeGgufSource?.executor === "llama-cpp"
+    && !llamaCppStageTarget(entry.executor)) return undefined;
   if (entry && !denseHostAdmissionAllows(launch, nodeId, entry.worker.capabilities.hostMemory)) return undefined;
   return entry
     ? new WorkerTunnelLaunchAgent(hub, entry.worker.id, nodeId, launch)
     : undefined;
+}
+
+function minimumParticipants(capacities: number[], required: number): number {
+  if (!required) return 0;
+  let count = 0;
+  for (const capacity of capacities.sort((a, b) => b - a)) {
+    count++;
+    required -= capacity;
+    if (required <= 0) return count;
+  }
+  return Infinity;
+}
+
+// Optimistic bounds use independent rankings and perfect links. Real links,
+// stage roles and layer cuts can only lower this maximum.
+function availabilityShortfall(
+  candidates: readonly { memory: number; layers: number; availability: number }[],
+  config: AutoDistributionConfig, requiredMemory: number, requiredLayers: number,
+) {
+  const stages = Math.max(config.distribution.minimumStages,
+    minimumParticipants(candidates.map(n => n.memory), requiredMemory),
+    minimumParticipants(candidates.map(n => n.layers), requiredLayers));
+  if (stages > Math.min(config.distribution.maximumStages, candidates.length)) return null;
+  const best = candidates.map(n => n.availability).sort((a, b) => b - a)
+    .slice(0, stages).reduce((p, r) => p * r, 1);
+  return best + Number.EPSILON * stages < config.workload.minRouteAvailability ? { stages, best } : null;
+}
+
+type CandidateStage = Pick<AutoDistributionConfig["nodes"][number],
+  "id" | "memoryMiB" | "reserveMiB" | "availability" | "stageRoles" | "maxStageLayers">;
+
+/** Delay a claim only if a missing measurement could change the answer.
+ * This bounded necessary-condition check never supplies edges to the real
+ * planner. Permanent placement failures and large searches go to the planner. */
+function needsMoreLinkEvidence(
+  nodes: readonly CandidateStage[],
+  links: readonly { from: string; to: string; availability: number }[],
+  config: AutoDistributionConfig,
+  layers: number,
+  memory: number,
+): boolean {
+  const { minimumStages, maximumStages } = config.distribution;
+  const edges = new Map(nodes.map(n => [n.id, new Map<string, number>()]));
+  for (const link of links) if (edges.has(link.to)) edges.get(link.from)?.set(link.to, link.availability);
+  if (nodes.every(n => edges.get(n.id)!.size === nodes.length - 1)) return false;
+  const used = new Set<string>();
+  let budget = 25_000;
+  const possible = (allowMissing: boolean) => {
+    const quality = (from: string, to: string) => edges.get(from)!.get(to) ?? (allowMissing ? 1 : 0);
+    function visit(head: string, node: CandidateStage, free: number, depth: number, reliability: number): boolean {
+      const supports = (role: "head" | "middle" | "tail") => !node.stageRoles || node.stageRoles.includes(role);
+      free += node.memoryMiB - node.reserveMiB;
+      depth += node.maxStageLayers ?? layers;
+      reliability *= node.availability;
+      if (reliability < config.workload.minRouteAvailability) return false;
+      if (used.size + 1 >= minimumStages && supports("tail") && free >= memory && depth >= layers
+        && reliability * quality(node.id, head) >= config.workload.minRouteAvailability) return true;
+      if (used.size + 1 >= Math.min(maximumStages, layers) || !supports(used.size ? "middle" : "head")) return false;
+      used.add(node.id);
+      for (const next of nodes) {
+        if (--budget < 0) break;
+        if (used.has(next.id)) continue;
+        const edge = quality(node.id, next.id);
+        if (edge && visit(head, next, free, depth, reliability * edge)) {
+          used.delete(node.id);
+          return true;
+        }
+      }
+      used.delete(node.id);
+      return false;
+    }
+    return nodes.some(head => budget >= 0 && visit(head.id, head, 0, 0, 1));
+  };
+  return !possible(false) && budget >= 0 && possible(true);
+}
+
+function nodesOnMeasuredCycles(
+  nodes: readonly { id: string }[],
+  links: readonly { from: string; to: string }[],
+  maxStages: number,
+): Set<string> {
+  const edges = new Map(nodes.map(({ id }) => [id, new Set<string>()]));
+  for (const { from, to } of links) if (edges.has(to)) edges.get(from)?.add(to);
+  const cyclic = new Set<string>();
+  for (const start of edges.keys()) {
+    const seen = new Set([start]);
+    const queue = [{ id: start, depth: 0 }];
+    for (const { id, depth } of queue) {
+      if (depth >= maxStages) break;
+      const destinations = edges.get(id)!;
+      if (destinations.has(start)) {
+        cyclic.add(start);
+        break;
+      }
+      for (const next of destinations) {
+        if (seen.has(next)) continue;
+        seen.add(next);
+        queue.push({ id: next, depth: depth + 1 });
+      }
+    }
+  }
+  return cyclic;
+}
+
+function freeOfferedMiB(worker: StoredWorker): number {
+  return worker.capabilities.gpus.reduce(
+    (sum, gpu) => sum + Math.min(gpu.freeOfferedVramMb, gpu.offeredVramMb), 0,
+  );
 }
 
 function connectedExecutors(
@@ -458,7 +728,8 @@ function connectedExecutors(
   connectedWorkerIds: ReadonlySet<string>,
 ): ConnectedExecutor[] {
   return workers
-    .filter((worker) => connectedWorkerIds.has(worker.id) && worker.capabilities.distributedExecutor)
+    .filter((worker) => worker.status === "online" && connectedWorkerIds.has(worker.id)
+      && worker.capabilities.distributedExecutor)
     .filter((worker) => supportsCurrentNativeLaunch(worker.capabilities.agentVersion))
     .filter((worker) => executorCapacityIsEligible(worker))
     .map((worker) => ({ worker, executor: worker.capabilities.distributedExecutor! }))

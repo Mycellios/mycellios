@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ggufManifestReferenceFields, matchesGgufManifestReference } from "../contracts/gguf-tensor-manifest.js";
 import {
   engineCertificationSchema,
   engineCertificationIdentity,
@@ -10,6 +11,7 @@ import {
   type EngineRuntimeActivationPlan,
 } from "../contracts/engine-runtime-activation.js";
 import { sha256CanonicalEvidence } from "../core/json.js";
+import { engineHostFingerprint, llamaCppStageTarget } from "../contracts/native-launch-compatibility.js";
 import type { AutoDistributionRunResult } from "../distribution/auto-distribute.js";
 import type { StoredWorker } from "../storage/store.js";
 
@@ -24,20 +26,16 @@ export const engineActivationAuthoritySchema = z.object({
     tokenizerDigest: z.string().regex(/^sha256:[0-9a-f]{64}$/),
     vocabularyDigest: z.string().regex(/^sha256:[0-9a-f]{64}$/),
   }).strict().optional(),
-  // A quantized GGUF the certified engine runs. Nodes fetch the tensor manifest
-  // from `tensorManifestUrl`, verify its id and then fetch only their stage's
-  // tensors from `url` (python/distributed_runtime/native_gguf_remote.py).
+  // Nodes verify the embedded or HTTPS manifest and fetch only their stage.
   artifact: z.object({
     format: z.literal("gguf"),
     url: z.string().url().max(2_048).refine((value) => value.startsWith("https://"), "gguf_artifact_url_must_use_https"),
     sha256: z.string().regex(/^[0-9a-f]{64}$/),
     sizeBytes: z.number().int().positive().safe(),
-    tensorManifestUrl: z.string().url().max(2_048)
-      .refine((value) => value.startsWith("https://"), "gguf_tensor_manifest_url_must_use_https"),
-    tensorManifestId: z.string().regex(/^[0-9a-f]{64}$/),
+    ...ggufManifestReferenceFields,
     // The executor every stage of this artifact runs (native-gguf-source.ts).
     executor: z.enum(["torch", "llama-cpp"]),
-  }).strict().optional(),
+  }).strict().refine(matchesGgufManifestReference, "gguf_tensor_manifest_reference_is_invalid").optional(),
   probe: z.object({
     kind: z.enum(["qwen3-dense-v1", "llama-cpp-gguf-v1"]),
     quantization: z.string().trim().min(1).max(64),
@@ -129,6 +127,13 @@ export function parseEngineActivationAuthorities(value: unknown): ReadonlyMap<st
   return authorities;
 }
 
+export function requireCurrentEngineCertification(authority: EngineActivationAuthority, now = Date.now()): void {
+  const { validFrom, expiresAt } = authority.certification;
+  if (!(Date.parse(validFrom) <= now && now < Date.parse(expiresAt))) {
+    throw new Error("engine_activation_authority_certification_is_not_current");
+  }
+}
+
 export function buildEngineRuntimeActivationPlans(
   authorityValue: unknown,
   modelId: string,
@@ -139,11 +144,7 @@ export function buildEngineRuntimeActivationPlans(
   now = Date.now(),
 ): EngineRuntimeActivationPlan[] {
   const authority = engineActivationAuthoritySchema.parse(authorityValue);
-  if (
-    !Number.isFinite(now)
-    || Date.parse(authority.certification.validFrom) > now
-    || Date.parse(authority.certification.expiresAt) <= now
-  ) throw new Error("engine_activation_authority_certification_is_not_current");
+  requireCurrentEngineCertification(authority, now);
   const llamaCpp = authority.probe.kind === "llama-cpp-gguf-v1";
   // A GGUF route's weights are named by its tensor manifest, not by a Hub
   // snapshot: bind the route's source to the certified artifact instead.
@@ -180,19 +181,27 @@ export function buildEngineRuntimeActivationPlans(
       const worker = workerByNode.get(member.nodeId);
       const executor = worker?.capabilities.distributedExecutor;
       const performance = executor?.performanceEvidence;
-      const physical = executor?.physicalIdentity;
-      if (!worker || !executor || !performance || !physical) {
+      if (!worker || !executor || !performance) {
         throw new Error(`engine_activation_stage_evidence_is_missing:${member.nodeId}:${stage.index}`);
       }
-      // llama.cpp offloads to any GPU through Vulkan and otherwise runs on the
-      // CPU; the probe reports the backend it really used and must match.
+      const budget = llamaCpp && result.launch.configuration.nativeGgufSource?.llamaCpp;
+      const selected = budget ? llamaCppStageTarget(executor) : null;
+      if (budget && !selected) throw new Error(`engine_activation_certified_target_is_missing:${member.nodeId}`);
+      // Only legacy routes lack an explicit registration of the local build.
       const backend = llamaCpp
-        ? worker.capabilities.gpus.length > 0
-          && authority.descriptor.targets.some((candidate) => candidate.backend === "vulkan") ? "vulkan" : "cpu"
+        ? selected?.backend ?? (executor.computeMode !== "cpu-only" && worker.capabilities.gpus.length > 0
+          && authority.descriptor.targets.some((candidate) => candidate.backend === "vulkan") ? "vulkan" : "cpu")
         : performance.profile.backend;
+      if (!engineHostFingerprint(executor, backend)) {
+        throw new Error(`engine_activation_stage_evidence_is_missing:${member.nodeId}:${stage.index}`);
+      }
       const contextTokens = result.request.workload.contextTokens;
+      if (budget && (budget.contextTokens !== contextTokens || budget.maxSequences !== result.request.workload.llamaCppSlots)) {
+        throw new Error("engine_activation_llama_cpp_budget_mismatch");
+      }
       const target = authority.descriptor.targets.find((candidate) =>
         candidate.backend === backend
+        && (!selected || (candidate.platform === selected.platform && candidate.arch === "x64" && candidate.runtimeAbi === selected.runtimeAbi))
         && candidate.quantizations.includes(authority.probe.quantization)
         && candidate.context.minTokens <= contextTokens
         && candidate.context.maxTokens >= contextTokens
@@ -204,6 +213,8 @@ export function buildEngineRuntimeActivationPlans(
         && candidate.backend === target.backend
         && candidate.runtimeAbi === target.runtimeAbi
         && candidate.quantizations.includes(authority.probe.quantization)
+        && candidate.context.minTokens <= contextTokens
+        && candidate.context.maxTokens >= contextTokens
       );
       if (!target || !certifiedTarget) {
         throw new Error(`engine_activation_certified_target_is_missing:${member.nodeId}`);
@@ -241,10 +252,12 @@ export function buildEngineRuntimeActivationPlans(
             artifactUrl: authority.artifact.url,
             artifactSha256: authority.artifact.sha256,
             artifactSizeBytes: authority.artifact.sizeBytes,
-            tensorManifestUrl: authority.artifact.tensorManifestUrl,
+            ...(authority.artifact.tensorManifest ? { tensorManifest: authority.artifact.tensorManifest }
+              : { tensorManifestUrl: authority.artifact.tensorManifestUrl }),
             tensorManifestId: authority.artifact.tensorManifestId,
             // The same coordinates the route's packages carry (native-gguf-model.ts).
             modelSource: result.profile.source.canonicalSource,
+            ...(budget ? { maxSequences: budget.maxSequences } : {}),
           } } : {}),
           descriptorDigest,
           certificationId: authority.certification.certificationId,

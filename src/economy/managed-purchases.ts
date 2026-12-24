@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { MeshDatabase } from "../storage/database.js";
 import { managedAdmissionBudget, type ManagedEventBudget } from "./managed-event-budget.js";
 import type { ContributionCreditWallet } from "./contribution-credit-wallet.js";
@@ -7,6 +8,11 @@ import { sha256CanonicalEvidence } from "../core/json.js";
 
 /** Apply separately as migration owner. No runtime DDL and no native inference evidence. */
 export const managedPurchasesSchemaSql = `
+CREATE TABLE IF NOT EXISTS economic_vast_consent (
+  account_id TEXT PRIMARY KEY, notice TEXT NOT NULL, accepted BOOLEAN NOT NULL, updated_at BIGINT NOT NULL
+);
+ALTER TABLE economic_vast_consent ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON economic_vast_consent FROM PUBLIC;
 CREATE TABLE IF NOT EXISTS economic_managed_purchases (
   usage_id TEXT PRIMARY KEY REFERENCES economic_credit_holds(id),
   account_id TEXT NOT NULL, key_digest TEXT NOT NULL, request_digest TEXT NOT NULL,
@@ -27,6 +33,7 @@ ALTER TABLE economic_managed_purchases ENABLE ROW LEVEL SECURITY;
 ALTER TABLE economic_managed_purchases ADD COLUMN IF NOT EXISTS remote_job_json TEXT;
 ALTER TABLE economic_managed_purchases ADD COLUMN IF NOT EXISTS poll_until BIGINT NOT NULL DEFAULT 0;
 ALTER TABLE economic_managed_purchases ADD COLUMN IF NOT EXISTS settled_at BIGINT;
+ALTER TABLE economic_managed_purchases ADD COLUMN IF NOT EXISTS operator_sponsored BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE economic_managed_purchases ADD COLUMN IF NOT EXISTS safety_stop BOOLEAN NOT NULL DEFAULT false;
 CREATE INDEX IF NOT EXISTS economic_managed_safety_stop ON economic_managed_purchases(provider) WHERE safety_stop=true;
 ALTER TABLE economic_managed_purchases ADD COLUMN IF NOT EXISTS funding_cost_basis_points BIGINT NOT NULL DEFAULT 0 CHECK(funding_cost_basis_points BETWEEN 0 AND 100000);
@@ -46,9 +53,12 @@ export function managedPurchasesAccessSchemaSql(runtimeRole: string): string {
   if (!/^[a-z_][a-z_0-9]{0,62}$/.test(runtimeRole)) throw new Error("managed_runtime_role_invalid");
   return `DO $access$ DECLARE role_name text; BEGIN
     FOR role_name IN SELECT rolname FROM pg_catalog.pg_roles WHERE rolname IN ('anon','authenticated','service_role') LOOP
-      EXECUTE format('REVOKE ALL ON economic_managed_purchases FROM %I',role_name);
+      EXECUTE format('REVOKE ALL ON economic_managed_purchases,economic_vast_consent FROM %I',role_name);
     END LOOP;
   END;$access$;
+  DROP POLICY IF EXISTS managed_native_access ON economic_vast_consent;
+  CREATE POLICY managed_native_access ON economic_vast_consent TO "${runtimeRole}" USING (true) WITH CHECK (true);
+  GRANT SELECT,INSERT,UPDATE ON economic_vast_consent TO "${runtimeRole}";
   DROP POLICY IF EXISTS managed_native_access ON economic_managed_purchases;
   CREATE POLICY managed_native_access ON economic_managed_purchases TO "${runtimeRole}" USING (true) WITH CHECK (true);
   GRANT SELECT,INSERT,UPDATE ON economic_managed_purchases TO "${runtimeRole}";`;
@@ -58,6 +68,7 @@ export function managedPurchasesAccessSchemaSql(runtimeRole: string): string {
 export const DEFAULT_FREE_DAILY_REQUESTS = 50;
 
 export { VOICE_PROVIDER };
+export const TEXT_RECEIPT_GRACE_MS = 24 * 3_600_000;
 
 function purchaseCharge(provider: unknown, usd: string, funding: number) {
   const charge = managedCharge(usd, funding);
@@ -72,7 +83,8 @@ export class ManagedPurchases {
   constructor(private readonly db: MeshDatabase, private readonly wallet: ContributionCreditWallet,
     private readonly dailyLimitMicrounits: number, private readonly totalLimitMicrounits?: number,
     private readonly eventBudget?: ManagedEventBudget,
-    private readonly freeDailyRequests = DEFAULT_FREE_DAILY_REQUESTS) {
+    private readonly freeDailyRequests = DEFAULT_FREE_DAILY_REQUESTS,
+    private readonly sponsoredAccountSha256?: () => string | undefined) {
     if (!Number.isSafeInteger(freeDailyRequests) || freeDailyRequests < 0) throw new Error("managed_budget_invalid");
     if (!Number.isSafeInteger(dailyLimitMicrounits) || dailyLimitMicrounits < 1) throw new Error("managed_budget_invalid");
     if (totalLimitMicrounits !== undefined && (!Number.isSafeInteger(totalLimitMicrounits) || totalLimitMicrounits < 1)) throw new Error("managed_budget_invalid");
@@ -95,7 +107,9 @@ export class ManagedPurchases {
     this.promotions = expiry ? new PromotionalCredits(this.db) : null;
   }
   async find(accountId: string, key: string) {
-    return await this.db.raw.prepare("SELECT * FROM economic_managed_purchases WHERE account_id=? AND key_digest=?")
+    return await this.db.raw.prepare(`SELECT p.*, EXISTS (
+      SELECT 1 FROM economic_credit_holds h WHERE h.id=p.usage_id AND h.account_id=p.account_id AND h.status='released'
+    ) AS hold_released FROM economic_managed_purchases p WHERE p.account_id=? AND p.key_digest=?`)
       .get(accountId, sha256CanonicalEvidence({ accountId, key }));
   }
   async reserve(input: { usageId: string; accountId: string; key: string; digest: string;
@@ -122,15 +136,21 @@ export class ManagedPurchases {
           WHERE p.state IN ('settled','reserved','submitted','uncertain')`).get();
         if (Number(lifetime?.total ?? 0) + amount > this.totalLimitMicrounits) throw new Error("managed_operator_budget_exceeded");
       }
-      if ((await this.wallet.summary("account", input.accountId, now)).availableMicrounits < amount)
+      // Pin coverage at admission. The full hold still bounds receipts and operator exposure.
+      const sponsored = this.sponsoredAccountSha256 !== undefined && input.provider === "vast-gguf"
+        && (input.model === "mycellios/managed/vast/muse" || input.model === "mycellios/managed/vast/qwen4-35b-a3b")
+        && input.accountId.length > 0 && !/^(guest|demo):/.test(input.accountId)
+        && createHash("sha256").update(input.accountId).digest("hex") === this.sponsoredAccountSha256();
+      if (sponsored && !this.wallet.supportsSponsorship) throw new Error("managed_sponsorship_schema_required");
+      if (!sponsored && (await this.wallet.summary("account", input.accountId, now)).availableMicrounits < amount)
         throw new Error("insufficient_contribution_credits");
       await this.db.raw.prepare(`INSERT INTO economic_credit_holds
         (id,account_id,request_digest,amount_microunits,status,created_at) VALUES (?,?,?,?,'reserved',?)`)
         .run(input.usageId, input.accountId, input.digest, amount, now);
-      await this.promotions?.reserve(input.usageId, input.accountId, amount, now);
+      if (!sponsored) await this.promotions?.reserve(input.usageId, input.accountId, amount, now);
       await this.db.raw.prepare(`INSERT INTO economic_managed_purchases
-        (usage_id,account_id,key_digest,request_digest,provider,model,maximum_usd,state,created_at,funding_cost_basis_points)
-        VALUES (?,?,?,?,?,?,?,'reserved',?,?)`).run(input.usageId, input.accountId,
+        (usage_id,account_id,key_digest,request_digest,provider,model,maximum_usd,state,created_at,funding_cost_basis_points${sponsored ? ",operator_sponsored" : ""})
+        VALUES (?,?,?,?,?,?,?,'reserved',?,?${sponsored ? ",true" : ""})`).run(input.usageId, input.accountId,
           sha256CanonicalEvidence({ accountId: input.accountId, key: input.key }), input.digest,
           input.provider, input.model, input.maximumUsd, now, funding);
       return { id: input.usageId, replay: false };
@@ -167,7 +187,9 @@ export class ManagedPurchases {
     const overcharged=usdAtoms(cost)>usdAtoms(String(row.maximum_usd));
     const result = await this.db.raw.prepare(`UPDATE economic_managed_purchases
       SET provider_receipt_id=?,pending_receipt_json=?,safety_stop=CASE WHEN ?=1 THEN true ELSE false END WHERE usage_id=? AND account_id=? AND state IN ('submitted','uncertain')
-      AND provider_receipt_id IS NULL`).run(receiptId, JSON.stringify(receipt), overcharged?1:0, id, accountId);
+      AND provider_receipt_id IS NULL AND EXISTS (SELECT 1 FROM economic_credit_holds h
+        WHERE h.id=economic_managed_purchases.usage_id AND h.account_id=economic_managed_purchases.account_id
+          AND h.status='reserved')`).run(receiptId, JSON.stringify(receipt), overcharged?1:0, id, accountId);
     if (Number(result.changes) !== 1) throw new Error("managed_receipt_binding_failed");
     });
   }
@@ -175,7 +197,9 @@ export class ManagedPurchases {
   async release(id: string, accountId: string, confirmedUncharged = false) {
     await this.db.transaction(async () => {
       const row = await this.db.raw.prepare("SELECT * FROM economic_managed_purchases WHERE usage_id=? AND account_id=?").get(id, accountId);
-      if (!row || row.state === "settled") throw new Error("managed_release_invalid");
+      if (!row || row.state === "settled" || (row.state === "uncertain" && await this.db.raw.prepare(
+        "SELECT 1 FROM economic_credit_holds WHERE id=? AND status='released'").get(id)))
+        throw new Error("managed_release_invalid");
       if (row.state !== "reserved" && row.state !== "released" && !confirmedUncharged) throw new Error("managed_charge_unconfirmed");
       await this.db.raw.prepare("UPDATE economic_managed_purchases SET state='released' WHERE usage_id=?").run(id);
       await this.wallet.release(id);
@@ -191,29 +215,66 @@ export class ManagedPurchases {
       const digest = sha256CanonicalEvidence({ receiptId: input.receiptId, charge, evidence: input.evidence });
       if (row.state === "settled") {
         if (row.receipt_digest !== digest) throw new Error("managed_receipt_conflict");
-        return charge;
+        return { ...charge, operatorSponsored: Boolean(row.operator_sponsored) };
       }
       if (!["submitted", "uncertain"].includes(String(row.state)) || row.hold_status !== "reserved"
         || (row.provider_receipt_id !== null && row.provider_receipt_id !== input.receiptId)
         || usdAtoms(input.usd)>usdAtoms(String(row.maximum_usd))
         || charge.totalMicrounits > Number(row.amount_microunits))
         throw new Error("managed_settlement_outside_reservation");
-      await this.promotions?.settle(input.id, charge.totalMicrounits);
+      if (!row.operator_sponsored) await this.promotions?.settle(input.id, charge.totalMicrounits);
       await this.db.raw.prepare(`UPDATE economic_managed_purchases SET state='settled',provider_receipt_id=?,
         upstream_usd=?,upstream_microunits=?,fee_microunits=?,total_microunits=?,receipt_digest=?,funding_cost_microunits=?,settled_at=? WHERE usage_id=?`)
         .run(input.receiptId, charge.upstreamUsd, charge.upstreamMicrounits, charge.serviceFeeMicrounits,
           charge.totalMicrounits, digest, charge.fundingCostMicrounits ?? 0, Date.now(), input.id);
       await this.db.raw.prepare("UPDATE economic_credit_holds SET status='settled' WHERE id=? AND status='reserved'").run(input.id);
+      if (row.operator_sponsored) return { ...charge, operatorSponsored: true };
       const summary = await this.wallet.summary("account", input.accountId);
       if (summary.balanceMicrounits < summary.reservedMicrounits) throw new Error("managed_balance_changed");
-      return charge;
+      return { ...charge, operatorSponsored: false };
+    });
+  }
+  /** Absorb only the user's reservation. Both operator budgets still count the full uncertain purchase. */
+  async absorbMissingText(id: string, accountId: string, lease: number, provider: string, model: string, job: string | null) {
+    return this.db.transaction(async () => {
+      const now = Date.now();
+      const row = await this.db.raw.prepare(`
+        WITH eligible AS (
+          SELECT p.usage_id FROM economic_managed_purchases p
+          JOIN economic_credit_holds h ON h.id=p.usage_id AND h.account_id=p.account_id AND h.request_digest=p.request_digest
+          JOIN api_usage u ON u.id=p.usage_id AND u.user_id=p.account_id AND u.model=p.model
+          JOIN api_contribution_funded_usage f ON f.usage_id=u.id
+          WHERE p.usage_id=? AND p.account_id=? AND p.provider=? AND p.model=?
+            AND p.provider IN ('vast-gguf','antseed','antseed-gateway') AND p.model LIKE 'mycellios/managed/%'
+            AND p.state IN ('submitted','uncertain') AND p.created_at<=? AND p.poll_until=? AND p.poll_until>?
+            AND p.remote_job_json IS NOT DISTINCT FROM ? AND NOT p.safety_stop
+            AND p.provider_receipt_id IS NULL AND p.pending_receipt_json IS NULL AND p.response_json IS NULL
+            AND p.receipt_digest IS NULL AND p.settled_at IS NULL AND p.upstream_usd IS NULL
+            AND p.upstream_microunits IS NULL AND p.fee_microunits IS NULL AND p.funding_cost_microunits=0
+            AND p.total_microunits IS NULL AND h.status='reserved' AND h.job_id IS NULL
+            AND u.status='pending' AND u.reserved_tokens=0 AND u.job_id IS NULL AND u.completed_at IS NULL
+            AND u.input_tokens=0 AND u.output_tokens=0 AND u.error_code IS NULL
+          FOR UPDATE OF p,h,u
+        ), marked AS (
+          UPDATE economic_managed_purchases SET state='uncertain'
+          WHERE usage_id IN (SELECT usage_id FROM eligible) RETURNING usage_id
+        ), unlocked AS (
+          UPDATE economic_credit_holds SET status='released'
+          WHERE id IN (SELECT usage_id FROM marked) RETURNING id
+        )
+        UPDATE api_usage SET status='failed',error_code='managed_text_receipt_timeout',completed_at=?
+        WHERE id IN (SELECT id FROM unlocked) RETURNING id`).get(id,accountId,provider,model,now-TEXT_RECEIPT_GRACE_MS,
+          lease,now,job,now);
+      return !!row;
     });
   }
   /** Single-flight asynchronous recovery across coordinator instances. No inference POST. */
   async claimPoll(id:string,accountId:string) {
     const now=Date.now(),lease=now+240000;
     const claim=await this.db.raw.prepare(`UPDATE economic_managed_purchases SET poll_until=? WHERE usage_id=? AND account_id=?
-      AND state IN ('submitted','uncertain') AND COALESCE(poll_until,0)<=?`).run(lease,id,accountId,now);
+      AND state IN ('submitted','uncertain') AND COALESCE(poll_until,0)<=?
+      AND EXISTS (SELECT 1 FROM economic_credit_holds h WHERE h.id=economic_managed_purchases.usage_id
+        AND h.account_id=economic_managed_purchases.account_id AND h.status='reserved')`).run(lease,id,accountId,now);
     return Number(claim.changes)===1?lease:null;
   }
   async releasePoll(id:string,lease:number) {

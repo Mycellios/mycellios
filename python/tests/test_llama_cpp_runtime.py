@@ -8,17 +8,20 @@ is skipped otherwise and never downloads anything.
 
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import Mock
 
 import numpy as np
 
 from distributed_runtime.llama_cpp_runtime import (
     PINNED_BUILDS,
     LlamaCppRuntimeError,
+    LlamaCppStage,
     LlamaCppStageOptions,
     PinnedLlamaCppBuild,
     batch_class_report,
@@ -40,6 +43,135 @@ def _fake_build(files: dict[str, bytes]) -> PinnedLlamaCppBuild:
         ggml_name="ggml.dll",
         libraries={name: hashlib.sha256(data).hexdigest() for name, data in files.items()},
     )
+
+
+class OutputSelectionTests(unittest.TestCase):
+    def test_compact_cpu_requests_vocabulary_rows_only_on_the_tail(self) -> None:
+        # The pinned runtime extracts every layer input independently of the
+        # logit mask. Cover both token input and hidden-state input.
+        hidden = np.arange(12, dtype=np.float32).reshape(3, 4)
+        logits = np.arange(5, dtype=np.float32)
+        masks = []
+
+        def decode(_context, batch):
+            masks.append(list(batch.logits[:batch.n_tokens]))
+            return 0
+
+        api = Mock()
+        api.llama_decode.side_effect = decode
+        api.llama_get_embeddings_layer_inp.return_value = hidden.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+        api.llama_get_logits_ith.return_value = logits.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+        api.llama_model_n_embd.return_value = 4
+        api.llama_model_n_layer.return_value = 3
+        api.llama_vocab_n_tokens.return_value = 5
+        library = Mock(api=api)
+        for output_layer, compact, gpu in ((2, False, 0), (2, True, 1), (2, True, 0), (None, True, 0)):
+            options = LlamaCppStageOptions(output_layer=output_layer, compact_cpu=compact, gpu_layers=gpu)
+            stage = LlamaCppStage(library, "test.gguf", options)
+            try:
+                stage.begin(1)
+                if output_layer is not None:
+                    for result in (stage.forward_tokens(1, [1, 2, 3]), stage.forward_hidden(1, hidden)):
+                        self.assertTrue(np.array_equal(result.hidden, hidden))
+                        self.assertIsNone(result.logits)
+                    api.llama_get_logits_ith.assert_not_called()
+                    if not compact or gpu:
+                        self.assertEqual(masks[-2:], [[1, 1, 1], [1, 1, 1]])
+                        continue
+                    self.assertEqual(masks[-2:], [[0, 0, 0], [0, 0, 0]])
+                    api.llama_get_embeddings_layer_inp.return_value = None
+                    with self.assertRaisesRegex(LlamaCppRuntimeError, "layer_inputs_are_missing"):
+                        stage.forward_tokens(1, [1, 2, 3])
+                else:
+                    self.assertIsNone(stage.forward_tokens(1, [1, 2, 3], logits_rows="none").logits)
+                    self.assertEqual(stage.forward_hidden(1, hidden, logits_rows="last").logits.shape, (1, 5))
+                    self.assertEqual(stage.forward_hidden(1, hidden, logits_rows="all").logits.shape, (3, 5))
+                    self.assertEqual(masks[-3:], [[0, 0, 0], [0, 0, 1], [1, 1, 1]])
+            finally:
+                stage.close()
+
+
+class GroupProbeTests(unittest.TestCase):
+    def setUp(self):
+        self.api = Mock()
+        self.api.llama_model_n_embd.return_value = 3
+        self.api.llama_model_n_layer.return_value = 4
+        self.api.llama_vocab_n_tokens.return_value = 5
+        self.api.llama_decode.return_value = 0
+        self.logits = np.arange(10, dtype=np.float32).reshape(2, 5)
+        self.api.llama_get_logits_ith.side_effect = lambda _, i: self.logits[i].ctypes.data_as(
+            ctypes.POINTER(ctypes.c_float))
+        self.stage = LlamaCppStage(Mock(api=self.api), "test.gguf", LlamaCppStageOptions(
+            compact_cpu=True, max_sequences=4, context_tokens=16))
+        self.addCleanup(self.stage.close)
+        self.stage.begin(12)
+        self.stage.begin(31)
+        self.stage.forward_tokens(12, [2])
+        self.api.llama_memory_seq_rm.reset_mock()
+        self.api.llama_decode.reset_mock()
+
+    def test_group_rejects_muse_residual_before_decode(self):
+        self.stage._residual = Mock()
+        with self.assertRaisesRegex(LlamaCppRuntimeError, "Muse"):
+            self.stage.probe_decode_group([12, 31], hidden=np.ones((2, 3)))
+        self.api.llama_decode.assert_not_called()
+
+    def test_noncontiguous_request_order_and_independent_positions(self):
+        def decode(_, batch):
+            self.assertEqual(list(batch.pos[:2]), [0, 1])
+            self.assertEqual([batch.seq_id[i][0] for i in range(2)], [1, 0])
+            self.assertEqual(list(batch.token[:2]), [3, 1])
+            self.assertEqual(list(batch.logits[:2]), [1, 1])
+            return 0
+        self.api.llama_decode.side_effect = decode
+        output = self.stage.probe_decode_group([31, 12], tokens=[3, 1])
+        np.testing.assert_array_equal(output.logits, self.logits)
+        self.assertEqual([self.stage.sequence_length(i) for i in (31, 12)], [1, 2])
+
+    def test_invalid_inputs_do_not_decode(self):
+        for ids, tokens in (([12, 12], [2, 3]), ([12, 31], [1]), ([12, 31], [1, 2**32]),
+                            ([12, 31], [-1, 2]), ([12, 7], [1, 2]), ([12], [1])):
+            with self.assertRaises(ValueError):
+                self.stage.probe_decode_group(ids, tokens=tokens)
+        with self.assertRaises(ValueError):
+            self.stage.probe_decode_group([12, 31], hidden=np.full((2, 3), np.nan))
+        self.api.llama_decode.assert_not_called()
+
+    def test_missing_row_rolls_back_both_caches(self):
+        self.api.llama_get_logits_ith.side_effect = [self.logits.ctypes.data_as(ctypes.POINTER(ctypes.c_float)), None]
+        with self.assertRaisesRegex(LlamaCppRuntimeError, "logits_are_missing"):
+            self.stage.probe_decode_group([12, 31], hidden=np.ones((2, 3)))
+        self.assertEqual([c.args[1:] for c in self.api.llama_memory_seq_rm.call_args_list],
+                         [(0, 1, -1), (1, 0, -1)])
+        self.assertEqual([self.stage.sequence_length(i) for i in (12, 31)], [1, 0])
+
+    def test_hidden_output_and_missing_layer_rollback(self):
+        stage = LlamaCppStage(Mock(api=self.api), "test.gguf", LlamaCppStageOptions(
+            compact_cpu=True, output_layer=2, max_sequences=2))
+        self.addCleanup(stage.close)
+        stage.begin(12)
+        stage.begin(31)
+        rows = np.arange(6, dtype=np.float32).reshape(2, 3)
+        self.api.llama_get_embeddings_layer_inp.return_value = rows.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+        output = stage.probe_decode_group([12, 31], tokens=[2, 3])
+        self.assertIsNone(output.logits)
+        np.testing.assert_array_equal(output.hidden, rows)
+        self.api.llama_get_embeddings_layer_inp.return_value = None
+        self.api.llama_memory_seq_rm.reset_mock()
+        with self.assertRaisesRegex(LlamaCppRuntimeError, "layer_inputs_are_missing"):
+            stage.probe_decode_group([12, 31], tokens=[1, 2])
+        self.assertEqual([c.args[1:] for c in self.api.llama_memory_seq_rm.call_args_list],
+                         [(0, 1, -1), (1, 1, -1)])
+        self.assertEqual([stage.sequence_length(i) for i in (12, 31)], [1, 1])
+
+    def test_failed_rollback_closes_stage(self):
+        self.api.llama_decode.return_value = 1
+        self.api.llama_memory_seq_rm.return_value = False
+        with self.assertRaisesRegex(LlamaCppRuntimeError, "truncate_failed"):
+            self.stage.probe_decode_group([12, 31], tokens=[1, 2])
+        self.api.llama_free.assert_called_once()
+        with self.assertRaisesRegex(LlamaCppRuntimeError, "closed"):
+            self.stage.begin(42)
 
 
 class BuildPinTests(unittest.TestCase):
@@ -70,7 +202,7 @@ class BuildPinTests(unittest.TestCase):
 
     def test_rejects_an_extra_loadable_library(self) -> None:
         # The backend loader would pick up any ggml library in the directory.
-        for name in ("ggml-cuda.dll", "libextra.so", "extra.dylib"):
+        for name in ("ggml-cuda.dll", "libextra.so", "libextra.so.1.0.0", "extra.dylib"):
             with self.subTest(name=name):
                 (self.root / name).write_bytes(b"extra")
                 with self.assertRaisesRegex(LlamaCppRuntimeError, "unpinned_library"):

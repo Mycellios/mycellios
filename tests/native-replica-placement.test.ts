@@ -222,6 +222,8 @@ describe("NativeReplicaPlacementBroker", () => {
     const first = await broker.tick(now);
     expect(first.grant).toEqual(["kokoro-consumer", "whisper-consumer"]);
     const timeline = await new DeploymentControlPlane(store).timeline("kokoro-gpu");
+    expect(timeline?.state.desiredState).toBe("active");
+    expect((await store.getRequestedModel("kokoro-gpu"))?.autoActivate).toBe(false);
     const reservation = timeline!.reservations.at(-1)!;
     expect(reservation).toMatchObject({ status: "committed", stages: [{ nodeId: NODE, memoryMiB: 2048, layerStart: 0, layerEnd: 1 }] });
     expect(reservation.canary).toMatchObject({ consumerId: "kokoro-consumer", nodeId: NODE, backend: "cuda" });
@@ -229,11 +231,14 @@ describe("NativeReplicaPlacementBroker", () => {
     expect(operation.metadata).toMatchObject({ consumerId: "kokoro-consumer", coreSha256: "c".repeat(64) });
     expect(operation.status).toBe("succeeded");
 
-    // Renewals keep both reservations alive while nothing else is wanted.
+    // The coordinator reconciles autoActivate=false after the broker commits.
+    const control = new DeploymentControlPlane(store);
+    await control.setDesiredState("kokoro-gpu", "inactive", now + 5_000);
     for (let step = 0; step < 15; step += 1) {
       now += 2 * MINUTE;
       expect((await broker.tick(now)).keep).toEqual(["kokoro-consumer", "whisper-consumer"]);
     }
+    expect((await control.getReservation(reservation.id))?.expiresAt).toBeGreaterThan(reservation.expiresAt);
     broker.demand.record("kokoro", true, now - MINUTE);
     broker.demand.record("embedding", false, now);
     const second = await broker.tick(now);
@@ -265,9 +270,12 @@ describe("NativeReplicaPlacementBroker", () => {
     }
     now += 120_000;
     expect((await broker.tick(now)).release).toEqual(["kokoro-consumer"]);
+    const control = new DeploymentControlPlane(store);
+    expect((await control.getState("kokoro-gpu"))?.desiredState).toBe("inactive");
     now += 60_000;
     seenAt = now;
     expect((await broker.tick(now)).grant).toEqual(["kokoro-consumer"]);
+    expect((await control.getState("kokoro-gpu"))?.desiredState).toBe("active");
     await database.close();
   });
 });

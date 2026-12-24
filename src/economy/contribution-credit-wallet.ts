@@ -1,3 +1,4 @@
+import { isMagnitudeModel } from "../contracts/magnitude.js";
 import { VOICE_PROVIDER, OMNI_PROVIDER, LENS_PROVIDER } from "./managed-pricing.js";
 import { isTranscriptionModel, MAX_TRANSCRIPTION_TOKENS } from "../contracts/transcription.js";
 import { sha256CanonicalEvidence } from "../core/json.js";
@@ -44,6 +45,8 @@ export const contributionCreditSchemaSql = `
 export class ContributionCreditWallet {
   private promotions: PromotionalCredits | null;
   private managedPurchases = false;
+  private sponsoredPurchases = false;
+  get supportsSponsorship() { return this.sponsoredPurchases; }
   private purchasedCredits = false;
   private browserCredits = false;
   constructor(private readonly database: MeshDatabase, private readonly ledger: EconomicLedger, expiringPromotions = false) {
@@ -68,6 +71,8 @@ export class ContributionCreditWallet {
     // Accounting stays authoritative even when new managed purchases are disabled.
     this.managedPurchases = Boolean(await this.database.raw.prepare(`SELECT 1 FROM information_schema.tables
       WHERE table_schema=current_schema() AND table_name='economic_managed_purchases'`).get());
+    this.sponsoredPurchases = this.managedPurchases && Boolean(await this.database.raw.prepare(`SELECT 1 FROM information_schema.columns
+      WHERE table_schema=current_schema() AND table_name='economic_managed_purchases' AND column_name='operator_sponsored'`).get());
     this.browserCredits = Boolean(await this.database.raw.prepare(`SELECT 1 FROM information_schema.tables
       WHERE table_schema=current_schema() AND table_name='economic_browser_inference_credits'`).get());
     await this.database.raw.prepare(`UPDATE economic_credit_holds SET status='released'
@@ -110,7 +115,9 @@ export class ContributionCreditWallet {
 
   async reserved(accountId: string): Promise<number> {
     const row = await this.database.raw.prepare(`SELECT COALESCE(SUM(amount_microunits),0) AS total
-      FROM economic_credit_holds WHERE account_id=? AND status='reserved'`).get(accountId) as { total: number };
+      FROM economic_credit_holds h WHERE h.account_id=? AND h.status='reserved'
+      ${this.sponsoredPurchases ? `AND NOT EXISTS (SELECT 1 FROM economic_managed_purchases p
+        WHERE p.usage_id=h.id AND p.account_id=h.account_id AND p.operator_sponsored)` : ""}`).get(accountId) as { total: number };
     return Number(row.total);
   }
 
@@ -156,8 +163,12 @@ export class ContributionCreditWallet {
       ${kind === "account" ? "WHERE account_id=?" : ""}`).get(...(kind === "account" ? [ownerId] : [])) as { total: number };
     const promotionalGrantedMicrounits = Number(promotion.total);
     const expiring = this.promotions && kind !== "node" ? await this.promotions.totals(kind === "account" ? ownerId : undefined, now) : null;
+    // The operator funds the nominal total and retains the fee. The account pays nothing.
+    const managedAmount = kind === "account"
+      ? (this.sponsoredPurchases ? "CASE WHEN operator_sponsored THEN 0 ELSE total_microunits END" : "total_microunits")
+      : (this.sponsoredPurchases ? "fee_microunits - CASE WHEN operator_sponsored THEN total_microunits ELSE 0 END" : "fee_microunits");
     const external = this.managedPurchases && kind !== "node" ? await this.database.raw.prepare(`
-      SELECT COALESCE(SUM(${kind === "account" ? "total_microunits" : "fee_microunits"}),0) AS total
+      SELECT COALESCE(SUM(${managedAmount}),0) AS total
       FROM economic_managed_purchases WHERE state='settled' ${kind === "account" ? "AND account_id=?" : ""}`)
       .get(...(kind === "account" ? [ownerId] : [])) : null;
     const managedAdjustment = Number(external?.total ?? 0) * (kind === "account" ? -1 : 1);
@@ -179,7 +190,9 @@ export class ContributionCreditWallet {
 
   async reserve(id: string, accountId: string, request: { model: string; messages: unknown[]; max_tokens?: number | undefined }, idempotencyKey?: string | null): Promise<void> {
     const now = Date.now();
-    const policies = (await Promise.all((["remote-replica", "distributed-pipeline"] as const)
+    const routes = isMagnitudeModel(request.model)
+      ? ["remote-replica"] as const : ["remote-replica", "distributed-pipeline"] as const;
+    const policies = (await Promise.all(routes
       .map(route => this.ledger.resolvePricingPolicy(request.model, route, now)))).filter(policy => policy !== null);
     if (!policies.length) throw new Error("contribution_pricing_unavailable");
     const inputBound = isTranscriptionModel(request.model) ? MAX_TRANSCRIPTION_TOKENS : Buffer.byteLength(JSON.stringify(request.messages), "utf8") + request.messages.length * 64;
@@ -253,9 +266,10 @@ export class ContributionCreditWallet {
     if (hold?.status !== "settled") throw new Error("contribution_settlement_missing");
   }
 
-  async settle(input: EconomicSettlementInput) {
+  async settle(input: EconomicSettlementInput, options: { requireHoldAndOwner?: boolean } = {}) {
     return await this.database.transaction(async () => {
       const hold = await this.database.raw.prepare("SELECT * FROM economic_credit_holds WHERE job_id=?").get(input.jobId);
+      if (options.requireHoldAndOwner && !hold) throw new Error("contribution_hold_missing");
       const result = await this.ledger.settle(input);
       if (hold) {
         if (hold.account_id !== result.payerAccountId || result.grossMicrounits > Number(hold.amount_microunits)
@@ -277,7 +291,10 @@ export class ContributionCreditWallet {
       for (const credit of result.contributorCredits) {
         if (credit.amountMicrounits <= 0) continue;
         const owner = await this.database.getNodeOwnership("device", credit.nodeId);
-        if (!owner || owner.status !== "active" || owner.updatedAt > evidence.observedFrom) continue;
+        if (!owner || owner.status !== "active" || owner.updatedAt > evidence.observedFrom) {
+          if (options.requireHoldAndOwner) throw new Error("contribution_owner_changed");
+          continue;
+        }
         const transfer = { settlementId: result.id, nodeId: credit.nodeId, accountId: owner.accountId,
           generation: owner.generation, amountMicrounits: credit.amountMicrounits };
         await this.database.raw.prepare(`INSERT INTO economic_credit_transfers

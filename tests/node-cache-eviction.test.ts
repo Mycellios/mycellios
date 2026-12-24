@@ -14,6 +14,7 @@ import {
   type CacheEntry,
 } from "../src/node/cache-eviction.js";
 import { removeStageCachePackage } from "../src/node/stage-cache-cleanup.js";
+import { trackStageActivity } from "../src/node/memory-embedding-replica.js";
 
 const cleanup: string[] = [];
 afterEach(async () => Promise.all(cleanup.splice(0).map((path) => rm(path, { recursive: true, force: true }))));
@@ -113,6 +114,28 @@ describe("NodeCacheEvictor", () => {
     expect(logs.at(-1)).toMatch(/^node_cache_eviction_completed:reason=test:beforeMiB=30:afterMiB=20:limitMiB=32:evicted=2:freedMiB=10/);
     expect(logs.join("\n")).not.toContain(root);
     exit.resolve();
+  });
+
+  it("keeps the selected CPU target through both installed-node wrappers and releases failed stages", async () => {
+    const root = await cache();
+    const tracker = new NodeCacheUsageTracker(root, null, () => NOW);
+    const prepareRuntime = vi.fn(async () => []);
+    let fail!: (reason: Error) => void;
+    const stopped = new Promise<void>((_resolve, reject) => { fail = reject; });
+    const activity = trackStageActivity({ ...launchAgent(stopped), prepareRuntime }, async () => undefined);
+    const wrapped = tracker.wrap(activity.agent);
+    const signal = new AbortController().signal;
+    const plan = description();
+    const target = { build: "llama.cpp-b12613-win-vulkan-x64", backend: "cpu" as const };
+    const progress = vi.fn();
+    await wrapped.prepareRuntime!(plan, "n", progress, signal, target);
+    expect(prepareRuntime).toHaveBeenCalledWith(plan, "n", progress, signal, target);
+    const handle = await wrapped.start({ launchId: "l1", pipelineId: "p", deploymentGeneration: 1, nodeId: "n",
+      process: stageProcess([join(root, "native-gguf-stages", "range-a")]) }, signal);
+    expect(activity.active()).toBe(1);
+    fail(new Error("stage disconnected"));
+    await expect(handle.exited).rejects.toThrow("stage disconnected");
+    expect(activity.active()).toBe(0);
   });
 
   it("defers everything but legacy content while a preparation is in flight", async () => {

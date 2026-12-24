@@ -1,3 +1,5 @@
+import { isMagnitudeModel, magnitudeApproval, verifiedMagnitude } from "../contracts/magnitude.js";
+import { isFreshHostMemory } from "../contracts/host-memory.js";
 import { isSpeechDeployment, ZONOS_MODEL } from "../contracts/speech.js";
 import { randomInt } from "node:crypto";
 import { MeasuredServiceRates } from "./measured-service-rates.js";
@@ -62,6 +64,7 @@ export interface RoutePlanOptions extends SchedulerOptions {
 }
 
 export interface SchedulerEvidenceOptions {
+  currentWorkerSessionId?: (id: string) => string | null;
   /**
    * Current observations for the exact worker-to-worker data path. Production
    * enables strict mode so coordinator RTT and advertised uplink never stand
@@ -301,6 +304,30 @@ export class Scheduler {
     });
   }
 
+  /** A different replica of the same public model cannot qualify this launch. */
+  async cellIsPublished(
+    cell: { workerId: string; model: string; modelDigest: string; activationId: string },
+    connectedWorkerIds: ReadonlySet<string>,
+    now = Date.now(),
+  ): Promise<boolean> {
+    const session = this.evidence.currentWorkerSessionId?.(cell.workerId);
+    if (!session || !connectedWorkerIds.has(cell.workerId)) return false;
+    // Poll a single row during the independent canary, which may run for
+    // minutes on CPU. Read the whole fleet only to check final dependencies.
+    const worker = await this.store.getWorker(cell.workerId);
+    if (!worker || worker.identityKind !== "cell" || !workerHasTrustedIdentity(worker)
+        || worker.status !== "online" || worker.lastSeenAt < now - 15_000) return false;
+    const deployment = worker.capabilities.deployments.find(d => d.adapter === "mycellios-pipeline"
+      && d.mode === "replica" && d.internalPipeline && d.model === cell.model
+      && d.modelDigest === cell.modelDigest && d.activationId === cell.activationId
+      && d.canaryEvidence?.sessionId === session);
+    if (!deployment || !this.deploymentEvidenceIsEligible(worker, deployment, now)) return false;
+    if (!fitsMemory(worker, deployment, now)) throw new Error("coordinator_cell_memory_exhausted");
+    const nodes = (await this.store.listSchedulableWorkers(now)).filter(w => connectedWorkerIds.has(w.id));
+    return this.evidence.currentWorkerSessionId?.(worker.id) === session
+      && this.internalPipelineDependenciesConnected(deployment, nodes);
+  }
+
   async listAvailableModels(
     options: SchedulerOptions = {},
     outputBudget?: { requestTimeoutMs: number; modelRequestTimeoutsMs?: Readonly<Record<string, number>> | undefined },
@@ -316,6 +343,7 @@ export class Scheduler {
     for (const worker of workers) {
       for (const deployment of worker.capabilities.deployments) {
         if (!this.deploymentEvidenceIsEligible(worker, deployment, now)) continue;
+        if (deployment.adapter === "magnitude" && (deployment.freeSlots < 1 || !fitsMemory(worker, deployment, now))) continue;
         if (!this.internalPipelineDependenciesConnected(deployment, workers)) continue;
         const entry = models.get(deployment.model) ?? {
           replicas: 0,
@@ -324,7 +352,8 @@ export class Scheduler {
         };
         if (deployment.mode === "replica") {
           if (deployment.internalPipeline) {
-            entry.internalPipelines += 1;
+            if (deployment.internalPipeline.stageCount === 1) entry.replicas += 1;
+            else entry.internalPipelines += 1;
             if (outputBudget && !isDecisionDeployment(deployment)) {
               // Use the same service claims as route admission. Leave half of
               // the request budget for processing chat input and transport.
@@ -336,7 +365,12 @@ export class Scheduler {
               const ceiling = Math.min(outputTokens, deployment.contextLimit - 1, 32_768);
               if (ceiling > 0) entry.maxOutputTokens = Math.min(entry.maxOutputTokens ?? ceiling, ceiling);
             }
-          } else entry.replicas += 1;
+          } else {
+            entry.replicas += 1;
+            if (deployment.adapter === "magnitude") {
+              entry.maxOutputTokens = Math.min(entry.maxOutputTokens ?? 4096, deployment.contextLimit - 1);
+            }
+          }
         }
         if (deployment.mode === "pipeline" && deployment.stage) {
           entry.stages.add(`${deployment.model}:${deployment.stage.total}:${deployment.stage.index}`);
@@ -351,7 +385,7 @@ export class Scheduler {
       replicas: value.replicas,
       pipelines: value.internalPipelines + this.countCompletePipelines(value.stages),
       ...(value.contextLimit ? { contextLimit: value.contextLimit } : {}),
-      ...(value.replicas === 0 && value.maxOutputTokens ? { maxOutputTokens: value.maxOutputTokens } : {}),
+      ...((value.replicas === 0 || isMagnitudeModel(id)) && value.maxOutputTokens ? { maxOutputTokens: value.maxOutputTokens } : {}),
     }));
   }
 
@@ -550,12 +584,7 @@ export class Scheduler {
       deployment.maxConcurrency,
     );
     if (active >= concurrency) reasons.push("candidate_capacity_exhausted");
-    const fitsMemory = worker.capabilities.gpus.some(
-      (gpu) =>
-        safeVramBudget(gpu.offeredVramMb) >= deployment.peakVramMb &&
-        gpu.freeOfferedVramMb >= deployment.peakVramMb,
-    );
-    if (!fitsMemory) reasons.push("candidate_capacity_exhausted");
+    if (!fitsMemory(worker, deployment, now)) reasons.push("candidate_capacity_exhausted");
     return [...new Set(reasons)];
   }
 
@@ -708,12 +737,17 @@ export class Scheduler {
     deployment: ModelDeployment,
     now = Date.now(),
   ): boolean {
+    if (deployment.adapter === "magnitude") {
+      return verifiedMagnitude(worker, deployment, this.evidence.currentWorkerSessionId?.(worker.id), now);
+    }
     if (deployment.adapter !== "mycellios-pipeline") return true;
     if (
       deployment.verificationState !== "verified"
       || deployment.throughputSource !== "measured"
       || !deployment.activationId
       || !deployment.canaryEvidence
+      || (this.evidence.currentWorkerSessionId
+        && this.evidence.currentWorkerSessionId(worker.id) !== deployment.canaryEvidence.sessionId)
     ) {
       return false;
     }
@@ -875,6 +909,23 @@ function identityIdIsAmbiguous(
   return false;
 }
 
+function fitsMemory(worker: StoredWorker, deployment: ModelDeployment, now: number): boolean {
+  // The managed cell advertises the sum of *usable* memory on its actual
+  // stages. Each node already deducted its own reserve before placement.
+  if (worker.identityKind === "cell" && workerHasTrustedIdentity(worker) && deployment.internalPipeline
+      && deployment.adapter === "mycellios-pipeline" && deployment.verificationState === "verified") {
+    return worker.capabilities.gpus.some(gpu => gpu.id === "cell-aggregate" && gpu.vendor === "mycellios"
+      && gpu.physicalVramMb === 0 && Math.min(gpu.offeredVramMb, gpu.freeOfferedVramMb) >= deployment.peakVramMb);
+  }
+  if (deployment.adapter === "magnitude" && deployment.execution?.backend === "cpu") {
+    const ram = worker.capabilities.hostMemory;
+    return !!ram && isFreshHostMemory(ram, now / 1000)
+      && Math.min(ram.offeredBytes ?? 0, ram.availableBytes) >= deployment.peakVramMb * 1024 ** 2;
+  }
+  return worker.capabilities.gpus.some(gpu => safeVramBudget(gpu.offeredVramMb) >= deployment.peakVramMb
+    && gpu.freeOfferedVramMb >= deployment.peakVramMb);
+}
+
 const NATIVE_REPLICA_ADAPTERS = new Set(["kokoro", "transcription", "embedding"]);
 
 /** Native replicas settle only with fresh qualification bound to this worker and build. */
@@ -884,6 +935,7 @@ function deploymentRunsOnGpu(deployment: ModelDeployment): boolean {
 }
 
 function nativeReplicaCanSettle(worker: StoredWorker, deployment: ModelDeployment, now: number): boolean {
+  if (deployment.adapter === "magnitude") return magnitudeApproval(worker, deployment, true) !== null;
   if (!NATIVE_REPLICA_ADAPTERS.has(deployment.adapter)) return true;
   const evidence = deployment.nativeReplicaEvidence;
   return deployment.verificationState === "verified" && evidence !== undefined

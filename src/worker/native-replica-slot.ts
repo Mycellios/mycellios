@@ -15,3 +15,19 @@ export interface NativeReplicaSlot {
   adapterFor(model: string, modelDigest: string): InferenceAdapter | null;
   cancel(jobId: string): Promise<void>;
 }
+
+export function combineReplicaSlots(...slots: (NativeReplicaSlot | null)[]): NativeReplicaSlot | undefined {
+  const active = slots.filter((slot): slot is NativeReplicaSlot => slot !== null);
+  if (active.length <= 1) return active[0];
+  return {
+    deployments: () => active.flatMap(slot => slot.deployments()),
+    adapterFor(model, digest) {
+      for (const slot of active) {
+        const adapter = slot.adapterFor(model, digest);
+        if (adapter) return adapter;
+      }
+      return null;
+    },
+    async cancel(jobId) { await Promise.all(active.map(slot => slot.cancel(jobId))); },
+  };
+}

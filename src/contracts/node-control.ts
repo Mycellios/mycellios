@@ -1,3 +1,4 @@
+import { modelId as ggufModelId } from "./standalone-gguf.js";
 import { z } from "zod";
 import {
   workerAdmissionIdentitySchema,
@@ -166,7 +167,9 @@ export const nodeSnapshotSchema = z.object({
   policy: nodeWorkPolicySchema.optional(),
   activeCommandIds: z.array(z.string().uuid()).max(256),
   build: z.object({ version: z.string().min(1).max(128), sourceRevision: z.string().regex(/^[a-f0-9]{40}$/) }).strict(),
-  runtime: z.object({ ready: z.boolean(), abi: runtimeIdentifier.nullable(), backend: runtimeIdentifier.nullable(), uninstallAvailable: z.boolean().optional() }).strict(),
+  runtime: z.object({
+    residentModels: z.array(ggufModelId).max(ggufModelId.options.length).optional(),
+    ready: z.boolean(), abi: runtimeIdentifier.nullable(), backend: runtimeIdentifier.nullable(), uninstallAvailable: z.boolean().optional() }).strict(),
   // Reported only by nodes that carry the signed component updater. Older
   // builds omit it and are never auto-updated (specs/node-runtime-auto-update).
   updates: nodeUpdateObservationSchema.optional(),

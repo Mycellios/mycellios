@@ -11,8 +11,7 @@ micro-batch sizes that are bit-identical to one-position execution, and
 reports them in its READY frame. Every later input of at most
 ``exact_window`` positions is cut into chunks of that size, so a speculative
 wave gives the same result as decoding the same positions one at a time.
-Longer inputs (prompt prefill) run whole: speculative and plain decoding run
-them identically, so they cannot make the two differ.
+Both decoding paths use the same bounded batches for longer prompt inputs.
 """
 
 from __future__ import annotations
@@ -111,8 +110,15 @@ class _Executor:
     def __init__(self, runtime, config: dict[str, Any]) -> None:
         self.runtime = runtime
         build = runtime.PINNED_BUILDS[config["build"]]
-        library = runtime.LlamaCppLibrary.load(config["build_dir"], build)
+        library = runtime.LlamaCppLibrary.load(
+            config["build_dir"], build,
+            compact_cpu=bool(config.get("compact_cpu", False)) and int(config["gpu_layers"]) == 0,
+        )
+        if int(config["gpu_layers"]) > 0 and library.offload_backend == "cpu":
+            raise runtime.LlamaCppRuntimeError("llama_cpp_gpu_offload_unavailable")
         self.head = bool(config["head"])
+        if self.head and config.get("muse_residual", False):
+            raise ValueError("Muse residuals require hidden input")
         self.stage = runtime.LlamaCppStage(
             library,
             config["view"],
@@ -123,6 +129,8 @@ class _Executor:
                 batch_tokens=int(config["batch_tokens"]),
                 max_sequences=int(config["max_sequences"]),
                 output_layer=config["output_layer"],
+                compact_cpu=bool(config.get("compact_cpu", False)),
+                muse_residual=config.get("muse_residual", False),
             ),
         )
         self.exact_window = int(config["exact_window"])
@@ -138,9 +146,12 @@ class _Executor:
             "batch_classes": [list(group) for group in self.report.classes],
             "exact_sizes": list(self.report.exact_sizes),
             "exact_window": self.exact_window,
-            "runtime_abi": self.stage.library.build.runtime_abi,
+            "runtime_abi": self.stage.library.build.runtime_abi + (
+                "-compact-cpu" if self.stage.options.compact_cpu and self.stage.options.gpu_layers == 0 else ""
+            ),
             # Blocks run on the GPU only when they were offloaded and ggml found one.
             "backend": self.stage.library.offload_backend if self.stage.options.gpu_layers > 0 else "cpu",
+            "cpu_variant": self.stage.library.cpu_variant,
             "gpu_devices": [list(device) for device in self.stage.library.gpu_devices],
         }
 
@@ -179,30 +190,43 @@ class _Executor:
         """Run ``values`` (token ids or hidden rows) in chunks of at most ``chunk``."""
 
         count = len(values)
-        sizes = (count,) if chunk is None or count > self.exact_window else self.runtime.plan_micro_batches(count, chunk)
+        maximum = self.stage.options.batch_tokens
+        if chunk is not None and count <= self.exact_window:
+            maximum = min(maximum, chunk)
+        sizes = self.runtime.plan_micro_batches(count, maximum)
         outputs: list[np.ndarray] = []
         start = 0
         tail = self.stage.options.output_layer is None
-        for size in sizes:
-            part = values[start:start + size]
-            start += size
-            rows = "none" if tail and mode == MODE_NONE else "all"
-            if self.head:
-                result = self.stage.forward_tokens(request_id, part, logits_rows=rows)
-            else:
-                result = self.stage.forward_hidden(request_id, np.asarray(part, dtype=np.float32), logits_rows=rows)
-            if tail:
-                if result.logits is not None:
-                    outputs.append(result.logits)
-            else:
-                outputs.append(result.hidden)
-        if not outputs:
-            return None
-        merged = np.concatenate(outputs)
-        if raw or not tail:
-            return merged
-        tokens = merged.argmax(axis=1).astype(np.int32)
-        return tokens[-1:] if mode == MODE_LAST else tokens
+        committed = self.stage.sequence_length(request_id)
+        try:
+            for size in sizes:
+                part = values[start:start + size]
+                start += size
+                rows = "all"
+                if tail and not raw:
+                    # A prompt normally needs only the final vocabulary row.
+                    # Verification and the exactness self-test still see every row.
+                    if mode == MODE_LAST:
+                        rows = "last" if start == count else "none"
+                    elif mode == MODE_NONE:
+                        rows = "none"
+                if self.head:
+                    result = self.stage.forward_tokens(request_id, part, logits_rows=rows)
+                else:
+                    result = self.stage.forward_hidden(request_id, np.asarray(part, dtype=np.float32), logits_rows=rows)
+                if not tail:
+                    outputs.append(result.hidden)
+                elif result.logits is not None:
+                    outputs.append(result.logits if raw else result.logits.argmax(axis=1).astype(np.int32))
+            if not outputs:
+                return None
+            return outputs[0] if len(outputs) == 1 else np.concatenate(outputs)
+        except Exception:
+            # The parent advances its cursor only after a successful frame.
+            # A failure in a later batch must leave both KV cursors aligned.
+            if self.stage.sequence_length(request_id) > committed:
+                self.stage.truncate(request_id, committed)
+            raise
 
     def serve(self, source: BinaryIO, sink: BinaryIO) -> None:
         while True:

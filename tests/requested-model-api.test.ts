@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ModelActivationManager } from "../src/coordinator/model-activation-manager.js";
-import type { ModelActivationProgressEvent } from "../src/coordinator/model-catalog.js";
+import { modelCapacityProfile, type ModelActivationProgressEvent } from "../src/coordinator/model-catalog.js";
 import {
   automaticActivationFailureIsTransient,
   createCoordinator,
@@ -86,6 +86,71 @@ describe("requested model API activation flow", () => {
       kind: "activate",
       status: "running",
     });
+  });
+
+  it("waits for measurements without claiming operations or spending retries, then starts once", async () => {
+    let ready = false;
+    const manager = Object.assign(new FakeActivationManager(), {
+      readyToClaim: async () => ready,
+      waitingMessageForModel: () => ready ? null : "Waiting for a measured return path.",
+    });
+    runtime = await createCoordinator({
+      host: "127.0.0.1", port: 8_787, databasePath: ":memory:", requestTimeoutMs: 30_000,
+    }, { activationManager: manager, automaticActivationRetryDelaysMs: [] });
+    const request = await requestedModel(runtime, "waiting-probes");
+    const refresh = async () => (await runtime!.app.inject({ method: "GET", url: "/public/v1/snapshot" })).json();
+    await refresh();
+    expect((await refresh()).requestedModels[0]).toMatchObject({
+      status: "activating", message: "Waiting for a measured return path.", activationIncident: null,
+    });
+    const timeline = async () => (await runtime!.app.inject({
+      method: "GET", url: `/public/v1/requested-models/${request.id}/timeline`,
+    })).json().data.operations;
+    expect(await timeline()).toEqual([]);
+    expect(manager.activated).toHaveLength(0);
+    ready = true;
+    await refresh();
+    await refresh();
+    expect(manager.activated.map(model => model.id)).toEqual([request.id]);
+    expect(await timeline()).toHaveLength(1);
+  });
+
+  it("refreshes an existing request when quantized weights change before activation", async () => {
+    const manager = new FakeActivationManager();
+    const inspect = vi.fn(async () => modelCapacityProfile({
+      source: "Qwen/Qwen3-0.6B", revision: "2".repeat(40), nativeCapacityKey: "new",
+      contextTokens: 4096, minimumNodes: 2, modelType: "qwen3", architecture: "Qwen3ForCausalLM",
+      totalLayers: 28, hiddenSize: 1024, weightBytes: 1_000_000_000,
+      requiredVramMiB: 2_000, minimumStageVramMiB: 600,
+    }));
+    runtime = await createCoordinator({
+      host: "127.0.0.1", port: 8_787, databasePath: ":memory:", requestTimeoutMs: 30_000,
+    }, { activationManager: manager, modelCapacityKey: () => "new", modelCapacityInspector: inspect });
+    const request = await requestedModel(runtime, "previous-request");
+    await runtime.store.setRequestedModelProfile(request.id, { ...request.profile,
+      nativeCapacityKey: "old", requiredVramMiB: 100_000 }, null);
+    const refresh = () => runtime!.app.inject({ method: "GET", url: "/public/v1/snapshot" });
+    await refresh();
+    await vi.waitFor(async () => {
+      expect((await runtime!.store.getRequestedModel(request.id))?.profile?.nativeCapacityKey).toBe("new");
+    });
+    await refresh();
+    await refresh();
+    expect(inspect).toHaveBeenCalledOnce();
+    expect(manager.activated.map(model => model.profile?.nativeCapacityKey)).toEqual(["new"]);
+  });
+
+  it("preserves activation state and refuses late profile results for a replaced request", async () => {
+    runtime = await createCoordinator({
+      host: "127.0.0.1", port: 8_787, databasePath: ":memory:", requestTimeoutMs: 30_000,
+    });
+    const request = await requestedModel(runtime, "in-flight");
+    await runtime.store.setRequestedModelActivationError(request.id, "retain-this-error");
+    expect(await runtime.store.refreshRequestedModelProfile(request, request.profile, null)).toBe(true);
+    expect((await runtime.store.getRequestedModel(request.id))?.activationError).toBe("retain-this-error");
+    await runtime.store.upsertRequestedModel({ ...request, contextTokens: 8_192 });
+    expect(await runtime.store.refreshRequestedModelProfile(request, request.profile, null)).toBe(false);
+    expect(await runtime.store.getRequestedModel(request.id)).toMatchObject({ contextTokens: 8192, profile: null });
   });
 
   it("accepts a one-node request so a model that fits one node stays unsplit", async () => {

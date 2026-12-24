@@ -388,6 +388,8 @@ def run_stage_process(
         listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         listener.bind((config.listen_host, config.listen_port))
         listener.listen(1)
+        if config.native_gguf is not None and config.native_gguf.magnitude_memory_bytes is not None:
+            listener.settimeout(config.connect_timeout_seconds)
         ready_event.set()
         emulator = LinkEmulator(config.one_way_delay_ms, config.bandwidth_mbps)
 
@@ -451,6 +453,10 @@ def run_stage_process(
                 daemon=True,
             )
             control_thread.start()
+        elif config.return_port == 0:
+            # Validated two-stage Magnitude route. READY and token frames
+            # share the upstream socket's existing generation and sequence.
+            return_socket = upstream
         else:
             return_socket = connect_with_retry(
                 config.return_host,
@@ -672,7 +678,7 @@ def run_stage_process(
                 payload,
                 upstream_send_lock,
             )
-            if return_socket is not None:
+            if return_socket is not None and return_socket is not upstream:
                 send_error_best_effort(return_socket, config.pipeline_id, payload)
         put_metric_best_effort(
             metrics_queue,
@@ -2328,6 +2334,11 @@ def validate_stage_config(config: StageProcessConfig) -> None:
     if not config.listen_host.strip() or not config.return_host.strip():
         raise ValueError("listen_host and return_host cannot be empty")
     for name, port in (("listen_port", config.listen_port), ("return_port", config.return_port)):
+        if (name == "return_port" and type(port) is int and port == 0
+                and isinstance(config.native_gguf, NativeGgufRuntimeConfig)
+                and config.native_gguf.magnitude_lfm2 and config.spec.last
+                and not config.spec.first and config.stage_index in (None, 1)):
+            continue
         if not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65_535:
             raise ValueError(f"{name} must be between 1 and 65535")
     has_next_host = config.next_host is not None

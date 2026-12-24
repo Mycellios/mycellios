@@ -1,11 +1,16 @@
+import { z } from "zod";
+import { ResidentModels, startNode as startGguf } from "./standalone-gguf.js";
 import { dirname, join, resolve } from "node:path";
 import { readNativeRuntimeBuildMetadata } from "../core/native-build-identity.js";
 import { readFileSync } from "node:fs";
 import { loadWorkerConfig } from "../core/config.js";
+import { MagnitudeReplica } from "./magnitude-replica.js";
+import { combineReplicaSlots } from "../worker/native-replica-slot.js";
 import { WorkerAgent } from "../worker/agent.js";
 import {
   createNativeNodeRuntime,
   headlessEnvironmentFromNodeConfiguration,
+  nativeCpuMemoryOffer,
 } from "../worker/headless-runtime.js";
 import { NodeConfigurationStore } from "./config-store.js";
 import { MycelliosNodeServiceHost } from "./service-host.js";
@@ -50,6 +55,11 @@ import { MemoryEmbeddingArtifactStore } from "./memory-embedding-artifact.js";
 import { measureCacheDiskBytes } from "./cache-disk-usage.js";
 import { seedOnlyExecutor, startNodeArtifactSeed, type NodeArtifactSeed } from "./artifact-seed-node.js";
 
+// Operator configuration is local only. Never accept executable paths from a node command.
+const dedicated = process.env.MYCELLIOS_NODE_GGUF === undefined ? null : z.strictObject({
+  manifest: z.string().startsWith("/"), identity: z.string().startsWith("/"),
+  port: z.int().min(1).max(65535),
+}).parse(JSON.parse(process.env.MYCELLIOS_NODE_GGUF));
 const configPath = argument("--config") ?? defaultNodeConfigurationPath();
 const allowLegacyMigration = process.argv.includes("--confirm-legacy-migration");
 const store = new NodeConfigurationStore(configPath, { allowLegacyMigration });
@@ -136,7 +146,15 @@ let commandClient: Promise<void> | null = null;
 let failure: unknown = null;
 let lastIncident: { code: string; occurredAt: string } | null = null;
 let componentInUseLease: ComponentInUseLease | null = null;
+let magnitude: MagnitudeReplica | null = null;
 let memoryReplica: MemoryEmbeddingNodeReplica | null = null;
+let reconciledGeneration: number | undefined;
+let controlDeadline = 0;
+let retryAfter = 0;
+const resident = dedicated ? new ResidentModels(model =>
+  Date.now() < controlDeadline && !!agent?.canServeResidentModel && reconciledGeneration === agent.nodeControlSession?.generation
+    && !nodeWorkRejection(model, new Date()), config.limits.maxConcurrency) : null;
+let service: { controller: AbortController; done: Promise<void> } | undefined;
 try {
   const activePythonProduct = await resolveNodePythonProduct(lifecycleConfig);
   if (activePythonProduct && componentLifecycle) {
@@ -160,8 +178,8 @@ try {
     physicalProbe?: Awaited<ReturnType<typeof createNativeNodeRuntime>>["physicalProbe"];
   } = seedOnly ? { executor: seedOnlyExecutor(config) } : await createNativeNodeRuntime(environment);
   if (config.runtime.transport === "relay-only") runtime.executor.directTransport = { enabled: false };
-  // Distributed stages have priority: the memory embedding replica yields before one prepares or starts.
-  const stageActivity = trackStageActivity(runtime.executor.launchAgent, async () => { await memoryReplica?.yieldToStage(); });
+  // Local replicas yield before a distributed stage prepares or starts.
+  const stageActivity = trackStageActivity(runtime.executor.launchAgent, async () => { magnitude?.withdraw(); await memoryReplica?.yieldToStage(); });
   // Cache entries used by preparing and running stages are never evicted.
   const cacheTracker = new NodeCacheUsageTracker(config.runtime.cachePath, join(host.stateDirectory, "cache-usage.json"));
   runtime.executor.launchAgent = cacheTracker.wrap(stageActivity.agent);
@@ -183,12 +201,17 @@ try {
   const detectedVramMiB = device
     ? Math.floor(Math.min(device.totalMemoryBytes, device.runtimeTotalMemoryBytes) / (1024 * 1024))
     : 0;
+  if (dedicated && (process.platform !== "linux" || runtime.verifiedGpuRuntime?.backend !== "cuda"
+    || !device || runtime.physicalProbe?.devices.length !== 1 || (config.limits.maxVramMiB && config.limits.maxVramMiB < detectedVramMiB))) {
+    throw new Error("resident_requires_dedicated_cuda_device");
+  }
+  const cpuOffer = nativeCpuMemoryOffer(config, runtime.executor);
   const offeredMemoryMiB = device
     ? Math.min(detectedVramMiB, config.limits.maxVramMiB || detectedVramMiB)
-    : Math.max(512, Math.floor(config.limits.maxRamMiB / 2));
+    : cpuOffer?.sharedMemoryMb ?? Math.max(512, Math.floor(config.limits.maxRamMiB / 2));
   const workerConfig = loadWorkerConfig(environment.configPath);
   // Operator memory embeddings start here only on demand from this node's owner (specs/memory-embedding-qwen06).
-  memoryReplica = seedOnly ? null : createNodeMemoryEmbeddingReplica({
+  memoryReplica = seedOnly || dedicated ? null : createNodeMemoryEmbeddingReplica({
     nodeId: config.nodeId, coordinatorUrl: environment.coordinatorUrl, cachePath: config.runtime.cachePath,
     workspace: join(host.stateDirectory, "memory-embedding-replica"), pythonExecutable: environment.pythonExecutable,
     pythonPath: environment.pythonPath, windowsJobBrokerExecutable: environment.windowsJobBrokerExecutable,
@@ -200,6 +223,20 @@ try {
     artifacts: new MemoryEmbeddingArtifactStore(join(config.runtime.cachePath, "memory-embedding")),
     logger: { info: (message) => console.log(message), warn: (message) => console.warn(message) },
   });
+  if (!dedicated && !seedOnly && runtimeMetadata.buildIdentity && process.env.MYCELLIOS_MAGNITUDE_NODE) {
+    try {
+      magnitude = new MagnitudeReplica(JSON.parse(process.env.MYCELLIOS_MAGNITUDE_NODE), {
+        nodeId: config.nodeId, buildSourceId: runtimeMetadata.buildIdentity.sourceId,
+        enabled: profile => !!agent?.nodeControlSession && agent.isReady && agent.isContributionEnabled
+          && !stageActivity.active() && memoryReplica?.status.phase === "idle"
+          && !nodeWorkRejection(profile.model, new Date())
+          && (profile.backend === "cpu"
+            ? runtime.executor.cpuEligible === true && config.limits.maxRamMiB >= profile.memoryMiB
+            : runtime.verifiedGpuRuntime?.backend === "cuda" && profile.deviceName === device?.name
+              && Math.min(detectedVramMiB, config.limits.maxVramMiB || detectedVramMiB) >= profile.memoryMiB),
+      });
+    } catch { console.warn("Invalid Magnitude configuration. Network replica disabled."); }
+  }
   const admissionSigner = await new NodeIdentityStore(
     config.coordinator.identityPath,
     platformSecretStore(),
@@ -226,11 +263,12 @@ try {
     beforeSignedAdmission: (input) => enrollmentBootstrap.redeem(input),
     reconnect: true,
     advertiseDeployment: false,
-    nativeReplica: memoryReplica ?? undefined,
+    nativeReplica: combineReplicaSlots(memoryReplica, magnitude),
     agentVersion: version,
     ...(runtimeMetadata.buildIdentity ? { buildIdentity: runtimeMetadata.buildIdentity } : {}),
     ...(runtime.verifiedGpuRuntime ? { verifiedGpuRuntime: runtime.verifiedGpuRuntime } : {}),
     ...(runtime.preferredHardwareGpu ? { preferredHardwareGpu: runtime.preferredHardwareGpu } : {}),
+    ...(cpuOffer ? { hardwareCapacityOverride: cpuOffer } : {}),
     ...(device && runtime.preferredHardwareGpu ? { hardwareCapacityOverride: {
       id: `physical-${device.index}`,
       vendor: runtime.preferredHardwareGpu.vendor,
@@ -240,7 +278,7 @@ try {
     } } : {}),
     distributedExecutor: runtime.executor,
     // A seed-only node claims no runtime performance; its probes would start Python.
-    ...(seedOnly ? {} : { runtimePerformanceProfileProbe: () => probeRuntimePerformanceProfile({
+    ...(seedOnly || dedicated ? {} : { runtimePerformanceProfileProbe: () => probeRuntimePerformanceProfile({
       pythonExecutable: environment.pythonExecutable,
       pythonPath: [environment.pythonPath],
       backend: runtime.verifiedGpuRuntime?.backend ?? "cpu",
@@ -264,7 +302,8 @@ try {
       initialEnabled: controlState.contributionEnabled && !controlState.draining,
       onRemoteChange: async (enabled) => { await controlStore.setContributionEnabled(enabled); },
     },
-    workAdmissionPolicy: nodeWorkRejection,
+    workAdmissionPolicy: dedicated ? () => "node_reserved_for_resident_model" : nodeWorkRejection,
+    residentJobCount: () => resident?.active ?? 0,
   });
   const resourceObserver = createNodeResourceObserver(config.runtime.cachePath);
   const snapshotResourceObserver = createNodeResourceObserver(config.runtime.cachePath);
@@ -333,6 +372,7 @@ try {
   snapshotResourceObserver.resetCpuBaseline();
   governor.start();
   memoryReplica?.start();
+  magnitude?.start();
   if (pendingComponentActivation && componentLifecycle) {
     await componentLifecycle.markActivationHealthy();
     pendingComponentActivation = false;
@@ -385,7 +425,8 @@ try {
             policy: currentConfig.config.policy ?? DEFAULT_NODE_WORK_POLICY,
             activeCommandIds: journal.records.filter(({ state }) => state === "applying").map(({ commandId }) => commandId),
             build: { version, sourceRevision },
-            runtime: { ready: agent?.isReady === true, abi: MYCELLIOS_RUNTIME_ABI, backend: runtime.verifiedGpuRuntime?.backend ?? "cpu",
+            runtime: { ...(resident ? { residentModels: resident.snapshot() } : {}),
+              ready: agent?.isReady === true, abi: MYCELLIOS_RUNTIME_ABI, backend: runtime.verifiedGpuRuntime?.backend ?? "cpu",
               uninstallAvailable: config.uninstall !== undefined },
             ...(await updateObservation(currentConfig.config.updateChannel)),
             diagnostics: {
@@ -433,9 +474,31 @@ try {
             restartAfterReconciliation = true;
           }
         },
-        onSnapshotAcknowledged: async () => {
+        onSnapshotAcknowledged: async ({ snapshot }) => {
           lastIncident = null;
-          if (restartAfterReconciliation) await agent?.stop();
+          if (restartAfterReconciliation) {
+            await agent?.stop();
+            return;
+          }
+          if (!dedicated || !resident) return;
+          if (commandClientAbort?.signal.aborted) return;
+          reconciledGeneration = snapshot.generation;
+          controlDeadline = Date.now() + 30_000;
+          if (!resident.allowed("muse")) {
+            if (!resident.active) service?.controller.abort();
+            return;
+          }
+          if (service || Date.now() < retryAfter) return;
+          const controller = new AbortController();
+          const done = startGguf(dedicated.manifest, dedicated.identity, dedicated.port, { resident, signal: controller.signal })
+            .catch(() => {
+              if (!controller.signal.aborted) {
+                retryAfter = Date.now() + 60_000;
+                lastIncident = { code: "resident_start_failed", occurredAt: new Date().toISOString() };
+                console.warn("resident_start_failed");
+              }
+            }).finally(() => { service = undefined; });
+          service = { controller, done };
         },
       },
       onError: (error) => {
@@ -464,11 +527,14 @@ try {
   throw failure;
 } finally {
   commandClientAbort?.abort();
+  service?.controller.abort();
+  await service?.done;
   await commandClient?.catch(() => undefined);
   governor?.stop();
   cacheEvictor?.stop();
   if (memoryHoldRestart) clearTimeout(memoryHoldRestart);
   await artifactSeed?.stop().catch(() => undefined);
+  magnitude?.stop();
   await memoryReplica?.stop().catch(() => undefined);
   await agent?.stop().catch(() => undefined);
   await componentInUseLease?.release().catch(() => undefined);

@@ -1,18 +1,22 @@
+import { isVast, type MuseAdmission } from "./managed-vast-queue.js";
 import type {ManagedModel,ManagedTextRoute} from "../contracts/managed-provider.js";
 import {MANAGED_KOKORO_MODEL} from "../contracts/speech.js";
 import type {GatewayProvider,GatewayQuote} from "./managed-gateway.js";
 import type {ManagedTextRequest,ManagedTextResult} from "./managed-openrouter.js";
 
+export class VastCatalogUnavailable extends Error {}
+
 type Chunk=(v:Record<string,unknown>)=>void;
 type Submitted=(job:unknown)=>Promise<void>;
-interface BackendQuote extends GatewayQuote {run(chunk?:Chunk,submitted?:Submitted,payload?:unknown):Promise<ManagedTextResult>}
+interface BackendQuote extends GatewayQuote {run(chunk?:Chunk,submitted?:Submitted,payload?:unknown,client?:AbortSignal):Promise<ManagedTextResult>}
 export interface ManagedTextBackend {
- readonly id:string;ensureFresh():Promise<void>;catalog():ManagedModel[];quote(request:ManagedTextRequest):BackendQuote;
- recover?(job:unknown):Promise<ManagedTextResult|null>;
+ museAdmission?(request: ManagedTextRequest, hint: unknown): MuseAdmission | undefined;
+ readonly id:string;ensureFresh(request?:ManagedTextRequest):Promise<void>;catalog():ManagedModel[];quote(request:ManagedTextRequest,accountId?:string):BackendQuote;
+ recover?(job:unknown,signal?:AbortSignal,onMissing?:()=>void,audit?:(usd:string,receiptId:string)=>void):Promise<ManagedTextResult|null>;
 }
 /** Keep each adapter's quote type paired with its own execute implementation. */
 export function managedTextBackend<Q extends GatewayQuote>(id:string,adapter:GatewayProvider<ManagedTextRequest,Q,ManagedModel>):ManagedTextBackend {
- return {id,ensureFresh:()=>adapter.ensureFresh(),catalog:()=>adapter.catalog(),...(adapter.recover?{recover:(job:unknown)=>adapter.recover!(job)}:{}),quote:request=>{
+ return {id,ensureFresh:()=>adapter.ensureFresh(),catalog:()=>adapter.catalog(),...(adapter.recover?{recover:(job:unknown,signal?:AbortSignal,onMissing?:()=>void,audit?:(usd:string,receiptId:string)=>void)=>adapter.recover!(job,signal,onMissing,audit)}:{}),quote:request=>{
   const q=adapter.quote(request);return {...q,run:(chunk,submitted,payload)=>adapter.execute(q,chunk,submitted,payload)};
  }};
 }
@@ -37,7 +41,22 @@ export class ManagedTextRouter {
    ||Object.keys(r).some(k=>!["id","backend","model","name"].includes(k)))throw new Error("managed_routes_invalid");ids.add(r.id);}
   this.routes=routes.map(r=>({...r}));
  }
- async ensureFresh(){await Promise.all([...this.backends.values()].map(async b=>{try{await b.ensureFresh();this.unavailable.delete(b.id);}catch{this.unavailable.add(b.id);}}));}
+ museAdmission(request: ManagedTextRequest, hint: unknown) {
+  return this.backends.get("vast-gguf")?.museAdmission?.(request, hint);
+ }
+ async ensureFresh(request?:ManagedTextRequest, phase?:"quote"|"dispatch"){
+  const vast=request && isVast(request.model);
+  await Promise.all([...this.backends.values()].map(async backend=>{
+   if(request && vast !== (backend.id==="vast-gguf"))return;
+   try{
+    await backend.ensureFresh(request);
+    this.unavailable.delete(backend.id);
+   }catch(error){
+    this.unavailable.add(backend.id);
+    if(phase==="quote" && vast && error instanceof VastCatalogUnavailable)throw new Error("managed_vast_catalog_unavailable");
+   }
+  }));
+ }
  private entries(){
   const result:Array<{route:ManagedTextRoute;backend:ManagedTextBackend;model:ManagedModel}>=[];
   for(const backend of this.backends.values()) {
@@ -45,8 +64,8 @@ export class ManagedTextRouter {
    const available=backend.catalog();
    const speech=available.find(m=>backend.id==="antseed-gateway"&&m.id===MANAGED_KOKORO_MODEL&&m.modality==="speech");
    if(speech)result.push({route:{id:speech.id,backend:backend.id,model:speech.id},backend,model:speech});
-   const models=available.filter(m=>m.modality==="text");
-   const routes=this.routes.length?this.routes.filter(r=>r.backend===backend.id):models.map(m=>({id:m.id,backend:backend.id,model:m.id}));
+   const models=available.filter(m=>m.modality==="text" && (backend.id==="vast-gguf" || !m.id.startsWith("mycellios/managed/vast/")));
+   const routes=this.routes.length && backend.id!=="vast-gguf"?this.routes.filter(r=>r.backend===backend.id):models.map(m=>({id:m.id,backend:backend.id,model:m.id}));
    for(const route of routes){const model=models.find(m=>m.id===route.model);if(model)result.push({route,backend,model});}
   }
   // Colliding automatic names are unavailable rather than silently choosing another payer/backend.
@@ -54,26 +73,32 @@ export class ManagedTextRouter {
   return result.filter(e=>counts.get(e.route.id)===1);
  }
  catalog():ManagedModel[]{return this.entries().filter(({model})=>model.modality==="text").map(({route,model})=>({...model,id:route.id,name:route.name??model.name,owned_by:"mycellios",processing:"external"}));}
- quote(request:ManagedTextRequest):RoutedTextQuote {
+ quoteForAccount(request:ManagedTextRequest,accountId:string):RoutedTextQuote {
+  return request.model.startsWith("mycellios/managed/vast/") ? this.quote(request,accountId) : this.quote(request);
+ }
+ quote(request:ManagedTextRequest,accountId?:string):RoutedTextQuote {
   const entries=this.entries();
-  const aliases=this.routes.length ? [] : entries.filter(e=>e.model.aliases?.includes(request.model));
+  const aliases=this.routes.length || request.model.startsWith("mycellios/managed/vast/") ? [] : entries.filter(e=>e.model.aliases?.includes(request.model));
   const entry=entries.find(e=>e.route.id===request.model)??(aliases.length===1?aliases[0]:undefined);
   if(!entry)throw new Error("managed_model_unavailable");
-  const inner=entry.backend.quote({...request,model:entry.route.model});
-  return {maximumUsd:inner.maximumUsd,maximumMicrounits:inner.maximumMicrounits,expiresAt:inner.expiresAt,
+  const inner=entry.backend.quote({...request,model:entry.route.model},entry.backend.id==="vast-gguf"?accountId:undefined);
+  return {...(inner.authorize ? {authorize:inner.authorize} : {}),maximumUsd:inner.maximumUsd,maximumMicrounits:inner.maximumMicrounits,expiresAt:inner.expiresAt,
    provider:entry.backend.id,publicModel:request.model,inner,fundingCostBasisPoints:inner.fundingCostBasisPoints??0,
    ...(inner.billingContext===undefined?{}:{billingContext:inner.billingContext}),
    body:{...(inner.body.max_tokens===undefined?{}:{max_tokens:inner.body.max_tokens}),route:{backend:entry.backend.id,model:entry.route.model,publicModel:request.model},request:inner.body}};
  }
- async execute(q:RoutedTextQuote,chunk?:Chunk,submitted?:Submitted,payload?:unknown):Promise<ManagedTextResult> {
+ async execute(q:RoutedTextQuote,chunk?:Chunk,submitted?:Submitted,payload?:unknown,client?:AbortSignal):Promise<ManagedTextResult> {
   const result=await q.inner.run(chunk?v=>chunk({...v,...(v.model?{model:q.publicModel}:{})}):undefined,
-   submitted?job=>submitted({backend:q.provider,publicModel:q.publicModel,job}):undefined,payload);
+   submitted?job=>submitted({backend:q.provider,publicModel:q.publicModel,job}):undefined,payload,client);
   return {...result,response:{...result.response,model:q.publicModel}};
  }
- async recover(value:unknown):Promise<ManagedTextResult|null> {
+ isConfiguredTextRoute(id:string,backend:string) {
+  return this.routes.some(r=>r.id===id && r.backend===backend && r.model!==MANAGED_KOKORO_MODEL);
+ }
+ async recover(value:unknown,signal?:AbortSignal,onMissing?:()=>void,audit?:(usd:string,receiptId:string)=>void):Promise<ManagedTextResult|null> {
   if(!value||typeof value!=="object"||Array.isArray(value))return null;
   const saved=value as {backend:string;publicModel:string;job:unknown};
-  const result=await this.backends.get(saved.backend)?.recover?.(saved.job);
+  const result=await this.backends.get(saved.backend)?.recover?.(saved.job,signal,onMissing,audit);
   return result?{...result,response:{...result.response,model:saved.publicModel}}:null;
  }
 }

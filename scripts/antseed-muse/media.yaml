@@ -1,0 +1,29 @@
+services:
+  muse-bridge:
+    environment:
+      MUSE_MEDIA: "1"
+    volumes:
+      - muse-socket:/run/muse:ro
+  muse-media:
+    image: ${MUSE_MEDIA_IMAGE:?provide the verified media image}
+    network_mode: none
+    user: "1000:1000"
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    pids_limit: 48
+    mem_limit: 1100m
+    cpus: 2
+    tmpfs:
+      - /tmp:size=48m,noexec,nosuid,nodev,mode=1777
+    volumes:
+      - muse-socket:/run/muse
+      - ${MUSE_WHISPER_FILE:?provide verified Whisper base weights}:/model.bin:ro
+volumes:
+  muse-socket:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=64k,uid=1000,gid=1000,mode=0700

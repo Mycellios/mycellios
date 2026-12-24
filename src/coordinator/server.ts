@@ -1,4 +1,6 @@
 import { readMuseGpu } from "./muse-gpu.js";
+import { startReferenceSync } from "./artificial-analysis.js";
+import { vastBodyLimits, visibleModels } from "./managed-vast.js";
 import { registerGguf } from "./standalone-gguf.js";
 import { Tripwires } from "./tripwires.js";
 import { CoordinatorHandoff } from "./coordinator-handoff.js";
@@ -353,6 +355,7 @@ export interface CoordinatorRuntime {
 export interface CoordinatorActivationContext {
   store: MeshStore;
   hub: WorkerHub;
+  scheduler: Scheduler;
   deploymentController: DeploymentControlPlane;
 }
 
@@ -387,6 +390,7 @@ export async function createCoordinator(
     sporePayoutGateway?: PayoutGateway;
     payoutSettlementVerifier?: PayoutSettlementVerifier;
     modelCapacityInspector?: typeof inspectHubModelCapacity;
+    modelCapacityKey?: (source: string) => string | null;
     engineRuntimeProfileReconciliation?: boolean;
     studioInference?: StudioInference;
     globalRateLimitMax?: number;
@@ -1579,7 +1583,7 @@ export async function createCoordinator(
   });
   const scheduler = new Scheduler(store, {
     runtimeLinkObservations: () => hub.runtimeLinkObservations(),
-    strictRuntimeLinks: true,
+    strictRuntimeLinks: true, currentWorkerSessionId: id => hub.currentWorkerSessionId(id),
   });
   const { mobileHub, browserInference } = await initializeBrowserCompute(app, { config, database, wallet: creditWallet,
     api: apiAccess, apiEnabled: apiAccessEnabled, principal: principalFor, workerAdmission, trusted: isTrustedLocalRequest,
@@ -1711,6 +1715,7 @@ export async function createCoordinator(
   const activationManager = options.activationManager ?? options.activationManagerFactory?.({
     store,
     hub,
+    scheduler,
     deploymentController,
   });
   if (handoff.leaderAtStartup) await activationManager?.initialize();
@@ -1982,7 +1987,7 @@ export async function createCoordinator(
   };
   const activationStatusMessageForModel = (modelId: string): string | null => {
     const retry = automaticActivationRetryState.get(modelId);
-    if (!retry) return null;
+    if (!retry) return activationManager?.waitingMessageForModel?.(modelId) ?? null;
     const incident = classifyActivationIncident({
       message: retry.lastError,
       retryCount: retry.retryCount,
@@ -2019,63 +2024,28 @@ export async function createCoordinator(
     });
   };
   const handleRequestedModelActivationFailure = async (
-    modelId: string,
     error: unknown,
-    operation?: DeploymentOperation | null,
+    operation: DeploymentOperation,
   ): Promise<void> => {
-    if (!(await store.getRequestedModel(modelId))) return;
+    const { modelId } = operation;
     const message = error instanceof Error ? error.message : String(error);
-    if (!automaticActivationFailureIsTransient(message)) {
-      automaticActivationRetryState.delete(modelId);
-      (await store.setRequestedModelActivationError(modelId, message));
-      if (operation) {
-        (await deploymentController.failOperation(
-          operation.id,
-          "activation_failed",
-          message,
-          { retryAt: null },
-        ));
-      }
-      return;
-    }
-    const previous = automaticActivationRetryState.get(modelId);
-    const retriesStarted = previous?.launching
-      ? previous.retryCount
-      : previous?.retryCount ?? 0;
-    const nextRetry = nextAutomaticActivationRetry(
-      retriesStarted,
-      message,
-      Date.now(),
-      automaticActivationRetryDelaysMs,
+    const transient = automaticActivationFailureIsTransient(message);
+    const retriesStarted = automaticActivationRetryState.get(modelId)?.retryCount ?? 0;
+    const now = Date.now();
+    const nextRetry = transient
+      ? nextAutomaticActivationRetry(retriesStarted, message, now, automaticActivationRetryDelaysMs)
+      : null;
+    const exhausted = transient && !nextRetry;
+    const recorded = await deploymentController.recordActivationFailure(
+      operation.id,
+      exhausted ? "activation_retries_exhausted" : transient ? "transient_activation_failure" : "activation_failed",
+      exhausted ? formatExhaustedActivationFailure(retriesStarted, runtimeVersion, message) : message,
+      nextRetry?.nextAttemptAt ?? null,
+      now,
     );
-    if (!nextRetry) {
-      automaticActivationRetryState.delete(modelId);
-      const exhausted = formatExhaustedActivationFailure(
-        retriesStarted,
-        runtimeVersion,
-        message,
-      );
-      (await store.setRequestedModelActivationError(modelId, exhausted));
-      if (operation) {
-        (await deploymentController.failOperation(
-          operation.id,
-          "activation_retries_exhausted",
-          exhausted,
-          { retryAt: null },
-        ));
-      }
-      return;
-    }
-    automaticActivationRetryState.set(modelId, nextRetry);
-    (await store.setRequestedModelActivation(modelId, false));
-    if (operation) {
-      (await deploymentController.failOperation(
-        operation.id,
-        "transient_activation_failure",
-        message,
-        { retryAt: nextRetry.nextAttemptAt },
-      ));
-    }
+    if (!recorded) return;
+    if (nextRetry) automaticActivationRetryState.set(modelId, nextRetry);
+    else automaticActivationRetryState.delete(modelId);
   };
   let claimingRequestedActivation = false;
   const launchRequestedModel = async (model: StoredRequestedModel): Promise<boolean> => {
@@ -2084,6 +2054,7 @@ export async function createCoordinator(
     }
     claimingRequestedActivation = true;
     try {
+      if (activationManager.readyToClaim && !(await activationManager.readyToClaim(model))) return false;
       (await deploymentController.ensureModel(model));
       (await deploymentController.setDesiredState(
         model.id,
@@ -2105,12 +2076,11 @@ export async function createCoordinator(
               automaticActivationRetryState.delete(model.id);
             }
           })
-          .catch(async (error: unknown) => {
-            (await handleRequestedModelActivationFailure(model.id, error, operation));
-          });
+          .catch((error: unknown) => background.run("requested-models:activation-failure",
+            () => handleRequestedModelActivationFailure(error, operation)));
         return true;
       } catch (error) {
-        (await handleRequestedModelActivationFailure(model.id, error, operation));
+        await handleRequestedModelActivationFailure(error, operation);
         return true;
       }
     } finally { claimingRequestedActivation = false; }
@@ -2203,6 +2173,25 @@ export async function createCoordinator(
   };
   const inferenceRouteRecovery = new InferenceRouteRecovery(hub, activationManager,
     modelsDependingOnExecutor, startInferenceRouteRepair);
+  const refreshingProfiles = new Set<string>();
+  const refreshCapacity = async (request: StoredRequestedModel) => {
+    const { id, source, revision, contextTokens, minimumNodes } = request;
+    refreshingProfiles.add(id);
+    try {
+      let profile;
+      try {
+        profile = await (options.modelCapacityInspector ?? inspectHubModelCapacity)({
+          source, revision, contextTokens, minimumNodes,
+        });
+      } catch (error) {
+        await store.refreshRequestedModelProfile(request, null, error instanceof Error ? error.message : String(error));
+        return;
+      }
+      await store.refreshRequestedModelProfile(request, { ...profile }, null);
+    } finally {
+      refreshingProfiles.delete(id);
+    }
+  };
   const reconcileRequestedModels = coalesceAsync(async () => {
     if (!handoff.singletonActive()) return; // Followers' local views would overwrite the leader's model state.
     const workers = (await store.listWorkers());
@@ -2278,7 +2267,17 @@ export async function createCoordinator(
         (await store.clearRequestedModelActivationError(request.id));
       }
     }
-    requests = (await store.listRequestedModels());
+    requests = (await store.listRequestedModels()).map(request => {
+      const expected = options.modelCapacityKey?.(request.source) ?? null;
+      if ((request.profile?.nativeCapacityKey ?? null) === expected) return request;
+      // A new authority or sequence budget invalidates cached capacity.
+      // Never block heartbeats/lease renewals on a remote manifest download.
+      if (!refreshingProfiles.has(request.id) && (!request.profileError || now - request.updatedAt >= 60_000)) {
+        refreshingProfiles.add(request.id);
+        background.run("requested-models:capacity", () => refreshCapacity(request));
+      }
+      return { ...request, profile: null };
+    });
     const views = (await requestedModelCapacityViews({
       requests,
       workers,
@@ -2447,6 +2446,16 @@ export async function createCoordinator(
     NETWORK_TELEMETRY_INTERVAL_MS,
   );
   networkTelemetryTimer.unref();
+  const stopReferenceSync = startReferenceSync({
+    databasePath: config.databasePath,
+    active: () => handoff.singletonActive(),
+    run: task => background.run("artificial-analysis", task),
+    warn: () => app.log.warn("Artificial Analysis reference sync failed"),
+  });
+  const receiptTimer = managedGateway && setInterval(() => background.run("managed-receipts", async () => {
+    await managedGateway.textGateway.recoverPendingText(() => handoff.singletonActive());
+  }, "setInterval"), 30_000);
+  receiptTimer?.unref();
   handoff.attach({ background, creditWallet, service, hub, mobileHub, persistence, apiAccess, takeover: async () => {
     (await deploymentController.initialize()); await activationManager?.initialize();
     if (handoff.singletonActive()) { (await captureNetworkTelemetry()); (await reconcileRequestedModels()); }
@@ -4169,21 +4178,7 @@ export async function createCoordinator(
       stored.id,
       stored.autoActivate ? "active" : "inactive",
     ));
-    try {
-      const profile = await (options.modelCapacityInspector ?? inspectHubModelCapacity)({
-        source: stored.source,
-        revision: stored.revision,
-        contextTokens: stored.contextTokens,
-        minimumNodes: stored.minimumNodes,
-      });
-      (await store.setRequestedModelProfile(stored.id, profile as unknown as Record<string, unknown>, null));
-    } catch (error) {
-      (await store.setRequestedModelProfile(
-        stored.id,
-        null,
-        error instanceof Error ? error.message : String(error),
-      ));
-    }
+    await refreshCapacity(stored);
     (await reconcileRequestedModels());
     const snapshot = (await publicSnapshot(store, scheduler, hub, mobileHub, activationManager, {
       activationProgressForModel,
@@ -4686,7 +4681,7 @@ export async function createCoordinator(
       mycelliosModelCatalog(models, economicLedger, managedGateway && { catalog: managedGateway.publicCatalog }),
       managedGateway?.mediaCatalog() ?? [],
     ]);
-    return publicModels(catalog, media);
+    return visibleModels(publicModels(catalog, media), null);
   });
   app.get("/public/v1/models", async (_request, reply) => {
     reply.header("Cache-Control", "public, max-age=15");
@@ -4697,15 +4692,14 @@ export async function createCoordinator(
     const models = await scheduler.listAvailableModels({ connectedWorkerIds: hub.connectedWorkerIds() }, config);
     const catalog = await mycelliosModelCatalog(models, economicLedger, managedGateway, browserInference);
     const principal = apiAccessEnabled ? principalFor(request) : { kind: "system" as const };
-    return principal.kind !== "system" && principal.userId.startsWith("demo:")
-      ? { ...catalog, data: catalog.data.filter(model => model.id === config.eventDemo?.model) } : catalog;
+    return { ...catalog, data: await visibleModels(catalog.data, principal.kind === "system" ? null : principal.userId, managedGateway?.vastConsent, config.eventDemo?.model) };
   });
 
   const settleCompletedInference = createInferenceSettlement({
     economicLedger, creditWallet, physicalContributionEvidence, store, hub, logger: app.log,
   });
 
-  app.post("/v1/chat/completions", async (request, reply) => {
+  app.post("/v1/chat/completions", vastBodyLimits(2 << 20), async (request, reply) => {
     if (isManagedModel(request.body)) {
       if (!managedGateway) throw new ApiAccessError("managed_provider_unavailable", "This managed Mycellios model is unavailable.", 503);
       return await managedGateway.chat(request, reply, principalFor(request));
@@ -4837,7 +4831,7 @@ export async function createCoordinator(
       if (usage) {
         if (streamedResult) {
           if (streamedResult.result.networkTrace) (await settleCompletedInference({
-            userId: usage.userId,
+            userId: usage.userId, funded,
             jobId: handle.jobId,
             modelId: parsed.model,
             routeClass: streamedRouteClass as "replica" | "pipeline",
@@ -4931,7 +4925,7 @@ export async function createCoordinator(
     }
     if (usage) {
       for (const part of completedParts(result)) if (part.networkTrace) (await settleCompletedInference({
-        userId: usage.userId,
+        userId: usage.userId, funded,
         jobId: part.jobId,
         modelId: parsed.model,
         routeClass,
@@ -5299,6 +5293,8 @@ export async function createCoordinator(
       const attempt = async (action: () => unknown | Promise<unknown>) => { try { await action(); } catch (error) { failures.push(error); } };
       clearInterval(staleTimer);
       clearInterval(networkTelemetryTimer);
+      stopReferenceSync();
+      if (receiptTimer) clearInterval(receiptTimer);
       for (const timer of automaticBenchmarkRetryTimers) clearTimeout(timer);
       automaticBenchmarkRetryTimers.clear();
       fleetContribution.close();

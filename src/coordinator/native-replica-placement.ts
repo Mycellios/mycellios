@@ -329,7 +329,11 @@ export class NativeReplicaPlacementBroker {
     const byId = new Map(this.config.replicas.map(replica => [replica.consumerId, replica]));
     for (const consumerId of decision.release) {
       const replica = byId.get(consumerId)!;
-      await new DeploymentControlPlane(this.store, replica.consumerId).releaseRoutesForModel(replica.modelId, now);
+      const control = new DeploymentControlPlane(this.store, replica.consumerId);
+      await this.store.database.transaction(async () => {
+        await control.releaseRoutesForModel(replica.modelId, now);
+        await control.setDesiredState(replica.modelId, "inactive", now);
+      });
       this.heldSince.delete(consumerId);
       this.draining.set(consumerId, { nodeId: replica.nodeId, memoryMiB: replica.memoryMiB, until: now + this.config.releaseGapMs });
       this.logger.info(`native_replica_released:${consumerId}`);
@@ -445,7 +449,10 @@ export async function commitReplicaReservation(
       });
     }
     const state = await control.getState(replica.modelId);
-    if (state && state.activeOperationId === null) {
+    // The broker requests activation for this lease only. Keep autoActivate off.
+    if (state?.desiredState !== "active") {
+      await control.setDesiredState(replica.modelId, "active", now);
+    } else if (state.activeOperationId === null) {
       await control.rearmAfterRuntimeChange(replica.modelId, "Native replica GPU placement requires a new lease", now);
     }
     const operation = await control.claimOperation(replica.modelId, "activate", {

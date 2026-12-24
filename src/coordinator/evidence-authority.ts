@@ -1,3 +1,6 @@
+import { magnitudeExecutorIdentity } from "../contracts/magnitude.js";
+import { canonicalJson } from "../core/json.js";
+import { engineHostFingerprint, llamaCppStageTarget } from "../contracts/native-launch-compatibility.js";
 import type { WorkerCapabilities } from "../contracts/types.js";
 
 /**
@@ -13,7 +16,7 @@ export function stripWorkerDeclaredEvidence(
       const { nativeReplicaEvidence: _native, canaryEvidence: _canary, verificationState: _state, ...claim } = deployment;
       deployment = claim;
     }
-    if (deployment.adapter !== "mycellios-pipeline") return deployment;
+    if (deployment.adapter !== "mycellios-pipeline" && deployment.adapter !== "magnitude") return deployment;
     const {
       canaryEvidence: _canaryEvidence,
       ...claim
@@ -71,10 +74,13 @@ export function mergeCurrentSessionEvidence(
         && candidate.nativeReplicaEvidence?.workerId === workerId && candidate.nativeReplicaEvidence.sessionId === sessionId);
       return verified ? { ...claim, verificationState: "verified", nativeReplicaEvidence: structuredClone(verified.nativeReplicaEvidence!) } : claim;
     }
-    if (claim.adapter !== "mycellios-pipeline") return claim;
+    if (claim.adapter !== "mycellios-pipeline" && claim.adapter !== "magnitude") return claim;
+    if (claim.adapter === "magnitude"
+      && magnitudeExecutorIdentity(sanitized) !== magnitudeExecutorIdentity(current)) return claim;
     const verified = current.deployments.find(
       (candidate) =>
-        candidate.deploymentId === claim.deploymentId
+        candidate.adapter === claim.adapter && candidate.deploymentId === claim.deploymentId
+        && (claim.adapter !== "magnitude" || canonicalJson(candidate.execution) === canonicalJson(claim.execution))
         && candidate.model === claim.model
         && candidate.modelDigest === claim.modelDigest
         && candidate.activationId === claim.activationId
@@ -118,8 +124,8 @@ export function mergeCurrentSessionEvidence(
         && profile.evidence.runtimePerformanceEvidenceId
           === incomingExecutor.performanceEvidence?.evidenceId
         && profile.hardwareFingerprintSha256
-          === incomingExecutor.physicalIdentity?.hostFingerprintSha256
-        && engineRuntimeIdentityMatches(incomingExecutor, profile.backend),
+          === engineHostFingerprint(incomingExecutor, profile.backend)
+        && engineRuntimeIdentityMatches(incomingExecutor, profile.backend, profile.runtimeAbi),
     );
     if (profiles.length > 0) incomingExecutor.engineProfiles = structuredClone(profiles);
   }
@@ -158,7 +164,12 @@ function engineRuntimeIdentityMatches(
   backend: NonNullable<
     NonNullable<WorkerCapabilities["distributedExecutor"]>["engineProfiles"]
   >[number]["backend"],
+  runtimeAbi: string,
 ): boolean {
+  if (runtimeAbi.startsWith("llama.cpp-")) {
+    const target = llamaCppStageTarget(executor);
+    return target?.backend === backend && target.runtimeAbi === runtimeAbi;
+  }
   if (backend === "cpu") {
     return executor.cpuEligible === true && executor.computeMode !== "gpu-only";
   }

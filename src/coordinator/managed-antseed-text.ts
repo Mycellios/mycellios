@@ -319,20 +319,26 @@ export class ManagedAntseedText {
     this.offers.set(id, next);
     this.qualifyFreeRoutes();
   }
-  async recover(value: unknown): Promise<ManagedTextResult | null> {
+  async recover(value: unknown, signal = AbortSignal.timeout(12_000), onMissing?: () => void, audit?: (usd:string,receiptId:string)=>void): Promise<ManagedTextResult | null> {
     const job = object(value) as AntseedTextJob;
-    if (job.kind !== "antseed-text-v1" || !job.response) return null;
-    const signal = AbortSignal.timeout(12_000);
+    if (job.kind !== "antseed-text-v1" || (!job.response && !onMissing && !audit)) return null;
+    if (!job.bootId || !Number.isSafeInteger(job.cursor) || job.cursor < 0 || !job.requestId || !job.tag
+      || !job.offer?.seller || job.offer.public?.modality !== "text") throw new Error("antseed_job_invalid");
+    let matched = false;
     let cursor = job.cursor, total = 0n, input = 0n, output = 0n;
     for (let pageNumber = 0; pageNumber < 100; pageNumber++) {
       const page = await this.feed(cursor, signal);
-      if (page.bootId !== job.bootId || page.oldestSeq > cursor + 1) throw new Error("antseed_receipt_history_lost");
+      if (page.bootId !== job.bootId || page.oldestSeq > cursor + 1) {
+        if (onMissing && !matched) { onMissing(); return null; }
+        throw new Error("antseed_receipt_history_lost");
+      }
       let previous = cursor;
       for (const raw of page.events) {
         const e = object(raw);
         if (!Number.isSafeInteger(e.seq) || e.seq <= previous || e.seq > page.cursor) throw new Error("antseed_receipt_sequence_invalid");
         previous = e.seq;
         if (e.tag !== job.tag) continue;
+        matched = true;
         if (e.requestId !== job.requestId || e.sellerPeerId !== job.offer.seller || e.buyerIdentity !== "default" || e.purpose
           || units(e.outputImages) !== 0n) throw new Error("antseed_receipt_mismatch");
         total += units(e.amountUsdc); input += units(e.inputTokens) + units(e.cachedInputTokens); output += units(e.outputTokens);
@@ -340,6 +346,9 @@ export class ManagedAntseedText {
       if (page.events.length < 1000) break;
       if (page.cursor <= cursor || pageNumber === 99) throw new Error("antseed_receipt_history_incomplete"); cursor = page.cursor;
     }
+    if (matched && total > 0n) audit?.(decimal(total,6),`antseed:${job.bootId}:${job.tag}`);
+    if (!matched && !job.offer.free) onMissing?.();
+    if (!job.response) return null;
     const free = usdAtoms(job.offer.input) + usdAtoms(job.offer.output) === 0n;
     if (!free && (input !== BigInt(job.response.usage.prompt_tokens) || output !== BigInt(job.response.usage.completion_tokens)
       || total === 0n)) return null;

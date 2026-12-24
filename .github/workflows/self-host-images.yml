@@ -34,7 +34,8 @@ jobs:
     name: Plan self-host images
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Allow 5 minutes for matrix selection and 75 for a selected computer build.
+    timeout-minutes: 90
     permissions:
       contents: read
       packages: read

@@ -80,6 +80,11 @@ These rules apply to the complete repository.
   surfaces consume contracts; contracts must not import a product surface.
 - The Python data plane belongs under `python/distributed_runtime`. TypeScript
   launch/orchestration code belongs under `src/distribution`.
+- The private Magnitude 8B expert worker authenticates the complete GGUF but
+  budgets only its expert cache, decode workspace, transient reads and safety
+  margin. Keep root weights and sequence history in the root budget. On macOS
+  use the actual page size and fail closed when memory cannot be measured.
+  Check test_dense_tiering, test_magnitude_moe and test_magnitude_peer.
 - Cold Hugging Face checkpoint profiling runs inside the coordinator's memory
   budget. Use one HTTP download worker with Xet disabled for the profiler.
   Preserve the pinned revision and exact safetensors header inspection.
@@ -140,6 +145,86 @@ These rules apply to the complete repository.
 - Dated investigations, handoffs and completed specs are not active docs.
 
 ## Changes and verification
+
+- Artificial Analysis is a private coordinator reference. Keep the API key
+  server-side, refresh at most once per 24 hours, and replace the cache only
+  after validating all pages. BenchLab ranks only explicit candidate slugs.
+  An absolute `MYCELLIOS_MODEL_RANKINGS_PATH` enables private atomic v1
+  slug lists for Agent every 12 hours and on new complete sources. Keep
+  timestamps in milliseconds, scores private and eligibility local to Agent.
+  With authorized `ARTIFICIAL_ANALYSIS_WEB=true`, enrich the free catalog
+  from the two public pages without credentials. Match both ID and slug.
+  `ARTIFICIAL_ANALYSIS_PRO=true` selects the detailed API instead.
+  Use FrontierCode 2.0 for coding and
+  AutomationBench-AA for workflows, never the retired coding/agentic indices
+  or a general score in place of missing evidence.
+  Scores do not authorize a model change, a fallback or a purchase. Check
+  `tests/artificial-analysis.test.ts` when changing this integration.
+
+- `npm run local:magnitude` is an opt-in, loopback-only Engine client
+  (see `docs/DEVELOPMENT.md`). Keep it out of worker deployment, qualification,
+  routing and settlement. The benchmark uses fixed prompts and reports only
+  observed usage. Check `tests/magnitude-local.test.ts` and `tests/adapters.test.ts`.
+  The separate whole-model slot requires `MYCELLIOS_MAGNITUDE_NODE` on a
+  paired node and `MYCELLIOS_MAGNITUDE_APPROVALS` on the coordinator. Preserve
+  exact GGUF and reference checks, sealed leases, session-bound qualification
+  and single-slot admission. CPU stays unfunded. Credits require a separately
+  approved physical CUDA device and the payer's bound hold. Check
+  `tests/magnitude-network.test.ts` including its opt-in real CPU and isolated
+  PostgreSQL cases as described in `docs/DEVELOPMENT.md`.
+  The manual `magnitude-lfm2` executor pins LFM2.5-350M and 1.2B-Instruct Q8_0
+  separately. Keep CPU as default, DirectML explicit with memory and FP16
+  checks, and both outside automatic activation and billing. Preserve KV and
+  convolution history on rollback. DirectML needs a contiguous committed KV
+  prefix. Only the two-stage remote trial can share one GDLP connection with
+  return port zero. Check `python/tests/test_magnitude_lfm2.py` and native GGUF
+  preparation. Use `python -B -m tests.benchmark_magnitude_lfm2` from `python/`
+  for fixed-reference timings, retaining separate evidence from each host.
+  The source-only `distributed_runtime.magnitude_route` trial admits resident
+  FP32 stages against live capacity and an explicit budget per host. Prefer
+  a local fit, compare matching local timings only and require a fresh private
+  tail receipt for a split. Only `--allow-disk` may page a complete local
+  CPU stage in this trial. Recheck authenticated GGUF ranges on every read,
+  keep both read slots within one encoded layer and reuse only one decoded
+  FP32 layer. Check Q8_0 conversions bit for bit against the GGUF decoder.
+  Cache only verified encoded batches within vacant request history space.
+  Prefer mid-layer batches only if they fit together and total cached bytes
+  match or exceed packing in read order. Reclaim space before admitting
+  another request and clear the cache at zero requests.
+  In the private selector, cap paged CPU prefill at 32 tokens per pass.
+  Only `--allow-disk` accepts `--disk-context-tokens` for a shorter paged
+  context. Default to 2048, reserve four full histories at the chosen cap,
+  and check prompt plus output before queueing any member of a local batch.
+  Keep resident and split trials at three and exclude paged timings from
+  resident ranking. Use `inspect_native_gguf_stage` when a verifier also needs
+  the parsed header. Authenticate afresh at launch and keep startup through
+  the first warmup token separate from steady-state timings.
+  Check `python/tests/test_magnitude_route.py` and `test_native_gguf_disk_tiering.py`.
+  The source-only `distributed_runtime.magnitude_chat` trial uses a fresh
+  private tail receipt, the pinned 1.2B Instruct tokenizer and template,
+  authenticated loopback and one text turn at a time. Keep it separate from
+  device-only chat, worker enrollment and billing. On macOS check live
+  available memory with the locked psutil wheel. Verify `test_magnitude_chat.py`,
+  `test_magnitude_lfm2.py` and the separate Agent Pi smoke test. For standby
+  selection use only explicit private peers or operator-controlled `*.ready.json`
+  receipts, fresh single-use generations and the same executor identities.
+  Check `test_magnitude_route.py` and recovery.
+  The source-only CPU trial `distributed_runtime.magnitude_moe` pins LiquidAI
+  LFM2-8B-A1B Q8_0 separately. Keep it out of native stage admission, automatic
+  routing and settlement. Pin the header before indexing expert banks, authenticate
+  the complete file and verify every range read. Reuse one decoded expert and
+  bound the encoded cache by whole experts. Report file traffic separately from
+  physical disk I/O. Check `test_magnitude_moe.py` including the opt-in full-bank
+  Transformers comparison in `docs/DEVELOPMENT.md`.
+  The separate source trial `distributed_runtime.magnitude_peer` runs selected
+  odd experts on one trusted worker with mutual TLS and the same pinned file.
+  Bound shared GPU memory against both budgets. Reject missing completion
+  receipts and device fallback. Check `test_magnitude_peer.py`.
+  The opt-in `distributed_runtime.magnitude_moe_chat` uses the trusted leaf
+  certificate's private IP and the pinned 8B tokenizer. Retain authenticated
+  weights only. Retry a lost projection once per turn with the same identity,
+  never a final receipt. Check `test_magnitude_moe_chat.py` and Agent's
+  `verify-magnitude-split.ts --moe` against the private root.
 
 - Hosted direct voice uses /v1/managed/voice with the authenticated Mycellios
   account and MYCELLIOS_VOICE_WALLET_SECRET shared only by Agent API and the
@@ -239,6 +324,9 @@ These rules apply to the complete repository.
   Full suites remain paused. The receipt lists actual checks and NOT RUN items;
   related-test discovery is not proof of complete behavioral coverage. Security,
   auth, billing, migrations, dependencies and native changes retain focused gates.
+  For Desktop Turbo, keep the exact Agent helper paths in the proportional
+  gate. Run the offline Python tests, Python and removal script syntax checks
+  and Linux packaging test. These do not qualify physical GPU activation.
   Real release builds, artifact identity, rollback and health checks remain required.
   Production web/API/coordinator deploys go only through Jarvis. With
   `MYCELLIOS_UNIFIED_RELEASE=enabled`, the version-increasing main commit owns
@@ -267,7 +355,9 @@ These rules apply to the complete repository.
   target is the coordinator only: its `/health` must keep returning `revision`
   (baked from the `DEPLOY_REVISION` build arg) and its critical routes are `/`
   (landing) and `/downloads/` (308 to the installers); keep both under 400. Jarvis
-  also deploys Agent (web, API and worker) from the agent image. Its revision is the
+  also deploys Agent (web, API and worker) from the agent image. Only the hosted
+  image opts into idle summaries with MYCELLIOS_PROACTIVE_COMPACTION=muse.
+  Keep the self-host build opt-in. Its revision is the
   `revision` of `/ready` (`/agent/ready` behind the proxy), baked from `GIT_SHA`; its
   public `/health` stays a constant `{ ok: true }` by design. Agent migrations must
   stay compatible with the serving revision: Jarvis boots both revisions on a
@@ -276,6 +366,8 @@ These rules apply to the complete repository.
   self-hosted runners on this public repository or the retired server/Dokploy routes.
   Verify workflow changes with `node --test scripts/ci-fast-delivery.test.mjs`
   through the shared queue; do not re-enable the paused full suites implicitly.
+  Self-host planning waits for a selected computer build to finish and checks GHCR
+  again before scheduling amd64. Preserve the published digest even after job failure.
   For self-host tag recovery, use `self-host-release-recovery.yml` on main with the
   original verified installer run ID. Reuse its immutable image digests.
 
@@ -652,9 +744,11 @@ These rules apply to the complete repository.
 
 ## Execution route admission
 
-- Long prompts on internal pipelines get a bounded first-token window within the
-  request deadline. Short requests retain the measured startup timeout. Verify
-  both paths in `tests/mesh-failover.test.ts`.
+- An explicit per-model deadline can extend the 120-second first-token cap for
+  internal pipelines with at least 1,024 estimated input tokens, up to half the
+  remaining request time. Keep other routes and shorter prompts on their existing
+  budgets. Idle SSE comments must never count as tokens or reset deadlines. Check
+  `tests/mesh-failover.test.ts`, `tests/adapters.test.ts` and `python/tests/test_server.py`.
 - For text models served only by internal pipelines, `/v1/models` publishes a
   client output ceiling based on the route's service claims and request deadline.
   Reserve half of that deadline for input processing and transport. Verify
@@ -928,11 +1022,24 @@ These rules apply to the complete repository.
   AntSeed is the default operator upstream; keep its buyer identity separate
   from customer BYOK providers. Use signed attributed spend, durable credit holds
   and GET-only recovery for late receipts; never retry an uncertain paid request.
+  Keep background text recovery and manual reconciliation on the same purchase lease.
   Run the managed provider/AntSeed text tests and the isolated managed-purchases
   PostgreSQL suite for changes to that boundary. No local fixture activates it.
   Gateway API keys use the separate `antseed-gateway` adapter and its scoped
   receipt session, never the local buyer control-secret field. Run its gateway
   tests too. Keep models without an enforceable upstream cost contract disabled.
+  For AntSeed text, release a refused request only after matching one final
+  key-scoped receipt with the exact request, seller, model and refusal, zero
+  token counts and no pending or recorded spend. Preserve uncertain supplier exposure.
+  Vast account sponsorship uses a private SHA-256 digest in the file adjacent
+  to MYCELLIOS_MANAGED_VAST_CONFIG with suffix .sponsor. Apply the operator_sponsored
+  migration and drain all older coordinators before enabling it. Keep the nominal
+  hold, receipt and operator budgets even when the wallet debit is zero. See
+  specs/managed-provider/spec.md and run the isolated managed-purchases suite.
+  For managed Vast and AntSeed text only, operator coverage may release the
+  payer hold after 24 hours and exhausted recovery. Preserve the original
+  purchase and its maximum in both budgets. Never charge that payer later.
+  See the operator coverage rules in `specs/managed-provider/spec.md`.
   Exact-zero AntSeed offers are the free route: skip stakers-only sellers, assume a
   bounded window when undeclared, start accounts on the stable recommended
   `mycellios/managed/free` model over routes passing the coordinator's own zero-priced
@@ -949,7 +1056,8 @@ These rules apply to the complete repository.
   (`free_requires_antseed`). A free route publishes and admits the seller's whole
   declared window (freeTextLimits, MANAGED_FREE_TEXT_MAX_REQUEST_BYTES = 1 MiB),
   not the paid 128 KiB byte bound, so a Mico's instructions and tools fit; paid
-  routes keep that bound. Check tests/managed-free-offers.test.ts,
+  OpenRouter and AntSeed routes keep that bound. Vast GGUF uses a separate
+  4 MiB request budget and tokenized admission against the shared context. Check tests/managed-free-offers.test.ts,
   tests/managed-provider.test.ts and the isolated managed-purchases suite.
   `token-bounded-v2` expands only verified text/tool offers behind an advertised
   gateway reservation contract. Preserve `deepseek-bounded-v1` and recovery of
@@ -1028,9 +1136,45 @@ These rules apply to the complete repository.
   manifests, runtime profiles and draft bindings separate. Qualify each model
   independently before adding its authority to production.
 - Pace native GGUF package hashing on Windows without skipping any digest checks.
-  Cancellation must interrupt both streaming and pacing waits.
+  Use bounded 1 MiB reads on every platform, including the final partial block.
+  Cancellation must interrupt both streaming and pacing waits. Check stage-artifact-preparer.
+- Only an explicitly CPU-configured native node may set `runtime.cpuMemoryOfferMiB`.
+  Preserve the default fallback, half-budget and half-host caps on explicit offers,
+  zero physical VRAM, live availability and reserves. Check node-config-store,
+  desktop-hardware-selection and connected-executor-activation.
+- On a planned stop of a running pipeline, let the root send SHUTDOWN before
+  aborting the shared launch signal. Give remote exits one bounded grace period.
+  Startup cancellation and runtime failure still abort immediately. Verify
+  `tests/launch-supervisor.test.ts` and the worker tunnel tests.
 - Automatic llama.cpp routes reserve active sequence slots before allocating
   retained sessions. Keep their sum within the four native executor slots.
+  Use the same pinned GGUF index, context and slot budget for capacity,
+  placement and launch. On long prompts prefer full llama.cpp batches in
+  automatic plans, preserving explicit phase plans and exact verification.
+  Use an authenticated GGUF header only within its own launch. Always verify
+  the sealed package again on the next launch, even with a cached view.
+  Compact CPU stages need every hidden row but only the tail needs logits.
+  The private suggest_decode_split helper only proposes a new two-stage trial.
+  Supply memory-qualified cuts and two runs of paired decode times without network or
+  prompt work. Rebenchmark before changing placement. Check test_llama_cpp_rebalance.
+  The private Muse CPU probe pins a 24/28 split and b12613 Linux x64.
+  Keep the residual callback restricted to the verified tail. Check
+  test_muse_stage and test_muse_residual alongside the llama_cpp tests.
+  Keep probe_decode_group confined to private compact CPU trials. Compare
+  every stream against its own serial token IDs before reporting throughput.
+  Check test_llama_cpp_runtime and test_llama_cpp_stage.
+  The private LlamaCppDraftProvider requires an isolated complete GGUF stage,
+  matching token IDs and a separate memory budget. Keep its KV scoped to one
+  request and verify every proposal with the target. Check test_llama_cpp_draft
+  and test_macro_wave_adapter. This adapter is not a public launch profile.
+  Preserve the native stream's validated finish reason for tasks and canaries.
+  EOS can coincide with the output cap. Check adapters and worker-hardening.
+  Check full-block prefill, truncation and verification against one stage
+  when changing the pinned llama.cpp build or its output selection.
+  Wait for a measured directed return path. Test
+  native-gguf-model, connected-executor-activation and the affected Python
+  llama_cpp suites. Direct renewal requires both peers to confirm delivered
+  offsets. Verify direct-route-lifetime and runtime-direct-transport-integration.
 - Contribution reconciliation may pause a node but must not resume a persisted
   owner pause. Resume requires a fresh explicit control command; component activation
   must also read the current persisted state. Verify node-command-applicator and
@@ -1069,7 +1213,72 @@ These rules apply to the complete repository.
   the complete workspace suite. Shared contracts still typecheck web/API/worker/Desktop;
   keep executor sibling regressions and the dedicated PostgreSQL/native/browser gates.
 
+- An enrolled Linux node can supervise a dedicated Muse process with
+  MYCELLIOS_NODE_GGUF (docs/DEVELOPMENT.md). Keep runtime.residentModels
+  observational, preserve owner pause/drain and never offer the same GPU for
+  mesh work. Check standalone-gguf, node-reconciliation-store and worker-update-drain.
 - Private full-model GGUF nodes use the opt-in /gguf coordinator namespace
   and pinned operator manifest in docs/DEVELOPMENT.md. Keep them separate from
-  mesh admission, billing and distributed evidence. Run tests/standalone-gguf.test.ts
-  on Linux and qualify the actual pinned llama-server builds independently.
+  mesh admission, billing and distributed evidence. Preserve acknowledged WebSocket
+  fragments so large uploads cannot starve worker pings over SSH. Run tsc -p tsconfig.build.json (production types) and
+  tests/standalone-gguf.test.ts on Linux and qualify the actual pinned llama-server builds independently.
+  Muse vision requires a verified projector and the worker vision flag. Keep its shared pool at 512K,
+  restrict inputs to inline PNG and JPEG, reserve visual tokens and disable prefix reuse on image turns.
+  Serialize each identified Muse conversation, even across short and large turns.
+  Share museCapacity between Vast and the worker for identified Muse text.
+  Limit identified conversations to six per owner, including Vast usage retries.
+  Keep all 12 worker slots available across owners and cap identified medium
+  and large requests together at four per node. Preserve
+  the two-request mixed owner limit, short/large overlap and measured KV limits.
+  Verified Muse sales have a separate pending limit of 12. Share the same 12 active
+  slots and KV pool, honor aged requests and never trust unsigned priority metadata.
+  Keep seller signing keys off the GPU and strip signed metadata before tokenization.
+  Preserve the interactive reservation, bounded wait priority and continuous
+  prefill in docs/DEVELOPMENT.md. Never split a document into paid subrequests.
+  Reuse Muse prefixes only in worker-selected slots for the same account and
+  conversation. Preserve full token admission, consent and billing. Keep cache
+  metadata outside quotes and the model payload. Upgrade private node and
+  bridge before enabling conversation affinity on the public route.
+- Keep managed Vast admission ahead of reservation and shared by Muse and Qwen
+  for each paying account. A waiting request must not hold Credits or send an
+  inference. Keep replay available and recheck consent and pricing on dispatch.
+  Exercise tests/managed-text-stream.test.ts when changing Muse tool calls.
+  Reserve managed_vast_catalog_unavailable for transient discovery failures
+  before the initial quote. Agent relies on this to retry before any charge.
+- Agent Settings → Models owns the Vast permission. The public account dialog links there.
+  Accept only omitted or false `store` on Vast requests and keep it out of the GGUF payload.
+  Optional managed Vast text uses the existing Credits gateway and versioned
+  account consent before dispatch. Keep the GGUF bridge private and the account
+  signing key off workers. See docs/DEVELOPMENT.md and exercise managed-provider,
+  managed-purchases.postgres and standalone-gguf tests together.
+
+- The private Kitten AntSeed adapter uses offline INT4 inference on CPU and
+  a single authenticated chat message. Preserve the explicit language prefix,
+  input token accounting and 1 MiB WAV limit. Run python3 -m unittest discover
+  -s scripts/antseed-kitten and check one real clip before activation.
+
+- The private AntSeed Whisper adapter in scripts/antseed-whisper accepts one
+  inline mono PCM16 WAV at 16 or 24 kHz. Keep the 30-second and byte limits,
+  original digest, bearer authentication and fixed private engine destination.
+  Log only rejection codes. Check with python3 -m unittest discover -s
+  scripts/antseed-whisper and verify a real Kokoro clip before activation.
+
+- Keep the Muse free trial on its own zero-price provider so the paid
+  provider retains its 12 slots. The trial shares the existing private bridge,
+  runs one replica with persistent state and counts health probes toward the
+  daily cap. Never retry or upgrade free requests to paid ones. Run node --test
+  scripts/antseed-muse/trial.test.mjs when changing these limits.
+
+- The optional Muse AntSeed seller adapter in scripts/antseed-muse uses only
+  authenticated managed chat with inline PNG/JPEG and UTF-8 text attachments.
+  PDF, audio and video require the offline media.yaml converter. Run bash
+  scripts/antseed-muse/check-media.sh before advertising these inputs.
+  Never fetch buyer URLs or read attachment paths. Keep the GGUF listener private, credentials
+  separate and provider activation manual. Map managed_model_unavailable to HTTP 503
+  so AntSeed probes detect downtime. Never retry a purchase in the bridge.
+  MUSE_EXTENDED=1 requires the v2 signed worker and a 0.028 Credit ceiling.
+  Verify long context and function calls through the seller before listing them.
+  Emit buffered SSE only after validating
+  a single bounded upstream completion. Check with node --test
+  scripts/antseed-muse/bridge.test.mjs and bash scripts/antseed-muse/check-container.sh.
+  See docs/DEVELOPMENT.md for deployment limits and buyer disclosure.

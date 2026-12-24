@@ -1,7 +1,7 @@
 # Native quantized stages
 
-Status: phase 1 in progress (opened 2026-11-22). The pinned runtime and its
-batch-class self-test are merged (#451); stage execution is in review.
+For the private managed pipeline see the [operator procedure](../../docs/DEVELOPMENT.md#private-managed-gguf-pipeline)
+and [scope of validation](../../docs/STATUS_AND_EVIDENCE.md#managed-qwen3-8b-pipeline).
 
 ## Goal
 
@@ -106,8 +106,8 @@ llama.cpp build:
 - TRUNCATE maps to `llama_memory_seq_rm`.
 
 The wire protocol, the activation codec, the speculation controller and the
-VERIFY conveyor do not change. Hidden states leave llama.cpp as float32 and are
-encoded by the existing codec.
+VERIFY conveyor keep their stage semantics. Hidden states leave llama.cpp
+as float32. Managed llama.cpp routes default to FP32 across stage boundaries.
 
 llama.cpp runs in its own child process, which never imports Torch. On
 Windows, Torch's CPU wheels load Intel OpenMP and the official llama.cpp CPU
@@ -209,7 +209,10 @@ hash-verified libraries are ever loaded.
 
 Done for Windows x64: the Vulkan archive of b12613 (38.8 MB, which also
 carries every CPU backend). On the development PC the first installation took
-27 s and a reuse 4.5 s, most of it importing Torch. Other platforms report
+27 s and a reuse 4.5 s, most of it importing Torch. The Linux x64 CPU
+target uses the pinned b12613 Ubuntu archive. Every approved library is
+checked after extraction. A mixed route needs both targets in the same
+model authority. Unsupported platforms report
 `llama_cpp_build_unavailable_for_platform` and keep their Torch routes.
 
 Initial targets: Windows and Linux x64 with `cpu` and `vulkan`, Linux x64 with
@@ -282,14 +285,13 @@ What remains before selection is automatic, in order:
    which is the missing link for every engine family. Done: after a route
    commits, `recordEngineRuntimeActivationPlans` stores one challenge per stage
    member, or clears the model's plans and logs the reason. A serving route is
-   never failed by it. This makes renewal work. It does not solve the first
-   profile: with an authority configured, planning admits only nodes that
-   already hold a profile, so a network without profiles never activates and
-   never gets plans. Decided 2026-11-22 and done: while fewer nodes than the
-   minimum stage count hold a current engine profile, the coordinator plans
-   from runtime performance profiles alone, without engine-bound link
-   evidence. That route's challenges create the profiles, and later
-   activations return to the strict rule.
+   never failed by it. Bootstrap may include nodes with current runtime
+   measurements when the engine profiles alone cannot supply the required
+   number of stages, roles, layers, memory or availability. It still needs
+   a measured route with a return path. The new route's challenges create
+   profiles for subsequent planning. A matching resident process takes
+   priority over a second load for profiling. Foreground inference can
+   interrupt the synthetic measurement.
 4. The Python launcher and the launch agent accept `--native-gguf-executor
    llama-cpp` only when it is bound to the sealed engine authority. The stage
    artifact preparer supplies the pinned build directory and the view cache.
@@ -298,7 +300,8 @@ What remains before selection is automatic, in order:
    manifest and the executor. It is sealed into the route identity and every
    stage command, and it never names a host path. Each node's preparer
    (`src/worker/native-gguf-stage-preparer.ts`) builds or reuses its package
-   with `native_gguf_remote fetch-stage --manifest-url ... --reuse-verified`,
+   with `native_gguf_remote fetch-stage --reuse-verified` using the embedded
+   index or its pinned HTTPS reference,
    checks the returned model identity against the description, verifies the
    package again in process, and only then adds the package and its own
    llama.cpp build directory, view cache and GPU offload to the local command.
@@ -314,13 +317,14 @@ What remains before selection is automatic, in order:
    bytes each package holds, a tied head is budgeted at both ends, and the KV
    cache is float16. The checkpoint is never profiled, and measured
    safetensors candidates do not apply. The root loads only its tokenizer from
-   the Hugging Face source, at its default revision. A node without a
+   the Hugging Face source at its pinned revision. A node without a
    configured build installs the pinned one on demand (see Binaries).
 5. Requested models gain a pinned GGUF source, and nodes build their stage
    packages from it. The pin lives in the engine activation authority, not in
    the requested-model table, so it needs no migration and is bound by the
    same certification: its optional `artifact` names the GGUF's HTTPS URL,
-   SHA-256 and size, and the URL and id of its tensor manifest
+   SHA-256 and size, the id of its tensor manifest, and either an embedded
+   manifest of up to 512 KiB or its HTTPS URL
    (`src/contracts/gguf-tensor-manifest.ts`, whose identity matches the
    Python node byte for byte). The authority is valid only when the certified
    `descriptor.model.manifestDigest` is that manifest's id. The worker
@@ -342,8 +346,11 @@ The planner rules do not change; their inputs become measured:
 - One node when the model fits (`minimumNodes: 1` is accepted since #440).
   Quantized weights are about a quarter of fp16, so most models up to about 8B
   parameters fit one consumer GPU and run as replicas.
-- Otherwise the fewest large stages, using each node's profile costs and
-  capacity.
+- Respect the requested minimum even if one node could hold the model.
+  A larger placement can use up to eight distinct nodes. Include padded
+  KV slots, boundary copies, endpoint weights and per-node reserves.
+  A placement must cover all layers in order and meet the configured
+  availability of the complete route, including the return edge.
 - One engine family and one quantization per route. Stages exchange hidden
   states, and those must come from the same weights.
 - Speculation is enabled on a route only when every stage reports an exact
@@ -354,8 +361,8 @@ The planner rules do not change; their inputs become measured:
 
 At scale, packages must be cheap to build and reusable across nodes:
 
-- Cut points come from a small fixed set per model, for example every eighth
-  of the blocks. Two nodes holding the same range then hold the same package.
+- Choose contiguous cuts that fit the eligible nodes. Reuse verified
+  packages for identical model identities and ranges.
 - A node builds its own package from the published model GGUF. Done in
   `native_gguf_remote.py`: the coordinator publishes a content-addressed
   *tensor manifest* computed once from the complete file (artifact SHA-256 and

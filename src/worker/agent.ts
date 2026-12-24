@@ -1,4 +1,8 @@
+import { directCandidateSchema, directGrantSchema, directRotationCommand } from "../contracts/direct-rotation.js";
+import { executorCapability } from "./executor-capability.js";
+import { measureEngineOnNode } from "./llama-cpp-engine-probe.js";
 import { MAX_TRANSCRIPTION_RESULT_BYTES } from "../contracts/transcription.js";
+import { llamaCppStageTarget, type LlamaCppStageBuild } from "../contracts/native-launch-compatibility.js";
 import { COORDINATOR_READY_TIMEOUT_MS, CoordinatorReadyDeadline, delay, readResponseTextLimited, withAbort } from "./connection-timing.js";
 export { COORDINATOR_READY_TIMEOUT_MS } from "./connection-timing.js";
 import WebSocket from "ws";
@@ -28,6 +32,7 @@ import type { AdapterChunk, AdapterMetrics, InferenceAdapter } from "../adapters
 import { HeartbeatObservation } from "./heartbeat-observation.js";
 import { createAdapter } from "../adapters/factory.js";
 import { contentFreeFailure } from "./content-free-failure.js";
+import { isMagnitudeModel } from "../contracts/magnitude.js";
 import { SEALED_LEASES_HEADER, sealedLeaseSchema } from "../contracts/sealed-lease.js";
 import { leaseOfferJob, sealingHello, type WorkerSealingKey } from "./sealed-lease-offer.js";
 import { sha256Text } from "../core/json.js";
@@ -136,6 +141,8 @@ export interface WorkerAgentOptions {
   }) => Promise<void>;
   /** Register the physical node without claiming that a model runtime exists. */
   advertiseDeployment?: boolean;
+  /** Local full-model jobs participate in drain, never in mesh capacity. */
+  residentJobCount?: () => number;
   /** Optional node-managed native replica advertised beside the executor (native-replica-slot.ts). */
   nativeReplica?: import("./native-replica-slot.js").NativeReplicaSlot | undefined;
   /** Deterministic hardware source for embedded agents and tests. */
@@ -180,6 +187,8 @@ export interface WorkerAgentOptions {
     pythonExecutable?: string;
     computeMode?: ComputeMode;
     cpuEligible?: boolean;
+    llamaCppStageBuild?: LlamaCppStageBuild;
+    cpuHostFingerprintSha256?: string;
     acceleration?: WorkerAcceleratorDiagnostics;
     isolation?: WorkerExecutorIsolationCapability;
     /** Native peer transport. Enabled by default; options can pin listener/candidates. */
@@ -235,21 +244,6 @@ const runtimeStreamRecoveryTokenSchema = z.string()
   .regex(/^[A-Za-z0-9_-]+$/);
 const runtimeStreamGenerationSchema = z.number().int().nonnegative().max(1_000_000);
 const runtimeStreamOffsetSchema = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
-const directGrantSchema = z.object({
-  protocol: z.literal("mycellios-direct/1"),
-  connectionId: runtimeStreamIdSchema,
-  sourceNodeId: runtimeStreamIdSchema,
-  destinationNodeId: runtimeStreamIdSchema,
-  targetPort: z.number().int().min(1).max(65_535),
-  expiresAt: z.number().int().positive(),
-  secret: z.string().length(43).regex(/^[A-Za-z0-9_-]+$/),
-}).strict();
-const directCandidateSchema = z.object({
-  host: z.string().min(1).max(253),
-  port: z.number().int().min(1).max(65_535),
-  scope: z.enum(["lan", "configured", "public-mapped"]),
-}).strict();
-
 const serverMessageSchema = z.discriminatedUnion("type", [
   z
     .object({
@@ -333,6 +327,11 @@ const serverMessageSchema = z.discriminatedUnion("type", [
   }).strict(),
   z.object({
     ...envelopeFields,
+    type: z.literal("runtime.direct.rotate"),
+    payload: directRotationCommand,
+  }).strict(),
+  z.object({
+    ...envelopeFields,
     type: z.literal("runtime.direct.offer"),
     payload: z.object({
       streamId: runtimeStreamIdSchema,
@@ -356,6 +355,7 @@ const serverMessageSchema = z.discriminatedUnion("type", [
     payload: z.object({
       streamId: runtimeStreamIdSchema,
       connectionId: runtimeStreamIdSchema,
+      renewalBytes: z.number().int().min(1024 * 1024).max(16 * 1024 ** 3).optional(),
     }).strict(),
   }).strict(),
   z.object({
@@ -616,6 +616,8 @@ export class WorkerAgent {
             ...(options.distributedExecutor.directTransport
               ? { directTransport: options.distributedExecutor.directTransport }
               : {}),
+            mayRenewDirect: () => this.baseAcceptsNewWork() && [...this.preparedRuntimeModels.values()]
+              .every(model => !this.workPolicyRejection(model)),
             onDirectTransportAdvertisementChanged: (advertisement) => {
               this.applyDirectTransportAdvertisement(advertisement);
             },
@@ -706,6 +708,10 @@ export class WorkerAgent {
       : null;
   }
 
+  get canServeResidentModel(): boolean {
+    return !this.stopped && this.isReady && !!this.nodeControlSession && this.baseAcceptsNewWork();
+  }
+
   get isContributionEnabled(): boolean {
     return this.contributionEnabled;
   }
@@ -748,7 +754,7 @@ export class WorkerAgent {
 
   async waitForIdle(timeoutMs: number): Promise<void> {
     const deadline = Date.now() + Math.max(0, timeoutMs);
-    while (this.activeJobs.size > 0 || this.activeRuntimeOperations > 0) {
+    while (this.activeJobs.size > 0 || this.activeRuntimeOperations > 0 || (this.options.residentJobCount?.() ?? 0) > 0) {
       if (Date.now() >= deadline) throw new Error("worker_drain_timeout");
       await delay(Math.min(100, Math.max(1, deadline - Date.now())));
     }
@@ -878,7 +884,7 @@ export class WorkerAgent {
   get activeWorkCount(): number {
     return this.activeJobs.size
       + this.activeEvidenceChallenges.size
-      + this.activeRuntimeOperations;
+      + this.activeRuntimeOperations + (this.options.residentJobCount?.() ?? 0);
   }
 
   private applyDirectTransportAdvertisement(
@@ -1061,30 +1067,7 @@ export class WorkerAgent {
         downlinkMbps: 100,
       },
       ...(this.options.distributedExecutor
-        ? {
-            distributedExecutor: {
-              protocol: "gdlp-worker-tunnel/2" as const,
-              streamRecovery: "offset-ack-v1" as const,
-              nodeId: this.options.distributedExecutor.nodeId,
-              stageHost: this.options.distributedExecutor.stageHost,
-              stagePort: this.options.distributedExecutor.stagePort,
-              runtime: "python-safetensors" as const,
-              computeMode: this.options.distributedExecutor.computeMode ?? "automatic",
-              cpuEligible: this.options.distributedExecutor.cpuEligible === true,
-              ...(this.options.distributedExecutor.acceleration
-                ? { acceleration: structuredClone(this.options.distributedExecutor.acceleration) }
-                : {}),
-              ...(this.options.distributedExecutor.isolation
-                ? { isolation: structuredClone(this.options.distributedExecutor.isolation) }
-                : {}),
-              ...(this.directTransportAdvertisement
-                ? { directTransport: structuredClone(this.directTransportAdvertisement) }
-                : {}),
-              ...(this.options.distributedExecutor.physicalIdentity
-                ? { physicalIdentity: structuredClone(this.options.distributedExecutor.physicalIdentity) }
-                : {}),
-            },
-          }
+        ? { distributedExecutor: executorCapability(this.options.distributedExecutor, this.directTransportAdvertisement) }
         : {}),
     };
   }
@@ -1413,12 +1396,14 @@ export class WorkerAgent {
         break;
       }
       case "lease.offer": {
-        // Zod has already validated and normalized every field; a sealed
-        // request is opened in memory and validated the same way.
+        // Sealed requests are opened and validated in memory.
         let job: JobPayload;
         try { job = leaseOfferJob(message.payload, this.sealingKey); } catch {
           this.sendMessage("lease.reject", { jobId: message.payload.jobId, leaseId: message.payload.leaseId, reason: "sealed_lease_invalid" });
           break;
+        }
+        if (isMagnitudeModel(job.request.model) && !message.payload.sealed) {
+          this.sendMessage("lease.reject", { jobId: job.jobId, leaseId: job.leaseId, reason: "sealed_lease_required" }); break;
         }
         void this.execute(job);
         break;
@@ -1484,6 +1469,7 @@ export class WorkerAgent {
       case "runtime.stream.resumed":
       case "runtime.stream.end":
       case "runtime.stream.error":
+      case "runtime.direct.rotate":
       case "runtime.direct.offer":
       case "runtime.direct.connect":
       case "runtime.direct.commit":
@@ -1916,6 +1902,13 @@ export class WorkerAgent {
           profile,
         });
       } else {
+        if (challenge.probeKind === "llama-cpp-gguf-v1") {
+          const executor = this.options.distributedExecutor;
+          const target = executor && llamaCppStageTarget(executor);
+          if (!target || target.backend !== challenge.backend || target.runtimeAbi !== challenge.runtimeAbi) {
+            throw new Error("engine_runtime_probe_target_not_permitted");
+          }
+        }
         const measurement = await this.measureEngineRuntimeProfile(challenge);
         if (!measurement) throw new Error("engine_runtime_probe_unavailable");
         this.sendMessage("evidence.engine-runtime.complete", {
@@ -1948,12 +1941,10 @@ export class WorkerAgent {
     }
   }
 
-  private async measureEngineRuntimeProfile(
-    challenge: EngineRuntimeChallenge,
-  ): Promise<EngineRuntimeMeasurement | undefined> {
+  private async measureEngineRuntimeProfile(challenge: EngineRuntimeChallenge): Promise<EngineRuntimeMeasurement | undefined> {
     const probe = this.options.engineRuntimeProfileProbe;
     if (!this.options.distributedExecutor || !probe) return undefined;
-    const measured = await probe(challenge);
+    const measured = await measureEngineOnNode(challenge, this.runtimeProcesses, probe);
     if (!measured) return undefined;
     const measurement = engineRuntimeMeasurementSchema.parse(measured);
     if (
@@ -1989,20 +1980,20 @@ export class WorkerAgent {
         && candidate.modelDigest === challenge.modelDigest
         && candidate.activationId === challenge.activationId,
     );
-    if (!deployment || this.config.adapter.kind !== "mycellios-pipeline") {
-      throw new Error("deployment_canary_target_is_not_local");
-    }
+    const adapter = deployment?.adapter === "magnitude"
+      ? this.options.nativeReplica?.adapterFor(challenge.model, challenge.modelDigest)
+      : deployment && this.config.adapter.kind === "mycellios-pipeline" ? this.adapter : null;
+    if (!adapter) throw new Error("deployment_canary_target_is_not_local");
     const deadlineAt = Date.parse(challenge.expiresAt);
     const runSample = async (sampleIndex: number, publish: boolean): Promise<void> => {
+      if (adapter.kind === "magnitude" && (!this.acceptsNewWork() || this.workPolicyRejection(challenge.model))) throw new Error("paused");
       const remainingMs = deadlineAt - Date.now();
       if (remainingMs <= 0) throw new Error("evidence_challenge_expired");
       const controller = new AbortController();
-      const timeout = setTimeout(
-        () => controller.abort(new Error("evidence_challenge_expired")),
-        remainingMs,
-      );
+      const timeout = setTimeout(() => controller.abort(new Error("evidence_challenge_expired")), remainingMs);
       let output = "";
       let backendMetrics: AdapterChunk["metrics"] | undefined;
+      let finishReason: AdapterChunk["finishReason"];
       let nextObservedIndex = 0;
       try {
         if (publish) {
@@ -2013,7 +2004,7 @@ export class WorkerAgent {
             sampleIndex,
           });
         }
-        for await (const chunk of this.adapter.generate({
+        for await (const chunk of adapter.generate({
           jobId: `evidence-${challenge.challengeId}-${publish ? sampleIndex : `warmup-${sampleIndex}`}`,
           request: {
             model: challenge.model,
@@ -2023,15 +2014,14 @@ export class WorkerAgent {
             top_p: 1,
             seed: 20_260_725,
             workload_class: "benchmark",
-            // Warmups and measured samples must never share a KV/session key:
-            // reuse would make sample 0 look faster than a cold independent
-            // request and would corrupt the coordinator-observed comparison.
+            // Never share KV/session keys across independent canary samples.
             session_id:
               `evidence-${challenge.challengeId}-${publish ? "sample" : "warmup"}-${sampleIndex}`,
             deadline_ms: Math.max(1_000, remainingMs),
           },
         }, controller.signal)) {
           if (chunk.metrics) backendMetrics = { ...backendMetrics, ...chunk.metrics };
+          if (chunk.finishReason) finishReason = chunk.finishReason;
           if (!chunk.text) continue;
           const chunkBytes = Buffer.byteLength(chunk.text, "utf8");
           if (
@@ -2067,7 +2057,7 @@ export class WorkerAgent {
             sessionId: challenge.sessionId,
             sampleIndex,
             outputTokens,
-            finishReason: outputTokens >= challenge.maxOutputTokens ? "length" : "stop",
+            finishReason: finishReason ?? (outputTokens >= challenge.maxOutputTokens ? "length" : "stop"),
           });
         }
       } finally {
@@ -2080,6 +2070,7 @@ export class WorkerAgent {
     for (let index = 0; index < challenge.samples; index += 1) {
       await runSample(index, true);
     }
+    if (adapter.kind === "magnitude") await this.sendHeartbeat();
   }
 
   private async prepareDistributedRuntime(
@@ -2098,6 +2089,9 @@ export class WorkerAgent {
       if (policyRejection) throw new Error(policyRejection);
       const local = description.launchOrder.filter((process) => process.anchor.memberId === executor.nodeId);
       if (local.length === 0) throw new Error("distributed_plan_has_no_process_for_this_node");
+      const llamaCpp = description.configuration.nativeGgufSource?.executor === "llama-cpp";
+      const target = llamaCpp ? llamaCppStageTarget(executor) : null;
+      if (llamaCpp && !target) throw new Error("llama_cpp_stage_target_not_permitted");
       const prepared = executor.launchAgent.prepareRuntime
         ? await executor.launchAgent.prepareRuntime(
             description,
@@ -2107,6 +2101,7 @@ export class WorkerAgent {
               ...event,
             }),
             signal,
+            target ?? undefined,
           )
         : local;
       const preparedById = new Map(prepared.map((process) => [process.processId, process]));
@@ -2168,6 +2163,15 @@ export class WorkerAgent {
       }
       const preparedProcess = this.preparedRuntimeProcesses.get(input.process.processId);
       if (!preparedProcess) throw new Error("distributed_launch_artifact_was_not_prepared");
+      const args = preparedProcess.command.args;
+      if (args.includes("--llama-cpp-build")) {
+        const target = llamaCppStageTarget(executor);
+        const offload = args[args.indexOf("--llama-cpp-gpu-layers") + 1];
+        if (!target || target.build !== args[args.indexOf("--llama-cpp-build") + 1]
+          || !args.includes("--llama-cpp-gpu-layers") || (offload === "0") !== (target.backend === "cpu")) {
+          throw new Error("llama_cpp_stage_target_not_permitted");
+        }
+      }
       const policyRejection = this.workPolicyRejection(this.preparedRuntimeModels.get(input.process.processId) ?? null);
       if (policyRejection) throw new Error(policyRejection);
       controller = new AbortController();
@@ -2348,6 +2352,7 @@ export class WorkerAgent {
     let output = "";
     let outputBytes = 0;
     let backendMetrics: AdapterChunk["metrics"] | undefined;
+    let finishReason: AdapterChunk["finishReason"];
     const outputByteLimit = adapter.kind === "transcription" ? MAX_TRANSCRIPTION_RESULT_BYTES : adapter.kind === "decision" ? MAX_DECISION_RESPONSE_BYTES : adapter.kind === "embedding" ? (payload.request.model === MEMORY_EMBEDDING_MODEL ? MAX_MEMORY_EMBEDDING_RESPONSE_BYTES : MAX_EMBEDDING_RESPONSE_BYTES) : adapter.kind === "kokoro" ? MAX_OUTPUT_BYTES
       : Math.min(MAX_OUTPUT_BYTES, (payload.request.max_tokens ?? 256) * 32);
     try {
@@ -2356,6 +2361,7 @@ export class WorkerAgent {
         controller.signal,
       )) {
         if (chunk.metrics) backendMetrics = { ...backendMetrics, ...chunk.metrics };
+        if (chunk.finishReason) finishReason = chunk.finishReason;
         if (!chunk.text) continue;
         const chunkBytes = Buffer.byteLength(chunk.text, "utf8");
         if (chunkBytes > MAX_OUTPUT_CHUNK_BYTES) {
@@ -2404,7 +2410,7 @@ export class WorkerAgent {
       // sealed multi-sample activation canary. Keep production pipeline
       // scheduling metrics immutable until a new bound canary is published.
       if (
-        this.config.adapter.kind !== "mycellios-pipeline"
+        this.config.adapter.kind !== "mycellios-pipeline" && adapter.kind !== "magnitude"
         && this.capabilities
         && measuredTokensPerSecond > 0
       ) {
@@ -2422,14 +2428,13 @@ export class WorkerAgent {
           ),
         };
       }
+      const estimatedLimit = !["kokoro", "transcription", "embedding", "decision"].includes(adapter.kind)
+        && (adapter.kind === "magnitude" ? metrics.outputTokens : outputTokens) >= (payload.request.max_tokens ?? Infinity);
       const result: CompletionResult = {
         jobId: payload.jobId,
         leaseId: payload.leaseId,
         text: output,
-        finishReason:
-          adapter.kind !== "kokoro" && adapter.kind !== "transcription" && adapter.kind !== "embedding" && adapter.kind !== "decision" && outputTokens >= (payload.request.max_tokens ?? Number.POSITIVE_INFINITY)
-            ? "length"
-            : "stop",
+        finishReason: finishReason ?? (estimatedLimit ? "length" : "stop"),
         metrics,
       };
       this.sendMessage("task.complete", result);
@@ -2558,7 +2563,7 @@ export class WorkerAgent {
       ...this.capabilities,
       deployments: this.capabilities.deployments.map((deployment) => ({
         ...deployment,
-        freeSlots,
+        freeSlots: deployment.adapter === "magnitude" ? Math.min(deployment.freeSlots, freeSlots) : freeSlots,
       })),
     };
   }
@@ -2636,7 +2641,7 @@ export function validateCoordinatorUrl(raw: string): URL {
   if (!new Set(["http:", "https:", "ws:", "wss:"]).has(url.protocol)) {
     throw new Error("Coordinator URL must use HTTP(S) or WS(S)");
   }
-  if (new Set(["http:", "ws:"]).has(url.protocol) && !isLoopback(url.hostname)) {
+  if (new Set(["http:", "ws:"]).has(url.protocol) && !LOOPBACK_HOSTS.has(url.hostname.toLowerCase())) {
     throw new Error("Remote coordinators must use HTTPS/WSS");
   }
   if (url.username || url.password) {
@@ -2659,10 +2664,6 @@ function coordinatorWebSocketUrl(base: URL, path: string): URL {
   return url;
 }
 
-function isLoopback(hostname: string): boolean {
-  return LOOPBACK_HOSTS.has(hostname.toLowerCase());
-}
-
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -2679,7 +2680,7 @@ function scaleMatches(observed: number, rawExpected: number): boolean {
 
 function deploymentAdapterKind(
   adapter: InferenceAdapter["kind"],
-): "mycellios-pipeline" | "kokoro" | "embedding" | "decision" | "transcription" | "mock" {
+): Exclude<InferenceAdapter["kind"], "mycellios-native"> {
   if (adapter === "mycellios-native") {
     throw new Error("mycellios_native_control_cannot_be_a_model_deployment");
   }

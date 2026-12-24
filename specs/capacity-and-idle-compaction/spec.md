@@ -1,7 +1,7 @@
 # Capacity, idle compaction and incremental runtime upgrades
 
 Status: built locally (roadmap phase F2b: track 2 items 3–5 and track 1 item 6 in
-`specs/roadmap/spec.md`). Not deployed. Everything new is off or unchanged by default except
+`specs/roadmap/spec.md`). The hosted Agent image opts into idle compaction for managed Muse only. Self-hosted defaults are unchanged except
 the dispatch order and the Desktop setup bound, both described below.
 
 ## 1. Proactive compaction of large idle threads
@@ -34,9 +34,9 @@ Configuration (worker):
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `MYCELLIOS_PROACTIVE_COMPACTION` | off | `1` or `true` turns it on |
+| `MYCELLIOS_PROACTIVE_COMPACTION` | off | `muse` for managed Muse only, `1` or `true` for all eligible Pi chats |
 | `MYCELLIOS_PROACTIVE_COMPACTION_IDLE_MINUTES` | 4 | idle delay, clamped to 4–50 |
-| `MYCELLIOS_PROACTIVE_COMPACTION_MIN_TOKENS` | 24000 | history threshold, at least 4000 |
+| `MYCELLIOS_PROACTIVE_COMPACTION_MIN_TOKENS` | 24000 | Muse uses 15600 (65%) unless an explicit minimum is set. Floor 4000 |
 
 The delay follows the provider prompt cache: 4 minutes sits inside the short (5 minute)
 cache; deployments that request one-hour retention can use up to 50 minutes. A person who

@@ -12,6 +12,7 @@ import {
   type PythonLaunchProcess,
   type PythonPipelineLaunchDescription,
 } from "../distribution/python-launcher.js";
+import { LFM2_PROFILES } from "../distribution/native-gguf-source.js";
 import { buildIsolatedProcessEnvironment } from "../distribution/process-environment.js";
 import {
   installLlamaCppRuntime,
@@ -78,6 +79,8 @@ export interface StageArtifactPreparationOptions {
    * installs the pinned build for this platform into the cache directory.
    */
   llamaCpp?: LlamaCppNodeRuntime;
+  /** Local policy, never read from coordinator-supplied arguments. */
+  llamaCppTarget?: { build: string; backend: "cpu" | "vulkan" };
   onProgress?: (event: {
     stageIndex: number;
     layerStart: number;
@@ -139,8 +142,13 @@ export async function prepareNodeStageArtifacts(
     ? options.compilerRunner(options.pythonExecutable, args)
     : runCompiler(options.pythonExecutable, args, options);
   // The first llama.cpp route installs this node's pinned build on demand.
-  const llamaCpp = options.llamaCpp
+  const build = options.llamaCpp
     ?? (nativeSource?.executor === "llama-cpp" ? await installLlamaCppRuntime(runPython, options.cacheDirectory) : undefined);
+  const target = options.llamaCppTarget;
+  if (target && (!build || build.build !== target.build || (target.backend === "vulkan" && !build.gpuOffload))) {
+    throw new Error("native_gguf_llama_cpp_target_unavailable");
+  }
+  const llamaCpp = target?.backend === "cpu" && build ? { ...build, gpuOffload: false } : build;
   for (const process of local) {
     if (nativeSource !== undefined) {
       const range = { stageIndex: process.stageIndex, layerStart: process.layerStart, layerEnd: process.layerEnd };
@@ -408,8 +416,14 @@ export async function verifyNativeGgufStagePackage(
   ) {
     throw new Error("native_stage_package_model_coordinates_mismatch");
   }
+  const sourceHash = document.model.sourceGgufSha256;
+  const pinnedLfm2 = document.model.architecture === "lfm2"
+    && binding.totalLayers === 16
+    && LFM2_PROFILES.some(profile =>
+      profile.sha256 === sourceHash && profile.identity === binding.modelIdentity
+      && profile.source === binding.modelSource && profile.revision === binding.modelRevision);
   if (
-    (document.model.architecture !== "llama" && document.model.architecture !== "qwen3")
+    (!pinnedLfm2 && document.model.architecture !== "llama" && document.model.architecture !== "qwen3")
     || typeof document.model.sourceGgufSha256 !== "string"
     || !SHA256.test(document.model.sourceGgufSha256)
   ) {
@@ -541,7 +555,9 @@ async function sha256File(path: string, signal?: AbortSignal): Promise<string> {
   if (signal?.aborted) throw abortError(signal);
   const digest = createHash("sha256");
   const paceVerification = process.platform === "win32";
-  const stream = createReadStream(path, paceVerification ? { highWaterMark: 1024 * 1024 } : undefined);
+  // Match the Python verifier's 1 MiB reads. Small reads stall multi-GB
+  // packages on network-backed disks, even with a local stage cache.
+  const stream = createReadStream(path, { highWaterMark: 1024 * 1024, signal });
   let batchBytes = 0;
   let batchStarted = performance.now();
   try {

@@ -17,6 +17,8 @@ export interface AdapterMetrics {
 export interface AdapterChunk {
   index: number;
   text: string;
+  /** Native completion status, including EOS on the last allowed token. */
+  finishReason?: "stop" | "length";
   metrics?: {
     inputTokens?: number | undefined;
     outputTokens?: number | undefined;

@@ -56,6 +56,36 @@ class PinnedLlamaCppBuild:
 
 
 PINNED_BUILDS: Mapping[str, PinnedLlamaCppBuild] = {
+    # Only the CPU variants and their three shared libraries. The archive's
+    # utilities, RPC backend and symbolic links are deliberately excluded.
+    "llama.cpp-b12613-ubuntu-x64": PinnedLlamaCppBuild(
+        build="b12613",
+        target="ubuntu-x64",
+        archive_sha256="1a1af0cb6dc2af9779e10085266de44084288d58a2917e14b64400c436fb124a",
+        archive_url="https://github.com/ggml-org/llama.cpp/releases/download/b12613/llama-b12613-bin-ubuntu-x64.tar.gz",
+        archive_size=23_184_889,
+        library_name="libllama.so.1.0.0",
+        ggml_name="libggml.so.1.0.0",
+        libraries={
+            "libggml-base.so.1.0.0": "d3d89416250ceeeb8672bb67a1a0a041005368a3df2060769845c69fb4546b50",
+            "libggml-cpu-alderlake.so": "39a13d7912b4cbb9729b9a2486182c9ba84729ffff99ed5cfbe608906aab7a17",
+            "libggml-cpu-cannonlake.so": "082fe44050fe6e918bf60953c3cd461b580bc183bb41a6d236ad04724e2f98d5",
+            "libggml-cpu-cascadelake.so": "a192c291e201e48630e6372b018bc9ddd0e14e71b0d740e926571720a191f3a6",
+            "libggml-cpu-cooperlake.so": "758693b26d5636f5cac4658759280ee474a905820dba1943d555afc652d3e700",
+            "libggml-cpu-haswell.so": "ef1ccb250070d6456a911d73a246e8b9c4761bd7f976f4935faa900caa13c03d",
+            "libggml-cpu-icelake.so": "a3cb9a648909a4c65bf1b852e843680e12fe5b97a9a5782d2629f820cc2c6977",
+            "libggml-cpu-ivybridge.so": "9468363ccabcdf57fb5b1dbfbfc143e6116736526057fe8a0d505ce6a70dcaf1",
+            "libggml-cpu-piledriver.so": "21e56549477b782072808e7b4857a09ad1991697a5ca03db9af53faa987d5fd6",
+            "libggml-cpu-sandybridge.so": "9d6cc7e9a7c5a34fbd754abe9b37b5fed6c04304699d0ce99df32d08034c4dc0",
+            "libggml-cpu-sapphirerapids.so": "6cf5ef0a0485334ee62eadc1f2961747b7a3042bc99eb37a2002bfece2d05a75",
+            "libggml-cpu-skylakex.so": "9c73a9bdbec288bc187a992cbf02be4efdf2a00766ba32c1ea57623950d4b974",
+            "libggml-cpu-sse42.so": "ac5caea1c9dfc2cb0cc12b99ed2bf82ca0856b1bca00103e80e6bc04c740a866",
+            "libggml-cpu-x64.so": "e84534f6834ac8e75dc5e6a86f62e01235cece25f556316ebdc62c8a0ba8ca61",
+            "libggml-cpu-zen4.so": "39698ac74cd0fa14473ee496a8a91a60a8e5c9cefd47866fab68b886fc38dd02",
+            "libggml.so.1.0.0": "405441c70127eb7fbf000ee9681a8ef9e4a540f151bed57d1475b8115b6b46d4",
+            "libllama.so.1.0.0": "c8577e99f150a336f60358adfad7f5a07f1afa69d2f901c37801088928260723",
+        },
+    ),
     "llama.cpp-b12613-win-vulkan-x64": PinnedLlamaCppBuild(
         build="b12613",
         target="win-vulkan-x64",
@@ -115,7 +145,8 @@ def verify_build_directory(directory: str | os.PathLike[str], build: PinnedLlama
     present = {
         entry.name: entry
         for entry in root.iterdir()
-        if entry.is_file() and entry.name.lower().endswith(_LOADABLE_SUFFIXES)
+        if (entry.is_file() or entry.is_symlink())
+        and (entry.name.lower().endswith(_LOADABLE_SUFFIXES) or ".so." in entry.name.lower())
     }
     unexpected = sorted(set(present) - set(build.libraries))
     if unexpected:
@@ -124,7 +155,7 @@ def verify_build_directory(directory: str | os.PathLike[str], build: PinnedLlama
         entry = present.get(name)
         if entry is None:
             raise LlamaCppRuntimeError(f"llama_cpp_build_library_is_missing:{name}")
-        if _sha256_file(entry) != expected:
+        if entry.is_symlink() or _sha256_file(entry) != expected:
             raise LlamaCppRuntimeError(f"llama_cpp_build_library_hash_mismatch:{name}")
     return root
 
@@ -198,22 +229,39 @@ class LlamaCppLibrary:
 
     _loaded: dict[str, "LlamaCppLibrary"] = {}
 
-    def __init__(self, directory: Path, build: PinnedLlamaCppBuild) -> None:
+    def __init__(self, directory: Path, build: PinnedLlamaCppBuild, *, compact_cpu: bool = False) -> None:
         self.directory = directory
         self.build = build
+        self.compact_cpu = compact_cpu
+        self.cpu_variant: str | None = None
         if hasattr(os, "add_dll_directory"):
             self._dll_directory = os.add_dll_directory(str(directory))
+        if build.target == "ubuntu-x64":
+            # Load by absolute path in dependency order. The dynamic linker
+            # resolves the subsequent SONAME references without a global path.
+            self._base = C.CDLL(str(directory / build.ggml_name.replace("ggml", "ggml-base", 1)))
         ggml = C.CDLL(str(directory / build.ggml_name))
         library = C.CDLL(str(directory / build.library_name))
         for name, (restype, argtypes) in _SIGNATURES.items():
             function = getattr(library, name)
             function.restype = restype
             function.argtypes = argtypes
-        # The directory holds only pinned libraries, so loading every backend
-        # it contains lets ggml pick the best CPU variant for this processor.
-        ggml.ggml_backend_load_all_from_path.argtypes = [C.c_char_p]
-        ggml.ggml_backend_load_all_from_path.restype = None
-        ggml.ggml_backend_load_all_from_path(str(directory).encode("utf-8"))
+        if compact_cpu:
+            # Use the same CPU kernel family across heterogeneous machines.
+            # ggml checks the processor score before initializing a plugin.
+            ggml.ggml_backend_load.argtypes = [C.c_char_p]
+            ggml.ggml_backend_load.restype = C.c_void_p
+            for variant in ("haswell", "x64"):
+                name = f"libggml-cpu-{variant}.so" if build.target == "ubuntu-x64" else f"ggml-cpu-{variant}.dll"
+                if name in build.libraries and ggml.ggml_backend_load(str(directory / name).encode("utf-8")):
+                    self.cpu_variant = variant
+                    break
+            if not self.cpu_variant:
+                raise LlamaCppRuntimeError("llama_cpp_no_compatible_cpu_backend")
+        else:
+            ggml.ggml_backend_load_all_from_path.argtypes = [C.c_char_p]
+            ggml.ggml_backend_load_all_from_path.restype = None
+            ggml.ggml_backend_load_all_from_path(str(directory).encode("utf-8"))
         library.llama_backend_init()
         self.ggml = ggml
         self.api = library
@@ -226,14 +274,14 @@ class LlamaCppLibrary:
         return self.gpu_devices[0][0] if self.gpu_devices else "cpu"
 
     @classmethod
-    def load(cls, directory: str | os.PathLike[str], build: PinnedLlamaCppBuild) -> "LlamaCppLibrary":
+    def load(cls, directory: str | os.PathLike[str], build: PinnedLlamaCppBuild, *, compact_cpu: bool = False) -> "LlamaCppLibrary":
         root = verify_build_directory(directory, build).resolve()
         loaded = next(iter(cls._loaded.values()), None)
         if loaded is not None:
-            if loaded.build != build or loaded.directory != root:
+            if loaded.build != build or loaded.directory != root or loaded.compact_cpu != compact_cpu:
                 raise LlamaCppRuntimeError("llama_cpp_process_already_loaded_another_build")
             return loaded
-        library = cls(root, build)
+        library = cls(root, build, compact_cpu=compact_cpu)
         cls._loaded[build.runtime_abi] = library
         return library
 
@@ -289,8 +337,12 @@ class LlamaCppStageOptions:
     batch_tokens: int = 512
     max_sequences: int = 1
     output_layer: int | None = None
+    compact_cpu: bool = False
+    muse_residual: bool = False
 
     def __post_init__(self) -> None:
+        if type(self.muse_residual) is not bool or (self.muse_residual and (self.gpu_layers or not self.compact_cpu)):
+            raise ValueError("muse_residual requires compact CPU execution")
         for name in ("threads", "context_tokens", "batch_tokens", "max_sequences"):
             value = getattr(self, name)
             if not isinstance(value, int) or isinstance(value, bool) or value < 1:
@@ -311,6 +363,73 @@ class StageOutput:
     logits: np.ndarray | None
 
 
+class _TensorPrefix(C.Structure):
+    # ggml.h b12613, through the shape only. GGML_TYPE_F32 is zero.
+    _fields_ = [("type", C.c_int), ("buffer", C.c_void_p), ("ne", C.c_int64 * 4)]
+
+
+_EvalCallback = C.CFUNCTYPE(C.c_bool, C.c_void_p, C.c_bool, C.c_void_p)
+
+
+class _MuseResidual:
+    """Muse normalizes even external embeddings. Restore the incoming residual
+    immediately after that operation, before any block consumes its output.
+    """
+
+    def __init__(self, base: C.CDLL) -> None:
+        self.base = base
+        for name, result, args in (
+            ("ggml_get_name", C.c_char_p, [C.c_void_p]),
+            ("ggml_is_contiguous", C.c_bool, [C.c_void_p]),
+            ("ggml_nbytes", C.c_size_t, [C.c_void_p]),
+            ("ggml_backend_tensor_set", None, [C.c_void_p, C.c_void_p, C.c_size_t, C.c_size_t]),
+        ):
+            function = getattr(base, name)
+            function.argtypes, function.restype = args, result
+        self.values: np.ndarray | None = None
+        self.callback = _EvalCallback(self._eval)  # must outlive the context
+        self.written = False
+        self.failed = False
+
+    def _eval(self, tensor: int, ask: bool, _data: int) -> bool:
+        try:
+            if not tensor or self.values is None:
+                self.failed = True
+                return False
+            if ask:
+                # This splits the CPU graph at embd_norm, preventing fusion
+                # with the next operation. ggml synchronizes before the write.
+                return self.base.ggml_get_name(tensor) == b"embd_norm"
+            values = self.values
+            info = _TensorPrefix.from_address(tensor)
+            if (self.failed or self.written or self.base.ggml_get_name(tensor) != b"embd_norm"
+                    or info.type != 0 or tuple(info.ne) != (values.shape[1], values.shape[0], 1, 1)
+                    or not self.base.ggml_is_contiguous(tensor)
+                    or self.base.ggml_nbytes(tensor) != values.nbytes):
+                self.failed = True
+                return False
+            self.base.ggml_backend_tensor_set(tensor, values.ctypes.data, 0, values.nbytes)
+            self.written = True
+            return True
+        except BaseException:  # ctypes cannot propagate Python exceptions through ggml
+            self.failed = True
+            return False
+
+    def decode(self, api, context, batch: _Batch, values: np.ndarray | None) -> int:
+        if (values is None or values.dtype != np.float32 or not values.flags.c_contiguous
+                or values.ndim != 2 or values.shape[0] != batch.n_tokens or self.values is not None):
+            raise LlamaCppRuntimeError("llama_cpp_muse_residual_input_invalid")
+        self.values = values
+        self.failed = self.written = False
+        try:
+            status = int(api.llama_decode(context, batch))
+            if status == 0 and (self.failed or not self.written):
+                raise LlamaCppRuntimeError("llama_cpp_muse_residual_not_applied")
+            return status
+        finally:
+            self.values = None
+
+
 class LlamaCppStage:
     """One GGUF layer-range package with one llama.cpp sequence per request.
 
@@ -322,8 +441,23 @@ class LlamaCppStage:
         self.library = library
         self.options = options
         api = library.api
+        self._residual = None
+        if options.muse_residual:
+            if not library.compact_cpu or library.build.runtime_abi != "llama.cpp-b12613-ubuntu-x64":
+                raise LlamaCppRuntimeError("llama_cpp_muse_residual_unsupported_build")
+            # Only the deterministic, privately qualified 24:52 view may
+            # bypass embedding normalization. Never enable it by model name.
+            if options.output_layer is not None or _sha256_file(Path(package)) != (
+                "a81eedf627a5b569fb20659a045a0ff25142db35392775d8a357021759f04603"
+            ):
+                raise LlamaCppRuntimeError("llama_cpp_muse_residual_unsupported_view")
+            self._residual = _MuseResidual(library._base)
         model_params = api.llama_model_default_params()
         model_params.n_gpu_layers = options.gpu_layers
+        if options.compact_cpu and options.gpu_layers == 0:
+            # b12613 can repack the mapped weights into extra CPU buffers.
+            # Partitioned CPU stages budget the quantized view only.
+            model_params.use_extra_bufts = False
         self._model = api.llama_model_load_from_file(str(Path(package)).encode("utf-8"), model_params)
         if not self._model:
             raise LlamaCppRuntimeError("llama_cpp_model_failed_to_load")
@@ -335,6 +469,8 @@ class LlamaCppStage:
         context_params.n_threads = options.threads
         context_params.n_threads_batch = options.threads
         context_params.no_perf = True
+        if self._residual is not None:
+            context_params.cb_eval = C.cast(self._residual.callback, C.c_void_p)
         self._context = api.llama_init_from_model(self._model, context_params)
         if not self._context:
             api.llama_model_free(self._model)
@@ -400,6 +536,7 @@ class LlamaCppStage:
         if getattr(self, "_closed", True):
             return
         self._closed = True
+        self._sequences.clear()
         self.library.api.llama_free(self._context)
         self.library.api.llama_model_free(self._model)
 
@@ -412,8 +549,71 @@ class LlamaCppStage:
         return sequence
 
     def _remove(self, seq_id: int, start: int) -> None:
+        if self._closed:
+            raise LlamaCppRuntimeError("llama_cpp_stage_closed")
         if not self.library.api.llama_memory_seq_rm(self._memory, seq_id, start, -1):
             raise LlamaCppRuntimeError("llama_cpp_kv_truncate_failed")
+
+    def probe_decode_group(
+        self, request_ids: Sequence[int], *, tokens: Sequence[int] | None = None,
+        hidden: np.ndarray | None = None,
+    ) -> StageOutput:
+        """Private CPU experiment: one position per live request, in input order.
+
+        This is not a batch-class guarantee. Compare generated IDs against
+        independent controls before interpreting any throughput measurement.
+        As for ordinary forward calls, the caller owns the stage exclusively.
+        """
+        ids = tuple(request_ids)
+        count = len(ids)
+        if self._closed or not self.options.compact_cpu or self.options.gpu_layers:
+            raise LlamaCppRuntimeError("group probe requires an open compact CPU stage")
+        if self._residual is not None:
+            raise LlamaCppRuntimeError("group probe cannot bypass the Muse residual callback")
+        if (count not in (2, 4) or count > self.options.batch_tokens
+                or any(type(i) is not int for i in ids) or len(set(ids)) != count):
+            raise ValueError("expected two or four different request IDs within batch capacity")
+        sequences = [self._sequence(i) for i in ids]
+        if any(q.position >= self.options.context_tokens // self.options.max_sequences for q in sequences):
+            raise LlamaCppRuntimeError("llama_cpp_context_is_exhausted")
+        if (tokens is None) == (hidden is None):
+            raise ValueError("provide exactly one input kind")
+        batch = _Batch()
+        batch.n_tokens = count
+        batch.pos = (C.c_int32 * count)(*(q.position for q in sequences))
+        batch.n_seq_id = (C.c_int32 * count)(*([1] * count))
+        batch.seq_id = (C.POINTER(C.c_int32) * count)(*(C.pointer(C.c_int32(q.seq_id)) for q in sequences))
+        is_tail = self.options.output_layer is None
+        batch.logits = (C.c_int8 * count)(*([int(is_tail)] * count))
+        if tokens is not None:
+            raw = np.asarray(tokens)
+            if (raw.shape != (count,) or raw.dtype.kind not in "iu"
+                    or np.any(raw < 0) or np.any(raw >= self.vocabulary_size)):
+                raise ValueError("expected one valid token per request")
+            values = np.ascontiguousarray(raw, dtype=np.int32)
+            batch.token = values.ctypes.data_as(C.POINTER(C.c_int32))
+        else:
+            values = np.ascontiguousarray(hidden, dtype=np.float32)
+            if values.shape != (count, self.hidden_size) or not np.isfinite(values).all():
+                raise ValueError("expected one finite hidden row per request")
+            batch.embd = values.ctypes.data_as(C.POINTER(C.c_float))
+        try:
+            status = int(self.library.api.llama_decode(self._context, batch))
+            if status:
+                raise LlamaCppRuntimeError(f"llama_cpp_decode_failed:{status}")
+            result = self._read_output(count, "all")
+        except Exception:
+            # Restore every row even when only one output was unavailable.
+            for q in sequences:
+                try:
+                    self._remove(q.seq_id, q.position)
+                except LlamaCppRuntimeError:
+                    self.close()
+                    raise
+            raise
+        for q in sequences:
+            q.position += 1
+        return result
 
     def _forward(
         self,
@@ -429,7 +629,7 @@ class LlamaCppStage:
         if count > self.options.batch_tokens:
             raise ValueError("input exceeds the stage batch capacity")
         sequence = self._sequence(request_id)
-        if sequence.position + count > self.options.context_tokens:
+        if sequence.position + count > self.options.context_tokens // self.options.max_sequences:
             raise LlamaCppRuntimeError("llama_cpp_context_is_exhausted")
         is_tail = self.options.output_layer is None
         positions = np.arange(sequence.position, sequence.position + count, dtype=np.int32)
@@ -437,7 +637,13 @@ class LlamaCppStage:
         seq_value = (C.c_int32 * 1)(sequence.seq_id)
         seq_pointers = (C.POINTER(C.c_int32) * count)(*([C.cast(seq_value, C.POINTER(C.c_int32))] * count))
         outputs = np.zeros(count, dtype=np.int8)
-        if not is_tail or logits_rows == "all":
+        if not is_tail:
+            # b12613 extracts the full layer input independently of the logit
+            # mask. Avoid the discarded projection on qualified compact CPU
+            # stages. Keep other backends on their existing output policy.
+            if not self.options.compact_cpu or self.options.gpu_layers:
+                outputs[:] = 1
+        elif logits_rows == "all":
             outputs[:] = 1
         elif logits_rows == "last":
             outputs[-1] = 1
@@ -451,26 +657,37 @@ class LlamaCppStage:
             batch.token = tokens.ctypes.data_as(C.POINTER(C.c_int32))
         else:
             batch.embd = hidden.ctypes.data_as(C.POINTER(C.c_float))  # type: ignore[union-attr]
-        status = int(self.library.api.llama_decode(self._context, batch))
+        if self._residual is None:
+            status = int(self.library.api.llama_decode(self._context, batch))
+        else:
+            try:
+                status = self._residual.decode(self.library.api, self._context, batch, hidden)
+            except LlamaCppRuntimeError:
+                self._remove(sequence.seq_id, sequence.position)
+                raise
         if status != 0:
             # A failed decode may leave part of the batch in the KV cache.
             self._remove(sequence.seq_id, sequence.position)
             raise LlamaCppRuntimeError(f"llama_cpp_decode_failed:{status}")
         sequence.position += count
-        if not is_tail:
+        return self._read_output(count, logits_rows)
+
+    def _read_output(self, count: int, logits_rows: str) -> StageOutput:
+        if self.options.output_layer is not None:
             pointer = self.library.api.llama_get_embeddings_layer_inp(self._context, self.options.output_layer)
+            if not pointer:
+                raise LlamaCppRuntimeError("llama_cpp_layer_inputs_are_missing")
             states = np.ctypeslib.as_array(pointer, shape=(count, self.hidden_size)).copy()
             return StageOutput(hidden=states, logits=None)
         if logits_rows == "none":
             return StageOutput(hidden=None, logits=None)
         rows = range(count) if logits_rows == "all" else (count - 1,)
-        logits = np.stack([
-            np.ctypeslib.as_array(
-                self.library.api.llama_get_logits_ith(self._context, index),
-                shape=(self.vocabulary_size,),
-            ).copy()
-            for index in rows
-        ])
+        logits = np.empty((len(rows), self.vocabulary_size), dtype=np.float32)
+        for destination, index in enumerate(rows):
+            pointer = self.library.api.llama_get_logits_ith(self._context, index)
+            if not pointer:
+                raise LlamaCppRuntimeError("llama_cpp_logits_are_missing")
+            logits[destination] = np.ctypeslib.as_array(pointer, shape=(self.vocabulary_size,))
         return StageOutput(hidden=None, logits=logits)
 
 

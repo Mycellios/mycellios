@@ -6,6 +6,305 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.142.0] - 2026-12-24
+
+### Added
+
+- Operators can sponsor Muse and Qwen on their own Vast servers for a designated account. Usage remains visible without spending the account’s Credits on those models.
+
+## [0.141.0] - 2026-12-24
+
+### Added
+
+- Self-hosters can now publish private model rankings for coding, workflows and
+  general tasks every 12 hours using daily data from Artificial Analysis.
+  The coordinator keeps the last valid rankings if an update fails.
+
+### Fixed
+
+- The Mico continues to the next eligible backup when a provider explicitly rejects a key or reports a missing model.
+- When a Mico uses its own model, automatic backups now prefer your current main model over an older choice on the same connection. Saved backups still come first and paid alternatives require permission.
+- If a model uses its entire response allowance without writing anything, the Mico can try an eligible backup after its own recovery attempt.
+- When the backup list is exhausted, the main Mico receives counts of failed and skipped models.
+- Daily reviews now ask the Mico to check whether a task is still blocked before reporting an earlier failure.
+
+## [0.140.0] - 2026-12-23
+
+### Added
+
+- Choose a primary Mico in Settings → Proactivity to spot scheduling conflicts and suggest next steps across your private chats with that Mico. Review the sources, edit a draft or snooze a suggestion. Suggestions stay in Follow-ups unless you turn on messages. You can set alert hours, adjust the frequency and limit spending in Credits.
+- With a proactive look enabled, you can select a connected Gmail account to check for approvals that match a pending plan. Your Mico checks the thread and Sent before suggesting a reply. It never sends the draft.
+- Open Follow-ups from a private notice without showing the suggestion in the notification. Use Check now to request a mailbox check for a pending approval. A primary Mico can also flag conflicting travel plans in French and Japanese when the original messages confirm both times and the place.
+- In Sources, choose whether to look for unanswered Gmail messages or draft suggestions with your Mico during budgeted chat reviews. Mail stays out of the model. A provider or relay can request an immediate check using a revocable key. Active waits also refresh every two minutes.
+- Connect GitHub to follow up to five pull requests you share in private chats. Your Mico checks them hourly for seven days and can alert you when checks fail on the current commit. Stop or resume tracking in Follow-ups.
+
+### Changed
+
+- Automatic model selection can now choose among your subscriptions for coding,
+  tool use and general conversation. It takes recent connection failures and
+  quota limits into account. Custom model order and Credit permissions stay intact.
+- Choose Automatic or Custom for your Micos in AI models. Move your preferred model
+  to the top and add alternatives in the order you want to try them. Your list
+  stays saved when you switch to Automatic. Open these settings from the chat header.
+
+### Fixed
+
+- Event guests now see the model assigned by the organizer in the chat header
+  instead of Automatic.
+
+## [0.139.1] - 2026-12-23
+
+### Fixed
+
+- After a Mico finishes a supported read-only terminal check on a dedicated computer, another task can use the computer while the first waits for an answer.
+- When another task is using the computer, the Mico tells you it is busy when sharing files, applying Windows project patches, generating local images or rendering local videos.
+- A Mico can keep working when another task holds the screen. It only asks you to take control once the desktop is ready. Pi waits for that decision before starting later actions in the same step.
+
+## [0.139.0] - 2026-12-23
+
+### Changed
+
+- Muse can now run more than two separate text conversations at once when capacity allows. Turns in the same conversation still run one at a time.
+
+## [0.138.0] - 2026-12-23
+
+### Changed
+
+- Muse can now process two long text conversations at once when the client identifies each conversation and the GPU has enough room. Each conversation can reuse its own cached context on later turns.
+
+## [0.137.0] - 2026-12-23
+
+### Added
+
+- Added an experimental GPU Turbo flow for private Linux hardware testing. Public installers keep it disabled while we verify startup and recovery on a physical RTX 3090.
+
+## [0.136.0] - 2026-12-23
+
+### Added
+
+- Self-hosters can run private CPU trials of Muse Glimmer across two Linux machines and compare several independent Qwen3-4B responses in one batch. Both options are opt-in and leave live model routing unchanged.
+
+## [0.135.0] - 2026-12-22
+
+### Added
+
+- Desktop has an opt-in Google Meet preview. After admission and consent, a Mico can transcribe locally and answer aloud when called by name. When you leave, Desktop finishes transcribing buffered audio and flags missing segments in the notes. Review tasks before starting them and download the notes before closing the panel. Replies and summaries send text to the configured model.
+
+## [0.134.1] - 2026-12-22
+
+### Fixed
+
+- Mycellios now checks for missing Muse and AntSeed text receipts automatically. If recovery is exhausted after at least 24 hours, Mycellios releases the reserved Credits and covers the risk of a late charge. It never sends the request again.
+
+## [0.134.0] - 2026-12-22
+
+### Added
+
+- Operators can run Muse on a registered Linux node with a dedicated NVIDIA GPU. The node reports when Muse is ready, respects pause and drain requests, and queues work when all configured slots are busy.
+
+### Self-host upgrade notes
+
+- Update the coordinator first. Before enabling Muse on the registered node, drain and stop the standalone Muse service and disable its automatic restart.
+
+## [0.133.3] - 2026-12-22
+
+### Fixed
+
+- When the server reports a temporary interruption before billing, Agent gives Muse and Qwen time to recover without asking you to restart the task.
+- Muse and Qwen share the model availability check when several requests arrive together. A brief interruption during that check could stop a routine before it started.
+
+## [0.133.2] - 2026-12-22
+
+### Fixed
+
+- Simultaneous automations could interrupt one another when using Muse or Qwen. Extra requests now wait for capacity before reserving Credits.
+- Muse could lose a tool call when its details arrived in several parts. The coordinator now keeps the call identifier and its arguments together.
+
+## [0.133.1] - 2026-12-22
+
+### Fixed
+
+- AntSeed could keep Credits reserved after rejecting a text request. Credits are now released when AntSeed confirms the rejection and reports no usage or charge.
+
+## [0.133.0] - 2026-12-22
+
+### Added
+
+- Self-hosters can split a GGUF model across eligible CPU workers using measured capacity, available memory and network links.
+
+### Fixed
+
+- Long distributed requests could lose the last part of a response when a direct connection closed. Workers now finish pending transfers before switching connections.
+- Micos running on your computer can now renew an expired ChatGPT session on the server before switching models.
+
+### Self-host upgrade notes
+
+- Upgrade the coordinator first and verify that workers can register before updating the remaining workers. Older coordinators can reject the new worker capabilities. If you need to roll back, revert the workers before the coordinator.
+
+## [0.132.0] - 2026-12-22
+
+### Added
+
+- Micos with web access now get reading instructions automatically when you paste a public X or Twitter link, even during an ongoing reply.
+
+## [0.131.2] - 2026-12-21
+
+### Fixed
+
+- Renew expired ChatGPT sessions before offering a backup model when Codex rejects a request before answering.
+
+## [0.131.1] - 2026-12-21
+
+### Fixed
+
+- Chromium uses less memory when navigating between pages on Mico computers with 1 GiB of RAM or less. Back and Forward can reload the page.
+
+## [0.131.0] - 2026-12-21
+
+### Changed
+
+- Micos now aim for one short sentence on simple questions and adapt technical detail to the conversation. You can still ask for a full explanation in any chat.
+
+## [0.130.0] - 2026-12-21
+
+### Changed
+
+- Muse now gives short chats priority when several people share the server and keeps more of the context from long conversations ready for follow-up questions.
+
+## [0.129.0] - 2026-12-21
+
+### Changed
+
+- Review pricing and external processing for Muse in Settings → Models after the retirement of the Mycellios Qwen node.
+
+## [0.128.0] - 2026-12-20
+
+### Added
+
+- Muse can read up to four PNG or JPEG images per request on Mycellios nodes with vision enabled. Images share the 4 MB request limit with the conversation. Avoid sensitive screenshots because the external server operator can see them.
+
+## [0.127.0] - 2026-12-20
+
+### Changed
+
+- Muse keeps unchanged context together for faster repeat requests and loads optional tools as needed. Operators can enable earlier summaries for idle Muse chats while keeping the latest eight messages intact.
+
+## [0.126.0] - 2026-12-20
+
+### Changed
+
+- Muse on Mycellios can reuse the unchanged start of a conversation across turns when the server supports it.
+
+## [0.125.1] - 2026-12-20
+
+### Fixed
+
+- In the private distributed 8B trial, a Mac can now report available
+  memory. The computer serving experts no longer needs to reserve memory
+  for weights and chat history held only on the main computer.
+
+## [0.125.0] - 2026-12-20
+
+### Changed
+
+- Muse Glimmer 1.5 30B on Mycellios starts chats with fewer tool descriptions and can load the rest when needed.
+
+## [0.124.0] - 2026-12-20
+
+### Changed
+
+- Find Muse, Qwen and other managed models by name or ID in settings and chat. The labels distinguish Mycellios from AntSeed.
+
+### Fixed
+
+- In distributed Magnitude chats, an automatic follow-up suggestion could
+  keep the model busy and prevent your next message from getting a reply.
+  These chats now reserve the model for your messages.
+- Muse and Qwen in Mycellios now accept Agent chat requests that explicitly disable response storage.
+
+## [0.123.0] - 2026-12-20
+
+### Changed
+
+- Switch between Account and Projects in the sidebar. Each project keeps its Micos,
+  chats, files and memory together. Existing conversation groups appear as chat folders.
+- Share a remote connection from Account with your Micos in current and future projects.
+  Project connections with the same identifier take priority.
+- Open model settings directly from the network account menu to manage Muse and Qwen.
+- Review pricing and data sharing for Muse and Qwen in Settings → Models. Enable both or revoke permission without leaving Agent.
+
+### Fixed
+
+- Keep the private inference connection responsive when sending long prompts over a slow link.
+- Project imports and default model confirmations now use the updated terminology.
+
+## [0.122.0] - 2026-12-20
+
+### Added
+
+- Self-hosters can choose the experimental distributed Magnitude 8B model in a
+  private Mico chat after connecting a compatible Engine server. The picker
+  asks for confirmation before sharing model data with a second trusted computer.
+  This mode supports text only and keeps tools and automatic backups off.
+
+### Fixed
+
+- Micos can save messages during brief database delays without losing the reply when another writer is using the conversation.
+- Browser sessions on computers with 1 GiB of memory or less request fewer Chromium renderer processes to reduce memory pressure.
+- When Magnitude takes too long to start during installation, Desktop tries
+  loading the verified files once more. You can still cancel the installation.
+- On Windows, Micos can save verified edits to notes without Desktop keeping
+  the original file open during replacement.
+
+## [0.121.0] - 2026-12-20
+
+### Changed
+
+- Allow longer Muse and Qwen conversations through Credits while sharing available context across active requests.
+
+## [0.120.0] - 2026-12-19
+
+### Added
+
+- In Desktop, open **On your PC** in the chat model picker to download LFM2.5 350M or
+  LFM2.5 1.2B Instruct and use it with Magnitude. Both are optional and run locally
+  without spending Credits. If the model cannot start, the chat stays on your choice.
+- Choose **Magnitude · Automatic** under **On your PC** in Desktop chat. It checks
+  memory and local speed measurements to pick an installed LFM2.5 model. If you
+  need a download, you can review the model and size before installing it. Choose
+  a model by name to keep using that specific one.
+- In a private chat with Magnitude on Desktop, ask your Mico to create a new
+  note, for example `Create notes/plan.md with the text "Meet at ten"`.
+  Use a relative .md or .txt path and one quoted line in English or Spanish.
+  If the file already exists, the Mico leaves it unchanged.
+- In a private Magnitude chat, edit a text or Markdown note with a request like
+  `In notes/plan.md replace "Monday" with "Tuesday" and "10:00" with "11:00"`.
+  You can request up to five changes in English or Spanish. Each match must be
+  unique. Your Mico checks the saved note before confirming the changes.
+- Self-hosted operators can try private text chat with LFM2.5 1.2B Instruct
+  split across two trusted computers. Choose the separate distributed model
+  on a configured Engine connection. The second computer processes model
+  states and generates tokens. This trial has no tools or automatic backup.
+- In a private Mico chat, choose Magnitude on this PC or review the separate
+  distributed option before using a configured pair of trusted computers.
+  Distributed chat supports text only and has no automatic backup model.
+
+### Fixed
+
+- Muse and Qwen nodes now check model readiness and token counts before accepting a request, so malformed responses cannot be used to reserve context.
+- Magnitude in Desktop chat now checks that it read the requested file before
+  presenting a summary for simple single-file requests in Spanish or English.
+  Short definition questions can be answered without a web search.
+- When you ask Magnitude in Spanish or English to list a folder, Desktop shows
+  the names returned by the workspace and distinguishes an empty folder from
+  one it couldn't access. Put folder paths with spaces in quotes.
+
+## [0.119.0] - 2026-12-19
+
+### Added
+
+- When Muse and Qwen are available through Vast.ai, you can review their Credit prices in your Mycellios account and allow or stop external processing.
+
 ## [0.118.0] - 2026-12-19
 
 ### Changed

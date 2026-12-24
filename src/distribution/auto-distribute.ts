@@ -8,7 +8,12 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
+import { EVIDENCE_CHALLENGE_TTL_MS } from "../contracts/evidence-challenge.js";
+import { ggufManifestReferenceFields, matchesGgufManifestReference } from "../contracts/gguf-tensor-manifest.js";
+import { MODEL_PROFILE_SCHEMA, type CompiledModelProfile } from "./compiled-model-profile.js";
+import { compileGgufModelProfile, ggufNativeModelIdentity, loadGgufManifest } from "./gguf-model-profile.js";
 import type { NativeBuildIdentity } from "../contracts/build-identity.js";
 import { workerConfigSchema, type WorkerConfig } from "../contracts/schemas.js";
 import { readNativeRuntimeBuildMetadata } from "../core/native-build-identity.js";
@@ -18,7 +23,8 @@ import {
   loadOrCreateWorkerAdmissionCredential,
   workerAdmissionSigner,
 } from "../worker/admission-credential.js";
-import { evaluateDistributionPlan, stageMemoryBytes } from "./cost-model.js";
+import { evaluateDistributionPlan, llamaCppSequenceSlots, stageMemoryBytes } from "./cost-model.js";
+import { automaticSearchOptions, TopologyBeamPlanner } from "./planners.js";
 import { activationStartupObservation, type ActivationStartupObservation } from "./activation-startup-observation.js";
 import { enumerateDenseCandidates, type DenseCandidateOffer } from "./dense-candidates.js";
 import { HttpLaunchAgent } from "./launch-agent-rpc.js";
@@ -42,7 +48,6 @@ import {
 } from "./runtime-manifest.js";
 import type {
   DirectedLinkProfile,
-  DistributedModelProfile,
   DistributionPlan,
   DistributionWorkload,
   StagePlacement,
@@ -52,7 +57,7 @@ import { browserLayerRuntimeEnvironment } from "./process-environment.js";
 import { NATIVE_GGUF_SOURCE_SCHEMA } from "./native-gguf-source.js";
 
 export const AUTO_DISTRIBUTE_SCHEMA = "gdlp-auto-distribute/1";
-export const MODEL_PROFILE_SCHEMA = "gdlp-model-profile/1";
+export { MODEL_PROFILE_SCHEMA, type CompiledModelProfile } from "./compiled-model-profile.js";
 const MIB = 1024 * 1024;
 const IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const ENVIRONMENT_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -162,6 +167,7 @@ export const autoDistributionConfigSchema = z
     distribution: z
       .object({
         minimumStages: z.number().int().min(1).max(8).default(2),
+        measuredLinksOnly: z.boolean().optional(),
         maximumStages: z.number().int().min(1).max(8).default(4),
         eligibleNodeIds: z.array(z.string().trim().min(1).max(256)).min(1).max(64)
           .refine((ids) => new Set(ids).size === ids.length, "eligibleNodeIds must be unique")
@@ -208,10 +214,9 @@ export const autoDistributionConfigSchema = z
           artifactUrl: z.string().url().max(2_048),
           artifactSha256: z.string().regex(/^[0-9a-f]{64}$/),
           artifactSizeBytes: z.number().int().positive().safe(),
-          tensorManifestUrl: z.string().url().max(2_048),
-          tensorManifestId: z.string().regex(/^[0-9a-f]{64}$/),
+          ...ggufManifestReferenceFields,
           executor: z.enum(["torch", "llama-cpp"]),
-        }).strict().optional(),
+        }).strict().refine(matchesGgufManifestReference, "gguf_tensor_manifest_reference_is_invalid").optional(),
         pythonPath: z.string().min(1).max(4_096).default("python"),
         hfHome: z.string().min(1).max(4_096).default("runtime/hf-cache"),
         apiEndpoint: endpointSchema,
@@ -223,6 +228,7 @@ export const autoDistributionConfigSchema = z
         independentParallelStartup: z.boolean().optional(),
         rootStartupDelayMs: z.number().int().nonnegative().max(60_000).optional(),
         prefillInflightChunks: z.number().int().min(1).max(64).optional(),
+        llamaCppRetainedSessions: z.number().int().min(0).max(3).optional(),
         connectTimeoutSeconds: z.number().positive().max(86_400).default(300),
         operationTimeoutSeconds: z.number().positive().max(86_400).optional(),
         routeProbeIntervalSeconds: z.number().nonnegative().max(86_400).optional(),
@@ -296,29 +302,6 @@ export const autoDistributionConfigSchema = z
 
 export type AutoDistributionConfig = z.infer<typeof autoDistributionConfigSchema>;
 
-export interface CompiledModelProfile {
-  schema: typeof MODEL_PROFILE_SCHEMA;
-  source: {
-    model: string;
-    revision: string | null;
-    snapshotCommit: string | null;
-    snapshotIdentityUint64Hex: string;
-    artifactIdentity: string;
-    canonicalSource: string;
-    canonicalRevision: string | null;
-    format: string;
-  };
-  inspection: { architecture: string | null; calibrationRequired: boolean };
-  compatibility: {
-    selectiveSafetensors: boolean;
-    requiresAdapter: boolean;
-    adapterId: string | null;
-    reasons: string[];
-  };
-  model: DistributedModelProfile;
-  [key: string]: unknown;
-}
-
 export interface AutoDistributionCompilation {
   profile: CompiledModelProfile;
   request: RuntimePlanRequest;
@@ -368,6 +351,8 @@ export interface AutoDistributionCanarySample {
 }
 
 export interface AutoDistributionRunOptions {
+  /** A managed coordinator checks the exact cell after its independent challenge. */
+  cellIsPublished?: (cell: DistributionCellIdentity) => Promise<boolean>;
   /** Experimental cold-start policy; qualify complete requests before enabling. */
   independentParallelStartup?: boolean;
   resolveManagedAgent?: (
@@ -386,6 +371,13 @@ export interface AutoDistributionRunOptions {
   workerAgentVersion?: string;
 }
 
+export interface DistributionCellIdentity {
+  workerId: string;
+  model: string;
+  modelDigest: string;
+  activationId: string;
+}
+
 export interface AutoDistributionProgressEvent {
   phase: "preparing_nodes" | "preparing_artifact" | "artifact_ready" | "launching_stages" | "stage_loading" | "stage_ready" | "stages_ready" | "checking_health" | "running_canary" | "publishing_model" | "active" | "failed";
   message: string;
@@ -399,12 +391,25 @@ export function parseAutoDistributionConfig(value: unknown): AutoDistributionCon
   return autoDistributionConfigSchema.parse(value);
 }
 
-/** Profile a normal HF/local checkpoint; no pre-split artifact is accepted or required. */
+/** For a GGUF route, inspect its pinned index without downloading checkpoint weights. */
 export async function profileCompatibleModel(
   config: AutoDistributionConfig,
   cwd = process.cwd(),
   environment: NodeJS.ProcessEnv = process.env,
 ): Promise<CompiledModelProfile> {
+  const gguf = config.runtime.nativeGgufSource;
+  if (gguf) {
+    const { source, revision } = config.model;
+    if (!revision || !/^[a-f0-9]{40}$/.test(revision) || !/^[\w.-]+\/[\w.-]+$/.test(source)) {
+      throw new Error("native_gguf_profile_requires_pinned_hub_tokenizer");
+    }
+    const manifest = await loadGgufManifest({
+      ...gguf, sha256: gguf.artifactSha256, sizeBytes: gguf.artifactSizeBytes,
+    });
+    return compileGgufModelProfile(manifest, {
+      modelId: source, canonicalSource: `hf://${source}`, canonicalRevision: revision,
+    });
+  }
   return profileCompatibleModelWithRuntime({
     source: config.model.source,
     revision: config.model.revision,
@@ -462,8 +467,30 @@ export function compileAutoDistribution(
   const gguf = config.runtime.nativeGgufSource;
   if (gguf === undefined) assertCompatibleProfile(profile);
   else if (profile.source.format !== "gguf") throw new Error("native_gguf_source_requires_gguf_profile");
+  else {
+    // Profiles outlive a planning attempt. Do not reserve memory for another
+    // artifact or load a different tokenizer after a config refresh.
+    const { source } = profile;
+    if (source.gguf?.tensorManifestId !== gguf.tensorManifestId
+      || source.gguf.sha256 !== gguf.artifactSha256
+      || source.gguf.sizeBytes !== gguf.artifactSizeBytes
+      || (gguf.tensorManifest && ggufNativeModelIdentity(gguf.tensorManifest) !== source.artifactIdentity)
+      || source.snapshotIdentityUint64Hex !== source.artifactIdentity.slice(7, 23)
+    ) throw new Error("native_gguf_profile_artifact_mismatch");
+    if (source.model !== config.model.source || source.canonicalSource !== `hf://${config.model.source}`
+      || !/^[0-9a-f]{40}$/.test(source.canonicalRevision ?? "")
+      || (config.model.revision !== null && config.model.revision !== "main" && config.model.revision !== source.canonicalRevision)
+    ) throw new Error("native_gguf_profile_tokenizer_mismatch");
+  }
   const topology = runtimeTopology(config);
   const workload = distributionWorkload(config);
+  const retained = config.runtime.llamaCppRetainedSessions ?? 0;
+  if (retained && gguf?.executor !== "llama-cpp") {
+    throw new Error("automatic_retained_slots_require_llama_cpp");
+  }
+  if (gguf?.executor === "llama-cpp") {
+    workload.llamaCppSlots = llamaCppSequenceSlots(workload.concurrentSequences, retained);
+  }
   const request: RuntimePlanRequest = {
     model: structuredClone(profile.model),
     modelRevision: profile.source.artifactIdentity,
@@ -476,18 +503,11 @@ export function compileAutoDistribution(
   let manifest = buildRuntimePipelineManifest(request);
   if (manifest.plans.decode.stages.length < config.distribution.minimumStages) {
     if (phasePlans !== undefined) throw new Error("automatic_candidate_below_minimum_stages");
-    const forced = exactStagePlan(request, config.distribution.minimumStages);
+    const forced = exactStagePlan(request, config.distribution.minimumStages, manifest);
     request.phasePlans = { prefill: forced, decode: forced };
     manifest = buildRuntimePipelineManifest(request);
   }
   assertRootOwnsReturnEndpoint(config, manifest);
-  // Each llama.cpp stage has four sequence slots in the native executor.
-  // Retained KV occupies those same slots, so reserve room for active requests.
-  const activeSequences = Math.max(manifest.plans.prefill.microBatchSize, manifest.plans.decode.microBatchSize);
-  const llamaCppSequenceSlots = 4;
-  if (gguf?.executor === "llama-cpp" && activeSequences > llamaCppSequenceSlots) {
-    throw new Error("automatic_llama_cpp_active_sequences_exceed_capacity");
-  }
   const cwd = process.cwd();
   const snapshotIdentity = BigInt(`0x${profile.source.snapshotIdentityUint64Hex}`).toString(10);
   const launch = compilePythonLaunchDescription(manifest, {
@@ -506,9 +526,14 @@ export function compileAutoDistribution(
     },
     publicModelName: config.model.publicName,
     ...(config.runtime.stagePackageIdentities === undefined ? {} : {stagePackageIdentities: config.runtime.stagePackageIdentities}),
-    ...(gguf === undefined ? {} : { nativeGgufSource: structuredClone(gguf) }),
-    ...(gguf?.executor === "llama-cpp" ? { maxRetainedSessions: llamaCppSequenceSlots - activeSequences } : {}),
-      pythonExecutable: config.runtime.stagePythonExecutable ?? absoluteFrom(cwd, config.runtime.pythonExecutable),
+    ...(gguf === undefined ? {} : { nativeGgufSource: {
+      ...structuredClone(gguf),
+      ...(workload.llamaCppSlots === undefined ? {} : {
+        llamaCpp: { contextTokens: workload.contextTokens, maxSequences: workload.llamaCppSlots },
+      }),
+    } }),
+    ...(gguf?.executor === "llama-cpp" ? { maxRetainedSessions: retained } : {}),
+    pythonExecutable: config.runtime.stagePythonExecutable ?? absoluteFrom(cwd, config.runtime.pythonExecutable),
     threadsPerStage: config.runtime.threadsPerStage,
     ...normalizeTcpWritePolicy(config.runtime),
     ...normalizeStartupPolicy(config.runtime),
@@ -622,6 +647,7 @@ export async function runAutoDistribution(
 ): Promise<AutoDistributionRunResult> {
   const activationTiming = { activationStart: performance.now(), startedAt: Date.now() / 1000 };
   const config = parseAutoDistributionConfig(configValue);
+  if (options.cellIsPublished && !config.coordinator) throw new Error("managed_cell_coordinator_is_required");
   const runtimeMetadata = existsSync(resolve(cwd, "package.json"))
     ? readNativeRuntimeBuildMetadata(cwd)
     : null;
@@ -639,15 +665,17 @@ export async function runAutoDistribution(
       `cell_build_version_mismatch:${workerBuildIdentity.version}:${workerAgentVersion ?? "missing"}`,
     );
   }
+  const assignedNodeIds = new Set(compilation.launch.launchOrder.map(process => process.anchor.memberId));
+  const selectedNodes = config.nodes.filter(node => assignedNodeIds.has(node.id));
   options.onProgress?.({
     phase: "preparing_nodes",
-    message: `Preparing ${config.nodes.length} network nodes.`,
-    details: config.nodes.map((node, index) => (
-      `Node ${index + 1}/${config.nodes.length}: ${node.id} · `
+    message: `Preparing ${selectedNodes.length} network nodes.`,
+    details: selectedNodes.map((node, index) => (
+      `Node ${index + 1}/${selectedNodes.length}: ${node.id} · `
       + `${Math.max(0, node.memoryMiB - node.reserveMiB)} MiB available · ${node.agent.kind} agent`
     )),
   });
-  const agents = await createLaunchAgents(config, cwd, environment, compilation.launch, options);
+  const agents = await createLaunchAgents({ ...config, nodes: selectedNodes }, cwd, environment, compilation.launch, options);
   const preparationUnsubscribers = [...new Set(agents.values())].flatMap((agent) => {
     if (!agent.subscribeRuntimePreparation) return [];
     return [agent.subscribeRuntimePreparation((event) => {
@@ -797,6 +825,27 @@ export async function runAutoDistribution(
         workerPromise = worker.start();
         await waitForWorkerRegistration(worker, workerPromise, 30_000);
       }
+    }
+    if (options.cellIsPublished && worker) {
+      const cell = {
+        workerId: worker.workerId!, model: config.model.publicName,
+        modelDigest: compilation.profile.source.artifactIdentity,
+        activationId: health.pipeline_snapshot_identity as string,
+      };
+      const deadline = Date.now() + EVIDENCE_CHALLENGE_TTL_MS;
+      // Registration alone leaves the deployment pending. Keep heartbeats and
+      // reservations alive while the coordinator independently measures it.
+      for (;;) {
+        shutdownSignal?.throwIfAborted();
+        const snapshot = supervisor.snapshot();
+        if (snapshot.state !== "running") throw new Error(snapshot.failure ?? "distributed_pipeline_failed");
+        if (!worker.isReady || worker.workerId !== cell.workerId) throw new Error("coordinator_worker_stopped");
+        if (await options.cellIsPublished(cell)) break;
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) throw new Error("coordinator_cell_verification_timeout");
+        await delay(Math.min(500, remaining), undefined, { signal: shutdownSignal });
+      }
+      shutdownSignal?.throwIfAborted();
     }
     const result: AutoDistributionRunResult = {
       ...compilation,
@@ -957,6 +1006,8 @@ function assertCompatibleProfile(profile: CompiledModelProfile): void {
 }
 
 function runtimeTopology(config: AutoDistributionConfig): RuntimeTopology {
+  const gguf = config.runtime.nativeGgufSource;
+  const llamaCpp = gguf?.executor === "llama-cpp";
   const nodes: RuntimeTopology["nodes"] = config.nodes.map((node) => ({
     id: node.id,
     region: node.region,
@@ -975,17 +1026,19 @@ function runtimeTopology(config: AutoDistributionConfig): RuntimeTopology {
     availability: node.availability,
     endpoint: { ...node.endpoint },
     backend: {
-      engine: "python-transformers",
+      engine: llamaCpp ? "llama.cpp" : "python-transformers",
       version: "1",
-      modelFormats: ["safetensors"],
+      modelFormats: llamaCpp ? ["gdlp-layer-gguf"] : gguf ? ["gguf"] : ["safetensors"],
       executionModes: ["layer-range"],
     },
     capabilities: {
-      deviceKinds: ["cpu"],
-      computeApis: ["torch"],
-      weightDtypes: ["fp16", "bf16", "fp32"],
-      activationCodecs: ["fp16", "int8"],
-      features: ["layer-range", "kv-reuse", "kv-transfer"],
+      // The worker selects and proves its own device before activation.
+      deviceKinds: llamaCpp ? ["unspecified"] : ["cpu"],
+      computeApis: llamaCpp ? ["llama.cpp"] : ["torch"],
+      weightDtypes: llamaCpp ? ["gguf-quantized"] : ["fp16", "bf16", "fp32"],
+      activationCodecs: llamaCpp
+        ? ["fp32", "fp16", "int8", "int8-grouped", "int8-hadamard"] : ["fp16", "int8"],
+      features: llamaCpp ? ["layer-range", "rank-local-kv", "rollback"] : ["layer-range", "kv-reuse", "kv-transfer"],
     },
   }));
   const overrides = new Map(config.links.map((link) => [`${link.from}\0${link.to}`, link]));
@@ -1000,7 +1053,7 @@ function runtimeTopology(config: AutoDistributionConfig): RuntimeTopology {
           ...link,
           ...(evidence ? { evidence: { ...evidence } } : {}),
         });
-      } else {
+      } else if (!config.distribution.measuredLinksOnly) {
         // Arista sin medir. Antes se rellenaba con `sameRegion ? 1 : 35`, que
         // premiaba justo al enlace del que no sabemos nada: un nodo sin sonda
         // entraba en el plan por delante de uno medido a 40 ms. La etiqueta de
@@ -1031,9 +1084,9 @@ function distributionWorkload(config: AutoDistributionConfig): DistributionWorkl
 }
 
 /** Dynamic programming chooses exact contiguous boundaries without pre-split weights. */
-function exactStagePlan(request: RuntimePlanRequest, count: number): DistributionPlan {
-  const defaultManifest = buildRuntimePipelineManifest(request);
+function exactStagePlan(request: RuntimePlanRequest, count: number, defaultManifest: ReturnType<typeof buildRuntimePipelineManifest>): DistributionPlan {
   const topology = distributionTopology(request.topology);
+  const codec = request.workload.llamaCppSlots && !request.allowLossyActivation ? "fp32" : "fp16";
   const preferred = defaultManifest.plans.decode.stages.map((stage) => stage.anchor.memberId);
   const remaining = request.topology.nodes
     .filter((node) => !preferred.includes(node.id))
@@ -1078,7 +1131,7 @@ function exactStagePlan(request: RuntimePlanRequest, count: number): Distributio
     }
     const plan: DistributionPlan = {
       algorithm: "auto-balanced-exact-stages",
-      codec: "fp16",
+      codec,
       microBatchSize: Math.max(1, Math.min(1, request.workload.concurrentSequences)),
       prefillChunkTokens: Math.max(1, Math.min(64, request.workload.promptTokens)),
       stages,
@@ -1097,6 +1150,12 @@ function exactStagePlan(request: RuntimePlanRequest, count: number): Distributio
     if (!best || score < best.score) best = { plan, score };
   }
   if (!best) {
+    // The requested count is a lower bound. A one-way ring can require a
+    // third machine, even when one of the nodes can hold the entire model.
+    const alternative = new TopologyBeamPlanner({
+      ...automaticSearchOptions(request.workload), candidateCodecs: [codec],
+    }, count).plan(request.model, topology, request.workload);
+    if (alternative) return alternative;
     const reason = [...costModelRejectionReasons].sort()[0]
       ?? (placementRejected ? "no_balanced_exact_placement" : "unknown");
     throw new Error(`no_feasible_automatic_${count}_stage_pipeline:${reason}`);
@@ -1383,11 +1442,11 @@ export function buildCellWorkerConfig(
   execution?: NonNullable<ModelDeployment["execution"]>,
 ): WorkerConfig {
   const stages = compilation.manifest.plans.decode.stages;
+  const assigned = new Set(stages.flatMap(stage => stage.members.map(member => member.nodeId)));
   const peakMiB = Math.max(512, Math.ceil(stages.reduce((sum, stage) => sum + stage.memoryBytes, 0) / MIB));
-  const offeredMiB = Math.max(
-    peakMiB,
-    Math.floor(config.nodes.reduce((sum, node) => sum + node.memoryMiB - node.reserveMiB, 0)),
-  );
+  const offeredMiB = Math.floor(config.nodes.filter(node => assigned.has(node.id))
+    .reduce((sum, node) => sum + node.memoryMiB - node.reserveMiB, 0));
+  if (peakMiB > offeredMiB) throw new Error("coordinator_cell_memory_exhausted");
   return workerConfigSchema.parse({
     region: config.coordinator!.region,
     capacityScope: "cell",
@@ -1571,7 +1630,7 @@ async function waitForWorkerRegistration(
   timeoutMs: number,
 ): Promise<void> {
   const deadline = Date.now() + timeoutMs;
-  while (!worker.workerId) {
+  while (!worker.workerId || !worker.isReady) {
     if (Date.now() >= deadline) throw new Error("coordinator_worker_registration_timeout");
     await Promise.race([
       new Promise<void>((resolveDelay) => setTimeout(resolveDelay, 100)),

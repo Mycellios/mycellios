@@ -46,6 +46,12 @@ interface Job {
   response?: Record<string, any>;
 }
 
+class GatewayRejection extends Error {
+  constructor(readonly status: number, readonly tag: string | null, readonly seller: string | null) {
+    super("managed_upstream_unavailable");
+  }
+}
+
 /** Gateway API keys are not buyer control secrets. Use the key's own scoped ledger session.
  * The operator must qualify the deployed deepseek-bounded-v1 gateway price/usage guard.
  * Other models remain discovery-only until their maximum invoice is enforceable upstream. */
@@ -79,7 +85,10 @@ export class ManagedAntseedGateway {
       if (r.status === 401 || r.status === 403) this.session = undefined;
       const refusal = await freeAllowanceRefusal(r);
       if (refusal) throw Object.assign(new Error("managed_free_tier_exhausted"), {refusal});
-      await r.body?.cancel().catch(() => {}); throw new Error("managed_upstream_unavailable");
+      await r.body?.cancel().catch(() => {});
+      if (path === "/v1/chat/completions" && [402, 413, 429].includes(r.status))
+        throw new GatewayRejection(r.status, r.headers.get("x-antseed-gateway-tag"), r.headers.get("x-antseed-peer-id"));
+      throw new Error("managed_upstream_unavailable");
     }
     return r;
   }
@@ -359,7 +368,12 @@ export class ManagedAntseedGateway {
         break;
       } catch (error) {
         const next = this.afterFreeRefusal(q, error, attempt, retries);
-        if (!next || (next.billingContext as any).keyId !== auth.keyId) throw error;
+        if (!next || (next.billingContext as any).keyId !== auth.keyId) {
+          if (error instanceof GatewayRejection && q.offer.public.modality !== "speech"
+            && await this.confirmRejection(job, error, signal).catch(() => false))
+            throw Object.assign(new Error("managed_request_refused"), {notSubmitted: true});
+          throw error;
+        }
         q = next;
       }
     }
@@ -428,19 +442,70 @@ export class ManagedAntseedGateway {
     this.offers.set(id, next);
     this.qualifyFreeRoutes();
   }
-  async recover(value: unknown, signal = AbortSignal.timeout(12_000)): Promise<ManagedTextResult | null> {
-    const job = object(value) as Job;
-    if (job.kind !== "antseed-gateway-v1" || !job.response) return null;
+  // Only a final scoped refusal can release a hold. Missing spend alone is inconclusive.
+  private async confirmRejection(job: Job, error: GatewayRejection, signal: AbortSignal): Promise<boolean> {
+    if (error.seller !== null && error.seller !== job.offer.seller) return false;
+    // A refusal can reach us before the ledger finishes indexing it.
+    // Retry reads only. Conflicting identities and ambiguous evidence fail closed.
+    let row;
+    for (const delay of [0, 100, 200, 400, 800, 1600, 3200]) {
+      if (delay) await receiptDelay(delay, undefined, {signal});
+      try {
+        row = await this.matchedReceipt(job, signal, true);
+      } catch (cause) {
+        if (cause instanceof TypeError || (cause instanceof Error && cause.message === "managed_upstream_unavailable")) continue;
+        throw cause;
+      }
+      if (row && row.finishedAt && row.costPending !== true) break;
+    }
+    if (!row || signal.aborted || (error.tag !== null && error.tag !== row.tag)
+      || row.status !== error.status || !row.finishedAt || (row.costPending !== undefined && row.costPending !== false)
+      || row.spent !== null || row.inputTokens !== 0 || row.cachedInputTokens !== 0 || row.outputTokens !== 0) return false;
+    switch (row.status) {
+      case 402: return row.errorCode === "antseed_buyer_fault" && typeof row.errorMessage === "string"
+        && row.errorMessage.startsWith("You are out of Antseed credits for this request.");
+      case 413: return row.errorCode === "request_too_large";
+      case 429: return ["seller_busy", "rate_limit_exceeded", "upstream_rate_limited"].includes(row.errorCode);
+      default: return false;
+    }
+  }
+  private async matchedReceipt(job: Job, signal: AbortSignal, requireSingleRow = false) {
     if (!/^mycellios-[a-f0-9-]{36}$/.test(job.nonce)) throw new Error("antseed_job_invalid");
     const rows = await this.receipts(job.nonce, signal);
     if (rows.keyId !== job.keyId) throw new Error("antseed_payer_changed");
+    if (requireSingleRow && rows.requests.length > 1) throw new Error("antseed_receipts_ambiguous");
     const matches = rows.requests.filter(v => object(v).endUser === job.nonce);
+    if (requireSingleRow && rows.requests.length && !matches.length) throw new Error("antseed_receipt_mismatch");
     if (!matches.length) return null;
     if (matches.length !== 1) throw new Error("antseed_receipts_ambiguous");
     const row = object(matches[0]);
     if (row.keyId !== job.keyId || typeof row.tag !== "string" || !/^gw_[a-f0-9-]{36}$/.test(row.tag)
       || (job.tag !== undefined && row.tag !== job.tag) || row.sellerPeerId !== job.offer.seller
       || row.model !== (job.offer.service ?? "deepseek-v4-flash") || row.method !== "POST" || row.path !== "/v1/chat/completions") throw new Error("antseed_receipt_mismatch");
+    return row;
+  }
+  async recover(value: unknown, signal = AbortSignal.timeout(12_000), onMissing?: () => void, audit?: (usd:string,receiptId:string)=>void): Promise<ManagedTextResult | null> {
+    const job = object(value) as Job;
+    if (job.kind !== "antseed-gateway-v1" || (!job.response && !onMissing && !audit)) return null;
+    const row = await this.matchedReceipt(job, signal, !!onMissing || !!audit);
+    if (!row) {
+      if (job.offer?.public?.modality === "text" && job.offer.seller) onMissing?.();
+      return null;
+    }
+    if (audit && row.finishedAt && row.status === 200 && (row.costPending === false || row.costPending === undefined)
+      && typeof row.spent === "string" && usdAtoms(row.spent)>0n)
+      audit(row.spent,"antseed-gateway:" + job.keyId + ":" + row.tag);
+    if (!job.response) {
+      // Only the final operator sweep can cover a lost response. This is not a refund
+      // or a zero invoice. The full maximum stays in the operator budget.
+      const finalFailure = (row.status === 502 && row.errorCode === "upstream_error")
+        || (row.status === 503 && row.errorCode === "upstream_unavailable");
+      const servedFree = row.status === 200 && job.offer.free === true && row.servedFree === true;
+      if (job.offer.public.modality === "text" && (finalFailure || servedFree) && row.finishedAt
+        && (row.costPending === undefined || row.costPending === false) && row.spent === null
+        && row.inputTokens === 0 && row.cachedInputTokens === 0 && row.outputTokens === 0) onMissing?.();
+      return null;
+    }
     // The gateway records a request a free seller served as servedFree with no spend at all
     // (spent null). Only for an exact-zero offer does that count as an explicit zero invoice;
     // a priced offer still needs its signed amount.

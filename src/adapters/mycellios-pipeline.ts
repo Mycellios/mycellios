@@ -1,3 +1,4 @@
+import { readSseData } from "./sse-data.js";
 import { waitForNativePipelineCancellation } from "./native-pipeline-drain.js";
 import {
   AdapterError,
@@ -132,7 +133,7 @@ export class MycelliosPipelineAdapter implements InferenceAdapter {
         );
       }
       let index = 0;
-      let terminal = false;
+      let terminal: AdapterChunk["finishReason"];
       let reportedUsage = false;
       let done = false;
       for await (const payload of readSseData(response.body)) {
@@ -179,7 +180,7 @@ export class MycelliosPipelineAdapter implements InferenceAdapter {
           if (finish !== "stop" && finish !== "length") {
             throw new AdapterError("Native pipeline returned an invalid finish reason", "mycellios_pipeline_invalid_stream", false);
           }
-          terminal = true;
+          terminal = finish;
         }
         if (parsed.usage) {
           const input = parsed.usage.prompt_tokens, output = parsed.usage.completion_tokens;
@@ -187,13 +188,14 @@ export class MycelliosPipelineAdapter implements InferenceAdapter {
             throw new AdapterError("Native pipeline returned invalid usage", "mycellios_pipeline_invalid_stream", false);
           }
           if (reportedUsage) throw new AdapterError("Native pipeline repeated its usage", "mycellios_pipeline_invalid_stream", false);
-          reportedUsage = terminal;
+          reportedUsage = terminal !== undefined;
         }
         const metrics = parsed.distribution_metrics;
         if (metrics || parsed.usage) {
           yield {
             index,
             text: "",
+            ...(terminal && parsed.usage ? { finishReason: terminal } : {}),
             metrics: {
               inputTokens: parsed.usage?.prompt_tokens,
               outputTokens: parsed.usage?.completion_tokens,
@@ -270,47 +272,6 @@ async function parseJsonRecord(
     throw new AdapterError(
       "Mycellios pipeline returned invalid identity evidence",
       errorCode,
-      false,
-    );
-  }
-}
-
-async function* readSseData(stream: ReadableStream<Uint8Array>): AsyncIterable<string> {
-  const reader = stream.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  let exhausted = false;
-  try {
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) { exhausted = true; break; }
-      buffer += decoder.decode(value, { stream: true }).replaceAll("\r\n", "\n");
-      let boundary = buffer.indexOf("\n\n");
-      while (boundary >= 0) {
-        const event = buffer.slice(0, boundary);
-        buffer = buffer.slice(boundary + 2);
-        assertStreamBufferSize(event);
-        const data = event
-          .split("\n")
-          .filter((line) => line.startsWith("data:"))
-          .map((line) => line.slice(5).trimStart())
-          .join("\n");
-        if (data) yield data;
-        boundary = buffer.indexOf("\n\n");
-      }
-      assertStreamBufferSize(buffer);
-    }
-  } finally {
-    if (!exhausted) await reader.cancel().catch(() => undefined);
-    reader.releaseLock();
-  }
-}
-
-function assertStreamBufferSize(value: string): void {
-  if (Buffer.byteLength(value, "utf8") > 1024 * 1024) {
-    throw new AdapterError(
-      "Mycellios pipeline stream buffer exceeded 1 MiB",
-      "stream_buffer_limit",
       false,
     );
   }

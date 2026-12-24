@@ -8,6 +8,8 @@ import { logRuntimeStreamTermination, logDuplicateWorkerHello, runtimeStreamRepo
   type RuntimeStreamRecoveryReport, type RuntimeStreamTerminalDiagnostic } from "./runtime-stream-lifecycle.js";
 import { EventEmitter } from "node:events";
 import { WorkerMaintenance } from "./worker-maintenance.js";
+import { DirectRouteLifetime } from "./direct-route-lifetime.js";
+import type { DirectRotationReport } from "../contracts/direct-rotation.js";
 import { randomBytes, randomUUID } from "node:crypto";
 import { createServer, type AddressInfo, type Server, type Socket } from "node:net";
 import type { FastifyInstance, FastifyRequest } from "fastify";
@@ -32,11 +34,7 @@ export type {
   RuntimeProxyHandle,
   RuntimeTransportSnapshot,
 } from "../contracts/runtime-transport.js";
-import {
-  createCoordinatorDeploymentCanaryEvidence,
-  deploymentMetricsFromCanaryEvidence, DEPLOYMENT_CANARY_MAXIMUM_AGE_MS,
-  type DeploymentCanarySample,
-} from "../contracts/deployment-canary.js";
+import { deploymentMetricsFromCanaryEvidence, DEPLOYMENT_CANARY_MAXIMUM_AGE_MS } from "../contracts/deployment-canary.js";
 import {
   DEPLOYMENT_CANARY_CHALLENGE_MAX_OUTPUT_TOKENS,
   DEPLOYMENT_CANARY_CHALLENGE_PROMPT,
@@ -54,7 +52,10 @@ import {
   ENGINE_RUNTIME_PROFILE_DEFAULT_MAXIMUM_AGE_MS,
   engineRuntimeExactnessMatches, engineRuntimeMeasurementSchema, sealEngineRuntimeProfile,
 } from "../contracts/engine-runtime-profile.js";
+import { observedCanary, type PendingCanarySample } from "./observed-canary.js";
+import { magnitudeApproval, magnitudeExecutorIdentity } from "../contracts/magnitude.js";
 import { canonicalEvidenceJson, sha256Text } from "../core/json.js";
+import { engineHostFingerprint } from "../contracts/native-launch-compatibility.js";
 import {
   createCoordinatorRuntimePerformanceEvidence,
   runtimePerformanceProfileSchema,
@@ -99,15 +100,6 @@ interface HubEvents {
   activationCheckpointRestoreFailed: [string, string, string, string];
 }
 
-interface PendingCanarySample {
-  startedAt: number;
-  firstTokenAt: number | null;
-  completedAt: number | null;
-  nextTokenIndex: number;
-  outputBytes: number;
-  outputTokens: number | null;
-}
-
 interface PendingActivationCheckpointRestoreCompletion {
   workerId: string;
   workerSessionId: string;
@@ -122,6 +114,7 @@ interface PendingDeploymentCanary {
   challenge: DeploymentCanaryChallenge;
   timeout: NodeJS.Timeout;
   samples: Map<number, PendingCanarySample>;
+  magnitudeIdentity: string | null;
 }
 
 interface PendingRuntimePerformance {
@@ -156,6 +149,7 @@ interface RuntimeStreamSession {
   transportMode: "negotiating" | "direct" | "relay";
   direct: {
     grant: DirectSessionGrant;
+    lifetime: DirectRouteLifetime;
     state:
       | "offered"
       | "ready"
@@ -203,7 +197,6 @@ const RUNTIME_LINK_PROBE_PAYLOAD_BYTES = 16 * 1024;
 const RUNTIME_STREAM_RECOVERY_GRACE_MS = 45_000;
 const DIRECT_NEGOTIATION_TIMEOUT_MS = 7_500;
 const DIRECT_GRANT_TTL_MS = 10_000;
-const DIRECT_ROUTE_MAX_LIFETIME_MS = 4 * 60 * 60 * 1_000;
 const EVIDENCE_RETRY_AFTER_MS = 60_000;
 const MAX_PENDING_EVIDENCE_CHALLENGES = 1_024;
 export function workerSessionSupersedes(previous: AuthorizedWorkerSession, incoming: AuthorizedWorkerSession): boolean {
@@ -524,7 +517,9 @@ export class WorkerHub extends EventEmitter<HubEvents> {
     const state = this.connections.get(workerId);
     const worker = (await this.store.getWorker(workerId));
     const executor = worker?.capabilities.distributedExecutor;
-    if (!state?.ready || !worker || !executor || this.connections.get(workerId) !== state) {
+    // A measurement cannot be sealed without this provenance. Do not start
+    // a second multi-GB model process that we would inevitably discard.
+    if (!state?.ready || !worker?.capabilities.buildIdentity || !executor || this.connections.get(workerId) !== state) {
       return null;
     }
     const key = evidenceChallengeKey(workerId, "engine-runtime", executor.nodeId);
@@ -696,9 +691,10 @@ export class WorkerHub extends EventEmitter<HubEvents> {
   }
 
   send(workerId: string, type: string, payload: unknown): boolean {
-    if (type === "lease.offer" && this.maintenance.blocked(workerId)) return false;
     const state = this.connections.get(workerId);
     if (!state?.ready || state.socket.readyState !== state.socket.OPEN) return false;
+    if ((type === "lease.offer" || type === "runtime.prepare" || type === "runtime.start")
+      && (state.draining || this.maintenance.blocked(workerId))) return false;
     return this.sendSocket(state.socket, type, payload);
   }
 
@@ -1026,6 +1022,7 @@ export class WorkerHub extends EventEmitter<HubEvents> {
 
   private async applyHeartbeat(state: ConnectionState, payload: WorkerHeartbeatPayload): Promise<void> {
     const workerId = state.workerId!;
+    state.draining = payload.heartbeat.draining;
     const status = this.maintenance.status(workerId, payload.heartbeat.draining ? "draining" : "online");
     // Read and merge under the same writer transaction as qualification publication.
     // A queued heartbeat must not overwrite evidence committed after its snapshot.
@@ -1119,7 +1116,10 @@ export class WorkerHub extends EventEmitter<HubEvents> {
     if (!stored) return;
 
     for (const claim of claims.deployments
-      .filter((deployment) => deployment.adapter === "mycellios-pipeline")
+      .filter((deployment) => deployment.adapter === "mycellios-pipeline"
+        || (deployment.freeSlots > 0 && state.sealingPublicKey && state.authorizedSession?.identityKind === "device"
+          && state.authorizedSession.identityId === stored.identityId && state.authorizedSession.generation !== null
+          && magnitudeApproval(stored, deployment) !== null))
       .slice(0, 4)) {
       const current = stored.capabilities.deployments.find(
         (deployment) =>
@@ -1137,7 +1137,8 @@ export class WorkerHub extends EventEmitter<HubEvents> {
       ) {
         continue;
       }
-      this.startDeploymentCanaryChallenge(state, claim, now);
+      this.startDeploymentCanaryChallenge(state, claim, now,
+        claim.adapter === "magnitude" ? magnitudeExecutorIdentity(stored.capabilities) : null);
     }
 
     const executor = claims.distributedExecutor;
@@ -1174,6 +1175,7 @@ export class WorkerHub extends EventEmitter<HubEvents> {
     state: ConnectionState,
     deployment: ModelDeployment,
     now: number,
+    magnitudeIdentity: string | null,
   ): void {
     const workerId = state.workerId!;
     const challenge = {
@@ -1191,7 +1193,7 @@ export class WorkerHub extends EventEmitter<HubEvents> {
     } satisfies DeploymentCanaryChallenge;
     const pending: PendingDeploymentCanary = {
       kind: "deployment-canary",
-      challenge,
+      challenge, magnitudeIdentity,
       timeout: this.evidenceChallengeTimeout(challenge),
       samples: new Map(),
     };
@@ -1351,7 +1353,7 @@ export class WorkerHub extends EventEmitter<HubEvents> {
         firstTokenAt: null,
         completedAt: null,
         nextTokenIndex: 0,
-        outputBytes: 0,
+        outputBytes: 0, answer: "",
         outputTokens: null,
       });
       return;
@@ -1376,6 +1378,7 @@ export class WorkerHub extends EventEmitter<HubEvents> {
       sample.firstTokenAt ??= now;
       sample.nextTokenIndex += 1;
       sample.outputBytes += bytes;
+      sample.answer += text;
       return;
     }
     if (type !== "evidence.canary.complete") {
@@ -1420,31 +1423,11 @@ export class WorkerHub extends EventEmitter<HubEvents> {
       this.finishEvidenceChallenge(pending, false);
       return;
     }
-    const samples = [...pending.samples.entries()]
-      .sort(([left], [right]) => left - right)
-      .map(([index, sample]): DeploymentCanarySample => ({
-        sampleId: `sample-${index}`,
-        outputTokens: sample.outputTokens!,
-        activeMs: Math.max(1, sample.completedAt! - sample.startedAt),
-        ttftMs: Math.max(0, sample.firstTokenAt! - sample.startedAt),
-        completed: true,
-      }));
-    const evidence = createCoordinatorDeploymentCanaryEvidence({
-      challengeId: pending.challenge.challengeId,
-      nonce: pending.challenge.nonce,
-      workerId: pending.challenge.workerId,
-      sessionId: pending.challenge.sessionId,
-      issuedAt: pending.challenge.issuedAt,
-      expiresAt: pending.challenge.expiresAt,
-      model: pending.challenge.model,
-      modelDigest: pending.challenge.modelDigest,
-      activationId: pending.challenge.activationId,
-      promptDigest: pending.challenge.promptDigest,
-      maxOutputTokens: pending.challenge.maxOutputTokens,
-      observedAt: new Date(now).toISOString(),
-      warmupSamples: pending.challenge.warmupSamples,
-      samples,
-    });
+    const evidence = observedCanary(worker, deployment, pending, now);
+    if (!evidence) {
+      this.finishEvidenceChallenge(pending, false);
+      return;
+    }
     const metrics = deploymentMetricsFromCanaryEvidence(evidence, {
       model: deployment.model,
       modelDigest: deployment.modelDigest,
@@ -1543,7 +1526,7 @@ export class WorkerHub extends EventEmitter<HubEvents> {
       const worker = (await this.store.getWorker(challenge.workerId));
       const executor = worker?.capabilities.distributedExecutor;
       const performance = executor?.performanceEvidence;
-      const physical = executor?.physicalIdentity;
+      const fingerprint = engineHostFingerprint(executor, challenge.backend);
       const build = worker?.capabilities.buildIdentity;
       const activationPlan = (await this.store.listEngineRuntimeActivationPlans()).find(
         (candidate) => candidate.workerId === challenge.workerId
@@ -1577,7 +1560,7 @@ export class WorkerHub extends EventEmitter<HubEvents> {
         !worker
         || !executor
         || !performance
-        || !physical
+        || !fingerprint
         || !build
         || !activationPlan
         || executor.nodeId !== challenge.nodeId
@@ -1612,7 +1595,7 @@ export class WorkerHub extends EventEmitter<HubEvents> {
         certificationId: challenge.certificationId,
         artifactManifestDigest: challenge.artifactManifestDigest,
         sourceId: build.sourceId,
-        hardwareFingerprintSha256: physical.hostFingerprintSha256,
+        hardwareFingerprintSha256: fingerprint,
         workerId: challenge.workerId,
         sessionId: challenge.sessionId,
         nodeId: challenge.nodeId,
@@ -1873,17 +1856,18 @@ export class WorkerHub extends EventEmitter<HubEvents> {
       const sourceExecutor = source?.capabilities.distributedExecutor;
       const destinationExecutor = destination.capabilities.distributedExecutor;
       const targetPort = payload.targetPort as number;
-      if (this.artifactSeeds.authorizeStream({ sourceWorkerId: envelope.workerId, sourceNodeId: sourceExecutor?.nodeId,
-        destination, targetPort, streamId }) === "denied") {
+      const seed = this.artifactSeeds.authorizeStream({ sourceWorkerId: envelope.workerId,
+        sourceNodeId: sourceExecutor?.nodeId, destination, targetPort, streamId });
+      if (seed === "denied") {
         this.send(envelope.workerId, "runtime.stream.error", { streamId, message: "artifact_seed_stream_not_authorized" });
         return;
       }
+      const sourceTransport = sourceExecutor?.directTransport;
+      const targetTransport = destinationExecutor?.directTransport;
       const directSupported =
-        sourceExecutor?.directTransport?.protocol === "mycellios-direct/1"
-        && sourceExecutor.directTransport.commitAck === "destination-v1"
-        && destinationExecutor?.directTransport?.protocol === "mycellios-direct/1"
-        && destinationExecutor.directTransport.commitAck === "destination-v1"
-        && destinationExecutor.directTransport.candidates.length > 0;
+        sourceTransport?.protocol === "mycellios-direct/1" && sourceTransport.commitAck === "destination-v1"
+        && targetTransport?.protocol === "mycellios-direct/1" && targetTransport.commitAck === "destination-v1"
+        && targetTransport.candidates.length > 0;
       const session: RuntimeStreamSession = {
         streamId,
         sourceWorkerId: envelope.workerId,
@@ -1928,6 +1912,16 @@ export class WorkerHub extends EventEmitter<HubEvents> {
         timeout.unref();
         session.direct = {
           grant,
+          lifetime: new DirectRouteLifetime({
+            allowRenewal: seed === "not-seed",
+            source: { id: envelope.workerId, transport: sourceTransport },
+            destination: { id: destination.id, transport: targetTransport }, grant,
+            liveSession: id => this.handoff || this.isWorkerInMaintenance(id) || !this.isConnected(id)
+              ? null : this.currentWorkerSessionId(id),
+            worker: async id => await this.store.getWorker(id),
+            send: (id, payload) => this.send(id, "runtime.direct.rotate", payload),
+            expire: reason => this.background.run("direct-route-expiry", () => this.terminateRuntimeStream(session, reason)),
+          }),
           state: "offered",
           timeout,
           connectRttMs: null,
@@ -2075,6 +2069,10 @@ export class WorkerHub extends EventEmitter<HubEvents> {
     const connectionId = payload.connectionId as string;
     const session = this.runtimeStreams.get(streamId);
     const direct = session?.direct;
+    if (envelope.type === "runtime.direct.rotation") {
+      if (direct?.state === "committed") direct.lifetime.receive(envelope.workerId, payload as DirectRotationReport);
+      return;
+    }
     if (!session || !direct || direct.grant.connectionId !== connectionId) return;
     const fromSource = session.sourceWorkerId === envelope.workerId;
     const fromDestination = session.destinationWorkerId === envelope.workerId;
@@ -2133,7 +2131,7 @@ export class WorkerHub extends EventEmitter<HubEvents> {
       const destinationCommitSent = this.send(
         session.destinationWorkerId,
         "runtime.direct.commit",
-        { streamId, connectionId },
+        { streamId, connectionId, ...direct.lifetime.commitOptions },
       );
       if (!destinationCommitSent) {
         (await this.terminateRuntimeStream(session, "direct_commit_delivery_failed"));
@@ -2157,6 +2155,7 @@ export class WorkerHub extends EventEmitter<HubEvents> {
         ? this.send(session.sourceWorkerId, "runtime.direct.commit", {
             streamId,
             connectionId,
+            ...direct.lifetime.commitOptions,
           })
         : false;
       if (!sourceCommitted) {
@@ -2167,10 +2166,7 @@ export class WorkerHub extends EventEmitter<HubEvents> {
       session.transportMode = "direct";
       session.opened = true;
       session.connectedAt = Date.now();
-      direct.timeout = setTimeout(() => this.background.run("worker-hub:2158", async () => {
-        (await this.terminateRuntimeStream(session, "direct_route_lifetime_exceeded"));
-      }, "setTimeout"), DIRECT_ROUTE_MAX_LIFETIME_MS);
-      direct.timeout.unref();
+      direct.lifetime.start();
       return;
     }
 
@@ -2188,6 +2184,7 @@ export class WorkerHub extends EventEmitter<HubEvents> {
         session.bytesDestinationToSource = Math.max(session.bytesDestinationToSource, bytesTx);
         session.bytesSourceToDestination = Math.max(session.bytesSourceToDestination, bytesRx);
       }
+      direct.lifetime.observe(session.bytesSourceToDestination, session.bytesDestinationToSource);
       return;
     }
 
@@ -2207,7 +2204,7 @@ export class WorkerHub extends EventEmitter<HubEvents> {
       }
       if (typeof payload.reason === "string") {
         this.recordRuntimeLinkFailure(session, "direct", payload.reason);
-      }
+      } else if (direct.lifetime.waitingForPeer(envelope.workerId)) return;
       (await this.terminateRuntimeStream(session));
     }
   }
@@ -2594,6 +2591,7 @@ export class WorkerHub extends EventEmitter<HubEvents> {
     if (session.recovery?.timeout) clearTimeout(session.recovery.timeout);
     if (session.direct) {
       clearTimeout(session.direct.timeout);
+      session.direct.lifetime.close();
       const cancel = {
         streamId: session.streamId,
         connectionId: session.direct.grant.connectionId,

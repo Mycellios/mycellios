@@ -12,6 +12,12 @@ const transcriptionPython = new Set(['python/distributed_runtime/transcription_e
   'python/distributed_runtime/replica_gpu_guard.py', 'python/tests/test_transcription_engine.py',
   'python/tests/test_transcription_gpu_guard.py', 'scripts/qualify-transcription-gpu.py', 'scripts/qualify-nano-transcription-gpu.py',
   'python/distributed_runtime/nano_transcription_engine.py', 'python/distributed_runtime/nano_transcription_service.py']);
+const desktopScripts = 'src/agent/apps/desktop/scripts';
+const turboPython = ['turbo', 'turbo-build', 'turbo-python', 'turbo-lock.py'];
+const turboTests = ['turbo_test.py', 'turbo_python_test.py'];
+const linuxInstallerTest = `${desktopScripts}/linux-installer.test.mjs`;
+const turboFiles = new Set([...turboPython, ...turboTests, 'turbo-prerm', 'turbo-requirements.txt',
+  'mycellios-turbo.service', 'linux-installer.mjs', 'linux-installer.test.mjs'].map(name => `${desktopScripts}/${name}`));
 const installerPython = new Set(['deploy/installers/publisher.py', 'deploy/installers/test_publisher.py']);
 // The private memory-embedding replica and forwarder tests use only the standard library.
 const memoryEmbeddingPython = new Set(['python/distributed_runtime/qwen06_embedding_service.py',
@@ -25,19 +31,35 @@ const speculationPython = new Set(['python/distributed_runtime/speculation.py',
   'python/tests/test_speculation.py', 'python/tests/test_server.py', 'python/tests/test_draft_quality_runtime_benchmark.py',
   'python/distributed_runtime/macro_wave_adapter.py', 'python/tests/test_macro_wave_adapter.py',
   'python/distributed_runtime/draft_model.py', 'python/tests/test_draft_model.py',
-  'python/distributed_runtime/engine.py', 'python/tests/test_engine.py']);
-// The pinned llama.cpp stage runtime: pure tests need numpy from the same lock;
-// its physical test is skipped on CI because no binary or model is present.
-const llamaCppPython = new Set(['python/distributed_runtime/llama_cpp_runtime.py', 'python/tests/test_llama_cpp_runtime.py',
+  'python/distributed_runtime/engine.py', 'python/distributed_runtime/stage.py', 'python/tests/test_engine.py']);
+// Native GGUF stage runtimes use the same locked dependencies.
+// Physical checks require separate binaries, weights or remote hosts.
+const ggufStagePython = new Set([
+  'python/distributed_runtime/muse_stage.py', 'python/distributed_runtime/muse_probe.py',
+  'python/tests/test_muse_stage.py', 'python/tests/test_muse_residual.py',
+  'python/distributed_runtime/llama_cpp_draft.py', 'python/tests/test_llama_cpp_draft.py',
+  'python/distributed_runtime/llama_cpp_rebalance.py', 'python/tests/test_llama_cpp_rebalance.py',
+  'python/distributed_runtime/llama_cpp_runtime.py', 'python/tests/test_llama_cpp_runtime.py',
+  'python/distributed_runtime/dense_tiering.py', 'python/tests/test_dense_tiering.py',
   'python/distributed_runtime/llama_cpp_view.py', 'python/distributed_runtime/llama_cpp_executor.py',
   'python/distributed_runtime/llama_cpp_stage_runner.py', 'python/distributed_runtime/native_gguf_runtime.py',
   'python/tests/test_llama_cpp_stage.py', 'python/distributed_runtime/llama_cpp_profile.py', 'python/tests/test_llama_cpp_profile.py',
+  'python/distributed_runtime/magnitude_lfm2.py', 'python/distributed_runtime/magnitude_profiles.py',
+  'python/distributed_runtime/magnitude_disk.py', 'python/distributed_runtime/native_gguf_disk_tiering.py', 'python/tests/test_native_gguf_disk_tiering.py',
+  'python/distributed_runtime/magnitude_chat.py', 'python/tests/test_magnitude_chat.py',
+  'python/distributed_runtime/magnitude_moe_chat.py', 'python/tests/test_magnitude_moe_chat.py',
+  'python/distributed_runtime/magnitude_peer.py', 'python/tests/test_magnitude_peer.py',
+  'python/distributed_runtime/magnitude_moe.py', 'python/tests/test_magnitude_moe.py',
+  'python/distributed_runtime/magnitude_route.py', 'python/distributed_runtime/magnitude_trial.py', 'python/tests/test_magnitude_route.py',
+  'python/tests/benchmark_magnitude_lfm2.py', 'python/tests/test_magnitude_lfm2.py', 'python/tests/test_native_gguf.py',
   'python/distributed_runtime/native_gguf.py', 'python/distributed_runtime/native_gguf_remote.py', 'python/tests/test_native_gguf_remote.py',
   'python/distributed_runtime/llama_cpp_install.py', 'python/tests/test_llama_cpp_install.py']);
-const llamaCppTests = ['test_llama_cpp_runtime.py', 'test_llama_cpp_stage.py', 'test_llama_cpp_profile.py', 'test_native_gguf.py', 'test_native_gguf_remote.py', 'test_llama_cpp_install.py'];
+const ggufStageTests = ['test_muse_stage.py', 'test_muse_residual.py', 'test_llama_cpp_draft.py', 'test_llama_cpp_rebalance.py', 'test_dense_tiering.py', 'test_magnitude_chat.py', 'test_magnitude_moe_chat.py', 'test_magnitude_lfm2.py', 'test_magnitude_moe.py', 'test_magnitude_peer.py', 'test_magnitude_route.py', 'test_native_gguf_disk_tiering.py', 'test_llama_cpp_runtime.py', 'test_llama_cpp_stage.py', 'test_llama_cpp_profile.py', 'test_native_gguf.py', 'test_native_gguf_remote.py', 'test_llama_cpp_install.py'];
 // The Kokoro speech engine's unit tests use fake pipelines on CPU torch from the same lock.
 const kokoroPython = new Set(['python/distributed_runtime/kokoro_engine.py', 'python/tests/test_kokoro_engine.py']);
 const speculationTests = ['test_speculation.py', 'test_macro_wave_adapter.py', 'test_engine.py', 'test_draft_model.py', 'test_server.py', 'test_draft_quality_runtime_benchmark.py', 'test_session_reuse.py', 'test_recovery.py'];
+// Workspace checkpoint control uses only the standard library and local sockets.
+const checkpointControlPython = new Set(['python/distributed_runtime/checkpoint_control.py', 'python/tests/test_checkpoint_control.py']);
 // The two-host TCP link probe and its test use only Python's standard library.
 const linkProbePython = new Set(['python/distributed_runtime/link_probe.py', 'python/tests/test_link_probe.py']);
 // The unified speech service routes to the existing engines; its test uses fake engines and the standard library.
@@ -58,7 +80,11 @@ const pageBrowserFile = file => /^src\/agent\/infra\/sandboxes\/computer\/(?:[^/
 // and the server bundler. Changing one builds the image (never pushed) and boots it.
 export const agentImageInputs = files => files.some(f => /^(?:\.dockerignore|package-lock\.json|src\/agent\/(?:\.dockerignore|package-lock\.json|scripts\/build-server\.mjs|infra\/compose\/(?:Dockerfile|docker-compose\.images\.yml|image-manifests\.mjs|check-runtime-externals\.mjs|check-image-boot\.sh|check-image\.sh|check-image-archive\.py)))$/.test(f));
 const zonosPython = new Set(['python/distributed_runtime/zonos_engine.py', 'python/distributed_runtime/replica_gpu_guard.py', 'python/tests/test_zonos_engine.py']);
-export const uncoveredNativeFiles = files => files.filter(f => /\.(py|cpp|cc|c|h|hpp|rs)$/.test(f) && !transcriptionPython.has(f) && !installerPython.has(f) && !memoryEmbeddingPython.has(f) && !speculationPython.has(f) && !llamaCppPython.has(f) && !kokoroPython.has(f) && !linkProbePython.has(f) && !speechServicePython.has(f) && !zonosPython.has(f) && !stageSeedPython.has(f) && !modelProfilePython.has(f) && !hostedAssetRotationPython.has(f) && !pageBrowserFile(f));
+const museMediaPython = new Set(['scripts/antseed-muse/media.py', 'scripts/antseed-muse/check-media.py']);
+const antseedWhisperPython = new Set(['scripts/antseed-whisper/bridge.py', 'scripts/antseed-whisper/test_bridge.py']);
+const antseedKittenPython = new Set(['scripts/antseed-kitten/bridge.py', 'scripts/antseed-kitten/engine.py',
+  'scripts/antseed-kitten/test_bridge.py']);
+export const uncoveredNativeFiles = files => files.filter(f => /\.(py|cpp|cc|c|h|hpp|rs)$/.test(f) && !museMediaPython.has(f) && !antseedWhisperPython.has(f) && !antseedKittenPython.has(f) && !transcriptionPython.has(f) && !turboFiles.has(f) && !installerPython.has(f) && !memoryEmbeddingPython.has(f) && !speculationPython.has(f) && !ggufStagePython.has(f) && !kokoroPython.has(f) && !checkpointControlPython.has(f) && !linkProbePython.has(f) && !speechServicePython.has(f) && !zonosPython.has(f) && !stageSeedPython.has(f) && !modelProfilePython.has(f) && !hostedAssetRotationPython.has(f) && !pageBrowserFile(f));
 
 // Shared barrels must not expand a focused change into the complete Agent suite.
 // Keep executable tests in the source directory, including named regression siblings.
@@ -95,6 +121,20 @@ export function planChecks(files, availableAgentTests) {
   const agentScriptTests = [];
   const add = (cwd, bin, args, label) => commands.push({ cwd, bin, args, label });
   add('.', 'node', ['--test', 'scripts/ci-fast-delivery.test.mjs'], 'CI policy tests');
+  if (files.some(file => file.startsWith('scripts/antseed-muse/'))) {
+    if (!code.includes('scripts/antseed-muse/trial.test.mjs')) add('.', 'node', ['--test', 'scripts/antseed-muse/trial.test.mjs'], 'Muse free request bounds and daily quota');
+    if (!code.includes('scripts/antseed-muse/bridge.test.mjs')) add('.', 'node', ['--test', 'scripts/antseed-muse/bridge.test.mjs'], 'Muse request validation and streaming');
+    add('.', 'bash', ['scripts/antseed-muse/check-container.sh'], 'Muse isolated bridge');
+    add('.', 'bash', ['scripts/antseed-muse/check-media.sh'], 'Muse PDF, speech and video conversion on CPU');
+  }
+  if (files.some(file => antseedWhisperPython.has(file))) {
+    add('.', 'python3', ['-I', '-B', '-m', 'unittest', 'discover', '-s', 'scripts/antseed-whisper', '-p', 'test_bridge.py'],
+      'AntSeed Whisper audio validation and HTTP routing (loopback only)');
+  }
+  if (files.some(file => antseedKittenPython.has(file))) {
+    add('.', 'python3', ['-I', '-B', '-m', 'unittest', 'discover', '-s', 'scripts/antseed-kitten', '-p', 'test_bridge.py'],
+      'AntSeed Kitten speech validation and HTTP routing (mocked engine)');
+  }
   if (files.some(file => hostedAssetRotationPython.has(file) || hostedAssetRotationUnit.test(file))) {
     add('.', 'python3', ['-I', '-B', 'deploy/linux/test_renew_hosted_assets_session.py'],
       'hosted assets credential replacement and failed-probe rollback (simulated storage)');
@@ -111,9 +151,20 @@ export function planChecks(files, availableAgentTests) {
   if (files.some(pageBrowserFile)) {
     add('.', 'python3', ['-B', '-m', 'unittest', 'discover', '-s', 'src/agent/infra/sandboxes/computer', '-p', 'test_page_browser.py'], 'conversation browser tab protocol');
   }
+  if (files.some(f => turboFiles.has(f))) {
+    add(desktopScripts, 'python3', ['-I', '-B', '-c',
+      'import pathlib,sys; [compile(pathlib.Path(p).read_bytes(), p, "exec") for p in sys.argv[1:]]',
+      ...turboPython], 'Desktop Turbo Python syntax');
+    for (const test of turboTests) add(desktopScripts, 'python3', ['-I', '-B', test], `Desktop Turbo ${test}`);
+    add(desktopScripts, 'sh', ['-n', 'turbo-prerm'], 'Desktop Turbo removal script syntax');
+    add('.', 'node', ['--test', linuxInstallerTest], 'Desktop Turbo Linux installer');
+  }
   if (files.some(f => installerPython.has(f))) {
     add('.', 'python3', ['-B', '-m', 'unittest', 'discover', '-s', 'deploy/installers', '-p', 'test_*.py'], 'installer promotion ownership, signing and recovery boundaries');
     add('.', 'python3', ['-c', 'import ast,pathlib,sys; [ast.parse(pathlib.Path(p).read_text(encoding="utf8"),filename=p) for p in sys.argv[1:]]', ...installerPython], 'installer publisher Python syntax');
+  }
+  if (files.some(f => checkpointControlPython.has(f))) {
+    add('python', 'python3', ['-I', '-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', 'test_checkpoint_control.py'], 'workspace checkpoint control (local sockets only)');
   }
   if (files.some(f => linkProbePython.has(f))) {
     add('python', 'python3', ['-I', '-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', 'test_link_probe.py'], 'two-host TCP link probe (loopback only)');
@@ -134,24 +185,24 @@ export function planChecks(files, availableAgentTests) {
   }
   if (root || agent) add('.', 'npm', ['install', '--global', 'npm@10.9.8', '--no-audit', '--no-fund'], 'pinned npm toolchain');
   const speculationChanged = files.some(f => speculationPython.has(f));
-  const llamaCppChanged = files.some(f => llamaCppPython.has(f));
+  const ggufStageChanged = files.some(f => ggufStagePython.has(f) || f === 'python/distributed_runtime/stage.py');
   const kokoroChanged = files.some(f => kokoroPython.has(f));
   const stageSeedChanged = files.some(f => stageSeedPython.has(f));
   const modelProfileChanged = files.some(f => modelProfilePython.has(f));
-  if (speculationChanged || llamaCppChanged || kokoroChanged || stageSeedChanged || modelProfileChanged) {
+  if (speculationChanged || ggufStageChanged || kokoroChanged || stageSeedChanged || modelProfileChanged) {
     const venv = '.ci/speculation-venv';
     add('.', 'python3', ['-c', 'import sys; assert sys.version_info[:2] == (3, 12), sys.version'], 'speculation runtime interpreter is CPython 3.12');
     add('.', 'python3', ['-m', 'venv', venv], 'speculation runtime virtual environment');
     add('.', `${venv}/bin/python`, ['-m', 'pip', 'install', '--require-hashes', '--only-binary=:all:', '--no-deps', '-r', 'scripts/wheel-locks/linux-x64-cp312.txt'], 'hash-locked CPU runtime wheels');
     if (speculationChanged) for (const test of speculationTests) add('python', `../${venv}/bin/python`, ['-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', test], `speculation runtime ${test} (CPU, no model or GPU)`);
-    if (llamaCppChanged) for (const test of llamaCppTests) add('python', `../${venv}/bin/python`, ['-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', test], `llama.cpp native stage ${test} (no binary, model or GPU)`);
+    if (ggufStageChanged) for (const test of ggufStageTests) add('python', `../${venv}/bin/python`, ['-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', test], `native GGUF stage ${test} (no binary, model or GPU)`);
     if (kokoroChanged) add('python', `../${venv}/bin/python`, ['-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', 'test_kokoro_engine.py'], 'Kokoro speech engine (fake pipelines, no model or GPU)');
     if (stageSeedChanged) for (const test of stageSeedTests) add('python', `../${venv}/bin/python`, ['-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', test], `stage artifact cache ${test} (CPU, loopback only)`);
     if (modelProfileChanged) add('python', `../${venv}/bin/python`, ['-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', 'test_profile.py'], 'checkpoint profiling and bounded download (CPU, no network)');
   }
   for (const file of code.filter(f => /\.[cm]?js$/.test(f))) {
     add('.', 'node', ['--check', file], `syntax: ${file}`);
-    if (/\.test\.[cm]js$/.test(file) && file !== 'scripts/ci-fast-delivery.test.mjs' && file !== desktopDownloadBrowserTest) {
+    if (/\.test\.[cm]js$/.test(file) && file !== 'scripts/ci-fast-delivery.test.mjs' && file !== desktopDownloadBrowserTest && file !== linuxInstallerTest) {
       if (file.startsWith('src/agent/')) agentScriptTests.push(file);
       else if (!file.startsWith('sidecars/demo-video/')) add('.', 'node', ['--test', file], `test: ${file}`);
     }

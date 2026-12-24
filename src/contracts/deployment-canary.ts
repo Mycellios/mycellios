@@ -8,6 +8,7 @@ export const DEPLOYMENT_CANARY_MAXIMUM_AGE_MS = 7 * 24 * 60 * 60_000;
 
 export interface DeploymentCanarySample {
   sampleId: string;
+  answerDigest?: string | undefined;
   outputTokens: number;
   /**
    * Coordinator wall-clock duration between the observed sample start and
@@ -63,6 +64,7 @@ const identifierSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/)
 const nonceSchema = z.string().length(43).regex(/^[A-Za-z0-9_-]+$/);
 
 const canarySampleSchema = z.object({
+  answerDigest: z.string().regex(/^sha256:[0-9a-f]{64}$/).optional(),
   sampleId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/),
   outputTokens: z.number().int().min(1).max(1_000_000),
   activeMs: z.number().int().min(1).max(3_600_000),

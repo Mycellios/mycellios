@@ -49,6 +49,7 @@ from .native_gguf import NativeGgufStagePackage, verify_native_gguf_stage
 from .native_gguf_runtime import (
     NativeGgufRuntimeConfig,
     build_native_gguf_stage_runner,
+    validate_native_stage_bindings,
 )
 from .paged_stage import HFPagedStageRunner, HFPagedStageRuntimeConfig
 from .protocol import (
@@ -433,36 +434,11 @@ class PipelineEngineConfig:
                     "sealed per-stage device"
                 )
         if self.native_gguf_stages is not None:
-            if len(self.native_gguf_stages) != stage_count:
-                raise ValueError(
-                    "native_gguf_stages must contain one entry per stage"
-                )
-            configured_native = tuple(
-                entry for entry in self.native_gguf_stages if entry is not None
+            validate_native_stage_bindings(
+                self.native_gguf_stages, stage_count,
+                spawn_local_stages=self.spawn_local_stages,
+                sequence_slots=self.max_active_sequences + self.max_retained_sessions + self.max_speculative_branches,
             )
-            if configured_native and self.native_gguf_stages[0] is None:
-                raise ValueError(
-                    "native GGUF execution requires a root-stage binding"
-                )
-            if any(
-                not isinstance(entry, NativeGgufRuntimeConfig)
-                for entry in configured_native
-            ):
-                raise TypeError(
-                    "native_gguf_stages entries must be NativeGgufRuntimeConfig"
-                )
-            if self.spawn_local_stages and configured_native and (
-                len(configured_native) != stage_count
-            ):
-                raise ValueError(
-                    "local native GGUF execution requires a binding for every stage"
-                )
-            if not self.spawn_local_stages and any(
-                entry is not None for entry in self.native_gguf_stages[1:]
-            ):
-                raise ValueError(
-                    "remote child native GGUF bindings belong to stage_cli"
-                )
             ram_stages = self.ram_backed_moe_stages or (None,) * stage_count
             paged_stages = self.paged_kv_stages or (None,) * stage_count
             if any(
@@ -768,10 +744,17 @@ class PipelineEngineConfig:
                 raise ValueError(f"{name} must be between 0 and 65535")
         if not self.spawn_local_stages and self.first_stage_port == 0:
             raise ValueError("remote stages require a non-zero first_stage_port")
-        if not self.spawn_local_stages and self.return_port == 0:
+        if not self.spawn_local_stages and self.return_port == 0 and not self.duplex_return:
             raise ValueError("remote stages require a fixed, advertised return_port")
         if len(self.boundaries) == 2 and not self.spawn_local_stages:
             raise ValueError("a one-stage route must execute locally")
+
+    @property
+    def duplex_return(self) -> bool:
+        """A two-stage Magnitude trial can return on the root's outgoing socket."""
+        root = self.native_gguf_stages[0] if self.native_gguf_stages else None
+        return (not self.spawn_local_stages and len(self.boundaries) == 3 and self.return_port == 0
+                and root is not None and root.magnitude_lfm2)
 
     @property
     def sealed_wave_token_limit(self) -> int:
@@ -1419,6 +1402,10 @@ class DistributedPipelineEngine:
                 f"boundaries end at {config.boundaries[-1]}, model has {self.total_layers} layers"
             )
         self.maximum_context = int(getattr(model_config, "max_position_embeddings", 0) or 0)
+        for entry in native_stage_configs:
+            if entry is not None and entry.llama_cpp is not None:
+                limit = entry.llama_cpp.context_tokens
+                self.maximum_context = min(self.maximum_context or limit, limit)
         for paged in config.paged_kv_stages or ():
             if (
                 paged is not None
@@ -2338,26 +2325,24 @@ class DistributedPipelineEngine:
     def _start(self) -> None:
         config = self.config
         boundaries = config.boundaries
-        ram_stage_configs = config.ram_backed_moe_stages or tuple(
-            None for _ in range(self.stages)
-        )
-        paged_stage_configs = config.paged_kv_stages or tuple(
-            None for _ in range(self.stages)
-        )
-        native_stage_configs = config.native_gguf_stages or tuple(
-            None for _ in range(self.stages)
-        )
-        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        listener.bind((config.return_bind_host, config.return_port))
-        listener.listen(1)
-        listener.settimeout(config.socket_timeout_seconds)
-        self._return_listener = listener
-        actual_return_port = int(listener.getsockname()[1])
+        empty = (None,) * self.stages
+        ram_stage_configs = config.ram_backed_moe_stages or empty
+        paged_stage_configs = config.paged_kv_stages or empty
+        native_stage_configs = config.native_gguf_stages or empty
+        listener = None
+        if not config.duplex_return:
+            listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            self._return_listener = listener
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            listener.bind((config.return_bind_host, config.return_port))
+            listener.listen(1)
+            listener.settimeout(config.socket_timeout_seconds)
 
         first_stage_host = config.first_stage_host
         first_stage_port = config.first_stage_port
         if config.spawn_local_stages:
+            assert listener is not None
+            actual_return_port = int(listener.getsockname()[1])
             first_stage_host = "127.0.0.1"
             listen_ports = [_reserve_port() for _ in range(self.stages - 1)]
             first_stage_port = listen_ports[0]
@@ -2484,17 +2469,8 @@ class DistributedPipelineEngine:
         root_ram_config = ram_stage_configs[0]
         root_paged_config = paged_stage_configs[0]
         root_native_config = native_stage_configs[0]
-        root_native_package = (
-            None
-            if root_native_config is None
-            else verify_native_gguf_stage(
-                root_native_config.package,
-                expected_package_id=root_native_config.package_id,
-                expected_layer_start=boundaries[0],
-                expected_layer_end=boundaries[1],
-                expected_total_layers=self.total_layers,
-            )
-        )
+        # Bind the requested identity. Each native runner authenticates the
+        # package, layer range and model against this spec before loading it.
         root_spec = StageModelSpec(
             self.model_snapshot,
             0,
@@ -2505,8 +2481,8 @@ class DistributedPipelineEngine:
             canonical_model_source=self.model_artifact.canonical_source,
             canonical_model_revision=self.model_artifact.canonical_revision,
             stage_package_identity=(
-                root_native_package.package_identity
-                if root_native_package is not None
+                "sha256:" + root_native_config.package_id
+                if root_native_config is not None
                 else config.stage_package_identity
             ),
         )
@@ -2570,20 +2546,19 @@ class DistributedPipelineEngine:
         if ready.request_id != self.pipeline_id:
             raise RuntimeError("pipeline READY has a different model identity")
         downstream.settimeout(None)
-        return_socket, _ = listener.accept()
-        configure_socket(return_socket)
-        configure_write_chunk_bytes(return_socket, config.tcp_write_chunk_bytes)
-        bind_socket_deployment_generation(
-            return_socket,
-            config.deployment_generation,
-            config.route_id,
-            wave_strategy_id=config.wave_strategy_id,
-            wave_artifact_identity=config.wave_artifact_identity,
-        )
-        # A model server may sit idle indefinitely. A dedicated reader keeps the
-        # direct-return path drained and exposes first tokens while the root stage
-        # is still preparing later requests in the same microbatch.
-        return_socket.settimeout(None)
+        # A duplex connection already carries READY. Preserve its sequence
+        # counters and assign a single reader for both tokens and errors.
+        return_socket = downstream
+        if listener is not None:
+            return_socket, _ = listener.accept()
+            configure_socket(return_socket)
+            configure_write_chunk_bytes(return_socket, config.tcp_write_chunk_bytes)
+            bind_socket_deployment_generation(
+                return_socket, config.deployment_generation, config.route_id,
+                wave_strategy_id=config.wave_strategy_id,
+                wave_artifact_identity=config.wave_artifact_identity,
+            )
+            return_socket.settimeout(None)
         self._return_socket = return_socket
         if config.route_probe_interval_seconds > 0:
             started = time.perf_counter()
@@ -2602,15 +2577,11 @@ class DistributedPipelineEngine:
                     step=0,
                     emulator=self._link_emulator,
                 )
-                readable, _, _ = select.select(
-                    (return_socket, downstream),
-                    (),
-                    (),
-                    probe_timeout,
-                )
+                readers = (return_socket,) if config.duplex_return else (return_socket, downstream)
+                readable, _, _ = select.select(readers, (), (), probe_timeout)
                 if not readable:
                     raise TimeoutError("pipeline route probe timed out during startup")
-                if downstream in readable:
+                if not config.duplex_return and downstream in readable:
                     control = recv_frame(downstream)
                     if control.frame_type == FrameType.ERROR:
                         raise RuntimeError(
@@ -2647,12 +2618,11 @@ class DistributedPipelineEngine:
             daemon=True,
         )
         self._receiver_thread.start()
-        self._control_thread = threading.Thread(
-            target=self._control_receive_loop,
-            name="distribution-upstream-control",
-            daemon=True,
-        )
-        self._control_thread.start()
+        if not config.duplex_return:
+            self._control_thread = threading.Thread(
+                target=self._control_receive_loop, name="distribution-upstream-control", daemon=True,
+            )
+            self._control_thread.start()
         self._scheduler_thread = threading.Thread(
             target=self._scheduler_loop,
             name="distribution-continuous-scheduler",
@@ -7142,6 +7112,9 @@ class LocalPipelineEngine:
                 device=config.device,
                 dense_tiering=config.dense_tiering,
             )
+            if native_config.magnitude_disk_prefix is not None or native_config.llama_cpp is not None:
+                limit = self._runner.executor_manifest.max_context_tokens
+                self.maximum_context = min(self.maximum_context or limit, limit)
         elif ram_config is not None:
             self._runner = build_ram_backed_moe_stage_runner(
                 spec,
@@ -7243,6 +7216,7 @@ class LocalPipelineEngine:
                     raise ValueError(
                         f"request {request.client_id} exceeds model context {self.maximum_context}"
                     )
+            for request in requests:
                 self._cancel[request.client_id] = threading.Event()
         futures: list[Future[GenerationOutput]] = []
         for request in requests:

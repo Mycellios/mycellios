@@ -14,8 +14,11 @@ import json
 import os
 from pathlib import Path
 import struct
+import subprocess
 import tempfile
+import threading
 import unittest
+from unittest.mock import Mock, patch
 
 import numpy as np
 
@@ -114,6 +117,20 @@ class LlamaCppViewTests(unittest.TestCase):
         )
         self.assertNotIn("output.weight", tensors)
 
+    def test_cached_view_still_checks_the_sealed_source_on_a_new_call(self) -> None:
+        from distributed_runtime.native_gguf import NATIVE_GGUF_STAGE_WEIGHTS
+
+        package = _Fixture(self.root).package(0, 2)
+        view = ensure_llama_cpp_view(package, self.cache)
+        self.assertTrue(view.path.is_file())
+        with (package.root / NATIVE_GGUF_STAGE_WEIGHTS).open("r+b") as weights:
+            weights.seek(-1, os.SEEK_END)
+            value = weights.read(1)[0]
+            weights.seek(-1, os.SEEK_END)
+            weights.write(bytes([value ^ 1]))
+        with self.assertRaisesRegex(NativeGgufError, "sealed package"):
+            ensure_llama_cpp_view(package, self.cache)
+
     def test_middle_stage_uses_a_one_token_vocabulary(self) -> None:
         fixture = _Fixture(self.root)
         view = ensure_llama_cpp_view(fixture.package(1, 2), self.cache)
@@ -154,6 +171,16 @@ class LlamaCppViewTests(unittest.TestCase):
         self.assertEqual(tensors["token_embd.weight"][2], fixture.payload("token_embd.weight"))
         self.assertEqual(tensors["output.weight"][2], fixture.payload("output.weight"))
 
+    def test_profile_kv_rate_uses_verified_logical_layers_and_each_head_dimension(self) -> None:
+        fixture = _Fixture(self.root)
+        _write_gguf(fixture.source, layers=3, hidden=_HIDDEN, tensors=fixture.tensors, extra_metadata=(
+            ("llama.attention.head_count", 4, 2), ("llama.attention.head_count_kv", 4, 1),
+            ("llama.attention.key_length", 4, 2), ("llama.attention.value_length", 4, 3),
+        ))
+        view = ensure_llama_cpp_view(fixture.package(0, 2), self.cache)
+        self.assertEqual(view.kv_bytes_per_token, 2 * (2 + 3) * 2)
+        self.assertEqual(view.block_count, 3)
+
     def test_view_is_cached_by_package_identity(self) -> None:
         fixture = _Fixture(self.root)
         package = fixture.package(0, 2)
@@ -182,12 +209,14 @@ class _FakeStage:
 
     def __init__(self, *, tail: bool, hidden: int = 3, vocabulary: int = 16) -> None:
         self.calls: list[int] = []
+        self.requested_rows: list[str] = []
         self.hidden_size = hidden
         self.vocabulary_size = vocabulary
         self.positions: dict[int, int] = {}
 
         class _Options:
             output_layer = None if tail else 5
+            batch_tokens = 512
 
         self.options = _Options()
 
@@ -208,11 +237,14 @@ class _FakeStage:
     def forward_tokens(self, request_id: int, tokens, *, logits_rows: str = "all") -> StageOutput:
         tokens = np.asarray(tokens)
         self.calls.append(len(tokens))
+        self.requested_rows.append(logits_rows)
         self.positions[request_id] += len(tokens)
         if self.options.output_layer is not None:
             return StageOutput(hidden=np.repeat(tokens[:, None], self.hidden_size, axis=1).astype(np.float32), logits=None)
         if logits_rows == "none":
             return StageOutput(hidden=None, logits=None)
+        if logits_rows == "last":
+            tokens = tokens[-1:]
         logits = np.zeros((len(tokens), self.vocabulary_size), dtype=np.float32)
         logits[np.arange(len(tokens)), (tokens + 1) % self.vocabulary_size] = 1.0
         return StageOutput(hidden=None, logits=logits)
@@ -280,6 +312,45 @@ class ExecutorTests(unittest.TestCase):
         self.assertEqual(np.frombuffer(responses[3][3], dtype=np.int32).tolist(), [2])
         self.assertEqual(json.loads(responses[4][3]), {"closed": True})
 
+    def test_large_prompt_projects_only_the_final_row_without_skipping_kv(self) -> None:
+        stage = _FakeStage(tail=True)
+        stage.options.batch_tokens = 64
+        executor = _executor(stage, head=False, max_exact=2)
+        hidden = np.arange(129 * 3, dtype=np.float32).reshape(-1, 3)
+        stage.begin(10)
+        last = executor._forward(10, hidden, protocol.MODE_LAST, chunk=2)
+        self.assertEqual(last.tolist(), [1])
+        self.assertEqual(stage.calls, [64, 64, 1])
+        self.assertEqual(stage.requested_rows, ["none", "none", "last"])
+        self.assertEqual(stage.sequence_length(10), 129)
+        stage.truncate(10, 0)
+        every = executor._forward(10, hidden, protocol.MODE_ALL, chunk=2)
+        self.assertEqual(every.tolist(), ((hidden[:, 0] + 1) % 16).astype(np.int32).tolist())
+        self.assertEqual(stage.requested_rows[-3:], ["all", "all", "all"])
+        stage.truncate(10, 0)
+        wave = executor._forward(10, hidden[:5], protocol.MODE_LAST, chunk=2)
+        self.assertEqual(stage.calls[-3:], [2, 2, 1])
+        self.assertEqual(stage.requested_rows[-3:], ["none", "none", "last"])
+        self.assertEqual(wave.tolist(), every[4:5].tolist())
+
+    def test_failed_later_microbatch_restores_the_previous_kv_cursor(self) -> None:
+        class Failure(_FakeStage):
+            def forward_tokens(self, request_id, tokens, *, logits_rows="all"):
+                result = super().forward_tokens(request_id, tokens, logits_rows=logits_rows)
+                if len(self.calls) == 3:
+                    raise ValueError("second microbatch failed")
+                return result
+
+        stage = Failure(tail=True)
+        executor = _executor(stage, head=True, max_exact=2)
+        stage.begin(10)
+        executor._forward(10, np.array([0]), protocol.MODE_LAST, chunk=2)
+        with self.assertRaisesRegex(ValueError, "second microbatch failed"):
+            executor._forward(10, np.arange(5), protocol.MODE_ALL, chunk=2)
+        self.assertEqual(stage.sequence_length(10), 1)
+        self.assertEqual(executor._forward(10, np.arange(5), protocol.MODE_ALL, chunk=2).tolist(), [1, 2, 3, 4, 5])
+        self.assertEqual(stage.sequence_length(10), 6)
+
     def test_non_tail_stage_returns_hidden_rows(self) -> None:
         stage = _FakeStage(tail=False, hidden=3)
         executor = _executor(stage, head=False, max_exact=2)
@@ -320,6 +391,70 @@ class ExecutorTests(unittest.TestCase):
         self.assertNotIn("distributed_runtime", source.split('"""', 2)[2])
 
 
+class RunnerShutdownTests(unittest.TestCase):
+    @staticmethod
+    def _runner(process):
+        from distributed_runtime.llama_cpp_stage_runner import LlamaCppStageRunner
+
+        runner = LlamaCppStageRunner.__new__(LlamaCppStageRunner)
+        runner._lock = threading.RLock()
+        runner._profile_control = None
+        runner._process = process
+        return runner
+
+    def test_close_releases_both_pipes_even_after_an_independent_exit(self) -> None:
+        for exit_code in (None, 1):
+            with self.subTest(exit_code=exit_code):
+                process = Mock(stdin=io.BytesIO(), stdout=io.BytesIO())
+                process.poll.return_value = exit_code
+                protocol.write_response(process.stdout, protocol.STATUS_OK, protocol.KIND_JSON, 0, b'{}')
+                process.stdout.seek(0)
+                runner = self._runner(process)
+                runner.close()
+                self.assertTrue(process.stdin.closed and process.stdout.closed)
+                process.poll.return_value = 0
+                runner.close()
+                process.kill.assert_not_called()
+                if exit_code is not None:
+                    process.communicate.assert_not_called()
+
+    def test_timeout_of_the_executor_close_reaps_it_and_closes_pipes(self) -> None:
+        process = Mock(stdin=io.BytesIO(), stdout=io.BytesIO())
+        process.poll.return_value = None
+        process.communicate.side_effect = subprocess.TimeoutExpired("executor", 10)
+        self._runner(process).close()
+        process.communicate.assert_called_once_with(timeout=10)
+        process.kill.assert_called_once_with()
+        process.wait.assert_called_once_with(timeout=10)
+        self.assertTrue(process.stdin.closed and process.stdout.closed)
+
+    def test_incomplete_startup_frame_cleans_up_the_child(self) -> None:
+        from distributed_runtime.llama_cpp_stage_runner import LlamaCppExecutorConfig, LlamaCppStageRunner
+        from distributed_runtime.model import StageModelSpec
+
+        with tempfile.TemporaryDirectory() as temporary:
+            fixture = _Fixture(Path(temporary))
+            package = fixture.package(0, 2)
+            spec = StageModelSpec(
+                model_name="fixture", layer_start=0, layer_end=2, total_layers=fixture.layers, threads=1,
+                artifact_identity=package.artifact_identity, stage_package_identity=package.package_identity,
+                canonical_model_source=package.model_source, canonical_model_revision=package.model_revision,
+            )
+            process = Mock(stdin=io.BytesIO(), stdout=io.BytesIO(b"short"))
+            process.poll.return_value = None
+            config = LlamaCppExecutorConfig(build_dir=temporary, view_cache=str(fixture.root / "views"))
+            with (
+                patch("distributed_runtime.llama_cpp_stage_runner.subprocess.Popen", return_value=process),
+                patch("distributed_runtime.llama_cpp_view.parse_gguf", wraps=parse_gguf) as second_scan,
+            ):
+                with self.assertRaises(EOFError):
+                    LlamaCppStageRunner(spec, str(package.root), package.package_id, config)
+            second_scan.assert_not_called()
+            process.kill.assert_called_once_with()
+            process.wait.assert_called_once_with(timeout=10)
+            self.assertTrue(process.stdin.closed and process.stdout.closed)
+
+
 class LaunchArgumentTests(unittest.TestCase):
     def _parse(self, *extra: str):
         import argparse
@@ -348,6 +483,24 @@ class LaunchArgumentTests(unittest.TestCase):
                 "--llama-cpp-view-cache", "views", "--llama-cpp-build", "llama.cpp-unknown",
             )
 
+    def test_compact_budget_is_per_sequence_and_cannot_be_overbooked(self) -> None:
+        from distributed_runtime.engine import PipelineEngineConfig
+
+        flags = ("--native-gguf-executor", "llama-cpp", "--llama-cpp-build-dir", "build",
+                 "--llama-cpp-view-cache", "views", "--llama-cpp-compact-cpu")
+        entry = self._parse(*flags, "--llama-cpp-max-sequences", "2", "--llama-cpp-context-tokens", "768")
+        self.assertTrue(entry.llama_cpp.compact_cpu)
+        self.assertEqual(entry.llama_cpp.batch_tokens, 64)
+        self.assertEqual(entry.llama_cpp.context_tokens, 768)
+        for name, value in (("max-sequences", "5"), ("context-tokens", "127"), ("context-tokens", "1048577")):
+            with self.assertRaisesRegex(ValueError, "budget"):
+                self._parse(*flags, "--llama-cpp-" + name, value)
+        with self.assertRaisesRegex(ValueError, "exceed stage capacity"):
+            PipelineEngineConfig(model_name="pkg", boundaries=(0, 8), native_gguf_stages=(entry,),
+                                 max_active_sequences=2, max_retained_sessions=1)
+        with self.assertRaisesRegex(ValueError, "llama-cpp"):
+            self._parse("--llama-cpp-compact-cpu")
+
 
 _BUILD_DIR = os.environ.get("MYCELLIOS_LLAMA_CPP_DIR")
 _MODEL = os.environ.get("MYCELLIOS_LLAMA_CPP_MODEL")
@@ -359,9 +512,18 @@ class PhysicalTwoStageTests(unittest.TestCase):
     """A two-stage split equals one stage, and waves equal one-token steps."""
 
     def test_split_and_waves_match_one_stage(self) -> None:
+        self._check_split(compact_cpu=False)
+
+    def test_compact_cpu_full_prefill_block_and_waves_match_one_stage(self) -> None:
+        if int(os.environ.get("MYCELLIOS_LLAMA_CPP_GPU_LAYERS", "0")):
+            self.skipTest("the compact CPU profile requires a CPU-only campaign")
+        self._check_split(compact_cpu=True)
+
+    def _check_split(self, *, compact_cpu: bool) -> None:
         import torch
 
         from distributed_runtime.llama_cpp_stage_runner import LlamaCppExecutorConfig
+        from distributed_runtime.llama_cpp_install import select_build
         from distributed_runtime.model import StageModelSpec
         from distributed_runtime.native_gguf_runtime import NativeGgufRuntimeConfig, build_native_gguf_stage_runner
 
@@ -371,7 +533,9 @@ class PhysicalTwoStageTests(unittest.TestCase):
             root = Path(temporary)
             config = LlamaCppExecutorConfig(
                 build_dir=_BUILD_DIR, view_cache=str(root / "views"),
-                gpu_layers=int(os.environ.get("MYCELLIOS_LLAMA_CPP_GPU_LAYERS", "0")),
+                build=select_build(),
+                gpu_layers=0 if compact_cpu else int(os.environ.get("MYCELLIOS_LLAMA_CPP_GPU_LAYERS", "0")),
+                compact_cpu=compact_cpu, batch_tokens=64 if compact_cpu else 512,
                 max_sequences=1, context_tokens=512,
             )
             runners = []
@@ -392,6 +556,8 @@ class PhysicalTwoStageTests(unittest.TestCase):
             single, head, tail = runners
             try:
                 prompt = torch.tensor([[1, 9690, 198, 2683, 359, 253, 5356, 5646, 11173, 3365, 3511, 308]])
+                if compact_cpu:
+                    prompt = prompt.repeat(1, 6)[:, :64].contiguous()
                 for runner in runners:
                     runner.begin(0)
                 _, token = single.forward_ids_with_tokens(0, prompt, token_mode="last")
@@ -418,6 +584,9 @@ class PhysicalTwoStageTests(unittest.TestCase):
             finally:
                 for runner in runners:
                     runner.close()
+            for runner in runners:
+                self.assertIsNotNone(runner._process.poll())
+                self.assertTrue(runner._process.stdin.closed and runner._process.stdout.closed)
 
 
 if __name__ == "__main__":

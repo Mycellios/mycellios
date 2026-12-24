@@ -180,7 +180,7 @@ export function activationFailureMessageAfterRuntimeChange(
 
 function incidentDefinition(message: string): IncidentDefinition {
     const normalized = message.toLowerCase();
-    if (normalized.trim() === "no_feasible_runtime_pipeline") {
+    if (normalized.trim() === "no_feasible_runtime_pipeline" || normalized.includes("coordinator_cell_memory_exhausted")) {
         return {
             code: "executor_pool_not_ready",
             scope: "network",
@@ -224,18 +224,31 @@ function incidentDefinition(message: string): IncidentDefinition {
             intrinsicallyRetryable: true,
         };
     }
-    if (normalized.includes("distributed_activation_requires_two_connected_shard_executors")) {
+    if (normalized.includes("distributed_activation_requires_two_connected_shard_executors")
+        || normalized.startsWith("distributed_activation_requires_verified_executors:")) {
         return {
             code: "executor_pool_not_ready",
             scope: "network",
             title: "The verified executor topology is not ready",
-            summary: "Connected capacity is visible, but fewer than two executors have completed the runtime and reciprocal-link evidence required to launch a distributed route.",
+            summary: "The available workers have not completed the runtime and network checks required for this route.",
             remedy: "Mycellios keeps the model unpublished while the connected desktops finish verification, then rebuilds the route automatically.",
             steps: Object.freeze([
-                "Keep both contributing desktop clients online.",
-                "Wait for their runtime performance and reciprocal link probes to complete.",
+                "Keep all participating computers online.",
+                "Verify every link from the first stage to the last and back to the first.",
                 ...ROUTE_REBUILD_STEPS,
             ]),
+            automaticAction: "rebuild_route",
+            intrinsicallyRetryable: true,
+        };
+    }
+    if (/(?:^|:)(?:direct_route_lifetime_exceeded|direct_session_lifetime_exceeded|direct_session_byte_limit_exceeded|route_reservation_heartbeat_rejected)(?:$|:)/.test(normalized)) {
+        return {
+            code: "route_evidence_not_ready",
+            scope: "network",
+            title: "The execution route needs a new connection or reservation",
+            summary: "A connection reached its configured limit or the route lost its reservation.",
+            remedy: "Mycellios releases the affected route and verifies a new one before accepting more requests.",
+            steps: ROUTE_REBUILD_STEPS,
             automaticAction: "rebuild_route",
             intrinsicallyRetryable: true,
         };
@@ -246,7 +259,7 @@ function incidentDefinition(message: string): IncidentDefinition {
             code: "node_disconnected",
             scope: "node",
             title: "A required node disconnected",
-            summary: "The partial topology was not published because one of its physical executors left during startup.",
+            summary: "A required executor disconnected and the route can no longer serve the complete model.",
             remedy: "Mycellios waits for healthy capacity, discards the partial route and rebuilds it automatically.",
             steps: ROUTE_REBUILD_STEPS,
             automaticAction: "reconnect_node",
@@ -266,7 +279,9 @@ function incidentDefinition(message: string): IncidentDefinition {
         };
     }
     if (normalized.includes("worker_tunnel_prepare_timeout")
-        || normalized.includes("coordinator_worker_registration_timeout")) {
+        || normalized.includes("coordinator_worker_registration_timeout")
+        || normalized.includes("coordinator_cell_verification_timeout")
+        || normalized.includes("coordinator_worker_stopped")) {
         return {
             code: "network_prepare_timeout",
             scope: "network",
@@ -370,7 +385,7 @@ function incidentDefinition(message: string): IncidentDefinition {
             code: "stage_process_exited",
             scope: "stage",
             title: "A model stage process exited",
-            summary: "A stage stopped before the complete route passed its canary, so the model was not published.",
+            summary: "A stage stopped. The route cannot serve the model until every stage is running and verified again.",
             remedy: "The failure is isolated to the affected stage. Mycellios will not loop an unknown process failure without a verified runtime change.",
             steps: Object.freeze([
                 "Keep the partial route unpublished.",

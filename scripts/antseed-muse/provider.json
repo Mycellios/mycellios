@@ -1,0 +1,19 @@
+{
+  "mycellios-muse": {
+    "plugin": "openai",
+    "baseUrl": "http://muse-ingress:8080",
+    "apiKeyEnv": "MUSE_BRIDGE_KEY",
+    "defaults": { "inputUsdPerMillion": 0.12, "cachedInputUsdPerMillion": 0.12, "outputUsdPerMillion": 0.48 },
+    "services": {
+      "muse-glimmer-1.5": {
+        "upstreamModel": "muse-glimmer-1.5",
+        "categories": ["chat"],
+        "pricing": { "inputUsdPerMillion": 0.12, "cachedInputUsdPerMillion": 0.12, "outputUsdPerMillion": 0.48 },
+        "capabilities": {
+          "contextWindow": 8192, "maxOutputTokens": 2048, "inputs": ["text", "image", "pdf", "audio", "video"], "outputs": ["text"],
+          "toolUse": false, "reasoning": false, "supportedParameters": ["max_tokens", "max_completion_tokens", "temperature", "stream"]
+        }
+      }
+    }
+  }
+}

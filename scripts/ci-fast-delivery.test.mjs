@@ -16,6 +16,63 @@ test('isolated native revisions do not block newer builds and common publication
  }
 });
 
+test('Muse conversion requires container checks and admits only its tested Python files', () => {
+  const files = ['media.py', 'check-media.py'].map(name => 'scripts/antseed-muse/' + name);
+  const unknown = 'scripts/antseed-muse/other.py';
+  assert.deepEqual(uncoveredNativeFiles([...files, unknown]), [unknown]);
+  for (const file of [...files, 'scripts/antseed-muse/media.yaml', 'scripts/antseed-muse/trial.mjs']) {
+    const plan = planChecks([file]);
+    assert.ok(plan.some(c => c.bin === 'node' && c.args.includes('scripts/antseed-muse/trial.test.mjs')));
+    for (const script of ['check-container.sh', 'check-media.sh'])
+      assert.ok(plan.some(c => c.bin === 'bash' && c.args.includes('scripts/antseed-muse/' + script)));
+  }
+});
+
+test('AntSeed Whisper runs its bridge tests for either Python file and blocks other Python files', () => {
+  const files = ['scripts/antseed-whisper/bridge.py', 'scripts/antseed-whisper/test_bridge.py'];
+  const unknown = 'scripts/antseed-whisper/other.py';
+  assert.deepEqual(uncoveredNativeFiles([...files, unknown]), [unknown]);
+  for (const file of files) {
+    const plan = planChecks([file]);
+    assert.deepEqual(plan.filter(c => c.bin === 'python3').map(({ cwd, args }) => ({ cwd, args })), [{
+      cwd: '.',
+      args: ['-I', '-B', '-m', 'unittest', 'discover', '-s', 'scripts/antseed-whisper', '-p', 'test_bridge.py'],
+    }], file);
+  }
+});
+
+test('AntSeed Kitten runs its bridge tests for each admitted Python file', () => {
+  const files = ['bridge.py', 'engine.py', 'test_bridge.py'].map(name => 'scripts/antseed-kitten/' + name);
+  const unknown = 'scripts/antseed-kitten/other.py';
+  assert.deepEqual(uncoveredNativeFiles([...files, unknown]), [unknown]);
+  for (const file of files) {
+    const plan = planChecks([file]);
+    assert.deepEqual(plan.filter(c => c.bin === 'python3').map(({ cwd, args }) => ({ cwd, args })), [{
+      cwd: '.',
+      args: ['-I', '-B', '-m', 'unittest', 'discover', '-s', 'scripts/antseed-kitten', '-p', 'test_bridge.py'],
+    }], file);
+  }
+});
+
+test('Desktop Turbo checks every helper and the installer without admitting other native scripts', () => {
+  const dir = 'src/agent/apps/desktop/scripts';
+  const helpers = ['turbo', 'turbo-build', 'turbo-python', 'turbo-lock.py'];
+  const tests = ['turbo_test.py', 'turbo_python_test.py'];
+  const files = [...helpers, ...tests, 'turbo-prerm', 'turbo-requirements.txt', 'mycellios-turbo.service',
+    'linux-installer.mjs', 'linux-installer.test.mjs'].map(name => `${dir}/${name}`);
+  const unknown = [`${dir}/turbo-extra.py`, `${dir}/turbo.cpp`, 'src/agent/scripts/turbo-lock.py'];
+  assert.deepEqual(uncoveredNativeFiles([...files, ...unknown]), unknown);
+  for (const changed of [...files.map(file => [file]), files]) {
+    const plan = planChecks(changed);
+    const local = plan.filter(c => c.cwd === dir);
+    assert.ok(local.some(c => c.bin === 'python3' && c.args.includes('-c') && helpers.every(h => c.args.includes(h))));
+    for (const test of tests) assert.ok(local.some(c => c.bin === 'python3' && c.args.at(-1) === test));
+    assert.ok(local.some(c => c.bin === 'sh' && c.args.join(' ') === '-n turbo-prerm'));
+    assert.equal(plan.filter(c => c.cwd === '.' && c.bin === 'node' &&
+      c.args.join(' ') === `--test ${dir}/linux-installer.test.mjs`).length, 1);
+  }
+});
+
 test('transcription has real Python checks without admitting unrelated native changes', () => {
   const files = ['python/distributed_runtime/transcription_engine.py', 'python/tests/test_transcription_engine.py'];
   const plan = planChecks(files);
@@ -33,9 +90,65 @@ test('speculation changes run locked CPU engine and server tests without admitti
   for (const test of ['test_speculation.py', 'test_engine.py', 'test_server.py']) assert.ok(plan.some(c => c.cwd === 'python' && c.args.includes(test)));
   assert.deepEqual(uncoveredNativeFiles(files), []);
   assert.deepEqual(uncoveredNativeFiles([...files, 'python/distributed_runtime/engine.py']), []);
-  assert.deepEqual(uncoveredNativeFiles([...files, 'python/distributed_runtime/stage.py']), ['python/distributed_runtime/stage.py']);
+  assert.deepEqual(uncoveredNativeFiles([...files, 'python/distributed_runtime/cell_stage.py']), ['python/distributed_runtime/cell_stage.py']);
   for (const test of ['test_session_reuse.py', 'test_recovery.py']) assert.ok(planChecks(['python/distributed_runtime/engine.py']).some(c => c.args.includes(test)));
   assert.ok(readFileSync('.github/workflows/ci.yml', 'utf8').includes('python-version: "3.12"'));
+});
+
+test('physical stage transport runs both the engine and the GGUF regressions', () => {
+  const files = ['python/distributed_runtime/stage.py'];
+  assert.deepEqual(uncoveredNativeFiles(files), []);
+  const plan = planChecks(files);
+  for (const name of ['test_engine.py', 'test_magnitude_lfm2.py', 'test_native_gguf.py']) {
+    assert.ok(plan.some(c => c.cwd === 'python' && c.args.includes(name)));
+  }
+});
+
+test('dense memory policy and its tests independently trigger the GGUF CPU checks', () => {
+  for (const file of ['python/distributed_runtime/dense_tiering.py', 'python/tests/test_dense_tiering.py']) {
+    assert.deepEqual(uncoveredNativeFiles([file]), []);
+    const plan = planChecks([file]);
+    for (const name of ['test_dense_tiering.py', 'test_native_gguf_disk_tiering.py', 'test_magnitude_moe.py']) {
+      assert.ok(plan.some(c => c.cwd === 'python' && c.args.includes(name)), name);
+    }
+  }
+});
+
+test('distributed GGUF helpers and checkpoint control each run their own CPU tests', () => {
+  const modules = ['checkpoint_control', 'llama_cpp_draft', 'llama_cpp_rebalance'];
+  const paths = modules.flatMap(name => {
+    const suite = `test_${name}.py`;
+    const pair = [`python/distributed_runtime/${name}.py`, `python/tests/${suite}`];
+    for (const file of pair) {
+      assert.deepEqual(uncoveredNativeFiles([file]), []);
+      const plan = planChecks([file]);
+      assert.ok(plan.some(c => c.cwd === 'python' && c.args.includes('unittest') && c.args.includes(suite)), file);
+      assert.equal(plan.some(c => c.args.includes('--require-hashes')), name !== 'checkpoint_control');
+    }
+    return pair;
+  });
+  const combined = planChecks(paths);
+  for (const name of modules) {
+    assert.equal(combined.filter(c => c.args.includes(`test_${name}.py`)).length, 1);
+  }
+  const unknown = 'python/distributed_runtime/llama_cpp_unreviewed.py';
+  assert.deepEqual(uncoveredNativeFiles([...paths, unknown]), [unknown]);
+});
+
+test('LFM2 stages use the focused native GGUF checks', () => {
+  const files = ['python/distributed_runtime/magnitude_lfm2.py', 'python/distributed_runtime/magnitude_profiles.py',
+    'python/distributed_runtime/magnitude_disk.py', 'python/distributed_runtime/native_gguf_disk_tiering.py', 'python/tests/test_native_gguf_disk_tiering.py',
+    'python/distributed_runtime/magnitude_chat.py', 'python/tests/test_magnitude_chat.py',
+    'python/distributed_runtime/magnitude_moe_chat.py', 'python/tests/test_magnitude_moe_chat.py',
+    'python/distributed_runtime/magnitude_peer.py', 'python/tests/test_magnitude_peer.py',
+    'python/distributed_runtime/magnitude_moe.py', 'python/tests/test_magnitude_moe.py',
+    'python/distributed_runtime/magnitude_route.py', 'python/distributed_runtime/magnitude_trial.py', 'python/tests/test_magnitude_route.py',
+    'python/tests/benchmark_magnitude_lfm2.py', 'python/tests/test_magnitude_lfm2.py', 'python/tests/test_native_gguf.py'];
+  assert.deepEqual(uncoveredNativeFiles(files), []);
+  const plan = planChecks(files);
+  for (const name of ['test_magnitude_chat.py', 'test_magnitude_moe_chat.py', 'test_magnitude_lfm2.py', 'test_magnitude_moe.py', 'test_magnitude_peer.py', 'test_magnitude_route.py', 'test_native_gguf_disk_tiering.py', 'test_native_gguf_remote.py']) {
+    assert.ok(plan.some(c => c.cwd === 'python' && c.args.includes(name)));
+  }
 });
 
 test('llama.cpp stage runtime changes run its locked tests without the speculation suites', () => {
@@ -383,6 +496,8 @@ test('the coordinated release uses the version push for images, installers and p
     assert.doesNotMatch(workflow, /vars\.NUCLEUS_(DEPLOY|AGENT)_/);
   }
   assert.ok(deploy.includes('vars.JARVIS_AGENT_OTLP_ENDPOINT'));
+  assert.ok(deploy.includes("matrix.image == 'agent' && 'MYCELLIOS_PROACTIVE_COMPACTION=muse' || ''"));
+  assert.doesNotMatch(readFileSync('.github/workflows/self-host-images.yml', 'utf8'), /MYCELLIOS_PROACTIVE_COMPACTION/);
   assert.ok(deploy.includes("vars.JARVIS_DEPLOY_AUDIENCE || 'nucleus-deployments'"));
   assert.ok(deploy.includes('${JARVIS_DEPLOY_URL%/}/api/v1/deployments/github'));
   assert.ok(deploy.includes('node scripts/product-release.mjs plan'));

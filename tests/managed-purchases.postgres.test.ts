@@ -1,6 +1,8 @@
+import { sha256CanonicalEvidence } from "../src/core/json.js";
+import { VastConsent, vastBackend, vastVersion } from "../src/coordinator/managed-vast.js";
 import { mountVoiceWallet } from "../src/coordinator/voice-wallet.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
+import { createContributionSchema } from "./fixtures/contribution-postgres.js";
 import { generateKeyPairSync,createHmac,createHash } from "node:crypto";
 import {ManagedAntseedEdit,type EditQuote} from "../src/coordinator/managed-antseed-edit.js";
 import {mountManagedVideoEdit} from "../src/coordinator/managed-video-edit-routes.js";
@@ -14,8 +16,7 @@ import { grantWelcomeCredits, WELCOME_CREDIT_MICROUNITS } from "../src/economy/w
 import Fastify from "fastify";
 import { MeshDatabase } from "../src/storage/database.js";
 import { EconomicLedger } from "../src/economy/economic-ledger.js";
-import { ContributionCreditWallet, contributionCreditSchemaSql } from "../src/economy/contribution-credit-wallet.js";
-import { expiringPromotionSchemaSql } from "../src/economy/promotional-credits.js";
+import { ContributionCreditWallet } from "../src/economy/contribution-credit-wallet.js";
 import { ManagedPurchases, managedPurchasesSchemaSql, managedPurchasesAccessSchemaSql } from "../src/economy/managed-purchases.js";
 import { ApiAccessManager } from "../src/coordinator/api-access.js";
 import { ManagedGateway } from "../src/coordinator/managed-gateway.js";
@@ -40,17 +41,8 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
   let db: MeshDatabase, ledger: EconomicLedger, wallet: ContributionCreditWallet, purchases: ManagedPurchases, api: ApiAccessManager;
   const input = { model: MANAGED_MODEL_PREFIX + "vendor/text", messages: [{ role: "user", content: "Hello" }], max_tokens: 10 };
   beforeAll(async () => {
-    await sql.unsafe(`CREATE SCHEMA ${schema}`);
-    const source = readFileSync(new URL("../src/storage/database.ts", import.meta.url), "utf8");
-    // API admission reads jobs to ignore reservations whose job already ended (concurrency slots).
-    for (const table of ["workers", "jobs", "economic_contribution_evidence", "economic_accounts", "pricing_policies", "economic_settlements",
-      "economic_ledger_entries", "economic_settlement_receipts", "node_ownership", "economic_node_reputation", "api_accounts", "api_keys", "api_usage"]) {
-      const ddl = source.match(new RegExp(`CREATE TABLE IF NOT EXISTS ${table} \\([\\s\\S]*?\\n      \\);`))?.[0];
-      if (!ddl) throw new Error(`Canonical DDL missing: ${table}`);
-      await sql.unsafe(`SET search_path TO ${schema}; ` + ddl.replace(/\bINTEGER\b/g, "BIGINT"));
-    }
-    await sql.unsafe(`SET search_path TO ${schema}; CREATE TABLE schema_meta(version integer); INSERT INTO schema_meta VALUES(33);
-      CREATE TABLE api_operator_funded_usage(usage_id text);` + contributionCreditSchemaSql + expiringPromotionSchemaSql + managedPurchasesSchemaSql + walletTopupsSchemaSql + referralSchemaSql);
+    await createContributionSchema(sql, schema);
+    await sql.unsafe(`SET search_path TO ${schema};` + managedPurchasesSchemaSql + walletTopupsSchemaSql + referralSchemaSql);
     await sql.unsafe(`CREATE ROLE ${nativeRole} NOLOGIN; CREATE ROLE ${browserRole} NOLOGIN;
       GRANT USAGE ON SCHEMA ${schema} TO ${nativeRole},${browserRole}; SET search_path TO ${schema};` + managedPurchasesAccessSchemaSql(nativeRole)+walletTopupsAccessSchemaSql(nativeRole)+referralAccessSchemaSql(nativeRole));
     db = await MeshDatabase.openPostgres(url!, schema);
@@ -60,7 +52,7 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
     api = new ApiAccessManager(db, { starterTokens: 0, requestsPerMinute: 100, maxConcurrent: 10, maxActiveKeys: 2 }, {}, true);
   });
   beforeEach(async () => {
-    await db.raw.exec(`TRUNCATE referral_redemptions,referral_pending_accounts,referral_visits,referral_invites,economic_wallet_topups,economic_wallet_payment_events,economic_managed_purchases,economic_promotion_allocations,economic_credit_replays,economic_credit_transfers,
+    await db.raw.exec(`TRUNCATE economic_vast_consent,referral_redemptions,referral_pending_accounts,referral_visits,referral_invites,economic_wallet_topups,economic_wallet_payment_events,economic_managed_purchases,economic_promotion_allocations,economic_credit_replays,economic_credit_transfers,
       api_contribution_funded_usage,economic_credit_holds,economic_promotional_grants,api_usage,api_accounts,
       economic_settlement_receipts,economic_ledger_entries,economic_settlements,economic_contribution_evidence,economic_accounts CASCADE`);
     await api.getOrCreateAccount("alice"); await api.getOrCreateAccount("bob");
@@ -69,6 +61,182 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
       .run(Date.now(), Date.now() + 600000);
   });
   afterAll(async () => { await db?.close(); await sql.unsafe(`DROP SCHEMA ${schema} CASCADE; DROP ROLE ${nativeRole}; DROP ROLE ${browserRole}`); await sql.end(); });
+  it("binds Vast permission to a signed-in account, settles once and blocks stale quotes on revocation", async () => {
+    const consent = new VastConsent(db);
+    const catalog = {data:[{id:"muse",context_length:573440,conversation_cache:true},{id:"qwen4-35b-a3b",context_length:262144}]};
+    const hints: (string | null)[] = [];
+    const submissions: string[] = [];
+    let refuse = false;
+    const adapter = vastBackend({secret:"b".repeat(64),port:19130},consent,async (url,init) => {
+      if(String(url).endsWith("/models")) return Response.json(catalog);
+      if (refuse) return new Response(null,{status:413});
+      submissions.push(new Headers(init?.headers).get("authorization")!);
+      hints.push(JSON.parse(init.body!).prompt_cache_key);
+      const reply = { id:"fixture-vast-id",choices:[{index:0,delta:{content:"hi"},finish_reason:"stop"}],
+        usage:{prompt_tokens:100,completion_tokens:10} };
+      return new Response("data: "+JSON.stringify(reply)+"\n\ndata: [DONE]\n\n");
+    });
+    const service = new ManagedGateway(db,purchases,api,new ManagedTextRouter([adapter]),1000000);
+    const app = Fastify({bodyLimit: 4 << 20});
+    let owner:string|null = null;
+    consent.mount(app,()=>owner);
+    app.post("/chat", (req, reply) => handleManagedChat(req, reply, service, {userId:"alice", apiKeyId:null}));
+    const update=(accepted:boolean,notice=vastVersion)=>app.inject({method:"POST",url:"/v1/managed/vast-consent",payload:{accepted,notice}});
+    const request={...input,store:false,model:"mycellios/managed/vast/muse",messages:[{role:"user",content:" word".repeat(524288)}]};
+    try {
+      expect((await update(true)).statusCode).toBe(403);
+      owner="alice";
+      expect((await update(true,"stale")).statusCode).toBe(400);
+      await expect(service.quote("alice",request)).rejects.toThrow("consent_required");
+      expect((await update(true)).statusCode).toBe(200);
+      await expect(service.quote("bob",request)).rejects.toThrow("consent_required");
+      const q=await service.quote("alice",request);
+      await update(false);
+      await expect(service.execute("alice",null,"vast-stale",request,q.token)).rejects.toThrow("consent_required");
+      expect(submissions).toHaveLength(0);
+      await update(true);
+      const quote=await service.quote("alice",request);
+      const hint = "c".repeat(64);
+      const sent = await app.inject({method:"POST",url:"/chat",payload:request,headers:{
+        "x-mycellios-funding":"contribution-credits","idempotency-key":"vast-paid","x-mycellios-conversation":hint,
+      }});
+      expect(sent.statusCode).toBe(200);
+      expect(hints).toEqual([createHmac("sha256","b".repeat(64)).update(JSON.stringify(["muse","alice",hint])).digest("hex")]);
+      const result=await service.execute("alice",null,"vast-paid",request,quote.token);
+      expect(result).toMatchObject({status:"completed",response:{mycellios:{creditsMicrounits:7}}});
+      expect(await service.execute("alice",null,"vast-paid",request,quote.token)).toMatchObject({status:"completed"});
+      expect(submissions).toHaveLength(1);
+      expect(submissions[0]).not.toContain("alice");
+      refuse = true;
+      const refused = await service.quote("alice",request);
+      await expect(service.execute("alice",null,"vast-refusal",request,refused.token)).rejects.toThrow("managed_request_refused");
+      expect((await wallet.summary("account","alice")).availableMicrounits).toBe(1999993);
+    } finally { await app.close(); }
+  });
+  async function sponsoredFor(accountId: string, daily = 10000000, lifetime?: number) {
+    const hash = createHash("sha256").update(accountId).digest("hex");
+    const store = new ManagedPurchases(db, wallet, daily, lifetime, undefined, undefined, () => hash);
+    await store.initialize();
+    return store;
+  }
+  it.each(["muse", "qwen4-35b-a3b"])("sponsors %s at zero balance with consent, usage and a single receipt", async model => {
+    const store = await sponsoredFor("bob");
+    const consent = new VastConsent(db);
+    let posts = 0;
+    const adapter = vastBackend({secret:"c".repeat(64),port:19130}, consent, async (_, init) => {
+      if (!init.method) return Response.json({data:[{id:model,context_length:model === "muse" ? 573440 : 262144}]});
+      posts++;
+      const reply = {id:"sponsored-vast",choices:[{index:0,delta:{content:"ok"},finish_reason:"stop"}],
+        usage:{prompt_tokens:100,completion_tokens:10}};
+      return new Response("data: "+JSON.stringify(reply)+"\n\ndata: [DONE]\n\n");
+    });
+    const service = new ManagedGateway(db,store,api,new ManagedTextRouter([adapter]),1000000);
+    const body = {...input,model:"mycellios/managed/vast/"+model};
+    await expect(service.quote("bob",body)).rejects.toThrow("consent_required");
+    await db.raw.prepare("INSERT INTO economic_vast_consent(account_id,notice,accepted,updated_at) VALUES(?,?,true,?)")
+      .run("bob",vastVersion,Date.now());
+    const quote = await service.quote("bob",body);
+    const execute = () => service.execute("bob",null,"sponsored-vast",body,quote.token);
+    expect(await execute()).toMatchObject({status:"completed",response:{mycellios:{creditsMicrounits:0,sponsoredMicrounits:7}}});
+    expect(await execute()).toMatchObject({status:"completed"});
+    expect(posts).toBe(1);
+    const row = await purchases.find("bob","sponsored-vast");
+    expect(row).toMatchObject({state:"settled",operator_sponsored:true,total_microunits:7});
+    expect(row?.receipt_digest).toBeTruthy();
+    expect(await db.raw.prepare("SELECT input_tokens,output_tokens FROM api_usage WHERE id=?").get(String(row?.usage_id)))
+      .toMatchObject({input_tokens:100,output_tokens:10});
+    expect(await wallet.summary("account","bob")).toMatchObject({balanceMicrounits:0,reservedMicrounits:0});
+  });
+  it("pins sponsorship through recovery without consuming promotions or relaxing operator budgets", async () => {
+    const store = await sponsoredFor("alice");
+    const model = "mycellios/managed/vast/muse";
+    const {id} = await api.beginUsage("alice",null,{model,messages:[]},true);
+    const request = {usageId:id,accountId:"alice",key:"covered-muse",digest:"test",provider:"vast-gguf",model,maximumUsd:"1"};
+    await store.reserve(request);
+    await store.claim(id,"alice");
+    await store.uncertain(id);
+    expect(await wallet.summary("account","alice")).toMatchObject({availableMicrounits:2000000,reservedMicrounits:0});
+    expect(await db.raw.prepare("SELECT 1 FROM economic_promotion_allocations WHERE hold_id=?").get(id)).toBeFalsy();
+    const next = {...request,key:"another-muse"};
+    await expect((await sponsoredFor("alice",2000000)).reserve(next)).rejects.toThrow("managed_operator_budget_exceeded");
+    const receipt = {id,accountId:"alice",receiptId:"covered-receipt",usd:"0.5",evidence:{}};
+    await purchases.settle(receipt);
+    await purchases.settle(receipt);
+    expect(await wallet.summary("account","alice")).toMatchObject({availableMicrounits:2000000});
+    expect(await wallet.summary("platform","platform")).toMatchObject({balanceMicrounits:-2500000});
+    await expect((await sponsoredFor("alice",10000000,1500000)).reserve(next)).rejects.toThrow("managed_operator_budget_exceeded");
+    await expect(store.reserve({...next,maximumUsd:"2",provider:"openrouter"})).rejects.toThrow("insufficient_contribution_credits");
+    await expect(store.reserve({...next,maximumUsd:"2",model:model+"-other"})).rejects.toThrow("insufficient_contribution_credits");
+    await expect(store.reserve({...next,accountId:"bob"})).rejects.toThrow("insufficient_contribution_credits");
+    await db.raw.prepare("UPDATE economic_managed_purchases SET safety_stop=true WHERE usage_id=?").run(id);
+    await expect(store.reserve(next)).rejects.toThrow("managed_provider_safety_stop");
+  });
+  it("settles stored Muse evidence after a billing failure without repeating inference", async () => {
+    let posts = 0;
+    const adapter = vastBackend({secret:"c".repeat(64),port:19130},{accepted: async () => true},async (_, init) => {
+      if (!init.method) return Response.json({data:[{id:"muse",context_length:573440}]});
+      posts++;
+      const reply = {id:"saved-muse",choices:[{index:0,delta:{content:"ok"},finish_reason:"stop"}],
+        usage:{prompt_tokens:100,completion_tokens:10}};
+      return new Response("data: "+JSON.stringify(reply)+"\n\ndata: [DONE]\n\n");
+    });
+    const make = () => new ManagedGateway(db,purchases,api,new ManagedTextRouter([adapter]),1000000);
+    const service = make(), body = {...input,model:"mycellios/managed/vast/muse"};
+    const quote = await service.quote("alice",body);
+    const complete = vi.spyOn(api,"completeUsage").mockRejectedValueOnce(new Error("billing failure"));
+    try {
+      expect((await service.execute("alice",null,"saved-muse",body,quote.token)).status).toBe("pending_reconciliation");
+      expect((await purchases.find("alice","saved-muse"))?.pending_receipt_json).toBeTruthy();
+      await Promise.all([make().recoverPendingText(),make().recoverPendingText()]);
+      expect((await purchases.find("alice","saved-muse"))?.state).toBe("settled");
+      expect(complete).toHaveBeenCalledTimes(2);
+      expect(posts).toBe(1);
+      expect(await wallet.reserved("alice")).toBe(0);
+    } finally { complete.mockRestore(); }
+  });
+  it("settles five Muse requests once each without reserving for waiting calls", async () => {
+    const gate = Promise.withResolvers<void>();
+    const posts: string[] = [];
+    const adapter = vastBackend({secret:"c".repeat(64),port:19130},{accepted: async () => true},async (url, init) => {
+      if (url.endsWith("/models")) return Response.json({data:[{id:"muse",context_length:573440}]});
+      const id = "muse-" + posts.length;
+      posts.push(id);
+      await gate.promise;
+      const reply = {id, choices:[{index:0,delta:{content:"ok"},finish_reason:"stop"}],
+        usage:{prompt_tokens:100, completion_tokens:10}};
+      return new Response("data: " + JSON.stringify(reply) + "\n\ndata: [DONE]\n\n");
+    });
+    const limited = new ApiAccessManager(db, { starterTokens: 0, requestsPerMinute: 100, maxConcurrent: 2, maxActiveKeys: 2 }, {}, true);
+    const occupy = () => limited.beginUsage("alice", null, {model:input.model, messages:[]}, true);
+    const occupied = [await occupy(), await occupy()];
+    const attempts = vi.spyOn(limited, "beginUsage");
+    const gateway = new ManagedGateway(db,purchases,limited,new ManagedTextRouter([adapter]),1000000);
+    const body = {...input,model:"mycellios/managed/vast/muse"};
+    const quote = await gateway.quote("alice",body);
+    const controller = new AbortController();
+    const execute = (key: string) => gateway.execute("alice",null,key,body,quote.token,undefined,undefined,controller.signal);
+    const keys = Array.from({length:5},(_,i) => "nereo-muse-" + i);
+    const batch = Promise.allSettled(keys.map(execute));
+    try {
+      await vi.waitFor(() => expect(attempts.mock.settledResults.slice(0,2)).toMatchObject([
+        {type:"rejected", value:{code:"concurrency_limit_exceeded"}},
+        {type:"rejected", value:{code:"concurrency_limit_exceeded"}},
+      ]), {timeout:5000});
+      expect(posts).toHaveLength(0);
+      expect(await wallet.reserved("alice")).toBe(0);
+      for (const slot of occupied) await limited.failUsage(slot.id, "fixture_finished");
+      await vi.waitFor(() => expect(posts).toHaveLength(2), {timeout:5000});
+      expect(await wallet.reserved("alice")).toBe(2 * quote.maximumMicrounits);
+    } catch (error) {
+      controller.abort();
+      throw error;
+    } finally { gate.resolve(); await batch; attempts.mockRestore(); }
+    for (const item of await batch) expect(item).toMatchObject({status:"fulfilled",value:{status:"completed"}});
+    for (const key of keys) expect((await execute(key)).status).toBe("completed");
+    expect(posts).toHaveLength(5);
+    expect(await wallet.reserved("alice")).toBe(0);
+    expect((await wallet.summary("account","alice")).availableMicrounits).toBe(2000000 - 5 * 7);
+  });
   it("serializes concurrent Lens reservations against one shared budget", async () => {
     const app = Fastify(), secret = "x".repeat(64), authorization = "Bearer fixture";
     mountVoiceWallet(app, db, wallet, purchases, api, () => ({ userId: "alice", apiKeyId: null }), secret, 100000, 100000);
@@ -258,6 +426,27 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
       expect((await purchases.find("bob",headers["idempotency-key"]))?.provider).toBe("antseed-gateway");
     } finally {await app.close();}
   });
+  it.each([true, false])("releases only the confirmed gateway refusal and never resends (cost pending: %s)", async pending => {
+    const f = antseedGatewayFixture();
+    Object.assign(f.row, {status: 402, errorCode: "antseed_buyer_fault", errorMessage: "You are out of Antseed credits for this request.",
+      spent: null, inputTokens: 0, outputTokens: 0, cachedInputTokens: 0});
+    f.pending(pending);
+    const transport: typeof fetch = async (url, init) => {
+      const res = await f.transport(url, init);
+      return new URL(String(url)).pathname === "/v1/chat/completions" ? new Response(null, {status: 402}) : res;
+    };
+    const adapter = new ManagedAntseedGateway(gatewayKey, "http://127.0.0.1:8379", ["*"], 100, transport, "deepseek-bounded-v1");
+    const service = new ManagedGateway(db, purchases, api, new ManagedTextRouter([managedTextBackend("antseed-gateway", adapter)]), 1000000);
+    const request = {model: gatewayModel, messages: [{role:"user", content:"Hello"}], max_tokens: 10};
+    const q = await service.quote("alice", request), key = "gateway-refusal";
+    const execute = () => service.execute("alice", null, key, request, q.token);
+    if (pending) await expect(execute()).resolves.toMatchObject({status:"pending_reconciliation"});
+    else await expect(execute()).rejects.toThrow("managed_request_refused");
+    expect((await purchases.find("alice", key))?.state).toBe(pending ? "uncertain" : "released");
+    expect((await wallet.reserved("alice")) > 0).toBe(pending);
+    expect((await execute()).status).toBe(pending ? "pending_reconciliation" : "released");
+    expect(f.inference()).toHaveLength(1);
+  }, 15000);
   it("retains the gateway credit hold on partial cost, recovers after restart and rejects an unrelated account",async()=>{
     const f=antseedGatewayFixture();f.pending(true);
     const make=()=>new ManagedGateway(db,purchases,api,new ManagedTextRouter([managedTextBackend("antseed-gateway",
@@ -270,16 +459,34 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
     f.pending(false);f.row.inputTokens=1;
     expect(await make().reconcile("alice",key)).toMatchObject({status:"pending_reconciliation"});
     f.row.inputTokens=4;
+    const id = String((await purchases.find("alice",key))!.usage_id);
+    await db.raw.prepare("UPDATE economic_managed_purchases SET created_at=? WHERE usage_id=?").run(Date.now()-90000000,id);
+    f.pending(true);
+    await make().recoverPendingText();
+    expect(await wallet.reserved("alice")).toBeGreaterThan(0);
+    f.pending(false);
+    const lease = await purchases.claimPoll(id,"alice");
+    expect(lease).not.toBeNull();
+    await make().recoverPendingText();
+    expect((await purchases.find("alice",key))?.state).toBe("uncertain");
+    await purchases.releasePoll(id,lease!);
+    await Promise.all([make().recoverPendingText(),make().recoverPendingText()]);
+    expect((await purchases.find("alice",key))?.state).toBe("settled");
     expect(await make().reconcile("alice",key)).toMatchObject({status:"completed",response:{mycellios:{creditsMicrounits:6}}});
     expect(f.inference()).toHaveLength(1);expect(await wallet.reserved("alice")).toBe(0);
   });
-  it("persists gateway overcharges as a safety stop rather than clearing the hold or allowing more spend",async()=>{
-    const f=antseedGatewayFixture();f.row.spent="1";
+  it.each([false,true])("retains the hold and stops the provider on gateway overcharge (late=%s)",async late=>{
+    const f=antseedGatewayFixture();f.pending(late);f.row.spent="1";
     const provider=new ManagedTextRouter([managedTextBackend("antseed-gateway",
       new ManagedAntseedGateway(gatewayKey,"http://127.0.0.1:8379",["*"],100,f.transport,"deepseek-bounded-v1"))]);
     const service=new ManagedGateway(db,purchases,api,provider,1000000),request={model:gatewayModel,messages:[{role:"user",content:"Hello"}],max_tokens:10};
     const q=await service.quote("alice",request);
     expect(await service.execute("alice",null,"gateway-overcharge",request,q.token)).toMatchObject({status:"pending_reconciliation"});
+    if (late) {
+      expect(await purchases.find("alice","gateway-overcharge")).toMatchObject({safety_stop:false});
+      f.pending(false);
+      await service.recoverPendingText();
+    }
     expect(await purchases.find("alice","gateway-overcharge")).toMatchObject({safety_stop:true,state:"uncertain"});
     expect(await wallet.reserved("alice")).toBeGreaterThan(0);
     await expect(service.quote("bob",request)).rejects.toThrow("safety_stop");expect(f.inference()).toHaveLength(1);
@@ -710,6 +917,108 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
       VALUES (?,'alice','native',1200000,'reserved',?)`).run(usage.id, Date.now());
     await expect(hold("external-request")).rejects.toThrow("insufficient");
     expect(await wallet.reserved("alice")).toBe(1200000);
+  });
+  it.each(["mycellios/managed/free","mycellios/managed/smart"])("covers a stale text request without a remote job (%s)",async model=>{
+    const f=antseedGatewayFixture();
+    const backend=managedTextBackend("antseed-gateway",new ManagedAntseedGateway(gatewayKey,
+      "http://127.0.0.1:8379",["*"],100,f.transport,"deepseek-bounded-v1"));
+    const service=new ManagedGateway(db,purchases,api,new ManagedTextRouter([backend],
+      [{id:"mycellios/managed/smart",backend:"antseed-gateway",model:gatewayModel}]),1000000);
+    const request={...input,model},key="free-missing-job";
+    const {id}=await api.beginUsage("alice",null,{model:request.model,messages:[]},true);
+    await purchases.reserve({usageId:id,accountId:"alice",key,digest:sha256CanonicalEvidence(request),
+      provider:"antseed-gateway",model:request.model,maximumUsd:"0"});
+    await purchases.claim(id,"alice");
+    await db.raw.prepare("UPDATE economic_managed_purchases SET created_at=? WHERE usage_id=?").run(Date.now()-90000000,id);
+    await service.recoverPendingText();
+    expect(await service.reconcile("alice",key)).toEqual({status:"released",requestId:id});
+    expect(f.transport).not.toHaveBeenCalled();
+  });
+  it("absorbs exhausted Muse exposure once and never permits a late charge or a second submission", async () => {
+    const {service,transport}=await gateway();
+    const request={...input,model:"mycellios/managed/vast/muse"},key="muse-missing-receipt";
+    const {id}=await api.beginUsage("alice",null,{model:request.model,messages:[]},true);
+    await purchases.reserve({usageId:id,accountId:"alice",key,digest:sha256CanonicalEvidence(request),
+      provider:"vast-gguf",model:request.model,maximumUsd:"1"});
+    await purchases.claim(id,"alice");
+    const age=async (hours:number)=>db.raw.prepare("UPDATE economic_managed_purchases SET created_at=? WHERE usage_id=?")
+      .run(Date.now()-hours*3600000,id);
+    await age(23);
+    await service.recoverPendingText();
+    expect(await wallet.reserved("alice")).toBe(1040000);
+    await age(25);
+    const lease=await purchases.claimPoll(id,"alice");
+    await service.recoverPendingText();
+    expect(await wallet.reserved("alice")).toBe(1040000);
+    await purchases.releasePoll(id,lease!);
+    await expect(db.transaction(async()=>{
+      await service.recoverPendingText();
+      expect(await wallet.reserved("alice")).toBe(0);
+      throw new Error("rollback coverage");
+    })).rejects.toThrow("rollback coverage");
+    expect(await wallet.reserved("alice")).toBe(1040000);
+    await service.recoverPendingText();
+    expect(await wallet.summary("account","alice")).toMatchObject({reservedMicrounits:0,availableMicrounits:2000000});
+    expect(await purchases.find("alice",key)).toMatchObject({state:"uncertain",provider_receipt_id:null,total_microunits:null});
+    expect(await db.raw.prepare("SELECT status,error_code FROM api_usage WHERE id=?").get(id))
+      .toMatchObject({status:"failed",error_code:"managed_text_receipt_timeout"});
+    expect(await service.execute("alice",null,key,request,"expired")).toEqual({status:"released",requestId:id});
+    expect(await service.replayFor("alice",key,request)).toEqual({status:"released",requestId:id});
+    expect(await service.reconcile("alice",key)).toEqual({status:"released",requestId:id});
+    expect(await purchases.claimPoll(id,"alice")).toBeNull();
+    await expect(purchases.recordReceipt(id,"alice","late",{usd:"0.1"})).rejects.toThrow("binding_failed");
+    await expect(purchases.settle({id,accountId:"alice",receiptId:"late",usd:"0.1",evidence:{}})).rejects.toThrow("outside_reservation");
+    await expect(purchases.release(id,"alice",true)).rejects.toThrow("release_invalid");
+    expect(transport).toHaveBeenCalledTimes(1);
+    for (const limited of [new ManagedPurchases(db,wallet,1040000),new ManagedPurchases(db,wallet,10000000,1040000)]) {
+      await limited.initialize();
+      const next=await api.beginUsage("alice",null,{model:request.model,messages:[]},true);
+      await expect(limited.reserve({usageId:next.id,accountId:"alice",key:"next-muse",digest:"next",provider:"vast-gguf",
+        model:request.model,maximumUsd:"0.01"})).rejects.toThrow("managed_operator_budget_exceeded");
+    }
+  });
+  it.each([true,false])("requires a successful final AntSeed lookup before coverage (receipt=%s)",async found=>{
+    const f=antseedFixture({late:true}),adapter=new ManagedAntseedText(operatorSecret,["*"],f.transport,0);
+    const service=new ManagedGateway(db,purchases,api,new ManagedTextRouter([managedTextBackend("antseed",adapter)]),2000000);
+    const request={...input,model:"mycellios/managed/antseed/deepseek-test",max_tokens:256},key="antseed-final-read";
+    const q=await service.quote("alice",request);
+    expect(await service.execute("alice",null,key,request,q.token)).toMatchObject({status:"pending_reconciliation"});
+    const id=String((await purchases.find("alice",key))!.usage_id);
+    await db.raw.prepare("UPDATE economic_managed_purchases SET created_at=? WHERE usage_id=?").run(Date.now()-90000000,id);
+    f.transport.mockRejectedValueOnce(new Error("offline"));
+    await service.recoverPendingText();
+    expect(await wallet.reserved("alice")).toBeGreaterThan(0);
+    if(found) f.confirm();
+    await service.recoverPendingText();
+    f.confirm();
+    if (!found) {
+      await db.raw.prepare("UPDATE economic_managed_purchases SET remote_job_json=(remote_job_json::jsonb #- '{job,response}')::text WHERE usage_id=?").run(id);
+      const late = f.feed(0);
+      late.events[0]!.amountUsdc="999999999";
+      f.transport.mockResolvedValueOnce(Response.json(late));
+      await db.raw.prepare("UPDATE economic_managed_purchases SET poll_until=0 WHERE usage_id=?").run(id);
+      await service.recoverPendingText();
+      expect(await purchases.find("alice",key)).toMatchObject({safety_stop:true,state:"uncertain",total_microunits:null});
+      await expect(purchases.assertAdmitting("antseed")).rejects.toThrow("safety_stop");
+    }
+    expect(await service.reconcile("alice",key)).toMatchObject({status:found?"completed":"released"});
+    expect(await wallet.reserved("alice")).toBe(0);
+    expect(f.posts()).toHaveLength(1);
+  });
+  it("reports a stale Muse submission once without releasing or resubmitting it", async () => {
+    const {service,transport}=await gateway();
+    const h=await hold("stale-muse");
+    await purchases.claim(h.id,"alice");
+    await db.raw.prepare("UPDATE economic_managed_purchases SET provider='vast-gguf',created_at=? WHERE usage_id=?")
+      .run(Date.now()-5*3600000,h.id);
+    const warning=vi.spyOn(console,"warn").mockImplementation(()=>{});
+    try {
+      await service.recoverPendingText();
+      await service.recoverPendingText();
+      expect(warning).toHaveBeenCalledExactlyOnceWith("managed_purchase_uncertain",{requestId:h.id,reason:"managed_receipt_missing"});
+      expect(transport).toHaveBeenCalledTimes(1);
+      expect(await wallet.reserved("alice")).toBe(1040000);
+    } finally { warning.mockRestore(); }
   });
   it("unknown outcomes retain the reservation through restart and cannot be casually refunded", async () => {
     const h = await hold("unknown-request"); await purchases.claim(h.id, "alice"); await purchases.uncertain(h.id);

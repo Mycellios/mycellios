@@ -1,5 +1,1040 @@
 # Status and evidence
 
+## Private Muse Glimmer 1.5 CPU split, 2026-12-22
+
+The [private probe](DEVELOPMENT.md#private-muse-cpu-probe) ran the 30B
+INT4 Q4_K model on two Linux x64 VMs. Physical separation of the hosts
+was not established. Both used the pinned b12613 compact Haswell CPU
+backend, one sequence and 512 positions. The first VM ran 24 blocks
+and sent 6,656 FP32 values per position via private SSH. The second
+ran 28 blocks and returned greedy token IDs. The complete model then
+ran on the second VM with five threads. An earlier full-model load on
+the first VM was stopped due to disk pressure before measuring output.
+
+All six distributed numeric runs and both full controls matched on 24
+generated IDs. The SHA-256 of all 15 × 202,048 FP32 prompt scores was
+`c29eea0d5798c27beb8f664a0f3ae64cbb9fb378b244d1043a3c335439ba17a3`
+in both configurations. Decode rates include transport and exclude the
+first token. Two runs at four threads per VM yielded 2.24 and 1.99
+tokens/s, five yielded 3.56 and 3.39, and six yielded 3.42 and 3.43.
+The single VM yielded 4.09 and 4.19. Distributed startup took 18–59 s
+including verification and self-tests, excluding initial file transfer.
+
+The separate Spanish continuation matched all 32 IDs. At five threads
+per stage it reached 3.59 tokens/s with 1.10 s to first token versus
+4.25 tokens/s and 0.90 s on one VM. Load varied and samples were short.
+The split reduced the weights per VM (8.32 and 9.14 GB versus 15.69 GB)
+without accelerating this workload. No GPU, public routing, long-context
+equivalence or multi-user capacity was tested.
+
+## Private Qwen3-4B grouped CPU decode, 2026-12-22
+
+Two Linux x64 VMs ran the official Qwen3-4B Q4_K_M GGUF (SHA-256
+`7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5`).
+The lab used llama.cpp b12613 compact CPU, 512 positions per sequence,
+four slots and private SSH. The head sent 2,560 FP32 values per stream
+and the tail returned greedy IDs. Physical host separation is unverified.
+This [private API](DEVELOPMENT.md#private-qwen-grouped-decode) has no
+public route. The 3090 did not participate.
+
+The initial 64-token prototype tried 24/12, 16/20, 20/16 and 12/24
+layers. Peak aggregate decode was 25.93 tokens/s for four streams
+at 12/24. Shared load varied strongly. The same split using the Engine
+method at 128 tokens per stream yielded the following rates. Individual
+controls ran immediately before and after the four-stream trial, with
+an additional two-stream run before the last control at 5/6 threads.
+
+| Threads per stage | One before | Four combined | Per stream | One after |
+| --- | ---: | ---: | ---: | ---: |
+| 5/6 | 5.04 | 10.13 | 2.53 | 5.86 |
+| 3/3 | 15.57 | 19.84 | 4.96 | 14.72 |
+
+At 3/3 threads the four streams took 29.59 s including 3.99 s for
+serial prefill. The rates above exclude the first token of each stream
+and include transport. The two Spanish inputs were enumeration and
+story generation (38 and 39 tokens), repeated twice for four slots.
+Every grouped output matched the corresponding single-model control
+for two and four streams. Six different sequence orders, including
+reversed and noncontiguous slots, reproduced the individual head
+states exactly for the tested step. An eight-stream full-model prototype
+diverged on the story and was excluded. Alternating two 32-token streams
+with overlapping stages yielded 5.55 and 8.20 aggregate tokens/s between
+serial controls of 6.83 and 14.98. No stable single-user speedup, optimal
+placement or general numerical equivalence was established.
+
+## Private Qwen3-30B-A3B CPU follow-up
+
+On 2026-12-21 the same two-VM lab and 16/32 split below ran 18 ordinary
+128-token controls across different CPU thread counts. Median decode rate
+was 15.05 tokens/s (4.67–19.56). Four head and five tail threads reached
+19.56 then 14.81. Five threads on both reached 18.32 and 18.71. Shared
+load varied. Neither a stable 20 tokens/s nor an optimal split was established.
+
+The seven repeat pairs below used the same 95-token input. Rates exclude
+the first token and include transport. The other four controls bracketed
+the draft and overlap experiments below. One interrupted 4/4 repeat was
+excluded and rerun. All completed story outputs matched token for token.
+
+| Threads (head / tail) | First run (tokens/s) | Repeat (tokens/s) |
+| --- | ---: | ---: |
+| 4 / 4 | 15.30 | 17.01 |
+| 4 / 5 | 19.56 | 14.81 |
+| 4 / 6 | 7.17 | 4.67 |
+| 5 / 4 | 17.26 | 15.41 |
+| 5 / 5 | 18.32 | 18.71 |
+| 5 / 6 | 4.73 | 4.69 |
+| 6 / 6 | 6.01 | 4.79 |
+
+Both stages classified only batch size one as exact among sizes 1–5. With
+four threads per stage, Qwen3-0.6B Q8_0 drafts of one through four tokens
+peaked at 10.00 tokens/s (two proposals) between controls of 12.04 and 9.81.
+Overlapping the first stage of a prediction with the second stage of the
+current token gave 12.23 between controls of 19.21 and 15.68. All story
+tokens matched. Drafting remains experimental.
+
+Reusing 235 positions of a 256-token prompt changed punctuation. Reusing
+192 positions instead kept complete 64-token batches and matched the cold
+answer in one pair. First-token time fell from 5.38 to 1.39 seconds. This
+single session test does not establish general prefix equivalence.
+
+## Private Qwen3 split trials
+
+On 2026-12-21 two Linux VMs ran loaded b12613 executors directly over SSH
+with FP32 activations, six CPU threads per stage and one 4,096-position
+sequence. Physical host separation was not established. After warmup, the
+same 95-token prompt was decoded twice for 48 tokens with a short quiz in
+between. Rates exclude the first token and include transport. The prompt
+uses an empty thinking block, so earlier prompt trials are not controls.
+
+- Qwen3-32B at 32/32 produced 2.23 and 3.16 tokens/s in Q4_K_M and 1.10
+  and 0.94 in Q3_K_M (bartowski revision 533fbb1ae5f2ce96c9171acc169e1f68f9352eca).
+  Moving the final eight Q4 blocks to a Windows laptop via a private bridge
+  gave 1.42 and 1.34 with Radeon 890M Vulkan, 1.32 and 1.93 with laptop CPU.
+- Qwen3-30B-A3B Q4_K_M (Qwen revision e4d4bafdfb96a411a163846265362aceb0b9c63a)
+  produced 5.24 and 1.97 tokens/s at 24/24. Paired compute times suggested
+  trying 16/32, which gave 9.26 and 12.00. Repeating 24/24 gave 11.82 and
+  10.29. One 128-token trial per final split gave 13.36 at 16/32 and 10.12
+  at 24/24. The large variation at unchanged placement prevents attributing
+  the difference to the split alone.
+
+These were experimental GGUF stage views outside normal MoE admission,
+coordinator and API. The offline suggestion does not migrate live sessions.
+Eight simple answers in a single prompt do not establish quality parity.
+
+## Private Qwen3-32B draft and prefix experiments
+
+On 2026-12-21 two Linux VMs ran 32 target blocks each from the same
+Q4_K_M source below. The lab connected the native b12613 stage executors
+over private SSH with FP32 hidden rows, six threads per stage and one
+4,096-position sequence. It timed the loaded executors directly, excluding
+the coordinator, public API and client. Both stages measured exact batch
+sizes 1 through 7. Each accelerated output matched its ordinary greedy
+control on this split. The earlier 32/26/6 run produced a different story
+from token 9, including when the new split ran without proposals.
+
+For 91 input positions and 128 output tokens in Spanish, the ordinary run
+measured 0.95 tokens/s after the first token. A local Qwen3-0.6B Q8_0
+draft model proposing up to three tokens reduced the 127 target passes
+to 56 (71 of 167 proposals accepted) and measured 2.52 tokens/s. Running
+the drafter on the Windows laptop with Vulkan measured 2.41 tokens/s,
+54 passes and 73 of 161 proposals accepted. The laptop only proposed
+tokens. The target ran entirely on the two CPU stages.
+
+A second round used GOMP_SPINCOUNT=4000 and the Engine linear verifier
+with the request-scoped draft provider. On the first 64 tokens of the
+story, ordinary controls around the trials measured 2.57 and 1.54 tokens/s.
+One, two and three proposed tokens measured 0.89, 1.95 and 2.50 tokens/s.
+The one-token window reached 3.07 in the first round. Shared CPU load
+varied, so these samples cannot establish a stable speedup or an optimal
+window. On a separate 64-token verbatim copy task, prompt lookup proposed
+49 tokens, all accepted, reducing 63 passes to 14. Generation measured
+4.94 versus 3.14 tokens/s, with total time 23.21 versus 29.83 seconds.
+
+Two completed prefix tests reused 606 of 623 input positions after changing
+a capital question from France to Italy. Both returned the same seven tokens
+as fresh evaluation (Roma). First-token latency fell from 61.67 to 13.42 s
+and from 53.91 to 3.34 s. Total latency fell from 64.41 to 23.87 s and
+from 55.92 to 5.24 s. The second round was terminated after its writing
+tests and before the final cached result. The second pair above comes
+from a separate complete rerun. These are direct, single-session laboratory
+measurements with explicit cache truncation on both stages. No public
+deployment or automatic activation was tested.
+
+## Qwen3-32B prompt processing on three CPU stages
+
+On 2026-12-21, revision `2584ceb0` repeated the private 4,096-token
+experiment below on the same Windows laptop and two Linux VMs. The package
+IDs, 32/26/6 layer split, tokenizer, memory limits, FP32 transport, single
+sequence and three in-flight chunks were unchanged. The planner selected
+64-token blocks. This trial also set six threads per stage and enabled
+parallel startup on the three independent hosts. The root and the runners
+avoided redundant GGUF scans within a launch. Each launch still authenticated
+the pinned packages.
+
+With the weights already staged, activation took 391.54 s. The model
+retrieved two new four-digit codes at positions 11 and 2,034 in 248.10 s
+and 242.73 s. Both calls used 4,087 input and 9 output tokens, with zero
+reused KV tokens. The worker reported the first token after 243.05 s and
+237.51 s. Each downstream stage processed 4,095 positions in 72 frames,
+down from 264. Each FP32 boundary carried 83,874,000 bytes per long request.
+The short controls returned París and 42 in 7.46 s and 6.87 s. The root
+rejected 4,097 tokens and all three processes exited successfully.
+
+The four earlier full-context responses averaged 935.28 s. These two
+averaged 245.41 s. This comparison includes the launch settings and
+variation in system load. In an isolated first-stage test using the same
+32 layers and three threads, processing 64 input tokens as four blocks
+of 16 took 10.39–10.41 s. One block of 64 took 5.00–5.29 s. The executor's
+startup test grouped sizes 1 through 7 with single-token decoding. Each
+16-token block fell in its exact verification window and ran as 7, 7 and
+2 positions. A larger prompt block changed some floating-point values.
+These retrieval checks do not establish output parity for arbitrary prompts.
+
+Revision `fa040a6e` also skipped unused vocabulary scores on intermediate
+compact CPU stages and read the sealed packages in 1 MiB blocks. An earlier
+attempt on `84467e78` lost both worker connections through the laptop
+during startup. The coordinator removed the reservation before any user
+query completed. The cause of the missing heartbeats was not isolated.
+
+The completed repeat used the **same four inputs and outputs** as
+`55afd311` below, including the same token IDs for the two codes. With
+the 64-token blocks, six threads per stage and parallel startup, the two
+full-context calls took 235.83 s and 235.28 s. The mean fell from 997.30 s
+to 235.55 s (4.23× faster). Mean time to first token fell from 987.83 s to
+230.40 s. Each call used 4,087 input tokens and 9 output tokens without KV
+reuse. Both downstream stages again reported 4,095 positions in 72 frames.
+The short controls took 6.91 s and 6.79 s. Activation took 446.19 s with
+the packages staged. The 4,097-token control returned HTTP 400 and all
+three processes exited cleanly. The speedup includes both runtime settings
+and code changes on shared hosts. These short outputs measure primarily
+prompt processing.
+
+A further run on `4f5e4af5` kept the same split and settings and preserved
+the native completion reason. Its first startup lost both connections
+through the laptop, as on `84467e78`. A fresh run passed all eight internal
+checks. Activation took 721.02 s. Both requests supplied a four-digit
+code near the start and asked for Spanish prose longer than
+the 128-token output limit. Both returned the code and stopped at the cap
+with `finish_reason=length`. Neither reused KV tokens.
+
+With 91 input tokens, the first token took 10.53 s. The complete response
+took 105.08 s. With 3,968 input tokens and 128 generated tokens, the same
+measurements were 307.12 s and 422.86 s. The executor generated the remaining
+127 tokens at 1.35 and 1.10 tokens/s, respectively. On the long request
+both downstream stages processed 4,095 positions in 189 frames. The root
+again rejected 4,097 tokens. All three processes exited successfully.
+CPU availability varied during this run. The 4.23× figure above covers
+only the two matched retrieval queries.
+
+An isolated follow-up on the first 32 layers used a temporary 256-token
+native batch limit and six threads. For 256 input positions, the medians
+of three runs each were 10.97 s with blocks of 64, 10.59 s with 128 and
+10.04 s with 256. All nine hidden-state digests matched. For the same
+4,096-token context, llama.cpp reported a CPU compute buffer of 43.85 MiB
+with a native batch limit of 64 and 175.38 MiB with 256. This increase
+exceeded the first stage's 92 MiB of estimated headroom. The three-host
+test kept the compact CPU limit at 64. The larger native batches were
+tested only on the first stage.
+
+## Qwen3-32B at 4,096 tokens on a laptop and two VMs
+
+On 2026-12-21, revision `a7c928b7` completed two full-context chat
+requests on three networked x64 systems. Two Linux KVM guests reported
+different availability zones. A Windows laptop ran the final stage. The
+experiment did not identify the physical hypervisors. It used the same
+Qwen3-32B Q4_K_M file, tensor manifest and tokenizer revisions as the
+two-computer experiment below.
+
+Each system downloaded its assigned weights by range before activation.
+The three disjoint packages covered all 707 tensors. A private coordinator
+on the second VM required three measured CPU stages with fixed roles,
+one sequence, three threads per stage and no retained sessions. After
+reserving 256 MiB per node, the budgets were 10,752, 8,448 and 3,072 MiB.
+Only one of 1,953 contiguous partitions fit in that order. No pair fit
+these budgets. The planner selected 32, 26 and 6 layers, respectively.
+All three llama.cpp b12613 executors reported CPU operation without
+fallback. The coordinator relayed the engine streams. A temporary private
+HTTPS endpoint on Windows forwarded the first VM's worker registration
+and connection to the coordinator.
+
+Activation took 943.22 s with the packages staged. The explicit 3,600 s
+request deadline allowed up to half of the remaining time for the first
+token on long internal requests. The engine processed prompts in
+16-token chunks with up to three in flight. Each prompt contained a
+different random four-digit code exactly once, with the retrieval
+instruction at the end. The code at the start was returned correctly in
+884.93 s and the code near the midpoint in 861.58 s. These are complete
+client times, including prompt processing. The worker reported first
+tokens after 876.84 s and 853.26 s. Both requests used exactly 4,087
+input tokens including the template and 9 output tokens including the
+empty reasoning block and stop token. The pinned tokenizer confirmed the
+counts. Neither request reused cached input tokens.
+
+Both downstream stages recorded 4,095 positions for each request. The
+last generated token needs no further forward pass. Each FP32 boundary
+carried 83,895,504 bytes per full request and the return channel carried
+29,716 bytes. Short controls before and after returned París and 42.
+Separately, the native root rejected 4,088 input tokens plus a 9-token
+output reservation with HTTP 400. The coordinator withdrew the model,
+released the reservation and closed the streams. However, the supervisor
+signalled all executors at once. The middle process received SIGTERM,
+the Windows process saw an unexpected EOF and exited with code 1, and
+the root exited with code zero. The error followed the last response.
+
+Revision `55afd311` let the root send the pipeline shutdown frame first
+and allowed one bounded grace period for the remaining processes.
+The same machines reused their local packages and the same partition.
+Activation took 1,418.53 s. The short controls again returned París and
+42. Two new random codes at the same positions were recovered in
+973.45 s and 1,021.16 s, again with 4,087 input and 9 output tokens,
+zero reused tokens and matching per-stage position and byte counts.
+The root again rejected the 4,097-token control. Only the first
+executor received an explicit stop request. This time all three
+executors exited with code zero. Windows had as little as 351 MiB
+available in the saved agent samples during this trial.
+
+This was a private integration test with temporary agents and a fixture
+activation authority. The harness added an export to the compiled
+coordinator to observe state and shut it down. The run covers sequential
+requests on this prepared route. Public admission, concurrent load
+and general long-context accuracy remain unverified.
+
+## Qwen3-32B on two computers
+
+On 2026-12-21, revision `63c42cfe` ran
+[Qwen3-32B Q4_K_M](https://huggingface.co/Qwen/Qwen3-32B-GGUF/tree/938a7432affaec9157f883a87164e2646ae17555)
+on a Linux x64 VM and a separate Windows x64 PC. Both contributed to each
+generation over a private network. The 19,762,149,024-byte GGUF had SHA-256
+`efd971561896866f0e910cce52761ca77b1b138090c7f15fe284676d57d1f689`.
+The [configuration and tokenizer](https://huggingface.co/Qwen/Qwen3-32B/tree/9216db5781bf21249d130ec9da846c4624c16137)
+were pinned separately. Linux indexed the whole file before the trial.
+Windows fetched assigned tensor ranges. Neither machine held a complete
+set of weights during distributed generation. The index covered all 707
+tensors, with manifest ID
+`d1df5cebb25fdb24e46764c9f593a0b184da8816ac5659a39e50817433f128ce`.
+
+### Fixed layer boundaries
+
+The native pipeline used llama.cpp b12613 on CPU with four threads on
+Linux and two on Windows, one sequence, 512 context positions, no retained
+sessions and 5,120 FP32 values per position at each boundary. Two
+authenticated test channels opened from Linux carried the engine protocol.
+The first partition assigned 27 layers to Linux, 11 to Windows and the last
+26 to Linux. Startup with prepared packages took 337.6 s. Short greedy
+requests returned París and 42 in 230.12 s and 276.12 s. Linux executors
+read an additional 40.50 GB and 50.22 GB from storage during the requests.
+Stopping the Windows executor during a third request caused a transport
+failure on Linux. That request produced no answer. The test required
+forced cleanup and a fresh launch.
+
+Moving the boundary to 43 layers on Linux and 21 on Windows put 12.90 GB
+and 6.86 GB of tensor data on the two machines respectively. Startup took
+309.0 s. The same requests took 6.97 s and 6.87 s with no additional
+storage reads recorded by the Linux executor. A 184-token prompt returned
+PINO in 25.24 s. These timings exclude startup and measure generation
+through the engine, with three generated tokens per request including EOS.
+The number of stages, memory pressure and execution order also changed.
+Each timing represents one request under these conditions.
+
+The second partition completed eight requests, including five through the
+native chat API. The latter repeated the three answers, copied a fresh
+four-digit code and streamed a correct explanation of ice buoyancy in
+22 chunks. The explanation used eleven words against a ten-word limit.
+An over-context request returned HTTP 400. The Windows stage processed
+600 positions across the eight completions. The peers recorded matching
+byte counts and stream digests in both directions, including 12,298,304
+bytes sent to the Windows stage and 8,536 bytes on the token return path.
+The second partition shut down cleanly.
+
+After shutdown, an independent sequential replay of the 43/21 split and
+a separate whole-model control each agreed with the live greedy decoder
+at all nine output positions for París, 42 and PINO, including EOS. The
+latter used a reconstructed, SHA-256-verified GGUF on Linux. One causal
+batch scored the three recorded continuations in separate sequences,
+using only preceding tokens at each position. This checks the argmax for
+those prompts. It does not establish identical logits or parity on
+arbitrary text.
+
+### Private coordinator and memory limits
+
+Revision `028e1b37` used a private Windows coordinator, two temporary
+native CPU agents and a fixture authority for the same GGUF, tokenizer
+and pinned Linux and Windows builds. The test harness exported the
+coordinator instance to observe reservations and shut it down. The
+request required two nodes. The test fixed their head and tail roles,
+pre-staged the packages and required measured links. It left the layer
+boundary to the planner. The workload used three threads per stage, a
+4,096-token limit, one sequence and no retained sessions.
+
+The combined default CPU offers fell below the size of the weights.
+An explicit CPU memory offer raised the Linux allowance within its host
+and owner limits. In the first trial the offers were 15,040 MiB for Linux
+and 6,912 MiB for Windows with 256 MiB reserved per node. Four Windows
+calibrations were unavailable before a fifth succeeded. Engine reserved
+46 layers on Linux and 18 on Windows. The Windows stage became ready.
+During Linux startup, 14 samples over 322 seconds showed the shared group
+above 99.7% of its 17 GiB memory pressure threshold. The llama.cpp child
+read an additional 19.79 GB from storage in that interval. The harness
+stopped activation at 30 minutes and removed the reservation. No request
+was served. Host-wide available RAM did not capture the group pressure.
+
+With more free RAM on Windows, the second trial used 13,824 MiB for Linux
+and 7,952 MiB for Windows. Of 63 possible splits only 42/22 fit the two
+budgets at 4,096 positions. None fit at 8,192 in a separate cost check.
+Windows reused 6.00 GB of staged weights and downloaded 1.13 GB for four
+additional layers plus the GGUF header. Linux reused 12.63 GB of weights.
+The Windows CPU probe used 63 samples per series with unchanged confidence
+thresholds. Windows alone stayed out of service for 16 observations over
+39.39 s, including seven after calibration. No reservation was created.
+
+Windows was ready on the first 42/22 activation. The Linux executor
+still incurred 495,809 major page faults and 34.87 GB of storage reads
+by the last sample. The root launch hit its 20-minute readiness deadline.
+The coordinator marked the reservation failed and started a new attempt.
+Withdrawing the request released the reservations. Neither 4,096-token
+trial served a chat request.
+
+The next run reused the same packages and cached llama.cpp views with
+a 1,024-token limit. Offers of 13,312 and 7,680 MiB kept 42/22 as the only
+feasible split. The smaller context reduced estimated memory by 516 MiB
+and 264 MiB respectively. Windows alone produced no reservation across
+14 observations in 34.09 s.
+
+With both nodes connected, the private coordinator selected the 42/22
+split. The reservation first appeared 16.9 s after the request. Linux
+hosted the first 42 layers and Windows the last 22, with 12.63 and 7.13 GB
+of tensor data respectively. Both agents verified their own packages and
+reported ready. The coordinator observed CPU execution on both stages
+with no fallback. After eight startup inferences the client observed the
+active route 1,192.8 s after submission. The short arithmetic canary
+measured 1.70 generated tokens/s after the first token. This rate excludes
+startup and prompt processing.
+
+Five consecutive chat completions used the same reservation. The client
+received HTTP 200 and a stop reason on all five. París, 42 and PINO took
+23.90 s, 13.90 s and 44.62 s. Retrieving a fresh four-digit code from a
+643-token prompt took 119.81 s. A one-sentence explanation of a telescope
+took 37.99 s. These are client times to complete responses, including the
+chat template and empty reasoning block. The remote stage recorded 35,
+31, 190, 651 and 59 positions, matching each request's input and output
+minus the final token. Both channels advanced for every response.
+Including startup and shutdown, the direct link carried 29,250,064 bytes
+from Linux to Windows and the relay carried 43,828 bytes back. Both
+stages exited with code zero. The catalog entry and reservation were
+removed and both channels closed.
+
+The Windows agent reported as little as 568 MiB available in the saved
+coordinator snapshots. This leaves little margin for other applications.
+The run covers a single sequence and two prepared CPU machines in a
+private lab. It does not qualify public serving, sustained load, GPU
+execution or recovery during a 32B generation.
+
+## Managed Qwen3-8B pipeline
+
+On 2026-12-21 a private coordinator ran
+[Qwen3-8B Q4_K_M](https://huggingface.co/Qwen/Qwen3-8B-GGUF/tree/7c41481f57cb95916b40956ab2f0b139b296d974)
+on a Linux x64 VM and a separate Windows x64 PC. Both used the CPU with
+llama.cpp b12613, 4,096 positions, one active sequence, zero retained
+sessions and FP32 stage boundaries. The 5,027,783,488-byte GGUF has SHA-256
+`d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785`.
+The [tokenizer and model configuration](https://huggingface.co/Qwen/Qwen3-8B/tree/b968826d9c46dd6066d109eabc6255188de91218)
+were pinned separately. Windows fetched its assigned ranges. Linux also
+held the whole file for indexing and independent reference runs.
+
+The [private procedure](DEVELOPMENT.md#private-managed-gguf-pipeline)
+used native worker and coordinator code with test identities, a fixture
+authority and an in-memory coordinator store. Workers loaded verified
+stage packages from private caches. Direct connections carried activations
+and the return stream used the coordinator relay. All inputs were synthetic.
+
+With each stage limited to well below the whole model's memory, the
+planner chose consecutive ranges of 18 and 18 layers. The model was active
+after 318 s. Three chat requests returned París, 42 and PINO,
+including replies after two channel renewals. With lower
+ceilings the same two nodes had 5,464 MiB usable against a 6,509 MiB lower
+bound. The coordinator waited with no stage plan. A second Linux process
+then joined. With no fixed layer counts the planner placed 9 and 9 layers
+on Linux and 18 on Windows. The first three-stage route became active
+after 359 s. Three control samples per route measured
+4.19 and 3.97 generated tokens/s respectively in these conditions.
+
+The intermediate process was disconnected between requests. The model
+left the serving catalog and the old reservation and activation plans
+were released within 1.85 s. A spare process on Linux took the same range.
+The next successful chat response arrived 317.9 s after disconnection,
+including validation and startup. Exactly one active reservation remained.
+
+Separate token comparisons used three short chat tasks twice per topology
+with greedy decoding. All six two-stage and six three-stage sequences
+matched the whole-model reference. Each topology rejected a request over
+the context limit with HTTP 400 and remained healthy. A prior exploratory
+run without a chat template matched the whole model on only three of five
+sequences across Linux and Windows. The two mismatches were identical on
+direct and relayed paths. A Linux-only two-stage control reproduced the
+whole model on all five. Exact agreement on arbitrary text across different
+CPU builds remains unproven.
+
+The channel lifetime was shortened to 75 seconds for the cross-host
+exercise. Separate loopback tests sent 800 MiB each way through the
+default 512 MiB channel budget, checking digests after two switches.
+A simulated clock covered four renewals in twelve hours. These tests
+do not establish twelve hours of continuous multi-host operation.
+The eight-stage case is a planning check with synthetic links. The
+multi-host trials do not qualify a third physical computer, GPU execution,
+seamless recovery during generation, or a public rollout.
+
+The managed trials used revision `5a956f42`. On the three-stage run the
+Windows stage reported exit code 1 after explicit stop commands. The worker
+agent exited normally and no test processes remained. A subsequent change
+to close local executor pipes was checked on Linux. A fresh single-host
+9/9/18 run replaced its middle executor between two groups of three chats.
+All six sequences matched the reference. All four executors exited with
+code zero and both pipes closed. This last check used one machine.
+
+## Private 8B chat and packaged local model checks
+
+On 2026-12-20 the Linux CPU root and worker stayed running on the same
+VM for 74 authenticated 8B requests. Between 12:22:59 and 14:24:47 UTC,
+all 74 returned the same requested four digits. Median response time was
+7.91 s, excluding queue waits. The two process IDs did not change. The
+first trial had ended normally after 14 replies when the shared queue
+delayed the next request past the five-minute worker idle limit. The
+second trial used a disposable copy of 546d101e with only that accept
+timeout raised to 3,700 seconds. It tested intermittent requests with
+the model kept loaded, not continuous throughput or the shipped idle policy.
+
+On 2026-12-20 the signed macOS arm64 Desktop 0.122.0 package on an
+8 GiB MacBook Air installed LFM2.5-350M in a disposable profile, measured
+990 prefill and 80.9 generated tokens/s, unloaded and reloaded it via
+automatic selection. All nine local Pi fixture turns completed on those
+files, including a cold read (19.4 s) and a warm answer (0.6 s). Earlier
+attempts failed under memory pressure. A diagnostic request returned
+HTTP 409 with 475 MB available for a 797 MB requirement. The successful
+run followed closing other applications. This was a local model test,
+separate from distributed 8B execution and signed-in chat.
+
+On 2026-12-20 a Windows x64 CPU root and a physical 8 GiB MacBook Air
+arm64 CPU worker ran the [paired expert trial](DEVELOPMENT.md#paired-lfm2-experts)
+over private mutual TLS. Both authenticated the pinned 8,868,428,480-byte
+file. Root and worker used 4,608/256 MiB and 1,024/64 MiB host/cache
+limits respectively. Both reported 415 remote rows, in 81 batches on the
+root, with zero worker disconnects. The four greedy IDs (5242, 523, 3604,
+1098) matched the independent reference below. Prefill took 6.63 s and
+decode took 9.12 s. This single synthetic request measures correctness
+only. It does not qualify automatic placement, speedup or sustained
+performance across two machines.
+
+On 2026-12-20 the [8B chat trial](DEVELOPMENT.md#private-8b-expert-chat)
+ran as two CPU processes on the same Linux x64 VM. Agent's Pi verifier
+streamed two Spanish answers with the same randomly chosen four-digit
+reference. Only the first question supplied it. A third HTTP request
+returned the requested three-digit number. The worker recorded 6,477
+expert rows across three connections. The full-bank Transformers check
+matched the four greedy predictions for the separate fixed test prompt.
+A fixture exercised 128 stateless turns. These checks alone establish
+neither multi-host execution nor sustained hardware performance.
+
+In a separate run on the same date the Linux root connected to a
+Windows x64 DirectML worker using its paired certificate's private IP.
+Agent Pi streamed six Spanish turns in 385.15 s after startup, including
+an induced transport interruption. A test harness shut down the real
+TLS socket during a projection at layer 2 after the first output token.
+The root reauthenticated the same worker and resumed. All six replies
+contained the original random reference. The worker counted one disconnect
+and six completed sessions. Their receipts agreed on 31,568 expert rows,
+excluding the interrupted connection. The 64 GPU slots served 179 hits
+with 6,749 uploads. The encoded RAM cache served 50 hits. This is a short
+recovery check with synthetic data. It does not establish a speedup,
+an hours-long soak or recovery after loss of the root process.
+
+The published 0.120.0 Linux x64 Desktop package in an isolated profile
+installed the 350M model, measured a streamed response at 60.1 generated
+tokens/s and reloaded it through automatic selection. The separate Pi
+verifier used those files for nine synthetic turns, including reading,
+writing, editing, refusing an invalid edit and listing folders. The first
+turn took 68.1 s and the next took 0.5 s. This checked packaged local
+inference and Agent execution separately. It did not exercise signed-in
+graphical chat or package the experimental 8B server.
+
+On Windows x64 the verified 0.120.0 package ran in a separate profile.
+The first 350M startup timed out. Repeating installation with the same
+verified files measured 38.7 generated tokens/s and successfully reloaded
+the model through automatic selection. The retry was manual on that
+published binary. The Agent source change to retry an installation-time
+startup timeout once requires a new package. A separate Windows run of
+the bundled Pi verifier from Agent source used the installed files.
+Windows refused replacement of an open destination note. After closing
+the destination before the final identity checks, all nine synthetic turns
+passed, including the edit and refusal cases. The cold turn took 24.4 s
+and the warm turn took 0.6 s. This run did not qualify macOS.
+
+## Private split chat with Agent
+
+On 2026-12-19 a [private split chat trial](DEVELOPMENT.md#private-split-chat-with-agent)
+used the pinned LFM2.5-1.2B-Instruct Q8_0 packages. A Linux x64 VM ran
+layers 0–7 and a separate Windows x64 PC ran layers 8–15, both with
+Torch 2.13.0 CPU. The stages exchanged FP16 activations and returned token
+IDs on one GDLP connection over a private network. A direct HTTP request
+in Spanish returned Rome. With a fresh tail, Agent's Pi verifier discovered
+the authenticated model and streamed two Spanish replies containing the same
+random four-digit reference. Only the first question supplied the number.
+An arm64 Mac used Node over a private SSH tunnel to receive Madrid and the
+end-of-stream marker from the loopback API. Windows recorded all three
+generations on the same pipeline. The owner and shared-thread admission
+checks used executor fixtures. No installed graphical client was exercised.
+
+The Mac passed eight local stage tests with two optional cases skipped.
+It had 1,750,859,776 bytes available for a tail requiring 3,792,152,576.
+Its role in this chat was limited to the client. The trial covers manual
+two-host CPU execution with synthetic messages. It does not establish
+automatic placement, a split MoE, packaged Desktop support or hosted service.
+
+The standby test used two loopback listeners on one host. Closing the first
+engine between requests selected a fresh generation that produced the same
+four tokens. The test exhausted both receipts. This checks recovery between
+requests on one machine. The private chat selector was checked with Agent
+component tests, including cancellation and a changed connection.
+
+## Paired LFM2 experts
+
+On 2026-12-19 the [paired expert trial](DEVELOPMENT.md#paired-lfm2-experts)
+ran on a Linux x64 VM and a separate Windows x64 PC with a Radeon 890M.
+Each held and authenticated the complete 8,868,428,480-byte Q8_0 file.
+The Linux CPU ran the fixed layers, routing and selected even experts.
+Windows ran the selected odd experts on DirectML. The mutually authenticated
+TLS session carried 81 batches and both ends reported 415 expert rows.
+Both hosts used a 768 MiB encoded cache allowance. Windows uploaded 237
+expert triples and served 47 hits from 64 reusable GPU slots (2688 MiB).
+DirectML had lost the device with the earlier 6144 MiB cache, despite
+the higher reported memory budget.
+
+One paired run and one Linux CPU run reproduced the independent four-token
+reference below. Processing the six input tokens took 15.21 s paired and
+6.09 s locally. The three subsequent tokens took 5.74 s and 3.94 s
+respectively, excluding startup. The paired route was slower for this input.
+The file counters measure authenticated reads, not physical SSD traffic.
+This short synthetic run does not qualify sustained performance, failover
+of the 8B model, use with private data, hosted access or an installed client.
+
+## Local Magnitude expert paging
+
+The [offline LFM2 MoE trial](DEVELOPMENT.md#local-magnitude-expert-paging)
+is separate from the two dense models in Desktop. It does not qualify
+automatic placement, a network replica, GPU execution or paid work.
+
+On 2026-12-19 the Linux x64 VM ran the pinned LiquidAI LFM2-8B-A1B Q8_0
+GGUF with two CPU threads and a 2048-token context. Two initial dense
+blocks precede 22 sparse blocks. Each sparse block selects four of 32
+experts per token. The fixed six-token prompt is the same as the dense
+trial. The independent check used Transformers 5.14.1 with complete expert
+banks, a separate Q8_0 decoder and no KV cache. It checked all four greedy
+predictions in one causal pass, including the three incremental positions.
+The predicted IDs were 5242, 523, 3604 and 1098.
+
+Startup authenticated the entire 8,868,428,480-byte file, then reread
+630,519,552 bytes of fixed tensors. These reads are separate from the
+expert counters. The prefill used 297 distinct layer/expert pairs for six
+rows. Subsequent decoding requested 88 experts per position. Each expert
+uses 11,698,176 encoded bytes for its three projections. The 4096 MiB
+budget admitted the uncached run and refused an additional 1280 MiB
+cache (4,634,244,864 bytes required including reserves).
+
+Two fresh processes generated identical IDs. Without a cache, all 264
+expert requests after prefill read the file (3,088,318,464 bytes). With
+a 4608 MiB budget and 1280 MiB cache allowance, 114 whole experts fit.
+The cache served 86 requests (1,006,043,136 bytes), leaving 178 reads of
+expert triples (2,082,275,328 bytes). That reduced post-prefill file
+traffic by 32.6% on this prompt. Neither run had prefill hits. Across
+prefill and decode, expert reads fell from 6,562,676,736 to 5,556,633,600
+bytes. The uncached and cached processes peaked at 3,071,036 and
+4,370,668 KiB RSS respectively. These figures exclude the reference run.
+
+Loading took 26.80 and 30.60 seconds respectively, prefill through the
+first token took 9.42 and 9.07 seconds, and the next three tokens took
+4.71 and 3.20 seconds. These are single observations under varying load,
+not a throughput comparison. The VM exposed a virtual disk. Logical file
+traffic includes OS page-cache hits and cannot establish physical SSD
+traffic, latency or performance on another host.
+
+## Local Magnitude trial
+
+On 2026-12-19 the [local client](DEVELOPMENT.md#local-magnitude-inference)
+ran on a shared Linux x64 CPU VM with no GPU. The two services ran separately
+on loopback. Each received the same four counting prompts, temperature zero,
+up to 64 output tokens. Medians exclude the first request. Output rates
+include prefill and client time. Approximate memory figures sum resident
+memory across each service process tree sampled every 150 ms from launch
+through the last request, so shared pages may count more than once.
+
+- Magnitude 0.3.41 with LiquidAI/LFM2.5-350M-GGUF Q8_0
+  (`657e078c94084481950a2d555a941481f715536b`), after a separate load and
+  chat probe, produced 60, 64 and 64 output tokens. Median first visible
+  text took 71 ms, throughput was 76.6 tokens/s and sampled peak RSS was
+  1,883 MiB. Initial tuning previously exceeded 95 seconds. A repeat
+  with the tuned configuration after a restart took 2.67 s to first text
+  on the first request, then 63 ms median and 82.4 tokens/s, with 1,791 MiB
+  peak RSS. Direct JSON and the Engine stream agreed on three arithmetic
+  prompts. Both Spanish variants of two plus two were wrong (3 and 5),
+  while the English variant returned 4. Use this small model only to test
+  transport in this setup.
+- Native Mycellios with Qwen/Qwen3-0.6B
+  (`c1899de289a04d12100db370d81485cdf75e47ca`), one CPU stage, four
+  threads, float32 and no retained sessions, produced 64 tokens per run.
+  Median first visible text took 310 ms, throughput was 5.0 tokens/s and
+  sampled peak RSS was 3,338 MiB.
+
+These measurements cannot rank engines. Magnitude rejected the Qwen3
+architecture and tokenizer, and the native selective loader rejected LFM2
+without a certified adapter. Model sizes, precision, threading and cache
+conditions differ. The trial covers local text generation only. GPU memory,
+SSD expert streaming, energy use, network work and settlement were outside
+this local benchmark.
+
+## Magnitude network trial
+
+On 2026-12-19 the [whole-model replica](DEVELOPMENT.md#opt-in-magnitude-network-replica)
+test used one Linux x64 VM, an in-memory coordinator, a signed test worker
+with a fixture build ID and the real Magnitude 0.3.41 loopback service.
+LFM2.5-350M Q8_0 on CPU matched the same reference for three timed samples
+after warm-up (54 output tokens each). A separate text request completed
+through the coordinator with observed usage. The reference compares output
+consistency only. The local quality limitations above still apply.
+
+Two simulated services on the same host exercised selection by measured
+speed and rerouting after an owner pause. An isolated PostgreSQL test used
+simulated CUDA hardware, a test receipt ID and test funds. One 30-microunit
+charge credited the owner with 24 microunits under the fixture pricing
+policy. A changed device fingerprint blocked settlement and a retry did
+not duplicate payment.
+
+No second physical computer, physical CUDA execution, split model, production
+account, live Credits transfer or production rollout was tested.
+
+## Magnitude LFM2 layer trial
+
+On 2026-12-19 the [manual CPU executor](DEVELOPMENT.md#magnitude-lfm2-layer-trial)
+used LiquidAI LFM2.5-350M Q8_0. The reference loaded the decoded GGUF weights
+into Transformers 5.14.1 `Lfm2ForCausalLM` and recomputed the full prefix at
+each step in FP32. The input was `The capital of France is` with BOS. The
+golden values are in [the timing workload](../python/tests/benchmark_magnitude_lfm2.py).
+
+On one Windows x64 PC, the 16-layer stage matched all six prompt projections
+and 12 greedy continuation tokens. Two local processes running eight layers
+each matched all 12 continuation tokens over GDLP with both FP32 and FP16
+activations and three-token prefill chunks. The tail reported 838,981,632
+bytes of resident FP32 parameters, excluding cache and runtime overhead.
+
+A Linux x64 VM also passed the single-host checks. For the two-host trial
+the Linux VM ran layers 0–7 with Torch 2.13.0 CPU. A separate Windows x64
+PC ran layers 8–15 on CPU with Torch 2.9.1 (ROCm build). Both hosts built
+identical packages independently. The root used only the head package
+with local child creation disabled. The reverse TCP connection timed out.
+Using one private NetBird connection initiated by the root, the startup
+probe completed and both fresh requests matched all 12 reference tokens
+with FP16 transport. The tail logged 13 forward calls and 17 input positions
+per request (six prompt tokens plus 11 generated tokens fed back), then
+zero active requests and zero history bytes. The two-host result includes
+one VM. Two bare-metal hosts were outside this trial.
+
+### Fixed-workload timings
+
+On 2026-12-19 the [timing trial](DEVELOPMENT.md#comparing-a-complete-model-with-a-split-route)
+added LiquidAI LFM2.5-1.2B-Instruct Q8_0. Each run used two CPU threads
+per stage, three-token prefill chunks, one request at a time and fresh
+history. One warmup and five timed requests per route each had to match all
+12 greedy tokens from the corresponding full-prefix Transformers reference.
+The following are independent medians. First and last token times start at
+generation, excluding model loading. Decode covers the 11 intervals after
+the first token. Elapsed time includes the prefill and any GDLP transport.
+
+| Q8_0 model | Execution | First token (ms) | Decode (tokens/s) | Last token (ms) |
+| --- | --- | ---: | ---: | ---: |
+| 350M | VM CPU | 295 | 15.35 | 998 |
+| 350M | PC CPU | 342 | 13.72 | 1163 |
+| 350M | PC DirectML | 122 | 21.68 | 617 |
+| 350M | VM CPU + PC CPU | 377 | 10.06 | 1494 |
+| 350M | VM CPU + PC DirectML | 253 | 13.40 | 1083 |
+| 1.2B Instruct | VM CPU | 930 | 5.79 | 2833 |
+| 1.2B Instruct | PC CPU | 1118 | 4.59 | 3783 |
+| 1.2B Instruct | PC DirectML | 609 | 10.95 | 1998 |
+| 1.2B Instruct | VM CPU + PC CPU | 1126 | 4.42 | 3617 |
+| 1.2B Instruct | VM CPU + PC DirectML | 726 | 6.59 | 2379 |
+
+In the split runs the Linux VM owned layers 0–7 and the Windows PC owned
+8–15 over one private GDLP connection with FP16 activations. The externally
+started tail reported its actual backend, 13 forward calls, 17 positions
+and zero remaining history on each of the 24 requests. For 1.2B, the
+head held 2,634,302,464 bytes of weights and the
+tail held 2,583,930,880. Each host used fewer parameter bytes than a full
+copy. The combined total increased because both stages use the embedding
+matrix. The complete model on the Radeon had the lowest median elapsed time
+for both sizes. Splitting a model that fits on this PC did not improve it.
+
+The Linux VM used CPU Torch 2.13.0. On the same Windows x64 PC, both CPU
+and DirectML used Torch 2.4.1 and Transformers 5.14.1 in an isolated
+environment with torch-directml 0.2.5.dev240914. The AMD Radeon 890M shares
+host memory. The complete models used 1,417,935,872 and 4,681,362,432
+bytes of FP32 weights respectively. These counts exclude workspaces and
+history. They are neither download sizes nor peak memory measurements.
+
+The ROCm runtime reported the device but the first tensor transfer timed
+out. It yielded no inference result. DirectML passed the FP16 matrix check.
+Padded KV writes initially diverged on the second generated token. The
+reported DirectML measurements use a contiguous committed prefix and
+explicit masked attention in FP32. In a separate 350M DirectML check, two
+interleaved requests both matched the reference after appending six
+extra positions to one and rolling that request back to its prompt.
+
+This short, fixed-input trial is specific to these hosts and their load.
+It does not qualify other devices, long contexts, SSD expert streaming,
+automatic placement, paid service or the Magnitude desktop runtime.
+
+### Private route selection under a memory budget
+
+On 2026-12-19 the [source-only selector](DEVELOPMENT.md#choosing-a-route-within-a-memory-budget)
+ran the same fixed input on the Linux VM and Windows PC above. Each selected
+route reproduced all 12 reference tokens on one warmup and three fresh
+timed generations.
+
+- With 4 GiB available to the selector, the VM kept 350M on its CPU.
+- With a 7,000 MiB budget on the PC, both CPU and DirectML qualified for
+  1.2B Instruct. The selector recomputed the earlier local medians from
+  the five samples per device and chose the Radeon. At 4 GiB it rejected
+  both full-stage options.
+- With 4 GiB per host, the VM rejected the full 1.2B stage and requested a
+  ready tail. After the PC loaded layers 8–15, the VM selected layers 0–7
+  on CPU and the external DirectML tail over FP16 GDLP. Median first token
+  was 921 ms, decode was 6.43 tokens/s and elapsed time was 2,627 ms.
+  For each request the PC recorded 13 forward calls, 17 positions and zero
+  remaining history. At 1 GiB the VM rejected even the first eight layers
+  before loading weights.
+
+For 1.2B the estimates including histories and workspace were 5.92 GiB
+for the complete model, 3.64 GiB for the head and 3.53 GiB for the tail.
+These are admission estimates. Both hosts had additional physical memory.
+This trial used trusted timing files and an operator-started private peer.
+It does not establish a hard memory ceiling, automatic worker discovery
+or production routing.
+
+### Dense layers read from local storage
+
+On 2026-12-19 the [opt-in disk trial](DEVELOPMENT.md#running-dense-lfm2-from-disk-on-one-host)
+used the pinned Q8_0 stages above. With the earlier selector, the VM rejected
+350M at 1,536 MiB and 1.2B Instruct at 3,072 MiB. Neither budget admitted
+even the first eight resident layers. With paging enabled, the trial ran
+on CPU on one host at a time. All six runs below matched all 12 reference
+IDs on the warmup and each of three timed generations.
+
+| Host and model | Budget with paging | Peak resident / paged (GiB) | Elapsed resident / paged (s) | Decode resident / paged (tokens/s) |
+| --- | ---: | ---: | ---: | ---: |
+| Linux VM, 350M | 1,536 MiB | 1.82 / 1.00 | 1.00 / 6.35 | 15.90 / 2.04 |
+| Windows PC, 350M | 1,536 MiB | 1.68 / 0.85 | 1.34 / 14.15 | 11.53 / 0.93 |
+| Linux VM, 1.2B Instruct | 3,072 MiB | 4.93 / 2.02 | 2.69 / 24.80 | 6.01 / 0.52 |
+
+Each measurement used a fresh process. The resident runs had a budget of
+7,168 MiB on Linux and 4,096 MiB on Windows. Peak memory includes imports,
+loading and warmup. It uses maximum RSS on Linux and peak working set on
+Windows. Compare within each host. Elapsed and decode are separate medians
+for generation only, using two threads and three-token prefill chunks.
+
+The paged 350M runs kept two of sixteen blocks resident and loaded and released
+the other fourteen on each of 52 passes, reading 13,857,419,264 logical
+bytes across the four generations. The 1.2B route used the same two-block prefix
+and read 49,845,399,552 logical bytes. Decoding the streamed tensors took
+61.15 s across all four generations. Waiting for the reader took 24.86 s.
+At 1,024 MiB even the minimum working set failed admission.
+The counters exclude startup verification and cannot distinguish OS cache
+hits from physical disk reads. Both machines had additional RAM. The test
+does not establish a hard memory limit, SSD bandwidth or sparse expert
+execution. These dense models need every layer for every forward pass.
+
+### CPU paging with reusable buffers
+
+On 2026-12-19 we reran the previous pager at `1f260c00` and the
+[updated pager](DEVELOPMENT.md#running-dense-lfm2-from-disk-on-one-host)
+in separate processes on each host. Both used the same sealed package,
+memory budget, two CPU threads and three-token prefill chunks. Each of
+the 24 generations, including warmups, matched its 12-token reference.
+The times below are medians over the three timed generations per process.
+They exclude startup. The baseline comes from this repeat of the trial.
+
+| Host, model and budget | Elapsed old / new (s) | First token old / new (ms) | Decode old / new (tokens/s) | Peak memory old / new (GiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Linux VM, 350M, 1,536 MiB | 6.40 / 3.02 | 975 / 595 | 2.03 / 4.53 | 1.00 / 0.95 |
+| Windows PC, 350M, 1,536 MiB | 14.16 / 5.93 | 2,272 / 1,012 | 0.91 / 2.24 | 0.85 / 0.85 |
+| Linux VM, 1.2B Instruct, 3,072 MiB | 24.24 / 9.77 | 3,730 / 1,760 | 0.54 / 1.37 | 2.02 / 1.88 |
+
+The new reader alternated between two slots within the same encoded
+memory bound, using 42 batches per pass for 350M and 36 for 1.2B.
+Each pair had identical admission estimates, logical bytes read and
+728 layer loads and releases per process. The 1.2B run preserved the
+1,024 MiB rejection. On that model, conversion time across all four
+generations fell from 58.64 to 10.95 seconds. The compute thread waited
+16.76 seconds for checked reads, down from 25.09 seconds.
+
+Peak memory includes startup, measured as peak RSS on Linux and peak
+working set on Windows. These are short trials with the earlier version
+run first. OS caching and machine load can affect the results. The tests
+do not isolate physical SSD throughput or establish long-context speed.
+
+### Reusing verified compressed weights during generation
+
+On 2026-12-19 we compared the pager at `59f4e2be` with the
+[bounded cache](DEVELOPMENT.md#running-dense-lfm2-from-disk-on-one-host).
+Each pair used fresh CPU processes on one host with the previous version
+first, the same sealed Q8_0 package, two threads and three-token prefill
+chunks. All 32 generations including warmups matched all 12 reference
+tokens. Times are medians of three measured generations after one warmup.
+
+| Host and model | Elapsed old / new (s) | First token old / new (ms) | Decode old / new (tokens/s) | Peak memory old / new (GiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Linux VM, 350M | 2.97 / 2.02 | 608 / 539 | 4.63 / 7.43 | 0.93 / 1.20 |
+| Windows PC, 350M | 5.63 / 4.89 | 1076 / 945 | 2.42 / 2.97 | 0.85 / 1.10 |
+| Linux VM, 1.2B Instruct | 10.06 / 8.17 | 1999 / 2119 | 1.36 / 1.82 | 1.84 / 2.45 |
+| Windows PC, 1.2B Instruct | 18.26 / 15.87 | 3251 / 3282 | 0.73 / 0.85 | 1.81 / 2.43 |
+
+Both versions admitted the same two-layer prefix at 1,536 MiB for 350M
+and 3,072 MiB for 1.2B. The cache used space reserved for three inactive
+requests. Its peak was 266,488,832 bytes for 350M and 650,930,176 bytes for
+1.2B. It returned to zero when each request ended. The 1.2B stage still
+refused a 1,024 MiB budget on Linux.
+
+Across 52 passes per process on either host, logical file reads for paged
+weights fell from 13,857,419,264 to 1,065,955,328 bytes for 350M and from
+49,845,399,552 to 18,600,751,104 bytes for 1.2B. Cache hits account for the
+difference. Every run still expanded and released 728 FP32 layers.
+The wait for the reader across four generations of 1.2B fell from
+14.73 to 6.72 seconds on Linux and from 8.26 to 2.52 seconds on Windows.
+
+Peak RSS on Linux and peak working set on Windows include loading.
+Generation times exclude startup. Actual memory use increased within
+the same admission estimates. Both hosts had spare physical RAM. The
+measurements include OS caching and host load. They cannot establish
+physical drive traffic or speed under four simultaneous requests.
+
+### First token with bounded paged prefill
+
+On 2026-12-19 the Linux VM compared the [local disk route](DEVELOPMENT.md#running-dense-lfm2-from-disk-on-one-host)
+at `e4c8bf6b` with the same route using a prompt chunk cap of 32 tokens
+instead of three. Each sample used two CPU threads, a fresh request and
+the same sealed Q8_0 package. Each configuration ran in a new process.
+Times are medians of three generations after one warmup, excluding startup.
+
+| Model | First token, 6 inputs, old / new (ms) | First token, 65 inputs, old / new (ms) | All 12 outputs, 6 inputs, old / new (s) | Highest process RSS (GiB) |
+| --- | ---: | ---: | ---: | ---: |
+| 350M | 531 / 302 | 4366 / 767 | 1.98 / 1.74 | 1.21 |
+| 1.2B Instruct | 1657 / 899 | 16053 / 2669 | 7.24 / 6.41 | 2.50 |
+
+The standard six-token prompt ran on the old version first. Both versions
+matched all 12 reference IDs on every generation. For the synthetic input
+we repeated the same six IDs and took the first 65. We ran the new version
+first and generated one token, checked against full-prefix Transformers.
+All 32 generations including warmups passed. For the shorter input, prompt
+passes fell from two to one. For 65 tokens they fell from 22 to three.
+The decoder still needs one pass per subsequent token.
+
+Both models kept two layers resident. The budgets stayed at 1,536 MiB for
+350M and 3,072 MiB for 1.2B. The latter still rejected 1,024 MiB. Peak RSS
+includes loading. These single-request results cover short inputs on Linux.
+They do not establish Windows performance, concurrency or latency near
+the context limit.
+
+### Decoding after the first token with paged CPU weights
+
+On 2026-12-19 the Linux VM compared `9617eb07` with the
+[updated scale conversion and cache selection](DEVELOPMENT.md#running-dense-lfm2-from-disk-on-one-host).
+The updated version ran first in each pair. Both ran in fresh processes
+with two CPU threads, a six-token prompt, a 32-token prompt chunk cap and
+the same sealed Q8_0 package. All 16 generations including warmups matched
+the 12 reference tokens. Each timing is the median of three samples after
+one warmup. Decode rate excludes the first token. Elapsed time includes
+it and excludes startup. Peak RSS includes loading.
+
+| Model | Decode old / new (tokens/s) | Elapsed old / new (s) | First token old / new (ms) | Peak RSS old / new (GiB) |
+| --- | ---: | ---: | ---: | ---: |
+| 350M | 7.48 / 7.99 | 1.78 / 1.69 | 310 / 317 | 1.20 / 1.20 |
+| 1.2B Instruct | 1.87 / 2.17 | 6.82 / 5.99 | 949 / 926 | 2.47 / 2.48 |
+
+Both versions kept two layers resident at 1,536 MiB for 350M and 3,072 MiB
+for 1.2B. Each process expanded and released 672 paged layers. Cumulative
+conversion time including warmup was 3.18 / 2.70 seconds for 350M and
+11.51 / 8.96 seconds for 1.2B, old / new. On 1.2B the corresponding
+wait for the reader was 5.89 / 5.20 seconds. Logical file reads for
+paged weights were 17,370,210,304 / 17,369,849,856 bytes. OS caching and other work
+on the host can affect these short trials.
+
+The CPU conversion test checked every finite binary16 scale against the
+canonical decoder using signed byte samples. These results cover one
+active request on Linux. Windows performance remains unverified for this
+revision.
+
+### Startup through the first token with paged CPU weights
+
+On 2026-12-19 we compared `31de90ad` with the
+[updated stage inspection](DEVELOPMENT.md#running-dense-lfm2-from-disk-on-one-host)
+on the Linux VM. Each model ran in three pairs of fresh processes, with
+the old version first in pairs one and three. Each process used the same
+sealed Q8_0 package for that model, two CPU threads, six prompt tokens and
+a 32-token prefill cap. All 48 generations including warmups matched the
+12 reference tokens.
+
+| Model | Startup to first token old / new (s) | Selection (s) | Engine load (s) | Setup reads (GB) | Peak RSS (GiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 350M | 3.59 / 2.05 | 1.29 / 0.51 | 1.96 / 1.21 | 4.26 / 1.99 | 1.20 / 1.20 |
+| 1.2B Instruct | 11.24 / 6.34 | 4.12 / 1.65 | 6.17 / 3.71 | 13.97 / 6.50 | 2.48 / 2.49 |
+
+Each time is a separate median over three process starts. We timed from
+entry into route selection through the first token of the warmup, including
+selection, engine construction and initial processing. We excluded imports
+and argument parsing. Both versions used the same probe on the first token
+callback. The new command also recorded this interval independently.
+
+Setup reads count logical bytes from the stage weights through engine
+construction, including repeated headers, verification and resident
+weights. They exclude generation. Each package inspection now uses its
+own verified header. Launch still checks the package again and the pager
+independently verifies the full file and each tensor range.
+
+Peak RSS is the maximum across the three processes. The budgets stayed at
+1,536 MiB for 350M and 3,072 MiB for 1.2B. Both retained two resident
+layers and the same admission estimates. The larger model still rejected
+1,024 MiB. Host load and OS caching can affect timing. These measurements
+do not isolate physical SSD reads or establish startup latency on Windows.
+
+### Paged CPU inference with shorter histories
+
+On 2026-12-19 the Linux VM ran the [local disk trial](DEVELOPMENT.md#running-dense-lfm2-from-disk-on-one-host)
+with two settings. Each pair below gives the 2048-token default followed
+by the explicit 512-token context with a smaller memory budget. The limit
+includes both prompt and output. The same lower budgets were rejected at
+2048 tokens on both `a355d80a` and the updated version.
+
+| Model | Budget (MiB) | Peak RSS (GiB) | Generation (s) | Decode (tokens/s) | Logical reads (GB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 350M | 1536 / 1024 | 1.20 / 0.91 | 1.72 / 2.54 | 7.83 / 4.92 | 1.07 / 10.42 |
+| 1.2B Instruct | 3072 / 2048 | 2.48 / 1.49 | 5.95 / 9.12 | 2.19 / 1.35 | 17.37 / 45.80 |
+
+The shorter context reduced the four-history reservation by
+384 MiB for 350M and 624 MiB for 1.2B. At the lower budgets all
+16 blocks were paged, up from 14. Less memory was available for caching
+compressed weights. Generation took longer. The 512-token runs still
+refused 896 MiB for 350M and 1792 MiB for 1.2B.
+
+Each model ran in fresh processes, first the previous revision at the
+original budget, then the shorter context and finally the updated default.
+All 24 generations, including warmups, matched their 12 reference tokens.
+Default admission estimates, layer counts and logical reads matched the
+previous revision. Generation times and decode rates are medians of three
+runs after one warmup, with two CPU threads and six input tokens. Logical
+reads cover all four generations and exclude startup. Peak process RSS
+includes loading. The host had spare RAM. The budget guides
+admission. Actual memory use depends on the host and workload.
+
+A separate check against full-prefix Transformers compared the first output
+after 65 inputs at the default and 511 inputs at the shorter limit on both
+models. These single-host measurements do not establish physical SSD
+traffic, Windows performance or simultaneous request throughput.
+
 ## Hosted web platform phases 3, 4, 6 and 7 (room) - implemented, 2026-11-29
 
 Phase 3 adds the `db` capability: documents shared per app and Space, private

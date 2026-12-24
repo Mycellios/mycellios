@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { matchesGgufManifestReference } from "../contracts/gguf-tensor-manifest.js";
 import type { PythonNativeGgufSourceConfiguration } from "../distribution/native-gguf-source.js";
 import { isLlamaCppBuild } from "../distribution/native-gguf-source.js";
 import type {
@@ -152,7 +154,8 @@ export async function prepareRemoteNativeGgufProcess(
 export async function fetchNativeGgufStage(
   run: (args: string[]) => Promise<string>,
   input: {
-    source: Pick<PythonNativeGgufSourceConfiguration, "artifactUrl" | "tensorManifestUrl" | "tensorManifestId">;
+    source: Pick<PythonNativeGgufSourceConfiguration,
+      "artifactUrl" | "artifactSizeBytes" | "artifactSha256" | "tensorManifestUrl" | "tensorManifest" | "tensorManifestId">;
     cacheDirectory: string;
     layerStart: number;
     layerEnd: number;
@@ -169,10 +172,11 @@ export async function fetchNativeGgufStage(
       .update(`${source.tensorManifestId}\0${input.layerStart}:${input.layerEnd}\0${input.modelSource}\0${input.modelRevision ?? ""}`)
       .digest("hex"),
   );
-  const result = parseRemoteStageResult(await run([
+  if (!matchesGgufManifestReference(source)) throw new Error("native_gguf_source_manifest_reference_is_invalid");
+  const prepare = async (manifest: string[]) => parseRemoteStageResult(await run([
     "-u", "-m", "distributed_runtime.native_gguf_remote", "fetch-stage",
     "--url", source.artifactUrl,
-    "--manifest-url", source.tensorManifestUrl,
+    ...manifest,
     "--manifest-id", source.tensorManifestId,
     "--destination", destination,
     "--layer-start", String(input.layerStart),
@@ -181,6 +185,22 @@ export async function fetchNativeGgufStage(
     ...(input.modelRevision === null ? [] : ["--model-revision", input.modelRevision]),
     "--reuse-verified",
   ]));
+  let result: RemoteNativeGgufStageResult;
+  if (source.tensorManifest) {
+    // Pass only a local path to Python. It independently recomputes the
+    // pinned manifest id before reading the package or downloading weights.
+    await mkdir(input.cacheDirectory, { recursive: true });
+    const directory = await mkdtemp(resolve(input.cacheDirectory, "gguf-manifest-"));
+    try {
+      const path = resolve(directory, "tensors.json");
+      await writeFile(path, JSON.stringify(source.tensorManifest), { flag: "wx", mode: 0o600 });
+      result = await prepare(["--manifest", path]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  } else {
+    result = await prepare(["--manifest-url", source.tensorManifestUrl!]);
+  }
   if (result.layerStart !== input.layerStart || result.layerEnd !== input.layerEnd) {
     throw new Error("native_gguf_source_returned_wrong_range");
   }
