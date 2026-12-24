@@ -6,6 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.148.0] - 2026-12-24
+
+### Added
+
+- Open Activity to see decisions waiting for you and unread conversations in one place. Select a reply to jump to its chat.
+- The Conversations order keeps pinned Micos first and brings recent chats together across folders in each space. Choose Manual to return to your folders.
+
+### Changed
+
+- Memory opens with a map of your Micos and notes. Search across groups, switch to the list, or open a note beside the map to read, edit and follow links.
+
+### Fixed
+
+- Mycellios Dev on Windows can now use free text chat after sign-in without spending Credits. Previously, the server rejected the Dev connection.
+- Muse can now continue an answer after a brief connection loss to the same inference server. For long answers it pauses reading until the link recovers. It delivers the missing text without starting a second request.
+- Request and enter a six-digit email code directly in the local production preview. If the browser cannot complete the security check, request the code on Mycellios and enter it in the preview.
+- Usage filters leave room for their arrows and the trial Spore panel has been removed. Library cards now align images and documents and keep the delete action inside each card.
+- Muse Free now uses the Mycellios inference node directly, avoiding the extra wait at the seller gateway.
+
 ## [0.147.0] - 2026-12-24
 
 ### Added
