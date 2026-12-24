@@ -38,12 +38,18 @@ from .engine import (
     GenerationOutput,
     MAX_SPECULATIVE_INFLIGHT_BYTES,
     MAX_SPECULATIVE_INFLIGHT_WAVES,
-    LocalPipelineEngine,
     PipelineEngineConfig,
     QueueFullError,
     _longest_common_prefix,
     balanced_boundaries,
     parse_boundaries,
+)
+from .llama_cpp_draft import SealedDraftProvider
+from .local_engine import LocalPipelineEngine
+from .lookahead_options import (
+    add_lookahead_arguments,
+    check_lookahead_arguments,
+    load_lookahead_model,
 )
 from .model import (
     load_tokenizer,
@@ -397,6 +403,8 @@ class DistributedMycelliosServer:
         max_output_tokens: int,
     ) -> None:
         self.engine = engine
+        # It outlives the route: the one that replaces a failed route uses it too.
+        self.lookahead_model: SealedDraftProvider | None = None
         self.tokenizer = tokenizer
         self.public_model_name = public_model_name
         self.max_output_tokens = max_output_tokens
@@ -497,6 +505,9 @@ class DistributedMycelliosServer:
                     {"configured": False, "retained_sessions": 0},
                 ),
                 "prefill_window": self.engine.prefill_window_stats,
+                "lookahead": getattr(
+                    self.engine, "lookahead_stats", {"configured": False}
+                ),
                 "speculative_window": getattr(
                     self.engine,
                     "speculative_window_stats",
@@ -1243,6 +1254,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "only with one historical in-flight wave."
         ),
     )
+    add_lookahead_arguments(parser)
     parser.add_argument("--speculation-minimum-speedup", type=float, default=1.05)
     parser.add_argument("--no-speculation-probes", action="store_true")
     parser.add_argument(
@@ -1548,6 +1560,7 @@ def build_server(args: argparse.Namespace) -> DistributedMycelliosServer:
         raise ValueError("retained-session-ttl-seconds must be finite and positive")
     if args.share_common_beginnings and args.max_retained_sessions < 1:
         raise ValueError("share-common-beginnings requires retained sessions")
+    check_lookahead_arguments(args, None if native_gguf is None else native_gguf.llama_cpp)
     if paged_kv is not None:
         required_request_slots = (
             args.max_active_sequences
@@ -1657,6 +1670,8 @@ def build_server(args: argparse.Namespace) -> DistributedMycelliosServer:
         if args.boundaries
         else balanced_boundaries(total_layers, args.stages)
     )
+    if len(boundaries) == 2 and args.lookahead_tokens:
+        raise ValueError("lookahead-tokens requires at least two stages")
     if len(boundaries) > 2 and ram_backed_moe is not None and not remote:
         raise ValueError(
             "multi-stage CLI RAM-backed MoE requires remote child stages with "
@@ -1735,6 +1750,7 @@ def build_server(args: argparse.Namespace) -> DistributedMycelliosServer:
             prefill_inflight_chunks=args.prefill_inflight_chunks,
             prefill_inflight_bytes=args.prefill_inflight_bytes,
             short_prefill_tokens=args.short_prefill_tokens,
+            lookahead_tokens=args.lookahead_tokens,
             max_speculative_branches=args.max_speculative_branches,
             max_speculative_branch_tokens=args.max_speculative_branch_tokens,
             max_speculative_kv_bytes=args.max_speculative_kv_bytes,
@@ -1766,6 +1782,15 @@ def build_server(args: argparse.Namespace) -> DistributedMycelliosServer:
             max_cached_requests=args.max_active_sequences,
         )
     )
+    lookahead_model = None
+    if args.lookahead_gguf_package is not None:
+        draft_provider = lookahead_model = load_lookahead_model(
+            args,
+            native_gguf.llama_cpp,
+            tokenizer=tokenizer,
+            vocabulary_size=int(model_config.vocab_size),
+            load_tokenizer=load_native_tokenizer,
+        )
     if args.speculation_lookup == "fused":
         draft_provider = FusedLookupDraftProvider(
             max_draft_tokens=args.speculative_max_draft_tokens,
@@ -1837,7 +1862,7 @@ def build_server(args: argparse.Namespace) -> DistributedMycelliosServer:
     else:
         engine = initial_engine
     try:
-        return DistributedMycelliosServer(
+        server = DistributedMycelliosServer(
             engine,
             tokenizer,
             public_model_name=args.public_model_name,
@@ -1848,6 +1873,8 @@ def build_server(args: argparse.Namespace) -> DistributedMycelliosServer:
     except BaseException:
         engine.close()
         raise
+    server.lookahead_model = lookahead_model
+    return server
 
 
 def parse_remote_recovery_standby_routes(
@@ -1903,13 +1930,17 @@ def main(argv: list[str] | None = None) -> int:
         file=sys.stderr,
         flush=True,
     )
-    web.run_app(
-        server.create_app(),
-        host=args.host,
-        port=args.port,
-        access_log=None,
-        handler_cancellation=True,
-    )
+    try:
+        web.run_app(
+            server.create_app(),
+            host=args.host,
+            port=args.port,
+            access_log=None,
+            handler_cancellation=True,
+        )
+    finally:
+        if server.lookahead_model is not None:
+            server.lookahead_model.close()
     return 0
 
 

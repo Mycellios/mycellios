@@ -1,10 +1,6 @@
 from __future__ import annotations
 
-from concurrent.futures import (
-    CancelledError as FutureCancelledError,
-    Future,
-    ThreadPoolExecutor,
-)
+from concurrent.futures import CancelledError as FutureCancelledError, Future
 from collections import deque
 from collections.abc import Sequence
 import copy
@@ -24,7 +20,7 @@ from transformers import AutoConfig
 from .transport_diagnostics import queue_receive_failure, trace_startup_probe
 from .device import normalize_torch_device_request
 from .dense_tiering import DenseTieringConfig
-from .prefill import GenerationCancelledError, consume_prefill
+from .prefill import GenerationCancelledError
 from .tcp_writes import configure_write_chunk_bytes, validate_transport_limits
 from .failure_evidence import StageFailureEvidence, unattributed_failure_message
 from .macro_wave import KVVersion, MacroWaveState
@@ -36,6 +32,7 @@ from .macro_wave_adapter import (
     resolve_linear_macro_wave,
     resolve_linear_sampling_macro_wave,
 )
+from .lookahead import MAX_LOOKAHEAD_TOKENS, Lookahead, WordsAhead
 from .lossless_sampling import CounterSamplingRng, probabilities_from_logits
 from .model import (
     StageModelSpec,
@@ -293,6 +290,10 @@ class PipelineEngineConfig:
     # before advancing root KV; zero disables only this secondary ceiling.
     prefill_inflight_chunks: int = 1
     prefill_inflight_bytes: int = 0
+    # Guessed words that may travel behind the pending one while a single request
+    # is active, each alone in its wave, so that the stages work at once. The
+    # answer is the same as without guesses. Zero sends one word at a time.
+    lookahead_tokens: int = 0
     # What a chat adds in one more turn usually fits in one chunk, and then the
     # stages work one after another. This many tokens at a time instead, they
     # work at once. Worth it where a stage takes about as long per token in
@@ -544,6 +545,17 @@ class PipelineEngineConfig:
             raise ValueError(
                 "prefill_inflight_chunks must be between 1 and "
                 f"{MAX_PREFILL_INFLIGHT_CHUNKS}"
+            )
+        if (
+            type(self.lookahead_tokens) is not int
+            or not 0 <= self.lookahead_tokens <= MAX_LOOKAHEAD_TOKENS
+        ):
+            raise ValueError(
+                f"lookahead_tokens must be between 0 and {MAX_LOOKAHEAD_TOKENS}"
+            )
+        if self.lookahead_tokens and self.speculative_max_draft_tokens:
+            raise ValueError(
+                "lookahead_tokens replaces the speculative VERIFY waves"
             )
         if type(self.short_prefill_tokens) is not int or self.short_prefill_tokens < 0:
             raise ValueError("short_prefill_tokens must be a non-negative integer")
@@ -924,6 +936,7 @@ class PipelineRecoveryIdentity:
     speculation_minimum_speedup: float
     speculation_probe: bool
     short_prefill_tokens: int
+    lookahead_tokens: int
     share_common_beginnings: bool
 
 
@@ -1063,6 +1076,8 @@ class _GenerationJob:
     # continuation. It includes batch-window and sibling-drafter queueing.
     next_decode_ready_at: float = 0.0
     sampling_rng: CounterSamplingRng | None = None
+    # Its guesses of the next words, from the first word of the answer on.
+    ahead: WordsAhead | None = None
 
     def __post_init__(self) -> None:
         if self.next_step is None:
@@ -1342,13 +1357,20 @@ class DistributedPipelineEngine:
                 str, AdaptiveSpeculationController
             ] = {}
         else:
-            if draft_provider is not None or speculation_controller is not None:
+            if speculation_controller is not None or (
+                draft_provider is not None and not config.lookahead_tokens
+            ):
                 raise ValueError(
                     "draft provider/controller require speculative_max_draft_tokens > 0"
                 )
             self.draft_provider = None
             self.speculation_controller = None
             self._speculation_controllers = {}
+        self._lookahead = (
+            Lookahead(config.lookahead_tokens, draft_provider)
+            if config.lookahead_tokens
+            else None
+        )
 
         tree_limits_enabled = all(
             value > 0
@@ -1628,6 +1650,7 @@ class DistributedPipelineEngine:
             speculation_minimum_speedup=self.config.speculation_minimum_speedup,
             speculation_probe=self.config.speculation_probe,
             short_prefill_tokens=self.config.short_prefill_tokens,
+            lookahead_tokens=self.config.lookahead_tokens,
             share_common_beginnings=self.config.share_common_beginnings,
         )
 
@@ -1688,6 +1711,10 @@ class DistributedPipelineEngine:
                 "configured stage_executor_ids do not match local executor manifests"
             )
         return result
+
+    @property
+    def lookahead_stats(self) -> dict[str, Any]:
+        return {"configured": False} if self._lookahead is None else self._lookahead.stats()
 
     @property
     def speculation_stats(self) -> dict[str, Any]:
@@ -2288,6 +2315,14 @@ class DistributedPipelineEngine:
                     f"metric drain failed: {type(error).__name__}: {error}"
                 )
         if not self._component_is_alive(self._scheduler_thread):
+            lookahead = getattr(self, "_lookahead", None)
+            if lookahead is not None:
+                try:
+                    lookahead.close()
+                except BaseException as error:
+                    cleanup_errors.append(
+                        f"lookahead close failed: {type(error).__name__}: {error}"
+                    )
             runner = self._runner
             self._runner = None
             if runner is not None:
@@ -2761,6 +2796,8 @@ class DistributedPipelineEngine:
                         downstream,
                         emulator,
                     ):
+                        continue
+                    if self._look_ahead(active, runner, downstream, emulator):
                         continue
                     try:
                         value = self._received_frames.get(timeout=0.05)
@@ -3739,6 +3776,13 @@ class DistributedPipelineEngine:
                     downstream,
                 )
 
+        if job.ahead is not None and flight.verify_generation < job.verify_generation:
+            # It followed a wrong guess, so what the route answers means nothing.
+            reason = job.verify_deferred_finish_reason
+            if reason is not None and not job.inflight_waves:
+                self._finish_turn(job, active, runner, downstream, reason)
+            return None
+
         if frame.frame_type == FrameType.PREFILL_ACK:
             if (
                 flight.prefill_end is None
@@ -4076,16 +4120,28 @@ class DistributedPipelineEngine:
                         ),
                     )
 
+        travels = self._compare_guess(job, flight, token, arrived)
         reached_eos = token in job.request.eos_token_ids
         reached_limit = len(job.token_ids) >= job.request.max_new_tokens
-        if reached_eos or reached_limit:
-            self._finish_turn(
-                job,
-                active,
-                runner,
+        if job.ahead is not None and job.inflight_waves and not travels:
+            # Every word that is still on the route follows a wrong one.
+            keep_tokens = int(job.request.input_ids.shape[1]) + len(job.token_ids) - 1
+            runner.truncate(frame.request_id, keep_tokens)
+            send_frame(
                 downstream,
-                "stop" if reached_eos else "length",
+                FrameType.TRUNCATE,
+                frame.request_id,
+                token_count=keep_tokens,
             )
+            job.verify_generation += 1
+        if reached_eos or reached_limit:
+            reason = "stop" if reached_eos else "length"
+            if job.ahead is not None and job.inflight_waves:
+                job.verify_deferred_finish_reason = reason
+                return None
+            self._finish_turn(job, active, runner, downstream, reason)
+            return None
+        if travels:
             return None
 
         return self._prepare_decode_wave(
@@ -4595,6 +4651,8 @@ class DistributedPipelineEngine:
     ) -> _PreparedRootWave | _PreparedPhysicalTreeWave:
         if job.wire_id is None or not job.token_ids:
             raise RuntimeError("decode job has no active token history")
+        if getattr(self, "_lookahead", None) is not None:
+            return self._prepare_pending_word(job)
         remaining = job.request.max_new_tokens - len(job.token_ids)
         tree_provider = getattr(self, "tree_draft_provider", None)
         coordinator = getattr(self, "_physical_tree", None)
@@ -5000,6 +5058,113 @@ class DistributedPipelineEngine:
             step=next_step,
         )
 
+    def _prepare_word(self, job: _GenerationJob, word: int) -> _PreparedRootWave:
+        assert job.next_step is not None
+        return _PreparedRootWave(
+            job=job,
+            input_ids=torch.tensor([[word]], dtype=torch.long),
+            frame_type=(
+                FrameType.SAMPLING_VERIFY
+                if job.request.sampling
+                else FrameType.ACTIVATION
+            ),
+            step=job.next_step,
+            verify_generation=job.verify_generation,
+        )
+
+    def _prepare_pending_word(self, job: _GenerationJob) -> _PreparedRootWave:
+        """Prepare the last word of the answer, which follows no guess."""
+
+        assert self._lookahead is not None and job.wire_id is not None
+        if job.ahead is None:
+            job.ahead = self._begin_ahead(job)
+        job.ahead.lookup.extend(
+            job.token_ids[len(job.ahead.lookup.tokens) - job.ahead.prompt_tokens:]
+        )
+        wave = self._prepare_word(job, job.token_ids[-1])
+        self._lookahead.pending(job.ahead, wave.step, alone=not job.inflight_waves)
+        return wave
+
+    def _begin_ahead(self, job: _GenerationJob) -> WordsAhead:
+        assert self._lookahead is not None and job.wire_id is not None
+        return self._lookahead.begin(
+            job.wire_id, job.request.input_ids.reshape(-1).tolist()
+        )
+
+    def _look_ahead(
+        self,
+        active: dict[int, _GenerationJob],
+        runner: StageRunner,
+        downstream: socket.socket,
+        emulator: LinkEmulator,
+    ) -> bool:
+        """Send one more guess while the only request waits for the route.
+
+        False means that nothing can be done until the route answers.
+        """
+
+        lookahead = getattr(self, "_lookahead", None)
+        if lookahead is None or len(active) != 1:
+            return False
+        job = next(iter(active.values()))
+        ahead = job.ahead
+        if ahead is None:
+            if job.prefill_offset == int(job.request.input_ids.shape[1]):
+                job.ahead = self._begin_ahead(job)
+            return False
+        if (
+            not job.token_ids
+            or job.cancel_requested.is_set()
+            or not job.inflight_waves
+            or job.inflight_waves[-1].verify_generation != job.verify_generation
+            or len(job.token_ids) + len(ahead.sent) + 1 >= job.request.max_new_tokens
+            or not lookahead.room(ahead)
+        ):
+            return False
+
+        def answered() -> bool:
+            return not self._received_frames.empty()
+
+        guess = lookahead.next(ahead, answered)
+        if answered():
+            return True
+        if (
+            guess is None
+            or guess.token in job.request.eos_token_ids
+            or not lookahead.pays(
+                ahead,
+                guess,
+                started_at=job.inflight_waves[-1 - len(ahead.sent)].started_at,
+                now=time.perf_counter(),
+            )
+        ):
+            return False
+        wave = self._prepare_word(job, lookahead.send(ahead))
+        started_at = time.perf_counter()
+        self._dispatch_root_waves([wave], runner, downstream, emulator)
+        lookahead.worked(time.perf_counter() - started_at)
+        return True
+
+    def _compare_guess(
+        self,
+        job: _GenerationJob,
+        flight: _InflightWave,
+        word: int,
+        arrived: float,
+    ) -> bool:
+        """Whether the word that the route answered already travels as a guess."""
+
+        if job.ahead is None or flight.is_prefill:
+            return False
+        assert self._lookahead is not None
+        return self._lookahead.answered(
+            job.ahead,
+            word,
+            step=flight.step,
+            started_at=flight.started_at,
+            arrived=arrived,
+        )
+
     def _prepare_speculative_continuation_wave(
         self,
         job: _GenerationJob,
@@ -5343,6 +5508,8 @@ class DistributedPipelineEngine:
             job.verify_proposal = None
             job.verify_base_tokens = 0
         self._discard_inflight_waves(job)
+        if job.ahead is not None and self._lookahead is not None:
+            self._lookahead.forget(job.ahead)
         release_draft = getattr(
             getattr(self, "draft_provider", None),
             "release_request",
@@ -7139,332 +7306,6 @@ def _speculation_load_profile(active_sequences: int) -> str:
     if active_sequences <= 4:
         return "load-3-4"
     return "load-5-plus"
-
-
-class LocalPipelineEngine:
-    """Single-device execution using the same selective stage and KV lifecycle.
-
-    A complete local model is not represented as two fake network stages. One
-    worker thread owns the full first+last runner, preserving deterministic KV
-    mutation and request cancellation while exposing the server engine contract.
-    """
-
-    def __init__(self, config: PipelineEngineConfig) -> None:
-        if len(config.boundaries) != 2:
-            raise ValueError("local pipeline engine requires exactly one stage")
-        if not config.spawn_local_stages:
-            raise ValueError("local pipeline engine cannot use a remote first stage")
-        if config.speculative_max_draft_tokens > 0:
-            raise ValueError("single-stage speculation is not yet certified")
-        if config.max_retained_sessions > 0:
-            raise ValueError(
-                "single-stage session retention is not yet certified; "
-                "set max_retained_sessions to 0"
-            )
-        self.config = config
-        self._state_lock = threading.Lock()
-        self._closed = False
-        self._fatal_error: str | None = None
-        self._cancel: dict[int, threading.Event] = {}
-        self._executor = ThreadPoolExecutor(
-            max_workers=1,
-            thread_name_prefix="mycellios-local-engine",
-        )
-
-        ram_config = (config.ram_backed_moe_stages or (None,))[0]
-        paged_config = (config.paged_kv_stages or (None,))[0]
-        native_config = (config.native_gguf_stages or (None,))[0]
-        native_package: NativeGgufStagePackage | None = None
-        if native_config is not None:
-            native_package = verify_native_gguf_stage(
-                native_config.package,
-                expected_package_id=native_config.package_id,
-                expected_layer_start=config.boundaries[0],
-                expected_layer_end=config.boundaries[1],
-                expected_total_layers=config.boundaries[-1],
-            )
-            self.model_snapshot = config.model_name
-            model_config = AutoConfig.from_pretrained(
-                native_package.root,
-                local_files_only=True,
-                trust_remote_code=False,
-            )
-            self.model_artifact = model_artifact_reference(
-                str(native_package.root),
-                artifact_identity=native_package.artifact_identity,
-                canonical_source=native_package.model_source,
-                canonical_revision=native_package.model_revision,
-            )
-        elif ram_config is not None:
-            snapshot = validate_ram_backed_moe_binding(
-                ram_config,
-                model_name=config.model_name,
-                revision=config.revision,
-                pipeline_snapshot_identity=config.pipeline_snapshot_identity,
-            )
-            self.model_snapshot = str(snapshot)
-            model_config = AutoConfig.from_pretrained(
-                self.model_snapshot,
-                local_files_only=True,
-                trust_remote_code=False,
-            )
-            self.model_artifact = model_artifact_reference(
-                self.model_snapshot,
-                artifact_identity=ram_config.artifact_identity,
-                canonical_source=f"content-addressed://{ram_config.artifact_identity}",
-                canonical_revision=None,
-            )
-        else:
-            model_config = AutoConfig.from_pretrained(
-                config.model_name,
-                revision=config.revision,
-            )
-            self.model_snapshot = resolve_model_snapshot(
-                config.model_name,
-                config.revision,
-            )
-            self.model_artifact = model_artifact_reference(
-                self.model_snapshot,
-                artifact_identity=config.artifact_identity,
-                canonical_source=config.canonical_model_source,
-                canonical_revision=config.canonical_model_revision,
-            )
-        self.total_layers = int(model_config.num_hidden_layers)
-        if config.boundaries != (0, self.total_layers):
-            raise ValueError(
-                "single-stage boundaries must cover the complete model"
-            )
-        self.maximum_context = int(
-            getattr(model_config, "max_position_embeddings", 0) or 0
-        )
-        self.pipeline_id = (
-            config.pipeline_snapshot_identity
-            if config.pipeline_snapshot_identity is not None
-            else self.model_artifact.snapshot_identity
-        )
-        spec = StageModelSpec(
-            self.model_snapshot,
-            0,
-            self.total_layers,
-            self.total_layers,
-            config.threads_per_stage,
-            artifact_identity=self.model_artifact.identity,
-            canonical_model_source=self.model_artifact.canonical_source,
-            canonical_model_revision=self.model_artifact.canonical_revision,
-            stage_package_identity=(
-                native_package.package_identity
-                if native_package is not None
-                else config.stage_package_identity
-            ),
-        )
-        if native_config is not None:
-            self._runner = build_native_gguf_stage_runner(
-                spec,
-                native_config,
-                device=config.device,
-                dense_tiering=config.dense_tiering,
-            )
-            if native_config.magnitude_disk_prefix is not None or native_config.llama_cpp is not None:
-                limit = self._runner.executor_manifest.max_context_tokens
-                self.maximum_context = min(self.maximum_context or limit, limit)
-        elif ram_config is not None:
-            self._runner = build_ram_backed_moe_stage_runner(
-                spec,
-                ram_config,
-                pipeline_snapshot_identity=self.pipeline_id,
-            )
-        elif paged_config is not None:
-            self._runner = HFPagedStageRunner.from_runtime_config(spec, paged_config)
-        else:
-            self._runner = StageRunner(
-                spec,
-                device=config.device,
-                dense_tiering=config.dense_tiering,
-            )
-
-    @property
-    def stages(self) -> int:
-        return 1
-
-    @property
-    def healthy(self) -> bool:
-        with self._state_lock:
-            return not self._closed and self._fatal_error is None
-
-    @property
-    def fatal_error(self) -> str | None:
-        with self._state_lock:
-            return self._fatal_error
-
-    @property
-    def root_parameter_bytes(self) -> int:
-        return int(self._runner.parameter_bytes)
-
-    @property
-    def execution_topology(self) -> dict[str, Any]:
-        snapshot = getattr(self._runner, "execution_snapshot", None)
-        execution = snapshot() if callable(snapshot) else {}
-        return {
-            "requested_device": self.config.device,
-            "observed_stage_count": 1,
-            "total_stage_count": 1,
-            "stages": [{"stage": 0, "layer_end": self.total_layers, "execution": execution}],
-        }
-
-    @property
-    def speculation_stats(self) -> dict[str, Any]:
-        return {"configured": False, "provider": "off"}
-
-    @property
-    def session_stats(self) -> dict[str, Any]:
-        return {"configured": False, "retained_sessions": 0}
-
-    @property
-    def prefill_window_stats(self) -> dict[str, Any]:
-        return {"configured": False, "current_chunks": 0, "current_bytes": 0}
-
-    @property
-    def speculative_window_stats(self) -> dict[str, Any]:
-        return {
-            "configured": False,
-            "configured_waves_per_request": 1,
-            "configured_bytes_per_request": 0,
-        }
-
-    @property
-    def root_batch_stats(self) -> dict[str, Any]:
-        return {
-            "ready_items": 0,
-            "model_forward_calls": int(getattr(self._runner, "model_forward_calls", 0)),
-            "physical_batch_calls": 0,
-            "physical_batch_items": 0,
-            "sequential_items": 0,
-            "max_physical_batch_size": 1,
-        }
-
-    def submit(
-        self,
-        requests: list[GenerationInput],
-        on_token: TokenCallback | None = None,
-    ) -> list[Future[GenerationOutput]]:
-        if not requests:
-            return []
-        if len({request.client_id for request in requests}) != len(requests):
-            raise ValueError("client_id values must be unique within a batch")
-        with self._state_lock:
-            if self._closed:
-                raise RuntimeError("local engine is closed")
-            duplicates = [request.client_id for request in requests if request.client_id in self._cancel]
-            if duplicates:
-                raise ValueError(f"client_id already active: {duplicates[0]}")
-            if len(self._cancel) + len(requests) > self.config.max_pending_requests:
-                raise QueueFullError(
-                    "local request queue is full",
-                    pending=len(self._cancel),
-                    capacity=self.config.max_pending_requests,
-                )
-            for request in requests:
-                if self.maximum_context and request.input_ids.shape[1] + request.max_new_tokens > self.maximum_context:
-                    raise ValueError(
-                        f"request {request.client_id} exceeds model context {self.maximum_context}"
-                    )
-            for request in requests:
-                self._cancel[request.client_id] = threading.Event()
-        futures: list[Future[GenerationOutput]] = []
-        for request in requests:
-            future = self._executor.submit(self._generate_one, request, on_token)
-            future.add_done_callback(
-                lambda _future, client_id=request.client_id: self._forget(client_id)
-            )
-            futures.append(future)
-        return futures
-
-    def generate(
-        self,
-        requests: list[GenerationInput],
-        on_token: TokenCallback | None = None,
-    ) -> list[GenerationOutput]:
-        return [future.result() for future in self.submit(requests, on_token)]
-
-    def cancel(self, client_id: int) -> bool:
-        with self._state_lock:
-            signal = self._cancel.get(client_id)
-            if signal is None:
-                return False
-            signal.set()
-            return True
-
-    def close(self) -> None:
-        with self._state_lock:
-            if self._closed:
-                return
-            self._closed = True
-            for signal in self._cancel.values():
-                signal.set()
-        self._executor.shutdown(wait=True, cancel_futures=False)
-        self._runner.close()
-
-    def _forget(self, client_id: int) -> None:
-        with self._state_lock:
-            self._cancel.pop(client_id, None)
-
-    def _generate_one(
-        self,
-        request: GenerationInput,
-        callback: TokenCallback | None,
-    ) -> GenerationOutput:
-        with self._state_lock:
-            cancelled = self._cancel[request.client_id]
-        started = time.perf_counter()
-        arrivals: list[float] = []
-        tokens: list[int] = []
-        began = False
-        try:
-            self._runner.begin(request.client_id)
-            began = True
-            current = consume_prefill(self._runner, self.config, request, cancelled)
-            finish_reason = "length"
-            for step in range(request.max_new_tokens):
-                if cancelled.is_set():
-                    raise GenerationCancelledError(
-                        f"generation {request.client_id} was cancelled"
-                    )
-                project = getattr(self._runner, "forward_ids_with_tokens", None)
-                if not callable(project):
-                    raise RuntimeError(
-                        "single-stage runner does not implement direct token projection"
-                    )
-                _, token_value = project(request.client_id, current, token_mode="last")
-                if not isinstance(token_value, int):
-                    raise RuntimeError("single-stage runner returned an invalid token")
-                token = int(token_value)
-                arrived = time.perf_counter()
-                tokens.append(token)
-                arrivals.append(arrived)
-                if callback is not None:
-                    callback(request.client_id, token, step, arrived)
-                if token in request.eos_token_ids:
-                    finish_reason = "stop"
-                    break
-                current = torch.tensor(
-                    [[token]],
-                    dtype=request.input_ids.dtype,
-                )
-            intervals = [
-                (right - left) * 1_000
-                for left, right in zip(arrivals, arrivals[1:])
-            ]
-            return GenerationOutput(
-                client_id=request.client_id,
-                token_ids=tuple(tokens),
-                finish_reason=finish_reason,
-                ttft_ms=(arrivals[0] - started) * 1_000,
-                tpot_ms=sum(intervals) / len(intervals) if intervals else 0.0,
-                total_ms=(arrivals[-1] - started) * 1_000,
-            )
-        finally:
-            if began:
-                self._runner.end(request.client_id)
 
 
 def balanced_boundaries(total_layers: int, stages: int) -> tuple[int, ...]:

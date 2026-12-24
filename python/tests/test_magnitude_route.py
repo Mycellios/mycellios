@@ -20,9 +20,9 @@ import torch
 from distributed_runtime import magnitude_route as route, native_gguf as gguf
 from distributed_runtime.device import resolve_torch_execution_device
 from distributed_runtime.engine import (
-    DistributedPipelineEngine, GenerationCancelledError, GenerationInput, GenerationOutput,
-    LocalPipelineEngine, _reserve_port,
+    DistributedPipelineEngine, GenerationCancelledError, GenerationInput, GenerationOutput, _reserve_port,
 )
+from distributed_runtime.local_engine import LocalPipelineEngine
 from distributed_runtime.magnitude_disk import Lfm2DiskLayers, _Batch, _cache_batches, _decode_into
 from distributed_runtime.magnitude_lfm2 import StageMemory
 from distributed_runtime.magnitude_profiles import LFM2_PROFILES, Lfm2Profile

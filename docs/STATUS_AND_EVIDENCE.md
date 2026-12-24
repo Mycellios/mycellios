@@ -1,5 +1,50 @@
 # Status and evidence
 
+## Words in advance, 2026-12-24
+
+The private engine ran Qwen3-4B Q4_K_M in four stages of nine layers, with the
+pinned b12613 compact Haswell CPU backend and one greedy request at a time. The
+root guessed the next words [in advance](../specs/lookahead/spec.md), from
+repeated text alone or also with Qwen3-0.6B Q8_0. Every answer had the same
+tokens with and without guesses.
+
+Milliseconds per word after the first one. In one VM, with one thread per stage,
+96 words and two runs:
+
+| Answer | No guesses | Repeated text | With the small model |
+| --- | ---: | ---: | ---: |
+| Edit a program | 135–138 | 67–70 | 48–64 |
+| Rewrite a text | 135–138 | 67–69 | 58–59 |
+| Write JSON | 132–134 | 99–102 | 51–52 |
+| Write a program | 131–137 | 128–130 | 60–90 |
+| Explain | 132–133 | 132–133 | 104–106 |
+| Tell a story | 131–133 | 131–132 | 104–106 |
+| Write an email | 132–134 | 132–134 | 102–122 |
+
+With 20 ms added to every hop between the same stages, at most eight guesses in
+flight, 72 words and one run:
+
+| Answer | No guesses | Repeated text | With the small model |
+| --- | ---: | ---: | ---: |
+| Edit a program | 222 | 92 | 68 |
+| Write a program | 215 | 211 | 78 |
+| Tell a story | 213 | 211 | 143 |
+| Write an email | 214 | 218 | 142 |
+
+- **Slow networks gain more**, 1.5 to 3.3 times faster in this test, because a
+  right guess avoids a complete trip.
+- **Between two VMs**, with two threads per stage and an earlier version of the
+  code, one run went from 104–115 to 55–79 ms per word.
+- **Repeated text alone** helps when a text or a program is edited. With free
+  text it made no clear difference.
+- **The server gained less with a story.** Two answers through its HTTP API went
+  from 12.2 to 7.3 s when editing a program, but only from 12.0 to 11.6 s when
+  telling a story.
+
+The VM also ran other jobs, so differences of a few milliseconds mean nothing.
+No GPU, public route or concurrent request was tested, and physical separation
+of the hosts was not established.
+
 ## Shared beginnings and short messages, 2026-12-24
 
 The private engine ran Qwen3-4B Q4_K_M divided by layers, with the pinned b12613

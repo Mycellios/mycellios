@@ -377,6 +377,11 @@ class RecoveringPipelineEngine:
             return self._engine.speculation_stats
 
     @property
+    def lookahead_stats(self) -> dict[str, Any]:
+        with self._condition:
+            return self._engine.lookahead_stats
+
+    @property
     def root_batch_stats(self) -> dict[str, int | float]:
         with self._condition:
             return self._engine.root_batch_stats

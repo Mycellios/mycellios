@@ -34,6 +34,7 @@ from .model import (
     ragged_grouping_enabled,
 )
 from .native_gguf_runtime import NativeGgufRuntimeConfig
+from .prefill import begin_request
 from .protocol import (
     Frame,
     FrameType,
@@ -731,19 +732,10 @@ def begin_stage_request(
     request_metrics: dict[int, dict[str, Any]],
     downstream: socket.socket | None,
 ) -> None:
-    """Apply BEGIN immediately, including while filling a tensor batch.
+    """Apply BEGIN immediately, including while filling a tensor batch."""
 
-    BEGIN_FROM keeps its place among the other frames, because it needs what
-    they did to the request that it copies.
-    """
-
-    if frame.frame_type == FrameType.BEGIN_FROM:
-        begin_from = getattr(runner, "begin_from", None)
-        if not callable(begin_from):
-            raise ValueError("stage runner cannot begin a request from another one")
-        begin_from(frame.request_id, decode_branch_request_id(frame), frame.token_count)
-    else:
-        runner.begin(frame.request_id)
+    source = decode_branch_request_id(frame) if frame.frame_type == FrameType.BEGIN_FROM else None
+    begin_request(runner, frame.request_id, source, frame.token_count)
     request_metrics[frame.request_id] = {
         "stage": config.spec.layer_start,
         "layer_end": config.spec.layer_end,
@@ -769,11 +761,8 @@ def begin_stage_request(
     }
     if downstream is not None:
         request_metrics[frame.request_id]["bytes_out"] += send_frame(
-            downstream,
-            frame.frame_type,
-            frame.request_id,
-            token_count=frame.token_count,
-            payload=frame.payload,
+            downstream, frame.frame_type, frame.request_id,
+            token_count=frame.token_count, payload=frame.payload,
         )
 
 
@@ -1903,6 +1892,7 @@ def collect_compatible_activation_frames(
                 tree_reservations,
                 {} if branch_parents is None else branch_parents,
             )
+        # BEGIN_FROM waits its turn: it needs what these frames do to its source.
         if candidate.frame_type == FrameType.BEGIN:
             begin_stage_request(
                 candidate,

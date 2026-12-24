@@ -31,7 +31,11 @@ const speculationPython = new Set(['python/distributed_runtime/speculation.py',
   'python/tests/test_speculation.py', 'python/tests/test_server.py', 'python/tests/test_draft_quality_runtime_benchmark.py',
   'python/distributed_runtime/macro_wave_adapter.py', 'python/tests/test_macro_wave_adapter.py',
   'python/distributed_runtime/draft_model.py', 'python/tests/test_draft_model.py',
-  'python/distributed_runtime/engine.py', 'python/distributed_runtime/stage.py', 'python/tests/test_engine.py']);
+  'python/distributed_runtime/engine.py', 'python/distributed_runtime/stage.py', 'python/tests/test_engine.py',
+  'python/distributed_runtime/lookahead.py', 'python/distributed_runtime/lookahead_options.py', 'python/tests/test_lookahead.py',
+  'python/distributed_runtime/local_engine.py', 'python/distributed_runtime/prefill.py', 'python/tests/test_local_prefill_pure.py',
+  'python/distributed_runtime/recovery.py', 'python/tests/test_recovery.py', 'python/tests/test_session_reuse.py',
+  'python/distributed_runtime/protocol.py', 'python/tests/test_protocol.py', 'python/tests/test_model.py']);
 // Native GGUF stage runtimes use the same locked dependencies.
 // Physical checks require separate binaries, weights or remote hosts.
 const ggufStagePython = new Set([
@@ -61,7 +65,7 @@ const ggufStagePython = new Set([
 const ggufStageTests = ['test_muse_stage.py', 'test_muse_residual.py', 'test_llama_cpp_draft.py', 'test_llama_cpp_rebalance.py', 'test_llama_cpp_team.py', 'test_dense_tiering.py', 'test_magnitude_chat.py', 'test_magnitude_moe_chat.py', 'test_magnitude_lfm2.py', 'test_magnitude_moe.py', 'test_magnitude_peer.py', 'test_magnitude_route.py', 'test_native_gguf_disk_tiering.py', 'test_llama_cpp_runtime.py', 'test_llama_cpp_stage.py', 'test_llama_cpp_profile.py', 'test_native_gguf.py', 'test_native_gguf_remote.py', 'test_llama_cpp_install.py'];
 // The Kokoro speech engine's unit tests use fake pipelines on CPU torch from the same lock.
 const kokoroPython = new Set(['python/distributed_runtime/kokoro_engine.py', 'python/tests/test_kokoro_engine.py']);
-const speculationTests = ['test_speculation.py', 'test_macro_wave_adapter.py', 'test_engine.py', 'test_draft_model.py', 'test_server.py', 'test_draft_quality_runtime_benchmark.py', 'test_session_reuse.py', 'test_recovery.py'];
+const speculationTests = ['test_speculation.py', 'test_macro_wave_adapter.py', 'test_engine.py', 'test_draft_model.py', 'test_server.py', 'test_draft_quality_runtime_benchmark.py', 'test_session_reuse.py', 'test_recovery.py', 'test_lookahead.py', 'test_local_prefill_pure.py', 'test_protocol.py', 'test_model.py'];
 // Workspace checkpoint control uses only the standard library and local sockets.
 const checkpointControlPython = new Set(['python/distributed_runtime/checkpoint_control.py', 'python/tests/test_checkpoint_control.py']);
 // The two-host TCP link probe and its test use only Python's standard library.

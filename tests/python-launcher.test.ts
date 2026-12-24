@@ -1193,6 +1193,27 @@ describe("GDLP/2 Python launch compiler", () => {
     expect(() => validatePythonLaunchDescription(description)).not.toThrow();
   });
 
+  it("sends guessed words behind the pending one only on explicit opt-in", () => {
+    const historical = compile(manifest());
+    const description = compile(manifest(), { lookaheadTokens: 3 });
+    expect(root(historical).command.args).not.toContain("--lookahead-tokens");
+    expect(compile(manifest(), { lookaheadTokens: 0 }).launchId).toBe(historical.launchId);
+    expect(description.launchId).not.toBe(historical.launchId);
+    expect(argumentValue(root(description).command.args, "--lookahead-tokens")).toBe("3");
+    for (const stage of remotes(description)) {
+      expect(stage.command.args).not.toContain("--lookahead-tokens");
+    }
+    expect(() => validatePythonLaunchDescription(description)).not.toThrow();
+    for (const lookaheadTokens of [-1, 17, 1.5]) {
+      expect(() => compile(manifest(), { lookaheadTokens })).toThrow(
+        "python_lookahead_tokens_is_invalid",
+      );
+    }
+    expect(() => compile(speculativeConveyorManifest(), { lookaheadTokens: 3 })).toThrow(
+      "python_lookahead_requires_autoregressive_decoding",
+    );
+  });
+
   it("adds both bounded VERIFY conveyor credits only on explicit linear opt-in", () => {
     const current = speculativeConveyorManifest();
     const historical = compile(current);

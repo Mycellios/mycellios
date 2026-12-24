@@ -1,9 +1,12 @@
+from contextlib import contextmanager
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 
-from distributed_runtime.llama_cpp_draft import LlamaCppDraftProvider
+from distributed_runtime.llama_cpp_draft import LlamaCppDraftProvider, SealedDraftProvider
+from distributed_runtime.llama_cpp_stage_runner import LlamaCppExecutorConfig
 
 
 class Stage:
@@ -97,3 +100,72 @@ class DraftTests(unittest.TestCase):
         for size in (-1, True, 4):
             with self.assertRaises(ValueError):
                 self.provider.draft([1], size)
+
+
+class Runner:
+    """What the process of a sealed complete model answers."""
+
+    info = {"vocabulary_size": 10}
+
+    def __init__(self, spec, package, package_id, config, *, calibrated):
+        self.spec, self.config, self.calibrated = spec, config, calibrated
+        self.calls, self.ids, self.closed = [], [], False
+
+    def begin(self, request_id):
+        self.ids = []
+
+    def truncate(self, request_id, keep):
+        self.calls.append(("truncate", keep))
+        del self.ids[keep:]
+
+    def end(self, request_id):
+        self.ids = None
+
+    def forward_ids_with_tokens(self, request_id, ids, *, token_mode):
+        assert token_mode == "last" and ids.shape[0] == 1
+        self.calls.append(("read", ids.shape[1]))
+        self.ids.extend(ids[0].tolist())
+        return None, sum(self.ids) % 10
+
+    def close(self):
+        self.closed = True
+
+
+class SealedDraftTests(unittest.TestCase):
+    @contextmanager
+    def sealed(self, layers=(0, 4), total=4):
+        def verify(package, **expected):
+            self.assertEqual(expected, {"expected_package_id": "ab" * 32, "expected_layer_start": 0})
+            return SimpleNamespace(
+                root=package, layer_end=layers[1], total_layers=total, artifact_identity="sha256:" + "1" * 64,
+                package_identity="sha256:" + "ab" * 32, model_source="hf://small/model", model_revision="c" * 40,
+            )
+
+        with (
+            patch("distributed_runtime.native_gguf.verify_native_gguf_stage", verify),
+            patch("distributed_runtime.llama_cpp_stage_runner.LlamaCppStageRunner", Runner),
+        ):
+            yield SealedDraftProvider(
+                "small", "ab" * 32, threads=2, context_tokens=300,
+                llama_cpp=LlamaCppExecutorConfig("bin", "views", gpu_layers=20, batch_tokens=4),
+            )
+
+    def test_one_word_at_a_time_from_its_own_cpu_process(self):
+        with self.sealed() as provider:
+            runner = provider._runner
+            self.assertEqual((runner.config.gpu_layers, runner.config.max_sequences, runner.config.context_tokens), (0, 1, 300))
+            self.assertEqual((runner.spec.layer_start, runner.spec.layer_end, runner.spec.threads), (0, 4, 2))
+            # The workspace of the node has one endpoint and it belongs to the route.
+            self.assertFalse(runner.calibrated)
+            self.assertEqual(provider.draft_for_request(7, [1, 2, 3, 4, 5], 1), (5,))
+            self.assertEqual(provider.draft_for_request(7, [1, 2, 3, 4, 5, 5], 1), (0,))
+            self.assertEqual(provider.draft_for_request(7, [1, 2, 3, 4, 5, 6], 1), (1,))
+            self.assertEqual(runner.calls, [("read", 4), ("read", 1), ("read", 1), ("truncate", 5), ("read", 1)])
+            provider.release_request(7)
+            self.assertIsNone(runner.ids)
+            provider.close()
+            self.assertTrue(runner.closed)
+
+    def test_a_part_of_a_model_cannot_guess(self):
+        with self.assertRaisesRegex(ValueError, "complete"), self.sealed(total=8):
+            pass

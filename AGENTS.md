@@ -1218,6 +1218,11 @@ These rules apply to the complete repository.
   may declare text common, never a client. Keep every chunk within that text or
   outside it, so a copy gives what reading it all would. Keep the option off
   unless every stage knows BEGIN_FROM. Check test_session_reuse and test_engine.
+  The root of a layer pipeline may send guessed words behind the pending one
+  (specs/lookahead/spec.md). Each travels alone in an ordinary frame and only with
+  one active request, so answers do not change. Only the root needs to know the
+  option. Keep it off for older roots, whose server would not start. A small model
+  that guesses must have the same tokens. Check test_lookahead and test_recovery.
   Preserve the native stream's validated finish reason for tasks and canaries.
   EOS can coincide with the output cap. Check adapters and worker-hardening.
   Check full-block prefill, truncation and verification against one stage

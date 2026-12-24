@@ -16,7 +16,6 @@ import torch
 from distributed_runtime.engine import (
     DistributedPipelineEngine,
     GenerationInput,
-    LocalPipelineEngine,
     PipelineEngineConfig,
     PipelineShutdownError,
     _GenerationJob,
@@ -28,6 +27,7 @@ from distributed_runtime.engine import (
     _resolve_verified_tokens,
     _speculation_load_profile,
 )
+from distributed_runtime.local_engine import LocalPipelineEngine
 from distributed_runtime.macro_wave import KVVersion, MacroWaveState
 from distributed_runtime.macro_wave_adapter import linear_draft_to_macro_wave
 from distributed_runtime.model import load_tokenizer, reference_generate
@@ -115,19 +115,19 @@ class EngineUnitTests(unittest.TestCase):
         callbacks: list[tuple[int, int, int]] = []
         with (
             mock.patch(
-                "distributed_runtime.engine.AutoConfig.from_pretrained",
+                "distributed_runtime.local_engine.AutoConfig.from_pretrained",
                 return_value=model_config,
             ),
             mock.patch(
-                "distributed_runtime.engine.resolve_model_snapshot",
+                "distributed_runtime.local_engine.resolve_model_snapshot",
                 return_value="fake-snapshot",
             ),
             mock.patch(
-                "distributed_runtime.engine.model_artifact_reference",
+                "distributed_runtime.local_engine.model_artifact_reference",
                 return_value=artifact,
             ),
             mock.patch(
-                "distributed_runtime.engine.StageRunner",
+                "distributed_runtime.local_engine.StageRunner",
                 return_value=runner,
             ),
         ):

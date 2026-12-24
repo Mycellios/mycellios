@@ -25,11 +25,13 @@ class Lookup:
     """
 
     SHORTEST, LONGEST = 2, 8
+    PLACES = 64  # how many earlier places it compares, from the latest one
     MEMORY = 0.95  # weight of the past in each new observation
 
     def __init__(self, prompt: Sequence[int]) -> None:
         self.tokens: list[int] = []
-        self._after: dict[tuple[int, ...], int] = {}  # where each short sequence last ended
+        self._last: dict[tuple[int, int], int] = {}  # where each pair of tokens last ended
+        self._before: list[int] = []  # where the pair that ends in each token had ended before
         self._match = (0, 0)  # length and continuation of the current match
         # Two imaginary trials per length: longer matches are right more often.
         self._right = [2.0 - 2.0 / max(1, length) for length in range(self.LONGEST + 1)]
@@ -43,18 +45,47 @@ class Lookup:
                 self._right[length] = self.MEMORY * self._right[length] + (self.tokens[place] == token)
                 self._tried[length] = self.MEMORY * self._tried[length] + 1
             self.tokens.append(token)
-            end, self._match = len(self.tokens), (0, 0)
-            for length in range(self.SHORTEST, min(self.LONGEST, end) + 1):
-                key = tuple(self.tokens[end - length:])
-                if key in self._after:
-                    self._match = (length, self._after[key])
-                self._after[key] = end
+            pair = tuple(self.tokens[-2:])
+            before = self._last.get(pair, 0)
+            self._before.append(before)
+            self._last[pair] = len(self.tokens)
+            self._match = self._longest(self.tokens, before)
+
+    def _longest(self, text: Sequence[int], place: int) -> tuple[int, int]:
+        """The longest end of ``text`` that also ends at ``place`` or before."""
+
+        best = (0, 0)
+        for _ in range(self.PLACES):
+            if not place or best[0] == self.LONGEST:
+                break
+            length, most = self.SHORTEST, min(self.LONGEST, place, len(text))
+            while length < most and self.tokens[place - length - 1] == text[-length - 1]:
+                length += 1
+            if length > best[0]:
+                best = (length, place)
+            place = self._before[place - 1]
+        return best
+
+    def _chance(self, length: int) -> float:
+        return self._right[length] / self._tried[length]
 
     def propose(self, limit: int) -> Guess:
         length, place = self._match
         tokens = self.tokens[place:place + limit] if length else []
-        lengths = [min(length + index, self.LONGEST) for index in range(len(tokens))]
-        return Guess(tokens, [self._right[length] / self._tried[length] for length in lengths])
+        return Guess(tokens, [self._chance(min(length + index, self.LONGEST)) for index in range(len(tokens))])
+
+    def after(self, ahead: Sequence[int]) -> tuple[int, float] | None:
+        """The token that should follow if ``ahead`` came next, and its chance."""
+
+        if not ahead:
+            length, place = self._match
+        else:
+            text = [*self.tokens[-self.LONGEST:], *ahead]
+            length, place = self._longest(text, self._last.get(tuple(text[-2:]), 0))
+        if not length:
+            return None
+        known = len(self.tokens)
+        return (self.tokens[place] if place < known else ahead[place - known]), self._chance(length)
 
 
 class SmallModel:

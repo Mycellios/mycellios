@@ -853,6 +853,14 @@ def _special_token_contract(tokenizer: Any) -> tuple[tuple[str, tuple[int, ...]]
     )
 
 
+def same_vocabulary(first: Any, second: Any) -> bool:
+    """Whether each token id means the same text for both tokenizers."""
+
+    return _tokenizer_vocabulary(first) == _tokenizer_vocabulary(
+        second
+    ) and _special_token_contract(first) == _special_token_contract(second)
+
+
 def _token_id_tuple(value: Any) -> tuple[int, ...]:
     if value is None:
         return ()

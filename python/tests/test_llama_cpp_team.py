@@ -809,6 +809,17 @@ class GuessTests(unittest.TestCase):
         self.assertEqual(lookup.propose(0), guess.Guess([], []))
         self.assertEqual(guess.Lookup([1, 2, 3]).propose(4), guess.Guess([], []))
 
+    def test_lookup_guesses_after_words_that_are_not_certain_yet(self) -> None:
+        lookup = guess.Lookup([1, 2, 3, 4, 5, 9, 9, 2, 3])
+        self.assertEqual(lookup.after([])[0], 4)
+        self.assertEqual(lookup.after([4])[0], 5)
+        # What followed the words that were seen, not the ones it would guess.
+        self.assertEqual(lookup.after([4, 5])[0], 9)
+        self.assertIsNone(lookup.after([8]))
+        # Nothing was learned: they are guesses.
+        self.assertEqual(lookup.propose(3).tokens, [4, 5, 9])
+        self.assertEqual(lookup.tokens, [1, 2, 3, 4, 5, 9, 9, 2, 3])
+
     def test_guesses_that_do_not_pay_are_not_verified(self) -> None:
         member = _alone()
         member.costs = [[0.040, 0.075, 0.100, 0.120, 0.140, 0.160, 0.180]]

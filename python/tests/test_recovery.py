@@ -141,6 +141,7 @@ class RecoveringPipelineEngineTests(unittest.TestCase):
         )
         self.assertEqual(disabled.schema_version, 6)
         self.assertNotEqual(disabled, replace(disabled, short_prefill_tokens=7))
+        self.assertNotEqual(disabled, replace(disabled, lookahead_tokens=3))
         self.assertNotEqual(disabled, tree_enabled)
         self.assertNotEqual(disabled, conveyor_enabled)
         self.assertNotEqual(
@@ -772,6 +773,7 @@ def _identity(
         speculation_minimum_speedup=1.05,
         speculation_probe=True,
         short_prefill_tokens=0,
+        lookahead_tokens=0,
         share_common_beginnings=False,
     )
 

@@ -19,9 +19,10 @@ import torch
 
 from distributed_runtime import native_gguf as gguf, native_gguf_remote as remote
 from distributed_runtime.engine import (
-    DistributedPipelineEngine, GenerationInput, GenerationOutput, LocalPipelineEngine, PipelineEngineConfig, _reserve_port,
+    DistributedPipelineEngine, GenerationInput, GenerationOutput, PipelineEngineConfig, _reserve_port,
 )
 from distributed_runtime.executor_abi import validate_executor_chain
+from distributed_runtime.local_engine import LocalPipelineEngine
 from distributed_runtime.magnitude_lfm2 import MAX_CONTEXT, MAX_REQUESTS, StageMemory
 from distributed_runtime.magnitude_profiles import LFM2_PROFILES, Lfm2Profile
 from distributed_runtime.model import StageModelSpec

@@ -21,3 +21,14 @@ def consume_prefill(runner, config, request, cancelled):
         forward(request.client_id, current[:, offset : offset + chunk_tokens])
         offset += chunk_tokens
     return current[:, offset:]
+
+
+def begin_request(runner, request_id, source_request_id=None, tokens=0):
+    """Start a request empty, or with the first tokens that another one read."""
+    if source_request_id is None:
+        runner.begin(request_id)
+        return
+    begin_from = getattr(runner, "begin_from", None)
+    if not callable(begin_from):
+        raise ValueError("stage runner cannot begin a request from another one")
+    begin_from(request_id, source_request_id, tokens)

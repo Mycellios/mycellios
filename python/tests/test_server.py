@@ -5,7 +5,7 @@ from concurrent.futures import Future
 import json
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from aiohttp.test_utils import TestClient, TestServer
 from jinja2 import TemplateError
@@ -17,6 +17,7 @@ from distributed_runtime.engine import (
     balanced_boundaries,
     parse_boundaries,
 )
+from distributed_runtime.lookahead_options import load_lookahead_model
 from distributed_runtime.protocol import TensorCodec
 from distributed_runtime.server import (
     load_native_tokenizer,
@@ -508,6 +509,65 @@ class EngineConfigurationTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "model resolution reached"):
                 build_server(valid)
 
+    def test_lookahead_is_bounded_and_opt_in(self) -> None:
+        defaults = parse_server_args([])
+        self.assertEqual((defaults.lookahead_tokens, defaults.lookahead_gguf_package), (0, None))
+        package = ["--lookahead-gguf-package", "small", "--lookahead-gguf-package-id", "ab" * 32]
+        for arguments, message in (
+            (["--lookahead-tokens", "17"], "between 0 and 16"),
+            (["--lookahead-tokens", "-1"], "between 0 and 16"),
+            (["--lookahead-tokens", "3", "--speculation", "ngram"], "cannot be combined"),
+            (["--lookahead-tokens", "3", *package[:2]], "supplied together"),
+            (["--lookahead-tokens", "3", *package], "requires lookahead-tokens and the llama-cpp"),
+            (package, "requires lookahead-tokens and the llama-cpp"),
+            (["--lookahead-tokens", "3", "--lookahead-threads", "0"], "must be positive"),
+        ):
+            with self.subTest(arguments=arguments):
+                with patch("distributed_runtime.server.resolve_model_snapshot") as resolve:
+                    with self.assertRaisesRegex(ValueError, message):
+                        build_server(parse_server_args(arguments))
+                resolve.assert_not_called()
+
+    def test_a_small_model_that_guesses_shares_the_tokens_of_the_model(self) -> None:
+        class Tokenizer:
+            bos_token_id = eos_token_id = pad_token_id = unk_token_id = 0
+            all_special_ids = [0]
+
+            def __init__(self, *words: str) -> None:
+                self.words = words
+
+            def get_vocab(self) -> dict[str, int]:
+                return {word: index for index, word in enumerate(self.words)}
+
+        args = parse_server_args([
+            "--lookahead-tokens", "3", "--lookahead-threads", "4",
+            "--lookahead-gguf-package", "small", "--lookahead-gguf-package-id", "ab" * 32,
+        ])
+        provider = SimpleNamespace(stage=SimpleNamespace(vocabulary_size=4), close=Mock())
+        package = SimpleNamespace(model_source="hf://small/model")
+        load = Mock(return_value=Tokenizer("a", "b"))
+
+        def start_model(tokenizer: Tokenizer, vocabulary_size: int):
+            return load_lookahead_model(
+                args, "llama", tokenizer=tokenizer,
+                vocabulary_size=vocabulary_size, load_tokenizer=load,
+            )
+
+        with (
+            patch("distributed_runtime.lookahead_options.verify_native_gguf_stage", return_value=package),
+            patch("distributed_runtime.lookahead_options.SealedDraftProvider", return_value=provider) as start,
+        ):
+            self.assertIs(start_model(Tokenizer("a", "b"), 4), provider)
+            load.assert_called_with("small/model", package)
+            start.assert_called_once_with("small", "ab" * 32, threads=4, llama_cpp="llama")
+            with self.assertRaisesRegex(ValueError, "other tokens"):
+                start_model(Tokenizer("b", "a"), 4)
+            start.assert_called_once()
+            provider.close.assert_not_called()
+            with self.assertRaisesRegex(ValueError, "more tokens"):
+                start_model(Tokenizer("a", "b"), 3)
+            provider.close.assert_called_once_with()
+
     def test_server_rejects_partial_or_unbounded_tree_limits_before_model_loading(self) -> None:
         for arguments, message in (
             (["--max-speculative-branches", "1"], "must all be zero"),
@@ -748,6 +808,7 @@ class HttpInferenceEvidenceTests(unittest.IsolatedAsyncioTestCase):
                 2,
             )
             self.assertEqual(health["prefill_window"]["high_water_chunks"], 2)
+            self.assertEqual(health["lookahead"], {"configured": False})
 
             non_stream_response = await client.post(
                 "/v1/chat/completions",

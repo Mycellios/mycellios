@@ -23,7 +23,7 @@ class Cancelled(RuntimeError):
 
 
 def generation_method():
-    source = Path(__file__).resolve().parents[1] / "distributed_runtime/engine.py"
+    source = Path(__file__).resolve().parents[1] / "distributed_runtime/local_engine.py"
     module = ast.parse(source.read_text(encoding="utf-8"))
     engine = next(node for node in module.body if isinstance(node, ast.ClassDef) and node.name == "LocalPipelineEngine")
     method = next(node for node in engine.body if isinstance(node, ast.FunctionDef) and node.name == "_generate_one")

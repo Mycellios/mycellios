@@ -7,8 +7,10 @@ tokenizer compatibility. Only the target may commit a proposed token.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 from numbers import Integral
 from threading import RLock
+from types import SimpleNamespace
 
 try:
     from .speculation import MAX_DRAFT_TOKENS
@@ -103,13 +105,57 @@ class LlamaCppDraftProvider:
                 size = self.stage.options.batch_tokens
                 for start in range(0, len(pending), size):
                     part = pending[start:start + size]
-                    last = start + size >= len(pending)
-                    output = self.stage.forward_tokens(0, part, logits_rows="last" if last else "none")
+                    token = self._read(part, last=start + size >= len(pending))
                     self._history.extend(part)
-                token = int(output.logits[-1].argmax())
                 result.append(token)
                 pending = [token]
             return tuple(result)
         except Exception:
             self.reset()
             raise
+
+    def _read(self, part, *, last):
+        output = self.stage.forward_tokens(0, part, logits_rows="last" if last else "none")
+        return int(output.logits[-1].argmax()) if last else None
+
+
+class SealedDraftProvider(LlamaCppDraftProvider):
+    """A sealed complete package in its own llama.cpp process, on the CPU."""
+
+    def __init__(self, package: str, package_id: str, *, threads: int, llama_cpp, context_tokens: int = 1024):
+        from .llama_cpp_stage_runner import LlamaCppStageRunner
+        from .model import StageModelSpec
+        from .native_gguf import verify_native_gguf_stage
+
+        sealed = verify_native_gguf_stage(package, expected_package_id=package_id, expected_layer_start=0)
+        if sealed.layer_end != sealed.total_layers:
+            raise ValueError("a small model must be complete")
+        self.package = sealed
+        self._runner = LlamaCppStageRunner(
+            StageModelSpec(
+                model_name=str(sealed.root), layer_start=0, layer_end=sealed.total_layers,
+                total_layers=sealed.total_layers, threads=threads,
+                artifact_identity=sealed.artifact_identity, stage_package_identity=sealed.package_identity,
+                canonical_model_source=sealed.model_source, canonical_model_revision=sealed.model_revision,
+            ),
+            package, package_id,
+            replace(llama_cpp, gpu_layers=0, max_sequences=1, context_tokens=context_tokens),
+            calibrated=False,
+        )
+        stage = SimpleNamespace(
+            options=SimpleNamespace(
+                output_layer=None, context_tokens=context_tokens, batch_tokens=self._runner.config.batch_tokens
+            ),
+            vocabulary_size=int(self._runner.info["vocabulary_size"]),
+            begin=self._runner.begin, truncate=self._runner.truncate, end=self._runner.end,
+        )
+        super().__init__(stage, max_draft_tokens=1, context_tokens=context_tokens)
+
+    def _read(self, part, *, last):
+        import torch
+
+        return self._runner.forward_ids_with_tokens(0, torch.tensor([part]), token_mode="last")[1]
+
+    def close(self) -> None:
+        with self._lock:
+            self._runner.close()

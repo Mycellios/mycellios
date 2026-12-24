@@ -50,6 +50,21 @@ describe("automatic compatible-model distribution", () => {
     expect(compiled.launch.launchOrder.map((process) => process.kind)).toEqual(["root-engine"]);
   });
 
+  it("sends guessed words behind the pending one only where several nodes share the work", () => {
+    const rootArguments = (value: AutoDistributionConfig) =>
+      compileAutoDistribution(parseAutoDistributionConfig(value), profileFixture())
+        .launch.launchOrder.at(-1)!.command.args;
+    const value = configFixture();
+    expect(rootArguments(value)).not.toContain("--lookahead-tokens");
+    value.runtime.lookaheadTokens = 3;
+    const divided = rootArguments(value);
+    expect(divided[divided.indexOf("--lookahead-tokens") + 1]).toBe("3");
+    value.distribution.minimumStages = 1;
+    expect(rootArguments(value)).not.toContain("--lookahead-tokens");
+    value.runtime.lookaheadTokens = 17;
+    expect(() => parseAutoDistributionConfig(value)).toThrow();
+  });
+
   it("uses a measured three-hop cycle when the minimum two-stage route would require an unknown link", () => {
     const config = configFixture();
     config.nodes.push({ ...config.nodes[1]!, id: "node-c", endpoint: { host: "127.0.0.1", port: 21003 } });

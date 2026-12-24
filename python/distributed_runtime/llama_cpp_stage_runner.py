@@ -88,7 +88,10 @@ class LlamaCppStageRunner:
 
     loader = "native-gdlp-gguf-stage-llama-cpp"
 
-    def __init__(self, spec: StageModelSpec, package_root: str, package_id: str, config: LlamaCppExecutorConfig) -> None:
+    def __init__(
+        self, spec: StageModelSpec, package_root: str, package_id: str, config: LlamaCppExecutorConfig,
+        *, calibrated: bool = True,
+    ) -> None:
         package, source = inspect_native_gguf_stage(
             package_root,
             expected_package_id=package_id,
@@ -116,6 +119,8 @@ class LlamaCppStageRunner:
         self._admission = threading.Lock()
         self._profile_thread: int | None = None
         self._profile_control: StageCheckpointControl | None = None
+        # The workspace holds one endpoint, which belongs to the stage of the route.
+        self._calibrated = calibrated
         self._positions: dict[int, int] = {}
         child_config = {
             "build": config.build,
@@ -178,7 +183,7 @@ class LlamaCppStageRunner:
             features=("layer-range", "rank-local-kv", "rollback"),
         )
         workspace = os.environ.get("MYCELLIOS_EXECUTOR_WORKSPACE")
-        if workspace and os.environ.get(CHECKPOINT_TOKEN_ENV):
+        if self._calibrated and workspace and os.environ.get(CHECKPOINT_TOKEN_ENV):
             self._profile_control = StageCheckpointControl(workspace, self, profile_only=self._profile_idle)
 
     def _profile_idle(self, header: dict[str, Any], check_caller: Callable[[], None]) -> dict[str, object]:

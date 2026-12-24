@@ -36,6 +36,7 @@ import {
 } from "../contracts/build-identity.js";
 import { validateExecutorIsolationPolicy } from "./process-environment.js";
 import { validateDenseRpcStage } from "./dense-stage-arguments.js";
+import { MAX_LOOKAHEAD_TOKENS } from "./lookahead-arguments.js";
 import { validateNativeGgufExecutorArguments } from "./native-gguf-source.js";
 
 const START_SCHEMA = "gdlp-launch-agent-start/1";
@@ -1439,6 +1440,19 @@ function validateRootEngineCommand(value: unknown): void {
     1024 * 1024 * 1024,
     "root_engine_speculative_inflight_bytes",
   );
+  const lookaheadTokens = assertOptionalCommandIntegerFlag(
+    value.args,
+    "--lookahead-tokens",
+    1,
+    MAX_LOOKAHEAD_TOKENS,
+    "root_engine_lookahead_tokens",
+  );
+  if (
+    lookaheadTokens !== undefined
+    && assertCommandStringFlag(value.args, "--speculation", "root_engine_speculation") !== "off"
+  ) {
+    throw new Error("root_engine_lookahead_requires_autoregressive_decoding");
+  }
   if (
     (speculativeInflightWaves === undefined)
     !== (speculativeInflightBytes === undefined)

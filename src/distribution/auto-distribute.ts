@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { prepareLaunchAgents } from "./launch-preparation.js";
 import { normalizeTcpWritePolicy } from "./tcp-write-arguments.js";
 import { normalizeStartupPolicy } from "./startup-policy.js";
+import { MAX_LOOKAHEAD_TOKENS } from "./lookahead-arguments.js";
 import type { FleetResourcePlan } from "./fleet-resource-roles.js";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -228,6 +229,8 @@ export const autoDistributionConfigSchema = z
         independentParallelStartup: z.boolean().optional(),
         rootStartupDelayMs: z.number().int().nonnegative().max(60_000).optional(),
         prefillInflightChunks: z.number().int().min(1).max(64).optional(),
+        // Guessed words behind the pending one. The root must run a version that knows the option.
+        lookaheadTokens: z.number().int().min(1).max(MAX_LOOKAHEAD_TOKENS).optional(),
         llamaCppRetainedSessions: z.number().int().min(0).max(3).optional(),
         connectTimeoutSeconds: z.number().positive().max(86_400).default(300),
         operationTimeoutSeconds: z.number().positive().max(86_400).optional(),
@@ -539,6 +542,10 @@ export function compileAutoDistribution(
     ...normalizeStartupPolicy(config.runtime),
     ...(config.runtime.prefillInflightChunks === undefined ? {} : {
       prefillInflightChunks: config.runtime.prefillInflightChunks,
+    }),
+    // A plan may still place the whole model on one node, where nothing waits.
+    ...(config.runtime.lookaheadTokens === undefined || manifest.plans.decode.stages.length < 2 ? {} : {
+      lookaheadTokens: config.runtime.lookaheadTokens,
     }),
     connectTimeoutSeconds: config.runtime.connectTimeoutSeconds,
     ...(config.runtime.operationTimeoutSeconds === undefined ? {} : { operationTimeoutSeconds: config.runtime.operationTimeoutSeconds }),

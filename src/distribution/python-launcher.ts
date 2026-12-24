@@ -4,6 +4,7 @@ import { normalizeStartupPolicy, type StartupOptions } from "./startup-policy.js
 import { isRecord } from "./python-value-guards.js";
 import { normalizeTcpWritePolicy, tcpWriteArguments, type TcpWriteOptions } from "./tcp-write-arguments.js";
 import { normalizeRouteProbes, routeProbeArguments, type ProbeOptions } from "./route-probe-arguments.js";
+import { lookaheadArguments, normalizeLookahead, type LookaheadOptions } from "./lookahead-arguments.js";
 import { appendStagePackageIdentity, normalizeStagePackageBindings } from "./stage-package-bindings.js";
 import { nativeGgufSourceArguments, normalizeNativeGgufSource, type PythonNativeGgufSourceConfiguration } from "./native-gguf-source.js";
 import type { DenseStagePolicy } from "../contracts/dense-stage.js";
@@ -182,7 +183,7 @@ export interface PythonDraftModelInput extends PythonRuntimeModelInput {
   dtype: "float32" | "float16" | "bfloat16";
 }
 
-export interface PythonLaunchCompilerOptions extends ProbeOptions, TcpWriteOptions, StartupOptions {
+export interface PythonLaunchCompilerOptions extends ProbeOptions, TcpWriteOptions, StartupOptions, LookaheadOptions {
   stagePackageIdentities?: Record<string, string>;
   /** Bind address for the Mycellios root server. */
   apiEndpoint: RuntimeEndpoint;
@@ -419,7 +420,7 @@ export interface PythonDraftStrategyAuthority {
   certification: DraftStrategyCertification;
 }
 
-export interface PythonLaunchConfiguration extends ProbeOptions, TcpWriteOptions, StartupOptions {
+export interface PythonLaunchConfiguration extends ProbeOptions, TcpWriteOptions, StartupOptions, LookaheadOptions {
   stagePackageIdentities?: Record<string, string>;
   apiEndpoint: RuntimeEndpoint;
   returnEndpoint: RuntimeEndpoint;
@@ -1469,7 +1470,7 @@ function renderRootEngineArguments(
     "--socket-timeout-seconds",
     finiteNumber(configuration.operationTimeoutSeconds),
   );
-  args.push(...routeProbeArguments(configuration));
+  args.push(...routeProbeArguments(configuration), ...lookaheadArguments(configuration));
   if (launch.firstRemoteStage) {
     args.push(
       "--first-stage-host",
@@ -1726,8 +1727,7 @@ function normalizeConfiguration(
       "maxSpeculativeBranches",
       "maxSpeculativeBranchTokens",
       "maxSpeculativeKvBytes",
-      "speculativeInflightWaves",
-      "speculativeInflightBytes",
+      "speculativeInflightWaves", "speculativeInflightBytes", "lookaheadTokens",
       "maxPendingRequests",
       "maxOutputTokens",
       "speculationMinimumSpeedup",
@@ -2059,6 +2059,7 @@ function normalizeConfiguration(
     ...(speculativeConveyorEnabled
       ? { speculativeInflightWaves, speculativeInflightBytes }
       : {}),
+    ...normalizeLookahead(value, { speculation: speculation.provider, stages: manifest.plans.decode.stages.length }),
     maxPendingRequests: boundedInteger(
       value.maxPendingRequests ?? 128,
       1,
