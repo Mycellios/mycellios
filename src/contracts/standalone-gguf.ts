@@ -22,7 +22,9 @@ export const manifest = z.strictObject({
     prefix: z.enum(["", "/inference"]) }),
   "qwen4-35b-a3b": z.strictObject({ binary: file, shards: z.array(file).min(2), port: z.int().min(1024).max(65535) }).optional(),
 });
-export function proof(nonce: string, sha: string) {
+export const reconnectGraceMs = 120_000;
+export function proof(nonce: string, sha: string, session?: string) {
+  if (session) return Buffer.from(JSON.stringify(["mycellios.gguf.resume.v1", nonce, sha, session]));
   return Buffer.from(JSON.stringify(["mycellios.gguf.v1", nonce, sha]));
 }
 // Inline bytes only. Never let the inference host resolve an attachment URL.
@@ -76,12 +78,14 @@ export const chat = z.strictObject({
 }));
 export const operation = z.enum(["chat", "apply-template", "tokenize", "props"]);
 export const command = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("challenge"), nonce: digest }),
+  z.object({ type: z.literal("challenge"), nonce: digest, resume: z.literal(true).optional() }),
+  z.object({ type: z.literal("resume"), jobs: z.array(z.object({ id: z.uuid(), received: z.int().nonnegative() })).max(48) }),
+  z.object({ type: z.literal("ack"), id: z.uuid() }),
   z.object({ type: z.literal("cancel"), id: z.uuid() }),
   z.object({ type: z.literal("run"), id: z.uuid(), owner: digest, conversation: digest.optional(), model: modelId, op: operation, body: z.unknown() }),
 ]);
 export const event = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("register"), signature: z.string() }),
+  z.object({ type: z.literal("register"), signature: z.string(), session: digest.optional() }),
   z.object({ type: z.literal("health"), models: z.array(modelId), conversationCache: z.literal(true).optional(), vision: z.literal(true).optional() }),
   z.object({ type: z.literal("data"), id: z.uuid(), data: z.string() }),
   z.object({ type: z.literal("end"), id: z.uuid(), status: z.int().min(200).max(599) }),

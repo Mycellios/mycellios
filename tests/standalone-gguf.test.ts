@@ -10,7 +10,7 @@ import { launch, launchArgs, verifyManifest } from "../src/adapters/standalone-g
 import { MusePriority } from "../src/node/muse-priority.js";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { serveNode, ResidentModels, startNode } from "../src/node/standalone-gguf.js";
+import { createNodeSession, serveNode, ResidentModels, startNode } from "../src/node/standalone-gguf.js";
 import { GgufAdmission } from "../src/scheduler/gguf-admission.js";
 
 it("pins the split, files, CPU isolation and shared GPU pool", async () => {
@@ -83,10 +83,10 @@ it("registers only the pinned node, streams tools, cancels and withdraws on disc
   const seller = generateKeyPairSync("ed25519");
   const priority = new MusePriority(seller.publicKey);
   let hold = false;
-  const connect = (hash: string, key = privateKey, solo = false, resident?: ResidentModels) => {
+  const connect = (hash: string, key = privateKey, solo = false, resident?: ResidentModels, session?: ReturnType<typeof createNodeSession>) => {
     const ws = new WebSocket(base.replace("http:", "ws:") + "/connect", { autoPong: false });
     ws.on("ping", data => { if (!hold || !data.length) ws.pong(data); });
-    serveNode(ws, key, hash, solo ? { muse: backend } : { muse: backend, "qwen4-35b-a3b": backend }, false, priority, resident);
+    serveNode(ws, key, hash, solo ? { muse: backend } : { muse: backend, "qwen4-35b-a3b": backend }, false, priority, resident, session);
     return ws;
   };
   const catalog = async () => (await (await fetch(base + "/v1/models", { headers })).json()).data;
@@ -221,7 +221,51 @@ it("registers only the pinned node, streams tools, cancels and withdraws on disc
       expect(backend.request).toHaveBeenCalledTimes(before);
     } finally { unblock.resolve(); }
     expect((await slow).status).toBe(200);
+    // An outage during two Muse streams must finish both backend streams
+    // while disconnected and replay only unreceived frames on reconnect.
     node.terminate();
+    await vi.waitFor(async () => expect(await catalog()).toEqual([]));
+    const resumableSession = createNodeSession(false);
+    const outageNode = connect(sha, privateKey, false, undefined, resumableSession);
+    await vi.waitFor(async () => expect(await catalog()).toHaveLength(2));
+    const controlled = (prefix: string, suffix: string) => {
+      const stream = new TransformStream<Uint8Array, Uint8Array>();
+      const sink = stream.writable.getWriter();
+      backend.request.mockImplementationOnce(async () => new Response(stream.readable));
+      return {
+        start: () => sink.write(Buffer.from(prefix)),
+        finish: async () => { await sink.write(Buffer.from(suffix)); await sink.close(); },
+      };
+    };
+    const firstOutage = controlled("A1", "A2");
+    const secondOutage = controlled("B1", "B2");
+    const callsBeforeOutage = backend.request.mock.calls.length;
+    const firstStream = post({ stream: true, prompt_cache_key: first });
+    await firstOutage.start();
+    const firstResponse = await firstStream;
+    const secondStream = post({ stream: true, prompt_cache_key: second });
+    await secondOutage.start();
+    const secondResponse = await secondStream;
+    expect(firstResponse.status).toBe(200);
+    expect(secondResponse.status).toBe(200);
+    const firstReader = firstResponse.body!.getReader();
+    const secondReader = secondResponse.body!.getReader();
+    const decode = (value: Uint8Array | undefined) => new TextDecoder().decode(value);
+    expect(decode((await firstReader.read()).value)).toBe("A1");
+    expect(decode((await secondReader.read()).value)).toBe("B1");
+    outageNode.terminate();
+    await vi.waitFor(async () => expect(await catalog()).toEqual([]));
+    await Promise.all([firstOutage.finish(), secondOutage.finish()]);
+    await vi.waitFor(() => expect(resumableSession.jobs.size).toBe(0));
+    const reconnected = connect(sha, privateKey, false, undefined, resumableSession);
+    await vi.waitFor(async () => expect(await catalog()).toHaveLength(2));
+    expect(decode((await firstReader.read()).value)).toBe("A2");
+    expect((await firstReader.read()).done).toBe(true);
+    expect(decode((await secondReader.read()).value)).toBe("B2");
+    expect((await secondReader.read()).done).toBe(true);
+    expect(backend.request).toHaveBeenCalledTimes(callsBeforeOutage + 2);
+    reconnected.terminate();
+    await once(reconnected, "close");
     await vi.waitFor(async () => expect(await catalog()).toEqual([]));
     expect((await post({})).status).toBe(503);
     hold = false;

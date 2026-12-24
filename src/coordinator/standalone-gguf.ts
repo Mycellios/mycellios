@@ -4,7 +4,7 @@ import { PassThrough } from "node:stream";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type WebSocket from "ws";
 import { z } from "zod";
-import { chat, imageCount, digest, event, modelId, contextFor, proof, type Model } from "../contracts/standalone-gguf.js";
+import { chat, imageCount, digest, event, modelId, contextFor, proof, reconnectGraceMs, type Model } from "../contracts/standalone-gguf.js";
 
 const trust = z.strictObject({
   publicKey: z.string(), manifestSha256: digest, clientDigests: z.array(digest).min(1),
@@ -48,7 +48,6 @@ function commandWriter(socket: WebSocket) {
   });
   socket.once("close", () => {
     clearTimeout(timer);
-    queue.length = 0;
   });
   function enqueue(id: string, data: Buffer) {
     pending += data.length;
@@ -56,8 +55,16 @@ function commandWriter(socket: WebSocket) {
     pump();
   }
   return {
-    run(id: string, command: string) {
-      const data = Buffer.from(command);
+    unfinished() {
+      // A run is removed synchronously when its final fragment is sent.
+      // Without FIN the peer cannot dispatch the command, even if it saw bytes.
+      const uploads = new Map<string, Buffer>();
+      for (const item of queue) if (item.id) uploads.set(item.id, item.data);
+      queue.length = 0;
+      return uploads;
+    },
+    run(id: string, command: string | Buffer) {
+      const data = typeof command === "string" ? Buffer.from(command) : command;
       if (pending + data.length > 10 << 20) return false;
       enqueue(id, data);
       return true;
@@ -70,7 +77,7 @@ function commandWriter(socket: WebSocket) {
         return;
       }
       // A partially written message must finish before another can start.
-      enqueue(id, Buffer.from(JSON.stringify({ type: "cancel", id })));
+      enqueue("", Buffer.from(JSON.stringify({ type: "cancel", id })));
     },
   };
 }
@@ -86,9 +93,20 @@ export function registerGguf(app: FastifyInstance, path: string | z.input<typeof
   let available: Model[] = [];
   let conversationCache = false;
   let vision = false;
-  const jobs = new Map<string, { write(data: Buffer): void; end(status: number): void }>();
+  let session: string | undefined;
+  let expiry: NodeJS.Timeout | undefined;
+  let uploads = new Map<string, Buffer>();
+  const jobs = new Map<string, { received: number; write(data: Buffer): void; end(status: number): void }>();
 
-  app.addHook("preClose", async () => { node?.terminate(); });
+  function expire() {
+    clearTimeout(expiry);
+    expiry = undefined;
+    session = undefined;
+    uploads.clear();
+    for (const job of jobs.values()) job.end(503);
+    jobs.clear();
+  }
+  app.addHook("preClose", async () => { expire(); node?.terminate(); });
   app.get("/gguf/connect", { websocket: true }, (socket, req) => {
     if (!local(req) || req.headers.origin) return socket.terminate();
     const nonce = randomBytes(32).toString("hex");
@@ -101,35 +119,55 @@ export function registerGguf(app: FastifyInstance, path: string | z.input<typeof
       clearInterval(timer);
       if (socket !== node) return;
       node = undefined;
+      for (const [id, data] of writer!.unfinished()) uploads.set(id, data);
       writer = undefined;
       available = [];
-      for (const job of jobs.values()) job.end(503);
-      jobs.clear();
+      // Keep the original HTTP responses open only for a resumable worker.
+      if (session && jobs.size) expiry = setTimeout(expire, reconnectGraceMs).unref();
+      else expire();
     });
     socket.on("error", () => socket.terminate());
     socket.on("message", raw => {
       try {
         const msg = event.parse(JSON.parse(raw.toString()));
         if (msg.type === "register") {
-          if (node || !verify(null, proof(nonce, config.manifestSha256), key, Buffer.from(msg.signature, "base64")))
+          if (node || !verify(null, proof(nonce, config.manifestSha256, msg.session), key, Buffer.from(msg.signature, "base64")))
             return socket.terminate();
+          if (session !== msg.session) expire();
+          clearTimeout(expiry);
+          expiry = undefined;
+          session = msg.session;
           node = socket;
           writer = commandWriter(socket);
+          // Only the same signed process may continue an old stream. No run is resent.
+          if (session) writer.run("", JSON.stringify({ type: "resume",
+            jobs: Array.from(jobs, ([id, job]) => ({ id, received: job.received }))
+              .filter(job => !uploads.has(job.id)) }));
         } else if (node !== socket) socket.terminate();
         else if (msg.type === "health") {
           seen = Date.now();
           available = msg.models;
           vision = msg.vision === true;
           conversationCache = msg.conversationCache === true;
+          // The backend probe is asynchronous. Do not upload before it completes.
+          for (const [id, command] of uploads) {
+            if (jobs.has(id) && !writer!.run(id, command)) {
+              const job = jobs.get(id);
+              jobs.delete(id);
+              job?.end(429);
+            }
+          }
+          uploads.clear();
         } else if (msg.type === "data") jobs.get(msg.id)?.write(Buffer.from(msg.data, "base64"));
         else {
           const job = jobs.get(msg.id);
           jobs.delete(msg.id);
           job?.end(msg.status);
+          if (session) writer?.run("", JSON.stringify({ type: "ack", id: msg.id }));
         }
       } catch { socket.terminate(); }
     });
-    socket.send(JSON.stringify({ type: "challenge", nonce }));
+    socket.send(JSON.stringify({ type: "challenge", nonce, resume: true }));
   });
 
   function owner(req: FastifyRequest) {
@@ -174,12 +212,15 @@ export function registerGguf(app: FastifyInstance, path: string | z.input<typeof
       const output = new PassThrough();
       let started = false;
       const cancel = () => {
-        if (jobs.delete(id) && socket.readyState === socket.OPEN) outbound.cancel(id);
+        uploads.delete(id);
+        if (jobs.delete(id)) writer?.cancel(id);
       };
       reply.raw.once("close", cancel);
       reply.header("Cache-Control", "no-store");
       jobs.set(id, {
+        received: 0,
         write(data) {
+          this.received++;
           if (!started) {
             started = true;
             reply.type(op === "chat" && raw?.stream ? "text/event-stream" : "application/json").send(output);
