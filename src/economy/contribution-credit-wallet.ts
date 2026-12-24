@@ -45,6 +45,8 @@ export const contributionCreditSchemaSql = `
 export class ContributionCreditWallet {
   private promotions: PromotionalCredits | null;
   private managedPurchases = false;
+  private sponsoredPurchases = false;
+  get supportsSponsorship() { return this.sponsoredPurchases; }
   private purchasedCredits = false;
   private browserCredits = false;
   constructor(private readonly database: MeshDatabase, private readonly ledger: EconomicLedger, expiringPromotions = false) {
@@ -69,6 +71,8 @@ export class ContributionCreditWallet {
     // Accounting stays authoritative even when new managed purchases are disabled.
     this.managedPurchases = Boolean(await this.database.raw.prepare(`SELECT 1 FROM information_schema.tables
       WHERE table_schema=current_schema() AND table_name='economic_managed_purchases'`).get());
+    this.sponsoredPurchases = this.managedPurchases && Boolean(await this.database.raw.prepare(`SELECT 1 FROM information_schema.columns
+      WHERE table_schema=current_schema() AND table_name='economic_managed_purchases' AND column_name='operator_sponsored'`).get());
     this.browserCredits = Boolean(await this.database.raw.prepare(`SELECT 1 FROM information_schema.tables
       WHERE table_schema=current_schema() AND table_name='economic_browser_inference_credits'`).get());
     await this.database.raw.prepare(`UPDATE economic_credit_holds SET status='released'
@@ -111,7 +115,9 @@ export class ContributionCreditWallet {
 
   async reserved(accountId: string): Promise<number> {
     const row = await this.database.raw.prepare(`SELECT COALESCE(SUM(amount_microunits),0) AS total
-      FROM economic_credit_holds WHERE account_id=? AND status='reserved'`).get(accountId) as { total: number };
+      FROM economic_credit_holds h WHERE h.account_id=? AND h.status='reserved'
+      ${this.sponsoredPurchases ? `AND NOT EXISTS (SELECT 1 FROM economic_managed_purchases p
+        WHERE p.usage_id=h.id AND p.account_id=h.account_id AND p.operator_sponsored)` : ""}`).get(accountId) as { total: number };
     return Number(row.total);
   }
 
@@ -157,8 +163,12 @@ export class ContributionCreditWallet {
       ${kind === "account" ? "WHERE account_id=?" : ""}`).get(...(kind === "account" ? [ownerId] : [])) as { total: number };
     const promotionalGrantedMicrounits = Number(promotion.total);
     const expiring = this.promotions && kind !== "node" ? await this.promotions.totals(kind === "account" ? ownerId : undefined, now) : null;
+    // The operator funds the nominal total and retains the fee. The account pays nothing.
+    const managedAmount = kind === "account"
+      ? (this.sponsoredPurchases ? "CASE WHEN operator_sponsored THEN 0 ELSE total_microunits END" : "total_microunits")
+      : (this.sponsoredPurchases ? "fee_microunits - CASE WHEN operator_sponsored THEN total_microunits ELSE 0 END" : "fee_microunits");
     const external = this.managedPurchases && kind !== "node" ? await this.database.raw.prepare(`
-      SELECT COALESCE(SUM(${kind === "account" ? "total_microunits" : "fee_microunits"}),0) AS total
+      SELECT COALESCE(SUM(${managedAmount}),0) AS total
       FROM economic_managed_purchases WHERE state='settled' ${kind === "account" ? "AND account_id=?" : ""}`)
       .get(...(kind === "account" ? [ownerId] : [])) : null;
     const managedAdjustment = Number(external?.total ?? 0) * (kind === "account" ? -1 : 1);

@@ -321,8 +321,10 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
           usd: result.usd, evidence: { model: result.response.model, input: result.inputTokens, output: result.outputTokens } });
         const response: Record<string, unknown> = { ...result.response, mycellios: { provider: "Mycellios", processing: "external",
           fundingCostBasisPoints:charge.fundingCostBasisPoints??0,
-          fundingCostMicrounits:charge.fundingCostMicrounits??0,serviceFeeMicrounits:charge.serviceFeeMicrounits,
-          creditsMicrounits: charge.totalMicrounits, serviceFeeBasisPoints: 400, requestId: id } };
+          fundingCostMicrounits:charge.fundingCostMicrounits??0,serviceFeeMicrounits:charge.operatorSponsored ? 0 : charge.serviceFeeMicrounits,
+          creditsMicrounits: charge.operatorSponsored ? 0 : charge.totalMicrounits,
+          ...(charge.operatorSponsored ? { sponsoredMicrounits: charge.totalMicrounits } : {}),
+          serviceFeeBasisPoints: charge.operatorSponsored ? 0 : 400, requestId: id } };
         await this.db.raw.prepare("UPDATE economic_managed_purchases SET response_json=? WHERE usage_id=?")
           .run(JSON.stringify(response), id);
         await this.usage.completeUsage(id, result.inputTokens, result.outputTokens);

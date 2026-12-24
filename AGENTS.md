@@ -982,6 +982,11 @@ These rules apply to the complete repository.
   For AntSeed text, release a refused request only after matching one final
   key-scoped receipt with the exact request, seller, model and refusal, zero
   token counts and no pending or recorded spend. Preserve uncertain supplier exposure.
+  Vast account sponsorship uses a private SHA-256 digest in the file adjacent
+  to MYCELLIOS_MANAGED_VAST_CONFIG with suffix .sponsor. Apply the operator_sponsored
+  migration and drain all older coordinators before enabling it. Keep the nominal
+  hold, receipt and operator budgets even when the wallet debit is zero. See
+  specs/managed-provider/spec.md and run the isolated managed-purchases suite.
   For managed Vast and AntSeed text only, operator coverage may release the
   payer hold after 24 hours and exhausted recovery. Preserve the original
   purchase and its maximum in both budgets. Never charge that payer later.

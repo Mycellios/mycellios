@@ -113,6 +113,64 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
       expect((await wallet.summary("account","alice")).availableMicrounits).toBe(1999993);
     } finally { await app.close(); }
   });
+  async function sponsoredFor(accountId: string, daily = 10000000, lifetime?: number) {
+    const hash = createHash("sha256").update(accountId).digest("hex");
+    const store = new ManagedPurchases(db, wallet, daily, lifetime, undefined, undefined, () => hash);
+    await store.initialize();
+    return store;
+  }
+  it.each(["muse", "qwen4-35b-a3b"])("sponsors %s at zero balance with consent, usage and a single receipt", async model => {
+    const store = await sponsoredFor("bob");
+    const consent = new VastConsent(db);
+    let posts = 0;
+    const adapter = vastBackend({secret:"c".repeat(64),port:19130}, consent, async (_, init) => {
+      if (!init.method) return Response.json({data:[{id:model,context_length:model === "muse" ? 573440 : 262144}]});
+      posts++;
+      const reply = {id:"sponsored-vast",choices:[{index:0,delta:{content:"ok"},finish_reason:"stop"}],
+        usage:{prompt_tokens:100,completion_tokens:10}};
+      return new Response("data: "+JSON.stringify(reply)+"\n\ndata: [DONE]\n\n");
+    });
+    const service = new ManagedGateway(db,store,api,new ManagedTextRouter([adapter]),1000000);
+    const body = {...input,model:"mycellios/managed/vast/"+model};
+    await expect(service.quote("bob",body)).rejects.toThrow("consent_required");
+    await db.raw.prepare("INSERT INTO economic_vast_consent(account_id,notice,accepted,updated_at) VALUES(?,?,true,?)")
+      .run("bob",vastVersion,Date.now());
+    const quote = await service.quote("bob",body);
+    const execute = () => service.execute("bob",null,"sponsored-vast",body,quote.token);
+    expect(await execute()).toMatchObject({status:"completed",response:{mycellios:{creditsMicrounits:0,sponsoredMicrounits:7}}});
+    expect(await execute()).toMatchObject({status:"completed"});
+    expect(posts).toBe(1);
+    const row = await purchases.find("bob","sponsored-vast");
+    expect(row).toMatchObject({state:"settled",operator_sponsored:true,total_microunits:7});
+    expect(row?.receipt_digest).toBeTruthy();
+    expect(await db.raw.prepare("SELECT input_tokens,output_tokens FROM api_usage WHERE id=?").get(String(row?.usage_id)))
+      .toMatchObject({input_tokens:100,output_tokens:10});
+    expect(await wallet.summary("account","bob")).toMatchObject({balanceMicrounits:0,reservedMicrounits:0});
+  });
+  it("pins sponsorship through recovery without consuming promotions or relaxing operator budgets", async () => {
+    const store = await sponsoredFor("alice");
+    const model = "mycellios/managed/vast/muse";
+    const {id} = await api.beginUsage("alice",null,{model,messages:[]},true);
+    const request = {usageId:id,accountId:"alice",key:"covered-muse",digest:"test",provider:"vast-gguf",model,maximumUsd:"1"};
+    await store.reserve(request);
+    await store.claim(id,"alice");
+    await store.uncertain(id);
+    expect(await wallet.summary("account","alice")).toMatchObject({availableMicrounits:2000000,reservedMicrounits:0});
+    expect(await db.raw.prepare("SELECT 1 FROM economic_promotion_allocations WHERE hold_id=?").get(id)).toBeFalsy();
+    const next = {...request,key:"another-muse"};
+    await expect((await sponsoredFor("alice",2000000)).reserve(next)).rejects.toThrow("managed_operator_budget_exceeded");
+    const receipt = {id,accountId:"alice",receiptId:"covered-receipt",usd:"0.5",evidence:{}};
+    await purchases.settle(receipt);
+    await purchases.settle(receipt);
+    expect(await wallet.summary("account","alice")).toMatchObject({availableMicrounits:2000000});
+    expect(await wallet.summary("platform","platform")).toMatchObject({balanceMicrounits:-2500000});
+    await expect((await sponsoredFor("alice",10000000,1500000)).reserve(next)).rejects.toThrow("managed_operator_budget_exceeded");
+    await expect(store.reserve({...next,maximumUsd:"2",provider:"openrouter"})).rejects.toThrow("insufficient_contribution_credits");
+    await expect(store.reserve({...next,maximumUsd:"2",model:model+"-other"})).rejects.toThrow("insufficient_contribution_credits");
+    await expect(store.reserve({...next,accountId:"bob"})).rejects.toThrow("insufficient_contribution_credits");
+    await db.raw.prepare("UPDATE economic_managed_purchases SET safety_stop=true WHERE usage_id=?").run(id);
+    await expect(store.reserve(next)).rejects.toThrow("managed_provider_safety_stop");
+  });
   it("settles stored Muse evidence after a billing failure without repeating inference", async () => {
     let posts = 0;
     const adapter = vastBackend({secret:"c".repeat(64),port:19130},{accepted: async () => true},async (_, init) => {

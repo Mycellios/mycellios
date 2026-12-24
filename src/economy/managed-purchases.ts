@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { MeshDatabase } from "../storage/database.js";
 import { managedAdmissionBudget, type ManagedEventBudget } from "./managed-event-budget.js";
 import type { ContributionCreditWallet } from "./contribution-credit-wallet.js";
@@ -32,6 +33,7 @@ ALTER TABLE economic_managed_purchases ENABLE ROW LEVEL SECURITY;
 ALTER TABLE economic_managed_purchases ADD COLUMN IF NOT EXISTS remote_job_json TEXT;
 ALTER TABLE economic_managed_purchases ADD COLUMN IF NOT EXISTS poll_until BIGINT NOT NULL DEFAULT 0;
 ALTER TABLE economic_managed_purchases ADD COLUMN IF NOT EXISTS settled_at BIGINT;
+ALTER TABLE economic_managed_purchases ADD COLUMN IF NOT EXISTS operator_sponsored BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE economic_managed_purchases ADD COLUMN IF NOT EXISTS safety_stop BOOLEAN NOT NULL DEFAULT false;
 CREATE INDEX IF NOT EXISTS economic_managed_safety_stop ON economic_managed_purchases(provider) WHERE safety_stop=true;
 ALTER TABLE economic_managed_purchases ADD COLUMN IF NOT EXISTS funding_cost_basis_points BIGINT NOT NULL DEFAULT 0 CHECK(funding_cost_basis_points BETWEEN 0 AND 100000);
@@ -81,7 +83,8 @@ export class ManagedPurchases {
   constructor(private readonly db: MeshDatabase, private readonly wallet: ContributionCreditWallet,
     private readonly dailyLimitMicrounits: number, private readonly totalLimitMicrounits?: number,
     private readonly eventBudget?: ManagedEventBudget,
-    private readonly freeDailyRequests = DEFAULT_FREE_DAILY_REQUESTS) {
+    private readonly freeDailyRequests = DEFAULT_FREE_DAILY_REQUESTS,
+    private readonly sponsoredAccountSha256?: () => string | undefined) {
     if (!Number.isSafeInteger(freeDailyRequests) || freeDailyRequests < 0) throw new Error("managed_budget_invalid");
     if (!Number.isSafeInteger(dailyLimitMicrounits) || dailyLimitMicrounits < 1) throw new Error("managed_budget_invalid");
     if (totalLimitMicrounits !== undefined && (!Number.isSafeInteger(totalLimitMicrounits) || totalLimitMicrounits < 1)) throw new Error("managed_budget_invalid");
@@ -133,15 +136,21 @@ export class ManagedPurchases {
           WHERE p.state IN ('settled','reserved','submitted','uncertain')`).get();
         if (Number(lifetime?.total ?? 0) + amount > this.totalLimitMicrounits) throw new Error("managed_operator_budget_exceeded");
       }
-      if ((await this.wallet.summary("account", input.accountId, now)).availableMicrounits < amount)
+      // Pin coverage at admission. The full hold still bounds receipts and operator exposure.
+      const sponsored = this.sponsoredAccountSha256 !== undefined && input.provider === "vast-gguf"
+        && (input.model === "mycellios/managed/vast/muse" || input.model === "mycellios/managed/vast/qwen4-35b-a3b")
+        && input.accountId.length > 0 && !/^(guest|demo):/.test(input.accountId)
+        && createHash("sha256").update(input.accountId).digest("hex") === this.sponsoredAccountSha256();
+      if (sponsored && !this.wallet.supportsSponsorship) throw new Error("managed_sponsorship_schema_required");
+      if (!sponsored && (await this.wallet.summary("account", input.accountId, now)).availableMicrounits < amount)
         throw new Error("insufficient_contribution_credits");
       await this.db.raw.prepare(`INSERT INTO economic_credit_holds
         (id,account_id,request_digest,amount_microunits,status,created_at) VALUES (?,?,?,?,'reserved',?)`)
         .run(input.usageId, input.accountId, input.digest, amount, now);
-      await this.promotions?.reserve(input.usageId, input.accountId, amount, now);
+      if (!sponsored) await this.promotions?.reserve(input.usageId, input.accountId, amount, now);
       await this.db.raw.prepare(`INSERT INTO economic_managed_purchases
-        (usage_id,account_id,key_digest,request_digest,provider,model,maximum_usd,state,created_at,funding_cost_basis_points)
-        VALUES (?,?,?,?,?,?,?,'reserved',?,?)`).run(input.usageId, input.accountId,
+        (usage_id,account_id,key_digest,request_digest,provider,model,maximum_usd,state,created_at,funding_cost_basis_points${sponsored ? ",operator_sponsored" : ""})
+        VALUES (?,?,?,?,?,?,?,'reserved',?,?${sponsored ? ",true" : ""})`).run(input.usageId, input.accountId,
           sha256CanonicalEvidence({ accountId: input.accountId, key: input.key }), input.digest,
           input.provider, input.model, input.maximumUsd, now, funding);
       return { id: input.usageId, replay: false };
@@ -206,22 +215,23 @@ export class ManagedPurchases {
       const digest = sha256CanonicalEvidence({ receiptId: input.receiptId, charge, evidence: input.evidence });
       if (row.state === "settled") {
         if (row.receipt_digest !== digest) throw new Error("managed_receipt_conflict");
-        return charge;
+        return { ...charge, operatorSponsored: Boolean(row.operator_sponsored) };
       }
       if (!["submitted", "uncertain"].includes(String(row.state)) || row.hold_status !== "reserved"
         || (row.provider_receipt_id !== null && row.provider_receipt_id !== input.receiptId)
         || usdAtoms(input.usd)>usdAtoms(String(row.maximum_usd))
         || charge.totalMicrounits > Number(row.amount_microunits))
         throw new Error("managed_settlement_outside_reservation");
-      await this.promotions?.settle(input.id, charge.totalMicrounits);
+      if (!row.operator_sponsored) await this.promotions?.settle(input.id, charge.totalMicrounits);
       await this.db.raw.prepare(`UPDATE economic_managed_purchases SET state='settled',provider_receipt_id=?,
         upstream_usd=?,upstream_microunits=?,fee_microunits=?,total_microunits=?,receipt_digest=?,funding_cost_microunits=?,settled_at=? WHERE usage_id=?`)
         .run(input.receiptId, charge.upstreamUsd, charge.upstreamMicrounits, charge.serviceFeeMicrounits,
           charge.totalMicrounits, digest, charge.fundingCostMicrounits ?? 0, Date.now(), input.id);
       await this.db.raw.prepare("UPDATE economic_credit_holds SET status='settled' WHERE id=? AND status='reserved'").run(input.id);
+      if (row.operator_sponsored) return { ...charge, operatorSponsored: true };
       const summary = await this.wallet.summary("account", input.accountId);
       if (summary.balanceMicrounits < summary.reservedMicrounits) throw new Error("managed_balance_changed");
-      return charge;
+      return { ...charge, operatorSponsored: false };
     });
   }
   /** Absorb only the user's reservation. Both operator budgets still count the full uncertain purchase. */

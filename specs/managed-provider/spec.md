@@ -620,3 +620,24 @@ envelope. Keep other routes at their existing limits. The catalog subtracts
 the templated prompt and requested output before admission. Muse shares
 573,440 tokens across up to 12 active requests. Qwen has one independent
 262,144-token slot. Requests wait for capacity and cannot exceed the pool.
+
+## Optional account sponsorship for operator-hosted Vast text
+
+The operator can cover Muse and Qwen4 35B A3B for one authenticated account.
+The coordinator checks the exact Vast backend and public model IDs at admission.
+The client cannot opt in. Consent, request ceilings, concurrency, daily and
+lifetime operator limits and receipt verification still apply. The operator
+retains the nominal credit cost in the purchase history. The API reports zero
+credits charged and records the covered amount in `sponsoredMicrounits`.
+No spendable credits are minted.
+
+Before enabling, apply the additive `operator_sponsored BOOLEAN NOT NULL DEFAULT
+false` column on `economic_managed_purchases` as migration owner, deploy the
+wallet-aware coordinator and drain older processes. Atomically place the lowercase
+SHA-256 hex digest of the authenticated account ID (UTF-8, no newline in the hash
+input) in a private file at `$MYCELLIOS_MANAGED_VAST_CONFIG.sponsor`. The absence
+of the file means standard billing. A malformed or unreadable file blocks new
+Vast reservations. Remove it to disable coverage for future admissions. Each
+purchase keeps its original decision through recovery and replay. Never roll
+back to a wallet implementation that counts covered purchases as account debits
+after covered requests begin.
