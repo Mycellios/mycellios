@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.149.0] - 2026-12-24
+
+### Changed
+
+- Independent free Muse requests run in parallel while the GPU has capacity. Whisper processes requests in arrival order. Neither model has a daily request quota.
+
+### Fixed
+
+- Using your daily allowance for free third-party models no longer blocks free Muse or Whisper requests on Mycellios.
+
 ## [0.148.0] - 2026-12-24
 
 ### Added
