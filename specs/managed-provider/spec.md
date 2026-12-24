@@ -142,53 +142,35 @@ Unknown effective supplier funding fees block paid models; zero must be an
 explicit operator choice based on its actual funding arrangement, not the old
 OpenRouter 550-basis-point fixture assumption.
 
-Exact-zero offers (input, cached input and output all zero, no unit charges) are
-the free route behind the Agent's "Use free models" start. They cannot charge, so
-they need no funding cost and may omit capabilities: an undeclared window is
-assumed to be 32,768 tokens with 4,096 output tokens, and admission checks the
-estimated request tokens against that window instead of the paid byte bound. An
-explicit `toolUse: false` still excludes the offer. Sellers whose free allowance is
-`stakersOnly` are never selected, because the operator buyer holds no stake.
-New accounts start on one stable, recommended model, `mycellios/managed/free`
-("Mycellios Free"), never on a named upstream model. The default AntSeed route
-selects the strongest available seller. With optional sources enabled and no explicit
-text route map, the signed quote binds the request and zero maximum to the pool.
-Admission rechecks each supplier and binds the durable reservation to the actual
-supplier before execution. Concurrent turns prefer less busy sources, with a
-fourth slot reserved for a signed-in opening turn. A definitive refusal or proof
-that nothing was submitted allows a bounded switch before any output. Timeouts,
-invalid receipts and partial answers never authorize another submission. The
-existing daily allowance and idempotency key cover the entire turn.
+Exact-zero AntSeed offers (input, cached input and output all zero, no unit
+charges) stay listed under their own model ids. They cannot charge, so they need
+no funding cost and may omit capabilities: an undeclared window is assumed to be
+32,768 tokens with 4,096 output tokens. An explicit `toolUse: false` excludes the
+offer and `stakersOnly` sellers are never selected. A seller that answers
+`free_tier_exhausted` or `stake_required` did no work: its zero hold is released,
+the request fails with `managed_free_tier_exhausted` and the seller rests.
 
-Cloud adapters require dedicated operator credentials and an explicit free-only
-plan declaration. Groq and Workers AI rely on the operator disabling billing at
-the supplier. They return the real completion ID and token counts under that
-zero-price contract. OpenRouter also requires an exact-zero cost receipt, a
-discovered :free model with zero rates and zero request price ceilings. No
-credential comes from the paid adapter. New cloud and native sources must pass a
-tool probe before admission. Cloud probes run outside startup and refresh on demand.
-The rolling probe budgets are local to a coordinator process and reset on restart.
+New accounts start on `mycellios/managed/free` ("Mycellios Free"), which belongs
+exclusively to the distributed network. No external supplier serves it, AntSeed
+included, and no route mapping or rename can point it elsewhere. There is no
+fallback: with no qualified node the model is unavailable.
 
-AntSeed gateways such as the pinned
-production one publish only prices, reputation and optional capabilities, so the
-coordinator qualifies routes itself: every two hours it sends a zero-priced tool
-call to at most eight of the strongest eligible free routes (failures are retried
-after one hour), and the pool holds those that answered with the tool call within
-15 seconds. Before any probe finishes, untried eligible routes stand in; with no
-route left the free model is unavailable rather than priced. Eligible means not staked-only, at least a 32,768-token window
-and, when published, healthy, at least 90 percent success and a first token within
-ten seconds. Strength is the model's published reference output price or, without
-one, the median output price of at least three paid sellers of the same model in
-the catalog; then measured latency, per-address free allowance and reputation. A
-seller that fails the probe rests 15 minutes so another seller of that model is
-tried. A seller that answers `free_tier_exhausted` or `stake_required` did no work:
-its zero hold is released, the request fails with `managed_free_tier_exhausted` and
-the seller rests for 15 minutes (24 hours for `stake_required`) so the next refresh
-picks another route. Free allowances are shared
-by every account through one buyer, so each account may start
-`MYCELLIOS_MANAGED_FREE_DAILY_REQUESTS` free requests per UTC day (default 50);
-refused attempts do not count. Both limits answer 429 with a plain explanation,
-also inside a stream. A free request never falls back to a priced offer.
+Every compatible chat model the network currently serves is admitted as nodes
+join: zero price on every available route, at least a 32,768-token window and a
+passing tool-call probe run outside startup. Workers need a signed identity.
+`MYCELLIOS_FREE_NATIVE_MODELS` optionally restricts the models; set but empty
+admits none. Turns go to the least recently used qualified model, and move to
+another only when nothing was submitted. Each result needs a signed execution
+receipt. Guests are excluded, because native jobs are stored.
+
+`MYCELLIOS_MANAGED_UPSTREAM=native` runs the managed provider with no third-party
+key. With `MYCELLIOS_MANAGED_TEXT_ROUTES`, Free exists only when the map has a
+`free-native` route for it.
+
+Each account may start `MYCELLIOS_MANAGED_FREE_DAILY_REQUESTS` free requests per
+UTC day (default 50); refused attempts do not count. The limit answers 429 with a
+plain explanation, also inside a stream. A free request never falls back to a
+priced offer.
 
 Persist an AntSeed attribution tag, request ID and feed position before the one
 inference POST; persist the compatible response before waiting for billing.

@@ -60,6 +60,8 @@ export class ManagedAntseedText {
   private refreshing: Promise<void> | null = null;
   private readonly cooldown = new FreeOfferCooldown();
   private readonly probes = new FreeOfferProbes();
+  /** False in the coordinator: Mycellios Free is native only, so no Free alias or free probe here. */
+  freeAlias = true;
   private readonly base: string;
   constructor(private readonly secret: string, private readonly allowed: readonly string[],
     private readonly transport: typeof fetch = fetch, private readonly funding: number | null = null,
@@ -188,6 +190,7 @@ export class ManagedAntseedText {
   }
   /** Background tool-call probes of the strongest free routes; the catalog never waits for them. */
   private qualifyFreeRoutes() {
+    if (!this.freeAlias) return;
     void this.probes.run(this.probes.due(this.offers.values()), offer => this.probe(offer));
   }
   private routeHeaders(offer: Offer, requestId: string, tag: string) {
@@ -222,13 +225,13 @@ export class ManagedAntseedText {
   }
   catalog(): ManagedModel[] {
     if (Date.now() - this.refreshedAt >= TTL) return [];
-    const free = freeRouteModel(freeRoutePool(this.offers.values(), this.probes), this.funding ?? 0);
+    const free = this.freeAlias && freeRouteModel(freeRoutePool(this.offers.values(), this.probes), this.funding ?? 0);
     return [...[...this.offers.values()].map(o => o.public), ...(free ? [free] : [])];
   }
   /** A concrete route, or for the stable free model the pool route this conversation maps to. */
   private route(model: string, request: ManagedTextRequest) {
     if (Date.now() - this.refreshedAt >= TTL) return undefined;
-    return model === FREE_ROUTE_ID ? pickFreeRoute(freeRoutePool(this.offers.values(), this.probes), request) : this.offers.get(model);
+    return model === FREE_ROUTE_ID && this.freeAlias ? pickFreeRoute(freeRoutePool(this.offers.values(), this.probes), request) : this.offers.get(model);
   }
   inventory() { return this.discovered.map(row => ({ ...row, available: Date.now() - this.refreshedAt < TTL && row.available })); }
   quote(request: ManagedTextRequest): AntseedTextQuote {

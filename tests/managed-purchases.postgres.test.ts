@@ -1,4 +1,3 @@
-import { freePool } from "../src/coordinator/managed-free-pool.js";
 import { FREE_ROUTE_ID, freeRouteModel } from "../src/coordinator/managed-free-offers.js";
 import type { ManagedTextBackend } from "../src/coordinator/managed-text-router.js";
 import { sha256CanonicalEvidence } from "../src/core/json.js";
@@ -1150,30 +1149,16 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
       expect(await wallet.reserved("alice")).toBe(0);
     } finally { await app.close(); }
   });
-  it("rebinds a refused free request once, settles zero and replays without a second submission", async () => {
-    const key = "pooled-free-rebind";
+  it("settles a native free request at zero and replays without a second submission", async () => {
+    const key = "native-free-turn";
     const request = { ...input, model: FREE_ROUTE_ID };
-    const submitted: string[] = [];
-    function source(id: string): ManagedTextBackend {
-      return {
-        id, ensureFresh: async () => {}, catalog: () => [freeRouteModel([id], 0)!],
-        quote: body => ({ maximumUsd: "0", maximumMicrounits: 0, body, expiresAt: Date.now() + 60_000,
-          async run(_chunk, save) {
-            const row = await purchases.find("bob", key);
-            expect(row).toMatchObject({ provider: id, state: "submitted", remote_job_json: null });
-            submitted.push(id);
-            if (id === "antseed") {
-              await save!({ attempt: "refused" });
-              throw new Error("managed_free_tier_exhausted");
-            }
-            return { response: { id: "answer", choices: [], model: FREE_ROUTE_ID },
-              receiptId: "native-job-receipt", usd: "0", inputTokens: 5, outputTokens: 2 };
-          },
-        }),
-      };
-    }
-    const router = new ManagedTextRouter(freePool(source("antseed"), [source("free-native")]));
-    const service = new ManagedGateway(db, purchases, api, router, 1000000);
+    const run = vi.fn(async () => ({ response: { id: "answer", choices: [], model: FREE_ROUTE_ID },
+      receiptId: "native-job-receipt", usd: "0", inputTokens: 5, outputTokens: 2 }));
+    const native: ManagedTextBackend = {
+      id: "free-native", ensureFresh: async () => {}, catalog: () => [freeRouteModel(["node"], 0)!],
+      quote: body => ({ maximumUsd: "0", maximumMicrounits: 0, body, expiresAt: Date.now() + 60_000, run }),
+    };
+    const service = new ManagedGateway(db, purchases, api, new ManagedTextRouter([native]), 1000000);
     const quote = await service.quote("bob", request);
     expect(quote.maximumMicrounits).toBe(0);
     const result = await service.execute("bob", null, key, request, quote.token);
@@ -1181,7 +1166,7 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
     expect(await purchases.find("bob", key)).toMatchObject({ provider: "free-native", state: "settled",
       provider_receipt_id: "native-job-receipt", total_microunits: 0, remote_job_json: null });
     expect(await service.execute("bob", null, key, request, quote.token)).toEqual(result);
-    expect(submitted).toEqual(["antseed", "free-native"]);
+    expect(run).toHaveBeenCalledTimes(1);
   });
   it("bounds free requests per account and UTC day and releases an exhausted seller allowance", async () => {
     const limited = new ManagedPurchases(db, wallet, 10000000, undefined, undefined, 2); await limited.initialize();

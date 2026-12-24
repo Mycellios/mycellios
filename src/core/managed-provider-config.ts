@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 
 export interface ManagedProviderConfig {
-  upstream?: "antseed" | "antseed-gateway" | "openrouter";
+  upstream?: "antseed" | "antseed-gateway" | "openrouter" | "native";
   openRouterKey?: string;
   antseedControlSecret?: string;
   antseedGatewayKey?: string;
@@ -30,8 +30,8 @@ export interface ManagedProviderConfig {
 export function readManagedProviderConfig(env: NodeJS.ProcessEnv): ManagedProviderConfig | undefined {
   if (env.MYCELLIOS_MANAGED_PROVIDER_ENABLED !== "true") return undefined;
   const upstream = env.MYCELLIOS_MANAGED_UPSTREAM ?? "antseed";
-  if (upstream !== "antseed" && upstream !== "antseed-gateway" && upstream !== "openrouter") throw new Error("managed_configuration_invalid");
-  const key = upstream === "openrouter" ? env.MYCELLIOS_MANAGED_OPENROUTER_KEY : upstream === "antseed-gateway" ? gatewayKey(env) : requiredControl(env);
+  if (upstream !== "antseed" && upstream !== "antseed-gateway" && upstream !== "openrouter" && upstream !== "native") throw new Error("managed_configuration_invalid");
+  const key = upstream === "native" ? undefined : upstream === "openrouter" ? env.MYCELLIOS_MANAGED_OPENROUTER_KEY : upstream === "antseed-gateway" ? gatewayKey(env) : requiredControl(env);
   let models: unknown;
   try { models = JSON.parse(env.MYCELLIOS_MANAGED_MODEL_ALLOWLIST ?? '["*"]'); } catch { throw new Error("managed_configuration_invalid"); }
   const limit = Number(env.MYCELLIOS_MANAGED_REQUEST_LIMIT_MICROUNITS);
@@ -39,7 +39,7 @@ export function readManagedProviderConfig(env: NodeJS.ProcessEnv): ManagedProvid
   const total = env.MYCELLIOS_MANAGED_TOTAL_LIMIT_MICROUNITS === undefined ? undefined : Number(env.MYCELLIOS_MANAGED_TOTAL_LIMIT_MICROUNITS);
   if (total !== undefined && (!env.MYCELLIOS_MANAGED_TOTAL_LIMIT_MICROUNITS?.trim() || !Number.isSafeInteger(total) || total < 1 || total > 1_000_000_000_000))
     throw new Error("managed_budget_invalid");
-  if (!key || !Array.isArray(models) || !models.length || models.length > 100
+  if ((!key && upstream !== "native") || !Array.isArray(models) || !models.length || models.length > 100
     || models.some(m => typeof m !== "string" || (m!=="*"&&!/^[A-Za-z0-9._:/-]{1,180}$/.test(m)))
     || (models.includes("*")&&models.length!==1)
     || new Set(models).size !== models.length || !Number.isSafeInteger(limit) || limit < 1 || limit > 100_000_000
@@ -83,9 +83,9 @@ export function readManagedProviderConfig(env: NodeJS.ProcessEnv): ManagedProvid
   const demoVideo = readDemoVideoConfig(env);
   if (upstream === "antseed-gateway" && (!env.MYCELLIOS_MANAGED_ANTSEED_GATEWAY_BASE_URL
     || !["deepseek-bounded-v1", "token-bounded-v2"].includes(env.MYCELLIOS_MANAGED_ANTSEED_GATEWAY_CONTRACT ?? ""))) throw new Error("managed_antseed_gateway_configuration_invalid");
-  return { ...(omni === undefined ? {} : { omniCallLimitMicrounits: Number(omni) }), upstream, ...(upstream === "openrouter" ? {openRouterKey:key} : upstream === "antseed-gateway" ? {
-    antseedGatewayKey:key, antseedGatewayBaseUrl:env.MYCELLIOS_MANAGED_ANTSEED_GATEWAY_BASE_URL!,
-    antseedGatewayContract:env.MYCELLIOS_MANAGED_ANTSEED_GATEWAY_CONTRACT!} : {antseedControlSecret:key}), modelAllowlist: models as string[], requestLimitMicrounits: limit, dailyLimitMicrounits: daily,
+  return { ...(omni === undefined ? {} : { omniCallLimitMicrounits: Number(omni) }), upstream, ...(upstream === "native" ? {} : upstream === "openrouter" ? {openRouterKey:key!} : upstream === "antseed-gateway" ? {
+    antseedGatewayKey:key!, antseedGatewayBaseUrl:env.MYCELLIOS_MANAGED_ANTSEED_GATEWAY_BASE_URL!,
+    antseedGatewayContract:env.MYCELLIOS_MANAGED_ANTSEED_GATEWAY_CONTRACT!} : {antseedControlSecret:key!}), modelAllowlist: models as string[], requestLimitMicrounits: limit, dailyLimitMicrounits: daily,
     mediaOffers,mediaEnabled:env.MYCELLIOS_MANAGED_MEDIA_ENABLED==="true",walletTopups:env.MYCELLIOS_WALLET_TOPUPS_ENABLED==="true",...(funding===undefined?{}:{fundingCostBasisPoints:funding}),
     ...(total === undefined ? {} : {totalLimitMicrounits: total}),
     ...(free === undefined ? {} : {freeDailyRequests: free}),

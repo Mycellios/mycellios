@@ -1453,7 +1453,6 @@ export async function createCoordinator(
       }
     },
   );
-
   app.put(
     "/development-labs/:labId/public/v1/admin/component-updates/:channel/:platform/:arch/manifest",
     {
@@ -1629,8 +1628,7 @@ export async function createCoordinator(
     }));
     return { ...event, result: { ...event.result, executionReceiptId: receipt.receiptId } };
   };
-  bindFreeNative(database, { ledger: economicLedger, service, receipt: attachExecutionReceipt,
-    models: () => scheduler.listAvailableModels({connectedWorkerIds: hub.connectedWorkerIds()}, config) });
+  bindFreeNative(database, { ledger: economicLedger, service, receipt: attachExecutionReceipt, models: () => scheduler.listAvailableModels({connectedWorkerIds: hub.connectedWorkerIds()}, config) });
   registerNativeReplicaQualifications(app, { adminToken: config.modelAdminToken, networkToken: config.networkToken,
     hub, store, service, attachReceipt: attachExecutionReceipt });
   registerNodeReplicaRoutes(app, { database, service, sessionPrincipal: (request) => workerSessionPrincipals.get(request) });

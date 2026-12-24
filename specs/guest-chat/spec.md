@@ -255,6 +255,12 @@ schema change.
 5. No moderation step in phase 1; the kill switch, server persona and limits apply.
    Revisit with real traffic in phase 4.
 
+## Current availability
+
+Mycellios Free is served only by the distributed network, and native jobs are
+stored. Guests are excluded from them, so guest turns are refused (`guest_busy`)
+until a content-free native path exists. Keep the guest switch off meanwhile.
+
 ## Implementation
 
 - Coordinator: `src/core/guest-chat-config.ts` (`MYCELLIOS_GUEST_CHAT_ENABLED`,

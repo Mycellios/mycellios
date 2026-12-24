@@ -68,6 +68,8 @@ export class ManagedAntseedGateway {
   private discovered: ManagedCatalogDiscovery[] = [];
   private readonly cooldown = new FreeOfferCooldown();
   private readonly probes = new FreeOfferProbes();
+  /** False in the coordinator: Mycellios Free is native only, so no Free alias or free probe here. */
+  freeAlias = true;
   constructor(private readonly key: string, base: string, private readonly allowed: readonly string[],
     private readonly funding: number | null = null, private readonly transport: typeof fetch = fetch,
     private readonly contract = "") {
@@ -262,6 +264,7 @@ export class ManagedAntseedGateway {
   }
   /** Background tool-call probes of the strongest free routes; the catalog never waits for them. */
   private qualifyFreeRoutes() {
+    if (!this.freeAlias) return;
     void this.probes.run(this.probes.due(this.offers.values()), offer => this.probe(offer));
   }
   /** One zero-bounded tool call. A refusal rests the seller; a wrong answer is never recommended. */
@@ -290,13 +293,13 @@ export class ManagedAntseedGateway {
   }
   catalog(): ManagedModel[] {
     if (Date.now() - this.refreshedAt >= TTL) return [];
-    const free = this.funding === null ? null : freeRouteModel(freeRoutePool(this.offers.values(), this.probes), this.funding);
+    const free = !this.freeAlias || this.funding === null ? null : freeRouteModel(freeRoutePool(this.offers.values(), this.probes), this.funding);
     return [...[...this.offers.values()].map(o => o.public), ...(free ? [free] : [])];
   }
   /** A concrete route, or for the stable free model the pool route this conversation maps to. */
   private route(model: string, request: ManagedTextRequest) {
     if (Date.now() - this.refreshedAt >= TTL) return undefined;
-    return model === FREE_ROUTE_ID ? pickFreeRoute(freeRoutePool(this.offers.values(), this.probes), request) : this.offers.get(model);
+    return model === FREE_ROUTE_ID && this.freeAlias ? pickFreeRoute(freeRoutePool(this.offers.values(), this.probes), request) : this.offers.get(model);
   }
   inventory() {return this.discovered.map(row => ({...row, available: Date.now() - this.refreshedAt < TTL && row.available}));}
   quote(request: ManagedTextRequest): AntseedGatewayQuote {

@@ -14,7 +14,7 @@ describe("optional first-party provider with private upstream routing",()=>{
   expect(r.catalog()).toEqual([]);
   expect(()=>r.quote({model,messages:[]})).toThrow("managed_model_unavailable");
   Object.assign(a.catalog()[0]!.pricing,{input:"0",output:"0"});
-  expect(r.catalog()[0]?.id).toBe(model);
+  expect(r.catalog()).toEqual([]);
   expect(()=>r.quote({model,messages:[]})).toThrow("managed_model_unavailable");
   expect(a.execute).not.toHaveBeenCalled();
  });

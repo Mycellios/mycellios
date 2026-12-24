@@ -11,7 +11,7 @@ export class VastCatalogUnavailable extends Error {}
 
 type Chunk=(v:Record<string,unknown>)=>void;
 type Submitted=(job:unknown)=>Promise<void>;
-interface BackendQuote extends GatewayQuote {run(chunk?:Chunk,submitted?:Submitted,payload?:unknown,client?:AbortSignal,bind?:(provider:string)=>Promise<void>):Promise<ManagedTextResult>}
+interface BackendQuote extends GatewayQuote {run(chunk?:Chunk,submitted?:Submitted,payload?:unknown,client?:AbortSignal):Promise<ManagedTextResult>}
 export interface ManagedTextBackend {
  museAdmission?(request: ManagedTextRequest, hint: unknown): MuseAdmission | undefined;
  readonly id:string;ensureFresh(request?:ManagedTextRequest):Promise<void>;catalog():ManagedModel[];quote(request:ManagedTextRequest,accountId?:string):BackendQuote;
@@ -49,9 +49,9 @@ export class ManagedTextRouter {
  }
  async ensureFresh(request?:ManagedTextRequest, phase?:"quote"|"dispatch"){
   const vast=request && isVast(request.model);
-  const pooled=request?.model===FREE_ROUTE_ID && this.backends.has("free-pool");
+  const free=request?.model===FREE_ROUTE_ID;
   await Promise.all([...this.backends.values()].map(async backend=>{
-   if(pooled && backend.id!=="free-pool")return;
+   if(free && backend.id!=="free-native")return;
    if(request && vast !== (backend.id==="vast-gguf"))return;
    try{
     await backend.ensureFresh(request);
@@ -73,10 +73,14 @@ export class ManagedTextRouter {
    const routes=this.routes.length && backend.id!=="vast-gguf"?this.routes.filter(r=>r.backend===backend.id):models.map(m=>({id:m.id,backend:backend.id,model:m.id}));
    for(const route of routes){const model=models.find(m=>m.id===route.model);if(model)result.push({route,backend,model});}
   }
-  // Colliding automatic names are unavailable rather than silently choosing another payer/backend.
-  const counts=new Map<string,number>();for(const e of result)counts.set(e.route.id,(counts.get(e.route.id)??0)+1);
-  return result.filter(({route,model})=>counts.get(route.id)===1 && (route.id!==FREE_ROUTE_ID ||
+  // Mycellios Free is served only by the distributed network, at exact zero. No external supplier, mapping or rename
+  // reaches it, so their offers are dropped before they could collide with the native one.
+  const owned=result.filter(({route,backend,model})=>(route.id!==FREE_ROUTE_ID && model.id!==FREE_ROUTE_ID) ||
+    (backend.id==="free-native" && route.id===FREE_ROUTE_ID && model.id===FREE_ROUTE_ID &&
     [model.pricing.input,model.pricing.output,model.pricing.request??"0"].every(zero)));
+  // Colliding automatic names are unavailable rather than silently choosing another payer/backend.
+  const counts=new Map<string,number>();for(const e of owned)counts.set(e.route.id,(counts.get(e.route.id)??0)+1);
+  return owned.filter(({route})=>counts.get(route.id)===1);
  }
  catalog():ManagedModel[]{return this.entries().filter(({model})=>model.modality==="text").map(({route,model})=>({...model,id:route.id,name:route.name??model.name,owned_by:"mycellios",processing:"external"}));}
  quoteForAccount(request:ManagedTextRequest,accountId:string):RoutedTextQuote {
@@ -87,7 +91,7 @@ export class ManagedTextRouter {
   const aliases=request.model===FREE_ROUTE_ID || this.routes.length || request.model.startsWith("mycellios/managed/vast/") ? [] : entries.filter(e=>e.model.aliases?.includes(request.model));
   const entry=entries.find(e=>e.route.id===request.model)??(aliases.length===1?aliases[0]:undefined);
   if(!entry)throw new Error("managed_model_unavailable");
-  const inner=entry.backend.quote({...request,model:entry.route.model},(entry.backend.id==="vast-gguf" || entry.backend.id==="free-pool")?accountId:undefined);
+  const inner=entry.backend.quote({...request,model:entry.route.model},(entry.backend.id==="vast-gguf" || entry.backend.id==="free-native")?accountId:undefined);
   // A stale catalog or an operator alias must never make the automatic first turn billable.
   if(request.model===FREE_ROUTE_ID && (inner.maximumMicrounits!==0 || !zero(inner.maximumUsd)))
    throw new Error("managed_model_unavailable");
@@ -96,11 +100,10 @@ export class ManagedTextRouter {
    ...(inner.billingContext===undefined?{}:{billingContext:inner.billingContext}),
    body:{...(inner.body.max_tokens===undefined?{}:{max_tokens:inner.body.max_tokens}),route:{backend:entry.backend.id,model:entry.route.model,publicModel:request.model},request:inner.body}};
  }
- async execute(q:RoutedTextQuote,chunk?:Chunk,submitted?:Submitted,payload?:unknown,client?:AbortSignal,bind?:(provider:string)=>Promise<void>):Promise<ManagedTextResult> {
-  let backend=q.provider;
+ async execute(q:RoutedTextQuote,chunk?:Chunk,submitted?:Submitted,payload?:unknown,client?:AbortSignal):Promise<ManagedTextResult> {
+  const backend=q.provider;
   const result=await q.inner.run(chunk?v=>chunk({...v,...(v.model?{model:q.publicModel}:{})}):undefined,
-   submitted?job=>submitted({backend,publicModel:q.publicModel,job}):undefined,payload,client,
-   bind ? async id=>{await bind(id);backend=id;} : undefined);
+   submitted?job=>submitted({backend,publicModel:q.publicModel,job}):undefined,payload,client);
   return {...result,response:{...result.response,model:q.publicModel}};
  }
  isConfiguredTextRoute(id:string,backend:string) {

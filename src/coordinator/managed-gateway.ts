@@ -159,26 +159,11 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
     if (!(await this.purchases.claim(reservation.id, accountId))) throw new Error("managed_submission_in_progress");
     try {
       if (signal?.aborted) throw Object.assign(new Error("managed_client_disconnected"), { notSubmitted: true });
-      // Bind a pooled reservation to the real supplier before its POST. Only a definitive
-      // refusal can replace that binding and discard the refused supplier's recovery intent.
-      let bound = quote.provider ?? this.provider.provider;
-      const bind = bound === "free-pool" && request.model === FREE_ROUTE_ID && quote.maximumUsd === "0"
-        ? async (provider: string) => {
-          if (!["antseed","antseed-gateway","free-openrouter","free-groq","free-cloudflare","free-native"].includes(provider))
-            throw new Error("managed_backend_invalid");
-          await this.purchases.assertAdmitting(provider);
-          const changed = await this.db.raw.prepare(`UPDATE economic_managed_purchases SET provider=?,remote_job_json=NULL
-            WHERE usage_id=? AND account_id=? AND provider=? AND model=? AND maximum_usd='0'
-            AND state='submitted' AND provider_receipt_id IS NULL AND NOT safety_stop`)
-            .run(provider,reservation.id,accountId,bound,FREE_ROUTE_ID);
-          if (Number(changed.changes) !== 1) throw new Error("managed_submission_claim_lost");
-          bound = provider;
-        } : undefined;
       const result = await this.provider.execute(quote, onChunk, async job => {
         const saved = await this.db.raw.prepare("UPDATE economic_managed_purchases SET remote_job_json=? WHERE usage_id=? AND state='submitted'")
           .run(JSON.stringify(job),reservation.id);
         if (Number(saved.changes) !== 1) throw new Error("managed_submission_claim_lost");
-      },privatePayload,signal,bind);
+      },privatePayload,signal);
       await this.purchases.recordReceipt(reservation.id, accountId, result.receiptId, result);
       return await this.finish(reservation.id, accountId, result);
     } catch (error) {

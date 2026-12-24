@@ -1,6 +1,4 @@
-import { freeCloudBackends } from "./managed-free-cloud.js";
 import { nativeFreeBackend } from "./managed-free-native.js";
-import { freePool } from "./managed-free-pool.js";
 import { freshPublicCatalog } from "./public-models.js";
 import { VastConsent, vastBackend, isVast, sponsoredVastAccount } from "./managed-vast.js";
 import { mountVoiceWallet } from "./voice-wallet.js";
@@ -57,19 +55,19 @@ export async function initializeManagedProvider(config: CoordinatorConfig, datab
   const settings = config.managedProvider;
   const upstream = settings.upstream ?? "antseed";
   if (upstream !== "openrouter" && settings.mediaEnabled) throw new Error("managed_antseed_media_not_qualified");
-  const text = upstream === "antseed"
+  // "native" serves only the distributed network and holds no third-party credential.
+  const text = upstream === "native" ? null : upstream === "antseed"
     ? new ManagedAntseedText(settings.antseedControlSecret ?? "", settings.modelAllowlist, fetch, settings.fundingCostBasisPoints ?? null)
     : upstream === "antseed-gateway" ? new ManagedAntseedGateway(settings.antseedGatewayKey ?? "", settings.antseedGatewayBaseUrl ?? "",
       settings.modelAllowlist, settings.fundingCostBasisPoints ?? null, fetch, settings.antseedGatewayContract)
       : new ManagedOpenRouter(settings.openRouterKey ?? "", settings.modelAllowlist, fetch, settings.fundingCostBasisPoints ?? null);
-  const backend = text instanceof ManagedAntseedText ? managedTextBackend("antseed",text)
+  if (text instanceof ManagedAntseedText || text instanceof ManagedAntseedGateway) text.freeAlias = false;
+  const backend = !text ? null : text instanceof ManagedAntseedText ? managedTextBackend("antseed",text)
     : text instanceof ManagedAntseedGateway ? managedTextBackend("antseed-gateway",text) : managedTextBackend("openrouter",text);
   const consent = path ? new VastConsent(database) : null;
   if (settings.textRoutes?.some(route => isVast(route.id) || route.backend==="vast-gguf"))
     throw new Error("managed_routes_invalid");
-  const sources = settings.textRoutes?.length ? [backend] : freePool(backend, [
-    ...freeCloudBackends(settings.modelAllowlist), ...[nativeFreeBackend(database)].filter(b => b !== null),
-  ]);
+  const sources = [...(backend ? [backend] : []), nativeFreeBackend(database)];
   if (path && consent) sources.push(vastBackend(path,consent));
   const provider = new ManagedTextRouter(sources,settings.textRoutes);
   // The first account sees the full current catalog, without a second-open warmup.
@@ -120,10 +118,10 @@ export async function initializeManagedProvider(config: CoordinatorConfig, datab
     mediaCatalog: () => (videoGateway ?? mediaGateway).catalog(),
     vastConsent: consent,
     catalog: () => gateway.catalog(),
-    inventory: async () => text.inventory(),
+    inventory: async () => text?.inventory() ?? [],
     mount: (app: FastifyInstance, principalFor: (request: FastifyRequest) => Principal) => {
       const account=(request:FastifyRequest)=>payer(principalFor(request));
-      app.get("/v1/managed/catalog",async request=>{account(request);await text.ensureFresh();await (video??media).ensureFresh();return {provider:"Mycellios",data:text.inventory(),applications:(video??media).catalog(),unqualifiedApplications:mediaCatalog?.inventory()??[]};});
+      app.get("/v1/managed/catalog",async request=>{account(request);await text?.ensureFresh();await (video??media).ensureFresh();return {provider:"Mycellios",data:text?.inventory() ?? [],applications:(video??media).catalog(),unqualifiedApplications:mediaCatalog?.inventory()??[]};});
       consent?.mount(app, request => {
         const principal = principalFor(request);
         return principal.kind === "user" ? principal.userId : null;

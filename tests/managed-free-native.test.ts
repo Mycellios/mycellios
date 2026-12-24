@@ -8,17 +8,17 @@ import { FREE_ROUTE_ID } from "../src/coordinator/managed-free-offers.js";
 
 const request = { model: FREE_ROUTE_ID, messages: [{ role: "user", content: "hola" }] };
 const weather = JSON.stringify({ call: "get_weather", arguments: { city: "Madrid" } });
-function fixture(probe = weather) {
+function fixture(probe = weather, allowed: string | null = "a,b") {
   const db = {} as MeshDatabase;
-  const backend = nativeFreeBackend(db, "a,b")!;
+  const backend = nativeFreeBackend(db, allowed ?? undefined);
   const models = vi.fn(async () => [{ id: "a", replicas: 1, pipelines: 1, contextLimit: 65_536 }]);
   const price = vi.fn(async (_id: string, _route: string) => ({
     inputMicrounitsPerToken: 0,
     outputMicrounitsPerToken: 0,
   }));
-  const hasCapacity = vi.fn(async () => true);
+  const hasCapacity = vi.fn(async (_chat: { model: string }) => true);
   const answers = [probe, "Hola"];
-  const submit = vi.fn(async () => {
+  const submit = vi.fn(async (_chat: { model: string }) => {
     const result = {
       text: answers.shift(),
       jobId: "job",
@@ -45,9 +45,12 @@ function fixture(probe = weather) {
 }
 
 describe("native capacity for Mycellios Free", () => {
-  it("requires opt-in and a scoped scheduler", async () => {
-    expect(nativeFreeBackend({} as MeshDatabase, "")).toBeNull();
-    const isolated = nativeFreeBackend({} as MeshDatabase, "a")!;
+  it("admits nothing under an empty operator restriction or without a scoped scheduler", async () => {
+    const restricted = fixture(weather, "");
+    await restricted.refresh();
+    expect(restricted.backend.catalog()).toEqual([]);
+    expect(restricted.submit).not.toHaveBeenCalled();
+    const isolated = nativeFreeBackend({} as MeshDatabase, "a");
     await isolated.ensureFresh();
     expect(isolated.catalog()).toEqual([]);
   });
@@ -64,6 +67,25 @@ describe("native capacity for Mycellios Free", () => {
     expect(backend.catalog()).toEqual([]);
     expect(submit).not.toHaveBeenCalled();
   });
+  it("admits every compatible zero-priced model as it joins and moves on when one has no capacity", async () => {
+    const { backend, models, hasCapacity, submit, refresh, answers } = fixture(weather, null);
+    const node = (id: string, contextLimit: number) => ({ id, replicas: 1, pipelines: 0, contextLimit });
+    models.mockResolvedValue([node("first", 65_536)]);
+    await refresh();
+    expect(backend.catalog()).toHaveLength(1);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 6_000);
+    answers[0] = weather;
+    models.mockResolvedValue([node("first", 65_536), node("joined", 32_768), node("jev", 65_536)]);
+    await refresh();
+    clock.mockRestore();
+    expect(submit.mock.calls.map(([chat]) => chat.model)).toEqual(["first", "joined"]);
+    hasCapacity.mockImplementation(async (chat) => chat.model === "joined");
+    answers[0] = "Hola";
+    const quote = backend.quote(request);
+    expect(quote.body).not.toHaveProperty("privacy");
+    expect(await quote.run()).toMatchObject({ usd: "0", receiptId: "signed" });
+    expect(submit.mock.calls.at(-1)![0].model).toBe("joined");
+  });
   it("does not treat plain text as proof of tool use", async () => {
     const { backend, refresh, submit } = fixture("Madrid");
     await refresh();
@@ -76,7 +98,7 @@ describe("native capacity for Mycellios Free", () => {
     expect(submit).toHaveBeenCalledTimes(1);
     expect(backend.catalog()).toMatchObject([{ id: FREE_ROUTE_ID, recommended: true }]);
     const quote = backend.quote(request);
-    expect(quote).toMatchObject({ maximumUsd: "0", maximumMicrounits: 0, body: { model: "a" } });
+    expect(quote).toMatchObject({ maximumUsd: "0", maximumMicrounits: 0 });
     expect(await quote.run()).toMatchObject({
       usd: "0",
       receiptId: "signed",

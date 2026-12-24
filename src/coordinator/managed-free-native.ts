@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { DECISION_MODEL } from "../contracts/decision.js";
+import { EMBEDDING_MODEL } from "../contracts/embedding.js";
 import { MANAGED_FREE_TEXT_MAX_REQUEST_BYTES } from "../contracts/managed-provider.js";
+import { isSpeechModel } from "../contracts/speech.js";
+import { isTranscriptionModel } from "../contracts/transcription.js";
 import type { CompletionResult } from "../contracts/types.js";
 import type { EconomicLedger } from "../economy/economic-ledger.js";
 import type { AvailableModel } from "../scheduler/scheduler.js";
@@ -17,6 +21,7 @@ import {
 } from "./managed-free-offers.js";
 import type { ManagedTextRequest, ManagedTextResult } from "./managed-openrouter.js";
 import type { ManagedTextBackend } from "./managed-text-router.js";
+import { requiresOwnerScopedPlacement } from "./memory-embedding-owner-scope.js";
 import type { JobStreamEvent, MeshService } from "./mesh-service.js";
 import { nativeCreditMetadata } from "./model-credit-pricing.js";
 
@@ -204,11 +209,20 @@ async function execute(host: NativeHost, plan: ReturnType<typeof prepare>, clien
   }
 }
 
+// Non-chat services never receive a probe, and private-memory replicas never serve strangers.
+const isChatModel = (id: string) =>
+  id !== DECISION_MODEL &&
+  id !== EMBEDDING_MODEL &&
+  !isSpeechModel(id) &&
+  !isTranscriptionModel(id) &&
+  !requiresOwnerScopedPlacement(id);
+
 async function eligible(host: NativeHost, model: AvailableModel): Promise<Candidate | null> {
   if (
     !model.contextLimit ||
     model.contextLimit < FREE_RECOMMENDED_MIN_CONTEXT ||
-    model.id.startsWith("mycellios/managed/")
+    model.id.startsWith("mycellios/managed/") ||
+    !isChatModel(model.id)
   )
     return null;
   const metadata = await nativeCreditMetadata(host.ledger, model);
@@ -216,33 +230,47 @@ async function eligible(host: NativeHost, model: AvailableModel): Promise<Candid
   return { id: model.id, context: model.contextLimit, output: Math.min(4096, model.maxOutputTokens ?? 4096) };
 }
 
+/**
+ * The only supplier of Mycellios Free: every compatible zero-priced model the network serves now.
+ * The optional operator list narrows it; a configured but empty list admits nothing.
+ */
 export function nativeFreeBackend(
   database: MeshDatabase,
   configured = process.env.MYCELLIOS_FREE_NATIVE_MODELS,
-): ManagedTextBackend | null {
-  const ids = new Set(
-    configured
-      ?.split(",")
-      .map((id) => id.trim())
-      .filter(Boolean),
-  );
-  if (!ids.size) return null;
+): ManagedTextBackend {
+  const allowed =
+    configured === undefined
+      ? null
+      : new Set(
+          configured
+            .split(",")
+            .map((id) => id.trim())
+            .filter(Boolean),
+        );
   const probes = new Map<string, { passed: boolean; expires: number }>();
+  const used = new Map<string, number>();
+  let dispatches = 0;
   let ready: Candidate[] = [];
   let pending: Promise<void> | undefined;
   let refreshAt = 0;
+  const qualified = (id: string) => {
+    const probe = probes.get(id);
+    return !!probe?.passed && probe.expires > Date.now();
+  };
+  const current = () => ready.filter((m) => qualified(m.id));
+  const rest = (id: string) => probes.set(id, { passed: false, expires: Date.now() + 30_000 });
   async function refresh(host: NativeHost) {
-    const models = (await host.models()).filter((m) => ids.has(m.id));
+    const models = (await host.models()).filter((m) => !allowed || allowed.has(m.id));
     const candidates = (await Promise.all(models.map((m) => eligible(host, m)))).filter((m) => m !== null);
-    ready = candidates
-      .filter((m) => {
-        const probe = probes.get(m.id);
-        return probe?.passed && probe.expires > Date.now();
-      })
-      .sort((a, b) => b.context - a.context);
+    ready = candidates.filter((m) => qualified(m.id)).sort((a, b) => b.context - a.context);
     refreshAt = Date.now() + 5000;
     // Never await inference on the catalog path, including at startup.
-    for (const model of candidates.filter((m) => (probes.get(m.id)?.expires ?? 0) <= Date.now()).slice(0, 2)) {
+    const expired = (id: string) => probes.get(id)?.expires ?? 0;
+    const due = candidates
+      .filter((m) => expired(m.id) <= Date.now())
+      // Never-probed newcomers go before models that keep failing.
+      .sort((a, b) => expired(a.id) - expired(b.id));
+    for (const model of due.slice(0, 2)) {
       const probe = { passed: false, expires: Date.now() + 30_000 };
       probes.set(model.id, probe);
       void Promise.resolve()
@@ -266,9 +294,6 @@ export function nativeFreeBackend(
         .catch(() => {});
     }
   }
-  function current() {
-    return ready.find((m) => (probes.get(m.id)?.expires ?? 0) > Date.now() && probes.get(m.id)?.passed);
-  }
   return {
     id: "free-native",
     async ensureFresh() {
@@ -284,37 +309,51 @@ export function nativeFreeBackend(
       await pending;
     },
     catalog() {
-      const model = current();
+      const [model] = current();
       return model ? [{ ...freeRouteModel([model], 0)!, ...freeTextLimits(model.context, model.output) }] : [];
     },
     quote(request, account) {
       // Guest traffic must never enter the native job store.
       if (account?.startsWith("guest:")) throw new Error("managed_model_unavailable");
-      const model = current(),
-        host = hosts.get(database);
-      if (!model || !host) throw new Error("managed_model_unavailable");
-      const plan = prepare(request, model);
+      const host = hosts.get(database);
+      let failure: unknown = new Error("managed_model_unavailable");
+      const fitting = current().flatMap((model) => {
+        try {
+          return [{ model, plan: prepare(request, model) }];
+        } catch (error) {
+          failure = error;
+          return [];
+        }
+      });
+      if (!host || !fitting.length) throw failure;
       return {
         maximumUsd: "0",
         maximumMicrounits: 0,
         expiresAt: Date.now() + 15_000,
-        body: plan.chat,
+        // Independent of the node chosen at dispatch, so the signed quote stays valid as nodes change.
+        body: { ...request, max_tokens: request.max_tokens ?? 256 },
         async run(_chunk, _submitted, _payload, client) {
-          try {
-            const live = (await host.models()).find((m) => m.id === model.id);
-            const fresh = live && (await eligible(host, live));
-            if (
-              !fresh ||
-              fresh.context < model.context ||
-              fresh.output < model.output ||
-              current()?.id !== model.id
-            )
-              throw Object.assign(new Error("managed_model_unavailable"), { notSubmitted: true });
-            return await execute(host, plan, client);
-          } catch (error) {
-            if (!client?.aborted) probes.set(model.id, { passed: false, expires: Date.now() + 30_000 });
-            throw error;
+          // Least recently used first, so work spreads over every qualified model.
+          fitting.sort((a, b) => (used.get(a.model.id) ?? 0) - (used.get(b.model.id) ?? 0));
+          let unavailable: unknown = Object.assign(new Error("managed_model_unavailable"), {
+            notSubmitted: true,
+          });
+          for (const { model, plan } of fitting) {
+            try {
+              const live = (await host.models()).find((m) => m.id === model.id);
+              const fresh = live && (await eligible(host, live));
+              if (!fresh || fresh.context < model.context || fresh.output < model.output || !qualified(model.id))
+                throw Object.assign(new Error("managed_model_unavailable"), { notSubmitted: true });
+              used.set(model.id, ++dispatches);
+              return await execute(host, plan, client);
+            } catch (error) {
+              if (!client?.aborted) rest(model.id);
+              // Only work that provably never started may move to another node.
+              if (client?.aborted || (error as { notSubmitted?: unknown }).notSubmitted !== true) throw error;
+              unavailable = error;
+            }
           }
+          throw unavailable;
         },
       };
     },
