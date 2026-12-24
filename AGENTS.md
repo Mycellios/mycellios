@@ -1077,7 +1077,7 @@ These rules apply to the complete repository.
   migration and drain all older coordinators before enabling it. Keep the nominal
   hold, receipt and operator budgets even when the wallet debit is zero. See
   specs/managed-provider/spec.md and run the isolated managed-purchases suite.
-  For managed Vast and AntSeed text only, operator coverage may release the
+  For managed Vast, AntSeed and exact-zero pooled text, operator coverage may release the
   payer hold after 24 hours and exhausted recovery. Preserve the original
   purchase and its maximum in both budgets. Never charge that payer later.
   See the operator coverage rules in `specs/managed-provider/spec.md`.
@@ -1097,7 +1097,10 @@ These rules apply to the complete repository.
   free pool balances independent requests and reserves one of four slots per
   source for signed-in opening turns. Bind the actual provider before dispatch,
   preserve recovery intents and never retry a timeout or partial answer.
-  MYCELLIOS_FREE_NATIVE_MODELS lists comma-separated allowed zero-priced native IDs.
+  MYCELLIOS_FREE_NATIVE_MODELS lists comma-separated operator-approved chat IDs.
+  Admit only currently scheduled native models with a zero price on every available
+  route, at least 32K context and a passing tool probe. Recheck on dispatch, require
+  a signed execution receipt and exclude guests from native job storage.
   For MYCELLIOS_FREE_{OPENROUTER,GROQ,CLOUDFLARE}, set _FREE_ONLY=true and a
   dedicated _KEY only on accounts with billing disabled. Groq and Workers AI
   require _MODEL and Workers AI also requires _ACCOUNT_ID. Never reuse a paid
