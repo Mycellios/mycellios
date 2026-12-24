@@ -2300,6 +2300,11 @@ the account-wide Vast permission, including API keys and access to paid Muse
 and Qwen. Accepting this notice alone does not submit an inference request.
 Whisper requires no Vast permission.
 
+Direct Muse and Whisper have independent waiting queues and no daily quota.
+The daily free allowance still applies to external models. Keep the original
+idempotency key when checking an interrupted request. Account rate limits,
+input validation and available compute still apply.
+
 After activation, check `GET /v1/managed/models` with an authenticated account.
 Use `POST /v1/chat/completions` with the usual bearer, a fresh `Idempotency-Key`,
 `X-Mycellios-Funding: contribution-credits` and
@@ -2309,8 +2314,8 @@ buyer. The automatic free model and paid model IDs remain separate.
 - `mycellios/managed/direct/muse-glimmer-1.5-free` requires consent for
   processing in China. Send up to eight text messages ending with a user
   question, at most 1,000 UTF-8 bytes altogether. Output is capped at 256
-  tokens. Native inference shares the GPU with other work and retains the
-  account's free allowance. It does not use the seller trial budget.
+  tokens. Native inference shares the GPU with other work. It does not use
+  the seller trial budget.
 - `mycellios/managed/direct/whisper-base-free` requires one user message
   containing a single `input_audio` part with `input_audio.format` set to
   `wav` and `input_audio.data` containing inline base64. Use mono PCM16 at

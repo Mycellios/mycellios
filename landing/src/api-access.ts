@@ -213,9 +213,12 @@ export async function apiRequest<T>(
   accessToken: string,
   init: RequestInit = {},
   apiBaseUrl?: string,
+  options?: { directQueue?: boolean },
 ): Promise<T> {
   const inference = path === "/v1/chat/completions" || path === "/v1/managed/execute";
-  const timeout = AbortSignal.timeout(inference ? 180_000 : init.method && init.method !== "GET" ? 30_000 : 15_000);
+  // Leave time for admission and the separate inference deadline on direct requests.
+  const queued = options?.directQueue && path === "/v1/managed/execute";
+  const timeout = AbortSignal.timeout(queued ? 25 * 60_000 : inference ? 180_000 : init.method && init.method !== "GET" ? 30_000 : 15_000);
   let response: Response;
   try {
     response = await fetch(apiRequestUrl(path, apiBaseUrl), {
