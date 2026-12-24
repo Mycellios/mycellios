@@ -214,6 +214,7 @@ _SIGNATURES: Mapping[str, tuple[object, list[object]]] = {
     "llama_get_embeddings_layer_inp": (_FLOAT_POINTER, [C.c_void_p, C.c_uint32]),
     "llama_get_memory": (C.c_void_p, [C.c_void_p]),
     "llama_memory_seq_rm": (C.c_bool, [C.c_void_p, C.c_int32, C.c_int32, C.c_int32]),
+    "llama_memory_seq_cp": (None, [C.c_void_p, C.c_int32, C.c_int32, C.c_int32, C.c_int32]),
     "llama_model_n_embd": (C.c_int32, [C.c_void_p]),
     "llama_model_n_layer": (C.c_int32, [C.c_void_p]),
     "llama_model_get_vocab": (C.c_void_p, [C.c_void_p]),
@@ -515,6 +516,19 @@ class LlamaCppStage:
             raise LlamaCppRuntimeError("llama_cpp_sequence_capacity_exhausted")
         self._remove(free, 0)
         self._sequences[request_id] = _Sequence(free)
+
+    def begin_from(self, request_id: int, source_request_id: int, token_count: int) -> None:
+        """Begin with a copy of the first positions of another request."""
+
+        source = self._sequence(source_request_id)
+        if type(token_count) is not int or not 0 < token_count <= source.position:
+            raise ValueError("token_count must be within the source request")
+        self.begin(request_id)
+        copy = self._sequences[request_id]
+        # Every sequence has its own buffers, and llama.cpp only copies them whole.
+        self.library.api.llama_memory_seq_cp(self._memory, source.seq_id, copy.seq_id, -1, -1)
+        copy.position = source.position
+        self.truncate(request_id, token_count)
 
     def end(self, request_id: int) -> None:
         sequence = self._sequences.pop(request_id, None)

@@ -119,6 +119,8 @@ MAX_PREFILL_INFLIGHT_CHUNKS = 64
 MAX_PREFILL_INFLIGHT_BYTES = 1 << 30
 MAX_SPECULATIVE_INFLIGHT_WAVES = 16
 MAX_SPECULATIVE_INFLIGHT_BYTES = 1 << 30
+# Copying the KV of a chat takes about as long as reading a few tokens.
+MIN_COMMON_TOKENS = 32
 SCHEDULER_SHUTDOWN_GRACE_SECONDS = 2.0
 CHILD_SHUTDOWN_GRACE_SECONDS = 5.0
 IO_THREAD_SHUTDOWN_GRACE_SECONDS = 2.0
@@ -139,6 +141,14 @@ def _prefill_token_limit(config: Any) -> int | None:
         return int(explicit)
     configured = int(getattr(config, "prefill_chunk_tokens", 0))
     return configured if configured > 0 else None
+
+
+def _prefill_chunk_limit(config: Any) -> int:
+    """Tokens of one prefill chunk. Zero reads the whole prompt at once."""
+
+    configured = int(getattr(config, "prefill_chunk_tokens", 0))
+    limit = _prefill_token_limit(config) or 0
+    return min(configured, limit) if configured and limit else configured or limit
 
 
 def _prefill_inflight_chunk_limit(config: Any) -> int:
@@ -283,6 +293,11 @@ class PipelineEngineConfig:
     # before advancing root KV; zero disables only this secondary ceiling.
     prefill_inflight_chunks: int = 1
     prefill_inflight_bytes: int = 0
+    # What a chat adds in one more turn usually fits in one chunk, and then the
+    # stages work one after another. This many tokens at a time instead, they
+    # work at once. Worth it where a stage takes about as long per token in
+    # small batches as in big ones, as CPUs do. Zero keeps one chunk.
+    short_prefill_tokens: int = 0
     # Physical sparse-tree execution remains off unless all three limits are
     # positive. They are part of the immutable execution/recovery contract even
     # before a branch scheduler is enabled at the root.
@@ -322,6 +337,10 @@ class PipelineEngineConfig:
     # Total idle KV tokens allowed across retained sessions; zero is unbounded.
     max_retained_session_tokens: int = 0
     retained_session_ttl_seconds: float = 600.0
+    # A new chat begins with a copy of what a retained one has of their common
+    # text (GenerationInput.common_tokens), made by each stage on its own. All
+    # the stages must know BEGIN_FROM.
+    share_common_beginnings: bool = False
     tcp_write_chunk_bytes: int | None = None
 
     def __post_init__(self) -> None:
@@ -526,6 +545,16 @@ class PipelineEngineConfig:
                 "prefill_inflight_chunks must be between 1 and "
                 f"{MAX_PREFILL_INFLIGHT_CHUNKS}"
             )
+        if type(self.short_prefill_tokens) is not int or self.short_prefill_tokens < 0:
+            raise ValueError("short_prefill_tokens must be a non-negative integer")
+        if self.short_prefill_tokens and (
+            self.short_prefill_tokens >= self.prefill_chunk_tokens
+            or self.prefill_inflight_chunks < 2
+        ):
+            raise ValueError(
+                "short_prefill_tokens requires a larger prefill_chunk_tokens and "
+                "more than one chunk in flight"
+            )
         if (
             not isinstance(self.prefill_inflight_bytes, int)
             or isinstance(self.prefill_inflight_bytes, bool)
@@ -726,6 +755,10 @@ class PipelineEngineConfig:
             or self.retained_session_ttl_seconds <= 0
         ):
             raise ValueError("retained_session_ttl_seconds must be finite and positive")
+        if type(self.share_common_beginnings) is not bool or (
+            self.share_common_beginnings and self.max_retained_sessions < 1
+        ):
+            raise ValueError("share_common_beginnings requires retained sessions")
         validate_transport_limits(self, "startup_timeout_seconds", "socket_timeout_seconds")
         if not self.first_stage_host.strip():
             raise ValueError("first_stage_host cannot be empty")
@@ -779,6 +812,10 @@ class GenerationInput:
     top_p: float = 1.0
     sampling_seed: bytes | None = None
     sampling_counter: int = 0
+    # How many of the first tokens hold text common to many users, such as the
+    # instructions of an agent. A new chat may begin with the KV that another
+    # one has of them. Zero keeps every chat apart.
+    common_tokens: int = 0
 
     def __post_init__(self) -> None:
         if self.client_id < 0:
@@ -792,6 +829,11 @@ class GenerationInput:
             or self.input_ids.dtype not in (torch.int32, torch.int64)
         ):
             raise ValueError("input_ids must be an integer tensor with shape [1, tokens]")
+        if (
+            type(self.common_tokens) is not int
+            or not 0 <= self.common_tokens <= self.input_ids.shape[1]
+        ):
+            raise ValueError("common_tokens must be a number of tokens of input_ids")
         if self.session_key is not None and (
             not isinstance(self.session_key, str)
             or not self.session_key.strip()
@@ -881,6 +923,8 @@ class PipelineRecoveryIdentity:
     speculative_inflight_bytes: int
     speculation_minimum_speedup: float
     speculation_probe: bool
+    short_prefill_tokens: int
+    share_common_beginnings: bool
 
 
 class PipelineShutdownError(RuntimeError):
@@ -974,6 +1018,8 @@ class _GenerationJob:
     cancel_sent: bool = False
     prefill_offset: int = 0
     prefill_acked_offset: int = 0
+    # A chunk ends where the text common to other chats does.
+    common_cut: int = 0
     prefill_inflight_bytes: int = 0
     prefill_reserved_bytes: int = 0
     inflight_waves: deque[_InflightWave] = field(default_factory=deque)
@@ -1047,6 +1093,9 @@ class _RetainedSession:
     kv_valid_tokens: int
     last_used: float
     busy: bool = False
+    # How many of its first tokens are common text that it read in the chunks
+    # of a new chat.
+    common_cut: int = 0
 
 
 @dataclass(frozen=True)
@@ -1232,6 +1281,7 @@ class DistributedPipelineEngine:
         self._session_retained_tokens = 0
         self._session_reuse_hits = 0
         self._session_reuse_misses = 0
+        self._session_shared_beginnings = 0
         self._session_busy_fallbacks = 0
         self._session_divergence_fallbacks = 0
         self._session_ttl_evictions = 0
@@ -1533,6 +1583,7 @@ class DistributedPipelineEngine:
             "retained_tokens": self._session_retained_tokens,
             "reuse_hits": self._session_reuse_hits,
             "reuse_misses": self._session_reuse_misses,
+            "shared_beginnings": self._session_shared_beginnings,
             "busy_fallbacks": self._session_busy_fallbacks,
             "divergence_fallbacks": self._session_divergence_fallbacks,
             "ttl_evictions": self._session_ttl_evictions,
@@ -1550,7 +1601,7 @@ class DistributedPipelineEngine:
             )
         stage_executor_ids = self._recovery_stage_executor_ids()
         return PipelineRecoveryIdentity(
-            schema_version=5,
+            schema_version=6,
             artifact_identity=self.model_artifact.identity,
             canonical_model_source=self.model_artifact.canonical_source,
             canonical_model_revision=self.model_artifact.canonical_revision,
@@ -1576,6 +1627,8 @@ class DistributedPipelineEngine:
             speculative_inflight_bytes=self.config.speculative_inflight_bytes,
             speculation_minimum_speedup=self.config.speculation_minimum_speedup,
             speculation_probe=self.config.speculation_probe,
+            short_prefill_tokens=self.config.short_prefill_tokens,
+            share_common_beginnings=self.config.share_common_beginnings,
         )
 
     def _recovery_stage_executor_ids(self) -> tuple[str, ...]:
@@ -2513,6 +2566,10 @@ class DistributedPipelineEngine:
         if self._runner.hidden_size != self.hidden_size:
             raise RuntimeError("root stage hidden size differs from the model configuration")
         validate_speculative_runner(config, self._runner)
+        if config.share_common_beginnings and not callable(
+            getattr(self._runner, "begin_from", None)
+        ):
+            raise ValueError("stage runner cannot begin a request from another one")
 
         downstream = connect_with_retry(
             first_stage_host,
@@ -2869,8 +2926,7 @@ class DistributedPipelineEngine:
                     active[wire_id] = job
                     with self._callback_lock:
                         self._callback_routes[wire_id] = job
-                    runner.begin(wire_id)
-                    send_frame(downstream, FrameType.BEGIN, wire_id)
+                    self._open_wire(job, runner, downstream)
             except BaseException as error:
                 if job.wire_id not in active:
                     self._retire_job(job, runner, exception=error, began=False)
@@ -2878,6 +2934,72 @@ class DistributedPipelineEngine:
                     self._retire_job(remaining, runner, exception=error, began=False)
                 raise
         self._dispatch_prefill_credit_round(active, runner, downstream, emulator)
+
+    def _open_wire(
+        self,
+        job: _GenerationJob,
+        runner: StageRunner,
+        downstream: socket.socket,
+    ) -> None:
+        """Begin a fresh request on every stage.
+
+        It begins with the common text that a retained chat has already read,
+        if any. That chat may be busy: a turn never goes below the prefix that
+        it started from.
+        """
+
+        assert job.wire_id is not None
+        source, count = None, 0
+        if self.config.share_common_beginnings:
+            ids = job.request.input_ids.reshape(-1).tolist()
+            # The last token is always forwarded, to produce the next one.
+            cut = min(job.request.common_tokens, len(ids) - 1)
+            if cut >= MIN_COMMON_TOKENS:
+                job.common_cut = cut
+                source, count = self._longest_common_beginning(ids[:cut])
+        if source is None:
+            runner.begin(job.wire_id)
+            send_frame(downstream, FrameType.BEGIN, job.wire_id)
+            return
+        runner.begin_from(job.wire_id, source.wire_id, count)
+        send_frame(
+            downstream,
+            FrameType.BEGIN_FROM,
+            job.wire_id,
+            token_count=count,
+            payload=branch_request_payload(source.wire_id),
+        )
+        job.prefill_offset = count
+        job.prefill_acked_offset = count
+        job.kv_valid = count
+        job.reused_tokens = count
+        self._session_shared_beginnings += 1
+        self._session_reused_token_total += count
+
+    def _longest_common_beginning(
+        self, common: list[int]
+    ) -> tuple[_RetainedSession | None, int]:
+        """The retained chat with most of this common text, and how much it has.
+
+        A copy must hold what the new chat would have computed, and the size of
+        a chunk may change the last decimals. So it takes the common text whole
+        from a chat that also stopped at its end, or else the whole chunks
+        before the two part.
+        """
+
+        best, most = None, MIN_COMMON_TOKENS - 1
+        chunk = _prefill_chunk_limit(self.config)
+        for session in self._retained_sessions.values():
+            known = min(
+                _longest_common_prefix(session.served_ids, common),
+                session.common_cut,
+                session.kv_valid_tokens,
+            )
+            if not known == session.common_cut == len(common):
+                known = known - known % chunk if chunk else 0
+            if known > most:
+                best, most = session, known
+        return best, most
 
     def _checkout_session(
         self,
@@ -2931,6 +3053,10 @@ class DistributedPipelineEngine:
             self._session_retained_tokens += reuse - session.kv_tokens
             session.kv_tokens = reuse
         session.kv_valid_tokens = reuse
+        if reuse < session.common_cut:
+            # From here on it reads in other chunks.
+            chunk = _prefill_chunk_limit(self.config)
+            session.common_cut = reuse - reuse % chunk if chunk else 0
         session.busy = True
         session.last_used = time.monotonic()
         job.session = session
@@ -2995,6 +3121,7 @@ class DistributedPipelineEngine:
                 kv_tokens=kv_tokens,
                 kv_valid_tokens=job.kv_valid,
                 last_used=now,
+                common_cut=job.common_cut,
             )
             self._session_retained_tokens += kv_tokens
         else:
@@ -3234,7 +3361,11 @@ class DistributedPipelineEngine:
             inflight_prefill = sum(
                 1 for wave in job.inflight_waves if wave.is_prefill
             )
-            if inflight_prefill >= _prefill_inflight_chunk_limit(self.config):
+            credits = _prefill_inflight_chunk_limit(self.config)
+            if self._reads_little(job, total):
+                # As many tokens in flight as with whole chunks.
+                credits *= _prefill_chunk_limit(self.config) // self.config.short_prefill_tokens
+            if inflight_prefill >= credits:
                 continue
             wave = self._prepare_next_prefill_chunk(job)
             byte_limit = _prefill_inflight_byte_limit(self.config)
@@ -6728,6 +6859,31 @@ class DistributedPipelineEngine:
                         outbound_bytes=outbound_bytes,
                     )
 
+    def _reads_little(self, job: _GenerationJob, total: int) -> bool:
+        """Whether this turn adds no more than one chunk, to be read in pieces."""
+
+        begins = max(job.common_cut, job.reused_tokens)
+        return (
+            getattr(self.config, "short_prefill_tokens", 0) > 0
+            and job.prefill_offset >= begins
+            and total - begins <= _prefill_chunk_limit(self.config)
+        )
+
+    def _next_prefill_end(self, job: _GenerationJob, total: int) -> int:
+        """Where the next chunk of a prompt ends.
+
+        No chunk crosses the end of the common text, so that a chat which
+        copies it reads the rest in the same chunks as one which reads it all.
+        """
+
+        start = job.prefill_offset
+        size = _prefill_chunk_limit(self.config) or total
+        if start < job.common_cut:
+            return min(start + size, job.common_cut)
+        if self._reads_little(job, total):
+            size = self.config.short_prefill_tokens
+        return min(start + size, total)
+
     def _prepare_next_prefill_chunk(
         self,
         job: _GenerationJob,
@@ -6740,12 +6896,8 @@ class DistributedPipelineEngine:
             raise RuntimeError(
                 f"request {job.wire_id} has invalid prefill offset {start}/{total}"
             )
-        configured = self.config.prefill_chunk_tokens
-        chunk_size = total if configured == 0 else configured
         prefill_limit = _prefill_token_limit(self.config)
-        if prefill_limit is not None:
-            chunk_size = min(chunk_size, prefill_limit)
-        end = min(total, start + chunk_size)
+        end = self._next_prefill_end(job, total)
         input_chunk = job.request.input_ids[:, start:end].to(
             dtype=torch.long,
             device="cpu",

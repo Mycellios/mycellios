@@ -201,6 +201,14 @@ class EngineUnitTests(unittest.TestCase):
                     **common,
                     prefill_inflight_bytes=invalid,
                 )
+        overlapped = dict(prefill_chunk_tokens=64, prefill_inflight_chunks=2, short_prefill_tokens=7)
+        self.assertEqual(PipelineEngineConfig(**common, **overlapped).short_prefill_tokens, 7)
+        for invalid in (
+            {"short_prefill_tokens": -1}, {"short_prefill_tokens": True}, {"short_prefill_tokens": 64},
+            {"prefill_chunk_tokens": 0}, {"prefill_inflight_chunks": 1},
+        ):
+            with self.subTest(short=invalid), self.assertRaisesRegex(ValueError, "short_prefill_tokens"):
+                PipelineEngineConfig(**common, **{**overlapped, **invalid})
         for invalid in (-1, 17, True):
             with self.subTest(max_draft_tokens=invalid), self.assertRaises(
                 (TypeError, ValueError)
@@ -1303,6 +1311,58 @@ class EngineUnitTests(unittest.TestCase):
             self.assertEqual(stats["high_water_chunks"], 6)
             self.assertEqual(stats["max_request_chunks"], 3)
             self.assertEqual(stats["dispatched_chunks"], 6)
+        finally:
+            root.close()
+            child.close()
+
+    def test_what_a_turn_adds_is_read_in_pieces_when_it_fits_in_one_chunk(self) -> None:
+        engine = _root_batch_test_engine(
+            prefill_chunk_tokens=8, prefill_inflight_chunks=2, short_prefill_tokens=3,
+        )
+
+        def ends(total: int, *, cut: int = 0, reused: int = 0) -> list[int]:
+            job = _GenerationJob(GenerationInput(1, torch.ones((1, total), dtype=torch.long), 1), None)
+            job.common_cut, job.reused_tokens, job.prefill_offset = cut, reused, reused
+            result = []
+            while job.prefill_offset < total:
+                job.prefill_offset = engine._next_prefill_end(job, total)
+                result.append(job.prefill_offset)
+            return result
+
+        self.assertEqual(ends(8), [3, 6, 8])
+        self.assertEqual(ends(9), [8, 9])  # a long prompt keeps its chunks
+        self.assertEqual(ends(20, reused=13), [16, 19, 20])
+        self.assertEqual(ends(22, reused=13), [21, 22])
+        # A chat that copies the common text reads the rest like one that reads it all.
+        self.assertEqual(ends(15, cut=10), [8, 10, 13, 15])
+        self.assertEqual(ends(15, cut=10, reused=8), [10, 13, 15])
+        self.assertEqual(ends(15, cut=10, reused=10), [13, 15])
+        self.assertEqual(ends(19, cut=10), [8, 10, 18, 19])
+        engine.config.short_prefill_tokens = 0
+        self.assertEqual(ends(15, cut=10), [8, 10, 15])
+        engine.config.prefill_chunk_tokens = 0
+        self.assertEqual(ends(15, cut=10), [10, 15])
+        self.assertEqual(ends(15), [15])
+
+    def test_pieces_keep_as_many_tokens_in_flight_as_whole_chunks(self) -> None:
+        engine = _root_batch_test_engine(
+            prefill_chunk_tokens=8, prefill_inflight_chunks=2, short_prefill_tokens=2,
+        )
+        runner = _FakeRootBatchRunner()
+        root, child = socket.socketpair()
+        active: dict[int, _GenerationJob] = {}
+        job = _GenerationJob(GenerationInput(1, torch.tensor([[1, 2, 3, 4, 5, 6, 7]]), 1), None)
+        try:
+            engine._admit_batch([job], active, runner, root, LinkEmulator())
+            for _ in range(3):
+                self.assertEqual(engine._dispatch_prefill_credit_round(active, runner, root, LinkEmulator()), 1)
+            self.assertEqual(engine._dispatch_prefill_credit_round(active, runner, root, LinkEmulator()), 0)
+            frames = [recv_frame(child) for _ in range(5)]
+            self.assertEqual(
+                [(frame.frame_type, frame.token_count) for frame in frames[1:]],
+                [(FrameType.PREFILL, 2)] * 3 + [(FrameType.ACTIVATION, 1)],
+            )
+            self.assertEqual(len(job.inflight_waves), 4)
         finally:
             root.close()
             child.close()
@@ -3593,6 +3653,7 @@ def _root_batch_test_engine(
     prefill_chunk_tokens: int,
     prefill_inflight_chunks: int = 1,
     prefill_inflight_bytes: int = 0,
+    short_prefill_tokens: int = 0,
     speculative_max_draft_tokens: int = 0,
     speculative_inflight_waves: int = 1,
     speculative_inflight_bytes: int = 0,
@@ -3607,6 +3668,8 @@ def _root_batch_test_engine(
         prefill_chunk_tokens=prefill_chunk_tokens,
         prefill_inflight_chunks=prefill_inflight_chunks,
         prefill_inflight_bytes=prefill_inflight_bytes,
+        short_prefill_tokens=short_prefill_tokens,
+        share_common_beginnings=False,
         speculative_max_draft_tokens=speculative_max_draft_tokens,
         speculative_inflight_waves=speculative_inflight_waves,
         speculative_inflight_bytes=speculative_inflight_bytes,

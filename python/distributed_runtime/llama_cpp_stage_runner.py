@@ -1,7 +1,7 @@
 """Stage runner that executes a sealed native GGUF package through llama.cpp.
 
-The runner keeps the existing stage contract (BEGIN, forward, TRUNCATE, END)
-and delegates execution to ``llama_cpp_executor.py`` in a Torch-free child
+The runner keeps the existing stage contract (BEGIN, BEGIN_FROM, forward,
+TRUNCATE, END) and delegates execution to ``llama_cpp_executor.py`` in a Torch-free child
 process. It verifies the package exactly as the Torch native GGUF runner does,
 derives the llama.cpp view (``llama_cpp_view.py``) and converts tensors at the
 process boundary.
@@ -213,6 +213,17 @@ class LlamaCppStageRunner:
         with nullcontext() if synthetic else self._admission, self._lock:
             self._call(protocol.OP_BEGIN, request_id)
             self._positions[request_id] = 0
+
+    def begin_from(self, request_id: int, source_request_id: int, token_count: int) -> None:
+        """Begin with a copy of the first positions of another request."""
+
+        with self._admission, self._lock:
+            self._position(source_request_id)
+            self._call(
+                protocol.OP_BEGIN_FROM, request_id, arg=int(token_count),
+                payload=protocol.SOURCE_REQUEST_ID.pack(source_request_id),
+            )
+            self._positions[request_id] = int(token_count)
 
     def end(self, request_id: int) -> None:
         with self._lock:

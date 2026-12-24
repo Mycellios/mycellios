@@ -55,8 +55,11 @@ rows depend only on the model and on that text, so one reading is enough.
 - **Units have names.** A name is a digest of the 64 tokens and of everything
   before them. The leader only sends names. A helper that has not read the text
   can at most confirm a guess of it.
-- **Names belong to a scope**, such as an account. One scope never finds what
-  another one has read. A faster answer would otherwise reveal it.
+- **Names belong to a scope**, such as the chats of one private lab. One scope
+  never finds what another one has read. A faster answer would otherwise reveal
+  it. On a public route the scope cannot be an account, since a node must not
+  learn who asks. It would have to be text that many accounts share, as in
+  [shared beginnings](../shared-beginnings/spec.md).
 - **Rows stay in memory, under a limit, and never on disk.** The units used
   longest ago make room, the end of a text before its beginning.
 - **A slow connection costs little.** The leader sees the pace of the first

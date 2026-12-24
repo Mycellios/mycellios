@@ -39,6 +39,9 @@ OP_TRUNCATE = 3
 OP_TOKENS = 4
 OP_HIDDEN = 5
 OP_CLOSE = 6
+OP_BEGIN_FROM = 7
+
+SOURCE_REQUEST_ID = struct.Struct("<q")
 
 # Output selection for OP_TOKENS / OP_HIDDEN on a tail stage.
 MODE_NONE = 0
@@ -239,6 +242,9 @@ class _Executor:
                     return
                 if op == OP_BEGIN:
                     self.stage.begin(request_id)
+                    write_response(sink, STATUS_OK, KIND_EMPTY, 0, b"")
+                elif op == OP_BEGIN_FROM:
+                    self.stage.begin_from(request_id, *SOURCE_REQUEST_ID.unpack(payload), arg)
                     write_response(sink, STATUS_OK, KIND_EMPTY, 0, b"")
                 elif op == OP_END:
                     self.stage.end(request_id)

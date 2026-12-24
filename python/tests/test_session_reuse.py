@@ -20,6 +20,7 @@ import socket
 import threading
 import unittest
 from concurrent.futures import CancelledError as FutureCancelledError
+from unittest.mock import patch
 
 import torch
 
@@ -30,7 +31,12 @@ from distributed_runtime.engine import (
     _GenerationJob,
     _longest_common_prefix,
 )
-from distributed_runtime.protocol import FrameType, TensorCodec, recv_frame
+from distributed_runtime.protocol import (
+    FrameType,
+    TensorCodec,
+    decode_branch_request_id,
+    recv_frame,
+)
 
 
 class LongestCommonPrefixTests(unittest.TestCase):
@@ -73,6 +79,14 @@ class SessionConfigurationTests(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 GenerationInput(1, ids, 4, session_key=invalid)
 
+    def test_generation_input_common_tokens_are_part_of_the_prompt(self) -> None:
+        ids = torch.tensor([[1, 2, 3]], dtype=torch.long)
+        self.assertEqual(GenerationInput(1, ids, 4).common_tokens, 0)
+        self.assertEqual(GenerationInput(1, ids, 4, common_tokens=3).common_tokens, 3)
+        for invalid in (-1, 4, True, 1.0, None):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                GenerationInput(1, ids, 4, common_tokens=invalid)
+
 
 class _SessionRunner:
     """Root-runner double: tracks per-wire KV length and END calls only."""
@@ -83,6 +97,11 @@ class _SessionRunner:
 
     def begin(self, request_id: int) -> None:
         self.tokens[request_id] = 0
+
+    def begin_from(self, request_id: int, source_request_id: int, token_count: int) -> None:
+        if not 0 < token_count <= self.tokens[source_request_id]:
+            raise ValueError("cannot copy beyond the current KV")
+        self.tokens[request_id] = token_count
 
     def end(self, request_id: int) -> None:
         self.ended.append(request_id)
@@ -102,6 +121,8 @@ def _bare_engine(
     max_retained_sessions: int = 4,
     max_retained_session_tokens: int = 0,
     retained_session_ttl_seconds: float = 60.0,
+    share_common_beginnings: bool = False,
+    prefill_chunk_tokens: int = 0,
 ) -> DistributedPipelineEngine:
     engine = DistributedPipelineEngine.__new__(DistributedPipelineEngine)
     engine.config = PipelineEngineConfig(
@@ -110,11 +131,14 @@ def _bare_engine(
         max_retained_sessions=max_retained_sessions,
         max_retained_session_tokens=max_retained_session_tokens,
         retained_session_ttl_seconds=retained_session_ttl_seconds,
+        share_common_beginnings=share_common_beginnings,
+        prefill_chunk_tokens=prefill_chunk_tokens,
     )
     engine._retained_sessions = {}
     engine._session_retained_tokens = 0
     engine._session_reuse_hits = 0
     engine._session_reuse_misses = 0
+    engine._session_shared_beginnings = 0
     engine._session_busy_fallbacks = 0
     engine._session_divergence_fallbacks = 0
     engine._session_ttl_evictions = 0
@@ -132,6 +156,7 @@ def _finished_job(
     step: int,
     token_ids: tuple[int, ...],
     kv_valid: int,
+    common: int = 0,
 ) -> _GenerationJob:
     job = _GenerationJob(
         request=GenerationInput(
@@ -139,6 +164,7 @@ def _finished_job(
             input_ids=torch.tensor([ids], dtype=torch.long),
             max_new_tokens=8,
             session_key=key,
+            common_tokens=common,
         ),
         callback=None,
     )
@@ -169,7 +195,7 @@ class SessionStateMachineTests(unittest.TestCase):
         finally:
             self.peer.settimeout(1.0)
 
-    def _retain_first_turn(self, key: str = "chat-a", wire_id: int = 7) -> None:
+    def _retain_first_turn(self, key: str = "chat-a", wire_id: int = 7, common: int = 0) -> None:
         # Turn 1 served prompt [1,2,3,4] and emitted [50,51]; the last emitted
         # token was never forwarded, so the physical/valid KV holds 5 tokens.
         self.runner.begin(wire_id)
@@ -182,6 +208,7 @@ class SessionStateMachineTests(unittest.TestCase):
             token_ids=(50, 51),
             kv_valid=5,
         )
+        job.common_cut = common
         self.assertTrue(
             self.engine._try_retain_session(job, self.runner, self.downstream)
         )
@@ -263,6 +290,96 @@ class SessionStateMachineTests(unittest.TestCase):
         self.assertEqual(self.engine._session_retained_tokens, 0)
         self.assertEqual(self.engine._session_divergence_fallbacks, 1)
 
+    def _open(self, ids: list[int], common: int, *, known: int = 0) -> _GenerationJob:
+        """Open the wire 20 of a new chat, which begins with ``known`` tokens of the wire 7."""
+
+        job = _finished_job(ids, "new-chat", wire_id=20, step=0, token_ids=(), kv_valid=0, common=common)
+        with patch("distributed_runtime.engine.MIN_COMMON_TOKENS", 2):
+            self.engine._open_wire(job, self.runner, self.downstream)
+        frame = recv_frame(self.peer)
+        self.assertEqual(frame.request_id, 20)
+        if known:
+            self.assertEqual((frame.frame_type, frame.token_count), (FrameType.BEGIN_FROM, known))
+            self.assertEqual(decode_branch_request_id(frame), 7)
+        else:
+            self.assertEqual(frame.frame_type, FrameType.BEGIN)
+        self.assertEqual(self.runner.tokens[20], known)
+        self.assertEqual(
+            (job.prefill_offset, job.prefill_acked_offset, job.kv_valid, job.reused_tokens), (known,) * 4
+        )
+        return job
+
+    def test_new_chat_begins_with_the_common_text_of_a_retained_one(self) -> None:
+        self.engine = _bare_engine(share_common_beginnings=True)
+        self._retain_first_turn(common=3)
+        job = self._open([1, 2, 3, 70, 71], common=3, known=3)
+        self.assertEqual(self.engine.session_stats["shared_beginnings"], 1)
+        self.assertEqual(self.engine.session_stats["reused_tokens_total"], 3)
+
+        # The other chat keeps its place and everything that it had read.
+        session = self.engine._retained_sessions["chat-a"]
+        self.assertEqual((session.kv_tokens, session.busy, self.runner.tokens[7]), (5, False, 5))
+        # And the new one can be the source of the next.
+        self.runner.tokens[20], job.kv_valid = 5, 5
+        self.assertTrue(self.engine._try_retain_session(job, self.runner, self.downstream))
+        self.assertEqual(self.engine._session_retained_tokens, 10)
+        self.assertEqual(self.engine._retained_sessions["new-chat"].common_cut, 3)
+
+    def test_new_chat_gets_common_text_that_both_read_in_the_same_chunks(self) -> None:
+        same = [1, 2, 3, 4, 50, 51, 60]  # what the other chat said, word for word
+        for chunk, common, known in (
+            (0, 4, 4), (0, 3, 0), (0, 7, 0),  # whole, or nothing without chunks
+            (2, 4, 4), (2, 3, 2), (2, 7, 4), (3, 7, 3), (2, 1, 0), (2, 0, 0),
+        ):
+            with self.subTest(chunk=chunk, common=common):
+                self.engine = _bare_engine(share_common_beginnings=True, prefill_chunk_tokens=chunk)
+                self._retain_first_turn(common=4)
+                self.runner.tokens.pop(20, None)
+                self._open(same, common=common, known=known)
+
+    def test_a_chat_that_declared_nothing_common_keeps_its_text(self) -> None:
+        self.engine = _bare_engine(share_common_beginnings=True, prefill_chunk_tokens=2)
+        self._retain_first_turn()
+        self._open([1, 2, 3, 4, 70], common=4)
+
+    def test_new_chat_forwards_its_last_token(self) -> None:
+        self.engine = _bare_engine(share_common_beginnings=True)
+        self._retain_first_turn(common=3)
+        self._open([1, 2, 3, 4], common=4, known=3)
+        self._open([1, 2], common=2)
+
+    def test_new_chat_begins_with_the_longest_common_text(self) -> None:
+        self.engine = _bare_engine(share_common_beginnings=True, prefill_chunk_tokens=1)
+        self._retain_first_turn(key="longest", wire_id=7, common=4)
+        self.runner.begin(8)
+        self.runner.tokens[8] = 3
+        other = _finished_job([1, 2, 9], "other", wire_id=8, step=1, token_ids=(5,), kv_valid=3)
+        other.common_cut = 2
+        self.assertTrue(self.engine._try_retain_session(other, self.runner, self.downstream))
+        self._open([1, 2, 3, 4, 70], common=4, known=4)
+
+    def test_a_turn_that_edits_the_common_text_shares_what_is_left(self) -> None:
+        for chunk, known in ((0, 0), (1, 3), (2, 2)):
+            with self.subTest(chunk=chunk):
+                self.engine = _bare_engine(share_common_beginnings=True, prefill_chunk_tokens=chunk)
+                self._retain_first_turn(common=4)
+                turn = _finished_job([1, 2, 3, 80], "chat-a", wire_id=0, step=0, token_ids=(), kv_valid=0)
+                self.assertIsNotNone(self.engine._checkout_session(turn, self.runner, self.downstream))
+                self.assertEqual(recv_frame(self.peer).frame_type, FrameType.TRUNCATE)
+                self.runner.tokens.pop(20, None)
+                self._open([1, 2, 3, 4, 70], common=4, known=known)
+
+    def test_chats_stay_apart_unless_every_stage_can_share(self) -> None:
+        self._retain_first_turn(common=3)
+        self._open([1, 2, 3, 70, 71], common=3)
+        self.assertEqual(self.engine.session_stats["shared_beginnings"], 0)
+        for invalid in (dict(max_retained_sessions=0), dict(share_common_beginnings=1)):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "share_common_beginnings"):
+                PipelineEngineConfig(
+                    model_name="fake", boundaries=(0, 2, 4),
+                    **{"max_retained_sessions": 1, "share_common_beginnings": True, **invalid},
+                )
+
     def test_ttl_expiry_sends_end(self) -> None:
         self._retain_first_turn()
         self.engine._retained_sessions["chat-a"].last_used -= 3_600
@@ -343,6 +460,7 @@ class SessionReuseIntegrationTests(unittest.TestCase):
                 speculative_max_draft_tokens=2,
                 max_retained_sessions=4,
                 retained_session_ttl_seconds=300.0,
+                share_common_beginnings=True,
             )
         )
         cls.client_ids = itertools.count(1)
@@ -351,12 +469,13 @@ class SessionReuseIntegrationTests(unittest.TestCase):
     def tearDownClass(cls) -> None:
         cls.engine.close()
 
-    def _generate(self, ids: list[int], key: str | None = None, max_new: int = 5):
+    def _generate(self, ids: list[int], key: str | None = None, max_new: int = 5, common: int = 0):
         request = GenerationInput(
             client_id=next(self.client_ids),
             input_ids=torch.tensor([ids], dtype=torch.long),
             max_new_tokens=max_new,
             session_key=key,
+            common_tokens=common,
         )
         return self.engine.generate([request])[0]
 
@@ -456,6 +575,26 @@ class SessionReuseIntegrationTests(unittest.TestCase):
         actual = self._generate(list(follow_up), key=key)
         self.assertEqual(actual.token_ids, expected.token_ids)
         self.assertEqual(actual.reused_kv_tokens, 0)
+        self.assertTrue(self.engine.healthy)
+
+    def test_e_new_chats_begin_with_the_common_text(self) -> None:
+        rng = random.Random(11)
+        common = [rng.randrange(200, 2000) for _ in range(40)]
+        chats = {f"common-chat-{chat}": common + [rng.randrange(200, 2000) for _ in range(4)] for chat in range(6)}
+        shared_before = self.engine.session_stats["shared_beginnings"]
+        # More chats than places: the first ones have lost theirs when they return.
+        for turn in range(2):
+            for index, (key, history) in enumerate(chats.items()):
+                expected = self._generate(list(history))
+                actual = self._generate(list(history), key=key, common=len(common))
+                self.assertEqual(actual.token_ids, expected.token_ids, f"{key} turn {turn} diverged")
+                self.assertEqual(actual.reused_kv_tokens, len(common) if turn or index else 0)
+                history += [*actual.token_ids, rng.randrange(200, 2000)]
+        self.assertEqual(self.engine.session_stats["shared_beginnings"] - shared_before, 11)
+        # Whoever kept its place continues from its whole history.
+        key, history = list(chats.items())[-1]
+        actual = self._generate(list(history), key=key, common=len(common))
+        self.assertGreater(actual.reused_kv_tokens, len(common))
         self.assertTrue(self.engine.healthy)
 
 

@@ -104,6 +104,11 @@ class FrameType(IntEnum):
     SAMPLING_VERIFY = 26
     SAMPLING_VERIFY_RESULT = 27
     SAMPLING_RNG_CHECKPOINT = 28
+    # BEGIN_FROM opens a request with the first token_count positions that every
+    # stage holds of another one, named by the payload. A root only sends it when
+    # its operator states that all the stages know it, so mixed deployments keep
+    # working and the version does not change.
+    BEGIN_FROM = 29
 
 
 class TreePrepareStatus(IntEnum):
@@ -1306,11 +1311,12 @@ def decode_branch_request_id(frame: Frame) -> int:
 
     FORK uses ``frame.request_id`` as the child and returns the parent. PROMOTE
     uses ``frame.request_id`` as the parent and returns the selected child.
+    BEGIN_FROM opens ``frame.request_id`` and returns the request it copies.
     Keeping both wire forms canonical avoids ambiguous retries or hidden branch
     metadata in the otherwise unused header fields.
     """
 
-    if frame.frame_type not in BRANCH_CONTROL_FRAME_TYPES:
+    if frame.frame_type not in BRANCH_CONTROL_FRAME_TYPES | {FrameType.BEGIN_FROM}:
         raise ValueError("frame is not a branch lifecycle control")
     if len(frame.payload) != BRANCH_REQUEST_ID.size:
         raise ValueError("branch control payload must contain exactly one uint64")
@@ -1623,6 +1629,14 @@ def _validate_frame_metadata(
                 "TRUNCATE frames require flags=step=hidden_size=0 "
                 "and cannot carry a payload"
             )
+        return
+    if frame_type == FrameType.BEGIN_FROM:
+        if flags != 0 or step != 0 or hidden_size != 0 or token_count < 1:
+            raise ValueError(
+                "BEGIN_FROM frames require flags=step=hidden_size=0 and a token_count"
+            )
+        if payload_size != BRANCH_REQUEST_ID.size:
+            raise ValueError("BEGIN_FROM payload must contain exactly one uint64")
         return
     if frame_type in BRANCH_CONTROL_FRAME_TYPES:
         if flags != 0 or step != 0 or token_count != 0 or hidden_size != 0:

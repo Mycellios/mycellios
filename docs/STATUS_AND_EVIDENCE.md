@@ -1,5 +1,34 @@
 # Status and evidence
 
+## Shared beginnings and short messages, 2026-12-24
+
+The private engine ran Qwen3-4B Q4_K_M divided by layers, with the pinned b12613
+compact Haswell CPU backend. A new chat could
+[begin with a copy](../specs/shared-beginnings/spec.md) of 957 tokens of common
+text, the instructions and six tools of an agent. Its question added 27 to 31
+tokens, and the next turn 27 more. The stages read what a turn added in one
+chunk or in [pieces of 7 tokens](DEVELOPMENT.md#shared-beginnings-and-short-messages).
+Seconds to the first token, from the fastest to the slowest run:
+
+| Stages | Whole prompt | New chat with a copy | The same, in pieces | Next turn | The same, in pieces |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Two VMs, 2 stages of 3 threads | 12.7–16.1 | 1.01–1.10 | 0.95–1.28 | 1.01–1.10 | 0.91–1.21 |
+| One VM, 2 stages of 3 threads | 11.9–12.0 | 0.92–0.99 | 0.81–0.91 | 0.92–0.95 | 0.81–0.82 |
+| One VM, 4 stages of 2 threads | 10.7–11.0 | 1.41–1.53 | 0.89–0.98 | 1.45–1.49 | 0.90–0.97 |
+
+- **A copy avoids almost all of the wait.** Each of the 24 chats that began with
+  one gave the same tokens as reading its whole prompt with the same options,
+  10 of them between the two VMs.
+- **Pieces help with more stages.** They saved about 35 % with four stages and
+  11 % with two. Between the two VMs the difference is within the noise.
+- **Two long readings between the VMs stalled**, for 63 and 163 s. They are not
+  in the table. Another 16 readings in a row took 13.5 to 17.9 s, so the cause
+  is unknown. It never happened on one VM.
+
+No GPU, public route or concurrent request was tested, and physical separation
+of the hosts was not established. The test declared the common text, because the
+coordinator does not do it yet.
+
 ## Private node teams on CPU, 2026-12-24
 
 A [node team](../specs/node-teams/spec.md) divides the tokens of one request

@@ -18,6 +18,7 @@ from typing import Any
 import uuid
 
 from aiohttp import web
+from jinja2 import TemplateError
 import torch
 from transformers import AutoConfig
 
@@ -40,6 +41,7 @@ from .engine import (
     LocalPipelineEngine,
     PipelineEngineConfig,
     QueueFullError,
+    _longest_common_prefix,
     balanced_boundaries,
     parse_boundaries,
 )
@@ -149,6 +151,7 @@ class PendingGeneration:
     events: asyncio.Queue[tuple[str, Any]] = field(default_factory=asyncio.Queue)
     abandoned: bool = False
     session_key: str | None = None
+    common_tokens: int = 0
     temperature: float = 0.0
     top_p: float = 1.0
     sampling_seed: bytes | None = None
@@ -268,6 +271,7 @@ class ContinuousMicroBatcher:
                 max_new_tokens=pending.max_new_tokens,
                 eos_token_ids=self.eos_token_ids,
                 session_key=pending.session_key,
+                common_tokens=pending.common_tokens,
                 temperature=pending.temperature,
                 top_p=pending.top_p,
                 sampling_seed=pending.sampling_seed,
@@ -557,6 +561,7 @@ class DistributedMycelliosServer:
             pending, stream = self._prepare_request(
                 body,
                 header_session_id=request.headers.get("X-Session-Id"),
+                header_common_messages=request.headers.get("X-Common-Messages"),
             )
         except (json.JSONDecodeError, TypeError, ValueError, KeyError) as error:
             return error_response(str(error), "invalid_request", 400)
@@ -620,10 +625,40 @@ class DistributedMycelliosServer:
             "pipeline_snapshot_identity": str(self.engine.pipeline_id),
         })
 
+    def _encode(self, messages: list[dict[str, str]], *, add_generation_prompt: bool) -> torch.Tensor:
+        encoded = self.tokenizer.apply_chat_template(
+            messages,
+            tokenize=True,
+            add_generation_prompt=add_generation_prompt,
+            return_tensors="pt",
+        )
+        input_ids = encoded if isinstance(encoded, torch.Tensor) else encoded["input_ids"]
+        input_ids = input_ids.to(dtype=torch.long, device="cpu")
+        return input_ids.unsqueeze(0) if input_ids.ndim == 1 else input_ids
+
+    def _common_tokens(
+        self,
+        messages: list[dict[str, str]],
+        header: str | None,
+        input_ids: torch.Tensor,
+    ) -> int:
+        """Tokens of the first messages, when many users share them word for word."""
+
+        if header is None:
+            return 0
+        if not header.isascii() or not header.isdigit() or not 1 <= int(header) <= len(messages):
+            raise ValueError("the number of common messages is invalid")
+        try:
+            beginning = self._encode(messages[:int(header)], add_generation_prompt=False)
+        except TemplateError:
+            return 0  # some templates refuse a chat without a user
+        return _longest_common_prefix(beginning[0].tolist(), input_ids[0].tolist())
+
     def _prepare_request(
         self,
         body: Any,
         header_session_id: str | None = None,
+        header_common_messages: str | None = None,
     ) -> tuple[PendingGeneration, bool]:
         if not isinstance(body, dict):
             raise ValueError("request body must be a JSON object")
@@ -695,16 +730,7 @@ class DistributedMycelliosServer:
         if not 1 <= max_new_tokens <= self.max_output_tokens:
             raise ValueError(f"max_tokens must be between 1 and {self.max_output_tokens}")
 
-        encoded = self.tokenizer.apply_chat_template(
-            normalized,
-            tokenize=True,
-            add_generation_prompt=True,
-            return_tensors="pt",
-        )
-        input_ids = encoded if isinstance(encoded, torch.Tensor) else encoded["input_ids"]
-        input_ids = input_ids.to(dtype=torch.long, device="cpu")
-        if input_ids.ndim == 1:
-            input_ids = input_ids.unsqueeze(0)
+        input_ids = self._encode(normalized, add_generation_prompt=True)
         prompt_tokens = int(input_ids.shape[1])
         if self.engine.maximum_context and prompt_tokens + max_new_tokens > self.engine.maximum_context:
             raise ValueError(
@@ -718,6 +744,7 @@ class DistributedMycelliosServer:
                 max_new_tokens=max_new_tokens,
                 prompt_tokens=prompt_tokens,
                 session_key=session_key,
+                common_tokens=self._common_tokens(normalized, header_common_messages, input_ids),
                 temperature=temperature,
                 top_p=top_p,
                 sampling_seed=sampling_seed,
@@ -1147,6 +1174,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "zero disables the byte cap."
         ),
     )
+    parser.add_argument(
+        "--short-prefill-tokens",
+        type=int,
+        default=0,
+        help=(
+            "Read what a turn adds this many tokens at a time when it fits in "
+            "one chunk, so that the stages overlap; zero keeps one chunk. "
+            "Meant for CPU stages."
+        ),
+    )
     parser.add_argument("--sealed-wave-tokens", type=int)
     parser.add_argument("--max-prefill-chunk-tokens", type=int)
     parser.add_argument(
@@ -1225,6 +1262,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Total idle KV tokens across retained sessions; zero is unbounded.",
     )
     parser.add_argument("--retained-session-ttl-seconds", type=float, default=600.0)
+    parser.add_argument(
+        "--share-common-beginnings",
+        action="store_true",
+        help=(
+            "Begin a new chat with a copy of what a retained one has already "
+            "read of the messages that X-Common-Messages declares common to "
+            "many users. Every stage must run a version that supports it."
+        ),
+    )
     parser.add_argument("--max-output-tokens", type=int, default=512)
     parser.add_argument(
         "--recovery-max-retries",
@@ -1500,6 +1546,8 @@ def build_server(args: argparse.Namespace) -> DistributedMycelliosServer:
         or args.retained_session_ttl_seconds <= 0
     ):
         raise ValueError("retained-session-ttl-seconds must be finite and positive")
+    if args.share_common_beginnings and args.max_retained_sessions < 1:
+        raise ValueError("share-common-beginnings requires retained sessions")
     if paged_kv is not None:
         required_request_slots = (
             args.max_active_sequences
@@ -1686,6 +1734,7 @@ def build_server(args: argparse.Namespace) -> DistributedMycelliosServer:
             prefill_chunk_tokens=args.prefill_chunk_tokens,
             prefill_inflight_chunks=args.prefill_inflight_chunks,
             prefill_inflight_bytes=args.prefill_inflight_bytes,
+            short_prefill_tokens=args.short_prefill_tokens,
             max_speculative_branches=args.max_speculative_branches,
             max_speculative_branch_tokens=args.max_speculative_branch_tokens,
             max_speculative_kv_bytes=args.max_speculative_kv_bytes,
@@ -1706,6 +1755,7 @@ def build_server(args: argparse.Namespace) -> DistributedMycelliosServer:
             max_retained_sessions=args.max_retained_sessions,
             max_retained_session_tokens=args.max_retained_session_tokens,
             retained_session_ttl_seconds=args.retained_session_ttl_seconds,
+            share_common_beginnings=args.share_common_beginnings,
     )
     draft_provider = (
         None

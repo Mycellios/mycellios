@@ -512,7 +512,7 @@ def run_stage_process(
                 and not request_admission.admit_or_defer(frame)
             ):
                 continue
-            if frame.frame_type == FrameType.BEGIN:
+            if frame.frame_type in (FrameType.BEGIN, FrameType.BEGIN_FROM):
                 begin_stage_request(frame, config, runner, request_metrics, downstream)
             elif frame.frame_type == FrameType.TREE_PREPARE:
                 prepare_tree_capacity(
@@ -731,9 +731,19 @@ def begin_stage_request(
     request_metrics: dict[int, dict[str, Any]],
     downstream: socket.socket | None,
 ) -> None:
-    """Apply BEGIN immediately, including while filling a tensor batch."""
+    """Apply BEGIN immediately, including while filling a tensor batch.
 
-    runner.begin(frame.request_id)
+    BEGIN_FROM keeps its place among the other frames, because it needs what
+    they did to the request that it copies.
+    """
+
+    if frame.frame_type == FrameType.BEGIN_FROM:
+        begin_from = getattr(runner, "begin_from", None)
+        if not callable(begin_from):
+            raise ValueError("stage runner cannot begin a request from another one")
+        begin_from(frame.request_id, decode_branch_request_id(frame), frame.token_count)
+    else:
+        runner.begin(frame.request_id)
     request_metrics[frame.request_id] = {
         "stage": config.spec.layer_start,
         "layer_end": config.spec.layer_end,
@@ -760,8 +770,10 @@ def begin_stage_request(
     if downstream is not None:
         request_metrics[frame.request_id]["bytes_out"] += send_frame(
             downstream,
-            FrameType.BEGIN,
+            frame.frame_type,
             frame.request_id,
+            token_count=frame.token_count,
+            payload=frame.payload,
         )
 
 
@@ -811,6 +823,7 @@ def tree_reservation_defers_frame(
     del branch_parents  # all ordinary KV owners share the same allocator budget
     return frame.frame_type in {
         FrameType.BEGIN,
+        FrameType.BEGIN_FROM,
         FrameType.ACTIVATION,
         FrameType.PREFILL,
         FrameType.VERIFY,

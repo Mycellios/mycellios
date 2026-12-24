@@ -2556,3 +2556,28 @@ Run `python -m unittest python.tests.test_llama_cpp_team` with
 `PYTHONPATH=python` after any change. Set `MYCELLIOS_LLAMA_CPP_DIR` and
 `MYCELLIOS_LLAMA_CPP_MODEL` to include the physical test. Keep teams out of
 coordinator admission, billing and automatic model selection.
+
+## Shared beginnings and short messages
+
+Two options of the root shorten the time to the first token when the layers of a
+model are divided between nodes. Both are off by default and the launcher does
+not set them. See [how they work](../specs/shared-beginnings/spec.md).
+
+- `--share-common-beginnings` lets a new chat begin with a copy of what a
+  retained one has read. It needs `--max-retained-sessions` and stages that know
+  the `BEGIN_FROM` frame. A caller declares how many of the first messages many
+  users have in common with the header `X-Common-Messages`. Never forward that
+  header from a client, since a faster answer reveals that the text was read.
+- `--short-prefill-tokens 7` reads what a turn adds in pieces when it fits in one
+  chunk. It needs a larger `--prefill-chunk-tokens` and at least two
+  `--prefill-inflight-chunks`. Use it with CPU stages and compare it with zero.
+  Seven tokens fit in the exact window of the pinned CPU build.
+
+`shared_beginnings` in the session counters of `/health` tells how many chats
+began with a copy. Compare the token IDs of a copied chat with those of the same
+prompt on an engine without retained sessions and with the same chunk options.
+Other options may round a tie differently.
+
+Run `test_session_reuse`, `test_engine`, `test_recovery`, `test_server`,
+`test_protocol`, `test_model` and the `test_llama_cpp` suites after any change.
+`RUN_DISTRIBUTED_MODEL_TESTS=1` adds real stage processes.

@@ -164,6 +164,18 @@ class GroupProbeTests(unittest.TestCase):
                          [(0, 1, -1), (1, 1, -1)])
         self.assertEqual([stage.sequence_length(i) for i in (12, 31)], [1, 1])
 
+    def test_request_begins_from_the_first_tokens_of_another_one(self):
+        self.stage.forward_tokens(12, [1, 3])
+        self.stage.begin_from(50, 12, 2)
+        # llama.cpp copies the whole sequence 0 to the first free one.
+        self.assertEqual(self.api.llama_memory_seq_cp.call_args.args[1:], (0, 2, -1, -1))
+        self.assertEqual([c.args[1:] for c in self.api.llama_memory_seq_rm.call_args_list], [(2, 0, -1), (2, 2, -1)])
+        self.assertEqual([self.stage.sequence_length(i) for i in (12, 50)], [3, 2])
+        for source, count in ((12, 0), (12, 4), (12, True), (31, 1), (99, 1)):
+            with self.subTest(source=source, count=count), self.assertRaises(ValueError):
+                self.stage.begin_from(51, source, count)
+        self.api.llama_memory_seq_cp.assert_called_once()
+
     def test_failed_rollback_closes_stage(self):
         self.api.llama_decode.return_value = 1
         self.api.llama_memory_seq_rm.return_value = False

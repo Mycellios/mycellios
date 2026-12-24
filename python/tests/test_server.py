@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from aiohttp.test_utils import TestClient, TestServer
+from jinja2 import TemplateError
 import torch
 
 from distributed_runtime.engine import (
@@ -919,6 +920,38 @@ class RequestValidationTests(unittest.TestCase):
         pending, stream = self.server._prepare_request(body)
         self.assertFalse(stream)
         self.assertEqual(pending.max_new_tokens, 4)
+        self.assertEqual(pending.common_tokens, 0)
+
+    def test_common_messages_become_their_first_tokens(self) -> None:
+        class Tokenizer:
+            def apply_chat_template(self, messages, *, add_generation_prompt: bool, **_: object):
+                text = [int(token) for message in messages for token in message["content"].split()]
+                # Like some templates, it closes a chat that ends here in another way.
+                return {"input_ids": torch.tensor([text + ([7, 8] if add_generation_prompt else [9])])}
+
+        self.server.tokenizer = Tokenizer()
+        body = self.valid()
+        body["messages"] = [{"role": "system", "content": "11 12 13"}, {"role": "user", "content": "14 15"}]
+        self.assertEqual(self.server._prepare_request(body)[0].common_tokens, 0)
+        for count, tokens in (("1", 3), ("2", 5)):
+            pending, _ = self.server._prepare_request(body, header_common_messages=count)
+            self.assertEqual(pending.input_ids.tolist(), [[11, 12, 13, 14, 15, 7, 8]])
+            self.assertEqual(pending.common_tokens, tokens)
+        for wrong in ("0", "3", "-1", "one", "1.0", "", "\u0661"):
+            with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, "common messages"):
+                self.server._prepare_request(body, header_common_messages=wrong)
+
+    def test_a_template_that_refuses_the_beginning_shares_nothing(self) -> None:
+        def encode(messages, **_: object):
+            if len(messages) == 1:
+                raise TemplateError("a user is required")
+            return torch.tensor([[1, 2, 3]])
+
+        self.server.tokenizer.apply_chat_template = encode
+        body = self.valid()
+        body["messages"] = [{"role": "system", "content": "sé breve"}, *body["messages"]]
+        pending, _ = self.server._prepare_request(body, header_common_messages="1")
+        self.assertEqual(pending.common_tokens, 0)
 
 
 async def _read_until_done(pending: PendingGeneration):

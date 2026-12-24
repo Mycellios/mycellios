@@ -1213,6 +1213,11 @@ These rules apply to the complete repository.
   64-token units of a prompt, 8 or more tokens of its shorter end and at most 7 of
   a verification run. The leader must be able to finish alone at any point.
   Remembered rows stay in memory, within one scope. Check test_llama_cpp_team.
+  A new chat of a layer pipeline may begin with a copy of the common text that a
+  retained one has read (specs/shared-beginnings/spec.md). Only the coordinator
+  may declare text common, never a client. Keep every chunk within that text or
+  outside it, so a copy gives what reading it all would. Keep the option off
+  unless every stage knows BEGIN_FROM. Check test_session_reuse and test_engine.
   Preserve the native stream's validated finish reason for tasks and canaries.
   EOS can coincide with the output cap. Check adapters and worker-hardening.
   Check full-block prefill, truncation and verification against one stage

@@ -225,6 +225,12 @@ class _FakeStage:
             raise ValueError("already began")
         self.positions[request_id] = 0
 
+    def begin_from(self, request_id: int, source_request_id: int, count: int) -> None:
+        if not 0 < count <= self.positions[source_request_id]:
+            raise ValueError("beyond the source request")
+        self.begin(request_id)
+        self.positions[request_id] = count
+
     def end(self, request_id: int) -> None:
         self.positions.pop(request_id, None)
 
@@ -311,6 +317,20 @@ class ExecutorTests(unittest.TestCase):
         self.assertEqual(np.frombuffer(data, dtype=np.int32).tolist(), [1, 2, 3, 4, 5, 6, 7])
         self.assertEqual(np.frombuffer(responses[3][3], dtype=np.int32).tolist(), [2])
         self.assertEqual(json.loads(responses[4][3]), {"closed": True})
+
+    def test_request_begins_from_another_one_and_a_refusal_keeps_serving(self) -> None:
+        stage = _FakeStage(tail=True)
+        source = protocol.SOURCE_REQUEST_ID.pack(1)
+        responses = _serve(_executor(stage, head=True, max_exact=3), [
+            (protocol.OP_BEGIN, 1, {}),
+            (protocol.OP_TOKENS, 1, {"payload": np.arange(9, dtype=np.int32).tobytes()}),
+            (protocol.OP_BEGIN_FROM, 2, {"arg": 6, "payload": source}),
+            (protocol.OP_BEGIN_FROM, 3, {"arg": 10, "payload": source}),
+            (protocol.OP_CLOSE, 0, {}),
+        ])
+        self.assertEqual([status for status, *_ in responses], [
+            protocol.STATUS_OK, protocol.STATUS_OK, protocol.STATUS_OK, protocol.STATUS_ERROR, protocol.STATUS_OK])
+        self.assertEqual(stage.positions, {1: 9, 2: 6})
 
     def test_large_prompt_projects_only_the_final_row_without_skipping_kv(self) -> None:
         stage = _FakeStage(tail=True)
@@ -401,6 +421,27 @@ class RunnerShutdownTests(unittest.TestCase):
         runner._profile_control = None
         runner._process = process
         return runner
+
+    def test_begin_from_counts_the_copied_positions(self) -> None:
+        replies = io.BytesIO()
+        protocol.write_response(replies, protocol.STATUS_OK, protocol.KIND_EMPTY, 0, b"")
+        protocol.write_response(replies, protocol.STATUS_ERROR, protocol.KIND_JSON, 0, b'{"error": "full"}')
+        replies.seek(0)
+        process = Mock(stdin=io.BytesIO(), stdout=replies)
+        process.poll.return_value = None
+        runner = self._runner(process)
+        runner._admission, runner._positions = threading.Lock(), {5: 40}
+        runner.begin_from(6, 5, 32)
+        process.stdin.seek(0)
+        self.assertEqual(
+            protocol.read_request(process.stdin),
+            (protocol.OP_BEGIN_FROM, 0, 6, 32, protocol.SOURCE_REQUEST_ID.pack(5)),
+        )
+        with self.assertRaisesRegex(RuntimeError, "full"):
+            runner.begin_from(7, 5, 32)
+        with self.assertRaisesRegex(ValueError, "has not received BEGIN"):
+            runner.begin_from(7, 9, 32)
+        self.assertEqual(runner._positions, {5: 40, 6: 32})
 
     def test_close_releases_both_pipes_even_after_an_independent_exit(self) -> None:
         for exit_code in (None, 1):

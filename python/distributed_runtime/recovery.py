@@ -492,6 +492,7 @@ class RecoveringPipelineEngine:
                     top_p=request.top_p,
                     sampling_seed=request.sampling_seed,
                     sampling_counter=request.sampling_counter,
+                    common_tokens=request.common_tokens,
                 ),
                 callback=on_token,
             )
@@ -938,6 +939,7 @@ class RecoveringPipelineEngine:
                 if job.request.sampling
                 else 0
             ),
+            common_tokens=job.request.common_tokens,
         )
 
     def _finish_attempt(self, job: _ReplayJob, result: GenerationOutput) -> None:
