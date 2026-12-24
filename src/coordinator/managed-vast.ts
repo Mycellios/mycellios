@@ -134,7 +134,8 @@ export function sponsoredVastAccount(path: string): string | undefined {
   throw new Error("managed_vast_sponsor_invalid");
 }
 
-export function vastBackend(path: string | {secret:string;port:number}, consent: Pick<VastConsent,"accepted">, transport = privateRequest): ManagedTextBackend {
+export function vastBackend(path: string | {secret:string;port:number}, consent: Pick<VastConsent,"accepted">, transport = privateRequest,
+  unpaidDeadlineMs?: number): ManagedTextBackend {
   const { secret, port } = z.strictObject({
     secret: z.string().regex(/^[a-f0-9]{64}$/), port: z.int().min(1024).max(65535),
   }).parse(typeof path === "string" ? JSON.parse(readFileSync(path, "utf8")) : path);
@@ -242,7 +243,9 @@ export function vastBackend(path: string | {secret:string;port:number}, consent:
           catch { throw Object.assign(new Error("managed_vast_consent_required"), { notSubmitted: true }); }
           // After dispatch only the worker deadline applies: retain the receipt on disconnect.
           if (client?.aborted) throw Object.assign(new Error("managed_client_disconnected"), { notSubmitted: true });
-          const signal = AbortSignal.timeout(4 * 3600000);
+          // Unpaid calls have no receipt to protect: bound them and stop with the client.
+          const deadline = AbortSignal.timeout(unpaidDeadlineMs ?? 4 * 3600000);
+          const signal = unpaidDeadlineMs && client ? AbortSignal.any([client, deadline]) : deadline;
           // The private account bridge forwards JSON but strips custom headers.
           const payload = !images && cacheEnabled && route.model === "muse" && typeof hint === "string" && digest.safeParse(hint).success
             ? { ...body, prompt_cache_key: mac(JSON.stringify(["muse", account, hint])) } : body;
@@ -251,7 +254,8 @@ export function vastBackend(path: string | {secret:string;port:number}, consent:
           });
           if ([400,401,403,413,429].includes(r.status)) {
             await r.body?.cancel();
-            throw Object.assign(new Error("managed_request_refused"), { notSubmitted: true });
+            const code = unpaidDeadlineMs && r.status === 429 ? "managed_free_tier_exhausted" : "managed_request_refused";
+            throw Object.assign(new Error(code), { notSubmitted: true });
           }
           // Client delivery is best effort. Keep consuming the paid stream through its receipt.
           const detach = () => { chunk = undefined; };

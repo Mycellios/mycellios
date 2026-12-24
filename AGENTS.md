@@ -1315,10 +1315,11 @@ These rules apply to the complete repository.
 - On the Mycellios AntSeed seller, only Kokoro Free is advertised at zero price.
   Keep the paid Muse and Kitten providers and both Kokoro variants. Keep
   Whisper Base and Muse Free private. The opt-in managed direct models use
-  MYCELLIOS_MANAGED_DIRECT_FREE_CONFIG, authenticated accounts, zero quotes
-  and separate bridge credentials. Preserve Vast consent for Muse and keep
+  MYCELLIOS_MANAGED_DIRECT_FREE_CONFIG, authenticated accounts and zero quotes.
+  Route Muse Free through the enrolled GGUF node with Vast consent. Keep
+  seller credentials out of this path. Use private HTTPS for Whisper and keep
   raw Whisper audio out of durable state. Check tests/managed-text-router.test.ts.
-  Keep the private Muse trial separate so paid Muse retains its 12 slots. The trial shares the existing private bridge,
+  Keep the legacy seller trial separate from Mycellios. That trial uses its private bridge,
   runs one replica with persistent state and counts health probes toward the
   daily cap. Keep text-only history within 1,000 UTF-8 bytes in total and
   buffer streaming responses until validation. Log only fixed reason codes.
