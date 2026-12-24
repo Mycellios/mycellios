@@ -201,7 +201,7 @@ export class ApiAccessManager {
            user_id, token_balance, usd_micros, lifetime_input_tokens,
            lifetime_output_tokens, request_count, created_at, updated_at
          ) VALUES (?, ?, 0, 0, 0, 0, ?, ?)`,
-      ).run(userId, this.limits.starterTokens, now, now));
+      ).run(userId, userId.startsWith("dev:") ? 0 : this.limits.starterTokens, now, now));
       return accountFromRow((await this.accountRow(userId))!);
     }));
   }
@@ -218,6 +218,7 @@ export class ApiAccessManager {
   }
 
   async createKey(userId: string, name: string): Promise<ApiKeyCreation> {
+    if (userId.startsWith("dev:")) throw new ApiAccessError("dev_free_only", "Dev accounts cannot create API keys.", 403);
     return (await this.database.transaction(async () => {
       (await this.getOrCreateAccount(userId));
       const active = (await this.database.raw.prepare(
@@ -271,7 +272,7 @@ export class ApiAccessManager {
        WHERE prefix = ? AND revoked_at IS NULL
        LIMIT 1`,
     ).get(match[1]!)) as ApiKeyRow | undefined;
-    if (!row || !verifyApiKeyHash(token, row.secret_hash)) return null;
+    if (!row || row.user_id.startsWith("dev:") || !verifyApiKeyHash(token, row.secret_hash)) return null;
     if (!row.secret_hash.startsWith("scrypt$")) {
       (await this.database.raw.prepare("UPDATE api_keys SET secret_hash = ? WHERE id = ? AND secret_hash = ?")
         .run(hashApiKey(token), row.id, row.secret_hash));

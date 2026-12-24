@@ -39,6 +39,7 @@ export interface CoordinatorConfig {
   turnstileSiteKey?: string | undefined;
   emailCodeAuthEnabled?: boolean;
   supabaseTrustedOAuthClientIds?: string[] | undefined;
+  devFreeEnabled?: boolean;
   supabaseTrustedOAuthIssuer?: string | undefined;
   supabasePersistenceRequired?: boolean | undefined;
   storageBackend?: "sqlite" | "postgres" | undefined;
@@ -410,6 +411,7 @@ export function loadCoordinatorConfig(
     referralRewardsEnabled: environment.MYCELLIOS_REFERRALS_ENABLED === "true",
     referralEmailPepper: environment.MYCELLIOS_REFERRAL_EMAIL_PEPPER,
     supabaseTrustedOAuthClientIds,
+    ...(environment.MYCELLIOS_DEV_FREE_ENABLED === "true" ? { devFreeEnabled: true } : {}),
     ...(supabaseTrustedOAuthIssuer ? { supabaseTrustedOAuthIssuer } : {}),
     ...(publicSupabaseUrl ? { publicSupabaseUrl } : {}),
     ...(supabaseServiceRoleKey ? { supabaseServiceRoleKey } : {}),

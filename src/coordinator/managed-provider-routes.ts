@@ -2,7 +2,7 @@ import { isVast, vastBodyLimits, visibleModels } from "./managed-vast.js";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { ManagedGateway } from "./managed-gateway.js";
 import type { ManagedTextRequest } from "./managed-openrouter.js";
-type TextGateway=Pick<ManagedGateway,"catalog"|"quote"|"execute"|"reconcile"|"replayFor">;
+export type TextGateway=Pick<ManagedGateway,"catalog"|"quote"|"execute"|"reconcile"|"replayFor">;
 
 function disconnect(reply: import("fastify").FastifyReply, model: string) {
   if (!isVast(model)) return;
@@ -26,7 +26,7 @@ export function mountManagedProviderRoutes(app: FastifyInstance, context: {
   app.post("/v1/managed/quote", vastBodyLimits(262_144), async (request, reply) => {
     const account = context.account(request);
     try {
-      return await context.gateway.quote(account.userId, parse(request.body));
+      return await context.gateway.quote(account.userId, parseManagedText(request.body));
     } catch (error) { return failure(reply, error); }
   });
   app.post("/v1/managed/execute", vastBodyLimits(262_144, true), async (request, reply) => {
@@ -37,7 +37,7 @@ export function mountManagedProviderRoutes(app: FastifyInstance, context: {
         throw new Error("managed_request_invalid");
       const key = request.headers["idempotency-key"];
       if (typeof key !== "string") throw new Error("managed_idempotency_required");
-      const input = parse(body.request);
+      const input = parseManagedText(body.request);
       const result = await context.gateway.execute(account.userId, account.apiKeyId, key, input, body.quoteToken,
         undefined, undefined, disconnect(reply, input.model));
       return reply.code(result.status === "completed" ? 200 : result.status === "released" ? 409 : 202).send(result);
@@ -60,7 +60,7 @@ export async function handleManagedChat(request: FastifyRequest, reply: import("
     return reply.code(400).send({ error: { code: "managed_funding_required", message: "This Mycellios model uses Credits." } });
   let streaming = false;
   try {
-    const body = parse(request.body), key = request.headers["idempotency-key"];
+    const body = parseManagedText(request.body), key = request.headers["idempotency-key"];
     if (typeof key !== "string") throw new Error("managed_idempotency_required");
     const hint = request.headers["x-mycellios-conversation"];
     // Execution-only hint, outside the quoted body and durable replay digest.
@@ -122,7 +122,7 @@ function replayDelta(model: string, message: unknown) {
     call && typeof call === "object" && call.index === undefined ? { ...call, index } : call) };
 }
 
-function parse(body: unknown): ManagedTextRequest {
+export function parseManagedText(body: unknown): ManagedTextRequest {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("managed_request_invalid");
   const value = body as Record<string, unknown>;
   if (typeof value.model !== "string" || !Array.isArray(value.messages)) throw new Error("managed_request_invalid");
@@ -144,7 +144,7 @@ const EXPECTED_REFUSALS: Record<string, { status: 400 | 402 | 409 | 429; message
   managed_submission_in_progress: { status: 429,
     message: "Another Mycellios request is still running on this account. Wait for it to finish, then try again." },
 };
-function failure(reply: import("fastify").FastifyReply, error: unknown) {
+export function failure(reply: import("fastify").FastifyReply, error: unknown) {
   const message = error instanceof Error ? error.message : "";
   // Never echo provider responses, SQL errors, credentials or request content.
   const code = /^(managed_[a-z_]+|insufficient_contribution_credits)$/.test(message) ? message : "managed_request_failed";

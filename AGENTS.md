@@ -24,6 +24,13 @@ These rules apply to the complete repository.
   the separate read-only presenter capability. Apply `eventDemoSchemaSql` with the
   migration owner and verify `tests/event-demo.postgres.test.ts` on isolated PG.
 
+- Windows Agent Dev requires explicit `MYCELLIOS_DEV_FREE_ENABLED=true`, a pinned
+  OAuth issuer and managed AntSeed. Keep its client outside general OAuth trust.
+  Only the verified owner issues or revokes process-local Dev keys. Keys expire
+  with the session and only list, quote and chat on the exact-zero free route.
+  Keep the isolated dev: account free of grants and wallet access. Exercise
+  `tests/dev-free-access.test.ts` and the managed provider tests.
+
 - Registration-free web guest chat (`specs/guest-chat/spec.md`) stays off unless
   `MYCELLIOS_GUEST_CHAT_ENABLED=true` and `guestChatSchemaSql` exist; without them
   `GET /mobile/v1/guest/config` reports disabled. Guests get text only on the exact-zero
