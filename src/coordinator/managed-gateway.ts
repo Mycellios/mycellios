@@ -54,7 +54,11 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
     private readonly requestLimitMicrounits: number) {
     if (!Number.isSafeInteger(requestLimitMicrounits) || requestLimitMicrounits < 1) throw new Error("managed_budget_invalid");
   }
-  async catalog() {
+  async catalog(waitForRefresh = false) {
+    if (waitForRefresh) {
+      await this.provider.ensureFresh();
+      return this.provider.catalog();
+    }
     // Metadata refresh must never delay the native catalog during an external outage.
     void this.provider.ensureFresh().catch(() => {});
     return this.provider.catalog();

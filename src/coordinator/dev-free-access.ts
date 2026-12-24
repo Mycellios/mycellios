@@ -43,7 +43,7 @@ export class DevFreeAccess {
     if (!key || key.expiresAt <= Date.now()) return invalid(reply);
     try {
       if (route === "GET /v1/models") {
-        const data = (await this.gateway.catalog()).filter(m => m.id === FREE_ROUTE_ID && m.modality === "text"
+        const data = (await this.gateway.catalog(true)).filter(m => m.id === FREE_ROUTE_ID && m.modality === "text"
           && m.processing === "external" && m.pricing.input === "0" && m.pricing.output === "0"
           && (m.pricing.request === undefined || m.pricing.request === "0"))
           .map(({ aliases: _, ...model }) => ({ ...model, task: "chat", available: true, creditEligible: true }));

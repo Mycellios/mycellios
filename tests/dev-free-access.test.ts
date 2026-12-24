@@ -22,7 +22,7 @@ async function setup(enabled = true) {
   const auth = new SupabaseAuthService("https://supabase.example.test", "fixture", lookup, [client], issuer);
   const quote = vi.fn().mockResolvedValue({ maximumMicrounits: 0, token: "quote" });
   const execute = vi.fn().mockResolvedValue({ status: "completed", response: { model: free.id, choices: [] } });
-  const catalog = vi.fn(async () => [free, { ...free, id: "native" }, { ...free, pricing: { ...free.pricing, input: "0.01" } }]);
+  const catalog = vi.fn(async (refresh = false) => !refresh ? [] : [free, { ...free, id: "native" }, { ...free, pricing: { ...free.pricing, input: "0.01" } }]);
   vi.spyOn(provider, "initializeManagedProvider").mockResolvedValue({
     textGateway: { catalog, quote, execute, replayFor: async () => null },
     mount(app: CoordinatorRuntime["app"]) {
@@ -124,4 +124,14 @@ it("rejects a changed upstream price before reservation even when rounded microu
   await expect(gateway.execute("dev:test", null, "request-1", body, accepted.token)).rejects.toThrow("managed_model_unavailable");
   await expect(gateway.quote("dev:test", body)).rejects.toThrow("managed_model_unavailable");
   expect(reserve).not.toHaveBeenCalled();
+});
+
+it("waits for the Dev catalog refresh on a cold cache", async () => {
+  let ready = false;
+  const provider = {
+    ensureFresh: async () => { await Promise.resolve(); ready = true; },
+    catalog: () => ready ? [free] : [],
+  };
+  const gateway = new ManagedGateway({} as never, {} as never, {} as never, provider as never, 1);
+  expect(await gateway.catalog(true)).toEqual([free]);
 });
