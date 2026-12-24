@@ -14,6 +14,10 @@
           "match": "react-runtime-",
           "maximumBytes": 250000
         },
+        "shared-account-modal": {
+          "match": "AccountModal-",
+          "maximumBytes": 100000
+        },
         "panel-route": {
           "match": "Panel-",
           "maximumBytes": 350000

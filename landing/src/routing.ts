@@ -1,6 +1,6 @@
 import { isEnginePath } from "../../src/contracts/engine-pages.js";
 import { marketingPageRedirect } from "../../src/contracts/marketing-pages.js";
-import { MARKETING_GUIDE_PATHS } from "../../src/contracts/marketing-guides.js";
+import { MARKETING_GUIDE_PATHS } from "../../src/contracts/guide-paths.js";
 import { MARKETING_INTEGRATION_PATHS } from "../../src/contracts/marketing-integrations.js";
 
 export type LandingSurface = "engine" | "landing" | "network" | "panel" | "stats" | "pricing" | "compare" | "changelog" | "guide" | "integration" | "terms" | "privacy" | "downloads";

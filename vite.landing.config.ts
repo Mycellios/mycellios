@@ -186,6 +186,11 @@ export default defineConfig({
       output: {
         codeSplitting: {
           groups: [
+            ...["essentials", "workspace", "workflows", "lesson"].map(topic => ({
+              name: "guide-" + topic,
+              test: (id: string) => id.endsWith("/contracts/guide-" + topic + ".ts"),
+              includeDependenciesRecursively: false,
+            })),
             {
               // Both journey scenes use the same Three.js runtime.
               name: "three.module",

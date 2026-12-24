@@ -73,7 +73,7 @@ function topic(item: Guide, es: boolean) {
       scene: item.scene, title: item.title, description: item.description,
       sample: sample === "Python" || sample === "JavaScript" || sample === "curl" ? examples[sample] : sample,
       href: item.category === "dev" ? "/#build-api" : costs ? "/pricing#pricing-model-title" : MARKETING_AGENT_URL,
-      action: item.category === "dev" ? (es ? "Ver ejemplos de API" : "See API examples")
+      action: item.category === "dev" ? (es ? "Conectar la API" : "Connect the API")
         : costs ? (es ? "Estimar costes" : "Estimate costs") : (es ? "Abrir Mycellios" : "Open Mycellios"),
     };
   }
@@ -89,7 +89,7 @@ function topic(item: Guide, es: boolean) {
     title: es ? "Comparte potencia" : "Share computing power",
     description: es ? "Activa o pausa tu aportación y verifica los Créditos recibidos." : "Start or pause contribution and verify earned Credits.",
     sample: es ? "Dispositivo · Horas disponibles · Consumo eléctrico · Tareas verificadas · Créditos recibidos" : "Device · Available hours · Electricity use · Verified tasks · Credits received",
-    action: es ? "Explorar el cálculo" : "Explore the estimate", href: "/earn#earn-economics-title",
+    action: es ? "Cómo contribuir" : "How to contribute", href: "/earn",
   };
   return {
     scene: "first-mico",

@@ -1,4 +1,4 @@
-import { readMuseGpu } from "./muse-gpu.js";
+import { mountPublicCatalogRoutes } from "./public-catalog-routes.js";
 import { startReferenceSync } from "./artificial-analysis.js";
 import { vastBodyLimits, visibleModels } from "./managed-vast.js";
 import { registerGguf } from "./standalone-gguf.js";
@@ -26,7 +26,6 @@ import { completedParts, createInferenceSettlement, pieceSummary, withPieceRecei
 import { beginContributionUsage } from "./contribution-funding.js";
 import { ContributionCreditWallet } from "../economy/contribution-credit-wallet.js";
 import { initializeManagedProvider, isManagedModel } from "./managed-provider.js";
-import { cachedPublicModels, publicModels } from "./public-models.js";
 import { mycelliosModelCatalog } from "./model-credit-pricing.js";
 import { Referrals } from "../economy/referrals.js";
 import { grantWelcomeCredits } from "../economy/welcome-credits.js";
@@ -3573,10 +3572,7 @@ export async function createCoordinator(
     };
   });
 
-  app.get("/public/v1/muse-gpu", async (_request, reply) => {
-    reply.header("Cache-Control", "no-store");
-    return { gpu: await readMuseGpu(process.env.MYCELLIOS_MUSE_GPU_FILE) };
-  });
+  mountPublicCatalogRoutes(app, config, scheduler, hub, economicLedger, managedGateway);
 
   app.get("/public/v1/snapshot", async (request) => {
     (await reconcileRequestedModels());
@@ -4674,19 +4670,6 @@ export async function createCoordinator(
       };
     },
   );
-
-  const readPublicModels = cachedPublicModels(async () => {
-    const models = await scheduler.listAvailableModels({ connectedWorkerIds: hub.connectedWorkerIds() }, config);
-    const [catalog, media] = await Promise.all([
-      mycelliosModelCatalog(models, economicLedger, managedGateway && { catalog: managedGateway.publicCatalog }),
-      managedGateway?.mediaCatalog() ?? [],
-    ]);
-    return visibleModels(publicModels(catalog, media), null);
-  });
-  app.get("/public/v1/models", async (_request, reply) => {
-    reply.header("Cache-Control", "public, max-age=15");
-    return { data: await readPublicModels() };
-  });
 
   app.get("/v1/models", async request => {
     const models = await scheduler.listAvailableModels({ connectedWorkerIds: hub.connectedWorkerIds() }, config);

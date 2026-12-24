@@ -39,6 +39,40 @@ Each public page below has a Markdown version linked beside it. Spanish guides a
 - [Modelos, proveedores y Créditos de Mycellios | Mycellios](https://www.mycellios.com/es/guias/modelos-y-creditos): Entiende los Créditos, el proveedor opcional Mycellios y tus propias conexiones de modelos. Conoce los costes y la diferencia con Spore. [Markdown](https://www.mycellios.com/es/guias/modelos-y-creditos.md).
 - [Contribute compute and earn AI Credits with Mycellios | Mycellios](https://www.mycellios.com/guides/contribute-compute): Learn how to activate and pause browser contribution, check real earnings and use verified-work Credits for eligible AI models in Mycellios. [Markdown](https://www.mycellios.com/guides/contribute-compute.md).
 - [Aporta potencia y gana Créditos para IA en Mycellios | Mycellios](https://www.mycellios.com/es/guias/aportar-potencia): Aprende a activar y pausar la contribución desde el navegador, comprobar las ganancias reales y usar Créditos de trabajo verificado para IA. [Markdown](https://www.mycellios.com/es/guias/aportar-potencia.md).
+- [Organize conversations | Mycellios](https://www.mycellios.com/guides/conversations): Keep separate threads for research, drafts and decisions. [Markdown](https://www.mycellios.com/guides/conversations.md).
+- [Organiza tus conversaciones | Mycellios](https://www.mycellios.com/es/guias/conversaciones): Separa la investigación, los borradores y las decisiones. [Markdown](https://www.mycellios.com/es/guias/conversaciones.md).
+- [Review a file | Mycellios](https://www.mycellios.com/guides/files): Turn a document into a summary you can check against the original. [Markdown](https://www.mycellios.com/guides/files.md).
+- [Revisa un archivo | Mycellios](https://www.mycellios.com/es/guias/archivos): Convierte un documento en un resumen que puedas contrastar con el original. [Markdown](https://www.mycellios.com/es/guias/archivos.md).
+- [Plan a project | Mycellios](https://www.mycellios.com/guides/projects): Give your Mico a brief it can turn into milestones. [Markdown](https://www.mycellios.com/guides/projects.md).
+- [Planifica un proyecto | Mycellios](https://www.mycellios.com/es/guias/proyectos): Convierte un encargo en hitos que puedas revisar con tu Mico. [Markdown](https://www.mycellios.com/es/guias/proyectos.md).
+- [Use a local model | Mycellios](https://www.mycellios.com/guides/local-models): Check whether a Mico can work on your computer. [Markdown](https://www.mycellios.com/guides/local-models.md).
+- [Usa un modelo local | Mycellios](https://www.mycellios.com/es/guias/modelos-locales): Comprueba si un Mico puede trabajar en tu equipo. [Markdown](https://www.mycellios.com/es/guias/modelos-locales.md).
+- [Create an image | Mycellios](https://www.mycellios.com/guides/images): Describe the subject, framing and style before generating. [Markdown](https://www.mycellios.com/guides/images.md).
+- [Crea una imagen | Mycellios](https://www.mycellios.com/es/guias/imagenes): Define el motivo, el encuadre y el estilo antes de generar. [Markdown](https://www.mycellios.com/es/guias/imagenes.md).
+- [Make a short video | Mycellios](https://www.mycellios.com/guides/video): Plan a single shot and review the generation request. [Markdown](https://www.mycellios.com/guides/video.md).
+- [Crea un vídeo corto | Mycellios](https://www.mycellios.com/es/guias/video): Prepara un plano y revisa la solicitud de generación. [Markdown](https://www.mycellios.com/es/guias/video.md).
+- [Talk to a Mico | Mycellios](https://www.mycellios.com/guides/voice): Choose between dictating a message and a live call. [Markdown](https://www.mycellios.com/guides/voice.md).
+- [Habla con un Mico | Mycellios](https://www.mycellios.com/es/guias/voz): Elige entre dictar un mensaje y mantener una llamada. [Markdown](https://www.mycellios.com/es/guias/voz.md).
+- [Set up backup models | Mycellios](https://www.mycellios.com/guides/backups): Decide what happens if the first model fails. [Markdown](https://www.mycellios.com/guides/backups.md).
+- [Configura modelos de respaldo | Mycellios](https://www.mycellios.com/es/guias/modelos-de-respaldo): Decide qué ocurre si falla el primer modelo. [Markdown](https://www.mycellios.com/es/guias/modelos-de-respaldo.md).
+- [Schedule a routine | Mycellios](https://www.mycellios.com/guides/routines): Turn a recurring check into a short report. [Markdown](https://www.mycellios.com/guides/routines.md).
+- [Programa una rutina | Mycellios](https://www.mycellios.com/es/guias/rutinas): Convierte una revisión periódica en un informe breve. [Markdown](https://www.mycellios.com/es/guias/rutinas.md).
+- [Connect an app | Mycellios](https://www.mycellios.com/guides/integrations): Link a service and test its permissions with a read-only task. [Markdown](https://www.mycellios.com/guides/integrations.md).
+- [Conecta una aplicación | Mycellios](https://www.mycellios.com/es/guias/integraciones): Vincula un servicio y prueba sus permisos con una consulta de lectura. [Markdown](https://www.mycellios.com/es/guias/integraciones.md).
+- [Manage memory | Mycellios](https://www.mycellios.com/guides/memory): Decide which preferences should carry into future work. [Markdown](https://www.mycellios.com/guides/memory.md).
+- [Gestiona la memoria | Mycellios](https://www.mycellios.com/es/guias/memoria): Decide qué preferencias quieres reutilizar en otras tareas. [Markdown](https://www.mycellios.com/es/guias/memoria.md).
+- [Read your wallet | Mycellios](https://www.mycellios.com/guides/wallet): Distinguish reserved Credits from settled charges. [Markdown](https://www.mycellios.com/guides/wallet.md).
+- [Consulta tu monedero | Mycellios](https://www.mycellios.com/es/guias/monedero): Distingue las reservas de Créditos de los cargos definitivos. [Markdown](https://www.mycellios.com/es/guias/monedero.md).
+- [Estimate AI costs | Mycellios](https://www.mycellios.com/guides/costs): Compare two models using the same workload. [Markdown](https://www.mycellios.com/guides/costs.md).
+- [Estima el coste de la IA | Mycellios](https://www.mycellios.com/es/guias/costes): Compara dos modelos con la misma carga de trabajo. [Markdown](https://www.mycellios.com/es/guias/costes.md).
+- [Send an API request | Mycellios](https://www.mycellios.com/guides/api): Test chat completions from a terminal with curl. [Markdown](https://www.mycellios.com/guides/api.md).
+- [Envía una petición a la API | Mycellios](https://www.mycellios.com/es/guias/api): Prueba el chat desde una terminal con curl. [Markdown](https://www.mycellios.com/es/guias/api.md).
+- [Use the Python SDK | Mycellios](https://www.mycellios.com/guides/python): Connect an OpenAI-compatible client to Mycellios. [Markdown](https://www.mycellios.com/guides/python.md).
+- [Usa el SDK de Python | Mycellios](https://www.mycellios.com/es/guias/python): Conecta un cliente compatible con OpenAI a Mycellios. [Markdown](https://www.mycellios.com/es/guias/python.md).
+- [Use the JavaScript SDK | Mycellios](https://www.mycellios.com/guides/javascript): Call Mycellios from a Node.js server. [Markdown](https://www.mycellios.com/guides/javascript.md).
+- [Usa el SDK de JavaScript | Mycellios](https://www.mycellios.com/es/guias/javascript): Llama a Mycellios desde un servidor Node.js. [Markdown](https://www.mycellios.com/es/guias/javascript.md).
+- [Diagnose API errors | Mycellios](https://www.mycellios.com/guides/api-errors): Separate configuration issues from a pending request. [Markdown](https://www.mycellios.com/guides/api-errors.md).
+- [Diagnostica errores de API | Mycellios](https://www.mycellios.com/es/guias/errores-api): Distingue un problema de configuración de una solicitud pendiente. [Markdown](https://www.mycellios.com/es/guias/errores-api.md).
 - [Integrations for your Mico | Mycellios](https://www.mycellios.com/integrations): Connect Composio and social posting apps to your Mycellios Micos. Each guide lists the server address, setup steps and sources. [Markdown](https://www.mycellios.com/integrations.md).
 - [Composio integration for AI agents | Mycellios](https://www.mycellios.com/integrations/composio-connect): Connect Composio to your Mico with Mycellios. Server address, setup steps, what it can do, common questions and sources. [Markdown](https://www.mycellios.com/integrations/composio-connect.md).
 - [Postiz integration for AI agents | Mycellios](https://www.mycellios.com/integrations/postiz): Connect Postiz to your Mico with Mycellios. Server address, setup steps, what it can do, common questions and sources. [Markdown](https://www.mycellios.com/integrations/postiz.md).
@@ -603,6 +637,23 @@ Choose a guide and check the requirements of your connection. Model and tool ava
 - [Get started with Mycellios and your first Mico](https://www.mycellios.com/guides/get-started)
 - [Mycellios models, providers and Credits explained](https://www.mycellios.com/guides/models-and-credits)
 - [Contribute compute and earn AI Credits with Mycellios](https://www.mycellios.com/guides/contribute-compute)
+- [Organize conversations](https://www.mycellios.com/guides/conversations)
+- [Review a file](https://www.mycellios.com/guides/files)
+- [Plan a project](https://www.mycellios.com/guides/projects)
+- [Use a local model](https://www.mycellios.com/guides/local-models)
+- [Create an image](https://www.mycellios.com/guides/images)
+- [Make a short video](https://www.mycellios.com/guides/video)
+- [Talk to a Mico](https://www.mycellios.com/guides/voice)
+- [Set up backup models](https://www.mycellios.com/guides/backups)
+- [Schedule a routine](https://www.mycellios.com/guides/routines)
+- [Connect an app](https://www.mycellios.com/guides/integrations)
+- [Manage memory](https://www.mycellios.com/guides/memory)
+- [Read your wallet](https://www.mycellios.com/guides/wallet)
+- [Estimate AI costs](https://www.mycellios.com/guides/costs)
+- [Send an API request](https://www.mycellios.com/guides/api)
+- [Use the Python SDK](https://www.mycellios.com/guides/python)
+- [Use the JavaScript SDK](https://www.mycellios.com/guides/javascript)
+- [Diagnose API errors](https://www.mycellios.com/guides/api-errors)
 - [Open Mycellios](https://www.mycellios.com/agent)
 - [Download the app](https://www.mycellios.com/downloads/desktop)
 
@@ -623,6 +674,23 @@ Elige una guía y comprueba los requisitos de tu conexión. La disponibilidad de
 - [Cómo empezar con Mycellios y tu primer Mico](https://www.mycellios.com/es/guias/empezar)
 - [Modelos, proveedores y Créditos de Mycellios](https://www.mycellios.com/es/guias/modelos-y-creditos)
 - [Aporta potencia y gana Créditos para IA en Mycellios](https://www.mycellios.com/es/guias/aportar-potencia)
+- [Organiza tus conversaciones](https://www.mycellios.com/es/guias/conversaciones)
+- [Revisa un archivo](https://www.mycellios.com/es/guias/archivos)
+- [Planifica un proyecto](https://www.mycellios.com/es/guias/proyectos)
+- [Usa un modelo local](https://www.mycellios.com/es/guias/modelos-locales)
+- [Crea una imagen](https://www.mycellios.com/es/guias/imagenes)
+- [Crea un vídeo corto](https://www.mycellios.com/es/guias/video)
+- [Habla con un Mico](https://www.mycellios.com/es/guias/voz)
+- [Configura modelos de respaldo](https://www.mycellios.com/es/guias/modelos-de-respaldo)
+- [Programa una rutina](https://www.mycellios.com/es/guias/rutinas)
+- [Conecta una aplicación](https://www.mycellios.com/es/guias/integraciones)
+- [Gestiona la memoria](https://www.mycellios.com/es/guias/memoria)
+- [Consulta tu monedero](https://www.mycellios.com/es/guias/monedero)
+- [Estima el coste de la IA](https://www.mycellios.com/es/guias/costes)
+- [Envía una petición a la API](https://www.mycellios.com/es/guias/api)
+- [Usa el SDK de Python](https://www.mycellios.com/es/guias/python)
+- [Usa el SDK de JavaScript](https://www.mycellios.com/es/guias/javascript)
+- [Diagnostica errores de API](https://www.mycellios.com/es/guias/errores-api)
 - [Abrir Mycellios](https://www.mycellios.com/agent)
 - [Descargar la aplicación](https://www.mycellios.com/downloads/desktop)
 
@@ -656,8 +724,8 @@ Review files, answers and proposed actions. Tool availability depends on the cur
 
 ## Links
 
-- [Mycellios models, providers and Credits explained](https://www.mycellios.com/guides/models-and-credits)
-- [Contribute compute and earn AI Credits with Mycellios](https://www.mycellios.com/guides/contribute-compute)
+- [Organize conversations](https://www.mycellios.com/guides/conversations)
+- [Review a file](https://www.mycellios.com/guides/files)
 - [Open Mycellios](https://www.mycellios.com/agent)
 - [Download the app](https://www.mycellios.com/downloads/desktop)
 
@@ -691,8 +759,8 @@ Revisa los archivos, las respuestas y las acciones propuestas. Las herramientas 
 
 ## Enlaces
 
-- [Modelos, proveedores y Créditos de Mycellios](https://www.mycellios.com/es/guias/modelos-y-creditos)
-- [Aporta potencia y gana Créditos para IA en Mycellios](https://www.mycellios.com/es/guias/aportar-potencia)
+- [Organiza tus conversaciones](https://www.mycellios.com/es/guias/conversaciones)
+- [Revisa un archivo](https://www.mycellios.com/es/guias/archivos)
 - [Abrir Mycellios](https://www.mycellios.com/agent)
 - [Descargar la aplicación](https://www.mycellios.com/downloads/desktop)
 
@@ -728,8 +796,8 @@ Spore is the separate proposed token. Token rewards, staking and cash withdrawal
 
 ## Links
 
-- [Get started with Mycellios and your first Mico](https://www.mycellios.com/guides/get-started)
-- [Contribute compute and earn AI Credits with Mycellios](https://www.mycellios.com/guides/contribute-compute)
+- [Use a local model](https://www.mycellios.com/guides/local-models)
+- [Create an image](https://www.mycellios.com/guides/images)
 - [Open Mycellios](https://www.mycellios.com/agent)
 - [Download the app](https://www.mycellios.com/downloads/desktop)
 
@@ -765,8 +833,8 @@ Spore es el token propuesto por separado. Un saldo interno de Créditos no impli
 
 ## Enlaces
 
-- [Cómo empezar con Mycellios y tu primer Mico](https://www.mycellios.com/es/guias/empezar)
-- [Aporta potencia y gana Créditos para IA en Mycellios](https://www.mycellios.com/es/guias/aportar-potencia)
+- [Usa un modelo local](https://www.mycellios.com/es/guias/modelos-locales)
+- [Crea una imagen](https://www.mycellios.com/es/guias/imagenes)
 - [Abrir Mycellios](https://www.mycellios.com/agent)
 - [Descargar la aplicación](https://www.mycellios.com/downloads/desktop)
 
@@ -800,8 +868,8 @@ The public network page shows observed status when data is available. Conceptual
 
 ## Links
 
-- [Get started with Mycellios and your first Mico](https://www.mycellios.com/guides/get-started)
-- [Mycellios models, providers and Credits explained](https://www.mycellios.com/guides/models-and-credits)
+- [Read your wallet](https://www.mycellios.com/guides/wallet)
+- [Estimate AI costs](https://www.mycellios.com/guides/costs)
 - [Open Mycellios](https://www.mycellios.com/agent)
 - [Download the app](https://www.mycellios.com/downloads/desktop)
 
@@ -835,12 +903,998 @@ La página pública de la red muestra datos observados cuando están disponibles
 
 ## Enlaces
 
-- [Cómo empezar con Mycellios y tu primer Mico](https://www.mycellios.com/es/guias/empezar)
-- [Modelos, proveedores y Créditos de Mycellios](https://www.mycellios.com/es/guias/modelos-y-creditos)
+- [Consulta tu monedero](https://www.mycellios.com/es/guias/monedero)
+- [Estima el coste de la IA](https://www.mycellios.com/es/guias/costes)
 - [Abrir Mycellios](https://www.mycellios.com/agent)
 - [Descargar la aplicación](https://www.mycellios.com/downloads/desktop)
 
 Source: https://www.mycellios.com/es/guias/aportar-potencia
+
+---
+
+# Organize conversations
+
+Keep separate threads for research, drafts and decisions.
+
+Check the requirements of your connection before you start. Model and tool availability can vary.
+
+## Start a fresh chat
+
+Choose your Mico and start a conversation for one outcome. Put the project and deliverable in your opening message so the automatic title has useful context.
+
+## Name the result
+
+Rename the conversation once its scope is clear. Use a name you could find in a crowded sidebar, such as “June launch · email draft”.
+
+## Close the thread
+
+Ask for a handover summary. Copy only the decisions that matter into the next chat and check that the Mico understands which version is current.
+
+## Links
+
+- [Get started with Mycellios and your first Mico](https://www.mycellios.com/guides/get-started)
+- [Review a file](https://www.mycellios.com/guides/files)
+- [Open Mycellios](https://www.mycellios.com/agent)
+- [Download the app](https://www.mycellios.com/downloads/desktop)
+
+Source: https://www.mycellios.com/guides/conversations
+
+---
+
+# Organiza tus conversaciones
+
+Separa la investigación, los borradores y las decisiones.
+
+Comprueba los requisitos de tu conexión antes de empezar. La disponibilidad de modelos y herramientas puede variar.
+
+## Abre un chat nuevo
+
+Elige tu Mico y abre una conversación para un resultado concreto. Incluye el proyecto y la entrega en el primer mensaje para orientar el título automático.
+
+## Nombra el resultado
+
+Renombra la conversación cuando tengas claro el alcance. Usa un nombre fácil de encontrar en la barra lateral, como «Lanzamiento de junio · borrador de correo».
+
+## Cierra el hilo
+
+Pide un resumen de traspaso. Copia solo las decisiones relevantes al chat siguiente y comprueba que el Mico reconoce la versión vigente.
+
+## Enlaces
+
+- [Cómo empezar con Mycellios y tu primer Mico](https://www.mycellios.com/es/guias/empezar)
+- [Revisa un archivo](https://www.mycellios.com/es/guias/archivos)
+- [Abrir Mycellios](https://www.mycellios.com/agent)
+- [Descargar la aplicación](https://www.mycellios.com/downloads/desktop)
+
+Source: https://www.mycellios.com/es/guias/conversaciones
+
+---
+
+# Review a file
+
+Turn a document into a summary you can check against the original.
+
+Check the requirements of your connection before you start. Model and tool availability can vary.
+
+## Prepare a copy
+
+Remove private details you do not need. Attach a supported file in chat or paste a short excerpt if attachments are unavailable.
+
+## Ask for evidence
+
+Name the exact file and ask the Mico to confirm it can read it. For a long report, ask about one section at a time.
+
+## Check the source
+
+Compare each conclusion with the cited passage. If a page is missing, send that page separately instead of accepting an inferred answer.
+
+## Links
+
+- [Get started with Mycellios and your first Mico](https://www.mycellios.com/guides/get-started)
+- [Organize conversations](https://www.mycellios.com/guides/conversations)
+- [Open Mycellios](https://www.mycellios.com/agent)
+- [Download the app](https://www.mycellios.com/downloads/desktop)
+
+Source: https://www.mycellios.com/guides/files
+
+---
+
+# Revisa un archivo
+
+Convierte un documento en un resumen que puedas contrastar con el original.
+
+Comprueba los requisitos de tu conexión antes de empezar. La disponibilidad de modelos y herramientas puede variar.
+
+## Prepara una copia
+
+Quita los datos privados que sobren. Adjunta un archivo compatible en el chat o pega un fragmento si no puedes enviar adjuntos.
+
+## Pide referencias
+
+Indica el nombre del archivo y pide al Mico que confirme que puede leerlo. Si es un informe largo, pregunta por una sección cada vez.
+
+## Contrasta el resultado
+
+Contrasta cada conclusión con el fragmento citado. Si falta una página, envíala por separado para evitar respuestas basadas en suposiciones.
+
+## Enlaces
+
+- [Cómo empezar con Mycellios y tu primer Mico](https://www.mycellios.com/es/guias/empezar)
+- [Organiza tus conversaciones](https://www.mycellios.com/es/guias/conversaciones)
+- [Abrir Mycellios](https://www.mycellios.com/agent)
+- [Descargar la aplicación](https://www.mycellios.com/downloads/desktop)
+
+Source: https://www.mycellios.com/es/guias/archivos
+
+---
+
+# Plan a project
+
+Give your Mico a brief it can turn into milestones.
+
+Check the requirements of your connection before you start. Model and tool availability can vary.
+
+## Define the finish line
+
+Write down one deliverable, a deadline and a way to judge success. Separate firm constraints from ideas the Mico can challenge.
+
+## Break down the work
+
+Ask for a plan before authorizing actions. Identify dependencies and assign a person to review each handoff.
+
+## Keep context together
+
+Group related Micos in a folder. Keep the latest brief in the relevant conversation and share changes explicitly with other Micos.
+
+## Links
+
+- [Get started with Mycellios and your first Mico](https://www.mycellios.com/guides/get-started)
+- [Organize conversations](https://www.mycellios.com/guides/conversations)
+- [Open Mycellios](https://www.mycellios.com/agent)
+- [Download the app](https://www.mycellios.com/downloads/desktop)
+
+Source: https://www.mycellios.com/guides/projects
+
+---
+
+# Planifica un proyecto
+
+Convierte un encargo en hitos que puedas revisar con tu Mico.
+
+Comprueba los requisitos de tu conexión antes de empezar. La disponibilidad de modelos y herramientas puede variar.
+
+## Define la entrega
+
+Escribe una entrega, una fecha límite y una forma de evaluar el resultado. Separa los requisitos de las ideas que el Mico puede cuestionar.
+
+## Divide el trabajo
+
+Pide un plan antes de autorizar acciones. Identifica las dependencias y asigna una persona para revisar cada entrega.
+
+## Agrupa el contexto
+
+Agrupa los Micos relacionados en una carpeta. Guarda el encargo actualizado en la conversación correspondiente y comunica los cambios a los demás Micos.
+
+## Enlaces
+
+- [Cómo empezar con Mycellios y tu primer Mico](https://www.mycellios.com/es/guias/empezar)
+- [Organiza tus conversaciones](https://www.mycellios.com/es/guias/conversaciones)
+- [Abrir Mycellios](https://www.mycellios.com/agent)
+- [Descargar la aplicación](https://www.mycellios.com/downloads/desktop)
+
+Source: https://www.mycellios.com/es/guias/proyectos
+
+---
+
+# Use a local model
+
+Check whether a Mico can work on your computer.
+
+Check the requirements of your connection before you start. Model and tool availability can vary.
+
+## Check the computer
+
+Open Desktop on the computer hosting the model. Confirm the model runs there and the computer is connected to your workspace.
+
+## Select the connection
+
+Choose a Mico assigned to this computer and select an available local model. Check the selected provider before sharing files. Installing Desktop alone does not make requests local.
+
+## Test availability
+
+Send a short message and check activity on the host. If the message waits for the computer, wake it and reconnect before resending.
+
+## Links
+
+- [Mycellios models, providers and Credits explained](https://www.mycellios.com/guides/models-and-credits)
+- [Create an image](https://www.mycellios.com/guides/images)
+- [Open Mycellios](https://www.mycellios.com/agent)
+- [Download the app](https://www.mycellios.com/downloads/desktop)
+
+Source: https://www.mycellios.com/guides/local-models
+
+---
+
+# Usa un modelo local
+
+Comprueba si un Mico puede trabajar en tu equipo.
+
+Comprueba los requisitos de tu conexión antes de empezar. La disponibilidad de modelos y herramientas puede variar.
+
+## Comprueba el equipo
+
+Abre la aplicación de escritorio en el equipo que aloja el modelo. Comprueba que el modelo funciona allí y que el equipo está conectado a tu espacio.
+
+## Elige la conexión
+
+Elige un Mico asignado a este equipo y selecciona un modelo local disponible. Revisa el proveedor antes de compartir archivos. Instalar la aplicación por sí solo no garantiza una ejecución local.
+
+## Prueba la disponibilidad
+
+Envía un mensaje breve y comprueba la actividad del equipo. Si el mensaje queda en espera, reactiva el ordenador y comprueba la conexión antes de reenviar.
+
+## Enlaces
+
+- [Modelos, proveedores y Créditos de Mycellios](https://www.mycellios.com/es/guias/modelos-y-creditos)
+- [Crea una imagen](https://www.mycellios.com/es/guias/imagenes)
+- [Abrir Mycellios](https://www.mycellios.com/agent)
+- [Descargar la aplicación](https://www.mycellios.com/downloads/desktop)
+
+Source: https://www.mycellios.com/es/guias/modelos-locales
+
+---
+
+# Create an image
+
+Describe the subject, framing and style before generating.
+
+Check the requirements of your connection before you start. Model and tool availability can vary.
+
+## Check image support
+
+Select a connection with image generation enabled. Check its price and available formats before requesting a single draft.
+
+## Compose the scene
+
+Start with a subject and a setting. Add a viewing angle, a color palette and space for any text you plan to add later.
+
+## Refine one detail
+
+Inspect the composition at its final display size. Change one instruction per revision and review the cost before generating another image.
+
+## Links
+
+- [Mycellios models, providers and Credits explained](https://www.mycellios.com/guides/models-and-credits)
+- [Use a local model](https://www.mycellios.com/guides/local-models)
+- [Open Mycellios](https://www.mycellios.com/agent)
+- [Download the app](https://www.mycellios.com/downloads/desktop)
+
+Source: https://www.mycellios.com/guides/images
+
+---
+
+# Crea una imagen
+
+Define el motivo, el encuadre y el estilo antes de generar.
+
+Comprueba los requisitos de tu conexión antes de empezar. La disponibilidad de modelos y herramientas puede variar.
+
+## Comprueba la compatibilidad
+
+Selecciona una conexión con generación de imágenes habilitada. Comprueba el precio y los formatos disponibles antes de pedir un borrador.
+
+## Compón la escena
+
+Empieza por el motivo y el entorno. Añade un ángulo de cámara, una paleta y espacio para el texto que quieras incorporar después.
+
+## Ajusta un detalle
+
+Revisa la composición al tamaño en que se mostrará. Cambia una instrucción por revisión y comprueba el coste antes de generar otra imagen.
+
+## Enlaces
+
+- [Modelos, proveedores y Créditos de Mycellios](https://www.mycellios.com/es/guias/modelos-y-creditos)
+- [Usa un modelo local](https://www.mycellios.com/es/guias/modelos-locales)
+- [Abrir Mycellios](https://www.mycellios.com/agent)
+- [Descargar la aplicación](https://www.mycellios.com/downloads/desktop)
+
+Source: https://www.mycellios.com/es/guias/imagenes
+
+---
+
+# Make a short video
+
+Plan a single shot and review the generation request.
+
+Check the requirements of your connection before you start. Model and tool availability can vary.
+
+## Choose the format
+
+Check that your connection offers video. Choose a supported duration and orientation for the intended screen. Confirm any quoted price before proceeding.
+
+## Direct the shot
+
+Describe the starting frame, one action and the final frame. Use one camera movement so the result is easy to assess.
+
+## Review the result
+
+Play the whole clip and inspect the ending. If a job is pending, check its status before requesting another paid generation.
+
+## Links
+
+- [Mycellios models, providers and Credits explained](https://www.mycellios.com/guides/models-and-credits)
+- [Use a local model](https://www.mycellios.com/guides/local-models)
+- [Open Mycellios](https://www.mycellios.com/agent)
+- [Download the app](https://www.mycellios.com/downloads/desktop)
+
+Source: https://www.mycellios.com/guides/video
+
+---
+
+# Crea un vídeo corto
+
+Prepara un plano y revisa la solicitud de generación.
+
+Comprueba los requisitos de tu conexión antes de empezar. La disponibilidad de modelos y herramientas puede variar.
+
+## Elige el formato
+
+Comprueba que tu conexión ofrece vídeo. Elige una duración y una orientación compatibles con la pantalla de destino. Confirma el precio antes de seguir.
+
+## Dirige el plano
+
+Describe el primer fotograma, una acción y el fotograma final. Usa un único movimiento de cámara para evaluar mejor el resultado.
+
+## Revisa el resultado
+
+Reproduce el clip completo y revisa el final. Si hay una tarea pendiente, comprueba su estado antes de solicitar otra generación de pago.
+
+## Enlaces
+
+- [Modelos, proveedores y Créditos de Mycellios](https://www.mycellios.com/es/guias/modelos-y-creditos)
+- [Usa un modelo local](https://www.mycellios.com/es/guias/modelos-locales)
+- [Abrir Mycellios](https://www.mycellios.com/agent)
+- [Descargar la aplicación](https://www.mycellios.com/downloads/desktop)
+
+Source: https://www.mycellios.com/es/guias/video
+
+---
+
+# Talk to a Mico
+
+Choose between dictating a message and a live call.
+
+Check the requirements of your connection before you start. Model and tool availability can vary.
+
+## Choose a mode
+
+Use dictation for a message you can edit. For a conversation, check whether calls are enabled and preview available voices in Settings.
+
+## Test the microphone
+
+Allow microphone access for the session. Check the selected input and the cost of the voice service. Dictation may use account Credits.
+
+## End the session
+
+Check names and dates in the transcript before sending dictated text. End a live call when finished and review usage in your wallet.
+
+## Links
+
+- [Mycellios models, providers and Credits explained](https://www.mycellios.com/guides/models-and-credits)
+- [Use a local model](https://www.mycellios.com/guides/local-models)
+- [Open Mycellios](https://www.mycellios.com/agent)
+- [Download the app](https://www.mycellios.com/downloads/desktop)
+
+Source: https://www.mycellios.com/guides/voice
+
+---
+
+# Habla con un Mico
+
+Elige entre dictar un mensaje y mantener una llamada.
+
+Comprueba los requisitos de tu conexión antes de empezar. La disponibilidad de modelos y herramientas puede variar.
+
+## Elige el modo
+
+Usa el dictado para redactar un mensaje editable. Para conversar, comprueba si tienes llamadas habilitadas y escucha las voces en Ajustes.
+
+## Prueba el micrófono
+
+Permite el acceso al micrófono durante la sesión. Comprueba la entrada de audio y el coste del servicio de voz. El dictado puede consumir Créditos.
+
+## Termina la sesión
+
+Revisa los nombres y fechas del texto dictado antes de enviarlo. Al terminar una llamada, cuelga y revisa el consumo en el monedero.
+
+## Enlaces
+
+- [Modelos, proveedores y Créditos de Mycellios](https://www.mycellios.com/es/guias/modelos-y-creditos)
+- [Usa un modelo local](https://www.mycellios.com/es/guias/modelos-locales)
+- [Abrir Mycellios](https://www.mycellios.com/agent)
+- [Descargar la aplicación](https://www.mycellios.com/downloads/desktop)
+
+Source: https://www.mycellios.com/es/guias/voz
+
+---
+
+# Set up backup models
+
+Decide what happens if the first model fails.
+
+Check the requirements of your connection before you start. Model and tool availability can vary.
+
+## Choose the primary model
+
+Open Models in Settings. Check which connection normally handles the task and which features it needs, such as reading an image.
+
+## Order the alternatives
+
+Place a compatible model first in the backup order. Check whether backups may spend Credits and review the shared daily limit.
+
+## Check a fallback
+
+If a backup takes over, verify the provider and review both requests in the wallet. The original request may also incur costs.
+
+## Links
+
+- [Mycellios models, providers and Credits explained](https://www.mycellios.com/guides/models-and-credits)
+- [Use a local model](https://www.mycellios.com/guides/local-models)
+- [Open Mycellios](https://www.mycellios.com/agent)
+- [Download the app](https://www.mycellios.com/downloads/desktop)
+
+Source: https://www.mycellios.com/guides/backups
+
+---
+
+# Configura modelos de respaldo
+
+Decide qué ocurre si falla el primer modelo.
+
+Comprueba los requisitos de tu conexión antes de empezar. La disponibilidad de modelos y herramientas puede variar.
+
+## Elige el modelo principal
+
+Abre Modelos en Ajustes. Comprueba qué conexión utiliza la tarea normalmente y qué funciones necesita, como leer una imagen.
+
+## Ordena las alternativas
+
+Coloca un modelo compatible al principio del orden de respaldo. Comprueba si los respaldos pueden gastar Créditos y revisa el límite diario compartido.
+
+## Revisa una sustitución
+
+Si entra un respaldo, verifica el proveedor y revisa ambas solicitudes en el monedero. La solicitud original también puede generar costes.
+
+## Enlaces
+
+- [Modelos, proveedores y Créditos de Mycellios](https://www.mycellios.com/es/guias/modelos-y-creditos)
+- [Usa un modelo local](https://www.mycellios.com/es/guias/modelos-locales)
+- [Abrir Mycellios](https://www.mycellios.com/agent)
+- [Descargar la aplicación](https://www.mycellios.com/downloads/desktop)
+
+Source: https://www.mycellios.com/es/guias/modelos-de-respaldo
+
+---
+
+# Schedule a routine
+
+Turn a recurring check into a short report.
+
+Check the requirements of your connection before you start. Model and tool availability can vary.
+
+## Start with a manual run
+
+Choose a Mico that can read the required information. Test the instruction in chat with a small sample and check the result.
+
+## Set the schedule
+
+Create a routine in Routines. Set a frequency and check the time zone. Specify what to do if there is nothing new.
+
+## Review the first run
+
+Check the first scheduled report and its usage. Pause the routine before changing its scope or creating another one for the same task.
+
+## Links
+
+- [Connect an app](https://www.mycellios.com/guides/integrations)
+- [Manage memory](https://www.mycellios.com/guides/memory)
+- [Open Mycellios](https://www.mycellios.com/agent)
+- [Download the app](https://www.mycellios.com/downloads/desktop)
+
+Source: https://www.mycellios.com/guides/routines
+
+---
+
+# Programa una rutina
+
+Convierte una revisión periódica en un informe breve.
+
+Comprueba los requisitos de tu conexión antes de empezar. La disponibilidad de modelos y herramientas puede variar.
+
+## Empieza con una prueba manual
+
+Elige un Mico con acceso de lectura a la información necesaria. Prueba la instrucción en el chat con una muestra pequeña y revisa el resultado.
+
+## Fija el horario
+
+Crea una rutina en Rutinas. Define la frecuencia y revisa la zona horaria. Indica qué hacer si no hay novedades.
+
+## Revisa la primera ejecución
+
+Revisa el primer informe programado y su consumo. Pausa la rutina antes de cambiar su alcance o crear otra para la misma tarea.
+
+## Enlaces
+
+- [Conecta una aplicación](https://www.mycellios.com/es/guias/integraciones)
+- [Gestiona la memoria](https://www.mycellios.com/es/guias/memoria)
+- [Abrir Mycellios](https://www.mycellios.com/agent)
+- [Descargar la aplicación](https://www.mycellios.com/downloads/desktop)
+
+Source: https://www.mycellios.com/es/guias/rutinas
+
+---
+
+# Connect an app
+
+Link a service and test its permissions with a read-only task.
+
+Check the requirements of your connection before you start. Model and tool availability can vary.
+
+## Find the service
+
+Search Integrations for the app by name. For connections through Composio, use the sign-in option and confirm the account you want to connect.
+
+## Check permissions
+
+Read which data the app can access and what it may change. Stop if the permissions exceed the task you want to delegate.
+
+## Verify a result
+
+Ask for one known item, then compare the reply with the original app. Check the selected account if the item is missing.
+
+## Links
+
+- [Schedule a routine](https://www.mycellios.com/guides/routines)
+- [Manage memory](https://www.mycellios.com/guides/memory)
+- [Open Mycellios](https://www.mycellios.com/agent)
+- [Download the app](https://www.mycellios.com/downloads/desktop)
+
+Source: https://www.mycellios.com/guides/integrations
+
+---
+
+# Conecta una aplicación
+
+Vincula un servicio y prueba sus permisos con una consulta de lectura.
+
+Comprueba los requisitos de tu conexión antes de empezar. La disponibilidad de modelos y herramientas puede variar.
+
+## Encuentra el servicio
+
+Busca la aplicación por nombre en Integraciones. Para conexiones mediante Composio, inicia sesión y confirma la cuenta que quieres vincular.
+
+## Revisa los permisos
+
+Lee a qué datos puede acceder y qué puede modificar. Detente si los permisos superan el alcance de la tarea que quieres delegar.
+
+## Comprueba el resultado
+
+Pide un elemento conocido y compara la respuesta con la aplicación original. Comprueba la cuenta seleccionada si no aparece.
+
+## Enlaces
+
+- [Programa una rutina](https://www.mycellios.com/es/guias/rutinas)
+- [Gestiona la memoria](https://www.mycellios.com/es/guias/memoria)
+- [Abrir Mycellios](https://www.mycellios.com/agent)
+- [Descargar la aplicación](https://www.mycellios.com/downloads/desktop)
+
+Source: https://www.mycellios.com/es/guias/integraciones
+
+---
+
+# Manage memory
+
+Decide which preferences should carry into future work.
+
+Check the requirements of your connection before you start. Model and tool availability can vary.
+
+## Pick a useful preference
+
+Choose a stable instruction such as a report format. Keep passwords and private details out of the example.
+
+## Check memory settings
+
+Check whether automatic memory is available and enabled. Tell the Mico which preference applies and when it should be used.
+
+## Verify in another chat
+
+Ask for a new report with the same Mico. If the format is missing, include it explicitly in the task and review your memory settings.
+
+## Links
+
+- [Schedule a routine](https://www.mycellios.com/guides/routines)
+- [Connect an app](https://www.mycellios.com/guides/integrations)
+- [Open Mycellios](https://www.mycellios.com/agent)
+- [Download the app](https://www.mycellios.com/downloads/desktop)
+
+Source: https://www.mycellios.com/guides/memory
+
+---
+
+# Gestiona la memoria
+
+Decide qué preferencias quieres reutilizar en otras tareas.
+
+Comprueba los requisitos de tu conexión antes de empezar. La disponibilidad de modelos y herramientas puede variar.
+
+## Elige una preferencia útil
+
+Elige una instrucción estable, como el formato de un informe. Evita incluir contraseñas y datos privados en el ejemplo.
+
+## Revisa los ajustes de memoria
+
+Comprueba si la memoria automática está disponible y activada. Indica al Mico qué preferencia se aplica y en qué casos.
+
+## Comprueba otro chat
+
+Pide otro informe al mismo Mico. Si falta el formato, inclúyelo directamente en la tarea y revisa los ajustes de memoria.
+
+## Enlaces
+
+- [Programa una rutina](https://www.mycellios.com/es/guias/rutinas)
+- [Conecta una aplicación](https://www.mycellios.com/es/guias/integraciones)
+- [Abrir Mycellios](https://www.mycellios.com/agent)
+- [Descargar la aplicación](https://www.mycellios.com/downloads/desktop)
+
+Source: https://www.mycellios.com/es/guias/memoria
+
+---
+
+# Read your wallet
+
+Distinguish reserved Credits from settled charges.
+
+Check the requirements of your connection before you start. Model and tool availability can vary.
+
+## Start with the balance
+
+Open the wallet for the account that sent the request. Note the available balance and look for pending reservations.
+
+## Match a transaction
+
+Compare the time and amount with the task. A reservation sets funds aside while usage is verified. Do not add it to the final charge.
+
+## Investigate a discrepancy
+
+If the final receipt is missing, record the time and request reference before contacting support. Avoid sending the paid request again while its status is unclear.
+
+## Links
+
+- [Contribute compute and earn AI Credits with Mycellios](https://www.mycellios.com/guides/contribute-compute)
+- [Estimate AI costs](https://www.mycellios.com/guides/costs)
+- [Open Mycellios](https://www.mycellios.com/agent)
+- [Download the app](https://www.mycellios.com/downloads/desktop)
+
+Source: https://www.mycellios.com/guides/wallet
+
+---
+
+# Consulta tu monedero
+
+Distingue las reservas de Créditos de los cargos definitivos.
+
+Comprueba los requisitos de tu conexión antes de empezar. La disponibilidad de modelos y herramientas puede variar.
+
+## Empieza por el saldo
+
+Abre el monedero de la cuenta que envió la solicitud. Anota el saldo disponible y busca reservas pendientes.
+
+## Identifica un movimiento
+
+Compara la hora y el importe con la tarea. La reserva aparta fondos mientras se verifica el consumo. Evita sumarla al cargo final.
+
+## Investiga una diferencia
+
+Si falta el recibo final, anota la hora y la referencia antes de contactar con soporte. Evita repetir la solicitud de pago mientras su estado siga sin aclararse.
+
+## Enlaces
+
+- [Aporta potencia y gana Créditos para IA en Mycellios](https://www.mycellios.com/es/guias/aportar-potencia)
+- [Estima el coste de la IA](https://www.mycellios.com/es/guias/costes)
+- [Abrir Mycellios](https://www.mycellios.com/agent)
+- [Descargar la aplicación](https://www.mycellios.com/downloads/desktop)
+
+Source: https://www.mycellios.com/es/guias/monedero
+
+---
+
+# Estimate AI costs
+
+Compare two models using the same workload.
+
+Check the requirements of your connection before you start. Model and tool availability can vary.
+
+## Measure a typical task
+
+Use a recent request to estimate input and output tokens separately. Multiply both counts by your expected number of requests.
+
+## Enter comparable rates
+
+Open the pricing estimator. Use rates for the same unit and currency. For 100 requests of 2,000 input tokens each, enter 0.2 million input tokens.
+
+## Compare with actual usage
+
+Repeat with the second model. Check which fees and media are included and compare your estimate with a settled wallet transaction.
+
+## Links
+
+- [Contribute compute and earn AI Credits with Mycellios](https://www.mycellios.com/guides/contribute-compute)
+- [Read your wallet](https://www.mycellios.com/guides/wallet)
+- [Open Mycellios](https://www.mycellios.com/agent)
+- [Download the app](https://www.mycellios.com/downloads/desktop)
+
+Source: https://www.mycellios.com/guides/costs
+
+---
+
+# Estima el coste de la IA
+
+Compara dos modelos con la misma carga de trabajo.
+
+Comprueba los requisitos de tu conexión antes de empezar. La disponibilidad de modelos y herramientas puede variar.
+
+## Mide una tarea habitual
+
+Usa una solicitud reciente para estimar por separado los tokens de entrada y salida. Multiplica ambas cifras por las solicitudes previstas.
+
+## Introduce tarifas comparables
+
+Abre la calculadora de precios. Usa tarifas con la misma unidad y moneda. Para 100 solicitudes de 2000 tokens de entrada, introduce 0,2 millones de tokens de entrada.
+
+## Contrasta el consumo real
+
+Repite el cálculo con el segundo modelo. Comprueba las comisiones y modalidades incluidas y contrasta la estimación con un movimiento liquidado.
+
+## Enlaces
+
+- [Aporta potencia y gana Créditos para IA en Mycellios](https://www.mycellios.com/es/guias/aportar-potencia)
+- [Consulta tu monedero](https://www.mycellios.com/es/guias/monedero)
+- [Abrir Mycellios](https://www.mycellios.com/agent)
+- [Descargar la aplicación](https://www.mycellios.com/downloads/desktop)
+
+Source: https://www.mycellios.com/es/guias/costes
+
+---
+
+# Send an API request
+
+Test chat completions from a terminal with curl.
+
+Check the requirements of your connection before you start. Model and tool availability can vary.
+
+## Prepare the request
+
+Use a terminal with curl and an authorized API key already configured in MYCELLIOS_API_KEY. Select an available chat model and check its price.
+
+## Send a short message
+
+Replace MODEL_ID with the exact model identifier. Run the example once. The command reads your key from the environment.
+
+## Read the response
+
+Find the first message in choices. If the request fails, record the HTTP status and the error text without copying authorization headers.
+
+## Links
+
+- [Use the Python SDK](https://www.mycellios.com/guides/python)
+- [Use the JavaScript SDK](https://www.mycellios.com/guides/javascript)
+- [Open Mycellios](https://www.mycellios.com/agent)
+- [Download the app](https://www.mycellios.com/downloads/desktop)
+
+Source: https://www.mycellios.com/guides/api
+
+---
+
+# Envía una petición a la API
+
+Prueba el chat desde una terminal con curl.
+
+Comprueba los requisitos de tu conexión antes de empezar. La disponibilidad de modelos y herramientas puede variar.
+
+## Prepara la solicitud
+
+Usa una terminal con curl y una clave de API autorizada ya configurada en MYCELLIOS_API_KEY. Elige un modelo de chat disponible y revisa su precio.
+
+## Envía un mensaje breve
+
+Sustituye MODEL_ID por el identificador exacto del modelo. Ejecuta el ejemplo una vez. El comando lee tu clave desde el entorno.
+
+## Lee la respuesta
+
+Busca el primer mensaje en choices. Si falla la solicitud, anota el estado HTTP y el texto del error sin copiar las cabeceras de autorización.
+
+## Enlaces
+
+- [Usa el SDK de Python](https://www.mycellios.com/es/guias/python)
+- [Usa el SDK de JavaScript](https://www.mycellios.com/es/guias/javascript)
+- [Abrir Mycellios](https://www.mycellios.com/agent)
+- [Descargar la aplicación](https://www.mycellios.com/downloads/desktop)
+
+Source: https://www.mycellios.com/es/guias/api
+
+---
+
+# Use the Python SDK
+
+Connect an OpenAI-compatible client to Mycellios.
+
+Check the requirements of your connection before you start. Model and tool availability can vary.
+
+## Prepare Python
+
+In a project environment, install the openai package with python -m pip install openai. Make MYCELLIOS_API_KEY available to the Python process.
+
+## Configure the client
+
+Save the example as hello.py. Keep the Mycellios base URL and replace MODEL_ID with a chat model you can use. Review its price first.
+
+## Run the script
+
+Run python hello.py in the same environment. Check the printed message. If the package is missing, verify which Python interpreter your terminal uses.
+
+## Links
+
+- [Send an API request](https://www.mycellios.com/guides/api)
+- [Use the JavaScript SDK](https://www.mycellios.com/guides/javascript)
+- [Open Mycellios](https://www.mycellios.com/agent)
+- [Download the app](https://www.mycellios.com/downloads/desktop)
+
+Source: https://www.mycellios.com/guides/python
+
+---
+
+# Usa el SDK de Python
+
+Conecta un cliente compatible con OpenAI a Mycellios.
+
+Comprueba los requisitos de tu conexión antes de empezar. La disponibilidad de modelos y herramientas puede variar.
+
+## Prepara Python
+
+En el entorno del proyecto instala el paquete openai con python -m pip install openai. Asegúrate de que el proceso de Python tiene acceso a MYCELLIOS_API_KEY.
+
+## Configura el cliente
+
+Guarda el ejemplo como hello.py. Mantén la URL base de Mycellios y cambia MODEL_ID por un modelo de chat disponible. Revisa antes su precio.
+
+## Ejecuta el programa
+
+Ejecuta python hello.py en el mismo entorno. Comprueba el mensaje impreso. Si falta el paquete, revisa qué intérprete de Python utiliza la terminal.
+
+## Enlaces
+
+- [Envía una petición a la API](https://www.mycellios.com/es/guias/api)
+- [Usa el SDK de JavaScript](https://www.mycellios.com/es/guias/javascript)
+- [Abrir Mycellios](https://www.mycellios.com/agent)
+- [Descargar la aplicación](https://www.mycellios.com/downloads/desktop)
+
+Source: https://www.mycellios.com/es/guias/python
+
+---
+
+# Use the JavaScript SDK
+
+Call Mycellios from a Node.js server.
+
+Check the requirements of your connection before you start. Model and tool availability can vary.
+
+## Prepare a server project
+
+Install the client with npm install openai. Keep MYCELLIOS_API_KEY in the server environment and out of browser code.
+
+## Create a module
+
+Save the example as hello.mjs so Node.js can use import and await. Choose an available model, check its cost and replace MODEL_ID.
+
+## Check the output
+
+Run node hello.mjs. Confirm the first reply appears in the terminal before integrating the client into your application.
+
+## Links
+
+- [Send an API request](https://www.mycellios.com/guides/api)
+- [Use the Python SDK](https://www.mycellios.com/guides/python)
+- [Open Mycellios](https://www.mycellios.com/agent)
+- [Download the app](https://www.mycellios.com/downloads/desktop)
+
+Source: https://www.mycellios.com/guides/javascript
+
+---
+
+# Usa el SDK de JavaScript
+
+Llama a Mycellios desde un servidor Node.js.
+
+Comprueba los requisitos de tu conexión antes de empezar. La disponibilidad de modelos y herramientas puede variar.
+
+## Prepara un proyecto de servidor
+
+Instala el cliente con npm install openai. Guarda MYCELLIOS_API_KEY en el entorno del servidor y evita incluirla en el código del navegador.
+
+## Crea un módulo
+
+Guarda el ejemplo como hello.mjs para usar import y await en Node.js. Elige un modelo disponible, revisa su coste y sustituye MODEL_ID.
+
+## Comprueba la salida
+
+Ejecuta node hello.mjs. Confirma que la primera respuesta aparece en la terminal antes de integrar el cliente en tu aplicación.
+
+## Enlaces
+
+- [Envía una petición a la API](https://www.mycellios.com/es/guias/api)
+- [Usa el SDK de Python](https://www.mycellios.com/es/guias/python)
+- [Abrir Mycellios](https://www.mycellios.com/agent)
+- [Descargar la aplicación](https://www.mycellios.com/downloads/desktop)
+
+Source: https://www.mycellios.com/es/guias/javascript
+
+---
+
+# Diagnose API errors
+
+Separate configuration issues from a pending request.
+
+Check the requirements of your connection before you start. Model and tool availability can vary.
+
+## Record the failure
+
+Keep the time, model identifier, HTTP status and a sanitized error message. Remove keys and private request content from any report.
+
+## Check the configuration
+
+For an authorization error, confirm the server uses the intended account and environment. For an unknown model, check its exact ID and availability. The SDK base URL ends in /v1.
+
+## Decide whether to retry
+
+A timeout can leave the result unknown. Check the wallet and task status before repeating a paid request. For rate limits, respect the indicated wait time.
+
+## Links
+
+- [Send an API request](https://www.mycellios.com/guides/api)
+- [Use the Python SDK](https://www.mycellios.com/guides/python)
+- [Open Mycellios](https://www.mycellios.com/agent)
+- [Download the app](https://www.mycellios.com/downloads/desktop)
+
+Source: https://www.mycellios.com/guides/api-errors
+
+---
+
+# Diagnostica errores de API
+
+Distingue un problema de configuración de una solicitud pendiente.
+
+Comprueba los requisitos de tu conexión antes de empezar. La disponibilidad de modelos y herramientas puede variar.
+
+## Anota el fallo
+
+Guarda la hora, el modelo, el estado HTTP y el error sin datos privados. Elimina claves y contenido confidencial de cualquier informe.
+
+## Revisa la configuración
+
+Si falla la autorización, confirma la cuenta y el entorno del servidor. Si el modelo es desconocido, comprueba su identificador y disponibilidad. La URL base del SDK termina en /v1.
+
+## Decide si debes reintentar
+
+Un tiempo de espera agotado puede dejar el resultado sin confirmar. Consulta el monedero y la tarea antes de repetir una solicitud de pago. Si hay un límite de frecuencia, respeta la espera indicada.
+
+## Enlaces
+
+- [Envía una petición a la API](https://www.mycellios.com/es/guias/api)
+- [Usa el SDK de Python](https://www.mycellios.com/es/guias/python)
+- [Abrir Mycellios](https://www.mycellios.com/agent)
+- [Descargar la aplicación](https://www.mycellios.com/downloads/desktop)
+
+Source: https://www.mycellios.com/es/guias/errores-api
 
 ---
 

@@ -1,4 +1,4 @@
-import { MARKETING_GUIDE_PATHS } from "./marketing-guides.js";
+import { MARKETING_GUIDE_PATHS } from "./guide-paths.js";
 import { MARKETING_INTEGRATION_PATHS } from "./marketing-integrations.js";
 export const STATS_HOST = "stats.mycellios.com";
 export const MARKETING_COMPARISONS = [

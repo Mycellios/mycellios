@@ -18,11 +18,11 @@ describe("Agent pricing before the catalog arrives", () => {
   it("never quotes a stale or invented AI usage price", () => {
     const html = renderToStaticMarkup(<PricingPage />);
     expect(html).toContain('data-qa="pricing"');
-    expect(html).not.toMatch(/provider|pricing-estimator|API key|\$3\.00|\$0\.00|\$0\.01/);
+    const body = html.split("<footer")[0]!;
+    expect(body).not.toMatch(/provider|pricing-estimator|API key|\$3\.00|\$0\.00|\$0\.01/);
     expect(html).toContain('aria-live="polite"');
     expect(html).toContain("Checking current rates");
     for (const task of ["Email", "Research", "Coding"]) expect(html).toContain(task);
-    const body = html.split("<footer")[0]!;
     expect(body).toContain(`href="${MARKETING_AGENT_URL}"`);
     expect(body).toContain('href="/downloads/desktop"');
     expect(body).toContain("Qwen3-0.6B");

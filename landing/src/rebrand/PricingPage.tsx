@@ -1,3 +1,4 @@
+import { useInitialAnchor } from "./useInitialAnchor";
 import { useState } from "react";
 import { ArrowRight, ArrowUpRight, Check, ChevronDown, Download } from "lucide-react";
 import { Button, Disclosure, DisclosureSummary, FieldLabel, Heading, Link, Select, Text } from "../ui/primitives";
@@ -50,6 +51,7 @@ function CreditExamples() {
 }
 
 export function PricingPage() {
+  useInitialAnchor();
   const { status, models, updatedAt, retry } = usePricingCatalog();
   const [modelId, setModelId] = useState<string>();
   const [task, setTask] = useState<(typeof taskExamples)[number]>(taskExamples[0]);
@@ -88,7 +90,7 @@ export function PricingPage() {
         <CreditExamples />
 
         <section className="pricing-calculator">
-          <Heading as="h2">Estimate your AI costs</Heading>
+          <Heading as="h2" id="pricing-model-title">Estimate your AI costs</Heading>
           {available ? (
             <div className="pricing-layout">
               <div className="pricing-usage">
