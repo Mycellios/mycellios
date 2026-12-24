@@ -309,10 +309,10 @@ export function Playground({ getSession, apiBaseUrl }: EngineAccess) {
             <Button disabled={locked} onClick={() => void setConsentAccepted(false)}>{t("playground.withdraw")}</Button>
           </> : <>
             <Text>{t("playground.notice")}</Text>
-            <label className="engine-consent-agree">
+            <FieldLabel className="engine-consent-agree">
               <Input type="checkbox" checked={agreed} disabled={locked} onChange={event => setAgreed(event.target.checked)} />
               <span>{t("playground.agree")}</span>
-            </label>
+            </FieldLabel>
             <Button variant="primary" loading={consentBusy} disabled={!agreed || locked} onClick={() => void setConsentAccepted(true)}>{t("playground.enable")}</Button>
           </>}
         </div>
