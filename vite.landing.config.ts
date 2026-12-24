@@ -187,6 +187,12 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             {
+              // Both journey scenes use the same Three.js runtime.
+              name: "three.module",
+              test: /\/node_modules\/three\/build\/three\.(?:core|module)\.js$/,
+              includeDependenciesRecursively: false,
+            },
+            {
               name: "react-runtime",
               test: /\/node_modules\/(?:react|react-dom|scheduler)\//,
               includeDependenciesRecursively: false,

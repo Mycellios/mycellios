@@ -26,3 +26,12 @@ it.each([
   expect(markup).toContain(status);
   expect(markup).toContain(`data-online="${online > 0}"`);
 });
+
+it("keeps the same snapshot without loading the Agent illustration in Engine", () => {
+  const figures = { completedJobs: 1234, registered: 12, online: 3 };
+  const engine = renderToStaticMarkup(<NetworkActivity engine figures={figures} />);
+  expect(engine).toContain("1,234");
+  expect(engine).toContain("3 of 12 nodes online");
+  expect(engine).not.toContain("<img");
+  expect(renderToStaticMarkup(<NetworkActivity figures={figures} />)).toContain("network-glade.webp");
+});

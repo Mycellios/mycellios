@@ -392,6 +392,10 @@ These rules apply to the complete repository.
   picker in isolated Chromium at desktop/mobile sizes, with external traffic blocked.
   Keep this browser startup gate: source-level rendering misses split-chunk cycles.
 
+- Keep the Mycellios mark green on light surfaces and white on dark ones.
+  Set `--brand-mark-tone` on the dark surface in `landing/src/logo-style.css`
+  so the shared transparency filter stays intact.
+
 - Reusable web controls live in `landing/src/ui`. Use the production kit in every
   surface and import the same components in Storybook; do not add parallel demo
   implementations or native controls outside the kit. Run `npm run verify:ui-kit`.
@@ -460,17 +464,18 @@ These rules apply to the complete repository.
 - The panel has no built-in chat. Mycellios Agent owns the conversation UI; keep
   legacy `view=chat` and `view=inference` links mapped to Overview, without removing
   the coordinator API used by Agent and other clients.
-- The home page's contribution chapter uses ContributionEntry, the
-  `HomeNetworkMesh` peer mesh and the shared UI kit; the reference page keeps
-  DistributedEarnScene. Browser points to the account-bound Agent Earn credits control;
-  Desktop points to `/downloads/desktop`. Keep contribution and reward information
-  together on `/earn`. Redirect `/spore/rewards` there. Explain
+- The home page combines `HomeNetworkMesh` and one copy-only setup prompt in
+  `#network`. The globe shares the Stats geography and atmosphere. Show only reported locations of connected workers and the dedicated Muse GPU when measured. Never infer peer routes.
+  Keep a populated still frame for reduced motion. Keep `#join-network` as an alias and allow manual copying when
+  the clipboard is unavailable. The reference page keeps DistributedEarnScene
+  and ContributionEntry. Browser points to the account-bound Agent Earn credits control;
+  Desktop points to `/downloads/desktop`. Keep the Earn page consistent, explain
   verified-work Credits separately from Spore, and never auto-start compute or
   display simulated earnings. Preserve the remaining landing composition.
   Terminal downloads use stable published native-node routes, with explicit platform
   selection and copy-only commands; installing still requires account pairing.
   Do not offer unavailable installers or execute downloaded scripts from the page.
-  The distributed scene and the mesh are deterministic conceptual artwork, not
+  The reference distributed scene is deterministic conceptual artwork, not
   telemetry or a wallet. Its money symbols represent AI Credits, not cash payouts. Pause motion
   offscreen, in hidden tabs, for reduced motion and with page/scene controls.
 - The landing startup mark mirrors Agent's `public/mycellios/loader.svg` in
@@ -486,32 +491,68 @@ These rules apply to the complete repository.
   guess Mac CPU architecture or advertise unsupported installers. Keep the platform
   picker dismissible with Escape/outside click and separate browser entry available.
 - `HomeLanding` (`landing/src/rebrand`) is the default marketing page: hero with
-  a centered rotating Mico headline, download split button, browser entry
-  and a copyable Engine API prompt pointing to `/engine.md`. The Agent demo at
-  `#examples` opens with a completed launch chat
-  with three Micos and an illustrated preview of the local sample brief.
-  Keep the individual tasks. The compact illustration at `#mycelium` follows the live stats and
-  uses the original `HomeArtwork` print with its pointer lens and image fallback. The Engine walkthrough at
-  `#engine` illustrates a request, routing and inference. Keep its example
-  local. Load the animated islands on demand, pause offscreen and use the
-  original illustration for reduced motion. The remaining sections include live network activity
+  the Mico studio scene, download split button and browser entry. Keep the
+  full-width Explore Engine action in the first viewport. Switching views
+  requires an explicit action. Scrolling continues through the current page.
+  Agent is the default. `?product=engine` opens the dark
+  API and network view with a lazy `EngineOpening` and a decorative peer mesh
+  that respects pause, visibility and reduced motion. Use the shared marketing-navigation.css
+  brand colors. Agent uses paper, stone and moss. Engine uses near-black green
+  and ivory. Reserve gold for network artwork, nodes and activity.
+  Each view has its own copy
+  action (`/mico.md` or `/engine.md`). Engine owns `#engine-uses`, `#engine`,
+  `#build-api`, `#engine-models`, `#mycelium` and `#engine-questions`. Resolve
+  these anchors after the lazy view mounts. Keep one copy button and the `/engine.md` guide link
+  in `#build-api`. Show the full setup prompt only if copying fails. Copying never sends a request.
+  Both views show live stats. Engine uses a lazy Three.js scene
+  in `#engine` to illustrate a request, routing and inference. Keep the globe,
+  device layer indicators and reply on the same timeline in `engine-route.ts`.
+  The 36 layers follow Qwen3-8B. The 10/20/6 split is illustrative. Keep the static
+  device renders for reduced motion and unavailable WebGL. Keep the example local,
+  preserve playback controls and stop motion offscreen, in hidden tabs and
+  for reduced motion. Keep `#mycelium` linked to the conceptual peer network.
+  Its full-width wave and pulsing nodes share one clock and pause control.
+  The live statistics and Agent globe share network activity
   from `/public/v1/snapshot` (completed tasks and current
-  node availability, hidden without a snapshot),
-  an illustrated launch example,
-  a feature grid, stacked steps, the network chapter, API quick start,
+  node availability, with a waiting state without a fresh snapshot),
+  with no illustration on Engine. Agent shows an on-demand video in #examples
+  with a WebP poster, native controls and preload="none". The Agent examples
+  after the film demonstrate collaboration, draft approval, routines, chat and model
+  choice. Use the neutral dark Agent palette for #mico-chat, with a single
+  conversation selector. Animate both sides of the chat locally, without sending
+  demo messages to Agent. Rotate examples only while visible. Keep manual choices
+  until resumed and show complete examples for reduced motion. App previews
+  and approvals stay local.
+  The sundial shadow follows the time of day. Keep all three model connection
+  descriptions visible for comparison. The same tiles form a key, chip or network for
+  the selected model connection. Both follow natural scrolling. Keep a manual selection
+  until the scene leaves view. With reduced motion, use manual controls only.
+  Keep interactions local. Never send an email, schedule a job or change
+  a real model connection from these examples. They precede the network chapter,
   FAQ and closing call to action, under the shared `MarketingHeader`/footer. Its
   optional GSAP scroll and pointer effects load after first paint; every section
-  stays visible without them and reduced motion disables them. Styles stay within
-  `home-landing.css` and the lazy section’s `launch-mission.css`
+  stays visible without them and reduced motion disables them. Extra wheel or touch
+  input at the bottom of Agent reveals the Mico landscape without extending the document
+  or intercepting native scrolling. Styles stay within
+  `home-landing.css`, `mico-chat.css` and `engine-opening.css`
   under `.home`. `scripts/verify-built-landing.mjs` checks its
-  heading, mesh, download picker, direct API link, copied examples, bilingual
+  heading, mesh, download picker, direct setup link, copied prompts, bilingual
   guide navigation and comparison filters. Public marketing pages use local
   WebP illustrations through WorldCover. Keep covers consistent across filters,
   guide translations and detail pages. Pause the Changelog mushrooms offscreen,
-  in hidden tabs and on request. Respect reduced motion. Artwork, mesh and demo
+  in hidden tabs and on request. Respect reduced motion. Decorative artwork and demo
   are concepts, never telemetry, earnings or real tool execution.
   For visual changes, show before and after screenshots with matching data and
   viewport sizes, including mobile.
+- The Engine walkthrough plays automatically in view unless paused or reduced
+  motion is requested. Keep scrolling native. Briefly hold the full walkthrough
+  below the header with CSS sticky when it fits. Skip the hold for reduced
+  motion and short screens. Scrolling must never seek the animation.
+  Keep the walkthrough on the page background, with flat SVG devices and
+  the active route in Engine gold.
+  Keep manual steps available and use one timeline for the device route,
+  light pulses and reply at both #engine and #shared-model. The example shows
+  intermediate results moving between nodes, never live routing or telemetry.
 - The reference page's Agent opening uses GoldenMycelium: original WebGL2 gold hyphae on deep moss,
   measured around the real download action and paper workspace. Keep its geometry
   and pixel ratio bounded, content exclusion masks, lazy graphics loading, static

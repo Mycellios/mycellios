@@ -13,13 +13,22 @@ describe("shared public marketing navigation", () => {
   it("keeps desktop and mobile destinations identical in React and the server-rendered journal", () => {
     const react = renderToStaticMarkup(<MarketingHeader />), journal = renderJournalNavigation();
     const expected = [...MARKETING_PRIMARY_LINKS, ...MARKETING_EXPLORE_LINKS].map(({ href, label }) => ({ href, label }));
+    expect(expected[1]).toEqual({ label: "Engine", href: "/?product=engine" });
     for (const markup of [react, journal]) {
       expect(navigationLinks(markup, "marketing-desktop-nav")).toEqual(expected);
       expect(navigationLinks(markup, "marketing-mobile-nav").slice(0, expected.length)).toEqual(expected);
       expect(markup).toContain('class="marketing-mobile-menu"');
       expect(markup).toContain('aria-label="Open Explore menu"');
       expect(markup).toContain('data-variant="navigation"');
-      expect(markup).toContain('href="/network"');
+      expect(markup.match(/href="\/engine"/g)).toHaveLength(1);
+      const actions = markup.split('<div class="marketing-header-actions">')[1]!;
+      const [consoleLink, statsLink] = actions.split("</a>");
+      expect(consoleLink).toContain('href="/engine"');
+      expect(consoleLink).toContain('aria-label="Engine console"');
+      expect(consoleLink).toContain('data-variant="secondary"');
+      expect(consoleLink).toContain('data-size="sm"');
+      expect(consoleLink).toMatch(/^<a [^>]*>Console$/);
+      expect(statsLink).toMatch(/^<a [^>]*href="\/network"[^>]*>Stats$/);
       expect(markup).not.toContain('>Login</a>');
       expect(markup).not.toContain('href="/create"');
       expect(markup).not.toContain("#build-api");

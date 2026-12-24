@@ -70,8 +70,6 @@ body:has(.public-panel.theme-dark),
 .public-panel.theme-dark .panel-sidebar { border-right-color: var(--dark-line); }
 .public-panel.theme-dark .panel-sidebar nav button.active { background: var(--dark-hover); color: var(--dark-text); }
 .public-panel.theme-dark :is(.panel-sidebar nav button:hover, .connect-route-picker > button.selected, .panel-theme-indicator, .account-modal-close) { background: var(--dark-raised); color: var(--dark-text); }
-.public-panel.theme-dark .panel-brand img,
-.public-panel.theme-dark .account-modal-brand img { filter: url('/assets/brand/logo-filter.svg#remove-white') grayscale(1) brightness(0) invert(.9) !important; }
 
 /* Retire legacy forest gradients on cards without changing content or geometry. */
 .public-panel.theme-dark :is(.ui-card, .panel-card, .global-capacity-card, .network-canvas, .connected-peers-card, .network-model-catalog, .dashboard-connect, .network-history-summary-card, .network-history-chart-card, .hardware-hero, .inference-unavailable, .inference-chat, .contribute-browser-card, .contribute-native-disclosure, .api-access-panel, .benchmark-history) {
@@ -135,8 +133,6 @@ body:has(.public-panel.theme-dark),
 .net[class*='net-view-'] .net-workspace { border: 0; border-radius: 9px; background: var(--dark-raised); }
 .net[class*='net-view-'] .net-hero-actions .primary { background: var(--dark-accent); color: var(--dark-on-accent); }
 .net[class*='net-view-'] :is(.net-wall-stat.muted strong, .net-wall-feed-empty span, .net-wall-empty span) { color: var(--dark-subtle); }
-.net[class*='net-view-'] .net-topbar img { filter: url('/assets/brand/logo-filter.svg#remove-white') grayscale(1) brightness(0) invert(.9) !important; }
-:is(.net, .studio-page, .earn-page, .spore-page) .rb-brand img { filter: url('/assets/brand/logo-filter.svg#remove-white') grayscale(1) brightness(0) invert(.9) !important; }
 :is(.net, .studio-page, .earn-page, .spore-page) .spore-menu-popover { background: var(--dark-raised); border-color: var(--dark-line-strong); color: var(--dark-text); }
 
 /* Standalone contribution studios are dark surfaces, not the light landing. */

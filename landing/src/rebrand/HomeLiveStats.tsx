@@ -15,35 +15,67 @@ function nodeStatus({ online, registered }: LiveFigures) {
     : `${number.format(registered)} registered nodes · None online`;
 }
 
-export function NetworkActivity({ figures }: { figures: LiveFigures }) {
-  const { online, completedJobs } = figures;
+export function NetworkActivity({ figures, engine }: { figures: LiveFigures | null; engine?: boolean }) {
+  const completedJobs = figures?.completedJobs;
   return <section className="home-shell home-live" aria-label="Mycellios network activity">
-    <div className="home-live-art">
+    {!engine && <div className="home-live-art">
       <img src="/assets/landing/network-glade.webp" width={2172} height={724} loading="lazy" decoding="async" alt="" />
-    </div>
+    </div>}
     <div className="home-live-copy">
-      <Heading><strong>{number.format(completedJobs)}</strong> {completedJobs === 1 ? "task completed" : "tasks completed"}</Heading>
-      <Text className="home-live-status" data-online={online > 0}>{nodeStatus(figures)}</Text>
+      <Heading>{completedJobs === undefined ? "Network stats" : <><strong>{number.format(completedJobs)}</strong> {completedJobs === 1 ? "task completed" : "tasks completed"}</>}</Heading>
+      <Text className="home-live-status" data-online={!!figures?.online}>{figures ? nodeStatus(figures) : "Waiting for a fresh update" }</Text>
       <Link href="/stats" variant="primary" size="xl">View network stats <ArrowUpRight size={16} aria-hidden="true" /></Link>
     </div>
   </section>;
 }
 
-/** Public snapshot only. Leave the section out when the coordinator is unavailable. */
-export function HomeLiveStats() {
-  const [figures, setFigures] = useState<LiveFigures | null>(null);
+async function readSnapshot(signal: AbortSignal) {
+  const { parseStatsSnapshot } = await import("../stats-model");
+  const response = await fetch("/public/v1/snapshot", { cache: "no-store", signal });
+  if (!response.ok) return null;
+  const snapshot = parseStatsSnapshot(await response.json());
+  const serverTime = Date.parse(response.headers.get("Date") ?? "");
+  return Number.isFinite(serverTime) && Math.abs(serverTime - Date.parse(snapshot.capturedAt)) >= 60_000 ? null : snapshot;
+}
+
+// A slow response never races a newer sample. Discard failed observations.
+export function useObservation<T>(read: (signal: AbortSignal) => Promise<T | null>, enabled: boolean, interval: number) {
+  const [value, setValue] = useState<T | null>(null);
   useEffect(() => {
-    const controller = new AbortController();
+    if (!enabled) { setValue(null); return; }
+    let timer = 0;
+    let request: AbortController | undefined;
     async function load() {
-      const { parseStatsSnapshot } = await import("../stats-model");
-      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]);
-      const response = await fetch("/public/v1/snapshot", { cache: "no-store", signal });
-      if (!response.ok) return;
-      const { summary } = parseStatsSnapshot(await response.json());
-      if (!signal.aborted) setFigures(summary);
+      const controller = new AbortController();
+      request = controller;
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);
+      const next = await read(signal).catch(() => null);
+      if (controller.signal.aborted) return;
+      setValue(signal.aborted ? null : next);
+      if (interval) timer = window.setTimeout(load, interval);
     }
-    void load().catch(() => { /* No fallback statistics. */ });
-    return () => controller.abort();
-  }, []);
-  return figures && <NetworkActivity figures={figures} />;
+    function sync() {
+      request?.abort();
+      clearTimeout(timer);
+      if (!document.hidden) void load();
+      else if (interval) setValue(null);
+    }
+    document.addEventListener("visibilitychange", sync);
+    sync();
+    return () => {
+      document.removeEventListener("visibilitychange", sync);
+      request?.abort();
+      clearTimeout(timer);
+    };
+  }, [enabled, interval, read]);
+  return enabled ? value : null;
+}
+
+export function useNetworkSnapshot(refresh: boolean) {
+  return useObservation(readSnapshot, true, refresh ? 5000 : 0);
+}
+
+export function HomeLiveStats({ engine = false }: { engine?: boolean } = {}) {
+  const snapshot = useNetworkSnapshot(false);
+  return snapshot && <NetworkActivity figures={snapshot.summary} engine={engine} />;
 }
