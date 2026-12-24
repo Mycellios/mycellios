@@ -14,8 +14,8 @@ import { usdAtoms } from "../economy/managed-pricing.js";
 export interface GatewayQuote { authorize?:()=>Promise<void>; maximumUsd:string; maximumMicrounits:number; expiresAt:number; body:{max_tokens?:number};provider?:string;fundingCostBasisPoints?:number;billingContext?:unknown }
 export interface GatewayProvider<R,Q,C> {
  museAdmission?(request:R, hint:unknown): MuseAdmission | undefined;
- provider:string; ensureFresh(request?:R, phase?:"quote"|"dispatch"):Promise<void>; catalog():C[]; quote(request:R):Q; quoteForAccount?(request:R,accountId:string):Q;
- execute(quote:Q,onChunk?: (v:Record<string,unknown>)=>void,onSubmitted?: (job:unknown)=>Promise<void>,privatePayload?:unknown,client?:AbortSignal):Promise<ManagedTextResult>;
+ provider:string; ensureFresh(request?:R, phase?:"quote"|"dispatch"):Promise<void>; catalog():C[]; quote(request:R,accountId?:string):Q; quoteForAccount?(request:R,accountId:string):Q;
+ execute(quote:Q,onChunk?: (v:Record<string,unknown>)=>void,onSubmitted?: (job:unknown)=>Promise<void>,privatePayload?:unknown,client?:AbortSignal,bind?:(provider:string)=>Promise<void>):Promise<ManagedTextResult>;
   isConfiguredTextRoute?(id:string,backend:string):boolean;
   recover?(job:unknown, signal?:AbortSignal, onMissing?:()=>void,audit?:(usd:string,receiptId:string)=>void):Promise<ManagedTextResult|null>;
 }
@@ -24,7 +24,7 @@ export interface GatewayProvider<R,Q,C> {
 function checkDevOffer(account: string, model: string, quote: GatewayQuote) {
   if (!account.startsWith("dev:")) return;
   const route = (quote.body as { route?: { model?: string; backend?: string } }).route;
-  if (model !== FREE_ROUTE_ID || route?.model !== FREE_ROUTE_ID || (route.backend !== "antseed-gateway" && route.backend !== "antseed")
+  if (model !== FREE_ROUTE_ID || route?.model !== FREE_ROUTE_ID || (route.backend !== "antseed-gateway" && route.backend !== "antseed" && route.backend !== "free-native")
     || quote.provider !== route.backend || quote.maximumMicrounits !== 0 || usdAtoms(quote.maximumUsd) !== 0n)
     throw new Error("managed_model_unavailable");
 }
@@ -244,7 +244,7 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
     if (lease === null) return pending;
     try {
       // Reread after claiming. Another coordinator may have saved a receipt since selection.
-      const row = await this.db.raw.prepare(`SELECT pending_receipt_json,remote_job_json,provider,model,created_at,safety_stop FROM economic_managed_purchases
+      const row = await this.db.raw.prepare(`SELECT pending_receipt_json,remote_job_json,provider,model,created_at,safety_stop,maximum_usd FROM economic_managed_purchases
         WHERE usage_id=? AND account_id=? AND poll_until=? AND state IN ('submitted','uncertain')`).get(id,accountId,lease);
       if (!row) return pending;
       if (typeof row.pending_receipt_json === "string")
@@ -260,6 +260,9 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
           && (provider === "antseed" || provider === "antseed-gateway");
         const result = await this.provider.recover(saved, undefined, final && bound ? () => { missing = true; } : undefined);
         if (result) return await this.completeKnown(id,accountId,result);
+      } else if (final && remote === null && row.maximum_usd === "0" && model === FREE_ROUTE_ID
+        && ["free-pool","free-openrouter","free-groq","free-cloudflare","free-native"].includes(provider)) {
+        missing = true;
       } else if (final && remote === null && (provider === "vast-gguf" ? isVast(model)
         : (provider === "antseed" || provider === "antseed-gateway") && (model === FREE_ROUTE_ID || model.startsWith("mycellios/managed/antseed/") || this.provider.isConfiguredTextRoute?.(model,provider)))) {
         missing = true;
@@ -326,7 +329,9 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
           AND EXISTS (SELECT 1 FROM economic_credit_holds h WHERE h.id=economic_managed_purchases.usage_id
             AND h.account_id=economic_managed_purchases.account_id AND h.status='reserved')
           AND (state='uncertain' OR (state='submitted' AND created_at<?))
-          AND provider IN ('vast-gguf','antseed','antseed-gateway')
+          AND (provider IN ('vast-gguf','antseed','antseed-gateway')
+            OR (provider IN ('free-pool','free-openrouter','free-groq','free-cloudflare','free-native')
+              AND maximum_usd='0' AND model='mycellios/managed/free' AND remote_job_json IS NULL))
           AND (pending_receipt_json IS NOT NULL OR (provider IN ('antseed','antseed-gateway') AND remote_job_json IS NOT NULL) OR created_at<?)
         ORDER BY usage_id LIMIT 8`).all(this.recoveryCursor, now, now - 240_000, now - 4 * 3_600_000);
       for (const row of rows) {

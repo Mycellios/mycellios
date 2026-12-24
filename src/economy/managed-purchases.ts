@@ -244,7 +244,9 @@ export class ManagedPurchases {
           JOIN api_usage u ON u.id=p.usage_id AND u.user_id=p.account_id AND u.model=p.model
           JOIN api_contribution_funded_usage f ON f.usage_id=u.id
           WHERE p.usage_id=? AND p.account_id=? AND p.provider=? AND p.model=?
-            AND p.provider IN ('vast-gguf','antseed','antseed-gateway') AND p.model LIKE 'mycellios/managed/%'
+            AND ((p.provider IN ('vast-gguf','antseed','antseed-gateway') AND p.model LIKE 'mycellios/managed/%')
+              OR (p.provider IN ('free-pool','free-openrouter','free-groq','free-cloudflare','free-native')
+                AND p.model='mycellios/managed/free' AND p.maximum_usd='0' AND h.amount_microunits=0 AND p.remote_job_json IS NULL))
             AND p.state IN ('submitted','uncertain') AND p.created_at<=? AND p.poll_until=? AND p.poll_until>?
             AND p.remote_job_json IS NOT DISTINCT FROM ? AND NOT p.safety_stop
             AND p.provider_receipt_id IS NULL AND p.pending_receipt_json IS NULL AND p.response_json IS NULL

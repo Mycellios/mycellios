@@ -12,6 +12,16 @@ function adapter(name:string){
  return {provider:name,ensureFresh:vi.fn(async()=>{}),catalog:()=>[row],quote:vi.fn((_req:unknown)=>({maximumUsd:"0.1",maximumMicrounits:104000,expiresAt:Date.now()+60000,body:{max_tokens:10,model:"vendor/text"}})),execute};
 }
 describe("optional first-party provider with private upstream routing",()=>{
+ it("cannot turn Mycellios Free into a paid alias or quote, even after discovery",()=>{
+  const a=adapter("openrouter"), model="mycellios/managed/free";
+  const r=new ManagedTextRouter([managedTextBackend("openrouter",a)],[{id:model,backend:"openrouter",model:source}]);
+  expect(r.catalog()).toEqual([]);
+  expect(()=>r.quote({model,messages:[]})).toThrow("managed_model_unavailable");
+  Object.assign(a.catalog()[0]!.pricing,{input:"0",output:"0"});
+  expect(r.catalog()).toEqual([]);
+  expect(()=>r.quote({model,messages:[]})).toThrow("managed_model_unavailable");
+  expect(a.execute).not.toHaveBeenCalled();
+ });
  it("keeps Mycellios identity and public model names through catalog, stream and result",async()=>{
   const a=adapter("openrouter"),r=new ManagedTextRouter([managedTextBackend("openrouter",a)],[{id:alias,backend:"openrouter",model:source,name:"Assistant"}]);
   await r.ensureFresh();expect(r.catalog()).toMatchObject([{id:alias,name:"Assistant",owned_by:"mycellios",pricing:{serviceFeeBasisPoints:400}}]);

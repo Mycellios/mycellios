@@ -25,6 +25,7 @@ import { registerLongFormTranscriptionRoutes } from "./long-form-transcription.j
 import { completedParts, createInferenceSettlement, pieceSummary, withPieceReceipts } from "./settle-completed-inference.js";
 import { beginContributionUsage } from "./contribution-funding.js";
 import { ContributionCreditWallet } from "../economy/contribution-credit-wallet.js";
+import { bindFreeNative } from "./managed-free-native.js";
 import { initializeManagedProvider, isManagedModel } from "./managed-provider.js";
 import { mycelliosModelCatalog } from "./model-credit-pricing.js";
 import { Referrals } from "../economy/referrals.js";
@@ -1450,7 +1451,6 @@ export async function createCoordinator(
       }
     },
   );
-
   app.put(
     "/development-labs/:labId/public/v1/admin/component-updates/:channel/:platform/:arch/manifest",
     {
@@ -1626,6 +1626,7 @@ export async function createCoordinator(
     }));
     return { ...event, result: { ...event.result, executionReceiptId: receipt.receiptId } };
   };
+  bindFreeNative(database, { ledger: economicLedger, service, receipt: attachExecutionReceipt, models: () => scheduler.listAvailableModels({connectedWorkerIds: hub.connectedWorkerIds()}, config) });
   registerNativeReplicaQualifications(app, { adminToken: config.modelAdminToken, networkToken: config.networkToken,
     hub, store, service, attachReceipt: attachExecutionReceipt });
   registerNodeReplicaRoutes(app, { database, service, sessionPrincipal: (request) => workerSessionPrincipals.get(request) });

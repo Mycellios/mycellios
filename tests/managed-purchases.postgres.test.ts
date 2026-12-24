@@ -1,3 +1,5 @@
+import { FREE_ROUTE_ID, freeRouteModel } from "../src/coordinator/managed-free-offers.js";
+import type { ManagedTextBackend } from "../src/coordinator/managed-text-router.js";
 import { GgufAdmission } from "../src/scheduler/gguf-admission.js";
 import { DirectFreeQueue } from "../src/coordinator/direct-free-queue.js";
 import { directFreeBackend } from "../src/coordinator/managed-direct-free.js";
@@ -789,10 +791,8 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
       expect((await wallet.summary("account","bob")).availableMicrounits).toBe(0);
     } finally { await app.close(); }
   });
-  it.each([
-    ["bob", "antseed/deepseek-test"],
-    ["dev:" + "a".repeat(64), "free"],
-  ])("executes a verified zero-price AntSeed model for %s with no balance and one receipt",async(account,model)=>{
+  it("executes an explicit zero-price AntSeed model with no balance and one receipt",async()=>{
+    const account = "bob", model = "antseed/deepseek-test";
     // The adapter's background tool-call probe must pass, or the free seller rests before the quote.
     const f=antseedFixture({free:true});
     const transport=vi.fn<typeof fetch>(async(url,init)=>init?.method==="POST"&&String(init.body).includes("get_weather")
@@ -1130,7 +1130,15 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
     await expect(hold("external-request")).rejects.toThrow("insufficient");
     expect(await wallet.reserved("alice")).toBe(1200000);
   });
-  it.each(["mycellios/managed/free","mycellios/managed/smart"])("covers a stale text request without a remote job (%s)",async model=>{
+  it.each([
+    ["antseed-gateway", FREE_ROUTE_ID],
+    ["antseed-gateway", "mycellios/managed/smart"],
+    ["free-pool", FREE_ROUTE_ID],
+    ["free-native", FREE_ROUTE_ID],
+    ["free-openrouter", FREE_ROUTE_ID],
+    ["free-groq", FREE_ROUTE_ID],
+    ["free-cloudflare", FREE_ROUTE_ID],
+  ] as const)("covers a stale text request without a remote job (%s, %s)",async (provider, model)=>{
     const f=antseedGatewayFixture();
     const backend=managedTextBackend("antseed-gateway",new ManagedAntseedGateway(gatewayKey,
       "http://127.0.0.1:8379",["*"],100,f.transport,"deepseek-bounded-v1"));
@@ -1139,7 +1147,7 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
     const request={...input,model},key="free-missing-job";
     const {id}=await api.beginUsage("alice",null,{model:request.model,messages:[]},true);
     await purchases.reserve({usageId:id,accountId:"alice",key,digest:sha256CanonicalEvidence(request),
-      provider:"antseed-gateway",model:request.model,maximumUsd:"0"});
+      provider,model:request.model,maximumUsd:"0"});
     await purchases.claim(id,"alice");
     await db.raw.prepare("UPDATE economic_managed_purchases SET created_at=? WHERE usage_id=?").run(Date.now()-90000000,id);
     await service.recoverPendingText();
@@ -1350,6 +1358,28 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
       expect(response.statusCode).toBe(400); expect(transport).toHaveBeenCalledTimes(1);
       expect(await wallet.reserved("alice")).toBe(0);
     } finally { await app.close(); }
+  });
+  it.each(["bob", "dev:" + "a".repeat(64)])("settles native Free for %s and replays without a second submission", async (account) => {
+    const key = "native-free-turn";
+    const request = { ...input, model: FREE_ROUTE_ID };
+    const run = vi.fn(async () => ({ response: { id: "answer", choices: [], model: FREE_ROUTE_ID },
+      receiptId: "native-job-receipt", usd: "0", inputTokens: 5, outputTokens: 2 }));
+    const native: ManagedTextBackend = {
+      id: "free-native", ensureFresh: async () => {}, catalog: () => [freeRouteModel(["node"], 0)!],
+      quote: body => ({ maximumUsd: "0", maximumMicrounits: 0, body, expiresAt: Date.now() + 60_000, run }),
+    };
+    const service = new ManagedGateway(db, purchases, api, new ManagedTextRouter([native]), 1000000);
+    const quote = await service.quote(account, request);
+    expect(quote.maximumMicrounits).toBe(0);
+    const result = await service.execute(account, null, key, request, quote.token);
+    expect(result).toMatchObject({ status: "completed", response: { mycellios: { creditsMicrounits: 0 } } });
+    expect(await purchases.find(account, key)).toMatchObject({ provider: "free-native", state: "settled",
+      provider_receipt_id: "native-job-receipt", total_microunits: 0, remote_job_json: null });
+    expect(await service.execute(account, null, key, request, quote.token)).toEqual(result);
+    expect((await wallet.summary("account", account)).availableMicrounits).toBe(0);
+    expect(await db.raw.prepare("SELECT amount_microunits,status FROM economic_credit_holds WHERE account_id=?").get(account))
+      .toMatchObject({ amount_microunits: 0, status: "settled" });
+    expect(run).toHaveBeenCalledTimes(1);
   });
   it("bounds free requests per account and UTC day and releases an exhausted seller allowance", async () => {
     const limited = new ManagedPurchases(db, wallet, 10000000, undefined, undefined, 2); await limited.initialize();

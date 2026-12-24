@@ -153,7 +153,7 @@ export async function handleManagedChat(request: FastifyRequest, reply: import("
   }
 }
 function replayDelta(model: string, message: unknown) {
-  if (model !== "mycellios/managed/vast/muse" || !message || typeof message !== "object"
+  if ((model !== "mycellios/managed/vast/muse" && model !== "mycellios/managed/free") || !message || typeof message !== "object"
     || !("tool_calls" in message) || !Array.isArray(message.tool_calls)) return message;
   return { ...message, tool_calls: message.tool_calls.map((call, index) =>
     call && typeof call === "object" && call.index === undefined ? { ...call, index } : call) };

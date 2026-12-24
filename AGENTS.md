@@ -36,6 +36,11 @@ These rules apply to the complete repository.
   `GET /mobile/v1/guest/config` reports disabled. Guests get text only on the exact-zero
   `mycellios/managed/free` route under a `guest:<session>` account: no tools, Credits,
   grants, API keys or Agent rows, never a priced quote; refusal retries stay on exact-zero routes.
+  The sole exception to native-only Free is this web guest route: guests keep the
+  exact-zero AntSeed free pool (same adapters, probes and refusal retries as
+  before), served only to `guest:<session>` accounts and only while GuestChat is
+  configured; registered accounts never reach it and guests never reach native
+  capacity. See `specs/managed-provider/spec.md`.
   Keep the HttpOnly SameSite=Strict cookie scoped to `/mobile/v1/guest`, the exact
   Origin on writes, no CORS, the signed proof of work per session and the session,
   prefix (HMAC digest, never the raw address) and global limits in one transaction.
@@ -1084,23 +1089,39 @@ These rules apply to the complete repository.
   migration and drain all older coordinators before enabling it. Keep the nominal
   hold, receipt and operator budgets even when the wallet debit is zero. See
   specs/managed-provider/spec.md and run the isolated managed-purchases suite.
-  For managed Vast and AntSeed text only, operator coverage may release the
+  For managed Vast, AntSeed and exact-zero pooled text, operator coverage may release the
   payer hold after 24 hours and exhausted recovery. Preserve the original
   purchase and its maximum in both budgets. Never charge that payer later.
   See the operator coverage rules in `specs/managed-provider/spec.md`.
-  Exact-zero AntSeed offers supply the automatic free route: skip stakers-only sellers, assume a
-  bounded window when undeclared, start accounts on the stable recommended
-  `mycellios/managed/free` model over routes passing the coordinator's own zero-priced
-  tool-call probe, ranked strongest first by market signals (never a hardcoded model),
-  rest exhausted or staked-only sellers, keep
-  the per-account free daily cap and never fall back to a priced offer. Every request
-  uses the strongest route in the pool (pickFreeRoute); when its sellers refuse or run
-  out it leaves the pool and requests move down to the next strongest model. Guest chat
-  uses the same order and retries. Each free model keeps a few reserve free sellers; an explicit 429
-  allowance refusal rests the seller, promotes a reserve and may quote the same
-  request again on another exact-zero route (FREE_REFUSAL_RETRIES), never on a
-  priced one and never after any other failure. An OpenRouter upstream never offers its zero-priced models
-  (`free_requires_antseed`). A free route publishes and admits the seller's whole
+  `mycellios/managed/free` ("Mycellios Free") is served only by the distributed
+  network (`managed-free-native.ts`, backend `free-native`) for registered
+  accounts. No external supplier, AntSeed included, route mapping or rename may
+  serve it to them; `managed-text-router.ts` enforces this. The only exception is
+  web GuestChat: while it is configured, the AntSeed adapters keep their Free
+  alias and probes (`guestFreeAlias`) and the router serves the automatic
+  exact-zero AntSeed pool only to `guest:` accounts, never to registered ones and
+  never from native job storage. Never add a fallback, free or paid. Admit every currently scheduled chat
+  model with a zero price on every available route, at least 32K context, signed
+  node identity and a passing tool probe, as nodes join; spread turns over them
+  and move to another only when nothing was submitted. Keep the tool probe at
+  temperature zero and require one valid get_weather call with Madrid as a string.
+  Renew before expiry with a bounded grace for busy or late checks. Discard
+  stale results after removal and requalify returning models without a failure
+  cooldown. A failed renewal revokes the pass immediately. A busy slot does not
+  invalidate qualification. Recheck price and capacity before each bounded
+  pre-dispatch retry. Never replay accepted work. Recheck on dispatch, require
+  a signed execution receipt and exclude guests from native job storage (guests
+  use the AntSeed exception above). MYCELLIOS_FREE_NATIVE_MODELS optionally restricts the
+  models (set but empty admits none). `MYCELLIOS_MANAGED_UPSTREAM=native` needs no
+  third-party key. With MYCELLIOS_MANAGED_TEXT_ROUTES, registered Free exists
+  only when mapped to `free-native`; the guest AntSeed pool ignores those routes.
+  Keep the per-account free daily cap. Check managed-free-native,
+  managed-free-network and isolated managed-purchases tests. The paid OpenRouter
+  adapter still excludes zero-priced models. Exact-zero AntSeed offers remain only
+  under their own model ids: skip stakers-only sellers, assume a bounded window when
+  undeclared, rest exhausted or staked-only sellers and retry an explicit 429
+  allowance refusal only on another exact-zero route, never on a priced one.
+  A free route publishes and admits the seller's whole
   declared window (freeTextLimits, MANAGED_FREE_TEXT_MAX_REQUEST_BYTES = 1 MiB),
   not the paid 128 KiB byte bound, so a Mico's instructions and tools fit; paid
   OpenRouter and AntSeed routes keep that bound. Vast GGUF uses a separate
