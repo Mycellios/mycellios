@@ -541,10 +541,10 @@ class EngineConfigurationTests(unittest.TestCase):
                 return {word: index for index, word in enumerate(self.words)}
 
         args = parse_server_args([
-            "--lookahead-tokens", "3", "--lookahead-threads", "4",
+            "--lookahead-tokens", "3", "--lookahead-threads", "4", "--max-active-sequences", "3",
             "--lookahead-gguf-package", "small", "--lookahead-gguf-package-id", "ab" * 32,
         ])
-        provider = SimpleNamespace(stage=SimpleNamespace(vocabulary_size=4), close=Mock())
+        provider = SimpleNamespace(vocabulary_size=4, close=Mock())
         package = SimpleNamespace(model_source="hf://small/model")
         load = Mock(return_value=Tokenizer("a", "b"))
 
@@ -560,7 +560,7 @@ class EngineConfigurationTests(unittest.TestCase):
         ):
             self.assertIs(start_model(Tokenizer("a", "b"), 4), provider)
             load.assert_called_with("small/model", package)
-            start.assert_called_once_with("small", "ab" * 32, threads=4, llama_cpp="llama")
+            start.assert_called_once_with("small", "ab" * 32, threads=4, llama_cpp="llama", max_requests=3)
             with self.assertRaisesRegex(ValueError, "other tokens"):
                 start_model(Tokenizer("b", "a"), 4)
             start.assert_called_once()
@@ -568,6 +568,9 @@ class EngineConfigurationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "more tokens"):
                 start_model(Tokenizer("a", "b"), 3)
             provider.close.assert_called_once_with()
+            args.max_active_sequences = 9  # more than its process can keep apart
+            start_model(Tokenizer("a", "b"), 4)
+            self.assertEqual(start.call_args.kwargs["max_requests"], 4)
 
     def test_server_rejects_partial_or_unbounded_tree_limits_before_model_loading(self) -> None:
         for arguments, message in (

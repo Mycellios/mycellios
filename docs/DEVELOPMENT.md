@@ -2606,13 +2606,14 @@ and compares each answer with the reference in plain Python.
 ## Words in advance
 
 These options of the root make the nodes of a divided model work at the same
-time for a single request. They are off by default. See
+time when few chats write. They are off by default. See
 [how they work](../specs/lookahead/spec.md).
 
-- `--lookahead-tokens` is how many guessed words may travel behind the pending
-  one, up to 16. Start with one fewer than the stages, or with more when the
-  nodes are far apart: the root never sends more than fit in a complete trip. It
-  needs two stages or more and `--speculation off`. In the planner configuration it is
+- `--lookahead-tokens` is how many guessed words may travel at once behind a
+  certain one, up to 16. The certain words of other requests take their places.
+  Start with one fewer than the stages, or with more when the nodes are far
+  apart: the root never sends more than are worth it. It needs two stages or more
+  and `--speculation off`. In the planner configuration it is
   `runtime.lookaheadTokens`. Use it only when the root runs a version that knows
   the option.
 - `--lookahead-gguf-package` and `--lookahead-gguf-package-id` name the sealed
@@ -2622,8 +2623,9 @@ time for a single request. They are off by default. See
   default.
 
 The small model must guess a word in less time than a stage takes. Leave it its
-own CPU threads. `lookahead` in `/health` has the guesses sent and right, and the
-measured times of a complete trip, a stage and the root.
+own CPU threads. It follows up to four requests, each with its own context.
+`lookahead` in `/health` has the guesses sent and right, and the measured times of
+a complete trip, a stage and the root.
 
 Compare the same prompts with the option on and off, in turns, since the load of
 a shared host changes. The token IDs must be the same. The stages of one host

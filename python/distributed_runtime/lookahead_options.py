@@ -17,10 +17,10 @@ def add_lookahead_arguments(parser: argparse.ArgumentParser) -> None:
         type=int,
         default=0,
         help=(
-            "Guessed words that may travel behind the pending one while a single "
-            "request is active, each alone in its wave; the answer does not "
-            "change. One fewer than the stages is a good start, or more when they "
-            "are far apart; zero disables it."
+            "Guessed words that may travel at once behind a certain one, each alone "
+            "in its wave; the certain words of other requests take their places. "
+            "The answers do not change. One fewer than the stages is a good start, "
+            "or more when they are far apart; zero disables it."
         ),
     )
     parser.add_argument(
@@ -66,6 +66,8 @@ def load_lookahead_model(
 ) -> SealedDraftProvider:
     """Start the small model that guesses, if its tokens mean the same text."""
 
+    from .llama_cpp_stage_runner import MAX_EXECUTOR_SEQUENCES
+
     package = verify_native_gguf_stage(
         args.lookahead_gguf_package,
         expected_package_id=args.lookahead_gguf_package_id,
@@ -78,8 +80,9 @@ def load_lookahead_model(
         args.lookahead_gguf_package_id,
         threads=args.lookahead_threads,
         llama_cpp=llama_cpp,
+        max_requests=min(args.max_active_sequences, MAX_EXECUTOR_SEQUENCES),
     )
-    if provider.stage.vocabulary_size > vocabulary_size:
+    if provider.vocabulary_size > vocabulary_size:
         provider.close()
         raise ValueError("the lookahead package has more tokens than the model")
     return provider

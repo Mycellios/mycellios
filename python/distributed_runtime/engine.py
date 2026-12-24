@@ -33,7 +33,7 @@ from .macro_wave_adapter import (
     resolve_linear_macro_wave,
     resolve_linear_sampling_macro_wave,
 )
-from .lookahead import MAX_LOOKAHEAD_TOKENS, Lookahead, WordsAhead
+from .lookahead import MAX_LOOKAHEAD_TOKENS, Lookahead, Waiting, WordsAhead
 from .lossless_sampling import CounterSamplingRng
 from .sampled_words import announce_sampling, draw_word
 from .model import (
@@ -293,9 +293,10 @@ class PipelineEngineConfig:
     # before advancing root KV; zero disables only this secondary ceiling.
     prefill_inflight_chunks: int = 1
     prefill_inflight_bytes: int = 0
-    # Guessed words that may travel behind the pending one while a single request
-    # is active, each alone in its wave, so that the stages work at once. The
-    # answer is the same as without guesses. Zero sends one word at a time.
+    # Guessed words that may travel at once behind a certain one, each alone in
+    # its wave, so that the stages work at once. The certain words of the other
+    # active requests take their places. The answers are the same as without
+    # guesses. Zero sends one word at a time.
     lookahead_tokens: int = 0
     # What a chat adds in one more turn usually fits in one chunk, and then the
     # stages work one after another. This many tokens at a time instead, they
@@ -1097,6 +1098,12 @@ class _GenerationJob:
     @property
     def draws_here(self) -> bool:
         return self.request.sampling and not self.drawn_by_route
+
+    @property
+    def rest(self) -> int:
+        """Tokens of its prompt that are still to be sent."""
+
+        return int(self.request.input_ids.shape[1]) - self.prefill_offset
 
 
 @dataclass
@@ -4690,7 +4697,7 @@ class DistributedPipelineEngine:
         if job.wire_id is None or not job.token_ids:
             raise RuntimeError("decode job has no active token history")
         if getattr(self, "_lookahead", None) is not None:
-            return self._prepare_pending_word(job)
+            return self._prepare_pending_word(job, alone=active_sequences == 1)
         remaining = job.request.max_new_tokens - len(job.token_ids)
         # The leaves of a tree return their likeliest words.
         tree_provider = (
@@ -5107,24 +5114,22 @@ class DistributedPipelineEngine:
             verify_generation=job.verify_generation,
         )
 
-    def _prepare_pending_word(self, job: _GenerationJob) -> _PreparedRootWave:
+    def _prepare_pending_word(
+        self, job: _GenerationJob, *, alone: bool
+    ) -> _PreparedRootWave:
         """Prepare the last word of the answer, which follows no guess."""
 
         assert self._lookahead is not None and job.wire_id is not None
         if job.ahead is None:
-            job.ahead = self._begin_ahead(job)
+            job.ahead = self._lookahead.begin(job.wire_id, job.request)
         job.ahead.lookup.extend(
             job.token_ids[len(job.ahead.lookup.tokens) - job.ahead.prompt_tokens:]
         )
         wave = self._prepare_word(job, job.token_ids[-1])
-        self._lookahead.pending(job.ahead, wave.step, alone=not job.inflight_waves)
-        return wave
-
-    def _begin_ahead(self, job: _GenerationJob) -> WordsAhead:
-        assert self._lookahead is not None and job.wire_id is not None
-        return self._lookahead.begin(
-            job.wire_id, job.request.input_ids.reshape(-1).tolist()
+        self._lookahead.pending(
+            job.ahead, wave.step, alone=alone and not job.inflight_waves
         )
+        return wave
 
     def _look_ahead(
         self,
@@ -5133,48 +5138,41 @@ class DistributedPipelineEngine:
         downstream: socket.socket,
         emulator: LinkEmulator,
     ) -> bool:
-        """Send one more guess while the only request waits for the route.
+        """Send one more guess while the route works on the certain words.
 
-        False means that nothing can be done until the route answers.
+        False means that nothing can be done until the route answers. A text
+        that is being read already keeps every stage busy.
         """
 
         lookahead = getattr(self, "_lookahead", None)
-        if lookahead is None or len(active) != 1:
+        if lookahead is None:
             return False
-        job = next(iter(active.values()))
-        ahead = job.ahead
-        if ahead is None:
-            if job.prefill_offset == int(job.request.input_ids.shape[1]):
-                job.ahead = self._begin_ahead(job)
-            return False
-        if (
-            not job.token_ids
-            or job.cancel_requested.is_set()
-            or not job.inflight_waves
-            or job.inflight_waves[-1].verify_generation != job.verify_generation
-            or len(job.token_ids) + len(ahead.sent) + 1 >= job.request.max_new_tokens
-            or not lookahead.room(ahead)
-        ):
-            return False
+        waiting, reading = [], False
+        for job in active.values():
+            flights = job.inflight_waves
+            reading = reading or any(flight.is_prefill for flight in flights)
+            if job.ahead is None:
+                if not job.rest:
+                    job.ahead = lookahead.begin(job.wire_id, job.request)
+            elif (
+                job.token_ids
+                and flights
+                and flights[-1].verify_generation == job.verify_generation
+                and not job.cancel_requested.is_set()
+            ):
+                waiting.append(Waiting(
+                    job.ahead,
+                    flights[-1 - len(job.ahead.sent)].started_at,
+                    flights[-1].started_at,
+                ))
 
         def answered() -> bool:
             return not self._received_frames.empty()
 
-        guess = lookahead.next(ahead, answered)
-        if answered():
-            return True
-        if (
-            guess is None
-            or guess.token in job.request.eos_token_ids
-            or not lookahead.pays(
-                ahead,
-                guess,
-                started_at=job.inflight_waves[-1 - len(ahead.sent)].started_at,
-                now=time.perf_counter(),
-            )
-        ):
-            return False
-        wave = self._prepare_word(job, lookahead.send(ahead))
+        ahead = None if reading else lookahead.choose(waiting, answered)
+        if ahead is None or answered():
+            return answered()
+        wave = self._prepare_word(active[ahead.owner], lookahead.send(ahead))
         started_at = time.perf_counter()
         self._dispatch_root_waves([wave], runner, downstream, emulator)
         lookahead.worked(time.perf_counter() - started_at)

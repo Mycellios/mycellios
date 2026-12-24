@@ -1224,11 +1224,11 @@ These rules apply to the complete repository.
   older stages do not know only when StageAbility in READY says that all of them
   do. A route whose last stage cannot score words refuses such a request instead
   of failing. Check test_sampled_words and test_lossless_sampling.
-  The root of a layer pipeline may send guessed words behind the pending one
-  (specs/lookahead/spec.md). Each travels alone in an ordinary frame and only with
-  one active request, so answers do not change. Only the root needs to know the
-  option. Keep it off for older roots, whose server would not start. A small model
-  that guesses must have the same tokens. Check test_lookahead and test_recovery.
+  The root of a layer pipeline may send guessed words behind the pending ones
+  (specs/lookahead/spec.md). Each travels alone in an ordinary frame, so answers do
+  not change. Only the root needs to know the option. Keep it off for older roots,
+  whose server would not start. A small model that guesses must have the same
+  tokens. Check test_lookahead and test_recovery.
   Preserve the native stream's validated finish reason for tasks and canaries.
   EOS can coincide with the output cap. Check adapters and worker-hardening.
   Check full-block prefill, truncation and verification against one stage

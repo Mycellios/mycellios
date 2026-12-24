@@ -1,8 +1,8 @@
 # Words in advance
 
-A way to write faster when the layers of a model are divided between nodes and a
-single request is active. The first node guesses the next words and sends them
-behind the pending one, so the nodes work at the same time instead of in turns.
+A way to write faster when the layers of a model are divided between nodes and
+few chats write. The first node guesses the next words and sends them behind the
+pending ones, so the nodes work at the same time instead of in turns.
 
 Status: the Python runtime implements it, off by default. The planner
 configuration can turn it on for a private route. Measurements are in
@@ -12,9 +12,9 @@ and the options in
 
 ## Why
 
-Each word needs every layer, one after another. With four nodes, one works and
-three wait. Dividing a model between more nodes makes room for bigger models,
-but a single answer is no faster.
+Each word needs every layer, one after another. With four nodes and one chat, one
+works and three wait. With two chats, two still wait. Dividing a model between
+more nodes makes room for bigger models, but a single answer is no faster.
 
 The engine could already verify several guesses at once, in one bigger batch. On
 a CPU a batch of four words takes more than three times as long as one word, and
@@ -56,6 +56,13 @@ will be free again before the next answer, or when the expected gain is greater
 than the expected wait. It never sends an end of text or more words than were
 asked for.
 
+The words of all the requests share the route. None of them waits while they are
+fewer than the turns of the slowest node that a trip lasts. With more, each one
+delays the others. So the root adds up how many words on the route will probably
+count, and sends one more only when the route then finishes more of them in the
+same time. The guess that may save more time goes first, whichever request it
+belongs to. No guess is sent while a prompt is being read.
+
 ## What stays exact
 
 Each word travels alone in the same frames as without guesses. Every node
@@ -67,8 +74,8 @@ answer is the same, with or without sampling. Only the order in time changes.
 - **More total work.** With free text, about half of the guesses are useless.
   They use nodes that would be idle, but they use energy too. The answer bills
   the words that the user gets, not the guesses.
-- **Only one request.** With several active requests the nodes already work at
-  the same time, so the root stops guessing.
+- **Nothing to gain with many requests.** With about as many requests as nodes,
+  all of them already work at the same time, so the root stops guessing.
 - **Memory for the small model** on the root, for example 0.6 GB for Qwen3-0.6B
   in 8 bits, and some CPU threads.
 
@@ -84,11 +91,9 @@ answer is the same, with or without sampling. Only the order in time changes.
 
 ## Not done yet
 
-1. **Several requests.** With two requests on six nodes there would still be idle
-   nodes.
-2. **A lighter root.** The planner could give fewer layers to a root that also
+1. **A lighter root.** The planner could give fewer layers to a root that also
    runs the small model.
-3. **A second alternative for the same word.** It would help on longer routes.
-4. **The small model in automatic routes.** The launcher only turns on the
+2. **A second alternative for the same word.** It would help on longer routes.
+3. **The small model in automatic routes.** The launcher only turns on the
    guesses of repeated text. The package of the small model has to reach the
    root like the other packages.

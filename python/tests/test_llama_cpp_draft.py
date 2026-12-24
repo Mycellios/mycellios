@@ -109,23 +109,24 @@ class Runner:
 
     def __init__(self, spec, package, package_id, config, *, calibrated):
         self.spec, self.config, self.calibrated = spec, config, calibrated
-        self.calls, self.ids, self.closed = [], [], False
+        self.calls, self.ids, self.closed = [], {}, False
 
     def begin(self, request_id):
-        self.ids = []
+        assert request_id not in self.ids and request_id < self.config.max_sequences
+        self.ids[request_id] = []
 
     def truncate(self, request_id, keep):
         self.calls.append(("truncate", keep))
-        del self.ids[keep:]
+        del self.ids[request_id][keep:]
 
     def end(self, request_id):
-        self.ids = None
+        del self.ids[request_id]
 
     def forward_ids_with_tokens(self, request_id, ids, *, token_mode):
         assert token_mode == "last" and ids.shape[0] == 1
         self.calls.append(("read", ids.shape[1]))
-        self.ids.extend(ids[0].tolist())
-        return None, sum(self.ids) % 10
+        self.ids[request_id].extend(ids[0].tolist())
+        return None, sum(self.ids[request_id]) % 10
 
     def close(self):
         self.closed = True
@@ -133,7 +134,7 @@ class Runner:
 
 class SealedDraftTests(unittest.TestCase):
     @contextmanager
-    def sealed(self, layers=(0, 4), total=4):
+    def sealed(self, layers=(0, 4), total=4, *, max_requests=1, **config):
         def verify(package, **expected):
             self.assertEqual(expected, {"expected_package_id": "ab" * 32, "expected_layer_start": 0})
             return SimpleNamespace(
@@ -147,7 +148,8 @@ class SealedDraftTests(unittest.TestCase):
         ):
             yield SealedDraftProvider(
                 "small", "ab" * 32, threads=2, context_tokens=300,
-                llama_cpp=LlamaCppExecutorConfig("bin", "views", gpu_layers=20, batch_tokens=4),
+                llama_cpp=LlamaCppExecutorConfig("bin", "views", batch_tokens=4, **(config or {"gpu_layers": 20})),
+                max_requests=max_requests,
             )
 
     def test_one_word_at_a_time_from_its_own_cpu_process(self):
@@ -162,9 +164,35 @@ class SealedDraftTests(unittest.TestCase):
             self.assertEqual(provider.draft_for_request(7, [1, 2, 3, 4, 5, 6], 1), (1,))
             self.assertEqual(runner.calls, [("read", 4), ("read", 1), ("read", 1), ("truncate", 5), ("read", 1)])
             provider.release_request(7)
-            self.assertIsNone(runner.ids)
+            self.assertEqual(runner.ids, {})
             provider.close()
             self.assertTrue(runner.closed)
+
+    def test_it_follows_several_requests_and_forgets_the_one_that_asked_first(self):
+        with self.sealed(max_requests=2, max_sequences=4) as provider:
+            runner = provider._runner
+            self.assertEqual(runner.config.max_sequences, 2)
+
+            def ask(request_id, *words):
+                runner.calls.clear()
+                self.assertEqual(provider.draft_for_request(request_id, words, 1), (sum(words) % 10,))
+                self.assertLessEqual(len(runner.ids), 2)
+                return runner.calls
+
+            ask(7, 1, 2)
+            ask(8, 4, 4)
+            for request_id, words in ((7, (1, 2, 3)), (8, (4, 4, 8))):  # each one from where it was
+                self.assertEqual(ask(request_id, *words), [("read", 1)])
+            self.assertEqual(sorted(runner.ids.values()), [[1, 2, 3], [4, 4, 8]])
+            ask(9, 5)
+            self.assertEqual(sorted(runner.ids.values()), [[4, 4, 8], [5]])
+            ask(7, 1, 2, 3)
+            self.assertEqual(sorted(runner.ids.values()), [[1, 2, 3], [5]])
+            for request_id in (9, 9, 4):
+                provider.release_request(request_id)
+            self.assertEqual(list(runner.ids.values()), [[1, 2, 3]])
+            ask(8, 4)  # in the free place
+            self.assertEqual(sorted(runner.ids.values()), [[1, 2, 3], [4]])
 
     def test_a_part_of_a_model_cannot_guess(self):
         with self.assertRaisesRegex(ValueError, "complete"), self.sealed(total=8):

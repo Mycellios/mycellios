@@ -69,20 +69,32 @@ flight, 72 words and one run:
 | Tell a story | 213 | 211 | 143 |
 | Write an email | 214 | 218 | 142 |
 
+Several answers at once, through the HTTP API of the complete server in one VM,
+with one thread per stage, the small model and three runs:
+
+| At once | ms per word, no guesses | With guesses | Seconds until the last one ended, no guesses | With guesses |
+| --- | ---: | ---: | ---: | ---: |
+| A program | 132–135 | 55–73 | 12.1–12.4 | 7.2–8.7 |
+| A story | 132–134 | 91–116 | 15.1–15.3 | 11.2–13.7 |
+| An email | 132–134 | 76–92 | 15.1–15.3 | 9.8–11.4 |
+| A story and an email | 134–136 | 107–138 | 16.4–16.6 | 14.1–15.6 |
+| A program and a story | 132–140 | 72–136 | 15.4–15.8 | 13.9–15.6 |
+| The same program twice | 132–140 | 82–106 | 14.0–14.4 | 10.9–11.5 |
+| Three answers | 136–141 | 130–155 | 17.9–18.5 | 17.5–18.4 |
+| Four answers | 152–182 | 132–167 | 21.2–22.9 | 20.1–20.7 |
+
 - **Slow networks gain more**, 1.5 to 3.3 times faster in this test, because a
   right guess avoids a complete trip.
 - **Between two VMs**, with two threads per stage and an earlier version of the
   code, one run went from 104–115 to 55–79 ms per word.
 - **Repeated text alone** helps when a text or a program is edited. With free
   text it made no clear difference.
-- **The complete server gains the same.** Through its HTTP API, an answer of 63
-  words that edits a program went from 11.8–11.9 to 7.0–7.1 s, and a story of 72
-  words from 11.6–12.1 to 9.4–9.8 s, with the prompt included. An earlier run of
-  that story only went from 12.0 to 11.6 s.
+- **Two answers at once also end sooner.** With three or four, the four stages
+  already have enough work, and the difference is within the noise.
 
 The VM also ran other jobs, so differences of a few milliseconds mean nothing.
-No GPU, public route or concurrent request was tested, and physical separation
-of the hosts was not established.
+No GPU or public route was tested, and physical separation of the hosts was not
+established.
 
 ## Shared beginnings and short messages, 2026-12-24
 

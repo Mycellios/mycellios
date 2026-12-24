@@ -43,6 +43,7 @@ DEFAULT_BUILD = "llama.cpp-b12613-win-vulkan-x64"
 # inputs are prompt prefill, which speculative and plain decoding run alike.
 EXACT_WINDOW_TOKENS = 17
 SELF_TEST_POSITIONS = 17
+MAX_EXECUTOR_SEQUENCES = 4
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,7 +72,7 @@ class LlamaCppExecutorConfig:
             value = getattr(self, name)
             if not isinstance(value, int) or isinstance(value, bool) or value < minimum:
                 raise ValueError(f"llama.cpp {name} is invalid")
-        if self.max_sequences > 4 or not 128 <= self.context_tokens <= 1_048_576:
+        if self.max_sequences > MAX_EXECUTOR_SEQUENCES or not 128 <= self.context_tokens <= 1_048_576:
             raise ValueError("llama.cpp sequence or context budget is invalid")
 
 
