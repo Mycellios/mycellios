@@ -20,8 +20,8 @@ export interface ManagedTextBackend {
 }
 /** Keep each adapter's quote type paired with its own execute implementation. */
 export function managedTextBackend<Q extends GatewayQuote>(id:string,adapter:GatewayProvider<ManagedTextRequest,Q,ManagedModel>):ManagedTextBackend {
- return {id,ensureFresh:()=>adapter.ensureFresh(),catalog:()=>adapter.catalog(),...(adapter.recover?{recover:(job:unknown,signal?:AbortSignal,onMissing?:()=>void,audit?:(usd:string,receiptId:string)=>void)=>adapter.recover!(job,signal,onMissing,audit)}:{}),quote:request=>{
-  const q=adapter.quote(request);return {...q,run:(chunk,submitted,payload)=>adapter.execute(q,chunk,submitted,payload)};
+ return {id,ensureFresh:()=>adapter.ensureFresh(),catalog:()=>adapter.catalog(),...(adapter.recover?{recover:(job:unknown,signal?:AbortSignal,onMissing?:()=>void,audit?:(usd:string,receiptId:string)=>void)=>adapter.recover!(job,signal,onMissing,audit)}:{}),quote:(request,accountId)=>{
+  const q=adapter.quote(request,accountId);return {...q,run:(chunk,submitted,payload)=>adapter.execute(q,chunk,submitted,payload)};
  }};
 }
 export interface RoutedTextQuote extends GatewayQuote {
@@ -52,8 +52,9 @@ export class ManagedTextRouter {
   await Promise.all([...this.backends.values()].map(async backend=>{
    if(request){
     // Each special route refreshes only its own backend; a general request refreshes
-    // every backend except the special ones (free-native stays fresh for Free).
-    if(request.model===FREE_ROUTE_ID){if(backend.id!=="free-native")return;}
+    // every backend except the special ones. Free refreshes the native backend and
+    // the AntSeed adapters (guests use the AntSeed pool; registered accounts use native).
+    if(request.model===FREE_ROUTE_ID){if(backend.id!=="free-native"&&backend.id!=="antseed"&&backend.id!=="antseed-gateway")return;}
     else if(isDirectFree(request.model)){if(backend.id!=="direct-free")return;}
     else if(isVast(request.model)){if(backend.id!=="vast-gguf")return;}
     else if(backend.id==="vast-gguf"||backend.id==="direct-free")return;
@@ -67,7 +68,7 @@ export class ManagedTextRouter {
    }
   }));
  }
- private entries(directOnly = false){
+ private entries(directOnly = false, forGuest = false){
   const result:Array<{route:ManagedTextRoute;backend:ManagedTextBackend;model:ManagedModel}>=[];
   for(const backend of this.backends.values()) {
    if(this.unavailable.has(backend.id) || (directOnly && backend.id!=="direct-free"))continue;
@@ -79,12 +80,26 @@ export class ManagedTextRouter {
    const speech=available.find(m=>backend.id==="antseed-gateway"&&m.id===MANAGED_KOKORO_MODEL&&m.modality==="speech");
    if(speech)result.push({route:{id:speech.id,backend:backend.id,model:speech.id},backend,model:speech});
    const models=available.filter(m=>m.modality==="text" && (backend.id==="vast-gguf" || !m.id.startsWith("mycellios/managed/vast/")));
+   if(forGuest && (backend.id==="antseed" || backend.id==="antseed-gateway")){
+    // Guest exception, exactly as before Free went native-only: the AntSeed free
+    // pool behind the stable Free id, from the adapter's automatic catalog entry.
+    // Operator textRoutes never create or redirect this entry, and the native
+    // backend is excluded so a guest turn never enters the stored native job store.
+    const free=models.find(m=>m.id===FREE_ROUTE_ID && [m.pricing.input,m.pricing.output,m.pricing.request??"0"].every(zero));
+    if(free)result.push({route:{id:FREE_ROUTE_ID,backend:backend.id,model:FREE_ROUTE_ID},backend,model:free});
+    continue;
+   }
+   if(forGuest && backend.id==="free-native")continue;
    const routes=this.routes.length && backend.id!=="vast-gguf"?this.routes.filter(r=>r.backend===backend.id):models.map(m=>({id:m.id,backend:backend.id,model:m.id}));
    for(const route of routes){const model=models.find(m=>m.id===route.model);if(model)result.push({route,backend,model});}
   }
-  // Mycellios Free is served only by the distributed network, at exact zero. No external supplier, mapping or rename
-  // reaches it, so their offers are dropped before they could collide with the native one.
-  const owned=result.filter(({route,backend,model})=>(route.id!==FREE_ROUTE_ID && model.id!==FREE_ROUTE_ID) ||
+  // Mycellios Free for registered accounts is served only by the distributed
+  // network, at exact zero. No external supplier, mapping or rename reaches it,
+  // so their offers are dropped before they could collide with the native one.
+  // Guests (forGuest) keep only the AntSeed pool entries built above.
+  const owned=result.filter(({route,backend,model})=>forGuest && route.id===FREE_ROUTE_ID
+    ? (backend.id==="antseed" || backend.id==="antseed-gateway") && model.id===FREE_ROUTE_ID
+    : (route.id!==FREE_ROUTE_ID && model.id!==FREE_ROUTE_ID) ||
     (backend.id==="free-native" && route.id===FREE_ROUTE_ID && model.id===FREE_ROUTE_ID &&
     [model.pricing.input,model.pricing.output,model.pricing.request??"0"].every(zero)));
   // Colliding automatic names are unavailable rather than silently choosing another payer/backend.
@@ -96,11 +111,11 @@ export class ManagedTextRouter {
   return (request.model===FREE_ROUTE_ID || isDirectFree(request.model) || request.model.startsWith("mycellios/managed/vast/")) ? this.quote(request,accountId) : this.quote(request);
  }
  quote(request:ManagedTextRequest,accountId?:string):RoutedTextQuote {
-  const entries=this.entries(isDirectFree(request.model));
+  const entries=this.entries(isDirectFree(request.model), request.model===FREE_ROUTE_ID && accountId?.startsWith("guest:")===true);
   const aliases=request.model===FREE_ROUTE_ID || isDirectFree(request.model) || this.routes.length || request.model.startsWith("mycellios/managed/vast/") ? [] : entries.filter(e=>e.model.aliases?.includes(request.model));
   const entry=entries.find(e=>e.route.id===request.model)??(aliases.length===1?aliases[0]:undefined);
   if(!entry)throw new Error("managed_model_unavailable");
-  const inner=entry.backend.quote({...request,model:entry.route.model},(entry.backend.id==="vast-gguf" || entry.backend.id==="free-native" || entry.backend.id==="direct-free")?accountId:undefined);
+  const inner=entry.backend.quote({...request,model:entry.route.model},accountId);
   // A stale catalog or an operator alias must never make the automatic first turn billable.
   if(request.model===FREE_ROUTE_ID && (inner.maximumMicrounits!==0 || !zero(inner.maximumUsd)))
    throw new Error("managed_model_unavailable");

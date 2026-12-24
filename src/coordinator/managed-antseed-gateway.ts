@@ -68,8 +68,11 @@ export class ManagedAntseedGateway {
   private discovered: ManagedCatalogDiscovery[] = [];
   private readonly cooldown = new FreeOfferCooldown();
   private readonly probes = new FreeOfferProbes();
-  /** False in the coordinator: Mycellios Free is native only, so no Free alias or free probe here. */
-  freeAlias = true;
+  /** The Free alias and its probes serve only web guests (`guest:` accounts) in the coordinator;
+   * registered accounts use the native backend. The router enforces this; a caller-supplied
+   * non-guest account is refused here as well. Direct callers without an account keep the
+   * adapter's historical behaviour (internal refusal retries pass no account). */
+  guestFreeAlias = true;
   constructor(private readonly key: string, base: string, private readonly allowed: readonly string[],
     private readonly funding: number | null = null, private readonly transport: typeof fetch = fetch,
     private readonly contract = "") {
@@ -264,7 +267,7 @@ export class ManagedAntseedGateway {
   }
   /** Background tool-call probes of the strongest free routes; the catalog never waits for them. */
   private qualifyFreeRoutes() {
-    if (!this.freeAlias) return;
+    if (!this.guestFreeAlias) return;
     void this.probes.run(this.probes.due(this.offers.values()), offer => this.probe(offer));
   }
   /** One zero-bounded tool call. A refusal rests the seller; a wrong answer is never recommended. */
@@ -293,16 +296,18 @@ export class ManagedAntseedGateway {
   }
   catalog(): ManagedModel[] {
     if (Date.now() - this.refreshedAt >= TTL) return [];
-    const free = !this.freeAlias || this.funding === null ? null : freeRouteModel(freeRoutePool(this.offers.values(), this.probes), this.funding);
+    const free = !this.guestFreeAlias || this.funding === null ? null : freeRouteModel(freeRoutePool(this.offers.values(), this.probes), this.funding);
     return [...[...this.offers.values()].map(o => o.public), ...(free ? [free] : [])];
   }
   /** A concrete route, or for the stable free model the pool route this conversation maps to. */
   private route(model: string, request: ManagedTextRequest) {
     if (Date.now() - this.refreshedAt >= TTL) return undefined;
-    return model === FREE_ROUTE_ID && this.freeAlias ? pickFreeRoute(freeRoutePool(this.offers.values(), this.probes), request) : this.offers.get(model);
+    return model === FREE_ROUTE_ID && this.guestFreeAlias ? pickFreeRoute(freeRoutePool(this.offers.values(), this.probes), request) : this.offers.get(model);
   }
   inventory() {return this.discovered.map(row => ({...row, available: Date.now() - this.refreshedAt < TTL && row.available}));}
-  quote(request: ManagedTextRequest): AntseedGatewayQuote {
+  quote(request: ManagedTextRequest, accountId?: string): AntseedGatewayQuote {
+    if (request.model === FREE_ROUTE_ID && accountId !== undefined && !accountId.startsWith("guest:"))
+      throw new Error("managed_model_unavailable");
     const offer = this.route(request.model, request);
     if (!offer || this.funding === null) throw new Error("managed_model_unavailable");
     const fields = new Set(["model", "messages", "max_tokens", "stream", "store", "temperature", "top_p", "stop", "tools", "tool_choice", "parallel_tool_calls", "response_format"]);

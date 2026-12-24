@@ -13,7 +13,7 @@ import { usdAtoms } from "../economy/managed-pricing.js";
 export interface GatewayQuote { authorize?:()=>Promise<void>; maximumUsd:string; maximumMicrounits:number; expiresAt:number; body:{max_tokens?:number};provider?:string;fundingCostBasisPoints?:number;billingContext?:unknown }
 export interface GatewayProvider<R,Q,C> {
  museAdmission?(request:R, hint:unknown): MuseAdmission | undefined;
- provider:string; ensureFresh(request?:R, phase?:"quote"|"dispatch"):Promise<void>; catalog():C[]; quote(request:R):Q; quoteForAccount?(request:R,accountId:string):Q;
+ provider:string; ensureFresh(request?:R, phase?:"quote"|"dispatch"):Promise<void>; catalog():C[]; quote(request:R,accountId?:string):Q; quoteForAccount?(request:R,accountId:string):Q;
  execute(quote:Q,onChunk?: (v:Record<string,unknown>)=>void,onSubmitted?: (job:unknown)=>Promise<void>,privatePayload?:unknown,client?:AbortSignal,bind?:(provider:string)=>Promise<void>):Promise<ManagedTextResult>;
   isConfiguredTextRoute?(id:string,backend:string):boolean;
   recover?(job:unknown, signal?:AbortSignal, onMissing?:()=>void,audit?:(usd:string,receiptId:string)=>void):Promise<ManagedTextResult|null>;

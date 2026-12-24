@@ -36,7 +36,11 @@ These rules apply to the complete repository.
   `GET /mobile/v1/guest/config` reports disabled. Guests get text only on the exact-zero
   `mycellios/managed/free` route under a `guest:<session>` account: no tools, Credits,
   grants, API keys or Agent rows, never a priced quote; refusal retries stay on exact-zero routes.
-  While Free is native only, guests have no route and their turns are refused; keep the switch off.
+  The sole exception to native-only Free is this web guest route: guests keep the
+  exact-zero AntSeed free pool (same adapters, probes and refusal retries as
+  before), served only to `guest:<session>` accounts and only while GuestChat is
+  configured; registered accounts never reach it and guests never reach native
+  capacity. See `specs/managed-provider/spec.md`.
   Keep the HttpOnly SameSite=Strict cookie scoped to `/mobile/v1/guest`, the exact
   Origin on writes, no CORS, the signed proof of work per session and the session,
   prefix (HMAC digest, never the raw address) and global limits in one transaction.
@@ -1090,10 +1094,13 @@ These rules apply to the complete repository.
   purchase and its maximum in both budgets. Never charge that payer later.
   See the operator coverage rules in `specs/managed-provider/spec.md`.
   `mycellios/managed/free` ("Mycellios Free") is served only by the distributed
-  network (`managed-free-native.ts`, backend `free-native`). No external supplier,
-  AntSeed included, route mapping or rename may serve it; `managed-text-router.ts`
-  enforces this and the coordinator turns off the AntSeed adapters' Free alias and
-  probes. Never add a fallback, free or paid. Admit every currently scheduled chat
+  network (`managed-free-native.ts`, backend `free-native`) for registered
+  accounts. No external supplier, AntSeed included, route mapping or rename may
+  serve it to them; `managed-text-router.ts` enforces this. The only exception is
+  web GuestChat: while it is configured, the AntSeed adapters keep their Free
+  alias and probes (`guestFreeAlias`) and the router serves the automatic
+  exact-zero AntSeed pool only to `guest:` accounts, never to registered ones and
+  never from native job storage. Never add a fallback, free or paid. Admit every currently scheduled chat
   model with a zero price on every available route, at least 32K context, signed
   node identity and a passing tool probe, as nodes join; spread turns over them
   and move to another only when nothing was submitted. Keep the tool probe at
@@ -1103,11 +1110,12 @@ These rules apply to the complete repository.
   cooldown. A failed renewal revokes the pass immediately. A busy slot does not
   invalidate qualification. Recheck price and capacity before each bounded
   pre-dispatch retry. Never replay accepted work. Recheck on dispatch, require
-  a signed execution receipt and exclude guests from native job storage, so guest
-  chat has no free route. MYCELLIOS_FREE_NATIVE_MODELS optionally restricts the
+  a signed execution receipt and exclude guests from native job storage (guests
+  use the AntSeed exception above). MYCELLIOS_FREE_NATIVE_MODELS optionally restricts the
   models (set but empty admits none). `MYCELLIOS_MANAGED_UPSTREAM=native` needs no
-  third-party key. With MYCELLIOS_MANAGED_TEXT_ROUTES, Free exists only when mapped
-  to `free-native`. Keep the per-account free daily cap. Check managed-free-native,
+  third-party key. With MYCELLIOS_MANAGED_TEXT_ROUTES, registered Free exists
+  only when mapped to `free-native`; the guest AntSeed pool ignores those routes.
+  Keep the per-account free daily cap. Check managed-free-native,
   managed-free-network and isolated managed-purchases tests. The paid OpenRouter
   adapter still excludes zero-priced models. Exact-zero AntSeed offers remain only
   under their own model ids: skip stakers-only sellers, assume a bounded window when

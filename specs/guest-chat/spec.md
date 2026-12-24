@@ -88,9 +88,11 @@ scoped-cookie pattern. It adds no Agent tenant data.
   latest answer the shell always draws its own account offer ("Get it running ·
   Create free account"), so it never depends on the model writing one.
 - Execution reuses the managed free path in `managed-provider.ts` with a synthetic
-  account namespace `guest:<session id>`. Implementation must confirm the
-  zero-priced path needs no wallet row, and must add none. Purchases are recorded as
-  today with `maximum_usd='0'`, so the existing safety stop and receipts apply.
+  account namespace `guest:<session id>`, which the text router serves from the
+  AntSeed free pool (exact zero) and never from native capacity. Implementation
+  must confirm the zero-priced path needs no wallet row, and must add none.
+  Purchases are recorded as today with `maximum_usd='0'`, so the existing safety
+  stop and receipts apply.
 - Guest traffic never takes a priced offer and never falls back to another
   provider. On an explicit 429 allowance refusal the seller rests as usual and, like
   an account, the guest request retries on another exact-zero route
@@ -257,9 +259,15 @@ schema change.
 
 ## Current availability
 
-Mycellios Free is served only by the distributed network, and native jobs are
-stored. Guests are excluded from them, so guest turns are refused (`guest_busy`)
-until a content-free native path exists. Keep the guest switch off meanwhile.
+Mycellios Free for registered accounts is served only by the distributed
+network, and native jobs are stored, so guests are excluded from native
+capacity. Guest chat is the sole exception: while it is configured, guests use
+the exact-zero AntSeed free pool behind `mycellios/managed/free` (the same
+AntSeed adapters, probes and refusal retries as before Free went native-only),
+only through `guest:<session>` accounts and only at exact zero. Operator text
+routes never create or redirect this entry, and a priced quote still refuses
+the turn. Without a configured guest switch or an AntSeed upstream, guest turns
+are refused as before.
 
 ## Implementation
 

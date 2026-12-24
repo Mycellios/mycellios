@@ -63,14 +63,19 @@ export async function initializeManagedProvider(config: CoordinatorConfig, datab
     : upstream === "antseed-gateway" ? new ManagedAntseedGateway(settings.antseedGatewayKey ?? "", settings.antseedGatewayBaseUrl ?? "",
       settings.modelAllowlist, settings.fundingCostBasisPoints ?? null, fetch, settings.antseedGatewayContract)
       : new ManagedOpenRouter(settings.openRouterKey ?? "", settings.modelAllowlist, fetch, settings.fundingCostBasisPoints ?? null);
-  if (text instanceof ManagedAntseedText || text instanceof ManagedAntseedGateway) text.freeAlias = false;
+  // Registered Free is native only. The AntSeed Free alias (pool, probes and
+  // refusal retries) is kept only as the web GuestChat exception, and only when
+  // GuestChat is configured; the router serves it to `guest:` accounts alone.
+  if (text instanceof ManagedAntseedText || text instanceof ManagedAntseedGateway)
+    text.guestFreeAlias = Boolean(config.guestChat);
   const backend = !text ? null : text instanceof ManagedAntseedText ? managedTextBackend("antseed",text)
     : text instanceof ManagedAntseedGateway ? managedTextBackend("antseed-gateway",text) : managedTextBackend("openrouter",text);
   const directPath = process.env.MYCELLIOS_MANAGED_DIRECT_FREE_CONFIG;
   const consent = path || directPath ? new VastConsent(database) : null;
   if (settings.textRoutes?.some(route => isVast(route.id) || route.backend==="vast-gguf"))
     throw new Error("managed_routes_invalid");
-  // Mycellios Free is always native-only; direct-free is a separate, consent-gated
+  // Mycellios Free is native-only for registered accounts (guests keep the
+  // AntSeed pool exception above); direct-free is a separate, consent-gated
   // upstream added only when its own config exists. Neither falls back to the other.
   const backends = [...(backend ? [backend] : []), nativeFreeBackend(database)];
   if (path && consent) backends.push(vastBackend(path,consent));

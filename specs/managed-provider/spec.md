@@ -166,9 +166,17 @@ offer and `stakersOnly` sellers are never selected. A seller that answers
 the request fails with `managed_free_tier_exhausted` and the seller rests.
 
 New accounts start on `mycellios/managed/free` ("Mycellios Free"), which belongs
-exclusively to the distributed network. No external supplier serves it, AntSeed
-included, and no route mapping or rename can point it elsewhere. There is no
-fallback: with no qualified node the model is unavailable.
+exclusively to the distributed network for registered accounts. No external
+supplier serves it, AntSeed included, and no route mapping or rename can point
+it elsewhere. There is no fallback: with no qualified node the model is
+unavailable.
+
+The sole exception is web GuestChat (see `specs/guest-chat/spec.md`). While
+GuestChat is configured, the AntSeed adapters keep their Free alias, probes and
+refusal retries (`guestFreeAlias`), and the text router serves the automatic
+exact-zero AntSeed free pool only to `guest:` accounts. Operator text routes
+never create or redirect this entry, guests never reach native capacity, and
+registered accounts never reach the AntSeed pool.
 
 Every compatible chat model the network currently serves is admitted as nodes
 join: zero price on every available route, at least a 32,768-token window and a
@@ -179,8 +187,8 @@ another only when nothing was submitted. Each result needs a signed execution
 receipt. Guests are excluded, because native jobs are stored.
 
 `MYCELLIOS_MANAGED_UPSTREAM=native` runs the managed provider with no third-party
-key. With `MYCELLIOS_MANAGED_TEXT_ROUTES`, Free exists only when the map has a
-`free-native` route for it.
+key. With `MYCELLIOS_MANAGED_TEXT_ROUTES`, registered Free exists only when the
+map has a `free-native` route for it; the guest AntSeed pool ignores those routes.
 
 Each account may start `MYCELLIOS_MANAGED_FREE_DAILY_REQUESTS` free requests per
 UTC day (default 50); refused attempts do not count. The limit answers 429 with a
