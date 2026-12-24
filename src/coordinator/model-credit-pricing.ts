@@ -43,7 +43,7 @@ export async function mycelliosModelCatalog(models: AvailableModel[],
     // not chat capacity, so agent clients must not offer it as a conversational model.
     ...(model.id === DECISION_MODEL ? { task: "decision", supports_tools: false } : {}),
   })));
-  const external = managed ? (await managed.catalog()).map(model => ({ ...model, task: "chat", available: true, creditEligible: true })) : [];
+  const external = managed ? (await managed.catalog()).map(model => ({ ...model, task: model.modality === "transcription" ? "transcription" : "chat", available: true, creditEligible: true })) : [];
   const known=new Set(external.map(m=>m.id));
   const discovered=managed?.inventory?(await managed.inventory()).filter(m=>!known.has(m.id)).map(m=>({...m,
     object:"model",owned_by:"mycellios",modality:m.outputModalities.length===1?m.outputModalities[0]:"multimodal",

@@ -27,7 +27,7 @@ export function parseManagedProviderJson(text: string, additionalMoneyKeys: read
   });
 }
 
-export async function managedJson(response: Response, limit: number, signal: AbortSignal): Promise<unknown> {
+export async function readManagedJson(response: Response, limit: number, signal: AbortSignal): Promise<unknown> {
   if (!response.ok) { await response.body?.cancel(); throw new Error("managed_upstream_unavailable"); }
   const reader = response.body?.getReader();
   if (!reader) throw new Error("managed_response_missing");
@@ -99,7 +99,7 @@ export class ManagedOpenRouter {
     const response = await this.transport(`${BASE}/models?output_modalities=all`, {
       method: "GET", redirect: "error", signal, headers: { authorization: `Bearer ${this.key}` },
     });
-    const body = object(await managedJson(response, 8_388_608, signal));
+    const body = object(await readManagedJson(response, 8_388_608, signal));
     if (!Array.isArray(body.data)||body.data.length>10000) throw new Error("managed_catalog_invalid");
     const offers = new Map<string, ManagedTextOffer>();
     const discovered: typeof this.discovered = [];
@@ -189,7 +189,7 @@ export class ManagedOpenRouter {
     });
     const result = object(quote.body.stream
       ? await readManagedTextStream(response, signal, parseManagedProviderJson, quote.offer.public.id, onChunk)
-      : await managedJson(response, 4_194_304, signal));
+      : await readManagedJson(response, 4_194_304, signal));
     const usage = object(result.usage);
     if (typeof result.id !== "string" || !result.id || typeof usage.cost !== "string"
       || ![usage.prompt_tokens, usage.completion_tokens].every(n => Number.isSafeInteger(n) && Number(n) >= 0)

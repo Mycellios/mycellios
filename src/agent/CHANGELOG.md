@@ -6,6 +6,43 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.148.0] - 2026-12-24
+
+### Added
+
+- Open Activity to see decisions waiting for you and unread conversations in one place. Select a reply to jump to its chat.
+- The Conversations order keeps pinned Micos first and brings recent chats together across folders in each space. Choose Manual to return to your folders.
+
+### Changed
+
+- Memory opens with a map of your Micos and notes. Search across groups, switch to the list, or open a note beside the map to read, edit and follow links.
+
+### Fixed
+
+- Mycellios Dev on Windows can now use free text chat after sign-in without spending Credits. Previously, the server rejected the Dev connection.
+- Muse can now continue an answer after a brief connection loss to the same inference server. For long answers it pauses reading until the link recovers. It delivers the missing text without starting a second request.
+- Request and enter a six-digit email code directly in the local production preview. If the browser cannot complete the security check, request the code on Mycellios and enter it in the preview.
+- Usage filters leave room for their arrows and the trial Spore panel has been removed. Library cards now align images and documents and keep the delete action inside each card.
+- Muse Free now uses the Mycellios inference node directly, avoiding the extra wait at the seller gateway.
+
+## [0.147.0] - 2026-12-24
+
+### Added
+
+- Where enabled, signed-in users can transcribe short WAV recordings with Whisper Base and try Muse Glimmer in the Engine Playground. Both free options require a zero-Credit quote. Muse requires consent for processing in China.
+
+### Changed
+
+- Kokoro remains the free Mycellios voice on AntSeed. Free Muse and Whisper requests now go directly through Mycellios.
+
+## [0.146.0] - 2026-12-24
+
+### Changed
+
+- When signed out, Agent now opens the sign-in screen directly instead of showing a separate welcome page. Web visitors can still try guest chat where available.
+- Desktop now recognizes the sign-in screen on servers that only offer single sign-on, including when sign-in options need to be reloaded.
+- You can now create a key for models and all your Micos in account Settings without opening a Space. It covers your Micos across Spaces, including those you create during the 90-day access period. Existing keys keep their original permissions.
+
 ## [0.145.0] - 2026-12-24
 
 ### Added

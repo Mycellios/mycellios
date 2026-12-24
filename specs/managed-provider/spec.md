@@ -142,6 +142,21 @@ Unknown effective supplier funding fees block paid models; zero must be an
 explicit operator choice based on its actual funding arrangement, not the old
 OpenRouter 550-basis-point fixture assumption.
 
+Authenticated users can also opt into two explicit first-party routes when the
+operator enables the [direct routes](../../docs/DEVELOPMENT.md#direct-free-muse-and-whisper-in-mycellios).
+Muse Free requires consent for processing in China. The coordinator submits
+the request to its enrolled Muse node under the authenticated account. It
+must not call the seller adapter, open a second purchase or charge a wallet.
+Whisper Base Free uses its own authenticated HTTPS bridge and accepts
+only bounded inline WAV input. Both IDs are reserved even without configuration.
+They stay outside automatic routing, use zero-price account admission and
+idempotency, and never fall back to a paid model or an AntSeed buyer. Store the
+request digest and response without retaining the input recording. A trial may
+consume operator resources even when the user's charge is zero. After dispatch,
+a timeout or lost connection counts once toward the account's direct allowance.
+Release the zero-cost reservation and record the failure atomically. A bridge
+refusal for lack of capacity (HTTP 429) leaves the allowance unchanged.
+
 Exact-zero AntSeed offers (input, cached input and output all zero, no unit
 charges) stay listed under their own model ids. They cannot charge, so they need
 no funding cost and may omit capabilities: an undeclared window is assumed to be

@@ -40,6 +40,9 @@ export interface ManagedModel {
   max_output_tokens?: number;
   /** The best currently free route, chosen from upstream signals. Clients may start new accounts on it. */
   recommended?: true;
+  supports_tools?: boolean;
+  max_audio_seconds?: number;
+  max_input_bytes?: number;
 }
 /** Requests above this many JSON bytes are refused before any paid upstream call. */
 export const MANAGED_TEXT_MAX_REQUEST_BYTES = 131_072;
@@ -70,3 +73,8 @@ export interface ManagedCharge {
   totalMicrounits: number;
   serviceFeeBasisPoints: 0 | 400;
 }
+
+export const DIRECT_MUSE = "mycellios/managed/direct/muse-glimmer-1.5-free";
+export const DIRECT_WHISPER = "mycellios/managed/direct/whisper-base-free";
+export const isDirectFree = (model: string) => model === DIRECT_MUSE || model === DIRECT_WHISPER;
+export const DIRECT_AUDIO_BYTES = 1_950_000;

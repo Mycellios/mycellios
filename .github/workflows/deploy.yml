@@ -126,6 +126,7 @@ jobs:
             ${{ matrix.image == 'agent' && format('MYCELLIOS_HOSTED_API_OTLP_ENDPOINT={0}', vars.JARVIS_AGENT_OTLP_ENDPOINT) || '' }}
             ${{ matrix.image == 'coordinator' && format('VITE_PRIVACY_CONTROLLER={0}', vars.MYCELLIOS_PRIVACY_CONTROLLER) || '' }}
             ${{ matrix.image == 'coordinator' && format('VITE_PRIVACY_CONTACT={0}', vars.MYCELLIOS_PRIVACY_CONTACT) || '' }}
+            ${{ matrix.image == 'coordinator' && 'MYCELLIOS_DEV_FREE_ENABLED=true' || '' }}
             ${{ matrix.image == 'agent' && 'MYCELLIOS_PROACTIVE_COMPACTION=muse' || '' }}
           labels: |
             org.opencontainers.image.revision=${{ github.sha }}

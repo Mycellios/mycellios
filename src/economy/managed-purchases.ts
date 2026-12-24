@@ -126,7 +126,7 @@ export class ManagedPurchases {
       }
       await this.assertAdmitting(input.provider);
       const now = Date.now();
-      if (usdAtoms(input.maximumUsd) === 0n) await this.assertFreeAllowance(input.accountId, now);
+      if (usdAtoms(input.maximumUsd) === 0n) await this.assertFreeAllowance(input.accountId, input.provider, now);
       const budget = await managedAdmissionBudget(this.db, input.accountId, now, this.dailyLimitMicrounits, this.eventBudget);
       if (budget.used + amount > budget.limit) throw new Error("managed_operator_budget_exceeded");
       if (this.totalLimitMicrounits !== undefined) {
@@ -158,11 +158,17 @@ export class ManagedPurchases {
   }
   /**
    * Zero-priced upstream allowances are shared by every account through one operator buyer.
-   * Bound each account per UTC day; refused (released) attempts do not count.
+   * Bound each account per UTC day, with the direct-free routes counted apart from every other
+   * provider so neither pool blocks the other. Direct bridge failures consume a dispatch even after release.
    */
-  async assertFreeAllowance(accountId: string, now = Date.now()) {
-    const row = await this.db.raw.prepare(`SELECT COUNT(*) AS used FROM economic_managed_purchases
-      WHERE account_id=? AND maximum_usd='0' AND created_at>=? AND state<>'released'`).get(accountId, now - now % 86_400_000);
+  async assertFreeAllowance(accountId: string, provider: string, now = Date.now()) {
+    const row = await this.db.raw.prepare(`SELECT COUNT(*) AS used FROM economic_managed_purchases p
+      WHERE p.account_id=? AND p.maximum_usd='0' AND p.created_at>=?
+        AND (CASE WHEN p.provider='direct-free' THEN 1 ELSE 0 END)=?
+        AND (p.state<>'released' OR (p.provider='direct-free' AND EXISTS (
+          SELECT 1 FROM api_usage u WHERE u.id=p.usage_id AND u.user_id=p.account_id
+            AND u.status='failed' AND u.error_code='managed_direct_unavailable'
+        )))`).get(accountId, now - now % 86_400_000, provider === "direct-free" ? 1 : 0);
     if (Number(row?.used ?? 0) >= this.freeDailyRequests) throw new Error("managed_free_daily_limit_reached");
   }
   async assertAdmitting(provider:string) {

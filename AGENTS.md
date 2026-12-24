@@ -24,6 +24,13 @@ These rules apply to the complete repository.
   the separate read-only presenter capability. Apply `eventDemoSchemaSql` with the
   migration owner and verify `tests/event-demo.postgres.test.ts` on isolated PG.
 
+- Windows Agent Dev requires explicit `MYCELLIOS_DEV_FREE_ENABLED=true`, a pinned
+  OAuth issuer and managed AntSeed. Keep its client outside general OAuth trust.
+  Only the verified owner issues or revokes process-local Dev keys. Keys expire
+  with the session and only list, quote and chat on the exact-zero free route.
+  Keep the isolated dev: account free of grants and wallet access. Exercise
+  `tests/dev-free-access.test.ts` and the managed provider tests.
+
 - Registration-free web guest chat (`specs/guest-chat/spec.md`) stays off unless
   `MYCELLIOS_GUEST_CHAT_ENABLED=true` and `guestChatSchemaSql` exist; without them
   `GET /mobile/v1/guest/config` reports disabled. Guests get text only on the exact-zero
@@ -1273,7 +1280,9 @@ These rules apply to the complete repository.
 - Private full-model GGUF nodes use the opt-in /gguf coordinator namespace
   and pinned operator manifest in docs/DEVELOPMENT.md. Keep them separate from
   mesh admission, billing and distributed evidence. Preserve acknowledged WebSocket
-  fragments so large uploads cannot starve worker pings over SSH. Run tsc -p tsconfig.build.json (production types) and
+  fragments so large uploads cannot starve worker pings over SSH.
+  Resume interrupted streams only on the same signed worker process. Preserve
+  the bounded replay window by pausing reads while disconnected. Never resend a complete inference command. Run tsc -p tsconfig.build.json (production types) and
   tests/standalone-gguf.test.ts on Linux and qualify the actual pinned llama-server builds independently.
   Muse vision requires a verified projector and the worker vision flag. Keep its shared pool at 512K,
   restrict inputs to inline PNG and JPEG, reserve visual tokens and disable prefix reuse on image turns.
@@ -1316,8 +1325,16 @@ These rules apply to the complete repository.
   Log only rejection codes. Check with python3 -m unittest discover -s
   scripts/antseed-whisper and verify a real Kokoro clip before activation.
 
-- Keep the Muse free trial on its own zero-price provider so the paid
-  provider retains its 12 slots. The trial shares the existing private bridge,
+- On the Mycellios AntSeed seller, only Kokoro Free is advertised at zero price.
+  Keep the paid Muse and Kitten providers and both Kokoro variants. Keep
+  Whisper Base and Muse Free private. The opt-in managed direct models use
+  MYCELLIOS_MANAGED_DIRECT_FREE_CONFIG, authenticated accounts and zero quotes.
+  Route Muse Free through the enrolled GGUF node with Vast consent. Keep
+  seller credentials out of this path. Use private HTTPS for Whisper and keep
+  raw Whisper audio out of durable state. Check tests/managed-text-router.test.ts.
+  Count direct-free requests separately from external free offers at quote and
+  reservation. Check tests/managed-purchases.postgres.test.ts.
+  Keep the legacy seller trial separate from Mycellios. That trial uses its private bridge,
   runs one replica with persistent state and counts health probes toward the
   daily cap. Keep text-only history within 1,000 UTF-8 bytes in total and
   buffer streaming responses until validation. Log only fixed reason codes.
