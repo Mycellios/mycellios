@@ -1,5 +1,61 @@
 # Status and evidence
 
+## Many chats on one route, 2026-12-24
+
+The long text of a chat no longer stops the others that use the
+[same route](../specs/shared-route/spec.md). The private engine ran Qwen3-4B
+Q4_K_M in four stages of nine layers on one VM, with one thread per stage and the
+pinned b12613 compact Haswell CPU backend. The previous code and the new one ran
+in turns, and every answer had the same tokens with both.
+
+A chat writes while another one sends a prompt of 933 tokens:
+
+| Chunks of the prompt | One word, alone | Before | Now | Words written meanwhile, before and now | First word of the long prompt, before and now |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 64 tokens | 130–132 ms | 2,513 ms, 3,032 at most | 165 ms, 211 at most | 6 and 86 | 16.9 and 19.3 s |
+| 256 tokens | 132–133 ms | 7,372 ms, 11,301 at most | 153 ms, 190 at most | 2 and 86 | 24.4 and 27.2 s |
+
+A new message of about 30 tokens arrives while another chat sends a text of
+1,400 words. Seconds until its first word:
+
+| Chunks of the text | Alone | Before | Now | Before, with a third chat that writes | Now |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 64 tokens | 1.8–1.9 | 5.1 | 1.9–2.0 | 5.0 | 2.4–2.5 |
+| 256 tokens | 1.8–1.9 | 17.2 | 1.9 | 17.7 | 2.4–2.5 |
+
+Three texts that overlap, in chunks of 64 tokens. Seconds until the first word:
+
+| Text | By turns, before | One after another, now |
+| --- | ---: | ---: |
+| 808 tokens | 29.9 | 20.3 |
+| 808 tokens, 0.3 s later | 31.5 | 32.9 |
+| 288 tokens, 0.6 s later | 19.4 | 7.0 |
+
+The number of chunks on the way now follows the distance between the stages. To
+test it, a private network namespace of the same VM added a delay to every hop
+and direction, at 100 Mbit/s. Seconds until the first word of 1,068 tokens:
+
+| Delay | Qwen3-0.6B, four chunks | The first text, and the later ones | Qwen3-4B, four chunks | The first text, and the later ones |
+| --- | ---: | ---: | ---: | ---: |
+| None | 5.6 | 5.6 and 5.5–5.6 | 11.6 | 11.6 and 11.7–11.8 |
+| 20 ms | 6.1–6.2 | 5.9 and 5.6–5.7 | 13.1–13.3 | 12.2 and 11.7–11.9 |
+| 50 ms | 7.4–8.1 | 6.9 and 5.7–6.0 | 17.3–17.4 | 13.5 and 12.3–12.4 |
+| 100 ms | 25.9–26.1 | 10.3 and 7.6–7.9 | not measured | not measured |
+
+- **The other chats hardly notice a long text**, whatever the size of its chunks.
+- **The long text pays for it.** Its first word came 2 to 3 s later while the
+  other chat wrote all the time.
+- **The distance costs little** once the first text has shown it. Without that,
+  one text after another would be slower than by turns between far stages: with
+  three texts and 50 ms, all of them ended after 17.7 s instead of 13.6 s, and
+  now after 14.4 s, with a shorter wait on average.
+- A test with a real Qwen3-0.6B gives the same bits with words inside a message
+  inside a text and with the same inputs one after another.
+- Each request takes about 15 MB more in a stage of nine layers of Qwen3-4B.
+
+Everything ran on one VM that also had other jobs. The delays are emulated, so
+they are not evidence between hosts. No GPU or public route was tested.
+
 ## Words drawn by the last node, 2026-12-24
 
 A request with a temperature now gets its words from the

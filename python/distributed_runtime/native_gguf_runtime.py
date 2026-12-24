@@ -192,6 +192,9 @@ def add_native_gguf_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--llama-cpp-max-sequences", type=int, default=4, help="concurrent requests the stage can hold")
     parser.add_argument("--llama-cpp-context-tokens", type=int, default=4096, help="context tokens per request")
     parser.add_argument("--llama-cpp-compact-cpu", action="store_true", help="avoid extra packed weight buffers on CPU")
+    parser.add_argument("--llama-cpp-uninterrupted", action="store_true",
+        help="read each long text to the end of its chunk before the words of the other requests, "
+             "which otherwise go first in a compact CPU stage that holds several requests")
 
 
 def native_gguf_runtime_from_args(
@@ -229,6 +232,7 @@ def native_gguf_runtime_from_args(
     if not args.llama_cpp_build_dir or not args.llama_cpp_view_cache:
         raise ValueError("llama.cpp execution needs --llama-cpp-build-dir and --llama-cpp-view-cache")
     compact_cpu = getattr(args, "llama_cpp_compact_cpu", False)
+    only_cpu = compact_cpu and args.llama_cpp_gpu_layers == 0
     return NativeGgufRuntimeConfig(package=package, package_id=package_id, llama_cpp=LlamaCppExecutorConfig(
         build_dir=args.llama_cpp_build_dir,
         view_cache=args.llama_cpp_view_cache,
@@ -238,7 +242,8 @@ def native_gguf_runtime_from_args(
         context_tokens=args.llama_cpp_context_tokens,
         compact_cpu=compact_cpu,
         # Bound activation scratch space independently of the context and wire frame.
-        batch_tokens=64 if compact_cpu and args.llama_cpp_gpu_layers == 0 else 512,
+        batch_tokens=64 if only_cpu else 512,
+        interruptible=only_cpu and args.llama_cpp_max_sequences > 1 and not getattr(args, "llama_cpp_uninterrupted", False),
     ))
 
 

@@ -225,13 +225,15 @@ class _Threads:
 class _Route:
     """A real engine and the real loops of its stages."""
 
-    def __init__(self, backend=_Torch, *, stages: int = 3, older: tuple[int, ...] = (), guesser=None, **config) -> None:
+    def __init__(
+        self, backend=_Torch, *, stages: int = 3, older: tuple[int, ...] = (), guesser=None, others=_Model, **config
+    ) -> None:
         self.stages: dict[int, _Model] = {}
         self.dice: dict[int, WordDice] = {}  # those of the last stage
         abilities, follow = stage_module.route_abilities, stage_module.follow_sampling
 
         def build(stage_config) -> _Model:
-            runner = (backend if stage_config.spec.last else _Model)(stage_config.spec)
+            runner = (backend if stage_config.spec.last else others)(stage_config.spec)
             self.stages[stage_config.spec.layer_start] = runner
             return runner
 
@@ -250,7 +252,7 @@ class _Route:
             patch.object(engine_module, "model_artifact_reference", return_value=SimpleNamespace(
                 snapshot_identity=1, identity="sha256:" + "a" * 64, canonical_source="fake", canonical_revision=None,
             )),
-            patch.object(engine_module, "StageRunner", lambda spec, **_options: _Model(spec)),
+            patch.object(engine_module, "StageRunner", lambda spec, **_options: others(spec)),
             patch.object(engine_module.mp, "get_context", lambda _method: _Threads),
             patch.object(stage_module, "build_stage_runner", build),
             patch.object(stage_module, "route_abilities", declared),

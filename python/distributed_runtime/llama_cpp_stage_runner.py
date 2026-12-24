@@ -10,6 +10,9 @@ Not supported, and therefore not advertised: physical speculative trees
 (``fork_request``/``promote_request``), activation checkpoints and multi-request
 physical batches. The stage and engine already treat those capabilities as
 optional and reject configurations that need them.
+
+A stage on the CPU can be interruptible: a long input then gives way to the
+words of the other requests between two operations (``give_way.py``).
 """
 
 from __future__ import annotations
@@ -20,6 +23,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import queue
 import subprocess
 import sys
 import threading
@@ -44,6 +48,8 @@ DEFAULT_BUILD = "llama.cpp-b12613-win-vulkan-x64"
 EXACT_WINDOW_TOKENS = 17
 SELF_TEST_POSITIONS = 17
 MAX_EXECUTOR_SEQUENCES = 4
+# How often a long input lets its caller look for something shorter.
+GIVE_WAY_SECONDS = 0.001
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,6 +64,7 @@ class LlamaCppExecutorConfig:
     context_tokens: int = 4096
     batch_tokens: int = 512
     compact_cpu: bool = False
+    interruptible: bool = False  # long inputs give way to the words of others
 
     def __post_init__(self) -> None:
         if not isinstance(self.build_dir, str) or not self.build_dir.strip():
@@ -68,6 +75,8 @@ class LlamaCppExecutorConfig:
             raise ValueError(f"llama.cpp build {self.build!r} is not pinned")
         if type(self.compact_cpu) is not bool:
             raise ValueError("llama.cpp compact_cpu is invalid")
+        if type(self.interruptible) is not bool or (self.interruptible and (self.gpu_layers or not self.compact_cpu)):
+            raise ValueError("llama.cpp inputs can only be interrupted on a compact CPU stage")
         for name, minimum in (("gpu_layers", 0), ("max_sequences", 1), ("context_tokens", 1), ("batch_tokens", 1)):
             value = getattr(self, name)
             if not isinstance(value, int) or isinstance(value, bool) or value < minimum:
@@ -88,6 +97,11 @@ class LlamaCppStageRunner:
     """One native GGUF stage executed by a pinned llama.cpp child process."""
 
     loader = "native-gdlp-gguf-stage-llama-cpp"
+    # Interruptible stages only: what to run while a long input does, and how
+    # many of them run, each one in the pauses of the one before.
+    _meanwhile: Callable[[int], None] | None = None
+    _paused = 0
+    _receiver: threading.Thread | None = None
 
     def __init__(
         self, spec: StageModelSpec, package_root: str, package_id: str, config: LlamaCppExecutorConfig,
@@ -135,6 +149,7 @@ class LlamaCppStageRunner:
             "batch_tokens": config.batch_tokens,
             "max_sequences": config.max_sequences,
             "compact_cpu": config.compact_cpu,
+            "interruptible": config.interruptible,
             "exact_window": EXACT_WINDOW_TOKENS,
             "self_test_positions": SELF_TEST_POSITIONS,
         }
@@ -183,6 +198,8 @@ class LlamaCppStageRunner:
             weight_dtypes=("gguf-quantized",),
             features=("layer-range", "rank-local-kv", "rollback"),
         )
+        if config.interruptible:
+            self._start_receiver()
         workspace = os.environ.get("MYCELLIOS_EXECUTOR_WORKSPACE")
         if self._calibrated and workspace and os.environ.get(CHECKPOINT_TOKEN_ENV):
             self._profile_control = StageCheckpointControl(workspace, self, profile_only=self._profile_idle)
@@ -257,6 +274,18 @@ class LlamaCppStageRunner:
                 self._shutdown_executor(graceful=True)
 
     # Execution ------------------------------------------------------------
+
+    def give_way_to(self, meanwhile: Callable[[int], None]) -> bool:
+        """Call this again and again while a long input runs, with its request.
+
+        What it runs on the other requests goes before the rest of that input,
+        and a long one among them gives way in turn. False when this stage
+        cannot interrupt an input.
+        """
+
+        if self.config.interruptible:
+            self._meanwhile = meanwhile
+        return self.config.interruptible
 
     def forward_ids(self, request_id: int, input_ids: torch.Tensor) -> torch.Tensor:
         if self.tail:
@@ -339,6 +368,7 @@ class LlamaCppStageRunner:
             "contextTokens": self.config.context_tokens,
             "maxSequences": self.config.max_sequences,
             "compactCpu": self.config.compact_cpu and self.config.gpu_layers == 0,
+            "interruptible": self.config.interruptible,
             "runtimeAbi": self.info.get("runtime_abi"),
             "gpuLayers": self.config.gpu_layers,
             "exactMicroBatchSizes": list(self.info.get("exact_sizes", [])),
@@ -387,7 +417,7 @@ class LlamaCppStageRunner:
 
     def _run(self, op: int, request_id: int, payload: bytes, mode: int, count: int) -> np.ndarray | None:
         position = self._position(request_id)
-        kind, rows, data = self._call(op, request_id, payload=payload, mode=mode)
+        kind, rows, data = self._call(op, request_id, payload=payload, mode=mode, long=count > EXACT_WINDOW_TOKENS)
         self._positions[request_id] = position + count
         if kind == protocol.KIND_EMPTY:
             return None
@@ -397,22 +427,69 @@ class LlamaCppStageRunner:
             return np.frombuffer(data, dtype=np.float32).reshape(rows, -1).copy()  # states or scores
         raise LlamaCppExecutorError("llama.cpp executor returned an unexpected payload")
 
-    def _call(self, op: int, request_id: int, *, payload: bytes = b"", mode: int = 0, arg: int = 0) -> tuple[int, int, bytes]:
+    def _call(
+        self, op: int, request_id: int, *, payload: bytes = b"", mode: int = 0, arg: int = 0, long: bool = False,
+    ) -> tuple[int, int, bytes]:
         process = self._process
         if process.poll() is not None:
             raise LlamaCppExecutorError(f"llama.cpp executor exited with code {process.returncode}")
+        # A calibration has its own thread, and nobody else is served from there.
+        gives_way = long and self._meanwhile is not None and self._profile_thread is None
+        mark = self._paused * protocol.PAUSED
         try:
-            protocol.write_request(process.stdin, op, request_id, mode=mode, arg=arg, payload=payload)
-            status, kind, rows, data = self._receive()
+            protocol.write_request(process.stdin, op | mark, request_id, mode=mode, arg=arg, payload=payload)
+            answer = None if gives_way else self._receive()
         except (EOFError, OSError) as error:
             raise LlamaCppExecutorError("llama.cpp executor stopped responding") from error
+        status, kind, rows, data = answer or self._receive_giving_way(request_id, self._meanwhile)
         if status != protocol.STATUS_OK:
             message = json.loads(data).get("error", "unknown error") if kind == protocol.KIND_JSON else "unknown error"
             raise LlamaCppExecutorError(f"llama.cpp executor failed: {message}")
         return kind, rows, data
 
     def _receive(self) -> tuple[int, int, int, bytes]:
-        return protocol.read_response(self._process.stdout)
+        if self._receiver is None:
+            return protocol.read_response(self._process.stdout)
+        while self._paused not in self._answers:
+            self._sort(self._arrived.get())
+        return self._answers.pop(self._paused)
+
+    def _start_receiver(self) -> None:
+        # The answers to a long input and to what runs meanwhile may come in
+        # any order. Each one says how many inputs were paused for it.
+        self._arrived: queue.SimpleQueue[tuple[int, int, int, bytes] | Exception] = queue.SimpleQueue()
+        self._answers: dict[int, tuple[int, int, int, bytes]] = {}
+        self._receiver = threading.Thread(target=self._receive_all, name="llama-cpp-answers", daemon=True)
+        self._receiver.start()
+
+    def _receive_giving_way(self, request_id: int, meanwhile: Callable[[int], None]) -> tuple[int, int, int, bytes]:
+        mine = self._paused
+        self._paused += 1
+        try:
+            while mine not in self._answers:
+                try:
+                    self._sort(self._arrived.get(timeout=GIVE_WAY_SECONDS))
+                except queue.Empty:
+                    meanwhile(request_id)
+        finally:
+            self._paused = mine
+        return self._answers.pop(mine)
+
+    def _sort(self, answer: tuple[int, int, int, bytes] | Exception) -> None:
+        if isinstance(answer, Exception):
+            self._arrived.put(answer)  # there is nothing behind it
+            raise answer
+        paused, status = divmod(answer[0], protocol.PAUSED)
+        self._answers[paused] = (status, *answer[1:])
+
+    def _receive_all(self) -> None:
+        try:
+            while True:
+                self._arrived.put(protocol.read_response(self._process.stdout))
+        except Exception as error:
+            stopped = LlamaCppExecutorError("llama.cpp executor stopped responding")
+            stopped.__cause__ = error
+            self._arrived.put(stopped)
 
     def _shutdown_executor(self, *, graceful: bool) -> None:
         process = getattr(self, "_process", None)
@@ -425,7 +502,10 @@ class LlamaCppStageRunner:
                 try:
                     protocol.write_request(process.stdin, protocol.OP_CLOSE, 0)
                     # Drain the last reply and wait for exit under one deadline.
-                    process.communicate(timeout=10)
+                    if self._receiver is None:
+                        process.communicate(timeout=10)
+                    else:
+                        process.wait(timeout=10)
                     return
                 except (OSError, ValueError, subprocess.TimeoutExpired):
                     pass
@@ -433,8 +513,13 @@ class LlamaCppStageRunner:
                 process.kill()
             process.wait(timeout=10)
         finally:
+            pipes = [process.stdin, process.stdout]
+            if self._receiver is not None:
+                self._receiver.join(timeout=10)  # the pipe has ended
+                if self._receiver.is_alive():
+                    pipes.pop()  # closing it would wait for the thread
             # A crash can leave both parent-side handles open even after wait().
-            for pipe in (process.stdin, process.stdout):
+            for pipe in pipes:
                 if pipe is not None:
                     with suppress(OSError):
                         pipe.close()

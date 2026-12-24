@@ -2603,6 +2603,30 @@ change. `test_sampled_words` runs the real loops of the stages with a tiny model
 and compares each answer with the reference in plain Python.
 `RUN_DISTRIBUTED_MODEL_TESTS=1` adds a real model in real processes.
 
+## Many chats on one route
+
+The words and the short messages of other chats go before the rest of a long
+text, and several texts go one after another. See
+[how it works](../specs/shared-route/spec.md). Nothing has to be turned on.
+
+- A compact CPU stage that holds more than one request gives way. `/health` says
+  so in the `interruptible` field of the stage. `--llama-cpp-uninterrupted` turns
+  it off on one stage, to compare or to save about 15 MB for each request.
+- `--prefill-inflight-chunks` is where the window of chunks starts. A root that
+  reads one chunk at a time sends up to four times as many when the stages are
+  far apart. `window_chunks` in the `prefill_window` of `/health` is the current
+  value. One chunk keeps waiting for each answer.
+
+Measure with the texts of several chats that overlap, and compare the token IDs
+with those of each request alone. To see the effect of the distance on one host,
+add a delay to the loopback connections in a private network namespace. That is
+an emulated network, not evidence between hosts.
+
+Run `test_give_way`, `test_prompt_order`, `test_engine`, `test_sampled_words`,
+`test_session_reuse`, `test_recovery` and `test_llama_cpp_stage` after any change.
+With `MYCELLIOS_LLAMA_CPP_DIR`, `MYCELLIOS_LLAMA_CPP_MODEL` and
+`MYCELLIOS_LLAMA_CPP_CONFIG`, `test_give_way` also compares the bits of a real model.
+
 ## Words in advance
 
 These options of the root make the nodes of a divided model work at the same

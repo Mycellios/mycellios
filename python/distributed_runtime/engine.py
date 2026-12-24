@@ -33,8 +33,10 @@ from .macro_wave_adapter import (
     resolve_linear_macro_wave,
     resolve_linear_sampling_macro_wave,
 )
+from .give_way import MESSAGE_TOKENS, RootGivesWay
 from .lookahead import MAX_LOOKAHEAD_TOKENS, Lookahead, Waiting, WordsAhead
 from .lossless_sampling import CounterSamplingRng
+from .prompt_order import PromptWindow, one_text_at_a_time
 from .sampled_words import announce_sampling, draw_word
 from .model import (
     StageModelSpec,
@@ -291,6 +293,8 @@ class PipelineEngineConfig:
     # max_active_sequences times each value. One chunk preserves historical
     # stop-and-wait. The byte ceiling reserves a conservative payload bound
     # before advancing root KV; zero disables only this secondary ceiling.
+    # A root that reads one chunk at a time shares the chunks among all the
+    # texts, and sends more if the stages are far apart: see ``PromptWindow``.
     prefill_inflight_chunks: int = 1
     prefill_inflight_bytes: int = 0
     # Guessed words that may travel at once behind a certain one, each alone in
@@ -1035,6 +1039,8 @@ class _GenerationJob:
     cancel_sent: bool = False
     prefill_offset: int = 0
     prefill_acked_offset: int = 0
+    # The place of its prompt among the others: see ``one_text_at_a_time``.
+    due: int = 0
     # A chunk ends where the text common to other chats does.
     common_cut: int = 0
     prefill_inflight_bytes: int = 0
@@ -1198,6 +1204,8 @@ class DistributedPipelineEngine:
     """
 
     _route_abilities = StageAbility(0)  # of every later stage, from READY
+    _prefill_sent_tokens = 0  # of all the prompts
+    _prompt_window: PromptWindow | None = None  # if the root reads one chunk at a time
 
     def __init__(
         self,
@@ -1996,45 +2004,23 @@ class DistributedPipelineEngine:
     def prefill_window_stats(self) -> dict[str, int]:
         configured_chunks = _prefill_inflight_chunk_limit(self.config)
         configured_bytes = _prefill_inflight_byte_limit(self.config)
+        window = self._prompt_window
         return {
             "configured_chunks_per_request": configured_chunks,
             "configured_bytes_per_request": configured_bytes,
-            "global_chunk_ceiling": configured_chunks
+            "window_chunks": window.chunks if window else configured_chunks,
+            "global_chunk_ceiling": (window.most if window else configured_chunks)
             * int(self.config.max_active_sequences),
-            "global_byte_ceiling": configured_bytes
-            * int(self.config.max_active_sequences),
-            "current_chunks": int(getattr(self, "_prefill_current_chunks", 0)),
-            "current_bytes": int(getattr(self, "_prefill_current_bytes", 0)),
-            "current_reserved_bytes": int(
-                getattr(self, "_prefill_current_reserved_bytes", 0)
-            ),
-            "high_water_chunks": int(
-                getattr(self, "_prefill_high_water_chunks", 0)
-            ),
-            "high_water_bytes": int(
-                getattr(self, "_prefill_high_water_bytes", 0)
-            ),
-            "high_water_reserved_bytes": int(
-                getattr(self, "_prefill_high_water_reserved_bytes", 0)
-            ),
-            "max_request_chunks": int(
-                getattr(self, "_prefill_max_request_chunks", 0)
-            ),
-            "max_request_bytes": int(
-                getattr(self, "_prefill_max_request_bytes", 0)
-            ),
-            "max_request_reserved_bytes": int(
-                getattr(self, "_prefill_max_request_reserved_bytes", 0)
-            ),
-            "dispatched_chunks": int(
-                getattr(self, "_prefill_dispatched_chunks", 0)
-            ),
-            "completed_chunks": int(
-                getattr(self, "_prefill_completed_chunks", 0)
-            ),
-            "acknowledged_chunks": int(
-                getattr(self, "_prefill_acknowledged_chunks", 0)
-            ),
+            "global_byte_ceiling": configured_bytes * int(self.config.max_active_sequences),
+            **{
+                name: int(getattr(self, f"_prefill_{name}", 0))
+                for name in (
+                    "current_chunks", "current_bytes", "current_reserved_bytes",
+                    "high_water_chunks", "high_water_bytes", "high_water_reserved_bytes",
+                    "max_request_chunks", "max_request_bytes", "max_request_reserved_bytes",
+                    "dispatched_chunks", "completed_chunks", "acknowledged_chunks",
+                )
+            },
         }
 
     @property
@@ -2766,6 +2752,14 @@ class DistributedPipelineEngine:
         active: dict[int, _GenerationJob] = {}
         decode_since_admission = 0
         fatal: BaseException | None = None
+        give_way = getattr(runner, "give_way_to", None)
+        if callable(give_way):
+            give_way(RootGivesWay(
+                self._received_frames,
+                lambda request_id: request_id in active and not active[request_id].rest,
+                lambda value: self._serve_returns((value,), active, runner, downstream, emulator),
+                lambda reading: self._admit_during(active[reading], active, runner, downstream, emulator),
+            ))
         try:
             while not self._scheduler_stop.is_set():
                 self._expire_retained_sessions(runner, downstream)
@@ -2799,9 +2793,7 @@ class DistributedPipelineEngine:
                     and (
                         decode_since_admission >= max(1, len(active))
                         or any(
-                            not job.cancel_requested.is_set()
-                            and job.prefill_offset
-                            < int(job.request.input_ids.shape[1])
+                            job.rest and not job.cancel_requested.is_set()
                             for job in active.values()
                         )
                     )
@@ -2820,21 +2812,11 @@ class DistributedPipelineEngine:
                     # Re-entering the loop between rounds lets returns,
                     # cancellation and newly admissible work win over a long
                     # prompt before its entire window is filled.
-                    if self._dispatch_prefill_credit_round(
-                        active,
-                        runner,
-                        downstream,
-                        emulator,
+                    if (
+                        self._dispatch_prefill_credit_round(active, runner, downstream, emulator)
+                        or self._dispatch_speculative_credit_round(active, runner, downstream, emulator)
+                        or self._look_ahead(active, runner, downstream, emulator)
                     ):
-                        continue
-                    if self._dispatch_speculative_credit_round(
-                        active,
-                        runner,
-                        downstream,
-                        emulator,
-                    ):
-                        continue
-                    if self._look_ahead(active, runner, downstream, emulator):
                         continue
                     try:
                         value = self._received_frames.get(timeout=0.05)
@@ -2856,26 +2838,7 @@ class DistributedPipelineEngine:
                         decode_since_admission = 0
                     continue
                 ready_values = self._collect_ready_return_values(value)
-                prepared: list[
-                    _PreparedRootWave
-                    | _PreparedPhysicalTreeWave
-                    | _CommittedPhysicalTreeWave
-                ] = []
-                for ready_value in ready_values:
-                    wave = self._handle_return_value(
-                        ready_value,
-                        active,
-                        runner,
-                        downstream,
-                    )
-                    if wave is not None:
-                        prepared.append(wave)
-                self._dispatch_root_waves(
-                    prepared,
-                    runner,
-                    downstream,
-                    emulator,
-                )
+                self._serve_returns(ready_values, active, runner, downstream, emulator)
                 decode_since_admission += len(ready_values)
         except BaseException as error:
             fatal = error
@@ -2917,6 +2880,37 @@ class DistributedPipelineEngine:
                 except BaseException as error:
                     if fatal is None:
                         self._set_fatal(error)
+
+    def _serve_returns(
+        self,
+        values: Sequence[tuple[Any, float] | BaseException],
+        active: dict[int, _GenerationJob],
+        runner: StageRunner,
+        downstream: socket.socket,
+        emulator: LinkEmulator,
+    ) -> None:
+        """Continue every request that the route has answered."""
+
+        prepared = [self._handle_return_value(value, active, runner, downstream) for value in values]
+        self._dispatch_root_waves(
+            [wave for wave in prepared if wave is not None], runner, downstream, emulator
+        )
+
+    def _admit_during(
+        self, reading: _GenerationJob, active: dict[int, _GenerationJob], runner: StageRunner,
+        downstream: socket.socket, emulator: LinkEmulator,
+    ) -> None:
+        """Begin what arrives while the root reads a chunk of a text, and send a message."""
+
+        if (
+            reading.rest <= MESSAGE_TOKENS  # the end of a prompt only gives way to words
+            or self.config.share_common_beginnings  # it could copy the text that is being read
+        ):
+            return
+        batch = self._next_submission(timeout=0.0)
+        for job in self._begin_batch(batch, active, runner, downstream) if batch else ():
+            if job.rest <= MESSAGE_TOKENS:
+                self._dispatch_root_waves([self._prepare_next_prefill_chunk(job)], runner, downstream, emulator)
 
     def _next_submission(self, timeout: float) -> list[_GenerationJob] | None:
         if self._deferred_batches:
@@ -2962,13 +2956,23 @@ class DistributedPipelineEngine:
         downstream: socket.socket,
         emulator: LinkEmulator,
     ) -> None:
+        if self._begin_batch(batch, active, runner, downstream):
+            self._dispatch_prefill_credit_round(active, runner, downstream, emulator)
+
+    def _begin_batch(
+        self,
+        batch: list[_GenerationJob],
+        active: dict[int, _GenerationJob],
+        runner: StageRunner,
+        downstream: socket.socket,
+    ) -> list[_GenerationJob]:
+        """Begin the requests that fit, on every stage. The rest wait."""
+
+        begun: list[_GenerationJob] = []
+        available = self.config.max_active_sequences - len(active)
         if getattr(self, "_pending_tree_reservation", None) is not None:
             self._deferred_batches.appendleft(batch)
-            return
-        available = self.config.max_active_sequences - len(active)
-        if available <= 0:
-            self._deferred_batches.appendleft(batch)
-            return
+            return begun
         selected = batch[:available]
         if len(selected) < len(batch):
             self._deferred_batches.appendleft(batch[available:])
@@ -2986,22 +2990,16 @@ class DistributedPipelineEngine:
                 # on every stage, so it must skip BEGIN and resume from the
                 # already-computed prefix. A miss falls back to a fresh request.
                 session = self._checkout_session(job, runner, downstream)
-                if session is not None:
-                    job.wire_id = session.wire_id
-                    job.step = session.step
-                    job.next_step = session.step
-                    job.started_at = time.perf_counter()
-                    active[session.wire_id] = job
-                    with self._callback_lock:
-                        self._callback_routes[session.wire_id] = job
-                else:
-                    wire_id = self._next_request_id()
-                    job.wire_id = wire_id
-                    job.started_at = time.perf_counter()
-                    active[wire_id] = job
-                    with self._callback_lock:
-                        self._callback_routes[wire_id] = job
+                job.wire_id = self._next_request_id() if session is None else session.wire_id
+                job.started_at = time.perf_counter()
+                active[job.wire_id] = job
+                with self._callback_lock:
+                    self._callback_routes[job.wire_id] = job
+                if session is None:
                     self._open_wire(job, runner, downstream)
+                else:
+                    job.step = job.next_step = session.step
+                job.due = self._prefill_sent_tokens + job.rest
                 if StageAbility.DRAWS_WORDS in self._route_abilities:
                     job.drawn_by_route = announce_sampling(
                         downstream, job.wire_id, job.request, retained=session is not None
@@ -3012,7 +3010,8 @@ class DistributedPipelineEngine:
                 for remaining in selected[index + 1 :]:
                     self._retire_job(remaining, runner, exception=error, began=False)
                 raise
-        self._dispatch_prefill_credit_round(active, runner, downstream, emulator)
+            begun.append(job)
+        return begun
 
     def _open_wire(
         self,
@@ -3428,35 +3427,34 @@ class DistributedPipelineEngine:
         downstream: socket.socket,
         emulator: LinkEmulator,
     ) -> int:
-        """Dispatch at most one ordered prefill chunk per active request."""
+        """Dispatch an ordered prefill chunk, or one per request if the root batches."""
 
         if getattr(self, "_pending_tree_reservation", None) is not None:
             return 0
 
+        readers = [job for job in active.values() if job.rest and not job.cancel_requested.is_set()]
+        window = _prefill_inflight_chunk_limit(self.config)
+        alone = not callable(getattr(runner, "forward_ids_batch", None))
+        if alone:
+            self._prompt_window = self._prompt_window or PromptWindow(window)
+            window = self._prompt_window.chunks
+            chunk = _prefill_chunk_limit(self.config) or math.inf
+            sent = sum(job.prefill_offset - job.prefill_acked_offset for job in active.values())
+            readers = one_text_at_a_time(readers, chunk=chunk, room=sent + chunk <= window * chunk)
         prepared: list[_PreparedRootWave] = []
-        for job in active.values():
-            if job.cancel_requested.is_set():
-                continue
-            total = int(job.request.input_ids.shape[1])
-            if job.prefill_offset >= total:
-                continue
-            inflight_prefill = sum(
-                1 for wave in job.inflight_waves if wave.is_prefill
-            )
-            credits = _prefill_inflight_chunk_limit(self.config)
-            if self._reads_little(job, total):
+        for job in readers:
+            credits = window
+            if self._reads_little(job, job.prefill_offset + job.rest):
                 # As many tokens in flight as with whole chunks.
                 credits *= _prefill_chunk_limit(self.config) // self.config.short_prefill_tokens
-            if inflight_prefill >= credits:
+            if sum(wave.is_prefill for wave in job.inflight_waves) >= credits:
                 continue
             wave = self._prepare_next_prefill_chunk(job)
-            byte_limit = _prefill_inflight_byte_limit(self.config)
-            if (
-                byte_limit > 0
-                and job.prefill_reserved_bytes + wave.reserved_bytes > byte_limit
-            ):
+            if 0 < _prefill_inflight_byte_limit(self.config) < job.prefill_reserved_bytes + wave.reserved_bytes:
                 continue
             prepared.append(wave)
+            if alone:
+                break
         self._dispatch_root_waves(prepared, runner, downstream, emulator)
         return len(prepared)
 
@@ -3772,6 +3770,8 @@ class DistributedPipelineEngine:
         if job is None:
             raise RuntimeError(f"token for unknown request {frame.request_id}")
         flight = self._consume_inflight_return(job, frame)
+        if frame.frame_type == FrameType.PREFILL_ACK and self._prompt_window is not None:
+            self._prompt_window.answered(flight.started_at, arrived)
         if frame.frame_type in (
             FrameType.TOKEN,
             FrameType.VERIFY_RESULT,
@@ -6246,6 +6246,7 @@ class DistributedPipelineEngine:
             return
         if flight.prefill_end is None or flight.prefill_end <= job.prefill_offset:
             raise RuntimeError("prefill dispatch offsets are not strictly increasing")
+        self._prefill_sent_tokens += flight.prefill_end - job.prefill_offset
         job.prefill_offset = flight.prefill_end
         job.prefill_inflight_bytes += outbound_bytes
         job.prefill_reserved_bytes += wave.reserved_bytes

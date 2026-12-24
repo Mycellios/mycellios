@@ -1,0 +1,106 @@
+# Many chats on one route
+
+When the layers of a model are divided between nodes, every chat uses the same
+ones, and a long text keeps each of them busy for a while. These rules let the
+other chats go on meanwhile, and end the texts themselves sooner.
+
+Status: the Python runtime implements them. They need no option and no new
+message between the nodes. They apply to the CPU stages of the pinned llama.cpp
+build that hold several requests, and to the root when it reads one chunk at a
+time. Measurements are in
+[Status and evidence](../../docs/STATUS_AND_EVIDENCE.md#many-chats-on-one-route-2026-12-24).
+
+## Why
+
+A prompt crosses the nodes in chunks. With Qwen3-4B in four CPU stages of one
+thread, a stage takes about a second for a chunk of 64 tokens and 30 ms for a
+word. In the order of arrival, each word of a chat waits behind a chunk of
+somebody else's text in every stage. A word that takes 0.13 s alone took 2.6 s,
+and 7.5 s with chunks of 256 tokens.
+
+Smaller chunks would shorten that wait and slow every text down. Now the size of
+a chunk hardly matters to the other chats.
+
+## A long text gives way
+
+llama.cpp computes a chunk one operation after another. After each slow one, the
+stage looks at what has arrived, runs the most urgent thing and goes on where it
+was. From the most to the least urgent:
+
+1. The words of the chats that are writing, up to 17 tokens in a verification
+   wave, and orders such as the end of a request.
+2. A message of up to 64 tokens, or the last ones of a longer prompt.
+3. The rest of a long text.
+
+A message that runs in a pause of a text gives way to the words in turn. Each
+pause serves one thing, so the text always advances. The frames of a request
+keep their order, and a chat that copies the text being read waits for it.
+
+The root does the same with the answers of the route. It also begins the
+requests that arrive meanwhile, so a new message does not wait for the chunk
+either.
+
+Each stage decides alone. A stage of an older version, or one that cannot stop,
+serves its frames in the order of arrival, and the route still works.
+
+## One text after another
+
+Several texts that take turns all end late, as if each one were as long as all
+of them. The root now sends them one after another. The shortest goes first, but
+nobody lets more tokens pass than its own prompt has, so short texts cannot put
+off a long one forever. What fits in one chunk does not wait.
+
+## The chunks on the way follow the distance
+
+One chunk for each stage is enough while the stages are close to each other. The
+farther they are, the more chunks are on the way between them, and with too few
+the stages wait. Besides, a TCP connection that has been silent for a moment
+starts slowly again, so its next chunk needs several trips.
+
+The first chunks of a text that finds the route empty show how many it takes.
+They come back one behind another at the pace of the slowest stage, *t*, and the
+first one tells how long a complete trip is, *T*. From then on the root keeps
+*1.5 · T / t* chunks on the way. The half more covers how much the times vary. It
+never sends fewer than the configured chunks nor more than four times as many,
+and the limit of bytes for each request still holds.
+
+The window belongs to all the texts together. A route with one configured chunk
+keeps waiting for the answer to each one.
+
+## What stays exact
+
+Nothing changes in what a stage computes, only when. Each request has its own
+llama.cpp context. A chunk only stops after a matrix product or an attention, and
+the quick operations that ggml joins with the next one stay together. The physical
+test compares every output, bit by bit, of words inside a message inside a text
+with those of the same inputs one after another.
+
+## What it costs
+
+- **The long text ends later while others write**, by the time that the stages
+  give to them. In the measurement, from 38 to 42 s with a chat that wrote all
+  the time.
+- **Memory.** Every request needs its own work buffers, about 15 MB in a stage
+  with nine layers of Qwen3-4B.
+- **Later cancellation.** The chunks on the way of a cancelled text are still
+  computed, and far stages have more of them.
+
+## Limits
+
+- Stages on a GPU, Torch stages, the Muse tail and node teams finish what they
+  have begun. Keep their chunks small if several chats share them.
+- On a slow link, a word still waits for what is being transmitted before it.
+- With `--share-common-beginnings`, the root begins new requests only between two
+  chunks, because one could copy the text that is being read.
+- The computing time that a stage reports for a chunk includes what it served in
+  the pauses.
+- The root waits up to a millisecond before it looks again. Windows may round
+  that up to 15 ms. It was not measured there.
+
+## Not done yet
+
+1. **Pauses on a GPU.** Between two operations it would have to wait for the GPU
+   each time. A pause every few layers could be worth it.
+2. **Dropping the chunks of a cancelled text** that wait in a stage.
+3. **A root that computes several requests at once** still sends the texts by
+   turns, with the configured chunks for each one.

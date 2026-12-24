@@ -218,6 +218,7 @@ class _FakeStage:
         class _Options:
             output_layer = None if tail else 5
             batch_tokens = 512
+            interruptible = False
 
         self.options = _Options()
 
@@ -410,7 +411,7 @@ class ExecutorTests(unittest.TestCase):
         responses = _serve(executor, [
             (protocol.OP_BEGIN, 1, {}),
             (protocol.OP_BEGIN, 1, {}),
-            (99, 1, {}),
+            (42, 1, {}),
             (protocol.OP_TRUNCATE, 1, {"arg": 0}),
             (protocol.OP_CLOSE, 0, {}),
         ])

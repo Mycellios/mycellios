@@ -27,6 +27,7 @@ from .tcp_writes import configure_write_chunk_bytes, validate_transport_limits
 from .device import normalize_torch_device_request
 from .dense_tiering import DenseTieringConfig
 from .failure_evidence import StageFailureEvidence
+from .give_way import INPUTS, REQUEST_FRAMES, StageGivesWay
 from .model import (
     MAX_PHYSICAL_STAGE_BATCH_SIZE,
     StageModelSpec,
@@ -246,21 +247,6 @@ class StageProcessConfig:
     tcp_write_chunk_bytes: int | None = None
 
 
-_REQUEST_SCOPED_FRAMES = frozenset(
-    (
-        FrameType.BEGIN,
-        FrameType.ACTIVATION,
-        FrameType.PREFILL,
-        FrameType.VERIFY,
-        FrameType.SAMPLING_VERIFY,
-        FrameType.TRUNCATE,
-        FrameType.SAMPLING,
-        FrameType.END,
-        FrameType.CANCEL,
-    )
-)
-
-
 class SingleRequestAdmission:
     """Serialize a multiplexed stage stream onto one native KV sequence.
 
@@ -276,7 +262,7 @@ class SingleRequestAdmission:
         self._frames: dict[int, deque[Frame]] = {}
 
     def admit_or_defer(self, frame: Frame) -> bool:
-        if frame.frame_type not in _REQUEST_SCOPED_FRAMES:
+        if frame.frame_type not in REQUEST_FRAMES:
             return True
         if self.active_request is None:
             if frame.frame_type == FrameType.BEGIN:
@@ -487,6 +473,84 @@ def run_stage_process(
                 upstream, FrameType.READY, config.pipeline_id,
                 flags=route_abilities(runner, last=downstream is None, later=abilities_after),
             )
+
+        def serve(frame: Frame) -> None:
+            """Do what a request needs, now or while a long input of another one runs."""
+
+            if frame.frame_type in (FrameType.BEGIN, FrameType.BEGIN_FROM):
+                begin_stage_request(frame, config, runner, request_metrics, downstream)
+            elif frame.frame_type in INPUTS:
+                validate_activation(
+                    frame,
+                    config,
+                    runner,
+                    request_metrics,
+                    branch_parents,
+                    tree_leaf_shapes,
+                )
+                frames = collect_compatible_activation_frames(
+                    frame,
+                    upstream=upstream,
+                    pending_frames=pending_frames,
+                    config=config,
+                    runner=runner,
+                    request_metrics=request_metrics,
+                    branch_parents=branch_parents,
+                    tree_leaf_shapes=tree_leaf_shapes,
+                    tree_reservations=tree_reservations,
+                    downstream=downstream,
+                    dice=dice,
+                )
+                process_activation_frames(
+                    frames,
+                    config=config,
+                    runner=runner,
+                    request_metrics=request_metrics,
+                    branch_parents=branch_parents,
+                    downstream=downstream,
+                    return_socket=return_socket,
+                    emulator=emulator,
+                    dice=dice,
+                )
+                consume_tree_reservation_verifies(frames, tree_reservations)
+            elif frame.frame_type == FrameType.TRUNCATE:
+                runner.truncate(frame.request_id, frame.token_count)
+                if downstream is not None:
+                    send_frame(
+                        downstream,
+                        FrameType.TRUNCATE,
+                        frame.request_id,
+                        token_count=frame.token_count,
+                    )
+            elif frame.frame_type == FrameType.SAMPLING:
+                follow_sampling(frame, dice, request_metrics, downstream)
+            else:  # END or CANCEL
+                dice.pop(frame.request_id, None)
+                metrics = end_physical_stage_request(
+                    frame.request_id,
+                    operation=frame.frame_type.name,
+                    runner=runner,
+                    request_metrics=request_metrics,
+                    branch_lineage=branch_lineage,
+                )
+                tree_leaf_shapes.pop(frame.request_id, None)
+                abandon_tree_reservation_for_request(
+                    tree_reservations, frame.request_id
+                )
+                if downstream is not None:
+                    send_frame(downstream, frame.frame_type, frame.request_id)
+                if metrics is not None:
+                    metrics["cell_rank_work"] = cell_rank_work_metric(runner)
+                    put_metric_best_effort(
+                        metrics_queue, {"request_id": frame.request_id, **metrics}
+                    )
+                if request_admission is not None:
+                    request_admission.release(frame.request_id)
+
+        turns = StageGivesWay(upstream, pending_frames, serve)
+        give_way = getattr(runner, "give_way_to", None)
+        if callable(give_way):
+            give_way(turns)
         while True:
             expire_tree_reservation(tree_reservations)
             frame = (
@@ -522,8 +586,8 @@ def run_stage_process(
                 and not request_admission.admit_or_defer(frame)
             ):
                 continue
-            if frame.frame_type in (FrameType.BEGIN, FrameType.BEGIN_FROM):
-                begin_stage_request(frame, config, runner, request_metrics, downstream)
+            if frame.frame_type in REQUEST_FRAMES:
+                turns.serve(frame)
             elif frame.frame_type == FrameType.TREE_PREPARE:
                 prepare_tree_capacity(
                     frame,
@@ -577,78 +641,6 @@ def run_stage_process(
                     tree_leaf_shapes,
                     branch_lineage,
                 )
-            elif frame.frame_type in (
-                FrameType.ACTIVATION,
-                FrameType.PREFILL,
-                FrameType.VERIFY,
-                FrameType.SAMPLING_VERIFY,
-            ):
-                validate_activation(
-                    frame,
-                    config,
-                    runner,
-                    request_metrics,
-                    branch_parents,
-                    tree_leaf_shapes,
-                )
-                frames = collect_compatible_activation_frames(
-                    frame,
-                    upstream=upstream,
-                    pending_frames=pending_frames,
-                    config=config,
-                    runner=runner,
-                    request_metrics=request_metrics,
-                    branch_parents=branch_parents,
-                    tree_leaf_shapes=tree_leaf_shapes,
-                    tree_reservations=tree_reservations,
-                    downstream=downstream,
-                    dice=dice,
-                )
-                process_activation_frames(
-                    frames,
-                    config=config,
-                    runner=runner,
-                    request_metrics=request_metrics,
-                    branch_parents=branch_parents,
-                    downstream=downstream,
-                    return_socket=return_socket,
-                    emulator=emulator,
-                    dice=dice,
-                )
-                consume_tree_reservation_verifies(frames, tree_reservations)
-            elif frame.frame_type == FrameType.TRUNCATE:
-                runner.truncate(frame.request_id, frame.token_count)
-                if downstream is not None:
-                    send_frame(
-                        downstream,
-                        FrameType.TRUNCATE,
-                        frame.request_id,
-                        token_count=frame.token_count,
-                    )
-            elif frame.frame_type == FrameType.SAMPLING:
-                follow_sampling(frame, dice, request_metrics, downstream)
-            elif frame.frame_type in (FrameType.END, FrameType.CANCEL):
-                dice.pop(frame.request_id, None)
-                metrics = end_physical_stage_request(
-                    frame.request_id,
-                    operation=frame.frame_type.name,
-                    runner=runner,
-                    request_metrics=request_metrics,
-                    branch_lineage=branch_lineage,
-                )
-                tree_leaf_shapes.pop(frame.request_id, None)
-                abandon_tree_reservation_for_request(
-                    tree_reservations, frame.request_id
-                )
-                if downstream is not None:
-                    send_frame(downstream, frame.frame_type, frame.request_id)
-                if metrics is not None:
-                    metrics["cell_rank_work"] = cell_rank_work_metric(runner)
-                    put_metric_best_effort(
-                        metrics_queue, {"request_id": frame.request_id, **metrics}
-                    )
-                if request_admission is not None:
-                    request_admission.release(frame.request_id)
             elif frame.frame_type == FrameType.PING:
                 relay_route_probe(frame, pipeline_id=config.pipeline_id,
                                   stage=config.spec.layer_start, upstream=upstream,

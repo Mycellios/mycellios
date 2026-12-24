@@ -1229,6 +1229,12 @@ These rules apply to the complete repository.
   not change. Only the root needs to know the option. Keep it off for older roots,
   whose server would not start. A small model that guesses must have the same
   tokens. Check test_lookahead and test_recovery.
+  A long text does not stop the other chats of a layer pipeline
+  (specs/shared-route/spec.md). Compact CPU stages pause only after a complete ggml
+  operation, and every request has its own context, so its bits do not change.
+  Keep the frames of one request in order, and let each stage decide alone, since
+  older ones serve in the order of arrival. Check test_give_way and
+  test_prompt_order, also with a real model when the pinned llama.cpp changes.
   Preserve the native stream's validated finish reason for tasks and canaries.
   EOS can coincide with the output cap. Check adapters and worker-hardening.
   Check full-block prefill, truncation and verification against one stage

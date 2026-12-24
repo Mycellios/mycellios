@@ -173,7 +173,9 @@ class SealedDraftProvider:
                 canonical_model_source=sealed.model_source, canonical_model_revision=sealed.model_revision,
             ),
             package, package_id,
-            replace(llama_cpp, gpu_layers=0, max_sequences=max_requests, context_tokens=context_tokens),
+            replace(
+                llama_cpp, gpu_layers=0, max_sequences=max_requests, context_tokens=context_tokens, interruptible=False
+            ),
             calibrated=False,
         )
         self.vocabulary_size = int(self._runner.info["vocabulary_size"])

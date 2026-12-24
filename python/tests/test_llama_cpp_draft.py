@@ -169,9 +169,10 @@ class SealedDraftTests(unittest.TestCase):
             self.assertTrue(runner.closed)
 
     def test_it_follows_several_requests_and_forgets_the_one_that_asked_first(self):
-        with self.sealed(max_requests=2, max_sequences=4) as provider:
+        with self.sealed(max_requests=2, compact_cpu=True, interruptible=True, max_sequences=4) as provider:
             runner = provider._runner
-            self.assertEqual(runner.config.max_sequences, 2)
+            # Its questions are short, so nothing has to give way.
+            self.assertEqual((runner.config.max_sequences, runner.config.interruptible), (2, False))
 
             def ask(request_id, *words):
                 runner.calls.clear()

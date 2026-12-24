@@ -33,6 +33,8 @@ const speculationPython = new Set(['python/distributed_runtime/speculation.py',
   'python/distributed_runtime/draft_model.py', 'python/tests/test_draft_model.py',
   'python/distributed_runtime/engine.py', 'python/distributed_runtime/stage.py', 'python/tests/test_engine.py',
   'python/distributed_runtime/lookahead.py', 'python/distributed_runtime/lookahead_options.py', 'python/tests/test_lookahead.py',
+  'python/distributed_runtime/give_way.py', 'python/tests/test_give_way.py',
+  'python/distributed_runtime/prompt_order.py', 'python/tests/test_prompt_order.py',
   'python/distributed_runtime/local_engine.py', 'python/distributed_runtime/prefill.py', 'python/tests/test_local_prefill_pure.py',
   'python/distributed_runtime/recovery.py', 'python/tests/test_recovery.py', 'python/tests/test_session_reuse.py',
   'python/distributed_runtime/protocol.py', 'python/tests/test_protocol.py', 'python/tests/test_model.py',
@@ -63,10 +65,10 @@ const ggufStagePython = new Set([
   'python/tests/benchmark_magnitude_lfm2.py', 'python/tests/test_magnitude_lfm2.py', 'python/tests/test_native_gguf.py',
   'python/distributed_runtime/native_gguf.py', 'python/distributed_runtime/native_gguf_remote.py', 'python/tests/test_native_gguf_remote.py',
   'python/distributed_runtime/llama_cpp_install.py', 'python/tests/test_llama_cpp_install.py']);
-const ggufStageTests = ['test_muse_stage.py', 'test_muse_residual.py', 'test_llama_cpp_draft.py', 'test_llama_cpp_rebalance.py', 'test_llama_cpp_team.py', 'test_dense_tiering.py', 'test_magnitude_chat.py', 'test_magnitude_moe_chat.py', 'test_magnitude_lfm2.py', 'test_magnitude_moe.py', 'test_magnitude_peer.py', 'test_magnitude_route.py', 'test_native_gguf_disk_tiering.py', 'test_llama_cpp_runtime.py', 'test_llama_cpp_stage.py', 'test_llama_cpp_profile.py', 'test_native_gguf.py', 'test_native_gguf_remote.py', 'test_llama_cpp_install.py'];
+const ggufStageTests = ['test_muse_stage.py', 'test_muse_residual.py', 'test_llama_cpp_draft.py', 'test_llama_cpp_rebalance.py', 'test_llama_cpp_team.py', 'test_dense_tiering.py', 'test_magnitude_chat.py', 'test_magnitude_moe_chat.py', 'test_magnitude_lfm2.py', 'test_magnitude_moe.py', 'test_magnitude_peer.py', 'test_magnitude_route.py', 'test_native_gguf_disk_tiering.py', 'test_llama_cpp_runtime.py', 'test_llama_cpp_stage.py', 'test_give_way.py', 'test_llama_cpp_profile.py', 'test_native_gguf.py', 'test_native_gguf_remote.py', 'test_llama_cpp_install.py'];
 // The Kokoro speech engine's unit tests use fake pipelines on CPU torch from the same lock.
 const kokoroPython = new Set(['python/distributed_runtime/kokoro_engine.py', 'python/tests/test_kokoro_engine.py']);
-const speculationTests = ['test_speculation.py', 'test_macro_wave_adapter.py', 'test_engine.py', 'test_draft_model.py', 'test_server.py', 'test_draft_quality_runtime_benchmark.py', 'test_session_reuse.py', 'test_recovery.py', 'test_lookahead.py', 'test_local_prefill_pure.py', 'test_protocol.py', 'test_model.py', 'test_sampled_words.py', 'test_tree_capacity_protocol.py'];
+const speculationTests = ['test_speculation.py', 'test_macro_wave_adapter.py', 'test_engine.py', 'test_draft_model.py', 'test_server.py', 'test_draft_quality_runtime_benchmark.py', 'test_session_reuse.py', 'test_recovery.py', 'test_lookahead.py', 'test_give_way.py', 'test_prompt_order.py', 'test_local_prefill_pure.py', 'test_protocol.py', 'test_model.py', 'test_sampled_words.py', 'test_tree_capacity_protocol.py'];
 // Workspace checkpoint control uses only the standard library and local sockets.
 const checkpointControlPython = new Set(['python/distributed_runtime/checkpoint_control.py', 'python/tests/test_checkpoint_control.py']);
 // The two-host TCP link probe and its test use only Python's standard library.
@@ -205,7 +207,7 @@ export function planChecks(files, availableAgentTests) {
     add('.', 'python3', ['-m', 'venv', venv], 'speculation runtime virtual environment');
     add('.', `${venv}/bin/python`, ['-m', 'pip', 'install', '--require-hashes', '--only-binary=:all:', '--no-deps', '-r', 'scripts/wheel-locks/linux-x64-cp312.txt'], 'hash-locked CPU runtime wheels');
     if (speculationChanged) for (const test of speculationTests) add('python', `../${venv}/bin/python`, ['-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', test], `speculation runtime ${test} (CPU, no model or GPU)`);
-    if (ggufStageChanged) for (const test of ggufStageTests) add('python', `../${venv}/bin/python`, ['-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', test], `native GGUF stage ${test} (no binary, model or GPU)`);
+    if (ggufStageChanged) for (const test of ggufStageTests.filter(t => !speculationChanged || !speculationTests.includes(t))) add('python', `../${venv}/bin/python`, ['-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', test], `native GGUF stage ${test} (no binary, model or GPU)`);
     if (kokoroChanged) add('python', `../${venv}/bin/python`, ['-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', 'test_kokoro_engine.py'], 'Kokoro speech engine (fake pipelines, no model or GPU)');
     if (stageSeedChanged) for (const test of stageSeedTests) add('python', `../${venv}/bin/python`, ['-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', test], `stage artifact cache ${test} (CPU, loopback only)`);
     if (modelProfileChanged) add('python', `../${venv}/bin/python`, ['-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', 'test_profile.py'], 'checkpoint profiling and bounded download (CPU, no network)');
