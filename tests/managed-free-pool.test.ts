@@ -103,6 +103,23 @@ describe("managed free sources",()=>{
     await expect(sources[0]!.quote(request).run()).rejects.toThrow();
     expect(sources[0]!.catalog()).toEqual([]);
   });
+  it("recognizes only documented Workers AI refusals without evidence of work",async()=>{
+    for (const [code, retry] of [[3036,true],[3040,true],[9999,false]] as const) {
+      const transport=vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(answer))
+        .mockResolvedValueOnce(Response.json({success:false,errors:[{code}],result:null},{status:429}));
+      const [backend]=freeCloudBackends(["*"],{
+        MYCELLIOS_FREE_CLOUDFLARE_KEY:"test",MYCELLIOS_FREE_CLOUDFLARE_FREE_ONLY:"true",
+        MYCELLIOS_FREE_CLOUDFLARE_ACCOUNT_ID:"a".repeat(32),MYCELLIOS_FREE_CLOUDFLARE_MODEL:"@cf/vendor/chat",
+      },transport);
+      await backend!.ensureFresh();
+      const second=vi.fn(async()=>result);
+      const r=router(backend!,source("free-native",second));
+      const call=r.execute(r.quote(request),undefined,undefined,undefined,undefined,bind);
+      if(retry) await expect(call).resolves.toMatchObject({usd:"0"});
+      else await expect(call).rejects.toThrow("unavailable");
+      expect(second).toHaveBeenCalledTimes(retry?1:0);
+    }
+  });
   it("switches on an explicit allowance refusal only, never a proxy status or usage-bearing error",async()=>{
     for(const body of [{error:{code:429}}, {error:{code:429},usage:{prompt_tokens:1}}, {}]){
       const transport=vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({data:[model]}))

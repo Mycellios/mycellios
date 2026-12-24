@@ -127,8 +127,13 @@ class CloudFree implements ManagedTextBackend {
       // A proxy status alone is ambiguous. Require a provider quota error with no work evidence.
       const refusal = await managedJson(new Response(response.body), 16_384, signal) as Record<string, any>;
       const code = refusal?.error?.code;
-      if (!refusal?.id && !refusal?.usage && !refusal?.choices && !refusal?.cost
-        && (code === 429 || code === "rate_limit_exceeded" || code === "insufficient_quota"))
+      // Workers AI uses the Cloudflare envelope. 3036 = free quota, 3040 = no capacity.
+      const workersRefused = this.service === "cloudflare" && refusal?.success === false
+        && Array.isArray(refusal.errors) && refusal.errors.length === 1
+        && [3036, 3040].includes(refusal.errors[0]?.code);
+      if (!refusal?.id && !refusal?.usage && !refusal?.choices && refusal?.result == null
+        && refusal?.cost == null && refusal?.total_cost == null && refusal?.cost_usd == null
+        && (workersRefused || code === 429 || code === "rate_limit_exceeded" || code === "insufficient_quota"))
         throw new Error("managed_free_tier_exhausted");
       throw unavailable();
     }
