@@ -11,6 +11,8 @@ micro-batch sizes that are bit-identical to one-position execution, and
 reports them in its READY frame. Every later input of at most
 ``exact_window`` positions is cut into chunks of that size, so a speculative
 wave gives the same result as decoding the same positions one at a time.
+The measurement covers short caches: past 256 positions the pinned CPU build
+rounds a position decoded alone differently from one in a larger chunk.
 Both decoding paths use the same bounded batches for longer prompt inputs.
 """
 

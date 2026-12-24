@@ -2509,3 +2509,45 @@ separately. Divide total tokens after the first token of each request
 by elapsed time between completion of all prefills and completion of
 all streams. Also report per-stream speed, prefill and concurrent load.
 A change in aggregate throughput alone cannot establish a latency gain.
+
+## Private node team probe
+
+A [node team](../specs/node-teams/spec.md) divides the tokens of one request
+between nodes that hold the same model. The probe compares a team of two with
+the leader alone. Use Linux x64, NumPy, the pinned
+`llama.cpp-b12613-ubuntu-x64` build and the same complete GGUF on both hosts.
+Copy these scripts of `python/distributed_runtime` to one directory of the
+second host: `llama_cpp_link.py`, `llama_cpp_team.py`, `llama_cpp_guess.py`,
+`llama_cpp_draft.py`, `llama_cpp_runtime.py`, `speculation.py` and
+`llama_cpp_team_probe.py`.
+
+The job file holds the token IDs of each prompt, how many tokens to generate
+and the tokens that end an answer:
+
+```json
+{"stops": [151645], "prompts": [{"name": "edit", "ids": [151644, 872], "tokens": 128}]}
+```
+
+```sh
+probe=llama_cpp_team_probe.py
+timeout 600 python "python/distributed_runtime/$probe" model.gguf "$build" \
+  --rank 0 --threads 4 --job job.json --report report.jsonl \
+  --peer ssh -T helper "cd lab && timeout 600 python $probe model.gguf $build --rank 1 --threads 4"
+```
+
+Replace the SSH alias, the directory and `$build` with your own. Either side
+can open the connection: give `--peer` to the one that does. The members trust
+the channel, so use only a private one that you control. `--small` names a
+smaller model with the same vocabulary that guesses for the leader.
+
+Each prompt runs alone, alone with guesses and twice with the team, then alone
+again in reverse order. Compare a team only with the controls around it, since
+the load of a shared host changes. `same_logits` must be true in every run.
+`same_ids` can be false where two tokens tie. `dismissed` tells why the leader
+last went on without its helper. Two members on one host only check the
+results, since they compete for the same memory.
+
+Run `python -m unittest python.tests.test_llama_cpp_team` with
+`PYTHONPATH=python` after any change. Set `MYCELLIOS_LLAMA_CPP_DIR` and
+`MYCELLIOS_LLAMA_CPP_MODEL` to include the physical test. Keep teams out of
+coordinator admission, billing and automatic model selection.

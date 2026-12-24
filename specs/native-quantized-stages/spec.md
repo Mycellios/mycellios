@@ -161,6 +161,18 @@ computed alone or inside a wave. The measurements above give a concrete rule:
 Until this is settled, a Vulkan stage must be reported as approximate under
 speculation, as DirectML fp16 is today.
 
+The CPU rule has a limit found on 2026-12-24. Once the cache holds more than
+256 positions, the pinned build computes a token alone on a different path,
+which divides the cache between the threads. Its scores then differ from those
+of the same token in a run of two or more, and change with the number of
+threads: by up to 1.18 on Qwen3-4B Q4_K_M after 981 tokens. Runs of 2 to 7 still
+agree with each other. The start-up test uses eight positions and cannot see
+this, so `exactSpeculation` is only established up to 256 positions. Beyond
+them, speculation can decide a tie differently than ordinary decoding. Every
+token is still a greedy choice of the target. The official `kv_unified` option
+removes the difference, but made ordinary decoding 32 to 43 % slower with 3,584
+tokens in the cache of Qwen3-0.6B, so it is not enabled.
+
 ### Planner
 
 The cost model needs measured per-block costs for quantized stages, and stage

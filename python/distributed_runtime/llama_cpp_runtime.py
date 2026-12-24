@@ -368,7 +368,16 @@ class _TensorPrefix(C.Structure):
     _fields_ = [("type", C.c_int), ("buffer", C.c_void_p), ("ne", C.c_int64 * 4)]
 
 
-_EvalCallback = C.CFUNCTYPE(C.c_bool, C.c_void_p, C.c_bool, C.c_void_p)
+class GgmlTensor(_TensorPrefix):
+    # The rest of the same structure, as far as an evaluation callback needs it.
+    _fields_ = [
+        ("nb", C.c_size_t * 4), ("op", C.c_int), ("op_params", C.c_int32 * 16), ("flags", C.c_int32),
+        ("src", C.c_void_p * 10), ("view_src", C.c_void_p), ("view_offs", C.c_size_t),
+        ("data", C.c_void_p), ("name", C.c_char * 64),
+    ]
+
+
+EvalCallback = C.CFUNCTYPE(C.c_bool, C.c_void_p, C.c_bool, C.c_void_p)
 
 
 class _MuseResidual:
@@ -387,7 +396,7 @@ class _MuseResidual:
             function = getattr(base, name)
             function.argtypes, function.restype = args, result
         self.values: np.ndarray | None = None
-        self.callback = _EvalCallback(self._eval)  # must outlive the context
+        self.callback = EvalCallback(self._eval)  # must outlive the context
         self.written = False
         self.failed = False
 
@@ -437,11 +446,17 @@ class LlamaCppStage:
     hidden state. It is ``None`` for the tail stage, which returns logits.
     """
 
-    def __init__(self, library: LlamaCppLibrary, package: str | os.PathLike[str], options: LlamaCppStageOptions) -> None:
+    def __init__(
+        self, library: LlamaCppLibrary, package: str | os.PathLike[str], options: LlamaCppStageOptions,
+        *, tap=None,
+    ) -> None:
         self.library = library
         self.options = options
         api = library.api
         self._residual = None
+        self._tap = tap
+        if tap is not None and (options.muse_residual or options.gpu_layers or not options.compact_cpu):
+            raise LlamaCppRuntimeError("llama_cpp_tap_requires_compact_cpu")
         if options.muse_residual:
             if not library.compact_cpu or library.build.runtime_abi != "llama.cpp-b12613-ubuntu-x64":
                 raise LlamaCppRuntimeError("llama_cpp_muse_residual_unsupported_build")
@@ -471,6 +486,8 @@ class LlamaCppStage:
         context_params.no_perf = True
         if self._residual is not None:
             context_params.cb_eval = C.cast(self._residual.callback, C.c_void_p)
+        elif tap is not None:
+            context_params.cb_eval = C.cast(tap.callback, C.c_void_p)
         self._context = api.llama_init_from_model(self._model, context_params)
         if not self._context:
             api.llama_model_free(self._model)
@@ -570,6 +587,8 @@ class LlamaCppStage:
             raise LlamaCppRuntimeError("group probe requires an open compact CPU stage")
         if self._residual is not None:
             raise LlamaCppRuntimeError("group probe cannot bypass the Muse residual callback")
+        if self._tap is not None:
+            raise LlamaCppRuntimeError("group probe cannot bypass the callback of a team")
         if (count not in (2, 4) or count > self.options.batch_tokens
                 or any(type(i) is not int for i in ids) or len(set(ids)) != count):
             raise ValueError("expected two or four different request IDs within batch capacity")
@@ -657,14 +676,16 @@ class LlamaCppStage:
             batch.token = tokens.ctypes.data_as(C.POINTER(C.c_int32))
         else:
             batch.embd = hidden.ctypes.data_as(C.POINTER(C.c_float))  # type: ignore[union-attr]
-        if self._residual is None:
-            status = int(self.library.api.llama_decode(self._context, batch))
-        else:
-            try:
+        try:
+            if self._residual is not None:
                 status = self._residual.decode(self.library.api, self._context, batch, hidden)
-            except LlamaCppRuntimeError:
-                self._remove(sequence.seq_id, sequence.position)
-                raise
+            elif self._tap is not None:
+                status = self._tap.decode(self.library.api, self._context, batch)
+            else:
+                status = int(self.library.api.llama_decode(self._context, batch))
+        except RuntimeError:
+            self._remove(sequence.seq_id, sequence.position)
+            raise
         if status != 0:
             # A failed decode may leave part of the batch in the KV cache.
             self._remove(sequence.seq_id, sequence.position)

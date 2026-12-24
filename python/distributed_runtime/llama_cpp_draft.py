@@ -10,7 +10,10 @@ from collections.abc import Sequence
 from numbers import Integral
 from threading import RLock
 
-from .speculation import MAX_DRAFT_TOKENS
+try:
+    from .speculation import MAX_DRAFT_TOKENS
+except ImportError:  # run by path, in a process without the package
+    from speculation import MAX_DRAFT_TOKENS
 
 
 class LlamaCppDraftProvider:

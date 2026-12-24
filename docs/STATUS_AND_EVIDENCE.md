@@ -1,5 +1,63 @@
 # Status and evidence
 
+## Private node teams on CPU, 2026-12-24
+
+A [node team](../specs/node-teams/spec.md) divides the tokens of one request
+between nodes that hold the same model. The
+[private probe](DEVELOPMENT.md#private-node-team-probe) ran on two Linux x64
+VMs joined by private SSH. Physical separation of the hosts was not
+established. Both used the pinned b12613 compact Haswell CPU backend and three
+threads for each member. The VMs also ran other work, so each team run is
+compared with controls on the leader immediately before and after it.
+
+| Work | Leader alone | Alone with guesses | Team of two |
+| --- | ---: | ---: | ---: |
+| Qwen3-4B, read a prompt of 981 tokens | 50.2, 51.4 tokens/s | 49.9, 51.1 | 88.0, 88.4 |
+| Qwen3-4B, edit code: read 178 tokens, write 135 | 11.38, 11.38 s | 10.54, 10.53 s | 7.58, 7.51 s |
+| Qwen3-14B, write 80 tokens of a story, first trial | 5.0 tokens/s | 5.2, 5.2 | 4.8, 6.3 |
+| Qwen3-14B, the same story, second trial | 5.2, 5.2 tokens/s | 5.2, 5.1 | 5.3, 5.5 |
+
+Every run gave the same scores after the prompt, bit for bit, and the same
+token IDs as the leader alone. The first trial of the story reached its time
+limit before the last control. Its first team run lost the helper to a moment
+of load and finished alone. The probe now takes such a helper back during the
+same answer.
+
+- **Long prompts and answers that repeat their input are faster.** The team
+  read at 1.7 times the speed of the leader, close to the sum of both members.
+  It finished the edit in 66 % of the time.
+- **Free text has no established gain.** The story ran from 6 % slower to 23 %
+  faster than the mean of its controls. A small model made the guesses, and
+  about 58 % of them were right.
+
+The edit was measured before the last change to how prompts are divided. That
+change raised the 981-token reading from 78.5 and 82.0 tokens/s. The leader
+sent 79 MB of rows for that prompt and 30 MB for the edit.
+
+With three and four members on a single VM, Qwen3-0.6B Q8_0 also reproduced
+every score and token. Members on one host compete for its memory, so this only checks the
+results. The files were the Qwen3-4B of the next section, Qwen3-14B Q4_K_M
+(SHA-256 `500a8806e85ee9c83f3ae08420295592451379b4f8cf2d0f41c15dffeb6b81f0`)
+and Qwen3-0.6B Q8_0, which made the guesses for the story
+(`9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031`).
+No GPU, public route, concurrent request or slow connection was tested.
+
+### Packed CPU weights on one VM
+
+The compact CPU mode maps the weights from the file. llama.cpp can also pack
+them into extra memory. On one VM (AMD EPYC-Rome, AVX2) with Qwen3-4B Q4_K_M:
+
+| Threads | Mode | Read 128 tokens | One token |
+| --- | --- | ---: | ---: |
+| 3 | Compact | 59.0 tokens/s | 54 ms |
+| 3 | Packed | 42.8 tokens/s | 42 ms |
+| 6 | Compact | 107.1 tokens/s | 33 ms |
+| 6 | Packed | 78.1 tokens/s | 30 ms |
+
+Packing made ordinary decoding 10 to 29 % faster and prompts 27 % slower, with
+1.7 GB more memory. Each figure is the best of two short runs. Stages keep the
+compact mode.
+
 ## Private Muse Glimmer 1.5 CPU split, 2026-12-22
 
 The [private probe](DEVELOPMENT.md#private-muse-cpu-probe) ran the 30B

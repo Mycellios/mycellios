@@ -115,7 +115,7 @@ test('dense memory policy and its tests independently trigger the GGUF CPU check
 });
 
 test('distributed GGUF helpers and checkpoint control each run their own CPU tests', () => {
-  const modules = ['checkpoint_control', 'llama_cpp_draft', 'llama_cpp_rebalance'];
+  const modules = ['checkpoint_control', 'llama_cpp_draft', 'llama_cpp_rebalance', 'llama_cpp_team'];
   const paths = modules.flatMap(name => {
     const suite = `test_${name}.py`;
     const pair = [`python/distributed_runtime/${name}.py`, `python/tests/${suite}`];
@@ -130,6 +130,11 @@ test('distributed GGUF helpers and checkpoint control each run their own CPU tes
   const combined = planChecks(paths);
   for (const name of modules) {
     assert.equal(combined.filter(c => c.args.includes(`test_${name}.py`)).length, 1);
+  }
+  for (const part of ['link', 'guess', 'team_probe']) {
+    const file = `python/distributed_runtime/llama_cpp_${part}.py`;
+    assert.deepEqual(uncoveredNativeFiles([file]), []);
+    assert.ok(planChecks([file]).some(c => c.args.includes('test_llama_cpp_team.py')), file);
   }
   const unknown = 'python/distributed_runtime/llama_cpp_unreviewed.py';
   assert.deepEqual(uncoveredNativeFiles([...paths, unknown]), [unknown]);
