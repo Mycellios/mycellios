@@ -2147,7 +2147,9 @@ For a transient tunnel loss the private GGUF peers negotiate a 120-second
 reconnect window. The worker signs its random process identifier with the
 challenge and manifest. Only that instance can continue the existing HTTP
 streams. It keeps the latest 512 KiB or 2048 encoded frames per request in
-memory until acknowledgement, cancellation or expiry. The coordinator
+memory until acknowledgement, cancellation or expiry. While disconnected,
+the worker pauses reading backend responses so new output cannot evict the
+missing suffix. The coordinator
 reports the number of data frames already delivered and the worker forwards
 only the missing suffix, including the original completion status.
 Commands whose final WebSocket fragment was never sent can finish uploading.
