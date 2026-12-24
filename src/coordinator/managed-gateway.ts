@@ -19,6 +19,15 @@ export interface GatewayProvider<R,Q,C> {
   recover?(job:unknown, signal?:AbortSignal, onMissing?:()=>void,audit?:(usd:string,receiptId:string)=>void):Promise<ManagedTextResult|null>;
 }
 
+// Check both the initial offer and the freshly resolved route before reservation.
+function checkDevOffer(account: string, model: string, quote: GatewayQuote) {
+  if (!account.startsWith("dev:")) return;
+  const route = (quote.body as { route?: { model?: string; backend?: string } }).route;
+  if (model !== FREE_ROUTE_ID || route?.model !== FREE_ROUTE_ID || (route.backend !== "antseed-gateway" && route.backend !== "antseed")
+    || quote.provider !== route.backend || quote.maximumMicrounits !== 0 || usdAtoms(quote.maximumUsd) !== 0n)
+    throw new Error("managed_model_unavailable");
+}
+
 function reportUncertain(id: string, error: unknown) {
   // Never log upstream bodies, prompts, credentials or arbitrary exception messages.
   const reason = error instanceof Error && [
@@ -45,7 +54,11 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
     private readonly requestLimitMicrounits: number) {
     if (!Number.isSafeInteger(requestLimitMicrounits) || requestLimitMicrounits < 1) throw new Error("managed_budget_invalid");
   }
-  async catalog() {
+  async catalog(waitForRefresh = false) {
+    if (waitForRefresh) {
+      await this.provider.ensureFresh();
+      return this.provider.catalog();
+    }
     // Metadata refresh must never delay the native catalog during an external outage.
     void this.provider.ensureFresh().catch(() => {});
     return this.provider.catalog();
@@ -53,6 +66,7 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
   async quote(accountId: string, request: R) {
     await this.provider.ensureFresh(request, "quote");
     const quote = this.provider.quoteForAccount?.(request,accountId) ?? this.provider.quote(request);
+    checkDevOffer(accountId, request.model, quote);
     await quote.authorize?.();
     await this.purchases.assertAdmitting(quote.provider??this.provider.provider);
     // Refuse before a stream opens, so the caller sees a clear daily-limit answer.
@@ -124,6 +138,7 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
     // A bridge downgrade must not turn an expanded admission into ordinary work.
     if (muse && !this.provider.museAdmission?.(request, privatePayload)) throw new Error("managed_model_unavailable");
     const quote = this.provider.quoteForAccount?.(request,accountId) ?? this.provider.quote(request);
+    checkDevOffer(accountId, request.model, quote);
     await quote.authorize?.();
     if (quote.maximumMicrounits > accepted.maximum || quote.maximumMicrounits > this.requestLimitMicrounits
       || sha256CanonicalEvidence({body:quote.body,fundingCostBasisPoints:quote.fundingCostBasisPoints??0,billingContext:quote.billingContext??null})!==accepted.executionDigest)

@@ -1,5 +1,13 @@
 import { createHash } from "node:crypto";
 
+const DEV_CLIENT = "6704e1e2-4e72-4f30-b148-80bdb823f6d6";
+export const DEV_KEY_PREFIX = "myc_dev_";
+
+// Classification only. Never admit these credentials as ordinary account sessions.
+export function isDevCredential(token: string): boolean {
+  return token.startsWith(DEV_KEY_PREFIX) || unverifiedClaims(token)?.client_id === DEV_CLIENT;
+}
+
 const PUBLIC_NETWORK_ID = "00000000-0000-0000-0000-000000000001";
 /** A verified account identity is reused at most this long, and never past the token's own expiry. */
 export const AUTHENTICATION_CACHE_TTL_MS = 60_000;
@@ -43,6 +51,7 @@ export class SupabaseAuthService {
   }
 
   async authenticate(accessToken: string): Promise<AuthenticatedNetworkUser | null> {
+    if (isDevCredential(accessToken)) return null;
     // Keyed by digest so the map never holds a bearer token.
     const key = createHash("sha256").update(accessToken).digest("hex");
     const hit = this.verified.get(key);
@@ -95,7 +104,7 @@ export class SupabaseAuthService {
       throw new Error(`Supabase Auth returned HTTP ${userResponse.status}.`);
     }
     const user = await userResponse.json() as { id?: unknown; email?: unknown; email_confirmed_at?: unknown };
-    if (typeof user.id !== "string") return null;
+    if (typeof user.id !== "string" || user.id.startsWith("dev:")) return null;
     // Inspect claims only after Auth has verified the bearer. OAuth app tokens
     // must never inherit the account's network administrator role.
     if (accessToken.includes(".")) {
@@ -146,7 +155,25 @@ export class SupabaseAuthService {
 
   private async authenticateOAuth(accessToken: string): Promise<AuthenticatedNetworkUser | null> {
     if (!this.trustedOAuthIssuer || !this.isTrustedOAuthToken(accessToken)) return null;
-    const claims = unverifiedClaims(accessToken)!;
+    return this.userInfo(accessToken, unverifiedClaims(accessToken)!);
+  }
+
+  async authenticateDev(accessToken: string) {
+    if (!this.trustedOAuthIssuer || accessToken.length > 16_384) return null;
+    const claims = unverifiedClaims(accessToken);
+    if (claims?.iss !== this.trustedOAuthIssuer || claims.client_id !== DEV_CLIENT
+      || typeof claims.sub !== "string" || !claims.sub.trim()
+      || typeof claims.exp !== "number" || !Number.isSafeInteger(claims.exp)) return null;
+    const expiresAt = claims.exp * 1000;
+    if (expiresAt <= this.now()) return null;
+    const user = await this.userInfo(accessToken, claims);
+    if (!user || expiresAt <= this.now()) return null;
+    const digest = createHash("sha256").update(JSON.stringify([claims.iss, DEV_CLIENT, user.id])).digest("hex");
+    return { account: "dev:" + digest, expiresAt };
+  }
+
+  private async userInfo(accessToken: string, claims: Record<string, unknown>): Promise<AuthenticatedNetworkUser | null> {
+    if (!this.trustedOAuthIssuer) return null;
     const authority = new URL(this.trustedOAuthIssuer);
     if (authority.protocol !== "https:" || authority.username || authority.password
       || authority.search || authority.hash) return null;
@@ -167,7 +194,7 @@ export class SupabaseAuthService {
     const raw = Buffer.concat(chunks).toString("utf8");
     let user: { sub?: unknown; email?: unknown; email_verified?: unknown };
     try { user = JSON.parse(raw) as typeof user; } catch { return null; }
-    if (typeof user.sub !== "string" || user.sub !== claims.sub) return null;
+    if (!user || typeof user.sub !== "string" || user.sub !== claims.sub || user.sub.startsWith("dev:")) return null;
     return { id: user.sub, email: typeof user.email === "string" ? user.email : null, role: null,
       ...(user.email_verified === true ? { emailVerified: true } : {}) };
   }
