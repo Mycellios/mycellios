@@ -648,6 +648,32 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
         .rejects.toThrow("managed_free_daily_limit_reached");
     }
   });
+  it("dispatches three independent free Muse calls for one account without a coordinator queue", async () => {
+    const hold = Promise.withResolvers<void>();
+    const consent = {accepted:async () => true};
+    const transport = vi.fn(async () => {
+      await hold.promise;
+      return new Response(null,{status:429});
+    });
+    const native = vastBackend({secret:"b".repeat(64),port:19130},consent,
+      async (_url,init) => init.method ? transport() : Response.json({data:[{id:"muse",context_length:573440}]}),10000);
+    const direct = directFreeBackend({museNative:true},consent,fetch,native);
+    const service = new ManagedGateway(db,purchases,api,new ManagedTextRouter([direct]),1000000);
+    const request = {...input,model:"mycellios/managed/direct/muse-glimmer-1.5-free"};
+    const {token} = await service.quote("bob",request);
+    const calls = Promise.allSettled([1,2,3].map(n =>
+      service.execute("bob",null,"parallel-muse-"+n,request,token)));
+    try {
+      await vi.waitFor(()=>expect(transport).toHaveBeenCalledTimes(3),{timeout:3000});
+    } finally {
+      hold.resolve();
+      await calls;
+    }
+    for (const result of await calls) expect(result).toMatchObject({
+      status:"rejected",reason:{message:"managed_free_tier_exhausted"},
+    });
+    expect(transport).toHaveBeenCalledTimes(3);
+  });
   it("queues before usage, skips disconnected audio and replays a queued key after quote expiry", async () => {
     const limited = new ManagedPurchases(db,wallet,10000000,undefined,undefined,0);
     await limited.initialize();

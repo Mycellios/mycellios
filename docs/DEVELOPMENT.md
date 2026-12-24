@@ -2100,9 +2100,9 @@ normalized JSON bytes plus 4,096 tokens and 64 per message, then adds requested
 output and the safety margin. The worker always uses the measured reservation,
 including cached input. Configured account limits still apply.
 
-An owner with unscoped work, images or Qwen keeps the shared two-request
-limit in either arrival order. In such a mix the worker only overlaps short
-Muse work with a large Muse reservation (above 65,536 tokens). A large sale
+The two-request ordinary account gate in the paid Vast gateway does not apply
+to direct free Muse. The worker can run independent ordinary Muse requests
+from the same account in parallel, including alongside identified chats. A large sale
 or unscoped request still runs alone among large requests. Prepare compact Muse text (up to
 32 KiB JSON) separately from bulk inputs, one at a time in each lane.
 Use continuous batching with a logical step of at most 1,024 tokens on
@@ -2300,9 +2300,10 @@ the account-wide Vast permission, including API keys and access to paid Muse
 and Qwen. Accepting this notice alone does not submit an inference request.
 Whisper requires no Vast permission.
 
-Direct Muse and Whisper have independent waiting queues and no daily quota.
-Each coordinator processes one request per model at a time in arrival order.
-Each model can hold 12 waiting requests, up to four per account, for at most
+Direct Muse and Whisper have no daily quota. The coordinator sends independent
+free Muse requests directly to the node without serializing them. Whisper
+processes one request per coordinator at a time in arrival order.
+Whisper can hold 12 waiting requests, up to four per account, for at most
 20 minutes. A full queue or expired wait returns a busy response before
 reservation. A disconnect removes the waiter. Queues live in memory and do
 not survive a coordinator restart. The Playground allows 25 minutes for

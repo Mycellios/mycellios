@@ -9,7 +9,7 @@ import { sha256CanonicalEvidence } from "../core/json.js";
 import { TEXT_RECEIPT_GRACE_MS, type ManagedPurchases } from "../economy/managed-purchases.js";
 import type { ManagedOpenRouter, ManagedTextRequest, ManagedTextResult } from "./managed-openrouter.js";
 import type { ChatCompletionRequest } from "../contracts/types.js";
-import { DIRECT_MUSE, DIRECT_WHISPER, type ManagedModel } from "../contracts/managed-provider.js";
+import { DIRECT_WHISPER, type ManagedModel } from "../contracts/managed-provider.js";
 import { usdAtoms } from "../economy/managed-pricing.js";
 export interface GatewayQuote { authorize?:()=>Promise<void>; maximumUsd:string; maximumMicrounits:number; expiresAt:number; body:{max_tokens?:number};provider?:string;fundingCostBasisPoints?:number;billingContext?:unknown }
 export interface GatewayProvider<R,Q,C> {
@@ -48,9 +48,7 @@ interface UsageAccess {
 }
 /** Explicit quote acceptance, account binding and one durable submission. No implicit paid fallback. */
 export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extends GatewayQuote=ReturnType<ManagedOpenRouter["quote"]>,C=ManagedModel> {
-  private readonly directQueues = new Map<string, DirectFreeQueue>([
-    [DIRECT_MUSE, new DirectFreeQueue()], [DIRECT_WHISPER, new DirectFreeQueue()],
-  ]);
+  private readonly whisperQueue = new DirectFreeQueue();
   private readonly vastQueue = new VastQueue();
   private readonly signingKey = randomBytes(32);
   constructor(private readonly db: MeshDatabase, private readonly purchases: ManagedPurchases,
@@ -120,9 +118,10 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
     // and require the exact same execution digest even after a long wait.
     const deadline = isVast(request.model) ? Date.now() + vastAdmissionMs : undefined;
     const muse = deadline === undefined ? undefined : this.provider.museAdmission?.(request, privatePayload);
-    const release = deadline === undefined
-      ? await this.directQueues.get(request.model)?.enter(accountId, signal)
-      : await this.vastQueue.enter(accountId, signal, deadline, muse);
+    // The native Muse worker admits independent calls against its shared GPU budget.
+    const release = deadline !== undefined
+      ? await this.vastQueue.enter(accountId, signal, deadline, muse)
+      : request.model === DIRECT_WHISPER ? await this.whisperQueue.enter(accountId, signal) : undefined;
     try {
       for (;;) {
         if (release) {
