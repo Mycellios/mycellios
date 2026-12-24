@@ -8,6 +8,19 @@ import { publicSeoResources, renderPublicSitemap } from "../landing/src/seo-reso
 import { resolveLandingSurface } from "../landing/src/routing.js";
 
 describe("public search and AI discovery", () => {
+  it("keeps every lesson discoverable, illustrated and related in both languages", () => {
+    expect(new Set(MARKETING_GUIDE_PATHS)).toEqual(new Set([...GUIDE_INDEXES, ...MARKETING_GUIDES].map(entry => entry.path)));
+    for (const language of ["en", "es"]) {
+      const guides = MARKETING_GUIDES.filter(item => item.language === language);
+      expect(guides.length).toBeGreaterThanOrEqual(20);
+      expect(new Set(guides.map(item => item.scene)).size).toBe(guides.length);
+      for (const guide of guides) {
+        expect(readFileSync(`landing/public/assets/landing/worlds/${guide.scene}.webp`).length).toBeGreaterThan(0);
+        const links = seoPageForPath(guide.path).staticContent!.links;
+        expect(guides.filter(peer => peer !== guide && peer.category === guide.category && links.some(link => link.href === peer.path))).toHaveLength(2);
+      }
+    }
+  });
   it("pairs full translated guides with reciprocal languages and self canonicals", () => {
     for (const guide of [...GUIDE_INDEXES, ...MARKETING_GUIDES]) {
       const page = seoPageForPath(guide.path);

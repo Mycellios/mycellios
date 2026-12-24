@@ -1,0 +1,5 @@
+export const examples = {
+  Python: 'from openai import OpenAI\nimport os\n\nclient = OpenAI(\n    base_url="https://www.mycellios.com/v1",\n    api_key=os.environ["MYCELLIOS_API_KEY"],\n)\n\nresponse = client.chat.completions.create(\n    model="MODEL_ID",\n    messages=[{\n        "role": "user",\n        "content": "Hello, Mycellios.",\n    }],\n)\nprint(response.choices[0].message.content)',
+  JavaScript: 'import OpenAI from "openai";\n\nconst client = new OpenAI({\n  baseURL: "https://www.mycellios.com/v1",\n  apiKey: process.env.MYCELLIOS_API_KEY,\n});\n\nconst response = await client.chat.completions.create({\n  model: "MODEL_ID",\n  messages: [{\n    role: "user",\n    content: "Hello, Mycellios.",\n  }],\n});\nconsole.log(response.choices[0].message.content);',
+  curl: 'curl https://www.mycellios.com/v1/chat/completions \\\n  -H "Authorization: Bearer $MYCELLIOS_API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d \'{\n    "model": "MODEL_ID",\n    "messages": [{\n      "role": "user",\n      "content": "Hello, Mycellios."\n    }]\n  }\'',
+} as const;
