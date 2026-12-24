@@ -106,7 +106,6 @@ import {
   type BenchmarkRunComparison,
   type BenchmarkRunSnapshot,
 } from "./benchmark-comparison";
-import { applySeoMetadata } from "./seo";
 import {
   clearAuthSession,
   isDefinitiveAuthFailure,
@@ -614,7 +613,7 @@ function PanelScreen({ mobileEntry = false, accountEntry = false }: PanelProps) 
     if (`${window.location.pathname}${window.location.search}` !== target) {
       window.history.pushState({}, "", target);
     }
-    applySeoMetadata();
+    void import("./seo").then(module => module.applySeoMetadata());
     window.requestAnimationFrame(() => mainContentRef.current?.focus());
   }
 
@@ -783,7 +782,7 @@ function PanelScreen({ mobileEntry = false, accountEntry = false }: PanelProps) 
   const closeAccount = useCallback(() => {
     if (accountEntry && window.location.pathname === "/account") {
       window.history.replaceState({}, "", "/dashboard");
-      applySeoMetadata("/dashboard");
+      void import("./seo").then(module => module.applySeoMetadata());
     }
     setAuthOpen(false);
   }, [accountEntry]);
