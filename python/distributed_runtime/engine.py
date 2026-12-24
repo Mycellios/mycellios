@@ -3,6 +3,7 @@ from __future__ import annotations
 from concurrent.futures import CancelledError as FutureCancelledError, Future
 from collections import deque
 from collections.abc import Sequence
+from contextlib import suppress
 import copy
 from dataclasses import dataclass, field, replace
 import math
@@ -2877,7 +2878,8 @@ class DistributedPipelineEngine:
                 "pipeline engine closed"
             )
             for job in list(active.values()):
-                self._retire_job(job, runner, exception=terminal_error)
+                with suppress(Exception):  # each one, even if the executor has died
+                    self._retire_job(job, runner, exception=terminal_error)
             # Retained sessions die with the pipeline: the SHUTDOWN below (or
             # the stage processes exiting) frees their KV remotely; release the
             # root's copies here. runner.end is a no-op for already-ended ids.
@@ -5553,23 +5555,25 @@ class DistributedPipelineEngine:
                 # Draft acceleration is optional. Cleanup cannot replace an
                 # otherwise exact generation result with a pipeline failure.
                 pass
-        if began and job.wire_id is not None:
-            if not retained:
+        try:
+            if began and job.wire_id is not None and not retained:
                 # A retained wire keeps its root KV; the session machinery owns
                 # its lifecycle (TTL, budget eviction or the next turn).
                 runner.end(job.wire_id)
-            with self._callback_lock:
-                self._callback_routes.pop(job.wire_id, None)
-        with self._state_lock:
-            self._jobs_by_client.pop(job.request.client_id, None)
-        if job.future.done():
-            return
-        if result is not None:
-            job.future.set_result(result)
-        elif isinstance(exception, GenerationCancelledError):
-            job.future.cancel()
-        else:
-            job.future.set_exception(exception or RuntimeError("generation failed"))
+        finally:  # whoever waits hears of it, even if the executor has died
+            if began and job.wire_id is not None:
+                with self._callback_lock:
+                    self._callback_routes.pop(job.wire_id, None)
+            with self._state_lock:
+                self._jobs_by_client.pop(job.request.client_id, None)
+            if job.future.done():
+                pass
+            elif result is not None:
+                job.future.set_result(result)
+            elif isinstance(exception, GenerationCancelledError):
+                job.future.cancel()
+            else:
+                job.future.set_exception(exception or RuntimeError("generation failed"))
 
     def _discard_pending_tree_reservation(self, job: _GenerationJob) -> None:
         pending = getattr(self, "_pending_tree_reservation", None)

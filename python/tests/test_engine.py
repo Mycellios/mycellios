@@ -56,6 +56,7 @@ from distributed_runtime.speculation import (
     NgramTreeDraftProvider,
     SpeculationDecision,
 )
+from tests.test_sampled_words import _Route
 
 
 class EngineUnitTests(unittest.TestCase):
@@ -3499,6 +3500,23 @@ class EngineUnitTests(unittest.TestCase):
         self.assertEqual(prepared.frame_type, FrameType.ACTIVATION)
         self.assertEqual(runner.forks, [])
         self.assertEqual(engine._physical_tree.tree_by_parent, {})
+
+
+class DeadRootTests(unittest.TestCase):
+    def test_every_chat_hears_of_it(self) -> None:
+        with _Route(max_active_sequences=3) as route:
+            root = route.engine._runner
+
+            def dead(*_arguments):
+                raise RuntimeError("llama.cpp executor exited with code -9")
+
+            futures = [route.ask([client + 1], 400, client=client) for client in range(3)]
+            time.sleep(0.02)
+            root.forward_ids = root.end = dead
+            for future in futures:
+                with self.assertRaisesRegex(RuntimeError, "exited with code -9"):
+                    future.result(5)
+            self.assertFalse(route.engine.healthy)
 
 
 @unittest.skipUnless(
