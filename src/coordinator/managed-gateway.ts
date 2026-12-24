@@ -189,6 +189,14 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
         await this.usage.failUsage(reservation.id, "managed_free_tier_exhausted");
         throw error;
       }
+      // Publish the failed dispatch and the zero-cost release together so quota never reopens.
+      if (quote.provider === "direct-free" && quote.maximumUsd === "0" && error instanceof Error && error.message === "managed_direct_unavailable") {
+        await this.db.transaction(async () => {
+          await this.usage.failUsage(reservation.id, error.message);
+          await this.purchases.release(reservation.id, accountId, true);
+        });
+        throw error;
+      }
       // A provider that proved its service accepted nothing (a definitive refusal) did no billable work.
       if (error instanceof Error && (error as { notSubmitted?: unknown }).notSubmitted === true) {
         await this.purchases.release(reservation.id, accountId, true);

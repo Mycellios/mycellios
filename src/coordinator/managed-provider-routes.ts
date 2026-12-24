@@ -1,3 +1,4 @@
+import { isDirectFree } from "../contracts/managed-provider.js";
 import { isVast, vastBodyLimits, visibleModels } from "./managed-vast.js";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { ManagedGateway } from "./managed-gateway.js";
@@ -5,7 +6,7 @@ import type { ManagedTextRequest } from "./managed-openrouter.js";
 export type TextGateway=Pick<ManagedGateway,"catalog"|"quote"|"execute"|"reconcile"|"replayFor">;
 
 function disconnect(reply: import("fastify").FastifyReply, model: string) {
-  if (!isVast(model)) return;
+  if (!isVast(model) && !isDirectFree(model)) return;
   const controller = new AbortController();
   if (reply.raw.destroyed) controller.abort();
   else reply.raw.once("close", () => controller.abort());
@@ -129,7 +130,8 @@ export function parseManagedText(body: unknown): ManagedTextRequest {
   return value as ManagedTextRequest;
 }
 /** Expected limits and refusals, not failures: tell the person what happened and what to do next. */
-const EXPECTED_REFUSALS: Record<string, { status: 400 | 402 | 409 | 429; message: string }> = {
+const EXPECTED_REFUSALS: Record<string, { status: 400 | 402 | 409 | 429 | 503; message: string }> = {
+  managed_direct_unavailable: { status: 503, message: "The free model could not complete this request. No Credits were charged." },
   managed_vast_queue_busy: { status: 429, message: "This model is busy. No request was submitted. Try again later." },
   managed_vast_consent_required: { status: 409, message: "Review and accept external processing in China and Credit prices in Agent Settings → Models before using this model." },
   managed_free_daily_limit_reached: { status: 429,

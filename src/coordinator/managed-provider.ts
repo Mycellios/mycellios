@@ -1,5 +1,7 @@
+import { directFreeBackend } from "./managed-direct-free.js";
 import { freshPublicCatalog } from "./public-models.js";
-import { VastConsent, vastBackend, isVast, sponsoredVastAccount } from "./managed-vast.js";
+import { isDirectFree } from "../contracts/managed-provider.js";
+import { visibleModels, VastConsent, vastBackend, isVast, sponsoredVastAccount } from "./managed-vast.js";
 import { mountVoiceWallet } from "./voice-wallet.js";
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import type { CoordinatorConfig } from "../core/config.js";
@@ -61,10 +63,14 @@ export async function initializeManagedProvider(config: CoordinatorConfig, datab
       : new ManagedOpenRouter(settings.openRouterKey ?? "", settings.modelAllowlist, fetch, settings.fundingCostBasisPoints ?? null);
   const backend = text instanceof ManagedAntseedText ? managedTextBackend("antseed",text)
     : text instanceof ManagedAntseedGateway ? managedTextBackend("antseed-gateway",text) : managedTextBackend("openrouter",text);
-  const consent = path ? new VastConsent(database) : null;
+  const directPath = process.env.MYCELLIOS_MANAGED_DIRECT_FREE_CONFIG;
+  const consent = path || directPath ? new VastConsent(database) : null;
   if (settings.textRoutes?.some(route => isVast(route.id) || route.backend==="vast-gguf"))
     throw new Error("managed_routes_invalid");
-  const provider = new ManagedTextRouter(path && consent ? [backend,vastBackend(path,consent)] : [backend],settings.textRoutes);
+  const backends = [backend];
+  if (path && consent) backends.push(vastBackend(path,consent));
+  if (directPath && consent) backends.push(directFreeBackend(directPath,consent));
+  const provider = new ManagedTextRouter(backends,settings.textRoutes);
   // The first account sees the full current catalog, without a second-open warmup.
   // Metadata failures are isolated by the router; native inference remains available.
   await provider.ensureFresh();
@@ -116,7 +122,17 @@ export async function initializeManagedProvider(config: CoordinatorConfig, datab
     inventory: async () => text.inventory(),
     mount: (app: FastifyInstance, principalFor: (request: FastifyRequest) => Principal) => {
       const account=(request:FastifyRequest)=>payer(principalFor(request));
-      app.get("/v1/managed/catalog",async request=>{account(request);await text.ensureFresh();await (video??media).ensureFresh();return {provider:"Mycellios",data:text.inventory(),applications:(video??media).catalog(),unqualifiedApplications:mediaCatalog?.inventory()??[]};});
+      app.get("/v1/managed/catalog", async request => {
+        const {userId} = account(request);
+        await text.ensureFresh();
+        await (video ?? media).ensureFresh();
+        const direct = await visibleModels(provider.catalog().filter(model => isDirectFree(model.id)), userId, consent);
+        const data = [...text.inventory().filter(model => !isDirectFree(model.id)), ...direct.map(model => ({
+          ...model, provider:"Mycellios", available:true, outputModalities:["text"],
+          inputModalities:[model.modality === "transcription" ? "audio" : "text"],
+        }))];
+        return {provider:"Mycellios",data,applications:(video??media).catalog(),unqualifiedApplications:mediaCatalog?.inventory()??[]};
+      });
       consent?.mount(app, request => {
         const principal = principalFor(request);
         return principal.kind === "user" ? principal.userId : null;
