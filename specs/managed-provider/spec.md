@@ -153,8 +153,10 @@ They stay outside automatic routing, use zero-price account admission and
 idempotency, and never fall back to a paid model or an AntSeed buyer. Store the
 request digest and response without retaining the input recording. A trial may
 consume operator resources even when the user's charge is zero. Direct Muse and
-Whisper have no daily request quota. When a model is busy, requests wait in
-its own queue. Waiting for Muse must never block a Whisper transcription.
+Whisper have no daily request quota. Only Whisper uses a serial coordinator queue.
+Independent free Muse requests go directly to the node in parallel. Use a
+separate concurrency budget only for the verified zero-price direct Muse
+route. Wait for admission before reserving usage when its budget is full.
 Cancel disconnected waiters before dispatch. After a failed dispatch, release
 the zero-cost reservation and record the failure atomically.
 
