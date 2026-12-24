@@ -2307,6 +2307,14 @@ Each model can hold 12 waiting requests, up to four per account, for at most
 reservation. A disconnect removes the waiter. Queues live in memory and do
 not survive a coordinator restart. The Playground allows 25 minutes for
 waiting and inference together.
+
+For long direct requests on `/v1/managed/execute` or non-streaming
+`/v1/chat/completions`, the Playground and other clients can request
+`Accept: application/json; keepalive=1`. The server writes a newline every
+ten seconds until the final JSON object. Once headers have been sent,
+check the JSON `error` and `statusCode` fields even on HTTP 200. Clients
+without this opt-in keep normal HTTP status codes and may hit proxy timeouts.
+
 The daily free allowance still applies to external models. Keep the original
 idempotency key when checking an interrupted request. Account rate limits,
 input validation and available compute still apply.

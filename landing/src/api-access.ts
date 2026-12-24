@@ -227,6 +227,7 @@ export async function apiRequest<T>(
       cache: "no-store",
       headers: {
         ...init.headers,
+        ...(queued && { accept: "application/json; keepalive=1" }),
         authorization: `Bearer ${accessToken}`,
       },
     });
@@ -237,7 +238,11 @@ export async function apiRequest<T>(
   if (response.status === 204) return undefined as T;
   const payload = await response.json().catch(() => null) as {
     error?: { code?: string; message?: string };
+    statusCode?: number;
   } | null;
+  if (queued && response.ok && payload?.error) {
+    throw new ApiResponseError(payload.error.message ?? "Request failed", payload.statusCode ?? 500, payload.error.code);
+  }
   if (!response.ok) {
     throw new ApiResponseError(payload?.error?.message ?? payload?.error?.code ?? `API request failed (HTTP ${response.status}).`, response.status, payload?.error?.code);
   }

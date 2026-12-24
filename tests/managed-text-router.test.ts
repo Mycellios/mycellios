@@ -1,4 +1,5 @@
-import {DirectFreeQueue,directFreeBackend} from "../src/coordinator/managed-direct-free.js";
+import { DirectFreeQueue } from "../src/coordinator/direct-free-queue.js";
+import { directFreeBackend } from "../src/coordinator/managed-direct-free.js";
 import {visibleModels,vastBackend} from "../src/coordinator/managed-vast.js";
 import {wavFromSamples} from "../src/coordinator/long-form-transcription.js";
 import {describe,it,expect,vi} from "vitest";

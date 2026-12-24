@@ -1,4 +1,4 @@
-import { DirectFreeQueue } from "./managed-direct-free.js";
+import { DirectFreeQueue } from "./direct-free-queue.js";
 import { FREE_ROUTE_ID } from "./managed-free-offers.js";
 import { MANAGED_KOKORO_MODEL } from "../contracts/speech.js";
 import { ApiAccessError } from "./api-access.js";

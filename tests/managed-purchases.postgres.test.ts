@@ -1,4 +1,5 @@
-import { DirectFreeQueue, directFreeBackend } from "../src/coordinator/managed-direct-free.js";
+import { DirectFreeQueue } from "../src/coordinator/direct-free-queue.js";
+import { directFreeBackend } from "../src/coordinator/managed-direct-free.js";
 import { wavFromSamples } from "../src/coordinator/long-form-transcription.js";
 import { sha256CanonicalEvidence } from "../src/core/json.js";
 import { VastConsent, vastBackend, vastVersion } from "../src/coordinator/managed-vast.js";
