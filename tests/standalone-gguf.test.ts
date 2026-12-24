@@ -221,24 +221,32 @@ it("registers only the pinned node, streams tools, cancels and withdraws on disc
       expect(backend.request).toHaveBeenCalledTimes(before);
     } finally { unblock.resolve(); }
     expect((await slow).status).toBe(200);
-    // An outage during two Muse streams must finish both backend streams
-    // while disconnected and replay only unreceived frames on reconnect.
+    // An outage during two long Muse streams must pause reading both backends while
+    // the link is down, then deliver every unreceived frame exactly once.
     node.terminate();
     await vi.waitFor(async () => expect(await catalog()).toEqual([]));
     const resumableSession = createNodeSession(false);
     const outageNode = connect(sha, privateKey, false, undefined, resumableSession);
     await vi.waitFor(async () => expect(await catalog()).toHaveLength(2));
-    const controlled = (prefix: string, suffix: string) => {
+    const controlled = (prefix: string) => {
+      // 640 KiB per response: more than the 512 KiB replay window.
+      const chunks = Array.from({ length: 40 }, (_, i) => `${prefix}${i};`.padEnd(16 * 1024, prefix));
       const stream = new TransformStream<Uint8Array, Uint8Array>();
       const sink = stream.writable.getWriter();
       backend.request.mockImplementationOnce(async () => new Response(stream.readable));
-      return {
+      const outage = {
+        written: 0, finished: false, expected: chunks.join(""),
         start: () => sink.write(Buffer.from(prefix)),
-        finish: async () => { await sink.write(Buffer.from(suffix)); await sink.close(); },
+        finish: async () => {
+          for (const part of chunks) { await sink.write(Buffer.from(part)); outage.written++; }
+          await sink.close();
+          outage.finished = true;
+        },
       };
+      return outage;
     };
-    const firstOutage = controlled("A1", "A2");
-    const secondOutage = controlled("B1", "B2");
+    const firstOutage = controlled("A");
+    const secondOutage = controlled("B");
     const callsBeforeOutage = backend.request.mock.calls.length;
     const firstStream = post({ stream: true, prompt_cache_key: first });
     await firstOutage.start();
@@ -251,18 +259,32 @@ it("registers only the pinned node, streams tools, cancels and withdraws on disc
     const firstReader = firstResponse.body!.getReader();
     const secondReader = secondResponse.body!.getReader();
     const decode = (value: Uint8Array | undefined) => new TextDecoder().decode(value);
-    expect(decode((await firstReader.read()).value)).toBe("A1");
-    expect(decode((await secondReader.read()).value)).toBe("B1");
+    expect(decode((await firstReader.read()).value)).toBe("A");
+    expect(decode((await secondReader.read()).value)).toBe("B");
     outageNode.terminate();
     await vi.waitFor(async () => expect(await catalog()).toEqual([]));
-    await Promise.all([firstOutage.finish(), secondOutage.finish()]);
-    await vi.waitFor(() => expect(resumableSession.jobs.size).toBe(0));
+    const finishing = Promise.all([firstOutage.finish(), secondOutage.finish()]);
+    await vi.waitFor(() => {
+      expect(firstOutage.written).toBeGreaterThanOrEqual(1);
+      expect(secondOutage.written).toBeGreaterThanOrEqual(1);
+    });
+    // A round trip gives an unthrottled in-memory producer ample turns to finish.
+    expect(await catalog()).toEqual([]);
+    expect([firstOutage.finished, secondOutage.finished]).toEqual([false, false]);
+    expect(resumableSession.jobs.size).toBe(2);
     const reconnected = connect(sha, privateKey, false, undefined, resumableSession);
     await vi.waitFor(async () => expect(await catalog()).toHaveLength(2));
-    expect(decode((await firstReader.read()).value)).toBe("A2");
-    expect((await firstReader.read()).done).toBe(true);
-    expect(decode((await secondReader.read()).value)).toBe("B2");
-    expect((await secondReader.read()).done).toBe(true);
+    const drain = async (stream: typeof firstReader) => {
+      const parts: Uint8Array[] = [];
+      for (let next = await stream.read(); !next.done; next = await stream.read()) parts.push(next.value);
+      return Buffer.concat(parts).toString();
+    };
+    const [firstText, secondText] = await Promise.all([drain(firstReader), drain(secondReader), finishing]);
+    expect(firstText.length).toBe(firstOutage.expected.length);
+    expect(firstText === firstOutage.expected).toBe(true);
+    expect(secondText.length).toBe(secondOutage.expected.length);
+    expect(secondText === secondOutage.expected).toBe(true);
+    await vi.waitFor(() => expect(resumableSession.jobs.size).toBe(0));
     expect(backend.request).toHaveBeenCalledTimes(callsBeforeOutage + 2);
     reconnected.terminate();
     await once(reconnected, "close");

@@ -1269,7 +1269,7 @@ These rules apply to the complete repository.
   mesh admission, billing and distributed evidence. Preserve acknowledged WebSocket
   fragments so large uploads cannot starve worker pings over SSH.
   Resume interrupted streams only on the same signed worker process. Preserve
-  the bounded replay window and never resend a complete inference command. Run tsc -p tsconfig.build.json (production types) and
+  the bounded replay window by pausing reads while disconnected. Never resend a complete inference command. Run tsc -p tsconfig.build.json (production types) and
   tests/standalone-gguf.test.ts on Linux and qualify the actual pinned llama-server builds independently.
   Muse vision requires a verified projector and the worker vision flag. Keep its shared pool at 512K,
   restrict inputs to inline PNG and JPEG, reserve visual tokens and disable prefix reuse on image turns.
