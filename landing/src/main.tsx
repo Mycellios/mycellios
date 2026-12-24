@@ -91,13 +91,16 @@ const unifiedNetworkUrl = window.location.pathname.replace(/\/+$/, "") === "/sta
 if (unifiedNetworkUrl) window.history.replaceState({}, "", `/network${window.location.search}${window.location.hash}`);
 // Public production routes already ship their own metadata and content as HTML.
 // Keep the complete editorial catalog off the initial application bundle.
+function updatePageMetadata() {
+  void import("./seo").then(({ applySeoMetadata }) => applySeoMetadata());
+}
 const consoleUrl = new URL(window.location.href);
 if (["/network", "/dashboard"].includes(consoleUrl.pathname.replace(/\/+$/, "")) && consoleUrl.searchParams.get("view") === "overview") {
   consoleUrl.searchParams.delete("view");
   window.history.replaceState({}, "", `/engine${consoleUrl.search}${consoleUrl.hash}`);
 }
 if (import.meta.env.DEV || window.location.pathname.startsWith("/engine") || retiredDestination || unifiedNetworkUrl || ["stats.mycellios.com", "stats.localhost"].includes(window.location.hostname) || new URLSearchParams(window.location.search).has("view")) {
-  void import("./seo").then(({ applySeoMetadata }) => applySeoMetadata());
+  updatePageMetadata();
 }
 
 const path = window.location.pathname.length > 1
@@ -134,7 +137,7 @@ const page = surface === "engine" ? <EngineApp />
   : isEarn ? <EarnStudio />
   : isSpore ? <SporeStudio />
   : isNetwork ? <NetworkPage />
-  : isPanel ? <Panel accountEntry={path === "/account"} mobileEntry={path === "/browser" || path === "/mobile"} />
+  : isPanel ? <Panel onLocationChange={updatePageMetadata} accountEntry={path === "/account"} mobileEntry={path === "/browser" || path === "/mobile"} />
   : previousLanding ? <RebrandLanding /> : savedLanding ? <ModernLanding /> : rootedLanding ? <RootedLanding /> : assemblageLanding ? <AssemblageLanding /> : referenceLanding ? <ReferenceLanding /> : <HomeLanding />;
 
 /*

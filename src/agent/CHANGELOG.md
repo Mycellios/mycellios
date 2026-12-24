@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.144.0] - 2026-12-24
+
+### Added
+
+- Open the Engine console from the home page to explore models, manage API keys and review your devices and billing.
+
+### Changed
+
+- The home page now shows how Micos work together, with example conversations and a live view of the network.
+- Browse English and Spanish guides by topic, search for a task and pick up where you left off.
+
 ## [0.143.0] - 2026-12-24
 
 ### Added
