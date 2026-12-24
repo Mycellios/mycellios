@@ -68,9 +68,10 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
     const quote = this.provider.quoteForAccount?.(request,accountId) ?? this.provider.quote(request);
     checkDevOffer(accountId, request.model, quote);
     await quote.authorize?.();
-    await this.purchases.assertAdmitting(quote.provider??this.provider.provider);
+    const provider = quote.provider??this.provider.provider;
+    await this.purchases.assertAdmitting(provider);
     // Refuse before a stream opens, so the caller sees a clear daily-limit answer.
-    if (usdAtoms(quote.maximumUsd) === 0n) await this.purchases.assertFreeAllowance(accountId);
+    if (usdAtoms(quote.maximumUsd) === 0n) await this.purchases.assertFreeAllowance(accountId, provider);
     if (quote.maximumMicrounits > this.requestLimitMicrounits) throw new Error("managed_operator_budget_exceeded");
     const value = { accountId, digest: sha256CanonicalEvidence(request), maximum: quote.maximumMicrounits,
       expires: Math.min(quote.expiresAt, Date.now() + 60_000), executionDigest: sha256CanonicalEvidence({body:quote.body,fundingCostBasisPoints:quote.fundingCostBasisPoints??0,billingContext:quote.billingContext??null}) };
