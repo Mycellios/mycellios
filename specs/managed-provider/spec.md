@@ -153,7 +153,7 @@ They stay outside automatic routing, use zero-price account admission and
 idempotency, and never fall back to a paid model or an AntSeed buyer. Store the
 request digest and response without retaining the input recording. A trial may
 consume operator resources even when the user's charge is zero. After dispatch,
-a timeout or lost connection counts once toward the account's daily allowance.
+a timeout or lost connection counts once toward the account's direct allowance.
 Release the zero-cost reservation and record the failure atomically. A bridge
 refusal for lack of capacity (HTTP 429) leaves the allowance unchanged.
 
@@ -184,10 +184,11 @@ seller that fails the probe rests 15 minutes so another seller of that model is
 tried. A seller that answers `free_tier_exhausted` or `stake_required` did no work:
 its zero hold is released, the request fails with `managed_free_tier_exhausted` and
 the seller rests for 15 minutes (24 hours for `stake_required`) so the next refresh
-picks another route. Free allowances are shared
-by every account through one buyer, so each account may start
-`MYCELLIOS_MANAGED_FREE_DAILY_REQUESTS` free requests per UTC day (default 50);
-refused attempts do not count. Both limits answer 429 with a plain explanation,
+picks another route. The coordinator keeps two daily counters for each account.
+Direct Muse and Whisper share one counter. All other free offers share the
+other. Each counter allows `MYCELLIOS_MANAGED_FREE_DAILY_REQUESTS` requests
+per UTC day (default 50). The server selects the counter from the provider
+at quote and reservation. Refused attempts do not count. Both limits answer 429 with a plain explanation,
 also inside a stream. A free request never falls back to a priced offer.
 
 Persist an AntSeed attribution tag, request ID and feed position before the one
