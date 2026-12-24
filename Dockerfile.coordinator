@@ -33,9 +33,11 @@ RUN node scripts/prepare-coordinator-runtime-identity.mjs \
 # library extensions retain all Debian runtime dependencies (notably OpenSSL).
 # Node's /usr/local tree merges cleanly with the sealed Python installation.
 FROM coordinator-python-runtime AS runtime
+ARG MYCELLIOS_DEV_FREE_ENABLED=false
 COPY --from=node-runtime /usr/local /usr/local
 ENV NODE_ENV=production \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    MYCELLIOS_DEV_FREE_ENABLED=${MYCELLIOS_DEV_FREE_ENABLED}
 RUN node --version \
     && npm --version \
     && python -c "import ssl,safetensors,torch,transformers; print(ssl.OPENSSL_VERSION, torch.__version__, transformers.__version__, safetensors.__version__)"
