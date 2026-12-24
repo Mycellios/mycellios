@@ -8,10 +8,10 @@ import brandMark from "../assets/mycellios-mark-ivory.png";
 import { AccountModal } from "../AccountModal";
 import { PanelI18nProvider, usePanelI18n } from "../i18n/panel-i18n";
 import { Button, Heading, Link, Text } from "../ui/primitives";
-import { parseStatsSnapshot } from "../stats-model";
+import { PublicView } from "./PublicView";
 import { EngineKeys } from "./EngineKeys";
 import { Playground } from "./Playground";
-import { AccountView, Figures } from "./AccountView";
+import { AccountView } from "./AccountView";
 import { useEngineSession } from "./useEngineSession";
 import "../ui/agent-style.css";
 import "./engine.css";
@@ -23,35 +23,6 @@ const pages = [
   ["devices", "/engine/devices", Monitor],
   ["billing", "/engine/billing", Wallet],
 ] as const;
-
-const welcomeTitles = {
-  overview: "engine.intro", models: "engine.introModels", keys: "engine.introKeys",
-  devices: "engine.introDevices", billing: "engine.introBilling",
-} as const;
-
-function PublicActivity() {
-  const { t, locale } = usePanelI18n();
-  const [summary, setSummary] = useState<ReturnType<typeof parseStatsSnapshot>["summary"]>();
-  useEffect(() => {
-    const controller = new AbortController();
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]);
-    void fetch("/public/v1/snapshot", { cache: "no-store", signal }).then(async response => {
-      if (!response.ok) return;
-      const snapshot = parseStatsSnapshot(await response.json());
-      if (!signal.aborted) setSummary(snapshot.summary);
-    }).catch(() => { /* Public numbers are optional. */ });
-    return () => controller.abort();
-  }, []);
-  if (!summary) return null;
-  return <section className="eng-public">
-    <Link href="/network" className="eng-action">{t("engine.network")} <ArrowUpRight size={16} /></Link>
-    <Figures values={[
-      [t("engine.onlineNodes"), summary.online.toLocaleString(locale)],
-      [t("engine.registered"), summary.registered.toLocaleString(locale)],
-      [t("engine.tasks"), summary.completedJobs.toLocaleString(locale)],
-    ]} />
-  </section>;
-}
 
 function currentPath() {
   return globalThis.location?.pathname.replace(/\/+$/, "") ?? "/engine";
@@ -110,11 +81,11 @@ function Console() {
       <header><small>Mycellios Engine</small><Heading as="h1">{t(`engine.${page}`)}</Heading></header>
       {!ready ? <Text role="status">{t("engine.loading")}</Text> : !session ? <>
         <section className="eng-actions eng-welcome">
-          <div><Heading>{t(welcomeTitles[page])}</Heading><Text>{t("engine.description")}</Text></div>
+          <div><Heading>{t(`engine.intro.${page}`)}</Heading><Text>{t(`engine.description.${page}`)}</Text></div>
           {config.enabled ? <Button variant="primary" size="lg" onClick={() => setOpen(true)}>{t("shell.account.signInTitle")} <ArrowRight size={17} /></Button>
             : <><Text role="alert">{t("engine.unavailable")}</Text><Button variant="secondary" onClick={auth.retry}>{t("engine.retry")}</Button></>}
         </section>
-        <PublicActivity />
+        <PublicView key={page} page={page} />
       </> : page === "models" ? <Playground key={session.user.id} {...props} />
         : page === "keys" ? <EngineKeys key={session.user.id} {...props} />
         : <AccountView key={`${session.user.id}:${page}`} page={page} {...props} />}

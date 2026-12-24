@@ -55,9 +55,17 @@ body:has(.engine) { margin:0; background:#000; }
 .eng-main > header small { display:block; color:var(--eng-gold); text-transform:uppercase; letter-spacing:.15em; font-size:11px; font-weight:550; margin-bottom:12px; }
 .engine .eng-main > header h1 { font-size:clamp(36px,4vw,56px); letter-spacing:-.055em; }
 .eng-welcome { justify-content:space-between; }
+.eng-welcome > div { flex:1 1 380px; max-width:68ch; overflow-wrap:anywhere; }
 .eng-welcome .ui-text { margin:6px 0 0; }
 .eng-public, .eng-block { margin-top:42px; }
-.eng-public .eng-action { margin-bottom:16px; }
+.eng-public, .eng-steps { display:grid; gap:16px; }
+.engine-tool + .eng-action { margin-top:20px; }
+.engine .eng-rate strong { color:var(--eng-online); font-size:clamp(24px,3vw,40px); font-weight:500; letter-spacing:-.04em; }
+.eng-steps { padding-left:24px; }
+.eng-steps li { padding:0 0 16px 10px; border-bottom:1px solid var(--ui-line); }
+.eng-steps li::marker { color:var(--eng-gold); }
+.engine .engine-tool .eng-list strong { max-width:45%; }
+.engine .engine-tool [data-status="active"] { color:var(--eng-online); }
 .eng-actions, .engine .eng-action { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
 .eng-actions { margin:28px 0; gap:20px; }
 .engine .eng-action { color:var(--ui-muted); width:fit-content; gap:6px; }
