@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.143.0] - 2026-12-24
+
+### Added
+
+- Open the Mycellios Engine dashboard in your browser from the account menu.
+
+### Fixed
+
+- When Muse declines a request for insufficient Credits, a Mico can continue with an authorized backup. Desktop can now use a backup authenticated by the server without receiving the provider key.
+- Eligible server webhooks can try again after temporary model failures before any answer or tool use. Retries stop after four waits and respect existing spending permissions.
+
 ## [0.142.0] - 2026-12-24
 
 ### Added
