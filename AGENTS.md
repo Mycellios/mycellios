@@ -1081,7 +1081,7 @@ These rules apply to the complete repository.
   payer hold after 24 hours and exhausted recovery. Preserve the original
   purchase and its maximum in both budgets. Never charge that payer later.
   See the operator coverage rules in `specs/managed-provider/spec.md`.
-  Exact-zero AntSeed offers are the free route: skip stakers-only sellers, assume a
+  Exact-zero AntSeed offers supply the automatic free route: skip stakers-only sellers, assume a
   bounded window when undeclared, start accounts on the stable recommended
   `mycellios/managed/free` model over routes passing the coordinator's own zero-priced
   tool-call probe, ranked strongest first by market signals (never a hardcoded model),
@@ -1092,8 +1092,7 @@ These rules apply to the complete repository.
   uses the same order and retries. Each free model keeps a few reserve free sellers; an explicit 429
   allowance refusal rests the seller, promotes a reserve and may quote the same
   request again on another exact-zero route (FREE_REFUSAL_RETRIES), never on a
-  priced one and never after any other failure. AntSeed is
-  the only free route: an OpenRouter upstream never offers its zero-priced models
+  priced one and never after any other failure. An OpenRouter upstream never offers its zero-priced models
   (`free_requires_antseed`). A free route publishes and admits the seller's whole
   declared window (freeTextLimits, MANAGED_FREE_TEXT_MAX_REQUEST_BYTES = 1 MiB),
   not the paid 128 KiB byte bound, so a Mico's instructions and tools fit; paid
@@ -1304,8 +1303,13 @@ These rules apply to the complete repository.
   Log only rejection codes. Check with python3 -m unittest discover -s
   scripts/antseed-whisper and verify a real Kokoro clip before activation.
 
-- Keep the Muse free trial on its own zero-price provider so the paid
-  provider retains its 12 slots. The trial shares the existing private bridge,
+- On the Mycellios AntSeed seller, only Kokoro Free is advertised at zero price.
+  Keep the paid Muse and Kitten providers and both Kokoro variants. Keep
+  Whisper Base and Muse Free private. The opt-in managed direct models use
+  MYCELLIOS_MANAGED_DIRECT_FREE_CONFIG, authenticated accounts, zero quotes
+  and separate bridge credentials. Preserve Vast consent for Muse and keep
+  raw Whisper audio out of durable state. Check tests/managed-text-router.test.ts.
+  Keep the private Muse trial separate so paid Muse retains its 12 slots. The trial shares the existing private bridge,
   runs one replica with persistent state and counts health probes toward the
   daily cap. Keep text-only history within 1,000 UTF-8 bytes in total and
   buffer streaming responses until validation. Log only fixed reason codes.

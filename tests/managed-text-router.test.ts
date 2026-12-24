@@ -1,3 +1,6 @@
+import {directFreeBackend} from "../src/coordinator/managed-direct-free.js";
+import {visibleModels} from "../src/coordinator/managed-vast.js";
+import {wavFromSamples} from "../src/coordinator/long-form-transcription.js";
 import {describe,it,expect,vi} from "vitest";
 import {managedTextBackend,ManagedTextRouter} from "../src/coordinator/managed-text-router.js";
 import type {ManagedModel} from "../src/contracts/managed-provider.js";
@@ -33,5 +36,83 @@ describe("optional first-party provider with private upstream routing",()=>{
   expect(()=>new ManagedTextRouter([b],[{id:alias,backend:"openrouter",model:source},{id:alias,backend:"openrouter",model:source}])).toThrow("invalid");
   expect(()=>new ManagedTextRouter([b,b])).toThrow("invalid");
   expect(new ManagedTextRouter([b,managedTextBackend("other",adapter("other"))]).catalog()).toEqual([]);
+ });
+});
+
+const muse = "mycellios/managed/direct/muse-glimmer-1.5-free";
+const whisper = "mycellios/managed/direct/whisper-base-free";
+describe("direct free bridges", () => {
+ it("reserves direct names even when the operator has no bridge", () => {
+  const paid = managedTextBackend("openrouter", adapter("openrouter"));
+  expect(() => new ManagedTextRouter([paid], [{id:muse, backend:paid.id, model:source}])).toThrow("managed_routes_invalid");
+ });
+ const settings = {
+  muse:{url:"https://muse.internal/v1/chat/completions",token:"m".repeat(32)},
+  whisper:{url:"https://whisper.internal/v1/chat/completions",token:"w".repeat(32)},
+ };
+ const chat = {model:muse,messages:[{role:"user",content:"Hello"}],stream:true,max_tokens:512};
+ const audio = (data:string) => ({model:whisper,messages:[{role:"user",content:[{type:"input_audio",input_audio:{format:"wav",data}}]}]});
+ const consent = {accepted:async (id:string) => id === "owner"};
+ const completion = (model:string, n:number) => Response.json({id:"chatcmpl-123",model,object:"chat.completion",
+   choices:[{index:0,finish_reason:"stop",message:{role:"assistant",content:"Hello"}}],
+   usage:{prompt_tokens:n,completion_tokens:n,total_tokens:2*n},private:"ignored"});
+ it("requires independent, fixed HTTPS credentials and never accepts a destination from chat", () => {
+  for (const url of ["http://muse.internal/v1/chat/completions","https://user@muse.internal/v1/chat/completions",
+    settings.muse.url+"?dest=other","https://muse.internal/other"]) {
+   expect(()=>directFreeBackend({muse:{...settings.muse,url}},consent)).toThrow("managed_direct_config_invalid");
+  }
+  expect(()=>directFreeBackend({...settings,muse:{...settings.muse,token:settings.whisper.token}},consent)).toThrow("managed_direct_config_invalid");
+  const router = new ManagedTextRouter([directFreeBackend(settings,consent)]);
+  for (const invalid of [{...chat,url:settings.muse.url},{...chat,tools:[]},{...chat,messages:[{role:"user",content:"é".repeat(501)}]},
+    audio("https://other/clip.wav"),audio(Buffer.alloc(46).toString("base64")),audio(wavFromSamples(new Int16Array(480001)).toString("base64"))]) {
+   expect(()=>router.quoteForAccount(invalid,"owner")).toThrow("managed_request_invalid");
+  }
+ });
+ it("limits discovery and dispatch to accounts with the required consent and isolates the paid router",async()=>{
+  const transport = vi.fn<typeof fetch>().mockResolvedValue(completion("muse-glimmer-1.5-free",2));
+  const paid = adapter("antseed");
+  const router = new ManagedTextRouter([managedTextBackend("antseed",paid),directFreeBackend(settings,consent)],
+    [{id:alias,backend:"antseed",model:source}]);
+  const catalog = router.catalog();
+  expect(catalog.map(m=>m.id)).toEqual([alias,muse,whisper]);
+  expect((await visibleModels(catalog,null)).map(m=>m.id)).toEqual([alias]);
+  expect((await visibleModels(catalog,"other",consent)).map(m=>m.id)).toEqual([alias,whisper]);
+  expect((await visibleModels(catalog,"owner",consent)).map(m=>m.id)).toEqual([alias,muse,whisper]);
+  expect(()=>router.quote(chat)).toThrow("managed_model_unavailable");
+  expect(()=>router.quoteForAccount(chat,"guest:1")).toThrow("managed_model_unavailable");
+  await expect(router.quoteForAccount(chat,"other").authorize!()).rejects.toThrow("managed_vast_consent_required");
+  await router.ensureFresh(chat);
+  expect(paid.ensureFresh).not.toHaveBeenCalled();
+  const direct = new ManagedTextRouter([directFreeBackend(settings,consent,transport)]);
+  const q = direct.quoteForAccount(chat,"owner");
+  await q.authorize!();
+  expect(q).toMatchObject({maximumUsd:"0",maximumMicrounits:0,provider:"direct-free"});
+  expect(await direct.execute(q)).toMatchObject({usd:"0",response:{model:muse}});
+  expect(transport).toHaveBeenCalledWith(settings.muse.url,expect.objectContaining({redirect:"error",
+    headers:expect.objectContaining({authorization:"Bearer "+settings.muse.token})}));
+  expect(JSON.parse(String(transport.mock.calls[0]![1]!.body))).toMatchObject({stream:false,max_tokens:256,model:"muse-glimmer-1.5-free"});
+ });
+ it("sends a bounded inline WAV once and keeps audio out of the quote and receipt",async()=>{
+  const transport = vi.fn<typeof fetch>().mockResolvedValue(completion("mycellios-whisper-base-free",0));
+  const router = new ManagedTextRouter([directFreeBackend(settings,consent,transport)]);
+  const data = wavFromSamples(new Int16Array(480000)).toString("base64");
+  const q = router.quoteForAccount(audio(data),"other");
+  expect(JSON.stringify(q)).not.toContain(data);
+  const result = await router.execute(q);
+  expect(result).toMatchObject({usd:"0",response:{model:whisper}});
+  expect(JSON.stringify(result)).not.toContain(data);
+  expect(result.response).not.toHaveProperty("private");
+  expect(transport).toHaveBeenCalledExactlyOnceWith(settings.whisper.url,expect.objectContaining({redirect:"error",
+    headers:expect.objectContaining({authorization:"Bearer "+settings.whisper.token}),body:expect.stringContaining(data)}));
+ });
+ it("never retries a refusal, redirect or malformed completion on another route",async()=>{
+  const paid = adapter("antseed");
+  const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(null,{status:429}))
+   .mockResolvedValueOnce(new Response(null,{status:302})).mockResolvedValueOnce(completion("other",1));
+  const router = new ManagedTextRouter([managedTextBackend("antseed",paid),directFreeBackend(settings,consent,transport)]);
+  for (const error of ["managed_free_tier_exhausted","managed_direct_unavailable","managed_direct_unavailable"])
+   await expect(router.execute(router.quoteForAccount(chat,"owner"))).rejects.toThrow(error);
+  expect(transport).toHaveBeenCalledTimes(3);
+  expect(paid.execute).not.toHaveBeenCalled();
  });
 });

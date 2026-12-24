@@ -319,7 +319,7 @@ it("retains a validated Muse receipt when delivery fails and the upstream socket
   });
   expect(chunk).toHaveBeenCalledTimes(1);
 });
-it("extends only Vast chat, quote and nested execute HTTP bodies", async () => {
+it("extends Vast bodies and admits bounded direct Whisper audio on quote and nested execute", async () => {
   const app = Fastify();
   try {
     for (const path of ["chat","quote","execute"]) {
@@ -335,6 +335,9 @@ it("extends only Vast chat, quote and nested execute HTTP bodies", async () => {
       expect((await post(id,524288)).statusCode).toBe(200);
       expect((await post(id+"-other",path === "chat" ? 524288 : 60000)).statusCode).toBe(413);
       expect((await post(id,850000)).statusCode).toBe(413);
+      const whisper = "mycellios/managed/direct/whisper-base-free";
+      expect((await post(whisper,380000)).statusCode).toBe(200);
+      expect((await post(whisper,430000)).statusCode).toBe(413);
     }
   } finally { await app.close(); }
 });
