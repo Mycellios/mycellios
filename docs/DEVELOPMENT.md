@@ -2174,10 +2174,13 @@ configured provider, including private trials. Keep the deferred free-channel
 opening fix when replacing the seller. Check the selected services and prices
 after restart. A running daemon can still have advertising paused for low gas.
 
+#### Free allowances and the Mycellios pool
+
 Kokoro Free is the only free AntSeed offer. The rolling 24-hour allowance
-starts at 10 requests per buyer address and 30 per IP. With 52 or 520 units
-of active power in the Mycellios pool, the address allowance rises to 20 or
-50 respectively. Paid services keep their listed prices.
+starts at 2 requests per buyer address and 6 per IP. With 52 or 520 units
+of active power in the Mycellios pool, the allowance rises to 4 or 10
+requests respectively. Buyers sharing a stake share its allowance.
+Automatic gas refills are disabled. Paid services keep their listed prices.
 
 Check [live limits](https://antscan.co/api/free-tier?seller=0x5bebb66821636713c01d59c74b59370f7c9ea1c9)
 and [pool details](https://github.com/Mycellios/antseed-verification#how-to-find-the-right-pool)
@@ -2227,7 +2230,8 @@ Each sample uses the default voice for that language. Listening is free.
 [Dansk](../assets/readme/kitten/da.wav) · [Suomi](../assets/readme/kitten/fi.wav) · [日本語](../assets/readme/kitten/ja.wav) · [한국어](../assets/readme/kitten/ko.wav) ·
 [Nederlands](../assets/readme/kitten/nl.wav) · [Svenska](../assets/readme/kitten/sv.wav) · [Kiswahili](../assets/readme/kitten/sw.wav) · [Türkçe](../assets/readme/kitten/tr.wav)
 
-To synthesize your own clip, check the live price and budget first. This
+Kitten costs $0.30 per million input tokens with no output token charge.
+Check the live price and budget before synthesizing a clip. This
 example makes one paid call from your local AntSeed buyer. Run it from
 the repository root and use fresh output paths.
 
