@@ -139,7 +139,13 @@ describe("direct free bridges", () => {
     response:{model:muse,choices:[{message:{content:"Hello"}}],usage:{total_tokens:7}}});
   expect(chunk).not.toHaveBeenCalled();
   expect(JSON.parse(node.mock.calls.at(-1)![1].body!)).toMatchObject({model:"muse",max_tokens:256});
-  await expect(router.execute(router.quoteForAccount(chat,"other"))).rejects.toThrow("managed_direct_unavailable");
+  await expect(router.execute(router.quoteForAccount(chat,"other"))).rejects.toThrow("managed_vast_consent_required");
+  node.mockResolvedValueOnce(new Response(null,{status:429}));
+  await expect(router.execute(q)).rejects.toThrow("managed_free_tier_exhausted");
+  node.mockResolvedValueOnce(new Response(null,{status:413}));
+  await expect(router.execute(q)).rejects.toMatchObject({notSubmitted:true});
+  node.mockRejectedValueOnce(new Error("connection lost"));
+  await expect(router.execute(q)).rejects.toThrow("managed_direct_unavailable");
   const hold = Promise.withResolvers<void>(); gate = hold.promise;
   const first = router.execute(router.quoteForAccount(chat,"owner"));
   await expect(router.execute(router.quoteForAccount(chat,"owner"))).rejects.toThrow("managed_free_tier_exhausted");

@@ -152,8 +152,11 @@ export function directFreeBackend(source: unknown, consent: {accepted(id:string)
                 throw new Error("managed_response_invalid");
               return {response:{...value,usage:{prompt_tokens:i,completion_tokens:o,total_tokens:i+o}},
                 receiptId:result.receiptId,usd:"0",inputTokens:i,outputTokens:o};
-            } catch { throw new Error("managed_direct_unavailable"); }
-            finally { busy = false; }
+            } catch (error) {
+              // A definitive pre-dispatch refusal must not consume the free allowance.
+              if (error instanceof Error && "notSubmitted" in error && error.notSubmitted === true) throw error;
+              throw new Error("managed_direct_unavailable");
+            } finally { busy = false; }
           }
           const timeout = AbortSignal.timeout(muse ? 240_000 : 25_000);
           const signal = client ? AbortSignal.any([client,timeout]) : timeout;

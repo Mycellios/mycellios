@@ -254,7 +254,8 @@ export function vastBackend(path: string | {secret:string;port:number}, consent:
           });
           if ([400,401,403,413,429].includes(r.status)) {
             await r.body?.cancel();
-            throw Object.assign(new Error("managed_request_refused"), { notSubmitted: true });
+            const code = unpaidDeadlineMs && r.status === 429 ? "managed_free_tier_exhausted" : "managed_request_refused";
+            throw Object.assign(new Error(code), { notSubmitted: true });
           }
           // Client delivery is best effort. Keep consuming the paid stream through its receipt.
           const detach = () => { chunk = undefined; };
