@@ -81,16 +81,15 @@ test('rebuilds the fixed Muse request, then restores the free alias and preserve
   assert.deepEqual(JSON.parse(body), { ...valid, model: completion.model, max_tokens: 128, stream: false });
 });
 
-test('rejects invalid, streamed, tool and oversized input before reserving quota', async t => {
+test('rejects invalid, tool and oversized input before reserving quota', async t => {
   const { start, calls, budget } = await fixture(t);
   const { post, base } = await start();
-  for (const body of [null, { ...valid, model: completion.model }, { ...valid, stream: true },
+  for (const body of [null, { ...valid, model: completion.model },
     { ...valid, tools: [] }, { ...valid, store: true }, { ...valid, stream_options: {} },
-    ...[null, 0, 257, 1.5, '128'].map(max_tokens => ({ ...valid, max_tokens })),
+    ...[null, 0, 1.5, '128'].map(max_tokens => ({ ...valid, max_tokens })),
     ...['', 'á'.repeat(501), '\ud800', [], null].map(content => ({ ...valid, messages: [{ role: 'user', content }] })),
     { ...valid, messages: [{ role: 'system', content: 'hello' }] },
-    { ...valid, messages: [{ ...valid.messages[0], name: 'extra' }] },
-    { ...valid, messages: [...valid.messages, ...valid.messages] }]) {
+    { ...valid, messages: [{ ...valid.messages[0], name: 'extra' }] }]) {
     await refused(await post(body), 400, 'invalid_request');
   }
   await refused(await post(valid, { 'content-encoding': 'gzip' }), 415, 'unsupported_media_type');
@@ -122,6 +121,109 @@ test('rejects invalid, streamed, tool and oversized input before reserving quota
     await response.json();
     assert.equal(JSON.parse(calls.at(-1).body).max_tokens, max_tokens);
   }
+});
+
+test('accepts system and assistant/user history, normalizes text parts and clamps max_completion_tokens', async t => {
+  const { start, calls } = await fixture(t);
+  const { post } = await start();
+  const response = await post({
+    model, temperature: 1.5, n: 1, max_completion_tokens: 300,
+    messages: [
+      { role: 'system', content: 'be brief' },
+      { role: 'user', content: [{ type: 'text', text: 'hello ' }, { type: 'text', text: 'world' }] },
+      { role: 'assistant', content: 'greetings' },
+      { role: 'user', content: 'again' },
+    ],
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ...completion, model });
+  assert.equal(calls.length, 1);
+  assert.deepEqual(JSON.parse(calls[0].body), {
+    model: completion.model,
+    messages: [
+      { role: 'system', content: 'be brief' },
+      { role: 'user', content: 'hello world' },
+      { role: 'assistant', content: 'greetings' },
+      { role: 'user', content: 'again' },
+    ],
+    max_tokens: 256, temperature: 1.5, stream: false,
+  });
+  for (const temperature of [0, 2]) {
+    const bounded = await post({ ...valid, temperature });
+    assert.equal(bounded.status, 200);
+    await bounded.json();
+    assert.equal(JSON.parse(calls.at(-1).body).temperature, temperature);
+  }
+  const clamped = await post({ ...valid, max_tokens: 257 });
+  assert.equal(clamped.status, 200);
+  await clamped.json();
+  assert.equal(JSON.parse(calls.at(-1).body).max_tokens, 256);
+});
+
+test('streams a validated response as buffered SSE with the free alias', async t => {
+  const { start, calls } = await fixture(t);
+  const { post } = await start();
+  const response = await post({ ...valid, stream: true, stream_options: { include_usage: true } });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('content-type'), 'text/event-stream');
+  const frames = (await response.text()).split('\n\n').filter(Boolean)
+    .map(frame => frame.slice('data: '.length));
+  assert.deepEqual(frames, [
+    JSON.stringify({ id: completion.id, created: completion.created, model,
+      object: 'chat.completion.chunk',
+      choices: [{ index: 0, delta: { role: 'assistant', content: 'hello' }, finish_reason: null }] }),
+    JSON.stringify({ id: completion.id, created: completion.created, model,
+      object: 'chat.completion.chunk',
+      choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }),
+    JSON.stringify({ id: completion.id, created: completion.created, model,
+      object: 'chat.completion.chunk', choices: [], usage }),
+    '[DONE]',
+  ]);
+  assert.equal(calls.length, 1);
+  assert.equal(JSON.parse(calls[0].body).stream, false);
+
+  const plain = await post({ ...valid, stream: true });
+  assert.equal(plain.status, 200);
+  const plainFrames = (await plain.text()).split('\n\n').filter(Boolean);
+  assert.equal(plainFrames.length, 3);
+  assert.equal(plainFrames.at(-1), 'data: [DONE]');
+  assert.ok(!plainFrames.some(frame => frame.includes('prompt_tokens')));
+});
+
+test('rejects invalid history, sampling and stream options before reserving quota', async t => {
+  const { start, calls, budget } = await fixture(t);
+  const { post } = await start();
+  const user = content => ({ role: 'user', content });
+  const assistant = content => ({ role: 'assistant', content });
+  const system = content => ({ role: 'system', content });
+  const nine = Array.from({ length: 9 }, () => user('hi'));
+  for (const body of [
+    { ...valid, stream: false, stream_options: { include_usage: true } },
+    { ...valid, stream: true, stream_options: {} },
+    { ...valid, stream: true, stream_options: { include_usage: 'yes' } },
+    { ...valid, stream: true, stream_options: { include_usage: true, extra: 1 } },
+    { ...valid, stream: 'true' },
+    ...[0, 2, '1', null].map(n => ({ ...valid, n })),
+    ...[-0.1, 2.1, '1', null].map(temperature => ({ ...valid, temperature })),
+    { ...valid, max_tokens: 10, max_completion_tokens: 10 },
+    ...[null, 0, 1.5, '128', 2 ** 53].map(max_completion_tokens => ({ ...valid, max_completion_tokens })),
+    { ...valid, messages: nine },
+    { ...valid, messages: [] },
+    { ...valid, messages: [user('hi'), assistant('ok')] },
+    { ...valid, messages: [user('hi'), system('late'), user('again')] },
+    { ...valid, messages: [system('one'), system('two'), user('hi')] },
+    { ...valid, messages: [{ role: 'tool', content: 'hi' }] },
+    { ...valid, messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,x' } }] }] },
+    { ...valid, messages: [{ role: 'user', content: [{ type: 'text', text: 'hi', extra: 1 }] }] },
+    { ...valid, messages: [{ role: 'user', content: [{ type: 'text', text: '' }] }] },
+    { ...valid, messages: [{ role: 'user', content: [{ type: 'text', text: '\ud800' }] }] },
+    { ...valid, messages: [{ ...user('hi'), tool_calls: [] }] },
+    { ...valid, messages: [system('á'.repeat(300)), user('á'.repeat(251))] },
+  ]) {
+    await refused(await post(body), 400, 'invalid_request');
+  }
+  assert.equal(calls.length, 0);
+  await assert.rejects(readFile(budget), { code: 'ENOENT' });
 });
 
 test('requires trial authentication and always refuses separate health routes', async t => {
