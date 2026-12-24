@@ -1,4 +1,4 @@
-// One lane per direct model and coordinator. Limit waiting audio in memory
+// One Whisper lane per coordinator. Limit waiting audio in memory
 // and leave room for other accounts even when a single caller floods a lane.
 const directWaitMs = 20 * 60_000;
 export class DirectFreeQueue {

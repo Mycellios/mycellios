@@ -1,3 +1,3 @@
 ### Changed
 
-- Free Muse and Whisper requests now wait their turn when the model is busy. Neither model has a daily request quota.
+- Independent free Muse requests run in parallel while the GPU has capacity. Whisper processes requests in arrival order. Neither model has a daily request quota.

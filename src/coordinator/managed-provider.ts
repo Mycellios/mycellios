@@ -70,7 +70,7 @@ export async function initializeManagedProvider(config: CoordinatorConfig, datab
   const backends = [backend];
   if (path && consent) backends.push(vastBackend(path,consent));
   if (directPath && consent) backends.push(directFreeBackend(directPath,consent,fetch,
-    path ? vastBackend(path,consent,undefined,240_000) : undefined));
+    path ? vastBackend(path,consent,undefined,24 * 60_000) : undefined));
   const provider = new ManagedTextRouter(backends,settings.textRoutes);
   // The first account sees the full current catalog, without a second-open warmup.
   // Metadata failures are isolated by the router; native inference remains available.
