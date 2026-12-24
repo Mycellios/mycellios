@@ -119,6 +119,17 @@ function prepare(request: ManagedTextRequest, model: Model, vision: boolean) {
   return { body, bytes };
 }
 
+// A separate file lets the operator enable coverage after all older replicas have drained.
+export function sponsoredVastAccount(path: string): string | undefined {
+  try {
+    const digest = readFileSync(path + ".sponsor", "utf8").trim();
+    if (/^[0-9a-f]{64}$/.test(digest)) return digest;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+  }
+  throw new Error("managed_vast_sponsor_invalid");
+}
+
 export function vastBackend(path: string | {secret:string;port:number}, consent: Pick<VastConsent,"accepted">, transport = privateRequest): ManagedTextBackend {
   const { secret, port } = z.strictObject({
     secret: z.string().regex(/^[a-f0-9]{64}$/), port: z.int().min(1024).max(65535),

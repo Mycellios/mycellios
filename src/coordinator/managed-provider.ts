@@ -1,4 +1,4 @@
-import { VastConsent, vastBackend, isVast } from "./managed-vast.js";
+import { VastConsent, vastBackend, isVast, sponsoredVastAccount } from "./managed-vast.js";
 import { mountVoiceWallet } from "./voice-wallet.js";
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import type { CoordinatorConfig } from "../core/config.js";
@@ -45,8 +45,10 @@ export async function initializeManagedProvider(config: CoordinatorConfig, datab
   // unit contracts may enter the managed media catalog; legacy offers are fixtures.
   if(config.managedProvider.mediaOffers?.length)throw new Error("managed_media_cost_contract_not_qualified");
   if (!config.apiAccessEnabled || !wallet) throw new Error("managed_provider_requires_accounts_and_credit_funding");
+  const path = process.env.MYCELLIOS_MANAGED_VAST_CONFIG;
   const purchases = new ManagedPurchases(database, wallet, config.managedProvider.dailyLimitMicrounits,
-    config.managedProvider.totalLimitMicrounits, eventDemoBudget(config.eventDemo), config.managedProvider.freeDailyRequests);
+    config.managedProvider.totalLimitMicrounits, eventDemoBudget(config.eventDemo), config.managedProvider.freeDailyRequests,
+    path ? () => sponsoredVastAccount(path) : undefined);
   await purchases.initialize();
   const settings = config.managedProvider;
   const upstream = settings.upstream ?? "antseed";
@@ -58,7 +60,6 @@ export async function initializeManagedProvider(config: CoordinatorConfig, datab
       : new ManagedOpenRouter(settings.openRouterKey ?? "", settings.modelAllowlist, fetch, settings.fundingCostBasisPoints ?? null);
   const backend = text instanceof ManagedAntseedText ? managedTextBackend("antseed",text)
     : text instanceof ManagedAntseedGateway ? managedTextBackend("antseed-gateway",text) : managedTextBackend("openrouter",text);
-  const path = process.env.MYCELLIOS_MANAGED_VAST_CONFIG;
   const consent = path ? new VastConsent(database) : null;
   if (settings.textRoutes?.some(route => isVast(route.id) || route.backend==="vast-gguf"))
     throw new Error("managed_routes_invalid");
