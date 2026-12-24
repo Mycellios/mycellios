@@ -2271,6 +2271,14 @@ and its own `token`. Forward only to the corresponding trial or transcription
 bridge. Keep both engines private and verify TLS from the coordinator.
 Do not place the tokens in the repository or in client settings.
 
+In the signed-in Engine Playground, select Whisper Base Free and choose a
+WAV file, or select Muse Free and enter text. Check the quote and explicitly
+accept zero Credits. If the connection drops after submission, use the status
+button to check the same request. The China processing disclosure manages
+the account-wide Vast permission, including API keys and access to paid Muse
+and Qwen. Accepting this notice alone does not submit an inference request.
+Whisper requires no Vast permission.
+
 After activation, check `GET /v1/managed/models` with an authenticated account.
 Use `POST /v1/chat/completions` with the usual bearer, a fresh `Idempotency-Key`,
 `X-Mycellios-Funding: contribution-credits` and

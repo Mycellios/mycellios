@@ -28,7 +28,15 @@
   gap:32px;
   & > div { min-width:0; display:grid; grid-template-columns:minmax(0,1fr); gap:16px; align-content:start; }
   & section { padding-top:20px; border-top:1px solid #303030; }
+  & input[type="checkbox"] { width:auto; padding:0; flex:none; }
+  & .engine-consent { border-top:1px solid #303030; padding-top:16px; display:grid; gap:12px; }
+  & .engine-consent summary { cursor:pointer; font-weight:600; }
+  & .engine-consent-body { display:grid; gap:12px; }
+  & .engine-consent-agree { display:flex; gap:10px; align-items:flex-start; }
+  & .engine-consent-agree input[type="checkbox"] { margin-top:3px; }
+  & .engine-audio-file { overflow-wrap:anywhere; word-break:break-word; }
 }
 @media (max-width:900px) {
   .engine .engine-play { grid-template-columns:minmax(0,1fr); }
+  .engine .engine-play :is(.engine-consent .ui-button, footer .ui-button) { width:100%; }
 }
