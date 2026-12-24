@@ -1,3 +1,4 @@
+import { DIRECT_AUDIO_BYTES, DIRECT_MUSE, DIRECT_WHISPER, isDirectFree } from "../contracts/managed-provider.js";
 import { createHmac } from "node:crypto";
 import { request as httpRequest } from "node:http";
 import { Readable } from "node:stream";
@@ -20,23 +21,26 @@ const names = { muse: "Muse Glimmer 1.5 30B", "qwen4-35b-a3b": "Qwen4 35B A3B" }
 const vastBytes = 4 * 1024 * 1024;
 
 // Count bytes before JSON parsing, including chunked uploads and whitespace.
-// Only the two exact model IDs qualify for the larger transport envelope.
+// Only Vast and bounded direct WAV requests qualify for a larger transport envelope.
 export function vastBodyLimits(standard: number, wrapped = false): RouteShorthandOptions {
-  const oversized = new WeakSet<FastifyRequest>();
+  const oversized = new WeakMap<FastifyRequest,number>();
   return {
     bodyLimit: vastBytes + (wrapped ? 8192 : 0),
     preParsing(request, _reply, payload, done) {
       let bytes = 0;
       payload.on("data", chunk => {
         bytes += Buffer.byteLength(chunk);
-        if (bytes > standard) oversized.add(request);
+        if (bytes > Math.min(standard, DIRECT_AUDIO_BYTES)) oversized.set(request,bytes);
       });
       done(null, payload);
     },
     async preValidation(request, reply) {
-      if (!oversized.has(request)) return;
+      const bytes = oversized.get(request);
+      if (bytes === undefined) return;
       const body = request.body as { model?: string; request?: { model?: string } } | null;
       const model = wrapped ? body?.request?.model : body?.model;
+      const limit = model === DIRECT_WHISPER ? DIRECT_AUDIO_BYTES + (wrapped ? 8192 : 0) : standard;
+      if (bytes <= limit) return;
       if (!model || !isVast(model)) return reply.code(413).send({ code: "FST_ERR_CTP_BODY_TOO_LARGE" });
     },
   };
@@ -269,7 +273,9 @@ export function vastBackend(path: string | {secret:string;port:number}, consent:
 
 export async function visibleModels<T extends {id:string}>(models:T[], id:string | null,
   consent?:Pick<VastConsent,"accepted"> | null, demoModel?:string) {
+  if (!id || /^(guest|demo):/.test(id)) models = models.filter(m => !isDirectFree(m.id));
   if (id?.startsWith("demo:")) return models.filter(m => !isVast(m.id) && m.id === demoModel);
-  if (!models.some(m => isVast(m.id)) || (id && await consent?.accepted(id))) return models;
-  return models.filter(m => !isVast(m.id));
+  const needsConsent = (model:string) => isVast(model) || model === DIRECT_MUSE;
+  if (!models.some(m => needsConsent(m.id)) || (id && await consent?.accepted(id))) return models;
+  return models.filter(m => !needsConsent(m.id));
 }

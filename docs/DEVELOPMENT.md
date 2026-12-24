@@ -2151,45 +2151,18 @@ and current prices before sending a paid request. Mycellios processes the
 request on a rented Vast.ai GPU in China. The host can read prompts and
 Mycellios retains responses for settlement and replay. Use public data only.
 
-#### Free code review
+#### Mycellios seller selection
 
-Run this from a local AntSeed buyer that allows the Mycellios seller. Check
-the live price is zero first. Keep the text across all messages within 1,000 UTF-8
-bytes. Output is capped at 256 tokens. The free offer handles one request
-at a time. Up to 50 attempts are shared across all buyers each UTC day,
-including health checks. The seller's per-address and IP limits also apply.
-If busy or out of quota, try again later. This command never switches to paid Muse.
+Select `mycellios-speech,mycellios-muse-vast-china,mycellios-kitten` with the
+AntSeed seller's `--provider` option. Omitting the selector loads every
+configured provider, including private trials. Keep the deferred free-channel
+opening fix when replacing the seller. Check the selected services and prices
+after restart. A running daemon can still have advertising paused for low gas.
 
-```sh
-curl --fail-with-body http://127.0.0.1:8377/v1/chat/completions \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "model": "5bebb66821636713c01d59c74b59370f7c9ea1c9@muse-glimmer-1.5-free",
-    "messages": [{"role":"user","content":"What does Python return for 5 // 2? Show a failing test for a mean function that uses //."}],
-    "max_tokens": 128, "stream": false
-  }'
-```
-
-If your client returns `invalid_request`, start with the exact example
-above. The trial supports up to eight text messages ending with a user
-question, including an optional initial system message. Omit tools and
-attachments. Use either `max_tokens` or `max_completion_tokens`. The default
-is 128. A larger requested maximum is capped at 256. You can set
-`temperature` from 0 to 2 and `n` to 1. With `stream: true`, the trial
-sends buffered events after validation and can include usage through
-`stream_options.include_usage`. An invalid request may still count against
-the buyer allowance.
-
-#### Free allowances and the Mycellios pool
-
-Try the free models first. If this project helps you, a GitHub star helps
-other developers find it. You can use the base allowance without staking.
-
-Muse Free, Kokoro Free and Whisper Base Free share a rolling 24-hour
-allowance. The current base is 10 requests per buyer address and 30 per IP.
-At 52 or 520 units of active power in the Mycellios pool, the allowance
-becomes 20 or 50 requests respectively. Muse Free still has a separate
-global cap of 50 attempts a day. Paid services keep their listed prices.
+Kokoro Free is the only free AntSeed offer. The rolling 24-hour allowance
+starts at 10 requests per buyer address and 30 per IP. With 52 or 520 units
+of active power in the Mycellios pool, the address allowance rises to 20 or
+50 respectively. Paid services keep their listed prices.
 
 Check [live limits](https://antscan.co/api/free-tier?seller=0x5bebb66821636713c01d59c74b59370f7c9ea1c9)
 and [pool details](https://github.com/Mycellios/antseed-verification#how-to-find-the-right-pool)
@@ -2268,7 +2241,7 @@ revision `8e89ae2a718ee4bb893c67d67657e520e6112faf` under weights/.
 Use a private network on port 8091, mount the bearer token read-only at
 /voice/token and allow eSpeak to load its temporary library from tmpfs.
 
-### Try Spanish speech and transcription through AntSeed
+### Try Spanish speech through AntSeed
 
 Use the same buyer and seller prefix as above. Start with the free Spanish
 voice. To continue beyond the free allowance, explicitly select
@@ -2288,34 +2261,37 @@ curl --fail-with-body http://127.0.0.1:8377/v1/chat/completions \
 node scripts/read-kokoro-audio.mjs speech.json speech.wav
 ```
 
-For `mycellios-whisper-base-free`, send one user message with an
-`input_audio` part in the chat completions request. Use public speech in
-Spanish or English. A text prompt alone cannot be transcribed. The following
-example converts the sample to mono 16 kHz PCM16 and requires FFmpeg and Python 3.
-The optional adapter in `scripts/antseed-whisper` also accepts mono PCM16
-at 24 kHz, including direct Kokoro clips. Use at most 30 seconds, 8 KiB of
-WAV headers and metadata and 1,950,000 bytes per JSON request. The original
-audio digest is checked before conversion when supplied. Only inline audio
-is accepted. Keep the engine and adapter private, with the bearer token
-mounted read-only at `/voice/token`. A health ping checks availability.
-Verify transcription separately using the sample below.
+### Direct free Muse and Whisper in Mycellios
 
-```sh
-ffmpeg -nostdin -n -i speech.wav -ac 1 -ar 16000 -c:a pcm_s16le -fflags +bitexact sample.wav &&
-python3 - <<'PYTHON'
-import base64, json, pathlib, urllib.request
-wav = pathlib.Path("sample.wav").read_bytes()
-assert 44 < len(wav) <= 960044
-audio = {"format": "wav", "data": base64.b64encode(wav).decode("ascii")}
-payload = {"model": "5bebb66821636713c01d59c74b59370f7c9ea1c9@mycellios-whisper-base-free",
-           "messages": [{"role": "user", "content": [{"type": "input_audio", "input_audio": audio}]}],
-           "stream": False, "max_tokens": 1}
-req = urllib.request.Request("http://127.0.0.1:8377/v1/chat/completions",
-                             json.dumps(payload).encode(), {"Content-Type": "application/json"})
-with urllib.request.urlopen(req, timeout=60) as response:
-    print(json.load(response)["choices"][0]["message"]["content"])
-PYTHON
-```
+With managed inference enabled, mount a read-only secret JSON file and set
+`MYCELLIOS_MANAGED_DIRECT_FREE_CONFIG` to its absolute path. Omit the setting
+to disable both routes. Include one or both keys, `muse` and `whisper`. Each
+value contains a distinct private HTTPS `url` ending in `/v1/chat/completions`
+and its own `token`. Forward only to the corresponding trial or transcription
+bridge. Keep both engines private and verify TLS from the coordinator.
+Do not place the tokens in the repository or in client settings.
+
+After activation, check `GET /v1/managed/models` with an authenticated account.
+Use `POST /v1/chat/completions` with the usual bearer, a fresh `Idempotency-Key`,
+`X-Mycellios-Funding: contribution-credits` and
+`X-Mycellios-Max-Credit-Microunits: 0`. The direct models require no AntSeed
+buyer. The automatic free model and paid model IDs remain separate.
+
+- `mycellios/managed/direct/muse-glimmer-1.5-free` requires consent for
+  processing in China. Send up to eight text messages ending with a user
+  question, at most 1,000 UTF-8 bytes altogether. Output is capped at 256
+  tokens. The operator's trial capacity and budget still apply.
+- `mycellios/managed/direct/whisper-base-free` requires one user message
+  containing a single `input_audio` part with `input_audio.format` set to
+  `wav` and `input_audio.data` containing inline base64. Use mono PCM16 at
+  16 or 24 kHz, up to 30 seconds, with streaming disabled. A plain text
+  request cannot test transcription.
+
+Before opening either route, verify a zero quote, successful response,
+unchanged user balance and no AntSeed channel. Test Whisper with a known
+Kokoro clip. Disable a route by removing its entry and restarting the
+coordinator through the release process. Keep the remaining entry valid
+or remove the environment setting when disabling the last route.
 
 ### Optional AntSeed seller for Muse Glimmer 1.5
 
@@ -2373,15 +2349,14 @@ That deadline does not cancel inference already in progress. The
 managed route still enforces its own account limits, consent and charges.
 
 Run the optional trial as a single private Node 24 process with a writable
-persistent /state directory. Route only `muse-glimmer-1.5-free` through a
-separate OpenAI provider at zero input, cached input and output prices.
+persistent /state directory. Keep `muse-glimmer-1.5-free` behind the direct Mycellios route.
 Set TRIAL_TOKEN to the dedicated trial bearer and MUSE_TOKEN to the private
 Muse bridge bearer. Never expose either to buyers. Keep the paid provider
-unchanged and the seller's free-tier limiter enabled. Space synthetic trial
+unchanged and the trial budget enabled. Space synthetic trial
 requests at least six hours apart during normal operation. Each attempt
 uses the trial quota and may consume the existing managed budget. The trial
-shares capacity with paid requests. To roll back, withdraw only the trial
-provider before stopping its proxy and preserve the usage counter.
+shares capacity with paid requests. To roll back, disable only the direct trial
+route before stopping its proxy and preserve the usage counter.
 
 The optional `MUSE_EXTENDED=1` mode requires the signing key and a worker
 with the v2 verifier. Deploy the worker first. For Compose, add

@@ -174,6 +174,12 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
         await this.usage.failUsage(reservation.id, "managed_free_tier_exhausted");
         throw error;
       }
+      // A direct bridge has no supplier charge or late receipt. Preserve the key even on a timeout.
+      if (quote.provider === "direct-free" && quote.maximumUsd === "0" && error instanceof Error && error.message === "managed_direct_unavailable") {
+        await this.purchases.release(reservation.id, accountId, true);
+        await this.usage.failUsage(reservation.id, error.message);
+        throw error;
+      }
       // A provider that proved its service accepted nothing (a definitive refusal) did no billable work.
       if (error instanceof Error && (error as { notSubmitted?: unknown }).notSubmitted === true) {
         await this.purchases.release(reservation.id, accountId, true);
