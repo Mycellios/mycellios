@@ -2301,6 +2301,12 @@ and Qwen. Accepting this notice alone does not submit an inference request.
 Whisper requires no Vast permission.
 
 Direct Muse and Whisper have independent waiting queues and no daily quota.
+Each coordinator processes one request per model at a time in arrival order.
+Each model can hold 12 waiting requests, up to four per account, for at most
+20 minutes. A full queue or expired wait returns a busy response before
+reservation. A disconnect removes the waiter. Queues live in memory and do
+not survive a coordinator restart. The Playground allows 25 minutes for
+waiting and inference together.
 The daily free allowance still applies to external models. Keep the original
 idempotency key when checking an interrupted request. Account rate limits,
 input validation and available compute still apply.
