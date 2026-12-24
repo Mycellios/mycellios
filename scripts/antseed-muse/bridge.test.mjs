@@ -522,3 +522,40 @@ test("extended node refusal is unavailable and truncated arguments never reach a
   assert.equal(data.usage.completion_tokens, request.max_tokens);
   assert.equal(attempts, 2);
 });
+
+test("free chat uses one bounded private bridge call and returns only public SSE", async t => {
+  const { createTrial } = await import("./trial.mjs");
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const stateDirectory = await mkdtemp(join(tmpdir(), "muse-free-bridge-"));
+  t.after(() => rm(stateDirectory, { recursive: true, force: true }));
+  const sent = [];
+  const post = await setup(t, async (_url, init) => {
+    sent.push(JSON.parse(init.body));
+    return Response.json(result);
+  });
+  const trial = createTrial({
+    trialToken: "trial", museToken: seller, stateDirectory,
+    transport: (_url, init) => post(JSON.parse(init.body), undefined, undefined, init.signal),
+  }).listen(0, "127.0.0.1");
+  t.after(() => trial.close());
+  await once(trial, "listening");
+  const response = await fetch("http://127.0.0.1:" + trial.address().port + "/v1/chat/completions", {
+    method: "POST", headers: { authorization: "Bearer trial", "content-type": "application/json" },
+    body: JSON.stringify({
+      model: "muse-glimmer-1.5-free", temperature: 0, n: 1, max_completion_tokens: 1024,
+      stream: true, stream_options: { include_usage: true },
+      messages: [{ role: "system", content: "Help" }, { role: "user", content: [{ type: "text", text: "Hi" }] }],
+    }),
+  });
+  assert.equal(response.status, 200);
+  const data = await response.text();
+  assert.match(data, /muse-glimmer-1\.5-free/);
+  assert.match(data, /"total_tokens":14/);
+  assert.match(data, /\[DONE\]/);
+  assert.doesNotMatch(data, /private|internal|mycellios/);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].max_tokens, 256);
+  assert.equal(sent[0].temperature, 0);
+});

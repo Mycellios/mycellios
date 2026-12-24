@@ -2154,8 +2154,8 @@ Mycellios retains responses for settlement and replay. Use public data only.
 #### Free code review
 
 Run this from a local AntSeed buyer that allows the Mycellios seller. Check
-the live price is zero first. Use one plain text question of up to 1,000 UTF-8
-bytes, with at most 256 output tokens. The free offer handles one request
+the live price is zero first. Keep the text across all messages within 1,000 UTF-8
+bytes. Output is capped at 256 tokens. The free offer handles one request
 at a time. Up to 50 attempts are shared across all buyers each UTC day,
 including health checks. The seller's per-address and IP limits also apply.
 If busy or out of quota, try again later. This command never switches to paid Muse.
@@ -2171,10 +2171,14 @@ curl --fail-with-body http://127.0.0.1:8377/v1/chat/completions \
 ```
 
 If your client returns `invalid_request`, start with the exact example
-above. Send a single user message, omit system prompts, history, tools and
-sampling parameters, and turn streaming off. The trial accepts only
-`model`, `messages`, `max_tokens` and `stream`. An invalid request may
-still count against the buyer allowance.
+above. The trial supports up to eight text messages ending with a user
+question, including an optional initial system message. Omit tools and
+attachments. Use either `max_tokens` or `max_completion_tokens`. The default
+is 128. A larger requested maximum is capped at 256. You can set
+`temperature` from 0 to 2 and `n` to 1. With `stream: true`, the trial
+sends buffered events after validation and can include usage through
+`stream_options.include_usage`. An invalid request may still count against
+the buyer allowance.
 
 #### Free allowances and the Mycellios pool
 
