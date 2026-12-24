@@ -580,7 +580,10 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
       expect((await wallet.summary("account", "bob")).availableMicrounits).toBe(999989);
     } finally { await app.close(); }
   });
-  it("executes a verified zero-price AntSeed model with no balance, no Credit hold and one persisted receipt",async()=>{
+  it.each([
+    ["bob", "antseed/deepseek-test"],
+    ["dev:" + "a".repeat(64), "free"],
+  ])("executes a verified zero-price AntSeed model for %s with no balance and one receipt",async(account,model)=>{
     // The adapter's background tool-call probe must pass, or the free seller rests before the quote.
     const f=antseedFixture({free:true});
     const transport=vi.fn<typeof fetch>(async(url,init)=>init?.method==="POST"&&String(init.body).includes("get_weather")
@@ -588,12 +591,12 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
         tool_calls:[{id:"c1",type:"function",function:{name:"get_weather",arguments:"{\"city\":\"Madrid\"}"}}]}}]})
       :f.transport(url,init));
     const adapter=new ManagedAntseedText(operatorSecret,["*"],transport);
-    const service=new ManagedGateway(db,purchases,api,new ManagedTextRouter([managedTextBackend("antseed",adapter)]),1000000),request={...input,model:MANAGED_MODEL_PREFIX+"antseed/deepseek-test"};
-    const quote=await service.quote("bob",request);expect(quote.maximumMicrounits).toBe(0);
-    expect(await service.execute("bob",null,"free-wallet-request",request,quote.token)).toMatchObject({status:"completed",response:{mycellios:{creditsMicrounits:0}}});
-    await service.execute("bob",null,"free-wallet-request",request,quote.token);
-    expect((await wallet.summary("account","bob")).availableMicrounits).toBe(0);
-    expect(await db.raw.prepare("SELECT amount_microunits,status FROM economic_credit_holds WHERE account_id='bob'").get()).toMatchObject({amount_microunits:0,status:"settled"});
+    const service=new ManagedGateway(db,purchases,api,new ManagedTextRouter([managedTextBackend("antseed",adapter)]),1000000),request={...input,model:MANAGED_MODEL_PREFIX+model};
+    const quote=await service.quote(account,request);expect(quote.maximumMicrounits).toBe(0);
+    expect(await service.execute(account,null,"free-wallet-request",request,quote.token)).toMatchObject({status:"completed",response:{mycellios:{creditsMicrounits:0}}});
+    await service.execute(account,null,"free-wallet-request",request,quote.token);
+    expect((await wallet.summary("account",account)).availableMicrounits).toBe(0);
+    expect(await db.raw.prepare("SELECT amount_microunits,status FROM economic_credit_holds WHERE account_id=?").get(account)).toMatchObject({amount_microunits:0,status:"settled"});
     expect(f.posts()).toHaveLength(1);
   });
   it("rejects a paid receipt for a zero-cost reservation instead of fabricating a free result",async()=>{
