@@ -1,6 +1,6 @@
 import { isDirectFree } from "../contracts/managed-provider.js";
 import { isVast, vastBodyLimits, visibleModels } from "./managed-vast.js";
-import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import type { ManagedGateway } from "./managed-gateway.js";
 import type { ManagedTextRequest } from "./managed-openrouter.js";
 export type TextGateway=Pick<ManagedGateway,"catalog"|"quote"|"execute"|"reconcile"|"replayFor">;
@@ -11,6 +11,40 @@ function disconnect(reply: import("fastify").FastifyReply, model: string) {
   if (reply.raw.destroyed) controller.abort();
   else reply.raw.once("close", () => controller.abort());
   return controller.signal;
+}
+
+// Opt-in clients accept a JSON error envelope after the first heartbeat commits HTTP 200.
+// Leading whitespace keeps a long non-streaming wait alive without sending partial output.
+async function directJson(request: FastifyRequest, reply: FastifyReply, model: string,
+  run: () => Promise<Awaited<ReturnType<TextGateway["execute"]>>>, chat = false) {
+  const keepAlive = isDirectFree(model) && request.headers.accept === "application/json; keepalive=1";
+  let started = false;
+  const timer = keepAlive ? setInterval(() => {
+    if (reply.raw.destroyed || reply.raw.writableEnded) return;
+    if (!started) {
+      started = true;
+      reply.hijack();
+      for (const [name, value] of Object.entries(reply.getHeaders())) {
+        if (value !== undefined) reply.raw.setHeader(name, value);
+      }
+      reply.raw.writeHead(200, { "content-type": "application/json",
+        "cache-control": "no-store, no-transform", "x-accel-buffering": "no" });
+    }
+    reply.raw.write("\n");
+  }, 10000) : undefined;
+  timer?.unref();
+  try {
+    const result = await run();
+    const body = chat && result.status === "completed" ? result.response : result;
+    if (!started) return reply.code(result.status === "completed" ? 200 : result.status === "released" ? 409 : 202).send(body);
+    if (!reply.raw.destroyed) reply.raw.end(JSON.stringify(body));
+  } catch (error) {
+    if (!started) throw error;
+    const { status, body } = failureDetails(error);
+    if (!reply.raw.destroyed) reply.raw.end(JSON.stringify({ ...body, statusCode: status }));
+  } finally {
+    clearInterval(timer);
+  }
 }
 
 /** Mounted only by an explicitly configured, migrated, account-authenticated coordinator. */
@@ -39,9 +73,9 @@ export function mountManagedProviderRoutes(app: FastifyInstance, context: {
       const key = request.headers["idempotency-key"];
       if (typeof key !== "string") throw new Error("managed_idempotency_required");
       const input = parseManagedText(body.request);
-      const result = await context.gateway.execute(account.userId, account.apiKeyId, key, input, body.quoteToken,
-        undefined, undefined, disconnect(reply, input.model));
-      return reply.code(result.status === "completed" ? 200 : result.status === "released" ? 409 : 202).send(result);
+      const token = body.quoteToken;
+      return await directJson(request, reply, input.model, () => context.gateway.execute(
+        account.userId, account.apiKeyId, key, input, token, undefined, undefined, disconnect(reply, input.model)));
     } catch (error) { return failure(reply, error); }
   });
   app.post("/v1/managed/reconcile", { bodyLimit: 2048 }, async (request, reply) => {
@@ -80,17 +114,19 @@ export async function handleManagedChat(request: FastifyRequest, reply: import("
     const send = (value: unknown) => {
       if (!reply.raw.destroyed && !reply.raw.writableEnded) reply.raw.write(`data: ${JSON.stringify(value)}\n\n`);
     };
+    if (!streaming) return await directJson(request, reply, body.model, async () =>
+      replay ?? gateway.execute(account.userId, account.apiKeyId, key, body, quote!.token,
+        undefined, conversation, disconnect(reply, body.model)), true);
     let sent = false;
-    const heartbeat = streaming ? setInterval(() => {
+    const heartbeat = setInterval(() => {
       if (!reply.raw.destroyed && !reply.raw.writableEnded) reply.raw.write(": mycellios-heartbeat\n\n");
-    }, 10000) : null;
-    heartbeat?.unref();
+    }, 10000);
+    heartbeat.unref();
     let result: Awaited<ReturnType<ManagedGateway["execute"]>>;
     try {
       result = replay ?? await gateway.execute(account.userId, account.apiKeyId, key, body, quote!.token,
-        streaming ? chunk => { sent = true; send(chunk); } : undefined, conversation, disconnect(reply, body.model));
-    } finally { if (heartbeat) clearInterval(heartbeat); }
-    if (!streaming) return reply.code(result.status === "completed" ? 200 : result.status === "released" ? 409 : 202).send(result.status === "completed" ? result.response : result);
+        chunk => { sent = true; send(chunk); }, conversation, disconnect(reply, body.model));
+    } finally { clearInterval(heartbeat); }
     if (result.status === "released") send({ error: { code: "managed_released",
       message: "The reservation was released. No Credits were charged.", requestId: result.requestId } });
     else if (result.status !== "completed") send({ error: { code: "managed_pending_reconciliation", message: "The provider result or charge is still being checked. Do not submit a new paid request.", requestId: result.requestId } });
@@ -146,12 +182,16 @@ const EXPECTED_REFUSALS: Record<string, { status: 400 | 402 | 409 | 429 | 503; m
   managed_submission_in_progress: { status: 429,
     message: "Another Mycellios request is still running on this account. Wait for it to finish, then try again." },
 };
-export function failure(reply: import("fastify").FastifyReply, error: unknown) {
+export function failure(reply: FastifyReply, error: unknown) {
+  const { status, body } = failureDetails(error);
+  return reply.code(status).send(body);
+}
+function failureDetails(error: unknown) {
   const message = error instanceof Error ? error.message : "";
   // Never echo provider responses, SQL errors, credentials or request content.
   const code = /^(managed_[a-z_]+|insufficient_contribution_credits)$/.test(message) ? message : "managed_request_failed";
   const expected = EXPECTED_REFUSALS[code];
-  if (expected) return reply.code(expected.status).send({ error: { code, message: expected.message } });
+  if (expected) return { status: expected.status, body: { error: { code, message: expected.message } } };
   const status = /conflict|price_changed|expired/.test(code) ? 409 : 400;
-  return reply.code(status).send({ error: { code, message: "Mycellios could not accept this request. No new paid request was retried." } });
+  return { status, body: { error: { code, message: "Mycellios could not accept this request. No new paid request was retried." } } };
 }

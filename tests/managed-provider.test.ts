@@ -1,3 +1,6 @@
+import Fastify from "fastify";
+import { handleManagedChat, mountManagedProviderRoutes, type TextGateway } from "../src/coordinator/managed-provider-routes.js";
+import { DIRECT_WHISPER } from "../src/contracts/managed-provider.js";
 import { describe, expect, it, vi, afterEach } from "vitest";
 import { effectiveFundingCostBasisPoints,managedCharge, markedUpUnitPrice, tokenCost, usdAtoms } from "../src/economy/managed-pricing.js";
 import { ManagedOpenRouter, MANAGED_MODEL_PREFIX, parseManagedProviderJson } from "../src/coordinator/managed-openrouter.js";
@@ -266,7 +269,6 @@ it("only lists Vast models to consenting accounts and preserves demo restriction
   expect(await visibleModels(list, "demo:1", consent, "local")).toEqual(list.slice(0,1));
 });
 
-import Fastify from "fastify";
 import { vastBodyLimits } from "../src/coordinator/managed-vast.js";
 it("publishes Vast context after the worker margin and reserves room for output", async () => {
   const backend = vastBackend({port:19130,secret:"a".repeat(64)}, {accepted:async()=>true},
@@ -528,7 +530,6 @@ describe("Vast owner admission", () => {
 });
 
 import { ApiAccessError } from "../src/coordinator/api-access.js";
-import { handleManagedChat } from "../src/coordinator/managed-provider-routes.js";
 
 describe("Vast shared usage slots", () => {
   const busy = new ApiAccessError("concurrency_limit_exceeded", "occupied", 429, 1);
@@ -751,5 +752,41 @@ describe("Vast catalogue discovery", () => {
     const { gateway } = setup(read);
     for (let i = 0; i < 3; i++) await expect(gateway.quote("alice", body)).rejects.toThrow("managed_model_unavailable");
     expect(read).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("queued direct responses", () => {
+  it.each([true, false])("keeps a 130-second wait alive and sends one result (success=%s)", async success => {
+    const app = Fastify();
+    const entered = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    const execute = vi.fn(async () => {
+      entered.resolve();
+      await finish.promise;
+      if (!success) throw new Error("managed_free_tier_exhausted");
+      return { status: "completed", response: { ok: true } };
+    });
+    mountManagedProviderRoutes(app, { account: () => ({ userId: "alice", apiKeyId: null }),
+      gateway: { execute } as unknown as TextGateway });
+    await app.ready();
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const response = app.inject({ method: "POST", url: "/v1/managed/execute",
+        headers: { accept: "application/json; keepalive=1", "idempotency-key": "queued-one" },
+        payload: { request: { model: DIRECT_WHISPER, messages: [] }, quoteToken: "quote" } }).then(r => r);
+      await entered.promise;
+      await vi.advanceTimersByTimeAsync(130000);
+      finish.resolve();
+      const result = await response;
+      expect(result.body.startsWith("\n".repeat(13))).toBe(true);
+      expect(result.json()).toMatchObject(success ? { status: "completed", response: { ok: true } }
+        : { statusCode: 429, error: { code: "managed_free_tier_exhausted" } });
+      expect(execute).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      finish.resolve();
+      vi.useRealTimers();
+      await app.close();
+    }
   });
 });

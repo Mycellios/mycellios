@@ -107,8 +107,6 @@ export function directFreeBackend(source: unknown, consent: {accepted(id:string)
     max_input_bytes:1000,max_output_tokens:256});
   if (settings.whisper) models.push({...common,id:DIRECT_WHISPER,name:"Whisper Base · Free",modality:"transcription",max_audio_seconds:30});
   const nativeReady = () => !!settings.museNative && !!native?.catalog().some(m => m.id === nativeMuse);
-  // The retired trial bridge admitted one request at a time. Keep that bound so free use cannot fill paid slots.
-  let busy = false;
   return {
     id:"direct-free",
     async ensureFresh(request) {
@@ -141,8 +139,6 @@ export function directFreeBackend(source: unknown, consent: {accepted(id:string)
         },
         async run(_chunk,_submitted,_payload,client) {
           if (inner) {
-            if (busy) throw new Error("managed_free_tier_exhausted");
-            busy = true;
             try {
               // Chunks are withheld until the whole answer is validated.
               const result = await inner.run(undefined,undefined,undefined,client);
@@ -153,10 +149,10 @@ export function directFreeBackend(source: unknown, consent: {accepted(id:string)
               return {response:{...value,usage:{prompt_tokens:i,completion_tokens:o,total_tokens:i+o}},
                 receiptId:result.receiptId,usd:"0",inputTokens:i,outputTokens:o};
             } catch (error) {
-              // A definitive pre-dispatch refusal must not consume the free allowance.
+              // Preserve definitive refusals, including upstream capacity errors.
               if (error instanceof Error && "notSubmitted" in error && error.notSubmitted === true) throw error;
               throw new Error("managed_direct_unavailable");
-            } finally { busy = false; }
+            }
           }
           const timeout = AbortSignal.timeout(muse ? 240_000 : 25_000);
           const signal = client ? AbortSignal.any([client,timeout]) : timeout;

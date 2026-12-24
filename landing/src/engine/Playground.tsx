@@ -124,6 +124,8 @@ export function Playground({ getSession, apiBaseUrl }: EngineAccess) {
   const [agreed, setAgreed] = useState(false);
   const [consentRetry, setConsentRetry] = useState(0);
   const audioRequest = useRef(0);
+  const directRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => directRequest.current?.abort(), []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -221,6 +223,8 @@ export function Playground({ getSession, apiBaseUrl }: EngineAccess) {
   async function run() {
     const request = model && buildPlaygroundRequest(model, prompt, audio?.data, max);
     if (!model || !route || !request || busy) return;
+    const controller = direct && quote && !pending ? new AbortController() : null;
+    directRequest.current = controller;
     setBusy(true);
     setError(false);
     setOutput("");
@@ -231,7 +235,8 @@ export function Playground({ getSession, apiBaseUrl }: EngineAccess) {
       const post = <T,>(path: string, body: unknown, id?: string) => apiRequest<T>(path, session.accessToken, {
         method: "POST", headers: { "content-type": "application/json", ...(id && { "idempotency-key": id }) },
         body: JSON.stringify(body),
-      }, apiBaseUrl);
+        signal: controller?.signal ?? null,
+      }, apiBaseUrl, { directQueue: direct });
       let result: Completion | undefined;
       if (route === "native") {
         result = await post<Completion>("/v1/chat/completions", request, crypto.randomUUID());
@@ -283,7 +288,7 @@ export function Playground({ getSession, apiBaseUrl }: EngineAccess) {
       }
       setError(true);
     }
-    finally { setBusy(false); }
+    finally { directRequest.current = null; setBusy(false); }
   }
 
   const locked = busy || !!pending || consentBusy;
