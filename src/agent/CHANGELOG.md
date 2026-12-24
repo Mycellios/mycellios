@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.142.0] - 2026-12-24
+
+### Added
+
+- Operators can sponsor Muse and Qwen on their own Vast servers for a designated account. Usage remains visible without spending the account’s Credits on those models.
+
 ## [0.141.0] - 2026-12-24
 
 ### Added
