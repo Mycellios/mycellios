@@ -100,6 +100,22 @@ jobs:
         if: steps.prepare.outputs.version != ''
         run: node scripts/agent-source.mjs --seal
 
+      - name: Check changelog cover reserve
+        id: covers
+        if: steps.prepare.outputs.version != ''
+        run: node scripts/refill-release-prints.mjs --check
+
+      - name: Replenish changelog covers
+        id: replenish
+        if: steps.covers.outputs.needed == 'true'
+        continue-on-error: true
+        timeout-minutes: 9
+        env:
+          GH_TOKEN: ''
+        run: |
+          npm ci --ignore-scripts --include=optional --no-audit --no-fund
+          node scripts/refill-release-prints.mjs
+
       # Unified releases need a push claim from the registered workflow and
       # protected branch. GITHUB_TOKEN suppresses the push workflow.
       - name: Select the release credential
@@ -126,6 +142,7 @@ jobs:
         if: steps.prepare.outputs.version != ''
         shell: bash
         env:
+          COVERS_READY: ${{ steps.replenish.outcome == 'success' }}
           VERSION: ${{ steps.prepare.outputs.version }}
           INCREMENT: ${{ steps.prepare.outputs.increment }}
           GH_TOKEN: ${{ steps.release-app.outputs.token || (steps.release-auth.outputs.method == 'pat' && secrets.MYCELLIOS_RELEASE_GITHUB_TOKEN) || github.token }}
@@ -140,6 +157,9 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "$branch"
           git add -A -- config/agent-release.json src/agent/CHANGELOG.md src/agent/changelog.d
+          if [ "$COVERS_READY" = true ]; then
+            git add -- landing/src/rebrand/release-prints.json 'landing/public/assets/landing/prints/0[0-9][0-9][0-9][0-9].webp'
+          fi
           git commit -m "Release Desktop $VERSION"
           git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin "$branch"
           gh pr create --base main --head "$branch" --label no-changelog \

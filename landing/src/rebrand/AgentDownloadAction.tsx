@@ -39,7 +39,7 @@ export function suggestedDownload(platform: string): { id: InstallerId | undefin
   return { id: undefined, label: undefined };
 }
 
-export function AgentDownloadAction() {
+export function AgentDownloadAction({ variant = "primary" }: { variant?: "primary" | "secondary" } = {}) {
   const [catalog, setCatalog] = useState<DesktopDownloadCatalog | null>(null);
   const [selected, setSelected] = useState<MenuPlatform | "">("");
   const [open, setOpen] = useState(false);
@@ -95,11 +95,11 @@ export function AgentDownloadAction() {
   };
   return <div className="agent-download" ref={root}>
     <div className="agent-download-split">
-      <Link variant="primary" size="xl" className="agent-download-primary" href={primaryHref ?? "/downloads/desktop"}>
+      <Link variant={variant} size="xl" className="agent-download-primary" href={primaryHref ?? "/downloads/desktop"}>
         {primaryHref && primarySystem ? <PlatformLogo platform={primarySystem} /> : <ArrowDownToLine size={19} aria-hidden="true" />}
         {primaryHref && primarySystem ? (primarySystem === "android" ? "Get the Android app" : `Download for ${SYSTEM_NAMES[primarySystem]}`) : "Download Mycellios"}
       </Link>
-      <Button ref={toggle} variant="primary" size="xl" className="agent-download-toggle" aria-label="Choose a download platform" aria-haspopup="menu" aria-expanded={open} aria-controls="agent-download-platforms" onClick={() => open ? close() : show()} onKeyDown={onKeyDown}><ChevronDown size={17} aria-hidden="true" /></Button>
+      <Button ref={toggle} variant={variant} size="xl" className="agent-download-toggle" aria-label="Choose a download platform" aria-haspopup="menu" aria-expanded={open} aria-controls="agent-download-platforms" onClick={() => open ? close() : show()} onKeyDown={onKeyDown}><ChevronDown size={17} aria-hidden="true" /></Button>
     </div>
     {open && <div className="agent-download-menu" id="agent-download-platforms" role="menu" aria-label="Download platforms" onKeyDown={onKeyDown}>
       {downloadPlatforms.map(({ id, label }) => item(id, label))}

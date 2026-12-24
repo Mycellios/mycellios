@@ -3,19 +3,16 @@ export const SOURCE_URL = "https://github.com/Mycellios/mycellios";
 
 export const MARKETING_PRIMARY_LINKS = [
   { id: "agent", label: "Agent", href: MARKETING_AGENT_URL },
+  { id: "engine", label: "Engine", href: "/?product=engine" },
   { id: "earn", label: "Earn", href: "/earn" },
   { id: "pricing", label: "Pricing", href: "/pricing" },
 ] as const;
 
 export const MARKETING_EXPLORE_LINKS = [
   { id: "guides", label: "Guides", href: "/guides" },
-  { id: "api", label: "Build with the API", href: "/#build-api" },
   { id: "compare", label: "Compare agents", href: "/compare" },
   { id: "docs", label: "Documentation", href: "/docs" },
-  { id: "journal", label: "Journal", href: "/blog" },
   { id: "changelog", label: "Changelog", href: "/changelog" },
-  { id: "staking", label: "Staking", href: "/spore" },
-  { id: "rewards", label: "Rewards", href: "/spore/rewards" },
 ] as const;
 
 export const MARKETING_FOOTER_GROUPS = [
@@ -37,7 +34,7 @@ export const MARKETING_FOOTER_LINKS = [
   { label: "Docs", href: "/docs" },
   { label: "Pricing", href: "/pricing" },
   { label: "Compare", href: "/compare" },
-  { label: "Rewards", href: "/spore/rewards" },
+  { label: "Earn", href: "/earn" },
   { label: "Download", href: "/downloads/desktop" },
   { label: "Agent", href: MARKETING_AGENT_URL },
 ] as const;

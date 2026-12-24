@@ -282,6 +282,14 @@ test('API contract changes check renderer and execution consumers', () => {
   for (const app of ['web', 'api', 'worker', 'desktop']) assert.ok(plan.some(c => c.label === `Agent ${app} types`));
 });
 
+test('release cover tests load the root image codec after the locked install', () => {
+  const file = 'scripts/refill-release-prints.test.mjs';
+  const plan = planChecks([file]);
+  const install = plan.findIndex(c => c.label === 'root locked dependencies');
+  const tests = plan.filter(c => c.label === `test: ${file}`);
+  assert.equal(tests.length, 1);
+  assert.ok(install >= 0 && plan.indexOf(tests[0]) > install);
+});
 test('Agent script tests run after their locked workspace dependencies', () => {
   const file='src/agent/apps/desktop/scripts/compact-resources.test.mjs';
   const plan=planChecks([file]);
@@ -707,11 +715,16 @@ test('build jobs assemble the pinned app after checkout and before any workspace
     'landing/src/rebrand/forest-bootstrap.test.ts']) assert.ok(tests.args.includes(file));
 });
 
-test('the bot stages only release metadata and both publishers use the same combined archive', () => {
+test('the bot stages only release metadata and successful cover batches and both publishers use the same combined archive', () => {
   const bot = readFileSync('.github/workflows/desktop-auto-release.yml', 'utf8');
   assert.ok(bot.indexOf('prepare-release.mjs auto') < bot.indexOf('agent-source.mjs --seal'));
   assert.ok(bot.indexOf('agent-source.mjs --seal') < bot.indexOf('git add -A'));
-  assert.deepEqual(bot.match(/git add .+/g), ['git add -A -- config/agent-release.json src/agent/CHANGELOG.md src/agent/changelog.d']);
+  assert.deepEqual(bot.match(/git add .+/g), [
+    'git add -A -- config/agent-release.json src/agent/CHANGELOG.md src/agent/changelog.d',
+    "git add -- landing/src/rebrand/release-prints.json 'landing/public/assets/landing/prints/0[0-9][0-9][0-9][0-9].webp'",
+  ]);
+  assert.ok(bot.includes("steps.replenish.outcome == 'success'"));
+  assert.ok(bot.includes('if [ "$COVERS_READY" = true ]; then\n            git add -- landing/'));
   assert.match(readFileSync('.github/workflows/desktop-linux-release.yml', 'utf8'), /agent-source\.mjs --archive/);
   assert.match(readFileSync('scripts/publish-installer-release.mjs', 'utf8'), /agentSource\(process.cwd\(\),'--archive'/);
 });

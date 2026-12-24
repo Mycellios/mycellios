@@ -1,35 +1,182 @@
-import { useId, useState } from "react";
-import { ArrowUpRight, Check, ChevronDown } from "lucide-react";
-import { Button, Card, Disclosure, DisclosureSummary, Field, Heading, Input, Link, Select, Text } from "../ui/primitives";
-import { MarketingHeader, MarketingFooter, MARKETING_AGENT_URL, SOURCE_URL } from "./MarketingHeader";
-import { pricingEstimate } from "./pricing-estimate";
-import { PROVIDER_RATE_CHECKED_AT, PROVIDER_RATE_PRESETS } from "./provider-rate-presets";
-import { scenarioNumber } from "./compute-scenario";
+import { useInitialAnchor } from "./useInitialAnchor";
+import { useState } from "react";
+import { ArrowRight, ArrowUpRight, Check, ChevronDown, Download } from "lucide-react";
+import { Button, Disclosure, DisclosureSummary, FieldLabel, Heading, Link, Select, Text } from "../ui/primitives";
+import { MicoAvatar } from "./AgentHeroDemo";
+import { MarketingHeader, MarketingFooter, MARKETING_AGENT_URL } from "./MarketingHeader";
+import { estimateUsage, formatCost, taskExamples } from "./pricing-estimate";
+import { usePricingCatalog } from "./use-pricing-catalog";
 import "./pricing-page.css";
 
-const providers = [
-  { id: "custom", name: "Custom rates", href: "/docs" },
-  { id: "openai", name: "OpenAI", href: "https://developers.openai.com/api/docs/pricing" },
-  { id: "anthropic", name: "Anthropic", href: "https://platform.claude.com/docs/en/about-claude/pricing" },
+const taskAvatars = { email: "writing", research: "research", coding: "planning" };
+
+const questions = [
+  [
+    "Do I need a subscription?",
+    "No. The Mycellios app is free. Paid AI requests draw from your Credit balance at the model’s rates.",
+  ],
+  [
+    "How do you estimate monthly costs?",
+    "We ran each example once on Qwen3-0.6B locally on December 22, 2026. We multiply those input and output token counts by the selected model’s current rates, add any per-request fee, then multiply by your daily usage and 30 days. A token is a small piece of text.",
+  ],
+  [
+    "Why might my bill differ?",
+    "Other models can count text differently or write longer replies. Each example covers a single text request. An agent may take several steps, use tools or read more context. You pay for actual usage, and rates can change.",
+  ],
 ] as const;
 
+function CreditExamples() {
+  const [amount, setAmount] = useState(10);
+  return (
+    <section className="pricing-credits">
+      <div>
+        <Heading as="h2">One-time top-ups</Heading>
+        <Text>$1 = 1 Credit. Add Credits when you need them.</Text>
+        <div className="pricing-amounts" role="group" aria-label="Example top-up amount">
+          {[5, 10, 20, 50].map(value => (
+            <Button key={value} variant="ghost" aria-pressed={amount === value} onClick={() => setAmount(value)}>
+              ${value}
+            </Button>
+          ))}
+        </div>
+      </div>
+      <div className="pricing-conversion">
+        <div aria-live="polite" aria-atomic="true">
+          ${amount} <ArrowRight aria-label="buys" strokeWidth={1.5} /> <strong>{amount} Credits</strong>
+        </div>
+        <Text>Example only. No purchase will be made.</Text>
+      </div>
+    </section>
+  );
+}
+
 export function PricingPage() {
-  const id = useId();
-  const [hosting, setHosting] = useState("local"), [provider, setProvider] = useState("custom"), [yearly, setYearly] = useState(false), [currency, setCurrency] = useState("USD");
-  const [model, setModel] = useState("custom");
-  const reference = PROVIDER_RATE_PRESETS.find(item => item.id === model);
-  const [values, setValues] = useState({ members: "1", inputMillions: "1", outputMillions: "1", inputRate: "", outputRate: "", hosting: "" });
-  const estimate = pricingEstimate({ ...values, hosting: hosting === "local" ? "0" : values.hosting, yearly });
-  const hostingCost = hosting === "local" ? 0 : scenarioNumber(values.hosting, 1000000);
-  const source = providers.find(item => item.id === provider)!;
-  const money = (value: number | null | undefined) => value == null ? "—" : new Intl.NumberFormat("en-US", { style: "currency", currency }).format(value);
-  function field(key: keyof typeof values, label: string, max: number) {
-    const invalid = values[key] !== "" && (scenarioNumber(values[key], max) === null || (key === "members" && (!Number.isInteger(Number(values[key])) || Number(values[key]) < 1)));
-    return <Field label={label} htmlFor={`${id}-${key}`} {...(invalid ? { error: key === "members" ? "Enter a whole number from 1 to 1000." : `Enter a value from 0 to ${max}.` } : {})}><Input id={`${id}-${key}`} type="number" inputMode="decimal" min={key === "members" ? 1 : 0} max={max} step={key === "members" ? 1 : "any"} value={values[key]} aria-invalid={invalid} aria-describedby={invalid ? `${id}-${key}-error` : undefined} onChange={event => { if (key === "inputRate" || key === "outputRate") setModel("custom"); setValues(current => ({ ...current, [key]: event.target.value })); }} /></Field>;
-  }
-  return <main className="marketing-page pricing-page" data-qa="pricing"><MarketingHeader active="pricing" /><div className="marketing-shell"><section className="marketing-intro"><Heading as="h1">AI Credits &amp; your costs.</Heading><Text>Use your own provider, or the optional Mycellios provider with Credits. One Credit corresponds to one USD for paid top-ups. Managed usage includes the complete upstream cost plus a 4% service fee.</Text><Link href="/guides/models-and-credits">Understand models, providers and Credits<ArrowUpRight size={15} aria-hidden="true" /></Link></section><section className="pricing-future" aria-label="Plans and pricing availability">{[
-    ["Mycellios plans", "Subscriptions, included usage and account limits will be published here."],
-    ["Contributor network pricing", "Rates for models that run on contributor computers will be published here. Managed models already use the cost-plus-4% rule above."],
-    ["Contributor rewards", "Reward rates, eligibility and payout details will be announced before activation."],
-  ].map(([title, description]) => <Card key={title}><Heading as="h2">{title}</Heading><Text className="pricing-soon">Coming soon</Text><Text>{description}</Text></Card>)}</section><section className="pricing-available" aria-labelledby="pricing-available-title"><div><Heading as="h2" id="pricing-available-title">Available today.</Heading><Text>Use Mycellios Agent or download the workspace. Your configured model provider sets its own costs.</Text></div><div><Link href={MARKETING_AGENT_URL} variant="primary">Open Mycellios Agent<ArrowUpRight size={15} /></Link><Link href="/downloads/desktop">Download for desktop<ArrowUpRight size={14} /></Link></div></section><Disclosure className="pricing-estimator ui-animated-disclosure"><DisclosureSummary>Estimate your provider costs<ChevronDown size={18} /></DisclosureSummary><div className="ui-disclosure-body"><Text>Optional calculator for your own model and hosting bills. It does not quote a Mycellios plan.</Text><div className="pricing-layout"><div className="pricing-configuration"><section aria-labelledby="pricing-hosting-title"><Heading as="h2" id="pricing-hosting-title">Where it runs.</Heading><Text>Start on your computer, or account for infrastructure you provide.</Text><div className="pricing-options" role="group" aria-label="Hosting choice"><Button className="marketing-option" variant="ghost" aria-pressed={hosting === "local"} onClick={() => setHosting("local")}><span><strong>Your computer</strong><small>Desktop or browser workspace · existing hardware</small></span><span>{hosting === "local" && <Check size={17} />} {money(0)}</span></Button><Button className="marketing-option" variant="ghost" aria-pressed={hosting === "server"} onClick={() => setHosting("server")}><span><strong>Your server</strong><small>Use the monthly cost from your hosting provider</small></span>{hosting === "server" && <Check size={17} />}</Button></div>{hosting === "server" && field("hosting", `Hosting / month (${currency})`, 1000000)}</section><section aria-labelledby="pricing-model-title"><Heading as="h2" id="pricing-model-title">Your model connection.</Heading><Text>Enter current API rates for the model you intend to use. Subscription access and API billing can have different terms.</Text><div className="pricing-fields"><Field label="Provider" htmlFor={`${id}-provider`}><Select id={`${id}-provider`} value={provider} onChange={event => { setProvider(event.target.value); setModel("custom"); setValues(current => ({ ...current, inputRate: "", outputRate: "" })); }}>{providers.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></Field><Field label="Rate currency" htmlFor={`${id}-currency`}><Select id={`${id}-currency`} value={currency} onChange={event => { setCurrency(event.target.value); setModel("custom"); setValues(current => ({ ...current, inputRate: "", outputRate: "" })); }}><option value="USD">USD</option><option value="EUR">EUR</option></Select></Field>{provider !== "custom" && <Field label="Reference model" htmlFor={`${id}-model`}><Select id={`${id}-model`} value={model} onChange={event => { const next = PROVIDER_RATE_PRESETS.find(item => item.id === event.target.value); setModel(event.target.value); if (next) { setCurrency("USD"); setValues(current => ({ ...current, inputRate: String(next.input), outputRate: String(next.output) })); } }}><option value="custom">Custom rates</option>{PROVIDER_RATE_PRESETS.filter(item => item.provider === provider).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></Field>}{field("inputRate", `Input / 1M tokens (${currency})`, 10000)}{field("outputRate", `Output / 1M tokens (${currency})`, 10000)}</div><Link className="pricing-source" href={source.href} target="_blank" rel="noreferrer">{provider === "custom" ? "API documentation" : "Check " + source.name + "'s rates"}<ArrowUpRight size={13} /></Link><Text as="small">{reference ? `${reference.name} · ${reference.terms}. Published USD rates checked ${PROVIDER_RATE_CHECKED_AT}; uncached text tokens only. All rates remain editable.` : "Enter your own rates, or choose a published reference model."}</Text><Text as="small">Use the same currency for all rates. This calculator does not convert currencies.</Text></section><section aria-labelledby="pricing-usage-title"><Heading as="h2" id="pricing-usage-title">How much you use.</Heading><Text>Set an expected monthly volume per person. Actual token usage varies by task and model.</Text><div className="pricing-fields">{field("members", "People using this setup", 1000)}{field("inputMillions", "Input tokens / person / month (millions)", 1000000)}{field("outputMillions", "Output tokens / person / month (millions)", 1000000)}</div></section><section className="pricing-license"><Heading as="h2">Open source, clearly priced.</Heading><Text>The repository is released under GPL-3.0. Your model and hosting providers set their own usage charges. No paid Mycellios hosting plan or commercial subscription is quoted by this estimate.</Text><Link href={`${SOURCE_URL}/blob/main/LICENSE`}>Read the license<ArrowUpRight size={13} /></Link></section></div><aside className="pricing-summary" aria-labelledby="pricing-summary-title"><Heading as="h2" id="pricing-summary-title">Your estimate</Heading><div role="group" aria-label="Estimate period"><Button className="marketing-toggle" variant="ghost" aria-pressed={!yearly} onClick={() => setYearly(false)}>Monthly</Button><Button className="marketing-toggle" variant="ghost" aria-pressed={yearly} onClick={() => setYearly(true)}>Yearly</Button></div><div aria-live="polite" aria-atomic="true"><strong>{estimate ? money(estimate.total) : "Add your rates"}</strong><Text>Estimated {yearly ? "annual" : "monthly"} cost</Text><dl><div><dt>Workspace license</dt><dd>GPL-3.0</dd></div><div><dt>Hosting</dt><dd>{hostingCost === null ? "Add hosting cost" : money(hostingCost * (yearly ? 12 : 1))}</dd></div><div><dt>Model usage</dt><dd>{estimate ? money(estimate.modelUsage) : "Add rates"}</dd></div><div><dt>People</dt><dd>{values.members || "—"}</dd></div></dl><Text as="small">{estimate ? "Arithmetic estimate from your inputs. Taxes, cached tokens, tools, retries, hardware and other provider charges are excluded. Annual view is twelve months with no assumed discount." : "Complete both model rates and any hosting cost to calculate your estimate. Zero is valid for a free rate."}</Text></div><Link href={MARKETING_AGENT_URL} variant="primary">Open Mycellios Agent<ArrowUpRight size={15} /></Link><Link href="/downloads/desktop">Download the desktop app</Link></aside></div></div></Disclosure><section className="pricing-questions"><Heading as="h2">A few cost questions.</Heading><Disclosure name="pricing-faq" className="ui-animated-disclosure"><DisclosureSummary>When can I choose a Mycellios plan?<ChevronDown size={17} /></DisclosureSummary><div className="ui-disclosure-body"><Text>Coming soon. We will publish prices, included usage and conditions once confirmed. No launch date has been announced.</Text></div></Disclosure><Disclosure name="pricing-faq" className="ui-animated-disclosure"><DisclosureSummary>Does the estimator create a subscription?<ChevronDown size={17} /></DisclosureSummary><div className="ui-disclosure-body"><Text>No. This is a local estimate. It does not place an order, create a paid server or charge a payment method.</Text></div></Disclosure><Disclosure name="pricing-faq" className="ui-animated-disclosure"><DisclosureSummary>Can I use a subscription I already have?<ChevronDown size={17} /></DisclosureSummary><div className="ui-disclosure-body"><Text>It depends on the provider and connection. Check whether your chosen integration uses a subscription, an API key or a separate quota before using its rates here.</Text></div></Disclosure><Disclosure name="pricing-faq" className="ui-animated-disclosure"><DisclosureSummary>Are compute rewards deducted from my cost?<ChevronDown size={17} /></DisclosureSummary><div className="ui-disclosure-body"><Text>No. This estimate does not assume any earnings. Approved contribution work can earn Credits after independent verification; availability is not guaranteed. Spore token rewards remain planned. <Link href="/spore/rewards">See the reward model.</Link></Text></div></Disclosure><Disclosure name="pricing-faq" className="ui-animated-disclosure"><DisclosureSummary>What about a larger deployment?<ChevronDown size={17} /></DisclosureSummary><div className="ui-disclosure-body"><Text>Start with the runtime documentation and your infrastructure requirements. <Link href="mailto:hello@mycellios.com">Contact the team</Link> to discuss your use case; no enterprise plan is assumed here.</Text></div></Disclosure></section></div><MarketingFooter /></main>;
+  useInitialAnchor();
+  const { status, models, updatedAt, retry } = usePricingCatalog();
+  const [modelId, setModelId] = useState<string>();
+  const [task, setTask] = useState<(typeof taskExamples)[number]>(taskExamples[0]);
+  const [daily, setDaily] = useState(10);
+  const available = status === "ready" && models.length > 0;
+  // Pin the initial choice so a catalog refresh never silently switches models.
+  if (available && modelId === undefined) setModelId(models[0]!.id);
+  const model = available ? models.find(item => item.id === modelId) : undefined;
+  const selected = model && estimateUsage(model, task, daily);
+  return (
+    <main className="marketing-page pricing-page" data-qa="pricing">
+      <MarketingHeader active="pricing" />
+      <div className="marketing-shell">
+        <header className="pricing-hero">
+          <Heading as="h1">Free to start. Pay as you go.</Heading>
+        </header>
+
+        <section className="pricing-scene">
+          <div className="pricing-card">
+            <Heading as="h2">Mycellios Agent</Heading>
+            <div className="pricing-price"><strong>$0</strong> No subscription</div>
+            <Text>The app is free. Paid AI uses Credits.</Text>
+            <div className="pricing-actions">
+              <Link href={MARKETING_AGENT_URL} variant="primary" size="xl">
+                Start free <ArrowUpRight size={18} aria-hidden="true" />
+              </Link>
+              <Link href="/downloads/desktop" variant="secondary" size="xl">
+                <Download size={17} aria-hidden="true" /> Download for desktop
+              </Link>
+            </div>
+            <Text>Eligible verified new accounts receive a one-time gift of <strong>0.20 promotional Credits</strong>.</Text>
+          </div>
+          <img src="/assets/landing/mico-studio.webp" width="1280" height="1024" alt="" fetchPriority="high" />
+        </section>
+
+        <CreditExamples />
+
+        <section className="pricing-calculator">
+          <Heading as="h2" id="pricing-model-title">Estimate your AI costs</Heading>
+          {available ? (
+            <div className="pricing-layout">
+              <div className="pricing-usage">
+                <Heading as="h3" id="pricing-usage-title">What will you use it for?</Heading>
+                {model && <div className="pricing-options" role="group" aria-labelledby="pricing-usage-title">
+                  {taskExamples.map(example => (
+                    <Button key={example.id} className="marketing-option" variant="ghost"
+                      aria-pressed={task.id === example.id} onClick={() => setTask(example)}>
+                      <MicoAvatar name={taskAvatars[example.id]} />
+                      <span><strong>{example.name}</strong><small>{example.description}</small></span>
+                      <span className="pricing-marker" aria-hidden="true">
+                        {task.id === example.id && <Check size={15} strokeWidth={3} />}
+                      </span>
+                    </Button>
+                  ))}
+                </div>}
+                <div className="pricing-fields">
+                  <div>
+                    <FieldLabel htmlFor="pricing-model">Model</FieldLabel>
+                    <Select id="pricing-model" value={model?.id ?? ""} onChange={event => setModelId(event.target.value)}>
+                      {!model && <option value="" disabled>Choose another model</option>}
+                      {models.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                    </Select>
+                  </div>
+                  {model && <div>
+                    <FieldLabel htmlFor="pricing-daily">Tasks per day</FieldLabel>
+                    <Select id="pricing-daily" value={daily} onChange={event => setDaily(Number(event.target.value))}>
+                      {[1, 10, 50].map(value => <option key={value} value={value}>{value}</option>)}
+                    </Select>
+                  </div>}
+                </div>
+              </div>
+              <div className="pricing-summary" aria-live="polite" aria-atomic="true">
+                {model && selected ? (
+                  <>
+                    <Heading as="h3">Estimated monthly cost</Heading>
+                    <div className="pricing-total"><strong>{formatCost(selected.total)}</strong> / month</div>
+                    <Text>{model.name} · {model.maximum ? "Using maximum rates" : "Current rates"}</Text>
+                    {selected.perTask === 0 && <Text>Free requests are subject to daily limits.</Text>}
+                    <dl>
+                      <div><dt>{task.name} · one example</dt><dd>{formatCost(selected.perTask)}</dd></div>
+                      <div><dt>{daily} a day × 30 days</dt><dd>{daily * 30} tasks</dd></div>
+                    </dl>
+                    <Text>Based on a local Qwen3-0.6B sample. Actual usage varies by model and task.</Text>
+                    <Disclosure className="pricing-rates">
+                      <DisclosureSummary>See rates and sample size <ChevronDown size={15} /></DisclosureSummary>
+                      <dl>
+                        <div><dt>Input · {task.input} tokens</dt><dd>{formatCost(Number(model.input) * 1e6)} / 1M</dd></div>
+                        <div><dt>Output · {task.output} tokens</dt><dd>{formatCost(Number(model.output) * 1e6)} / 1M</dd></div>
+                        {Number(model.request) > 0 && <div><dt>Request fee</dt><dd>{formatCost(Number(model.request))}</dd></div>}
+                      </dl>
+                    </Disclosure>
+                    {updatedAt !== null && <small>Rates checked <time dateTime={new Date(updatedAt).toISOString()}>
+                      {new Date(updatedAt).toLocaleTimeString("en-US")}
+                    </time></small>}
+                  </>
+                ) : <Text>This model is no longer available. Choose another model.</Text>}
+              </div>
+            </div>
+          ) : (
+            <div className="pricing-status" aria-live="polite">
+              <Text>{status === "loading" ? "Checking current rates…" : status === "error"
+                ? "We couldn’t load current prices." : "No priced chat models are online."}</Text>
+              {status === "loading"
+                ? <Text>{taskExamples.map(example => example.name).join(" · ")}</Text>
+                : <Button variant="secondary" onClick={retry}>Try again</Button>}
+            </div>
+          )}
+        </section>
+
+        <section className="pricing-questions">
+          <Heading as="h2">Pricing questions</Heading>
+          {questions.map(([question, answer]) => (
+            <Disclosure key={question} name="pricing-faq" className="ui-animated-disclosure">
+              <DisclosureSummary>
+                {question}
+                <ChevronDown size={17} aria-hidden="true" />
+              </DisclosureSummary>
+              <div className="ui-disclosure-body">
+                <Text>{answer}</Text>
+              </div>
+            </Disclosure>
+          ))}
+        </section>
+      </div>
+      <MarketingFooter />
+    </main>
+  );
 }

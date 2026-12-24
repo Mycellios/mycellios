@@ -1,0 +1,9 @@
+# Set up Mycellios
+
+Help the user connect their project or AI client to the Mycellios OpenAI-compatible API. Reply in their language. This is a setup guide, not permission to make purchases, run inference or change global defaults.
+
+1. Identify the current project or client and its existing provider settings. If the target is unclear, ask which app to connect. If it cannot use a custom OpenAI-compatible endpoint, explain the limitation and stop. Keep other providers intact.
+2. Use the base URL `https://www.mycellios.com/v1` (exactly one /v1). Add a named Mycellios profile or use project-local server settings. Reuse the existing SDK. Explain any required installation before making changes.
+3. Reference `MYCELLIOS_API_KEY` through the client's secret store or a server-side environment variable. If missing, direct the user to [API keys](https://www.mycellios.com/agent/app?settings=api-keys) to create a key and guide them through saving it privately. Never ask for the key in chat, print it, commit it or put it in browser code. Wait for confirmation that it is saved.
+4. Verify access with GET https://www.mycellios.com/v1/models using Bearer authorization from the stored key. Send credentials only to this origin and do not follow redirects. Choose a chat model from the returned data using its exact id. Respect the user's preference. Ask if availability, capabilities or pricing are unclear. If access fails or no suitable model is available, explain the next step without guessing a model or switching providers.
+5. Check that the client loads the profile. Report the settings changed, selected model and how to switch back. Distinguish catalog access from a working chat response. Only after the user approves a potentially billable test, send one short message ("Hello") to POST https://www.mycellios.com/v1/chat/completions with the selected model and no project data. Report the actual result. Never top up, subscribe or retry automatically.

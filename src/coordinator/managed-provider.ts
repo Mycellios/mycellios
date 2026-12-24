@@ -1,3 +1,4 @@
+import { freshPublicCatalog } from "./public-models.js";
 import { VastConsent, vastBackend, isVast, sponsoredVastAccount } from "./managed-vast.js";
 import { mountVoiceWallet } from "./voice-wallet.js";
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
@@ -108,6 +109,8 @@ export async function initializeManagedProvider(config: CoordinatorConfig, datab
   }
   return {
     textGateway: gateway,
+    publicCatalog: () => freshPublicCatalog(provider),
+    mediaCatalog: () => (videoGateway ?? mediaGateway).catalog(),
     vastConsent: consent,
     catalog: () => gateway.catalog(),
     inventory: async () => text.inventory(),

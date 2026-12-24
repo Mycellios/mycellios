@@ -22,11 +22,35 @@ describe("the public contribution entry", () => {
     expect(html).toContain("device compatibility and network demand");
     expect(html).not.toContain("USDC");
   });
+  it("renders a completed example before motion is enabled", () => {
+    const html = renderToStaticMarkup(<EarnStudio />);
+    expect(html).toContain('class="earn-mint" data-state="static"');
+    expect(html).toContain('aria-label="Earning Credits example"');
+    expect(html).toContain('data-mico-avatar="plush"');
+    expect(html).toMatch(/You press Play.*AI task.*network verifies it.*You earn Credits/s);
+    expect(html).toContain('class="earn-art" aria-hidden="true"');
+    for (const label of ["Chats", "Images", "AI Credits", "Verified", "Your computer"]) {
+      expect(html).toContain(`>${label}</text>`);
+    }
+    expect(html).not.toContain("Pause example");
+    expect(html).toContain("Earn AI Credits with your computer");
+    expect(html).toContain("Earn Credits for verified AI tasks");
+    expect(html).toContain("Spend them on chats and images");
+  });
   it("keeps the Earn page on the same wallet-backed entry and current Desktop downloads", () => {
     const html = renderToStaticMarkup(<EarnStudio />);
     expect(html).toContain('href="https://www.mycellios.com/agent"');
     expect(html).toContain('href="/downloads/desktop"');
-    expect(html).toContain("Credits are separate from $SPORE");
+    expect(html).toContain('id="earn-options"');
+    expect(html).toContain("Start in browser");
+    expect(html).toContain("Download app");
+    expect(html).toContain("keep the tab open");
+    expect(html).toContain("Waiting earns no Credits");
+    expect(html).not.toContain("compute-scenario");
+    expect(html).toContain("can’t be exchanged for cash or $SPORE");
+    expect(html).not.toContain("world-cover");
+    expect(html).toContain('id="reward-flow"');
+    expect(html).not.toContain('href="/spore/rewards"');
     expect(html).not.toContain('href="/browser/?autostart=1"');
   });
   it.each([

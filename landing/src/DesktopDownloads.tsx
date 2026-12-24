@@ -1,3 +1,5 @@
+import downloadCover from "./rebrand/assets/downloads.webp";
+import { FieldHero } from "./rebrand/FieldHero";
 import { AndroidDownload } from "./AndroidDownload";
 import { useEffect, useState } from "react";
 import { Apple, Download, Monitor, Smartphone, Terminal } from "lucide-react";
@@ -70,15 +72,15 @@ export function DesktopDownloads() {
   const suggested = recommended ? packageFor(recommended) : undefined;
   const recommendedSystem = recommended ? (recommended.startsWith("macos-") ? "macos" : recommended === "windows-x64" ? "windows" : "linux") : undefined;
   return <main className="marketing-page desktop-download-page" data-qa="downloads"><MarketingHeader /><div className="desktop-downloads">
-    <section className="desktop-hero" aria-labelledby="desktop-title">
+    <FieldHero cover={downloadCover}>
       <Heading as="h1" id="desktop-title">Download Mycellios</Heading>
-      <Text className="desktop-intro">Your agents and projects, in one app. Free for Mac, Windows and Linux, with an app for Android. Get the installer for this computer, or choose a system below.</Text>
+      <Text>Your agents and projects, in one app. Free for Mac, Windows and Linux, with an app for Android. Get the installer for this computer, or choose a system below.</Text>
       {suggested && recommended ? <div className="desktop-suggested">
-        <Link variant="primary" size="lg" aria-label={`Download for ${recommendedName(recommended)}, recommended for this computer`} href={desktopLatestDownloadPath(suggested.id)}><Download size={18} aria-hidden="true" />Download for {recommendedName(recommended)}</Link>
+        <Link variant="primary" size="xl" aria-label={`Download for ${recommendedName(recommended)}, recommended for this computer`} href={desktopLatestDownloadPath(suggested.id)}><Download size={18} aria-hidden="true" />Download for {recommendedName(recommended)}</Link>
         <Text className="desktop-suggested-detail">{recommended === "macos-arm64" ? "macOS 13+ · Apple silicon" : recommended === "macos-x64" ? "macOS 13+ · Intel" : platformLabel(recommended)} · {formatSize(suggested.bytes)}</Text>
       </div> : null}
       {failed ? <div role="alert"><Text>Downloads could not be checked. Please try again.</Text><Button onClick={() => setAttempt(v => v + 1)}>Try again</Button></div> : null}
-    </section>
+    </FieldHero>
     <div className="desktop-systems" aria-label="Desktop installers">
       {SYSTEMS.map(({ id: system, name, Icon, rows, installers, steps }) => <Card className="desktop-system" data-recommended={system === recommendedSystem || undefined} key={system} aria-labelledby={`desktop-${system}`}>
         <Icon size={28} aria-hidden="true" />

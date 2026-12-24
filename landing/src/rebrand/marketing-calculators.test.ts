@@ -3,10 +3,9 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { computeScenario, scenarioNumber } from "./compute-scenario";
 import { ComputeCalculator } from "./ComputeCalculator";
-import { pricingEstimate } from "./pricing-estimate";
+import { catalogRates, estimateUsage, formatCost, taskExamples } from "./pricing-estimate";
 
 const compute = { gpuId: "4090", hours: "8", rateOverride: "" };
-const pricing = { members: "2", inputMillions: "10", outputMillions: "2", inputRate: "0.15", outputRate: "0.6", hosting: "20", yearly: false };
 describe("transparent GPU rental references", () => {
   it("shows exactly 30 days of selected GPU time at the published hourly rate", () => {
     expect(computeScenario(compute)).toEqual({ basis: "salad", monthlyHours: 240, hourlyRate: .16, monthlyValue: 38.4 });
@@ -47,13 +46,23 @@ describe("transparent GPU rental references", () => {
     expect(html).not.toContain("Gross revenue");
   });
 });
-describe("provider cost estimates", () => {
-  it("totals per-person tokens and a shared hosting bill", () => expect(pricingEstimate(pricing)).toEqual({ modelUsage: 5.4, hosting: 20, total: 25.4 }));
-  it("uses twelve months without inventing an annual discount", () => expect(pricingEstimate({ ...pricing, yearly: true })).toEqual({ modelUsage: 64.8, hosting: 240, total: 304.8 }));
-  it("reconciles the displayed cents instead of rounding an invisible total", () => expect(pricingEstimate({ ...pricing, members: "1", inputMillions: "1", outputMillions: "0", inputRate: "0.105", hosting: "0.105" })).toEqual({ modelUsage: .11, hosting: .11, total: .22 }));
-  it("does not manufacture a free quote when a provider rate is missing", () => {
-    expect(pricingEstimate({ ...pricing, inputRate: "" })).toBeNull();
-    expect(pricingEstimate({ ...pricing, inputRate: "0", outputRate: "0", hosting: "0" })!.total).toBe(0);
+
+describe("Agent usage examples", () => {
+  const row = { id: "chat", name: "Chat", kind: "chat", launch: "chat",
+    price: { input: "0.000002", output: "0.000010", request: "0.001", maximum: true } };
+  it.each(taskExamples)("uses the measured $name tokens and one request charge", sample => {
+    const [rate] = catalogRates({ data: [row] });
+    const price = estimateUsage(rate!, sample, 50);
+    expect(price.perTask).toBeCloseTo((sample.input * 2 + sample.output * 10 + 1000) / 1e6, 12);
+    expect(price.total).toBeCloseTo(price.perTask * 1500, 10);
   });
-  it.each(["0", "1.5", "1001"])("rejects invalid member count %s", members => expect(pricingEstimate({ ...pricing, members })).toBeNull());
+  it("distinguishes missing rates, exact zero and subcent amounts", () => {
+    expect(() => catalogRates({})).toThrow();
+    expect(catalogRates({ data: [null, { ...row, launch: "api" }, { ...row, kind: "video" },
+      { ...row, price: null }, { ...row, price: { ...row.price, input: "-1" } },
+      { ...row, price: { ...row.price, request: null } }] })).toEqual([]);
+    const [free] = catalogRates({ data: [{ ...row, price: { input: "0", output: "0", maximum: false } }] });
+    expect(estimateUsage(free!, taskExamples[0], 10).total).toBe(0);
+    expect(formatCost(0.000000000001)).toBe("<$0.000001");
+  });
 });

@@ -98,7 +98,6 @@ html:has(.mycellios-assemblage) { scroll-behavior: smooth; scroll-padding-top: 2
 .assembly-workspace { --demo-bg: #181b19; --demo-raised: #232824; --demo-selection: #303b2f; --demo-fg: #f1f3ee; --demo-muted: #b2b9ae; --demo-edge: #353b35; --ui-accent: #dce5d2; --ui-accent-hover: #c6d6ba; --ui-on-accent: #172016; --ui-surface: #333a32; --ui-foreground: #f1f3ee; --ui-focus: #b5c6a6; display: grid; grid-template-columns: 230px minmax(0,1fr) 210px; min-height: 455px; background: var(--demo-bg); color: var(--demo-fg); border-radius: 16px; overflow: hidden; }
 .assembly-agent-sidebar { padding: 22px 18px; display: flex; flex-direction: column; border-right: 1px solid var(--demo-edge); }
 .assembly-agent-brand { display: flex; gap: 10px; align-items: center; font-size: 14px; font-weight: 500; white-space: nowrap; }
-.assembly-agent-brand img, .assembly-message-answer > img { filter: grayscale(1) brightness(0) invert(.93); }
 .assembly-bots-label { display: flex; justify-content: space-between; align-items: center; margin-top: 33px; padding-left: 10px; font-size: 13px; }
 .assembly-bots-mark { padding: 8px; display: inline-flex; }
 .assembly-assistants { display: grid; gap: 8px; margin-top: 13px; }

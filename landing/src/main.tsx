@@ -10,6 +10,7 @@ import { initializeDesignProfile } from "./ui/design-profile";
 
 initializeDesignProfile();
 
+const EngineApp = lazy(() => import("./engine/EngineApp").then(module => ({ default: module.EngineApp })));
 const Panel = lazy(() => import("./Panel").then((module) => ({ default: module.Panel })));
 const NetworkPage = lazy(() => import("./NetworkPage").then((module) => ({ default: module.NetworkPage })));
 const RebrandLanding = lazy(() => import("./rebrand/RebrandLanding").then((module) => ({ default: module.RebrandLanding })));
@@ -71,7 +72,7 @@ if (forestLoader?.dataset.mode === "forest") {
 const isRebrandRoute = window.location.pathname === "/rebrand" || window.location.pathname === "/rebrand/";
 if (isRebrandRoute) window.history.replaceState({}, "", "/");
 const retiredDestination = retiredMarketingDestination(window.location.pathname);
-if (retiredDestination) window.history.replaceState({}, "", `${retiredDestination}${window.location.search}`);
+if (retiredDestination) window.history.replaceState({}, "", `${retiredDestination}${window.location.search}${window.location.hash}`);
 // Account management moved to the Agent account; old dashboard links keep working.
 const movedAccountPage = legacyAccountRedirect(window.location.pathname, window.location.search);
 if (movedAccountPage) window.location.replace(movedAccountPage);
@@ -90,7 +91,12 @@ const unifiedNetworkUrl = window.location.pathname.replace(/\/+$/, "") === "/sta
 if (unifiedNetworkUrl) window.history.replaceState({}, "", `/network${window.location.search}${window.location.hash}`);
 // Public production routes already ship their own metadata and content as HTML.
 // Keep the complete editorial catalog off the initial application bundle.
-if (import.meta.env.DEV || unifiedNetworkUrl || ["stats.mycellios.com", "stats.localhost"].includes(window.location.hostname) || new URLSearchParams(window.location.search).has("view")) {
+const consoleUrl = new URL(window.location.href);
+if (["/network", "/dashboard"].includes(consoleUrl.pathname.replace(/\/+$/, "")) && consoleUrl.searchParams.get("view") === "overview") {
+  consoleUrl.searchParams.delete("view");
+  window.history.replaceState({}, "", `/engine${consoleUrl.search}${consoleUrl.hash}`);
+}
+if (import.meta.env.DEV || window.location.pathname.startsWith("/engine") || retiredDestination || unifiedNetworkUrl || ["stats.mycellios.com", "stats.localhost"].includes(window.location.hostname) || new URLSearchParams(window.location.search).has("view")) {
   void import("./seo").then(({ applySeoMetadata }) => applySeoMetadata());
 }
 
@@ -99,7 +105,7 @@ const path = window.location.pathname.length > 1
   : window.location.pathname;
 const surface = resolveLandingSurface(path, window.location.search, window.location.hostname);
 // Cookie-free visit count for the public site; never in development (it proxies to production) or inside Agent.
-if (!import.meta.env.DEV && surface !== "panel" && window.self === window.top && typeof navigator.sendBeacon === "function") {
+if (!import.meta.env.DEV && surface !== "panel" && surface !== "engine" && window.self === window.top && typeof navigator.sendBeacon === "function") {
   try { navigator.sendBeacon("/public/v1/visit", new Blob([JSON.stringify({ path })], { type: "application/json" })); } catch { /* best effort */ }
 }
 
@@ -116,7 +122,8 @@ const assemblageLanding = new URLSearchParams(window.location.search).get("landi
 const referenceLanding = new URLSearchParams(window.location.search).get("landing") === "reference"
   || new URLSearchParams(window.location.search).get("intro") === "forest";
 
-const page = surface === "stats" ? <NetworkPage />
+const page = surface === "engine" ? <EngineApp />
+  : surface === "stats" ? <NetworkPage />
   : surface === "guide" ? <GuidePage />
   : surface === "integration" ? <IntegrationPage />
   : surface === "pricing" ? <PricingPage />

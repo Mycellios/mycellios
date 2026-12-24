@@ -1,9 +1,40 @@
-import { AppWindow, ArrowUpRight, MonitorUp } from "lucide-react";
+import { useEffect } from "react";
+import { Cpu, Globe2, MonitorDown, Play, Wallet } from "lucide-react";
 import { Heading, Link, Text } from "../ui/primitives";
+import { EarnMint } from "./EarnMint";
 import { MARKETING_AGENT_URL, MarketingHeader, MarketingFooter } from "./MarketingHeader";
-import { ComputeCalculator } from "./ComputeCalculator";
 import "./earn-marketing.css";
 
 export function EarnStudio() {
-  return <main className="marketing-page earn-marketing" data-qa="earn"><MarketingHeader active="earn" /><div className="marketing-shell"><section className="earn-marketing-intro"><div className="marketing-intro"><Heading as="h1">Your GPU.<br />Shared power.</Heading><Text>Put spare capacity to useful work. Choose when you contribute, set your resource limits and explore the economics before you begin.</Text><Link href="#earn-options">Choose how to connect<ArrowUpRight size={15} /></Link></div><img src="/assets/agent-demo/living-network-v1.webp" width="1774" height="887" alt="Conceptual computing devices connected by mycelium" /></section><section className="earn-marketing-options" id="earn-options" aria-labelledby="earn-options-title"><Heading as="h2" id="earn-options-title">Two ways to take root.</Heading><Text>Completed, verified inference earns Credits in your Mycellios wallet. Credits are separate from $SPORE; available work depends on device compatibility and network demand.</Text><div><Link href={MARKETING_AGENT_URL}><AppWindow size={26} /><span><strong>In your browser</strong><Text>Sign in to Mycellios and press Play next to Earn credits. Keep the tab open while contributing.</Text><small>Verified work earns Credits · Pause at any time</small></span><ArrowUpRight size={20} /></Link><Link href="/downloads/desktop"><MonitorUp size={26} /><span><strong>On your machine</strong><Text>Download Mycellios, sign in and press Play next to Earn credits. Workloads depend on your device.</Text><small>Current platform availability and installation details</small></span><ArrowUpRight size={20} /></Link></div></section><section className="earn-marketing-economics" aria-labelledby="earn-economics-title"><Heading as="h2" id="earn-economics-title">Run the numbers first.</Heading><Text>Choose a GPU and your daily hours. See the rental reference and the full calculation in one place.</Text><ComputeCalculator /></section><section className="earn-marketing-status"><Heading as="h2">$SPORE rewards — Coming soon</Heading><Text>Verified inference can earn internal Mycellios Credits. $SPORE issuance, staking and token payouts are coming soon and are separate from wallet Credits. The calculator shows a rental reference, not guaranteed earnings.</Text><Link href="/spore/rewards">Understand the reward model<ArrowUpRight size={15} /></Link></section></div><MarketingFooter /></main>;
+  // Keep existing bookmarks usable when this lazy route mounts.
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    if (id === "earn-options" || id === "reward-flow") document.getElementById(id)?.scrollIntoView();
+  }, []);
+
+  return <main className="marketing-page earn-marketing" data-qa="earn">
+    <MarketingHeader active="earn" />
+    <section className="earn-intro" id="earn-options" aria-labelledby="earn-title">
+      <div className="earn-stage">
+        <div className="earn-copy">
+          <Heading as="h1" id="earn-title">Earn AI Credits with your computer</Heading>
+          <Text>Share spare power. Earn Credits for verified AI tasks. Spend them on chats and images.</Text>
+          <div className="earn-actions">
+            <Link variant="primary" size="xl" href={MARKETING_AGENT_URL}><Globe2 size={17} aria-hidden="true" />Start in browser</Link>
+            <Link variant="secondary" size="xl" href="/downloads/desktop"><MonitorDown size={17} aria-hidden="true" />Download app</Link>
+          </div>
+        </div>
+        <EarnMint />
+        <div className="earn-start">
+          <Text>Sign in and press <Play size={14} fill="currentColor" aria-hidden="true" /> Play next to Earn credits.</Text>
+          <Text>In a browser, keep the tab open. Pause anytime.</Text>
+        </div>
+      </div>
+    </section>
+    <div id="reward-flow" className="marketing-shell earn-terms">
+      <Text><Cpu aria-hidden="true" />Tasks depend on your device and network demand. Waiting earns no Credits.</Text>
+      <Text><Wallet aria-hidden="true" />Credits go to your Mycellios wallet. They can’t be exchanged for cash or $SPORE.</Text>
+    </div>
+    <MarketingFooter />
+  </main>;
 }

@@ -1,0 +1,90 @@
+.home .origin-device {
+  container-type:size; width:100%; height:100%; position:relative; overflow:hidden;
+}
+.home .engine-chat {
+  position:relative; margin:auto; top:50%; transform:translateY(-50%);
+  width:min(96cqw,46cqh,220px); aspect-ratio:1/2; box-sizing:border-box;
+  display:flex; flex-direction:column; align-items:stretch; gap:clamp(8px,3cqh,16px);
+  background:#0c1512; border:1px solid var(--engine-secondary); border-radius:16% / 8%;
+  font-size:clamp(12px,3.6cqh,15px); line-height:1.35; color:var(--brand-ivory);
+}
+.home .engine-chat::before, .home .engine-chat::after {
+  content:""; position:absolute; left:50%; transform:translateX(-50%); border-radius:999px;
+}
+.home .engine-chat::before { top:3.5%; width:21%; height:2.8%; background:var(--brand-night); }
+.home .engine-chat::after { bottom:3%; width:30%; height:1px; background:var(--brand-ivory); }
+.home .engine-chat > :is(.engine-chat-heading,.engine-chat-actions,.engine-chat-status,.journey-answer,.engine-chat-question,.journey-input) { margin-inline:10%; }
+.home .origin-device::after {
+  content:""; position:absolute; top:50%; left:calc(50% + min(48cqw,23cqh,110px)); right:0;
+  height:1px; background:var(--brand-land); opacity:.45;
+}
+.home .phone-system { display:flex; align-items:center; gap:1px; margin:7% 11% 0; line-height:1; font-size:9px; font-weight:600; }
+.home .phone-system span { margin-right:auto; }
+.home .engine-chat-heading,.home .engine-chat-actions { display:flex; align-items:center; justify-content:space-between; }
+.home .engine-chat-heading { justify-content:center; gap:5px; padding-bottom:6%; border-bottom:1px solid #26302e; }
+.home .engine-chat-heading strong { font-size:1.1em; }
+.home .engine-chat .mico-avatar { width:1.8em; height:1.8em; filter:saturate(.35); }
+.home .engine-chat .mico-avatar > svg { width:100%; height:100%; }
+.home .engine-chat-question,:root[data-mycellios-design] .home.is-engine .engine-chat .journey-input {
+  align-self:flex-end; background:var(--brand-ivory); color:var(--brand-night); border-radius:14px 14px 3px 14px;
+  padding:8px; font:inherit;
+}
+:root[data-mycellios-design] .home.is-engine .engine-chat .journey-input {
+  font-size:inherit !important; line-height:1.32 !important; width:80%; margin-inline:10%; min-width:0; height:calc(2.7em + 16px); min-height:0;
+  resize:none; overflow:hidden; border:none; cursor:default;
+}
+.home .engine-chat-status,.home .engine-chat .journey-answer {
+  align-self:flex-start; padding:8px; background:#20332b; border-radius:14px 14px 14px 3px;
+}
+.home .engine-chat-status { color:var(--brand-ivory); background:#29251b; }
+.home .engine-chat small { text-align:center; margin-top:auto; margin-bottom:14%; color:var(--home-muted); font-size:12px; }
+:root[data-mycellios-design] .home.is-engine .engine-chat .journey-example.ui-button {
+  padding:0 3px; font-size:12px; gap:5px; color:var(--home-muted); background:transparent;
+}
+:root[data-mycellios-design] .home.is-engine .engine-chat .journey-send.ui-button {
+  width:36px; height:36px; flex:none; border-radius:50%; padding:0; background:var(--brand-land); color:var(--brand-night);
+}
+@container (max-height:370px) {
+  :root[data-mycellios-design] .home.is-engine .engine-chat .journey-example.ui-button { font-size:0; width:34px; gap:0; }
+  .home .phone-system { font-size:7px; }
+  .home .phone-system svg { width:8px; height:8px; }
+}
+.home .transfer-label {
+  position:absolute; left:50%; bottom:3%; transform:translateX(-50%); text-align:center;
+  background:var(--brand-night); padding:6px 15px; border-radius:16px; white-space:nowrap;
+  font-size:15px; color:var(--brand-land); font-variant-numeric:tabular-nums;
+}
+.home .transfer-label .journey-location {
+  position:static; transform:none; padding:0; justify-content:center; font-size:13px; color:var(--home-muted);
+}
+.home .transfer-label .journey-location::before { display:none; }
+.home .model-pass .device-meter i[data-working=true] { background:var(--brand-ivory); transform:scaleY(1.6); }
+@media(max-width:760px) {
+  .home.is-engine .engine-art {
+    grid-template-columns:43% 57%; grid-template-rows:78px 244px 18px 122px; height:470px;
+  }
+  .home .origin-device { grid-area:2 / 1; }
+  .home .origin-device::after { display:none; }
+  .home .engine-chat { width:min(99cqw,49cqh,145px); transform:none; top:2px; font-size:11px; line-height:1.23; gap:7px; }
+  .home .engine-chat small { display:none; }
+  :root[data-mycellios-design] .home.is-engine .engine-chat .journey-input { font-size:11px; padding:5px; height:40px; }
+  .home .engine-chat-heading { padding-bottom:4%; }
+  .home .engine-chat-question,.home .engine-chat .journey-answer,.home .engine-chat-status { padding:6px; }
+  .home .journey-earth { grid-area:2 / 2; }
+  .home.is-engine .journey-nodes { grid-area:4 / 1 / 5 / -1; }
+  .home .transfer-label { bottom:0; font-size:12px; padding:3px; }
+  .home .transfer-label .journey-location { font-size:11px; }
+}
+@media(max-width:760px) and (max-height:805px) {
+  .home .engine-chat { width:min(99cqw,49cqh,118px); gap:5px; font-size:10.5px; }
+  :root[data-mycellios-design] .home.is-engine .engine-art .journey-device.ui-button { height:100px; grid-template-rows:30px auto; }
+  .home .journey-device img { height:30px; }
+  .home.is-engine .engine-art { height:auto; grid-template-rows:68px clamp(216px,32svh,250px) 18px 102px; }
+}
+.home .flight-route { position:absolute; inset:0; width:100%; height:100%; overflow:visible; pointer-events:none; }
+.home .flight-route text { text-anchor:middle; font-size:12px; font-weight:650; fill:var(--brand-ivory); }
+.home .flight-route .flight-city { font-size:14px; fill:var(--brand-ivory); stroke:var(--brand-night); stroke-width:5; paint-order:stroke; }
+.home .flight-packet { filter:drop-shadow(0 0 2px #b5a68a66); }
+@media (max-width:1000px) {
+  .home .flight-route .flight-city { display:none; }
+}

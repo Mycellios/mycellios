@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
-import { MARKETING_COMPARISONS, MARKETING_INDEXABLE_PATHS } from "../../src/contracts/marketing-pages.js";
+import { ENGINE_PATHS } from "../../src/contracts/engine-pages.js";
+import { MARKETING_COMPARISONS, MARKETING_INDEXABLE_PATHS, marketingPageRedirect } from "../../src/contracts/marketing-pages.js";
 import { MARKETING_GUIDES, GUIDE_INDEXES } from "../../src/contracts/marketing-guides.js";
 import { MARKETING_INTEGRATIONS, MARKETING_INTEGRATIONS_PATH, agentIntegrationUrl, integrationPath, integrationText, publicIntegrationFaq } from "../../src/contracts/marketing-integrations.js";
 import { comparisons } from "./rebrand/comparison-data.js";
@@ -99,12 +100,15 @@ const comparisonPaths = Object.keys(comparisonPages) as ComparisonSeoPath[];
 
 const guidePages = Object.fromEntries([...GUIDE_INDEXES, ...MARKETING_GUIDES].map(guide => {
   const entries = MARKETING_GUIDES.filter(entry => entry.language === guide.language);
+  const related = "category" in guide
+    ? entries.filter(entry => entry.path !== guide.path && entry.category === guide.category).slice(0, 2)
+    : entries;
   const page = extraPage(`${guide.title} | Mycellios`, guide.description, guide.path, {
     heading: guide.title, paragraphs: [guide.description, "sections" in guide
       ? (guide.language === "es" ? "Comprueba los requisitos de tu conexión antes de empezar. La disponibilidad de modelos y herramientas puede variar." : "Check the requirements of your connection before you start. Model and tool availability can vary.")
       : (guide.language === "es" ? "Elige una guía y comprueba los requisitos de tu conexión. La disponibilidad de modelos y herramientas puede variar." : "Choose a guide and check the requirements of your connection. Model and tool availability can vary.")],
     ...("sections" in guide ? { sections: guide.sections } : {}),
-    links: [...entries.filter(entry => entry.path !== guide.path).map(entry => ({ href: entry.path, label: entry.title })), { href: "https://www.mycellios.com/agent", label: guide.language === "es" ? "Abrir Mycellios" : "Open Mycellios" }, { href: "/downloads/desktop", label: guide.language === "es" ? "Descargar la aplicación" : "Download the app" }],
+    links: [...related.map(entry => ({ href: entry.path, label: entry.title })), { href: "https://www.mycellios.com/agent", label: guide.language === "es" ? "Abrir Mycellios" : "Open Mycellios" }, { href: "/downloads/desktop", label: guide.language === "es" ? "Descargar la aplicación" : "Download the app" }],
   });
   return [guide.path, { ...page, language: guide.language, alternatePath: guide.alternate, structuredData: { "@context": "https://schema.org", "@graph": [webPage(guide.title, guide.description, guide.path, guide.language), { "@type": "BreadcrumbList", itemListElement: [{ "@type": "ListItem", position: 1, name: "Mycellios", item: `${SITE_ORIGIN}/` }, { "@type": "ListItem", position: 2, name: guide.title, item: new URL(guide.path, SITE_ORIGIN).href }] }] } }];
 })) as Record<string, SeoPage>;
@@ -158,11 +162,23 @@ const basePages = {
   "/terms": privatePage("Terms of Service | Mycellios", "The terms that govern your use of Mycellios.", "/terms", "Terms of Service"),
   "/privacy": privatePage("Privacy Policy | Mycellios", "How Mycellios processes your personal data and the choices you have.", "/privacy", "Privacy Policy"),
   ...comparisonPages,
-  "/pricing": extraPage("AI Credits, costs & pricing | Mycellios", "Understand Mycellios Credits and optional model providers. Estimate your own provider and hosting costs, and check current model prices before use.", "/pricing", { heading: "Understand your AI costs", paragraphs: ["Mycellios supports your own model connections and an optional managed provider using Credits. One Credit corresponds to one USD for paid top-ups. Managed pricing includes the complete upstream cost plus a 4% Mycellios service fee.", "The provider-cost calculator is a separate estimate from your own inputs, not a live model quote or a subscription purchase. Check your wallet and the chosen model's price before paid work."], links: [{ href: "/guides/models-and-credits", label: "How models and Credits work" }, { href: "/guides/contribute-compute", label: "Earn Credits from verified work" }] }),
+  "/pricing": extraPage(
+    "Mycellios Agent pricing | Free app, pay as you go",
+    "Get Mycellios Agent for $0 with no monthly app fee. Explore one-time Credit top-ups and estimate AI costs for email, research and coding.",
+    "/pricing",
+    {
+      heading: "Pricing",
+      paragraphs: [
+        "The Agent app is free. Paid AI requests use Credits. Eligible verified new accounts get 0.20 promotional Credits once. A $5 top-up adds 5 Credits, with no recurring charge.",
+        "Each estimate applies the selected model’s current prices to a single text sample measured locally with Qwen3-0.6B. The monthly figure assumes 30 days of use.",
+        "These examples are estimates. Models can have different rates, and one task can involve several requests. Media and tools are excluded.",
+      ],
+      links: [{ href: "/guides/models-and-credits", label: "How models and Credits work" }],
+    },
+  ),
   "/compare": extraPage("Compare AI agent apps | Mycellios", "Compare Mycellios with other agent apps, with original guidance and current product sources.", "/compare", { heading: "Find your kind of agent", paragraphs: ["Explore workspaces, personal assistants and coding agents.", "Compare how they run, what they connect to and how you pay. Start with your own task rather than a universal ranking."], links: MARKETING_COMPARISONS.map(([slug, name]) => ({ href: `/compare/${slug}`, label: slug === "best-ai-agent-apps" ? name : `Mycellios vs ${name}` })) }),
   "/stats": extraPage("Mycellios Stats — network observations", "Inspect observed node capacity, models, jobs and persisted history from Mycellios's public coordinator.", "/stats"),
   "/changelog": extraPage("Changelog & release notes | Mycellios", "Follow Mycellios Desktop and Agent updates, with dated release notes, improvements, fixes and links to the original publications.", "/changelog", { heading: "What’s new in Mycellios.", paragraphs: ["Read dated notes for Mycellios Desktop previews and Agent web updates.", "Browse new features, improvements and fixes, with original publication sources and guidance for manual preview updates."], links: [{ href: "/downloads/desktop", label: "Desktop downloads" }, { href: "/blog", label: "Mycellios Journal" }] }),
-  "/spore/rewards": { title: "Useful work. Shared rewards. | Mycellios", description: "SPORE rewards, staking and contributor payouts are coming soon. Explore the proposed reward flow and use Mycellios Agent today.", canonicalPath: "/spore/rewards", robots: "noindex, nofollow, noarchive", staticContent: { heading: "Useful work. Shared rewards.", paragraphs: ["SPORE rewards, staking and contributor payouts are coming soon. Confirmed rates and conditions will be published before activation."], links: [{ href: "https://www.mycellios.com/agent", label: "Open Mycellios Agent" }] } },
   "/": {
     title: "Mycellios — AI agents, your models & shared compute",
     description:
@@ -276,6 +292,11 @@ const basePages = {
     },
   },
   "/admin": privatePage("Network administration | Mycellios", "Operational administration for the Mycellios network.", "/admin", "Mycellios network administration"),
+  "/engine": privatePage("Mycellios Engine", "Track API usage, Credits and devices.", "/engine", "Engine overview"),
+  "/engine/models": privatePage("Model playground | Mycellios Engine", "Browse and test available models.", "/engine/models", "Model playground"),
+  "/engine/keys": privatePage("API keys | Mycellios Engine", "Create API keys and review account limits.", "/engine/keys", "API keys"),
+  "/engine/devices": privatePage("Devices | Mycellios Engine", "Review your connected devices.", "/engine/devices", "Devices"),
+  "/engine/billing": privatePage("Billing | Mycellios Engine", "Review Credits and token balances.", "/engine/billing", "Billing"),
   "/dashboard": privatePage("Mycellios Stats dashboard", "Inspect Mycellios capacity, model availability and recorded network work.", "/dashboard", "Mycellios dashboard"),
   "/account": privatePage("Account and subscription | Mycellios", "Secure account, subscription, billing and usage management for Mycellios.", "/account", "Mycellios account and subscription"),
 } satisfies Record<string, SeoPage>;
@@ -290,7 +311,6 @@ export const LANDING_SEO_PATHS = [
   "/network",
   "/earn",
   "/spore",
-  "/spore/rewards",
   "/stats",
   "/pricing",
   "/changelog",
@@ -300,6 +320,7 @@ export const LANDING_SEO_PATHS = [
   ...Object.keys(integrationPages),
   "/downloads",
   "/admin",
+  ...ENGINE_PATHS,
   "/dashboard",
   "/account",
   "/terms",
@@ -325,6 +346,7 @@ export function seoMarkdownPath(page: SeoPage): string {
 }
 
 export function seoPageForPath(pathname: string, search = ""): SeoPage {
+  pathname = marketingPageRedirect(pathname) ?? pathname;
   pathname = pathname.length > 1 && !pathname.startsWith("/browser") ? pathname.replace(/\/+$/, "") : pathname;
   if (["/network", "/downloads", "/browser", "/browser/"].includes(pathname) && new URLSearchParams(search).has("view")) return privatePage("Mycellios network console", "Private operational view of the Mycellios network.", pathname, "Mycellios console");
   if (pathname === "/dashboard" && new URLSearchParams(search).has("view")) return {

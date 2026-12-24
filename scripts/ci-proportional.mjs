@@ -118,6 +118,7 @@ export function planChecks(files, availableAgentTests) {
   const desktopDownloadBrowserTest = 'scripts/desktop-macos/download-page.test.mjs';
   const desktopDownloads = files.some(f => ['landing/src/DesktopDownloads.tsx', 'src/contracts/desktop-downloads.ts', desktopDownloadBrowserTest].includes(f));
   const commands = [];
+  const rootScriptTests = [];
   const agentScriptTests = [];
   const add = (cwd, bin, args, label) => commands.push({ cwd, bin, args, label });
   add('.', 'node', ['--test', 'scripts/ci-fast-delivery.test.mjs'], 'CI policy tests');
@@ -204,7 +205,7 @@ export function planChecks(files, availableAgentTests) {
     add('.', 'node', ['--check', file], `syntax: ${file}`);
     if (/\.test\.[cm]js$/.test(file) && file !== 'scripts/ci-fast-delivery.test.mjs' && file !== desktopDownloadBrowserTest && file !== linuxInstallerTest) {
       if (file.startsWith('src/agent/')) agentScriptTests.push(file);
-      else if (!file.startsWith('sidecars/demo-video/')) add('.', 'node', ['--test', file], `test: ${file}`);
+      else if (!file.startsWith('sidecars/demo-video/')) rootScriptTests.push(file);
     }
   }
   // The demo-video recorder is an isolated sidecar with its own lockfile. Its
@@ -226,6 +227,7 @@ export function planChecks(files, availableAgentTests) {
   }
   // Agent's browser contribution imports the root-owned mobile runtime and its WebGPU types.
   if (root || agentWeb) add('.', 'npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], 'root locked dependencies');
+  for (const file of rootScriptTests) add('.', 'node', ['--test', file], `test: ${file}`);
   if (root) {
     for (const script of ['verify:structure', 'verify:architecture', 'verify:component-boundaries']) add('.', 'npm', ['run', script], script);
     const config = files.some(f => /^(package|tsconfig|vitest\.|vite\.)/.test(f));

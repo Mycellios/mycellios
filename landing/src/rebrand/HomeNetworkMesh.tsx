@@ -1,64 +1,145 @@
-import { useEffect, useRef, useState } from "react";
-import { Laptop, Monitor, Pause, Play, Server, Smartphone } from "lucide-react";
-import { Button } from "../ui/primitives";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Pause, Play } from "lucide-react";
+import { Button, Text } from "../ui/primitives";
+import type { NetworkSnapshot } from "../NetworkPage";
+import { parseMuseGpu } from "../../../src/contracts/muse-gpu";
+import { useObservation } from "./HomeLiveStats";
 
-type Kind = "phone" | "laptop" | "desktop" | "server";
-const ICONS = { phone: Smartphone, laptop: Laptop, desktop: Monitor, server: Server } as const;
-
-/** Deterministic conceptual peer mesh: mixed devices, several links per node. Not telemetry. */
-const NODES: ReadonlyArray<readonly [number, number, Kind]> = [
-  [70, 90, "laptop"], [210, 50, "phone"], [330, 130, "server"], [470, 60, "desktop"], [610, 120, "phone"], [740, 70, "laptop"],
-  [120, 230, "desktop"], [260, 260, "phone"], [410, 230, "laptop"], [560, 270, "server"], [700, 230, "desktop"],
-  [60, 360, "phone"], [200, 380, "server"], [350, 350, "desktop"], [500, 390, "phone"], [650, 370, "laptop"], [770, 340, "phone"],
-];
-const EDGES: ReadonlyArray<readonly [number, number]> = [
-  [0, 1], [0, 6], [1, 2], [1, 3], [2, 3], [2, 7], [2, 8], [3, 4], [3, 8], [4, 5], [4, 9], [5, 10], [6, 7], [6, 11], [6, 12],
-  [7, 8], [7, 13], [8, 9], [8, 13], [9, 10], [9, 14], [9, 15], [10, 16], [10, 15], [11, 12], [12, 13], [13, 14], [14, 15], [15, 16], [4, 10],
-];
-const PACKETS = [[0, 6, 7, 8, 9, 15], [1, 3, 4, 10, 16], [11, 12, 13, 8, 3, 4, 5], [2, 7, 13, 14, 15], [5, 10, 9, 8, 2, 1]];
-
-function route(path: number[]) {
-  return path.map((index, step) => `${step ? "L" : "M"}${NODES[index]![0]} ${NODES[index]![1]}`).join(" ");
+async function readMuse(signal: AbortSignal) {
+  const response = await fetch("/public/v1/muse-gpu", { cache: "no-store", signal });
+  return response.ok ? parseMuseGpu((await response.json()).gpu)?.utilization ?? null : null;
 }
 
-export function HomeNetworkMesh() {
-  const root = useRef<HTMLDivElement>(null), svg = useRef<SVGSVGElement>(null);
-  const [userPaused, setUserPaused] = useState(false);
-  const [visible, setVisible] = useState(false);
+export function HomeNetworkMesh({ snapshot, onVisible }: {
+  snapshot: NetworkSnapshot | null;
+  onVisible: (visible: boolean) => void;
+}) {
+  const root = useRef<HTMLDivElement>(null);
+  const [globe, setGlobe] = useState<typeof import("./contribution-globe")>();
+  const surface = useRef<HTMLCanvasElement>(null);
+  const clock = useRef(0);
+  const view = useRef({x:0,y:0});
+  const [paused, setPaused] = useState(false);
   const [reduced, setReduced] = useState(false);
-  const [tabHidden, setTabHidden] = useState(false);
+  const [active, setActive] = useState(false);
+  const muse = useObservation(readMuse, active, 4000);
+  const activity = useMemo(() => globe?.globeActivity(snapshot, muse), [globe, snapshot, muse]);
+  const latest = useRef(activity);
+  const repaint = useRef<(() => void) | null>(null);
   useEffect(() => {
-    const media = matchMedia("(prefers-reduced-motion: reduce)");
-    const update = () => setReduced(media.matches);
-    update();
-    media.addEventListener("change", update);
-    const observer = new IntersectionObserver(entries => setVisible(entries.some(entry => entry.isIntersecting)));
-    if (root.current) observer.observe(root.current);
-    const hidden = () => setTabHidden(document.hidden);
-    document.addEventListener("visibilitychange", hidden);
-    return () => { media.removeEventListener("change", update); observer.disconnect(); document.removeEventListener("visibilitychange", hidden); };
-  }, []);
-  const running = visible && !tabHidden && !userPaused && !reduced;
+    latest.current = activity;
+    repaint.current?.();
+  }, [activity]);
+  const jobs = snapshot?.jobs.filter(job => ["leasing", "running", "streaming"].includes(job.status)).length;
+  const running = active && !paused && !reduced;
   useEffect(() => {
-    const element = svg.current;
-    if (!element?.pauseAnimations) return;
-    if (running) element.unpauseAnimations(); else element.pauseAnimations();
-  }, [running]);
+    const element = root.current!;
+    const page = element.closest<HTMLElement>("[data-ambient-running]");
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    let visible = false;
+    function sync() {
+      setReduced(motion.matches);
+      onVisible(visible);
+      setActive(visible && !document.hidden && page?.dataset.ambientRunning !== "false");
+    }
+    const observer = new IntersectionObserver(entries => { visible = entries.some(entry => entry.isIntersecting); sync(); });
+    observer.observe(surface.current!);
+    const playback = new MutationObserver(sync);
+    if (page) playback.observe(page, { attributeFilter: ["data-ambient-running"] });
+    document.addEventListener("visibilitychange", sync);
+    motion.addEventListener("change", sync);
+    sync();
+    return () => {
+      observer.disconnect();
+      playback.disconnect();
+      document.removeEventListener("visibilitychange", sync);
+      motion.removeEventListener("change", sync);
+    };
+  }, [onVisible]);
+  useEffect(() => {
+    if (!active || globe) return;
+    let disposed = false;
+    void import("./contribution-globe").then(module => {
+      if (!disposed) setGlobe(module);
+    }).catch(() => { /* The setup action remains available offline. */ });
+    return () => { disposed = true; };
+  }, [active, globe]);
+  useEffect(() => {
+    if (!globe) return;
+    const canvas = surface.current!;
+    const context = canvas.getContext("2d");
+    if (!context) return;
+    const ctx = context;
+    let frame = 0, last = 0;
+    let drag: PointerEvent | undefined;
+    const camera = view.current;
+    const draw = () => {
+      const sample = latest.current;
+      if (!sample) return;
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      if (!w || !h) return;
+      const scale = Math.min(devicePixelRatio, 2, 3200 / w);
+      const width = Math.round(w * scale), height = Math.round(h * scale);
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+      ctx.setTransform(width / w, 0, 0, height / h, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      globe.drawGlobe(ctx, w, h, clock.current, camera.x, camera.y, sample, running);
+    };
+    function tick(now: number) {
+      frame = requestAnimationFrame(tick);
+      if (now - last < 32) return;
+      if (!drag) {
+        clock.current += last ? Math.min(now - last, 100) / 1000 : 0;
+        draw();
+      }
+      last = now;
+    }
+    function start(event: PointerEvent) {
+      if (!event.isPrimary || event.button !== 0) return;
+      drag = event;
+      canvas.setPointerCapture(event.pointerId);
+    }
+    function move(event: PointerEvent) {
+      if (!drag || drag.pointerId !== event.pointerId) return;
+      camera.x += (event.clientX - drag.clientX) * 3 / canvas.clientWidth;
+      camera.y = Math.max(-1, Math.min(1, camera.y + (event.clientY - drag.clientY) * 3 / canvas.clientHeight));
+      drag = event;
+      draw();
+    }
+    function stop() { drag = undefined; }
+    repaint.current = draw;
+    draw();
+    const resize = new ResizeObserver(draw);
+    resize.observe(canvas);
+    canvas.addEventListener("pointerdown", start);
+    canvas.addEventListener("pointermove", move);
+    canvas.addEventListener("lostpointercapture", stop);
+    if (running) frame = requestAnimationFrame(tick);
+    return () => {
+      repaint.current = null;
+      cancelAnimationFrame(frame);
+      resize.disconnect();
+      canvas.removeEventListener("pointerdown", start);
+      canvas.removeEventListener("pointermove", move);
+      canvas.removeEventListener("lostpointercapture", stop);
+    };
+  }, [running, globe]);
+
   return <div ref={root} className="home-mesh" data-running={running}>
-    <svg ref={svg} viewBox="0 0 840 440" role="img" aria-label="Conceptual peer network: phones, laptops, desktop computers and servers connected to several peers">
-      <g className="home-mesh-edges">{EDGES.map(([a, b]) => <line key={`${a}-${b}`} x1={NODES[a]![0]} y1={NODES[a]![1]} x2={NODES[b]![0]} y2={NODES[b]![1]} />)}</g>
-      {!reduced && <g className="home-mesh-packets">{PACKETS.map((path, index) => <circle key={index} r="3.5">
-        <animateMotion dur={`${5 + index * 1.3}s`} begin={`${-index * 1.7}s`} repeatCount="indefinite" path={route(path)} />
-      </circle>)}</g>}
-      <g className="home-mesh-nodes">{NODES.map(([x, y, kind], index) => {
-        const Icon = ICONS[kind];
-        return <g key={index} transform={`translate(${x} ${y})`} style={{ ["--node" as string]: index }}>
-          <circle className="home-mesh-pulse" r="22" />
-          <circle className="home-mesh-node" r="20" />
-          <Icon x={-9} y={-9} width={18} height={18} strokeWidth={1.7} aria-hidden="true" />
-        </g>;
-      })}</g>
-    </svg>
-    {!reduced && <Button variant="ghost" className="home-mesh-toggle" aria-pressed={userPaused} aria-label={userPaused ? "Play network animation" : "Pause network animation"} onClick={() => setUserPaused(value => !value)}>{userPaused ? <Play size={14} aria-hidden="true" /> : <Pause size={14} aria-hidden="true" />}</Button>}
+    <div className="home-band-visual">
+      <canvas ref={surface} role="img" aria-label="Connected computers with reported locations. Pulses indicate active tasks or Muse GPU use. Curved lines and traveling lights are illustrative and do not represent actual traffic." />
+    </div>
+    <div className="home-mesh-footer">
+      <div className="home-mesh-readout">
+        <Text as="small">{snapshot ? `${snapshot.summary.connected} connected · ${jobs} active ${jobs === 1 ? "task" : "tasks"}` : "Network data unavailable"}</Text>
+        <Text as="small">Muse GPU {muse === null ? "—" : `${muse}%`}</Text>
+      </div>
+      {!reduced && <Button variant="ghost" className="home-mesh-toggle" aria-label={paused ? "Play network animation" : "Pause network animation"} onClick={() => setPaused(value => !value)}>
+        {paused ? <Play size={18} aria-hidden="true" /> : <Pause size={18} aria-hidden="true" />}
+      </Button>}
+    </div>
   </div>;
 }

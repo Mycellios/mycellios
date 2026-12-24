@@ -70,6 +70,8 @@ export function animateAgentDemo(root: HTMLElement, request: string, onComplete:
       .addLabel("approved", 6.5).call(onApproved, [], "approved")
       .fromTo(root.querySelectorAll(".agent-demo-result li"), { x: 6, opacity: 0 }, { x: 0, opacity: 1, stagger: .06, duration: .4, ease: "power3.out", immediateRender: false }, 7.5)
       .addLabel("complete", 10.8).to({}, { duration: .7 }, "complete");
+    // Open landing examples at the permission request, with the conversation in view.
+    if (root.closest("#examples")) tl.time(arrivals[3]! + .45, false);
     clock = createTimelineClock(tl, gsap.ticker, () => !userPaused && inView && !document.hidden);
     synchronize();
     return () => { clock?.destroy(); clock = null; tl.kill(); timeline = null; declined.hidden = true; draft.textContent = ""; };

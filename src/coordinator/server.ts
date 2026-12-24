@@ -1,3 +1,4 @@
+import { mountPublicCatalogRoutes } from "./public-catalog-routes.js";
 import { startReferenceSync } from "./artificial-analysis.js";
 import { vastBodyLimits, visibleModels } from "./managed-vast.js";
 import { registerGguf } from "./standalone-gguf.js";
@@ -3570,6 +3571,8 @@ export async function createCoordinator(
       ...apiAccountJson((await apiAccess.grantTokens(userId, amount)), apiAccess.limits),
     };
   });
+
+  mountPublicCatalogRoutes(app, config, scheduler, hub, economicLedger, managedGateway);
 
   app.get("/public/v1/snapshot", async (request) => {
     (await reconcileRequestedModels());

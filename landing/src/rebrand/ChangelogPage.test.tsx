@@ -1,7 +1,10 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ChangelogPage } from "./ChangelogPage";
-import { desktopReleasesFromChangelog, releaseFilterFor, releasesFor } from "../../../src/contracts/marketing-changelog";
+import { ChangelogPage, searchReleases } from "./ChangelogPage";
+import { CURATED_RELEASES, desktopReleasesFromChangelog, releaseFilterFor, releasesFor } from "../../../src/contracts/marketing-changelog";
+import { versions } from "virtual:agent-changelog";
+import { releaseArt } from "./release-art";
+import prints from "./release-prints.json";
 import { CHANGELOG_RELEASES } from "./changelog-releases";
 import { recentChangelogSections } from "../../../scripts/agent-changelog-recent.mjs";
 
@@ -17,6 +20,18 @@ describe("Mycellios release history", () => {
       expect(entries.length).toBeGreaterThan(0);
       expect(entries.every(entry => entry.product === product)).toBe(true);
     }
+  });
+
+  it("searches the filtered history by version, note text and upgrade instructions", () => {
+    const releases = desktopReleasesFromChangelog([
+      "## [1.1.0] - 2026-11-22", "### Added", "- A new panel.",
+      "## [1.0.0] - 2026-11-21", "### Self-host upgrade notes", "- Update the database.",
+    ].join("\n"));
+    expect(searchReleases(releases, "  ")).toBe(releases);
+    expect(searchReleases(releases, "v1.1.0")).toEqual([releases[0]]);
+    expect(searchReleases(releases, "  PANEL ")).toEqual([releases[0]]);
+    expect(searchReleases(releases, "database")).toEqual([releases[1]]);
+    expect(searchReleases(releasesFor(releases, "agent"), "panel")).toEqual([]);
   });
 
   it("lists Desktop releases from the Agent CHANGELOG, newest first and without unreleased notes", () => {
@@ -53,19 +68,32 @@ describe("Mycellios release history", () => {
     }
   });
 
-  it("renders complete notes, preserves the shared header and separates upcoming work", () => {
+  it("assigns a distinct local print to each release, even before the archive loads", () => {
+    const images = Array.from({ length: versions.length + CURATED_RELEASES.length }, (_, i) => releaseArt(i));
+    expect(new Set(images).size).toBe(images.length);
+    expect(new Set(prints).size).toBe(prints.length);
+    expect(releaseArt(prints.length)).toMatch(/^data:image\/svg/);
+    const html = renderToStaticMarkup(<ChangelogPage />);
+    expect(html.match(/class="world-cover"/g)).toHaveLength(CHANGELOG_RELEASES.length);
+    expect(html).toContain(images.at(-1)!);
+  });
+
+  it("keeps a single searchable timeline of published releases", () => {
     const html = renderToStaticMarkup(<ChangelogPage />);
     expect(html).toContain('class="marketing-header"');
-    expect(html).toContain('aria-label="Filter product updates"');
-    expect(html).toContain('aria-label="Release archive"');
+    expect(html).not.toContain('aria-label="Filter product updates"');
+    expect(html).toContain('aria-label="Search updates"');
+    expect(html).toContain('href="/downloads/desktop"');
+    expect(html).toContain('aria-label="Jump to month"');
+    expect(html).not.toContain("About this update");
     for (const entry of CHANGELOG_RELEASES) {
       expect(html).toContain(`id="${entry.id}"`);
       expect(html).toContain(`href="#${entry.id}"`);
       expect(html).toMatch(new RegExp(`datetime="${entry.date}"`, "i"));
       expect(html).toContain(`href="${entry.sourceUrl}"`);
     }
-    expect(html).toContain("Coming soon");
-    expect(html).toContain("when published");
+    expect(html).not.toContain("Explore Journal");
+    expect(html).toContain("Full release notes");
     // The shared footer intentionally links to the researched comparisons.
     expect(html).toContain('href="/compare/openclaw"');
     expect(html).not.toContain("mobile release");

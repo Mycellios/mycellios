@@ -1,4 +1,4 @@
-import { MARKETING_GUIDE_PATHS } from "./marketing-guides.js";
+import { MARKETING_GUIDE_PATHS } from "./guide-paths.js";
 import { MARKETING_INTEGRATION_PATHS } from "./marketing-integrations.js";
 export const STATS_HOST = "stats.mycellios.com";
 export const MARKETING_COMPARISONS = [
@@ -17,8 +17,9 @@ export const MARKETING_INDEXABLE_PATHS = [
 
 export const RETIRED_MARKETING_PAGES: Readonly<Record<string, string>> = {
   "/create": "/",
-  "/spore/treasury": "/spore/rewards",
-  "/spore/treasure": "/spore/rewards",
+  "/spore/rewards": "/earn",
+  "/spore/treasury": "/earn",
+  "/spore/treasure": "/earn",
   "/spore/data": "/stats",
 };
 

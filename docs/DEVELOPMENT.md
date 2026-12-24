@@ -931,9 +931,9 @@ publication NOT RUN. Do not activate paused full CI for definition-only work.
 The public `/dashboard` and `/stats` entries render `StatsDashboard` from the
 coordinator's public snapshot and persisted history. Explicit console links retain
 `/dashboard?view=overview`, `?view=nodes`, and the other existing operational views.
-`MarketingHeader` is shared by the landing, Earn, Pricing, Compare and Rewards.
+`MarketingHeader` is shared by the landing, Earn, Pricing and Compare.
 Create and token Data are retired; their old URLs redirect to the landing and Stats.
-Treasury/Treasure bookmarks redirect to `/spore/rewards`.
+Rewards and Treasury/Treasure bookmarks redirect to `/earn`, which explains the difference between Credits and proposed Spore rewards.
 
 The shared navbar lifts its links and reveals an underline on hover or keyboard
 focus. FAQ disclosures share one native name group, so opening a question closes
@@ -972,16 +972,25 @@ source and an optional USD rate override in the details. The GPU selector only
 lists models with a published reference. These are rental-value references, not Mycellios contributor
 remuneration, demand forecasts or net profit. They exclude electricity and fees.
 GPU choices do not establish runtime compatibility. Calculators create no charge,
-subscription, token conversion or payout. Pricing leads with Coming soon states
-for unannounced Mycellios plans, network usage prices and contributor rewards.
-The optional provider-cost estimator is inside a closed disclosure and remains
-separate from commercial offers. Token, staking and payout marketing uses the
-same availability wording; operational account/billing gates are unchanged.
-Pricing can load dated
-OpenAI and Anthropic standard, uncached text-token rates from
-`provider-rate-presets.ts`; the UI links to each official source. These are
-editable reference snapshots, not a live quote. Changing currency clears model
-rates instead of inventing an exchange rate. Comparisons contain
+subscription, token conversion or payout. Token, staking and payout marketing
+keeps the existing availability wording. Operational billing gates are unchanged.
+
+The Agent pricing page separates the free app from paid AI usage. Its
+one-time top-up examples mirror the amounts accepted by WalletTopups.
+Selecting an example does not start a purchase or set an account balance.
+The estimator polls the anonymous `/public/v1/models` catalog while visible. The
+coordinator caches the public projection for 15 seconds. Chat prices are in
+Credits per token, plus any per-request fee, with applicable fees already
+included. An empty or failed catalog must never imply free inference.
+The monthly comparison reprices fixed text samples across the available
+models. These are single local CPU runs with Qwen3-0.6B-Q8_0 (2026-12-22),
+not production receipts or measurements of each selected model. To reproduce,
+copy `scripts/measure-pricing.mjs` into a disposable npm folder with
+`node-llama-cpp@3.22.4` and the pinned model described in that script.
+Run it with Node and review the responses and token counts before updating
+`pricing-estimate.ts` and the example date. No paid requests are made.
+
+Comparisons contain
 original copy and primary product sources with a review date.
 
 Globe pins require an announced, mappable city. Unknown regions remain in the

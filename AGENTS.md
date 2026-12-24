@@ -131,6 +131,11 @@ These rules apply to the complete repository.
 - The public `/changelog` exposes the complete released Agent history from
   `src/agent/CHANGELOG.md`. Bundle recent releases and fetch the full history
   as a separate versioned asset; keep the changelog route within its bundle budget.
+  Keep the order of release-prints.json and assign covers by oldest-first version
+  from virtual:agent-changelog, independently of search and archive loading.
+  Desktop auto release checks the local Photochrom reserve and attempts to add
+  100 prints when 10 or fewer remain. Keep downloads out of web builds and
+  page views. Test with node --test scripts/refill-release-prints.test.mjs.
   Keep upgrade instructions under their own headings
   and link each version directly. The in-app dialog consumes recent product notes
   from the same source and omits instructions for operators.
@@ -387,6 +392,10 @@ These rules apply to the complete repository.
   picker in isolated Chromium at desktop/mobile sizes, with external traffic blocked.
   Keep this browser startup gate: source-level rendering misses split-chunk cycles.
 
+- Keep the Mycellios mark green on light surfaces and white on dark ones.
+  Set `--brand-mark-tone` on the dark surface in `landing/src/logo-style.css`
+  so the shared transparency filter stays intact.
+
 - Reusable web controls live in `landing/src/ui`. Use the production kit in every
   surface and import the same components in Storybook; do not add parallel demo
   implementations or native controls outside the kit. Run `npm run verify:ui-kit`.
@@ -409,7 +418,34 @@ These rules apply to the complete repository.
 - Agent spacing, surface radii and motion belong to `agent-style.css`. Native
   disclosures animate their real height; preserve reduced-motion preferences and
   the sidebar's geometry transitions when adding control transitions.
-- Overview is a public statistics page (`landing/src/NetworkOverview.tsx`): a KPI
+- Network can include the dedicated Muse RTX 3090 in live GPU totals. Run
+  `bash scripts/collect-muse-gpu.sh FILE [ssh options] HOST` separately from
+  the web server on an authorized collector. Set `MYCELLIOS_MUSE_GPU_FILE` to
+  that absolute file on the coordinator or local Vite server. Only use this
+  for the dedicated China host outside the public worker inventory. The public
+  endpoint exposes aggregate utilization and VRAM only, expiring after 12 s.
+  Keep globe links illustrative and separate from measured inference jobs.
+  Use the shared public brand colors in marketing-navigation.css. Agent uses paper,
+  stone and moss. Engine and public Network use near-black green and ivory.
+  Reserve gold for the globe, nodes and activity, never controls or totals.
+  Link to current capacity at `/network#live` and historical usage at `/network#usage`.
+  The completed job total is cumulative, independent of the selected chart range.
+  Public Usage shows jobs, GPU memory, online nodes, inference load and models
+  together. Keep period figures tied to the selected samples, additional
+  comparisons and hardware accessible on demand, and
+  the latest five jobs expandable. Preserve the embedded Agent chart layout.
+  Reserve ice blue for activity and coral for warnings or errors.
+  Match the globe markers to their state legends and leave the embedded Agent theme intact.
+- Pricing uses current chat rates from /public/v1/models and the fixed local
+  text samples documented in docs/DEVELOPMENT.md. Hide estimates when prices
+  are unavailable and distinguish maximum rates from actual charges.
+- The private Engine console at `/engine` uses `landing/src/engine` and the
+  shared panel translations. Keep its five routes out of public discovery.
+  Legacy overview links open Engine. Public `/network` and operator views stay
+  separate. Engine uses the signed-in account for key creation, usage, balances,
+  devices and single-request model tests. Managed tests require an explicit
+  quote acceptance. Revocation and plan changes stay in Agent Settings.
+- The classic panel overview is a statistics component (`landing/src/NetworkOverview.tsx`): a KPI
   row (nodes online of registered, shared GPU memory, models in service, completed
   tasks), hourly completed and failed tasks for 24 h from `/public/v1/history`, then
   plain models and devices tables. History `failedJobs` is a cumulative count of
@@ -428,16 +464,18 @@ These rules apply to the complete repository.
 - The panel has no built-in chat. Mycellios Agent owns the conversation UI; keep
   legacy `view=chat` and `view=inference` links mapped to Overview, without removing
   the coordinator API used by Agent and other clients.
-- The home page's contribution chapter uses ContributionEntry, the
-  `HomeNetworkMesh` peer mesh and the shared UI kit; the reference page keeps
-  DistributedEarnScene. Browser points to the account-bound Agent Earn credits control;
+- The home page combines `HomeNetworkMesh` and one copy-only setup prompt in
+  `#network`. The globe shares the Stats geography and atmosphere. Show only reported locations of connected workers and the dedicated Muse GPU when measured. Never infer peer routes.
+  Keep a populated still frame for reduced motion. Keep `#join-network` as an alias and allow manual copying when
+  the clipboard is unavailable. The reference page keeps DistributedEarnScene
+  and ContributionEntry. Browser points to the account-bound Agent Earn credits control;
   Desktop points to `/downloads/desktop`. Keep the Earn page consistent, explain
   verified-work Credits separately from Spore, and never auto-start compute or
   display simulated earnings. Preserve the remaining landing composition.
   Terminal downloads use stable published native-node routes, with explicit platform
   selection and copy-only commands; installing still requires account pairing.
   Do not offer unavailable installers or execute downloaded scripts from the page.
-  The distributed scene and the mesh are deterministic conceptual artwork, not
+  The reference distributed scene is deterministic conceptual artwork, not
   telemetry or a wallet. Its money symbols represent AI Credits, not cash payouts. Pause motion
   offscreen, in hidden tabs, for reduced motion and with page/scene controls.
 - The landing startup mark mirrors Agent's `public/mycellios/loader.svg` in
@@ -453,16 +491,68 @@ These rules apply to the complete repository.
   guess Mac CPU architecture or advertise unsupported installers. Keep the platform
   picker dismissible with Escape/outside click and separate browser entry available.
 - `HomeLanding` (`landing/src/rebrand`) is the default marketing page: hero with
-  the download split button and browser entry, `HomeArtwork` (bounded WebGL2
-  ordered-dither print with a pointer color lens and an image fallback), the Agent
-  demo, live statistics from `/public/v1/snapshot` (hidden when unavailable, never
-  invented), a feature bento, stacked steps, the network chapter, API quick start,
+  the Mico studio scene, download split button and browser entry. Keep the
+  full-width Explore Engine action in the first viewport. Switching views
+  requires an explicit action. Scrolling continues through the current page.
+  Agent is the default. `?product=engine` opens the dark
+  API and network view with a lazy `EngineOpening` and a decorative peer mesh
+  that respects pause, visibility and reduced motion. Use the shared marketing-navigation.css
+  brand colors. Agent uses paper, stone and moss. Engine uses near-black green
+  and ivory. Reserve gold for network artwork, nodes and activity.
+  Each view has its own copy
+  action (`/mico.md` or `/engine.md`). Engine owns `#engine-uses`, `#engine`,
+  `#build-api`, `#engine-models`, `#mycelium` and `#engine-questions`. Resolve
+  these anchors after the lazy view mounts. Keep one copy button and the `/engine.md` guide link
+  in `#build-api`. Show the full setup prompt only if copying fails. Copying never sends a request.
+  Both views show live stats. Engine uses a lazy Three.js scene
+  in `#engine` to illustrate a request, routing and inference. Keep the globe,
+  device layer indicators and reply on the same timeline in `engine-route.ts`.
+  The 36 layers follow Qwen3-8B. The 10/20/6 split is illustrative. Keep the static
+  device renders for reduced motion and unavailable WebGL. Keep the example local,
+  preserve playback controls and stop motion offscreen, in hidden tabs and
+  for reduced motion. Keep `#mycelium` linked to the conceptual peer network.
+  Its full-width wave and pulsing nodes share one clock and pause control.
+  The live statistics and Agent globe share network activity
+  from `/public/v1/snapshot` (completed tasks and current
+  node availability, with a waiting state without a fresh snapshot),
+  with no illustration on Engine. Agent shows an on-demand video in #examples
+  with a WebP poster, native controls and preload="none". The Agent examples
+  after the film demonstrate collaboration, draft approval, routines, chat and model
+  choice. Use the neutral dark Agent palette for #mico-chat, with a single
+  conversation selector. Animate both sides of the chat locally, without sending
+  demo messages to Agent. Rotate examples only while visible. Keep manual choices
+  until resumed and show complete examples for reduced motion. App previews
+  and approvals stay local.
+  The sundial shadow follows the time of day. Keep all three model connection
+  descriptions visible for comparison. The same tiles form a key, chip or network for
+  the selected model connection. Both follow natural scrolling. Keep a manual selection
+  until the scene leaves view. With reduced motion, use manual controls only.
+  Keep interactions local. Never send an email, schedule a job or change
+  a real model connection from these examples. They precede the network chapter,
   FAQ and closing call to action, under the shared `MarketingHeader`/footer. Its
   optional GSAP scroll and pointer effects load after first paint; every section
-  stays visible without them and reduced motion disables them. Styles stay within
-  `home-landing.css` under `.home`. `scripts/verify-built-landing.mjs` checks its
-  heading, mesh and download picker. Artwork, mesh and demo are concepts, never
-  telemetry, earnings or real tool execution.
+  stays visible without them and reduced motion disables them. Extra wheel or touch
+  input at the bottom of Agent reveals the Mico landscape without extending the document
+  or intercepting native scrolling. Styles stay within
+  `home-landing.css`, `mico-chat.css` and `engine-opening.css`
+  under `.home`. `scripts/verify-built-landing.mjs` checks its
+  heading, mesh, download picker, direct setup link, copied prompts, bilingual
+  guide navigation and comparison filters. Public marketing pages use local
+  WebP illustrations through WorldCover. Keep covers consistent across filters,
+  guide translations and detail pages. Pause the Changelog mushrooms offscreen,
+  in hidden tabs and on request. Respect reduced motion. Decorative artwork and demo
+  are concepts, never telemetry, earnings or real tool execution.
+  For visual changes, show before and after screenshots with matching data and
+  viewport sizes, including mobile.
+- The Engine walkthrough plays automatically in view unless paused or reduced
+  motion is requested. Keep scrolling native. Briefly hold the full walkthrough
+  below the header with CSS sticky when it fits. Skip the hold for reduced
+  motion and short screens. Scrolling must never seek the animation.
+  Keep the walkthrough on the page background, with flat SVG devices and
+  the active route in Engine gold.
+  Keep manual steps available and use one timeline for the device route,
+  light pulses and reply at both #engine and #shared-model. The example shows
+  intermediate results moving between nodes, never live routing or telemetry.
 - The reference page's Agent opening uses GoldenMycelium: original WebGL2 gold hyphae on deep moss,
   measured around the real download action and paper workspace. Keep its geometry
   and pixel ratio bounded, content exclusion masks, lazy graphics loading, static
@@ -493,7 +583,7 @@ These rules apply to the complete repository.
 - The dashboard panel (`/dashboard` and its screens, account dialog included) is
   bilingual through the typed catalogs in `landing/src/i18n/messages` (one module
   per area, `es` and `en`) and `usePanelI18n`; it does not use Agent's Lingui. Only
-  the Panel mounts `PanelI18nProvider`: `es*` browsers get Spanish, others English,
+  the Panel and Engine console mount `PanelI18nProvider`: `es*` browsers get Spanish, others English,
   the sidebar switch persists `mycellios.panel-locale` (try/catch) and `<html lang>`
   follows it. Components outside the provider (marketing, standalone downloads)
   keep English text, so public pages and SEO are unchanged. Add every new panel

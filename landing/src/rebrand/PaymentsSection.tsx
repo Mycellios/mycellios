@@ -89,7 +89,7 @@ export function PaymentsSection() {
         <UiText className="rb-pay-note">
           Illustrative attribution of one served route — the shares show the memory each machine lends to the model,
           not subscription pricing or a guaranteed payout.
-          <UiLink href="/spore/rewards">How rewards work <ArrowUpRight /></UiLink>
+          <UiLink href="/earn#reward-flow">How rewards work <ArrowUpRight /></UiLink>
         </UiText>
 
         <div className="rb-pay-rules">

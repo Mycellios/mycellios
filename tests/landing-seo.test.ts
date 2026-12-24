@@ -61,7 +61,9 @@ describe("landing SEO contract", () => {
     expect(SEO_PAGES["/dashboard"].robots).toContain("noindex");
     expect(LANDING_SEO_PATHS).toContain("/account");
     expect(LANDING_SEO_PATHS).toContain("/dashboard");
-    for (const path of ["/spore", "/spore/rewards"] as const) {
+    expect(LANDING_SEO_PATHS).not.toContain("/spore/rewards");
+    expect(seoPageForPath("/spore/rewards/")).toBe(SEO_PAGES["/earn"]);
+    for (const path of ["/spore"] as const) {
       expect(seoPageForPath(path)).toBe(SEO_PAGES[path]);
       expect(SEO_PAGES[path]!.robots).toContain("noindex");
       expect("structuredData" in SEO_PAGES[path]).toBe(false);

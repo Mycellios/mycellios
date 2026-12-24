@@ -1,8 +1,9 @@
+import { isEnginePath } from "../../src/contracts/engine-pages.js";
 import { marketingPageRedirect } from "../../src/contracts/marketing-pages.js";
-import { MARKETING_GUIDE_PATHS } from "../../src/contracts/marketing-guides.js";
+import { MARKETING_GUIDE_PATHS } from "../../src/contracts/guide-paths.js";
 import { MARKETING_INTEGRATION_PATHS } from "../../src/contracts/marketing-integrations.js";
 
-export type LandingSurface = "landing" | "network" | "panel" | "stats" | "pricing" | "compare" | "changelog" | "guide" | "integration" | "terms" | "privacy" | "downloads";
+export type LandingSurface = "engine" | "landing" | "network" | "panel" | "stats" | "pricing" | "compare" | "changelog" | "guide" | "integration" | "terms" | "privacy" | "downloads";
 
 export type PanelView =
   | "overview"
@@ -79,12 +80,13 @@ export function panelViewFromLocation(pathname: string, search: string, mobile =
   return "overview";
 }
 
-export function panelLocation(view: PanelView, mobile = false, dashboard = false): string {
+export function panelLocation(view: PanelView | "history" | "join", mobile = false, dashboard = false): string {
   if (mobile) return view === "contribute" ? "/browser/" : `/browser/?view=${view}`;
+  if (view === "overview") return "/engine";
   if (dashboard) return `/dashboard?view=${view}`;
   if (view === "downloads") return "/downloads";
   if (view === "admin") return "/admin";
-  return view === "overview" ? "/network?view=overview" : `/network?view=${view}`;
+  return `/network?view=${view}`;
 }
 
 const PANEL_PATHS = new Set(["/network", "/dashboard", "/admin", "/downloads", "/account", "/browser", "/mobile"]);
@@ -94,6 +96,7 @@ export function retiredMarketingDestination(pathname: string): string | null {
 }
 
 export function resolveLandingSurface(pathname: string, search: string, hostname = ""): LandingSurface {
+  if (isEnginePath(pathname)) return "engine";
   if (MARKETING_GUIDE_PATHS.includes(pathname)) return "guide";
   if (MARKETING_INTEGRATION_PATHS.includes(pathname)) return "integration";
   const view = new URLSearchParams(search).get("view");
