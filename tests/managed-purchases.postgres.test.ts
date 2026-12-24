@@ -610,6 +610,36 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
     expect(transport).toHaveBeenCalledTimes(2);
     expect((await wallet.summary("account","bob")).availableMicrounits).toBe(0);
   });
+  it.each(["direct","external"])("keeps a spent %s free allowance from blocking the other pool", async first => {
+    const limited = new ManagedPurchases(db,wallet,10000000,undefined,undefined,1);
+    await limited.initialize();
+    const direct = directFreeBackend({whisper:{url:"https://whisper.internal/v1/chat/completions",token:"w".repeat(32)}},
+      new VastConsent(db),async () => Response.json({
+        id:"chatcmpl-pool", object:"chat.completion", model:"mycellios-whisper-base-free",
+        choices:[{index:0,finish_reason:"stop",message:{role:"assistant",content:"Hola"}}],
+        usage:{prompt_tokens:0,completion_tokens:0,total_tokens:0},
+      }));
+    const external = { provider: "antseed-gateway", ensureFresh: async () => {}, catalog: () => [],
+      quote: () => ({ maximumUsd: "0", maximumMicrounits: 0, expiresAt: Date.now() + 60000, body: { max_tokens: 10 } }),
+      execute: async () => ({ response: { id: "free-chat", model: input.model, choices: [], usage: { prompt_tokens: 1, completion_tokens: 1 } },
+        receiptId: "external-" + Math.random().toString(36).slice(2), usd: "0", inputTokens: 1, outputTokens: 1 }) };
+    const data = wavFromSamples(new Int16Array(160000)).toString("base64");
+    const pools = {
+      direct: { service: new ManagedGateway(db,limited,api,new ManagedTextRouter([direct]),1000000),
+        request: {model:"mycellios/managed/direct/whisper-base-free",
+          messages:[{role:"user",content:[{type:"input_audio",input_audio:{format:"wav",data}}]}]} },
+      external: { service: new ManagedGateway(db,limited,api,external as never,1000000), request: input },
+    };
+    const [spent, open] = first === "direct" ? [pools.direct, pools.external] : [pools.external, pools.direct];
+    for (const [index, pool] of [spent, open].entries()) {
+      const quote = await pool.service.quote("bob", pool.request);
+      const late = await pool.service.quote("bob", pool.request);
+      expect(await pool.service.execute("bob", null, `pool-${index}-first`, pool.request, quote.token)).toMatchObject({ status: "completed" });
+      await expect(pool.service.quote("bob", pool.request)).rejects.toThrow("managed_free_daily_limit_reached");
+      await expect(pool.service.execute("bob", null, `pool-${index}-late`, pool.request, late.token))
+        .rejects.toThrow("managed_free_daily_limit_reached");
+    }
+  });
   it("settles direct Whisper once through chat without persisting the audio or spending Credits", async () => {
     const limited = new ManagedPurchases(db,wallet,10000000,undefined,undefined,2);
     await limited.initialize();

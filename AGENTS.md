@@ -1319,6 +1319,8 @@ These rules apply to the complete repository.
   Route Muse Free through the enrolled GGUF node with Vast consent. Keep
   seller credentials out of this path. Use private HTTPS for Whisper and keep
   raw Whisper audio out of durable state. Check tests/managed-text-router.test.ts.
+  Count direct-free requests separately from external free offers at quote and
+  reservation. Check tests/managed-purchases.postgres.test.ts.
   Keep the legacy seller trial separate from Mycellios. That trial uses its private bridge,
   runs one replica with persistent state and counts health probes toward the
   daily cap. Keep text-only history within 1,000 UTF-8 bytes in total and
