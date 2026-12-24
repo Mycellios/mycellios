@@ -66,7 +66,7 @@ def _text(message):
 
 
 class SplitChat(DistributedMycelliosServer):
-    def _prepare_request(self, body, header_session_id=None):
+    def _prepare_request(self, body, header_session_id=None, header_common_messages=None):
         if not isinstance(body, dict) or not isinstance(body.get("messages"), list):
             raise ValueError("expected chat messages")
         payload = dict(body)
