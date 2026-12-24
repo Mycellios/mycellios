@@ -1,3 +1,4 @@
+import { DirectFreeQueue } from "./managed-direct-free.js";
 import { FREE_ROUTE_ID } from "./managed-free-offers.js";
 import { MANAGED_KOKORO_MODEL } from "../contracts/speech.js";
 import { ApiAccessError } from "./api-access.js";
@@ -8,7 +9,7 @@ import { sha256CanonicalEvidence } from "../core/json.js";
 import { TEXT_RECEIPT_GRACE_MS, type ManagedPurchases } from "../economy/managed-purchases.js";
 import type { ManagedOpenRouter, ManagedTextRequest, ManagedTextResult } from "./managed-openrouter.js";
 import type { ChatCompletionRequest } from "../contracts/types.js";
-import type { ManagedModel } from "../contracts/managed-provider.js";
+import { DIRECT_MUSE, DIRECT_WHISPER, type ManagedModel } from "../contracts/managed-provider.js";
 import { usdAtoms } from "../economy/managed-pricing.js";
 export interface GatewayQuote { authorize?:()=>Promise<void>; maximumUsd:string; maximumMicrounits:number; expiresAt:number; body:{max_tokens?:number};provider?:string;fundingCostBasisPoints?:number;billingContext?:unknown }
 export interface GatewayProvider<R,Q,C> {
@@ -47,6 +48,9 @@ interface UsageAccess {
 }
 /** Explicit quote acceptance, account binding and one durable submission. No implicit paid fallback. */
 export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extends GatewayQuote=ReturnType<ManagedOpenRouter["quote"]>,C=ManagedModel> {
+  private readonly directQueues = new Map<string, DirectFreeQueue>([
+    [DIRECT_MUSE, new DirectFreeQueue()], [DIRECT_WHISPER, new DirectFreeQueue()],
+  ]);
   private readonly vastQueue = new VastQueue();
   private readonly signingKey = randomBytes(32);
   constructor(private readonly db: MeshDatabase, private readonly purchases: ManagedPurchases,
@@ -116,12 +120,14 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
     // and require the exact same execution digest even after a long wait.
     const deadline = isVast(request.model) ? Date.now() + vastAdmissionMs : undefined;
     const muse = deadline === undefined ? undefined : this.provider.museAdmission?.(request, privatePayload);
-    const release = deadline === undefined ? undefined : await this.vastQueue.enter(accountId, signal, deadline, muse);
+    const release = deadline === undefined
+      ? await this.directQueues.get(request.model)?.enter(accountId, signal)
+      : await this.vastQueue.enter(accountId, signal, deadline, muse);
     try {
       for (;;) {
-        if (deadline !== undefined) {
+        if (release) {
           signal?.throwIfAborted();
-          remainingAdmission(deadline);
+          if (deadline !== undefined) remainingAdmission(deadline);
           const saved = await this.purchases.find(accountId, key);
           if (saved) return this.replay(saved, digest);
           if (sha256CanonicalEvidence(request) !== digest) throw new Error("managed_quote_expired_or_changed");
@@ -190,7 +196,7 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
         await this.usage.failUsage(reservation.id, "managed_free_tier_exhausted");
         throw error;
       }
-      // Publish the failed dispatch and the zero-cost release together so quota never reopens.
+      // Publish the failed dispatch and the zero-cost release together for idempotent replay.
       if (quote.provider === "direct-free" && quote.maximumUsd === "0" && error instanceof Error && error.message === "managed_direct_unavailable") {
         await this.db.transaction(async () => {
           await this.usage.failUsage(reservation.id, error.message);

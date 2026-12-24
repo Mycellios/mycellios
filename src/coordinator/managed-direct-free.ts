@@ -90,6 +90,54 @@ const completion = z.object({
   usage:z.object({prompt_tokens:z.int().nonnegative(),completion_tokens:z.int().nonnegative(),total_tokens:z.int().nonnegative()}),
 });
 
+// One lane per direct model and coordinator. Limit waiting audio in memory
+// and leave room for other accounts even when a single caller floods a lane.
+const directWaitMs = 20 * 60_000;
+export class DirectFreeQueue {
+  private active = false;
+  private readonly waiting = new Set<{ owner: string; start(): void }>();
+
+  async enter(owner: string, signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    if (this.active) {
+      if (this.waiting.size >= 12 || [...this.waiting].filter(w => w.owner === owner).length >= 4)
+        throw new Error("managed_free_tier_exhausted");
+      await new Promise<void>((resolve, reject) => {
+        const deadline = Date.now() + directWaitMs;
+        const cleanup = () => {
+          this.waiting.delete(waiter);
+          clearTimeout(timer);
+          signal?.removeEventListener("abort", cancel);
+        };
+        const cancel = () => {
+          cleanup();
+          reject(signal?.reason ?? new Error("managed_free_tier_exhausted"));
+        };
+        const waiter = { owner, start: () => {
+          if (signal?.aborted || Date.now() >= deadline) return cancel();
+          cleanup();
+          this.active = true;
+          resolve();
+        }};
+        const timer = setTimeout(cancel, directWaitMs);
+        timer.unref();
+        this.waiting.add(waiter);
+        signal?.addEventListener("abort", cancel, { once: true });
+      });
+    } else this.active = true;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.active = false;
+      for (const waiter of this.waiting) {
+        waiter.start();
+        if (this.active) break;
+      }
+    };
+  }
+}
+
 export function directFreeBackend(source: unknown, consent: {accepted(id:string):Promise<boolean>}, transport = fetch,
   native?: ManagedTextBackend): ManagedTextBackend {
   const settings = (() => {
@@ -107,8 +155,6 @@ export function directFreeBackend(source: unknown, consent: {accepted(id:string)
     max_input_bytes:1000,max_output_tokens:256});
   if (settings.whisper) models.push({...common,id:DIRECT_WHISPER,name:"Whisper Base · Free",modality:"transcription",max_audio_seconds:30});
   const nativeReady = () => !!settings.museNative && !!native?.catalog().some(m => m.id === nativeMuse);
-  // The retired trial bridge admitted one request at a time. Keep that bound so free use cannot fill paid slots.
-  let busy = false;
   return {
     id:"direct-free",
     async ensureFresh(request) {
@@ -141,8 +187,6 @@ export function directFreeBackend(source: unknown, consent: {accepted(id:string)
         },
         async run(_chunk,_submitted,_payload,client) {
           if (inner) {
-            if (busy) throw new Error("managed_free_tier_exhausted");
-            busy = true;
             try {
               // Chunks are withheld until the whole answer is validated.
               const result = await inner.run(undefined,undefined,undefined,client);
@@ -153,10 +197,10 @@ export function directFreeBackend(source: unknown, consent: {accepted(id:string)
               return {response:{...value,usage:{prompt_tokens:i,completion_tokens:o,total_tokens:i+o}},
                 receiptId:result.receiptId,usd:"0",inputTokens:i,outputTokens:o};
             } catch (error) {
-              // A definitive pre-dispatch refusal must not consume the free allowance.
+              // Preserve definitive refusals, including upstream capacity errors.
               if (error instanceof Error && "notSubmitted" in error && error.notSubmitted === true) throw error;
               throw new Error("managed_direct_unavailable");
-            } finally { busy = false; }
+            }
           }
           const timeout = AbortSignal.timeout(muse ? 240_000 : 25_000);
           const signal = client ? AbortSignal.any([client,timeout]) : timeout;
