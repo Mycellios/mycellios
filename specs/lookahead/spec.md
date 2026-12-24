@@ -89,6 +89,14 @@ answer is the same, with or without sampling. Only the order in time changes.
   are not affected.
 - A plan that places the whole model on one node ignores it.
 
+## Tried and left out
+
+- **The confidence of the small model in each word.** It tells right from wrong
+  well: half of the guesses of Qwen3-0.6B had more than 90 % and Qwen3-4B wrote
+  96 % of those. But the average of each request already shares the route almost
+  as well. A simulation with recorded answers and the real scheduler gained
+  nothing with one request, 3 to 4 % with two and 1 to 3 % with three.
+
 ## Not done yet
 
 1. **A lighter root.** The planner could give fewer layers to a root that also

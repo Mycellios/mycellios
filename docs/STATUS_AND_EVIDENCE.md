@@ -42,6 +42,21 @@ and direction, at 100 Mbit/s. Seconds until the first word of 1,068 tokens:
 | 50 ms | 7.4–8.1 | 6.9 and 5.7–6.0 | 17.3–17.4 | 13.5 and 12.3–12.4 |
 | 100 ms | 25.9–26.1 | 10.3 and 7.6–7.9 | not measured | not measured |
 
+The first two tests again between two VMs, in chunks of 64 tokens. The first and
+the third stage ran in one of them and the other two in the other one. The same
+code ran without the pauses (`--llama-cpp-uninterrupted`), twice, and with them,
+five times for the words and twice for the new messages. The tokens were the same:
+
+| | Alone | Without pauses | With pauses |
+| --- | ---: | ---: | ---: |
+| One word while a prompt of 933 tokens is read | 135–141 ms | 2,500–2,507 ms | 165–176 ms, and 259 ms in one run |
+| First word of that prompt | 16.6–16.9 s | 16.8–16.9 s | 19.1–20.4 s, and 35.7 s in that run |
+| First word of a new message | 1.8–1.9 s | 4.1 s | 1.8–2.0 s |
+| The same, with a third chat that writes | 1.8–1.9 s | 3.7 s | 2.3–2.5 s |
+
+In the slow run, other jobs took the CPU of one VM: the prompt alone also needed
+21.9 s.
+
 - **The other chats hardly notice a long text**, whatever the size of its chunks.
 - **The long text pays for it.** Its first word came 2 to 3 s later while the
   other chat wrote all the time.
@@ -53,8 +68,9 @@ and direction, at 100 Mbit/s. Seconds until the first word of 1,068 tokens:
   inside a text and with the same inputs one after another.
 - Each request takes about 15 MB more in a stage of nine layers of Qwen3-4B.
 
-Everything ran on one VM that also had other jobs. The delays are emulated, so
-they are not evidence between hosts. No GPU or public route was tested.
+Except for the last table, everything ran on one VM. Both also had other jobs. The
+delays are emulated, so they are not evidence between hosts. No GPU or public
+route was tested, and physical separation of the hosts was not established.
 
 ## Words drawn by the last node, 2026-12-24
 
@@ -139,16 +155,31 @@ with one thread per stage, the small model and three runs:
 | Three answers | 136–141 | 130–155 | 17.9–18.5 | 17.5–18.4 |
 | Four answers | 152–182 | 132–167 | 21.2–22.9 | 20.1–20.7 |
 
+The same test between two VMs, two runs. The first and the third stage ran in one
+of them and the other two in the other one, so every hop crossed an SSH tunnel:
+
+| At once | ms per word, no guesses | With guesses | Seconds until the last one ended, no guesses | With guesses |
+| --- | ---: | ---: | ---: | ---: |
+| A program | 134–154 | 50 | 12.3–15.3 | 6.9 |
+| A story | 134–148 | 87–89 | 15.3–17.2 | 10.8–11.0 |
+| An email | 134–155 | 77–96 | 15.3–17.4 | 9.9–12.0 |
+| An explanation | 137–209 | 88–93 | 15.6–23.9 | 10.9–11.3 |
+| A story and an email | 135–182 | 108–123 | 16.5–20.9 | 14.2 |
+| A program and a story | 133–139 | 75–125 | 15.7–15.8 | 14.3–14.4 |
+| The same program twice | 133–138 | 75–100 | 14.0–14.1 | 10.2–10.5 |
+| Three answers | 134–138 | 128–144 | 17.7 | 16.9–17.3 |
+| Four answers | 152–158 | 138–157 | 20.1 | 19.1–19.3 |
+
 - **Slow networks gain more**, 1.5 to 3.3 times faster in this test, because a
   right guess avoids a complete trip.
-- **Between two VMs**, with two threads per stage and an earlier version of the
-  code, one run went from 104–115 to 55–79 ms per word.
 - **Repeated text alone** helps when a text or a program is edited. With free
   text it made no clear difference.
 - **Two answers at once also end sooner.** With three or four, the four stages
-  already have enough work, and the difference is within the noise.
+  already have enough work, and the difference is small.
 
-The VM also ran other jobs, so differences of a few milliseconds mean nothing.
+The VMs also ran other jobs, so differences of a few milliseconds mean nothing.
+Between the two, the highest times without guesses are from the first run, when
+one of them had more to do.
 No GPU or public route was tested, and physical separation of the hosts was not
 established.
 
