@@ -1090,7 +1090,10 @@ These rules apply to the complete repository.
   model with a zero price on every available route, at least 32K context, signed
   node identity and a passing tool probe, as nodes join; spread turns over them
   and move to another only when nothing was submitted. Keep the tool probe at
-  temperature zero and reject answers without a valid call. A busy slot does not
+  temperature zero and require one valid get_weather call with Madrid as a string.
+  Renew before expiry with a bounded grace for busy or late checks. Discard
+  stale results after removal and requalify returning models without a failure
+  cooldown. A failed renewal revokes the pass immediately. A busy slot does not
   invalidate qualification. Recheck price and capacity before each bounded
   pre-dispatch retry. Never replay accepted work. Recheck on dispatch, require
   a signed execution receipt and exclude guests from native job storage, so guest

@@ -252,4 +252,101 @@ describe("native capacity for Mycellios Free", () => {
     clock.mockRestore();
     expect(log.mock.calls).toEqual([["mycellios_free_native model=a reason=context_too_small"]]);
   });
+
+  // Settles background probes without advancing the clock.
+  const flush = async () => {
+    for (let i = 0; i < 5; i++) await new Promise<void>((r) => setImmediate(r));
+  };
+  async function qualifiedFixture() {
+    const f = fixture();
+    fakeClock();
+    await f.refresh();
+    expect(f.backend.catalog()).toHaveLength(1);
+    f.answers.length = 0;
+    return f;
+  }
+  /** Holds the next submission until released, so a probe stays in flight. */
+  function hold(f: ReturnType<typeof fixture>) {
+    let release!: (text: string) => void;
+    const text = new Promise<string>((r) => (release = r));
+    f.submit.mockImplementationOnce(async () => {
+      async function* events(): AsyncIterable<JobStreamEvent> {
+        const result = { text: await text, jobId: "job", finishReason: "stop", metrics: {} } as CompletionResult;
+        yield { type: "completed", result };
+      }
+      return { events: events(), jobId: "job", sessionId: "session" };
+    });
+    return async (reply: string) => {
+      release(reply);
+      await flush();
+    };
+  }
+  async function at(f: ReturnType<typeof fixture>, ms: number) {
+    await vi.advanceTimersByTimeAsync(ms);
+    await f.backend.ensureFresh();
+    await flush();
+  }
+
+  it("requalifies a model that dropped out during dispatch as soon as it is listed again", async () => {
+    const f = await qualifiedFixture();
+    const quote = f.backend.quote(request);
+    f.models.mockResolvedValueOnce([]);
+    await expect(quote.run()).rejects.toMatchObject({ notSubmitted: true });
+    expect(f.backend.catalog()).toEqual([]);
+    const release = hold(f);
+    await at(f, 6_000);
+    expect(f.submit).toHaveBeenCalledTimes(2);
+    expect(f.backend.catalog()).toEqual([]);
+    await release(weather);
+    expect(f.backend.catalog()).toHaveLength(1);
+  });
+  it("renews before expiry without leaving the catalog", async () => {
+    const f = await qualifiedFixture();
+    const release = hold(f);
+    await at(f, 240_001);
+    expect(f.submit).toHaveBeenCalledTimes(2);
+    expect(f.backend.catalog()).toHaveLength(1);
+    await release(weather);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(f.backend.catalog()).toHaveLength(1);
+  });
+  it("keeps a late renewal listed only for a bounded grace", async () => {
+    const f = await qualifiedFixture();
+    hold(f);
+    await at(f, 300_001);
+    expect(f.submit).toHaveBeenCalledTimes(2);
+    expect(f.backend.catalog()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(f.backend.catalog()).toEqual([]);
+    expect(() => f.backend.quote(request)).toThrow("managed_model_unavailable");
+  });
+  it("drops a model as soon as its renewal fails", async () => {
+    const f = await qualifiedFixture();
+    f.answers.push('{"reply":"no"}');
+    await at(f, 240_001);
+    expect(f.backend.catalog()).toEqual([]);
+  });
+  it("keeps a busy renewal only until the grace ends", async () => {
+    const f = await qualifiedFixture();
+    f.hasCapacity.mockResolvedValue(false);
+    await at(f, 300_001);
+    expect(f.backend.catalog()).toHaveLength(1);
+    await at(f, 60_000);
+    expect(f.backend.catalog()).toEqual([]);
+  });
+  it("ignores a renewal that finishes after its model was removed", async () => {
+    const f = await qualifiedFixture();
+    const stale = hold(f);
+    await at(f, 240_001);
+    const listed = await f.models();
+    f.models.mockResolvedValue([]);
+    await at(f, 6_000);
+    await stale(weather);
+    expect(f.backend.catalog()).toEqual([]);
+    f.models.mockResolvedValue(listed);
+    hold(f);
+    await at(f, 6_000);
+    expect(f.submit).toHaveBeenCalledTimes(3);
+    expect(f.backend.catalog()).toEqual([]);
+  });
 });

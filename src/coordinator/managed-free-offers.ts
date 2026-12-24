@@ -227,10 +227,16 @@ export const FREE_PROBE_REQUEST = {
     parameters: { type: "object", properties: { city: { type: "string" } }, required: ["city"] } } }],
   tool_choice: "auto", max_tokens: 128, stream: false, store: false,
 } as const;
+/** Exactly one well-formed call for the requested city; anything looser is not proof of tool use. */
 export function freeProbePassed(body: unknown) {
   try {
-    const call = (body as any)?.choices?.[0]?.message?.tool_calls?.[0]?.function;
-    return call?.name === "get_weather" && /madrid/i.test(String(JSON.parse(call.arguments)?.city ?? ""));
+    const calls = (body as any)?.choices?.[0]?.message?.tool_calls;
+    if (!Array.isArray(calls) || calls.length !== 1) return false;
+    const { id, type, function: call } = calls[0];
+    if (typeof id !== "string" || !id || type !== "function" || call?.name !== "get_weather") return false;
+    if (typeof call.arguments !== "string") return false;
+    const city: unknown = JSON.parse(call.arguments)?.city;
+    return typeof city === "string" && /^madrid$/i.test(city);
   } catch { return false; }
 }
 

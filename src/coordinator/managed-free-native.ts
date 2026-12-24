@@ -92,6 +92,12 @@ type Candidate = { id: string; context: number; output: number };
 const CAPACITY_WAIT_MS = 10_000;
 const CAPACITY_POLL_MS = 250;
 const BUSY_PROBE_RETRY_MS = 5_000;
+const PROBE_PASS_MS = 300_000;
+/** Renewal starts this long before a pass expires, while the model stays listed. */
+const PROBE_RENEW_AHEAD_MS = 60_000;
+/** Hard limit for a late on-demand renewal: an expired pass counts no longer than this. */
+const PROBE_GRACE_MS = 60_000;
+const PROBE_FAIL_MS = 30_000;
 
 class SlotBusy extends Error {
   readonly notSubmitted = true;
@@ -317,7 +323,9 @@ export function nativeFreeBackend(
             .map((id) => id.trim())
             .filter(Boolean),
         );
-  const probes = new Map<string, { passed: boolean; expires: number }>();
+  // Replacing or deleting an entry discards whatever its in-flight probe later reports.
+  // expires is 0 until a probe passes.
+  const probes = new Map<string, { expires: number; retryAt: number }>();
   const used = new Map<string, number>();
   let dispatches = 0;
   let ready: Candidate[] = [];
@@ -325,13 +333,13 @@ export function nativeFreeBackend(
   let refreshAt = 0;
   const qualified = (id: string) => {
     const probe = probes.get(id);
-    return !!probe?.passed && probe.expires > Date.now();
+    return !!probe?.expires && probe.expires + PROBE_GRACE_MS > Date.now();
   };
   const current = () => ready.filter((m) => qualified(m.id));
   const report = (model: string, reason: string) =>
     log(`mycellios_free_native model=${model.replace(/[^a-zA-Z0-9_.:/-]/g, "_").slice(0, 256)} reason=${reason}`);
   const rest = (id: string, reason: string) => {
-    probes.set(id, { passed: false, expires: Date.now() + 30_000 });
+    probes.set(id, { expires: 0, retryAt: Date.now() + PROBE_FAIL_MS });
     report(id, reason);
   };
   const excluded = new Map<string, string>();
@@ -354,17 +362,20 @@ export function nativeFreeBackend(
       }),
     );
     const candidates = checked.filter((m) => m !== null);
-    ready = candidates.filter((m) => qualified(m.id)).sort((a, b) => b.context - a.context);
+    // A model that left or stopped being eligible must qualify again when it returns.
+    for (const id of probes.keys()) if (!candidates.some((m) => m.id === id)) probes.delete(id);
+    ready = [...candidates].sort((a, b) => b.context - a.context);
     refreshAt = Date.now() + 5000;
     // Never await inference on the catalog path, including at startup.
-    const expired = (id: string) => probes.get(id)?.expires ?? 0;
+    const retryAt = (id: string) => probes.get(id)?.retryAt ?? 0;
     const due = candidates
-      .filter((m) => expired(m.id) <= Date.now())
-      // Never-probed newcomers go before models that keep failing.
-      .sort((a, b) => expired(a.id) - expired(b.id));
+      .filter((m) => retryAt(m.id) <= Date.now())
+      // Renewals first; then never-probed newcomers go before models that keep failing.
+      .sort((a, b) => Number(qualified(b.id)) - Number(qualified(a.id)) || retryAt(a.id) - retryAt(b.id));
     for (const model of due.slice(0, 2)) {
-      const probe = { passed: false, expires: Date.now() + 30_000 };
+      const probe = { expires: probes.get(model.id)?.expires ?? 0, retryAt: Date.now() + PROBE_FAIL_MS };
       probes.set(model.id, probe);
+      const settled = () => probes.get(model.id) === probe;
       void Promise.resolve()
         .then(() => {
           const plan = prepare(
@@ -382,18 +393,22 @@ export function nativeFreeBackend(
           return execute(host, plan);
         })
         .then((result) => {
+          if (!settled()) return;
           if (freeProbePassed(result.response)) {
-            probe.passed = true;
-            probe.expires = Date.now() + 300_000;
+            probe.expires = Date.now() + PROBE_PASS_MS;
+            probe.retryAt = probe.expires - PROBE_RENEW_AHEAD_MS;
             refreshAt = 0;
             return;
           }
+          probe.expires = 0;
           const [choice] = result.response.choices as { message: { tool_calls?: unknown } }[];
           report(model.id, choice?.message.tool_calls ? "wrong_arguments" : "no_tool_call");
         })
         .catch((error: unknown) => {
-          // A busy node proved nothing about the model, so ask again soon.
-          if (error instanceof SlotBusy) probe.expires = Date.now() + BUSY_PROBE_RETRY_MS;
+          if (!settled()) return;
+          // A busy node proved nothing about the model, so keep any pass and ask again soon.
+          if (error instanceof SlotBusy) probe.retryAt = Date.now() + BUSY_PROBE_RETRY_MS;
+          else probe.expires = 0;
           report(model.id, diagnostic(error));
         });
     }
@@ -448,8 +463,14 @@ export function nativeFreeBackend(
               try {
                 const live = (await host.models()).find((m) => m.id === model.id);
                 const fresh = live && (await eligible(host, live));
-                if (typeof fresh !== "object" || !fresh || fresh.context < model.context || fresh.output < model.output)
-                  throw Object.assign(unavailable(), { reason: "no_longer_eligible" });
+                if (typeof fresh !== "object" || !fresh || fresh.context < model.context || fresh.output < model.output) {
+                  // It dropped out rather than failed: no cooldown, but it must qualify again.
+                  probes.delete(model.id);
+                  refreshAt = 0;
+                  report(model.id, "no_longer_eligible");
+                  refused = unavailable();
+                  continue;
+                }
                 used.set(model.id, ++dispatches);
                 return await execute(host, plan, client);
               } catch (error) {
