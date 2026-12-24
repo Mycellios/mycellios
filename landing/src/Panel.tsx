@@ -140,6 +140,7 @@ type PanelMode = "simple" | "developer";
 interface PanelProps {
   mobileEntry?: boolean;
   accountEntry?: boolean;
+  onLocationChange?: () => void;
 }
 
 interface PublicGpu {
@@ -342,7 +343,7 @@ function Panel(props: PanelProps = {}) {
   return <PanelI18nProvider><PanelScreen {...props} /></PanelI18nProvider>;
 }
 
-function PanelScreen({ mobileEntry = false, accountEntry = false }: PanelProps) {
+function PanelScreen({ mobileEntry = false, accountEntry = false, onLocationChange }: PanelProps) {
   const { t, locale, setLocale } = usePanelI18n();
   const localBrowser = ["localhost", "127.0.0.1", "::1", "[::1]"].includes(window.location.hostname);
   const localProductionProxy = localBrowser && window.location.port === "4174";
@@ -576,19 +577,18 @@ function PanelScreen({ mobileEntry = false, accountEntry = false }: PanelProps) 
   useEffect(() => {
     const onPopState = () => {
       const requested = panelViewFromLocation(
-        window.location.pathname,
-        window.location.search,
-        mobileEntry,
+        window.location.pathname, window.location.search, mobileEntry,
       );
       const next = panelViewAllowed(requested, advancedAccess) ? requested : "overview";
       setView(next);
       setMenuOpen(false);
       if (next !== requested) window.history.replaceState({}, "", dashboardEntry ? "/dashboard" : "/network");
+      onLocationChange?.();
       window.requestAnimationFrame(() => mainContentRef.current?.focus());
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, [advancedAccess, mobileEntry]);
+  }, [advancedAccess, dashboardEntry, mobileEntry, onLocationChange]);
 
   function changePanelMode(next: PanelMode) {
     setPanelMode(next);
@@ -613,7 +613,7 @@ function PanelScreen({ mobileEntry = false, accountEntry = false }: PanelProps) 
     if (`${window.location.pathname}${window.location.search}` !== target) {
       window.history.pushState({}, "", target);
     }
-    void import("./seo").then(module => module.applySeoMetadata());
+    onLocationChange?.();
     window.requestAnimationFrame(() => mainContentRef.current?.focus());
   }
 
@@ -782,10 +782,10 @@ function PanelScreen({ mobileEntry = false, accountEntry = false }: PanelProps) 
   const closeAccount = useCallback(() => {
     if (accountEntry && window.location.pathname === "/account") {
       window.history.replaceState({}, "", "/dashboard");
-      void import("./seo").then(module => module.applySeoMetadata());
+      onLocationChange?.();
     }
     setAuthOpen(false);
-  }, [accountEntry]);
+  }, [accountEntry, onLocationChange]);
 
   return (
     <div className="public-panel-viewport">
