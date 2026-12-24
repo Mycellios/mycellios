@@ -2143,6 +2143,19 @@ of the heartbeat. Keep automatic pong handling enabled on the worker. The
 worker still sees one JSON command. A missing acknowledgement closes the
 connection after 25 seconds without replaying a paid request.
 
+For a transient tunnel loss the private GGUF peers negotiate a 120-second
+reconnect window. The worker signs its random process identifier with the
+challenge and manifest. Only that instance can continue the existing HTTP
+streams. It keeps the latest 512 KiB or 2048 encoded frames per request in
+memory until acknowledgement, cancellation or expiry. The coordinator
+reports the number of data frames already delivered and the worker forwards
+only the missing suffix, including the original completion status.
+Commands whose final WebSocket fragment was never sent can finish uploading.
+Never resubmit a dispatched command. A different process, missing history or
+expiry ends the affected request without guessing the result or cost.
+Upgrade the private coordinator before the worker. Legacy peers keep their
+original disconnect behavior. No public API or billing changes are needed.
+
 ### Try Muse through AntSeed
 
 Use a funded local [AntSeed buyer](https://antseed.com/docs/api/routing/).
