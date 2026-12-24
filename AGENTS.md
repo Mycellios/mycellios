@@ -1210,8 +1210,9 @@ These rules apply to the complete repository.
   and test_macro_wave_adapter. This adapter is not a public launch profile.
   A private node team (specs/node-teams/spec.md) divides the tokens of one
   request between nodes with the same complete GGUF. Members take whole
-  64-token units of a prompt and at most 7 tokens of a verification run, and the
-  leader must be able to finish alone at any point. Check test_llama_cpp_team.
+  64-token units of a prompt, 8 or more tokens of its shorter end and at most 7 of
+  a verification run. The leader must be able to finish alone at any point.
+  Remembered rows stay in memory, within one scope. Check test_llama_cpp_team.
   Preserve the native stream's validated finish reason for tasks and canaries.
   EOS can coincide with the output cap. Check adapters and worker-hardening.
   Check full-block prefill, truncation and verification against one stage

@@ -13,7 +13,8 @@ compared with controls on the leader immediately before and after it.
 | Work | Leader alone | Alone with guesses | Team of two |
 | --- | ---: | ---: | ---: |
 | Qwen3-4B, read a prompt of 981 tokens | 50.2, 51.4 tokens/s | 49.9, 51.1 | 88.0, 88.4 |
-| Qwen3-4B, edit code: read 178 tokens, write 135 | 11.38, 11.38 s | 10.54, 10.53 s | 7.58, 7.51 s |
+| Qwen3-4B, edit code: read 178 tokens, write 135 | 11.78, 11.43 s | 10.92, 10.80 s | 7.97, 7.69 s |
+| The same edit, with other work on the helper's VM | 11.31, 11.64 s | 10.39, 10.94 s | 9.25, 8.81 s |
 | Qwen3-14B, write 80 tokens of a story, first trial | 5.0 tokens/s | 5.2, 5.2 | 4.8, 6.3 |
 | Qwen3-14B, the same story, second trial | 5.2, 5.2 tokens/s | 5.2, 5.1 | 5.3, 5.5 |
 
@@ -25,22 +26,52 @@ same answer.
 
 - **Long prompts and answers that repeat their input are faster.** The team
   read at 1.7 times the speed of the leader, close to the sum of both members.
-  It finished the edit in 66 % of the time.
+  It finished the edit in 67 % of the time, or 79 % with a busy helper.
 - **Free text has no established gain.** The story ran from 6 % slower to 23 %
   faster than the mean of its controls. A small model made the guesses, and
   about 58 % of them were right.
 
-The edit was measured before the last change to how prompts are divided. That
-change raised the 981-token reading from 78.5 and 82.0 tokens/s. The leader
-sent 79 MB of rows for that prompt and 30 MB for the edit.
+The leader sent 79 MB of rows for the 981-token prompt and 30 MB for the edit.
 
-With three and four members on a single VM, Qwen3-0.6B Q8_0 also reproduced
-every score and token. Members on one host compete for its memory, so this only checks the
-results. The files were the Qwen3-4B of the next section, Qwen3-14B Q4_K_M
-(SHA-256 `500a8806e85ee9c83f3ae08420295592451379b4f8cf2d0f41c15dffeb6b81f0`)
-and Qwen3-0.6B Q8_0, which made the guesses for the story
-(`9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031`).
-No GPU, public route, concurrent request or slow connection was tested.
+### Remembered prompts
+
+Members can [remember the rows](../specs/node-teams/spec.md#remembered-prompts)
+of what they have read. This table gives the seconds until the first token, on
+the same VMs with three threads for each member.
+
+| Prompt | Leader alone | Team, new prompt | The helper remembers it | Both remember it |
+| --- | ---: | ---: | ---: | ---: |
+| Qwen3-4B, 981 tokens | 19.31, 18.87 | 10.91 | 5.74, 5.55 | 0.65, 0.60 |
+| Qwen3-14B, 470 tokens | 29.12, 28.87 | 17.02 | 2.81, 2.66 | 1.70, 1.91 |
+
+Every run gave the scores of the leader alone, bit for bit, and the same tokens.
+Between the two VMs, 142 MB of rows of the 4B prompt arrived in about 5 s, which
+is most of the time when only the helper remembers.
+
+Real requests add new text to a remembered beginning. The team also divides a
+short end of 16 tokens or more. Median seconds to the first token of four runs
+each, with Qwen3-4B and 960 remembered tokens:
+
+| New tokens | The leader reads them | Both read them |
+| ---: | ---: | ---: |
+| 22 | 0.86 | 0.70 |
+| 45 | 1.35 | 1.09 |
+| 63 | 1.76 | 1.28 |
+
+These prompts were repeated on purpose. How much of real traffic begins alike
+was not measured.
+
+### Limits of these measurements
+
+No GPU, public route, concurrent request or slow connection was tested. With
+three and four members on a single VM, Qwen3-0.6B Q8_0 also reproduced every
+score and token. Members on one host compete for its memory, so this only checks
+the results. The SHA-256 of the files:
+
+- Qwen3-4B Q4_K_M: `7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5`
+- Qwen3-14B Q4_K_M: `500a8806e85ee9c83f3ae08420295592451379b4f8cf2d0f41c15dffeb6b81f0`
+- Qwen3-0.6B Q8_0, which made the guesses for the story:
+  `9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031`
 
 ### Packed CPU weights on one VM
 

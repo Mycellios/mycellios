@@ -2517,9 +2517,9 @@ between nodes that hold the same model. The probe compares a team of two with
 the leader alone. Use Linux x64, NumPy, the pinned
 `llama.cpp-b12613-ubuntu-x64` build and the same complete GGUF on both hosts.
 Copy these scripts of `python/distributed_runtime` to one directory of the
-second host: `llama_cpp_link.py`, `llama_cpp_team.py`, `llama_cpp_guess.py`,
-`llama_cpp_draft.py`, `llama_cpp_runtime.py`, `speculation.py` and
-`llama_cpp_team_probe.py`.
+second host: `llama_cpp_link.py`, `llama_cpp_team.py`, `llama_cpp_memory.py`,
+`llama_cpp_guess.py`, `llama_cpp_draft.py`, `llama_cpp_runtime.py`,
+`speculation.py` and `llama_cpp_team_probe.py`.
 
 The job file holds the token IDs of each prompt, how many tokens to generate
 and the tokens that end an answer:
@@ -2541,11 +2541,16 @@ the channel, so use only a private one that you control. `--small` names a
 smaller model with the same vocabulary that guesses for the leader.
 
 Each prompt runs alone, alone with guesses and twice with the team, then alone
-again in reverse order. Compare a team only with the controls around it, since
-the load of a shared host changes. `same_logits` must be true in every run.
-`same_ids` can be false where two tokens tie. `dismissed` tells why the leader
-last went on without its helper. Two members on one host only check the
-results, since they compete for the same memory.
+again in reverse order. With `--memory 1024` on both sides, each member keeps up
+to 1 GB of prompt rows. The runs are then alone, the team with a new prompt, the
+prompt that only the helper remembers and the one that both remember. The last
+two run again before the final control. `read_s` is the time to the first token.
+
+Compare a team only with the controls around it, since the load of a shared host
+changes. `same_logits` must be true in every run. `same_ids` can be false where
+two tokens tie. `dismissed` tells why the leader last went on without its
+helper. Two members on one host only check the results, since they compete for
+the same memory.
 
 Run `python -m unittest python.tests.test_llama_cpp_team` with
 `PYTHONPATH=python` after any change. Set `MYCELLIOS_LLAMA_CPP_DIR` and

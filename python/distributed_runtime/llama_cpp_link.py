@@ -200,5 +200,19 @@ class Group:
                 continue
             if elapsed > timeout:
                 raise LinkError("a member did not answer in time")
-            others = [item for item in self.links if item is not None]
-            select.select([item.reader for item in others], [item.writer for item in others if item.pending], [], 0.05)
+            self._rest()
+
+    def drain(self, *, stop=None) -> None:
+        """Wait until everything sent before has left. ``stop`` tells that nobody needs it any more."""
+
+        while self.pending:
+            if stop and stop():
+                raise Obsolete("nobody needs these messages any more")
+            if not self.pump():
+                self._rest()
+
+    def _rest(self) -> None:
+        """Sleep until a link can move something."""
+
+        others = [link for link in self.links if link is not None]
+        select.select([link.reader for link in others], [link.writer for link in others if link.pending], [], 0.05)

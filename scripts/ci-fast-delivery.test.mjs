@@ -131,7 +131,7 @@ test('distributed GGUF helpers and checkpoint control each run their own CPU tes
   for (const name of modules) {
     assert.equal(combined.filter(c => c.args.includes(`test_${name}.py`)).length, 1);
   }
-  for (const part of ['link', 'guess', 'team_probe']) {
+  for (const part of ['link', 'guess', 'memory', 'team_probe']) {
     const file = `python/distributed_runtime/llama_cpp_${part}.py`;
     assert.deepEqual(uncoveredNativeFiles([file]), []);
     assert.ok(planChecks([file]).some(c => c.args.includes('test_llama_cpp_team.py')), file);

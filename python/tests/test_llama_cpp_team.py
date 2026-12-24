@@ -28,6 +28,7 @@ import numpy as np
 
 from distributed_runtime import llama_cpp_guess as guess
 from distributed_runtime import llama_cpp_link as links
+from distributed_runtime import llama_cpp_memory as memory
 from distributed_runtime import llama_cpp_runtime as runtime
 from distributed_runtime import llama_cpp_team as team
 from distributed_runtime.llama_cpp_draft import LlamaCppDraftProvider
@@ -36,6 +37,7 @@ if os.name == "nt":
     raise unittest.SkipTest("the links between members need POSIX descriptors")
 
 BLOCKS, ROW, VOCABULARY = 3, 2, 17
+UNIT_BYTES = team.UNIT * BLOCKS * 2 * ROW * 8
 SET_ROWS, OTHER = 42, 7
 
 
@@ -175,7 +177,7 @@ def _pipes(members: int) -> list[list]:
 class _Team:
     """A leader in this thread and helpers in others."""
 
-    def __init__(self, members: int, *, batch: int = 128) -> None:
+    def __init__(self, members: int, *, batch: int = 128, memory_bytes: int = 0) -> None:
         self.table = _pipes(members)
         self.libraries = [_Library() for _ in range(members)]
         self.members: list = [None] * members
@@ -188,7 +190,8 @@ class _Team:
         def run(rank: int) -> None:
             try:
                 member = team.TeamMember(self.libraries[rank], self.path, links.Group(rank, self.table[rank]),
-                                         threads=1, context_tokens=2048, batch_tokens=batch)
+                                         threads=1, context_tokens=2048, batch_tokens=batch,
+                                         memory_bytes=memory_bytes)
                 self.members[rank] = member
                 if rank:
                     member.follow()
@@ -201,10 +204,12 @@ class _Team:
         run(0)
         if self.errors[0]:
             raise self.errors[0]
+        while None in self.members and not any(self.errors):
+            time.sleep(0.001)
         self.leader = self.members[0]
         # The threads share one interpreter, so measured speeds mean nothing.
         self.leader._clock = lambda *_: None
-        self.leader.speeds = [1000.0] * members
+        self.leader.speeds, self.leader.extras = [1000.0] * members, [2.0] * members
         self.leader.costs = [[0.010 + 0.008 * count for count in range(team.SHORT_RUN)] for _ in range(members)]
         self.leader.usual = [list(row) for row in self.leader.costs]
 
@@ -219,19 +224,19 @@ class _Team:
         os.unlink(self.path)
 
 
-def _alone(batch: int = 128):
+def _alone(batch: int = 128, **options):
     with tempfile.NamedTemporaryFile() as file:
-        return team.TeamMember(_Library(), file.name, threads=1, context_tokens=2048, batch_tokens=batch)
+        return team.TeamMember(_Library(), file.name, threads=1, context_tokens=2048, batch_tokens=batch, **options)
 
 
 def _prompt(count: int, seed: int = 1) -> list[int]:
     return np.random.default_rng(seed).integers(0, VOCABULARY, count).tolist()
 
 
-def _continue(member, prompt: list[int], count: int) -> tuple[np.ndarray, list[int]]:
+def _continue(member, prompt: list[int], count: int, scope: bytes = b"") -> tuple[np.ndarray, list[int]]:
     """Logits after a prompt and the greedy answer, one token at a time."""
 
-    member.begin(0)
+    member.begin(0, scope)
     logits = member.read(0, prompt)
     ids = [int(logits.argmax())]
     while len(ids) < count:
@@ -259,6 +264,23 @@ class DivisionTests(unittest.TestCase):
         self.assertEqual(team.divide_prompt(2, [100.0, 10.0], 4, [0.0, 0.0]), [2, 0])
         self.assertEqual(sum(team.divide_prompt(10, [100.0, 100.0], 4, [0.0, 0.0])), 5)
         self.assertEqual(team.divide_prompt(4, [100.0, 100.0], 4, [0.0, 2.0]), [3, 1])
+
+    def test_the_last_tokens_are_divided_when_it_pays(self) -> None:
+        def divide(count, speeds=(100.0, 100.0), extras=5.0, busy=(0.0, 0.0), delay=0.0):
+            return team.divide_end(count, speeds, [extras] * len(speeds), busy, delay)
+
+        self.assertEqual(divide(40), [20, 20])
+        self.assertEqual(divide(15), [15, 0])  # one of the parts would be short
+        self.assertEqual(divide(3), [3, 0])
+        self.assertEqual(divide(16), [8, 8])
+        self.assertEqual(divide(40, extras=50.0, speeds=(100.0, 60.0)), [40, 0])
+        self.assertEqual(divide(40, delay=0.1), [25, 15])
+        self.assertEqual(divide(40, busy=(0.0, 0.1)), [25, 15])
+        self.assertEqual(divide(40, busy=(0.0, 0.5)), [40, 0])  # its rows are needed anyway
+        self.assertEqual(divide(40, speeds=(100.0, 80.0, 100.0), busy=(0.0,) * 3), [15, 11, 14])
+        self.assertEqual(divide(40, speeds=(100.0, 50.0, 100.0), busy=(0.0,) * 3), [20, 0, 20])
+        self.assertEqual(divide(20, speeds=(100.0, 50.0, 100.0), busy=(0.0,) * 3), [10, 0, 10])
+        self.assertEqual(divide(20, speeds=(100.0,), busy=(0.0,)), [20])
 
     def test_guesses_go_to_whoever_ends_first(self) -> None:
         costs = [[0.040, 0.070, 0.090], [0.040, 0.070, 0.090]]
@@ -572,6 +594,209 @@ class TeamTests(unittest.TestCase):
             runtime.LlamaCppStage(_Library(), "model", options, tap=object())
 
 
+class MemoryTests(unittest.TestCase):
+    def test_a_name_tells_everything_before_it_and_its_scope(self) -> None:
+        text = np.asarray(_prompt(300), np.int32)
+        names = memory.names(text, 64)
+        self.assertEqual(len(names), 4)
+        self.assertEqual(memory.names(text[:200], 64), names[:3])
+        self.assertFalse(set(names) & set(memory.names(text, 64, b"another account")))
+        text[70] += 1
+        changed = memory.names(text, 64)
+        self.assertEqual([one == other for one, other in zip(names, changed)], [True, False, False, False])
+
+    def test_room_comes_from_the_ends_of_what_was_used_longest_ago(self) -> None:
+        cache = np.arange(40, dtype=np.uint8).reshape(10, 4)
+
+        def places(unit):
+            return [(cache[unit].ctypes.data, 3), (cache[unit].ctypes.data + 3, 1)]
+
+        store = memory.RowMemory(4 * 4)
+        one, two = [b"a", b"b", b"c"], [b"a", b"d", b"e"]
+        store.keep(one, places)
+        self.assertEqual((store.known(one), store.known(two), store.size), (3, 1, 12))
+        store.keep(two, places)
+        self.assertEqual((store.known(one), store.known(two), store.size), (2, 3, 16))
+        store.keep([b"f"] + [bytes([unit]) for unit in range(9)], places)  # more than fits
+        self.assertEqual((store.known(one), store.known(two), store.known([b"f", b"\0", b"\1", b"\2"])), (0, 0, 4))
+        cache[:4] = 0
+        store.load([b"f", b"\0"], places)
+        np.testing.assert_array_equal(cache[:3], [[0, 1, 2, 3], [4, 5, 6, 7], [0, 0, 0, 0]])
+        store.clear()
+        self.assertEqual((store.known([b"f"]), store.size), (0, 0))
+
+    def test_nobody_computes_again_what_somebody_remembers(self) -> None:
+        alone, start = _alone(), _prompt(700)
+        for members in (2, 3):
+            group = _Team(members, memory_bytes=1 << 20)
+            leader, models = group.leader, [library.api for library in group.libraries]
+            try:
+                logits, ids = _continue(leader, start + _prompt(50, 8), 4)
+                np.testing.assert_array_equal(logits, _continue(alone, start + _prompt(50, 8), 4)[0])
+                self.assertGreater(leader.memory.size, 10 * UNIT_BYTES)
+                for forget in (True, False):
+                    prompt = start + _prompt(90, 9 + forget)
+                    if forget:
+                        leader.memory.clear()
+                    before = [model.computed for model in models]
+                    together, answer = _continue(leader, prompt, 4)
+                    logits, ids = _continue(alone, prompt, 4)
+                    np.testing.assert_array_equal(together, logits)
+                    self.assertEqual(answer, ids)
+                    self.assertLess(sum(model.computed for model in models) - sum(before), 170)
+                    self.assertIsNone(leader.dismissed)
+            finally:
+                group.close()
+            self.assertEqual(group.errors, [None] * members)
+
+    def test_a_node_without_helpers_remembers_within_each_scope(self) -> None:
+        alone, member, prompt = _alone(), _alone(memory_bytes=1 << 20), _prompt(400)
+        logits, ids = _continue(alone, prompt, 4)
+        computed = []
+        for scope in (b"one", b"one", b"two", b"two"):
+            before = member.stage.library.api.computed
+            again, answer = _continue(member, prompt, 4, scope)
+            np.testing.assert_array_equal(again, logits)
+            self.assertEqual(answer, ids)
+            computed.append(member.stage.library.api.computed - before)
+        self.assertEqual(computed, [403, 19, 403, 19])
+
+    def test_other_tokens_after_a_truncation_are_not_confused_with_the_first_ones(self) -> None:
+        alone, prompt, other = _alone(), _prompt(400), _prompt(150) + _prompt(300, 4)
+        logits, ids = _continue(alone, prompt, 40)
+        for group in (_Team(2, memory_bytes=1 << 20), None):
+            member = group.leader if group else _alone(memory_bytes=1 << 20)
+            member.begin(0)
+            member.read(0, prompt)
+            member.truncate(0, 150)
+            answer = [int(member.read(0, other[150:]).argmax())]
+            for _ in range(40):  # the helper gets everything
+                answer += member.verify(0, answer[-1:]).tolist()
+            member.end(0)
+            for _ in range(2):
+                again, answer = _continue(member, prompt, 40)
+                np.testing.assert_array_equal(again, logits)
+                self.assertEqual(answer, ids)
+                member.memory.clear()  # now only the helper may know
+            if group:
+                group.close()
+                self.assertEqual(group.errors, [None, None])
+
+    def test_no_mix_of_memories_changes_the_answer(self) -> None:
+        # Members that remember different parts, or drop them, and helpers that come and go.
+        alone, start = _alone(), _prompt(1100, 5)
+        for members in (2, 3, 4):
+            group, random = _Team(members, memory_bytes=30 * UNIT_BYTES), np.random.default_rng(members)
+            leader = group.leader
+            look, leave = leader._left, leader._go_alone
+            for rank, member in enumerate(group.members):
+                def known(names, real=member.memory.known, own=np.random.default_rng((members, rank))):
+                    count = real(names)
+                    return count if own.random() < 0.4 else int(own.integers(count + 1))
+
+                member.memory.known = known
+
+            def left():
+                for library in group.libraries:
+                    library.api.pause = float(random.choice([0.0, 0.0, 0.001]))
+                if random.random() < 0.15:
+                    raise links.LinkError("a pause")
+                return look()
+
+            def go_alone(request_id, error):
+                leave(request_id, error)
+                leader.alone_until = 0.0
+
+            leader._left, leader._go_alone = left, go_alone
+            try:
+                for _ in range(14):
+                    prompt = start[:int(random.integers(0, 1000))] + _prompt(int(random.integers(1, 200)), int(random.integers(3)))
+                    count = int(random.choice([1, 4, 60]))
+                    together, answer = _continue(leader, prompt, count)
+                    logits, ids = _continue(alone, prompt, count)
+                    np.testing.assert_array_equal(together, logits)
+                    self.assertEqual(answer, ids)
+                    self.assertIn(leader.dismissed, (None, "a pause"))
+            finally:
+                group.close()
+            self.assertEqual(group.errors, [None] * members)
+
+    def test_rows_that_take_longer_to_arrive_than_to_compute_are_not_waited_for(self) -> None:
+        group, prompt = _Team(2, memory_bytes=1 << 20), _prompt(700)
+        logits, ids = _continue(_alone(), prompt, 4)
+        try:
+            leader, helper = group.leader, group.members[1]
+            _continue(leader, prompt, 4)
+            leader.memory.clear()
+            drain = helper.group.drain
+
+            def slowly(**options):
+                time.sleep(0.6)
+                drain(**options)
+
+            helper.group.drain, started = slowly, time.perf_counter()
+            together, answer = _continue(leader, prompt, 4)
+            self.assertLess(time.perf_counter() - started, 1.7)
+            np.testing.assert_array_equal(together, logits)
+            self.assertEqual(answer, ids)
+            self.assertIn("longer to arrive", leader.dismissed)
+        finally:
+            group.close()
+        self.assertEqual(group.errors, [None, None])
+
+    def test_a_helper_that_dies_while_it_sends_costs_nothing_but_time(self) -> None:
+        group, prompt = _Team(2, memory_bytes=1 << 20), _prompt(700)
+        logits, ids = _continue(_alone(), prompt, 4)
+        try:
+            leader, helper = group.leader, group.members[1]
+            _continue(leader, prompt, 4)
+            leader.memory.clear()
+            send = helper._send_rows
+
+            def die(rank, block, first, end):
+                if block == 1:
+                    for link in group.table[1]:
+                        if link is not None:
+                            link.close()
+                send(rank, block, first, end)
+
+            helper._send_rows = die
+            for _ in range(2):
+                together, answer = _continue(leader, prompt, 4)
+                np.testing.assert_array_equal(together, logits)
+                self.assertEqual(answer, ids)
+        finally:
+            group.close()
+
+    def test_a_helper_that_lacks_a_long_beginning_gets_it_in_portions(self) -> None:
+        group, prompt = _Team(2, memory_bytes=1 << 20), _prompt(1200)
+        _, ids = _continue(_alone(), prompt, 300)
+        try:
+            leader, model = group.leader, group.libraries[1].api
+            _continue(leader, prompt, 2)
+            group.members[1].memory.known = lambda names: 0
+            plan, portions = leader._plan, []
+
+            def watch(rank, kind, start, sizes=(), body=b""):
+                if kind in (team._READ, team._VERIFY):
+                    portions.append(start - leader.held[rank])
+                plan(rank, kind, start, sizes, body)
+
+            leader._plan, before = watch, model.computed
+            leader.begin(0)
+            answer = [int(leader.read(0, prompt).argmax())]
+            while len(answer) < 300:
+                answer += leader.verify(0, [answer[-1], *ids[len(answer):len(answer) + 3]]).tolist()
+            leader.end(0)
+            self.assertEqual(answer[:300], ids)
+            self.assertLessEqual(max(portions), team.PORTION)
+            self.assertGreater(model.computed, before + 50)
+            self.assertIsNone(leader.dismissed)
+        finally:
+            group.close()
+        self.assertEqual(group.errors, [None, None])
+
+
 class GuessTests(unittest.TestCase):
     def test_lookup_repeats_the_longest_match_and_learns_how_often_it_is_right(self) -> None:
         lookup = guess.Lookup([1, 2, 3, 4, 5, 9, 9, 2, 3])
@@ -590,7 +815,8 @@ class GuessTests(unittest.TestCase):
         self.assertEqual(member.worth([0.5] * 6), 0)
         self.assertEqual(member.worth([0.99] * 6), 6)
         self.assertEqual(member.worth([]), 0)
-        member.helpers, member.group = [1], SimpleNamespace(pending=False)
+        member.begin(0)
+        member.helpers, member.group, member.held = [1], SimpleNamespace(pending=False), [0, 0]
         member.costs, member.delay = member.costs * 2, 0.002
         self.assertEqual(member.worth([0.3] * 6), 1)
         self.assertEqual(member.worth([0.3] * 6, 0.050), 0)
@@ -641,12 +867,13 @@ class PhysicalTeamTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             job, report = Path(folder, "job.json"), Path(folder, "report.jsonl")
             job.write_text(json.dumps(dict(prompts=[dict(name="random", ids=ids, tokens=12)])))
-            subprocess.run([*command, "--rank", "0", "--job", str(job), "--report", str(report),
-                            "--peer", *command, "--rank", "1"], check=True, timeout=600, stderr=subprocess.DEVNULL)
-            runs = [json.loads(line) for line in report.read_text().splitlines()][1:]
-        self.assertEqual([run["mode"] for run in runs].count("team"), 2)
-        self.assertTrue(all(run["same_logits"] for run in runs))
-        self.assertTrue(all(run["dismissed"] is None for run in runs if run["mode"] == "team"))
+            for options, together in ([], 2), (["--memory", "512"], 5):
+                subprocess.run([*command, *options, "--rank", "0", "--job", str(job), "--report", str(report),
+                                "--peer", *command, *options, "--rank", "1"],
+                               check=True, timeout=600, stderr=subprocess.DEVNULL)
+                runs = [json.loads(line) for line in report.read_text().splitlines()][1:]
+                self.assertTrue(all(run["same_logits"] for run in runs))
+                self.assertEqual([run["dismissed"] for run in runs if "dismissed" in run], [None] * together)
 
 
 if __name__ == "__main__":
