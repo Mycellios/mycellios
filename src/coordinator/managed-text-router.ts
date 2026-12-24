@@ -8,7 +8,7 @@ export class VastCatalogUnavailable extends Error {}
 
 type Chunk=(v:Record<string,unknown>)=>void;
 type Submitted=(job:unknown)=>Promise<void>;
-interface BackendQuote extends GatewayQuote {run(chunk?:Chunk,submitted?:Submitted,payload?:unknown,client?:AbortSignal):Promise<ManagedTextResult>}
+interface BackendQuote extends GatewayQuote {run(chunk?:Chunk,submitted?:Submitted,payload?:unknown,client?:AbortSignal,bind?:(provider:string)=>Promise<void>):Promise<ManagedTextResult>}
 export interface ManagedTextBackend {
  museAdmission?(request: ManagedTextRequest, hint: unknown): MuseAdmission | undefined;
  readonly id:string;ensureFresh(request?:ManagedTextRequest):Promise<void>;catalog():ManagedModel[];quote(request:ManagedTextRequest,accountId?:string):BackendQuote;
@@ -46,7 +46,9 @@ export class ManagedTextRouter {
  }
  async ensureFresh(request?:ManagedTextRequest, phase?:"quote"|"dispatch"){
   const vast=request && isVast(request.model);
+  const pooled=request?.model==="mycellios/managed/free" && this.backends.has("free-pool");
   await Promise.all([...this.backends.values()].map(async backend=>{
+   if(pooled && backend.id!=="free-pool")return;
    if(request && vast !== (backend.id==="vast-gguf"))return;
    try{
     await backend.ensureFresh(request);
@@ -74,22 +76,24 @@ export class ManagedTextRouter {
  }
  catalog():ManagedModel[]{return this.entries().filter(({model})=>model.modality==="text").map(({route,model})=>({...model,id:route.id,name:route.name??model.name,owned_by:"mycellios",processing:"external"}));}
  quoteForAccount(request:ManagedTextRequest,accountId:string):RoutedTextQuote {
-  return request.model.startsWith("mycellios/managed/vast/") ? this.quote(request,accountId) : this.quote(request);
+  return (request.model.startsWith("mycellios/managed/vast/") || request.model==="mycellios/managed/free") ? this.quote(request,accountId) : this.quote(request);
  }
  quote(request:ManagedTextRequest,accountId?:string):RoutedTextQuote {
   const entries=this.entries();
   const aliases=this.routes.length || request.model.startsWith("mycellios/managed/vast/") ? [] : entries.filter(e=>e.model.aliases?.includes(request.model));
   const entry=entries.find(e=>e.route.id===request.model)??(aliases.length===1?aliases[0]:undefined);
   if(!entry)throw new Error("managed_model_unavailable");
-  const inner=entry.backend.quote({...request,model:entry.route.model},entry.backend.id==="vast-gguf"?accountId:undefined);
+  const inner=entry.backend.quote({...request,model:entry.route.model},(entry.backend.id==="vast-gguf" || entry.backend.id==="free-pool")?accountId:undefined);
   return {...(inner.authorize ? {authorize:inner.authorize} : {}),maximumUsd:inner.maximumUsd,maximumMicrounits:inner.maximumMicrounits,expiresAt:inner.expiresAt,
    provider:entry.backend.id,publicModel:request.model,inner,fundingCostBasisPoints:inner.fundingCostBasisPoints??0,
    ...(inner.billingContext===undefined?{}:{billingContext:inner.billingContext}),
    body:{...(inner.body.max_tokens===undefined?{}:{max_tokens:inner.body.max_tokens}),route:{backend:entry.backend.id,model:entry.route.model,publicModel:request.model},request:inner.body}};
  }
- async execute(q:RoutedTextQuote,chunk?:Chunk,submitted?:Submitted,payload?:unknown,client?:AbortSignal):Promise<ManagedTextResult> {
+ async execute(q:RoutedTextQuote,chunk?:Chunk,submitted?:Submitted,payload?:unknown,client?:AbortSignal,bind?:(provider:string)=>Promise<void>):Promise<ManagedTextResult> {
+  let backend=q.provider;
   const result=await q.inner.run(chunk?v=>chunk({...v,...(v.model?{model:q.publicModel}:{})}):undefined,
-   submitted?job=>submitted({backend:q.provider,publicModel:q.publicModel,job}):undefined,payload,client);
+   submitted?job=>submitted({backend,publicModel:q.publicModel,job}):undefined,payload,client,
+   bind ? async id=>{await bind(id);backend=id;} : undefined);
   return {...result,response:{...result.response,model:q.publicModel}};
  }
  isConfiguredTextRoute(id:string,backend:string) {

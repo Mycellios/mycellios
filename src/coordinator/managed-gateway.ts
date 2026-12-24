@@ -14,7 +14,7 @@ export interface GatewayQuote { authorize?:()=>Promise<void>; maximumUsd:string;
 export interface GatewayProvider<R,Q,C> {
  museAdmission?(request:R, hint:unknown): MuseAdmission | undefined;
  provider:string; ensureFresh(request?:R, phase?:"quote"|"dispatch"):Promise<void>; catalog():C[]; quote(request:R):Q; quoteForAccount?(request:R,accountId:string):Q;
- execute(quote:Q,onChunk?: (v:Record<string,unknown>)=>void,onSubmitted?: (job:unknown)=>Promise<void>,privatePayload?:unknown,client?:AbortSignal):Promise<ManagedTextResult>;
+ execute(quote:Q,onChunk?: (v:Record<string,unknown>)=>void,onSubmitted?: (job:unknown)=>Promise<void>,privatePayload?:unknown,client?:AbortSignal,bind?:(provider:string)=>Promise<void>):Promise<ManagedTextResult>;
   isConfiguredTextRoute?(id:string,backend:string):boolean;
   recover?(job:unknown, signal?:AbortSignal, onMissing?:()=>void,audit?:(usd:string,receiptId:string)=>void):Promise<ManagedTextResult|null>;
 }
@@ -159,11 +159,26 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
     if (!(await this.purchases.claim(reservation.id, accountId))) throw new Error("managed_submission_in_progress");
     try {
       if (signal?.aborted) throw Object.assign(new Error("managed_client_disconnected"), { notSubmitted: true });
+      // Bind a pooled reservation to the real supplier before its POST. Only a definitive
+      // refusal can replace that binding and discard the refused supplier's recovery intent.
+      let bound = quote.provider ?? this.provider.provider;
+      const bind = bound === "free-pool" && request.model === FREE_ROUTE_ID && quote.maximumUsd === "0"
+        ? async (provider: string) => {
+          if (!["antseed","antseed-gateway","free-openrouter","free-groq","free-cloudflare","free-native"].includes(provider))
+            throw new Error("managed_backend_invalid");
+          await this.purchases.assertAdmitting(provider);
+          const changed = await this.db.raw.prepare(`UPDATE economic_managed_purchases SET provider=?,remote_job_json=NULL
+            WHERE usage_id=? AND account_id=? AND provider=? AND model=? AND maximum_usd='0'
+            AND state='submitted' AND provider_receipt_id IS NULL AND NOT safety_stop`)
+            .run(provider,reservation.id,accountId,bound,FREE_ROUTE_ID);
+          if (Number(changed.changes) !== 1) throw new Error("managed_submission_claim_lost");
+          bound = provider;
+        } : undefined;
       const result = await this.provider.execute(quote, onChunk, async job => {
         const saved = await this.db.raw.prepare("UPDATE economic_managed_purchases SET remote_job_json=? WHERE usage_id=? AND state='submitted'")
           .run(JSON.stringify(job),reservation.id);
         if (Number(saved.changes) !== 1) throw new Error("managed_submission_claim_lost");
-      },privatePayload,signal);
+      },privatePayload,signal,bind);
       await this.purchases.recordReceipt(reservation.id, accountId, result.receiptId, result);
       return await this.finish(reservation.id, accountId, result);
     } catch (error) {
@@ -213,7 +228,7 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
     if (lease === null) return pending;
     try {
       // Reread after claiming. Another coordinator may have saved a receipt since selection.
-      const row = await this.db.raw.prepare(`SELECT pending_receipt_json,remote_job_json,provider,model,created_at,safety_stop FROM economic_managed_purchases
+      const row = await this.db.raw.prepare(`SELECT pending_receipt_json,remote_job_json,provider,model,created_at,safety_stop,maximum_usd FROM economic_managed_purchases
         WHERE usage_id=? AND account_id=? AND poll_until=? AND state IN ('submitted','uncertain')`).get(id,accountId,lease);
       if (!row) return pending;
       if (typeof row.pending_receipt_json === "string")
@@ -229,6 +244,9 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
           && (provider === "antseed" || provider === "antseed-gateway");
         const result = await this.provider.recover(saved, undefined, final && bound ? () => { missing = true; } : undefined);
         if (result) return await this.completeKnown(id,accountId,result);
+      } else if (final && remote === null && row.maximum_usd === "0" && model === FREE_ROUTE_ID
+        && ["free-pool","free-openrouter","free-groq","free-cloudflare","free-native"].includes(provider)) {
+        missing = true;
       } else if (final && remote === null && (provider === "vast-gguf" ? isVast(model)
         : (provider === "antseed" || provider === "antseed-gateway") && (model === FREE_ROUTE_ID || model.startsWith("mycellios/managed/antseed/") || this.provider.isConfiguredTextRoute?.(model,provider)))) {
         missing = true;
@@ -295,7 +313,9 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
           AND EXISTS (SELECT 1 FROM economic_credit_holds h WHERE h.id=economic_managed_purchases.usage_id
             AND h.account_id=economic_managed_purchases.account_id AND h.status='reserved')
           AND (state='uncertain' OR (state='submitted' AND created_at<?))
-          AND provider IN ('vast-gguf','antseed','antseed-gateway')
+          AND (provider IN ('vast-gguf','antseed','antseed-gateway')
+            OR (provider IN ('free-pool','free-openrouter','free-groq','free-cloudflare','free-native')
+              AND maximum_usd='0' AND model='mycellios/managed/free' AND remote_job_json IS NULL))
           AND (pending_receipt_json IS NOT NULL OR (provider IN ('antseed','antseed-gateway') AND remote_job_json IS NOT NULL) OR created_at<?)
         ORDER BY usage_id LIMIT 8`).all(this.recoveryCursor, now, now - 240_000, now - 4 * 3_600_000);
       for (const row of rows) {

@@ -1,3 +1,6 @@
+import { freeCloudBackends } from "./managed-free-cloud.js";
+import { nativeFreeBackend } from "./managed-free-native.js";
+import { freePool } from "./managed-free-pool.js";
 import { freshPublicCatalog } from "./public-models.js";
 import { VastConsent, vastBackend, isVast, sponsoredVastAccount } from "./managed-vast.js";
 import { mountVoiceWallet } from "./voice-wallet.js";
@@ -64,7 +67,11 @@ export async function initializeManagedProvider(config: CoordinatorConfig, datab
   const consent = path ? new VastConsent(database) : null;
   if (settings.textRoutes?.some(route => isVast(route.id) || route.backend==="vast-gguf"))
     throw new Error("managed_routes_invalid");
-  const provider = new ManagedTextRouter(path && consent ? [backend,vastBackend(path,consent)] : [backend],settings.textRoutes);
+  const sources = settings.textRoutes?.length ? [backend] : freePool(backend, [
+    ...freeCloudBackends(settings.modelAllowlist), ...[nativeFreeBackend(database)].filter(b => b !== null),
+  ]);
+  if (path && consent) sources.push(vastBackend(path,consent));
+  const provider = new ManagedTextRouter(sources,settings.textRoutes);
   // The first account sees the full current catalog, without a second-open warmup.
   // Metadata failures are isolated by the router; native inference remains available.
   await provider.ensureFresh();

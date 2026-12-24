@@ -27,7 +27,7 @@ export function parseManagedProviderJson(text: string, additionalMoneyKeys: read
   });
 }
 
-async function json(response: Response, limit: number, signal: AbortSignal): Promise<unknown> {
+export async function managedJson(response: Response, limit: number, signal: AbortSignal): Promise<unknown> {
   if (!response.ok) { await response.body?.cancel(); throw new Error("managed_upstream_unavailable"); }
   const reader = response.body?.getReader();
   if (!reader) throw new Error("managed_response_missing");
@@ -65,6 +65,23 @@ function upperTokenPrices(prices:Record<string,unknown>) {
     output:max(["completion","internal_reasoning"],String(prices.completion)),request:max(["request"],"0")};
 }
 
+export function validateManagedText(request: ManagedTextRequest) {
+    const allowed = new Set(["model", "messages", "max_tokens", "stream", "store", "temperature", "top_p", "stop", "tools", "tool_choice", "parallel_tool_calls", "response_format"]);
+    if (Object.keys(request).some(k => !allowed.has(k)) || (request.stream !== undefined && typeof request.stream !== "boolean")) throw new Error("managed_request_unsupported");
+    if (request.store !== undefined && request.store !== false) throw new Error("managed_storage_not_allowed");
+    if(request.tools!==undefined&&(!Array.isArray(request.tools)||request.tools.length>128||request.tools.some(value=>{
+      const tool=object(value),fn=object(tool.function);return tool.type!=="function"||typeof fn.name!=="string"||!/^[A-Za-z0-9_-]{1,128}$/.test(fn.name);
+    })))throw new Error("managed_server_tools_not_allowed");
+    if (!Array.isArray(request.messages) || !request.messages.length || request.messages.length > 256) throw new Error("managed_messages_invalid");
+    for (const message of request.messages) {
+      const item = object(message);
+      if (!["system", "developer", "user", "assistant", "tool"].includes(String(item.role))
+        || (typeof item.content !== "string" && !(item.content === null && Array.isArray(item.tool_calls))))
+        throw new Error("managed_text_only");
+      if (Object.keys(item).some(k => !["role", "content", "name", "tool_calls", "tool_call_id"].includes(k))) throw new Error("managed_message_unsupported");
+    }
+}
+
 /** Server-owned credential and bounded automatic catalog, never a BYOK fallback. */
 export class ManagedOpenRouter {
   readonly provider = "openrouter";
@@ -82,7 +99,7 @@ export class ManagedOpenRouter {
     const response = await this.transport(`${BASE}/models?output_modalities=all`, {
       method: "GET", redirect: "error", signal, headers: { authorization: `Bearer ${this.key}` },
     });
-    const body = object(await json(response, 8_388_608, signal));
+    const body = object(await managedJson(response, 8_388_608, signal));
     if (!Array.isArray(body.data)||body.data.length>10000) throw new Error("managed_catalog_invalid");
     const offers = new Map<string, ManagedTextOffer>();
     const discovered: typeof this.discovered = [];
@@ -146,20 +163,7 @@ export class ManagedOpenRouter {
   quote(request: ManagedTextRequest) {
     const offer = this.current() ? this.offers.get(request.model) : undefined;
     if (!offer) throw new Error("managed_model_unavailable");
-    const allowed = new Set(["model", "messages", "max_tokens", "stream", "store", "temperature", "top_p", "stop", "tools", "tool_choice", "parallel_tool_calls", "response_format"]);
-    if (Object.keys(request).some(k => !allowed.has(k)) || (request.stream !== undefined && typeof request.stream !== "boolean")) throw new Error("managed_request_unsupported");
-    if (request.store !== undefined && request.store !== false) throw new Error("managed_storage_not_allowed");
-    if(request.tools!==undefined&&(!Array.isArray(request.tools)||request.tools.length>128||request.tools.some(value=>{
-      const tool=object(value),fn=object(tool.function);return tool.type!=="function"||typeof fn.name!=="string"||!/^[A-Za-z0-9_-]{1,128}$/.test(fn.name);
-    })))throw new Error("managed_server_tools_not_allowed");
-    if (!Array.isArray(request.messages) || !request.messages.length || request.messages.length > 256) throw new Error("managed_messages_invalid");
-    for (const message of request.messages) {
-      const item = object(message);
-      if (!["system", "developer", "user", "assistant", "tool"].includes(String(item.role))
-        || (typeof item.content !== "string" && !(item.content === null && Array.isArray(item.tool_calls))))
-        throw new Error("managed_text_only");
-      if (Object.keys(item).some(k => !["role", "content", "name", "tool_calls", "tool_call_id"].includes(k))) throw new Error("managed_message_unsupported");
-    }
+    validateManagedText(request);
     const bytes = Buffer.byteLength(JSON.stringify(request));
     const output = request.max_tokens ?? 256;
     const input = bytes + 4096; // Byte-token upper bound plus serialization allowance, not reported usage.
@@ -185,7 +189,7 @@ export class ManagedOpenRouter {
     });
     const result = object(quote.body.stream
       ? await readManagedTextStream(response, signal, parseManagedProviderJson, quote.offer.public.id, onChunk)
-      : await json(response, 4_194_304, signal));
+      : await managedJson(response, 4_194_304, signal));
     const usage = object(result.usage);
     if (typeof result.id !== "string" || !result.id || typeof usage.cost !== "string"
       || ![usage.prompt_tokens, usage.completion_tokens].every(n => Number.isSafeInteger(n) && Number(n) >= 0)

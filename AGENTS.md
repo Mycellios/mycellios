@@ -1081,20 +1081,29 @@ These rules apply to the complete repository.
   payer hold after 24 hours and exhausted recovery. Preserve the original
   purchase and its maximum in both budgets. Never charge that payer later.
   See the operator coverage rules in `specs/managed-provider/spec.md`.
-  Exact-zero AntSeed offers are the free route: skip stakers-only sellers, assume a
+  Exact-zero AntSeed offers are the default free route: skip stakers-only sellers, assume a
   bounded window when undeclared, start accounts on the stable recommended
   `mycellios/managed/free` model over routes passing the coordinator's own zero-priced
   tool-call probe, ranked strongest first by market signals (never a hardcoded model),
   rest exhausted or staked-only sellers, keep
-  the per-account free daily cap and never fall back to a priced offer. Every request
+  the per-account free daily cap and never fall back to a priced offer. Within AntSeed every request
   uses the strongest route in the pool (pickFreeRoute); when its sellers refuse or run
   out it leaves the pool and requests move down to the next strongest model. Guest chat
   uses the same order and retries. Each free model keeps a few reserve free sellers; an explicit 429
   allowance refusal rests the seller, promotes a reserve and may quote the same
   request again on another exact-zero route (FREE_REFUSAL_RETRIES), never on a
-  priced one and never after any other failure. AntSeed is
-  the only free route: an OpenRouter upstream never offers its zero-priced models
-  (`free_requires_antseed`). A free route publishes and admits the seller's whole
+  priced one and never after ambiguous execution. The paid OpenRouter adapter
+  still excludes zero-priced models. With no explicit text route map, the optional
+  free pool balances independent requests and reserves one of four slots per
+  source for signed-in opening turns. Bind the actual provider before dispatch,
+  preserve recovery intents and never retry a timeout or partial answer.
+  MYCELLIOS_FREE_NATIVE_MODELS lists comma-separated allowed zero-priced native IDs.
+  For MYCELLIOS_FREE_{OPENROUTER,GROQ,CLOUDFLARE}, set _FREE_ONLY=true and a
+  dedicated _KEY only on accounts with billing disabled. Groq and Workers AI
+  require _MODEL and Workers AI also requires _ACCOUNT_ID. Never reuse a paid
+  key. OpenRouter discovers :free models with all rates zero and caps its probes
+  at six per rolling day per coordinator process. Check managed-free-pool,
+  managed-free-native and isolated managed-purchases tests. A free route publishes and admits the seller's whole
   declared window (freeTextLimits, MANAGED_FREE_TEXT_MAX_REQUEST_BYTES = 1 MiB),
   not the paid 128 KiB byte bound, so a Mico's instructions and tools fit; paid
   OpenRouter and AntSeed routes keep that bound. Vast GGUF uses a separate

@@ -150,11 +150,26 @@ estimated request tokens against that window instead of the paid byte bound. An
 explicit `toolUse: false` still excludes the offer. Sellers whose free allowance is
 `stakersOnly` are never selected, because the operator buyer holds no stake.
 New accounts start on one stable, recommended model, `mycellios/managed/free`
-("Mycellios Free"), never on a named upstream model. It spreads conversations over
-the pool of free routes the coordinator verified itself, keyed by the opening of
-the conversation so a quote and its execution agree and a conversation keeps its
-route while it stays in the pool; when a route leaves, its conversations move to
-the remaining ones. Its limits fit every pooled route. Gateways such as the pinned
+("Mycellios Free"), never on a named upstream model. The default AntSeed route
+selects the strongest available seller. With optional sources enabled and no explicit
+text route map, the signed quote binds the request and zero maximum to the pool.
+Admission rechecks each supplier and binds the durable reservation to the actual
+supplier before execution. Concurrent turns prefer less busy sources, with a
+fourth slot reserved for a signed-in opening turn. A definitive refusal or proof
+that nothing was submitted allows a bounded switch before any output. Timeouts,
+invalid receipts and partial answers never authorize another submission. The
+existing daily allowance and idempotency key cover the entire turn.
+
+Cloud adapters require dedicated operator credentials and an explicit free-only
+plan declaration. Groq and Workers AI rely on the operator disabling billing at
+the supplier. They return the real completion ID and token counts under that
+zero-price contract. OpenRouter also requires an exact-zero cost receipt, a
+discovered :free model with zero rates and zero request price ceilings. No
+credential comes from the paid adapter. New cloud and native sources must pass a
+tool probe before admission. Cloud probes run outside startup and refresh on demand.
+The rolling probe budgets are local to a coordinator process and reset on restart.
+
+AntSeed gateways such as the pinned
 production one publish only prices, reputation and optional capabilities, so the
 coordinator qualifies routes itself: every two hours it sends a zero-priced tool
 call to at most eight of the strongest eligible free routes (failures are retried
