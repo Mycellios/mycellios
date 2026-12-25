@@ -1,7 +1,7 @@
 import { isDirectFree } from "../contracts/managed-provider.js";
 import { isVast, vastBodyLimits, visibleModels } from "./managed-vast.js";
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
-import type { ManagedGateway } from "./managed-gateway.js";
+import { SafeManagedRefusal, type ManagedGateway, type SafeRefusal } from "./managed-gateway.js";
 import type { ManagedTextRequest } from "./managed-openrouter.js";
 export type TextGateway=Pick<ManagedGateway,"catalog"|"quote"|"execute"|"reconcile"|"replayFor">;
 
@@ -93,7 +93,7 @@ export async function handleManagedChat(request: FastifyRequest, reply: import("
   gateway: TextGateway, account: { userId: string; apiKeyId: string | null }) {
   if (request.headers["x-mycellios-funding"] !== "contribution-credits")
     return reply.code(400).send({ error: { code: "managed_funding_required", message: "This Mycellios model uses Credits." } });
-  let streaming = false;
+  let streaming = false, sent = false;
   try {
     const body = parseManagedText(request.body), key = request.headers["idempotency-key"];
     if (typeof key !== "string") throw new Error("managed_idempotency_required");
@@ -102,7 +102,7 @@ export async function handleManagedChat(request: FastifyRequest, reply: import("
     const conversation = body.model === "mycellios/managed/vast/muse" && typeof hint === "string"
       && /^[0-9a-f]{64}$/.test(hint) ? hint : undefined;
     const replay = await gateway.replayFor(account.userId, key, body);
-    const quote = replay ? null : await gateway.quote(account.userId, body);
+    const quote = replay ? null : await gateway.quote(account.userId, body, key);
     const maximum = request.headers["x-mycellios-max-credit-microunits"];
     if (quote && maximum !== undefined && (typeof maximum !== "string" || !/^\d+$/.test(maximum)
       || !Number.isSafeInteger(Number(maximum)) || quote.maximumMicrounits > Number(maximum)))
@@ -117,7 +117,6 @@ export async function handleManagedChat(request: FastifyRequest, reply: import("
     if (!streaming) return await directJson(request, reply, body.model, async () =>
       replay ?? gateway.execute(account.userId, account.apiKeyId, key, body, quote!.token,
         undefined, conversation, disconnect(reply, body.model)), true);
-    let sent = false;
     const heartbeat = setInterval(() => {
       if (!reply.raw.destroyed && !reply.raw.writableEnded) reply.raw.write(": mycellios-heartbeat\n\n");
     }, 10000);
@@ -146,8 +145,10 @@ export async function handleManagedChat(request: FastifyRequest, reply: import("
   } catch (error) {
     if (!streaming) return failure(reply, error);
     if (!reply.raw.destroyed && !reply.raw.writableEnded) {
-      const code = error instanceof Error && Object.hasOwn(EXPECTED_REFUSALS, error.message) ? error.message : "managed_request_failed";
-      const message = EXPECTED_REFUSALS[code]?.message ?? "Mycellios could not complete this request.";
+      // After partial output, never invite the client to start over elsewhere.
+      const safe = sent ? undefined : safeRefusalMessage(error);
+      const code = error instanceof Error && (safe || Object.hasOwn(EXPECTED_REFUSALS, error.message)) ? error.message : "managed_request_failed";
+      const message = safe ?? EXPECTED_REFUSALS[code]?.message ?? "Mycellios could not complete this request.";
       reply.raw.write(`data: ${JSON.stringify({ error: { code, message } })}\n\n`); reply.raw.end();
     }
   }
@@ -182,6 +183,14 @@ const EXPECTED_REFUSALS: Record<string, { status: 400 | 402 | 409 | 429 | 503; m
   managed_submission_in_progress: { status: 429,
     message: "Another Mycellios request is still running on this account. Wait for it to finish, then try again." },
 };
+// Installed Agent clients read these exact sentences to decide whether the owner's backup model may run.
+const SAFE_REFUSALS: Record<SafeRefusal, string> = {
+  spending_limit: "Mycellios reached its spending limit. No request was submitted.",
+  unavailable: "The model provider is temporarily unavailable. No request was submitted.",
+};
+function safeRefusalMessage(error: unknown) {
+  return error instanceof SafeManagedRefusal ? SAFE_REFUSALS[error.kind] : undefined;
+}
 export function failure(reply: FastifyReply, error: unknown) {
   const { status, body } = failureDetails(error);
   return reply.code(status).send(body);
@@ -191,7 +200,7 @@ function failureDetails(error: unknown) {
   // Never echo provider responses, SQL errors, credentials or request content.
   const code = /^(managed_[a-z_]+|insufficient_contribution_credits)$/.test(message) ? message : "managed_request_failed";
   const expected = EXPECTED_REFUSALS[code];
-  if (expected) return { status: expected.status, body: { error: { code, message: expected.message } } };
-  const status = /conflict|price_changed|expired/.test(code) ? 409 : 400;
-  return { status, body: { error: { code, message: "Mycellios could not accept this request. No new paid request was retried." } } };
+  const status = expected?.status ?? (/conflict|price_changed|expired/.test(code) ? 409 : 400);
+  return { status, body: { error: { code, message: safeRefusalMessage(error) ?? expected?.message
+    ?? "Mycellios could not accept this request. No new paid request was retried." } } };
 }
