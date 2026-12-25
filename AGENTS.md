@@ -349,10 +349,16 @@ These rules apply to the complete repository.
   publication. Start public readiness checks after Jarvis reports the exact
   revision deployed, allowing time for a full restore. Installer verification
   continues in parallel and still gates release notes and the next version.
-  API/worker-only revisions can use the hosted path at the current Desktop version.
-  The hosted path uses the same CI, exact-revision images and Jarvis gates, and
-  checks the serving revision without rebuilding the installers. Ordinary mixed
-  changes follow the coordinated path. Agent `/agent/ready` includes the packaged version for those
+  Hosted Agent API, worker and server executor changes can ship at the current
+  product version while installers are pending. Check the complete product diff
+  against isHostedOnlyChange in scripts/product-release.mjs. Keep the adapter
+  allowlist narrow because Desktop imports other adapters. Require exact CI,
+  images, Jarvis and matching Agent/coordinator readiness without querying the
+  Desktop catalog for hosted admission or verification. Keep the catalog gate
+  for the next product version. Mixed changes stay coordinated. Verify with
+  node --test scripts/product-release.test.mjs scripts/agent-source.test.mjs
+  scripts/ci-fast-delivery.test.mjs.
+  Agent `/agent/ready` includes the packaged version for those
   releases. Keep the repository-scoped release credential, staged activation and recovery rules in
   `specs/coordinated-product-release/spec.md`. Use the recovery dispatch documented
   there if the original push never starts, an image build fails before Jarvis and publication, a package build fails before

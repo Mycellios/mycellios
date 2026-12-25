@@ -42,22 +42,34 @@ place.
    both web and Desktop readiness before preparing the next version. A web
    rollback leaves the installer result visible as a separate stage.
 
-## API and worker changes
+## Server changes during installer publication
 
-When the entire diff from the current Desktop version commit is confined to Agent
-API or worker source and optional release notes, the protected main push can
-build and promote the hosted revision at the same product version. Mixed changes,
-including native code, dependencies and database migrations, stay coordinated.
-The release notes remain queued for the next coordinated publication.
+A protected main push can deploy Agent API, worker and server executor changes
+while the current installers are still building. The hosted release keeps the
+product version and leaves installer jobs and artifacts alone. Its release
+notes wait for the next coordinated version.
+
+Eligibility uses the cumulative product diff from the commit that introduced
+the version, including the actual files behind the Agent pin. The server entry
+points are Agent API and worker source and `packages/adapters/src/executor.ts`
+in Agent. Desktop imports other adapters. Keep those, client changes, shared
+contracts, dependencies, migrations and workflow changes on the coordinated
+path. Only the accompanying files explicitly listed in `isHostedOnlyChange`
+may travel with server changes. They cannot trigger a hosted release by themselves.
 
 The hosted job builds revision-pinned images alongside CI. Before requesting
-promotion, it checks the real CI summary for the exact commit and confirms a
-healthy serving revision on the same protected history and Desktop version.
-Jarvis promotes Agent (API, worker and web) with the coordinator and owns the
-existing approval, health and rollback gates. The workflow verifies both served
-SHAs and the current Desktop version after promotion. This path leaves the
-already published installers in place. A later coordinated release can start
-from a verified hosted revision of the current version.
+Jarvis promotion it checks the exact CI summary, protected history and a healthy
+Agent and coordinator serving the same revision of the current version. That
+revision must be the version commit or an eligible hosted ancestor of the
+candidate. Jarvis retains approval, health and rollback checks. After promotion,
+verify the candidate revision on both services and the product version on Agent.
+
+Neither hosted check depends on the installer catalog. For example, when the
+servers run 0.151.0 and Desktop still offers 0.150.1, a server fix can ship as
+0.151.0. Preparing the next product version still requires a matching Desktop
+catalog and healthy services. Installer recovery accepts a verified hosted
+revision for the serving web baseline while Android provenance remains tied
+to the commit that introduced the corresponding product version.
 
 ## Activation and recovery
 
