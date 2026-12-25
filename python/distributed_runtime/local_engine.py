@@ -24,7 +24,7 @@ from .model import (
     model_artifact_reference,
     resolve_model_snapshot,
 )
-from .native_gguf import NativeGgufStagePackage, verify_native_gguf_stage
+from .native_gguf import NativeGgufStagePackage, identify_native_gguf_stage
 from .native_gguf_runtime import build_native_gguf_stage_runner
 from .paged_stage import HFPagedStageRunner
 from .prefill import GenerationCancelledError, consume_prefill
@@ -69,7 +69,7 @@ class LocalPipelineEngine:
             )
         native_package: NativeGgufStagePackage | None = None
         if native_config is not None:
-            native_package = verify_native_gguf_stage(
+            native_package = identify_native_gguf_stage(
                 native_config.package,
                 expected_package_id=native_config.package_id,
                 expected_layer_start=config.boundaries[0],

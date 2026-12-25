@@ -46,7 +46,7 @@ from .native_gguf import (
     dequantize_gguf_tensor,
     inspect_native_gguf_stage,
     parse_gguf,
-    require_torch_architecture,
+    require_torch_package,
     verify_native_gguf_stage,
 )
 from .native_gguf_disk_tiering import (
@@ -272,7 +272,7 @@ class NativeGgufStageRunner(StageRunner):
         dense_tiering: DenseTieringConfig | None = None,
     ) -> None:
         package, _ = runtime.verified_stage(spec)
-        require_torch_architecture(package.architecture)
+        require_torch_package(package)
         torch.set_num_threads(spec.threads)
         execution_device = resolve_torch_execution_device(device)
         compute_dtype = (

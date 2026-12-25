@@ -15,7 +15,7 @@ from .model import (
     model_artifact_reference,
     resolve_model_metadata_snapshot,
 )
-from .native_gguf import verify_native_gguf_stage
+from .native_gguf import identify_native_gguf_stage
 from .native_gguf_runtime import (
     add_native_gguf_arguments,
     native_gguf_runtime_from_args,
@@ -226,7 +226,7 @@ def build_config(args: argparse.Namespace) -> StageProcessConfig:
                 "native GGUF cannot be combined with another model, package or "
                 "tensor-parallel backend"
             )
-        package = verify_native_gguf_stage(
+        package = identify_native_gguf_stage(
             native_gguf.package,
             expected_package_id=native_gguf.package_id,
             expected_layer_start=args.layer_start,

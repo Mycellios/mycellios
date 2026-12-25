@@ -135,7 +135,7 @@ class Runner:
 class SealedDraftTests(unittest.TestCase):
     @contextmanager
     def sealed(self, layers=(0, 4), total=4, *, max_requests=1, **config):
-        def verify(package, **expected):
+        def identify(package, **expected):
             self.assertEqual(expected, {"expected_package_id": "ab" * 32, "expected_layer_start": 0})
             return SimpleNamespace(
                 root=package, layer_end=layers[1], total_layers=total, artifact_identity="sha256:" + "1" * 64,
@@ -143,7 +143,7 @@ class SealedDraftTests(unittest.TestCase):
             )
 
         with (
-            patch("distributed_runtime.native_gguf.verify_native_gguf_stage", verify),
+            patch("distributed_runtime.native_gguf.identify_native_gguf_stage", identify),
             patch("distributed_runtime.llama_cpp_stage_runner.LlamaCppStageRunner", Runner),
         ):
             yield SealedDraftProvider(

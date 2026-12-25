@@ -313,7 +313,7 @@ def _engine(runner, *, active: int, llama_cpp: bool, chunk: int = 4, **options) 
     ),))
     target = "distributed_runtime.local_engine."
     with (
-        mock.patch(target + "verify_native_gguf_stage", return_value=package),
+        mock.patch(target + "identify_native_gguf_stage", return_value=package),
         mock.patch(target + "AutoConfig.from_pretrained", return_value=SimpleNamespace(num_hidden_layers=2, max_position_embeddings=512)),
         mock.patch(target + "model_artifact_reference", return_value=SimpleNamespace(
             identity="sha256:" + "1" * 64, canonical_source="hf://a/b", canonical_revision=None, snapshot_identity=7,

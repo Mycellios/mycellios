@@ -1411,7 +1411,9 @@ credential and enrollment data out of model files. See
    The private example uses 0.85. Choose a threshold consistent with the
    intended service and the measured route. The planner never lowers it.
 2. Choose a reviewed single-file GGUF and pin its immutable HTTPS URL, SHA-256
-   and size. Pin the model's separate configuration and tokenizer revision.
+   and size. Its family must be `llama`, `qwen3` or `qwen3moe`. Models with
+   experts need the `llama-cpp` executor. Pin the model's separate configuration
+   and tokenizer revision.
    On the preparation host, with `PYTHONPATH` pointing to this checkout's
    `python` directory, generate the tensor index from those files.
 
@@ -2556,6 +2558,35 @@ Run `python -m unittest python.tests.test_llama_cpp_team` with
 `PYTHONPATH=python` after any change. Set `MYCELLIOS_LLAMA_CPP_DIR` and
 `MYCELLIOS_LLAMA_CPP_MODEL` to include the physical test. Keep teams out of
 coordinator admission, billing and automatic model selection.
+
+## Packages for llama.cpp
+
+The weights of a stage package can be the file that llama.cpp loads, so a node
+keeps them once. From `python/`, with the pinned model:
+
+```sh
+python -B -m distributed_runtime.native_gguf_cli build --llama-cpp-view \
+  --source "$GGUF" --config "$CONFIG" --destination "$FLEET" \
+  --model-source "hf://$MODEL" --model-revision "$REVISION" --layers-per-stage 24
+```
+
+- The workers already ask for these packages in llama.cpp routes and probes, with
+  `native_gguf_remote fetch-stage --llama-cpp-view`. Other executors refuse them.
+- A package with the original names also works. It needs a second file in the
+  directory of `--llama-cpp-view-cache`.
+- A start reads the weights once. To know what a package is, use
+  `identify_native_gguf_stage`. The executor checks the bytes right before it uses
+  them, so do not add `verify_native_gguf_stage` to a start.
+- A node downloads four ranges of at most 32 MiB at a time, and writes each tensor
+  to its place. It needs disk for its own part only.
+- To accept another family, check that its layers do not depend on their number.
+  The view renumbers them from zero.
+
+Run `test_native_gguf`, `test_native_gguf_remote`, `test_llama_cpp_stage` and
+`test_muse_stage` after any change, and `tests/stage-artifact-preparer.test.ts`
+for the workers. With `MYCELLIOS_LLAMA_CPP_DIR`, one of them splits a tiny model
+with experts. The [measurements](STATUS_AND_EVIDENCE.md#one-copy-of-the-weights-in-each-node-2026-12-25)
+have the time and the disk of a real one.
 
 ## Shared beginnings and short messages
 

@@ -141,6 +141,11 @@ test('distributed GGUF helpers and checkpoint control each run their own CPU tes
     assert.deepEqual(uncoveredNativeFiles([file]), []);
     assert.ok(planChecks([file]).some(c => c.args.includes('test_llama_cpp_team.py')), file);
   }
+  for (const [command, suite] of [['native_gguf_cli', 'test_native_gguf_remote.py'], ['stage_cli', 'test_native_gguf.py']]) {
+    const file = `python/distributed_runtime/${command}.py`;
+    assert.deepEqual(uncoveredNativeFiles([file]), []);
+    assert.ok(planChecks([file]).some(c => c.args.includes(suite)), file);
+  }
   const unknown = 'python/distributed_runtime/llama_cpp_unreviewed.py';
   assert.deepEqual(uncoveredNativeFiles([...paths, unknown]), [unknown]);
 });

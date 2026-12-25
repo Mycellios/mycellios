@@ -26,7 +26,7 @@ class MuseStageTests(unittest.TestCase):
     def test_views_preserve_layer_offsets_and_window(self):
         for start, end in ((0, 24), (24, 52)):
             plan, metadata, view = plan_muse_view(self.source, MuseRange(start, end), Path("view"))
-            offsets = {tensor.name: tensor.source_offset for tensor in plan}
+            offsets = {tensor.name: tensor.source and tensor.source.data_offset for tensor in plan}
             pattern = next(e.value.values for e in metadata if e.key.endswith("sliding_window_pattern"))
             self.assertEqual(pattern, self.pattern[start:end] + (() if start else (False,)))
             self.assertEqual(view.block_count, len(pattern))
@@ -60,7 +60,7 @@ class MuseStageTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             destination = Path(directory) / "pair"
             with patch("distributed_runtime.muse_stage.parse_gguf", return_value=self.source), \
-                    patch("distributed_runtime.muse_stage._write_view", side_effect=[None, OSError("full")]):
+                    patch("distributed_runtime.muse_stage.write_gguf", side_effect=[None, OSError("full")]):
                 with self.assertRaisesRegex(OSError, "full"):
                     build_muse_views(self.source.path, destination)
             self.assertEqual(list(Path(directory).iterdir()), [])

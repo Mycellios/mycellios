@@ -1,5 +1,53 @@
 # Status and evidence
 
+## One copy of the weights in each node, 2026-12-25
+
+A node that prepares its layers for llama.cpp now downloads them as the
+[file that llama.cpp loads](../specs/native-quantized-stages/spec.md#stage-packages).
+Before, it wrote the downloaded tensors, then a package for any executor and then
+the file for llama.cpp, and kept the last two. It also asks for four ranges at a
+time now, and a start reads the weights once.
+
+One VM prepared the first 24 of the 48 layers of Qwen3-30B-A3B Q4_K_M from
+Hugging Face, 9.2 GB, from an empty directory. The earlier code ran twice, and
+the new one three times:
+
+| | Before | One copy, one range at a time | One copy, four ranges |
+| --- | ---: | ---: | ---: |
+| Download | 144–150 s | 143 s | 42 s |
+| Until llama.cpp can load it | 217–255 s | 166 s | 61–67 s |
+| Written to disk | 28.1 GB | 9.6 GB | 9.6 GB |
+| Kept on disk | 18.9 GB | 9.6 GB | 9.6 GB |
+
+The other VM, with the last 24 layers, needed 78 and 96 s with the new code while it
+ran other jobs. Two packages of the same layers have the same id in both.
+
+Then each half started with four threads, as a route of two nodes. The files were
+out of the RAM in two starts and still in it in a third one. In the first node:
+
+| | Before | Now |
+| --- | ---: | ---: |
+| Read by its programs before llama.cpp loads | 37.1 GB | 9.8 GB |
+| Read from the disk | 19.0 GB | 9.7–9.8 GB |
+| Until llama.cpp begins to load | 43–44 s | 23–35 s |
+| Read from the disk in the third start | 18.9 GB | nothing |
+| Until llama.cpp begins to load in it | 88 s | 11 s |
+
+llama.cpp was then ready in 1.7 to 1.9 s instead of 7.0 to 9.3 s, with three
+threads and the weights in the RAM. When it starts, a stage checks which sizes of a
+batch give the same bits, and now it stops at the first one that does not.
+
+- The file has the same bytes as the one that llama.cpp loaded before.
+- **Only the nodes with llama.cpp can use these packages.** The other executors
+  refuse them.
+- A node that already has the earlier package keeps using both files. Its cache
+  cleanup can now remove the second one, which used to stay forever.
+- Before, the first package of a node could go through the temporary directory of
+  the system, which is the RAM in many Linux systems.
+
+The download depends on the connection of each node: these VMs are in a data
+center. No Windows node or public route was tested.
+
 ## A model with experts on two VMs, 2026-12-25
 
 The [quantized routes](../specs/native-quantized-stages/spec.md#stage-packages) now

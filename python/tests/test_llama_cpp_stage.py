@@ -10,6 +10,8 @@ is set: one with small random experts, and the others with the complete GGUF of
 
 from __future__ import annotations
 
+from dataclasses import replace
+import hashlib
 import io
 import json
 import os
@@ -26,10 +28,13 @@ import numpy as np
 
 from distributed_runtime import llama_cpp_executor as protocol
 from distributed_runtime.llama_cpp_runtime import BatchClassReport, StageOutput
-from distributed_runtime.llama_cpp_view import LLAMA_CPP_VIEW_VERSION, ensure_llama_cpp_view, llama_cpp_view_path
+from distributed_runtime.llama_cpp_view import (
+    LLAMA_CPP_VIEW_VERSION, ensure_llama_cpp_view, llama_cpp_view_path, read_view,
+)
 from distributed_runtime.model import StageModelSpec
 from distributed_runtime.native_gguf import (
-    NativeGgufError, build_native_gguf_stage, materialize_native_gguf_stage, parse_gguf,
+    LLAMA_CPP_LAYOUT, NativeGgufError, _canonical_json, build_native_gguf_fleet, build_native_gguf_stage,
+    materialize_native_gguf_stage, parse_gguf, verify_native_gguf_stage,
 )
 from distributed_runtime.native_gguf_runtime import (
     NativeGgufRuntimeConfig, NativeGgufStageRunner, add_native_gguf_arguments, native_gguf_runtime_from_args,
@@ -127,19 +132,31 @@ class _Fixture:
         self.tensors = _model_tensors(layers, tied=tied)
         _write_gguf(self.source, layers=layers, hidden=_HIDDEN, tensors=self.tensors)
 
-    def package(self, start: int, end: int):
+    def package(self, start: int, end: int, *, llama_cpp_view: bool = False):
         return build_native_gguf_stage(
             self.source,
-            self.root / f"stage-{start}-{end}",
+            self.root / f"stage-{start}-{end}{'-view' if llama_cpp_view else ''}",
             config_source=self.config,
             layer_start=start,
             layer_end=end,
             model_source="hf://fixture/model",
             model_revision="a" * 40,
+            llama_cpp_view=llama_cpp_view,
         )
 
     def payload(self, name: str) -> bytes:
         return self.tensors[name][2]
+
+
+def _reseal(root: Path, change) -> None:
+    """Change the manifest of a package, and give it the identity of its new content."""
+
+    path = root / "native-stage.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    del manifest["packageId"]
+    change(manifest)
+    manifest["packageId"] = hashlib.sha256(_canonical_json(manifest)).hexdigest()
+    path.write_bytes(_canonical_json(manifest))
 
 
 def _view_tensors(path: Path) -> dict[str, tuple[tuple[int, ...], int, bytes]]:
@@ -300,6 +317,105 @@ class LlamaCppViewTests(unittest.TestCase):
         weights.write_bytes(bytes(data))
         with self.assertRaisesRegex(NativeGgufError, "differ from the sealed package"):
             ensure_llama_cpp_view(package, self.cache)
+
+    def test_a_package_for_llama_cpp_holds_the_view_and_needs_no_second_copy(self) -> None:
+        for tied in (False, True):
+            root = self.root / str(tied)
+            root.mkdir()
+            fixture = _Fixture(root, tied=tied)
+            for start, end in ((0, 1), (1, 2), (0, 2), (2, 3), (0, 3)):
+                with self.subTest(tied=tied, start=start, end=end):
+                    original = fixture.package(start, end)
+                    derived = ensure_llama_cpp_view(original, self.cache)
+                    copies = len(list(self.cache.iterdir()))
+                    package = fixture.package(start, end, llama_cpp_view=True)
+                    own = ensure_llama_cpp_view(package, self.cache)
+                    self.assertEqual(own.path, package.root / "native-stage.gguf")
+                    self.assertEqual(own.path.read_bytes(), derived.path.read_bytes())
+                    self.assertEqual(replace(own, path=derived.path), derived)
+                    self.assertEqual(len(list(self.cache.iterdir())), copies)
+                    # It is another file, so it has another identity. The model is the same.
+                    self.assertNotEqual(package.package_id, original.package_id)
+                    self.assertEqual(package.artifact_identity, original.artifact_identity)
+                    self.assertEqual((package.layer_start, package.layer_end, package.total_layers), (start, end, 3))
+
+    def test_a_package_for_llama_cpp_is_refused_by_torch_and_checked_at_every_start(self) -> None:
+        fixture = _Fixture(self.root)
+        package = fixture.package(0, 2, llama_cpp_view=True)
+        self.assertTrue(verify_native_gguf_stage(package.root).llama_cpp_view)
+        self.assertFalse(verify_native_gguf_stage(fixture.package(0, 2).root).llama_cpp_view)
+        with self.assertRaisesRegex(NativeGgufError, "requires the llama-cpp executor"):
+            materialize_native_gguf_stage(package.root, self.root / "materialized")
+        spec = StageModelSpec(
+            model_name="view", layer_start=0, layer_end=2, total_layers=3, threads=1,
+            artifact_identity=package.artifact_identity, stage_package_identity=package.package_identity,
+            canonical_model_source=package.model_source, canonical_model_revision=package.model_revision,
+        )
+        with self.assertRaisesRegex(NativeGgufError, "requires the llama-cpp executor"):
+            NativeGgufStageRunner(spec, NativeGgufRuntimeConfig(str(package.root), package.package_id), device="cpu")
+        weights = package.root / "native-stage.gguf"
+        data = bytearray(weights.read_bytes())
+        data[-1] ^= 0xFF
+        weights.write_bytes(bytes(data))
+        with self.assertRaisesRegex(NativeGgufError, "digest differs"):
+            verify_native_gguf_stage(package.root)
+
+    def test_a_package_for_llama_cpp_must_be_the_view_of_its_range(self) -> None:
+        fixture = _Fixture(self.root)
+
+        def claim_view(manifest: dict) -> None:
+            manifest["execution"].update(tensorLayout=LLAMA_CPP_LAYOUT, materialization="none")
+
+        def claim_torch(manifest: dict) -> None:
+            manifest["execution"].update(
+                tensorLayout="llama-rope-qk-permuted", materialization="stage-only-dequantize-to-torch",
+            )
+
+        def claim_half(manifest: dict) -> None:
+            manifest["execution"].update(materialization="stage-only-dequantize-to-torch")
+
+        _reseal(fixture.package(1, 2).root, claim_view)
+        with self.assertRaisesRegex(NativeGgufError, "not the llama.cpp view of its range"):
+            verify_native_gguf_stage(self.root / "stage-1-2")
+        for start, end, change, message in (
+            (1, 2, claim_torch, "out-of-range layer"), (0, 2, claim_half, "materialization contract"),
+        ):
+            root = fixture.package(start, end, llama_cpp_view=True).root
+            _reseal(root, change)
+            with self.subTest(message=message), self.assertRaisesRegex(NativeGgufError, message):
+                verify_native_gguf_stage(root)
+
+    def test_a_file_is_the_view_of_a_range_only_with_all_its_parts(self) -> None:
+        source = parse_gguf(_Fixture(self.root).package(0, 2, llama_cpp_view=True).root / "native-stage.gguf")
+        stage = {"layer_start": 0, "layer_end": 2, "total_layers": 3}
+        self.assertEqual(read_view(source, **stage).output_block, 2)
+        self.assertEqual(LLAMA_CPP_LAYOUT, f"llama-cpp-view/{LLAMA_CPP_VIEW_VERSION}")
+
+        def without(start: str):
+            return replace(source, tensors=tuple(each for each in source.tensors if not each.name.startswith(start)))
+
+        def declaring(key: str, value: int):
+            self.assertNotEqual(source.metadata_map()[key], value)
+            return replace(source, metadata=tuple(
+                replace(each, value=value) if each.key == key else each for each in source.metadata
+            ))
+
+        for name, other in (
+            ("embedding", without("token_embd.")), ("norm", without("output_norm.")), ("last block", without("blk.2.")),
+            ("count", declaring("llama.block_count", 2)), ("vocabulary", declaring("llama.vocab_size", 1)),
+            ("version", declaring("mycellios.llama_cpp_view.version", LLAMA_CPP_VIEW_VERSION + 1)),
+        ):
+            with self.subTest(name), self.assertRaisesRegex(NativeGgufError, "not the llama.cpp view of its range"):
+                read_view(other, **stage)
+
+    def test_a_fleet_can_be_made_for_llama_cpp(self) -> None:
+        fixture = _Fixture(self.root)
+        fleet = build_native_gguf_fleet(
+            fixture.source, self.root / "fleet", config_source=fixture.config, model_source="hf://fixture/model",
+            model_revision="a" * 40, layers_per_stage=2, llama_cpp_view=True,
+        )
+        self.assertEqual([stage.llama_cpp_view for stage in fleet.stages], [True, True])
+        self.assertEqual(fleet.stages[1].package_id, fixture.package(2, 3, llama_cpp_view=True).package_id)
 
 
 class _FakeStage:
@@ -760,7 +876,7 @@ class PhysicalTwoStageTests(unittest.TestCase):
                 package = build_native_gguf_stage(
                     model, root / f"stage-{start}-{end}", config_source=model_config,
                     layer_start=start, layer_end=end, total_layers=total,
-                    model_source="hf://physical/model", model_revision=None,
+                    model_source="hf://physical/model", model_revision=None, llama_cpp_view=end - start < total,
                 )
                 spec = StageModelSpec(
                     model_name="physical", layer_start=start, layer_end=end, total_layers=total, threads=4,
@@ -771,6 +887,7 @@ class PhysicalTwoStageTests(unittest.TestCase):
                     spec, NativeGgufRuntimeConfig(str(package.root), package.package_id, llama_cpp=config),
                 ))
             single, head, tail = runners
+            self.assertEqual(len(list((root / "views").iterdir())), 1)  # only the complete model needed a copy
             try:
                 prompt = torch.tensor([[1, 9690, 198, 2683, 359, 253, 5356, 5646, 11173, 3365, 3511, 308]])
                 if compact_cpu:

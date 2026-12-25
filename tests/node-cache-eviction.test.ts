@@ -73,7 +73,8 @@ describe("cache eviction selection", () => {
       `--stage-dir=${join(root, "native-gguf-stages", "g1")}`,
       "--stage-package-identity", `sha256:${PACKAGE_B}`,
     ]));
-    expect([...keys].sort()).toEqual(["hub/models--Qwen--Qwen3-0.6B", "native-gguf-stages/g1", `stage-cas/packages/${PACKAGE_B}`]);
+    expect([...keys].sort()).toEqual(["hub/models--Qwen--Qwen3-0.6B", `llama-cpp-views/${PACKAGE_B}`, "native-gguf-stages/g1",
+      `stage-cas/packages/${PACKAGE_B}`]);
   });
 });
 
@@ -114,6 +115,25 @@ describe("NodeCacheEvictor", () => {
     expect(logs.at(-1)).toMatch(/^node_cache_eviction_completed:reason=test:beforeMiB=30:afterMiB=20:limitMiB=32:evicted=2:freedMiB=10/);
     expect(logs.join("\n")).not.toContain(root);
     exit.resolve();
+  });
+
+  it("evicts the second copy that llama.cpp needed of a package, unless a stage reads it", async () => {
+    const root = await cache();
+    const views = ["llama-cpp-views"];
+    await file(root, [...views, `${PACKAGE_A}-v1.gguf`], 4, NOW - 9 * DAY);
+    await file(root, [...views, `${PACKAGE_B}-v1.gguf`], 4, NOW - 8 * DAY);
+    await file(root, [...views, `.mycellios-evicting-${PACKAGE_B}-v1.gguf-0`], 2, NOW - DAY);
+    await file(root, [...views, `.${PACKAGE_B}-v1.gguf.0.tmp`], 1, NOW - 30 * DAY);
+    const tracker = new NodeCacheUsageTracker(root, null, () => NOW);
+    const agent = tracker.wrap(launchAgent(new Promise(() => undefined)));
+    await agent.start({ launchId: "l1", pipelineId: "p", deploymentGeneration: 1, nodeId: "n",
+      process: stageProcess(["--stage-package-identity", `sha256:${PACKAGE_A}`, "--llama-cpp-view-cache", join(root, ...views)]) },
+      new AbortController().signal);
+    const evictor = new NodeCacheEvictor({ cacheRoot: root, maxDiskBytes: () => 7 * MIB, tracker, now: () => NOW,
+      logger: { info: () => undefined, warn: () => undefined } });
+    const report = await evictor.run("test");
+    expect(report.evicted.map(({ kind, bytes }) => [kind, bytes / MIB])).toEqual([["legacy", 2], ["llama-cpp-view", 4]]);
+    expect(await readdir(join(root, ...views))).toEqual([`.${PACKAGE_B}-v1.gguf.0.tmp`, `${PACKAGE_A}-v1.gguf`]);
   });
 
   it("keeps the selected CPU target through both installed-node wrappers and releases failed stages", async () => {

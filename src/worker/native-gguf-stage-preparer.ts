@@ -101,6 +101,7 @@ export async function prepareRemoteNativeGgufProcess(
     layerEnd: process.layerEnd,
     modelSource: model.canonicalSource,
     modelRevision: model.canonicalRevision,
+    llamaCppView: source.executor === "llama-cpp",
   });
   if (result.totalLayers !== process.totalLayers) {
     throw new Error("native_gguf_source_returned_wrong_range");
@@ -161,6 +162,8 @@ export async function fetchNativeGgufStage(
     layerEnd: number;
     modelSource: string;
     modelRevision: string | null;
+    /** Build the file that llama.cpp loads, which this node then keeps once. */
+    llamaCppView: boolean;
   },
 ): Promise<RemoteNativeGgufStageResult> {
   const { source } = input;
@@ -183,6 +186,7 @@ export async function fetchNativeGgufStage(
     "--layer-end", String(input.layerEnd),
     "--model-source", input.modelSource,
     ...(input.modelRevision === null ? [] : ["--model-revision", input.modelRevision]),
+    ...(input.llamaCppView ? ["--llama-cpp-view"] : []),
     "--reuse-verified",
   ]));
   let result: RemoteNativeGgufStageResult;

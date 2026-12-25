@@ -206,6 +206,23 @@ describe("worker-local stage artifact preparation", () => {
     }
   });
 
+  it("accepts the file that llama.cpp loads, and only with its whole contract", async () => {
+    const view = { tensorLayout: "llama-cpp-view/1", materialization: "none" };
+    for (const [architecture, execution, accepted] of [
+      ["qwen3", view, true], ["llama", view, true],
+      ["qwen3", { tensorLayout: view.tensorLayout }, false], ["qwen3", { materialization: "none" }, false],
+      ["qwen3", { ...view, tensorLayout: "llama-cpp-view/2" }, false],
+    ] as const) {
+      const native = nativeFixture(1, undefined, architecture, execution);
+      const preparation = prepareNodeStageArtifacts(native.description, {
+        nodeId: native.nodeId, pythonExecutable: "python", cacheDirectory: temporaryDirectory(),
+        compilerRunner: async () => "",
+      });
+      if (accepted) await expect(preparation).resolves.toHaveLength(1);
+      else await expect(preparation).rejects.toThrow("native_stage_package_execution_is_invalid");
+    }
+  });
+
   it("fails closed before verification when sealed native argv is tampered", async () => {
     const native = nativeFixture();
     const process = localNativeProcess(native.description, native.nodeId);
@@ -518,6 +535,7 @@ describe("stages built by each node from a pinned GGUF", () => {
     expect(flagValue(args, "--manifest-id")).toBe(source().tensorManifestId);
     expect(flagValue(args, "--model-revision")).toBe("c".repeat(40));
     expect(args).toContain("--reuse-verified");
+    expect(args).toContain("--llama-cpp-view");
     if (process.kind === "cell-member" || process.nativeGguf === null) throw new Error("binding is missing");
     expect(process.nativeGguf.packageId).toBe("3".repeat(64));
     expect(process.nativeGguf.packagePath.startsWith(join(cacheDirectory, "native-gguf-stages"))).toBe(true);
@@ -607,11 +625,13 @@ describe("stages built by each node from a pinned GGUF", () => {
       compilerRunner: fetchRunner({ modelIdentity: `sha256:${"8".repeat(64)}` }),
       nativePackageVerifier: async () => undefined,
     })).rejects.toThrow("native_gguf_source_returned_wrong_model_identity");
+    const runner = fetchRunner();
     const torch = await prepareNodeStageArtifacts(sourceDescription("torch"), {
       nodeId: "node-b", pythonExecutable: "python", cacheDirectory: temporaryDirectory(),
-      compilerRunner: fetchRunner(), nativePackageVerifier: async () => undefined,
+      compilerRunner: runner, nativePackageVerifier: async () => undefined,
     });
     expect(torch[0]!.command.args).not.toContain("--llama-cpp-build-dir");
+    expect(runner.mock.calls[0]![1]).not.toContain("--llama-cpp-view");
   });
 });
 
@@ -628,6 +648,7 @@ interface NativeFixture {
 
 function nativeFixture(
   stageIndex = 1, weights = Buffer.from("sealed-native-gguf-stage-bytes"), architecture = "llama",
+  execution: { tensorLayout?: string; materialization?: string } = {},
 ): NativeFixture {
   const base = fixture();
   const target = base.sourceManifest.plans.prefill.stages[stageIndex]!;
@@ -685,6 +706,7 @@ function nativeFixture(
       executableGgmlTypes: [
         0, 1, 2, 3, 6, 7, 8, 10, 11, 12, 13, 14, 15, 24, 25, 26, 27, 28, 30,
       ],
+      ...execution,
     },
   };
   const packageId = sha256Text(canonicalEvidenceJson(withoutPackageId));

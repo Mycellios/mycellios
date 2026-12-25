@@ -45,6 +45,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     build.add_argument("--destination", type=Path, required=True)
     build.add_argument("--model-source", required=True)
     build.add_argument("--model-revision")
+    build.add_argument(
+        "--llama-cpp-view", action="store_true", help="build the files that llama.cpp loads, for no other executor",
+    )
     ranges = build.add_mutually_exclusive_group(required=True)
     ranges.add_argument("--layers-per-stage", type=int)
     ranges.add_argument(
@@ -96,6 +99,7 @@ def main(argv: list[str] | None = None) -> int:
             model_revision=args.model_revision,
             ranges=args.ranges,
             layers_per_stage=args.layers_per_stage,
+            llama_cpp_view=args.llama_cpp_view,
         )
         result = {
             "kind": "native-gguf-fleet",

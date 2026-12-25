@@ -13,19 +13,23 @@ import { measureCacheDiskBytes } from "./cache-disk-usage.js";
  * - `hub/models--*` Hugging Face sources (re-downloaded on demand);
  * - `native-stages/<key>` compiled stage copies (re-compiled on demand);
  * - `native-gguf-stages/<key>` GGUF stage packages (re-fetched on demand);
+ * - `llama-cpp-views/<id>-v<n>.gguf`, the second copy that llama.cpp needs of a
+ *   package built for any executor (derived again on demand);
  * - `stage-cas/packages/<id>` through the Python cache's own locked cleanup;
  * - leftovers of an interrupted eviction (`.mycellios-evicting-*`).
- * Everything else (pinned stages, component updates, llama.cpp builds and
- * views, the memory-embedding artifact, process workspaces, CAS objects,
- * partials and locks, unknown folders) is never touched.
+ * Everything else (pinned stages, component updates, llama.cpp builds, the
+ * memory-embedding artifact, process workspaces, CAS objects, partials and
+ * locks, unknown folders) is never touched.
  */
 export const LEGACY_CACHE_DIRECTORIES = ["native-embeddings"] as const;
 const ENTRY_PARENTS = ["native-stages", "native-gguf-stages"] as const;
+const VIEWS = "llama-cpp-views";
+const VIEW_FILE = /^([0-9a-f]{64})-v[0-9]+\.gguf$/;
 const EVICTING_PREFIX = ".mycellios-evicting-";
 const HF_REPO = /^[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 const PACKAGE_ID = /^[0-9a-f]{64}$/;
 
-export type CacheEntryKind = "legacy" | "hub-model" | "native-stage" | "gguf-stage" | "cas-package";
+export type CacheEntryKind = "legacy" | "hub-model" | "native-stage" | "gguf-stage" | "llama-cpp-view" | "cas-package";
 
 export interface CacheEntry {
   /** Stable, content-free identity, e.g. `native-stages/<hash>`. */
@@ -119,7 +123,7 @@ export function cacheKeysForProcess(cacheRoot: string, process: PythonLaunchProc
     }
     if (raw === "--stage-package-identity") {
       const id = args[index + 1]?.replace(/^sha256:/, "");
-      if (id && PACKAGE_ID.test(id)) keys.add(`stage-cas/packages/${id}`);
+      if (id && PACKAGE_ID.test(id)) keys.add(`stage-cas/packages/${id}`).add(`${VIEWS}/${id}`);
     }
   }
   if (process.kind !== "cell-member" && process.nativeGguf) {
@@ -306,16 +310,20 @@ async function walk(root: string): Promise<FileStats> {
     }
   };
   const top = await lstat(root).catch(() => null);
-  if (top?.isDirectory() && !top.isSymbolicLink()) {
-    stats.newestWriteMs = Number(top.mtimeMs);
-    await visit(root);
-  }
+  if (top?.isDirectory() || top?.isFile()) stats.newestWriteMs = Number(top.mtimeMs);
+  if (top?.isDirectory()) await visit(root);
+  if (top?.isFile()) stats.bytes = Number(top.size);
   return stats;
 }
 
 async function childDirectories(path: string): Promise<string[]> {
   const entries = await readdir(path, { withFileTypes: true }).catch(() => []);
   return entries.filter((entry) => entry.isDirectory() && !entry.isSymbolicLink()).map((entry) => entry.name);
+}
+
+async function childFiles(path: string): Promise<string[]> {
+  const entries = await readdir(path, { withFileTypes: true }).catch(() => []);
+  return entries.filter((entry) => entry.isFile()).map((entry) => entry.name);
 }
 
 export interface CacheScanOptions {
@@ -350,6 +358,11 @@ export async function scanEvictableCacheEntries(cacheRoot: string, options: Cach
   }
   for (const name of await childDirectories(join(root, "native-gguf-stages"))) {
     if (!name.startsWith(".")) await add(`native-gguf-stages/${name}`, "gguf-stage", join(root, "native-gguf-stages", name));
+  }
+  for (const name of await childFiles(join(root, VIEWS))) {
+    const id = VIEW_FILE.exec(name)?.[1];
+    if (id) await add(`${VIEWS}/${id}`, "llama-cpp-view", join(root, VIEWS, name));
+    if (name.startsWith(EVICTING_PREFIX)) await add(`${VIEWS}/${name}`, "legacy", join(root, VIEWS, name));
   }
   if (options.includeStageCas) entries.push(...await scanStagePackages(root, options));
   return entries;

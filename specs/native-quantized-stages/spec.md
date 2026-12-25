@@ -120,9 +120,8 @@ can report it and restart the child.
 
 ### Stage packages
 
-The sealed package format of `native_gguf.py` does not change. A node
-verifies the package as before, then derives a llama.cpp *view* from its
-verified bytes (`llama_cpp_view.py`), cached by package id:
+llama.cpp needs a self-contained model, and a stage owns only the tensors of its
+range. So llama.cpp loads a *view* of the range (`llama_cpp_view.py`):
 
 - blocks renumbered from zero and the block count rewritten;
 - no tokenizer (`tokenizer.ggml.model = none`), with the vocabulary size the
@@ -137,6 +136,26 @@ verified bytes (`llama_cpp_view.py`), cached by package id:
   compute and memory per stage. An upstream option to stop the graph after a
   given block would remove it.
 
+A node builds its packages for llama.cpp with the view as their weights. The
+execution contract of such a package has the `llama-cpp-view/1` layout and no
+materialization. Other executors refuse it, and the identity of the model is the
+same. So the node keeps the weights once, and the bytes that it checks at every
+start are those that llama.cpp reads.
+
+A package with the original names serves any executor and also works here. The
+node derives the view from its verified bytes and keeps it as a second file, with
+the package id in its name. The [cache cleanup](../node-cache-eviction/spec.md)
+may remove it when no stage uses it.
+
+A start reads the weights once. The server, the engine and the options of the
+small model only ask the sealed manifest what a package is
+(`identify_native_gguf_stage`). The executor checks the bytes right before it uses
+them. An automatic route also checks a reused package before the launch.
+
+The families are `llama` and `qwen3`, `lfm2` with its own executor, and
+`qwen3moe` with llama.cpp only. A stage keeps all the experts of its layers. Only
+single positions were an exact batch class with the Qwen3-30B-A3B measured here.
+
 With SmolLM2-1.7B (Q4_K_M), views of one, two and three stages produced the
 same greedy tokens as the original GGUF, on CPU and on Vulkan.
 
@@ -145,8 +164,9 @@ same greedy tokens as the original GGUF, on CPU and on Vulkan.
 Speculation is exact when a position gives the same token whether it was
 computed alone or inside a wave. The measurements above give a concrete rule:
 
-- At start, the runner measures its own batch classes with a fixed input and
-  keeps the largest class that includes the wave sizes it needs.
+- At start, the runner decodes a fixed input one position at a time, and then
+  in larger pieces until a size gives other bits. The sizes before it are its
+  exact class.
 - Every decode call uses a micro-batch size from that class. On the CPU
   kernels measured here, any size up to 7 qualifies, including single tokens,
   at about 27 % more time per wave than one large batch.
@@ -380,11 +400,12 @@ At scale, packages must be cheap to build and reusable across nodes:
   *tensor manifest* computed once from the complete file (artifact SHA-256 and
   size, header SHA-256, every tensor's offset, size and SHA-256, and the exact
   `config.json` text). A node fetches the header and its stage's tensors with
-  HTTPS range requests, checks each against the manifest and builds the
-  package. The result is byte-identical to a package built from the complete
-  file. For SmolLM2-1.7B (Q4_K_M, 1056 MB) a 12-block stage fetched 559-581 MB
-  and an 8-block middle stage 326 MB; a tail fetched from Hugging Face over
-  HTTPS had the same package id as the local build.
+  HTTPS range requests, four at a time, checks each against the manifest and
+  writes it straight to its place in the package. The result is byte-identical
+  to a package built from the complete file. For SmolLM2-1.7B (Q4_K_M, 1056 MB)
+  a 12-block stage fetched 559-581 MB and an 8-block middle stage 326 MB; a tail
+  fetched from Hugging Face over HTTPS had the same package id as the local
+  build.
 - The package identity is its content hash, as today. The coordinator can name
   a package in a challenge without having built it.
 - Packages are cached under the owner's disk limit and evicted least recently

@@ -158,9 +158,9 @@ class SealedDraftProvider:
     ):
         from .llama_cpp_stage_runner import LlamaCppStageRunner
         from .model import StageModelSpec
-        from .native_gguf import verify_native_gguf_stage
+        from .native_gguf import identify_native_gguf_stage
 
-        sealed = verify_native_gguf_stage(package, expected_package_id=package_id, expected_layer_start=0)
+        sealed = identify_native_gguf_stage(package, expected_package_id=package_id, expected_layer_start=0)
         if sealed.layer_end != sealed.total_layers:
             raise ValueError("a small model must be complete")
         self.package = sealed

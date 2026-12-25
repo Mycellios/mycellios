@@ -24,8 +24,6 @@ from distributed_runtime.llama_cpp_runtime import (
     LlamaCppStage,
     LlamaCppStageOptions,
     PinnedLlamaCppBuild,
-    batch_class_report,
-    group_batch_classes,
     measure_batch_classes,
     plan_micro_batches,
     verify_build_directory,
@@ -237,45 +235,42 @@ class BuildPinTests(unittest.TestCase):
 
 
 class BatchClassTests(unittest.TestCase):
-    def test_groups_bit_identical_results(self) -> None:
-        a = np.array([1.0, 2.0], dtype=np.float32)
-        b = np.array([1.0, 2.0000002], dtype=np.float32)
-        classes = group_batch_classes({1: a, 2: a.copy(), 8: b, 9: b.copy(), 3: a.copy()})
-        self.assertEqual(classes, ((1, 2, 3), (8, 9)))
+    def _measure(self, differs, sizes, tokens=range(10, 27)):
+        """Measure a decoder whose results have other bits where ``differs(chunk)``."""
 
-    def test_exact_sizes_are_the_class_of_single_token_decoding(self) -> None:
-        a = np.zeros(4, dtype=np.float32)
-        b = np.ones(4, dtype=np.float32)
-        report = batch_class_report({1: a, 2: a, 7: a, 8: b, 16: b})
-        self.assertEqual(report.exact_sizes, (1, 2, 7))
-        self.assertEqual(report.max_exact_size, 7)
-
-    def test_a_backend_where_single_tokens_stand_alone_has_one_exact_size(self) -> None:
-        # Observed on Vulkan: size 1 differs from every wave size.
-        a, b = np.zeros(2, dtype=np.float32), np.ones(2, dtype=np.float32)
-        report = batch_class_report({1: a, 2: b, 8: b})
-        self.assertEqual(report.exact_sizes, (1,))
-        self.assertEqual(report.max_exact_size, 1)
-
-    def test_requires_single_token_decoding(self) -> None:
-        with self.assertRaisesRegex(ValueError, "one-token"):
-            batch_class_report({2: np.zeros(1)})
-
-    def test_measurement_decodes_the_same_tokens_per_size(self) -> None:
-        calls: list[tuple[int, ...]] = []
-        resets: list[int] = []
+        self.calls: list[tuple[int, ...]] = []
+        self.resets: list[int] = []
 
         def decode(chunk):
-            calls.append(tuple(chunk))
-            # Results depend on the chunk length past 4, like a kernel switch.
-            bias = 0.5 if len(chunk) > 4 else 0.0
+            self.calls.append(tuple(chunk))
+            bias = 0.5 if differs(chunk) else 0.0
             return np.array([[token + bias] for token in chunk], dtype=np.float32)
 
-        report = measure_batch_classes(decode, lambda: resets.append(1), [10, 11, 12, 13, 14, 15], [2, 4, 6])
+        return measure_batch_classes(decode, lambda: self.resets.append(len(self.calls)), list(tokens), sizes)
+
+    def test_measurement_decodes_the_same_tokens_per_size(self) -> None:
+        # Results depend on the chunk length past 4, like a kernel switch.
+        report = self._measure(lambda chunk: len(chunk) > 4, [2, 4, 6], range(10, 16))
         self.assertEqual(report.classes, ((1, 2, 4), (6,)))
-        self.assertEqual(len(resets), 4)
-        self.assertEqual(calls[:6], [(10,), (11,), (12,), (13,), (14,), (15,)])
-        self.assertIn((14, 15), calls)  # size 4 ends with a shorter chunk
+        self.assertEqual((report.exact_sizes, report.max_exact_size), ((1, 2, 4), 4))
+        self.assertEqual(self.resets, [0, 6, 9, 11])
+        self.assertEqual(self.calls[:6], [(10,), (11,), (12,), (13,), (14,), (15,)])
+        self.assertIn((14, 15), self.calls)  # size 4 ends with a shorter chunk
+
+    def test_measurement_ends_with_the_first_chunk_that_differs(self) -> None:
+        # Observed with experts and on Vulkan: size 1 differs from every wave size.
+        report = self._measure(lambda chunk: len(chunk) > 1, range(1, 18))
+        self.assertEqual((report.classes, report.max_exact_size), (((1,), (2,)), 1))
+        self.assertEqual(self.calls[17:], [(10, 11)])
+
+    def test_a_size_is_exact_only_with_all_its_chunks(self) -> None:
+        report = self._measure(lambda chunk: len(chunk) == 3 and 24 in chunk, range(1, 18))
+        self.assertEqual((report.classes, report.exact_sizes), (((1, 2), (3,)), (1, 2)))
+        self.assertEqual(self.calls[-1], (22, 23, 24))
+
+    def test_every_size_can_be_exact(self) -> None:
+        report = self._measure(lambda chunk: False, range(1, 5))
+        self.assertEqual((report.classes, report.max_exact_size), (((1, 2, 3, 4),), 4))
 
     def test_measurement_rejects_empty_tokens(self) -> None:
         with self.assertRaisesRegex(ValueError, "at least one token"):

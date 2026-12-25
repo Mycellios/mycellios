@@ -555,7 +555,7 @@ class EngineConfigurationTests(unittest.TestCase):
             )
 
         with (
-            patch("distributed_runtime.lookahead_options.verify_native_gguf_stage", return_value=package),
+            patch("distributed_runtime.lookahead_options.identify_native_gguf_stage", return_value=package),
             patch("distributed_runtime.lookahead_options.SealedDraftProvider", return_value=provider) as start,
         ):
             self.assertIs(start_model(Tokenizer("a", "b"), 4), provider)

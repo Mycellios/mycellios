@@ -46,7 +46,7 @@ from .model import (
     ragged_grouping_enabled,
     resolve_model_snapshot,
 )
-from .native_gguf import NativeGgufStagePackage, verify_native_gguf_stage
+from .native_gguf import NativeGgufStagePackage, identify_native_gguf_stage
 from .native_gguf_runtime import (
     NativeGgufRuntimeConfig,
     build_native_gguf_stage_runner,
@@ -484,7 +484,7 @@ class PipelineEngineConfig:
                     "mutually exclusive"
                 )
             verified_native = tuple(
-                verify_native_gguf_stage(
+                identify_native_gguf_stage(
                     entry.package,
                     expected_package_id=entry.package_id,
                     expected_layer_start=self.boundaries[index],
@@ -1444,7 +1444,7 @@ class DistributedPipelineEngine:
         root_native_config = native_stage_configs[0]
         root_native_package: NativeGgufStagePackage | None = None
         if root_native_config is not None:
-            root_native_package = verify_native_gguf_stage(
+            root_native_package = identify_native_gguf_stage(
                 root_native_config.package,
                 expected_package_id=root_native_config.package_id,
                 expected_layer_start=config.boundaries[0],
@@ -2469,7 +2469,7 @@ class DistributedPipelineEngine:
                 native_package = (
                     None
                     if native_stage_config is None
-                    else verify_native_gguf_stage(
+                    else identify_native_gguf_stage(
                         native_stage_config.package,
                         expected_package_id=native_stage_config.package_id,
                         expected_layer_start=boundaries[stage_index],

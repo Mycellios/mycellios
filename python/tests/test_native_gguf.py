@@ -13,8 +13,9 @@ from unittest.mock import patch
 import numpy as np
 import torch
 from safetensors.torch import load_file
-from transformers import LlamaConfig, LlamaForCausalLM, Qwen3Config, Qwen3ForCausalLM
+from transformers import AutoConfig, LlamaConfig, LlamaForCausalLM, Qwen3Config, Qwen3ForCausalLM
 
+from distributed_runtime import native_gguf
 from distributed_runtime.dense_tiering import DenseTieringConfig, DenseTieringError
 from distributed_runtime.native_gguf import (
     _verified_file,
@@ -24,6 +25,7 @@ from distributed_runtime.native_gguf import (
     build_native_gguf_fleet,
     build_native_gguf_stage,
     dequantize_gguf_tensor,
+    identify_native_gguf_stage,
     materialize_native_gguf_stage,
     parse_gguf,
     verify_native_gguf_fleet,
@@ -44,7 +46,9 @@ from distributed_runtime.engine import (
     GenerationInput,
     PipelineEngineConfig,
 )
+from distributed_runtime.local_engine import LocalPipelineEngine
 from distributed_runtime.protocol import TensorCodec
+from distributed_runtime.server import build_server, parse_args as parse_server_args
 from distributed_runtime.stage import build_stage_runner, validate_stage_config
 from distributed_runtime.stage_cli import (
     build_config as build_stage_config,
@@ -180,6 +184,55 @@ class NativeGgufTests(unittest.TestCase):
             stage_file.write_bytes(payload)
             with self.assertRaisesRegex(NativeGgufError, "digest differs"):
                 verify_native_gguf_stage(package.root)
+
+    def test_a_start_reads_the_weights_only_where_it_uses_them(self) -> None:
+        """Every pass over many gigabytes is time, and the runner makes its own."""
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "model.gguf"
+            config = _write_config(root, layers=2, hidden=4)
+            _write_fixture_gguf(source)
+            packages = [
+                build_native_gguf_stage(
+                    source, root / f"stage-{start}", config_source=config, layer_start=start, layer_end=start + 1,
+                    model_source="hf://fixture/model", model_revision="a" * 40,
+                )
+                for start in (0, 1)
+            ]
+            complete = build_native_gguf_stage(
+                source, root / "complete", config_source=config, layer_start=0, layer_end=2,
+                model_source="hf://fixture/model", model_revision="a" * 40,
+            )
+            bindings = tuple(NativeGgufRuntimeConfig(str(each.root), each.package_id) for each in packages)
+            whole = (NativeGgufRuntimeConfig(str(complete.root), complete.package_id),)
+            with patch.object(native_gguf, "_sha256_stream", wraps=native_gguf._sha256_stream) as digest:
+                self.assertEqual([identify_native_gguf_stage(each.root) for each in packages], packages)
+                build_stage_config(parse_stage_args(_stage_arguments(packages[1])))
+                split = PipelineEngineConfig(model_name="fixture", boundaries=(0, 1, 2), native_gguf_stages=bindings)
+                local = PipelineEngineConfig(model_name="fixture", boundaries=(0, 2), native_gguf_stages=whole)
+                server = parse_server_args([
+                    "--model", "fixture", "--boundaries", "0,2",
+                    "--native-gguf-package", str(complete.root), "--native-gguf-package-id", complete.package_id,
+                ])
+                # Each of these reads the config of the model once it knows what the package is.
+                for start in (
+                    lambda: DistributedPipelineEngine(split), lambda: LocalPipelineEngine(local), lambda: build_server(server),
+                ):
+                    with patch.object(AutoConfig, "from_pretrained", side_effect=InterruptedError):
+                        self.assertRaises(InterruptedError, start)
+            self.assertEqual({Path(call.args[0].name).name for call in digest.call_args_list}, {"config.json"})
+
+            with self.assertRaisesRegex(NativeGgufError, "identity differs from launch contract"):
+                identify_native_gguf_stage(packages[0].root, expected_package_id=packages[1].package_id)
+            weights = packages[0].root / "native-stage.gguf"
+            weights.write_bytes(weights.read_bytes()[:-1])
+            with self.assertRaisesRegex(NativeGgufError, "size differs"):
+                identify_native_gguf_stage(packages[0].root)
+            document = packages[1].root / "config.json"
+            document.write_bytes(document.read_bytes().replace(b"4", b"5"))
+            with self.assertRaisesRegex(NativeGgufError, "digest differs"):
+                identify_native_gguf_stage(packages[1].root)
 
     def test_existing_destination_is_never_overwritten(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -844,9 +897,7 @@ def _write_config(root: Path, *, layers: int, hidden: int) -> Path:
     return path
 
 
-def _native_runner_from_stage_cli(
-    package: NativeGgufStagePackage,
-) -> NativeGgufStageRunner:
+def _stage_arguments(package: NativeGgufStagePackage) -> list[str]:
     pipeline_id = int(
         package.artifact_identity.removeprefix("sha256:")[:16],
         16,
@@ -907,7 +958,11 @@ def _native_runner_from_stage_cli(
                 str(package.layer_end + 1),
             )
         )
-    config = build_stage_config(parse_stage_args(argv))
+    return argv
+
+
+def _native_runner_from_stage_cli(package: NativeGgufStagePackage) -> NativeGgufStageRunner:
+    config = build_stage_config(parse_stage_args(_stage_arguments(package)))
     validate_stage_config(config)
     runner = build_stage_runner(config)
     assert isinstance(runner, NativeGgufStageRunner)

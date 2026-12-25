@@ -56,7 +56,7 @@ from .model import (
     resolve_model_metadata_snapshot,
     resolve_model_snapshot,
 )
-from .native_gguf import verify_native_gguf_stage
+from .native_gguf import identify_native_gguf_stage
 from .native_gguf_runtime import (
     add_native_gguf_arguments,
     native_gguf_runtime_from_args,
@@ -1623,7 +1623,7 @@ def build_server(args: argparse.Namespace) -> DistributedMycelliosServer:
     native_package = (
         None
         if native_gguf is None
-        else verify_native_gguf_stage(
+        else identify_native_gguf_stage(
             native_gguf.package,
             expected_package_id=native_gguf.package_id,
         )

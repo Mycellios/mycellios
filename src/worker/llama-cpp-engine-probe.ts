@@ -101,6 +101,7 @@ export async function probeLlamaCppEngineRuntimeProfile(
     layerEnd: challenge.expectedLayerEnd,
     modelSource: challenge.gguf.modelSource,
     modelRevision: challenge.modelRevision,
+    llamaCppView: true,
   });
   const layers = challenge.expectedLayerEnd - challenge.expectedLayerStart;
   const output = JSON.parse(await run([

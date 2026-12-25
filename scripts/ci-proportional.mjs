@@ -66,6 +66,7 @@ const ggufStagePython = new Set([
   'python/distributed_runtime/magnitude_route.py', 'python/distributed_runtime/magnitude_trial.py', 'python/tests/test_magnitude_route.py',
   'python/tests/benchmark_magnitude_lfm2.py', 'python/tests/test_magnitude_lfm2.py', 'python/tests/test_native_gguf.py',
   'python/distributed_runtime/native_gguf.py', 'python/distributed_runtime/native_gguf_remote.py', 'python/tests/test_native_gguf_remote.py',
+  'python/distributed_runtime/native_gguf_cli.py', 'python/distributed_runtime/stage_cli.py',
   'python/distributed_runtime/llama_cpp_install.py', 'python/tests/test_llama_cpp_install.py']);
 const ggufStageTests = ['test_muse_stage.py', 'test_muse_residual.py', 'test_llama_cpp_draft.py', 'test_llama_cpp_rebalance.py', 'test_llama_cpp_team.py', 'test_dense_tiering.py', 'test_magnitude_chat.py', 'test_magnitude_moe_chat.py', 'test_magnitude_lfm2.py', 'test_magnitude_moe.py', 'test_magnitude_peer.py', 'test_magnitude_route.py', 'test_native_gguf_disk_tiering.py', 'test_llama_cpp_runtime.py', 'test_llama_cpp_stage.py', 'test_waiting_requests.py', 'test_give_way.py', 'test_llama_cpp_profile.py', 'test_native_gguf.py', 'test_native_gguf_remote.py', 'test_llama_cpp_install.py'];
 // The Kokoro speech engine's unit tests use fake pipelines on CPU torch from the same lock.

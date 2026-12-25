@@ -8,7 +8,7 @@ from typing import Any, Callable
 from .draft_model import same_vocabulary
 from .llama_cpp_draft import SealedDraftProvider
 from .lookahead import MAX_LOOKAHEAD_TOKENS
-from .native_gguf import verify_native_gguf_stage
+from .native_gguf import identify_native_gguf_stage
 
 
 def add_lookahead_arguments(parser: argparse.ArgumentParser) -> None:
@@ -68,7 +68,7 @@ def load_lookahead_model(
 
     from .llama_cpp_stage_runner import MAX_EXECUTOR_SEQUENCES
 
-    package = verify_native_gguf_stage(
+    package = identify_native_gguf_stage(
         args.lookahead_gguf_package,
         expected_package_id=args.lookahead_gguf_package_id,
     )

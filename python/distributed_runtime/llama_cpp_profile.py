@@ -35,7 +35,7 @@ import numpy as np
 import torch
 
 from .model import StageModelSpec
-from .native_gguf import verify_native_gguf_stage
+from .native_gguf import identify_native_gguf_stage
 
 PROFILE_SCHEMA = "mycellios-llama-cpp-stage-profile/1"
 MINIMUM_SAMPLES = 7
@@ -66,7 +66,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     runtime = native_gguf_runtime_from_args(args)
     if runtime is None or runtime.llama_cpp is None:
         raise ValueError("the llama.cpp profile needs a native GGUF package and --native-gguf-executor llama-cpp")
-    package = verify_native_gguf_stage(runtime.package, expected_package_id=runtime.package_id)
+    package = identify_native_gguf_stage(runtime.package, expected_package_id=runtime.package_id)
     spec = StageModelSpec(
         model_name="sealed-native-gguf",
         layer_start=package.layer_start,

@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 import hashlib
 import os
 from pathlib import Path
-from typing import Callable, Mapping, Sequence
+from typing import Callable, Iterator, Mapping, Sequence
 
 import numpy as np
 
@@ -886,40 +886,11 @@ class BatchClassReport:
         return max(self.exact_sizes, default=0)
 
 
-def group_batch_classes(results: Mapping[int, np.ndarray]) -> tuple[tuple[int, ...], ...]:
-    """Group sizes whose result arrays are bit-identical, in ascending size order."""
-
-    classes: list[list[int]] = []
-    for size in sorted(results):
-        for group in classes:
-            if np.array_equal(results[group[0]], results[size]):
-                group.append(size)
-                break
-        else:
-            classes.append([size])
-    return tuple(tuple(group) for group in classes)
-
-
-def batch_class_report(results: Mapping[int, np.ndarray]) -> BatchClassReport:
-    """Exact sizes are those that agree with one-token decoding.
-
-    Speculation verifies drafts in waves, while ordinary decoding runs one
-    token at a time. Only sizes in the same class as size 1 make a wave give
-    the same tokens as decoding would; without size 1 no size is exact.
-    """
-
-    if 1 not in results:
-        raise ValueError("the self-test must include one-token decoding")
-    classes = group_batch_classes(results)
-    exact = next(group for group in classes if 1 in group)
-    return BatchClassReport(classes=classes, exact_sizes=exact)
-
-
 def plan_micro_batches(count: int, max_size: int) -> tuple[int, ...]:
     """Cut ``count`` positions into the fewest chunks of at most ``max_size``.
 
-    Every exact class measured so far is contiguous from 1, so any chunk size
-    up to the largest exact size is itself exact.
+    The exact sizes are contiguous from 1, so any chunk size up to the largest
+    one is itself exact.
     """
 
     if not isinstance(count, int) or count < 1:
@@ -936,7 +907,13 @@ def measure_batch_classes(
     tokens: Sequence[int],
     sizes: Sequence[int],
 ) -> BatchClassReport:
-    """Decode the same ``tokens`` once per chunk size and compare the logits.
+    """Decode the same ``tokens`` one by one and then in chunks of each size.
+
+    Speculation verifies drafts in waves, while ordinary decoding runs one
+    token at a time. Only sizes that give the same bits as one-token decoding
+    make a wave give the same tokens. A wave is cut into chunks of at most the
+    largest exact size, so the test ends at the first size that is not exact,
+    and with its first chunk that differs.
 
     ``decode`` appends a chunk and returns its logits rows; ``reset`` restores
     the state before ``tokens``. When a size does not divide the token count,
@@ -945,14 +922,20 @@ def measure_batch_classes(
 
     if not tokens:
         raise ValueError("the self-test needs at least one token")
-    results: dict[int, np.ndarray] = {}
-    for size in sorted(set(sizes) | {1}):
+
+    def decoded(size: int) -> Iterator[np.ndarray]:
         reset()
-        rows: list[np.ndarray] = []
         for start in range(0, len(tokens), size):
-            rows.append(np.asarray(decode(tokens[start:start + size])))
-        results[size] = np.concatenate(rows)
-    return batch_class_report(results)
+            yield np.asarray(decode(tokens[start:start + size]))
+
+    alone = np.concatenate(list(decoded(1)))
+    exact = [1]
+    for size in sorted(set(sizes) - {1}):
+        starts = range(0, len(tokens), size)
+        if not all(np.array_equal(rows, alone[start:start + size]) for start, rows in zip(starts, decoded(size))):
+            return BatchClassReport(classes=(tuple(exact), (size,)), exact_sizes=tuple(exact))
+        exact.append(size)
+    return BatchClassReport(classes=(tuple(exact),), exact_sizes=tuple(exact))
 
 
 def measure_stage_batch_classes(

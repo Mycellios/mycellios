@@ -132,6 +132,10 @@ class MagnitudeLayerTests(unittest.TestCase):
         p = gguf.build_native_gguf_stage(
             self.source, self.root / "head", layer_start=0, layer_end=1, **self.options
         )
+        with self.assertRaisesRegex(gguf.NativeGgufError, "materialization contract"):
+            gguf.build_native_gguf_stage(
+                self.source, self.root / "view", layer_start=0, layer_end=1, llama_cpp_view=True, **self.options
+            )
         flags.extend(["--native-gguf-package", str(p.root), "--native-gguf-package-id", p.package_id])
         self.assertEqual(native_gguf_runtime_from_args(parser.parse_args(flags)), _binding(p))
         for field, value in (("codec", "int8"), ("max_active_sequences", MAX_REQUESTS + 1), ("speculation", "ngram")):

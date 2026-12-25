@@ -402,7 +402,7 @@ describe("certified GGUF resolution in the coordinator", () => {
     let path = "";
     try {
       const options = { source: probe, cacheDirectory: root, layerStart: 0, layerEnd: 4,
-        modelSource: probe.modelSource, modelRevision: REVISION };
+        modelSource: probe.modelSource, modelRevision: REVISION, llamaCppView: true };
       const run = async (args: string[]) => {
         expect(args).not.toContain("--manifest-url");
         expect(args[args.indexOf("--manifest-id") + 1]).toBe(pinned.manifestId);
