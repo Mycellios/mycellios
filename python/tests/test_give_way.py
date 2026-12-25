@@ -827,7 +827,7 @@ class RouteTests(unittest.TestCase):
         text += [*asked.token_ids, 9]
         return asked.reused_kv_tokens
 
-    def test_a_chat_cancelled_while_its_text_waits_leaves_its_place(self) -> None:
+    def test_a_chat_stopped_while_its_text_waits_goes_on_from_where_it_was(self) -> None:
         for share in (False, True):
             with self.subTest(share=share), self._chats(share) as route:
                 root, chat, asked = route.engine._runner, list(self.CHAT), []
@@ -844,11 +844,9 @@ class RouteTests(unittest.TestCase):
                 self.assertEqual(route.answer([7] * 200, 4, client=2), expected([7] * 200, 4))
                 with self.assertRaises(CancelledError):
                     asked[0].result(20)
-                self.assertEqual(route.engine._retained_sessions, {})
-                self.assertEqual(self._next(route, chat, client=4), 0)  # everything again, once
-                self.assertGreater(self._next(route, chat, client=5), 40)
+                self.assertEqual(self._next(route, chat, client=4), 41)
 
-    def test_a_chat_that_leaves_with_its_last_word_leaves_its_place(self) -> None:
+    def test_a_chat_that_leaves_with_its_last_word_goes_on_from_there(self) -> None:
         with self._chats(False) as route:
             chat, words = list(self.CHAT), []
 
@@ -858,12 +856,10 @@ class RouteTests(unittest.TestCase):
                     route.engine.cancel(client)
 
             self._next(route, chat, client=1)
-            self.assertGreater(self._next(route, chat, client=2, on_token=leaves), 35)
-            self.assertEqual(route.engine._retained_sessions, {})
-            self.assertEqual(self._next(route, chat, client=3), 0)
-            self.assertGreater(self._next(route, chat, client=4), 40)
+            self.assertEqual(self._next(route, chat, client=2, on_token=leaves), 41)
+            self.assertEqual(self._next(route, chat, client=3), 46)
 
-    def test_nobody_begins_with_the_text_of_a_chat_that_was_cancelled(self) -> None:
+    def test_others_begin_with_the_text_of_a_chat_that_somebody_stops(self) -> None:
         with self._chats(True) as route:
             chat, last, go = list(self.CHAT), route.stages[2], threading.Event()
             self._next(route, chat, client=1)
@@ -874,17 +870,17 @@ class RouteTests(unittest.TestCase):
                 while not (job := route.engine._jobs_by_client[2]).inflight_waves and time.monotonic() < deadline:
                     time.sleep(0.001)
                 route.engine.cancel(2)
-                while not job.cancel_sent and time.monotonic() < deadline:
-                    time.sleep(0.001)
-                self.assertTrue(job.cancel_sent and job.inflight_waves)
                 other = route.ask([*self.CHAT[:35], 5, 5, 5], 4, client=3, common_tokens=35)
                 time.sleep(0.05)
+                self.assertTrue(job.inflight_waves)
             finally:
                 go.set()
             with self.assertRaises(CancelledError):
                 asked.result(20)
-            self.assertEqual(other.result(20).token_ids, expected([*self.CHAT[:35], 5, 5, 5], 4))
-            self._assert_clean(route)
+            answer = other.result(20)
+            self.assertEqual(answer.token_ids, expected([*self.CHAT[:35], 5, 5, 5], 4))
+            self.assertEqual(answer.reused_kv_tokens, 35)
+            self.assertEqual(self._next(route, chat, client=4), 42)  # all of it but the last word
 
     def test_a_text_cancelled_in_a_pause_does_not_stop_the_route(self) -> None:
         text, message, writing = list(range(40)) * 8, [5] * 30, [7, 8]

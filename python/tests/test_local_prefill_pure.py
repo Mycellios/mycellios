@@ -29,7 +29,7 @@ def generation_method():
     engine = next(node for node in module.body if isinstance(node, ast.ClassDef) and node.name == "LocalPipelineEngine")
     method = next(node for node in engine.body if isinstance(node, ast.FunctionDef) and node.name == "_steps")
     namespace = {
-        "GenerationInput": object,
+        "_Turn": object,
         "GenerationOutput": SimpleNamespace,
         "TokenCallback": object,
         "Generator": Generator,
@@ -69,9 +69,10 @@ class Runner:
         self.begun.append(request.client_id)
         return 5, 0
 
-    def end(self, sequence, request, words):
+    def end(self, sequence, request, words, *, stopped):
         assert sequence == 5
         self.ended.append((request.client_id, words))
+        assert stopped == self.signal.is_set()
 
     def forward_ids(self, sequence, tensor):
         assert sequence == 5
@@ -92,7 +93,6 @@ class LocalPrefillTests(unittest.TestCase):
         signal = threading.Event()
         runner = Runner(signal, cancel=cancel, fail=fail)
         engine = SimpleNamespace(
-            _state_lock=threading.Lock(), _cancel={41: signal},
             _runner=runner, _conversations=runner,
             config=SimpleNamespace(prefill_chunk_tokens=chunk, max_prefill_chunk_tokens=largest),
         )
@@ -101,7 +101,8 @@ class LocalPrefillTests(unittest.TestCase):
         )
         callbacks = []
         def run():
-            return finish(generation_method()(engine, request, lambda *args: callbacks.append(args[:3])))
+            turn = SimpleNamespace(request=request, cancel_requested=signal)
+            return finish(generation_method()(engine, turn, lambda *args: callbacks.append(args[:3])))
         return run, runner, callbacks
 
     def test_chunks_cover_prompt_once_without_emitting_prefix_tokens(self):

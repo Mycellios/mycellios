@@ -33,6 +33,7 @@ from .macro_wave_adapter import (
     resolve_linear_macro_wave,
     resolve_linear_sampling_macro_wave,
 )
+from .conversations import longest_common_prefix as _longest_common_prefix, stopped_turn
 from .give_way import MESSAGE_TOKENS, RootGivesWay
 from .lookahead import MAX_LOOKAHEAD_TOKENS, Lookahead, Waiting, WordsAhead
 from .lossless_sampling import CounterSamplingRng
@@ -1131,6 +1132,7 @@ class _RetainedSession:
     kv_valid_tokens: int
     last_used: float
     busy: bool = False
+    stopped: bool = False  # its last answer was, so a later turn may take its place
     # How many of its first tokens are common text that it read in the chunks
     # of a new chat.
     common_cut: int = 0
@@ -2156,9 +2158,17 @@ class DistributedPipelineEngine:
                     pending=len(self._jobs_by_client),
                     capacity=self.config.max_pending_requests,
                 )
+            keeps = self.config.max_retained_sessions > 0
+            begun = [job for job in self._jobs_by_client.values() if keeps and job.wire_id is not None]
+            before = [stopped_turn(job.request, begun) for job in jobs]
             for job in jobs:
                 self._jobs_by_client[job.request.client_id] = job
-        self._submission_queue.put(jobs)
+            # Still with the lock: a route that ends now has to find all of them.
+            for job, stopped in zip(jobs, before):
+                if stopped is not None:
+                    stopped.add_done_callback(lambda _ended, job=job: self._submission_queue.put([job]))
+            if None in before:
+                self._submission_queue.put([job for job, stopped in zip(jobs, before) if stopped is None])
         return [job.future for job in jobs]
 
     def _validate_prefill_credit_capacity(self, request: GenerationInput) -> None:
@@ -3163,14 +3173,17 @@ class DistributedPipelineEngine:
             key is None
             or self.config.max_retained_sessions < 1
             or job.wire_id is None
-            or job.cancel_requested.is_set()
+            or not job.kv_valid
         ):
             return False
         session = job.session
-        if session is None and key in self._retained_sessions:
-            # Another turn of the same chat owns the retained slot; this job
-            # ran on an independent fresh wire and retires normally.
-            return False
+        other = self._retained_sessions.get(key) if session is None else None
+        if other is not None:
+            # Another turn of the same chat owns the retained slot; this job ran on
+            # an independent fresh wire. Only an answer that was stopped leaves it.
+            if other.busy or not other.stopped:
+                return False
+            self._release_retained_session(other, runner, downstream)
         prompt_ids = tuple(
             int(token) for token in job.request.input_ids.reshape(-1).tolist()
         )
@@ -3210,6 +3223,7 @@ class DistributedPipelineEngine:
             session.busy = False
             session.last_used = now
             self._retained_sessions.pop(key, None)
+        session.stopped = job.cancel_requested.is_set()
         # (Re-)insert last so dict order stays least-recently-used first.
         self._retained_sessions[key] = session
         self._enforce_session_budget(runner, downstream)
@@ -3299,16 +3313,38 @@ class DistributedPipelineEngine:
         downstream: socket.socket,
         reason: str,
     ) -> None:
-        if job.wire_id is not None:
+        retained = False
+        try:
+            retained = self._try_retain_session(job, runner, downstream)
+            if not retained and job.wire_id is not None:
+                send_frame(downstream, FrameType.END, job.wire_id)
+        finally:  # the answer is complete, even if a node has just left
             active.pop(job.wire_id, None)
-        retained = self._try_retain_session(job, runner, downstream)
-        if not retained and job.wire_id is not None:
-            send_frame(downstream, FrameType.END, job.wire_id)
+            self._retire_job(
+                job, runner, result=self._generation_output(job, reason), retained=retained
+            )
+
+    def _stop_turn(
+        self, job: _GenerationJob, active: dict[int, _GenerationJob], runner: StageRunner,
+        downstream: socket.socket,
+    ) -> None:
+        """Nobody waits for this answer. Its chat goes on from what the route has read."""
+
+        # CANCEL follows every already-sent activation on the same TCP stream. Each
+        # outstanding return remains an authenticated FIFO tombstone and must be
+        # drained before retiring local request state.
+        keeps = job.request.session_key is not None and self.config.max_retained_sessions > 0
+        if not keeps and not job.cancel_sent:
+            self._send_cancel(job, downstream)
+        if job.inflight_waves:
+            return
+        retained = not job.cancel_sent and self._try_retain_session(job, runner, downstream)
+        if not retained and not job.cancel_sent:
+            self._send_cancel(job, downstream)
+        job.cancel_sent = True  # nothing else leaves for it
+        active.pop(job.wire_id)  # until here it ends with the route if that breaks
         self._retire_job(
-            job,
-            runner,
-            result=self._generation_output(job, reason),
-            retained=retained,
+            job, runner, exception=GenerationCancelledError("generation cancelled"), retained=retained
         )
 
     def _send_requested_cancellations(
@@ -3319,23 +3355,11 @@ class DistributedPipelineEngine:
     ) -> None:
         for wire_id, job in list(active.items()):
             if job.cancel_requested.is_set() and not job.cancel_sent:
-                pending_quote = getattr(self, "_pending_tree_reservation", None)
-                if (
-                    pending_quote is not None
-                    and pending_quote.prepared.job is not job
-                ):
+                if getattr(self, "_pending_tree_reservation", None) is not None:
                     # Root and remote cache mutations remain frozen until the
-                    # quoted transaction is acknowledged or cancelled.
+                    # quoted transaction is acknowledged or cancelled. If the quote
+                    # is of this request, its answer ends it.
                     continue
-                if (
-                    pending_quote is not None
-                    and pending_quote.prepared.job is job
-                ):
-                    self._cancel_pending_tree_reservation(
-                        job,
-                        downstream,
-                        reason="generation cancelled while tree capacity quote was pending",
-                    )
                 coordinator = getattr(self, "_physical_tree", None)
                 if (
                     coordinator is not None
@@ -3372,17 +3396,7 @@ class DistributedPipelineEngine:
                             began=not job.physical_tree_parent_closed,
                         )
                     continue
-                # CANCEL follows every already-sent activation on the same TCP
-                # stream. Each outstanding return remains an authenticated FIFO
-                # tombstone and must be drained before retiring local request state.
-                self._send_cancel(job, downstream)
-                if not job.inflight_waves:
-                    active.pop(wire_id)
-                    self._retire_job(
-                        job,
-                        runner,
-                        exception=GenerationCancelledError("generation cancelled"),
-                    )
+                self._stop_turn(job, active, runner, downstream)
 
     def _cancel_pending_tree_reservation(
         self,
@@ -3779,15 +3793,7 @@ class DistributedPipelineEngine:
         if job.cancel_requested.is_set():
             if flight.is_verify:
                 self._rollback_verify_flight(job, flight)
-            if not job.cancel_sent:
-                self._send_cancel(job, downstream)
-            if not job.inflight_waves:
-                active.pop(frame.request_id)
-                self._retire_job(
-                    job,
-                    runner,
-                    exception=GenerationCancelledError("generation cancelled"),
-                )
+            self._stop_turn(job, active, runner, downstream)
             return None
 
         if flight.is_verify:
@@ -7292,21 +7298,6 @@ def _resolve_verified_tokens(
     if accepted == len(drafts):
         return accepted, (*drafts, target_tokens[-1])
     return accepted, (*drafts[:accepted], target_tokens[accepted])
-
-
-def _longest_common_prefix(left: Sequence[int], right: Sequence[int]) -> int:
-    """Length of the shared exact token prefix of two sequences.
-
-    Session reuse depends on this being a LOWER bound of KV equivalence:
-    tokenizing a conversation again may merge bytes differently exactly at the
-    first position where the sequences stop matching, never before it.
-    """
-
-    limit = min(len(left), len(right))
-    index = 0
-    while index < limit and left[index] == right[index]:
-        index += 1
-    return index
 
 
 def _root_token_mode(frame_type: FrameType) -> str:

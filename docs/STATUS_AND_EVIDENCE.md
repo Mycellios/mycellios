@@ -284,6 +284,22 @@ that wait, which is the same limit:
 The memory excludes the weights, which are a file. The first messages took the
 same time with both: 29.4–30.4 s with the 14B on one node, and 17.6–21.7 s on two.
 
+A chat also stays when
+[somebody stops its answer](../specs/shared-route/spec.md#an-answer-that-somebody-stops).
+Its first message has 1,584 tokens. The client closes the connection and sends the
+next one at once, with the conversation and one question more. Qwen3-0.6B Q8_0 ran
+on one VM, with two threads in each node. Seconds until the first word of that
+message, with the same answers before and now:
+
+| Stopped | Before | Now |
+| --- | ---: | ---: |
+| After eight words, two stages, four runs | 8.8–10.3 | 0.4–0.5 |
+| After five seconds, while they read the text, two stages, two runs | 10.9–11.0 | 4.1–4.3 |
+| After eight words, one node with the complete model, two runs | 11.8–12.0 | 0.4 |
+
+The first and the last row ran once more with the final code, while other jobs used
+the VM: from 14.0 to 0.4 s and from 18.1 to 0.4 s.
+
 - **The other chats hardly notice a long text**, whatever the size of its chunks.
 - **The long text pays for it.** Its first word came 2 to 3 s later while the
   other chat wrote all the time.

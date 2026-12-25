@@ -182,6 +182,47 @@ describe("rejections after reading an offer", () => {
     expect(monitor.isHeld("w")).toBe(false);
   });
 
+  it("sends the next message of a stopped chat to the worker that was writing its answer", async () => {
+    const database = await MeshDatabase.open(":memory:");
+    const hub = new RecordingHub();
+    try {
+      const store = new MeshStore(database);
+      for (const id of ["one", "two", "three", "four"]) hub.connected.add((await addWorker(store, { id })).id);
+      const service = await MeshService.create(store, new Scheduler(store), hub as unknown as WorkerHub, 30_000);
+      const ask = async (session: string, words: number): Promise<string> => {
+        const handle = await service.submit(
+          { model: "distributed-small", messages: [{ role: "user", content: "hello" }], stream: true }, session,
+        );
+        const { workerId, payload } = hub.sent.filter((message) => message.type === "lease.offer").at(-1)!;
+        const { leaseId } = payload as JobPayload;
+        const says = async (type: string, rest: object): Promise<void> => {
+          hub.emit("envelope", { v: 1, type, workerId, payload: { jobId: handle.jobId, leaseId, ...rest } });
+          await service.drainEvents();
+        };
+        await says("lease.accept", {});
+        for (let index = 0; index < words; index += 1) await says("task.token", { index, text: "word " });
+        expect(await service.cancel(handle.jobId)).toBe(true);
+        return workerId;
+      };
+      const chosen = new Set<string>();
+      for (let chat = 0; chat < 12; chat += 1) {
+        const workers = [await ask(`chat-${chat}`, 2), await ask(`chat-${chat}`, 1), await ask(`chat-${chat}`, 0)];
+        expect(new Set(workers).size).toBe(1);
+        chosen.add(workers[0]!);
+      }
+      expect(chosen.size).toBeGreaterThan(1);
+      // A chat is free for its next message even if nobody could write down who served it.
+      store.saveSession = async () => { throw new Error("no room"); };
+      for (let round = 0; round < 2; round += 1) await ask("unlucky", 1);
+      // Who leaves before the first word may have found a worker that does not answer.
+      const silent = new Set<string>();
+      for (let round = 0; round < 24; round += 1) silent.add(await ask("silent", 0));
+      expect(silent.size).toBeGreaterThan(1);
+    } finally {
+      await database.close();
+    }
+  });
+
   it("emits an anomaly and stops offering to a held worker through the mesh service", async () => {
     const database = await MeshDatabase.open(":memory:");
     const hub = new RecordingHub();

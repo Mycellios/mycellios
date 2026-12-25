@@ -59,14 +59,25 @@ class Turns:
         self._thread = threading.Thread(target=self._run, name=name, daemon=True)
         self._thread.start()
 
-    def add(self, steps: Steps) -> Future[Any]:
-        request = _Request(steps)
-        with self._arrived:
+    def add(
+        self, steps: Steps, future: Future[Any] | None = None, *, after: Future[Any] | None = None
+    ) -> Future[Any]:
+        """Its turn comes after the end of the other request, if there is one."""
+
+        request = _Request(steps, future=future or Future())
+        with self._arrived:  # until the end, or the thread could leave without it
             if self._closed:
                 raise RuntimeError("no more requests are accepted")
+            if after is None:
+                self._arrives(request)
+            else:
+                after.add_done_callback(lambda _ended: self._arrives(request))
+        return request.future
+
+    def _arrives(self, request: _Request) -> None:
+        with self._arrived:
             self._waiting.append(request)
             self._arrived.notify()
-        return request.future
 
     def close(self) -> None:
         """Accept no more requests and wait for the end of the others."""

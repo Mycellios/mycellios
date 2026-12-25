@@ -128,9 +128,8 @@ at once share its speed, and nobody waits for somebody else's whole answer.
 
 It also keeps the last conversations, as a route already did. The next message of
 a chat brings the whole conversation again, and the node reads only what is new.
-It goes on from the last word that it has read, also when somebody stopped the
-answer. A conversation ends when nobody goes on with it for some minutes, or when
-a later one needs its place. Only requests with the same session find it.
+A conversation ends when nobody goes on with it for some minutes, or when a later
+one needs its place. Only requests with the same session find it.
 
 Both need llama.cpp, which reserves the memory of every place when it starts. An
 automatic route keeps conversations only if the operator gives places for them in
@@ -140,6 +139,29 @@ them.
 
 With a GPU, a chunk of a text cannot stop, so the words go between two chunks.
 Other executors still serve one chat at a time and keep none.
+
+## An answer that somebody stops
+
+Who stops an answer often writes another message at once. A route used to forget
+the whole chat when that happened, and all its nodes had to read it again. Now a
+stopped answer leaves the chat as a complete one does:
+
+- The root sends nothing more for it and waits for the replies to what is on the
+  way. Then it keeps the tokens that every node has confirmed. If the answer had
+  not begun, that is the part of the text that they have read.
+- A message of the same chat that arrives meanwhile waits for those replies.
+  Otherwise it would find the chat busy and read all of it. This also holds for a
+  node with the complete model.
+- If that message arrives before the stop, it does read all of it. Then its
+  conversation takes the place of the stopped one.
+- The coordinator sends the next message to the nodes that were writing. It does
+  not take note of them if they had not written a word yet, because they may be the
+  reason to stop.
+
+A chat needs a session and a place for its conversation. Without them, the nodes
+forget it at once and nobody waits, as before. They also forget it if a tree of
+guesses is on its way. There is no new message between the nodes, so only the root
+has to be up to date.
 
 ## Conversations that wait
 
@@ -189,7 +211,8 @@ are almost equally likely the answer may continue with the other one.
   with nine layers of Qwen3-4B. With 24 layers of Qwen3-30B-A3B they take 14 MB for
   chunks of 64 tokens and 47 MB for those of 256.
 - **Later cancellation.** The chunks on the way of a cancelled text are still
-  computed, and far stages have more of them.
+  computed, and far stages have more of them. A stopped chat that is kept stays in
+  the memory of the nodes for some minutes, like the others.
 - **The memory of those that wait.** Each token of a conversation takes 164 KB in
   all the layers of Qwen3-14B, shared among the nodes. To put a conversation of
   500 tokens aside and to bring another one back took 55 ms in one node with the

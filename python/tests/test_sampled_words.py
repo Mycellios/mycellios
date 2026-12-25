@@ -30,7 +30,7 @@ import torch
 from distributed_runtime import engine as engine_module, stage as stage_module
 from distributed_runtime.conversations import Conversations
 from distributed_runtime.engine import DistributedPipelineEngine, GenerationInput, PipelineEngineConfig
-from distributed_runtime.local_engine import LocalPipelineEngine
+from distributed_runtime.local_engine import LocalPipelineEngine, _Turn
 from distributed_runtime.lossless_sampling import CounterSamplingRng, probabilities_from_logits
 from distributed_runtime.protocol import (
     SAMPLING_PAYLOAD,
@@ -588,10 +588,9 @@ class OneNodeTests(unittest.TestCase):
     def _answer(self, backend, **request) -> tuple[int, ...]:
         engine = LocalPipelineEngine.__new__(LocalPipelineEngine)
         engine._runner = backend(SimpleNamespace(first=True, last=True))
-        engine._state_lock, engine._cancel = threading.Lock(), {1: threading.Event()}
         engine.config = SimpleNamespace(prefill_chunk_tokens=2, max_prefill_chunk_tokens=None)
         engine._conversations = Conversations(engine._runner, most=0, seconds=1)
-        steps = engine._steps(GenerationInput(1, torch.tensor([[5, 6, 7]]), 30, **request), None)
+        steps = engine._steps(_Turn(GenerationInput(1, torch.tensor([[5, 6, 7]]), 30, **request)), None)
         while True:
             try:
                 next(steps)

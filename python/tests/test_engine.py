@@ -3138,7 +3138,12 @@ class EngineUnitTests(unittest.TestCase):
                     root.close()
                     child.close()
 
-    def test_tree_quote_pending_cancel_releases_before_parent_cancel(self) -> None:
+    def test_tree_quote_pending_cancel_waits_for_the_answer_of_the_route(self) -> None:
+        for pending in ("price", "reservation"):
+            with self.subTest(pending):
+                self._cancel_while_a_tree_quote_is_pending(reserving=pending == "reservation")
+
+    def _cancel_while_a_tree_quote_is_pending(self, *, reserving: bool) -> None:
         engine, runner, job, active = _prepared_tree_test_case(
             ((20,),), max_new_tokens=4
         )
@@ -3147,9 +3152,27 @@ class EngineUnitTests(unittest.TestCase):
             prepared = engine._prepare_decode_wave(job, runner, active_sequences=1)
             assert isinstance(prepared, _PreparedPhysicalTreeWave)
             engine._dispatch_root_waves([prepared], runner, root, LinkEmulator())
-            self.assertEqual(recv_frame(child).frame_type, FrameType.TREE_PREPARE)
+
+            def answered(asked: Frame, kind: FrameType, count: int, payload: bytes) -> object:
+                frame = Frame(kind, 0, asked.request_id, asked.step, count, 0, payload)
+                return engine._handle_return_value((frame, time.perf_counter()), active, runner, root)
+
+            asked = recv_frame(child)
+            self.assertEqual(asked.frame_type, FrameType.TREE_PREPARE)
+            quote = replace(decode_tree_prepare(asked), stage_count=engine.stages - 1)
+            result = FrameType.TREE_PREPARE_RESULT, asked.token_count, encode_tree_prepare_quote(quote)
+            if reserving:
+                self.assertIsNone(answered(asked, *result))
+                asked = recv_frame(child)
+                self.assertEqual(asked.frame_type, FrameType.TREE_RESERVATION_COMMIT)
+                result = FrameType.TREE_RESERVATION_COMMIT_RESULT, engine.stages - 1, asked.payload
 
             job.cancel_requested.set()
+            engine._send_requested_cancellations(active, runner, root)
+            self.assertEqual((active, job.future.done()), ({job.wire_id: job}, False))
+            wave = answered(asked, *result)  # which is on its way in any case
+            if wave is not None:
+                engine._dispatch_root_waves([wave], runner, root, LinkEmulator())
             engine._send_requested_cancellations(active, runner, root)
             reservation_cancel, parent_cancel = recv_frame(child), recv_frame(child)
             self.assertEqual(

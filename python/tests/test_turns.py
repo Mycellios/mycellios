@@ -7,7 +7,7 @@ The real-model test needs ``MYCELLIOS_LLAMA_CPP_DIR``,
 
 from __future__ import annotations
 
-from concurrent.futures import CancelledError
+from concurrent.futures import CancelledError, Future
 import json
 import os
 from pathlib import Path
@@ -423,6 +423,94 @@ class CompleteModelTests(unittest.TestCase):
             self.assertEqual((answer.token_ids, alone.reused_kv_tokens), (alone.token_ids, 0))
         finally:
             engine.close()
+
+    def test_a_message_that_interrupts_an_answer_goes_on_from_there(self) -> None:
+        runner = _Runner(room=3)
+        engine = _engine(runner, active=2, llama_cpp=True, max_retained_sessions=1)
+        try:
+            prompt = [3, 1, 4]
+            for client in range(20):  # one stops the answer of the other and asks at the same time
+                words: list[int] = []
+                wrote = threading.Event()
+
+                def write(_client, word, step, _when, words=words, wrote=wrote) -> None:
+                    words.append(word)
+                    if step == 1:
+                        wrote.set()
+
+                (stopped,) = engine.submit([GenerationInput(client, torch.tensor([prompt]), 300, session_key="a")], write)
+                self.assertTrue(wrote.wait(10))
+                prompt = [*prompt, *words[:2], 6]
+                engine.cancel(client)
+                (answer,) = engine.generate([GenerationInput(99, torch.tensor([prompt]), 3, session_key="a")])
+                self.assertTrue(stopped.done())
+                self.assertGreaterEqual(answer.reused_kv_tokens, len(prompt) - 2)
+                (alone,) = engine.generate([GenerationInput(99, torch.tensor([prompt]), 3)])
+                self.assertEqual(answer.token_ids, alone.token_ids)
+                prompt = [*prompt, *answer.token_ids, 7]
+            self.assertLessEqual(len(runner.seen), 1)
+        finally:
+            engine.close()
+
+    def test_a_message_that_was_stopped_before_its_turn_changes_nothing(self) -> None:
+        runner = _Runner(room=2)
+        engine = _engine(runner, active=1, llama_cpp=True, max_retained_sessions=1)
+        try:
+            (first,) = engine.generate([GenerationInput(0, torch.tensor([[3, 1, 4]]), 3, session_key="a")])
+            chat, wrote, order = [3, 1, 4, *first.token_ids], threading.Event(), []
+            engine.submit([GenerationInput(1, torch.tensor([[7]]), 400)], lambda *_word: wrote.set())
+            self.assertTrue(wrote.wait(10))
+            stopped, other = engine.submit([
+                GenerationInput(2, torch.tensor([[3, 9]]), 3, session_key="a"), GenerationInput(3, torch.tensor([[8]]), 3),
+            ])
+            engine.cancel(2)
+            (after,) = engine.submit([GenerationInput(4, torch.tensor([[*chat, 5]]), 3, session_key="a")])
+            for name, future in (("stopped", stopped), ("other", other), ("after", after)):
+                future.add_done_callback(lambda _future, name=name: order.append(name))
+            engine.submit([GenerationInput(5, torch.tensor([[8]]), 3)])[0].add_done_callback(lambda _future: order.append("last"))
+            engine.cancel(1)
+            self.assertEqual(after.result(10).reused_kv_tokens, len(chat) - 1)
+        finally:
+            engine.close()
+        self.assertEqual(order, ["stopped", "other", "after", "last"])
+
+    def test_a_request_that_arrives_as_the_node_closes_hears_of_it(self) -> None:
+        for waits in (False, True):  # for the end of another request
+            with self.subTest(waits=waits):
+                turns = Turns(1, name="test")
+                arrives, came, go, asked = turns._arrives, threading.Event(), threading.Event(), []
+
+                def slow(request) -> None:
+                    came.set()
+                    go.wait(10)
+                    arrives(request)
+
+                turns._arrives = slow
+                ended: Future[None] = Future()
+                ended.set_result(None)
+                asks = threading.Thread(target=lambda: asked.append(turns.add(iter(()), after=ended if waits else None)))
+                closes = threading.Thread(target=turns.close)
+                asks.start()
+                self.assertTrue(came.wait(10))
+                closes.start()
+                closes.join(0.3)
+                go.set()
+                asks.join(10)
+                closes.join(10)
+                self.assertTrue(asked[0].done())
+
+    def test_a_message_that_waits_for_another_turn_ends_with_the_node(self) -> None:
+        engine = _engine(_Runner(room=2), active=1, llama_cpp=True, max_retained_sessions=1)
+        wrote = threading.Event()
+        asked = [GenerationInput(client, torch.tensor([[3, 1, 4]]), 400, session_key="a") for client in range(3)]
+        futures = engine.submit(asked[:1], lambda *_word: wrote.set())
+        self.assertTrue(wrote.wait(10))
+        engine.cancel(0)
+        futures += engine.submit(asked[1:])
+        engine.close()
+        for future in futures:
+            with self.assertRaises(GenerationCancelledError):
+                future.result(0)
 
     def test_an_error_forgets_the_conversation(self) -> None:
         runner = _Runner(room=2)

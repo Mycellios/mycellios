@@ -51,12 +51,12 @@ class ConversationsTests(unittest.TestCase):
         self.assertEqual(self.runner.seen[sequence], list(prompt)[:known])
         return request, sequence, known
 
-    def _end(self, begun, words=(7, 8), *, failed: bool = False) -> None:
+    def _end(self, begun, words=(7, 8), *, failed: bool = False, stopped: bool = False) -> None:
         """Read the rest of the prompt and all the words but the last one, as the engine does."""
 
         request, sequence, known = begun
         self.runner.seen[sequence] += [*request.input_ids[0].tolist()[known:], *words[:-1]]
-        self.chats.end(sequence, request, None if failed else list(words))
+        self.chats.end(sequence, request, None if failed else list(words), stopped=stopped)
 
     def _turn(self, key: str | None, prompt, words=(7, 8)) -> int:
         begun = self._begin(key, prompt)
@@ -154,6 +154,14 @@ class ConversationsTests(unittest.TestCase):
         self._end(first)
         self._end(second)
         self.assertEqual(self._kept(), [[1, 2, 3, 7, 4, 7]])
+
+    def test_a_stopped_answer_leaves_its_place_to_a_later_message(self) -> None:
+        self._keeps()
+        for stopped in (False, True):
+            first, second = self._begin("a", [1, 2, 3, 4]), self._begin("a", [1, 2])
+            self._end(first, stopped=stopped)
+            self._end(second)
+            self.assertEqual(self._kept(), [[1, 2, 7] if stopped else [1, 2, 3, 4, 7]])
 
     def test_the_end_of_the_executor_does_not_stop_the_node_from_tidying(self) -> None:
         self._keeps()

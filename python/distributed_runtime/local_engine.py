@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Generator
 from concurrent.futures import Future
+from dataclasses import dataclass, field
 import threading
 import time
 from typing import Any
@@ -10,7 +11,7 @@ from typing import Any
 import torch
 from transformers import AutoConfig
 
-from .conversations import Conversations
+from .conversations import Conversations, stopped_turn
 from .engine import (
     GenerationInput,
     GenerationOutput,
@@ -36,6 +37,15 @@ from .sampled_words import WordDice, can_score, next_scores
 from .turns import Turns
 
 
+@dataclass(eq=False)
+class _Turn:
+    """What somebody has asked, until its answer ends."""
+
+    request: GenerationInput
+    cancel_requested: threading.Event = field(default_factory=threading.Event)
+    future: Future[GenerationOutput] = field(default_factory=Future)
+
+
 class LocalPipelineEngine:
     """Single-device execution using the same selective stage and KV lifecycle.
 
@@ -56,7 +66,7 @@ class LocalPipelineEngine:
         self.config = config
         self._state_lock = threading.Lock()
         self._closed = False
-        self._cancel: dict[int, threading.Event] = {}
+        self._active: dict[int, _Turn] = {}
         ram_config = (config.ram_backed_moe_stages or (None,))[0]
         paged_config = (config.paged_kv_stages or (None,))[0]
         native_config = (config.native_gguf_stages or (None,))[0]
@@ -257,13 +267,13 @@ class LocalPipelineEngine:
         with self._state_lock:
             if self._closed:
                 raise RuntimeError("local engine is closed")
-            duplicates = [request.client_id for request in requests if request.client_id in self._cancel]
+            duplicates = [request.client_id for request in requests if request.client_id in self._active]
             if duplicates:
                 raise ValueError(f"client_id already active: {duplicates[0]}")
-            if len(self._cancel) + len(requests) > self.config.max_pending_requests:
+            if len(self._active) + len(requests) > self.config.max_pending_requests:
                 raise QueueFullError(
                     "local request queue is full",
-                    pending=len(self._cancel),
+                    pending=len(self._active),
                     capacity=self.config.max_pending_requests,
                 )
             for request in requests:
@@ -271,16 +281,17 @@ class LocalPipelineEngine:
                     raise ValueError(
                         f"request {request.client_id} exceeds model context {self.maximum_context}"
                     )
-            for request in requests:
-                self._cancel[request.client_id] = threading.Event()
-        futures: list[Future[GenerationOutput]] = []
-        for request in requests:
-            future = self._turns.add(self._steps(request, on_token))
-            future.add_done_callback(
-                lambda _future, client_id=request.client_id: self._forget(client_id)
+            keeps = self.config.max_retained_sessions > 0
+            begun = [turn for turn in self._active.values() if keeps and turn.future.running()]
+            before = [stopped_turn(request, begun) for request in requests]
+            turns = [_Turn(request) for request in requests]
+            self._active.update((turn.request.client_id, turn) for turn in turns)
+        for turn, stopped in zip(turns, before):
+            self._turns.add(self._steps(turn, on_token), turn.future, after=stopped)
+            turn.future.add_done_callback(
+                lambda _future, client_id=turn.request.client_id: self._forget(client_id)
             )
-            futures.append(future)
-        return futures
+        return [turn.future for turn in turns]
 
     def generate(
         self,
@@ -291,10 +302,10 @@ class LocalPipelineEngine:
 
     def cancel(self, client_id: int) -> bool:
         with self._state_lock:
-            signal = self._cancel.get(client_id)
-            if signal is None:
+            turn = self._active.get(client_id)
+            if turn is None:
                 return False
-            signal.set()
+            turn.cancel_requested.set()
             return True
 
     def close(self) -> None:
@@ -302,24 +313,25 @@ class LocalPipelineEngine:
             if self._closed:
                 return
             self._closed = True
-            for signal in self._cancel.values():
-                signal.set()
+            for turn in self._active.values():
+                turn.cancel_requested.set()
         self._turns.close()
         self._runner.close()
 
     def _forget(self, client_id: int) -> None:
         with self._state_lock:
-            self._cancel.pop(client_id, None)
+            self._active.pop(client_id, None)
 
     def _steps(
         self,
-        request: GenerationInput,
+        turn: _Turn,
         callback: TokenCallback | None,
     ) -> Generator[int, None, GenerationOutput]:
         """One request, a chunk of its prompt or a word at a time. See ``Turns``."""
 
-        with self._state_lock:
-            cancelled = self._cancel[request.client_id]
+        request, cancelled = turn.request, turn.cancel_requested
+        if cancelled.is_set():  # the conversation stays as it is for the next message
+            raise GenerationCancelledError(f"generation {request.client_id} was cancelled")
         started = time.perf_counter()
         arrivals: list[float] = []
         tokens: list[int] = []
@@ -385,4 +397,4 @@ class LocalPipelineEngine:
             words = tokens  # who stops an answer goes on from there
             raise
         finally:
-            self._conversations.end(sequence, request, words)
+            self._conversations.end(sequence, request, words, stopped=cancelled.is_set())
