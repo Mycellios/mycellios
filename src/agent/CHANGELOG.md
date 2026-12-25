@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.153.0] - 2026-12-25
+
+### Changed
+
+- In Automatic model mode, a Mico on your own PC can now use the Claude Code and Codex sign-ins of
+  that PC, shown as "Claude Code (PC)" or "Codex (PC)". They count as your subscriptions and come
+  before Mycellios Free and before any Credits. If the PC is offline or signed out, the Mico moves
+  on to the next model.
+
 ## [0.152.1] - 2026-12-25
 
 ### Fixed
