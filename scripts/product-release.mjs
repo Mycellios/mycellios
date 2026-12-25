@@ -71,18 +71,28 @@ function contains(ancestor, revision) {
   }
 }
 
+const serverSource = path => /^src\/agent\/apps\/(api|worker)\/src\/[A-Za-z0-9._/-]+$/.test(path) ||
+  path === 'src/agent/packages/adapters/src/executor.ts';
+
+// Exact files that may travel with a server change; none of them justifies a deploy on its own.
+const serverCompanions = new Set([
+  'AGENTS.md', 'src/agent/AGENTS.md', 'specs/coordinated-product-release/spec.md',
+  'scripts/product-release.mjs', 'scripts/product-release.test.mjs', 'scripts/agent-source.test.mjs',
+]);
+const accompaniesServer = path => serverCompanions.has(path) ||
+  /^src\/agent\/changelog\.d\/[A-Za-z0-9._-]+\.md$/.test(path) ||
+  /^src\/agent\/packages\/adapters\/src\/[A-Za-z0-9._/-]+\.test\.ts$/.test(path);
+
 export function isHostedOnlyChange(paths) {
-  const hosted = path => /^src\/agent\/apps\/(api|worker)\/src\/[A-Za-z0-9._/-]+$/.test(path);
-  const notes = path => /^src\/agent\/changelog\.d\/[A-Za-z0-9._-]+\.md$/.test(path);
-  return paths.some(hosted) && paths.every(path => hosted(path) || notes(path));
+  return paths.some(serverSource) && paths.every(path => serverSource(path) || accompaniesServer(path));
 }
 
 function changedPaths(base, revision) {
   return productChanges(process.cwd(), base, revision, { includeMetadata: false });
 }
 
-// Hosting may be ahead of Desktop only if its exact protected-main revision
-// kept the same product version and the entire delta was confined to the API/worker.
+// Hosting may be ahead of the version commit only if its exact protected-main revision
+// kept the same product version and the entire delta was confined to the server.
 export function hostedBaseline(publicState, release, main) {
   const revision = publicState.agent?.revision;
   if (revision === release.revision) return release;
@@ -165,8 +175,11 @@ export function canReplaceStalledProductRelease(
 // Packaging can fail after Jarvis has already promoted the same release. A fresh
 // version is safe only while the old public artifacts are intact and the failed
 // workflow never entered publication. Never retry against a different tree.
+// `baseline` is what served before the failed release, and `served` is the failed release as
+// serving now. Either may be a verified server revision of its own product commit.
 export function canReplaceFailedInstallerRelease(
   { run, jobs, deploy, deployJobs = [], check, publicState, android, installerRunIds, publishedRef, draft }, release, baseline,
+  served = release,
 ) {
   const completedPush = (item, workflow) => item?.event === 'push' && item.head_branch === 'main' &&
     item.head_repository?.full_name?.toLowerCase() === repository.toLowerCase() &&
@@ -175,7 +188,9 @@ export function canReplaceFailedInstallerRelease(
   const job = name => jobs.find(item => item.name === name)?.conclusion;
   const desktop = publicState.desktop;
   const installed = platformVersions(baseline.version);
-  const failedPackage = deploy?.conclusion === 'success' && publicProductMatches(publicState, release) &&
+  const failedPackage = deploy?.conclusion === 'success' &&
+    (served.productRevision ?? served.revision) === release.revision && served.version === release.version &&
+    publicProductMatches(publicState, served) &&
     job('publish') === 'skipped' &&
     jobs.some(item => /^(linux|windows|android|macos) \/ package(?: |$)/.test(item.name) && item.conclusion === 'failure');
   // Image failure precedes both Jarvis and installer publication. Require explicit
@@ -197,17 +212,20 @@ export function canReplaceFailedInstallerRelease(
     check?.name === 'CI summary' && check.head_sha === release.revision && check.app?.slug === 'github-actions' &&
     check.status === 'completed' && check.conclusion === 'success' &&
     desktop?.version === baseline.version &&
-    android?.revision === baseline.revision && android.version === installed.android &&
+    android?.revision === (baseline.productRevision ?? baseline.revision) && android.version === installed.android &&
     android.versionCode === installed.androidVersionCode && /^[a-f0-9]{64}$/.test(android.sourceSha256) &&
     desktop.source?.sha256 === android.sourceSha256;
 }
 
-async function verifyFailedInstallerRelease(runId, release, publicState) {
+async function verifyFailedInstallerRelease(runId, release, publicState, main) {
   if (process.env.GITHUB_EVENT_NAME !== 'workflow_dispatch' || process.env.GITHUB_REF !== 'refs/heads/main' ||
       !/^[1-9][0-9]{0,15}$/.test(runId)) {
     throw Error('Installer build recovery requires a manual main dispatch with the original installer run ID');
   }
-  const prior = currentProductRelease(`${release.revision}^1`);
+  const served = hostedBaseline(publicState, release, main);
+  const prior = hostedBaseline(
+    publicState, currentProductRelease(`${release.revision}^1`), git('rev-parse', `${release.revision}^1`),
+  );
   const android = await readPublic('/downloads/android/latest.json');
   const query = `head_sha=${release.revision}&branch=main&event=push`;
   const installers = readGitHub(`actions/workflows/installer-release.yml/runs?${query}`);
@@ -229,7 +247,7 @@ async function verifyFailedInstallerRelease(runId, release, publicState) {
       jobs.total_count !== jobs.jobs.length || !canReplaceFailedInstallerRelease({
         run, jobs: jobs.jobs, deploy, deployJobs: deployJobs?.jobs, check, publicState, android,
         installerRunIds: installers.workflow_runs.map(item => item.id), publishedRef, draft: drafts.includes(tag),
-      }, release, prior)) {
+      }, release, prior, served)) {
     throw Error('Require a failed package or image build before publication, successful CI, matching web and installer evidence, and no tag or draft');
   }
   const receipt = `Installer run ${runId} failed before publishing ${release.version}. Jarvis serves ${publicState.agent.revision} and the public installers remain on ${prior.version}. A new version must pass all release gates.\n`;
@@ -303,13 +321,20 @@ async function verifyStalledProductRelease(runId, release, publicState) {
   await appendFile(process.env.GITHUB_STEP_SUMMARY, receipt);
 }
 
-async function readPublicState() {
-  const [agent, coordinator, desktop] = await Promise.all([
+async function readServerState() {
+  const [agent, coordinator] = await Promise.all([
     readPublic('/agent/ready').catch(() => null),
     readPublic('/ready').catch(() => null),
+  ]);
+  return { agent, coordinator };
+}
+
+async function readPublicState() {
+  const [server, desktop] = await Promise.all([
+    readServerState(),
     readPublic('/public/v1/desktop-downloads').catch(() => null),
   ]);
-  return { agent, coordinator, desktop };
+  return { ...server, desktop };
 }
 
 async function admitNextProductRelease(main) {
@@ -325,14 +350,14 @@ async function admitNextProductRelease(main) {
     await verifyBlockedProductRelease(failedRun, release, publicState);
     ready = true;
   } else if (failedInstaller) {
-    await verifyFailedInstallerRelease(failedInstaller, release, publicState);
+    await verifyFailedInstallerRelease(failedInstaller, release, publicState, main);
     ready = true;
   } else if (stalledRun) {
     await verifyStalledProductRelease(stalledRun, release, publicState);
     ready = true;
   } else {
     if (ready && isHostedOnlyChange(changedPaths(release.revision, main))) {
-      console.log('Only Agent API/worker changes are waiting; retaining notes for the next native release.');
+      console.log('Only server changes are waiting; retaining notes for the next native release.');
       await appendFile(process.env.GITHUB_OUTPUT, 'ready=false\n');
       return;
     }
@@ -355,7 +380,8 @@ export function hostedReleaseVersion(revision, main, publicState) {
   const release = hostedCandidate(revision, main);
   if (!release) return '';
   const baseline = hostedBaseline(publicState, release, main);
-  if (!canStartNextProductRelease(publicState, baseline) || !contains(baseline.revision, revision)) return '';
+  // Server delivery never waits for installers; only the next product version does.
+  if (!publicProductMatches(publicState, baseline) || !contains(baseline.revision, revision)) return '';
   return release.version;
 }
 
@@ -364,7 +390,7 @@ async function assertHostedRelease(revision, expected) {
     git('fetch', 'origin', 'main:refs/remotes/origin/main', '--no-tags');
     const main = git('rev-parse', 'origin/main');
     if (!expected || hostedCandidate(revision, main)?.version !== expected) break;
-    const publicState = await readPublicState();
+    const publicState = await readServerState();
     if (hostedReleaseVersion(revision, main, publicState) === expected) return;
     const served = publicState.agent?.revision;
     if (served !== revision && contains(revision, served)) break;
@@ -376,14 +402,10 @@ async function assertHostedRelease(revision, expected) {
 async function verifyPublicProduct(revision, version, hosted = false) {
   let agent, coordinator;
   for (let attempt = 0; attempt < 90; attempt++) {
-    [agent, coordinator] = await Promise.all([
-      readPublic('/agent/ready').catch(() => null),
-      readPublic('/ready').catch(() => null),
-    ]);
-    const desktop = hosted ? await readPublic('/public/v1/desktop-downloads').catch(() => null) : null;
-    if (publicProductMatches({ agent, coordinator }, { revision, version }) && (!hosted || desktop?.version === version)) {
+    ({ agent, coordinator } = await readServerState());
+    if (publicProductMatches({ agent, coordinator }, { revision, version })) {
       const receipt = hosted
-        ? `Mycellios hosted revision ${revision}: web and coordinator ready; Desktop stays on ${version}.\n`
+        ? `Mycellios hosted revision ${revision} (${version}): web and coordinator ready.\n`
         : `Mycellios ${version} (${revision}): web and coordinator ready.\n`;
       console.log(receipt.trim());
       await appendFile(process.env.GITHUB_STEP_SUMMARY, receipt);
@@ -410,6 +432,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     case 'recheck-failed-installer':
       await verifyFailedInstallerRelease(
         process.env.FAILED_INSTALLER_RUN, currentProductRelease('origin/main'), await readPublicState(),
+        git('rev-parse', 'origin/main'),
       );
       break;
     case 'recheck-stalled':
