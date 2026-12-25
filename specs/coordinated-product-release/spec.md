@@ -71,6 +71,18 @@ catalog and healthy services. Installer recovery accepts a verified hosted
 revision for the serving web baseline while Android provenance remains tied
 to the commit that introduced the corresponding product version.
 
+## Retrying a hosted release after rollback
+
+Check the Jarvis intent before retrying. If promotion reached production and
+Jarvis rolled it back, rerunning the original workflow returns the existing
+intent. Wait for rollback to finish and confirm the restored revision on Agent,
+the worker and the coordinator. Correct the cause and verify it before submitting
+a new protected main revision. Check the cumulative product diff again and keep
+the current product version for an eligible server change. The new revision
+requires its own CI, immutable images and Jarvis promotion. Confirm the final
+Jarvis result as well as public readiness, since a healthy response during the
+switch can precede an automatic rollback.
+
 ## Activation and recovery
 
 Set the `MYCELLIOS_RELEASE_GITHUB_TOKEN` repository secret to a fine-grained
