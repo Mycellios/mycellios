@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.152.1] - 2026-12-25
+
+### Fixed
+
+- In Automatic model mode, the paid Mycellios model you saved as your main model is now the
+  first paid backup, within your daily Credit limit for backups.
+- "Needs you" now says when a Mico stopped because its AI reached a usage limit or its account needs
+  a new sign-in. Many failed incoming tasks of one Mico take one line and no longer hide the others.
+- The web notification about a usage limit or a lost sign-in is kept for an hour while Mycellios is
+  open on a device. Before, it was lost after five minutes.
+
 ## [0.152.0] - 2026-12-25
 
 ### Added
