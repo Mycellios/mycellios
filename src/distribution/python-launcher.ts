@@ -6,7 +6,7 @@ import { normalizeTcpWritePolicy, tcpWriteArguments, type TcpWriteOptions } from
 import { normalizeRouteProbes, routeProbeArguments, type ProbeOptions } from "./route-probe-arguments.js";
 import { lookaheadArguments, normalizeLookahead, type LookaheadOptions } from "./lookahead-arguments.js";
 import { appendStagePackageIdentity, normalizeStagePackageBindings } from "./stage-package-bindings.js";
-import { nativeGgufSourceArguments, normalizeNativeGgufSource, type PythonNativeGgufSourceConfiguration } from "./native-gguf-source.js";
+import { maxPrefillChunkTokens, nativeGgufSourceArguments, normalizeNativeGgufSource, type PythonNativeGgufSourceConfiguration } from "./native-gguf-source.js";
 import type { DenseStagePolicy } from "../contracts/dense-stage.js";
 import { createHash } from "node:crypto";
 import {
@@ -763,7 +763,7 @@ function buildDescription(
       throw new Error("python_single_stage_remote_recovery_is_invalid");
     }
   }
-  const frameLimits = executableFrameLimits(prefill, decode);
+  const frameLimits = executableFrameLimits(prefill, decode, configuration.nativeGgufSource);
   const waveStrategy = pythonSpeculation(decode.speculation);
   const waveStrategyId = configuration.draftStrategyAuthority
     ? draftStrategyDescriptorIdentity(configuration.draftStrategyAuthority.descriptor)
@@ -1125,13 +1125,12 @@ function assertExecutableMacroWaveContract(
 function executableFrameLimits(
   prefill: RuntimePrefillPlanManifest,
   decode: RuntimeDecodePlanManifest,
+  source: PythonNativeGgufSourceConfiguration | undefined,
 ): { sealedWaveTokens: number; maxPrefillChunkTokens: number } {
   const speculation = pythonSpeculation(decode.speculation);
   return {
-    sealedWaveTokens:
-      decode.macroWave?.waveTokens ??
-      speculation.maxWaveTokens,
-    maxPrefillChunkTokens: prefill.chunkTokens,
+    sealedWaveTokens: decode.macroWave?.waveTokens ?? speculation.maxWaveTokens,
+    maxPrefillChunkTokens: maxPrefillChunkTokens(prefill.chunkTokens, source),
   };
 }
 
@@ -1849,7 +1848,7 @@ function normalizeConfiguration(
   );
   const minimumPrefillFrameBytes = pythonPrefillFrameByteReservation(
     manifest.plans.prefill.activationCodec,
-    manifest.plans.prefill.chunkTokens,
+    maxPrefillChunkTokens(manifest.plans.prefill.chunkTokens, nativeGgufSource),
     manifest.hiddenSize,
   );
   if (BigInt(prefillInflightBytes) < minimumPrefillFrameBytes) {

@@ -433,6 +433,28 @@ describe("stages built by each node from a pinned GGUF", () => {
     expect(() => compile(0, 5_000)).toThrow("python_native_gguf_source_waiting_tokens_is_invalid");
   });
 
+  it("gives every stage the same limit for the chunks of a prompt", () => {
+    const compile = (maxChunkTokens: number, extra: Record<string, unknown> = {}) => sourceDescription("llama-cpp", {
+      maxRetainedSessions: 0, nativeGgufSource: { ...source(), llamaCpp: { maxSequences: 1, contextTokens: 768, maxChunkTokens } },
+      ...extra });
+    const planned = sourceDescription().launchOrder[0]!.maxPrefillChunkTokens;
+    for (const [allowed, expected] of [[256, 256], [planned + 1, planned + 1], [1, planned]] as const) {
+      const result = compile(allowed);
+      expect(() => validatePythonLaunchDescription(structuredClone(result))).not.toThrow();
+      for (const { command, maxPrefillChunkTokens } of result.launchOrder) {
+        expect(maxPrefillChunkTokens).toBe(expected);
+        expect(flagValue(command.args, "--max-prefill-chunk-tokens")).toBe(String(expected));
+      }
+    }
+    expect(() => compile(257)).toThrow("python_llama_cpp_budget_is_invalid");
+    expect(() => compile(0)).toThrow("python_native_gguf_source_max_chunk_tokens_is_invalid");
+    // The largest chunk must fit in what may travel at once.
+    const { hiddenSize } = fixture().sourceManifest;
+    const prefillInflightBytes = (planned + 1) * hiddenSize * 4;
+    expect(() => compile(planned, { prefillInflightBytes })).not.toThrow();
+    expect(() => compile(256, { prefillInflightBytes })).toThrow("python_prefill_inflight_bytes_below_frame_reservation");
+  });
+
   it("rejects sources that are not pinned HTTPS artifacts or that mix stage bindings", () => {
     const base = fixture();
     const compile = (value: Record<string, unknown>, extra: Record<string, unknown> = {}) => () =>

@@ -52,7 +52,7 @@ export interface PythonNativeGgufSourceConfiguration {
   tensorManifestId: string;
   executor: NativeGgufExecutor;
   /** Sealed by the coordinator. Older/manual launches may omit it. */
-  llamaCpp?: { contextTokens: number; maxSequences: number; waitingTokens?: number };
+  llamaCpp?: { contextTokens: number; maxSequences: number; maxChunkTokens?: number; waitingTokens?: number };
 }
 
 /** Host-local flags only a node's preparer may add, never the coordinator. */
@@ -65,6 +65,10 @@ export const LLAMA_CPP_HOST_FLAGS = [
 
 /** Tokens of the conversations that may wait in the RAM of a node. */
 export const MAX_LLAMA_CPP_WAITING_TOKENS = 10_000_000;
+/** The most that a stage on CPU computes at once (native_gguf_runtime.py). */
+const MAX_LLAMA_CPP_CHUNK_TOKENS = 256;
+/** The words of the other chats wait behind a chunk, so no link may take longer to send it. */
+const MAX_CHUNK_TRANSFER_MS = 200;
 const LLAMA_CPP_BUILD = /^llama\.cpp-b\d{1,8}-[a-z0-9]+(?:-[a-z0-9]+){0,4}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 const MAX_URL_LENGTH = 2_048;
@@ -124,21 +128,24 @@ export function normalizeNativeGgufSource(
   if (value.llamaCpp !== undefined) {
     const budget = value.llamaCpp;
     if (source.executor !== "llama-cpp" || !isRecord(budget)
-        || !/^contextTokens,maxSequences(?:,waitingTokens)?$/.test(Object.keys(budget).sort().join(","))) {
+        || !/^contextTokens,(?:maxChunkTokens,)?maxSequences(?:,waitingTokens)?$/.test(Object.keys(budget).sort().join(","))) {
       throw new Error("python_llama_cpp_budget_is_invalid");
     }
     const contextTokens = positiveInteger(budget.contextTokens, "context_tokens");
     const maxSequences = positiveInteger(budget.maxSequences, "max_sequences");
+    const maxChunkTokens = budget.maxChunkTokens === undefined ? 0 : positiveInteger(budget.maxChunkTokens, "max_chunk_tokens");
     const waitingTokens = budget.waitingTokens === undefined ? 0 : positiveInteger(budget.waitingTokens, "waiting_tokens");
     const active = Math.max(manifest.plans.prefill.microBatchSize, manifest.plans.decode.microBatchSize);
     // With tokens for them, the retained conversations wait outside the sequences.
     const waits = waitingTokens > 0 && context.retainedSessionTokens > 0 && context.retainedSessionTokens <= waitingTokens;
     if (contextTokens < 128 || contextTokens > 1_048_576 || maxSequences > 4 || waitingTokens > MAX_LLAMA_CPP_WAITING_TOKENS
+      || maxChunkTokens > MAX_LLAMA_CPP_CHUNK_TOKENS
       || (waitingTokens > 0 && context.retainedSessions > 0 && !waits)
       || active + (waits ? 0 : context.retainedSessions) > maxSequences) {
       throw new Error("python_llama_cpp_budget_is_invalid");
     }
-    source.llamaCpp = { contextTokens, maxSequences, ...(waitingTokens ? { waitingTokens } : {}) };
+    source.llamaCpp = { contextTokens, maxSequences, ...(maxChunkTokens ? { maxChunkTokens } : {}),
+      ...(waitingTokens ? { waitingTokens } : {}) };
   }
   const model = context.runtimeModel;
   if (
@@ -171,6 +178,20 @@ export function normalizeNativeGgufSource(
     for (const stage of plan.stages) assertPlainStage(stage);
   }
   return source;
+}
+
+/**
+ * The largest chunk for a model with experts: the more tokens at once, the fewer
+ * times a node uses an expert for only a few of them.
+ */
+export function largestExpertChunk(slowestLinkMbps: number, bytesPerToken: number): number {
+  const sent = Math.floor(slowestLinkMbps * 125 * MAX_CHUNK_TRANSFER_MS / bytesPerToken);
+  return Math.max(1, Math.min(MAX_LLAMA_CPP_CHUNK_TOKENS, sent));
+}
+
+/** The most that a chunk of a prompt may have. The root chooses the size for each text. */
+export function maxPrefillChunkTokens(planned: number, source: PythonNativeGgufSourceConfiguration | null | undefined): number {
+  return Math.max(planned, source?.llamaCpp?.maxChunkTokens ?? 0);
 }
 
 /** Coordinator-rendered flags; the package and host paths come from the node. */

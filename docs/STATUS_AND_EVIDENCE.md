@@ -1,5 +1,49 @@
 # Status and evidence
 
+## The chunks of each text, 2026-12-25
+
+A model with experts reads faster in larger chunks, but then the nodes wait longer
+for the first one. The root now chooses
+[the size for each text](../specs/shared-route/spec.md#each-text-has-its-own-chunks).
+
+Qwen3-30B-A3B Q4_K_M ran in two stages of 24 layers on one VM, with three threads
+each. Fixed chunks of 64 tokens and the chosen ones ran in turns, twice each.
+Seconds until the first word:
+
+| Text | Chunks of 64 tokens | Chosen, up to 256 | Size |
+| ---: | ---: | ---: | ---: |
+| 321 tokens | 4.7–4.8 | 4.8 | 128 |
+| 612 tokens | 8.3–8.5 | 7.7–7.9 | 128 |
+| 1,193 tokens | 16.5–16.9 | 14.4–14.6 | 192 |
+| 3,534 tokens | 61.1–61.6 | 49.0–49.4 | 256 |
+
+One stage alone shows where it comes from. These are the milliseconds for each token
+of about 1,200, with three threads, in two rounds:
+
+| Tokens in a chunk | 24 layers of Qwen3-30B-A3B | 18 layers of Qwen3-4B |
+| ---: | ---: | ---: |
+| 64 | 13.1–13.8 | 10.7–10.8 |
+| 128 | 11.3–11.7 | 9.9–10.1 |
+| 192 | 10.3–10.6 | 9.5 |
+| 199 | 11.1–11.5 | not measured |
+| 256 | 10.2 | 9.6 |
+
+- **The other chats hardly notice it.** While a text of 1,192 tokens was read, a new
+  message of about 30 waited 0.9 to 1.0 s with both, and 1.5 to 1.7 s with another
+  chat that wrote. The words of that chat took 82 to 83 ms instead of 73 to 74.
+- **On a slow link they would.** With both links at 20 Mbit/s, emulated in a private
+  network namespace, chunks of 256 tokens left the other chat up to 0.8 s without a
+  word instead of 0.2 s, and the text ended only 3 to 4 % sooner. That is why the slowest
+  link limits the size. At that speed it stays at 64.
+- **The memory of the program that computes** went from 466–476 to 522–530 MB in
+  each stage, with four requests.
+- **The rounding is not worse.** After the first 24 layers, the state of a token was
+  4.3 to 4.5 % away from that of one token at a time, in the median, with chunks of
+  2 and of 256 tokens alike. But it is another rounding, so an answer can change
+  with the size. Three of the four texts above got another one.
+
+No GPU, public route or pair of hosts was tested.
+
 ## New messages in a full route, 2026-12-25
 
 With as many chats writing as nodes, there is always another word to compute, and a

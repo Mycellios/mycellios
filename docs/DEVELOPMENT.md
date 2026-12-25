@@ -2647,6 +2647,10 @@ text, and several texts go one after another. See
   reads one chunk at a time sends up to four times as many when the stages are
   far apart. `window_chunks` in the `prefill_window` of `/health` is the current
   value. One chunk keeps waiting for each answer.
+- `--max-prefill-chunk-tokens` above `--prefill-chunk-tokens` lets the root choose
+  [the chunks of each text](../specs/shared-route/spec.md#each-text-has-its-own-chunks).
+  Give every stage the same number, 256 at most on CPU. An automatic route does it
+  for a model with experts. With other families, measure it first.
 - A node with the complete model and the `llama-cpp` executor serves up to
   `--max-active-sequences` requests by turns and keeps up to
   `--max-retained-sessions` conversations. Together they fit in
@@ -2665,8 +2669,8 @@ an emulated network, not evidence between hosts.
 
 Run `test_give_way`, `test_prompt_order`, `test_turns`, `test_conversations`,
 `test_waiting_requests`, `test_engine`, `test_sampled_words`, `test_session_reuse`,
-`test_recovery` and `test_llama_cpp_stage` after any change. With
-`MYCELLIOS_LLAMA_CPP_DIR`, `MYCELLIOS_LLAMA_CPP_MODEL` and
+`test_recovery`, `test_local_prefill_pure` and `test_llama_cpp_stage` after any
+change. With `MYCELLIOS_LLAMA_CPP_DIR`, `MYCELLIOS_LLAMA_CPP_MODEL` and
 `MYCELLIOS_LLAMA_CPP_CONFIG`, `test_give_way` and `test_waiting_requests` also
 compare the bits of a real model, and `test_turns` the words of several chats and
 of a kept conversation.

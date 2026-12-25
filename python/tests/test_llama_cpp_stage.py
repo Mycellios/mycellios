@@ -113,7 +113,7 @@ def read_chunks(runner, request_id: int, input_ids, *, chunk: int):
     """Read a prompt as a node with the complete model does. Returns the last chunk, which it projects."""
 
     steps = consume_prefill(
-        runner, SimpleNamespace(prefill_chunk_tokens=chunk),
+        runner, SimpleNamespace(prefill_chunk_tokens=chunk, max_prefill_chunk_tokens=None),
         SimpleNamespace(client_id=request_id, input_ids=input_ids), threading.Event(), request_id,
     )
     while True:
@@ -784,10 +784,11 @@ class RunnerShutdownTests(unittest.TestCase):
 
 
 class LaunchArgumentTests(unittest.TestCase):
-    def _parse(self, *extra: str):
+    def _parse(self, *extra: str, **others):
         import argparse
 
         parser = argparse.ArgumentParser()
+        parser.set_defaults(**others)
         add_native_gguf_arguments(parser)
         return native_gguf_runtime_from_args(parser.parse_args(["--native-gguf-package", "pkg", "--native-gguf-package-id", "a" * 64, *extra]))
 
@@ -828,6 +829,15 @@ class LaunchArgumentTests(unittest.TestCase):
                                  max_active_sequences=2, max_retained_sessions=1)
         with self.assertRaisesRegex(ValueError, "llama-cpp"):
             self._parse("--llama-cpp-compact-cpu")
+
+    def test_a_cpu_stage_computes_the_largest_chunk_at_once_up_to_a_limit(self) -> None:
+        flags = ("--native-gguf-executor", "llama-cpp", "--llama-cpp-build-dir", "build",
+                 "--llama-cpp-view-cache", "views", "--llama-cpp-compact-cpu")
+        for largest, batch in ((None, 64), (16, 64), (64, 64), (200, 200), (256, 256), (4_096, 256)):
+            entry = self._parse(*flags, max_prefill_chunk_tokens=largest)
+            self.assertEqual(entry.llama_cpp.batch_tokens, batch, largest)
+        entry = self._parse(*flags, "--llama-cpp-gpu-layers", "9", max_prefill_chunk_tokens=64)
+        self.assertEqual(entry.llama_cpp.batch_tokens, 512)
 
 
 _BUILD_DIR = os.environ.get("MYCELLIOS_LLAMA_CPP_DIR")

@@ -9,11 +9,14 @@ def consume_prefill(runner, config, request, cancelled, sequence, known=0):
     """Populate KV with leading chunks, leaving one nonempty tail to project.
 
     The ``sequence`` has the first ``known`` tokens already. Before each chunk,
-    and before the tail, it yields the tokens that are still to be read.
+    and before the tail, it yields the tokens that are still to be read. No
+    other stage waits for a chunk here, so all of them are as large as they may be.
     """
     current = request.input_ids[:, known:]
     yield current.shape[1]
     chunk_tokens = config.prefill_chunk_tokens
+    if chunk_tokens > 0:
+        chunk_tokens = config.max_prefill_chunk_tokens or chunk_tokens
     if chunk_tokens <= 0 or current.shape[1] <= chunk_tokens:
         return current
     forward = getattr(runner, "forward_ids", None)

@@ -321,6 +321,58 @@ describe("GGUF model profiles from a tensor manifest", () => {
   });
 });
 
+describe("chunks of the prompts on a llama.cpp route", () => {
+  const linksAt = (...pairs: Array<[from: string, to: string, bandwidthMbps: number]>) => pairs.map(([from, to, bandwidthMbps]) =>
+    ({ from, to, bandwidthMbps, oneWayLatencyMs: 5, jitterP95Ms: 1, lossRate: 0, availability: 0.999 }));
+
+  /** The largest chunk that each node of the route accepts, and that of the first ones. */
+  async function chunksOf(experts: boolean, change: (config: AutoDistributionConfig) => void = () => undefined) {
+    const pinned = manifest({ experts });
+    const resolved = await createNativeGgufModelResolver(authority(pinned, "llama-cpp"),
+      async () => JSON.stringify(pinned))({ id: "model", source: MODEL, revision: null });
+    const config = configFixture();
+    config.workload = { ...config.workload, contextTokens: 2_048, promptTokens: 1_024 };
+    config.runtime.nativeGgufSource = { ...resolved!.source, executor: "llama-cpp" };
+    change(config);
+    return compileAutoDistribution(config, resolved!.profile).launch.launchOrder.map(({ command: { args }, kind, maxPrefillChunkTokens }) => {
+      expect(args[args.indexOf("--max-prefill-chunk-tokens") + 1]).toBe(String(maxPrefillChunkTokens));
+      if (kind === "root-engine") expect(args[args.indexOf("--prefill-chunk-tokens") + 1]).toBe("64");
+      return maxPrefillChunkTokens;
+    });
+  }
+
+  it("lets the root send larger ones only to a model with experts", async () => {
+    expect(await chunksOf(true)).toEqual([256, 256]);
+    expect(await chunksOf(false)).toEqual([64, 64]);
+    // Another executor reads the chunks of the plan.
+    expect(await chunksOf(true, (config) => { config.runtime.nativeGgufSource!.executor = "torch"; })).toEqual([64, 64]);
+  });
+
+  it("keeps them small enough for the slowest link that carries the prompts", async () => {
+    const speeds = (there: number, back: number) => (config: AutoDistributionConfig) => {
+      config.nodes[0]!.stageRoles = ["head"];
+      config.links = linksAt(["node-a", "node-b", there], ["node-b", "node-a", back]);
+    };
+    expect(await chunksOf(true, speeds(1_000, 10))).toEqual([256, 256]);
+    expect(await chunksOf(true, speeds(50, 1_000))).toEqual([152, 152]);  // 8 KiB for each token, in 200 ms
+    expect(await chunksOf(true, speeds(0.1, 1_000))).toEqual([64, 64]);
+    const threeNodes = (first: number, second: number) => (config: AutoDistributionConfig) => {
+      config.nodes = ["head", "middle", "tail"].map((role, index) => ({ ...config.nodes[0]!, id: `node-${index}`,
+        endpoint: { host: `node-${index}`, port: 9_851 }, stageRoles: [role as "head"] }));
+      config.distribution = { ...config.distribution, minimumStages: 3, maximumStages: 3 };
+      config.workload.minRouteAvailability = 0.8;
+      config.links = linksAt(["node-0", "node-1", first], ["node-1", "node-2", second], ["node-2", "node-0", 1_000]);
+    };
+    expect(await chunksOf(true, threeNodes(1_000, 50))).toEqual([152, 152, 152]);
+    expect(await chunksOf(true, threeNodes(50, 1_000))).toEqual([152, 152, 152]);
+    const alone = (config: AutoDistributionConfig) => {
+      config.nodes = [config.nodes[0]!];
+      config.distribution = { ...config.distribution, minimumStages: 1, maximumStages: 1 };
+    };
+    expect(await chunksOf(true, alone)).toEqual([256]);
+  });
+});
+
 describe("certified GGUF resolution in the coordinator", () => {
   const model = { id: "smollm2-1.7b", source: MODEL, revision: null };
 

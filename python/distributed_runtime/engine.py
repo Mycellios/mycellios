@@ -36,7 +36,7 @@ from .macro_wave_adapter import (
 from .give_way import MESSAGE_TOKENS, RootGivesWay
 from .lookahead import MAX_LOOKAHEAD_TOKENS, Lookahead, Waiting, WordsAhead
 from .lossless_sampling import CounterSamplingRng
-from .prompt_order import PromptWindow, one_text_at_a_time
+from .prompt_order import PromptWindow, chunk_size, one_text_at_a_time
 from .sampled_words import announce_sampling, draw_word
 from .model import (
     StageModelSpec,
@@ -2166,11 +2166,7 @@ class DistributedPipelineEngine:
         if byte_limit == 0:
             return
         total = int(request.input_ids.shape[1])
-        configured = self.config.prefill_chunk_tokens
-        token_count = total if configured == 0 else min(total, configured)
-        prefill_limit = _prefill_token_limit(self.config)
-        if prefill_limit is not None:
-            token_count = min(token_count, prefill_limit)
+        token_count = min(total, _prefill_token_limit(self.config) or total)
         reservation = _prefill_frame_byte_reservation(
             TensorCodec(self.config.codec),
             token_count,
@@ -3433,20 +3429,20 @@ class DistributedPipelineEngine:
             return 0
 
         readers = [job for job in active.values() if job.rest and not job.cancel_requested.is_set()]
-        window = _prefill_inflight_chunk_limit(self.config)
+        if not readers:
+            return 0
+        window, limit = _prefill_inflight_chunk_limit(self.config), _prefill_chunk_limit(self.config)
         alone = not callable(getattr(runner, "forward_ids_batch", None))
         if alone:
             self._prompt_window = self._prompt_window or PromptWindow(window)
             window = self._prompt_window.chunks
-            chunk = _prefill_chunk_limit(self.config) or math.inf
+            size = self._chunk_size(min(readers, key=lambda job: job.due))
             sent = sum(job.prefill_offset - job.prefill_acked_offset for job in active.values())
-            readers = one_text_at_a_time(readers, chunk=chunk, room=sent + chunk <= window * chunk)
+            readers = one_text_at_a_time(readers, chunk=limit or math.inf, room=sent + size <= window * size)
         prepared: list[_PreparedRootWave] = []
         for job in readers:
-            credits = window
-            if self._reads_little(job, job.prefill_offset + job.rest):
-                # As many tokens in flight as with whole chunks.
-                credits *= _prefill_chunk_limit(self.config) // self.config.short_prefill_tokens
+            # In short pieces, as many tokens in flight as in whole chunks.
+            credits = window * max(1, limit // self._chunk_size(job))
             if sum(wave.is_prefill for wave in job.inflight_waves) >= credits:
                 continue
             wave = self._prepare_next_prefill_chunk(job)
@@ -7060,15 +7056,18 @@ class DistributedPipelineEngine:
                         outbound_bytes=outbound_bytes,
                     )
 
-    def _reads_little(self, job: _GenerationJob, total: int) -> bool:
-        """Whether this turn adds no more than one chunk, to be read in pieces."""
+    def _chunk_size(self, job: _GenerationJob) -> float:
+        """How many tokens the next chunks of a prompt have, except the last one."""
 
-        begins = max(job.common_cut, job.reused_tokens)
-        return (
-            getattr(self.config, "short_prefill_tokens", 0) > 0
-            and job.prefill_offset >= begins
-            and total - begins <= _prefill_chunk_limit(self.config)
-        )
+        limit = _prefill_chunk_limit(self.config) or math.inf
+        if job.prefill_offset < job.common_cut:
+            return limit
+        adds = job.prefill_offset + job.rest - max(job.common_cut, job.reused_tokens)
+        short = getattr(self.config, "short_prefill_tokens", 0)
+        if short and adds <= limit:
+            return short
+        most, stages = _prefill_token_limit(self.config) or 0, len(self.config.boundaries) - 1
+        return chunk_size(adds, least=limit, most=most, stages=stages)
 
     def _next_prefill_end(self, job: _GenerationJob, total: int) -> int:
         """Where the next chunk of a prompt ends.
@@ -7078,12 +7077,7 @@ class DistributedPipelineEngine:
         """
 
         start = job.prefill_offset
-        size = _prefill_chunk_limit(self.config) or total
-        if start < job.common_cut:
-            return min(start + size, job.common_cut)
-        if self._reads_little(job, total):
-            size = self.config.short_prefill_tokens
-        return min(start + size, total)
+        return min(start + self._chunk_size(job), job.common_cut if start < job.common_cut else total)
 
     def _prepare_next_prefill_chunk(
         self,

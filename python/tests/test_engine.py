@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from collections import deque
+from contextlib import nullcontext
 from dataclasses import replace
+from functools import partial
 import os
 import queue
 import socket
@@ -1321,16 +1323,7 @@ class EngineUnitTests(unittest.TestCase):
         engine = _root_batch_test_engine(
             prefill_chunk_tokens=8, prefill_inflight_chunks=2, short_prefill_tokens=3,
         )
-
-        def ends(total: int, *, cut: int = 0, reused: int = 0) -> list[int]:
-            job = _GenerationJob(GenerationInput(1, torch.ones((1, total), dtype=torch.long), 1), None)
-            job.common_cut, job.reused_tokens, job.prefill_offset = cut, reused, reused
-            result = []
-            while job.prefill_offset < total:
-                job.prefill_offset = engine._next_prefill_end(job, total)
-                result.append(job.prefill_offset)
-            return result
-
+        ends = partial(self._chunk_ends, engine)
         self.assertEqual(ends(8), [3, 6, 8])
         self.assertEqual(ends(9), [8, 9])  # a long prompt keeps its chunks
         self.assertEqual(ends(20, reused=13), [16, 19, 20])
@@ -1345,6 +1338,48 @@ class EngineUnitTests(unittest.TestCase):
         engine.config.prefill_chunk_tokens = 0
         self.assertEqual(ends(15, cut=10), [10, 15])
         self.assertEqual(ends(15), [15])
+
+    def test_a_text_has_larger_chunks_when_the_stages_accept_them(self) -> None:
+        engine = _root_batch_test_engine(
+            prefill_chunk_tokens=64, max_prefill_chunk_tokens=256, prefill_inflight_chunks=2, short_prefill_tokens=24,
+        )
+        ends = partial(self._chunk_ends, engine)
+        self.assertEqual(ends(600), [128, 256, 384, 512, 600])
+        self.assertEqual(ends(1_300), [192, 384, 576, 768, 960, 1_152, 1_300])
+        self.assertEqual(ends(1_300, reused=1_000), [1_128, 1_256, 1_300])  # the turn adds 300
+        self.assertEqual(ends(60), [24, 48, 60])
+        # The common text keeps the chunks that any chat could copy.
+        self.assertEqual(ends(400, cut=100), [64, 100, 228, 356, 400])
+        self.assertEqual(ends(400, cut=100, reused=100), [228, 356, 400])
+        engine.config.prefill_chunk_tokens = 0
+        self.assertEqual(ends(600), [256, 512, 600])
+
+    def test_a_request_is_refused_when_its_chunks_cannot_travel(self) -> None:
+        def bytes_of(tokens: int) -> int:
+            return _prefill_frame_byte_reservation(TensorCodec.FP32, tokens, 4)
+
+        for tokens, most, limit, fits in (
+            (100, None, bytes_of(8), True), (100, None, bytes_of(8) - 1, False),
+            (100, 32, bytes_of(32), True), (100, 32, bytes_of(32) - 1, False), (8, 32, bytes_of(8), True),
+        ):
+            with self.subTest(tokens=tokens, most=most, limit=limit):
+                engine = _root_batch_test_engine(
+                    prefill_chunk_tokens=8, max_prefill_chunk_tokens=most, prefill_inflight_bytes=limit,
+                )
+                request = GenerationInput(1, torch.ones((1, tokens), dtype=torch.long), 1)
+                refused = nullcontext() if fits else self.assertRaisesRegex(ValueError, "prefill_inflight_bytes")
+                with refused:
+                    engine._validate_prefill_credit_capacity(request)
+
+    @staticmethod
+    def _chunk_ends(engine: DistributedPipelineEngine, total: int, *, cut: int = 0, reused: int = 0) -> list[int]:
+        job = _GenerationJob(GenerationInput(1, torch.ones((1, total), dtype=torch.long), 1), None)
+        job.common_cut, job.reused_tokens, job.prefill_offset = cut, reused, reused
+        result = []
+        while job.prefill_offset < total:
+            job.prefill_offset = engine._next_prefill_end(job, total)
+            result.append(job.prefill_offset)
+        return result
 
     def test_pieces_keep_as_many_tokens_in_flight_as_whole_chunks(self) -> None:
         engine = _root_batch_test_engine(
@@ -3670,6 +3705,7 @@ class ContinuousSchedulerIntegrationTests(unittest.TestCase):
 def _root_batch_test_engine(
     *,
     prefill_chunk_tokens: int,
+    max_prefill_chunk_tokens: int | None = None,
     prefill_inflight_chunks: int = 1,
     prefill_inflight_bytes: int = 0,
     short_prefill_tokens: int = 0,
@@ -3685,6 +3721,7 @@ def _root_batch_test_engine(
         boundaries=(0, 1, 2),
         max_active_sequences=8,
         prefill_chunk_tokens=prefill_chunk_tokens,
+        max_prefill_chunk_tokens=max_prefill_chunk_tokens,
         prefill_inflight_chunks=prefill_inflight_chunks,
         prefill_inflight_bytes=prefill_inflight_bytes,
         short_prefill_tokens=short_prefill_tokens,

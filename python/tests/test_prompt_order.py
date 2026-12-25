@@ -11,8 +11,13 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+import torch
+
 from distributed_runtime import engine as engine_module
-from distributed_runtime.prompt_order import MAX_WINDOW_CHUNKS, PromptWindow, one_text_at_a_time
+from distributed_runtime.engine import GenerationInput
+from distributed_runtime.prompt_order import (
+    CHUNK_COST, MAX_WINDOW_CHUNKS, PromptWindow, chunk_size, one_text_at_a_time,
+)
 from tests.test_give_way import _Gives
 from tests.test_sampled_words import _Route, expected
 
@@ -61,11 +66,38 @@ class TextOrderTests(unittest.TestCase):
         self.assertEqual(orders, {True: [(65, 1), (900, 2), (3, 4), (64, 9)], False: [(3, 4), (64, 9)]})
 
 
+class ChunkTests(unittest.TestCase):
+    def test_a_route_reads_a_text_about_as_soon_as_with_the_best_size(self) -> None:
+        def time_of(size: int) -> int:  # a stage takes one for each token
+            chunks = math.ceil(text / size)
+            return chunks * CHUNK_COST + text + (stages - 1) * (CHUNK_COST + size)
+
+        for stages in (2, 3, 4, 8):
+            for text in (65, 100, 321, 612, 1_193, 3_534, 30_000):
+                with self.subTest(stages=stages, text=text):
+                    size = chunk_size(text, least=64, most=256, stages=stages)
+                    self.assertLessEqual(time_of(size), 1.02 * min(map(time_of, (64, 128, 192, 256))))
+
+    def test_the_text_and_the_route_decide_the_size(self) -> None:
+        sizes = {
+            text: [chunk_size(text, least=64, most=300, stages=stages) for stages in (1, 2, 4)]
+            for text in (10, 321, 1_193, 3_534)
+        }
+        self.assertEqual(sizes, {
+            10: [256, 64, 64], 321: [256, 128, 64], 1_193: [256, 192, 128], 3_534: [256, 256, 192],
+        })
+
+    def test_the_size_does_not_change_without_room_to_grow(self) -> None:
+        for least, most in ((64, 64), (64, 0), (math.inf, 0), (math.inf, 256)):
+            self.assertEqual({chunk_size(text, least=least, most=most, stages=2) for text in (10, 3_534)}, {least})
+        self.assertEqual(chunk_size(3_534, least=64, most=127, stages=2), 64)
+
+
 class _Fixed:
     """The chunks of the configuration, whatever the distance."""
 
     def __init__(self, chunks: int) -> None:
-        self.chunks = chunks
+        self.chunks = self.most = chunks
 
     def answered(self, _sent: float, _arrived: float) -> None:
         pass
@@ -197,6 +229,46 @@ class FarRouteTests(unittest.TestCase):
             self.assertGreater(stats["high_water_chunks"], 3)
             self.assertLessEqual(stats["high_water_chunks"], 12)
             self.assertEqual((stats["current_chunks"], stats["completed_chunks"]), (0, 60))
+
+    @staticmethod
+    def _grows() -> _Route:
+        return _Route(
+            _Gives, others=_Gives, prefill_chunk_tokens=32, max_prefill_chunk_tokens=128, sealed_wave_tokens=1,
+            prefill_inflight_chunks=3, max_active_sequences=4,
+        )
+
+    def test_every_stage_gets_the_chunks_of_each_text(self) -> None:
+        with self._grows() as route:
+            for size, chunks in ((480, [96] * 5), (230, [64, 64, 64, 38]), (100, [32, 32, 32, 4]), (20, [20])):
+                text = [(place * 3) % 40 for place in range(size)]
+                self.assertEqual(route.answer(text, 3), expected(text, 3))
+                for stage in route.stages.values():
+                    self.assertEqual([size for _request, size in stage.log if size > 1], chunks)
+                    stage.log.clear()
+
+    def test_the_window_has_the_chunks_of_the_text_that_goes_first(self) -> None:
+        texts = [[(place * turn) % 40 for place in range(size)] for turn, size in ((1, 480), (3, 230))]
+        requests = [GenerationInput(client, torch.tensor([text]), 3) for client, text in enumerate(texts)]
+        go = threading.Event()
+        with patch.object(engine_module, "PromptWindow", _Fixed), self._grows() as route:
+
+            def travelling() -> int:
+                return route.engine.prefill_window_stats["current_chunks"]
+
+            route.stages[2].at_pause = lambda _request_id: go.wait(10)
+            asked = route.engine.submit(requests)
+            try:
+                deadline = time.monotonic() + 5
+                while travelling() < 3 and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                time.sleep(0.1)  # enough to send more
+                self.assertEqual(travelling(), 3)
+            finally:
+                go.set()
+            for text, future in zip(texts, asked, strict=True):
+                self.assertEqual(future.result(20).token_ids, expected(text, 3))
+            sizes = [size for _request, size in route.stages[1].log if size > 1]
+            self.assertEqual(sizes, [64, 64, 64, 38] + [96] * 5)
 
 
 if __name__ == "__main__":

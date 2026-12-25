@@ -83,6 +83,29 @@ and the limit of bytes for each request still holds.
 The window belongs to all the texts together. A route with one configured chunk
 keeps waiting for the answer to each one.
 
+## Each text has its own chunks
+
+A model with experts reads faster in large chunks, because a node then uses each
+expert for more tokens at once. But no node begins before the one ahead of it ends
+the first chunk, so the best size depends on the text and on the nodes. With
+Qwen3-30B-A3B in two CPU stages, the best one was 256 for a text of 3,500 tokens,
+and 64 or 128 for one of 300.
+
+The root chooses between the configured size and the largest one that the stages
+accept. Each chunk costs a stage as much as *c* more tokens, so a text of *N*
+tokens in a route of *S* stages has chunks of about *√(c · N / (S - 1))*. In the
+measurements, *c* is 35. The size is always a multiple of the configured one, which
+is 64 in an automatic route: llama.cpp computes the attention in blocks of 64
+tokens, and with chunks of 200 each token took longer than with 192.
+
+- A message in pieces and a common beginning keep their own sizes.
+- An automatic route accepts up to 256 tokens for a model with experts, or as many
+  as its slowest link sends in 0.2 s. The words of the other chats wait behind a
+  chunk that is being sent. Dense models gain half as much and keep the configured
+  size, since a node from before this version would not accept the option.
+- With the complete model on one node nobody waits for the first chunk, so all of
+  them have the largest size.
+
 ## One node with the complete model
 
 A node that holds the complete model used to serve one chat at a time. The second
@@ -157,7 +180,8 @@ are almost equally likely the answer may continue with the other one.
   give to them. In the measurement, from 38 to 42 s with a chat that wrote all
   the time.
 - **Memory.** Every request needs its own work buffers, about 15 MB in a stage
-  with nine layers of Qwen3-4B.
+  with nine layers of Qwen3-4B. With 24 layers of Qwen3-30B-A3B they take 14 MB for
+  chunks of 64 tokens and 47 MB for those of 256.
 - **Later cancellation.** The chunks on the way of a cancelled text are still
   computed, and far stages have more of them.
 - **The memory of those that wait.** Each token of a conversation takes 164 KB in

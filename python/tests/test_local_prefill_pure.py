@@ -88,12 +88,13 @@ class Runner:
 
 
 class LocalPrefillTests(unittest.TestCase):
-    def exercise(self, chunk, *, cancel=False, fail=False, limit=3):
+    def exercise(self, chunk, *, largest=None, cancel=False, fail=False, limit=3):
         signal = threading.Event()
         runner = Runner(signal, cancel=cancel, fail=fail)
         engine = SimpleNamespace(
             _state_lock=threading.Lock(), _cancel={41: signal},
-            _runner=runner, _conversations=runner, config=SimpleNamespace(prefill_chunk_tokens=chunk),
+            _runner=runner, _conversations=runner,
+            config=SimpleNamespace(prefill_chunk_tokens=chunk, max_prefill_chunk_tokens=largest),
         )
         request = SimpleNamespace(
             client_id=41, input_ids=Tensor([list(range(1, 8))]), max_new_tokens=limit, eos_token_ids={9}, sampling=False,
@@ -119,6 +120,14 @@ class LocalPrefillTests(unittest.TestCase):
                 self.assertEqual(callbacks, [(41, 7, 0), (41, 9, 1)])
                 self.assertEqual(runner.begun, [41])
                 self.assertEqual(runner.ended, [(41, [7, 9])])
+
+    def test_one_node_reads_the_largest_chunks(self):
+        for chunk, largest, parts in ((2, 3, [[1, 2, 3], [4, 5, 6]]), (2, 7, []), (2, 2, [[1, 2], [3, 4], [5, 6]]), (0, 3, [])):
+            with self.subTest(chunk=chunk, largest=largest):
+                run, runner, _callbacks = self.exercise(chunk, largest=largest)
+                self.assertEqual(run()[0].token_ids, (7, 9))
+                self.assertEqual(runner.prefixes, parts)
+                self.assertEqual(runner.projections[0], list(range(1, 8))[sum(map(len, parts)):])
 
     def test_cancellation_between_prefix_chunks_releases_kv_once(self):
         run, runner, callbacks = self.exercise(2, cancel=True)

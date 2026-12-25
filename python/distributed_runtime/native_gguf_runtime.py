@@ -61,6 +61,9 @@ if TYPE_CHECKING:
 
 
 _PACKAGE_ID = re.compile(r"^[0-9a-f]{64}$")
+# The tokens that a stage on CPU computes at once. A route with larger chunks
+# reads them whole, up to a limit: every request keeps scratch space for them.
+CPU_BATCH_TOKENS, MAX_CPU_BATCH_TOKENS = 64, 256
 
 
 @dataclass(frozen=True, slots=True)
@@ -245,6 +248,7 @@ def native_gguf_runtime_from_args(
         raise ValueError("llama.cpp execution needs --llama-cpp-build-dir and --llama-cpp-view-cache")
     compact_cpu = getattr(args, "llama_cpp_compact_cpu", False)
     only_cpu = compact_cpu and args.llama_cpp_gpu_layers == 0
+    largest_chunk = getattr(args, "max_prefill_chunk_tokens", None) or 0
     return NativeGgufRuntimeConfig(package=package, package_id=package_id, llama_cpp=LlamaCppExecutorConfig(
         build_dir=args.llama_cpp_build_dir,
         view_cache=args.llama_cpp_view_cache,
@@ -255,7 +259,7 @@ def native_gguf_runtime_from_args(
         waiting_tokens=getattr(args, "llama_cpp_waiting_tokens", 0),
         compact_cpu=compact_cpu,
         # Bound activation scratch space independently of the context and wire frame.
-        batch_tokens=64 if only_cpu else 512,
+        batch_tokens=min(max(CPU_BATCH_TOKENS, largest_chunk), MAX_CPU_BATCH_TOKENS) if only_cpu else 512,
         interruptible=only_cpu and args.llama_cpp_max_sequences > 1 and not getattr(args, "llama_cpp_uninterrupted", False),
     ))
 

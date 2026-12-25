@@ -1,7 +1,7 @@
-"""The order of the prompts at a root that reads one chunk at a time.
+"""The order of the prompts at a root that reads one chunk at a time, and their chunks.
 
 The stages read one long text sooner than they read several by turns, and only
-if none of them waits for the next chunk. The root alone decides both things.
+if none of them waits for the next chunk. The root alone decides these things.
 """
 
 from __future__ import annotations
@@ -16,6 +16,27 @@ MAX_WINDOW_CHUNKS = 64
 # Chunks on the way for each one that the stages could work on at a time. The
 # time of a stage varies, and one that waits for the next chunk never recovers it.
 WINDOW_MARGIN = 1.5
+# What a stage spends on each chunk besides its tokens, as if it had this many
+# more: measured with a model with experts on CPU (docs/STATUS_AND_EVIDENCE.md).
+CHUNK_COST = 35
+
+
+def chunk_size(text: int, *, least: float, most: float, stages: int) -> float:
+    """The tokens of each chunk of a text: some times ``least``, up to ``most``.
+
+    With larger chunks the stages spend less on each token, but each one waits
+    longer for the first. The best size grows with the root of the text, and
+    falls with that of the stages that wait. It is always a whole number of
+    times ``least`` because llama.cpp computes the attention of 64 tokens at
+    once, and that of a few takes as long.
+    """
+
+    if most <= least:
+        return least
+    times = int(most // least)
+    if stages > 1:
+        times = min(times, max(1, round(math.sqrt(CHUNK_COST * text / (stages - 1)) / least)))
+    return times * least
 
 
 class Reader(Protocol):

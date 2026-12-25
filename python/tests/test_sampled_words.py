@@ -581,7 +581,7 @@ class OneNodeTests(unittest.TestCase):
         engine = LocalPipelineEngine.__new__(LocalPipelineEngine)
         engine._runner = backend(SimpleNamespace(first=True, last=True))
         engine._state_lock, engine._cancel = threading.Lock(), {1: threading.Event()}
-        engine.config = SimpleNamespace(prefill_chunk_tokens=2)
+        engine.config = SimpleNamespace(prefill_chunk_tokens=2, max_prefill_chunk_tokens=None)
         engine._conversations = Conversations(engine._runner, most=0, seconds=1)
         steps = engine._steps(GenerationInput(1, torch.tensor([[5, 6, 7]]), 30, **request), None)
         while True:

@@ -24,6 +24,7 @@ import {
   loadOrCreateWorkerAdmissionCredential,
   workerAdmissionSigner,
 } from "../worker/admission-credential.js";
+import { activationCodec } from "./codecs.js";
 import { evaluateDistributionPlan, llamaCppSequenceSlots, stageMemoryBytes } from "./cost-model.js";
 import { automaticSearchOptions, TopologyBeamPlanner } from "./planners.js";
 import { activationStartupObservation, type ActivationStartupObservation } from "./activation-startup-observation.js";
@@ -55,7 +56,7 @@ import type {
 } from "./types.js";
 import { UNMEASURED_RTT_MS } from "../core/rtt.js";
 import { browserLayerRuntimeEnvironment } from "./process-environment.js";
-import { MAX_LLAMA_CPP_WAITING_TOKENS, NATIVE_GGUF_SOURCE_SCHEMA } from "./native-gguf-source.js";
+import { largestExpertChunk, MAX_LLAMA_CPP_WAITING_TOKENS, NATIVE_GGUF_SOURCE_SCHEMA } from "./native-gguf-source.js";
 
 export const AUTO_DISTRIBUTE_SCHEMA = "gdlp-auto-distribute/1";
 export { MODEL_PROFILE_SCHEMA, type CompiledModelProfile } from "./compiled-model-profile.js";
@@ -543,6 +544,12 @@ export function compileAutoDistribution(
         llamaCpp: {
           contextTokens: workload.contextTokens, maxSequences: workload.llamaCppSlots,
           ...(waiting ? { waitingTokens: waiting } : {}),
+          ...(profile.inspection.architecture === "qwen3moe" ? {
+            maxChunkTokens: largestExpertChunk(
+              slowestLinkMbps(manifest, topology),
+              manifest.hiddenSize * activationCodec(manifest.plans.prefill.activationCodec).bytesPerElement,
+            ),
+          } : {}),
         },
       }),
     } }),
@@ -574,6 +581,13 @@ export function compileAutoDistribution(
     launch,
     boundaries: stageBoundaries(manifest),
   };
+}
+
+/** Of those that carry the prompts. A single node has none. */
+function slowestLinkMbps(manifest: RuntimePipelineManifestV2, { links }: RuntimeTopology): number {
+  const members = manifest.plans.prefill.stages.map((stage) => stage.anchor.memberId);
+  return Math.min(...members.slice(1).map((to, index) =>
+    links.find((link) => link.from === members[index] && link.to === to)?.bandwidthMbps ?? 0));
 }
 
 /**
