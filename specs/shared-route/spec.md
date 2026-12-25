@@ -7,7 +7,8 @@ other chats go on meanwhile, and end the texts themselves sooner.
 Status: the Python runtime implements them. They need no option and no new
 message between the nodes. They apply to the CPU stages of the pinned llama.cpp
 build that hold several requests, and to the root when it reads one chunk at a
-time. Measurements are in
+time. A node with the complete model shares its time in a
+[similar way](#one-node-with-the-complete-model). Measurements are in
 [Status and evidence](../../docs/STATUS_AND_EVIDENCE.md#many-chats-on-one-route-2026-12-24).
 
 ## Why
@@ -67,6 +68,36 @@ and the limit of bytes for each request still holds.
 The window belongs to all the texts together. A route with one configured chunk
 keeps waiting for the answer to each one.
 
+## One node with the complete model
+
+A node that holds the complete model used to serve one chat at a time. The second
+one waited for the end of the whole answer to the first. Now up to
+`--max-active-sequences` of them go by turns, with the same order: one word for
+each chat that writes, a message before the rest of a long text, and one text
+after another.
+
+A route has idle moments between two words of a chat, and the texts advance then.
+This node has none, so a text would wait until everybody had finished. It also has
+its share: after a word of each of the others, it goes on for as long as one word
+takes.
+
+The node computes the same as before in the same total time. Two chats that write
+at once share its speed, and nobody waits for somebody else's whole answer.
+
+It also keeps the last conversations, as a route already did. The next message of
+a chat brings the whole conversation again, and the node reads only what is new.
+It goes on from the last word that it has read, also when somebody stopped the
+answer. A conversation ends when nobody goes on with it for some minutes, or when
+a later one needs its place. Only requests with the same session find it.
+
+Both need llama.cpp, which reserves the memory of every place when it starts. An
+automatic route keeps conversations only if the operator gives places for them in
+`runtime.llamaCppRetainedSessions`. With the complete model on one node, a root
+from before this version does not start with them.
+
+With a GPU, a chunk of a text cannot stop, so the words go between two chunks.
+Other executors still serve one chat at a time and keep none.
+
 ## What stays exact
 
 Nothing changes in what a stage computes, only when. Each request has its own
@@ -74,6 +105,10 @@ llama.cpp context. A chunk only stops after a matrix product or an attention, an
 the quick operations that ggml joins with the next one stay together. The physical
 test compares every output, bit by bit, of words inside a message inside a text
 with those of the same inputs one after another.
+
+A kept conversation gives the same scores as reading all of it again in the same
+parts. llama.cpp may round a chunk of another size differently, so when two words
+are almost equally likely the answer may continue with the other one.
 
 ## What it costs
 

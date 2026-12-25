@@ -229,6 +229,12 @@ class LlamaCppStageRunner:
 
     # Lifecycle ------------------------------------------------------------
 
+    @property
+    def alive(self) -> bool:
+        """False once the executor has stopped. No request will work after that."""
+
+        return self._process.poll() is None
+
     def begin(self, request_id: int) -> None:
         # Advertise a waiting user before blocking on the per-runner lock.
         # A calibration yields at its next sample boundary.

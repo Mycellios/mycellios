@@ -28,6 +28,7 @@ from distributed_runtime.llama_cpp_runtime import BatchClassReport, StageOutput
 from distributed_runtime.llama_cpp_view import LLAMA_CPP_VIEW_VERSION, ensure_llama_cpp_view, llama_cpp_view_path
 from distributed_runtime.native_gguf import NativeGgufError, build_native_gguf_stage, parse_gguf
 from distributed_runtime.native_gguf_runtime import add_native_gguf_arguments, native_gguf_runtime_from_args
+from distributed_runtime.prefill import consume_prefill
 from tests.test_native_gguf import _write_config, _write_gguf
 
 _HIDDEN = 4
@@ -51,6 +52,20 @@ def _model_tensors(layers: int, *, tied: bool = False) -> dict[str, tuple[int, t
         tensors[f"blk.{layer}.attn_norm.weight"] = _tensor(100.0 * layer, (_HIDDEN,))
         tensors[f"blk.{layer}.attn_q.weight"] = _tensor(100.0 * layer + 50.0, (_HIDDEN, _HIDDEN))
     return tensors
+
+
+def read_chunks(runner, request_id: int, input_ids, *, chunk: int):
+    """Read a prompt as a node with the complete model does. Returns the last chunk, which it projects."""
+
+    steps = consume_prefill(
+        runner, SimpleNamespace(prefill_chunk_tokens=chunk),
+        SimpleNamespace(client_id=request_id, input_ids=input_ids), threading.Event(), request_id,
+    )
+    while True:
+        try:
+            next(steps)
+        except StopIteration as end:
+            return end.value
 
 
 class _Fixture:
@@ -495,8 +510,6 @@ class RunnerShutdownTests(unittest.TestCase):
     def test_a_complete_model_reads_a_long_prompt_in_chunks(self) -> None:
         import torch
 
-        from distributed_runtime.prefill import consume_prefill
-
         replies = io.BytesIO()
         for _ in range(2):
             protocol.write_response(replies, protocol.STATUS_OK, protocol.KIND_EMPTY, 0, b"")
@@ -506,10 +519,7 @@ class RunnerShutdownTests(unittest.TestCase):
         runner = self._runner(process)
         runner.spec, runner.tail = SimpleNamespace(first=True), True
         runner._positions, runner._meanwhile, runner._paused = {5: 0}, None, 0
-        rest = consume_prefill(
-            runner, SimpleNamespace(prefill_chunk_tokens=4),
-            SimpleNamespace(client_id=5, input_ids=torch.arange(10).reshape(1, 10)), threading.Event(),
-        )
+        rest = read_chunks(runner, 5, torch.arange(10).reshape(1, 10), chunk=4)
         self.assertEqual(rest.tolist(), [[8, 9]])  # it projects these
         self.assertEqual(runner.sequence_length(5), 8)
         process.stdin.seek(0)
@@ -646,7 +656,6 @@ class PhysicalTwoStageTests(unittest.TestCase):
         from distributed_runtime.llama_cpp_install import select_build
         from distributed_runtime.model import StageModelSpec
         from distributed_runtime.native_gguf_runtime import NativeGgufRuntimeConfig, build_native_gguf_stage_runner
-        from distributed_runtime.prefill import consume_prefill
 
         total = int(json.loads(Path(_CONFIG).read_text(encoding="utf-8"))["num_hidden_layers"])
         cut = total // 2
@@ -716,10 +725,7 @@ class PhysicalTwoStageTests(unittest.TestCase):
                 # A complete model reads a long prompt in chunks, like a route.
                 single.end(0)
                 single.begin(0)
-                rest = consume_prefill(
-                    single, SimpleNamespace(prefill_chunk_tokens=5),
-                    SimpleNamespace(client_id=0, input_ids=prompt), threading.Event(),
-                )
+                rest = read_chunks(single, 0, prompt, chunk=5)
                 self.assertLess(rest.shape[1], prompt.shape[1])
                 self.assertEqual(single.forward_ids_with_tokens(0, rest)[1], reference[0])
             finally:

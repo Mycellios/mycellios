@@ -1,7 +1,8 @@
 """A complete model on one computer, behind the same contract as a route."""
 from __future__ import annotations
 
-from concurrent.futures import Future, ThreadPoolExecutor
+from collections.abc import Generator
+from concurrent.futures import Future
 import threading
 import time
 from typing import Any
@@ -9,6 +10,7 @@ from typing import Any
 import torch
 from transformers import AutoConfig
 
+from .conversations import Conversations
 from .engine import (
     GenerationInput,
     GenerationOutput,
@@ -31,6 +33,7 @@ from .ram_backed_moe_runtime import (
     validate_ram_backed_moe_binding,
 )
 from .sampled_words import WordDice, can_score, next_scores
+from .turns import Turns
 
 
 class LocalPipelineEngine:
@@ -39,6 +42,8 @@ class LocalPipelineEngine:
     A complete local model is not represented as two fake network stages. One
     worker thread owns the full first+last runner, preserving deterministic KV
     mutation and request cancellation while exposing the server engine contract.
+    With llama.cpp, up to ``max_active_sequences`` requests share that thread by
+    turns, and up to ``max_retained_sessions`` chats wait for their next message.
     """
 
     def __init__(self, config: PipelineEngineConfig) -> None:
@@ -48,24 +53,20 @@ class LocalPipelineEngine:
             raise ValueError("local pipeline engine cannot use a remote first stage")
         if config.speculative_max_draft_tokens > 0:
             raise ValueError("single-stage speculation is not yet certified")
-        if config.max_retained_sessions > 0:
-            raise ValueError(
-                "single-stage session retention is not yet certified; "
-                "set max_retained_sessions to 0"
-            )
         self.config = config
         self._state_lock = threading.Lock()
         self._closed = False
-        self._fatal_error: str | None = None
         self._cancel: dict[int, threading.Event] = {}
-        self._executor = ThreadPoolExecutor(
-            max_workers=1,
-            thread_name_prefix="mycellios-local-engine",
-        )
-
         ram_config = (config.ram_backed_moe_stages or (None,))[0]
         paged_config = (config.paged_kv_stages or (None,))[0]
         native_config = (config.native_gguf_stages or (None,))[0]
+        # It reserves the memory of several sequences when it starts.
+        together = native_config is not None and native_config.llama_cpp is not None
+        if config.max_retained_sessions > 0 and not together:
+            raise ValueError(
+                "single-stage session retention needs the llama-cpp executor; "
+                "set max_retained_sessions to 0"
+            )
         native_package: NativeGgufStagePackage | None = None
         if native_config is not None:
             native_package = verify_native_gguf_stage(
@@ -173,6 +174,16 @@ class LocalPipelineEngine:
                 device=config.device,
                 dense_tiering=config.dense_tiering,
             )
+        self._conversations = Conversations(
+            self._runner, most=config.max_retained_sessions, seconds=config.retained_session_ttl_seconds,
+            most_tokens=config.max_retained_session_tokens,
+        )
+        self._turns = Turns(
+            config.max_active_sequences if together else 1, name="mycellios-local-engine",
+            tidy=self._conversations.expire,
+        )
+        if together:
+            self._runner.give_way_to(self._turns.meanwhile)
 
     @property
     def stages(self) -> int:
@@ -181,12 +192,12 @@ class LocalPipelineEngine:
     @property
     def healthy(self) -> bool:
         with self._state_lock:
-            return not self._closed and self._fatal_error is None
+            return not self._closed and self.fatal_error is None
 
     @property
     def fatal_error(self) -> str | None:
-        with self._state_lock:
-            return self._fatal_error
+        # An error ends one request. Without its executor, the node can serve none.
+        return None if getattr(self._runner, "alive", True) else "the executor of the model has stopped"
 
     @property
     def root_parameter_bytes(self) -> int:
@@ -209,7 +220,7 @@ class LocalPipelineEngine:
 
     @property
     def session_stats(self) -> dict[str, Any]:
-        return {"configured": False, "retained_sessions": 0}
+        return self._conversations.stats
 
     @property
     def prefill_window_stats(self) -> dict[str, Any]:
@@ -264,7 +275,7 @@ class LocalPipelineEngine:
                 self._cancel[request.client_id] = threading.Event()
         futures: list[Future[GenerationOutput]] = []
         for request in requests:
-            future = self._executor.submit(self._generate_one, request, on_token)
+            future = self._turns.add(self._steps(request, on_token))
             future.add_done_callback(
                 lambda _future, client_id=request.client_id: self._forget(client_id)
             )
@@ -293,28 +304,29 @@ class LocalPipelineEngine:
             self._closed = True
             for signal in self._cancel.values():
                 signal.set()
-        self._executor.shutdown(wait=True, cancel_futures=False)
+        self._turns.close()
         self._runner.close()
 
     def _forget(self, client_id: int) -> None:
         with self._state_lock:
             self._cancel.pop(client_id, None)
 
-    def _generate_one(
+    def _steps(
         self,
         request: GenerationInput,
         callback: TokenCallback | None,
-    ) -> GenerationOutput:
+    ) -> Generator[int, None, GenerationOutput]:
+        """One request, a chunk of its prompt or a word at a time. See ``Turns``."""
+
         with self._state_lock:
             cancelled = self._cancel[request.client_id]
         started = time.perf_counter()
         arrivals: list[float] = []
         tokens: list[int] = []
-        began = False
+        words: list[int] | None = None  # as long as nothing has failed, all of them
+        sequence, known = self._conversations.begin(request)
         try:
-            self._runner.begin(request.client_id)
-            began = True
-            current = consume_prefill(self._runner, self.config, request, cancelled)
+            current = yield from consume_prefill(self._runner, self.config, request, cancelled, sequence, known)
             finish_reason = "length"
             dice = (
                 WordDice.of(request)
@@ -322,6 +334,8 @@ class LocalPipelineEngine:
                 else None
             )
             for step in range(request.max_new_tokens):
+                if step:
+                    yield 0
                 if cancelled.is_set():
                     raise GenerationCancelledError(
                         f"generation {request.client_id} was cancelled"
@@ -332,10 +346,10 @@ class LocalPipelineEngine:
                         "single-stage runner does not implement direct token projection"
                     )
                 if dice is None:
-                    _, token_value = project(request.client_id, current, token_mode="last")
+                    _, token_value = project(sequence, current, token_mode="last")
                 else:
                     (token_value,) = dice.words(
-                        next_scores(self._runner, request.client_id, current),
+                        next_scores(self._runner, sequence, current),
                         dice.prompt_tokens + step,
                     )
                 if not isinstance(token_value, int):
@@ -353,6 +367,7 @@ class LocalPipelineEngine:
                     [[token]],
                     dtype=request.input_ids.dtype,
                 )
+            words = tokens
             intervals = [
                 (right - left) * 1_000
                 for left, right in zip(arrivals, arrivals[1:])
@@ -364,7 +379,10 @@ class LocalPipelineEngine:
                 ttft_ms=(arrivals[0] - started) * 1_000,
                 tpot_ms=sum(intervals) / len(intervals) if intervals else 0.0,
                 total_ms=(arrivals[-1] - started) * 1_000,
+                reused_kv_tokens=known,
             )
+        except GenerationCancelledError:
+            words = tokens  # who stops an answer goes on from there
+            raise
         finally:
-            if began:
-                self._runner.end(request.client_id)
+            self._conversations.end(sequence, request, words)

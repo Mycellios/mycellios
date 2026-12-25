@@ -263,6 +263,18 @@ describe("GGUF model profiles from a tensor manifest", () => {
       expect(args[args.indexOf("--llama-cpp-max-sequences") + 1]).toBe("3");
       expect(args[args.indexOf("--llama-cpp-context-tokens") + 1]).toBe("513");
     }
+    // One node with the complete model keeps its conversations too.
+    config.distribution = { ...config.distribution, minimumStages: 1, maximumStages: 1 };
+    config.nodes.pop();
+    for (const retained of [2, 0]) {
+      config.runtime.llamaCppRetainedSessions = retained;
+      const [root, ...others] = compileAutoDistribution(config, resolved!.profile).launch.launchOrder;
+      expect(others).toEqual([]);
+      const { args } = root!.command;
+      expect(args[args.indexOf("--max-retained-sessions") + 1]).toBe(String(retained));
+      expect(args[args.indexOf("--llama-cpp-max-sequences") + 1]).toBe(String(1 + retained));
+    }
+    config.runtime.llamaCppRetainedSessions = 2;
     config.workload.concurrentSequences = 3;
     expect(() => compileAutoDistribution(config, resolved!.profile)).toThrow("automatic_llama_cpp_active_sequences_exceed_capacity");
   });

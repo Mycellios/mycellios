@@ -28,6 +28,7 @@ import numpy as np
 import torch
 
 from distributed_runtime import engine as engine_module, stage as stage_module
+from distributed_runtime.conversations import Conversations
 from distributed_runtime.engine import DistributedPipelineEngine, GenerationInput, PipelineEngineConfig
 from distributed_runtime.local_engine import LocalPipelineEngine
 from distributed_runtime.lossless_sampling import CounterSamplingRng, probabilities_from_logits
@@ -581,7 +582,13 @@ class OneNodeTests(unittest.TestCase):
         engine._runner = backend(SimpleNamespace(first=True, last=True))
         engine._state_lock, engine._cancel = threading.Lock(), {1: threading.Event()}
         engine.config = SimpleNamespace(prefill_chunk_tokens=2)
-        return engine._generate_one(GenerationInput(1, torch.tensor([[5, 6, 7]]), 30, **request), None).token_ids
+        engine._conversations = Conversations(engine._runner, most=0, seconds=1)
+        steps = engine._steps(GenerationInput(1, torch.tensor([[5, 6, 7]]), 30, **request), None)
+        while True:
+            try:
+                next(steps)
+            except StopIteration as end:
+                return end.value.token_ids
 
     def test_a_complete_model_draws_its_words_too(self) -> None:
         for backend in (_Torch, _LlamaCpp):

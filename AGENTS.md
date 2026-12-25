@@ -1235,6 +1235,9 @@ These rules apply to the complete repository.
   Keep the frames of one request in order, and let each stage decide alone, since
   older ones serve in the order of arrival. Check test_give_way and
   test_prompt_order, also with a real model when the pinned llama.cpp changes.
+  A node with the complete model serves its chats by turns in the only thread that
+  uses the runner, and keeps conversations only with llama.cpp. An error ends one
+  request, never that thread. Check test_turns and test_conversations.
   Preserve the native stream's validated finish reason for tasks and canaries.
   EOS can coincide with the output cap. Check adapters and worker-hardening.
   Check full-block prefill, truncation and verification against one stage

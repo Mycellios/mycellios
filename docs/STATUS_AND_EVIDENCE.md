@@ -57,6 +57,32 @@ five times for the words and twice for the new messages. The tokens were the sam
 In the slow run, other jobs took the CPU of one VM: the prompt alone also needed
 21.9 s.
 
+One node with the complete model also serves several chats at once now, with
+llama.cpp. Qwen3-0.6B Q8_0 with one thread and two runs, with the same texts
+before and now:
+
+| One node | Before | Now |
+| --- | ---: | ---: |
+| First word of a new message, alone | 0.3–0.4 s | 0.3–0.4 s |
+| The same while another chat sends a text of 1,192 tokens | 13.1–13.7 s | 0.3–0.4 s |
+| The same, with a third chat that writes | 17.4–17.5 s | 0.6–0.7 s |
+| First word of that text, with the new messages | 14.5–15.1 s | 16.5–18.5 s |
+| First word of a story while an email is written | 3.4–3.5 s | 1.1–1.2 s |
+| Until both end | 5.8–6.0 s | 5.7 s |
+| First word of the last of three answers | 5.0–5.3 s | 2.2–2.3 s |
+| Until the three end | 7.6–8.2 s | 7.5–8.2 s |
+
+The same node can keep a conversation for its next message. The complete
+Qwen3-14B Q4_K_M on one node, with three threads and two runs. The first message
+has 807 tokens and the others are short. Seconds until the first word, with the
+same three answers:
+
+| Message | Reading all of it, as before | With the conversation kept |
+| --- | ---: | ---: |
+| First | 50.8–51.5 | 51.1–52.3 |
+| Second | 54.2–54.7 | 4.4–4.5 |
+| Third | 58.3–60.4 | 4.4–4.6 |
+
 - **The other chats hardly notice a long text**, whatever the size of its chunks.
 - **The long text pays for it.** Its first word came 2 to 3 s later while the
   other chat wrote all the time.
@@ -67,10 +93,17 @@ In the slow run, other jobs took the CPU of one VM: the prompt alone also needed
 - A test with a real Qwen3-0.6B gives the same bits with words inside a message
   inside a text and with the same inputs one after another.
 - Each request takes about 15 MB more in a stage of nine layers of Qwen3-4B.
+- **On one node, each answer is slower while others are written**: 45 to 71 ms per
+  word instead of 27 with two or three at once. All of them end at the same time
+  as before.
+- With Qwen3-0.6B, one of the three answers of a kept conversation was another
+  text. Its scores were the same bits as after reading all of it in the same
+  parts. llama.cpp rounds chunks of 64 tokens and shorter ones differently.
 
-Except for the last table, everything ran on one VM. Both also had other jobs. The
-delays are emulated, so they are not evidence between hosts. No GPU or public
-route was tested, and physical separation of the hosts was not established.
+Except for the table with and without pauses, each test ran on one VM. Both also
+had other jobs. The delays are emulated, so they are not evidence between hosts.
+No GPU or public route was tested, and physical separation of the hosts was not
+established.
 
 ## Words drawn by the last node, 2026-12-24
 

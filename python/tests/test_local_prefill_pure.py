@@ -1,5 +1,6 @@
 """Exercise the actual local generation method without importing GPU dependencies."""
 import ast
+from collections.abc import Generator
 from pathlib import Path
 import threading
 import time
@@ -26,11 +27,12 @@ def generation_method():
     source = Path(__file__).resolve().parents[1] / "distributed_runtime/local_engine.py"
     module = ast.parse(source.read_text(encoding="utf-8"))
     engine = next(node for node in module.body if isinstance(node, ast.ClassDef) and node.name == "LocalPipelineEngine")
-    method = next(node for node in engine.body if isinstance(node, ast.FunctionDef) and node.name == "_generate_one")
+    method = next(node for node in engine.body if isinstance(node, ast.FunctionDef) and node.name == "_steps")
     namespace = {
         "GenerationInput": object,
         "GenerationOutput": SimpleNamespace,
         "TokenCallback": object,
+        "Generator": Generator,
         "GenerationCancelledError": Cancelled,
         "time": time,
         "torch": SimpleNamespace(tensor=Tensor),
@@ -38,10 +40,22 @@ def generation_method():
     exec((source.parent / "prefill.py").read_text(encoding="utf-8"), namespace)
     namespace["GenerationCancelledError"] = Cancelled
     exec(compile(ast.Module(body=[method], type_ignores=[]), str(source), "exec"), namespace)
-    return namespace["_generate_one"]
+    return namespace["_steps"]
+
+
+def finish(steps):
+    """The result of a request that nobody shares the node with, and what was left to read after each step."""
+    rest = []
+    while True:
+        try:
+            rest.append(next(steps))
+        except StopIteration as end:
+            return end.value, rest
 
 
 class Runner:
+    """Also the conversations of the engine, which keep none here."""
+
     def __init__(self, signal, *, cancel=False, fail=False):
         self.signal = signal
         self.cancel = cancel
@@ -51,21 +65,24 @@ class Runner:
         self.begun = []
         self.ended = []
 
-    def begin(self, request_id):
-        self.begun.append(request_id)
+    def begin(self, request):
+        self.begun.append(request.client_id)
+        return 5, 0
 
-    def end(self, request_id):
-        self.ended.append(request_id)
+    def end(self, sequence, request, words):
+        assert sequence == 5
+        self.ended.append((request.client_id, words))
 
-    def forward_ids(self, request_id, tensor):
+    def forward_ids(self, sequence, tensor):
+        assert sequence == 5
         self.prefixes.append(tensor.values)
         if self.cancel:
             self.signal.set()
         if self.fail:
             raise RuntimeError("prefill failed")
 
-    def forward_ids_with_tokens(self, request_id, tensor, *, token_mode):
-        assert token_mode == "last"
+    def forward_ids_with_tokens(self, sequence, tensor, *, token_mode):
+        assert (sequence, token_mode) == (5, "last")
         self.projections.append(tensor.values)
         return None, (7 if len(self.projections) == 1 else 9)
 
@@ -76,21 +93,22 @@ class LocalPrefillTests(unittest.TestCase):
         runner = Runner(signal, cancel=cancel, fail=fail)
         engine = SimpleNamespace(
             _state_lock=threading.Lock(), _cancel={41: signal},
-            _runner=runner, config=SimpleNamespace(prefill_chunk_tokens=chunk),
+            _runner=runner, _conversations=runner, config=SimpleNamespace(prefill_chunk_tokens=chunk),
         )
         request = SimpleNamespace(
             client_id=41, input_ids=Tensor([list(range(1, 8))]), max_new_tokens=limit, eos_token_ids={9}, sampling=False,
         )
         callbacks = []
         def run():
-            return generation_method()(engine, request, lambda *args: callbacks.append(args[:3]))
+            return finish(generation_method()(engine, request, lambda *args: callbacks.append(args[:3])))
         return run, runner, callbacks
 
     def test_chunks_cover_prompt_once_without_emitting_prefix_tokens(self):
         for chunk in [0, 1, 2, 3, 7, 10]:
             with self.subTest(chunk=chunk):
                 run, runner, callbacks = self.exercise(chunk)
-                result = run()
+                result, rest = run()
+                self.assertEqual(rest, [7 - chunk * index for index in range(len(runner.prefixes) + 1)] + [0])
                 prompt = [value for part in runner.prefixes for value in part] + runner.projections[0]
                 self.assertEqual(prompt, list(range(1, 8)))
                 if chunk:
@@ -100,7 +118,7 @@ class LocalPrefillTests(unittest.TestCase):
                 self.assertEqual(result.finish_reason, "stop")
                 self.assertEqual(callbacks, [(41, 7, 0), (41, 9, 1)])
                 self.assertEqual(runner.begun, [41])
-                self.assertEqual(runner.ended, [41])
+                self.assertEqual(runner.ended, [(41, [7, 9])])
 
     def test_cancellation_between_prefix_chunks_releases_kv_once(self):
         run, runner, callbacks = self.exercise(2, cancel=True)
@@ -109,7 +127,7 @@ class LocalPrefillTests(unittest.TestCase):
         self.assertEqual(runner.prefixes, [[1, 2]])
         self.assertEqual(runner.projections, [])
         self.assertEqual(callbacks, [])
-        self.assertEqual(runner.ended, [41])
+        self.assertEqual(runner.ended, [(41, [])])  # what it has read is still good
 
     def test_prefix_failure_releases_kv_without_emitting_output(self):
         run, runner, callbacks = self.exercise(2, fail=True)
@@ -117,16 +135,17 @@ class LocalPrefillTests(unittest.TestCase):
             run()
         self.assertEqual(runner.projections, [])
         self.assertEqual(callbacks, [])
-        self.assertEqual(runner.ended, [41])
+        self.assertEqual(runner.ended, [(41, None)])
 
     def test_output_limit_does_not_count_prompt_chunks(self):
         run, runner, callbacks = self.exercise(2, limit=1)
-        result = run()
+        result, rest = run()
+        self.assertEqual(rest, [7, 5, 3, 1])  # nothing after the last word
         self.assertEqual(result.token_ids, (7,))
         self.assertEqual(result.finish_reason, "length")
         self.assertEqual(len(runner.projections), 1)
         self.assertEqual(callbacks, [(41, 7, 0)])
-        self.assertEqual(runner.ended, [41])
+        self.assertEqual(runner.ended, [(41, [7])])
 
 
 if __name__ == "__main__":
