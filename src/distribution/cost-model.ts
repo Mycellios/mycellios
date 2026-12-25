@@ -320,7 +320,8 @@ export function distributionObjective(
   );
 }
 
-export type StageMemoryWorkload = Pick<DistributionWorkload, "contextTokens" | "concurrentSequences" | "llamaCppSlots">;
+export type StageMemoryWorkload =
+  Pick<DistributionWorkload, "contextTokens" | "concurrentSequences" | "llamaCppSlots" | "llamaCppWaitingTokens">;
 
 export function llamaCppSequenceSlots(active: number, retained: number): number {
   const total = active + retained;
@@ -334,7 +335,7 @@ export function stageCacheTokens(workload: StageMemoryWorkload): number {
   // b12613 pads each llama.cpp sequence to a multiple of 256 positions.
   return workload.llamaCppSlots === undefined
     ? workload.contextTokens * workload.concurrentSequences
-    : Math.ceil(workload.contextTokens / 256) * 256 * workload.llamaCppSlots;
+    : Math.ceil(workload.contextTokens / 256) * 256 * workload.llamaCppSlots + (workload.llamaCppWaitingTokens ?? 0);
 }
 
 export function stageMemoryBytes(

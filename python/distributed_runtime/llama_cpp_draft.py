@@ -174,7 +174,8 @@ class SealedDraftProvider:
             ),
             package, package_id,
             replace(
-                llama_cpp, gpu_layers=0, max_sequences=max_requests, context_tokens=context_tokens, interruptible=False
+                llama_cpp, gpu_layers=0, max_sequences=max_requests, context_tokens=context_tokens,
+                interruptible=False, waiting_tokens=0,
             ),
             calibrated=False,
         )

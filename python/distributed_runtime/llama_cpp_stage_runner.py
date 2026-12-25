@@ -65,6 +65,7 @@ class LlamaCppExecutorConfig:
     batch_tokens: int = 512
     compact_cpu: bool = False
     interruptible: bool = False  # long inputs give way to the words of others
+    waiting_tokens: int = 0  # of the conversations that wait outside the sequences
 
     def __post_init__(self) -> None:
         if not isinstance(self.build_dir, str) or not self.build_dir.strip():
@@ -77,7 +78,9 @@ class LlamaCppExecutorConfig:
             raise ValueError("llama.cpp compact_cpu is invalid")
         if type(self.interruptible) is not bool or (self.interruptible and (self.gpu_layers or not self.compact_cpu)):
             raise ValueError("llama.cpp inputs can only be interrupted on a compact CPU stage")
-        for name, minimum in (("gpu_layers", 0), ("max_sequences", 1), ("context_tokens", 1), ("batch_tokens", 1)):
+        for name, minimum in (
+            ("gpu_layers", 0), ("waiting_tokens", 0), ("max_sequences", 1), ("context_tokens", 1), ("batch_tokens", 1)
+        ):
             value = getattr(self, name)
             if not isinstance(value, int) or isinstance(value, bool) or value < minimum:
                 raise ValueError(f"llama.cpp {name} is invalid")
@@ -150,6 +153,7 @@ class LlamaCppStageRunner:
             "max_sequences": config.max_sequences,
             "compact_cpu": config.compact_cpu,
             "interruptible": config.interruptible,
+            "waiting_tokens": config.waiting_tokens,
             "exact_window": EXACT_WINDOW_TOKENS,
             "self_test_positions": SELF_TEST_POSITIONS,
         }
@@ -378,6 +382,7 @@ class LlamaCppStageRunner:
             "cpuVariant": self.info.get("cpu_variant"),
             "contextTokens": self.config.context_tokens,
             "maxSequences": self.config.max_sequences,
+            "waitingTokens": self.config.waiting_tokens,
             "compactCpu": self.config.compact_cpu and self.config.gpu_layers == 0,
             "interruptible": self.config.interruptible,
             "runtimeAbi": self.info.get("runtime_abi"),

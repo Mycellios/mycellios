@@ -387,6 +387,23 @@ describe("stages built by each node from a pinned GGUF", () => {
     }
   });
 
+  it("lets the retained conversations wait outside the slots only within their tokens", () => {
+    const compile = (waitingTokens: number, retainedTokens: number, retained = 9) =>
+      sourceDescription("llama-cpp", { maxRetainedSessions: retained, maxRetainedSessionTokens: retainedTokens,
+        nativeGgufSource: { ...source(), llamaCpp: { maxSequences: 1, contextTokens: 768, waitingTokens } } });
+    const result = compile(5_000, 5_000);
+    expect(() => validatePythonLaunchDescription(structuredClone(result))).not.toThrow();
+    for (const { command } of result.launchOrder) {
+      expect(flagValue(command.args, "--llama-cpp-waiting-tokens")).toBe("5000");
+      expect(flagValue(command.args, "--llama-cpp-max-sequences")).toBe("1");
+    }
+    expect(() => compile(5_000, 0, 0)).not.toThrow();
+    for (const [waiting, tokens] of [[5_000, 5_001], [5_000, 0], [10_000_001, 5_000]] as const) {
+      expect(() => compile(waiting, tokens)).toThrow("python_llama_cpp_budget_is_invalid");
+    }
+    expect(() => compile(0, 5_000)).toThrow("python_native_gguf_source_waiting_tokens_is_invalid");
+  });
+
   it("rejects sources that are not pinned HTTPS artifacts or that mix stage bindings", () => {
     const base = fixture();
     const compile = (value: Record<string, unknown>, extra: Record<string, unknown> = {}) => () =>
@@ -516,6 +533,15 @@ describe("stages built by each node from a pinned GGUF", () => {
   it("admits llama.cpp host flags only beside the executor and a native package", () => {
     const host = ["--llama-cpp-build-dir", "C:\\b", "--llama-cpp-build", llamaCpp.build, "--llama-cpp-view-cache", "C:\\v"];
     expect(() => validateNativeGgufExecutorArguments(["--native-gguf-executor", "llama-cpp", ...host], true)).not.toThrow();
+    const waiting = (...values: string[]) => () => validateNativeGgufExecutorArguments(["--native-gguf-executor", "llama-cpp",
+      ...host, "--llama-cpp-max-sequences", "1", "--llama-cpp-context-tokens", "768", "--llama-cpp-compact-cpu",
+      ...values.flatMap((value) => ["--llama-cpp-waiting-tokens", value])], true);
+    expect(waiting("5000")).not.toThrow();
+    for (const values of [["0"], ["-1"], ["5e3"], ["10000001"], ["5000", "5000"]]) {
+      expect(waiting(...values)).toThrow("llama_cpp_budget_is_invalid");
+    }
+    expect(() => validateNativeGgufExecutorArguments(["--native-gguf-executor", "torch", "--llama-cpp-waiting-tokens", "5000"], true))
+      .toThrow("llama_cpp_flags_require_llama_cpp_executor");
     expect(() => validateNativeGgufExecutorArguments(["--native-gguf-executor", "torch", ...host], true))
       .toThrow("llama_cpp_flags_require_llama_cpp_executor");
     expect(() => validateNativeGgufExecutorArguments(["--native-gguf-executor", "llama-cpp", "--native-gguf-executor", "torch"], true))

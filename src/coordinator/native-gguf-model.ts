@@ -73,11 +73,13 @@ export function createNativeCapacityInspector(
 ) {
   const active = config.workload.concurrentSequences;
   const retained = config.runtime.llamaCppRetainedSessions ?? 0;
+  const waiting = config.runtime.llamaCppWaitingTokens;
   function modelCapacityKey(source: string): string | null {
     const authority = authorities.get(source);
     const artifact = authority?.artifact;
     return authority && artifact?.executor === "llama-cpp"
-      ? ["llama-cpp-v1", artifact.tensorManifestId, authority.descriptor.model.revision, active, retained].join("/")
+      ? ["llama-cpp-v1", artifact.tensorManifestId, authority.descriptor.model.revision, active, retained,
+          ...(waiting ? [`waiting-${waiting}`] : [])].join("/")
       : null;
   }
   async function modelCapacityInspector(input: ModelCapacityInput, fetcher?: typeof fetch) {
@@ -94,6 +96,7 @@ export function createNativeCapacityInspector(
       contextTokens: input.contextTokens,
       concurrentSequences: active,
       llamaCppSlots: llamaCppSequenceSlots(active, retained),
+      ...(waiting ? { llamaCppWaitingTokens: waiting } : {}),
     }, input.minimumNodes);
     return modelCapacityProfile({
       source: input.source, revision: resolved.profile.source.canonicalRevision, nativeCapacityKey,

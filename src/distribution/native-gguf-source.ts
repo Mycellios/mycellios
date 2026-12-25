@@ -52,7 +52,7 @@ export interface PythonNativeGgufSourceConfiguration {
   tensorManifestId: string;
   executor: NativeGgufExecutor;
   /** Sealed by the coordinator. Older/manual launches may omit it. */
-  llamaCpp?: { contextTokens: number; maxSequences: number };
+  llamaCpp?: { contextTokens: number; maxSequences: number; waitingTokens?: number };
 }
 
 /** Host-local flags only a node's preparer may add, never the coordinator. */
@@ -63,6 +63,8 @@ export const LLAMA_CPP_HOST_FLAGS = [
   "--llama-cpp-gpu-layers",
 ] as const;
 
+/** Tokens of the conversations that may wait in the RAM of a node. */
+export const MAX_LLAMA_CPP_WAITING_TOKENS = 10_000_000;
 const LLAMA_CPP_BUILD = /^llama\.cpp-b\d{1,8}-[a-z0-9]+(?:-[a-z0-9]+){0,4}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 const MAX_URL_LENGTH = 2_048;
@@ -78,6 +80,7 @@ interface SourceContext {
   hasStageBindings: boolean;
   hasStagePackageIdentities: boolean;
   retainedSessions: number;
+  retainedSessionTokens: number;
 }
 
 export function normalizeNativeGgufSource(
@@ -121,17 +124,21 @@ export function normalizeNativeGgufSource(
   if (value.llamaCpp !== undefined) {
     const budget = value.llamaCpp;
     if (source.executor !== "llama-cpp" || !isRecord(budget)
-        || Object.keys(budget).sort().join(",") !== "contextTokens,maxSequences") {
+        || !/^contextTokens,maxSequences(?:,waitingTokens)?$/.test(Object.keys(budget).sort().join(","))) {
       throw new Error("python_llama_cpp_budget_is_invalid");
     }
     const contextTokens = positiveInteger(budget.contextTokens, "context_tokens");
     const maxSequences = positiveInteger(budget.maxSequences, "max_sequences");
+    const waitingTokens = budget.waitingTokens === undefined ? 0 : positiveInteger(budget.waitingTokens, "waiting_tokens");
     const active = Math.max(manifest.plans.prefill.microBatchSize, manifest.plans.decode.microBatchSize);
-    if (contextTokens < 128 || contextTokens > 1_048_576 || maxSequences > 4
-      || active + context.retainedSessions > maxSequences) {
+    // With tokens for them, the retained conversations wait outside the sequences.
+    const waits = waitingTokens > 0 && context.retainedSessionTokens > 0 && context.retainedSessionTokens <= waitingTokens;
+    if (contextTokens < 128 || contextTokens > 1_048_576 || maxSequences > 4 || waitingTokens > MAX_LLAMA_CPP_WAITING_TOKENS
+      || (waitingTokens > 0 && context.retainedSessions > 0 && !waits)
+      || active + (waits ? 0 : context.retainedSessions) > maxSequences) {
       throw new Error("python_llama_cpp_budget_is_invalid");
     }
-    source.llamaCpp = { contextTokens, maxSequences };
+    source.llamaCpp = { contextTokens, maxSequences, ...(waitingTokens ? { waitingTokens } : {}) };
   }
   const model = context.runtimeModel;
   if (
@@ -175,6 +182,8 @@ export function nativeGgufSourceArguments(
   if (source.llamaCpp) {
     args.push("--llama-cpp-max-sequences", String(source.llamaCpp.maxSequences),
       "--llama-cpp-context-tokens", String(source.llamaCpp.contextTokens), "--llama-cpp-compact-cpu");
+    // Nodes from before this option do not start with it.
+    if (source.llamaCpp.waitingTokens) args.push("--llama-cpp-waiting-tokens", String(source.llamaCpp.waitingTokens));
   }
   return args;
 }
@@ -200,12 +209,17 @@ export function validateNativeGgufExecutorArguments(
   const hostFlags = LLAMA_CPP_HOST_FLAGS.filter((flag) => args.includes(flag));
   const slots = flagValues(args, "--llama-cpp-max-sequences");
   const context = flagValues(args, "--llama-cpp-context-tokens");
+  const waiting = flagValues(args, "--llama-cpp-waiting-tokens");
   const compact = args.filter(arg => arg === "--llama-cpp-compact-cpu").length;
   if (chosen !== "llama-cpp") {
-    if (hostFlags.length || slots.length || context.length || compact) throw new Error("llama_cpp_flags_require_llama_cpp_executor");
+    if (hostFlags.length || slots.length || context.length || waiting.length || compact) {
+      throw new Error("llama_cpp_flags_require_llama_cpp_executor");
+    }
     return;
   }
-  if ((slots.length || context.length || compact) && (slots.length !== 1 || context.length !== 1
+  if ((slots.length || context.length || waiting.length || compact) && (slots.length !== 1 || context.length !== 1
+    || waiting.length > 1 || (waiting.length === 1
+      && (!/^[1-9]\d*$/.test(String(waiting[0])) || Number(waiting[0]) > MAX_LLAMA_CPP_WAITING_TOKENS))
     || compact !== 1 || !/^[1-4]$/.test(String(slots[0])) || !/^[1-9]\d{2,6}$/.test(String(context[0]))
     || Number(context[0]) < 128 || Number(context[0]) > 1_048_576)) {
     throw new Error("llama_cpp_budget_is_invalid");

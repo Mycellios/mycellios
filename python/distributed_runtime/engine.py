@@ -465,7 +465,8 @@ class PipelineEngineConfig:
             validate_native_stage_bindings(
                 self.native_gguf_stages, stage_count,
                 spawn_local_stages=self.spawn_local_stages,
-                sequence_slots=self.max_active_sequences + self.max_retained_sessions + self.max_speculative_branches,
+                active_requests=self.max_active_sequences + self.max_speculative_branches,
+                retained_sessions=self.max_retained_sessions, retained_tokens=self.max_retained_session_tokens,
             )
             ram_stages = self.ram_backed_moe_stages or (None,) * stage_count
             paged_stages = self.paged_kv_stages or (None,) * stage_count

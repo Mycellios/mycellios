@@ -331,6 +331,8 @@ def _gpu_devices(directory: Path, build: PinnedLlamaCppBuild, ggml: C.CDLL) -> t
 class _Sequence:
     seq_id: int
     position: int = 0
+    computing: bool = False  # perhaps in a pause
+    aside: C.Array[C.c_char] | None = None  # what it has read, while another request has its place
 
 
 @dataclass(frozen=True, slots=True)
@@ -346,6 +348,8 @@ class LlamaCppStageOptions:
     # Every request has its own context, so that one can compute while the long
     # input of another one is paused.
     interruptible: bool = False
+    # Tokens of the requests that may wait aside while others need every sequence.
+    waiting_tokens: int = 0
 
     def __post_init__(self) -> None:
         for name in ("muse_residual", "interruptible"):
@@ -358,8 +362,9 @@ class LlamaCppStageOptions:
             value = getattr(self, name)
             if not isinstance(value, int) or isinstance(value, bool) or value < 1:
                 raise ValueError(f"{name} must be a positive integer")
-        if not isinstance(self.gpu_layers, int) or isinstance(self.gpu_layers, bool) or self.gpu_layers < 0:
-            raise ValueError("gpu_layers must be a non-negative integer")
+        for name in ("gpu_layers", "waiting_tokens"):
+            if type(getattr(self, name)) is not int or getattr(self, name) < 0:
+                raise ValueError(f"{name} must be a non-negative integer")
         if self.output_layer is not None and (
             not isinstance(self.output_layer, int) or isinstance(self.output_layer, bool) or self.output_layer < 0
         ):
@@ -503,6 +508,11 @@ class LlamaCppStage:
 
     An interruptible stage calls ``meanwhile`` in the pauses of every input of
     more than ``LONG_INPUT_TOKENS`` positions. It may use any other request.
+
+    With ``waiting_tokens`` there may be more requests than sequences. The one
+    that was used longest ago leaves its sequence to a new one, and waits aside
+    with a copy of what it has read, which takes no more than that. It comes back
+    when it is used again, with the same bits.
     """
 
     LONG_INPUT_TOKENS = 17
@@ -581,12 +591,7 @@ class LlamaCppStage:
     def begin(self, request_id: int) -> None:
         if request_id in self._sequences:
             raise ValueError(f"request {request_id} already began")
-        used = {sequence.seq_id for sequence in self._sequences.values()}
-        free = next((seq for seq in range(self.options.max_sequences) if seq not in used), None)
-        if free is None:
-            raise LlamaCppRuntimeError("llama_cpp_sequence_capacity_exhausted")
-        self._remove(free, 0)
-        self._sequences[request_id] = _Sequence(free)
+        self._sequences[request_id] = _Sequence(self._free_sequence())
 
     def begin_from(self, request_id: int, source_request_id: int, token_count: int) -> None:
         """Begin with a copy of the first positions of another request."""
@@ -596,27 +601,23 @@ class LlamaCppStage:
             raise ValueError("token_count must be within the source request")
         self.begin(request_id)
         copy = self._sequences[request_id]
-        api = self.library.api
         context, memory, seq_id = self._place(source.seq_id)
         target, _memory, copy_id = self._place(copy.seq_id)
-        if context == target:
-            # Every sequence has its own buffers, and llama.cpp only copies them whole.
-            api.llama_memory_seq_cp(memory, seq_id, copy_id, -1, -1)
-        else:
-            size = api.llama_state_seq_get_size(context, seq_id)
-            state = C.create_string_buffer(size)
-            if (
-                api.llama_state_seq_get_data(context, state, size, seq_id) != size
-                or not api.llama_state_seq_set_data(target, state, size, copy_id)
-            ):
-                self.end(request_id)
-                raise LlamaCppRuntimeError("llama_cpp_kv_copy_failed")
+        try:
+            if source.aside is None and context == target:
+                # Every sequence has its own buffers, and llama.cpp only copies them whole.
+                self.library.api.llama_memory_seq_cp(memory, seq_id, copy_id, -1, -1)
+            else:
+                self._write(copy.seq_id, source.aside or self._read(source.seq_id))
+        except Exception:
+            self.end(request_id)
+            raise
         copy.position = source.position
         self.truncate(request_id, token_count)
 
     def end(self, request_id: int) -> None:
         sequence = self._sequences.pop(request_id, None)
-        if sequence is not None:
+        if sequence is not None and sequence.aside is None:
             self._remove(sequence.seq_id, 0)
 
     def sequence_length(self, request_id: int) -> int:
@@ -626,6 +627,7 @@ class LlamaCppStage:
         sequence = self._sequence(request_id)
         if not isinstance(token_count, int) or token_count < 0 or token_count > sequence.position:
             raise ValueError("token_count must be within the committed sequence")
+        self._use(request_id)
         self._remove(sequence.seq_id, token_count)
         sequence.position = token_count
 
@@ -664,6 +666,48 @@ class LlamaCppStage:
             raise ValueError(f"request {request_id} has not received BEGIN")
         return sequence
 
+    def _use(self, request_id: int) -> None:
+        """The last one to leave its sequence from now on. It comes back if it waited aside."""
+
+        sequence = self._sequences[request_id] = self._sequences.pop(request_id)
+        if sequence.aside is not None:
+            seq_id = self._free_sequence()
+            self._write(seq_id, sequence.aside)
+            sequence.seq_id, sequence.aside = seq_id, None
+
+    def _free_sequence(self) -> int:
+        """An empty sequence. If all of them have a request, the one used longest ago leaves its own."""
+
+        placed = [each for each in self._sequences.values() if each.aside is None]
+        free = min({*range(self.options.max_sequences)} - {each.seq_id for each in placed}, default=None)
+        if free is None:
+            leaves = next((each for each in placed if not each.computing), None)
+            # An active request may have to leave too, so there is room for the sequences.
+            room = self.options.waiting_tokens and self.options.waiting_tokens + self.options.context_tokens
+            waiting = sum(each.position for each in self._sequences.values() if each.aside is not None)
+            if leaves is None or waiting + leaves.position >= room:
+                raise LlamaCppRuntimeError("llama_cpp_sequence_capacity_exhausted")
+            leaves.aside = self._read(leaves.seq_id)
+            free = leaves.seq_id
+        self._remove(free, 0)
+        return free
+
+    def _read(self, seq_id: int) -> C.Array[C.c_char]:
+        """A copy of what a sequence has read, with its own size."""
+
+        api = self.library.api
+        context, _memory, place = self._place(seq_id)
+        size = api.llama_state_seq_get_size(context, place)
+        state = C.create_string_buffer(size)
+        if size == 0 or api.llama_state_seq_get_data(context, state, size, place) != size:
+            raise LlamaCppRuntimeError("llama_cpp_kv_copy_failed")
+        return state
+
+    def _write(self, seq_id: int, state: C.Array[C.c_char]) -> None:
+        context, _memory, place = self._place(seq_id)
+        if not self.library.api.llama_state_seq_set_data(context, state, len(state), place):
+            raise LlamaCppRuntimeError("llama_cpp_kv_copy_failed")
+
     def _place(self, seq_id: int) -> tuple[int, int, int]:
         """The context of a sequence, its memory and its number there."""
 
@@ -694,7 +738,7 @@ class LlamaCppStage:
             raise LlamaCppRuntimeError("group probe cannot bypass the Muse residual callback")
         if self._tap is not None:
             raise LlamaCppRuntimeError("group probe cannot bypass the callback of a team")
-        if self._pauses is not None:
+        if self._pauses is not None or self.options.waiting_tokens:
             raise LlamaCppRuntimeError("group probe needs its requests in one context")
         if (count not in (2, 4) or count > self.options.batch_tokens
                 or any(type(i) is not int for i in ids) or len(set(ids)) != count):
@@ -758,6 +802,7 @@ class LlamaCppStage:
         sequence = self._sequence(request_id)
         if sequence.position + count > self.options.context_tokens // self.options.max_sequences:
             raise LlamaCppRuntimeError("llama_cpp_context_is_exhausted")
+        self._use(request_id)
         is_tail = self.options.output_layer is None
         context, _memory, place = self._place(sequence.seq_id)
         positions = np.arange(sequence.position, sequence.position + count, dtype=np.int32)
@@ -785,6 +830,7 @@ class LlamaCppStage:
             batch.token = tokens.ctypes.data_as(C.POINTER(C.c_int32))
         else:
             batch.embd = hidden.ctypes.data_as(C.POINTER(C.c_float))  # type: ignore[union-attr]
+        sequence.computing = True
         try:
             if self._residual is not None:
                 status = self._residual.decode(self.library.api, context, batch, hidden)
@@ -797,6 +843,8 @@ class LlamaCppStage:
         except RuntimeError:
             self._remove(sequence.seq_id, sequence.position)
             raise
+        finally:
+            sequence.computing = False
         if status != 0:
             # A failed decode may leave part of the batch in the KV cache.
             self._remove(sequence.seq_id, sequence.position)

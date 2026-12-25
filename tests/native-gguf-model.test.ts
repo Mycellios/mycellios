@@ -278,6 +278,38 @@ describe("GGUF model profiles from a tensor manifest", () => {
     config.workload.concurrentSequences = 3;
     expect(() => compileAutoDistribution(config, resolved!.profile)).toThrow("automatic_llama_cpp_active_sequences_exceed_capacity");
   });
+
+  it("keeps many conversations in the memory that they need, and charges it to every stage", async () => {
+    const pinned = manifest();
+    const resolved = await createNativeGgufModelResolver(authority(pinned, "llama-cpp"),
+      async () => JSON.stringify(pinned))({ id: "model", source: MODEL, revision: null });
+    const config = configFixture();
+    config.workload.contextTokens = 512;
+    config.runtime.nativeGgufSource = { ...resolved!.source, executor: "llama-cpp" };
+    const stage = { nodeId: "node-a", layerStart: 0, layerEnd: 2 };
+    const plain = compileAutoDistribution(config, resolved!.profile);
+    config.runtime.llamaCppWaitingTokens = 1_000;
+    const { request, launch } = compileAutoDistribution(config, resolved!.profile);
+    const bytes = (workload: typeof request.workload) => stageMemoryBytes(request.model, stage, workload, true, false);
+    // The two owned blocks and the copied one keep each of those tokens.
+    expect(bytes(request.workload) - bytes(plain.request.workload)).toBe(3 * 2_048 * 1_000);
+    expect(launch.configuration).toMatchObject({ maxRetainedSessions: 64, maxRetainedSessionTokens: 1_000,
+      nativeGgufSource: { llamaCpp: { contextTokens: 512, maxSequences: 1, waitingTokens: 1_000 } } });
+    expect(launch.launchOrder).toHaveLength(2);
+    for (const { command: { args }, kind } of launch.launchOrder) {
+      expect(args[args.indexOf("--llama-cpp-max-sequences") + 1]).toBe("1");
+      expect(args[args.indexOf("--llama-cpp-waiting-tokens") + 1]).toBe("1000");
+      if (kind !== "root-engine") continue;
+      expect(args[args.indexOf("--max-retained-sessions") + 1]).toBe("64");
+      expect(args[args.indexOf("--max-retained-session-tokens") + 1]).toBe("1000");
+    }
+    for (const { command } of plain.launch.launchOrder) expect(command.args).not.toContain("--llama-cpp-waiting-tokens");
+    expect(() => compileAutoDistribution({ ...config, runtime: { ...config.runtime, llamaCppRetainedSessions: 1 } },
+      resolved!.profile)).toThrow("automatic_retained_slots_and_waiting_tokens_are_exclusive");
+    expect(() => compileAutoDistribution({ ...config, runtime: { ...config.runtime,
+      nativeGgufSource: { ...resolved!.source, executor: "torch" } } }, resolved!.profile))
+      .toThrow("automatic_retained_slots_require_llama_cpp");
+  });
 });
 
 describe("certified GGUF resolution in the coordinator", () => {
@@ -444,10 +476,12 @@ describe("certified GGUF resolution in the coordinator", () => {
     const { manifest: route } = compileAutoDistribution(config, native.profile);
     expect(route.plans.decode.stages).toHaveLength(3);
     expect(route.plans.decode.stages.every(stage => stage.memoryBytes <= 1_792 * MIB)).toBe(true);
-    config.runtime.llamaCppRetainedSessions = 1;
-    const increased = await inspector().modelCapacityInspector(input);
-    expect(increased.nativeCapacityKey).not.toBe(profile.nativeCapacityKey);
-    expect(increased.requiredVramMiB).toBeGreaterThan(profile.requiredVramMiB);
+    for (const keeps of [{ llamaCppRetainedSessions: 1 }, { llamaCppWaitingTokens: 513 }]) {
+      const increased = await createNativeCapacityInspector(new Map([[MODEL, owner]]), new Map([[MODEL, resolve]]),
+        { ...config, runtime: { ...config.runtime, ...keeps } }).modelCapacityInspector(input);
+      expect(increased.nativeCapacityKey).not.toBe(profile.nativeCapacityKey);
+      expect(increased.requiredVramMiB).toBeGreaterThan(profile.requiredVramMiB);
+    }
     expect(load).toHaveBeenCalledOnce();
     expect(fetcher).not.toHaveBeenCalled();
   });

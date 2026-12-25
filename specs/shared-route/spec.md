@@ -92,11 +92,37 @@ a later one needs its place. Only requests with the same session find it.
 
 Both need llama.cpp, which reserves the memory of every place when it starts. An
 automatic route keeps conversations only if the operator gives places for them in
-`runtime.llamaCppRetainedSessions`. With the complete model on one node, a root
-from before this version does not start with them.
+`runtime.llamaCppRetainedSessions`, or [tokens](#conversations-that-wait). With the
+complete model on one node, a root from before this version does not start with
+them.
 
 With a GPU, a chunk of a text cannot stop, so the words go between two chunks.
 Other executors still serve one chat at a time and keep none.
+
+## Conversations that wait
+
+A kept conversation has a place of its own in every node. That place is as large
+as the longest request, and a stage has four at most. So up to three chats can
+wait, and when there are more of them, each new message reads everything again.
+
+With `--llama-cpp-waiting-tokens`, the places are only for the active requests.
+When all of them are taken, the conversation that was used longest ago leaves its
+own. The stage copies what it has read to the RAM, and back when the next message
+of that chat comes. A conversation takes the memory of the tokens that it has, not
+of the longest one, and nothing before it has to leave.
+
+Each stage does this alone, so there is no new message between the nodes. All of
+them need the option, with the same tokens. The root decides which conversations
+stay: it forgets the oldest ones when all of them have more than
+`--max-retained-session-tokens`, which has to be within that limit.
+
+The copies stay in the memory of the executor, like the places. They never go to a
+disk, and they end with their conversation.
+
+It is off by default, because it takes memory from the computers of others. An
+automatic route turns it on with `runtime.llamaCppWaitingTokens`. The planner then
+adds those tokens to what every node needs, and up to 64 conversations share them.
+A node from before this version does not start with it.
 
 ## What stays exact
 
@@ -107,7 +133,9 @@ test compares every output, bit by bit, of words inside a message inside a text
 with those of the same inputs one after another.
 
 A kept conversation gives the same scores as reading all of it again in the same
-parts. llama.cpp may round a chunk of another size differently, so when two words
+parts, also after it has waited in the RAM. The physical test compares the bits of
+chats that take turns in one place with those of chats that never leave their own.
+llama.cpp may round a chunk of another size differently, so when two words
 are almost equally likely the answer may continue with the other one.
 
 ## What it costs
@@ -119,6 +147,10 @@ are almost equally likely the answer may continue with the other one.
   with nine layers of Qwen3-4B.
 - **Later cancellation.** The chunks on the way of a cancelled text are still
   computed, and far stages have more of them.
+- **The memory of those that wait.** Each token of a conversation takes 164 KB in
+  all the layers of Qwen3-14B, shared among the nodes. To put a conversation of
+  500 tokens aside and to bring another one back took 55 ms in one node with the
+  complete model.
 
 ## Limits
 
@@ -129,6 +161,8 @@ are almost equally likely the answer may continue with the other one.
   chunks, because one could copy the text that is being read.
 - The computing time that a stage reports for a chunk includes what it served in
   the pauses.
+- Conversations that wait were measured only on CPU stages. With a GPU they would
+  leave its memory for the RAM.
 - The root waits up to a millisecond before it looks again. Windows may round
   that up to 15 ms. It was not measured there.
 

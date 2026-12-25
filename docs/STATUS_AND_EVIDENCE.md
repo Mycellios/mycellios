@@ -83,6 +83,22 @@ same three answers:
 | Second | 54.2–54.7 | 4.4–4.5 |
 | Third | 58.3–60.4 | 4.4–4.6 |
 
+The kept conversations can now wait in the RAM of the nodes, so there may be many
+of them. Six chats of about 460 tokens each send a first message, and then the
+second one in the same order. With Qwen3-0.6B Q8_0 they were eight chats of about
+620 tokens. Before, a node had places of 2,048 tokens for the active request and
+for three kept conversations. Now it has one place, and 6,144 tokens for those
+that wait, which is the same limit:
+
+| First word of the second message | Before | Now | Memory of the executor, before and now |
+| --- | ---: | ---: | ---: |
+| Qwen3-0.6B, one node, two threads | 3.7–4.1 s | 0.4 s | 977 and 805 MB |
+| Qwen3-14B, one node, three threads | 31.8–32.5 s | 3.3–3.4 s | 1,412 and 793 MB |
+| Qwen3-14B, 20 layers in each of two VMs, three threads | 18.8–19.2 s, and 37 and 45 s in two | 3.4–4.2 s | 796 and 436 MB in the first node |
+
+The memory excludes the weights, which are a file. The first messages took the
+same time with both: 29.4–30.4 s with the 14B on one node, and 17.6–21.7 s on two.
+
 - **The other chats hardly notice a long text**, whatever the size of its chunks.
 - **The long text pays for it.** Its first word came 2 to 3 s later while the
   other chat wrote all the time.
@@ -99,11 +115,21 @@ same three answers:
 - With Qwen3-0.6B, one of the three answers of a kept conversation was another
   text. Its scores were the same bits as after reading all of it in the same
   parts. llama.cpp rounds chunks of 64 tokens and shorter ones differently.
+- **To wait in the RAM changes nothing in the answers.** The 14B wrote the same 12
+  texts on one node and on two. Those of the five chats that were also asked while
+  each kept a place of its own were the same too, and began after 3.2–3.3 s. One
+  of the 12, and one of the 16 with the 0.6B, was another text than after reading
+  all of it, because of that rounding.
+- To put a conversation aside and bring another one back takes 55 ms with 500
+  tokens of the 14B on one node, and 24 ms with 1,000 of the 0.6B.
+- In one of the two slow readings between the VMs, the second node needed twice
+  the time to compute, while a rendering job used the same VM. The other one left
+  no record.
 
-Except for the table with and without pauses, each test ran on one VM. Both also
-had other jobs. The delays are emulated, so they are not evidence between hosts.
-No GPU or public route was tested, and physical separation of the hosts was not
-established.
+Except for the table with and without pauses and the last row of the one with
+memory, each test ran on one VM. Both also had other jobs. The delays are
+emulated, so they are not evidence between hosts. No GPU or public route was
+tested, and physical separation of the hosts was not established.
 
 ## Words drawn by the last node, 2026-12-24
 

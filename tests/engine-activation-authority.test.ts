@@ -275,6 +275,9 @@ describe("engine activation authority", () => {
     route.request.workload.llamaCppSlots = 1;
     expect(activate).toThrow("engine_activation_llama_cpp_budget_mismatch");
     route.request.workload.llamaCppSlots = 2;
+    route.request.workload.llamaCppWaitingTokens = 1_000;
+    expect(activate).toThrow("engine_activation_llama_cpp_budget_mismatch");
+    delete route.request.workload.llamaCppWaitingTokens;
     linux.computeMode = "gpu-only";
     expect(activate).toThrow("engine_activation_certified_target_is_missing:node-b");
   });

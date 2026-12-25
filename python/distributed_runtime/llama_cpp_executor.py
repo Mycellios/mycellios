@@ -185,6 +185,7 @@ class _Executor:
                 compact_cpu=bool(config.get("compact_cpu", False)),
                 muse_residual=config.get("muse_residual", False),
                 interruptible=config.get("interruptible", False),
+                waiting_tokens=config.get("waiting_tokens", 0),
             ),
         )
         self.exact_window = int(config["exact_window"])

@@ -196,7 +196,8 @@ export function buildEngineRuntimeActivationPlans(
         throw new Error(`engine_activation_stage_evidence_is_missing:${member.nodeId}:${stage.index}`);
       }
       const contextTokens = result.request.workload.contextTokens;
-      if (budget && (budget.contextTokens !== contextTokens || budget.maxSequences !== result.request.workload.llamaCppSlots)) {
+      if (budget && (budget.contextTokens !== contextTokens || budget.maxSequences !== result.request.workload.llamaCppSlots
+        || budget.waitingTokens !== result.request.workload.llamaCppWaitingTokens)) {
         throw new Error("engine_activation_llama_cpp_budget_mismatch");
       }
       const target = authority.descriptor.targets.find((candidate) =>

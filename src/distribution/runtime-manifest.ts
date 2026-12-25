@@ -3315,10 +3315,11 @@ function validatePlanRequest(request: RuntimePlanRequest): void {
   ] as const) {
     assertPositiveInteger(value, `runtime_workload_${name}_is_invalid`);
   }
-  const slots = request.workload.llamaCppSlots;
+  const { llamaCppSlots: slots, llamaCppWaitingTokens: waiting } = request.workload;
   if (slots !== undefined && (!Number.isInteger(slots) || slots < request.workload.concurrentSequences || slots > 4)) {
     throw new Error("runtime_workload_llama_cpp_slots_is_invalid");
   }
+  if (waiting !== undefined && (slots === undefined || !Number.isSafeInteger(waiting) || waiting < 1)) throw new Error("runtime_workload_llama_cpp_waiting_tokens_is_invalid");
   assertProbability(
     request.workload.maxQualityLoss,
     "runtime_workload_quality_budget_is_invalid",

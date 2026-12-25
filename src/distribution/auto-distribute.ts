@@ -55,11 +55,13 @@ import type {
 } from "./types.js";
 import { UNMEASURED_RTT_MS } from "../core/rtt.js";
 import { browserLayerRuntimeEnvironment } from "./process-environment.js";
-import { NATIVE_GGUF_SOURCE_SCHEMA } from "./native-gguf-source.js";
+import { MAX_LLAMA_CPP_WAITING_TOKENS, NATIVE_GGUF_SOURCE_SCHEMA } from "./native-gguf-source.js";
 
 export const AUTO_DISTRIBUTE_SCHEMA = "gdlp-auto-distribute/1";
 export { MODEL_PROFILE_SCHEMA, type CompiledModelProfile } from "./compiled-model-profile.js";
 const MIB = 1024 * 1024;
+/** Of the conversations that wait in RAM. Their tokens are what costs, and they have their own limit. */
+const MAX_WAITING_SESSIONS = 64;
 const IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const ENVIRONMENT_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
@@ -231,7 +233,10 @@ export const autoDistributionConfigSchema = z
         prefillInflightChunks: z.number().int().min(1).max(64).optional(),
         // Guessed words behind the pending one. The root must run a version that knows the option.
         lookaheadTokens: z.number().int().min(1).max(MAX_LOOKAHEAD_TOKENS).optional(),
+        // Conversations kept for their next message, each one in a sequence of its own.
         llamaCppRetainedSessions: z.number().int().min(0).max(3).optional(),
+        // Or as many as fit in these tokens, in the RAM of each node. Every node must know the option.
+        llamaCppWaitingTokens: z.number().int().min(1).max(MAX_LLAMA_CPP_WAITING_TOKENS).optional(),
         connectTimeoutSeconds: z.number().positive().max(86_400).default(300),
         operationTimeoutSeconds: z.number().positive().max(86_400).optional(),
         routeProbeIntervalSeconds: z.number().nonnegative().max(86_400).optional(),
@@ -488,11 +493,14 @@ export function compileAutoDistribution(
   const topology = runtimeTopology(config);
   const workload = distributionWorkload(config);
   const retained = config.runtime.llamaCppRetainedSessions ?? 0;
-  if (retained && gguf?.executor !== "llama-cpp") {
+  const waiting = config.runtime.llamaCppWaitingTokens;
+  if ((retained || waiting) && gguf?.executor !== "llama-cpp") {
     throw new Error("automatic_retained_slots_require_llama_cpp");
   }
+  if (retained && waiting) throw new Error("automatic_retained_slots_and_waiting_tokens_are_exclusive");
   if (gguf?.executor === "llama-cpp") {
     workload.llamaCppSlots = llamaCppSequenceSlots(workload.concurrentSequences, retained);
+    if (waiting) workload.llamaCppWaitingTokens = waiting;
   }
   const request: RuntimePlanRequest = {
     model: structuredClone(profile.model),
@@ -532,10 +540,15 @@ export function compileAutoDistribution(
     ...(gguf === undefined ? {} : { nativeGgufSource: {
       ...structuredClone(gguf),
       ...(workload.llamaCppSlots === undefined ? {} : {
-        llamaCpp: { contextTokens: workload.contextTokens, maxSequences: workload.llamaCppSlots },
+        llamaCpp: {
+          contextTokens: workload.contextTokens, maxSequences: workload.llamaCppSlots,
+          ...(waiting ? { waitingTokens: waiting } : {}),
+        },
       }),
     } }),
-    ...(gguf?.executor === "llama-cpp" ? { maxRetainedSessions: retained } : {}),
+    ...(gguf?.executor !== "llama-cpp" ? {} : waiting
+      ? { maxRetainedSessions: MAX_WAITING_SESSIONS, maxRetainedSessionTokens: waiting }
+      : { maxRetainedSessions: retained }),
     pythonExecutable: config.runtime.stagePythonExecutable ?? absoluteFrom(cwd, config.runtime.pythonExecutable),
     threadsPerStage: config.runtime.threadsPerStage,
     ...normalizeTcpWritePolicy(config.runtime),

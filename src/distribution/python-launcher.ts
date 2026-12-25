@@ -1832,7 +1832,7 @@ function normalizeConfiguration(
   validateExclusiveStageBindings(nativeGgufStages, ramBackedMoeStages, pagedKvStages);
   const nativeGgufSource = normalizeNativeGgufSource(manifest, value.nativeGgufSource, { runtimeModel,
     hasStageBindings: [nativeGgufStages, ramBackedMoeStages, pagedKvStages].some((bindings) => Object.keys(bindings).length > 0),
-    retainedSessions: value.maxRetainedSessions ?? DEFAULT_RETAINED_SESSIONS,
+    retainedSessions: value.maxRetainedSessions ?? DEFAULT_RETAINED_SESSIONS, retainedSessionTokens: value.maxRetainedSessionTokens ?? DEFAULT_RETAINED_SESSION_TOKENS,
     hasStagePackageIdentities: value.stagePackageIdentities !== undefined });
   const prefillInflightChunks = boundedInteger(
     value.prefillInflightChunks ??

@@ -485,7 +485,7 @@ class RealModelTests(unittest.TestCase):
             total_layers=cls.layers, model_source="hf://physical/model", model_revision=None,
         )
 
-    def _engine(self, **options) -> LocalPipelineEngine:
+    def _engine(self, *, places: int = 4, waiting: int = 0, **options) -> LocalPipelineEngine:
         from distributed_runtime.llama_cpp_install import select_build
 
         engine = LocalPipelineEngine(PipelineEngineConfig(
@@ -493,7 +493,8 @@ class RealModelTests(unittest.TestCase):
             native_gguf_stages=(NativeGgufRuntimeConfig(
                 str(self.package.root), self.package.package_id, llama_cpp=LlamaCppExecutorConfig(
                     build_dir=_BUILD_DIR, view_cache=str(self.root / "views"), build=select_build(),
-                    compact_cpu=True, interruptible=True, max_sequences=4, context_tokens=1024, batch_tokens=64,
+                    compact_cpu=True, interruptible=True, max_sequences=places, context_tokens=1024, batch_tokens=64,
+                    waiting_tokens=waiting,
                 ),
             ),), **options,
         ))
@@ -522,8 +523,12 @@ class RealModelTests(unittest.TestCase):
 
     def test_a_real_node_remembers_its_conversations(self) -> None:
         answers = []
-        for kept in (0, 2):
-            engine = self._engine(max_active_sequences=2, max_retained_sessions=kept)
+        # The last one has a single place for the two of them, which take turns in it.
+        for kept, active, places, waiting in ((0, 2, 4, 0), (2, 2, 4, 0), (2, 1, 1, 1024)):
+            engine = self._engine(
+                places=places, waiting=waiting, max_active_sequences=active, max_retained_sessions=kept,
+                max_retained_session_tokens=waiting,
+            )
             prompts = [self._prompt(client, 150) for client in range(2)]
             answers.append([])
             for turn in range(3):
@@ -537,7 +542,7 @@ class RealModelTests(unittest.TestCase):
                         prompts[client], torch.tensor([output.token_ids]), self._prompt(9 + turn, 20),
                     ), dim=1)
                 answers[-1] += [output.token_ids for output in outputs]
-        self.assertEqual(*answers)
+        self.assertEqual(answers[1:], answers[:1] * 2)
 
 
 if __name__ == "__main__":

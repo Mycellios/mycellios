@@ -1238,6 +1238,9 @@ These rules apply to the complete repository.
   A node with the complete model serves its chats by turns in the only thread that
   uses the runner, and keeps conversations only with llama.cpp. An error ends one
   request, never that thread. Check test_turns and test_conversations.
+  Kept conversations may wait in RAM instead of in a llama.cpp sequence, never on
+  a disk. Only the stage knows where each one is, and a request that is computing
+  keeps its sequence. Check test_waiting_requests, also with a real model.
   Preserve the native stream's validated finish reason for tasks and canaries.
   EOS can coincide with the output cap. Check adapters and worker-hardening.
   Check full-block prefill, truncation and verification against one stage

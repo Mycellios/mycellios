@@ -133,7 +133,9 @@ def validate_native_stage_bindings(
     stage_count: int,
     *,
     spawn_local_stages: bool,
-    sequence_slots: int,
+    active_requests: int,
+    retained_sessions: int,
+    retained_tokens: int,
 ) -> None:
     """Check node ownership and the full KV budget before touching any weights."""
 
@@ -156,8 +158,14 @@ def validate_native_stage_bindings(
             "native_gguf_stages entries must be NativeGgufRuntimeConfig"
         )
     for entry in configured_native:
-        if entry.llama_cpp is not None and sequence_slots > entry.llama_cpp.max_sequences:
+        if entry.llama_cpp is None:
+            continue
+        # With tokens for them, the retained ones wait outside the sequences.
+        waiting = entry.llama_cpp.waiting_tokens
+        if active_requests + (0 if waiting else retained_sessions) > entry.llama_cpp.max_sequences:
             raise ValueError("llama.cpp active and retained requests exceed stage capacity")
+        if waiting and retained_sessions and not 0 < retained_tokens <= waiting:
+            raise ValueError("retained sessions need a limit of tokens within those that wait in llama.cpp")
     if spawn_local_stages and configured_native and (
         len(configured_native) != stage_count
     ):
@@ -191,6 +199,9 @@ def add_native_gguf_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--llama-cpp-gpu-layers", type=int, default=0, help="blocks offloaded to the GPU (0 keeps the stage on the CPU)")
     parser.add_argument("--llama-cpp-max-sequences", type=int, default=4, help="concurrent requests the stage can hold")
     parser.add_argument("--llama-cpp-context-tokens", type=int, default=4096, help="context tokens per request")
+    parser.add_argument("--llama-cpp-waiting-tokens", type=int, default=0,
+        help="tokens of the retained conversations that wait in RAM, outside the places of the "
+             "requests; the same in every stage (0 keeps each one in a place of its own)")
     parser.add_argument("--llama-cpp-compact-cpu", action="store_true", help="avoid extra packed weight buffers on CPU")
     parser.add_argument("--llama-cpp-uninterrupted", action="store_true",
         help="read each long text to the end of its chunk before the words of the other requests, "
@@ -240,6 +251,7 @@ def native_gguf_runtime_from_args(
         gpu_layers=args.llama_cpp_gpu_layers,
         max_sequences=args.llama_cpp_max_sequences,
         context_tokens=args.llama_cpp_context_tokens,
+        waiting_tokens=getattr(args, "llama_cpp_waiting_tokens", 0),
         compact_cpu=compact_cpu,
         # Bound activation scratch space independently of the context and wire frame.
         batch_tokens=64 if only_cpu else 512,
