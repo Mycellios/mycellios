@@ -115,6 +115,25 @@ describe("economic ledger", () => {
     expect((await ledger.nodeReputation("node-a"))).toMatchObject({ verifiedJobs: 0, lastEvidenceId: null });
   });
 
+  it("isolates voluntary prices and revokes them even when the policy persists", async () => {
+    const { ledger } = await fixture();
+    const alias = "mycellios-free-qwen";
+    const price = () => ledger.resolvePricingPolicy(alias, "remote-replica", 1);
+    await ledger.registerDefaultInternalPricing();
+    expect(await price()).toBeNull();
+    await expect(ledger.registerDefaultInternalPricing(["*"])).rejects.toThrow("invalid_voluntary_model");
+    await expect(ledger.registerDefaultInternalPricing(["qwen"])).rejects.toThrow("invalid_voluntary_model");
+    await ledger.registerDefaultInternalPricing([alias, alias]);
+    expect(await price()).toMatchObject({ modelId: alias, inputMicrounitsPerToken: 0, outputMicrounitsPerToken: 0, platformFeeBps: 0 });
+    expect(await ledger.resolvePricingPolicy(alias, "distributed-pipeline", 1)).toBeNull();
+    expect(await ledger.resolvePricingPolicy("qwen", "remote-replica", 1)).toMatchObject({ inputMicrounitsPerToken: 1, outputMicrounitsPerToken: 4 });
+    await expect(ledger.registerPricingPolicy({ modelId: alias, routeClass: "remote-replica", version: 2,
+      inputMicrounitsPerToken: 1, outputMicrounitsPerToken: 0, platformFeeBps: 0, effectiveAt: 0, retiredAt: null,
+    })).rejects.toThrow("invalid_voluntary_pricing");
+    await ledger.registerDefaultInternalPricing([]);
+    expect(await price()).toBeNull();
+  });
+
   it("uses model-specific pricing ahead of the internal wildcard fallback", async () => {
     const database = (await MeshDatabase.open(":memory:"));
     const ledger = new EconomicLedger(database, {
