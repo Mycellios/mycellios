@@ -406,11 +406,15 @@ class SamplingFrameTests(unittest.TestCase):
 
     def test_a_route_can_do_what_all_its_stages_can(self) -> None:
         spec = SimpleNamespace(last=True)
-        everything = StageAbility.DECLARED | StageAbility.DRAWS_WORDS | StageAbility.COPIES_BEGINNINGS
+        everything = (
+            StageAbility.DECLARED | StageAbility.DRAWS_WORDS | StageAbility.COPIES_BEGINNINGS | StageAbility.HOLDS_SEVERAL
+        )
         for backend in (_Torch, _LlamaCpp):
             self.assertEqual(route_abilities(backend(spec), last=True), everything)
         greedy = route_abilities(_Greedy(spec), last=True)
-        self.assertEqual(greedy, StageAbility.DECLARED | StageAbility.COPIES_BEGINNINGS)
+        self.assertEqual(greedy, everything & ~StageAbility.DRAWS_WORDS)
+        one = route_abilities(_One(spec), last=True)
+        self.assertEqual(one, everything & ~StageAbility.HOLDS_SEVERAL)
         # A middle stage only has to pass the words on.
         self.assertEqual(route_abilities(_Model(spec), last=False, later=everything), everything)
         self.assertEqual(route_abilities(_Model(spec), last=False, later=greedy), greedy)
@@ -419,7 +423,7 @@ class SamplingFrameTests(unittest.TestCase):
         self.assertEqual(route_abilities(_Model(spec), last=False, later=everything | 64), everything)
         self.assertEqual(
             route_abilities(SimpleNamespace(), last=False, later=everything),
-            StageAbility.DECLARED | StageAbility.DRAWS_WORDS,
+            everything & ~StageAbility.COPIES_BEGINNINGS,
         )
 
     def test_a_batch_does_not_mix_drawn_and_likeliest_words(self) -> None:

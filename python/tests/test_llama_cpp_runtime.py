@@ -14,12 +14,13 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock, patch
 
 import numpy as np
 
 from distributed_runtime.llama_cpp_runtime import (
     PINNED_BUILDS,
+    LlamaCppLibrary,
     LlamaCppRuntimeError,
     LlamaCppStage,
     LlamaCppStageOptions,
@@ -232,6 +233,25 @@ class BuildPinTests(unittest.TestCase):
                 self.assertRegex(build.archive_sha256, r"^[0-9a-f]{64}$")
                 for digest in build.libraries.values():
                     self.assertRegex(digest, r"^[0-9a-f]{64}$")
+
+
+    def test_every_build_can_interrupt_an_input(self) -> None:
+        for key, build in PINNED_BUILDS.items():
+            loaded: list[tuple[str, MagicMock]] = []
+
+            def load(path: str, loaded=loaded) -> MagicMock:
+                loaded.append((Path(path).name, MagicMock()))
+                loaded[-1][1].ggml_backend_dev_count.return_value = 0
+                return loaded[-1][1]
+
+            with self.subTest(build=key), patch("distributed_runtime.llama_cpp_runtime.C.CDLL", load):
+                library = LlamaCppLibrary(self.root, build, compact_cpu=True)
+                LlamaCppStage(library, "view.gguf", LlamaCppStageOptions(
+                    compact_cpu=True, interruptible=True, max_sequences=2)).close()
+                name, base = loaded[0]  # the others need it
+                self.assertIn("ggml-base", name)
+                self.assertIn(name, build.libraries)
+                self.assertIsNotNone(base.ggml_op_desc.argtypes)
 
 
 class BatchClassTests(unittest.TestCase):

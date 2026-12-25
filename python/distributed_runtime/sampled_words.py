@@ -152,6 +152,8 @@ def route_abilities(runner: Any, *, last: bool, later: int = 0) -> StageAbility:
         own |= StageAbility.DRAWS_WORDS
     if callable(getattr(runner, "begin_from", None)):
         own |= StageAbility.COPIES_BEGINNINGS
+    if getattr(runner, "max_active_requests", None) != 1:
+        own |= StageAbility.HOLDS_SEVERAL
     return own if last else StageAbility(own & later)
 
 

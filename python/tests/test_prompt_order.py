@@ -19,7 +19,7 @@ from distributed_runtime.prompt_order import (
     CHUNK_COST, MAX_WINDOW_CHUNKS, PromptWindow, chunk_size, one_text_at_a_time,
 )
 from tests.test_give_way import _Gives
-from tests.test_sampled_words import _Route, expected
+from tests.test_sampled_words import _One, _Route, expected
 
 
 class TextOrderTests(unittest.TestCase):
@@ -229,6 +229,22 @@ class FarRouteTests(unittest.TestCase):
             self.assertGreater(stats["high_water_chunks"], 3)
             self.assertLessEqual(stats["high_water_chunks"], 12)
             self.assertEqual((stats["current_chunks"], stats["completed_chunks"]), (0, 60))
+
+    def test_a_stage_with_room_for_one_request_does_not_wait_for_ever(self) -> None:
+        # It keeps the chunks of the other text until the first one has ended.
+        texts = [[(place * turn) % 40 for place in range(size)] for turn, size in ((1, 400), (3, 150))]
+        with _Route(
+            _One, others=_Gives, prefill_chunk_tokens=32, prefill_inflight_chunks=2, max_active_sequences=2
+        ) as route:
+            shorter: list = []
+
+            def at_pause(_request_id: int) -> None:
+                if not shorter:  # it comes during the first chunk of the other
+                    shorter.append(route.ask(texts[1], 3, client=2))
+
+            route.engine._runner.at_pause = at_pause
+            self.assertEqual(route.answer(texts[0], 3), expected(texts[0], 3))
+            self.assertEqual(shorter[0].result(20).token_ids, expected(texts[1], 3))
 
     @staticmethod
     def _grows() -> _Route:

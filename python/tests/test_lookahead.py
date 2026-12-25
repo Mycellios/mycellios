@@ -224,10 +224,10 @@ class _Route:
     def __exit__(self, *_error) -> None:
         self.engine.close()
 
-    def ask(self, prompt: list[int], count: int, *, client: int = 1, **request):
+    def ask(self, prompt: list[int], count: int, *, client: int = 1, on_token=None, **request):
         return self.engine.submit([
             GenerationInput(client, torch.tensor([prompt]), count, eos_token_ids=frozenset({STOP}), **request)
-        ])[0]
+        ], on_token)[0]
 
 
 class LookaheadEngineTests(unittest.TestCase):
@@ -335,6 +335,33 @@ class LookaheadEngineTests(unittest.TestCase):
                 with self.assertRaises(CancelledError):
                     future.result(20)
             result = route.ask([5, 6, 7], 30, client=9).result(20)
+            self.assertEqual(list(result.token_ids), answer([5, 6, 7], 30))
+
+    def test_a_client_that_leaves_between_two_answers_does_not_go_on(self) -> None:
+        # The answer behind a wrong guess finds the request cancelled when its next word is ready to go.
+        with _Route(
+            seconds=0.002, guesser=_Guesser(0.0), lookahead_tokens=1, max_active_sequences=2, root_batch_window_ms=50.0
+        ) as route:
+            served, handle = [], DistributedPipelineEngine._handle_return_value
+
+            def handled(engine, value, *rest):
+                wave = handle(engine, value, *rest)
+                served.append((value[0].request_id, wave is not None))
+                return wave
+
+            with patch.object(DistributedPipelineEngine, "_handle_return_value", handled):
+                words: list[int] = []
+
+                def leaves(client: int, *_word) -> None:
+                    words.append(client)
+                    if len(words) == 6:
+                        route.engine.cancel(client)
+
+                future = route.ask([5, 6, 7], 40, client=1, on_token=leaves)
+                with self.assertRaises(CancelledError):
+                    future.result(20)
+            self.assertEqual([went_on for _request, went_on in served[-2:]], [True, False])
+            result = route.ask([5, 6, 7], 30, client=2).result(20)
             self.assertEqual(list(result.token_ids), answer([5, 6, 7], 30))
 
     def test_requests_that_share_the_route_share_the_guesses(self) -> None:

@@ -36,10 +36,16 @@ ROOM = 40  # the tokens of one request
 
 
 class _LlamaCpp:
-    """What llama.cpp keeps in each sequence. A row says which tokens it has read."""
+    """What llama.cpp keeps in each sequence. A row says which tokens it has read.
+
+    A sequence has a length and a buffer. What is removed stays in the buffer until
+    something else is written there, and a copy of a buffer waits for the next decode.
+    """
 
     def __init__(self) -> None:
-        self.contexts: list[list[list[int]]] = []
+        self.contexts: list[list[int]] = []  # the length of each sequence
+        self.buffers: list[list[list[int]]] = []
+        self.copies: list[tuple[int, int, int]] = []  # those that wait
         self.rows: dict[int, np.ndarray] = {}
         self.refuses = ""  # the function that fails now
         self.pauses = None
@@ -56,7 +62,8 @@ class _LlamaCpp:
         return ROOM
 
     def llama_init_from_model(self, _model, params) -> int:
-        self.contexts.append([[] for _ in range(params.n_seq_max)])
+        self.contexts.append([0] * params.n_seq_max)
+        self.buffers.append([[0] * ROOM for _ in range(params.n_seq_max)])
         return len(self.contexts)
 
     def llama_get_memory(self, context: int) -> int:
@@ -64,15 +71,17 @@ class _LlamaCpp:
 
     def llama_memory_seq_rm(self, memory: int, place: int, start: int, end: int) -> bool:
         assert end == -1
-        del self.contexts[memory - 1][place][start:]
+        self.contexts[memory - 1][place] = min(start, self.contexts[memory - 1][place])
         return True
 
     def llama_memory_seq_cp(self, memory: int, source: int, target: int, start: int, end: int) -> None:
         assert (start, end) == (-1, -1) and not self.contexts[memory - 1][target]
-        self.contexts[memory - 1][target] = list(self.contexts[memory - 1][source])
+        self.contexts[memory - 1][target] = self.contexts[memory - 1][source]
+        self.copies.append((memory, source, target))
 
     def _state(self, context: int, place: int) -> bytes:
-        return np.asarray([7, *self.contexts[context - 1][place]], dtype=np.int32).tobytes()
+        read = self.buffers[context - 1][place][:self.contexts[context - 1][place]]
+        return np.asarray([7, *read], dtype=np.int32).tobytes()
 
     def llama_state_seq_get_size(self, context: int, place: int) -> int:
         return 0 if self.refuses == "size" else len(self._state(context, place))
@@ -89,18 +98,25 @@ class _LlamaCpp:
         assert size == len(state) and not self.contexts[context - 1][place]
         mark, *tokens = np.frombuffer(state.raw, dtype=np.int32).tolist()
         assert mark == 7
-        self.contexts[context - 1][place] = tokens[:1] if self.refuses == "write" else tokens
+        self.contexts[context - 1][place] = 1 if self.refuses == "write" else len(tokens)
+        self.buffers[context - 1][place][:len(tokens)] = tokens
         return 0 if self.refuses == "write" else size
 
     def llama_decode(self, context: int, batch) -> int:
         if self.pauses is not None and self.pauses._eval(1, True, None) and not self.pauses._eval(1, False, None):
             return 2
+        lengths, buffers = self.contexts[context - 1], self.buffers[context - 1]
+        for copied, source, target in self.copies:
+            assert copied == context
+            buffers[target] = list(buffers[source])
+        self.copies.clear()
         self.rows[context] = np.zeros((batch.n_tokens, ROOM), dtype=np.float32)
         for index in range(batch.n_tokens):
-            read = self.contexts[context - 1][batch.seq_id[index][0]]
-            assert batch.pos[index] == len(read), "a hole in what it has read"
-            read.append(batch.token[index])
-            self.rows[context][index, :len(read)] = read
+            place = batch.seq_id[index][0]
+            assert batch.pos[index] == lengths[place], "a hole in what it has read"
+            buffers[place][lengths[place]] = batch.token[index]
+            lengths[place] += 1
+            self.rows[context][index, :lengths[place]] = buffers[place][:lengths[place]]
         return 0
 
     def llama_get_logits_ith(self, context: int, index: int):
@@ -130,7 +146,7 @@ class WaitingTests(unittest.TestCase):
         self.assertEqual(stage.sequence_length(request), len(read))
 
     def test_every_request_goes_on_as_if_it_had_a_sequence_of_its_own(self) -> None:
-        for places, interruptible in ((1, False), (1, True), (2, False), (2, True), (3, True)):
+        for places, interruptible in ((1, False), (1, True), (2, False), (2, True), (3, False), (3, True)):
             with self.subTest(places=places, interruptible=interruptible):
                 numbers = random.Random(places)
                 stage, waited = _stage(places, 6 * ROOM, interruptible=interruptible), set()
@@ -157,8 +173,8 @@ class WaitingTests(unittest.TestCase):
                         count = numbers.randint(0, len(read[request]))
                         stage.truncate(request, count)
                         del read[request][count:]
-                    tokens = [numbers.randrange(ROOM) for _ in range(numbers.randint(1, 9))]
-                    if len(read[request]) + len(tokens) <= ROOM:
+                    tokens = [numbers.randrange(ROOM) for _ in range(numbers.randint(-5, 9))]  # sometimes none
+                    if tokens and len(read[request]) + len(tokens) <= ROOM:
                         self._reads(stage, request, tokens, read[request])
                         read[request] += tokens
                     waited |= _aside(stage)
@@ -183,7 +199,21 @@ class WaitingTests(unittest.TestCase):
         self.assertEqual(_aside(stage), {1})
         stage.end(1)
         self.assertEqual(_aside(stage), set())
-        self.assertEqual(sum(stage.library.api.contexts[0], []), [2])  # and 2 still has what it read
+        self.assertEqual(sum(stage.library.api.contexts[0]), 1)
+        self._reads(stage, 2, [6], [2])  # and 2 still has what it read
+
+    def test_a_beginning_is_copied_before_anyone_takes_its_place(self) -> None:
+        for places, waiting in ((3, 0), (2, 2 * ROOM)):
+            with self.subTest(places=places, waiting=waiting):
+                stage = _stage(places, waiting)
+                for request, text in ((1, [1, 2, 3]), (2, [4, 5, 6])):
+                    stage.begin(request)
+                    self._reads(stage, request, text)
+                stage.begin_from(3, 2, 2)
+                stage.truncate(1, 2)  # it comes back if it waited, perhaps to the place of the 2
+                self._reads(stage, 3, [7], [4, 5])
+                self._reads(stage, 1, [8], [1, 2])
+                self._reads(stage, 2, [9], [4, 5, 6])
 
     def test_a_paused_input_keeps_its_sequence(self) -> None:
         stage, text = _stage(2, 100, interruptible=True), list(range(1, LlamaCppStage.LONG_INPUT_TOKENS + 2))

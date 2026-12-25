@@ -50,7 +50,13 @@ computed itself:
   one that copies it then read the rest in the same chunks.
 - The common text is copied whole only from a chat that also stopped there.
   Otherwise the copy ends at the last whole chunk that both have in common.
-- A chat that declared no common text is never copied.
+- A chat that declared no common text is never copied, and neither is one that
+  somebody has stopped. The root forgets it when the cancellation leaves, because
+  the nodes will not have it any more.
+- llama.cpp only makes a copy when it next computes. If conversations
+  [wait in the RAM](../shared-route/spec.md#conversations-that-wait), another one
+  could take the place of the copied one before that. A stage that has them makes
+  the copy itself, at once.
 
 ## Short messages overlap
 

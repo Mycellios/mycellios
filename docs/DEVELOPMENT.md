@@ -2646,7 +2646,8 @@ text, and several texts go one after another. See
 - `--prefill-inflight-chunks` is where the window of chunks starts. A root that
   reads one chunk at a time sends up to four times as many when the stages are
   far apart. `window_chunks` in the `prefill_window` of `/health` is the current
-  value. One chunk keeps waiting for each answer.
+  value. One chunk keeps waiting for each answer. All the texts share the window if
+  `route_abilities` has `holds_several`. Without it, each one has its own.
 - `--max-prefill-chunk-tokens` above `--prefill-chunk-tokens` lets the root choose
   [the chunks of each text](../specs/shared-route/spec.md#each-text-has-its-own-chunks).
   Give every stage the same number, 256 at most on CPU. An automatic route does it

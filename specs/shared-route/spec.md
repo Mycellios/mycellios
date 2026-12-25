@@ -83,6 +83,12 @@ and the limit of bytes for each request still holds.
 The window belongs to all the texts together. A route with one configured chunk
 keeps waiting for the answer to each one.
 
+Both the order of the texts and their common window need nodes that work on several
+requests at once, which each one [says when it connects](../sampled-words/spec.md#nodes-with-different-versions).
+One that ends a request before it begins the next would keep the chunks of a second
+text, and they could fill the window for ever. With such a node, or with one of an
+older version, each text has a window of its own, as before.
+
 ## Each text has its own chunks
 
 A model with experts reads faster in large chunks, because a node then uses each

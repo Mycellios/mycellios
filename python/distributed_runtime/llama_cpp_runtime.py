@@ -240,10 +240,9 @@ class LlamaCppLibrary:
         self.cpu_variant: str | None = None
         if hasattr(os, "add_dll_directory"):
             self._dll_directory = os.add_dll_directory(str(directory))
-        if build.target == "ubuntu-x64":
-            # Load by absolute path in dependency order. The dynamic linker
-            # resolves the subsequent SONAME references without a global path.
-            self._base = C.CDLL(str(directory / build.ggml_name.replace("ggml", "ggml-base", 1)))
+        # Load by absolute path in dependency order. The dynamic linker of Linux
+        # resolves the subsequent SONAME references without a global path.
+        self._base = C.CDLL(str(directory / build.ggml_name.replace("ggml", "ggml-base", 1)))
         ggml = C.CDLL(str(directory / build.ggml_name))
         library = C.CDLL(str(directory / build.library_name))
         for name, (restype, argtypes) in _SIGNATURES.items():
@@ -604,8 +603,9 @@ class LlamaCppStage:
         context, memory, seq_id = self._place(source.seq_id)
         target, _memory, copy_id = self._place(copy.seq_id)
         try:
-            if source.aside is None and context == target:
-                # Every sequence has its own buffers, and llama.cpp only copies them whole.
+            if source.aside is None and context == target and not self.options.waiting_tokens:
+                # Every sequence has its own buffers, and llama.cpp only copies them whole. It does
+                # so when it next computes: a request that came back before could be in one of them.
                 self.library.api.llama_memory_seq_cp(memory, seq_id, copy_id, -1, -1)
             else:
                 self._write(copy.seq_id, source.aside or self._read(source.seq_id))

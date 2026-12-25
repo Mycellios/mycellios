@@ -3273,20 +3273,23 @@ class DistributedPipelineEngine:
             self._session_budget_evictions += 1
 
     def _drop_job_session(self, job: _GenerationJob) -> None:
-        """Forget the retained state of a cancelled turn.
+        """Forget the retained state of a turn that nobody can go on from.
 
-        The CANCEL frame already frees the KV on every stage and _retire_job
-        frees the root cache, so only the bookkeeping is removed here.
+        Its CANCEL or END frees the KV on every stage and _retire_job frees
+        the root cache, so only the bookkeeping is removed here.
         """
 
-        session = job.session
-        if session is None:
-            return
-        job.session = None
-        if self._retained_sessions.get(session.key) is session:
-            self._retained_sessions.pop(session.key, None)
+        session, job.session = job.session, None
+        if session is not None and self._retained_sessions.get(session.key) is session:
+            del self._retained_sessions[session.key]
             self._session_retained_tokens -= session.kv_tokens
             self._session_cancel_releases += 1
+
+    def _send_cancel(self, job: _GenerationJob, downstream: socket.socket) -> None:
+        assert job.wire_id is not None
+        send_frame(downstream, FrameType.CANCEL, job.wire_id)
+        job.cancel_sent = True
+        self._drop_job_session(job)  # no other chat may copy it from now on
 
     def _finish_turn(
         self,
@@ -3372,8 +3375,7 @@ class DistributedPipelineEngine:
                 # CANCEL follows every already-sent activation on the same TCP
                 # stream. Each outstanding return remains an authenticated FIFO
                 # tombstone and must be drained before retiring local request state.
-                send_frame(downstream, FrameType.CANCEL, wire_id)
-                job.cancel_sent = True
+                self._send_cancel(job, downstream)
                 if not job.inflight_waves:
                     active.pop(wire_id)
                     self._retire_job(
@@ -3433,7 +3435,7 @@ class DistributedPipelineEngine:
             return 0
         window, limit = _prefill_inflight_chunk_limit(self.config), _prefill_chunk_limit(self.config)
         alone = not callable(getattr(runner, "forward_ids_batch", None))
-        if alone:
+        if alone and StageAbility.HOLDS_SEVERAL in self._route_abilities:
             self._prompt_window = self._prompt_window or PromptWindow(window)
             window = self._prompt_window.chunks
             size = self._chunk_size(min(readers, key=lambda job: job.due))
@@ -3778,13 +3780,9 @@ class DistributedPipelineEngine:
             if flight.is_verify:
                 self._rollback_verify_flight(job, flight)
             if not job.cancel_sent:
-                send_frame(downstream, FrameType.CANCEL, frame.request_id)
-                job.cancel_sent = True
+                self._send_cancel(job, downstream)
             if not job.inflight_waves:
                 active.pop(frame.request_id)
-                # A cancelled turn never retains: CANCEL already freed the KV on
-                # every stage, so the session bookkeeping must forget this chat.
-                self._drop_job_session(job)
                 self._retire_job(
                     job,
                     runner,
@@ -4244,8 +4242,7 @@ class DistributedPipelineEngine:
                 downstream,
                 reason="generation cancelled before tree quote consumption",
             )
-            send_frame(downstream, FrameType.CANCEL, parent_request_id)
-            job.cancel_sent = True
+            self._send_cancel(job, downstream)
             active.pop(parent_request_id, None)
             self._retire_job(
                 job,
@@ -4610,6 +4607,7 @@ class DistributedPipelineEngine:
                     with self._callback_lock:
                         self._callback_routes.pop(parent_request_id, None)
                 job.cancel_sent = True
+                self._drop_job_session(job)
             else:
                 raise RuntimeError(
                     f"physical tree CANCEL targets inactive request {request_id}"
@@ -5528,6 +5526,8 @@ class DistributedPipelineEngine:
     ) -> None:
         self._discard_pending_tree_reservation(job)
         self._discard_physical_tree_state(job, runner)
+        if not retained:
+            self._drop_job_session(job)
         proposal = job.verify_proposal
         if proposal is not None:
             if proposal.tree.state is MacroWaveState.OPEN:
@@ -6919,6 +6919,8 @@ class DistributedPipelineEngine:
                 deferred.clear()
                 self._dispatch_root_waves(resumed, runner, downstream, emulator)
             return
+        # The stages do not know a request any more once its CANCEL has left.
+        waves = [wave for wave in waves if not wave.job.cancel_sent]
         request_ids = [wave.job.wire_id for wave in waves]
         if any(request_id is None for request_id in request_ids):
             raise RuntimeError("prepared root wave has no wire identity")

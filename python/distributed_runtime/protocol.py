@@ -121,6 +121,7 @@ class StageAbility(IntFlag):
     DECLARED = 1  # an older stage says nothing of what it can do
     DRAWS_WORDS = 2
     COPIES_BEGINNINGS = 4
+    HOLDS_SEVERAL = 8  # requests at once, instead of one after another
 
 
 class TreePrepareStatus(IntEnum):

@@ -27,6 +27,7 @@ from unittest.mock import Mock, patch
 import numpy as np
 import torch
 
+from distributed_runtime import engine as engine_module
 from distributed_runtime import llama_cpp_executor as protocol
 from distributed_runtime.give_way import (
     MESSAGE_TOKENS,
@@ -807,6 +808,83 @@ class RouteTests(unittest.TestCase):
                     self.assertEqual(words, expected(texts[name], 20))
                     texts[name] += [*words, *([1, 2] * (30 if name == "b" else 1))]
             self.assertEqual(route.engine.session_stats["reuse_hits"], 4)
+
+    CHAT = [*range(35), 1, 2, 3]  # it begins with 35 tokens that others may have in common
+
+    def _chats(self, share: bool) -> _Route:
+        """A route that keeps two chats."""
+
+        common = patch.object(engine_module, "MIN_COMMON_TOKENS", 2)
+        common.start()
+        self.addCleanup(common.stop)
+        return self._route(max_retained_sessions=2, share_common_beginnings=share)
+
+    def _next(self, route: _Route, text: list[int], *, client: int, **options) -> int:
+        """The next message of the chat. Returns how much of it the route had already read."""
+
+        asked = route.ask(text, 4, client=client, session_key="chat", common_tokens=35, **options).result(20)
+        self.assertEqual(asked.token_ids, expected(text, 4))
+        text += [*asked.token_ids, 9]
+        return asked.reused_kv_tokens
+
+    def test_a_chat_cancelled_while_its_text_waits_leaves_its_place(self) -> None:
+        for share in (False, True):
+            with self.subTest(share=share), self._chats(share) as route:
+                root, chat, asked = route.engine._runner, list(self.CHAT), []
+                self._next(route, chat, client=1)
+
+                def at_pause(_request_id: int) -> None:
+                    if not asked:
+                        asked.append(route.ask([*chat, *([9, 8] * 150)], 4, client=3, session_key="chat", common_tokens=35))
+                    elif (waits := route.engine._jobs_by_client.get(3)) and waits.wire_id is not None:
+                        self.assertFalse(waits.inflight_waves)
+                        route.engine.cancel(3)
+
+                root.at_pause = at_pause
+                self.assertEqual(route.answer([7] * 200, 4, client=2), expected([7] * 200, 4))
+                with self.assertRaises(CancelledError):
+                    asked[0].result(20)
+                self.assertEqual(route.engine._retained_sessions, {})
+                self.assertEqual(self._next(route, chat, client=4), 0)  # everything again, once
+                self.assertGreater(self._next(route, chat, client=5), 40)
+
+    def test_a_chat_that_leaves_with_its_last_word_leaves_its_place(self) -> None:
+        with self._chats(False) as route:
+            chat, words = list(self.CHAT), []
+
+            def leaves(client: int, *_word) -> None:
+                words.append(client)
+                if len(words) == 4:
+                    route.engine.cancel(client)
+
+            self._next(route, chat, client=1)
+            self.assertGreater(self._next(route, chat, client=2, on_token=leaves), 35)
+            self.assertEqual(route.engine._retained_sessions, {})
+            self.assertEqual(self._next(route, chat, client=3), 0)
+            self.assertGreater(self._next(route, chat, client=4), 40)
+
+    def test_nobody_begins_with_the_text_of_a_chat_that_was_cancelled(self) -> None:
+        with self._chats(True) as route:
+            chat, last, go = list(self.CHAT), route.stages[2], threading.Event()
+            self._next(route, chat, client=1)
+            last.at_pause = lambda _request_id: go.wait(10)  # so the answers to the chunks do not come yet
+            asked = route.ask([*chat, *([9, 8] * 150)], 4, client=2, session_key="chat", common_tokens=35)
+            try:
+                deadline = time.monotonic() + 5
+                while not (job := route.engine._jobs_by_client[2]).inflight_waves and time.monotonic() < deadline:
+                    time.sleep(0.001)
+                route.engine.cancel(2)
+                while not job.cancel_sent and time.monotonic() < deadline:
+                    time.sleep(0.001)
+                self.assertTrue(job.cancel_sent and job.inflight_waves)
+                other = route.ask([*self.CHAT[:35], 5, 5, 5], 4, client=3, common_tokens=35)
+                time.sleep(0.05)
+            finally:
+                go.set()
+            with self.assertRaises(CancelledError):
+                asked.result(20)
+            self.assertEqual(other.result(20).token_ids, expected([*self.CHAT[:35], 5, 5, 5], 4))
+            self._assert_clean(route)
 
     def test_a_text_cancelled_in_a_pause_does_not_stop_the_route(self) -> None:
         text, message, writing = list(range(40)) * 8, [5] * 30, [7, 8]

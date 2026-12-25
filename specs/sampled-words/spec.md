@@ -69,6 +69,8 @@ always zero. An older node leaves it at zero, and an older root does not read it
   `SAMPLING` frame on.
 - `copies_beginnings`: every node can begin a chat with a
   [copy](../shared-beginnings/spec.md) of what another one has read.
+- `holds_several`: every node can work on several requests at once. One that ends
+  a request before it begins the next keeps what arrives of the others meanwhile.
 
 The root only sends a new frame when the whole route understands it, so nobody
 has to know which versions run where. If the last node says that it cannot score
