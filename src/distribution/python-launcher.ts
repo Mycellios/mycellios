@@ -4,8 +4,9 @@ import { normalizeStartupPolicy, type StartupOptions } from "./startup-policy.js
 import { isRecord } from "./python-value-guards.js";
 import { normalizeTcpWritePolicy, tcpWriteArguments, type TcpWriteOptions } from "./tcp-write-arguments.js";
 import { normalizeRouteProbes, routeProbeArguments, type ProbeOptions } from "./route-probe-arguments.js";
+import { lookaheadArguments, normalizeLookahead, type LookaheadOptions } from "./lookahead-arguments.js";
 import { appendStagePackageIdentity, normalizeStagePackageBindings } from "./stage-package-bindings.js";
-import { nativeGgufSourceArguments, normalizeNativeGgufSource, type PythonNativeGgufSourceConfiguration } from "./native-gguf-source.js";
+import { maxPrefillChunkTokens, nativeGgufSourceArguments, normalizeNativeGgufSource, type PythonNativeGgufSourceConfiguration } from "./native-gguf-source.js";
 import type { DenseStagePolicy } from "../contracts/dense-stage.js";
 import { createHash } from "node:crypto";
 import {
@@ -182,7 +183,7 @@ export interface PythonDraftModelInput extends PythonRuntimeModelInput {
   dtype: "float32" | "float16" | "bfloat16";
 }
 
-export interface PythonLaunchCompilerOptions extends ProbeOptions, TcpWriteOptions, StartupOptions {
+export interface PythonLaunchCompilerOptions extends ProbeOptions, TcpWriteOptions, StartupOptions, LookaheadOptions {
   stagePackageIdentities?: Record<string, string>;
   /** Bind address for the Mycellios root server. */
   apiEndpoint: RuntimeEndpoint;
@@ -419,7 +420,7 @@ export interface PythonDraftStrategyAuthority {
   certification: DraftStrategyCertification;
 }
 
-export interface PythonLaunchConfiguration extends ProbeOptions, TcpWriteOptions, StartupOptions {
+export interface PythonLaunchConfiguration extends ProbeOptions, TcpWriteOptions, StartupOptions, LookaheadOptions {
   stagePackageIdentities?: Record<string, string>;
   apiEndpoint: RuntimeEndpoint;
   returnEndpoint: RuntimeEndpoint;
@@ -762,7 +763,7 @@ function buildDescription(
       throw new Error("python_single_stage_remote_recovery_is_invalid");
     }
   }
-  const frameLimits = executableFrameLimits(prefill, decode);
+  const frameLimits = executableFrameLimits(prefill, decode, configuration.nativeGgufSource);
   const waveStrategy = pythonSpeculation(decode.speculation);
   const waveStrategyId = configuration.draftStrategyAuthority
     ? draftStrategyDescriptorIdentity(configuration.draftStrategyAuthority.descriptor)
@@ -1124,13 +1125,12 @@ function assertExecutableMacroWaveContract(
 function executableFrameLimits(
   prefill: RuntimePrefillPlanManifest,
   decode: RuntimeDecodePlanManifest,
+  source: PythonNativeGgufSourceConfiguration | undefined,
 ): { sealedWaveTokens: number; maxPrefillChunkTokens: number } {
   const speculation = pythonSpeculation(decode.speculation);
   return {
-    sealedWaveTokens:
-      decode.macroWave?.waveTokens ??
-      speculation.maxWaveTokens,
-    maxPrefillChunkTokens: prefill.chunkTokens,
+    sealedWaveTokens: decode.macroWave?.waveTokens ?? speculation.maxWaveTokens,
+    maxPrefillChunkTokens: maxPrefillChunkTokens(prefill.chunkTokens, source),
   };
 }
 
@@ -1453,9 +1453,9 @@ function renderRootEngineArguments(
     "--max-output-tokens",
     String(configuration.maxOutputTokens),
     "--max-retained-sessions",
-    String(launch.firstRemoteStage ? configuration.maxRetainedSessions : 0),
+    String(launch.firstRemoteStage || configuration.nativeGgufSource?.llamaCpp ? configuration.maxRetainedSessions : 0),
     "--max-retained-session-tokens",
-    String(launch.firstRemoteStage ? configuration.maxRetainedSessionTokens : 0),
+    String(launch.firstRemoteStage || configuration.nativeGgufSource?.llamaCpp ? configuration.maxRetainedSessionTokens : 0),
     "--retained-session-ttl-seconds",
     finiteNumber(configuration.retainedSessionTtlSeconds),
     "--return-bind-host",
@@ -1469,7 +1469,7 @@ function renderRootEngineArguments(
     "--socket-timeout-seconds",
     finiteNumber(configuration.operationTimeoutSeconds),
   );
-  args.push(...routeProbeArguments(configuration));
+  args.push(...routeProbeArguments(configuration), ...lookaheadArguments(configuration));
   if (launch.firstRemoteStage) {
     args.push(
       "--first-stage-host",
@@ -1726,8 +1726,7 @@ function normalizeConfiguration(
       "maxSpeculativeBranches",
       "maxSpeculativeBranchTokens",
       "maxSpeculativeKvBytes",
-      "speculativeInflightWaves",
-      "speculativeInflightBytes",
+      "speculativeInflightWaves", "speculativeInflightBytes", "lookaheadTokens",
       "maxPendingRequests",
       "maxOutputTokens",
       "speculationMinimumSpeedup",
@@ -1832,7 +1831,7 @@ function normalizeConfiguration(
   validateExclusiveStageBindings(nativeGgufStages, ramBackedMoeStages, pagedKvStages);
   const nativeGgufSource = normalizeNativeGgufSource(manifest, value.nativeGgufSource, { runtimeModel,
     hasStageBindings: [nativeGgufStages, ramBackedMoeStages, pagedKvStages].some((bindings) => Object.keys(bindings).length > 0),
-    retainedSessions: value.maxRetainedSessions ?? DEFAULT_RETAINED_SESSIONS,
+    retainedSessions: value.maxRetainedSessions ?? DEFAULT_RETAINED_SESSIONS, retainedSessionTokens: value.maxRetainedSessionTokens ?? DEFAULT_RETAINED_SESSION_TOKENS,
     hasStagePackageIdentities: value.stagePackageIdentities !== undefined });
   const prefillInflightChunks = boundedInteger(
     value.prefillInflightChunks ??
@@ -1849,7 +1848,7 @@ function normalizeConfiguration(
   );
   const minimumPrefillFrameBytes = pythonPrefillFrameByteReservation(
     manifest.plans.prefill.activationCodec,
-    manifest.plans.prefill.chunkTokens,
+    maxPrefillChunkTokens(manifest.plans.prefill.chunkTokens, nativeGgufSource),
     manifest.hiddenSize,
   );
   if (BigInt(prefillInflightBytes) < minimumPrefillFrameBytes) {
@@ -2059,6 +2058,7 @@ function normalizeConfiguration(
     ...(speculativeConveyorEnabled
       ? { speculativeInflightWaves, speculativeInflightBytes }
       : {}),
+    ...normalizeLookahead(value, { speculation: speculation.provider, stages: manifest.plans.decode.stages.length }),
     maxPendingRequests: boundedInteger(
       value.maxPendingRequests ?? 128,
       1,

@@ -8,9 +8,8 @@ from time import perf_counter
 
 import torch
 
-from .engine import (
-    DistributedPipelineEngine, GenerationInput, LocalPipelineEngine, PipelineEngineConfig, TokenCallback,
-)
+from .engine import DistributedPipelineEngine, GenerationInput, PipelineEngineConfig, TokenCallback
+from .local_engine import LocalPipelineEngine
 from .native_gguf import NativeGgufStagePackage
 from .native_gguf_runtime import NativeGgufRuntimeConfig
 from .protocol import TensorCodec

@@ -38,7 +38,7 @@ const MIB = 1024 * 1024;
 const MODEL = "HuggingFaceTB/SmolLM2-1.7B-Instruct";
 const REVISION = "3".repeat(40);
 
-function manifest(options: { tied?: boolean; layers?: number; configText?: string } = {}): GgufTensorManifest {
+function manifest(options: { tied?: boolean; layers?: number; configText?: string; experts?: boolean } = {}): GgufTensorManifest {
   const layers = options.layers ?? 8;
   const configText = options.configText ?? `${JSON.stringify({
     model_type: "llama", num_hidden_layers: layers, hidden_size: 2048,
@@ -47,7 +47,7 @@ function manifest(options: { tied?: boolean; layers?: number; configText?: strin
   const tensors: Array<{ name: string; sizeBytes: number }> = [{ name: "token_embd.weight", sizeBytes: 80 * MIB }];
   for (let index = 0; index < layers; index += 1) {
     tensors.push({ name: `blk.${index}.attn_q.weight`, sizeBytes: 10 * MIB + index });
-    tensors.push({ name: `blk.${index}.ffn_down.weight`, sizeBytes: 20 * MIB });
+    tensors.push({ name: `blk.${index}.ffn_down${options.experts ? "_exps" : ""}.weight`, sizeBytes: 20 * MIB });
   }
   tensors.push({ name: "output_norm.weight", sizeBytes: 8_192 });
   if (options.tied === false) tensors.push({ name: "output.weight", sizeBytes: 90 * MIB });
@@ -56,7 +56,7 @@ function manifest(options: { tied?: boolean; layers?: number; configText?: strin
     schema: "gdlp-gguf-tensor-manifest/1" as const,
     source: { sha256: "a".repeat(64), sizeBytes: 0 },
     header: { sizeBytes: 4_096, sha256: "b".repeat(64) },
-    architecture: "llama",
+    architecture: options.experts ? "qwen3moe" : "llama",
     configText,
     tensors: tensors.map((tensor) => {
       const entry = { ...tensor, offset, sha256: "c".repeat(64) };
@@ -144,6 +144,15 @@ describe("GGUF model profiles from a tensor manifest", () => {
     const untied = compileGgufModelProfile(manifest({ tied: false }), { modelId: MODEL, canonicalSource: `hf://${MODEL}`, canonicalRevision: REVISION });
     expect(untied.model.tiedEmbeddingAndHead).toBe(false);
     expect(untied.model.lmHeadBytes).toBe(90 * MIB + 8_192);
+  });
+
+  it("budgets every expert of a layer, which are all in memory, and the cache of its own heads", () => {
+    const experts = manifest({ experts: true, configText: JSON.stringify({
+      model_type: "qwen3_moe", architectures: ["Qwen3MoeForCausalLM"], num_hidden_layers: 8, hidden_size: 2048,
+      num_attention_heads: 32, num_key_value_heads: 4, head_dim: 128, num_experts: 128, num_experts_per_tok: 8,
+    }) });
+    const { model } = compileGgufModelProfile(experts, { modelId: MODEL, canonicalSource: `hf://${MODEL}`, canonicalRevision: REVISION });
+    expect(model.layers[3]).toMatchObject({ weightBytes: 30 * MIB + 3, kvBytesPerToken: 2 * 4 * 128 * 2, activationElements: 2048 });
   });
 
   it("rejects a manifest whose blocks do not cover the configured layers", () => {
@@ -263,8 +272,104 @@ describe("GGUF model profiles from a tensor manifest", () => {
       expect(args[args.indexOf("--llama-cpp-max-sequences") + 1]).toBe("3");
       expect(args[args.indexOf("--llama-cpp-context-tokens") + 1]).toBe("513");
     }
+    // One node with the complete model keeps its conversations too.
+    config.distribution = { ...config.distribution, minimumStages: 1, maximumStages: 1 };
+    config.nodes.pop();
+    for (const retained of [2, 0]) {
+      config.runtime.llamaCppRetainedSessions = retained;
+      const [root, ...others] = compileAutoDistribution(config, resolved!.profile).launch.launchOrder;
+      expect(others).toEqual([]);
+      const { args } = root!.command;
+      expect(args[args.indexOf("--max-retained-sessions") + 1]).toBe(String(retained));
+      expect(args[args.indexOf("--llama-cpp-max-sequences") + 1]).toBe(String(1 + retained));
+    }
+    config.runtime.llamaCppRetainedSessions = 2;
     config.workload.concurrentSequences = 3;
     expect(() => compileAutoDistribution(config, resolved!.profile)).toThrow("automatic_llama_cpp_active_sequences_exceed_capacity");
+  });
+
+  it("keeps many conversations in the memory that they need, and charges it to every stage", async () => {
+    const pinned = manifest();
+    const resolved = await createNativeGgufModelResolver(authority(pinned, "llama-cpp"),
+      async () => JSON.stringify(pinned))({ id: "model", source: MODEL, revision: null });
+    const config = configFixture();
+    config.workload.contextTokens = 512;
+    config.runtime.nativeGgufSource = { ...resolved!.source, executor: "llama-cpp" };
+    const stage = { nodeId: "node-a", layerStart: 0, layerEnd: 2 };
+    const plain = compileAutoDistribution(config, resolved!.profile);
+    config.runtime.llamaCppWaitingTokens = 1_000;
+    const { request, launch } = compileAutoDistribution(config, resolved!.profile);
+    const bytes = (workload: typeof request.workload) => stageMemoryBytes(request.model, stage, workload, true, false);
+    // The two owned blocks and the copied one keep each of those tokens.
+    expect(bytes(request.workload) - bytes(plain.request.workload)).toBe(3 * 2_048 * 1_000);
+    expect(launch.configuration).toMatchObject({ maxRetainedSessions: 64, maxRetainedSessionTokens: 1_000,
+      nativeGgufSource: { llamaCpp: { contextTokens: 512, maxSequences: 1, waitingTokens: 1_000 } } });
+    expect(launch.launchOrder).toHaveLength(2);
+    for (const { command: { args }, kind } of launch.launchOrder) {
+      expect(args[args.indexOf("--llama-cpp-max-sequences") + 1]).toBe("1");
+      expect(args[args.indexOf("--llama-cpp-waiting-tokens") + 1]).toBe("1000");
+      if (kind !== "root-engine") continue;
+      expect(args[args.indexOf("--max-retained-sessions") + 1]).toBe("64");
+      expect(args[args.indexOf("--max-retained-session-tokens") + 1]).toBe("1000");
+    }
+    for (const { command } of plain.launch.launchOrder) expect(command.args).not.toContain("--llama-cpp-waiting-tokens");
+    expect(() => compileAutoDistribution({ ...config, runtime: { ...config.runtime, llamaCppRetainedSessions: 1 } },
+      resolved!.profile)).toThrow("automatic_retained_slots_and_waiting_tokens_are_exclusive");
+    expect(() => compileAutoDistribution({ ...config, runtime: { ...config.runtime,
+      nativeGgufSource: { ...resolved!.source, executor: "torch" } } }, resolved!.profile))
+      .toThrow("automatic_retained_slots_require_llama_cpp");
+  });
+});
+
+describe("chunks of the prompts on a llama.cpp route", () => {
+  const linksAt = (...pairs: Array<[from: string, to: string, bandwidthMbps: number]>) => pairs.map(([from, to, bandwidthMbps]) =>
+    ({ from, to, bandwidthMbps, oneWayLatencyMs: 5, jitterP95Ms: 1, lossRate: 0, availability: 0.999 }));
+
+  /** The largest chunk that each node of the route accepts, and that of the first ones. */
+  async function chunksOf(experts: boolean, change: (config: AutoDistributionConfig) => void = () => undefined) {
+    const pinned = manifest({ experts });
+    const resolved = await createNativeGgufModelResolver(authority(pinned, "llama-cpp"),
+      async () => JSON.stringify(pinned))({ id: "model", source: MODEL, revision: null });
+    const config = configFixture();
+    config.workload = { ...config.workload, contextTokens: 2_048, promptTokens: 1_024 };
+    config.runtime.nativeGgufSource = { ...resolved!.source, executor: "llama-cpp" };
+    change(config);
+    return compileAutoDistribution(config, resolved!.profile).launch.launchOrder.map(({ command: { args }, kind, maxPrefillChunkTokens }) => {
+      expect(args[args.indexOf("--max-prefill-chunk-tokens") + 1]).toBe(String(maxPrefillChunkTokens));
+      if (kind === "root-engine") expect(args[args.indexOf("--prefill-chunk-tokens") + 1]).toBe("64");
+      return maxPrefillChunkTokens;
+    });
+  }
+
+  it("lets the root send larger ones only to a model with experts", async () => {
+    expect(await chunksOf(true)).toEqual([256, 256]);
+    expect(await chunksOf(false)).toEqual([64, 64]);
+    // Another executor reads the chunks of the plan.
+    expect(await chunksOf(true, (config) => { config.runtime.nativeGgufSource!.executor = "torch"; })).toEqual([64, 64]);
+  });
+
+  it("keeps them small enough for the slowest link that carries the prompts", async () => {
+    const speeds = (there: number, back: number) => (config: AutoDistributionConfig) => {
+      config.nodes[0]!.stageRoles = ["head"];
+      config.links = linksAt(["node-a", "node-b", there], ["node-b", "node-a", back]);
+    };
+    expect(await chunksOf(true, speeds(1_000, 10))).toEqual([256, 256]);
+    expect(await chunksOf(true, speeds(50, 1_000))).toEqual([152, 152]);  // 8 KiB for each token, in 200 ms
+    expect(await chunksOf(true, speeds(0.1, 1_000))).toEqual([64, 64]);
+    const threeNodes = (first: number, second: number) => (config: AutoDistributionConfig) => {
+      config.nodes = ["head", "middle", "tail"].map((role, index) => ({ ...config.nodes[0]!, id: `node-${index}`,
+        endpoint: { host: `node-${index}`, port: 9_851 }, stageRoles: [role as "head"] }));
+      config.distribution = { ...config.distribution, minimumStages: 3, maximumStages: 3 };
+      config.workload.minRouteAvailability = 0.8;
+      config.links = linksAt(["node-0", "node-1", first], ["node-1", "node-2", second], ["node-2", "node-0", 1_000]);
+    };
+    expect(await chunksOf(true, threeNodes(1_000, 50))).toEqual([152, 152, 152]);
+    expect(await chunksOf(true, threeNodes(50, 1_000))).toEqual([152, 152, 152]);
+    const alone = (config: AutoDistributionConfig) => {
+      config.nodes = [config.nodes[0]!];
+      config.distribution = { ...config.distribution, minimumStages: 1, maximumStages: 1 };
+    };
+    expect(await chunksOf(true, alone)).toEqual([256]);
   });
 });
 
@@ -349,7 +454,7 @@ describe("certified GGUF resolution in the coordinator", () => {
     let path = "";
     try {
       const options = { source: probe, cacheDirectory: root, layerStart: 0, layerEnd: 4,
-        modelSource: probe.modelSource, modelRevision: REVISION };
+        modelSource: probe.modelSource, modelRevision: REVISION, llamaCppView: true };
       const run = async (args: string[]) => {
         expect(args).not.toContain("--manifest-url");
         expect(args[args.indexOf("--manifest-id") + 1]).toBe(pinned.manifestId);
@@ -432,10 +537,12 @@ describe("certified GGUF resolution in the coordinator", () => {
     const { manifest: route } = compileAutoDistribution(config, native.profile);
     expect(route.plans.decode.stages).toHaveLength(3);
     expect(route.plans.decode.stages.every(stage => stage.memoryBytes <= 1_792 * MIB)).toBe(true);
-    config.runtime.llamaCppRetainedSessions = 1;
-    const increased = await inspector().modelCapacityInspector(input);
-    expect(increased.nativeCapacityKey).not.toBe(profile.nativeCapacityKey);
-    expect(increased.requiredVramMiB).toBeGreaterThan(profile.requiredVramMiB);
+    for (const keeps of [{ llamaCppRetainedSessions: 1 }, { llamaCppWaitingTokens: 513 }]) {
+      const increased = await createNativeCapacityInspector(new Map([[MODEL, owner]]), new Map([[MODEL, resolve]]),
+        { ...config, runtime: { ...config.runtime, ...keeps } }).modelCapacityInspector(input);
+      expect(increased.nativeCapacityKey).not.toBe(profile.nativeCapacityKey);
+      expect(increased.requiredVramMiB).toBeGreaterThan(profile.requiredVramMiB);
+    }
     expect(load).toHaveBeenCalledOnce();
     expect(fetcher).not.toHaveBeenCalled();
   });

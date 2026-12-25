@@ -7,10 +7,15 @@ tokenizer compatibility. Only the target may commit a proposed token.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 from numbers import Integral
 from threading import RLock
+from types import SimpleNamespace
 
-from .speculation import MAX_DRAFT_TOKENS
+try:
+    from .speculation import MAX_DRAFT_TOKENS
+except ImportError:  # run by path, in a process without the package
+    from speculation import MAX_DRAFT_TOKENS
 
 
 class LlamaCppDraftProvider:
@@ -100,13 +105,110 @@ class LlamaCppDraftProvider:
                 size = self.stage.options.batch_tokens
                 for start in range(0, len(pending), size):
                     part = pending[start:start + size]
-                    last = start + size >= len(pending)
-                    output = self.stage.forward_tokens(0, part, logits_rows="last" if last else "none")
+                    token = self._read(part, last=start + size >= len(pending))
                     self._history.extend(part)
-                token = int(output.logits[-1].argmax())
                 result.append(token)
                 pending = [token]
             return tuple(result)
         except Exception:
             self.reset()
             raise
+
+    def _read(self, part, *, last):
+        output = self.stage.forward_tokens(0, part, logits_rows="last" if last else "none")
+        return int(output.logits[-1].argmax()) if last else None
+
+
+class _SealedDraft(LlamaCppDraftProvider):
+    """What a sealed model knows about one request."""
+
+    def __init__(self, runner, sequence: int, *, context_tokens: int):
+        self._runner, self._sequence = runner, sequence
+        super().__init__(
+            SimpleNamespace(
+                options=SimpleNamespace(
+                    output_layer=None, context_tokens=context_tokens, batch_tokens=runner.config.batch_tokens
+                ),
+                vocabulary_size=int(runner.info["vocabulary_size"]),
+                begin=lambda _request: runner.begin(sequence),
+                truncate=lambda _request, keep: runner.truncate(sequence, keep),
+                end=lambda _request: runner.end(sequence),
+            ),
+            max_draft_tokens=1, context_tokens=context_tokens,
+        )
+
+    def _read(self, part, *, last):
+        import torch
+
+        return self._runner.forward_ids_with_tokens(self._sequence, torch.tensor([part]), token_mode="last")[1]
+
+
+class SealedDraftProvider:
+    """A sealed complete package in its own llama.cpp process, on the CPU.
+
+    It follows up to ``max_requests`` requests, each with its own KV cursor.
+    """
+
+    strategy = LlamaCppDraftProvider.strategy
+    max_draft_tokens = 1
+
+    def __init__(
+        self, package: str, package_id: str, *, threads: int, llama_cpp, context_tokens: int = 1024,
+        max_requests: int = 1,
+    ):
+        from .llama_cpp_stage_runner import LlamaCppStageRunner
+        from .model import StageModelSpec
+        from .native_gguf import identify_native_gguf_stage
+
+        sealed = identify_native_gguf_stage(package, expected_package_id=package_id, expected_layer_start=0)
+        if sealed.layer_end != sealed.total_layers:
+            raise ValueError("a small model must be complete")
+        self.package = sealed
+        self.context_tokens, self.max_requests = context_tokens, max_requests
+        self._runner = LlamaCppStageRunner(
+            StageModelSpec(
+                model_name=str(sealed.root), layer_start=0, layer_end=sealed.total_layers,
+                total_layers=sealed.total_layers, threads=threads,
+                artifact_identity=sealed.artifact_identity, stage_package_identity=sealed.package_identity,
+                canonical_model_source=sealed.model_source, canonical_model_revision=sealed.model_revision,
+            ),
+            package, package_id,
+            replace(
+                llama_cpp, gpu_layers=0, max_sequences=max_requests, context_tokens=context_tokens,
+                interruptible=False, waiting_tokens=0,
+            ),
+            calibrated=False,
+        )
+        self.vocabulary_size = int(self._runner.info["vocabulary_size"])
+        self._free = [
+            _SealedDraft(self._runner, sequence, context_tokens=context_tokens) for sequence in range(max_requests)
+        ]
+        self._used: dict[int | str | None, _SealedDraft] = {}  # the one used last goes last
+        self._lock = RLock()
+
+    def draft(self, token_history: Sequence[int], max_tokens: int | None = None) -> tuple[int, ...]:
+        return self._draft(None, token_history, max_tokens)
+
+    def draft_for_request(
+        self, request_id: str | int, token_history: Sequence[int], max_tokens: int | None = None
+    ) -> tuple[int, ...]:
+        return self._draft(request_id, token_history, max_tokens)
+
+    def _draft(self, owner, token_history, max_tokens):
+        with self._lock:
+            known = self._used.pop(owner, None)
+            if known is None:
+                known = self._free.pop() if self._free else self._used.pop(next(iter(self._used)))
+            self._used[owner] = known
+            return known.draft(token_history, max_tokens)
+
+    def release_request(self, request_id: str | int) -> None:
+        with self._lock:
+            known = self._used.pop(request_id, None)
+            if known is not None:
+                known.reset()
+                self._free.append(known)
+
+    def close(self) -> None:
+        with self._lock:
+            self._runner.close()

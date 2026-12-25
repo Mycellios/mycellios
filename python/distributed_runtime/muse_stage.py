@@ -5,8 +5,10 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from .llama_cpp_view import _plan_view, _write_view
-from .native_gguf import GgufArray, GgufDocument, NativeGgufError, _select_stage_tensors, parse_gguf
+from .llama_cpp_view import plan_view
+from .native_gguf import (
+    GgufArray, GgufDocument, NativeGgufError, _select_stage_tensors, copy_from, parse_gguf, write_gguf,
+)
 
 MUSE_SHA256 = "ded20b3bb3e98b9872a53e6e4c59b4b2e4c77d793c9559ac5c534d415addeb91"
 _PATTERN = "muse-glimmer.attention.sliding_window_pattern"
@@ -33,7 +35,8 @@ def plan_muse_view(source: GgufDocument, stage: MuseRange, destination: Path):
     selected = _select_stage_tensors(source.tensors, architecture=source.architecture,
                                      layer_start=stage.layer_start, layer_end=stage.layer_end,
                                      total_layers=stage.total_layers)
-    plan, metadata, view = _plan_view(stage, replace(source, tensors=selected), destination)
+    plan, metadata, view = plan_view(replace(source, tensors=selected), destination, layer_start=stage.layer_start,
+                                     layer_end=stage.layer_end, total_layers=stage.total_layers)
     # The pinned loader requires independent input and output matrices. Only
     # the tail reads logits. Its real output matrix also fills the unused input.
     if not any(t.name == "output.weight" for t in plan):
@@ -57,7 +60,8 @@ def build_muse_views(model: Path, destination: Path) -> None:
         for stage, name in ((MuseRange(0, 24), "head.gguf"), (MuseRange(24, 52), "tail.gguf")):
             path = pair / name
             plan, metadata, _ = plan_muse_view(source, stage, path)
-            _write_view(source.path, path, metadata, plan, source.alignment, source.version)
+            write_gguf(path, metadata, plan, version=source.version, alignment=source.alignment,
+                       copy=copy_from(source.path))
         os.rename(pair, destination)
 
 

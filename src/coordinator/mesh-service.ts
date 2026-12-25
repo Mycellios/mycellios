@@ -455,6 +455,9 @@ export class MeshService extends EventEmitter<MeshServiceEvents> {
     if (!runtime) return false;
     if (job.workerId) this.hub.send(job.workerId, "task.cancel", { jobId });
     (await this.store.setJobStatus(jobId, "cancelled", "cancelled_by_client"));
+    // The nodes keep what they have read of a stopped chat, so its next message should go to them.
+    // It is only a preference: the request ends also without it.
+    if (runtime.nextTokenIndex > 0) await this.store.saveSession(job.sessionId, job.model, runtime.route).catch(() => undefined);
     runtime.queue.push({ type: "failed", code: "cancelled", message: "Request cancelled" });
     (await this.finishRuntime(jobId));
     return true;

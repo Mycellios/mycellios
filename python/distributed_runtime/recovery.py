@@ -377,6 +377,21 @@ class RecoveringPipelineEngine:
             return self._engine.speculation_stats
 
     @property
+    def lookahead_stats(self) -> dict[str, Any]:
+        with self._condition:
+            return self._engine.lookahead_stats
+
+    @property
+    def route_abilities(self) -> list[str]:
+        with self._condition:
+            return self._engine.route_abilities
+
+    @property
+    def draws_words(self) -> bool:
+        with self._condition:
+            return self._engine.draws_words
+
+    @property
     def root_batch_stats(self) -> dict[str, int | float]:
         with self._condition:
             return self._engine.root_batch_stats
@@ -492,6 +507,7 @@ class RecoveringPipelineEngine:
                     top_p=request.top_p,
                     sampling_seed=request.sampling_seed,
                     sampling_counter=request.sampling_counter,
+                    common_tokens=request.common_tokens,
                 ),
                 callback=on_token,
             )
@@ -938,6 +954,7 @@ class RecoveringPipelineEngine:
                 if job.request.sampling
                 else 0
             ),
+            common_tokens=job.request.common_tokens,
         )
 
     def _finish_attempt(self, job: _ReplayJob, result: GenerationOutput) -> None:

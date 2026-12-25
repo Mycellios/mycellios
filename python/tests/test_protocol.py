@@ -12,7 +12,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import zlib
 
 import torch
@@ -54,10 +54,12 @@ from distributed_runtime.protocol import (
     verify_result_payload,
 )
 from distributed_runtime.model import StageModelSpec
+from distributed_runtime.sampled_words import forward_frames
 from distributed_runtime.stage_cli import JsonMetricSink
 from distributed_runtime.stage import (
     StageProcessConfig,
     collect_compatible_activation_frames,
+    begin_stage_request,
     fork_stage_request,
     forward_shutdown_and_wait,
     monitor_downstream_control,
@@ -524,6 +526,17 @@ class ProtocolFramingTests(unittest.TestCase):
             decode_branch_request_id(
                 Frame(FrameType.BEGIN, 0, child, 0, 0, 0, b"")
             )
+
+    def test_begin_from_names_the_request_that_it_copies(self) -> None:
+        source, copy = 2**63 + 19, 2**63 + 23
+        payload = branch_request_payload(source)
+        send_frame(self.sender, FrameType.BEGIN_FROM, copy, token_count=960, payload=payload)
+        frame = recv_frame(self.receiver)
+        self.assertEqual((frame.frame_type, frame.request_id, frame.token_count), (FrameType.BEGIN_FROM, copy, 960))
+        self.assertEqual(decode_branch_request_id(frame), source)
+        for wrong in (dict(token_count=0), dict(flags=1), dict(step=1), dict(hidden_size=1), dict(payload=b"short")):
+            with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, "BEGIN_FROM"):
+                send_frame(self.sender, FrameType.BEGIN_FROM, copy, **{"token_count": 960, "payload": payload, **wrong})
 
     def test_route_probe_recv_rejects_noncanonical_wire_metadata(self) -> None:
         malformed_fields = (
@@ -1190,11 +1203,14 @@ class PersistentStageDataPlaneTests(unittest.TestCase):
         metrics: dict[str, object] = {"bytes_out": 0}
         stage_return, root_return = socket.socketpair()
         try:
+            runner.begin(91)
+            ((output, scores),) = forward_frames(
+                runner, (frame,), (decode_tensor(frame),), token_mode="all", last=True, dice={}
+            )
             route_stage_result(
                 frame,
-                torch.ones(1, 2, runner.hidden_size),
-                (42, 42),
-                runner=runner,
+                output,
+                scores,
                 config=config,
                 metrics=metrics,
                 downstream=None,
@@ -1212,6 +1228,24 @@ class PersistentStageDataPlaneTests(unittest.TestCase):
         finally:
             stage_return.close()
             root_return.close()
+
+    def test_stage_begins_a_request_from_another_one_and_passes_it_on(self) -> None:
+        config = SimpleNamespace(spec=StageModelSpec("fake", 15, 30, 30, 1))
+        frame = Frame(FrameType.BEGIN_FROM, 0, 22, 0, 3, 0, branch_request_payload(11))
+        runner = Mock(parameter_bytes=1, loader="fake")
+        metrics: dict[int, dict[str, object]] = {}
+        downstream, peer = socket.socketpair()
+        with downstream, peer:
+            begin_stage_request(frame, config, runner, metrics, downstream)
+            runner.begin_from.assert_called_once_with(22, 11, 3)
+            runner.begin.assert_not_called()
+            passed = recv_frame(peer)
+        self.assertEqual((passed.frame_type, passed.request_id, passed.token_count), (FrameType.BEGIN_FROM, 22, 3))
+        self.assertEqual(decode_branch_request_id(passed), 11)
+        # It is an ordinary request from here on: its first wave is number zero.
+        self.assertEqual(metrics[22]["frames"], 0)
+        with self.assertRaisesRegex(ValueError, "cannot begin a request from another one"):
+            begin_stage_request(frame, config, _FakeLastStageRunner(config.spec), {}, None)
 
     def test_stage_fork_and_promote_enforce_sealed_exact_leaf_lifecycle(self) -> None:
         config = StageProcessConfig(

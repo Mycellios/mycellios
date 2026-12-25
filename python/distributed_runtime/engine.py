@@ -1,14 +1,11 @@
 from __future__ import annotations
 
-from concurrent.futures import (
-    CancelledError as FutureCancelledError,
-    Future,
-    ThreadPoolExecutor,
-)
+from concurrent.futures import CancelledError as FutureCancelledError, Future
 from collections import deque
 from collections.abc import Sequence
+from contextlib import suppress
 import copy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import math
 import multiprocessing as mp
 import queue
@@ -24,7 +21,7 @@ from transformers import AutoConfig
 from .transport_diagnostics import queue_receive_failure, trace_startup_probe
 from .device import normalize_torch_device_request
 from .dense_tiering import DenseTieringConfig
-from .prefill import GenerationCancelledError, consume_prefill
+from .prefill import GenerationCancelledError
 from .tcp_writes import configure_write_chunk_bytes, validate_transport_limits
 from .failure_evidence import StageFailureEvidence, unattributed_failure_message
 from .macro_wave import KVVersion, MacroWaveState
@@ -36,7 +33,12 @@ from .macro_wave_adapter import (
     resolve_linear_macro_wave,
     resolve_linear_sampling_macro_wave,
 )
-from .lossless_sampling import CounterSamplingRng, probabilities_from_logits
+from .conversations import longest_common_prefix as _longest_common_prefix, stopped_turn
+from .give_way import MESSAGE_TOKENS, RootGivesWay
+from .lookahead import MAX_LOOKAHEAD_TOKENS, Lookahead, Waiting, WordsAhead
+from .lossless_sampling import CounterSamplingRng
+from .prompt_order import PromptWindow, chunk_size, one_text_at_a_time
+from .sampled_words import announce_sampling, draw_word
 from .model import (
     StageModelSpec,
     StageRunner,
@@ -45,7 +47,7 @@ from .model import (
     ragged_grouping_enabled,
     resolve_model_snapshot,
 )
-from .native_gguf import NativeGgufStagePackage, verify_native_gguf_stage
+from .native_gguf import NativeGgufStagePackage, identify_native_gguf_stage
 from .native_gguf_runtime import (
     NativeGgufRuntimeConfig,
     build_native_gguf_stage_runner,
@@ -56,6 +58,7 @@ from .protocol import (
     HEADER_BYTES,
     FrameType,
     LinkEmulator,
+    StageAbility,
     TensorCodec,
     TreePrepareStatus,
     branch_request_payload,
@@ -119,6 +122,8 @@ MAX_PREFILL_INFLIGHT_CHUNKS = 64
 MAX_PREFILL_INFLIGHT_BYTES = 1 << 30
 MAX_SPECULATIVE_INFLIGHT_WAVES = 16
 MAX_SPECULATIVE_INFLIGHT_BYTES = 1 << 30
+# Copying the KV of a chat takes about as long as reading a few tokens.
+MIN_COMMON_TOKENS = 32
 SCHEDULER_SHUTDOWN_GRACE_SECONDS = 2.0
 CHILD_SHUTDOWN_GRACE_SECONDS = 5.0
 IO_THREAD_SHUTDOWN_GRACE_SECONDS = 2.0
@@ -139,6 +144,14 @@ def _prefill_token_limit(config: Any) -> int | None:
         return int(explicit)
     configured = int(getattr(config, "prefill_chunk_tokens", 0))
     return configured if configured > 0 else None
+
+
+def _prefill_chunk_limit(config: Any) -> int:
+    """Tokens of one prefill chunk. Zero reads the whole prompt at once."""
+
+    configured = int(getattr(config, "prefill_chunk_tokens", 0))
+    limit = _prefill_token_limit(config) or 0
+    return min(configured, limit) if configured and limit else configured or limit
 
 
 def _prefill_inflight_chunk_limit(config: Any) -> int:
@@ -281,8 +294,20 @@ class PipelineEngineConfig:
     # max_active_sequences times each value. One chunk preserves historical
     # stop-and-wait. The byte ceiling reserves a conservative payload bound
     # before advancing root KV; zero disables only this secondary ceiling.
+    # A root that reads one chunk at a time shares the chunks among all the
+    # texts, and sends more if the stages are far apart: see ``PromptWindow``.
     prefill_inflight_chunks: int = 1
     prefill_inflight_bytes: int = 0
+    # Guessed words that may travel at once behind a certain one, each alone in
+    # its wave, so that the stages work at once. The certain words of the other
+    # active requests take their places. The answers are the same as without
+    # guesses. Zero sends one word at a time.
+    lookahead_tokens: int = 0
+    # What a chat adds in one more turn usually fits in one chunk, and then the
+    # stages work one after another. This many tokens at a time instead, they
+    # work at once. Worth it where a stage takes about as long per token in
+    # small batches as in big ones, as CPUs do. Zero keeps one chunk.
+    short_prefill_tokens: int = 0
     # Physical sparse-tree execution remains off unless all three limits are
     # positive. They are part of the immutable execution/recovery contract even
     # before a branch scheduler is enabled at the root.
@@ -322,6 +347,10 @@ class PipelineEngineConfig:
     # Total idle KV tokens allowed across retained sessions; zero is unbounded.
     max_retained_session_tokens: int = 0
     retained_session_ttl_seconds: float = 600.0
+    # A new chat begins with a copy of what a retained one has of their common
+    # text (GenerationInput.common_tokens), made by each stage on its own. All
+    # the stages must know BEGIN_FROM.
+    share_common_beginnings: bool = False
     tcp_write_chunk_bytes: int | None = None
 
     def __post_init__(self) -> None:
@@ -437,7 +466,8 @@ class PipelineEngineConfig:
             validate_native_stage_bindings(
                 self.native_gguf_stages, stage_count,
                 spawn_local_stages=self.spawn_local_stages,
-                sequence_slots=self.max_active_sequences + self.max_retained_sessions + self.max_speculative_branches,
+                active_requests=self.max_active_sequences + self.max_speculative_branches,
+                retained_sessions=self.max_retained_sessions, retained_tokens=self.max_retained_session_tokens,
             )
             ram_stages = self.ram_backed_moe_stages or (None,) * stage_count
             paged_stages = self.paged_kv_stages or (None,) * stage_count
@@ -455,7 +485,7 @@ class PipelineEngineConfig:
                     "mutually exclusive"
                 )
             verified_native = tuple(
-                verify_native_gguf_stage(
+                identify_native_gguf_stage(
                     entry.package,
                     expected_package_id=entry.package_id,
                     expected_layer_start=self.boundaries[index],
@@ -525,6 +555,27 @@ class PipelineEngineConfig:
             raise ValueError(
                 "prefill_inflight_chunks must be between 1 and "
                 f"{MAX_PREFILL_INFLIGHT_CHUNKS}"
+            )
+        if (
+            type(self.lookahead_tokens) is not int
+            or not 0 <= self.lookahead_tokens <= MAX_LOOKAHEAD_TOKENS
+        ):
+            raise ValueError(
+                f"lookahead_tokens must be between 0 and {MAX_LOOKAHEAD_TOKENS}"
+            )
+        if self.lookahead_tokens and self.speculative_max_draft_tokens:
+            raise ValueError(
+                "lookahead_tokens replaces the speculative VERIFY waves"
+            )
+        if type(self.short_prefill_tokens) is not int or self.short_prefill_tokens < 0:
+            raise ValueError("short_prefill_tokens must be a non-negative integer")
+        if self.short_prefill_tokens and (
+            self.short_prefill_tokens >= self.prefill_chunk_tokens
+            or self.prefill_inflight_chunks < 2
+        ):
+            raise ValueError(
+                "short_prefill_tokens requires a larger prefill_chunk_tokens and "
+                "more than one chunk in flight"
             )
         if (
             not isinstance(self.prefill_inflight_bytes, int)
@@ -726,6 +777,10 @@ class PipelineEngineConfig:
             or self.retained_session_ttl_seconds <= 0
         ):
             raise ValueError("retained_session_ttl_seconds must be finite and positive")
+        if type(self.share_common_beginnings) is not bool or (
+            self.share_common_beginnings and self.max_retained_sessions < 1
+        ):
+            raise ValueError("share_common_beginnings requires retained sessions")
         validate_transport_limits(self, "startup_timeout_seconds", "socket_timeout_seconds")
         if not self.first_stage_host.strip():
             raise ValueError("first_stage_host cannot be empty")
@@ -779,6 +834,10 @@ class GenerationInput:
     top_p: float = 1.0
     sampling_seed: bytes | None = None
     sampling_counter: int = 0
+    # How many of the first tokens hold text common to many users, such as the
+    # instructions of an agent. A new chat may begin with the KV that another
+    # one has of them. Zero keeps every chat apart.
+    common_tokens: int = 0
 
     def __post_init__(self) -> None:
         if self.client_id < 0:
@@ -792,6 +851,11 @@ class GenerationInput:
             or self.input_ids.dtype not in (torch.int32, torch.int64)
         ):
             raise ValueError("input_ids must be an integer tensor with shape [1, tokens]")
+        if (
+            type(self.common_tokens) is not int
+            or not 0 <= self.common_tokens <= self.input_ids.shape[1]
+        ):
+            raise ValueError("common_tokens must be a number of tokens of input_ids")
         if self.session_key is not None and (
             not isinstance(self.session_key, str)
             or not self.session_key.strip()
@@ -881,6 +945,9 @@ class PipelineRecoveryIdentity:
     speculative_inflight_bytes: int
     speculation_minimum_speedup: float
     speculation_probe: bool
+    short_prefill_tokens: int
+    lookahead_tokens: int
+    share_common_beginnings: bool
 
 
 class PipelineShutdownError(RuntimeError):
@@ -974,6 +1041,10 @@ class _GenerationJob:
     cancel_sent: bool = False
     prefill_offset: int = 0
     prefill_acked_offset: int = 0
+    # The place of its prompt among the others: see ``one_text_at_a_time``.
+    due: int = 0
+    # A chunk ends where the text common to other chats does.
+    common_cut: int = 0
     prefill_inflight_bytes: int = 0
     prefill_reserved_bytes: int = 0
     inflight_waves: deque[_InflightWave] = field(default_factory=deque)
@@ -1017,6 +1088,10 @@ class _GenerationJob:
     # continuation. It includes batch-window and sibling-drafter queueing.
     next_decode_ready_at: float = 0.0
     sampling_rng: CounterSamplingRng | None = None
+    # The last stage draws its words, so to the root they are like the likeliest.
+    drawn_by_route: bool = False
+    # Its guesses of the next words, from the first word of the answer on.
+    ahead: WordsAhead | None = None
 
     def __post_init__(self) -> None:
         if self.next_step is None:
@@ -1027,6 +1102,16 @@ class _GenerationJob:
                 self.request.sampling_seed,
                 self.request.sampling_counter,
             )
+
+    @property
+    def draws_here(self) -> bool:
+        return self.request.sampling and not self.drawn_by_route
+
+    @property
+    def rest(self) -> int:
+        """Tokens of its prompt that are still to be sent."""
+
+        return int(self.request.input_ids.shape[1]) - self.prefill_offset
 
 
 @dataclass
@@ -1047,6 +1132,10 @@ class _RetainedSession:
     kv_valid_tokens: int
     last_used: float
     busy: bool = False
+    stopped: bool = False  # its last answer was, so a later turn may take its place
+    # How many of its first tokens are common text that it read in the chunks
+    # of a new chat.
+    common_cut: int = 0
 
 
 @dataclass(frozen=True)
@@ -1116,6 +1205,10 @@ class DistributedPipelineEngine:
     ``generate`` may overlap: new requests are admitted between decode rounds and
     every request advances with its own wire step and KV cache.
     """
+
+    _route_abilities = StageAbility(0)  # of every later stage, from READY
+    _prefill_sent_tokens = 0  # of all the prompts
+    _prompt_window: PromptWindow | None = None  # if the root reads one chunk at a time
 
     def __init__(
         self,
@@ -1232,6 +1325,7 @@ class DistributedPipelineEngine:
         self._session_retained_tokens = 0
         self._session_reuse_hits = 0
         self._session_reuse_misses = 0
+        self._session_shared_beginnings = 0
         self._session_busy_fallbacks = 0
         self._session_divergence_fallbacks = 0
         self._session_ttl_evictions = 0
@@ -1292,13 +1386,20 @@ class DistributedPipelineEngine:
                 str, AdaptiveSpeculationController
             ] = {}
         else:
-            if draft_provider is not None or speculation_controller is not None:
+            if speculation_controller is not None or (
+                draft_provider is not None and not config.lookahead_tokens
+            ):
                 raise ValueError(
                     "draft provider/controller require speculative_max_draft_tokens > 0"
                 )
             self.draft_provider = None
             self.speculation_controller = None
             self._speculation_controllers = {}
+        self._lookahead = (
+            Lookahead(config.lookahead_tokens, draft_provider)
+            if config.lookahead_tokens
+            else None
+        )
 
         tree_limits_enabled = all(
             value > 0
@@ -1345,7 +1446,7 @@ class DistributedPipelineEngine:
         root_native_config = native_stage_configs[0]
         root_native_package: NativeGgufStagePackage | None = None
         if root_native_config is not None:
-            root_native_package = verify_native_gguf_stage(
+            root_native_package = identify_native_gguf_stage(
                 root_native_config.package,
                 expected_package_id=root_native_config.package_id,
                 expected_layer_start=config.boundaries[0],
@@ -1533,6 +1634,7 @@ class DistributedPipelineEngine:
             "retained_tokens": self._session_retained_tokens,
             "reuse_hits": self._session_reuse_hits,
             "reuse_misses": self._session_reuse_misses,
+            "shared_beginnings": self._session_shared_beginnings,
             "busy_fallbacks": self._session_busy_fallbacks,
             "divergence_fallbacks": self._session_divergence_fallbacks,
             "ttl_evictions": self._session_ttl_evictions,
@@ -1550,7 +1652,7 @@ class DistributedPipelineEngine:
             )
         stage_executor_ids = self._recovery_stage_executor_ids()
         return PipelineRecoveryIdentity(
-            schema_version=5,
+            schema_version=6,
             artifact_identity=self.model_artifact.identity,
             canonical_model_source=self.model_artifact.canonical_source,
             canonical_model_revision=self.model_artifact.canonical_revision,
@@ -1576,6 +1678,9 @@ class DistributedPipelineEngine:
             speculative_inflight_bytes=self.config.speculative_inflight_bytes,
             speculation_minimum_speedup=self.config.speculation_minimum_speedup,
             speculation_probe=self.config.speculation_probe,
+            short_prefill_tokens=self.config.short_prefill_tokens,
+            lookahead_tokens=self.config.lookahead_tokens,
+            share_common_beginnings=self.config.share_common_beginnings,
         )
 
     def _recovery_stage_executor_ids(self) -> tuple[str, ...]:
@@ -1635,6 +1740,21 @@ class DistributedPipelineEngine:
                 "configured stage_executor_ids do not match local executor manifests"
             )
         return result
+
+    @property
+    def lookahead_stats(self) -> dict[str, Any]:
+        return {"configured": False} if self._lookahead is None else self._lookahead.stats()
+
+    @property
+    def route_abilities(self) -> list[str]:
+        return [str(ability.name).lower() for ability in self._route_abilities]
+
+    @property
+    def draws_words(self) -> bool:
+        """False when a sampled request would break the route: its last stage scores no words."""
+
+        known = StageAbility.DECLARED | StageAbility.DRAWS_WORDS
+        return self._route_abilities & known != StageAbility.DECLARED
 
     @property
     def speculation_stats(self) -> dict[str, Any]:
@@ -1887,45 +2007,23 @@ class DistributedPipelineEngine:
     def prefill_window_stats(self) -> dict[str, int]:
         configured_chunks = _prefill_inflight_chunk_limit(self.config)
         configured_bytes = _prefill_inflight_byte_limit(self.config)
+        window = self._prompt_window
         return {
             "configured_chunks_per_request": configured_chunks,
             "configured_bytes_per_request": configured_bytes,
-            "global_chunk_ceiling": configured_chunks
+            "window_chunks": window.chunks if window else configured_chunks,
+            "global_chunk_ceiling": (window.most if window else configured_chunks)
             * int(self.config.max_active_sequences),
-            "global_byte_ceiling": configured_bytes
-            * int(self.config.max_active_sequences),
-            "current_chunks": int(getattr(self, "_prefill_current_chunks", 0)),
-            "current_bytes": int(getattr(self, "_prefill_current_bytes", 0)),
-            "current_reserved_bytes": int(
-                getattr(self, "_prefill_current_reserved_bytes", 0)
-            ),
-            "high_water_chunks": int(
-                getattr(self, "_prefill_high_water_chunks", 0)
-            ),
-            "high_water_bytes": int(
-                getattr(self, "_prefill_high_water_bytes", 0)
-            ),
-            "high_water_reserved_bytes": int(
-                getattr(self, "_prefill_high_water_reserved_bytes", 0)
-            ),
-            "max_request_chunks": int(
-                getattr(self, "_prefill_max_request_chunks", 0)
-            ),
-            "max_request_bytes": int(
-                getattr(self, "_prefill_max_request_bytes", 0)
-            ),
-            "max_request_reserved_bytes": int(
-                getattr(self, "_prefill_max_request_reserved_bytes", 0)
-            ),
-            "dispatched_chunks": int(
-                getattr(self, "_prefill_dispatched_chunks", 0)
-            ),
-            "completed_chunks": int(
-                getattr(self, "_prefill_completed_chunks", 0)
-            ),
-            "acknowledged_chunks": int(
-                getattr(self, "_prefill_acknowledged_chunks", 0)
-            ),
+            "global_byte_ceiling": configured_bytes * int(self.config.max_active_sequences),
+            **{
+                name: int(getattr(self, f"_prefill_{name}", 0))
+                for name in (
+                    "current_chunks", "current_bytes", "current_reserved_bytes",
+                    "high_water_chunks", "high_water_bytes", "high_water_reserved_bytes",
+                    "max_request_chunks", "max_request_bytes", "max_request_reserved_bytes",
+                    "dispatched_chunks", "completed_chunks", "acknowledged_chunks",
+                )
+            },
         }
 
     @property
@@ -2038,6 +2136,8 @@ class DistributedPipelineEngine:
                 raise ValueError(
                     f"request {request.client_id} exceeds model context {self.maximum_context}"
                 )
+            if request.sampling and not self.draws_words:
+                raise ValueError("this model supports greedy decoding only")
             self._validate_prefill_credit_capacity(request)
         jobs = [_GenerationJob(request=request, callback=on_token) for request in requests]
         with self._state_lock:
@@ -2058,9 +2158,17 @@ class DistributedPipelineEngine:
                     pending=len(self._jobs_by_client),
                     capacity=self.config.max_pending_requests,
                 )
+            keeps = self.config.max_retained_sessions > 0
+            begun = [job for job in self._jobs_by_client.values() if keeps and job.wire_id is not None]
+            before = [stopped_turn(job.request, begun) for job in jobs]
             for job in jobs:
                 self._jobs_by_client[job.request.client_id] = job
-        self._submission_queue.put(jobs)
+            # Still with the lock: a route that ends now has to find all of them.
+            for job, stopped in zip(jobs, before):
+                if stopped is not None:
+                    stopped.add_done_callback(lambda _ended, job=job: self._submission_queue.put([job]))
+            if None in before:
+                self._submission_queue.put([job for job, stopped in zip(jobs, before) if stopped is None])
         return [job.future for job in jobs]
 
     def _validate_prefill_credit_capacity(self, request: GenerationInput) -> None:
@@ -2068,11 +2176,7 @@ class DistributedPipelineEngine:
         if byte_limit == 0:
             return
         total = int(request.input_ids.shape[1])
-        configured = self.config.prefill_chunk_tokens
-        token_count = total if configured == 0 else min(total, configured)
-        prefill_limit = _prefill_token_limit(self.config)
-        if prefill_limit is not None:
-            token_count = min(token_count, prefill_limit)
+        token_count = min(total, _prefill_token_limit(self.config) or total)
         reservation = _prefill_frame_byte_reservation(
             TensorCodec(self.config.codec),
             token_count,
@@ -2099,6 +2203,11 @@ class DistributedPipelineEngine:
             job = self._jobs_by_client.get(client_id)
             if job is None or job.sampling_rng is None:
                 return None
+            if job.drawn_by_route:  # one number for each word
+                return replace(
+                    job.sampling_rng.checkpoint(),
+                    counter=job.request.sampling_counter + len(job.token_ids),
+                )
             return job.sampling_rng.checkpoint()
 
     def close(self) -> None:
@@ -2235,6 +2344,14 @@ class DistributedPipelineEngine:
                     f"metric drain failed: {type(error).__name__}: {error}"
                 )
         if not self._component_is_alive(self._scheduler_thread):
+            lookahead = getattr(self, "_lookahead", None)
+            if lookahead is not None:
+                try:
+                    lookahead.close()
+                except BaseException as error:
+                    cleanup_errors.append(
+                        f"lookahead close failed: {type(error).__name__}: {error}"
+                    )
             runner = self._runner
             self._runner = None
             if runner is not None:
@@ -2344,7 +2461,7 @@ class DistributedPipelineEngine:
             assert listener is not None
             actual_return_port = int(listener.getsockname()[1])
             first_stage_host = "127.0.0.1"
-            listen_ports = [_reserve_port() for _ in range(self.stages - 1)]
+            listen_ports = _reserve_ports(self.stages - 1)
             first_stage_port = listen_ports[0]
             context = mp.get_context("spawn")
             self._metrics_queue = context.Queue()
@@ -2358,7 +2475,7 @@ class DistributedPipelineEngine:
                 native_package = (
                     None
                     if native_stage_config is None
-                    else verify_native_gguf_stage(
+                    else identify_native_gguf_stage(
                         native_stage_config.package,
                         expected_package_id=native_stage_config.package_id,
                         expected_layer_start=boundaries[stage_index],
@@ -2513,6 +2630,10 @@ class DistributedPipelineEngine:
         if self._runner.hidden_size != self.hidden_size:
             raise RuntimeError("root stage hidden size differs from the model configuration")
         validate_speculative_runner(config, self._runner)
+        if config.share_common_beginnings and not callable(
+            getattr(self._runner, "begin_from", None)
+        ):
+            raise ValueError("stage runner cannot begin a request from another one")
 
         downstream = connect_with_retry(
             first_stage_host,
@@ -2545,6 +2666,7 @@ class DistributedPipelineEngine:
             raise RuntimeError("pipeline did not return READY")
         if ready.request_id != self.pipeline_id:
             raise RuntimeError("pipeline READY has a different model identity")
+        self._route_abilities = StageAbility(ready.flags)
         downstream.settimeout(None)
         # A duplex connection already carries READY. Preserve its sequence
         # counters and assign a single reader for both tokens and errors.
@@ -2637,6 +2759,14 @@ class DistributedPipelineEngine:
         active: dict[int, _GenerationJob] = {}
         decode_since_admission = 0
         fatal: BaseException | None = None
+        give_way = getattr(runner, "give_way_to", None)
+        if callable(give_way):
+            give_way(RootGivesWay(
+                self._received_frames,
+                lambda request_id: active[request_id].rest if request_id in active else None,
+                lambda value: self._serve_returns((value,), active, runner, downstream, emulator),
+                lambda reading: self._admit_during(active[reading], active, runner, downstream, emulator),
+            ))
         try:
             while not self._scheduler_stop.is_set():
                 self._expire_retained_sessions(runner, downstream)
@@ -2664,18 +2794,11 @@ class DistributedPipelineEngine:
                 self._send_requested_cancellations(active, runner, downstream)
                 if not active:
                     continue
+                everyone_wrote = decode_since_admission >= sum(not job.rest for job in active.values())
                 if (
                     getattr(self, "_pending_tree_reservation", None) is None
                     and len(active) < self.config.max_active_sequences
-                    and (
-                        decode_since_admission >= max(1, len(active))
-                        or any(
-                            not job.cancel_requested.is_set()
-                            and job.prefill_offset
-                            < int(job.request.input_ids.shape[1])
-                            for job in active.values()
-                        )
-                    )
+                    and (everyone_wrote or any(job.rest and not job.cancel_requested.is_set() for job in active.values()))
                 ):
                     batch = self._next_submission(timeout=0.0)
                     if batch is not None:
@@ -2684,6 +2807,10 @@ class DistributedPipelineEngine:
                         continue
 
                 self._check_pipeline_timeouts(active)
+                # With enough chats there is always an answer to serve first.
+                if everyone_wrote and self._dispatch_prefill_credit_round(active, runner, downstream, emulator):
+                    decode_since_admission = 0
+                    continue
                 try:
                     value = self._received_frames.get_nowait()
                 except queue.Empty:
@@ -2691,18 +2818,10 @@ class DistributedPipelineEngine:
                     # Re-entering the loop between rounds lets returns,
                     # cancellation and newly admissible work win over a long
                     # prompt before its entire window is filled.
-                    if self._dispatch_prefill_credit_round(
-                        active,
-                        runner,
-                        downstream,
-                        emulator,
-                    ):
-                        continue
-                    if self._dispatch_speculative_credit_round(
-                        active,
-                        runner,
-                        downstream,
-                        emulator,
+                    if (
+                        self._dispatch_prefill_credit_round(active, runner, downstream, emulator)
+                        or self._dispatch_speculative_credit_round(active, runner, downstream, emulator)
+                        or self._look_ahead(active, runner, downstream, emulator)
                     ):
                         continue
                     try:
@@ -2725,26 +2844,7 @@ class DistributedPipelineEngine:
                         decode_since_admission = 0
                     continue
                 ready_values = self._collect_ready_return_values(value)
-                prepared: list[
-                    _PreparedRootWave
-                    | _PreparedPhysicalTreeWave
-                    | _CommittedPhysicalTreeWave
-                ] = []
-                for ready_value in ready_values:
-                    wave = self._handle_return_value(
-                        ready_value,
-                        active,
-                        runner,
-                        downstream,
-                    )
-                    if wave is not None:
-                        prepared.append(wave)
-                self._dispatch_root_waves(
-                    prepared,
-                    runner,
-                    downstream,
-                    emulator,
-                )
+                self._serve_returns(ready_values, active, runner, downstream, emulator)
                 decode_since_admission += len(ready_values)
         except BaseException as error:
             fatal = error
@@ -2754,7 +2854,8 @@ class DistributedPipelineEngine:
                 "pipeline engine closed"
             )
             for job in list(active.values()):
-                self._retire_job(job, runner, exception=terminal_error)
+                with suppress(Exception):  # each one, even if the executor has died
+                    self._retire_job(job, runner, exception=terminal_error)
             # Retained sessions die with the pipeline: the SHUTDOWN below (or
             # the stage processes exiting) frees their KV remotely; release the
             # root's copies here. runner.end is a no-op for already-ended ids.
@@ -2785,6 +2886,37 @@ class DistributedPipelineEngine:
                 except BaseException as error:
                     if fatal is None:
                         self._set_fatal(error)
+
+    def _serve_returns(
+        self,
+        values: Sequence[tuple[Any, float] | BaseException],
+        active: dict[int, _GenerationJob],
+        runner: StageRunner,
+        downstream: socket.socket,
+        emulator: LinkEmulator,
+    ) -> None:
+        """Continue every request that the route has answered."""
+
+        prepared = [self._handle_return_value(value, active, runner, downstream) for value in values]
+        self._dispatch_root_waves(
+            [wave for wave in prepared if wave is not None], runner, downstream, emulator
+        )
+
+    def _admit_during(
+        self, reading: _GenerationJob, active: dict[int, _GenerationJob], runner: StageRunner,
+        downstream: socket.socket, emulator: LinkEmulator,
+    ) -> None:
+        """Begin what arrives while the root reads a chunk of a text, and send a message."""
+
+        if (
+            reading.rest <= MESSAGE_TOKENS  # the end of a prompt only gives way to words
+            or self.config.share_common_beginnings  # it could copy the text that is being read
+        ):
+            return
+        batch = self._next_submission(timeout=0.0)
+        for job in self._begin_batch(batch, active, runner, downstream) if batch else ():
+            if job.rest <= MESSAGE_TOKENS:
+                self._dispatch_root_waves([self._prepare_next_prefill_chunk(job)], runner, downstream, emulator)
 
     def _next_submission(self, timeout: float) -> list[_GenerationJob] | None:
         if self._deferred_batches:
@@ -2830,13 +2962,23 @@ class DistributedPipelineEngine:
         downstream: socket.socket,
         emulator: LinkEmulator,
     ) -> None:
+        if self._begin_batch(batch, active, runner, downstream):
+            self._dispatch_prefill_credit_round(active, runner, downstream, emulator)
+
+    def _begin_batch(
+        self,
+        batch: list[_GenerationJob],
+        active: dict[int, _GenerationJob],
+        runner: StageRunner,
+        downstream: socket.socket,
+    ) -> list[_GenerationJob]:
+        """Begin the requests that fit, on every stage. The rest wait."""
+
+        begun: list[_GenerationJob] = []
+        available = self.config.max_active_sequences - len(active)
         if getattr(self, "_pending_tree_reservation", None) is not None:
             self._deferred_batches.appendleft(batch)
-            return
-        available = self.config.max_active_sequences - len(active)
-        if available <= 0:
-            self._deferred_batches.appendleft(batch)
-            return
+            return begun
         selected = batch[:available]
         if len(selected) < len(batch):
             self._deferred_batches.appendleft(batch[available:])
@@ -2854,30 +2996,97 @@ class DistributedPipelineEngine:
                 # on every stage, so it must skip BEGIN and resume from the
                 # already-computed prefix. A miss falls back to a fresh request.
                 session = self._checkout_session(job, runner, downstream)
-                if session is not None:
-                    job.wire_id = session.wire_id
-                    job.step = session.step
-                    job.next_step = session.step
-                    job.started_at = time.perf_counter()
-                    active[session.wire_id] = job
-                    with self._callback_lock:
-                        self._callback_routes[session.wire_id] = job
+                job.wire_id = self._next_request_id() if session is None else session.wire_id
+                job.started_at = time.perf_counter()
+                active[job.wire_id] = job
+                with self._callback_lock:
+                    self._callback_routes[job.wire_id] = job
+                if session is None:
+                    self._open_wire(job, runner, downstream)
                 else:
-                    wire_id = self._next_request_id()
-                    job.wire_id = wire_id
-                    job.started_at = time.perf_counter()
-                    active[wire_id] = job
-                    with self._callback_lock:
-                        self._callback_routes[wire_id] = job
-                    runner.begin(wire_id)
-                    send_frame(downstream, FrameType.BEGIN, wire_id)
+                    job.step = job.next_step = session.step
+                job.due = self._prefill_sent_tokens + job.rest
+                if StageAbility.DRAWS_WORDS in self._route_abilities:
+                    job.drawn_by_route = announce_sampling(
+                        downstream, job.wire_id, job.request, retained=session is not None
+                    )
             except BaseException as error:
                 if job.wire_id not in active:
                     self._retire_job(job, runner, exception=error, began=False)
                 for remaining in selected[index + 1 :]:
                     self._retire_job(remaining, runner, exception=error, began=False)
                 raise
-        self._dispatch_prefill_credit_round(active, runner, downstream, emulator)
+            begun.append(job)
+        return begun
+
+    def _open_wire(
+        self,
+        job: _GenerationJob,
+        runner: StageRunner,
+        downstream: socket.socket,
+    ) -> None:
+        """Begin a fresh request on every stage.
+
+        It begins with the common text that a retained chat has already read,
+        if any. That chat may be busy: a turn never goes below the prefix that
+        it started from.
+        """
+
+        assert job.wire_id is not None
+        source, count = None, 0
+        if (
+            self.config.share_common_beginnings
+            and StageAbility.COPIES_BEGINNINGS in self._route_abilities
+        ):
+            ids = job.request.input_ids.reshape(-1).tolist()
+            # The last token is always forwarded, to produce the next one.
+            cut = min(job.request.common_tokens, len(ids) - 1)
+            if cut >= MIN_COMMON_TOKENS:
+                job.common_cut = cut
+                source, count = self._longest_common_beginning(ids[:cut])
+        if source is None:
+            runner.begin(job.wire_id)
+            send_frame(downstream, FrameType.BEGIN, job.wire_id)
+            return
+        runner.begin_from(job.wire_id, source.wire_id, count)
+        send_frame(
+            downstream,
+            FrameType.BEGIN_FROM,
+            job.wire_id,
+            token_count=count,
+            payload=branch_request_payload(source.wire_id),
+        )
+        job.prefill_offset = count
+        job.prefill_acked_offset = count
+        job.kv_valid = count
+        job.reused_tokens = count
+        self._session_shared_beginnings += 1
+        self._session_reused_token_total += count
+
+    def _longest_common_beginning(
+        self, common: list[int]
+    ) -> tuple[_RetainedSession | None, int]:
+        """The retained chat with most of this common text, and how much it has.
+
+        A copy must hold what the new chat would have computed, and the size of
+        a chunk may change the last decimals. So it takes the common text whole
+        from a chat that also stopped at its end, or else the whole chunks
+        before the two part.
+        """
+
+        best, most = None, MIN_COMMON_TOKENS - 1
+        chunk = _prefill_chunk_limit(self.config)
+        for session in self._retained_sessions.values():
+            known = min(
+                _longest_common_prefix(session.served_ids, common),
+                session.common_cut,
+                session.kv_valid_tokens,
+            )
+            if not known == session.common_cut == len(common):
+                known = known - known % chunk if chunk else 0
+            if known > most:
+                best, most = session, known
+        return best, most
 
     def _checkout_session(
         self,
@@ -2931,6 +3140,10 @@ class DistributedPipelineEngine:
             self._session_retained_tokens += reuse - session.kv_tokens
             session.kv_tokens = reuse
         session.kv_valid_tokens = reuse
+        if reuse < session.common_cut:
+            # From here on it reads in other chunks.
+            chunk = _prefill_chunk_limit(self.config)
+            session.common_cut = reuse - reuse % chunk if chunk else 0
         session.busy = True
         session.last_used = time.monotonic()
         job.session = session
@@ -2960,14 +3173,17 @@ class DistributedPipelineEngine:
             key is None
             or self.config.max_retained_sessions < 1
             or job.wire_id is None
-            or job.cancel_requested.is_set()
+            or not job.kv_valid
         ):
             return False
         session = job.session
-        if session is None and key in self._retained_sessions:
-            # Another turn of the same chat owns the retained slot; this job
-            # ran on an independent fresh wire and retires normally.
-            return False
+        other = self._retained_sessions.get(key) if session is None else None
+        if other is not None:
+            # Another turn of the same chat owns the retained slot; this job ran on
+            # an independent fresh wire. Only an answer that was stopped leaves it.
+            if other.busy or not other.stopped:
+                return False
+            self._release_retained_session(other, runner, downstream)
         prompt_ids = tuple(
             int(token) for token in job.request.input_ids.reshape(-1).tolist()
         )
@@ -2995,6 +3211,7 @@ class DistributedPipelineEngine:
                 kv_tokens=kv_tokens,
                 kv_valid_tokens=job.kv_valid,
                 last_used=now,
+                common_cut=job.common_cut,
             )
             self._session_retained_tokens += kv_tokens
         else:
@@ -3006,6 +3223,7 @@ class DistributedPipelineEngine:
             session.busy = False
             session.last_used = now
             self._retained_sessions.pop(key, None)
+        session.stopped = job.cancel_requested.is_set()
         # (Re-)insert last so dict order stays least-recently-used first.
         self._retained_sessions[key] = session
         self._enforce_session_budget(runner, downstream)
@@ -3069,20 +3287,23 @@ class DistributedPipelineEngine:
             self._session_budget_evictions += 1
 
     def _drop_job_session(self, job: _GenerationJob) -> None:
-        """Forget the retained state of a cancelled turn.
+        """Forget the retained state of a turn that nobody can go on from.
 
-        The CANCEL frame already frees the KV on every stage and _retire_job
-        frees the root cache, so only the bookkeeping is removed here.
+        Its CANCEL or END frees the KV on every stage and _retire_job frees
+        the root cache, so only the bookkeeping is removed here.
         """
 
-        session = job.session
-        if session is None:
-            return
-        job.session = None
-        if self._retained_sessions.get(session.key) is session:
-            self._retained_sessions.pop(session.key, None)
+        session, job.session = job.session, None
+        if session is not None and self._retained_sessions.get(session.key) is session:
+            del self._retained_sessions[session.key]
             self._session_retained_tokens -= session.kv_tokens
             self._session_cancel_releases += 1
+
+    def _send_cancel(self, job: _GenerationJob, downstream: socket.socket) -> None:
+        assert job.wire_id is not None
+        send_frame(downstream, FrameType.CANCEL, job.wire_id)
+        job.cancel_sent = True
+        self._drop_job_session(job)  # no other chat may copy it from now on
 
     def _finish_turn(
         self,
@@ -3092,16 +3313,38 @@ class DistributedPipelineEngine:
         downstream: socket.socket,
         reason: str,
     ) -> None:
-        if job.wire_id is not None:
+        retained = False
+        try:
+            retained = self._try_retain_session(job, runner, downstream)
+            if not retained and job.wire_id is not None:
+                send_frame(downstream, FrameType.END, job.wire_id)
+        finally:  # the answer is complete, even if a node has just left
             active.pop(job.wire_id, None)
-        retained = self._try_retain_session(job, runner, downstream)
-        if not retained and job.wire_id is not None:
-            send_frame(downstream, FrameType.END, job.wire_id)
+            self._retire_job(
+                job, runner, result=self._generation_output(job, reason), retained=retained
+            )
+
+    def _stop_turn(
+        self, job: _GenerationJob, active: dict[int, _GenerationJob], runner: StageRunner,
+        downstream: socket.socket,
+    ) -> None:
+        """Nobody waits for this answer. Its chat goes on from what the route has read."""
+
+        # CANCEL follows every already-sent activation on the same TCP stream. Each
+        # outstanding return remains an authenticated FIFO tombstone and must be
+        # drained before retiring local request state.
+        keeps = job.request.session_key is not None and self.config.max_retained_sessions > 0
+        if not keeps and not job.cancel_sent:
+            self._send_cancel(job, downstream)
+        if job.inflight_waves:
+            return
+        retained = not job.cancel_sent and self._try_retain_session(job, runner, downstream)
+        if not retained and not job.cancel_sent:
+            self._send_cancel(job, downstream)
+        job.cancel_sent = True  # nothing else leaves for it
+        active.pop(job.wire_id)  # until here it ends with the route if that breaks
         self._retire_job(
-            job,
-            runner,
-            result=self._generation_output(job, reason),
-            retained=retained,
+            job, runner, exception=GenerationCancelledError("generation cancelled"), retained=retained
         )
 
     def _send_requested_cancellations(
@@ -3112,23 +3355,11 @@ class DistributedPipelineEngine:
     ) -> None:
         for wire_id, job in list(active.items()):
             if job.cancel_requested.is_set() and not job.cancel_sent:
-                pending_quote = getattr(self, "_pending_tree_reservation", None)
-                if (
-                    pending_quote is not None
-                    and pending_quote.prepared.job is not job
-                ):
+                if getattr(self, "_pending_tree_reservation", None) is not None:
                     # Root and remote cache mutations remain frozen until the
-                    # quoted transaction is acknowledged or cancelled.
+                    # quoted transaction is acknowledged or cancelled. If the quote
+                    # is of this request, its answer ends it.
                     continue
-                if (
-                    pending_quote is not None
-                    and pending_quote.prepared.job is job
-                ):
-                    self._cancel_pending_tree_reservation(
-                        job,
-                        downstream,
-                        reason="generation cancelled while tree capacity quote was pending",
-                    )
                 coordinator = getattr(self, "_physical_tree", None)
                 if (
                     coordinator is not None
@@ -3165,18 +3396,7 @@ class DistributedPipelineEngine:
                             began=not job.physical_tree_parent_closed,
                         )
                     continue
-                # CANCEL follows every already-sent activation on the same TCP
-                # stream. Each outstanding return remains an authenticated FIFO
-                # tombstone and must be drained before retiring local request state.
-                send_frame(downstream, FrameType.CANCEL, wire_id)
-                job.cancel_sent = True
-                if not job.inflight_waves:
-                    active.pop(wire_id)
-                    self._retire_job(
-                        job,
-                        runner,
-                        exception=GenerationCancelledError("generation cancelled"),
-                    )
+                self._stop_turn(job, active, runner, downstream)
 
     def _cancel_pending_tree_reservation(
         self,
@@ -3219,31 +3439,34 @@ class DistributedPipelineEngine:
         downstream: socket.socket,
         emulator: LinkEmulator,
     ) -> int:
-        """Dispatch at most one ordered prefill chunk per active request."""
+        """Dispatch an ordered prefill chunk, or one per request if the root batches."""
 
         if getattr(self, "_pending_tree_reservation", None) is not None:
             return 0
 
+        readers = [job for job in active.values() if job.rest and not job.cancel_requested.is_set()]
+        if not readers:
+            return 0
+        window, limit = _prefill_inflight_chunk_limit(self.config), _prefill_chunk_limit(self.config)
+        alone = not callable(getattr(runner, "forward_ids_batch", None))
+        if alone and StageAbility.HOLDS_SEVERAL in self._route_abilities:
+            self._prompt_window = self._prompt_window or PromptWindow(window)
+            window = self._prompt_window.chunks
+            size = self._chunk_size(min(readers, key=lambda job: job.due))
+            sent = sum(job.prefill_offset - job.prefill_acked_offset for job in active.values())
+            readers = one_text_at_a_time(readers, chunk=limit or math.inf, room=sent + size <= window * size)
         prepared: list[_PreparedRootWave] = []
-        for job in active.values():
-            if job.cancel_requested.is_set():
-                continue
-            total = int(job.request.input_ids.shape[1])
-            if job.prefill_offset >= total:
-                continue
-            inflight_prefill = sum(
-                1 for wave in job.inflight_waves if wave.is_prefill
-            )
-            if inflight_prefill >= _prefill_inflight_chunk_limit(self.config):
+        for job in readers:
+            # In short pieces, as many tokens in flight as in whole chunks.
+            credits = window * max(1, limit // self._chunk_size(job))
+            if sum(wave.is_prefill for wave in job.inflight_waves) >= credits:
                 continue
             wave = self._prepare_next_prefill_chunk(job)
-            byte_limit = _prefill_inflight_byte_limit(self.config)
-            if (
-                byte_limit > 0
-                and job.prefill_reserved_bytes + wave.reserved_bytes > byte_limit
-            ):
+            if 0 < _prefill_inflight_byte_limit(self.config) < job.prefill_reserved_bytes + wave.reserved_bytes:
                 continue
             prepared.append(wave)
+            if alone:
+                break
         self._dispatch_root_waves(prepared, runner, downstream, emulator)
         return len(prepared)
 
@@ -3559,6 +3782,8 @@ class DistributedPipelineEngine:
         if job is None:
             raise RuntimeError(f"token for unknown request {frame.request_id}")
         flight = self._consume_inflight_return(job, frame)
+        if frame.frame_type == FrameType.PREFILL_ACK and self._prompt_window is not None:
+            self._prompt_window.answered(flight.started_at, arrived)
         if frame.frame_type in (
             FrameType.TOKEN,
             FrameType.VERIFY_RESULT,
@@ -3568,19 +3793,7 @@ class DistributedPipelineEngine:
         if job.cancel_requested.is_set():
             if flight.is_verify:
                 self._rollback_verify_flight(job, flight)
-            if not job.cancel_sent:
-                send_frame(downstream, FrameType.CANCEL, frame.request_id)
-                job.cancel_sent = True
-            if not job.inflight_waves:
-                active.pop(frame.request_id)
-                # A cancelled turn never retains: CANCEL already freed the KV on
-                # every stage, so the session bookkeeping must forget this chat.
-                self._drop_job_session(job)
-                self._retire_job(
-                    job,
-                    runner,
-                    exception=GenerationCancelledError("generation cancelled"),
-                )
+            self._stop_turn(job, active, runner, downstream)
             return None
 
         if flight.is_verify:
@@ -3607,6 +3820,13 @@ class DistributedPipelineEngine:
                     runner,
                     downstream,
                 )
+
+        if job.ahead is not None and flight.verify_generation < job.verify_generation:
+            # It followed a wrong guess, so what the route answers means nothing.
+            reason = job.verify_deferred_finish_reason
+            if reason is not None and not job.inflight_waves:
+                self._finish_turn(job, active, runner, downstream, reason)
+            return None
 
         if frame.frame_type == FrameType.PREFILL_ACK:
             if (
@@ -3900,12 +4120,12 @@ class DistributedPipelineEngine:
                     runner,
                     active_sequences=len(active),
                 )
-            probabilities = probabilities_from_logits(
+            sampled_token = draw_word(
                 rows[-1],
                 temperature=float(job.request.temperature),
                 top_p=float(job.request.top_p),
+                number=job.sampling_rng.uniform(),
             )
-            sampled_token = job.sampling_rng.categorical(probabilities)
 
         if job.verify_proposal is not None:
             raise RuntimeError(
@@ -3945,16 +4165,28 @@ class DistributedPipelineEngine:
                         ),
                     )
 
+        travels = self._compare_guess(job, flight, token, arrived)
         reached_eos = token in job.request.eos_token_ids
         reached_limit = len(job.token_ids) >= job.request.max_new_tokens
-        if reached_eos or reached_limit:
-            self._finish_turn(
-                job,
-                active,
-                runner,
+        if job.ahead is not None and job.inflight_waves and not travels:
+            # Every word that is still on the route follows a wrong one.
+            keep_tokens = int(job.request.input_ids.shape[1]) + len(job.token_ids) - 1
+            runner.truncate(frame.request_id, keep_tokens)
+            send_frame(
                 downstream,
-                "stop" if reached_eos else "length",
+                FrameType.TRUNCATE,
+                frame.request_id,
+                token_count=keep_tokens,
             )
+            job.verify_generation += 1
+        if reached_eos or reached_limit:
+            reason = "stop" if reached_eos else "length"
+            if job.ahead is not None and job.inflight_waves:
+                job.verify_deferred_finish_reason = reason
+                return None
+            self._finish_turn(job, active, runner, downstream, reason)
+            return None
+        if travels:
             return None
 
         return self._prepare_decode_wave(
@@ -4016,8 +4248,7 @@ class DistributedPipelineEngine:
                 downstream,
                 reason="generation cancelled before tree quote consumption",
             )
-            send_frame(downstream, FrameType.CANCEL, parent_request_id)
-            job.cancel_sent = True
+            self._send_cancel(job, downstream)
             active.pop(parent_request_id, None)
             self._retire_job(
                 job,
@@ -4382,6 +4613,7 @@ class DistributedPipelineEngine:
                     with self._callback_lock:
                         self._callback_routes.pop(parent_request_id, None)
                 job.cancel_sent = True
+                self._drop_job_session(job)
             else:
                 raise RuntimeError(
                     f"physical tree CANCEL targets inactive request {request_id}"
@@ -4464,8 +4696,13 @@ class DistributedPipelineEngine:
     ) -> _PreparedRootWave | _PreparedPhysicalTreeWave:
         if job.wire_id is None or not job.token_ids:
             raise RuntimeError("decode job has no active token history")
+        if getattr(self, "_lookahead", None) is not None:
+            return self._prepare_pending_word(job, alone=active_sequences == 1)
         remaining = job.request.max_new_tokens - len(job.token_ids)
-        tree_provider = getattr(self, "tree_draft_provider", None)
+        # The leaves of a tree return their likeliest words.
+        tree_provider = (
+            None if job.request.sampling else getattr(self, "tree_draft_provider", None)
+        )
         coordinator = getattr(self, "_physical_tree", None)
         if (
             tree_provider is not None
@@ -4791,17 +5028,13 @@ class DistributedPipelineEngine:
             job.verify_base_tokens = verify_base_tokens
             input_tokens = (job.token_ids[-1], *proposal.linear_tokens)
             frame_type = (
-                FrameType.SAMPLING_VERIFY
-                if job.request.sampling
-                else FrameType.VERIFY
+                FrameType.SAMPLING_VERIFY if job.draws_here else FrameType.VERIFY
             )
         else:
             job.verify_base_tokens = 0
             input_tokens = (job.token_ids[-1],)
             frame_type = (
-                FrameType.SAMPLING_VERIFY
-                if job.request.sampling
-                else FrameType.ACTIVATION
+                FrameType.SAMPLING_VERIFY if job.draws_here else FrameType.ACTIVATION
             )
         sealed_wave_token_limit = _sealed_wave_token_limit(self.config)
         if len(input_tokens) > sealed_wave_token_limit:
@@ -4867,6 +5100,102 @@ class DistributedPipelineEngine:
             input_ids=torch.tensor([[job.token_ids[-1]]], dtype=torch.long),
             frame_type=FrameType.ACTIVATION,
             step=next_step,
+        )
+
+    def _prepare_word(self, job: _GenerationJob, word: int) -> _PreparedRootWave:
+        assert job.next_step is not None
+        return _PreparedRootWave(
+            job=job,
+            input_ids=torch.tensor([[word]], dtype=torch.long),
+            frame_type=(
+                FrameType.SAMPLING_VERIFY if job.draws_here else FrameType.ACTIVATION
+            ),
+            step=job.next_step,
+            verify_generation=job.verify_generation,
+        )
+
+    def _prepare_pending_word(
+        self, job: _GenerationJob, *, alone: bool
+    ) -> _PreparedRootWave:
+        """Prepare the last word of the answer, which follows no guess."""
+
+        assert self._lookahead is not None and job.wire_id is not None
+        if job.ahead is None:
+            job.ahead = self._lookahead.begin(job.wire_id, job.request)
+        job.ahead.lookup.extend(
+            job.token_ids[len(job.ahead.lookup.tokens) - job.ahead.prompt_tokens:]
+        )
+        wave = self._prepare_word(job, job.token_ids[-1])
+        self._lookahead.pending(
+            job.ahead, wave.step, alone=alone and not job.inflight_waves
+        )
+        return wave
+
+    def _look_ahead(
+        self,
+        active: dict[int, _GenerationJob],
+        runner: StageRunner,
+        downstream: socket.socket,
+        emulator: LinkEmulator,
+    ) -> bool:
+        """Send one more guess while the route works on the certain words.
+
+        False means that nothing can be done until the route answers. A text
+        that is being read already keeps every stage busy.
+        """
+
+        lookahead = getattr(self, "_lookahead", None)
+        if lookahead is None:
+            return False
+        waiting, reading = [], False
+        for job in active.values():
+            flights = job.inflight_waves
+            reading = reading or any(flight.is_prefill for flight in flights)
+            if job.ahead is None:
+                if not job.rest:
+                    job.ahead = lookahead.begin(job.wire_id, job.request)
+            elif (
+                job.token_ids
+                and flights
+                and flights[-1].verify_generation == job.verify_generation
+                and not job.cancel_requested.is_set()
+            ):
+                waiting.append(Waiting(
+                    job.ahead,
+                    flights[-1 - len(job.ahead.sent)].started_at,
+                    flights[-1].started_at,
+                ))
+
+        def answered() -> bool:
+            return not self._received_frames.empty()
+
+        ahead = None if reading else lookahead.choose(waiting, answered)
+        if ahead is None or answered():
+            return answered()
+        wave = self._prepare_word(active[ahead.owner], lookahead.send(ahead))
+        started_at = time.perf_counter()
+        self._dispatch_root_waves([wave], runner, downstream, emulator)
+        lookahead.worked(time.perf_counter() - started_at)
+        return True
+
+    def _compare_guess(
+        self,
+        job: _GenerationJob,
+        flight: _InflightWave,
+        word: int,
+        arrived: float,
+    ) -> bool:
+        """Whether the word that the route answered already travels as a guess."""
+
+        if job.ahead is None or flight.is_prefill:
+            return False
+        assert self._lookahead is not None
+        return self._lookahead.answered(
+            job.ahead,
+            word,
+            step=flight.step,
+            started_at=flight.started_at,
+            arrived=arrived,
         )
 
     def _prepare_speculative_continuation_wave(
@@ -4991,9 +5320,7 @@ class DistributedPipelineEngine:
             job=job,
             input_ids=torch.tensor([input_tokens], dtype=torch.long),
             frame_type=(
-                FrameType.SAMPLING_VERIFY
-                if job.request.sampling
-                else FrameType.VERIFY
+                FrameType.SAMPLING_VERIFY if job.draws_here else FrameType.VERIFY
             ),
             step=next_step,
             reserved_bytes=reserved_bytes,
@@ -5205,6 +5532,8 @@ class DistributedPipelineEngine:
     ) -> None:
         self._discard_pending_tree_reservation(job)
         self._discard_physical_tree_state(job, runner)
+        if not retained:
+            self._drop_job_session(job)
         proposal = job.verify_proposal
         if proposal is not None:
             if proposal.tree.state is MacroWaveState.OPEN:
@@ -5212,6 +5541,8 @@ class DistributedPipelineEngine:
             job.verify_proposal = None
             job.verify_base_tokens = 0
         self._discard_inflight_waves(job)
+        if job.ahead is not None and self._lookahead is not None:
+            self._lookahead.forget(job.ahead)
         release_draft = getattr(
             getattr(self, "draft_provider", None),
             "release_request",
@@ -5224,23 +5555,25 @@ class DistributedPipelineEngine:
                 # Draft acceleration is optional. Cleanup cannot replace an
                 # otherwise exact generation result with a pipeline failure.
                 pass
-        if began and job.wire_id is not None:
-            if not retained:
+        try:
+            if began and job.wire_id is not None and not retained:
                 # A retained wire keeps its root KV; the session machinery owns
                 # its lifecycle (TTL, budget eviction or the next turn).
                 runner.end(job.wire_id)
-            with self._callback_lock:
-                self._callback_routes.pop(job.wire_id, None)
-        with self._state_lock:
-            self._jobs_by_client.pop(job.request.client_id, None)
-        if job.future.done():
-            return
-        if result is not None:
-            job.future.set_result(result)
-        elif isinstance(exception, GenerationCancelledError):
-            job.future.cancel()
-        else:
-            job.future.set_exception(exception or RuntimeError("generation failed"))
+        finally:  # whoever waits hears of it, even if the executor has died
+            if began and job.wire_id is not None:
+                with self._callback_lock:
+                    self._callback_routes.pop(job.wire_id, None)
+            with self._state_lock:
+                self._jobs_by_client.pop(job.request.client_id, None)
+            if job.future.done():
+                pass
+            elif result is not None:
+                job.future.set_result(result)
+            elif isinstance(exception, GenerationCancelledError):
+                job.future.cancel()
+            else:
+                job.future.set_exception(exception or RuntimeError("generation failed"))
 
     def _discard_pending_tree_reservation(self, job: _GenerationJob) -> None:
         pending = getattr(self, "_pending_tree_reservation", None)
@@ -5915,6 +6248,7 @@ class DistributedPipelineEngine:
             return
         if flight.prefill_end is None or flight.prefill_end <= job.prefill_offset:
             raise RuntimeError("prefill dispatch offsets are not strictly increasing")
+        self._prefill_sent_tokens += flight.prefill_end - job.prefill_offset
         job.prefill_offset = flight.prefill_end
         job.prefill_inflight_bytes += outbound_bytes
         job.prefill_reserved_bytes += wave.reserved_bytes
@@ -6591,6 +6925,8 @@ class DistributedPipelineEngine:
                 deferred.clear()
                 self._dispatch_root_waves(resumed, runner, downstream, emulator)
             return
+        # The stages do not know a request any more once its CANCEL has left.
+        waves = [wave for wave in waves if not wave.job.cancel_sent]
         request_ids = [wave.job.wire_id for wave in waves]
         if any(request_id is None for request_id in request_ids):
             raise RuntimeError("prepared root wave has no wire identity")
@@ -6728,6 +7064,29 @@ class DistributedPipelineEngine:
                         outbound_bytes=outbound_bytes,
                     )
 
+    def _chunk_size(self, job: _GenerationJob) -> float:
+        """How many tokens the next chunks of a prompt have, except the last one."""
+
+        limit = _prefill_chunk_limit(self.config) or math.inf
+        if job.prefill_offset < job.common_cut:
+            return limit
+        adds = job.prefill_offset + job.rest - max(job.common_cut, job.reused_tokens)
+        short = getattr(self.config, "short_prefill_tokens", 0)
+        if short and adds <= limit:
+            return short
+        most, stages = _prefill_token_limit(self.config) or 0, len(self.config.boundaries) - 1
+        return chunk_size(adds, least=limit, most=most, stages=stages)
+
+    def _next_prefill_end(self, job: _GenerationJob, total: int) -> int:
+        """Where the next chunk of a prompt ends.
+
+        No chunk crosses the end of the common text, so that a chat which
+        copies it reads the rest in the same chunks as one which reads it all.
+        """
+
+        start = job.prefill_offset
+        return min(start + self._chunk_size(job), job.common_cut if start < job.common_cut else total)
+
     def _prepare_next_prefill_chunk(
         self,
         job: _GenerationJob,
@@ -6740,12 +7099,8 @@ class DistributedPipelineEngine:
             raise RuntimeError(
                 f"request {job.wire_id} has invalid prefill offset {start}/{total}"
             )
-        configured = self.config.prefill_chunk_tokens
-        chunk_size = total if configured == 0 else configured
         prefill_limit = _prefill_token_limit(self.config)
-        if prefill_limit is not None:
-            chunk_size = min(chunk_size, prefill_limit)
-        end = min(total, start + chunk_size)
+        end = self._next_prefill_end(job, total)
         input_chunk = job.request.input_ids[:, start:end].to(
             dtype=torch.long,
             device="cpu",
@@ -6775,7 +7130,7 @@ class DistributedPipelineEngine:
             frame_type=(
                 (
                     FrameType.SAMPLING_VERIFY
-                    if job.request.sampling
+                    if job.draws_here
                     else FrameType.ACTIVATION
                 )
                 if end == total
@@ -6945,21 +7300,6 @@ def _resolve_verified_tokens(
     return accepted, (*drafts[:accepted], target_tokens[accepted])
 
 
-def _longest_common_prefix(left: Sequence[int], right: Sequence[int]) -> int:
-    """Length of the shared exact token prefix of two sequences.
-
-    Session reuse depends on this being a LOWER bound of KV equivalence:
-    tokenizing a conversation again may merge bytes differently exactly at the
-    first position where the sequences stop matching, never before it.
-    """
-
-    limit = min(len(left), len(right))
-    index = 0
-    while index < limit and left[index] == right[index]:
-        index += 1
-    return index
-
-
 def _root_token_mode(frame_type: FrameType) -> str:
     if frame_type == FrameType.PREFILL:
         return "none"
@@ -6989,332 +7329,6 @@ def _speculation_load_profile(active_sequences: int) -> str:
     return "load-5-plus"
 
 
-class LocalPipelineEngine:
-    """Single-device execution using the same selective stage and KV lifecycle.
-
-    A complete local model is not represented as two fake network stages. One
-    worker thread owns the full first+last runner, preserving deterministic KV
-    mutation and request cancellation while exposing the server engine contract.
-    """
-
-    def __init__(self, config: PipelineEngineConfig) -> None:
-        if len(config.boundaries) != 2:
-            raise ValueError("local pipeline engine requires exactly one stage")
-        if not config.spawn_local_stages:
-            raise ValueError("local pipeline engine cannot use a remote first stage")
-        if config.speculative_max_draft_tokens > 0:
-            raise ValueError("single-stage speculation is not yet certified")
-        if config.max_retained_sessions > 0:
-            raise ValueError(
-                "single-stage session retention is not yet certified; "
-                "set max_retained_sessions to 0"
-            )
-        self.config = config
-        self._state_lock = threading.Lock()
-        self._closed = False
-        self._fatal_error: str | None = None
-        self._cancel: dict[int, threading.Event] = {}
-        self._executor = ThreadPoolExecutor(
-            max_workers=1,
-            thread_name_prefix="mycellios-local-engine",
-        )
-
-        ram_config = (config.ram_backed_moe_stages or (None,))[0]
-        paged_config = (config.paged_kv_stages or (None,))[0]
-        native_config = (config.native_gguf_stages or (None,))[0]
-        native_package: NativeGgufStagePackage | None = None
-        if native_config is not None:
-            native_package = verify_native_gguf_stage(
-                native_config.package,
-                expected_package_id=native_config.package_id,
-                expected_layer_start=config.boundaries[0],
-                expected_layer_end=config.boundaries[1],
-                expected_total_layers=config.boundaries[-1],
-            )
-            self.model_snapshot = config.model_name
-            model_config = AutoConfig.from_pretrained(
-                native_package.root,
-                local_files_only=True,
-                trust_remote_code=False,
-            )
-            self.model_artifact = model_artifact_reference(
-                str(native_package.root),
-                artifact_identity=native_package.artifact_identity,
-                canonical_source=native_package.model_source,
-                canonical_revision=native_package.model_revision,
-            )
-        elif ram_config is not None:
-            snapshot = validate_ram_backed_moe_binding(
-                ram_config,
-                model_name=config.model_name,
-                revision=config.revision,
-                pipeline_snapshot_identity=config.pipeline_snapshot_identity,
-            )
-            self.model_snapshot = str(snapshot)
-            model_config = AutoConfig.from_pretrained(
-                self.model_snapshot,
-                local_files_only=True,
-                trust_remote_code=False,
-            )
-            self.model_artifact = model_artifact_reference(
-                self.model_snapshot,
-                artifact_identity=ram_config.artifact_identity,
-                canonical_source=f"content-addressed://{ram_config.artifact_identity}",
-                canonical_revision=None,
-            )
-        else:
-            model_config = AutoConfig.from_pretrained(
-                config.model_name,
-                revision=config.revision,
-            )
-            self.model_snapshot = resolve_model_snapshot(
-                config.model_name,
-                config.revision,
-            )
-            self.model_artifact = model_artifact_reference(
-                self.model_snapshot,
-                artifact_identity=config.artifact_identity,
-                canonical_source=config.canonical_model_source,
-                canonical_revision=config.canonical_model_revision,
-            )
-        self.total_layers = int(model_config.num_hidden_layers)
-        if config.boundaries != (0, self.total_layers):
-            raise ValueError(
-                "single-stage boundaries must cover the complete model"
-            )
-        self.maximum_context = int(
-            getattr(model_config, "max_position_embeddings", 0) or 0
-        )
-        self.pipeline_id = (
-            config.pipeline_snapshot_identity
-            if config.pipeline_snapshot_identity is not None
-            else self.model_artifact.snapshot_identity
-        )
-        spec = StageModelSpec(
-            self.model_snapshot,
-            0,
-            self.total_layers,
-            self.total_layers,
-            config.threads_per_stage,
-            artifact_identity=self.model_artifact.identity,
-            canonical_model_source=self.model_artifact.canonical_source,
-            canonical_model_revision=self.model_artifact.canonical_revision,
-            stage_package_identity=(
-                native_package.package_identity
-                if native_package is not None
-                else config.stage_package_identity
-            ),
-        )
-        if native_config is not None:
-            self._runner = build_native_gguf_stage_runner(
-                spec,
-                native_config,
-                device=config.device,
-                dense_tiering=config.dense_tiering,
-            )
-            if native_config.magnitude_disk_prefix is not None or native_config.llama_cpp is not None:
-                limit = self._runner.executor_manifest.max_context_tokens
-                self.maximum_context = min(self.maximum_context or limit, limit)
-        elif ram_config is not None:
-            self._runner = build_ram_backed_moe_stage_runner(
-                spec,
-                ram_config,
-                pipeline_snapshot_identity=self.pipeline_id,
-            )
-        elif paged_config is not None:
-            self._runner = HFPagedStageRunner.from_runtime_config(spec, paged_config)
-        else:
-            self._runner = StageRunner(
-                spec,
-                device=config.device,
-                dense_tiering=config.dense_tiering,
-            )
-
-    @property
-    def stages(self) -> int:
-        return 1
-
-    @property
-    def healthy(self) -> bool:
-        with self._state_lock:
-            return not self._closed and self._fatal_error is None
-
-    @property
-    def fatal_error(self) -> str | None:
-        with self._state_lock:
-            return self._fatal_error
-
-    @property
-    def root_parameter_bytes(self) -> int:
-        return int(self._runner.parameter_bytes)
-
-    @property
-    def execution_topology(self) -> dict[str, Any]:
-        snapshot = getattr(self._runner, "execution_snapshot", None)
-        execution = snapshot() if callable(snapshot) else {}
-        return {
-            "requested_device": self.config.device,
-            "observed_stage_count": 1,
-            "total_stage_count": 1,
-            "stages": [{"stage": 0, "layer_end": self.total_layers, "execution": execution}],
-        }
-
-    @property
-    def speculation_stats(self) -> dict[str, Any]:
-        return {"configured": False, "provider": "off"}
-
-    @property
-    def session_stats(self) -> dict[str, Any]:
-        return {"configured": False, "retained_sessions": 0}
-
-    @property
-    def prefill_window_stats(self) -> dict[str, Any]:
-        return {"configured": False, "current_chunks": 0, "current_bytes": 0}
-
-    @property
-    def speculative_window_stats(self) -> dict[str, Any]:
-        return {
-            "configured": False,
-            "configured_waves_per_request": 1,
-            "configured_bytes_per_request": 0,
-        }
-
-    @property
-    def root_batch_stats(self) -> dict[str, Any]:
-        return {
-            "ready_items": 0,
-            "model_forward_calls": int(getattr(self._runner, "model_forward_calls", 0)),
-            "physical_batch_calls": 0,
-            "physical_batch_items": 0,
-            "sequential_items": 0,
-            "max_physical_batch_size": 1,
-        }
-
-    def submit(
-        self,
-        requests: list[GenerationInput],
-        on_token: TokenCallback | None = None,
-    ) -> list[Future[GenerationOutput]]:
-        if not requests:
-            return []
-        if len({request.client_id for request in requests}) != len(requests):
-            raise ValueError("client_id values must be unique within a batch")
-        with self._state_lock:
-            if self._closed:
-                raise RuntimeError("local engine is closed")
-            duplicates = [request.client_id for request in requests if request.client_id in self._cancel]
-            if duplicates:
-                raise ValueError(f"client_id already active: {duplicates[0]}")
-            if len(self._cancel) + len(requests) > self.config.max_pending_requests:
-                raise QueueFullError(
-                    "local request queue is full",
-                    pending=len(self._cancel),
-                    capacity=self.config.max_pending_requests,
-                )
-            for request in requests:
-                if self.maximum_context and request.input_ids.shape[1] + request.max_new_tokens > self.maximum_context:
-                    raise ValueError(
-                        f"request {request.client_id} exceeds model context {self.maximum_context}"
-                    )
-            for request in requests:
-                self._cancel[request.client_id] = threading.Event()
-        futures: list[Future[GenerationOutput]] = []
-        for request in requests:
-            future = self._executor.submit(self._generate_one, request, on_token)
-            future.add_done_callback(
-                lambda _future, client_id=request.client_id: self._forget(client_id)
-            )
-            futures.append(future)
-        return futures
-
-    def generate(
-        self,
-        requests: list[GenerationInput],
-        on_token: TokenCallback | None = None,
-    ) -> list[GenerationOutput]:
-        return [future.result() for future in self.submit(requests, on_token)]
-
-    def cancel(self, client_id: int) -> bool:
-        with self._state_lock:
-            signal = self._cancel.get(client_id)
-            if signal is None:
-                return False
-            signal.set()
-            return True
-
-    def close(self) -> None:
-        with self._state_lock:
-            if self._closed:
-                return
-            self._closed = True
-            for signal in self._cancel.values():
-                signal.set()
-        self._executor.shutdown(wait=True, cancel_futures=False)
-        self._runner.close()
-
-    def _forget(self, client_id: int) -> None:
-        with self._state_lock:
-            self._cancel.pop(client_id, None)
-
-    def _generate_one(
-        self,
-        request: GenerationInput,
-        callback: TokenCallback | None,
-    ) -> GenerationOutput:
-        with self._state_lock:
-            cancelled = self._cancel[request.client_id]
-        started = time.perf_counter()
-        arrivals: list[float] = []
-        tokens: list[int] = []
-        began = False
-        try:
-            self._runner.begin(request.client_id)
-            began = True
-            current = consume_prefill(self._runner, self.config, request, cancelled)
-            finish_reason = "length"
-            for step in range(request.max_new_tokens):
-                if cancelled.is_set():
-                    raise GenerationCancelledError(
-                        f"generation {request.client_id} was cancelled"
-                    )
-                project = getattr(self._runner, "forward_ids_with_tokens", None)
-                if not callable(project):
-                    raise RuntimeError(
-                        "single-stage runner does not implement direct token projection"
-                    )
-                _, token_value = project(request.client_id, current, token_mode="last")
-                if not isinstance(token_value, int):
-                    raise RuntimeError("single-stage runner returned an invalid token")
-                token = int(token_value)
-                arrived = time.perf_counter()
-                tokens.append(token)
-                arrivals.append(arrived)
-                if callback is not None:
-                    callback(request.client_id, token, step, arrived)
-                if token in request.eos_token_ids:
-                    finish_reason = "stop"
-                    break
-                current = torch.tensor(
-                    [[token]],
-                    dtype=request.input_ids.dtype,
-                )
-            intervals = [
-                (right - left) * 1_000
-                for left, right in zip(arrivals, arrivals[1:])
-            ]
-            return GenerationOutput(
-                client_id=request.client_id,
-                token_ids=tuple(tokens),
-                finish_reason=finish_reason,
-                ttft_ms=(arrivals[0] - started) * 1_000,
-                tpot_ms=sum(intervals) / len(intervals) if intervals else 0.0,
-                total_ms=(arrivals[-1] - started) * 1_000,
-            )
-        finally:
-            if began:
-                self._runner.end(request.client_id)
-
-
 def balanced_boundaries(total_layers: int, stages: int) -> tuple[int, ...]:
     if total_layers < 1:
         raise ValueError("model must have at least one layer")
@@ -7335,13 +7349,17 @@ def parse_boundaries(raw: str, total_layers: int) -> tuple[int, ...]:
     return boundaries
 
 
-def _reserve_port() -> int:
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+def _reserve_ports(count: int) -> list[int]:
+    """Free ports of this computer, all held at once so that none comes twice."""
+
+    held = [socket.socket(socket.AF_INET, socket.SOCK_STREAM) for _ in range(count)]
     try:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
+        for sock in held:
+            sock.bind(("127.0.0.1", 0))
+        return [int(sock.getsockname()[1]) for sock in held]
     finally:
-        sock.close()
+        for sock in held:
+            sock.close()
 
 
 def _wait_until_listening(process: Any, ready_event: Any, timeout_seconds: float) -> None:

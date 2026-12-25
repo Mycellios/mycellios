@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 import hashlib
 import os
 from pathlib import Path
-from typing import Callable, Mapping, Sequence
+from typing import Callable, Iterator, Mapping, Sequence
 
 import numpy as np
 
@@ -214,6 +214,10 @@ _SIGNATURES: Mapping[str, tuple[object, list[object]]] = {
     "llama_get_embeddings_layer_inp": (_FLOAT_POINTER, [C.c_void_p, C.c_uint32]),
     "llama_get_memory": (C.c_void_p, [C.c_void_p]),
     "llama_memory_seq_rm": (C.c_bool, [C.c_void_p, C.c_int32, C.c_int32, C.c_int32]),
+    "llama_memory_seq_cp": (None, [C.c_void_p, C.c_int32, C.c_int32, C.c_int32, C.c_int32]),
+    "llama_state_seq_get_size": (C.c_size_t, [C.c_void_p, C.c_int32]),
+    "llama_state_seq_get_data": (C.c_size_t, [C.c_void_p, C.c_void_p, C.c_size_t, C.c_int32]),
+    "llama_state_seq_set_data": (C.c_size_t, [C.c_void_p, C.c_void_p, C.c_size_t, C.c_int32]),
     "llama_model_n_embd": (C.c_int32, [C.c_void_p]),
     "llama_model_n_layer": (C.c_int32, [C.c_void_p]),
     "llama_model_get_vocab": (C.c_void_p, [C.c_void_p]),
@@ -236,10 +240,9 @@ class LlamaCppLibrary:
         self.cpu_variant: str | None = None
         if hasattr(os, "add_dll_directory"):
             self._dll_directory = os.add_dll_directory(str(directory))
-        if build.target == "ubuntu-x64":
-            # Load by absolute path in dependency order. The dynamic linker
-            # resolves the subsequent SONAME references without a global path.
-            self._base = C.CDLL(str(directory / build.ggml_name.replace("ggml", "ggml-base", 1)))
+        # Load by absolute path in dependency order. The dynamic linker of Linux
+        # resolves the subsequent SONAME references without a global path.
+        self._base = C.CDLL(str(directory / build.ggml_name.replace("ggml", "ggml-base", 1)))
         ggml = C.CDLL(str(directory / build.ggml_name))
         library = C.CDLL(str(directory / build.library_name))
         for name, (restype, argtypes) in _SIGNATURES.items():
@@ -327,6 +330,8 @@ def _gpu_devices(directory: Path, build: PinnedLlamaCppBuild, ggml: C.CDLL) -> t
 class _Sequence:
     seq_id: int
     position: int = 0
+    computing: bool = False  # perhaps in a pause
+    aside: C.Array[C.c_char] | None = None  # what it has read, while another request has its place
 
 
 @dataclass(frozen=True, slots=True)
@@ -339,16 +344,26 @@ class LlamaCppStageOptions:
     output_layer: int | None = None
     compact_cpu: bool = False
     muse_residual: bool = False
+    # Every request has its own context, so that one can compute while the long
+    # input of another one is paused.
+    interruptible: bool = False
+    # Tokens of the requests that may wait aside while others need every sequence.
+    waiting_tokens: int = 0
 
     def __post_init__(self) -> None:
-        if type(self.muse_residual) is not bool or (self.muse_residual and (self.gpu_layers or not self.compact_cpu)):
-            raise ValueError("muse_residual requires compact CPU execution")
+        for name in ("muse_residual", "interruptible"):
+            value = getattr(self, name)
+            if type(value) is not bool or (value and (self.gpu_layers or not self.compact_cpu)):
+                raise ValueError(f"{name} requires compact CPU execution")
+        if self.muse_residual and self.interruptible:
+            raise ValueError("a Muse residual cannot be interrupted")
         for name in ("threads", "context_tokens", "batch_tokens", "max_sequences"):
             value = getattr(self, name)
             if not isinstance(value, int) or isinstance(value, bool) or value < 1:
                 raise ValueError(f"{name} must be a positive integer")
-        if not isinstance(self.gpu_layers, int) or isinstance(self.gpu_layers, bool) or self.gpu_layers < 0:
-            raise ValueError("gpu_layers must be a non-negative integer")
+        for name in ("gpu_layers", "waiting_tokens"):
+            if type(getattr(self, name)) is not int or getattr(self, name) < 0:
+                raise ValueError(f"{name} must be a non-negative integer")
         if self.output_layer is not None and (
             not isinstance(self.output_layer, int) or isinstance(self.output_layer, bool) or self.output_layer < 0
         ):
@@ -368,7 +383,16 @@ class _TensorPrefix(C.Structure):
     _fields_ = [("type", C.c_int), ("buffer", C.c_void_p), ("ne", C.c_int64 * 4)]
 
 
-_EvalCallback = C.CFUNCTYPE(C.c_bool, C.c_void_p, C.c_bool, C.c_void_p)
+class GgmlTensor(_TensorPrefix):
+    # The rest of the same structure, as far as an evaluation callback needs it.
+    _fields_ = [
+        ("nb", C.c_size_t * 4), ("op", C.c_int), ("op_params", C.c_int32 * 16), ("flags", C.c_int32),
+        ("src", C.c_void_p * 10), ("view_src", C.c_void_p), ("view_offs", C.c_size_t),
+        ("data", C.c_void_p), ("name", C.c_char * 64),
+    ]
+
+
+EvalCallback = C.CFUNCTYPE(C.c_bool, C.c_void_p, C.c_bool, C.c_void_p)
 
 
 class _MuseResidual:
@@ -387,7 +411,7 @@ class _MuseResidual:
             function = getattr(base, name)
             function.argtypes, function.restype = args, result
         self.values: np.ndarray | None = None
-        self.callback = _EvalCallback(self._eval)  # must outlive the context
+        self.callback = EvalCallback(self._eval)  # must outlive the context
         self.written = False
         self.failed = False
 
@@ -430,18 +454,83 @@ class _MuseResidual:
             self.values = None
 
 
+class _Pauses:
+    """Pauses a long computation after each slow operation, so that something
+    short can run in another context.
+
+    The graph is only split there. The operations that ggml joins with the next
+    one are quick and stay together, so the results are the same.
+    """
+
+    SLOW = frozenset((b"MUL_MAT", b"MUL_MAT_ID", b"FLASH_ATTN_EXT"))
+
+    def __init__(self, base: C.CDLL) -> None:
+        self._describe = base.ggml_op_desc
+        self._describe.argtypes, self._describe.restype = [C.c_void_p], C.c_char_p
+        self.callback = EvalCallback(self._eval)  # must outlive the contexts
+        self._meanwhile: Callable[[], None] | None = None
+        self._error: BaseException | None = None
+
+    def _eval(self, tensor: int, ask: bool, _data: int) -> bool:
+        meanwhile = self._meanwhile
+        if meanwhile is None:
+            return False
+        if ask:
+            return self._describe(tensor) in self.SLOW
+        self._meanwhile = None  # what runs now has its own pauses, or none
+        try:
+            meanwhile()
+            return True
+        except BaseException as error:  # ctypes cannot propagate it through ggml
+            self._error = error
+            return False
+        finally:
+            self._meanwhile = meanwhile
+
+    def decode(self, api, context, batch: _Batch, meanwhile: Callable[[], None]) -> int:
+        self._meanwhile = meanwhile
+        try:
+            status = int(api.llama_decode(context, batch))
+        finally:
+            self._meanwhile = None  # as in the pause where this may have run
+        error, self._error = self._error, None
+        if error is not None:
+            raise LlamaCppRuntimeError("llama_cpp_pause_failed") from error
+        return status
+
+
 class LlamaCppStage:
     """One GGUF layer-range package with one llama.cpp sequence per request.
 
     ``output_layer`` names the block whose input is returned as the stage's
     hidden state. It is ``None`` for the tail stage, which returns logits.
+
+    An interruptible stage calls ``meanwhile`` in the pauses of every input of
+    more than ``LONG_INPUT_TOKENS`` positions. It may use any other request.
+
+    With ``waiting_tokens`` there may be more requests than sequences. The one
+    that was used longest ago leaves its sequence to a new one, and waits aside
+    with a copy of what it has read, which takes no more than that. It comes back
+    when it is used again, with the same bits.
     """
 
-    def __init__(self, library: LlamaCppLibrary, package: str | os.PathLike[str], options: LlamaCppStageOptions) -> None:
+    LONG_INPUT_TOKENS = 17
+
+    def __init__(
+        self, library: LlamaCppLibrary, package: str | os.PathLike[str], options: LlamaCppStageOptions,
+        *, tap=None,
+    ) -> None:
         self.library = library
         self.options = options
         api = library.api
         self._residual = None
+        self._tap = tap
+        self._pauses = _Pauses(library._base) if options.interruptible else None
+        self.meanwhile: Callable[[], None] | None = None
+        if tap is not None and (options.muse_residual or options.gpu_layers or not options.compact_cpu):
+            raise LlamaCppRuntimeError("llama_cpp_tap_requires_compact_cpu")
+        if tap is not None and options.interruptible:
+            raise LlamaCppRuntimeError("llama_cpp_team_cannot_be_interrupted")
         if options.muse_residual:
             if not library.compact_cpu or library.build.runtime_abi != "llama.cpp-b12613-ubuntu-x64":
                 raise LlamaCppRuntimeError("llama_cpp_muse_residual_unsupported_build")
@@ -462,19 +551,30 @@ class LlamaCppStage:
         if not self._model:
             raise LlamaCppRuntimeError("llama_cpp_model_failed_to_load")
         context_params = api.llama_context_default_params()
-        context_params.n_ctx = options.context_tokens
+        # Several contexts take as much memory as the sequences of one.
+        contexts = options.max_sequences if options.interruptible else 1
+        context_params.n_ctx = options.context_tokens // contexts
         context_params.n_batch = options.batch_tokens
         context_params.n_ubatch = options.batch_tokens
-        context_params.n_seq_max = options.max_sequences
+        context_params.n_seq_max = options.max_sequences // contexts
         context_params.n_threads = options.threads
         context_params.n_threads_batch = options.threads
         context_params.no_perf = True
         if self._residual is not None:
             context_params.cb_eval = C.cast(self._residual.callback, C.c_void_p)
-        self._context = api.llama_init_from_model(self._model, context_params)
-        if not self._context:
-            api.llama_model_free(self._model)
-            raise LlamaCppRuntimeError("llama_cpp_context_failed_to_initialize")
+        elif tap is not None:
+            context_params.cb_eval = C.cast(tap.callback, C.c_void_p)
+        elif self._pauses is not None:
+            context_params.cb_eval = C.cast(self._pauses.callback, C.c_void_p)
+        self._closed = False
+        self._sequences: dict[int, _Sequence] = {}
+        self._contexts: list[tuple[int, int]] = []  # each one with its memory
+        for _ in range(contexts):
+            context = api.llama_init_from_model(self._model, context_params)
+            if not context:
+                self.close()
+                raise LlamaCppRuntimeError("llama_cpp_context_failed_to_initialize")
+            self._contexts.append((context, api.llama_get_memory(context)))
         self.hidden_size = int(api.llama_model_n_embd(self._model))
         self.layer_count = int(api.llama_model_n_layer(self._model))
         self.vocabulary_size = int(api.llama_vocab_n_tokens(api.llama_model_get_vocab(self._model)))
@@ -482,26 +582,42 @@ class LlamaCppStage:
             if options.output_layer >= self.layer_count:
                 self.close()
                 raise LlamaCppRuntimeError("llama_cpp_output_layer_is_outside_package")
-            api.llama_set_embeddings_layer_inp(self._context, options.output_layer, True)
-        self._memory = api.llama_get_memory(self._context)
-        self._sequences: dict[int, _Sequence] = {}
-        self._closed = False
+            for context, _memory in self._contexts:
+                api.llama_set_embeddings_layer_inp(context, options.output_layer, True)
 
     # Request lifecycle ------------------------------------------------------
 
     def begin(self, request_id: int) -> None:
         if request_id in self._sequences:
             raise ValueError(f"request {request_id} already began")
-        used = {sequence.seq_id for sequence in self._sequences.values()}
-        free = next((seq for seq in range(self.options.max_sequences) if seq not in used), None)
-        if free is None:
-            raise LlamaCppRuntimeError("llama_cpp_sequence_capacity_exhausted")
-        self._remove(free, 0)
-        self._sequences[request_id] = _Sequence(free)
+        self._sequences[request_id] = _Sequence(self._free_sequence())
+
+    def begin_from(self, request_id: int, source_request_id: int, token_count: int) -> None:
+        """Begin with a copy of the first positions of another request."""
+
+        source = self._sequence(source_request_id)
+        if type(token_count) is not int or not 0 < token_count <= source.position:
+            raise ValueError("token_count must be within the source request")
+        self.begin(request_id)
+        copy = self._sequences[request_id]
+        context, memory, seq_id = self._place(source.seq_id)
+        target, _memory, copy_id = self._place(copy.seq_id)
+        try:
+            if source.aside is None and context == target and not self.options.waiting_tokens:
+                # Every sequence has its own buffers, and llama.cpp only copies them whole. It does
+                # so when it next computes: a request that came back before could be in one of them.
+                self.library.api.llama_memory_seq_cp(memory, seq_id, copy_id, -1, -1)
+            else:
+                self._write(copy.seq_id, source.aside or self._read(source.seq_id))
+        except Exception:
+            self.end(request_id)
+            raise
+        copy.position = source.position
+        self.truncate(request_id, token_count)
 
     def end(self, request_id: int) -> None:
         sequence = self._sequences.pop(request_id, None)
-        if sequence is not None:
+        if sequence is not None and sequence.aside is None:
             self._remove(sequence.seq_id, 0)
 
     def sequence_length(self, request_id: int) -> int:
@@ -511,6 +627,7 @@ class LlamaCppStage:
         sequence = self._sequence(request_id)
         if not isinstance(token_count, int) or token_count < 0 or token_count > sequence.position:
             raise ValueError("token_count must be within the committed sequence")
+        self._use(request_id)
         self._remove(sequence.seq_id, token_count)
         sequence.position = token_count
 
@@ -537,7 +654,8 @@ class LlamaCppStage:
             return
         self._closed = True
         self._sequences.clear()
-        self.library.api.llama_free(self._context)
+        for context, _memory in self._contexts:
+            self.library.api.llama_free(context)
         self.library.api.llama_model_free(self._model)
 
     # Internals --------------------------------------------------------------
@@ -548,10 +666,58 @@ class LlamaCppStage:
             raise ValueError(f"request {request_id} has not received BEGIN")
         return sequence
 
+    def _use(self, request_id: int) -> None:
+        """The last one to leave its sequence from now on. It comes back if it waited aside."""
+
+        sequence = self._sequences[request_id] = self._sequences.pop(request_id)
+        if sequence.aside is not None:
+            seq_id = self._free_sequence()
+            self._write(seq_id, sequence.aside)
+            sequence.seq_id, sequence.aside = seq_id, None
+
+    def _free_sequence(self) -> int:
+        """An empty sequence. If all of them have a request, the one used longest ago leaves its own."""
+
+        placed = [each for each in self._sequences.values() if each.aside is None]
+        free = min({*range(self.options.max_sequences)} - {each.seq_id for each in placed}, default=None)
+        if free is None:
+            leaves = next((each for each in placed if not each.computing), None)
+            # An active request may have to leave too, so there is room for the sequences.
+            room = self.options.waiting_tokens and self.options.waiting_tokens + self.options.context_tokens
+            waiting = sum(each.position for each in self._sequences.values() if each.aside is not None)
+            if leaves is None or waiting + leaves.position >= room:
+                raise LlamaCppRuntimeError("llama_cpp_sequence_capacity_exhausted")
+            leaves.aside = self._read(leaves.seq_id)
+            free = leaves.seq_id
+        self._remove(free, 0)
+        return free
+
+    def _read(self, seq_id: int) -> C.Array[C.c_char]:
+        """A copy of what a sequence has read, with its own size."""
+
+        api = self.library.api
+        context, _memory, place = self._place(seq_id)
+        size = api.llama_state_seq_get_size(context, place)
+        state = C.create_string_buffer(size)
+        if size == 0 or api.llama_state_seq_get_data(context, state, size, place) != size:
+            raise LlamaCppRuntimeError("llama_cpp_kv_copy_failed")
+        return state
+
+    def _write(self, seq_id: int, state: C.Array[C.c_char]) -> None:
+        context, _memory, place = self._place(seq_id)
+        if not self.library.api.llama_state_seq_set_data(context, state, len(state), place):
+            raise LlamaCppRuntimeError("llama_cpp_kv_copy_failed")
+
+    def _place(self, seq_id: int) -> tuple[int, int, int]:
+        """The context of a sequence, its memory and its number there."""
+
+        return (*self._contexts[seq_id], 0) if self._pauses is not None else (*self._contexts[0], seq_id)
+
     def _remove(self, seq_id: int, start: int) -> None:
         if self._closed:
             raise LlamaCppRuntimeError("llama_cpp_stage_closed")
-        if not self.library.api.llama_memory_seq_rm(self._memory, seq_id, start, -1):
+        _context, memory, place = self._place(seq_id)
+        if not self.library.api.llama_memory_seq_rm(memory, place, start, -1):
             raise LlamaCppRuntimeError("llama_cpp_kv_truncate_failed")
 
     def probe_decode_group(
@@ -570,6 +736,10 @@ class LlamaCppStage:
             raise LlamaCppRuntimeError("group probe requires an open compact CPU stage")
         if self._residual is not None:
             raise LlamaCppRuntimeError("group probe cannot bypass the Muse residual callback")
+        if self._tap is not None:
+            raise LlamaCppRuntimeError("group probe cannot bypass the callback of a team")
+        if self._pauses is not None or self.options.waiting_tokens:
+            raise LlamaCppRuntimeError("group probe needs its requests in one context")
         if (count not in (2, 4) or count > self.options.batch_tokens
                 or any(type(i) is not int for i in ids) or len(set(ids)) != count):
             raise ValueError("expected two or four different request IDs within batch capacity")
@@ -598,10 +768,11 @@ class LlamaCppStage:
                 raise ValueError("expected one finite hidden row per request")
             batch.embd = values.ctypes.data_as(C.POINTER(C.c_float))
         try:
-            status = int(self.library.api.llama_decode(self._context, batch))
+            context, _memory = self._contexts[0]
+            status = int(self.library.api.llama_decode(context, batch))
             if status:
                 raise LlamaCppRuntimeError(f"llama_cpp_decode_failed:{status}")
-            result = self._read_output(count, "all")
+            result = self._read_output(context, count, "all")
         except Exception:
             # Restore every row even when only one output was unavailable.
             for q in sequences:
@@ -631,10 +802,12 @@ class LlamaCppStage:
         sequence = self._sequence(request_id)
         if sequence.position + count > self.options.context_tokens // self.options.max_sequences:
             raise LlamaCppRuntimeError("llama_cpp_context_is_exhausted")
+        self._use(request_id)
         is_tail = self.options.output_layer is None
+        context, _memory, place = self._place(sequence.seq_id)
         positions = np.arange(sequence.position, sequence.position + count, dtype=np.int32)
         seq_counts = np.ones(count, dtype=np.int32)
-        seq_value = (C.c_int32 * 1)(sequence.seq_id)
+        seq_value = (C.c_int32 * 1)(place)
         seq_pointers = (C.POINTER(C.c_int32) * count)(*([C.cast(seq_value, C.POINTER(C.c_int32))] * count))
         outputs = np.zeros(count, dtype=np.int8)
         if not is_tail:
@@ -657,24 +830,31 @@ class LlamaCppStage:
             batch.token = tokens.ctypes.data_as(C.POINTER(C.c_int32))
         else:
             batch.embd = hidden.ctypes.data_as(C.POINTER(C.c_float))  # type: ignore[union-attr]
-        if self._residual is None:
-            status = int(self.library.api.llama_decode(self._context, batch))
-        else:
-            try:
-                status = self._residual.decode(self.library.api, self._context, batch, hidden)
-            except LlamaCppRuntimeError:
-                self._remove(sequence.seq_id, sequence.position)
-                raise
+        sequence.computing = True
+        try:
+            if self._residual is not None:
+                status = self._residual.decode(self.library.api, context, batch, hidden)
+            elif self._tap is not None:
+                status = self._tap.decode(self.library.api, context, batch)
+            elif self._pauses is not None and self.meanwhile is not None and count > self.LONG_INPUT_TOKENS:
+                status = self._pauses.decode(self.library.api, context, batch, self.meanwhile)
+            else:
+                status = int(self.library.api.llama_decode(context, batch))
+        except RuntimeError:
+            self._remove(sequence.seq_id, sequence.position)
+            raise
+        finally:
+            sequence.computing = False
         if status != 0:
             # A failed decode may leave part of the batch in the KV cache.
             self._remove(sequence.seq_id, sequence.position)
             raise LlamaCppRuntimeError(f"llama_cpp_decode_failed:{status}")
         sequence.position += count
-        return self._read_output(count, logits_rows)
+        return self._read_output(context, count, logits_rows)
 
-    def _read_output(self, count: int, logits_rows: str) -> StageOutput:
+    def _read_output(self, context: int, count: int, logits_rows: str) -> StageOutput:
         if self.options.output_layer is not None:
-            pointer = self.library.api.llama_get_embeddings_layer_inp(self._context, self.options.output_layer)
+            pointer = self.library.api.llama_get_embeddings_layer_inp(context, self.options.output_layer)
             if not pointer:
                 raise LlamaCppRuntimeError("llama_cpp_layer_inputs_are_missing")
             states = np.ctypeslib.as_array(pointer, shape=(count, self.hidden_size)).copy()
@@ -684,7 +864,7 @@ class LlamaCppStage:
         rows = range(count) if logits_rows == "all" else (count - 1,)
         logits = np.empty((len(rows), self.vocabulary_size), dtype=np.float32)
         for destination, index in enumerate(rows):
-            pointer = self.library.api.llama_get_logits_ith(self._context, index)
+            pointer = self.library.api.llama_get_logits_ith(context, index)
             if not pointer:
                 raise LlamaCppRuntimeError("llama_cpp_logits_are_missing")
             logits[destination] = np.ctypeslib.as_array(pointer, shape=(self.vocabulary_size,))
@@ -706,40 +886,11 @@ class BatchClassReport:
         return max(self.exact_sizes, default=0)
 
 
-def group_batch_classes(results: Mapping[int, np.ndarray]) -> tuple[tuple[int, ...], ...]:
-    """Group sizes whose result arrays are bit-identical, in ascending size order."""
-
-    classes: list[list[int]] = []
-    for size in sorted(results):
-        for group in classes:
-            if np.array_equal(results[group[0]], results[size]):
-                group.append(size)
-                break
-        else:
-            classes.append([size])
-    return tuple(tuple(group) for group in classes)
-
-
-def batch_class_report(results: Mapping[int, np.ndarray]) -> BatchClassReport:
-    """Exact sizes are those that agree with one-token decoding.
-
-    Speculation verifies drafts in waves, while ordinary decoding runs one
-    token at a time. Only sizes in the same class as size 1 make a wave give
-    the same tokens as decoding would; without size 1 no size is exact.
-    """
-
-    if 1 not in results:
-        raise ValueError("the self-test must include one-token decoding")
-    classes = group_batch_classes(results)
-    exact = next(group for group in classes if 1 in group)
-    return BatchClassReport(classes=classes, exact_sizes=exact)
-
-
 def plan_micro_batches(count: int, max_size: int) -> tuple[int, ...]:
     """Cut ``count`` positions into the fewest chunks of at most ``max_size``.
 
-    Every exact class measured so far is contiguous from 1, so any chunk size
-    up to the largest exact size is itself exact.
+    The exact sizes are contiguous from 1, so any chunk size up to the largest
+    one is itself exact.
     """
 
     if not isinstance(count, int) or count < 1:
@@ -756,7 +907,13 @@ def measure_batch_classes(
     tokens: Sequence[int],
     sizes: Sequence[int],
 ) -> BatchClassReport:
-    """Decode the same ``tokens`` once per chunk size and compare the logits.
+    """Decode the same ``tokens`` one by one and then in chunks of each size.
+
+    Speculation verifies drafts in waves, while ordinary decoding runs one
+    token at a time. Only sizes that give the same bits as one-token decoding
+    make a wave give the same tokens. A wave is cut into chunks of at most the
+    largest exact size, so the test ends at the first size that is not exact,
+    and with its first chunk that differs.
 
     ``decode`` appends a chunk and returns its logits rows; ``reset`` restores
     the state before ``tokens``. When a size does not divide the token count,
@@ -765,14 +922,20 @@ def measure_batch_classes(
 
     if not tokens:
         raise ValueError("the self-test needs at least one token")
-    results: dict[int, np.ndarray] = {}
-    for size in sorted(set(sizes) | {1}):
+
+    def decoded(size: int) -> Iterator[np.ndarray]:
         reset()
-        rows: list[np.ndarray] = []
         for start in range(0, len(tokens), size):
-            rows.append(np.asarray(decode(tokens[start:start + size])))
-        results[size] = np.concatenate(rows)
-    return batch_class_report(results)
+            yield np.asarray(decode(tokens[start:start + size]))
+
+    alone = np.concatenate(list(decoded(1)))
+    exact = [1]
+    for size in sorted(set(sizes) - {1}):
+        starts = range(0, len(tokens), size)
+        if not all(np.array_equal(rows, alone[start:start + size]) for start, rows in zip(starts, decoded(size))):
+            return BatchClassReport(classes=(tuple(exact), (size,)), exact_sizes=tuple(exact))
+        exact.append(size)
+    return BatchClassReport(classes=(tuple(exact),), exact_sizes=tuple(exact))
 
 
 def measure_stage_batch_classes(

@@ -624,6 +624,7 @@ class TreeCapacityStageTests(unittest.TestCase):
                 FrameType.PREFILL,
                 FrameType.VERIFY,
                 FrameType.TRUNCATE,
+                FrameType.SAMPLING,
                 FrameType.END,
                 FrameType.CANCEL,
             ):

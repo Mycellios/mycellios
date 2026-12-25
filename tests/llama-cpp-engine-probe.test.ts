@@ -132,7 +132,7 @@ describe("llama.cpp engine qualification on a node", () => {
     const calls = commands.mock.calls.map((call) => call[1]);
     expect(calls[0]).toEqual(["-u", "-m", "distributed_runtime.llama_cpp_install", "--cache", join(CACHE, "llama-cpp-builds")]);
     expect(calls[1]).toEqual(expect.arrayContaining(["fetch-stage", "--manifest-id", "9".repeat(64),
-      "--model-source", "hf://org/model", "--model-revision", "1".repeat(40), "--reuse-verified"]));
+      "--model-source", "hf://org/model", "--model-revision", "1".repeat(40), "--llama-cpp-view", "--reuse-verified"]));
     const profile = calls[2]!;
     expect(profile.slice(0, 2)).toEqual(["-m", "distributed_runtime.llama_cpp_profile"]);
     expect(profile[profile.indexOf("--llama-cpp-gpu-layers") + 1]).toBe("13");

@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import sys
 import time
 from typing import Any, Mapping, Protocol
 
@@ -195,6 +196,10 @@ class StageRunnerContract(Protocol):
     executor_manifest: Any
 
     def begin(self, request_id: int) -> None: ...
+
+    def begin_from(
+        self, request_id: int, source_request_id: int, token_count: int
+    ) -> None: ...
 
     def end(self, request_id: int) -> None: ...
 
@@ -510,6 +515,17 @@ class StageRunner:
         )
         self.tokens_seen[request_id] = 0
         self.active_requests.add(request_id)
+
+    def begin_from(
+        self, request_id: int, source_request_id: int, token_count: int
+    ) -> None:
+        """Begin with a copy of the first positions of another request."""
+
+        self._require_active(source_request_id)
+        if not 0 < token_count <= self.tokens_seen[source_request_id]:
+            raise ValueError("token_count must be within the source request")
+        self.fork_request(request_id, source_request_id, max_cache_bytes=sys.maxsize)
+        self.truncate(request_id, token_count)
 
     def end(self, request_id: int) -> None:
         reset_browser_stage(self, request_id, end=True)

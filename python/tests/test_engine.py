@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from collections import deque
+from contextlib import nullcontext
 from dataclasses import replace
+from functools import partial
 import os
 import queue
 import socket
@@ -16,7 +18,6 @@ import torch
 from distributed_runtime.engine import (
     DistributedPipelineEngine,
     GenerationInput,
-    LocalPipelineEngine,
     PipelineEngineConfig,
     PipelineShutdownError,
     _GenerationJob,
@@ -25,9 +26,11 @@ from distributed_runtime.engine import (
     _PreparedPhysicalTreeWave,
     _PreparedRootWave,
     _prefill_frame_byte_reservation,
+    _reserve_ports,
     _resolve_verified_tokens,
     _speculation_load_profile,
 )
+from distributed_runtime.local_engine import LocalPipelineEngine
 from distributed_runtime.macro_wave import KVVersion, MacroWaveState
 from distributed_runtime.macro_wave_adapter import linear_draft_to_macro_wave
 from distributed_runtime.model import load_tokenizer, reference_generate
@@ -56,6 +59,7 @@ from distributed_runtime.speculation import (
     NgramTreeDraftProvider,
     SpeculationDecision,
 )
+from tests.test_sampled_words import _Route
 
 
 class EngineUnitTests(unittest.TestCase):
@@ -115,19 +119,19 @@ class EngineUnitTests(unittest.TestCase):
         callbacks: list[tuple[int, int, int]] = []
         with (
             mock.patch(
-                "distributed_runtime.engine.AutoConfig.from_pretrained",
+                "distributed_runtime.local_engine.AutoConfig.from_pretrained",
                 return_value=model_config,
             ),
             mock.patch(
-                "distributed_runtime.engine.resolve_model_snapshot",
+                "distributed_runtime.local_engine.resolve_model_snapshot",
                 return_value="fake-snapshot",
             ),
             mock.patch(
-                "distributed_runtime.engine.model_artifact_reference",
+                "distributed_runtime.local_engine.model_artifact_reference",
                 return_value=artifact,
             ),
             mock.patch(
-                "distributed_runtime.engine.StageRunner",
+                "distributed_runtime.local_engine.StageRunner",
                 return_value=runner,
             ),
         ):
@@ -201,6 +205,14 @@ class EngineUnitTests(unittest.TestCase):
                     **common,
                     prefill_inflight_bytes=invalid,
                 )
+        overlapped = dict(prefill_chunk_tokens=64, prefill_inflight_chunks=2, short_prefill_tokens=7)
+        self.assertEqual(PipelineEngineConfig(**common, **overlapped).short_prefill_tokens, 7)
+        for invalid in (
+            {"short_prefill_tokens": -1}, {"short_prefill_tokens": True}, {"short_prefill_tokens": 64},
+            {"prefill_chunk_tokens": 0}, {"prefill_inflight_chunks": 1},
+        ):
+            with self.subTest(short=invalid), self.assertRaisesRegex(ValueError, "short_prefill_tokens"):
+                PipelineEngineConfig(**common, **{**overlapped, **invalid})
         for invalid in (-1, 17, True):
             with self.subTest(max_draft_tokens=invalid), self.assertRaises(
                 (TypeError, ValueError)
@@ -909,6 +921,7 @@ class EngineUnitTests(unittest.TestCase):
             job = SimpleNamespace(
                 cancel_requested=threading.Event(),
                 prefill_offset=prompt_tokens - int(incomplete_prefill),
+                rest=int(incomplete_prefill),
                 request=SimpleNamespace(input_ids=torch.tensor([[1, 2]])),
             )
             initial, deferred = object(), object()
@@ -1303,6 +1316,91 @@ class EngineUnitTests(unittest.TestCase):
             self.assertEqual(stats["high_water_chunks"], 6)
             self.assertEqual(stats["max_request_chunks"], 3)
             self.assertEqual(stats["dispatched_chunks"], 6)
+        finally:
+            root.close()
+            child.close()
+
+    def test_what_a_turn_adds_is_read_in_pieces_when_it_fits_in_one_chunk(self) -> None:
+        engine = _root_batch_test_engine(
+            prefill_chunk_tokens=8, prefill_inflight_chunks=2, short_prefill_tokens=3,
+        )
+        ends = partial(self._chunk_ends, engine)
+        self.assertEqual(ends(8), [3, 6, 8])
+        self.assertEqual(ends(9), [8, 9])  # a long prompt keeps its chunks
+        self.assertEqual(ends(20, reused=13), [16, 19, 20])
+        self.assertEqual(ends(22, reused=13), [21, 22])
+        # A chat that copies the common text reads the rest like one that reads it all.
+        self.assertEqual(ends(15, cut=10), [8, 10, 13, 15])
+        self.assertEqual(ends(15, cut=10, reused=8), [10, 13, 15])
+        self.assertEqual(ends(15, cut=10, reused=10), [13, 15])
+        self.assertEqual(ends(19, cut=10), [8, 10, 18, 19])
+        engine.config.short_prefill_tokens = 0
+        self.assertEqual(ends(15, cut=10), [8, 10, 15])
+        engine.config.prefill_chunk_tokens = 0
+        self.assertEqual(ends(15, cut=10), [10, 15])
+        self.assertEqual(ends(15), [15])
+
+    def test_a_text_has_larger_chunks_when_the_stages_accept_them(self) -> None:
+        engine = _root_batch_test_engine(
+            prefill_chunk_tokens=64, max_prefill_chunk_tokens=256, prefill_inflight_chunks=2, short_prefill_tokens=24,
+        )
+        ends = partial(self._chunk_ends, engine)
+        self.assertEqual(ends(600), [128, 256, 384, 512, 600])
+        self.assertEqual(ends(1_300), [192, 384, 576, 768, 960, 1_152, 1_300])
+        self.assertEqual(ends(1_300, reused=1_000), [1_128, 1_256, 1_300])  # the turn adds 300
+        self.assertEqual(ends(60), [24, 48, 60])
+        # The common text keeps the chunks that any chat could copy.
+        self.assertEqual(ends(400, cut=100), [64, 100, 228, 356, 400])
+        self.assertEqual(ends(400, cut=100, reused=100), [228, 356, 400])
+        engine.config.prefill_chunk_tokens = 0
+        self.assertEqual(ends(600), [256, 512, 600])
+
+    def test_a_request_is_refused_when_its_chunks_cannot_travel(self) -> None:
+        def bytes_of(tokens: int) -> int:
+            return _prefill_frame_byte_reservation(TensorCodec.FP32, tokens, 4)
+
+        for tokens, most, limit, fits in (
+            (100, None, bytes_of(8), True), (100, None, bytes_of(8) - 1, False),
+            (100, 32, bytes_of(32), True), (100, 32, bytes_of(32) - 1, False), (8, 32, bytes_of(8), True),
+        ):
+            with self.subTest(tokens=tokens, most=most, limit=limit):
+                engine = _root_batch_test_engine(
+                    prefill_chunk_tokens=8, max_prefill_chunk_tokens=most, prefill_inflight_bytes=limit,
+                )
+                request = GenerationInput(1, torch.ones((1, tokens), dtype=torch.long), 1)
+                refused = nullcontext() if fits else self.assertRaisesRegex(ValueError, "prefill_inflight_bytes")
+                with refused:
+                    engine._validate_prefill_credit_capacity(request)
+
+    @staticmethod
+    def _chunk_ends(engine: DistributedPipelineEngine, total: int, *, cut: int = 0, reused: int = 0) -> list[int]:
+        job = _GenerationJob(GenerationInput(1, torch.ones((1, total), dtype=torch.long), 1), None)
+        job.common_cut, job.reused_tokens, job.prefill_offset = cut, reused, reused
+        result = []
+        while job.prefill_offset < total:
+            job.prefill_offset = engine._next_prefill_end(job, total)
+            result.append(job.prefill_offset)
+        return result
+
+    def test_pieces_keep_as_many_tokens_in_flight_as_whole_chunks(self) -> None:
+        engine = _root_batch_test_engine(
+            prefill_chunk_tokens=8, prefill_inflight_chunks=2, short_prefill_tokens=2,
+        )
+        runner = _FakeRootBatchRunner()
+        root, child = socket.socketpair()
+        active: dict[int, _GenerationJob] = {}
+        job = _GenerationJob(GenerationInput(1, torch.tensor([[1, 2, 3, 4, 5, 6, 7]]), 1), None)
+        try:
+            engine._admit_batch([job], active, runner, root, LinkEmulator())
+            for _ in range(3):
+                self.assertEqual(engine._dispatch_prefill_credit_round(active, runner, root, LinkEmulator()), 1)
+            self.assertEqual(engine._dispatch_prefill_credit_round(active, runner, root, LinkEmulator()), 0)
+            frames = [recv_frame(child) for _ in range(5)]
+            self.assertEqual(
+                [(frame.frame_type, frame.token_count) for frame in frames[1:]],
+                [(FrameType.PREFILL, 2)] * 3 + [(FrameType.ACTIVATION, 1)],
+            )
+            self.assertEqual(len(job.inflight_waves), 4)
         finally:
             root.close()
             child.close()
@@ -3040,7 +3138,12 @@ class EngineUnitTests(unittest.TestCase):
                     root.close()
                     child.close()
 
-    def test_tree_quote_pending_cancel_releases_before_parent_cancel(self) -> None:
+    def test_tree_quote_pending_cancel_waits_for_the_answer_of_the_route(self) -> None:
+        for pending in ("price", "reservation"):
+            with self.subTest(pending):
+                self._cancel_while_a_tree_quote_is_pending(reserving=pending == "reservation")
+
+    def _cancel_while_a_tree_quote_is_pending(self, *, reserving: bool) -> None:
         engine, runner, job, active = _prepared_tree_test_case(
             ((20,),), max_new_tokens=4
         )
@@ -3049,9 +3152,27 @@ class EngineUnitTests(unittest.TestCase):
             prepared = engine._prepare_decode_wave(job, runner, active_sequences=1)
             assert isinstance(prepared, _PreparedPhysicalTreeWave)
             engine._dispatch_root_waves([prepared], runner, root, LinkEmulator())
-            self.assertEqual(recv_frame(child).frame_type, FrameType.TREE_PREPARE)
+
+            def answered(asked: Frame, kind: FrameType, count: int, payload: bytes) -> object:
+                frame = Frame(kind, 0, asked.request_id, asked.step, count, 0, payload)
+                return engine._handle_return_value((frame, time.perf_counter()), active, runner, root)
+
+            asked = recv_frame(child)
+            self.assertEqual(asked.frame_type, FrameType.TREE_PREPARE)
+            quote = replace(decode_tree_prepare(asked), stage_count=engine.stages - 1)
+            result = FrameType.TREE_PREPARE_RESULT, asked.token_count, encode_tree_prepare_quote(quote)
+            if reserving:
+                self.assertIsNone(answered(asked, *result))
+                asked = recv_frame(child)
+                self.assertEqual(asked.frame_type, FrameType.TREE_RESERVATION_COMMIT)
+                result = FrameType.TREE_RESERVATION_COMMIT_RESULT, engine.stages - 1, asked.payload
 
             job.cancel_requested.set()
+            engine._send_requested_cancellations(active, runner, root)
+            self.assertEqual((active, job.future.done()), ({job.wire_id: job}, False))
+            wave = answered(asked, *result)  # which is on its way in any case
+            if wave is not None:
+                engine._dispatch_root_waves([wave], runner, root, LinkEmulator())
             engine._send_requested_cancellations(active, runner, root)
             reservation_cancel, parent_cancel = recv_frame(child), recv_frame(child)
             self.assertEqual(
@@ -3441,6 +3562,46 @@ class EngineUnitTests(unittest.TestCase):
         self.assertEqual(engine._physical_tree.tree_by_parent, {})
 
 
+class ReservedPortsTests(unittest.TestCase):
+    def test_no_port_comes_twice_when_a_free_one_is_given_again(self) -> None:
+        held: set[int] = set()
+
+        class LowestFree:
+            def __init__(self, *_kind) -> None:
+                self.port = 0
+
+            def bind(self, _address) -> None:
+                self.port = min(set(range(1000, 1010)) - held)
+                held.add(self.port)
+
+            def getsockname(self) -> tuple[str, int]:
+                return "127.0.0.1", self.port
+
+            def close(self) -> None:
+                held.discard(self.port)
+
+        with mock.patch.object(socket, "socket", LowestFree):
+            self.assertEqual(_reserve_ports(3), [1000, 1001, 1002])
+        self.assertEqual(held, set())
+
+
+class DeadRootTests(unittest.TestCase):
+    def test_every_chat_hears_of_it(self) -> None:
+        with _Route(max_active_sequences=3) as route:
+            root = route.engine._runner
+
+            def dead(*_arguments):
+                raise RuntimeError("llama.cpp executor exited with code -9")
+
+            futures = [route.ask([client + 1], 400, client=client) for client in range(3)]
+            time.sleep(0.02)
+            root.forward_ids = root.end = dead
+            for future in futures:
+                with self.assertRaisesRegex(RuntimeError, "exited with code -9"):
+                    future.result(5)
+            self.assertFalse(route.engine.healthy)
+
+
 @unittest.skipUnless(
     os.environ.get("RUN_DISTRIBUTED_MODEL_TESTS") == "1",
     "set RUN_DISTRIBUTED_MODEL_TESTS=1 to run the continuous scheduler integration",
@@ -3591,8 +3752,10 @@ class ContinuousSchedulerIntegrationTests(unittest.TestCase):
 def _root_batch_test_engine(
     *,
     prefill_chunk_tokens: int,
+    max_prefill_chunk_tokens: int | None = None,
     prefill_inflight_chunks: int = 1,
     prefill_inflight_bytes: int = 0,
+    short_prefill_tokens: int = 0,
     speculative_max_draft_tokens: int = 0,
     speculative_inflight_waves: int = 1,
     speculative_inflight_bytes: int = 0,
@@ -3605,8 +3768,11 @@ def _root_batch_test_engine(
         boundaries=(0, 1, 2),
         max_active_sequences=8,
         prefill_chunk_tokens=prefill_chunk_tokens,
+        max_prefill_chunk_tokens=max_prefill_chunk_tokens,
         prefill_inflight_chunks=prefill_inflight_chunks,
         prefill_inflight_bytes=prefill_inflight_bytes,
+        short_prefill_tokens=short_prefill_tokens,
+        share_common_beginnings=False,
         speculative_max_draft_tokens=speculative_max_draft_tokens,
         speculative_inflight_waves=speculative_inflight_waves,
         speculative_inflight_bytes=speculative_inflight_bytes,

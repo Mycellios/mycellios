@@ -125,7 +125,7 @@ class RecoveringPipelineEngineTests(unittest.TestCase):
             visible_prefix_checkpoint_sha256(torch.tensor([[1, 3]]), (10, 11)),
         )
 
-    def test_speculative_execution_limits_are_part_of_recovery_identity_v5(self) -> None:
+    def test_execution_limits_are_part_of_recovery_identity_v6(self) -> None:
         disabled = _identity()
         tree_enabled = replace(
             disabled,
@@ -139,7 +139,9 @@ class RecoveringPipelineEngineTests(unittest.TestCase):
             speculative_inflight_waves=3,
             speculative_inflight_bytes=4096,
         )
-        self.assertEqual(disabled.schema_version, 5)
+        self.assertEqual(disabled.schema_version, 6)
+        self.assertNotEqual(disabled, replace(disabled, short_prefill_tokens=7))
+        self.assertNotEqual(disabled, replace(disabled, lookahead_tokens=3))
         self.assertNotEqual(disabled, tree_enabled)
         self.assertNotEqual(disabled, conveyor_enabled)
         self.assertNotEqual(
@@ -744,7 +746,7 @@ def _identity(
     stage_executor_ids: tuple[str, ...] = ("1" * 32, "2" * 32),
 ) -> PipelineRecoveryIdentity:
     return PipelineRecoveryIdentity(
-        schema_version=5,
+        schema_version=6,
         artifact_identity=artifact_identity,
         canonical_model_source="hf://fixture/model",
         canonical_model_revision="a" * 40,
@@ -770,6 +772,9 @@ def _identity(
         speculative_inflight_bytes=0,
         speculation_minimum_speedup=1.05,
         speculation_probe=True,
+        short_prefill_tokens=0,
+        lookahead_tokens=0,
+        share_common_beginnings=False,
     )
 
 

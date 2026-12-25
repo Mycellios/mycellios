@@ -46,6 +46,7 @@ from .native_gguf import (
     dequantize_gguf_tensor,
     inspect_native_gguf_stage,
     parse_gguf,
+    require_torch_package,
     verify_native_gguf_stage,
 )
 from .native_gguf_disk_tiering import (
@@ -60,6 +61,9 @@ if TYPE_CHECKING:
 
 
 _PACKAGE_ID = re.compile(r"^[0-9a-f]{64}$")
+# The tokens that a stage on CPU computes at once. A route with larger chunks
+# reads them whole, up to a limit: every request keeps scratch space for them.
+CPU_BATCH_TOKENS, MAX_CPU_BATCH_TOKENS = 64, 256
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,7 +137,9 @@ def validate_native_stage_bindings(
     stage_count: int,
     *,
     spawn_local_stages: bool,
-    sequence_slots: int,
+    active_requests: int,
+    retained_sessions: int,
+    retained_tokens: int,
 ) -> None:
     """Check node ownership and the full KV budget before touching any weights."""
 
@@ -156,8 +162,14 @@ def validate_native_stage_bindings(
             "native_gguf_stages entries must be NativeGgufRuntimeConfig"
         )
     for entry in configured_native:
-        if entry.llama_cpp is not None and sequence_slots > entry.llama_cpp.max_sequences:
+        if entry.llama_cpp is None:
+            continue
+        # With tokens for them, the retained ones wait outside the sequences.
+        waiting = entry.llama_cpp.waiting_tokens
+        if active_requests + (0 if waiting else retained_sessions) > entry.llama_cpp.max_sequences:
             raise ValueError("llama.cpp active and retained requests exceed stage capacity")
+        if waiting and retained_sessions and not 0 < retained_tokens <= waiting:
+            raise ValueError("retained sessions need a limit of tokens within those that wait in llama.cpp")
     if spawn_local_stages and configured_native and (
         len(configured_native) != stage_count
     ):
@@ -191,7 +203,13 @@ def add_native_gguf_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--llama-cpp-gpu-layers", type=int, default=0, help="blocks offloaded to the GPU (0 keeps the stage on the CPU)")
     parser.add_argument("--llama-cpp-max-sequences", type=int, default=4, help="concurrent requests the stage can hold")
     parser.add_argument("--llama-cpp-context-tokens", type=int, default=4096, help="context tokens per request")
+    parser.add_argument("--llama-cpp-waiting-tokens", type=int, default=0,
+        help="tokens of the retained conversations that wait in RAM, outside the places of the "
+             "requests; the same in every stage (0 keeps each one in a place of its own)")
     parser.add_argument("--llama-cpp-compact-cpu", action="store_true", help="avoid extra packed weight buffers on CPU")
+    parser.add_argument("--llama-cpp-uninterrupted", action="store_true",
+        help="read each long text to the end of its chunk before the words of the other requests, "
+             "which otherwise go first in a compact CPU stage that holds several requests")
 
 
 def native_gguf_runtime_from_args(
@@ -229,6 +247,8 @@ def native_gguf_runtime_from_args(
     if not args.llama_cpp_build_dir or not args.llama_cpp_view_cache:
         raise ValueError("llama.cpp execution needs --llama-cpp-build-dir and --llama-cpp-view-cache")
     compact_cpu = getattr(args, "llama_cpp_compact_cpu", False)
+    only_cpu = compact_cpu and args.llama_cpp_gpu_layers == 0
+    largest_chunk = getattr(args, "max_prefill_chunk_tokens", None) or 0
     return NativeGgufRuntimeConfig(package=package, package_id=package_id, llama_cpp=LlamaCppExecutorConfig(
         build_dir=args.llama_cpp_build_dir,
         view_cache=args.llama_cpp_view_cache,
@@ -236,9 +256,11 @@ def native_gguf_runtime_from_args(
         gpu_layers=args.llama_cpp_gpu_layers,
         max_sequences=args.llama_cpp_max_sequences,
         context_tokens=args.llama_cpp_context_tokens,
+        waiting_tokens=getattr(args, "llama_cpp_waiting_tokens", 0),
         compact_cpu=compact_cpu,
         # Bound activation scratch space independently of the context and wire frame.
-        batch_tokens=64 if compact_cpu and args.llama_cpp_gpu_layers == 0 else 512,
+        batch_tokens=min(max(CPU_BATCH_TOKENS, largest_chunk), MAX_CPU_BATCH_TOKENS) if only_cpu else 512,
+        interruptible=only_cpu and args.llama_cpp_max_sequences > 1 and not getattr(args, "llama_cpp_uninterrupted", False),
     ))
 
 
@@ -254,8 +276,7 @@ class NativeGgufStageRunner(StageRunner):
         dense_tiering: DenseTieringConfig | None = None,
     ) -> None:
         package, _ = runtime.verified_stage(spec)
-        if package.architecture == "lfm2":
-            raise NativeGgufError("LFM2 requires the magnitude-lfm2 executor")
+        require_torch_package(package)
         torch.set_num_threads(spec.threads)
         execution_device = resolve_torch_execution_device(device)
         compute_dtype = (

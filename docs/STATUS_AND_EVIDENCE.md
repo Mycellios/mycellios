@@ -1,5 +1,663 @@
 # Status and evidence
 
+## Dividing a model between CPU nodes: summary, 2026-12-25
+
+The sections below, down to the private node teams, measured private routes, almost
+all of them of Qwen3 with the official llama.cpp b12613. Together they say:
+
+- **To divide a model gives memory and room for more chats, not faster words for
+  one chat.** The complete Qwen3-14B writes a word in 182 to 190 ms on one node.
+  Two nodes with [words in advance](#words-in-advance-2026-12-24) needed about the
+  same for free text, and were 1.3 to 1.4 times faster when a program was edited.
+  Divide a model that does not fit in one node.
+- **A model with experts is the best one to divide.**
+  [Qwen3-30B-A3B](#a-model-with-experts-on-two-vms-2026-12-25), 18.6 GB, wrote 16 to
+  19 words per second between two VMs, three times as many as the complete 14B in
+  one of them.
+- **More stages gain more with words in advance.** With four and one chat, a small
+  model that guesses saved half of the time or more when a program was edited, and a
+  fifth to a third with a story. With as many chats as nodes there is little left to
+  gain.
+- **What was read is worth keeping.** The next message of a chat of the 14B began
+  after 3.3 s [instead of 32 s](#many-chats-on-one-route-2026-12-24).
+
+What a private route of this kind does:
+
+| Part | State |
+| --- | --- |
+| A long text gives way to the other chats | On |
+| Every new message has a share of the time of each node | On |
+| A node with the complete model serves several chats by turns | On |
+| Models with experts, and chunks chosen for each text | On |
+| One copy of the weights in each node | On for new packages |
+| The last node draws the words of a temperature | On |
+| Conversations that wait in the RAM, also after their answer is stopped | Off |
+| Words in advance | Off |
+| New chats that begin with a copy of the common text | Off, and the coordinator does not declare that text yet |
+| Teams that divide the reading of a text | Off, only a private probe |
+
+[This guide](DEVELOPMENT.md#turning-on-the-options-of-a-divided-route) has the order
+in which to turn them on.
+
+These did not help on CPU, so do not repeat them without a new reason:
+
+- To compute each layer between several nodes. The waits left
+  [no measured gain](../specs/node-teams/spec.md#discarded-or-not-worth-it-yet). The
+  same list has other ideas about teams.
+- One batch with a word of each of four requests. With three threads it wrote
+  [1.3 times more words in total](#private-qwen3-4b-grouped-cpu-decode-2026-12-22), and
+  each request got a third of its speed.
+- The confidence of the small model
+  [in each word](../specs/lookahead/spec.md#tried-and-left-out).
+- Chunks of 512 tokens instead of 256 with the 30B: a text of 3,533 tokens took 51
+  and 62 s instead of 49 and 52 s.
+
+Still open:
+
+- Two long texts between the two VMs
+  [stalled for 63 and 163 s](#shared-beginnings-and-short-messages-2026-12-24), and two
+  more took 37 and 45 s instead of 19 s. The cause of three of them is unknown.
+- No GPU, Windows node, home connection or public route was tested, and physical
+  separation of the two VMs was not established.
+
+## The chunks of each text, 2026-12-25
+
+A model with experts reads faster in larger chunks, but then the nodes wait longer
+for the first one. The root now chooses
+[the size for each text](../specs/shared-route/spec.md#each-text-has-its-own-chunks).
+
+Qwen3-30B-A3B Q4_K_M ran in two stages of 24 layers on one VM, with three threads
+each. Fixed chunks of 64 tokens and the chosen ones ran in turns, twice each.
+Seconds until the first word:
+
+| Text | Chunks of 64 tokens | Chosen, up to 256 | Size |
+| ---: | ---: | ---: | ---: |
+| 321 tokens | 4.7–4.8 | 4.8 | 128 |
+| 612 tokens | 8.3–8.5 | 7.7–7.9 | 128 |
+| 1,193 tokens | 16.5–16.9 | 14.4–14.6 | 192 |
+| 3,534 tokens | 61.1–61.6 | 49.0–49.4 | 256 |
+
+One stage alone shows where it comes from. These are the milliseconds for each token
+of about 1,200, with three threads, in two rounds:
+
+| Tokens in a chunk | 24 layers of Qwen3-30B-A3B | 18 layers of Qwen3-4B |
+| ---: | ---: | ---: |
+| 64 | 13.1–13.8 | 10.7–10.8 |
+| 128 | 11.3–11.7 | 9.9–10.1 |
+| 192 | 10.3–10.6 | 9.5 |
+| 199 | 11.1–11.5 | not measured |
+| 256 | 10.2 | 9.6 |
+
+- **The other chats hardly notice it.** While a text of 1,192 tokens was read, a new
+  message of about 30 waited 0.9 to 1.0 s with both, and 1.5 to 1.7 s with another
+  chat that wrote. The words of that chat took 82 to 83 ms instead of 73 to 74.
+- **On a slow link they would.** With both links at 20 Mbit/s, emulated in a private
+  network namespace, chunks of 256 tokens left the other chat up to 0.8 s without a
+  word instead of 0.2 s, and the text ended only 3 to 4 % sooner. That is why the slowest
+  link limits the size. At that speed it stays at 64.
+- **The memory of the program that computes** went from 466–476 to 522–530 MB in
+  each stage, with four requests.
+- **The rounding is not worse.** After the first 24 layers, the state of a token was
+  4.3 to 4.5 % away from that of one token at a time, in the median, with chunks of
+  2 and of 256 tokens alike. But it is another rounding, so an answer can change
+  with the size. Three of the four texts above got another one.
+
+No GPU, public route or pair of hosts was tested.
+
+## New messages in a full route, 2026-12-25
+
+With as many chats writing as nodes, there is always another word to compute, and a
+new prompt hardly advanced. Now it has
+[a share of the time](../specs/shared-route/spec.md#every-prompt-has-its-share-of-the-time)
+of each node.
+
+Qwen3-30B-A3B Q4_K_M ran in two stages of 24 layers on one VM, with three threads
+each. The previous code and the new one ran in turns, three times each. Every
+question got the same text in all of them. The answers of a group begin at the same
+time and have at most 96 words:
+
+| At once | First word of each one, before | Now | ms per word, before | Now | Until the last one ends, before | Now |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| One | 1.1–2.2 s | 1.0–2.2 s | 57–66 | 56–80 | 5.8–7.6 s | 5.7–7.4 s |
+| Two | 1.0–2.2 and 2.5–4.8 s | 1.0–2.1 and 2.2–4.5 s | 60–68 | 58–75 | 8.0–8.6 s | 7.8–8.6 s |
+| Three | 1.1, 2.3–2.5 and 6.4–6.6 s | 1.1, 2.2–2.6 and 3.4–3.5 s | 64–79 | 85–95 | 12.6–13.1 s | 11.5–12.0 s |
+| Four | 1.1–1.3, 2.3–2.4, 6.3–6.7 and 11.1–11.9 s | 1.1–1.2, 2.3–2.4, 3.4–3.7 and 6.7–7.7 s | 60–91 | 114–132 | 14.9–15.8 s | 14.6–15.4 s |
+
+- **The last chat of three or four waits about half as long**, and all of them end
+  at the same time or sooner.
+- **The others pay for it.** Their words take longer while somebody else's prompt
+  is read, and more chats write at the same time.
+- With only two chats nothing changes. A new message of about 30 tokens, while one
+  chat wrote and another one sent a text of 1,192 tokens, also waited the same: 1.5
+  to 1.9 s before and 1.5 to 1.7 s now. The words of the chat that wrote took 72 to
+  79 ms instead of 64 to 67.
+- **It could happen with any executor.** In a test with the real loops of the root
+  and the stages, a tiny model and no pauses, a prompt of 100 tokens waited 4.6 to
+  6.8 s, until the other chats ended. It takes 0.2 s now.
+
+The VM also ran other jobs. No GPU, public route or pair of hosts was tested.
+
+## One copy of the weights in each node, 2026-12-25
+
+A node that prepares its layers for llama.cpp now downloads them as the
+[file that llama.cpp loads](../specs/native-quantized-stages/spec.md#stage-packages).
+Before, it wrote the downloaded tensors, then a package for any executor and then
+the file for llama.cpp, and kept the last two. It also asks for four ranges at a
+time now, and a start reads the weights once.
+
+One VM prepared the first 24 of the 48 layers of Qwen3-30B-A3B Q4_K_M from
+Hugging Face, 9.2 GB, from an empty directory. The earlier code ran twice, and
+the new one three times:
+
+| | Before | One copy, one range at a time | One copy, four ranges |
+| --- | ---: | ---: | ---: |
+| Download | 144–150 s | 143 s | 42 s |
+| Until llama.cpp can load it | 217–255 s | 166 s | 61–67 s |
+| Written to disk | 28.1 GB | 9.6 GB | 9.6 GB |
+| Kept on disk | 18.9 GB | 9.6 GB | 9.6 GB |
+
+The other VM, with the last 24 layers, needed 78 and 96 s with the new code while it
+ran other jobs. Two packages of the same layers have the same id in both.
+
+Then each half started with four threads, as a route of two nodes. The files were
+out of the RAM in two starts and still in it in a third one. In the first node:
+
+| | Before | Now |
+| --- | ---: | ---: |
+| Read by its programs before llama.cpp loads | 37.1 GB | 9.8 GB |
+| Read from the disk | 19.0 GB | 9.7–9.8 GB |
+| Until llama.cpp begins to load | 43–44 s | 23–35 s |
+| Read from the disk in the third start | 18.9 GB | nothing |
+| Until llama.cpp begins to load in it | 88 s | 11 s |
+
+llama.cpp was then ready in 1.7 to 1.9 s instead of 7.0 to 9.3 s, with three
+threads and the weights in the RAM. When it starts, a stage checks which sizes of a
+batch give the same bits, and now it stops at the first one that does not.
+
+- The file has the same bytes as the one that llama.cpp loaded before.
+- **Only the nodes with llama.cpp can use these packages.** The other executors
+  refuse them.
+- A node that already has the earlier package keeps using both files. Its cache
+  cleanup can now remove the second one, which used to stay forever.
+- Before, the first package of a node could go through the temporary directory of
+  the system, which is the RAM in many Linux systems.
+
+The download depends on the connection of each node: these VMs are in a data
+center. No Windows node or public route was tested.
+
+## A model with experts on two VMs, 2026-12-25
+
+The [quantized routes](../specs/native-quantized-stages/spec.md#stage-packages) now
+accept `qwen3moe`, with llama.cpp only. To divide a model gives the memory of
+several nodes, but not faster words, since a word goes through all of them. A
+model with experts takes that memory and computes a small part of it for each
+word.
+
+Qwen3-30B-A3B Q4_K_M, 18.6 GB, ran with 24 layers in each of two VMs, which have
+eight cores each. Every start answered the same four questions, one at a time,
+with at most 96 words. These are the times of the last three:
+
+| Threads in each node | Starts | First word | Each word after it |
+| ---: | ---: | ---: | ---: |
+| 3 | 3 | 1.1–1.6 s | 60–77 ms |
+| 4 | 2 | 0.9–1.2 s | 53–63 ms |
+| 5 | 2 | 0.9–1.4 s | 51–78 ms |
+| 6 | 2 | 0.8–1.2 s | 108–218 ms |
+
+- **It writes 16 to 19 words per second**, with four threads. The complete
+  Qwen3-14B, which computes more for each word, needs 184 to 189 ms on one of
+  these nodes with three threads. The quality of the answers was not compared.
+- The first answer of each start was slower: 1.8 to 4.9 s until the first word
+  and 76 to 124 ms for each one after it. In the first start of all, right after
+  the files were written, the four needed 78 to 152 ms.
+- With six threads, the other programs of the VMs have no cores left.
+- The ten starts wrote the same four texts.
+- With experts, only inputs of one token give the same bits as any other
+  division, so a wave of guesses goes one token at a time.
+
+[Words in advance](../specs/lookahead/spec.md) help more when the model has more
+parts. These routes ran in one VM, so the numbers only compare ways to guess. The
+three ways wrote the same texts. Milliseconds for each word after the first, with
+two stages and three threads in each, in two runs. Another job used the VM in the
+second run:
+
+| Answer | Without guesses | Guessed from the text of the chat | Guessed by Qwen3-0.6B |
+| --- | ---: | ---: | ---: |
+| Edit a piece of code | 55 and 59 | 39 and 38 | 39 and 46 |
+| Story | 56 and 57 | 55 and 56 | 51 and 81 |
+| Email | 55 and 58 | 56 and 59 | 44 and 55 |
+| Explanation | 54 and 57 | 56 and 58 | 55 and 69 |
+
+With four stages, one thread in each and at most four guesses on the way, also in
+two runs. Each stage has 12 layers and 4.2 to 4.6 GiB of files:
+
+| Answer | Without guesses | Guessed from the text of the chat | Guessed by Qwen3-0.6B |
+| --- | ---: | ---: | ---: |
+| Edit a piece of code | 106 and 107 | 65 and 55 | 53 and 51 |
+| Story | 107 and 107 | 116 and 110 | 82 and 81 |
+| Email | 107 and 106 | 107 and 107 | 61 and 63 |
+| Explanation | 107 and 104 | 104 and 105 | 82 and 84 |
+
+With three or four chats at once in the two stages, the small model gave no
+advantage.
+
+A test with a tiny model compares two stages with the complete model. The VMs
+also ran other jobs. No GPU, public route or certified node was tested, and
+physical separation of the hosts was not established.
+
+## Many chats on one route, 2026-12-24
+
+The long text of a chat no longer stops the others that use the
+[same route](../specs/shared-route/spec.md). The private engine ran Qwen3-4B
+Q4_K_M in four stages of nine layers on one VM, with one thread per stage and the
+pinned b12613 compact Haswell CPU backend. The previous code and the new one ran
+in turns, and every answer had the same tokens with both.
+
+A chat writes while another one sends a prompt of 933 tokens:
+
+| Chunks of the prompt | One word, alone | Before | Now | Words written meanwhile, before and now | First word of the long prompt, before and now |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 64 tokens | 130–132 ms | 2,513 ms, 3,032 at most | 165 ms, 211 at most | 6 and 86 | 16.9 and 19.3 s |
+| 256 tokens | 132–133 ms | 7,372 ms, 11,301 at most | 153 ms, 190 at most | 2 and 86 | 24.4 and 27.2 s |
+
+A new message of about 30 tokens arrives while another chat sends a text of
+1,400 words. Seconds until its first word:
+
+| Chunks of the text | Alone | Before | Now | Before, with a third chat that writes | Now |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 64 tokens | 1.8–1.9 | 5.1 | 1.9–2.0 | 5.0 | 2.4–2.5 |
+| 256 tokens | 1.8–1.9 | 17.2 | 1.9 | 17.7 | 2.4–2.5 |
+
+Three texts that overlap, in chunks of 64 tokens. Seconds until the first word:
+
+| Text | By turns, before | One after another, now |
+| --- | ---: | ---: |
+| 808 tokens | 29.9 | 20.3 |
+| 808 tokens, 0.3 s later | 31.5 | 32.9 |
+| 288 tokens, 0.6 s later | 19.4 | 7.0 |
+
+The number of chunks on the way now follows the distance between the stages. To
+test it, a private network namespace of the same VM added a delay to every hop
+and direction, at 100 Mbit/s. Seconds until the first word of 1,068 tokens:
+
+| Delay | Qwen3-0.6B, four chunks | The first text, and the later ones | Qwen3-4B, four chunks | The first text, and the later ones |
+| --- | ---: | ---: | ---: | ---: |
+| None | 5.6 | 5.6 and 5.5–5.6 | 11.6 | 11.6 and 11.7–11.8 |
+| 20 ms | 6.1–6.2 | 5.9 and 5.6–5.7 | 13.1–13.3 | 12.2 and 11.7–11.9 |
+| 50 ms | 7.4–8.1 | 6.9 and 5.7–6.0 | 17.3–17.4 | 13.5 and 12.3–12.4 |
+| 100 ms | 25.9–26.1 | 10.3 and 7.6–7.9 | not measured | not measured |
+
+The first two tests again between two VMs, in chunks of 64 tokens. The first and
+the third stage ran in one of them and the other two in the other one. The same
+code ran without the pauses (`--llama-cpp-uninterrupted`), twice, and with them,
+five times for the words and twice for the new messages. The tokens were the same:
+
+| | Alone | Without pauses | With pauses |
+| --- | ---: | ---: | ---: |
+| One word while a prompt of 933 tokens is read | 135–141 ms | 2,500–2,507 ms | 165–176 ms, and 259 ms in one run |
+| First word of that prompt | 16.6–16.9 s | 16.8–16.9 s | 19.1–20.4 s, and 35.7 s in that run |
+| First word of a new message | 1.8–1.9 s | 4.1 s | 1.8–2.0 s |
+| The same, with a third chat that writes | 1.8–1.9 s | 3.7 s | 2.3–2.5 s |
+
+In the slow run, other jobs took the CPU of one VM: the prompt alone also needed
+21.9 s.
+
+One node with the complete model also serves several chats at once now, with
+llama.cpp. Qwen3-0.6B Q8_0 with one thread and two runs, with the same texts
+before and now:
+
+| One node | Before | Now |
+| --- | ---: | ---: |
+| First word of a new message, alone | 0.3–0.4 s | 0.3–0.4 s |
+| The same while another chat sends a text of 1,192 tokens | 13.1–13.7 s | 0.3–0.4 s |
+| The same, with a third chat that writes | 17.4–17.5 s | 0.6–0.7 s |
+| First word of that text, with the new messages | 14.5–15.1 s | 16.5–18.5 s |
+| First word of a story while an email is written | 3.4–3.5 s | 1.1–1.2 s |
+| Until both end | 5.8–6.0 s | 5.7 s |
+| First word of the last of three answers | 5.0–5.3 s | 2.2–2.3 s |
+| Until the three end | 7.6–8.2 s | 7.5–8.2 s |
+
+The same node can keep a conversation for its next message. The complete
+Qwen3-14B Q4_K_M on one node, with three threads and two runs. The first message
+has 807 tokens and the others are short. Seconds until the first word, with the
+same three answers:
+
+| Message | Reading all of it, as before | With the conversation kept |
+| --- | ---: | ---: |
+| First | 50.8–51.5 | 51.1–52.3 |
+| Second | 54.2–54.7 | 4.4–4.5 |
+| Third | 58.3–60.4 | 4.4–4.6 |
+
+The kept conversations can now wait in the RAM of the nodes, so there may be many
+of them. Six chats of about 460 tokens each send a first message, and then the
+second one in the same order. With Qwen3-0.6B Q8_0 they were eight chats of about
+620 tokens. Before, a node had places of 2,048 tokens for the active request and
+for three kept conversations. Now it has one place, and 6,144 tokens for those
+that wait, which is the same limit:
+
+| First word of the second message | Before | Now | Memory of the executor, before and now |
+| --- | ---: | ---: | ---: |
+| Qwen3-0.6B, one node, two threads | 3.7–4.1 s | 0.4 s | 977 and 805 MB |
+| Qwen3-14B, one node, three threads | 31.8–32.5 s | 3.3–3.4 s | 1,412 and 793 MB |
+| Qwen3-14B, 20 layers in each of two VMs, three threads | 18.8–19.2 s, and 37 and 45 s in two | 3.4–4.2 s | 796 and 436 MB in the first node |
+
+The memory excludes the weights, which are a file. The first messages took the
+same time with both: 29.4–30.4 s with the 14B on one node, and 17.6–21.7 s on two.
+
+A chat also stays when
+[somebody stops its answer](../specs/shared-route/spec.md#an-answer-that-somebody-stops).
+Its first message has 1,584 tokens. The client closes the connection and sends the
+next one at once, with the conversation and one question more. Qwen3-0.6B Q8_0 ran
+on one VM, with two threads in each node. Seconds until the first word of that
+message, with the same answers before and now:
+
+| Stopped | Before | Now |
+| --- | ---: | ---: |
+| After eight words, two stages, four runs | 8.8–10.3 | 0.4–0.5 |
+| After five seconds, while they read the text, two stages, two runs | 10.9–11.0 | 4.1–4.3 |
+| After eight words, one node with the complete model, two runs | 11.8–12.0 | 0.4 |
+
+The first and the last row ran once more with the final code, while other jobs used
+the VM: from 14.0 to 0.4 s and from 18.1 to 0.4 s.
+
+- **The other chats hardly notice a long text**, whatever the size of its chunks.
+- **The long text pays for it.** Its first word came 2 to 3 s later while the
+  other chat wrote all the time.
+- **The distance costs little** once the first text has shown it. Without that,
+  one text after another would be slower than by turns between far stages: with
+  three texts and 50 ms, all of them ended after 17.7 s instead of 13.6 s, and
+  now after 14.4 s, with a shorter wait on average.
+- A test with a real Qwen3-0.6B gives the same bits with words inside a message
+  inside a text and with the same inputs one after another.
+- Each request takes about 15 MB more in a stage of nine layers of Qwen3-4B.
+- **On one node, each answer is slower while others are written**: 45 to 71 ms per
+  word instead of 27 with two or three at once. All of them end at the same time
+  as before.
+- With Qwen3-0.6B, one of the three answers of a kept conversation was another
+  text. Its scores were the same bits as after reading all of it in the same
+  parts. llama.cpp rounds chunks of 64 tokens and shorter ones differently.
+- **To wait in the RAM changes nothing in the answers.** The 14B wrote the same 12
+  texts on one node and on two. Those of the five chats that were also asked while
+  each kept a place of its own were the same too, and began after 3.2–3.3 s. One
+  of the 12, and one of the 16 with the 0.6B, was another text than after reading
+  all of it, because of that rounding.
+- To put a conversation aside and bring another one back takes 55 ms with 500
+  tokens of the 14B on one node, and 24 ms with 1,000 of the 0.6B.
+- In one of the two slow readings between the VMs, the second node needed twice
+  the time to compute, while a rendering job used the same VM. The other one left
+  no record.
+
+Except for the table with and without pauses and the last row of the one with
+memory, each test ran on one VM. Both also had other jobs. The delays are
+emulated, so they are not evidence between hosts. No GPU or public route was
+tested, and physical separation of the hosts was not established.
+
+## Words drawn by the last node, 2026-12-24
+
+A request with a temperature now gets its words from the
+[last node of the route](../specs/sampled-words/spec.md) instead of from the first one.
+
+The previous and the new code ran in turns on a loopback route of two Torch
+stages on one host. The model was small, with random weights and the vocabulary
+of Qwen3 (151,936 words), so almost all of the time is the cost of drawing. Each
+figure is the best of three answers of 24 words, in two runs. Every answer had
+the same words with both versions:
+
+| Request | First word of a 64-token prompt, before | Now | Each later word, before | Now |
+| --- | ---: | ---: | ---: | ---: |
+| Likeliest words | 11–12 ms | 11–12 ms | 9–11 ms | 10 ms |
+| Temperature 0.7 | 1,396–1,483 ms | 13 ms | 153–210 ms | 11–12 ms |
+| Temperature 0.7, `top_p` 0.9 | 1,415–1,420 ms | 14–15 ms | 311–354 ms | 13 ms |
+
+The quantized models could not do it before: a request with a temperature failed
+and took its route down. The real server then ran Qwen3-4B Q4_K_M in four
+stages of nine layers on one VM, with one thread per stage and the pinned b12613
+compact Haswell CPU backend. Milliseconds per word after the first one, one
+request at a time, up to 96 words and one run of each:
+
+| Answer | Likeliest words | Temperature 0.7, three requests | Likeliest, with words in advance | Temperature 0.7, with words in advance |
+| --- | ---: | ---: | ---: | ---: |
+| Edit a program | 129 | 130–137 | 54 | 50–57 |
+| Tell a story | 129 | 132–137 | 106 | 100–104 |
+| Write an email | 131 | 130–131 | 86 | 85–102 |
+
+- **Drawing a word adds no measurable time** on this route.
+- **[Words in advance](../specs/lookahead/spec.md) help as much with a
+  temperature.** Each of the 12 requests gave the same text with and without them.
+- A SmolLM2-135M divided between three real processes drew the same words as the
+  complete model on one node.
+
+No GPU, public route or pair of hosts was tested. The scores cross no network
+now, but how much that saves between two hosts was not measured.
+
+## Words in advance, 2026-12-24
+
+The private engine ran Qwen3-4B Q4_K_M in four stages of nine layers, with the
+pinned b12613 compact Haswell CPU backend and one greedy request at a time. The
+root guessed the next words [in advance](../specs/lookahead/spec.md), from
+repeated text alone or also with Qwen3-0.6B Q8_0. Every answer had the same
+tokens with and without guesses.
+
+Milliseconds per word after the first one. In one VM, with one thread per stage,
+96 words and two runs:
+
+| Answer | No guesses | Repeated text | With the small model |
+| --- | ---: | ---: | ---: |
+| Edit a program | 135–138 | 67–70 | 48–64 |
+| Rewrite a text | 135–138 | 67–69 | 58–59 |
+| Write JSON | 132–134 | 99–102 | 51–52 |
+| Write a program | 131–137 | 128–130 | 60–90 |
+| Explain | 132–133 | 132–133 | 104–106 |
+| Tell a story | 131–133 | 131–132 | 104–106 |
+| Write an email | 132–134 | 132–134 | 102–122 |
+
+With 20 ms added to every hop between the same stages, at most eight guesses in
+flight, 72 words and one run:
+
+| Answer | No guesses | Repeated text | With the small model |
+| --- | ---: | ---: | ---: |
+| Edit a program | 222 | 92 | 68 |
+| Write a program | 215 | 211 | 78 |
+| Tell a story | 213 | 211 | 143 |
+| Write an email | 214 | 218 | 142 |
+
+Several answers at once, through the HTTP API of the complete server in one VM,
+with one thread per stage, the small model and three runs:
+
+| At once | ms per word, no guesses | With guesses | Seconds until the last one ended, no guesses | With guesses |
+| --- | ---: | ---: | ---: | ---: |
+| A program | 132–135 | 55–73 | 12.1–12.4 | 7.2–8.7 |
+| A story | 132–134 | 91–116 | 15.1–15.3 | 11.2–13.7 |
+| An email | 132–134 | 76–92 | 15.1–15.3 | 9.8–11.4 |
+| A story and an email | 134–136 | 107–138 | 16.4–16.6 | 14.1–15.6 |
+| A program and a story | 132–140 | 72–136 | 15.4–15.8 | 13.9–15.6 |
+| The same program twice | 132–140 | 82–106 | 14.0–14.4 | 10.9–11.5 |
+| Three answers | 136–141 | 130–155 | 17.9–18.5 | 17.5–18.4 |
+| Four answers | 152–182 | 132–167 | 21.2–22.9 | 20.1–20.7 |
+
+The same test between two VMs, two runs. The first and the third stage ran in one
+of them and the other two in the other one, so every hop crossed an SSH tunnel:
+
+| At once | ms per word, no guesses | With guesses | Seconds until the last one ended, no guesses | With guesses |
+| --- | ---: | ---: | ---: | ---: |
+| A program | 134–154 | 50 | 12.3–15.3 | 6.9 |
+| A story | 134–148 | 87–89 | 15.3–17.2 | 10.8–11.0 |
+| An email | 134–155 | 77–96 | 15.3–17.4 | 9.9–12.0 |
+| An explanation | 137–209 | 88–93 | 15.6–23.9 | 10.9–11.3 |
+| A story and an email | 135–182 | 108–123 | 16.5–20.9 | 14.2 |
+| A program and a story | 133–139 | 75–125 | 15.7–15.8 | 14.3–14.4 |
+| The same program twice | 133–138 | 75–100 | 14.0–14.1 | 10.2–10.5 |
+| Three answers | 134–138 | 128–144 | 17.7 | 16.9–17.3 |
+| Four answers | 152–158 | 138–157 | 20.1 | 19.1–19.3 |
+
+Qwen3-14B Q4_K_M in four stages of ten layers between the same two VMs, with one
+thread per stage, one answer of 64 words at a time and two runs. The small model
+had two threads. Milliseconds per word:
+
+| Answer | No guesses | Qwen3-0.6B guesses | Qwen3-4B Q4_K_M guesses |
+| --- | ---: | ---: | ---: |
+| Edit a program | 475–478 | 168–171 | 176–184 |
+| Tell a story | 479–492 | 324–326 | 290–292 |
+| Write an email | 478–496 | 259–263 | 222–227 |
+| Explain | 489–622 | 327–335 | 278–286 |
+
+A third run with Qwen3-4B, while other jobs loaded one VM, needed 175, 433, 232
+and 456 ms.
+
+The same four answers with the complete Qwen3-14B on one node, and between both
+VMs in two stages, with three threads in each node. In the first of the two
+nodes, one of the three threads runs Qwen3-0.6B. Milliseconds per word in three
+runs on one node and two with each division:
+
+| Answer | One node | Two nodes, 20 and 20 layers | Two nodes, 17 and 23 layers |
+| --- | ---: | ---: | ---: |
+| Edit a program | 182–190 | 142–148 | 135–141 |
+| Tell a story | 184–189 | 190–194 | 171–179 |
+| Write an email | 184–189 | 169–176 | 161–183 |
+| Explain | 184–187 | 193–197 | 185–191 |
+
+A fourth run on one node, while other jobs loaded the VM, needed 204 to 229 ms.
+
+- **Slow networks gain more**, 1.5 to 3.3 times faster in this test, because a
+  right guess avoids a complete trip.
+- **Repeated text alone** helps when a text or a program is edited. With free
+  text it made no clear difference.
+- **A better guesser fits behind a larger model**, because each stage takes
+  longer. Each word of free text took 10 to 15 % less time, for 2.5 GB in the
+  root instead of 0.6 GB. It made no difference when a program was edited.
+- **Two answers at once also end sooner.** With three or four, the four stages
+  already have enough work, and the difference is small.
+- **A second node hardly makes one answer faster when the model fits in one.**
+  With as many threads in each node, two nodes gained 1.3 to 1.4 times when a
+  program was edited, and about nothing with free text. Each of them needs half
+  of the memory. In a separate program, one node that checked its own guesses in
+  batches needed 159 ms to edit the program and more than without guesses for
+  free text.
+
+The VMs also ran other jobs, so differences of a few milliseconds mean nothing.
+Between the two, the highest times without guesses are from the first run, when
+one of them had more to do.
+No GPU or public route was tested, and physical separation of the hosts was not
+established.
+
+## Shared beginnings and short messages, 2026-12-24
+
+The private engine ran Qwen3-4B Q4_K_M divided by layers, with the pinned b12613
+compact Haswell CPU backend. A new chat could
+[begin with a copy](../specs/shared-beginnings/spec.md) of 957 tokens of common
+text, the instructions and six tools of an agent. Its question added 27 to 31
+tokens, and the next turn 27 more. The stages read what a turn added in one
+chunk or in [pieces of 7 tokens](DEVELOPMENT.md#shared-beginnings-and-short-messages).
+Seconds to the first token, from the fastest to the slowest run:
+
+| Stages | Whole prompt | New chat with a copy | The same, in pieces | Next turn | The same, in pieces |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Two VMs, 2 stages of 3 threads | 12.7–16.1 | 1.01–1.10 | 0.95–1.28 | 1.01–1.10 | 0.91–1.21 |
+| One VM, 2 stages of 3 threads | 11.9–12.0 | 0.92–0.99 | 0.81–0.91 | 0.92–0.95 | 0.81–0.82 |
+| One VM, 4 stages of 2 threads | 10.7–11.0 | 1.41–1.53 | 0.89–0.98 | 1.45–1.49 | 0.90–0.97 |
+
+- **A copy avoids almost all of the wait.** Each of the 24 chats that began with
+  one gave the same tokens as reading its whole prompt with the same options,
+  10 of them between the two VMs.
+- **Pieces help with more stages.** They saved about 35 % with four stages and
+  11 % with two. Between the two VMs the difference is within the noise.
+- **Two long readings between the VMs stalled**, for 63 and 163 s. They are not
+  in the table. Another 16 readings in a row took 13.5 to 17.9 s, so the cause
+  is unknown. It never happened on one VM.
+
+No GPU, public route or concurrent request was tested, and physical separation
+of the hosts was not established. The test declared the common text, because the
+coordinator does not do it yet.
+
+## Private node teams on CPU, 2026-12-24
+
+A [node team](../specs/node-teams/spec.md) divides the tokens of one request
+between nodes that hold the same model. The
+[private probe](DEVELOPMENT.md#private-node-team-probe) ran on two Linux x64
+VMs joined by private SSH. Physical separation of the hosts was not
+established. Both used the pinned b12613 compact Haswell CPU backend and three
+threads for each member. The VMs also ran other work, so each team run is
+compared with controls on the leader immediately before and after it.
+
+| Work | Leader alone | Alone with guesses | Team of two |
+| --- | ---: | ---: | ---: |
+| Qwen3-4B, read a prompt of 981 tokens | 50.2, 51.4 tokens/s | 49.9, 51.1 | 88.0, 88.4 |
+| Qwen3-4B, edit code: read 178 tokens, write 135 | 11.78, 11.43 s | 10.92, 10.80 s | 7.97, 7.69 s |
+| The same edit, with other work on the helper's VM | 11.31, 11.64 s | 10.39, 10.94 s | 9.25, 8.81 s |
+| Qwen3-14B, write 80 tokens of a story, first trial | 5.0 tokens/s | 5.2, 5.2 | 4.8, 6.3 |
+| Qwen3-14B, the same story, second trial | 5.2, 5.2 tokens/s | 5.2, 5.1 | 5.3, 5.5 |
+
+Every run gave the same scores after the prompt, bit for bit, and the same
+token IDs as the leader alone. The first trial of the story reached its time
+limit before the last control. Its first team run lost the helper to a moment
+of load and finished alone. The probe now takes such a helper back during the
+same answer.
+
+- **Long prompts and answers that repeat their input are faster.** The team
+  read at 1.7 times the speed of the leader, close to the sum of both members.
+  It finished the edit in 67 % of the time, or 79 % with a busy helper.
+- **Free text has no established gain.** The story ran from 6 % slower to 23 %
+  faster than the mean of its controls. A small model made the guesses, and
+  about 58 % of them were right.
+
+The leader sent 79 MB of rows for the 981-token prompt and 30 MB for the edit.
+
+### Remembered prompts
+
+Members can [remember the rows](../specs/node-teams/spec.md#remembered-prompts)
+of what they have read. This table gives the seconds until the first token, on
+the same VMs with three threads for each member.
+
+| Prompt | Leader alone | Team, new prompt | The helper remembers it | Both remember it |
+| --- | ---: | ---: | ---: | ---: |
+| Qwen3-4B, 981 tokens | 19.31, 18.87 | 10.91 | 5.74, 5.55 | 0.65, 0.60 |
+| Qwen3-14B, 470 tokens | 29.12, 28.87 | 17.02 | 2.81, 2.66 | 1.70, 1.91 |
+
+Every run gave the scores of the leader alone, bit for bit, and the same tokens.
+Between the two VMs, 142 MB of rows of the 4B prompt arrived in about 5 s, which
+is most of the time when only the helper remembers.
+
+Real requests add new text to a remembered beginning. The team also divides a
+short end of 16 tokens or more. Median seconds to the first token of four runs
+each, with Qwen3-4B and 960 remembered tokens:
+
+| New tokens | The leader reads them | Both read them |
+| ---: | ---: | ---: |
+| 22 | 0.86 | 0.70 |
+| 45 | 1.35 | 1.09 |
+| 63 | 1.76 | 1.28 |
+
+These prompts were repeated on purpose. How much of real traffic begins alike
+was not measured.
+
+### Limits of these measurements
+
+No GPU, public route, concurrent request or slow connection was tested. With
+three and four members on a single VM, Qwen3-0.6B Q8_0 also reproduced every
+score and token. Members on one host compete for its memory, so this only checks
+the results. The SHA-256 of the files:
+
+- Qwen3-4B Q4_K_M: `7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5`
+- Qwen3-14B Q4_K_M: `500a8806e85ee9c83f3ae08420295592451379b4f8cf2d0f41c15dffeb6b81f0`
+- Qwen3-0.6B Q8_0, which made the guesses for the story:
+  `9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031`
+
+### Packed CPU weights on one VM
+
+The compact CPU mode maps the weights from the file. llama.cpp can also pack
+them into extra memory. On one VM (AMD EPYC-Rome, AVX2) with Qwen3-4B Q4_K_M:
+
+| Threads | Mode | Read 128 tokens | One token |
+| --- | --- | ---: | ---: |
+| 3 | Compact | 59.0 tokens/s | 54 ms |
+| 3 | Packed | 42.8 tokens/s | 42 ms |
+| 6 | Compact | 107.1 tokens/s | 33 ms |
+| 6 | Packed | 78.1 tokens/s | 30 ms |
+
+Packing made ordinary decoding 10 to 29 % faster and prompts 27 % slower, with
+1.7 GB more memory. Each figure is the best of two short runs. Stages keep the
+compact mode.
+
 ## Private Muse Glimmer 1.5 CPU split, 2026-12-22
 
 The [private probe](DEVELOPMENT.md#private-muse-cpu-probe) ran the 30B

@@ -42,16 +42,20 @@ Nothing ever removed cache content.
   evicts down to the low-water mark (70%). Runs are single-flight.
 - Evictable entries: `native-embeddings/` (legacy; no code reads it),
   `hub/models--*`, `native-stages/<key>`, `native-gguf-stages/<key>`,
-  `stage-cas/packages/<id>`, and `.mycellios-evicting-*` leftovers. Legacy
-  content goes first, then least recently used. Directories are renamed before
-  deletion; Windows refuses to rename one with open files.
+  `llama-cpp-views/<id>-v<n>.gguf`, `stage-cas/packages/<id>`, and
+  `.mycellios-evicting-*` leftovers. Legacy content goes first, then least
+  recently used. Entries are renamed before deletion; Windows refuses to rename
+  one with open files.
+- A llama.cpp view is the second copy of a package that was built for any
+  executor. The next start derives it again from the package. Packages that a
+  node builds for llama.cpp do not have one.
 - CAS packages are removed only through
   `distributed_runtime.stage_artifact_cache cleanup --package-id --prune-package-objects`,
   which takes the cache locks and prunes only unshared objects. Seed-only nodes
   have no Python runtime and never evict CAS content.
 - Never evicted: `pinned-native-stages`, `component-updates`, `llama-cpp-builds`,
-  `llama-cpp-views`, `memory-embedding`, `process-workspaces`, CAS objects,
-  partials and locks, and any unknown folder.
+  `memory-embedding`, `process-workspaces`, CAS objects, partials and locks, and
+  any unknown folder.
 - In use is never evicted. The launch agent is wrapped, so the tracker sees:
   - entries named by a running stage's arguments, its package identity or its
     Hugging Face model, until that stage exits;

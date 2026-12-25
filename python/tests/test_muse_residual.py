@@ -79,7 +79,7 @@ class MuseResidualTests(unittest.TestCase):
         stage.library = Mock()
         stage.options = LlamaCppStageOptions(compact_cpu=True, muse_residual=True)
         stage.hidden_size = 4
-        stage._memory = stage._context = 1
+        stage._contexts, stage._pauses = [(1, 1)], None
         stage._sequences = {7: _Sequence(0, 11)}
         stage._residual = self.hook
         stage.library.api.llama_decode.return_value = 0  # no callback

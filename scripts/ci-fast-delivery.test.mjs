@@ -92,6 +92,11 @@ test('speculation changes run locked CPU engine and server tests without admitti
   assert.deepEqual(uncoveredNativeFiles([...files, 'python/distributed_runtime/engine.py']), []);
   assert.deepEqual(uncoveredNativeFiles([...files, 'python/distributed_runtime/cell_stage.py']), ['python/distributed_runtime/cell_stage.py']);
   for (const test of ['test_session_reuse.py', 'test_recovery.py']) assert.ok(planChecks(['python/distributed_runtime/engine.py']).some(c => c.args.includes(test)));
+  for (const name of ['lookahead', 'give_way', 'prompt_order', 'turns', 'conversations', 'recovery', 'protocol', 'sampled_words']) {
+    const pair = [`python/distributed_runtime/${name}.py`, `python/tests/test_${name}.py`];
+    assert.deepEqual(uncoveredNativeFiles(pair), []);
+    for (const file of pair) assert.ok(planChecks([file]).some(c => c.args.includes(`test_${name}.py`)), file);
+  }
   assert.ok(readFileSync('.github/workflows/ci.yml', 'utf8').includes('python-version: "3.12"'));
 });
 
@@ -114,8 +119,15 @@ test('dense memory policy and its tests independently trigger the GGUF CPU check
   }
 });
 
+test('a change to the native Python runtime checks the modules packaged for the nodes', () => {
+  const packaged = c => c.args.includes('scripts/verify-native-python-product-source.mjs');
+  for (const file of ['python/distributed_runtime/engine.py', 'python/distributed_runtime/turns.py', 'scripts/native-python-product-policy.mjs'])
+    assert.equal(planChecks([file]).filter(packaged).length, 1, file);
+  assert.ok(!planChecks(['python/tests/test_turns.py']).some(packaged));
+});
+
 test('distributed GGUF helpers and checkpoint control each run their own CPU tests', () => {
-  const modules = ['checkpoint_control', 'llama_cpp_draft', 'llama_cpp_rebalance'];
+  const modules = ['checkpoint_control', 'llama_cpp_draft', 'llama_cpp_rebalance', 'llama_cpp_team'];
   const paths = modules.flatMap(name => {
     const suite = `test_${name}.py`;
     const pair = [`python/distributed_runtime/${name}.py`, `python/tests/${suite}`];
@@ -130,6 +142,16 @@ test('distributed GGUF helpers and checkpoint control each run their own CPU tes
   const combined = planChecks(paths);
   for (const name of modules) {
     assert.equal(combined.filter(c => c.args.includes(`test_${name}.py`)).length, 1);
+  }
+  for (const part of ['link', 'guess', 'memory', 'team_probe']) {
+    const file = `python/distributed_runtime/llama_cpp_${part}.py`;
+    assert.deepEqual(uncoveredNativeFiles([file]), []);
+    assert.ok(planChecks([file]).some(c => c.args.includes('test_llama_cpp_team.py')), file);
+  }
+  for (const [command, suite] of [['native_gguf_cli', 'test_native_gguf_remote.py'], ['stage_cli', 'test_native_gguf.py']]) {
+    const file = `python/distributed_runtime/${command}.py`;
+    assert.deepEqual(uncoveredNativeFiles([file]), []);
+    assert.ok(planChecks([file]).some(c => c.args.includes(suite)), file);
   }
   const unknown = 'python/distributed_runtime/llama_cpp_unreviewed.py';
   assert.deepEqual(uncoveredNativeFiles([...paths, unknown]), [unknown]);

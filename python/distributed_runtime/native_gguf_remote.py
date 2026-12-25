@@ -11,18 +11,23 @@ A node then:
 1. fetches the header with one HTTP range request and checks its hash;
 2. parses it against the declared artifact size and checks that every tensor
    matches the manifest;
-3. fetches only the tensors its stage needs, each checked against its hash;
-4. builds the package with ``build_native_gguf_stage``.
+3. plans the package with ``build_native_gguf_stage``;
+4. fetches only the tensors its stage needs, several ranges at a time, and
+   writes them straight to their place. Each one is checked against its hash.
 
 The result is byte-identical to a package built from the complete file: same
-tensors, same metadata, same source identity. Nothing unverified reaches the
-package, so a mirror or cache can serve the bytes without being trusted.
+tensors, same metadata, same source identity. A package with anything that does
+not match is never published, so a mirror or cache can serve the bytes without
+being trusted.
 """
 
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass, replace
+from collections import deque
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import closing
+from dataclasses import dataclass
 import hashlib
 from http.client import IncompleteRead
 import io
@@ -33,19 +38,19 @@ import shutil
 import sys
 import tempfile
 import time
-from typing import Any, BinaryIO, Callable, Mapping, Sequence
+from typing import Any, BinaryIO, Callable, Iterator, Mapping, Sequence
 import urllib.error
 import urllib.request
 import uuid
 
 from .magnitude_profiles import LFM2_PROFILES
 from .native_gguf import (
+    CopyTensors,
     GgufDocument,
     GgufTensor,
     NativeGgufError,
     NativeGgufStagePackage,
     _canonical_json,
-    _select_stage_tensors,
     build_native_gguf_stage,
     parse_gguf,
     parse_gguf_header,
@@ -57,6 +62,7 @@ MAX_HEADER_BYTES = 256 * 1024 * 1024
 MAX_MANIFEST_BYTES = 64 * 1024 * 1024
 _FETCH_CHUNK = 8 * 1024 * 1024
 _RANGE_BYTES = 32 * 1024 * 1024
+_CONNECTIONS = 4
 
 RangeFetcher = Callable[[int, int], bytes]
 """Return exactly ``length`` bytes starting at ``offset`` of the artifact."""
@@ -176,36 +182,62 @@ def load_tensor_manifest(value: Mapping[str, Any], *, expected_manifest_id: str 
     )
 
 
-def _write_stage_ranges(
-    fetch: RangeFetcher, manifest: TensorManifest, selected: Sequence[GgufTensor], output: BinaryIO,
-) -> dict[str, GgufTensor]:
-    """Share a bounded HTTP read across adjacent tensors, never over a gap."""
-    ordered = sorted(selected, key=lambda tensor: tensor.data_offset)
-    remapped: dict[str, GgufTensor] = {}
-    block = memoryview(b"")
-    run_end = 0
-    for index, tensor in enumerate(ordered):
-        pos = tensor.data_offset
-        end = pos + tensor.size_bytes
-        if pos >= run_end:
-            run_end = end
-            for following in range(index + 1, len(ordered)):
-                if ordered[following].data_offset != run_end:
-                    break
-                run_end += ordered[following].size_bytes
-        digest = hashlib.sha256()
-        remapped[tensor.name] = replace(tensor, data_offset=output.tell())
-        while pos < end:
-            if not block:
-                block = memoryview(_fetch_exact(fetch, pos, min(_RANGE_BYTES, run_end - pos)))
-            take = min(len(block), end - pos)
-            digest.update(block[:take])
-            output.write(block[:take])
-            block = block[take:] if take < len(block) else memoryview(b"")
-            pos += take
-        if digest.hexdigest() != manifest.tensors[tensor.name]["sha256"]:
-            raise TensorManifestError(f"tensor {tensor.name!r} does not match the tensor manifest")
-    return remapped
+def _copy_ranges(fetch: RangeFetcher, manifest: TensorManifest, connections: int) -> CopyTensors:
+    """Write tensors of the artifact in its own order, each one checked against its hash."""
+
+    def copy(output: BinaryIO, tensors: Sequence[tuple[GgufTensor, Sequence[int]]]) -> None:
+        ordered = sorted(tensors, key=lambda item: item[0].data_offset)
+        block = memoryview(b"")
+        with closing(_read_ahead(fetch, _shared_ranges([tensor for tensor, _ in ordered]), connections)) as blocks:
+            for tensor, places in ordered:
+                digest = hashlib.sha256()
+                output.seek(places[0])
+                missing = tensor.size_bytes
+                while missing:
+                    block = block or memoryview(next(blocks))
+                    part, block = block[:missing], block[missing:]
+                    digest.update(part)
+                    output.write(part)
+                    missing -= len(part)
+                if digest.hexdigest() != manifest.tensors[tensor.name]["sha256"]:
+                    raise TensorManifestError(f"tensor {tensor.name!r} does not match the tensor manifest")
+                for place in places[1:]:
+                    _copy_within(output, places[0], place, tensor.size_bytes)
+
+    return copy
+
+
+def _shared_ranges(ordered: Sequence[GgufTensor]) -> Iterator[tuple[int, int]]:
+    """Bounded ranges shared by adjacent tensors, never over a gap."""
+
+    runs: list[tuple[int, int]] = []
+    for tensor in ordered:
+        start = runs.pop()[0] if runs and runs[-1][1] == tensor.data_offset else tensor.data_offset
+        runs.append((start, tensor.data_offset + tensor.size_bytes))
+    for start, end in runs:
+        for offset in range(start, end, _RANGE_BYTES):
+            yield offset, min(_RANGE_BYTES, end - offset)
+
+
+def _read_ahead(fetch: RangeFetcher, ranges: Iterator[tuple[int, int]], connections: int) -> Iterator[bytes]:
+    """The bytes of each range, in order, while the next ones are on their way."""
+
+    with ThreadPoolExecutor(connections) as pool:
+        waiting: deque[Future[bytes]] = deque()
+        for offset, length in ranges:
+            waiting.append(pool.submit(_fetch_exact, fetch, offset, length))
+            if len(waiting) == connections:
+                yield waiting.popleft().result()
+        while waiting:
+            yield waiting.popleft().result()
+
+
+def _copy_within(file: BinaryIO, source: int, destination: int, size: int) -> None:
+    for start in range(0, size, _FETCH_CHUNK):
+        file.seek(source + start)
+        block = file.read(min(_FETCH_CHUNK, size - start))
+        file.seek(destination + start)
+        file.write(block)
 
 
 def build_remote_native_gguf_stage(
@@ -218,6 +250,8 @@ def build_remote_native_gguf_stage(
     model_source: str,
     model_revision: str | None,
     total_layers: int | None = None,
+    llama_cpp_view: bool = False,
+    connections: int = _CONNECTIONS,
 ) -> NativeGgufStagePackage:
     """Fetch the header and this stage's tensors, verify them and build the package."""
 
@@ -234,51 +268,41 @@ def build_remote_native_gguf_stage(
         if entry["offset"] != tensor.data_offset or entry["sizeBytes"] != tensor.size_bytes:
             raise TensorManifestError(f"tensor {tensor.name!r} differs from the tensor manifest")
 
-    metadata_map = {entry.key: entry.value for entry in metadata}
-    architecture = metadata_map.get("general.architecture")
-    if architecture == "lfm2":
+    if any(entry.key == "general.architecture" and entry.value == "lfm2" for entry in metadata):
         profile = LFM2_PROFILES.get(manifest.source_sha256)
         if not profile or manifest.manifest_id != profile.manifest_id:
             raise TensorManifestError("magnitude-lfm2 requires the pinned tensor manifest")
-    declared = metadata_map.get(f"{architecture}.block_count")
-    layers = total_layers if total_layers is not None else declared
-    if not isinstance(layers, int):
-        raise TensorManifestError("GGUF block count is missing")
-    selected = _select_stage_tensors(
-        tensors, architecture=architecture, layer_start=layer_start, layer_end=layer_end, total_layers=layers,
-    )
 
     target = Path(destination).expanduser().resolve()
     work = Path(tempfile.mkdtemp(prefix=".gguf-fetch-", dir=target.parent if target.parent.exists() else None))
     try:
-        # Selected tensors are packed into one local file; the document keeps the
-        # complete artifact's identity and points each tensor at its local copy.
-        compact = work / "tensors.bin"
-        with compact.open("wb") as output:
-            remapped = _write_stage_ranges(fetch, manifest, selected, output)
-            output.flush()
-            os.fsync(output.fileno())
+        # The document has the identity of the complete artifact and the offsets
+        # of its tensors. Only their header is here: the package gets the rest.
+        artifact = work / "header.gguf"
+        artifact.write_bytes(header)
         config = work / "config.json"
         config.write_bytes(str(manifest.document["configText"]).encode("utf-8"))
         document = GgufDocument(
-            path=compact.resolve(),
+            path=artifact.resolve(),
             version=version,
             metadata=metadata,
-            tensors=tuple(remapped.get(tensor.name, tensor) for tensor in tensors),
+            tensors=tensors,
             alignment=alignment,
             data_offset=data_offset,
             file_sha256=manifest.source_sha256,
         )
         return build_native_gguf_stage(
-            compact,
+            artifact,
             target,
             config_source=config,
             layer_start=layer_start,
             layer_end=layer_end,
-            total_layers=layers,
+            total_layers=total_layers,
             model_source=model_source,
             model_revision=model_revision,
+            llama_cpp_view=llama_cpp_view,
             _source_document=document,
+            _copy=_copy_ranges(fetch, manifest, connections),
         )
     finally:
         shutil.rmtree(work, ignore_errors=True)
@@ -293,6 +317,7 @@ def prepare_remote_native_gguf_stage(
     layer_end: int,
     model_source: str,
     model_revision: str | None,
+    llama_cpp_view: bool = False,
     reuse_verified: bool = False,
 ) -> NativeGgufStagePackage:
     """Build a stage package, or reuse a verified one built from the same manifest.
@@ -300,6 +325,7 @@ def prepare_remote_native_gguf_stage(
     A cached package is reused only when it verifies and names the manifest's
     artifact, config, model coordinates and range. Anything else at the
     destination is discarded and rebuilt, so a damaged cache never runs.
+    llama.cpp can also use a package made for any executor, with one more copy.
     """
 
     target = Path(destination).expanduser().resolve()
@@ -310,7 +336,8 @@ def prepare_remote_native_gguf_stage(
         except (NativeGgufError, OSError, ValueError):
             cached = None
         if cached is not None and (
-            cached.source_gguf_sha256 == manifest.source_sha256
+            (llama_cpp_view or not cached.llama_cpp_view)
+            and cached.source_gguf_sha256 == manifest.source_sha256
             and cached.config_sha256 == config_sha256
             and cached.model_source == model_source
             and cached.model_revision == model_revision
@@ -321,6 +348,7 @@ def prepare_remote_native_gguf_stage(
         fetch, manifest, target,
         layer_start=layer_start, layer_end=layer_end,
         model_source=model_source, model_revision=model_revision,
+        llama_cpp_view=llama_cpp_view,
     )
 
 
@@ -446,6 +474,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     fetch_command.add_argument("--layer-end", type=int, required=True)
     fetch_command.add_argument("--model-source", required=True)
     fetch_command.add_argument("--model-revision")
+    fetch_command.add_argument(
+        "--llama-cpp-view", action="store_true", help="build the file that llama.cpp loads, for no other executor",
+    )
     fetch_command.add_argument("--reuse-verified", action="store_true", help="keep a verified package already at the destination")
     args = parser.parse_args(argv)
     if args.command == "manifest":
@@ -471,6 +502,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         layer_end=args.layer_end,
         model_source=args.model_source,
         model_revision=args.model_revision,
+        llama_cpp_view=args.llama_cpp_view,
         reuse_verified=args.reuse_verified,
     )
     print(json.dumps(remote_stage_result(package)))

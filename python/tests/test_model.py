@@ -244,6 +244,26 @@ class ModelContractTests(unittest.TestCase):
         runner.forward_ids(parent, torch.tensor([[6]], dtype=torch.long))
         self.assertEqual(runner.sequence_length(parent), 6)
 
+    def test_request_begins_from_the_first_tokens_of_another_one(self) -> None:
+        runner = _tiny_stage_runner()
+        text = torch.tensor([[1, 2, 3, 4, 5]], dtype=torch.long)
+        runner.begin(71)
+        runner.forward_ids(71, text)
+        runner.begin_from(72, 71, 3)
+        self.assertEqual((runner.sequence_length(71), runner.sequence_length(72)), (5, 3))
+
+        # It goes on as if it had read those three tokens itself.
+        new = torch.tensor([[6, 7]], dtype=torch.long)
+        runner.begin(73)
+        runner.forward_ids(73, text[:, :3])
+        torch.testing.assert_close(runner.forward_ids(72, new), runner.forward_ids(73, new), rtol=1e-5, atol=1e-6)
+        runner.end(71)
+        self.assertEqual(runner.sequence_length(72), 5)
+        for source, count in ((72, 0), (72, 6), (99, 1)):
+            with self.subTest(source=source, count=count), self.assertRaises(ValueError):
+                runner.begin_from(74, source, count)
+        self.assertNotIn(74, runner.active_requests)
+
     def test_safe_copy_runner_exposes_optional_physical_accounting(self) -> None:
         runner = _tiny_stage_runner()
         runner.begin(1)

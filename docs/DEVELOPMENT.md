@@ -1411,7 +1411,9 @@ credential and enrollment data out of model files. See
    The private example uses 0.85. Choose a threshold consistent with the
    intended service and the measured route. The planner never lowers it.
 2. Choose a reviewed single-file GGUF and pin its immutable HTTPS URL, SHA-256
-   and size. Pin the model's separate configuration and tokenizer revision.
+   and size. Its family must be `llama`, `qwen3` or `qwen3moe`. Models with
+   experts need the `llama-cpp` executor. Pin the model's separate configuration
+   and tokenizer revision.
    On the preparation host, with `PYTHONPATH` pointing to this checkout's
    `python` directory, generate the tensor index from those files.
 
@@ -2546,3 +2548,227 @@ separately. Divide total tokens after the first token of each request
 by elapsed time between completion of all prefills and completion of
 all streams. Also report per-stream speed, prefill and concurrent load.
 A change in aggregate throughput alone cannot establish a latency gain.
+
+## Private node team probe
+
+A [node team](../specs/node-teams/spec.md) divides the tokens of one request
+between nodes that hold the same model. The probe compares a team of two with
+the leader alone. Use Linux x64, NumPy, the pinned
+`llama.cpp-b12613-ubuntu-x64` build and the same complete GGUF on both hosts.
+Copy these scripts of `python/distributed_runtime` to one directory of the
+second host: `llama_cpp_link.py`, `llama_cpp_team.py`, `llama_cpp_memory.py`,
+`llama_cpp_guess.py`, `llama_cpp_draft.py`, `llama_cpp_runtime.py`,
+`speculation.py` and `llama_cpp_team_probe.py`.
+
+The job file holds the token IDs of each prompt, how many tokens to generate
+and the tokens that end an answer:
+
+```json
+{"stops": [151645], "prompts": [{"name": "edit", "ids": [151644, 872], "tokens": 128}]}
+```
+
+```sh
+probe=llama_cpp_team_probe.py
+timeout 600 python "python/distributed_runtime/$probe" model.gguf "$build" \
+  --rank 0 --threads 4 --job job.json --report report.jsonl \
+  --peer ssh -T helper "cd lab && timeout 600 python $probe model.gguf $build --rank 1 --threads 4"
+```
+
+Replace the SSH alias, the directory and `$build` with your own. Either side
+can open the connection: give `--peer` to the one that does. The members trust
+the channel, so use only a private one that you control. `--small` names a
+smaller model with the same vocabulary that guesses for the leader.
+
+Each prompt runs alone, alone with guesses and twice with the team, then alone
+again in reverse order. With `--memory 1024` on both sides, each member keeps up
+to 1 GB of prompt rows. The runs are then alone, the team with a new prompt, the
+prompt that only the helper remembers and the one that both remember. The last
+two run again before the final control. `read_s` is the time to the first token.
+
+Compare a team only with the controls around it, since the load of a shared host
+changes. `same_logits` must be true in every run. `same_ids` can be false where
+two tokens tie. `dismissed` tells why the leader last went on without its
+helper. Two members on one host only check the results, since they compete for
+the same memory.
+
+Run `python -m unittest python.tests.test_llama_cpp_team` with
+`PYTHONPATH=python` after any change. Set `MYCELLIOS_LLAMA_CPP_DIR` and
+`MYCELLIOS_LLAMA_CPP_MODEL` to include the physical test. Keep teams out of
+coordinator admission, billing and automatic model selection.
+
+## Turning on the options of a divided route
+
+A private llama.cpp route on CPU needs no option to share its nodes well. The
+[summary of the measurements](STATUS_AND_EVIDENCE.md#dividing-a-model-between-cpu-nodes-summary-2026-12-25)
+says what each part gives. The rest is off, because it needs memory of the nodes
+or the new version in all of them. Turn it on in this order, one at a time, and
+compare the answers and the times before the next one:
+
+1. **Update every node of the route.** One from an earlier version does not start
+   with the next option.
+2. **Conversations that wait.** Set `runtime.llamaCppWaitingTokens` in the planner
+   configuration, from 4,096 to 8,192 tokens at first. Each token takes 164 KB in
+   all the layers of Qwen3-14B, shared among the nodes. The next message of a chat
+   then reads only what is new, also [after its answer is
+   stopped](../specs/shared-route/spec.md#an-answer-that-somebody-stops). It
+   replaces `runtime.llamaCppRetainedSessions`: a configuration with both fails.
+3. **[Words in advance](#words-in-advance).** Set `runtime.lookaheadTokens` to one
+   fewer than the stages. They gain more with three stages or more and few chats at
+   once. An automatic route guesses from repeated text alone, which helps when a
+   text or a program is edited.
+4. **Shared beginnings.** They need a coordinator that declares the common text,
+   and the owner of the product has to decide [when a text is
+   common](../specs/shared-beginnings/spec.md#what-production-needs).
+
+[Node teams](#private-node-team-probe) stay out of the product. To go back, remove
+the option and let the route start again.
+
+## Packages for llama.cpp
+
+The weights of a stage package can be the file that llama.cpp loads, so a node
+keeps them once. From `python/`, with the pinned model:
+
+```sh
+python -B -m distributed_runtime.native_gguf_cli build --llama-cpp-view \
+  --source "$GGUF" --config "$CONFIG" --destination "$FLEET" \
+  --model-source "hf://$MODEL" --model-revision "$REVISION" --layers-per-stage 24
+```
+
+- The workers already ask for these packages in llama.cpp routes and probes, with
+  `native_gguf_remote fetch-stage --llama-cpp-view`. Other executors refuse them.
+- A package with the original names also works. It needs a second file in the
+  directory of `--llama-cpp-view-cache`.
+- A start reads the weights once. To know what a package is, use
+  `identify_native_gguf_stage`. The executor checks the bytes right before it uses
+  them, so do not add `verify_native_gguf_stage` to a start.
+- A node downloads four ranges of at most 32 MiB at a time, and writes each tensor
+  to its place. It needs disk for its own part only.
+- To accept another family, check that its layers do not depend on their number.
+  The view renumbers them from zero.
+
+Run `test_native_gguf`, `test_native_gguf_remote`, `test_llama_cpp_stage` and
+`test_muse_stage` after any change, and `tests/stage-artifact-preparer.test.ts`
+for the workers. With `MYCELLIOS_LLAMA_CPP_DIR`, one of them splits a tiny model
+with experts. The [measurements](STATUS_AND_EVIDENCE.md#one-copy-of-the-weights-in-each-node-2026-12-25)
+have the time and the disk of a real one.
+
+## Shared beginnings and short messages
+
+Two options of the root shorten the time to the first token when the layers of a
+model are divided between nodes. Both are off by default and the launcher does
+not set them. See [how they work](../specs/shared-beginnings/spec.md).
+
+- `--share-common-beginnings` lets a new chat begin with a copy of what a
+  retained one has read. It needs `--max-retained-sessions`. It has no effect
+  unless `/health` lists `copies_beginnings` in `route_abilities`. A caller declares how many of the first messages many
+  users have in common with the header `X-Common-Messages`. Never forward that
+  header from a client, since a faster answer reveals that the text was read.
+- `--short-prefill-tokens 7` reads what a turn adds in pieces when it fits in one
+  chunk. It needs a larger `--prefill-chunk-tokens` and at least two
+  `--prefill-inflight-chunks`. Use it with CPU stages and compare it with zero.
+  Seven tokens fit in the exact window of the pinned CPU build.
+
+`shared_beginnings` in the session counters of `/health` tells how many chats
+began with a copy. Compare the token IDs of a copied chat with those of the same
+prompt on an engine without retained sessions and with the same chunk options.
+Other options may round a tie differently.
+
+Run `test_session_reuse`, `test_engine`, `test_recovery`, `test_server`,
+`test_protocol`, `test_model` and the `test_llama_cpp` suites after any change.
+`RUN_DISTRIBUTED_MODEL_TESTS=1` adds real stage processes.
+
+## Words drawn by the last node
+
+A request with a temperature needs no option. See
+[how it works](../specs/sampled-words/spec.md). `route_abilities` in `/health`
+lists what every node of the route can do, and it is empty when one of them runs
+an older version.
+
+- With `draws_words`, the last node draws the words. Without it, the root draws
+  them from the scores of the complete vocabulary, which takes far longer.
+- With `declared` and without `draws_words`, the last node cannot score words.
+  Then the server answers a request that has a temperature with status 400.
+
+An executor draws words if its last stage has `forward_scores`, or
+`project_sampling_logits` for the hidden state that `forward_hidden` returns.
+
+Run `test_sampled_words`, `test_lossless_sampling`, `test_protocol`,
+`test_engine`, `test_recovery`, `test_server` and `test_llama_cpp_stage` after any
+change. `test_sampled_words` runs the real loops of the stages with a tiny model
+and compares each answer with the reference in plain Python.
+`RUN_DISTRIBUTED_MODEL_TESTS=1` adds a real model in real processes.
+
+## Many chats on one route
+
+The words and the short messages of other chats go before the rest of a long
+text, and several texts go one after another. See
+[how it works](../specs/shared-route/spec.md). Nothing has to be turned on.
+
+- A compact CPU stage that holds more than one request gives way. `/health` says
+  so in the `interruptible` field of the stage. `--llama-cpp-uninterrupted` turns
+  it off on one stage, to compare or to save about 15 MB for each request.
+- `--prefill-inflight-chunks` is where the window of chunks starts. A root that
+  reads one chunk at a time sends up to four times as many when the stages are
+  far apart. `window_chunks` in the `prefill_window` of `/health` is the current
+  value. One chunk keeps waiting for each answer. All the texts share the window if
+  `route_abilities` has `holds_several`. Without it, each one has its own.
+- `--max-prefill-chunk-tokens` above `--prefill-chunk-tokens` lets the root choose
+  [the chunks of each text](../specs/shared-route/spec.md#each-text-has-its-own-chunks).
+  Give every stage the same number, 256 at most on CPU. An automatic route does it
+  for a model with experts. With other families, measure it first.
+- A node with the complete model and the `llama-cpp` executor serves up to
+  `--max-active-sequences` requests by turns and keeps up to
+  `--max-retained-sessions` conversations. Together they fit in
+  `--llama-cpp-max-sequences`. With other executors it serves one request at a
+  time and keeps none.
+- `--llama-cpp-waiting-tokens` lets the kept conversations wait in the RAM instead
+  of in places of their own, in one node or in a route. Give the same number to
+  every stage. The root then takes as many `--max-retained-sessions` as you want,
+  and `--max-retained-session-tokens` up to that number. An automatic route sets
+  all of them from `runtime.llamaCppWaitingTokens`.
+
+Measure with the texts of several chats that overlap, and compare the token IDs
+with those of each request alone. To see the effect of the distance on one host,
+add a delay to the loopback connections in a private network namespace. That is
+an emulated network, not evidence between hosts.
+
+Run `test_give_way`, `test_prompt_order`, `test_turns`, `test_conversations`,
+`test_waiting_requests`, `test_engine`, `test_sampled_words`, `test_session_reuse`,
+`test_recovery`, `test_local_prefill_pure` and `test_llama_cpp_stage` after any
+change. With `MYCELLIOS_LLAMA_CPP_DIR`, `MYCELLIOS_LLAMA_CPP_MODEL` and
+`MYCELLIOS_LLAMA_CPP_CONFIG`, `test_give_way` and `test_waiting_requests` also
+compare the bits of a real model, and `test_turns` the words of several chats and
+of a kept conversation.
+
+## Words in advance
+
+These options of the root make the nodes of a divided model work at the same
+time when few chats write. They are off by default. See
+[how they work](../specs/lookahead/spec.md).
+
+- `--lookahead-tokens` is how many guessed words may travel at once behind a
+  certain one, up to 16. The certain words of other requests take their places.
+  Start with one fewer than the stages, or with more when the nodes are far
+  apart: the root never sends more than are worth it. It needs two stages or more
+  and `--speculation off`. In the planner configuration it is
+  `runtime.lookaheadTokens`. Use it only when the root runs a version that knows
+  the option.
+- `--lookahead-gguf-package` and `--lookahead-gguf-package-id` name the sealed
+  package of a small complete model with the same tokens. It needs the
+  `llama-cpp` executor. Build it with one range that covers every layer. The
+  server refuses a package whose tokens differ. `--lookahead-threads` is 2 by
+  default.
+
+The small model must guess a word in less time than a stage takes. Leave it its
+own CPU threads. It follows up to four requests, each with its own context.
+`lookahead` in `/health` has the guesses sent and right, and the measured times of
+a complete trip, a stage and the root.
+
+Compare the same prompts with the option on and off, in turns, since the load of
+a shared host changes. The token IDs must be the same. The stages of one host
+compete for its memory, so expect less there than on separate hosts.
+
+Run `test_lookahead`, `test_engine`, `test_recovery`, `test_server`,
+`test_llama_cpp_draft` and `test_llama_cpp_team` after any change, and the
+`python-launcher`, `launch-agent-rpc` and `auto-distribute` tests for the
+launcher.

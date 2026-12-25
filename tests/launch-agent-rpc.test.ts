@@ -595,6 +595,32 @@ describe("HTTP LaunchAgent RPC", () => {
     );
   });
 
+  it("accepts bounded guessed words only with autoregressive decoding", () => {
+    const requestWith = (tokens: string, conveyor: { waves: number; bytes: number } | null = null) => {
+      const description = fixtureDescription("sha256:rpc-r1", conveyor);
+      const root = structuredClone(
+        description.launchOrder.find((process) => process.kind === "root-engine")!,
+      );
+      root.command.args.push("--lookahead-tokens", tokens);
+      return {
+        launchId: description.launchId,
+        pipelineId: description.pipelineId,
+        deploymentGeneration: description.deploymentGeneration,
+        nodeId: root.anchor.memberId,
+        process: root,
+      };
+    };
+    expect(() => validateLaunchAgentRpcStartRequest(requestWith("3"))).not.toThrow();
+    for (const tokens of ["0", "17"]) {
+      expect(() => validateLaunchAgentRpcStartRequest(requestWith(tokens))).toThrow(
+        "root_engine_lookahead_tokens_is_invalid",
+      );
+    }
+    expect(() =>
+      validateLaunchAgentRpcStartRequest(requestWith("3", { waves: 3, bytes: 64 * 1024 * 1024 })),
+    ).toThrow("root_engine_lookahead_requires_autoregressive_decoding");
+  });
+
   it("accepts a root engine launched with a sealed fused lookup", () => {
     const description = fixtureDescription(
       "sha256:rpc-r1",

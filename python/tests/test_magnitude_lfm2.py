@@ -19,9 +19,10 @@ import torch
 
 from distributed_runtime import native_gguf as gguf, native_gguf_remote as remote
 from distributed_runtime.engine import (
-    DistributedPipelineEngine, GenerationInput, GenerationOutput, LocalPipelineEngine, PipelineEngineConfig, _reserve_port,
+    DistributedPipelineEngine, GenerationInput, GenerationOutput, PipelineEngineConfig, _reserve_ports,
 )
 from distributed_runtime.executor_abi import validate_executor_chain
+from distributed_runtime.local_engine import LocalPipelineEngine
 from distributed_runtime.magnitude_lfm2 import MAX_CONTEXT, MAX_REQUESTS, StageMemory
 from distributed_runtime.magnitude_profiles import LFM2_PROFILES, Lfm2Profile
 from distributed_runtime.model import StageModelSpec
@@ -131,6 +132,10 @@ class MagnitudeLayerTests(unittest.TestCase):
         p = gguf.build_native_gguf_stage(
             self.source, self.root / "head", layer_start=0, layer_end=1, **self.options
         )
+        with self.assertRaisesRegex(gguf.NativeGgufError, "materialization contract"):
+            gguf.build_native_gguf_stage(
+                self.source, self.root / "view", layer_start=0, layer_end=1, llama_cpp_view=True, **self.options
+            )
         flags.extend(["--native-gguf-package", str(p.root), "--native-gguf-package-id", p.package_id])
         self.assertEqual(native_gguf_runtime_from_args(parser.parse_args(flags)), _binding(p))
         for field, value in (("codec", "int8"), ("max_active_sequences", MAX_REQUESTS + 1), ("speculation", "ngram")):
@@ -227,7 +232,7 @@ class MagnitudeLayerTests(unittest.TestCase):
         head, tail = gguf.build_native_gguf_fleet(
             self.source, self.root / "pair", ranges=[(0, 1), (1, 3)], **self.options,
         ).stages
-        port = _reserve_port()
+        port = _reserve_ports(1)[0]
         stage = StageProcessConfig(
             spec=_spec(tail), native_gguf=_binding(tail), pipeline_id=int(tail.artifact_identity[7:23], 16),
             listen_host="127.0.0.1", listen_port=port, return_host="127.0.0.1", return_port=0,

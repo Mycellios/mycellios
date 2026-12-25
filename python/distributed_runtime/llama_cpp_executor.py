@@ -11,7 +11,12 @@ micro-batch sizes that are bit-identical to one-position execution, and
 reports them in its READY frame. Every later input of at most
 ``exact_window`` positions is cut into chunks of that size, so a speculative
 wave gives the same result as decoding the same positions one at a time.
+The measurement covers short caches: past 256 positions the pinned CPU build
+rounds a position decoded alone differently from one in a larger chunk.
 Both decoding paths use the same bounded batches for longer prompt inputs.
+
+An interruptible stage answers in the pauses of a long input what the parent
+asks then. An input that runs in a pause can have its own ones (``PAUSED``).
 """
 
 from __future__ import annotations
@@ -19,8 +24,10 @@ from __future__ import annotations
 import importlib.util
 import json
 from pathlib import Path
+import queue
 import struct
 import sys
+import threading
 from typing import Any, BinaryIO
 
 import numpy as np
@@ -37,11 +44,20 @@ OP_TRUNCATE = 3
 OP_TOKENS = 4
 OP_HIDDEN = 5
 OP_CLOSE = 6
+OP_BEGIN_FROM = 7
+# An operation and the status of its answer carry this many times the number of
+# inputs that are paused while the parent waits for them.
+PAUSED = 0x40
+
+SOURCE_REQUEST_ID = struct.Struct("<q")
 
 # Output selection for OP_TOKENS / OP_HIDDEN on a tail stage.
 MODE_NONE = 0
 MODE_LAST = 1
 MODE_ALL = 2
+# The scores of every word instead of the likeliest one, for sampled answers.
+MODE_LAST_SCORES = 3
+MODE_ALL_SCORES = 4
 
 KIND_EMPTY = 0
 KIND_HIDDEN = 1
@@ -106,7 +122,44 @@ def _load_runtime(directory: Path):
     return module
 
 
+class _Inbox:
+    """Reads the requests of the parent as they arrive, also during a long one."""
+
+    def __init__(self, source: BinaryIO) -> None:
+        self._arrived: queue.SimpleQueue[tuple[int, int, int, int, bytes] | Exception] = queue.SimpleQueue()
+        self._next: tuple[int, int, int, int, bytes] | Exception | None = None
+        # It ends with the last request, so nothing holds stdin at exit.
+        threading.Thread(target=self._read, args=(source,), daemon=True).start()
+
+    def _read(self, source: BinaryIO) -> None:
+        try:
+            while True:
+                request = read_request(source)
+                self._arrived.put(request)
+                if request[0] == OP_CLOSE:
+                    return
+        except Exception as error:  # the parent has gone, too
+            self._arrived.put(error)
+
+    def get(self) -> tuple[int, int, int, int, bytes]:
+        request, self._next = self._next or self._arrived.get(), None
+        if isinstance(request, Exception):
+            raise request
+        return request
+
+    def urgent(self, paused: int) -> tuple[int, int, int, int, bytes] | None:
+        """A request that needs more inputs paused than this, if it has arrived."""
+
+        if self._next is None and not self._arrived.empty():
+            self._next = self._arrived.get()
+        if self._next is None or isinstance(self._next, Exception) or self._next[0] // PAUSED <= paused:
+            return None
+        return self.get()
+
+
 class _Executor:
+    _paused = 0  # the inputs that wait for the one that runs
+
     def __init__(self, runtime, config: dict[str, Any]) -> None:
         self.runtime = runtime
         build = runtime.PINNED_BUILDS[config["build"]]
@@ -131,6 +184,8 @@ class _Executor:
                 output_layer=config["output_layer"],
                 compact_cpu=bool(config.get("compact_cpu", False)),
                 muse_residual=config.get("muse_residual", False),
+                interruptible=config.get("interruptible", False),
+                waiting_tokens=config.get("waiting_tokens", 0),
             ),
         )
         self.exact_window = int(config["exact_window"])
@@ -197,6 +252,7 @@ class _Executor:
         outputs: list[np.ndarray] = []
         start = 0
         tail = self.stage.options.output_layer is None
+        scores = raw or mode in (MODE_LAST_SCORES, MODE_ALL_SCORES)
         committed = self.stage.sequence_length(request_id)
         try:
             for size in sizes:
@@ -206,7 +262,7 @@ class _Executor:
                 if tail and not raw:
                     # A prompt normally needs only the final vocabulary row.
                     # Verification and the exactness self-test still see every row.
-                    if mode == MODE_LAST:
+                    if mode in (MODE_LAST, MODE_LAST_SCORES):
                         rows = "last" if start == count else "none"
                     elif mode == MODE_NONE:
                         rows = "none"
@@ -217,7 +273,7 @@ class _Executor:
                 if not tail:
                     outputs.append(result.hidden)
                 elif result.logits is not None:
-                    outputs.append(result.logits if raw else result.logits.argmax(axis=1).astype(np.int32))
+                    outputs.append(result.logits if scores else result.logits.argmax(axis=1).astype(np.int32))
             if not outputs:
                 return None
             return outputs[0] if len(outputs) == 1 else np.concatenate(outputs)
@@ -229,38 +285,61 @@ class _Executor:
             raise
 
     def serve(self, source: BinaryIO, sink: BinaryIO) -> None:
-        while True:
-            op, mode, request_id, arg, payload = read_request(source)
-            try:
-                if op == OP_CLOSE:
-                    _write_json(sink, STATUS_OK, {"closed": True})
-                    return
-                if op == OP_BEGIN:
-                    self.stage.begin(request_id)
-                    write_response(sink, STATUS_OK, KIND_EMPTY, 0, b"")
-                elif op == OP_END:
-                    self.stage.end(request_id)
-                    write_response(sink, STATUS_OK, KIND_EMPTY, 0, b"")
-                elif op == OP_TRUNCATE:
-                    self.stage.truncate(request_id, arg)
-                    write_response(sink, STATUS_OK, KIND_EMPTY, 0, b"")
-                elif op in (OP_TOKENS, OP_HIDDEN):
-                    if op == OP_TOKENS:
-                        values = np.frombuffer(payload, dtype=np.int32)
-                    else:
-                        values = np.frombuffer(payload, dtype=np.float32).reshape(-1, self.stage.hidden_size)
-                    output = self._forward(request_id, values, mode, chunk=self.max_exact)
-                    if output is None:
-                        write_response(sink, STATUS_OK, KIND_EMPTY, 0, b"")
-                    elif output.dtype == np.int32:
-                        write_response(sink, STATUS_OK, KIND_TOKENS, int(output.shape[0]), output.tobytes())
-                    else:
-                        data = np.ascontiguousarray(output, dtype=np.float32)
-                        write_response(sink, STATUS_OK, KIND_HIDDEN, int(data.shape[0]), data.tobytes())
+        if not self.stage.options.interruptible:
+            while self._answer(read_request(source), sink):
+                pass
+            return
+        inbox = _Inbox(source)
+
+        def answer_first() -> None:
+            # One at each pause, so that the long input also advances.
+            request = inbox.urgent(self._paused)
+            if request is not None:
+                self._answer(request, sink)
+
+        self.stage.meanwhile = answer_first
+        while self._answer(inbox.get(), sink):
+            pass
+
+    def _answer(self, request: tuple[int, int, int, int, bytes], sink: BinaryIO) -> bool:
+        """Do what the parent asks. False when it closes the executor."""
+
+        op, mode, request_id, arg, payload = request
+        before, (self._paused, op) = self._paused, divmod(op, PAUSED)
+        mark = self._paused * PAUSED
+        try:
+            if op == OP_CLOSE:
+                _write_json(sink, STATUS_OK, {"closed": True})
+                return False
+            output = None
+            if op == OP_BEGIN:
+                self.stage.begin(request_id)
+            elif op == OP_BEGIN_FROM:
+                self.stage.begin_from(request_id, *SOURCE_REQUEST_ID.unpack(payload), arg)
+            elif op == OP_END:
+                self.stage.end(request_id)
+            elif op == OP_TRUNCATE:
+                self.stage.truncate(request_id, arg)
+            elif op in (OP_TOKENS, OP_HIDDEN):
+                if op == OP_TOKENS:
+                    values = np.frombuffer(payload, dtype=np.int32)
                 else:
-                    raise ValueError(f"unknown executor operation {op}")
-            except Exception as error:  # reported to the parent, which decides
-                _write_json(sink, STATUS_ERROR, {"error": f"{type(error).__name__}: {error}"})
+                    values = np.frombuffer(payload, dtype=np.float32).reshape(-1, self.stage.hidden_size)
+                output = self._forward(request_id, values, mode, chunk=self.max_exact)
+            else:
+                raise ValueError(f"unknown executor operation {op}")
+            if output is None:
+                write_response(sink, STATUS_OK | mark, KIND_EMPTY, 0, b"")
+            elif output.dtype == np.int32:
+                write_response(sink, STATUS_OK | mark, KIND_TOKENS, int(output.shape[0]), output.tobytes())
+            else:
+                data = np.ascontiguousarray(output, dtype=np.float32)
+                write_response(sink, STATUS_OK | mark, KIND_HIDDEN, int(data.shape[0]), data.tobytes())
+        except Exception as error:  # reported to the parent, which decides
+            _write_json(sink, STATUS_ERROR | mark, {"error": f"{type(error).__name__}: {error}"})
+        finally:
+            self._paused = before
+        return True
 
 
 def main() -> int:

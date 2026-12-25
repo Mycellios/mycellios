@@ -179,6 +179,8 @@ export interface DistributionWorkload {
   concurrentSequences: number;
   /** All resident llama.cpp sequences, including idle retained sessions. */
   llamaCppSlots?: number;
+  /** Tokens of the retained sessions that wait in RAM, outside those sequences. */
+  llamaCppWaitingTokens?: number;
   maxStages: number;
   maxQualityLoss: number;
   minRouteAvailability: number;

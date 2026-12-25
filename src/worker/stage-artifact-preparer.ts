@@ -28,6 +28,7 @@ const MAX_NATIVE_MANIFEST_BYTES = 16 * 1024 * 1024;
 const NATIVE_STAGE_MANIFEST = "native-stage.json";
 const NATIVE_STAGE_WEIGHTS = "native-stage.gguf";
 const NATIVE_STAGE_CONFIG = "config.json";
+const LLAMA_CPP_LAYOUT = "llama-cpp-view/1";
 const WINDOWS_VERIFICATION_BATCH_BYTES = 8 * 1024 * 1024;
 const WINDOWS_VERIFICATION_BYTES_PER_MS = (64 * 1024 * 1024) / 1_000;
 const NATIVE_STAGE_ENTRIES = [
@@ -423,7 +424,7 @@ export async function verifyNativeGgufStagePackage(
       profile.sha256 === sourceHash && profile.identity === binding.modelIdentity
       && profile.source === binding.modelSource && profile.revision === binding.modelRevision);
   if (
-    (!pinnedLfm2 && document.model.architecture !== "llama" && document.model.architecture !== "qwen3")
+    (!pinnedLfm2 && !["llama", "qwen3", "qwen3moe"].includes(String(document.model.architecture)))
     || typeof document.model.sourceGgufSha256 !== "string"
     || !SHA256.test(document.model.sourceGgufSha256)
   ) {
@@ -456,14 +457,17 @@ export async function verifyNativeGgufStagePackage(
     ],
     "native_stage_package_execution_is_invalid",
   );
-  const expectedLayout = document.model.architecture === "llama"
+  // llama.cpp loads the weights of its own packages as they are. Python checks
+  // that they are the view of this range, and that no other executor gets them.
+  const llamaCppView = document.execution.tensorLayout === LLAMA_CPP_LAYOUT && !pinnedLfm2;
+  const torchLayout = document.model.architecture === "llama"
     ? "llama-rope-qk-permuted"
     : "huggingface-row-major";
   if (
     document.execution.engine !== "mycellios-native-gguf"
     || document.execution.externalRuntimeRequired !== false
-    || document.execution.materialization !== "stage-only-dequantize-to-torch"
-    || document.execution.tensorLayout !== expectedLayout
+    || document.execution.materialization !== (llamaCppView ? "none" : "stage-only-dequantize-to-torch")
+    || (!llamaCppView && document.execution.tensorLayout !== torchLayout)
     || canonicalEvidenceJson(document.execution.executableGgmlTypes)
       !== canonicalEvidenceJson(NATIVE_EXECUTABLE_GGML_TYPES)
   ) {

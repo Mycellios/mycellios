@@ -5,7 +5,8 @@ into an authenticated, contiguous GDLP stage.  It deliberately does not invoke
 an external converter, splitter or model-serving daemon:
 
 * the parser validates GGUF v2/v3 metadata and tensor descriptors itself;
-* the writer copies only the selected raw tensor payloads into a new GGUF;
+* the writer copies only the selected raw tensor payloads into a new GGUF,
+  with their original names or as the file that llama.cpp loads;
 * the package identity seals source, layer range, config and every tensor;
 * the materializer dequantizes only the selected stage tensors and emits a
   short-lived SafeTensors snapshot consumed by the native Python stage runner.
@@ -30,7 +31,7 @@ import re
 import shutil
 import struct
 import sys
-from typing import Any, BinaryIO, Iterator, Mapping, Sequence
+from typing import Any, BinaryIO, Callable, Iterator, Mapping, Sequence
 import uuid
 
 import numpy as np
@@ -46,7 +47,11 @@ NATIVE_GGUF_STAGE_WEIGHTS = "native-stage.gguf"
 NATIVE_GGUF_STAGE_CONFIG = "config.json"
 NATIVE_GGUF_FLEET_SCHEMA = "gdlp-native-gguf-fleet/1"
 NATIVE_GGUF_FLEET_MANIFEST = "native-fleet.json"
-SUPPORTED_ARCHITECTURES = frozenset(("llama", "qwen3", "lfm2"))
+SUPPORTED_ARCHITECTURES = frozenset(("llama", "qwen3", "qwen3moe", "lfm2"))
+# The name of an architecture in config.json, when GGUF gives it another one.
+_CONFIG_MODEL_TYPES = {"qwen3moe": "qwen3_moe"}
+# The layout of a package whose weights llama.cpp loads as they are.
+LLAMA_CPP_LAYOUT = "llama-cpp-view/1"
 DEFAULT_ALIGNMENT = 32
 MAX_METADATA_ITEMS = 1_000_000
 MAX_TENSORS = 2_000_000
@@ -95,6 +100,28 @@ class GgufTensor:
         }
 
 
+CopyTensors = Callable[[BinaryIO, Sequence[tuple[GgufTensor, Sequence[int]]]], None]
+"""Write tensors of a source at all the places that each one has in a file."""
+
+
+@dataclass(frozen=True, slots=True)
+class StageTensor:
+    """A tensor of a stage file: a copy of one of the source, or bytes of its own."""
+
+    name: str
+    dimensions: tuple[int, ...]
+    ggml_type: int
+    size_bytes: int
+    source: GgufTensor | None = None
+    payload: bytes = b""
+
+    @classmethod
+    def copy_of(cls, tensor: GgufTensor, name: str | None = None) -> StageTensor:
+        return cls(name or tensor.name, tensor.dimensions, tensor.ggml_type, tensor.size_bytes, tensor)
+
+    manifest_record = GgufTensor.manifest_record
+
+
 @dataclass(frozen=True, slots=True)
 class GgufDocument:
     path: Path
@@ -130,6 +157,7 @@ class NativeGgufStagePackage:
     layer_end: int
     total_layers: int
     tensor_names: tuple[str, ...]
+    llama_cpp_view: bool = False  # llama.cpp loads these weights as they are
 
     @property
     def artifact_identity(self) -> str:
@@ -321,9 +349,15 @@ def build_native_gguf_stage(
     total_layers: int | None = None,
     model_source: str,
     model_revision: str | None,
+    llama_cpp_view: bool = False,
     _source_document: GgufDocument | None = None,
+    _copy: CopyTensors | None = None,
 ) -> NativeGgufStagePackage:
-    """Atomically build one authenticated contiguous native GGUF stage."""
+    """Atomically build one authenticated contiguous native GGUF stage.
+
+    With ``llama_cpp_view`` its weights are the file that llama.cpp loads, so
+    the node keeps them once. No other executor can use them.
+    """
 
     requested_source = Path(source_gguf).expanduser().resolve()
     source = _source_document or parse_gguf(requested_source)
@@ -372,7 +406,16 @@ def build_native_gguf_stage(
         layer_end=layer_end,
         total_layers=total_layers,
     )
+    metadata = _stage_metadata(source, layer_start=layer_start, layer_end=layer_end, total_layers=total_layers)
+    tensors = [StageTensor.copy_of(tensor) for tensor in selected]
     target = Path(destination).expanduser().resolve()
+    if llama_cpp_view:
+        from .llama_cpp_view import plan_view  # it is written with this module
+
+        tensors, metadata, _view = plan_view(
+            replace(source, metadata=tuple(metadata), tensors=selected), target,
+            layer_start=layer_start, layer_end=layer_end, total_layers=total_layers,
+        )
     if target.exists():
         raise FileExistsError(target)
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -380,14 +423,11 @@ def build_native_gguf_stage(
     temporary.mkdir()
     try:
         stage_path = temporary / NATIVE_GGUF_STAGE_WEIGHTS
-        _write_stage_gguf(
-            source,
-            stage_path,
-            selected,
-            layer_start=layer_start,
-            layer_end=layer_end,
-            total_layers=total_layers,
+        write_gguf(
+            stage_path, metadata, tensors, version=source.version, alignment=source.alignment,
+            copy=_copy or copy_from(source.path),
         )
+        written = parse_gguf(stage_path)  # the only time that the build reads it back
         copied_config = temporary / NATIVE_GGUF_STAGE_CONFIG
         shutil.copyfile(config_path, copied_config)
         without_id = {
@@ -406,28 +446,19 @@ def build_native_gguf_stage(
                 "last": layer_end == total_layers,
             },
             "files": {
-                NATIVE_GGUF_STAGE_WEIGHTS: _file_record(stage_path),
+                NATIVE_GGUF_STAGE_WEIGHTS: {"sizeBytes": stage_path.stat().st_size, "sha256": written.file_sha256},
                 NATIVE_GGUF_STAGE_CONFIG: _file_record(copied_config),
             },
-            "tensors": [tensor.manifest_record() for tensor in selected],
-            "execution": {
-                "engine": "mycellios-native-gguf",
-                "externalRuntimeRequired": False,
-                "materialization": "stage-only-dequantize-to-torch",
-                "tensorLayout": (
-                    "llama-rope-qk-permuted"
-                    if architecture == "llama"
-                    else "huggingface-row-major"
-                ),
-                "executableGgmlTypes": sorted(_EXECUTABLE_GGML_TYPES),
-            },
+            "tensors": [tensor.manifest_record() for tensor in tensors],
+            "execution": _execution_contract(architecture, llama_cpp_view),
         }
         package_id = hashlib.sha256(_canonical_json(without_id)).hexdigest()
         manifest = {**without_id, "packageId": package_id}
         _write_json_atomic(temporary / NATIVE_GGUF_STAGE_MANIFEST, manifest)
-        verified = verify_native_gguf_stage(temporary)
+        package, sealed, config = _open_stage(temporary)
+        _check_weights(package, sealed, config, written)
         os.replace(temporary, target)
-        return replace(verified, root=target)
+        return replace(package, root=target)
     except BaseException:
         shutil.rmtree(temporary, ignore_errors=True)
         raise
@@ -442,6 +473,7 @@ def build_native_gguf_fleet(
     model_revision: str | None,
     ranges: Sequence[tuple[int, int]] | None = None,
     layers_per_stage: int | None = None,
+    llama_cpp_view: bool = False,
 ) -> NativeGgufFleet:
     """Compile a complete contiguous stage fleet with one source scan.
 
@@ -495,6 +527,7 @@ def build_native_gguf_fleet(
                 total_layers=declared_layers,
                 model_source=model_source,
                 model_revision=model_revision,
+                llama_cpp_view=llama_cpp_view,
                 _source_document=source,
             )
             if fleet_config_sha256 is None:
@@ -676,15 +709,66 @@ def verify_native_gguf_stage(
     return package
 
 
+def identify_native_gguf_stage(package_root: str | os.PathLike[str], **expected: Any) -> NativeGgufStagePackage:
+    """What a sealed package says that it is, checked as ``verify_native_gguf_stage`` does.
+
+    Its id covers all of it and the digest of the weights, which are not read.
+    The runner reads and checks them right before it uses them, so a start needs
+    one pass over many gigabytes and not one for each question about them.
+    """
+
+    return _open_stage(package_root, **expected)[0]
+
+
 def inspect_native_gguf_stage(
+    package_root: str | os.PathLike[str], **expected: Any,
+) -> tuple[NativeGgufStagePackage, GgufDocument]:
+    """Verify the stage and return its authenticated header for immediate use."""
+
+    package, manifest, config = _open_stage(package_root, **expected)
+    with _verified_file(package.root, NATIVE_GGUF_STAGE_WEIGHTS, manifest["files"]) as (stream, size, digest):
+        header = parse_gguf_header(stream, size)
+        parsed = GgufDocument(package.root / NATIVE_GGUF_STAGE_WEIGHTS, *header, digest)
+    _check_weights(package, manifest, config, parsed)
+    return package, parsed
+
+
+def _check_weights(
+    package: NativeGgufStagePackage, manifest: Mapping[str, Any], config: Mapping[str, Any], parsed: GgufDocument,
+) -> None:
+    """The header of the weights is what the package says."""
+
+    layers = {"layer_start": package.layer_start, "layer_end": package.layer_end, "total_layers": package.total_layers}
+    if parsed.architecture != package.architecture:
+        raise NativeGgufError("native GGUF architecture differs from manifest")
+    metadata = parsed.metadata_map()
+    for key, value in {**layers, "source_sha256": package.source_gguf_sha256}.items():
+        if metadata.get(f"mycellios.stage.{key}") != value:
+            raise NativeGgufError(f"native GGUF metadata 'mycellios.stage.{key}' is inconsistent")
+    if len(manifest["tensors"]) != len(parsed.tensors):
+        raise NativeGgufError("native GGUF tensor count differs from manifest")
+    if manifest["tensors"] != [tensor.manifest_record() for tensor in parsed.tensors]:
+        raise NativeGgufError("native GGUF tensor directory differs from manifest")
+    if package.llama_cpp_view:
+        from .llama_cpp_view import read_view  # it reads with this module
+
+        read_view(parsed, **layers)
+    else:
+        _validate_selected_tensor_coverage(parsed.tensors, architecture=package.architecture, **layers)
+    _validate_config_against_gguf(
+        config, architecture=package.architecture, total_layers=package.total_layers, metadata=metadata,
+    )
+
+
+def _open_stage(
     package_root: str | os.PathLike[str],
     *,
     expected_package_id: str | None = None,
     expected_layer_start: int | None = None,
     expected_layer_end: int | None = None,
     expected_total_layers: int | None = None,
-) -> tuple[NativeGgufStagePackage, GgufDocument]:
-    """Verify the stage and return its authenticated header for immediate use."""
+) -> tuple[NativeGgufStagePackage, Mapping[str, Any], Mapping[str, Any]]:
+    """Check everything in a package but its weights. Returns its manifest and config too."""
 
     root = Path(package_root).expanduser().resolve()
     manifest_path = root / NATIVE_GGUF_STAGE_MANIFEST
@@ -735,21 +819,17 @@ def inspect_native_gguf_stage(
         ),
         "execution",
     )
-    if execution.get("engine") != "mycellios-native-gguf":
+    llama_cpp_view = execution.get("tensorLayout") == LLAMA_CPP_LAYOUT and architecture != "lfm2"
+    contract = _execution_contract(architecture, llama_cpp_view)
+    if execution.get("engine") != contract["engine"]:
         raise NativeGgufError("native GGUF execution engine is invalid")
     if execution.get("externalRuntimeRequired") is not False:
         raise NativeGgufError("native GGUF package cannot require an external runtime")
-    if execution.get("materialization") != "stage-only-dequantize-to-torch":
+    if execution.get("materialization") != contract["materialization"]:
         raise NativeGgufError("native GGUF materialization contract is invalid")
-    expected_layout = (
-        "llama-rope-qk-permuted"
-        if architecture == "llama"
-        else "huggingface-row-major"
-    )
-    if execution.get("tensorLayout") != expected_layout:
+    if execution.get("tensorLayout") != contract["tensorLayout"]:
         raise NativeGgufError("native GGUF tensor layout is invalid")
-    executable_types = execution.get("executableGgmlTypes")
-    if executable_types != sorted(_EXECUTABLE_GGML_TYPES):
+    if execution.get("executableGgmlTypes") != contract["executableGgmlTypes"]:
         raise NativeGgufError("native GGUF executable type contract is invalid")
     stage = _exact_mapping(
         document.get("stage"),
@@ -777,53 +857,25 @@ def inspect_native_gguf_stage(
         (NATIVE_GGUF_STAGE_WEIGHTS, NATIVE_GGUF_STAGE_CONFIG),
         "files",
     )
-    with _verified_file(root, NATIVE_GGUF_STAGE_WEIGHTS, files) as (stream, size, weights_digest):
-        header = parse_gguf_header(stream, size)
-        parsed = GgufDocument(root / NATIVE_GGUF_STAGE_WEIGHTS, *header, weights_digest)
+    _path, _info, _size, weights_digest = _sealed_file(root, NATIVE_GGUF_STAGE_WEIGHTS, files)
     with _verified_file(root, NATIVE_GGUF_STAGE_CONFIG, files) as (stream, _, config_digest):
         config = _parse_config(stream.read().decode("utf-8"))
     if architecture == "lfm2":
         _validate_lfm2_source(source_digest, config_digest, model_source, model_revision)
-    if parsed.architecture != architecture:
-        raise NativeGgufError("native GGUF architecture differs from manifest")
-    metadata = parsed.metadata_map()
-    expected_metadata = {
-        "mycellios.stage.layer_start": layer_start,
-        "mycellios.stage.layer_end": layer_end,
-        "mycellios.stage.total_layers": total_layers,
-        "mycellios.stage.source_sha256": source_digest,
-    }
-    for key, expected in expected_metadata.items():
-        if metadata.get(key) != expected:
-            raise NativeGgufError(f"native GGUF metadata {key!r} is inconsistent")
 
-    tensors_value = document.get("tensors")
-    if not isinstance(tensors_value, list) or not tensors_value:
+    tensors = document.get("tensors")
+    if not isinstance(tensors, list) or not tensors:
         raise NativeGgufError("native GGUF manifest tensor list is empty")
-    if len(tensors_value) != len(parsed.tensors):
-        raise NativeGgufError("native GGUF tensor count differs from manifest")
-    for record, tensor in zip(tensors_value, parsed.tensors, strict=True):
-        if record != tensor.manifest_record():
-            raise NativeGgufError("native GGUF tensor directory differs from manifest")
+    for value in tensors:
+        record = _exact_mapping(value, ("name", "dimensions", "ggmlType", "sizeBytes"), "tensor")
         # Python equality alone would also accept booleans and integral floats.
         _nonempty(record["name"], "tensor name")
         _integer(record["ggmlType"], "tensor type")
         _positive_integer(record["sizeBytes"], "tensor size")
+        if not isinstance(record["dimensions"], list):
+            raise NativeGgufError("tensor dimensions must be a list")
         for dimension in record["dimensions"]:
             _positive_integer(dimension, "tensor dimension")
-    _validate_selected_tensor_coverage(
-        parsed.tensors,
-        architecture=architecture,
-        layer_start=layer_start,
-        layer_end=layer_end,
-        total_layers=total_layers,
-    )
-    _validate_config_against_gguf(
-        config,
-        architecture=architecture,
-        total_layers=total_layers,
-        metadata=metadata,
-    )
     return NativeGgufStagePackage(
         root=root,
         package_id=package_id,
@@ -836,8 +888,9 @@ def inspect_native_gguf_stage(
         layer_start=layer_start,
         layer_end=layer_end,
         total_layers=total_layers,
-        tensor_names=tuple(tensor.name for tensor in parsed.tensors),
-    ), parsed
+        tensor_names=tuple(record["name"] for record in tensors),
+        llama_cpp_view=llama_cpp_view,
+    ), document, config
 
 
 def materialize_native_gguf_stage(
@@ -847,8 +900,7 @@ def materialize_native_gguf_stage(
     """Materialize only one verified stage as a temporary HF/SafeTensors snapshot."""
 
     package = verify_native_gguf_stage(package_root)
-    if package.architecture == "lfm2":
-        raise NativeGgufError("LFM2 requires the magnitude-lfm2 executor")
+    require_torch_package(package)
     target = Path(destination).expanduser().resolve()
     if target.exists():
         raise FileExistsError(target)
@@ -902,6 +954,17 @@ def materialize_native_gguf_stage(
     except BaseException:
         shutil.rmtree(temporary, ignore_errors=True)
         raise
+
+
+def require_torch_package(package: NativeGgufStagePackage) -> None:
+    """Refuse what only another executor can compute."""
+
+    if package.architecture == "lfm2":
+        raise NativeGgufError("LFM2 requires the magnitude-lfm2 executor")
+    if package.architecture == "qwen3moe":
+        raise NativeGgufError("Qwen3 with experts requires the llama-cpp executor")
+    if package.llama_cpp_view:
+        raise NativeGgufError("this native GGUF package requires the llama-cpp executor")
 
 
 def dequantize_gguf_tensor(tensor: GgufTensor, raw: bytes) -> torch.Tensor:
@@ -1160,10 +1223,6 @@ def _dequantize_k_blocks(raw: bytes, ggml_type: int) -> np.ndarray:
     return values.astype(np.float32, copy=False).reshape(-1)
 
 
-def _half(raw: np.ndarray) -> float:
-    return float(raw.copy().view("<f2")[0])
-
-
 def _halves(raw: np.ndarray) -> np.ndarray:
     return raw.copy().view("<f2").reshape(raw.shape[0]).astype(np.float32)
 
@@ -1334,167 +1393,9 @@ def _decode_q8_k_blocks(blocks: np.ndarray) -> np.ndarray:
     return d[:, None] * blocks[:, 4:260].view(np.int8).astype(np.float32)
 
 
-def _decode_q2_k(block: np.ndarray) -> np.ndarray:
-    scales = block[:16]
-    quants = block[16:80]
-    d = _half(block[80:82])
-    minimum = _half(block[82:84])
-    output: list[np.ndarray] = []
-    scale_index = 0
-    for base in (0, 32):
-        q = quants[base : base + 32]
-        for shift in (0, 2, 4, 6):
-            for half in (q[:16], q[16:]):
-                encoded_scale = int(scales[scale_index])
-                scale_index += 1
-                local_d = d * (encoded_scale & 0x0F)
-                local_min = minimum * (encoded_scale >> 4)
-                values = ((half >> shift) & 0x03).astype(np.float32)
-                output.append(local_d * values - local_min)
-    return np.concatenate(output)
-
-
-def _decode_q3_k(block: np.ndarray) -> np.ndarray:
-    high_mask = block[:32]
-    quants = block[32:96]
-    packed_scales = block[96:108]
-    d = _half(block[108:110])
-    scale_words = [
-        int.from_bytes(packed_scales[offset : offset + 4].tobytes(), "little")
-        for offset in (0, 4, 8)
-    ]
-    mask_low = 0x03030303
-    mask_nibble = 0x0F0F0F0F
-    temporary = scale_words[2]
-    expanded_words = (
-        (scale_words[0] & mask_nibble)
-        | (((temporary >> 0) & mask_low) << 4),
-        (scale_words[1] & mask_nibble)
-        | (((temporary >> 2) & mask_low) << 4),
-        ((scale_words[0] >> 4) & mask_nibble)
-        | (((temporary >> 4) & mask_low) << 4),
-        ((scale_words[1] >> 4) & mask_nibble)
-        | (((temporary >> 6) & mask_low) << 4),
-    )
-    scales = np.frombuffer(
-        b"".join(word.to_bytes(4, "little") for word in expanded_words),
-        dtype=np.uint8,
-    ).astype(np.int16) - 32
-    output: list[np.ndarray] = []
-    scale_index = 0
-    mask_bit = 1
-    for base in (0, 32):
-        q = quants[base : base + 32]
-        for shift in (0, 2, 4, 6):
-            for offset in (0, 16):
-                low = ((q[offset : offset + 16] >> shift) & 0x03).astype(
-                    np.int16
-                )
-                high = high_mask[offset : offset + 16] & mask_bit
-                signed = low - np.where(high != 0, 0, 4)
-                output.append(
-                    (d * int(scales[scale_index]) * signed).astype(np.float32)
-                )
-                scale_index += 1
-            mask_bit <<= 1
-    return np.concatenate(output)
-
-
-def _k_scale_min(index: int, packed: np.ndarray) -> tuple[int, int]:
-    if index < 4:
-        return int(packed[index] & 63), int(packed[index + 4] & 63)
-    scale = int(packed[index + 4] & 0x0F) | (
-        int(packed[index - 4] >> 6) << 4
-    )
-    minimum = int(packed[index + 4] >> 4) | (
-        int(packed[index] >> 6) << 4
-    )
-    return scale, minimum
-
-
-def _decode_q4_k(block: np.ndarray) -> np.ndarray:
-    d = _half(block[:2])
-    minimum = _half(block[2:4])
-    scales = block[4:16]
-    quants = block[16:144]
-    output: list[np.ndarray] = []
-    for pair in range(4):
-        q = quants[pair * 32 : (pair + 1) * 32]
-        for local, values in enumerate((q & 0x0F, q >> 4)):
-            scale, encoded_min = _k_scale_min(pair * 2 + local, scales)
-            output.append(
-                (
-                    d * scale * values.astype(np.float32)
-                    - minimum * encoded_min
-                ).astype(np.float32)
-            )
-    return np.concatenate(output)
-
-
-def _decode_q5_k(block: np.ndarray) -> np.ndarray:
-    d = _half(block[:2])
-    minimum = _half(block[2:4])
-    scales = block[4:16]
-    high = block[16:48]
-    low = block[48:176]
-    output: list[np.ndarray] = []
-    high_bits = ((1, 2), (4, 8), (16, 32), (64, 128))
-    for pair, bits in enumerate(high_bits):
-        q = low[pair * 32 : (pair + 1) * 32]
-        pairs = ((q & 0x0F, bits[0]), (q >> 4, bits[1]))
-        for local, (values, bit) in enumerate(pairs):
-            scale, encoded_min = _k_scale_min(pair * 2 + local, scales)
-            quant = values.astype(np.int16) + np.where(high & bit, 16, 0)
-            output.append(
-                (d * scale * quant - minimum * encoded_min).astype(np.float32)
-            )
-    return np.concatenate(output)
-
-
-def _decode_q6_k(block: np.ndarray) -> np.ndarray:
-    low = block[:128]
-    high = block[128:192]
-    scales = block[192:208].view(np.int8).astype(np.int16)
-    d = _half(block[208:210])
-    output = np.empty(256, dtype=np.float32)
-    for segment in range(2):
-        ql = low[segment * 64 : (segment + 1) * 64]
-        qh = high[segment * 32 : (segment + 1) * 32]
-        local_scales = scales[segment * 8 : (segment + 1) * 8]
-        for index in range(32):
-            scale_pair = index // 16
-            quantized = (
-                int(ql[index] & 0x0F) | (int((qh[index] >> 0) & 0x03) << 4),
-                int(ql[index + 32] & 0x0F)
-                | (int((qh[index] >> 2) & 0x03) << 4),
-                int(ql[index] >> 4) | (int((qh[index] >> 4) & 0x03) << 4),
-                int(ql[index + 32] >> 4)
-                | (int((qh[index] >> 6) & 0x03) << 4),
-            )
-            positions = (index, index + 32, index + 64, index + 96)
-            for group, (position, quant) in enumerate(
-                zip(positions, quantized, strict=True)
-            ):
-                output[segment * 128 + position] = (
-                    d * int(local_scales[scale_pair + group * 2]) * (quant - 32)
-                )
-    return output
-
-
-def _decode_q8_k(block: np.ndarray) -> np.ndarray:
-    d = float(block[:4].copy().view("<f4")[0])
-    return d * block[4:260].view(np.int8).astype(np.float32)
-
-
-def _write_stage_gguf(
-    source: GgufDocument,
-    destination: Path,
-    tensors: Sequence[GgufTensor],
-    *,
-    layer_start: int,
-    layer_end: int,
-    total_layers: int,
-) -> None:
+def _stage_metadata(
+    source: GgufDocument, *, layer_start: int, layer_end: int, total_layers: int,
+) -> list[GgufMetadata]:
     architecture_prefix = source.architecture + "."
     retained_general = frozenset(
         (
@@ -1521,18 +1422,40 @@ def _write_stage_gguf(
     deduplicated: dict[str, GgufMetadata] = {}
     for entry in metadata:
         deduplicated[entry.key] = entry
-    metadata = list(deduplicated.values())
+    return list(deduplicated.values())
+
+
+def _execution_contract(architecture: str, llama_cpp_view: bool) -> dict[str, Any]:
+    torch_layout = "llama-rope-qk-permuted" if architecture == "llama" else "huggingface-row-major"
+    return {
+        "engine": "mycellios-native-gguf",
+        "externalRuntimeRequired": False,
+        "materialization": "none" if llama_cpp_view else "stage-only-dequantize-to-torch",
+        "tensorLayout": LLAMA_CPP_LAYOUT if llama_cpp_view else torch_layout,
+        "executableGgmlTypes": sorted(_EXECUTABLE_GGML_TYPES),
+    }
+
+
+def write_gguf(
+    destination: Path,
+    metadata: Sequence[GgufMetadata],
+    tensors: Sequence[StageTensor],
+    *,
+    version: int,
+    alignment: int,
+    copy: CopyTensors,
+) -> None:
+    """Write each tensor straight to its place, in the order that ``copy`` likes."""
 
     offsets: list[int] = []
     cursor = 0
     for tensor in tensors:
-        cursor = _align(cursor, source.alignment)
+        cursor = _align(cursor, alignment)
         offsets.append(cursor)
         cursor += tensor.size_bytes
-
-    with destination.open("wb") as output, source.path.open("rb") as input_stream:
+    with destination.open("w+b") as output:
         output.write(b"GGUF")
-        output.write(struct.pack("<IQQ", source.version, len(tensors), len(metadata)))
+        output.write(struct.pack("<IQQ", version, len(tensors), len(metadata)))
         for entry in metadata:
             _write_string(output, entry.key)
             output.write(struct.pack("<I", entry.value_type))
@@ -1543,17 +1466,30 @@ def _write_stage_gguf(
             for dimension in tensor.dimensions:
                 output.write(struct.pack("<Q", dimension))
             output.write(struct.pack("<IQ", tensor.ggml_type, offset))
-        _pad_to_alignment(output, source.alignment)
+        _pad_to_alignment(output, alignment)
         data_start = output.tell()
+        places: dict[str, tuple[GgufTensor, list[int]]] = {}
         for tensor, offset in zip(tensors, offsets, strict=True):
-            desired = data_start + offset
-            if output.tell() > desired:
-                raise NativeGgufError("native GGUF writer produced overlapping tensors")
-            output.write(b"\0" * (desired - output.tell()))
-            input_stream.seek(tensor.data_offset)
-            _copy_exact(input_stream, output, tensor.size_bytes)
+            if tensor.source is not None:
+                places.setdefault(tensor.source.name, (tensor.source, []))[1].append(data_start + offset)
+            else:
+                output.seek(data_start + offset)  # what a seek jumps over reads as zeros
+                output.write(tensor.payload)
+        copy(output, tuple(places.values()))
         output.flush()
         os.fsync(output.fileno())
+
+
+def copy_from(path: Path) -> CopyTensors:
+    def copy(output: BinaryIO, tensors: Sequence[tuple[GgufTensor, Sequence[int]]]) -> None:
+        with path.open("rb") as source:
+            for tensor, places in tensors:
+                for place in places:
+                    source.seek(tensor.data_offset)
+                    output.seek(place)
+                    _copy_exact(source, output, tensor.size_bytes)
+
+    return copy
 
 
 def _select_stage_tensors(
@@ -1688,7 +1624,7 @@ def _validate_config_against_gguf(
         raise NativeGgufError("config num_hidden_layers differs from GGUF")
     if not isinstance(hidden_size, int) or hidden_size < 1 or hidden_size != gguf_hidden:
         raise NativeGgufError("config hidden_size differs from GGUF")
-    if config.get("model_type") != architecture:
+    if config.get("model_type") != _CONFIG_MODEL_TYPES.get(architecture, architecture):
         raise NativeGgufError("config model_type differs from GGUF architecture")
 
 
@@ -1883,11 +1819,7 @@ def _file_identity(info: os.stat_result) -> tuple[int, ...]:
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, stamp
 
 
-@contextmanager
-def _verified_file(
-    root: Path, name: str, files: Mapping[str, Any]
-) -> Iterator[tuple[BinaryIO, int, str]]:
-    """Authenticate before parsing, then read the header on the very same handle."""
+def _sealed_file(root: Path, name: str, files: Mapping[str, Any]) -> tuple[Path, os.stat_result, int, str]:
     record = _exact_mapping(files.get(name), ("sizeBytes", "sha256"), name)
     size = _positive_integer(record.get("sizeBytes"), f"{name} size")
     digest = _digest(record.get("sha256"), f"{name} SHA-256")
@@ -1895,6 +1827,15 @@ def _verified_file(
     info = path.lstat()
     if not path.is_file() or info.st_size != size:
         raise NativeGgufError(f"native GGUF package file {name!r} size differs")
+    return path, info, size, digest
+
+
+@contextmanager
+def _verified_file(
+    root: Path, name: str, files: Mapping[str, Any]
+) -> Iterator[tuple[BinaryIO, int, str]]:
+    """Authenticate before parsing, then read the header on the very same handle."""
+    path, info, size, digest = _sealed_file(root, name, files)
     with path.open("rb") as stream:
         before = _file_identity(info)
         opened = os.fstat(stream.fileno())
@@ -1987,6 +1928,7 @@ __all__ = [
     "GgufDocument",
     "GgufMetadata",
     "GgufTensor",
+    "LLAMA_CPP_LAYOUT",
     "NATIVE_GGUF_STAGE_CONFIG",
     "NATIVE_GGUF_FLEET_MANIFEST",
     "NATIVE_GGUF_FLEET_SCHEMA",
@@ -1996,12 +1938,16 @@ __all__ = [
     "NativeGgufError",
     "NativeGgufFleet",
     "NativeGgufStagePackage",
+    "StageTensor",
     "build_native_gguf_fleet",
     "build_native_gguf_stage",
+    "copy_from",
     "dequantize_gguf_tensor",
+    "identify_native_gguf_stage",
     "inspect_native_gguf_stage",
     "materialize_native_gguf_stage",
     "parse_gguf",
     "verify_native_gguf_fleet",
     "verify_native_gguf_stage",
+    "write_gguf",
 ]

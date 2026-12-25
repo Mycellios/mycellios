@@ -88,6 +88,24 @@ or TEE feature track.
 - Validate supported GPU execution shapes on real, distinct hosts.
 - Publish repeatable LAN/WAN profiles with hardware and software identities.
 
+For models divided between CPU nodes, the
+[summary of the measurements](STATUS_AND_EVIDENCE.md#dividing-a-model-between-cpu-nodes-summary-2026-12-25)
+says what helped and what did not. These are the next steps, in the order in which
+they look worth it. The ones that promise speed are hypotheses until somebody
+measures them:
+
+1. Find why some long texts stall between two hosts.
+2. Take the package of the small model to the root of an automatic route, so words
+   in advance also help with free text.
+3. Let the planner choose the tokens of the conversations that wait and the words
+   in advance, from the free memory and the measured times of the nodes.
+4. Let the planner give fewer layers to a root that also guesses, and uneven parts
+   of a model with experts to unequal nodes.
+5. On slow connections, send a chunk in smaller parts, so the words of other chats
+   do not wait for it.
+6. With a GPU: larger chunks, one batch with several requests, and a small model
+   trained to guess for the large one.
+
 ## Later — productization
 
 **Entry condition:** the native runtime has a defensible reliability and

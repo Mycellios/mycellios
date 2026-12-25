@@ -1244,6 +1244,39 @@ These rules apply to the complete repository.
   matching token IDs and a separate memory budget. Keep its KV scoped to one
   request and verify every proposal with the target. Check test_llama_cpp_draft
   and test_macro_wave_adapter. This adapter is not a public launch profile.
+  A private node team (specs/node-teams/spec.md) divides the tokens of one
+  request between nodes with the same complete GGUF. Members take whole
+  64-token units of a prompt, 8 or more tokens of its shorter end and at most 7 of
+  a verification run. The leader must be able to finish alone at any point.
+  Remembered rows stay in memory, within one scope. Check test_llama_cpp_team.
+  A new chat of a layer pipeline may begin with a copy of the common text that a
+  retained one has read (specs/shared-beginnings/spec.md). Only the coordinator
+  may declare text common, never a client. Keep every chunk within that text or
+  outside it, so a copy gives what reading it all would. Check test_session_reuse
+  and test_engine.
+  The last stage draws the words of a request with a temperature
+  (specs/sampled-words/spec.md). The number of a word depends only on its seed and
+  place, so keep it that way for guesses, retries and recovery. Send a frame that
+  older stages do not know only when StageAbility in READY says that all of them
+  do. A route whose last stage cannot score words refuses such a request instead
+  of failing. Check test_sampled_words and test_lossless_sampling.
+  The root of a layer pipeline may send guessed words behind the pending ones
+  (specs/lookahead/spec.md). Each travels alone in an ordinary frame, so answers do
+  not change. Only the root needs to know the option. Keep it off for older roots,
+  whose server would not start. A small model that guesses must have the same
+  tokens. Check test_lookahead and test_recovery.
+  A long text does not stop the other chats of a layer pipeline
+  (specs/shared-route/spec.md). Compact CPU stages pause only after a complete ggml
+  operation, and every request has its own context, so its bits do not change.
+  Keep the frames of one request in order, and let each stage decide alone, since
+  older ones serve in the order of arrival. Check test_give_way and
+  test_prompt_order, also with a real model when the pinned llama.cpp changes.
+  A node with the complete model serves its chats by turns in the only thread that
+  uses the runner, and keeps conversations only with llama.cpp. An error ends one
+  request, never that thread. Check test_turns and test_conversations.
+  Kept conversations may wait in RAM instead of in a llama.cpp sequence, never on
+  a disk. Only the stage knows where each one is, and a request that is computing
+  keeps its sequence. Check test_waiting_requests, also with a real model.
   Preserve the native stream's validated finish reason for tasks and canaries.
   EOS can coincide with the output cap. Check adapters and worker-hardening.
   Check full-block prefill, truncation and verification against one stage
