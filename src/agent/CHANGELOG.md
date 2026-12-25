@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.151.2] - 2026-12-25
+
+### Fixed
+
+- Mico can now try your configured backup model when Mycellios reaches its spending limit or the selected model becomes unavailable before the request is sent.
+
 ## [0.151.1] - 2026-12-25
 
 ### Fixed
