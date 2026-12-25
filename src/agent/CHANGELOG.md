@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.150.1] - 2026-12-25
+
+### Fixed
+
+- Chat no longer reports “No speech was detected” when you try to finish dictation while the microphone is still starting.
+
 ## [0.150.0] - 2026-12-24
 
 ### Added
