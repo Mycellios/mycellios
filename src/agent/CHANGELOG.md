@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.151.1] - 2026-12-25
+
+### Fixed
+
+- Messages waiting for a server update now retry automatically when the connection returns, without waiting up to five extra minutes for the previous reservation to expire.
+- Mico can reply in another conversation while a task waits for you to take control of the computer. The computer stays reserved for you.
+
 ## [0.151.0] - 2026-12-25
 
 ### Added
