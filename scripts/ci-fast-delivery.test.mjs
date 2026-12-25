@@ -119,6 +119,13 @@ test('dense memory policy and its tests independently trigger the GGUF CPU check
   }
 });
 
+test('a change to the native Python runtime checks the modules packaged for the nodes', () => {
+  const packaged = c => c.args.includes('scripts/verify-native-python-product-source.mjs');
+  for (const file of ['python/distributed_runtime/engine.py', 'python/distributed_runtime/turns.py', 'scripts/native-python-product-policy.mjs'])
+    assert.equal(planChecks([file]).filter(packaged).length, 1, file);
+  assert.ok(!planChecks(['python/tests/test_turns.py']).some(packaged));
+});
+
 test('distributed GGUF helpers and checkpoint control each run their own CPU tests', () => {
   const modules = ['checkpoint_control', 'llama_cpp_draft', 'llama_cpp_rebalance', 'llama_cpp_team'];
   const paths = modules.flatMap(name => {

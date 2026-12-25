@@ -178,6 +178,10 @@ export function planChecks(files, availableAgentTests) {
     add('.', 'python3', ['-B', '-m', 'unittest', 'discover', '-s', 'deploy/installers', '-p', 'test_*.py'], 'installer promotion ownership, signing and recovery boundaries');
     add('.', 'python3', ['-c', 'import ast,pathlib,sys; [ast.parse(pathlib.Path(p).read_text(encoding="utf8"),filename=p) for p in sys.argv[1:]]', ...installerPython], 'installer publisher Python syntax');
   }
+  // The nodes only receive the modules of this list. Without a new one, the release cannot be built.
+  if (files.some(f => /^(?:python\/distributed_runtime\/|scripts\/(?:verify-)?native-python-)/.test(f))) {
+    add('.', 'node', ['scripts/verify-native-python-product-source.mjs'], 'Python modules packaged for the nodes');
+  }
   if (files.some(f => checkpointControlPython.has(f))) {
     add('python', 'python3', ['-I', '-B', '-m', 'unittest', 'discover', '-s', 'tests', '-t', '.', '-p', 'test_checkpoint_control.py'], 'workspace checkpoint control (local sockets only)');
   }
