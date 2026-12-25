@@ -2596,6 +2596,33 @@ Run `python -m unittest python.tests.test_llama_cpp_team` with
 `MYCELLIOS_LLAMA_CPP_MODEL` to include the physical test. Keep teams out of
 coordinator admission, billing and automatic model selection.
 
+## Turning on the options of a divided route
+
+A private llama.cpp route on CPU needs no option to share its nodes well. The
+[summary of the measurements](STATUS_AND_EVIDENCE.md#dividing-a-model-between-cpu-nodes-summary-2026-12-25)
+says what each part gives. The rest is off, because it needs memory of the nodes
+or the new version in all of them. Turn it on in this order, one at a time, and
+compare the answers and the times before the next one:
+
+1. **Update every node of the route.** One from an earlier version does not start
+   with the next option.
+2. **Conversations that wait.** Set `runtime.llamaCppWaitingTokens` in the planner
+   configuration, from 4,096 to 8,192 tokens at first. Each token takes 164 KB in
+   all the layers of Qwen3-14B, shared among the nodes. The next message of a chat
+   then reads only what is new, also [after its answer is
+   stopped](../specs/shared-route/spec.md#an-answer-that-somebody-stops). It
+   replaces `runtime.llamaCppRetainedSessions`: a configuration with both fails.
+3. **[Words in advance](#words-in-advance).** Set `runtime.lookaheadTokens` to one
+   fewer than the stages. They gain more with three stages or more and few chats at
+   once. An automatic route guesses from repeated text alone, which helps when a
+   text or a program is edited.
+4. **Shared beginnings.** They need a coordinator that declares the common text,
+   and the owner of the product has to decide [when a text is
+   common](../specs/shared-beginnings/spec.md#what-production-needs).
+
+[Node teams](#private-node-team-probe) stay out of the product. To go back, remove
+the option and let the route start again.
+
 ## Packages for llama.cpp
 
 The weights of a stage package can be the file that llama.cpp loads, so a node

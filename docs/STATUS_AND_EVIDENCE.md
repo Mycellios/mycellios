@@ -1,5 +1,65 @@
 # Status and evidence
 
+## Dividing a model between CPU nodes: summary, 2026-12-25
+
+The sections below, down to the private node teams, measured private routes, almost
+all of them of Qwen3 with the official llama.cpp b12613. Together they say:
+
+- **To divide a model gives memory and room for more chats, not faster words for
+  one chat.** The complete Qwen3-14B writes a word in 182 to 190 ms on one node.
+  Two nodes with [words in advance](#words-in-advance-2026-12-24) needed about the
+  same for free text, and were 1.3 to 1.4 times faster when a program was edited.
+  Divide a model that does not fit in one node.
+- **A model with experts is the best one to divide.**
+  [Qwen3-30B-A3B](#a-model-with-experts-on-two-vms-2026-12-25), 18.6 GB, wrote 16 to
+  19 words per second between two VMs, three times as many as the complete 14B in
+  one of them.
+- **More stages gain more with words in advance.** With four and one chat, a small
+  model that guesses saved half of the time or more when a program was edited, and a
+  fifth to a third with a story. With as many chats as nodes there is little left to
+  gain.
+- **What was read is worth keeping.** The next message of a chat of the 14B began
+  after 3.3 s [instead of 32 s](#many-chats-on-one-route-2026-12-24).
+
+What a private route of this kind does:
+
+| Part | State |
+| --- | --- |
+| A long text gives way to the other chats | On |
+| Every new message has a share of the time of each node | On |
+| A node with the complete model serves several chats by turns | On |
+| Models with experts, and chunks chosen for each text | On |
+| One copy of the weights in each node | On for new packages |
+| The last node draws the words of a temperature | On |
+| Conversations that wait in the RAM, also after their answer is stopped | Off |
+| Words in advance | Off |
+| New chats that begin with a copy of the common text | Off, and the coordinator does not declare that text yet |
+| Teams that divide the reading of a text | Off, only a private probe |
+
+[This guide](DEVELOPMENT.md#turning-on-the-options-of-a-divided-route) has the order
+in which to turn them on.
+
+These did not help on CPU, so do not repeat them without a new reason:
+
+- To compute each layer between several nodes. The waits left
+  [no measured gain](../specs/node-teams/spec.md#discarded-or-not-worth-it-yet). The
+  same list has other ideas about teams.
+- One batch with a word of each of four requests. With three threads it wrote
+  [1.3 times more words in total](#private-qwen3-4b-grouped-cpu-decode-2026-12-22), and
+  each request got a third of its speed.
+- The confidence of the small model
+  [in each word](../specs/lookahead/spec.md#tried-and-left-out).
+- Chunks of 512 tokens instead of 256 with the 30B: a text of 3,533 tokens took 51
+  and 62 s instead of 49 and 52 s.
+
+Still open:
+
+- Two long texts between the two VMs
+  [stalled for 63 and 163 s](#shared-beginnings-and-short-messages-2026-12-24), and two
+  more took 37 and 45 s instead of 19 s. The cause of three of them is unknown.
+- No GPU, Windows node, home connection or public route was tested, and physical
+  separation of the two VMs was not established.
+
 ## The chunks of each text, 2026-12-25
 
 A model with experts reads faster in larger chunks, but then the nodes wait longer
