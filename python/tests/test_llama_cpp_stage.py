@@ -492,6 +492,36 @@ class RunnerShutdownTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "only the last stage"):
             runner.forward_scores(5, hidden)
 
+    def test_a_complete_model_reads_a_long_prompt_in_chunks(self) -> None:
+        import torch
+
+        from distributed_runtime.prefill import consume_prefill
+
+        replies = io.BytesIO()
+        for _ in range(2):
+            protocol.write_response(replies, protocol.STATUS_OK, protocol.KIND_EMPTY, 0, b"")
+        replies.seek(0)
+        process = Mock(stdin=io.BytesIO(), stdout=replies)
+        process.poll.return_value = None
+        runner = self._runner(process)
+        runner.spec, runner.tail = SimpleNamespace(first=True), True
+        runner._positions, runner._meanwhile, runner._paused = {5: 0}, None, 0
+        rest = consume_prefill(
+            runner, SimpleNamespace(prefill_chunk_tokens=4),
+            SimpleNamespace(client_id=5, input_ids=torch.arange(10).reshape(1, 10)), threading.Event(),
+        )
+        self.assertEqual(rest.tolist(), [[8, 9]])  # it projects these
+        self.assertEqual(runner.sequence_length(5), 8)
+        process.stdin.seek(0)
+        for chunk in ([0, 1, 2, 3], [4, 5, 6, 7]):
+            self.assertEqual(
+                protocol.read_request(process.stdin),
+                (protocol.OP_TOKENS, protocol.MODE_NONE, 5, 0, np.array(chunk, dtype=np.int32).tobytes()),
+            )
+        runner.spec = SimpleNamespace(first=False)
+        with self.assertRaisesRegex(RuntimeError, "needs hidden states"):
+            runner.forward_ids(5, torch.tensor([[1]]))
+
     def test_close_releases_both_pipes_even_after_an_independent_exit(self) -> None:
         for exit_code in (None, 1):
             with self.subTest(exit_code=exit_code):
@@ -616,6 +646,7 @@ class PhysicalTwoStageTests(unittest.TestCase):
         from distributed_runtime.llama_cpp_install import select_build
         from distributed_runtime.model import StageModelSpec
         from distributed_runtime.native_gguf_runtime import NativeGgufRuntimeConfig, build_native_gguf_stage_runner
+        from distributed_runtime.prefill import consume_prefill
 
         total = int(json.loads(Path(_CONFIG).read_text(encoding="utf-8"))["num_hidden_layers"])
         cut = total // 2
@@ -681,6 +712,16 @@ class PhysicalTwoStageTests(unittest.TestCase):
                 self.assertTrue(np.array_equal(scores, single.forward_scores(0, chunk, all_rows=True)))
                 last = tail.forward_scores(0, head.forward_ids(0, torch.tensor([[reference[6]]])))
                 self.assertEqual((last.shape[0], int(last.argmax())), (1, reference[7]))
+
+                # A complete model reads a long prompt in chunks, like a route.
+                single.end(0)
+                single.begin(0)
+                rest = consume_prefill(
+                    single, SimpleNamespace(prefill_chunk_tokens=5),
+                    SimpleNamespace(client_id=0, input_ids=prompt), threading.Event(),
+                )
+                self.assertLess(rest.shape[1], prompt.shape[1])
+                self.assertEqual(single.forward_ids_with_tokens(0, rest)[1], reference[0])
             finally:
                 for runner in runners:
                     runner.close()

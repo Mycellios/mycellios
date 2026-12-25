@@ -288,11 +288,16 @@ class LlamaCppStageRunner:
         return self.config.interruptible
 
     def forward_ids(self, request_id: int, input_ids: torch.Tensor) -> torch.Tensor:
-        if self.tail:
-            raise RuntimeError("forward_ids on a tail stage must project tokens")
+        """The rows for the next stage. A complete model has none: it only reads."""
+
+        if self.tail and not self.spec.first:
+            raise RuntimeError("the last stage of a route needs hidden states")
         values = self._token_values(input_ids)
+        mode = protocol.MODE_NONE if self.tail else protocol.MODE_ALL
         with self._lock:
-            output = self._run(protocol.OP_TOKENS, request_id, values.tobytes(), protocol.MODE_ALL, len(values))
+            output = self._run(protocol.OP_TOKENS, request_id, values.tobytes(), mode, len(values))
+        if output is None:
+            return torch.empty((1, len(values), 0), dtype=torch.float32)
         return torch.from_numpy(output).unsqueeze(0)
 
     def forward_ids_with_tokens(
