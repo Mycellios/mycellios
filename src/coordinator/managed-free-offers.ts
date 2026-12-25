@@ -15,6 +15,12 @@ export const FREE_ASSUMED_OUTPUT = 4_096;
 /** A Mico turn carries instructions, history and tool schemas; smaller windows are never recommended. */
 export const FREE_RECOMMENDED_MIN_CONTEXT = 32_768;
 const FREE_OVERHEAD_TOKENS = 1_024;
+/** Smaller native windows cannot hold the tool envelope, a turn and its reply. */
+export const FREE_NATIVE_MIN_CONTEXT = 4_096;
+/** A native node adds only its chat template, so a small window reserves an eighth instead of a seller's allowance. */
+export function freeNativeReserve(context: number) {
+  return Math.min(FREE_OVERHEAD_TOKENS, Math.floor(context / 8));
+}
 /** Same published token-per-byte ratio as managedTextLimits, used here only to fit the window. */
 const TOKENS_PER_BYTE = 0.28;
 const EXHAUSTED_COOLDOWN_MS = 15 * 60_000;
@@ -54,14 +60,14 @@ export function freeOfferLimits(peer: Peer): { context: number; maxOutput: numbe
  * Token budget a client can plan with: the seller's whole window, since an agent needs room for
  * its instructions, tool schemas and history. Only the free byte bound limits it further.
  */
-export function freeTextLimits(context: number, maxOutput: number) {
-  const input = Math.max(0, Math.min(Math.floor(MANAGED_FREE_TEXT_MAX_REQUEST_BYTES * TOKENS_PER_BYTE), context - maxOutput - FREE_OVERHEAD_TOKENS));
+export function freeTextLimits(context: number, maxOutput: number, reserve = FREE_OVERHEAD_TOKENS) {
+  const input = Math.max(0, Math.min(Math.floor(MANAGED_FREE_TEXT_MAX_REQUEST_BYTES * TOKENS_PER_BYTE), context - maxOutput - reserve));
   return { context_length: input + maxOutput, max_input_tokens: input, max_output_tokens: maxOutput };
 }
 
 /** Byte bounds protect paid maxima; a zero-priced request only has to fit the seller's window. */
-export function freeRequestFits(bytes: number, output: number, context: number) {
-  return Math.ceil(bytes * TOKENS_PER_BYTE) + FREE_OVERHEAD_TOKENS + output <= context;
+export function freeRequestFits(bytes: number, output: number, context: number, reserve = FREE_OVERHEAD_TOKENS) {
+  return Math.ceil(bytes * TOKENS_PER_BYTE) + reserve + output <= context;
 }
 
 /** One market name for the same model across vendor prefixes and "-free" listings. */
@@ -227,10 +233,16 @@ export const FREE_PROBE_REQUEST = {
     parameters: { type: "object", properties: { city: { type: "string" } }, required: ["city"] } } }],
   tool_choice: "auto", max_tokens: 128, stream: false, store: false,
 } as const;
+/** Exactly one well-formed call for the requested city; anything looser is not proof of tool use. */
 export function freeProbePassed(body: unknown) {
   try {
-    const call = (body as any)?.choices?.[0]?.message?.tool_calls?.[0]?.function;
-    return call?.name === "get_weather" && /madrid/i.test(String(JSON.parse(call.arguments)?.city ?? ""));
+    const calls = (body as any)?.choices?.[0]?.message?.tool_calls;
+    if (!Array.isArray(calls) || calls.length !== 1) return false;
+    const { id, type, function: call } = calls[0];
+    if (typeof id !== "string" || !id || type !== "function" || call?.name !== "get_weather") return false;
+    if (typeof call.arguments !== "string") return false;
+    const city: unknown = JSON.parse(call.arguments)?.city;
+    return typeof city === "string" && /^madrid$/i.test(city);
   } catch { return false; }
 }
 

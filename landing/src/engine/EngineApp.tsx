@@ -1,4 +1,4 @@
-import { type MouseEvent, useEffect, useState } from "react";
+import { lazy, Suspense, type MouseEvent, useEffect, useState } from "react";
 import {
   ArrowRight, ArrowUpRight, Boxes, CircleUserRound, Globe2, KeyRound,
   LayoutDashboard, Monitor, Network, Sprout, Wallet,
@@ -10,11 +10,12 @@ import { PanelI18nProvider, usePanelI18n } from "../i18n/panel-i18n";
 import { Button, Heading, Link, Text } from "../ui/primitives";
 import { PublicView } from "./PublicView";
 import { EngineKeys } from "./EngineKeys";
-import { Playground } from "./Playground";
 import { AccountView } from "./AccountView";
 import { useEngineSession } from "./useEngineSession";
 import "../ui/agent-style.css";
 import "./engine.css";
+
+const Playground = lazy(() => import("./Playground").then(module => ({ default: module.Playground })));
 
 const pages = [
   ["overview", "/engine", LayoutDashboard],
@@ -86,7 +87,9 @@ function Console() {
             : <><Text role="alert">{t("engine.unavailable")}</Text><Button variant="secondary" onClick={auth.retry}>{t("engine.retry")}</Button></>}
         </section>
         <PublicView key={page} page={page} />
-      </> : page === "models" ? <Playground key={session.user.id} {...props} />
+      </> : page === "models" ? <Suspense fallback={<Text role="status">{t("engine.loading")}</Text>}>
+        <Playground key={session.user.id} {...props} />
+      </Suspense>
         : page === "keys" ? <EngineKeys key={session.user.id} {...props} />
         : <AccountView key={`${session.user.id}:${page}`} page={page} {...props} />}
     </main>

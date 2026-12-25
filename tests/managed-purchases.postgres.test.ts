@@ -1,3 +1,9 @@
+import { FREE_ROUTE_ID, freeRouteModel } from "../src/coordinator/managed-free-offers.js";
+import type { ManagedTextBackend } from "../src/coordinator/managed-text-router.js";
+import { GgufAdmission } from "../src/scheduler/gguf-admission.js";
+import { DirectFreeQueue } from "../src/coordinator/direct-free-queue.js";
+import { directFreeBackend } from "../src/coordinator/managed-direct-free.js";
+import { wavFromSamples } from "../src/coordinator/long-form-transcription.js";
 import { sha256CanonicalEvidence } from "../src/core/json.js";
 import { VastConsent, vastBackend, vastVersion } from "../src/coordinator/managed-vast.js";
 import { mountVoiceWallet } from "../src/coordinator/voice-wallet.js";
@@ -61,6 +67,28 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
       .run(Date.now(), Date.now() + 600000);
   });
   afterAll(async () => { await db?.close(); await sql.unsafe(`DROP SCHEMA ${schema} CASCADE; DROP ROLE ${nativeRole}; DROP ROLE ${browserRole}`); await sql.end(); });
+  it("reports the lifetime operator limit as a safe refusal without a purchase, usage, hold or POST", async () => {
+    const limited = new ManagedPurchases(db, wallet, 10000000, 1); await limited.initialize();
+    let posts = 0;
+    const adapter = vastBackend({secret:"c".repeat(64),port:19130},{accepted: async () => true},async (_, init) => {
+      if (init.method) posts++;
+      return Response.json({data:[{id:"muse",context_length:573440}]});
+    });
+    const gateway = new ManagedGateway(db,limited,api,new ManagedTextRouter([adapter]),1000000);
+    const app = Fastify();
+    app.post("/", (request, reply) => handleManagedChat(request, reply, gateway, {userId:"alice",apiKeyId:null}));
+    try {
+      const response = await app.inject({method:"POST",url:"/",
+        payload:{...input,model:"mycellios/managed/vast/muse",stream:true},
+        headers:{"idempotency-key":"lifetime-limit","x-mycellios-funding":"contribution-credits"}});
+      expect(response.body).toContain('data: {"error":{"code":"managed_operator_budget_exceeded",'
+        + '"message":"Mycellios reached its spending limit. No request was submitted."}}');
+    } finally { await app.close(); }
+    expect(posts).toBe(0);
+    expect(await limited.find("alice","lifetime-limit")).toBeFalsy();
+    expect(await db.raw.prepare("SELECT 1 FROM api_usage WHERE user_id=?").get("alice")).toBeFalsy();
+    expect(await wallet.reserved("alice")).toBe(0);
+  });
   it("binds Vast permission to a signed-in account, settles once and blocks stale quotes on revocation", async () => {
     const consent = new VastConsent(db);
     const catalog = {data:[{id:"muse",context_length:573440,conversation_cache:true},{id:"qwen4-35b-a3b",context_length:262144}]};
@@ -580,7 +608,213 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
       expect((await wallet.summary("account", "bob")).availableMicrounits).toBe(999989);
     } finally { await app.close(); }
   });
-  it("executes a verified zero-price AntSeed model with no balance, no Credit hold and one persisted receipt",async()=>{
+  it.each(["bridge","native"])("keeps disconnected Muse dispatches idempotent and preserves %s refusals even at zero allowance", async mode => {
+    const limited = new ManagedPurchases(db,wallet,10000000,undefined,undefined,0);
+    await limited.initialize();
+    const client = new AbortController();
+    const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(null,{status:429}))
+      .mockImplementation(async (_url,init) => {
+        client.abort();
+        init?.signal?.throwIfAborted();
+        throw new Error("unexpected dispatch");
+      });
+    const consent = {accepted:async () => true};
+    const direct = mode === "native"
+      ? directFreeBackend({museNative:true},consent,fetch,vastBackend({secret:"b".repeat(64),port:19130},consent,
+        async (url,init) => init.method ? transport(url,init) : Response.json({data:[{id:"muse",context_length:573440}]}),1000))
+      : directFreeBackend({muse:{url:"https://muse.internal/v1/chat/completions",token:"m".repeat(32)}},consent,transport);
+    const service = new ManagedGateway(db,limited,api,new ManagedTextRouter([direct]),1000000);
+    const request = {...input,model:"mycellios/managed/direct/muse-glimmer-1.5-free"};
+    const refused = await service.quote("bob",request);
+    await expect(service.execute("bob",null,"muse-refused",request,refused.token)).rejects.toThrow("managed_free_tier_exhausted");
+    const {token} = await service.quote("bob",request);
+    await expect(service.execute("bob",null,"muse-abort",request,token,undefined,undefined,client.signal))
+      .rejects.toThrow("managed_direct_unavailable");
+    expect(await service.execute("bob",null,"muse-abort",request,token)).toMatchObject({status:"released"});
+    const next = await service.quote("bob",request);
+    transport.mockResolvedValueOnce(new Response(null,{status:429}));
+    await expect(service.execute("bob",null,"muse-next",request,next.token)).rejects.toThrow("managed_free_tier_exhausted");
+    expect(transport).toHaveBeenCalledTimes(3);
+    expect((await wallet.summary("account","bob")).availableMicrounits).toBe(0);
+  });
+  it.each(["direct","external"])("limits only external free usage when %s goes first", async first => {
+    const limited = new ManagedPurchases(db,wallet,10000000,undefined,undefined,1);
+    await limited.initialize();
+    const direct = directFreeBackend({whisper:{url:"https://whisper.internal/v1/chat/completions",token:"w".repeat(32)}},
+      new VastConsent(db),async () => Response.json({
+        id:"chatcmpl-pool-"+Math.random().toString(36).slice(2), object:"chat.completion", model:"mycellios-whisper-base-free",
+        choices:[{index:0,finish_reason:"stop",message:{role:"assistant",content:"Hola"}}],
+        usage:{prompt_tokens:0,completion_tokens:0,total_tokens:0},
+      }));
+    const external = { provider: "antseed-gateway", ensureFresh: async () => {}, catalog: () => [],
+      quote: () => ({ maximumUsd: "0", maximumMicrounits: 0, expiresAt: Date.now() + 60000, body: { max_tokens: 10 } }),
+      execute: async () => ({ response: { id: "free-chat", model: input.model, choices: [], usage: { prompt_tokens: 1, completion_tokens: 1 } },
+        receiptId: "external-" + Math.random().toString(36).slice(2), usd: "0", inputTokens: 1, outputTokens: 1 }) };
+    const data = wavFromSamples(new Int16Array(160000)).toString("base64");
+    const pools = {
+      direct: { service: new ManagedGateway(db,limited,api,new ManagedTextRouter([direct]),1000000),
+        request: {model:"mycellios/managed/direct/whisper-base-free",
+          messages:[{role:"user",content:[{type:"input_audio",input_audio:{format:"wav",data}}]}]} },
+      external: { service: new ManagedGateway(db,limited,api,external as never,1000000), request: input },
+    };
+    const ordered = first === "direct" ? [pools.direct, pools.external] : [pools.external, pools.direct];
+    for (const [index, pool] of ordered.entries()) {
+      const quote = await pool.service.quote("bob", pool.request);
+      const late = await pool.service.quote("bob", pool.request);
+      expect(await pool.service.execute("bob", null, `pool-${index}-first`, pool.request, quote.token)).toMatchObject({ status: "completed" });
+      if (pool === pools.direct) {
+        expect((await pool.service.quote("bob",pool.request)).maximumMicrounits).toBe(0);
+        expect(await pool.service.execute("bob",null,"pool-direct-late",pool.request,late.token))
+          .toMatchObject({status:"completed",response:{mycellios:{creditsMicrounits:0}}});
+        continue;
+      }
+      await expect(pool.service.quote("bob", pool.request)).rejects.toThrow("managed_free_daily_limit_reached");
+      await expect(pool.service.execute("bob", null, `pool-${index}-late`, pool.request, late.token))
+        .rejects.toThrow("managed_free_daily_limit_reached");
+    }
+  });
+  it("runs 12 free Muse calls under default account limits and starts the 13th when a slot opens", async () => {
+    const apiDefault = new ApiAccessManager(db,{starterTokens:0,requestsPerMinute:30,maxConcurrent:2,maxActiveKeys:2},{},true);
+    const hold = Promise.withResolvers<void>();
+    const first = Promise.withResolvers<void>();
+    const consent = {accepted:async () => true};
+    const gate = new GgufAdmission();
+    const execute = vi.fn(async () => {
+      const n = execute.mock.calls.length;
+      await (n === 1 ? first : hold).promise;
+      return new Response("data: "+JSON.stringify({id:"node-"+n,choices:[{index:0,delta:{content:"Hello"},finish_reason:"stop"}],
+        usage:{prompt_tokens:5,completion_tokens:2}})+"\n\ndata: [DONE]\n\n");
+    });
+    const transport = vi.fn(() => gate.run("bob","muse",new AbortController().signal,async()=>100,execute));
+    const native = vastBackend({secret:"b".repeat(64),port:19130},consent,
+      async (_url,init) => init.method ? transport() : Response.json({data:[{id:"muse",context_length:573440}]}),30000);
+    const direct = directFreeBackend({museNative:true},consent,fetch,native);
+    const service = new ManagedGateway(db,purchases,apiDefault,new ManagedTextRouter([direct]),1000000);
+    const request = {...input,model:"mycellios/managed/direct/muse-glimmer-1.5-free"};
+    const {token} = await service.quote("bob",request);
+    await expect(apiDefault.beginUsage("bob",null,{model:request.model,messages:[]},true)).rejects.toMatchObject({code:"unsupported_funding_mode"});
+    const other = {model:"mycellios/managed/vast/muse",messages:[]};
+    const occupied = await Promise.all([1,2].map(()=>apiDefault.beginUsage("bob",null,other,true)));
+    await expect(apiDefault.beginUsage("bob",null,other,true)).rejects.toMatchObject({code:"concurrency_limit_exceeded"});
+    const calls = Promise.allSettled(Array.from({length:13},(_,n) =>
+      service.execute("bob",null,"parallel-muse-"+n,request,token)));
+    try {
+      await vi.waitFor(()=>expect(transport).toHaveBeenCalledTimes(13),{timeout:5000});
+      expect(execute).toHaveBeenCalledTimes(12);
+      first.resolve();
+      await vi.waitFor(()=>expect(execute).toHaveBeenCalledTimes(13));
+    } finally {
+      first.resolve();
+      hold.resolve();
+      await calls;
+      for (const usage of occupied) await apiDefault.completeUsage(usage.id,1,1);
+    }
+    for (const result of await calls) expect(result).toMatchObject({
+      status:"fulfilled",value:{status:"completed",response:{mycellios:{creditsMicrounits:0}}},
+    });
+    expect(transport).toHaveBeenCalledTimes(13);
+  },15000);
+  it("queues before usage, skips disconnected audio and replays a queued key after quote expiry", async () => {
+    const limited = new ManagedPurchases(db,wallet,10000000,undefined,undefined,0);
+    await limited.initialize();
+    const hold = Promise.withResolvers<void>();
+    const started = Promise.withResolvers<void>();
+    const sent: string[] = [];
+    const direct = directFreeBackend({
+      muse:{url:"https://muse.internal/v1/chat/completions",token:"m".repeat(32)},
+      whisper:{url:"https://whisper.internal/v1/chat/completions",token:"w".repeat(32)},
+    },{accepted:async()=>true},async (_url,init) => {
+      const {model,max_tokens} = JSON.parse(String(init?.body));
+      sent.push(model+"-"+max_tokens);
+      if (sent.length === 1) {
+        started.resolve();
+        await hold.promise;
+        throw new Error("lost connection");
+      }
+      const n = model.startsWith("muse") ? 1 : 0;
+      return Response.json({id:"chatcmpl-"+sent.length,object:"chat.completion",model,
+        choices:[{index:0,finish_reason:"stop",message:{role:"assistant",content:"Hola"}}],
+        usage:{prompt_tokens:n,completion_tokens:n,total_tokens:2*n}});
+    });
+    const service = new ManagedGateway(db,limited,api,new ManagedTextRouter([direct]),1000000);
+    const data = wavFromSamples(new Int16Array(1600)).toString("base64");
+    const audio = {model:"mycellios/managed/direct/whisper-base-free",
+      messages:[{role:"user",content:[{type:"input_audio",input_audio:{format:"wav",data}}]}]};
+    const enter = vi.spyOn(DirectFreeQueue.prototype,"enter");
+    const send = async (key:string,max_tokens:number,signal?:AbortSignal) => {
+      const request = {...audio,max_tokens};
+      const {token} = await service.quote("bob",request);
+      return service.execute("bob",null,key,request,token,undefined,undefined,signal);
+    };
+    const now = vi.spyOn(Date,"now");
+    try {
+      const failed = expect(send("audio-first",1)).rejects.toThrow("managed_direct_unavailable");
+      await started.promise;
+      const client = new AbortController();
+      const cancelled = expect(send("audio-cancel",2,client.signal)).rejects.toThrow("disconnected");
+      await vi.waitFor(()=>expect(enter).toHaveBeenCalledTimes(2));
+      client.abort(new Error("disconnected"));
+      await cancelled;
+      const next = send("audio-next",3);
+      await vi.waitFor(()=>expect(enter).toHaveBeenCalledTimes(3));
+      const last = send("audio-last",4);
+      await vi.waitFor(()=>expect(enter).toHaveBeenCalledTimes(4));
+      const duplicate = send("audio-next",3);
+      await vi.waitFor(()=>expect(enter).toHaveBeenCalledTimes(5));
+      expect(await db.raw.prepare("SELECT COUNT(*)::int AS n FROM api_usage").get()).toMatchObject({n:1});
+      const muse = {...input,model:"mycellios/managed/direct/muse-glimmer-1.5-free"};
+      const quote = await service.quote("bob",muse);
+      expect(await service.execute("bob",null,"muse-during",muse,quote.token)).toMatchObject({status:"completed"});
+      expect(sent).toEqual(["mycellios-whisper-base-free-1","muse-glimmer-1.5-free-10"]);
+      now.mockReturnValue(Date.now()+61_000);
+      hold.resolve();
+      await failed;
+      const result = await next;
+      expect(result).toMatchObject({status:"completed",response:{mycellios:{creditsMicrounits:0}}});
+      expect(await last).toMatchObject({status:"completed"});
+      expect(await duplicate).toEqual(result);
+      expect(sent.slice(2)).toEqual(["mycellios-whisper-base-free-3","mycellios-whisper-base-free-4"]);
+      expect(await limited.find("bob","audio-cancel")).toBeFalsy();
+      await expect(limited.assertFreeAllowance("bob","antseed")).rejects.toThrow("managed_free_daily_limit_reached");
+    } finally { hold.resolve(); enter.mockRestore(); now.mockRestore(); }
+  });
+  it("settles direct Whisper once through chat without persisting the audio or spending Credits", async () => {
+    const limited = new ManagedPurchases(db,wallet,10000000,undefined,undefined,2);
+    await limited.initialize();
+    const transport = vi.fn<typeof fetch>().mockRejectedValueOnce(new Error("timeout")).mockResolvedValueOnce(Response.json({
+      id:"chatcmpl-whisper", object:"chat.completion", model:"mycellios-whisper-base-free",
+      choices:[{index:0,finish_reason:"stop",message:{role:"assistant",content:"Hola"}}],
+      usage:{prompt_tokens:0,completion_tokens:0,total_tokens:0},
+    }));
+    const direct = directFreeBackend({whisper:{url:"https://whisper.internal/v1/chat/completions",token:"w".repeat(32)}},
+      new VastConsent(db),transport);
+    const service = new ManagedGateway(db,limited,api,new ManagedTextRouter([direct]),1000000);
+    const app = Fastify({bodyLimit:2<<20});
+    app.post("/chat",(req,reply)=>handleManagedChat(req,reply,service,{userId:"bob",apiKeyId:null}));
+    const data = wavFromSamples(new Int16Array(160000)).toString("base64");
+    const payload = {model:"mycellios/managed/direct/whisper-base-free",
+      messages:[{role:"user",content:[{type:"input_audio",input_audio:{format:"wav",data}}]}]};
+    const post = (key:string)=>app.inject({method:"POST",url:"/chat",payload,headers:{"idempotency-key":key,
+      "x-mycellios-funding":"contribution-credits","x-mycellios-max-credit-microunits":"0"}});
+    try {
+      expect((await service.quote("bob",payload)).maximumMicrounits).toBe(0);
+      expect((await post("direct-timeout")).statusCode).toBe(503);
+      expect((await post("direct-timeout")).statusCode).toBe(409);
+      const response = await post("direct-success");
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({model:payload.model,mycellios:{creditsMicrounits:0}});
+      expect((await post("direct-success")).json()).toEqual(response.json());
+      transport.mockResolvedValueOnce(new Response(null,{status:429}));
+      expect((await post("direct-refused")).json().error.code).toBe("managed_free_tier_exhausted");
+      expect(transport).toHaveBeenCalledTimes(3);
+      const row = await limited.find("bob","direct-success");
+      expect(row).toMatchObject({provider:"direct-free",state:"settled",maximum_usd:"0"});
+      expect(JSON.stringify(row)).not.toContain(data.slice(0,100));
+      expect((await wallet.summary("account","bob")).availableMicrounits).toBe(0);
+    } finally { await app.close(); }
+  });
+  it("executes an explicit zero-price AntSeed model with no balance and one receipt",async()=>{
+    const account = "bob", model = "antseed/deepseek-test";
     // The adapter's background tool-call probe must pass, or the free seller rests before the quote.
     const f=antseedFixture({free:true});
     const transport=vi.fn<typeof fetch>(async(url,init)=>init?.method==="POST"&&String(init.body).includes("get_weather")
@@ -588,12 +822,12 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
         tool_calls:[{id:"c1",type:"function",function:{name:"get_weather",arguments:"{\"city\":\"Madrid\"}"}}]}}]})
       :f.transport(url,init));
     const adapter=new ManagedAntseedText(operatorSecret,["*"],transport);
-    const service=new ManagedGateway(db,purchases,api,new ManagedTextRouter([managedTextBackend("antseed",adapter)]),1000000),request={...input,model:MANAGED_MODEL_PREFIX+"antseed/deepseek-test"};
-    const quote=await service.quote("bob",request);expect(quote.maximumMicrounits).toBe(0);
-    expect(await service.execute("bob",null,"free-wallet-request",request,quote.token)).toMatchObject({status:"completed",response:{mycellios:{creditsMicrounits:0}}});
-    await service.execute("bob",null,"free-wallet-request",request,quote.token);
-    expect((await wallet.summary("account","bob")).availableMicrounits).toBe(0);
-    expect(await db.raw.prepare("SELECT amount_microunits,status FROM economic_credit_holds WHERE account_id='bob'").get()).toMatchObject({amount_microunits:0,status:"settled"});
+    const service=new ManagedGateway(db,purchases,api,new ManagedTextRouter([managedTextBackend("antseed",adapter)]),1000000),request={...input,model:MANAGED_MODEL_PREFIX+model};
+    const quote=await service.quote(account,request);expect(quote.maximumMicrounits).toBe(0);
+    expect(await service.execute(account,null,"free-wallet-request",request,quote.token)).toMatchObject({status:"completed",response:{mycellios:{creditsMicrounits:0}}});
+    await service.execute(account,null,"free-wallet-request",request,quote.token);
+    expect((await wallet.summary("account",account)).availableMicrounits).toBe(0);
+    expect(await db.raw.prepare("SELECT amount_microunits,status FROM economic_credit_holds WHERE account_id=?").get(account)).toMatchObject({amount_microunits:0,status:"settled"});
     expect(f.posts()).toHaveLength(1);
   });
   it("rejects a paid receipt for a zero-cost reservation instead of fabricating a free result",async()=>{
@@ -918,7 +1152,15 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
     await expect(hold("external-request")).rejects.toThrow("insufficient");
     expect(await wallet.reserved("alice")).toBe(1200000);
   });
-  it.each(["mycellios/managed/free","mycellios/managed/smart"])("covers a stale text request without a remote job (%s)",async model=>{
+  it.each([
+    ["antseed-gateway", FREE_ROUTE_ID],
+    ["antseed-gateway", "mycellios/managed/smart"],
+    ["free-pool", FREE_ROUTE_ID],
+    ["free-native", FREE_ROUTE_ID],
+    ["free-openrouter", FREE_ROUTE_ID],
+    ["free-groq", FREE_ROUTE_ID],
+    ["free-cloudflare", FREE_ROUTE_ID],
+  ] as const)("covers a stale text request without a remote job (%s, %s)",async (provider, model)=>{
     const f=antseedGatewayFixture();
     const backend=managedTextBackend("antseed-gateway",new ManagedAntseedGateway(gatewayKey,
       "http://127.0.0.1:8379",["*"],100,f.transport,"deepseek-bounded-v1"));
@@ -927,7 +1169,7 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
     const request={...input,model},key="free-missing-job";
     const {id}=await api.beginUsage("alice",null,{model:request.model,messages:[]},true);
     await purchases.reserve({usageId:id,accountId:"alice",key,digest:sha256CanonicalEvidence(request),
-      provider:"antseed-gateway",model:request.model,maximumUsd:"0"});
+      provider,model:request.model,maximumUsd:"0"});
     await purchases.claim(id,"alice");
     await db.raw.prepare("UPDATE economic_managed_purchases SET created_at=? WHERE usage_id=?").run(Date.now()-90000000,id);
     await service.recoverPendingText();
@@ -1138,6 +1380,28 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
       expect(response.statusCode).toBe(400); expect(transport).toHaveBeenCalledTimes(1);
       expect(await wallet.reserved("alice")).toBe(0);
     } finally { await app.close(); }
+  });
+  it.each(["bob", "dev:" + "a".repeat(64)])("settles native Free for %s and replays without a second submission", async (account) => {
+    const key = "native-free-turn";
+    const request = { ...input, model: FREE_ROUTE_ID };
+    const run = vi.fn(async () => ({ response: { id: "answer", choices: [], model: FREE_ROUTE_ID },
+      receiptId: "native-job-receipt", usd: "0", inputTokens: 5, outputTokens: 2 }));
+    const native: ManagedTextBackend = {
+      id: "free-native", ensureFresh: async () => {}, catalog: () => [freeRouteModel(["node"], 0)!],
+      quote: body => ({ maximumUsd: "0", maximumMicrounits: 0, body, expiresAt: Date.now() + 60_000, run }),
+    };
+    const service = new ManagedGateway(db, purchases, api, new ManagedTextRouter([native]), 1000000);
+    const quote = await service.quote(account, request);
+    expect(quote.maximumMicrounits).toBe(0);
+    const result = await service.execute(account, null, key, request, quote.token);
+    expect(result).toMatchObject({ status: "completed", response: { mycellios: { creditsMicrounits: 0 } } });
+    expect(await purchases.find(account, key)).toMatchObject({ provider: "free-native", state: "settled",
+      provider_receipt_id: "native-job-receipt", total_microunits: 0, remote_job_json: null });
+    expect(await service.execute(account, null, key, request, quote.token)).toEqual(result);
+    expect((await wallet.summary("account", account)).availableMicrounits).toBe(0);
+    expect(await db.raw.prepare("SELECT amount_microunits,status FROM economic_credit_holds WHERE account_id=?").get(account))
+      .toMatchObject({ amount_microunits: 0, status: "settled" });
+    expect(run).toHaveBeenCalledTimes(1);
   });
   it("bounds free requests per account and UTC day and releases an exhausted seller allowance", async () => {
     const limited = new ManagedPurchases(db, wallet, 10000000, undefined, undefined, 2); await limited.initialize();

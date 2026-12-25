@@ -92,6 +92,23 @@ test("the split preserves the previous full tree and leaves Engine Git clean", t
   assert.throws(() => run("--prepare"), /clean Engine checkout/);
 });
 
+test("a pinned executor fix with its test, notes and guide is a server-only delivery", t => {
+  const { agent, engine, run, base, changed } = fixture(t);
+  const adapters = "src/agent/packages/adapters/src/";
+  agent.write(adapters + "executor.ts", "fix\n");
+  agent.write(adapters + "executor-lazy-computer.test.ts", "test\n");
+  agent.write("src/agent/AGENTS.md", "guide\n");
+  agent.write(note, "new note\n");
+  run("--sync", agent.commit());
+  const next = engine.commit();
+  const delta = changed(base, next, { includeMetadata: false });
+  assert.deepEqual(delta, ["src/agent/AGENTS.md", note, adapters + "executor-lazy-computer.test.ts", adapters + "executor.ts"]);
+  assert.equal(isHostedOnlyChange(delta), true);
+  agent.write(lock, json({ packages: { "apps/desktop": { version: "1.0.0" }, "node_modules/test": { version: "2" } } }));
+  run("--sync", agent.commit());
+  assert.equal(isHostedOnlyChange(changed(base, engine.commit(), { includeMetadata: false })), false);
+});
+
 test("sync stages only the pin, receipt, changed endpoints and new fragments", t => {
   const { agent, engine, start, run, base, changed } = fixture(t);
   agent.write(code, "changed\n");

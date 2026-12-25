@@ -6,7 +6,8 @@ import { ManagedAntseedGateway } from "../src/coordinator/managed-antseed-gatewa
 import { handleManagedChat } from "../src/coordinator/managed-provider-routes.js";
 import { readManagedProviderConfig } from "../src/core/managed-provider-config.js";
 import { FREE_ROUTE_ID, FreeOfferCooldown, FreeOfferProbes, freeOfferSignals, freeRoutePool, freeScore, freeTextLimits,
-  marketReferencePrices, pickFreeRoute, freeRefusalRetries, FREE_REFUSAL_RETRIES } from "../src/coordinator/managed-free-offers.js";
+  marketReferencePrices, pickFreeRoute, freeRefusalRetries, freeProbePassed, FREE_REFUSAL_RETRIES,
+  FREE_NATIVE_MIN_CONTEXT, freeNativeReserve, freeRequestFits } from "../src/coordinator/managed-free-offers.js";
 import type { ManagedModel } from "../src/contracts/managed-provider.js";
 import { operatorSecret } from "./fixtures/managed-antseed.js";
 import { gatewayKey } from "./fixtures/managed-antseed-gateway.js";
@@ -221,6 +222,19 @@ describe("free AntSeed offers", () => {
     }
   });
 
+  it("qualifies only a well-formed call for exactly the requested city", () => {
+    const call = { id: "c1", type: "function", function: { name: "get_weather", arguments: '{"city":"Madrid"}' } };
+    const body = (tool_calls: unknown) => ({ choices: [{ message: { tool_calls } }] });
+    const args = (value: string) => body([{ ...call, function: { ...call.function, arguments: value } }]);
+    expect(freeProbePassed(body([call]))).toBe(true);
+    expect(freeProbePassed(args('{"city":"madrid","unit":"c"}'))).toBe(true);
+    for (const value of ['{"city":["Madrid"]}', '{"city":"Not Madrid"}', '{"city":"Madrid, Spain"}', '{"city":" "}',
+      '{"city":{"name":"Madrid"}}', '["Madrid"]', '"Madrid"', "null", "{city:Madrid}"])
+      expect(freeProbePassed(args(value)), value).toBe(false);
+    for (const calls of [undefined, [], { 0: call }, [call, call], [{ ...call, id: "" }], [{ ...call, type: "custom" }],
+      [{ ...call, function: { name: "get_weather", arguments: { city: "Madrid" } } }]])
+      expect(freeProbePassed(body(calls)), JSON.stringify(calls)).toBe(false);
+  });
   it("derives a market capability price only from several paid sellers", () => {
     const market = marketReferencePrices([...network(), { id: "solo", type: "text", peers: [priced(paid, "solo", 9)] }]);
     expect(market.get("rival")).toBe(3);
@@ -427,5 +441,17 @@ describe("free AntSeed offers", () => {
         }
       } finally { await app.close(); }
     }
+  });
+});
+
+describe("window reserves for Mycellios Free", () => {
+  it("shrinks the reserve only for small native windows and keeps the seller default", () => {
+    expect([FREE_NATIVE_MIN_CONTEXT, 8_192, 16_384, 131_072].map(freeNativeReserve)).toEqual([512, 1_024, 1_024, 1_024]);
+    // 0.28 tokens per byte: 9,142 bytes are 2,560 tokens, the last that fit beside 512 + 1,024.
+    expect(freeRequestFits(9_142, 1_024, 4_096, 512)).toBe(true);
+    expect(freeRequestFits(9_143, 1_024, 4_096, 512)).toBe(false);
+    expect(freeRequestFits(9_142, 1_024, 4_096)).toBe(false);
+    expect(freeTextLimits(4_096, 1_024)).toMatchObject({ max_input_tokens: 2_048 });
+    expect(freeTextLimits(4_096, 1_024, 512)).toEqual({ context_length: 3_584, max_input_tokens: 2_560, max_output_tokens: 1_024 });
   });
 });

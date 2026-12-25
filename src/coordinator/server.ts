@@ -25,6 +25,7 @@ import { registerLongFormTranscriptionRoutes } from "./long-form-transcription.j
 import { completedParts, createInferenceSettlement, pieceSummary, withPieceReceipts } from "./settle-completed-inference.js";
 import { beginContributionUsage } from "./contribution-funding.js";
 import { ContributionCreditWallet } from "../economy/contribution-credit-wallet.js";
+import { bindFreeNative } from "./managed-free-native.js";
 import { initializeManagedProvider, isManagedModel } from "./managed-provider.js";
 import { mycelliosModelCatalog } from "./model-credit-pricing.js";
 import { Referrals } from "../economy/referrals.js";
@@ -189,7 +190,8 @@ import { registerPublicDownloadRoutes } from "./public-download-routes.js";
 import { registerCanonicalLandingHostRedirect, registerLandingEntryRoutes } from "./landing-entry-routes.js";
 import { allowAgentFraming, ContentSecurityPolicyHeader, EMBEDDABLE_PUBLIC_PATHS } from "./content-security-policy.js";
 import { registerSiteAnalyticsRoutes, SiteAnalytics } from "./site-analytics.js";
-import { SupabaseAuthService } from "./supabase-auth.js";
+import { DevFreeAccess } from "./dev-free-access.js";
+import { isDevCredential, SupabaseAuthService } from "./supabase-auth.js";
 import {
   DeploymentControlPlane,
   type DeploymentOperation,
@@ -212,7 +214,7 @@ import {
   apiAccountJson,
   apiKeyJson,
   apiUsageJson,
-  type ApiKeyPrincipal,
+  type ApiRequestPrincipal,
 } from "./api-access.js";
 import { StudioAgentError, StudioAgentStore } from "./studio-agent-store.js";
 import { StudioContextStore } from "./studio-context-store.js";
@@ -694,7 +696,7 @@ export async function createCoordinator(
   const modelCertifications = config.modelCertificationPinnedKeys?.length
     ? new ModelCertificationRegistry(database, config.modelCertificationPinnedKeys) : null;
   const physicalContributionEvidence = new PhysicalContributionEvidenceAuthority(database);
-  (await economicLedger.registerDefaultInternalPricing());
+  (await economicLedger.registerDefaultInternalPricing(config.voluntaryFreeReplicas));
   const workerAdmission = new WorkerAdmissionAuthority(database);
   const nodeOwnerPolicy = NodeOwnerPolicy.fromEnvironment(database);
   const tripwires = Tripwires.fromEnvironment(process.env, app.log); tripwires?.register(app);
@@ -879,16 +881,6 @@ export async function createCoordinator(
         options.stablecoinCheckout.config,
       )
     : null;
-  type ApiRequestPrincipal =
-    | { kind: "system" }
-    | {
-        kind: "user";
-        userId: string;
-        email: string | null;
-        emailVerified?: boolean;
-        role: AuthenticatedNetworkUser["role"];
-      }
-    | ApiKeyPrincipal;
   const apiPrincipals = new WeakMap<FastifyRequest, ApiRequestPrincipal>();
   const principalFor = (request: FastifyRequest): ApiRequestPrincipal => {
     const principal = apiPrincipals.get(request);
@@ -901,13 +893,20 @@ export async function createCoordinator(
     }
     return principal;
   };
+  const devFree = config.devFreeEnabled && supabaseAuth && managedGateway
+    && config.managedProvider?.upstream !== "openrouter"
+    ? new DevFreeAccess(supabaseAuth, managedGateway.textGateway) : null;
   app.addHook("preHandler", async (request, reply) => {
+    const token = parseBearerToken(request.headers.authorization);
+    if (token && isDevCredential(token)) {
+      if (!devFree) return reply.code(401).send({ error: { code: "invalid_dev_credential" } });
+      return devFree.handle(token, request, reply);
+    }
     if (request.method === "OPTIONS") return;
     const path = request.url.split("?", 1)[0] ?? request.url;
     if (!path.startsWith("/v1/") || path === "/v1/auth/me" ||
         (config.referralRewardsEnabled && /^\/v1\/referrals\/visit\/[A-Za-z0-9_-]{43}$/.test(path))) return;
     if (!apiAccessEnabled && !isAccountNodeRoute(path)) return;
-    const token = parseBearerToken(request.headers.authorization);
     if (!token) {
       return reply.code(401).send({
         error: {
@@ -1452,7 +1451,6 @@ export async function createCoordinator(
       }
     },
   );
-
   app.put(
     "/development-labs/:labId/public/v1/admin/component-updates/:channel/:platform/:arch/manifest",
     {
@@ -1628,6 +1626,7 @@ export async function createCoordinator(
     }));
     return { ...event, result: { ...event.result, executionReceiptId: receipt.receiptId } };
   };
+  bindFreeNative(database, { ledger: economicLedger, service, receipt: attachExecutionReceipt, models: () => scheduler.listAvailableModels({connectedWorkerIds: hub.connectedWorkerIds()}, config) });
   registerNativeReplicaQualifications(app, { adminToken: config.modelAdminToken, networkToken: config.networkToken,
     hub, store, service, attachReceipt: attachExecutionReceipt });
   registerNodeReplicaRoutes(app, { database, service, sessionPrincipal: (request) => workerSessionPrincipals.get(request) });

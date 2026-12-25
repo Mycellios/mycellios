@@ -1,3 +1,4 @@
+import { validVoluntaryReplica } from "./voluntary-free.js";
 import { isTranscriptionDeployment, isTranscriptionModel, transcriptionDigestFor, transcriptionWorkerAdapterSchema, parseTranscriptionRequest } from "./transcription.js";
 import { isMagnitudeModel } from "./magnitude.js";
 import { LLAMA_CPP_STAGE_BUILDS } from "./native-launch-compatibility.js";
@@ -160,6 +161,7 @@ export const deploymentSchema = z
     modelDigest: z.string().min(1),
     activationId: z.string().trim().min(1).max(256).optional(),
     mode: z.enum(["replica", "pipeline"]),
+    voluntaryFree: z.literal(true).optional(),
     adapter: deploymentAdapterKind,
     peakVramMb: z.number().int().positive(),
     contextLimit: z.number().int().positive(),
@@ -190,6 +192,10 @@ export const deploymentSchema = z
     execution: executionTelemetrySchema.optional(),
   })
   .superRefine((deployment, context) => {
+    if (!validVoluntaryReplica(deployment.model, deployment.voluntaryFree,
+      deployment.mode === "replica" && deployment.adapter === "mycellios-pipeline" && !deployment.internalPipeline)) {
+      context.addIssue({ code: "custom", message: "Voluntary replicas require a dedicated model and explicit consent" });
+    }
     if (deployment.adapter === "decision" ? deployment.tokensPerSecond !== 0 : deployment.tokensPerSecond <= 0) {
       context.addIssue({ code: "custom", message: "Decision output throughput is zero; text throughput must be positive", path: ["tokensPerSecond"] });
     }
@@ -556,6 +562,7 @@ export const workerConfigSchema = z.object({
     }),
     z.object({
       kind: z.literal("mycellios-pipeline"),
+      voluntaryFree: z.boolean().optional(),
       model: z.string().min(1),
       baseUrl: z.string().url().superRefine((value, context) => {
         try {
@@ -603,6 +610,10 @@ export const workerConfigSchema = z.object({
     })
     .default({ contextLimit: 8_192 }),
 }).strict().superRefine((config, context) => {
+  if (config.adapter.kind === "mycellios-pipeline" &&
+    !validVoluntaryReplica(config.adapter.model, config.adapter.voluntaryFree, !config.deployment.internalPipeline)) {
+    context.addIssue({ code: "custom", message: "Use voluntaryFree with a dedicated mycellios-free- replica only" });
+  }
   if (config.adapter.kind === "decision" && (config.deployment.modelDigest !== DECISION_DIGEST || !config.deployment.activationId
     || config.deployment.contextLimit !== DECISION_CONTEXT_LIMIT || config.limits.maxConcurrency !== 1 || config.capacityScope !== "cell")) {
     context.addIssue({ code: "custom", message: "Decision replicas require a pinned activation, context limit, one slot and whole-cell scope" });

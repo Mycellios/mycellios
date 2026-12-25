@@ -24,11 +24,23 @@ These rules apply to the complete repository.
   the separate read-only presenter capability. Apply `eventDemoSchemaSql` with the
   migration owner and verify `tests/event-demo.postgres.test.ts` on isolated PG.
 
+- Windows Agent Dev requires explicit `MYCELLIOS_DEV_FREE_ENABLED=true`, a pinned
+  OAuth issuer and managed AntSeed. Keep its client outside general OAuth trust.
+  Only the verified owner issues or revokes process-local Dev keys. Keys expire
+  with the session and only list, quote and chat on the exact-zero free route.
+  Keep the isolated dev: account free of grants and wallet access. Exercise
+  `tests/dev-free-access.test.ts` and the managed provider tests.
+
 - Registration-free web guest chat (`specs/guest-chat/spec.md`) stays off unless
   `MYCELLIOS_GUEST_CHAT_ENABLED=true` and `guestChatSchemaSql` exist; without them
   `GET /mobile/v1/guest/config` reports disabled. Guests get text only on the exact-zero
   `mycellios/managed/free` route under a `guest:<session>` account: no tools, Credits,
   grants, API keys or Agent rows, never a priced quote; refusal retries stay on exact-zero routes.
+  The sole exception to native-only Free is this web guest route: guests keep the
+  exact-zero AntSeed free pool (same adapters, probes and refusal retries as
+  before), served only to `guest:<session>` accounts and only while GuestChat is
+  configured; registered accounts never reach it and guests never reach native
+  capacity. See `specs/managed-provider/spec.md`.
   Keep the HttpOnly SameSite=Strict cookie scoped to `/mobile/v1/guest`, the exact
   Origin on writes, no CORS, the signed proof of work per session and the session,
   prefix (HMAC digest, never the raw address) and global limits in one transaction.
@@ -337,10 +349,16 @@ These rules apply to the complete repository.
   publication. Start public readiness checks after Jarvis reports the exact
   revision deployed, allowing time for a full restore. Installer verification
   continues in parallel and still gates release notes and the next version.
-  API/worker-only revisions can use the hosted path at the current Desktop version.
-  The hosted path uses the same CI, exact-revision images and Jarvis gates, and
-  checks the serving revision without rebuilding the installers. Ordinary mixed
-  changes follow the coordinated path. Agent `/agent/ready` includes the packaged version for those
+  Hosted Agent API, worker and server executor changes can ship at the current
+  product version while installers are pending. Check the complete product diff
+  against isHostedOnlyChange in scripts/product-release.mjs. Keep the adapter
+  allowlist narrow because Desktop imports other adapters. Require exact CI,
+  images, Jarvis and matching Agent/coordinator readiness without querying the
+  Desktop catalog for hosted admission or verification. Keep the catalog gate
+  for the next product version. Mixed changes stay coordinated. Verify with
+  node --test scripts/product-release.test.mjs scripts/agent-source.test.mjs
+  scripts/ci-fast-delivery.test.mjs.
+  Agent `/agent/ready` includes the packaged version for those
   releases. Keep the repository-scoped release credential, staged activation and recovery rules in
   `specs/coordinated-product-release/spec.md`. Use the recovery dispatch documented
   there if the original push never starts, an image build fails before Jarvis and publication, a package build fails before
@@ -1077,24 +1095,42 @@ These rules apply to the complete repository.
   migration and drain all older coordinators before enabling it. Keep the nominal
   hold, receipt and operator budgets even when the wallet debit is zero. See
   specs/managed-provider/spec.md and run the isolated managed-purchases suite.
-  For managed Vast and AntSeed text only, operator coverage may release the
+  For managed Vast, AntSeed and exact-zero pooled text, operator coverage may release the
   payer hold after 24 hours and exhausted recovery. Preserve the original
   purchase and its maximum in both budgets. Never charge that payer later.
   See the operator coverage rules in `specs/managed-provider/spec.md`.
-  Exact-zero AntSeed offers are the free route: skip stakers-only sellers, assume a
-  bounded window when undeclared, start accounts on the stable recommended
-  `mycellios/managed/free` model over routes passing the coordinator's own zero-priced
-  tool-call probe, ranked strongest first by market signals (never a hardcoded model),
-  rest exhausted or staked-only sellers, keep
-  the per-account free daily cap and never fall back to a priced offer. Every request
-  uses the strongest route in the pool (pickFreeRoute); when its sellers refuse or run
-  out it leaves the pool and requests move down to the next strongest model. Guest chat
-  uses the same order and retries. Each free model keeps a few reserve free sellers; an explicit 429
-  allowance refusal rests the seller, promotes a reserve and may quote the same
-  request again on another exact-zero route (FREE_REFUSAL_RETRIES), never on a
-  priced one and never after any other failure. AntSeed is
-  the only free route: an OpenRouter upstream never offers its zero-priced models
-  (`free_requires_antseed`). A free route publishes and admits the seller's whole
+  `mycellios/managed/free` ("Mycellios Free") is served only by the distributed
+  network (`managed-free-native.ts`, backend `free-native`) for registered
+  accounts. No external supplier, AntSeed included, route mapping or rename may
+  serve it to them; `managed-text-router.ts` enforces this. The only exception is
+  web GuestChat: while it is configured, the AntSeed adapters keep their Free
+  alias and probes (`guestFreeAlias`) and the router serves the automatic
+  exact-zero AntSeed pool only to `guest:` accounts, never to registered ones and
+  never from native job storage. Never add a fallback, free or paid. Admit every currently scheduled chat
+  model with a zero price on every available route, at least 4,096 tokens of context, signed
+  node identity and a passing tool probe. Voluntary replicas require both a
+  dedicated mycellios-free- alias in MYCELLIOS_VOLUNTARY_FREE_REPLICAS and
+  signed voluntaryFree consent. Keep paid names and guest pricing separate.
+  Check voluntary-free, economic-ledger and managed-free-native tests. Spread turns over models
+  and move to another only when nothing was submitted. Keep the tool probe at
+  temperature zero and require one valid get_weather call with Madrid as a string.
+  Renew before expiry with a bounded grace for busy or late checks. Discard
+  stale results after removal and requalify returning models without a failure
+  cooldown. A failed renewal revokes the pass immediately. A busy slot does not
+  invalidate qualification. Recheck price and capacity before each bounded
+  pre-dispatch retry. Never replay accepted work. Recheck on dispatch, require
+  a signed execution receipt and exclude guests from native job storage (guests
+  use the AntSeed exception above). MYCELLIOS_FREE_NATIVE_MODELS optionally restricts the
+  models (set but empty admits none). `MYCELLIOS_MANAGED_UPSTREAM=native` needs no
+  third-party key. With MYCELLIOS_MANAGED_TEXT_ROUTES, registered Free exists
+  only when mapped to `free-native`; the guest AntSeed pool ignores those routes.
+  Keep the per-account free daily cap. Check managed-free-native,
+  managed-free-network and isolated managed-purchases tests. The paid OpenRouter
+  adapter still excludes zero-priced models. Exact-zero AntSeed offers remain only
+  under their own model ids: skip stakers-only sellers, assume a bounded window when
+  undeclared, rest exhausted or staked-only sellers and retry an explicit 429
+  allowance refusal only on another exact-zero route, never on a priced one.
+  A free route publishes and admits the seller's whole
   declared window (freeTextLimits, MANAGED_FREE_TEXT_MAX_REQUEST_BYTES = 1 MiB),
   not the paid 128 KiB byte bound, so a Mico's instructions and tools fit; paid
   OpenRouter and AntSeed routes keep that bound. Vast GGUF uses a separate
@@ -1294,7 +1330,9 @@ These rules apply to the complete repository.
 - Private full-model GGUF nodes use the opt-in /gguf coordinator namespace
   and pinned operator manifest in docs/DEVELOPMENT.md. Keep them separate from
   mesh admission, billing and distributed evidence. Preserve acknowledged WebSocket
-  fragments so large uploads cannot starve worker pings over SSH. Run tsc -p tsconfig.build.json (production types) and
+  fragments so large uploads cannot starve worker pings over SSH.
+  Resume interrupted streams only on the same signed worker process. Preserve
+  the bounded replay window by pausing reads while disconnected. Never resend a complete inference command. Run tsc -p tsconfig.build.json (production types) and
   tests/standalone-gguf.test.ts on Linux and qualify the actual pinned llama-server builds independently.
   Muse vision requires a verified projector and the worker vision flag. Keep its shared pool at 512K,
   restrict inputs to inline PNG and JPEG, reserve visual tokens and disable prefix reuse on image turns.
@@ -1303,7 +1341,7 @@ These rules apply to the complete repository.
   Limit identified conversations to six per owner, including Vast usage retries.
   Keep all 12 worker slots available across owners and cap identified medium
   and large requests together at four per node. Preserve
-  the two-request mixed owner limit, short/large overlap and measured KV limits.
+  measured KV limits. Allow independent ordinary Muse calls from one owner to run in parallel.
   Verified Muse sales have a separate pending limit of 12. Share the same 12 active
   slots and KV pool, honor aged requests and never trust unsigned priority metadata.
   Keep seller signing keys off the GPU and strip signed metadata before tokenization.
@@ -1319,6 +1357,10 @@ These rules apply to the complete repository.
   Exercise tests/managed-text-stream.test.ts when changing Muse tool calls.
   Reserve managed_vast_catalog_unavailable for transient discovery failures
   before the initial quote. Agent relies on this to retry before any charge.
+- Keep managed chat refusals consistent in JSON and SSE. Installed Agent clients
+  use the public error text to recognize an operator limit or unavailable model.
+  Preserve the distinction between a confirmed refusal before submission and
+  an unknown outcome. Never infer retry safety from a generic provider error.
 - Agent Settings → Models owns the Vast permission. The public account dialog links there.
   Accept only omitted or false `store` on Vast requests and keep it out of the GGUF payload.
   Optional managed Vast text uses the existing Credits gateway and versioned
@@ -1337,10 +1379,23 @@ These rules apply to the complete repository.
   Log only rejection codes. Check with python3 -m unittest discover -s
   scripts/antseed-whisper and verify a real Kokoro clip before activation.
 
-- Keep the Muse free trial on its own zero-price provider so the paid
-  provider retains its 12 slots. The trial shares the existing private bridge,
+- On the Mycellios AntSeed seller, only Kokoro Free is advertised at zero price.
+  Keep the paid Muse and Kitten providers and both Kokoro variants. Keep
+  Whisper Base and Muse Free private. The opt-in managed direct models use
+  MYCELLIOS_MANAGED_DIRECT_FREE_CONFIG, authenticated accounts and zero quotes.
+  Route Muse Free through the enrolled GGUF node with Vast consent. Keep
+  seller credentials out of this path. Use private HTTPS for Whisper and keep
+  raw Whisper audio out of durable state. Check tests/managed-text-router.test.ts.
+  Exempt only the trusted direct-free provider from the daily allowance at
+  quote and reservation. Serialize only Whisper. Keep the zero-price direct Muse
+  concurrency budget separate from ordinary API calls. Deploy the worker
+  before the coordinator and keep the
+  external free allowance. Check tests/managed-purchases.postgres.test.ts.
+  Keep the legacy seller trial separate from Mycellios. That trial uses its private bridge,
   runs one replica with persistent state and counts health probes toward the
-  daily cap. Never retry or upgrade free requests to paid ones. Run node --test
+  daily cap. Keep text-only history within 1,000 UTF-8 bytes in total and
+  buffer streaming responses until validation. Log only fixed reason codes.
+  Never retry or upgrade free requests to paid ones. Run node --test
   scripts/antseed-muse/trial.test.mjs when changing these limits.
 
 - The optional Muse AntSeed seller adapter in scripts/antseed-muse uses only

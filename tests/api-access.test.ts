@@ -31,6 +31,12 @@ describe("API access accounting", () => {
 
   afterEach(async () => (await database.close()));
 
+  it("never grants starter tokens or general keys to a Dev usage account", async () => {
+    expect((await access.getOrCreateAccount("dev:fixture")).tokenBalance).toBe(0);
+    await expect(access.createKey("dev:fixture", "Mycellios Agent")).rejects.toMatchObject({ statusCode: 403 });
+    expect(await access.authenticateKey("myc_dev_" + "x".repeat(43))).toBeNull();
+  });
+
   it("reads an existing account without the serialized write transaction", async () => {
     const transaction = database.transaction.bind(database);
     let transactions = 0;

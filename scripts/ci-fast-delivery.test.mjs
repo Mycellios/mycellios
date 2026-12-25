@@ -795,3 +795,19 @@ test('only an exact coordinated main build can request Windows signing and idle 
   assert.match(windows, /\n  publish:\s+if: .*vars.WINDOWS_SIGNING_ENABLED != 'true'/);
   assert.match(legacy, /\[ "\$SIGNING_ENABLED" = true \]/);
 });
+
+test('the coordinator image alone receives the Dev free switch at runtime', () => {
+  const deploy = readFileSync('.github/workflows/deploy.yml', 'utf8');
+  const buildArgs = deploy.slice(deploy.indexOf('          build-args: |'), deploy.indexOf('          labels: |'));
+  assert.equal(deploy.split('MYCELLIOS_DEV_FREE_ENABLED').length - 1, 1);
+  assert.ok(buildArgs.includes("${{ matrix.image == 'coordinator' && 'MYCELLIOS_DEV_FREE_ENABLED=true' || '' }}"));
+  assert.doesNotMatch(buildArgs, /matrix\.image == '(agent|computer|supervisor)'[^'\n]*MYCELLIOS_DEV_FREE_ENABLED/);
+  const dockerfile = readFileSync('Dockerfile.coordinator', 'utf8');
+  const runtime = dockerfile.slice(dockerfile.indexOf('FROM coordinator-python-runtime AS runtime'));
+  const build = dockerfile.slice(0, dockerfile.indexOf('FROM coordinator-python-runtime AS runtime'));
+  assert.doesNotMatch(build, /MYCELLIOS_DEV_FREE_ENABLED/);
+  assert.ok(runtime.indexOf('ARG MYCELLIOS_DEV_FREE_ENABLED=false') >= 0);
+  assert.ok(runtime.indexOf('ARG MYCELLIOS_DEV_FREE_ENABLED=false') < runtime.indexOf('ENV NODE_ENV=production'));
+  assert.ok(runtime.includes('MYCELLIOS_DEV_FREE_ENABLED=${MYCELLIOS_DEV_FREE_ENABLED}'));
+  assert.ok(readFileSync('src/core/config.ts', 'utf8').includes('environment.MYCELLIOS_DEV_FREE_ENABLED === "true"'));
+});

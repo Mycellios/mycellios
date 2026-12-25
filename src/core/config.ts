@@ -10,6 +10,7 @@ import { parseModelRequestTimeouts } from "./model-request-deadline.js";
 import { workerConfigSchema, type WorkerConfig } from "../contracts/schemas.js";
 
 export interface CoordinatorConfig {
+  voluntaryFreeReplicas?: readonly string[];
   host: string;
   port: number;
   databasePath: string;
@@ -39,6 +40,7 @@ export interface CoordinatorConfig {
   turnstileSiteKey?: string | undefined;
   emailCodeAuthEnabled?: boolean;
   supabaseTrustedOAuthClientIds?: string[] | undefined;
+  devFreeEnabled?: boolean;
   supabaseTrustedOAuthIssuer?: string | undefined;
   supabasePersistenceRequired?: boolean | undefined;
   storageBackend?: "sqlite" | "postgres" | undefined;
@@ -350,6 +352,7 @@ export function loadCoordinatorConfig(
     throw new Error("MYCELLIOS_ECONOMIC_RECEIPT_SIGNING_KEY_ID and MYCELLIOS_ECONOMIC_RECEIPT_SIGNING_PRIVATE_KEY(_FILE) must be configured together.");
   }
   const config: CoordinatorConfig = {
+    voluntaryFreeReplicas: (environment.MYCELLIOS_VOLUNTARY_FREE_REPLICAS ?? "").split(",").map(value => value.trim()).filter(Boolean),
     host: environment.GPU_MESH_HOST?.trim() || "127.0.0.1",
     port: parseInteger(environment.GPU_MESH_PORT, 8_787),
     databasePath:
@@ -410,6 +413,7 @@ export function loadCoordinatorConfig(
     referralRewardsEnabled: environment.MYCELLIOS_REFERRALS_ENABLED === "true",
     referralEmailPepper: environment.MYCELLIOS_REFERRAL_EMAIL_PEPPER,
     supabaseTrustedOAuthClientIds,
+    ...(environment.MYCELLIOS_DEV_FREE_ENABLED === "true" ? { devFreeEnabled: true } : {}),
     ...(supabaseTrustedOAuthIssuer ? { supabaseTrustedOAuthIssuer } : {}),
     ...(publicSupabaseUrl ? { publicSupabaseUrl } : {}),
     ...(supabaseServiceRoleKey ? { supabaseServiceRoleKey } : {}),

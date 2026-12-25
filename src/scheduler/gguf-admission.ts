@@ -19,8 +19,7 @@ const large = (t: Ticket) => t.tokens > 65536;
 function compatibleOwner(a: Ticket, b: Ticket): boolean {
   if (a.seller || b.seller || a.owner !== b.owner) return true;
   if (a.model !== "muse" || b.model !== "muse") return false;
-  if (a.scope && b.scope) return a.scope !== b.scope;
-  return (large(a) && small(b)) || (small(a) && large(b));
+  return !a.scope || a.scope !== b.scope;
 }
 
 export class GgufAdmission {
@@ -29,7 +28,7 @@ export class GgufAdmission {
   }
   private queue: Ticket[] = [];
   private active = new Set<Ticket>();
-  private pending = new Map<string, { count: number; ordinary: number }>();
+  private pending = new Map<string, { count: number; identified: number; qwen: number }>();
   private count = 0;
   private sales = 0;
   private lastMuseOwner?: string;
@@ -41,16 +40,19 @@ export class GgufAdmission {
     measure: () => Promise<number>, execute: (slot: number, reuse: boolean) => Promise<T>,
     conversation?: string, seller = false): Promise<T> {
     const scope = !seller && model === "muse" && digest.safeParse(conversation).success ? JSON.stringify([owner, conversation]) : undefined;
-    const lane = this.pending.get(owner) ?? { count: 0, ordinary: 0 };
-    // Count preflight too. A mixed lane keeps the original two-request ceiling in either arrival order.
-    const limit = scope && !lane.ordinary ? museCapacity.total : museCapacity.ordinary;
-    if (this.count >= 48 || (seller ? model !== "muse" || this.sales >= profiles.muse.slots : lane.count >= limit))
+    const lane = this.pending.get(owner) ?? { count: 0, identified: 0, qwen: 0 };
+    // Count preflight too. Only lanes involving Qwen retain the mixed owner limit.
+    const qwen = model === "qwen4-35b-a3b";
+    const mixedFull = (qwen || lane.qwen > 0) && lane.count >= museCapacity.ordinary;
+    const identifiedFull = scope !== undefined && lane.identified >= museCapacity.total;
+    if (this.count >= 48 || (seller ? model !== "muse" || this.sales >= profiles.muse.slots : mixedFull || identifiedFull))
       throw new Error("busy");
     this.count++;
     if (seller) this.sales++;
     else {
       lane.count++;
-      if (!scope) lane.ordinary++;
+      if (scope) lane.identified++;
+      if (qwen) lane.qwen++;
       this.pending.set(owner, lane);
     }
     let ticket: Ticket | undefined;
@@ -87,7 +89,8 @@ export class GgufAdmission {
       this.count--;
       if (seller) this.sales--;
       else {
-        if (!scope) lane.ordinary--;
+        if (scope) lane.identified--;
+        if (qwen) lane.qwen--;
         if (--lane.count === 0) this.pending.delete(owner);
       }
       if (ticket) {

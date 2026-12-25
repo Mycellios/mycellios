@@ -1,3 +1,5 @@
+import { DIRECT_MUSE } from "../contracts/managed-provider.js";
+import { profiles } from "../contracts/standalone-gguf.js";
 import { readFileSync, statSync } from "node:fs";
 import { z } from "zod";
 import { parseOperatorQuotaModels } from "../core/operator-quota-config.js";
@@ -5,6 +7,7 @@ import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypt
 import type { ChatCompletionRequest } from "../contracts/types.js";
 import { newId } from "../core/ids.js";
 import { estimateInputTokens } from "../core/request.js";
+import type { AuthenticatedNetworkUser } from "./supabase-auth.js";
 import type { MeshDatabase } from "../storage/database.js";
 
 export const API_KEY_PREFIX = "myc_live_";
@@ -85,6 +88,17 @@ export interface ApiKeyRecord {
 export interface ApiKeyCreation extends ApiKeyRecord {
   secret: string;
 }
+
+export type ApiRequestPrincipal =
+  | { kind: "system" }
+  | {
+      kind: "user";
+      userId: string;
+      email: string | null;
+      emailVerified?: boolean;
+      role: AuthenticatedNetworkUser["role"];
+    }
+  | ApiKeyPrincipal;
 
 export interface ApiKeyPrincipal {
   kind: "api_key";
@@ -201,7 +215,7 @@ export class ApiAccessManager {
            user_id, token_balance, usd_micros, lifetime_input_tokens,
            lifetime_output_tokens, request_count, created_at, updated_at
          ) VALUES (?, ?, 0, 0, 0, 0, ?, ?)`,
-      ).run(userId, this.limits.starterTokens, now, now));
+      ).run(userId, userId.startsWith("dev:") ? 0 : this.limits.starterTokens, now, now));
       return accountFromRow((await this.accountRow(userId))!);
     }));
   }
@@ -218,6 +232,7 @@ export class ApiAccessManager {
   }
 
   async createKey(userId: string, name: string): Promise<ApiKeyCreation> {
+    if (userId.startsWith("dev:")) throw new ApiAccessError("dev_free_only", "Dev accounts cannot create API keys.", 403);
     return (await this.database.transaction(async () => {
       (await this.getOrCreateAccount(userId));
       const active = (await this.database.raw.prepare(
@@ -271,7 +286,7 @@ export class ApiAccessManager {
        WHERE prefix = ? AND revoked_at IS NULL
        LIMIT 1`,
     ).get(match[1]!)) as ApiKeyRow | undefined;
-    if (!row || !verifyApiKeyHash(token, row.secret_hash)) return null;
+    if (!row || row.user_id.startsWith("dev:") || !verifyApiKeyHash(token, row.secret_hash)) return null;
     if (!row.secret_hash.startsWith("scrypt$")) {
       (await this.database.raw.prepare("UPDATE api_keys SET secret_hash = ? WHERE id = ? AND secret_hash = ?")
         .run(hashApiKey(token), row.id, row.secret_hash));
@@ -285,6 +300,7 @@ export class ApiAccessManager {
     apiKeyId: string | null,
     request: ChatCompletionRequest,
     contributionFunded = false,
+    managedProvider?: string,
   ): Promise<ApiUsageReservation> {
     if (contributionFunded && !this.contributionFundingEnabled)
       throw new ApiAccessError("unsupported_funding_mode", "Contribution funding is unavailable.", 503);
@@ -313,16 +329,23 @@ export class ApiAccessManager {
       // pending row whose job already ended, or older than any request can
       // live, is a leaked reservation; counting it would block the account
       // permanently once leaks reach its limit.
+      // Only a trusted, zero-price Muse quote can use the dedicated GPU pool.
+      // Leave room for four waiters per account without filling all 48 node reservations.
+      const muse = contributionFunded && managedProvider === "direct-free" && request.model === DIRECT_MUSE;
+      if (request.model === DIRECT_MUSE && !muse)
+        throw new ApiAccessError("unsupported_funding_mode", "Use the managed free Muse route.", 400);
+      const maxConcurrent = muse ? profiles.muse.slots + 4 : limits.maxConcurrent;
       const pending = (await this.database.raw.prepare(
         `SELECT COUNT(*) AS count FROM api_usage u
          WHERE u.user_id = ? AND u.status = 'pending' AND u.created_at >= ?
+           AND u.model ${muse ? '=' : '<>'} ?
            AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.id = u.job_id
              AND j.status IN ('completed', 'failed', 'cancelled', 'expired'))`,
-      ).get(userId, now - LIVE_USAGE_WINDOW_MS)) as { count: number };
-      if (Number(pending.count) >= limits.maxConcurrent) {
+      ).get(userId, now - LIVE_USAGE_WINDOW_MS, DIRECT_MUSE)) as { count: number };
+      if (Number(pending.count) >= maxConcurrent) {
         throw new ApiAccessError(
           "concurrency_limit_exceeded",
-          `The account can run at most ${limits.maxConcurrent} concurrent requests.`,
+          `The account can run at most ${maxConcurrent} concurrent requests.`,
           429,
           1,
         );

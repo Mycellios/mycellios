@@ -1,3 +1,4 @@
+import { DirectFreeQueue } from "./direct-free-queue.js";
 import { FREE_ROUTE_ID } from "./managed-free-offers.js";
 import { MANAGED_KOKORO_MODEL } from "../contracts/speech.js";
 import { ApiAccessError } from "./api-access.js";
@@ -8,15 +9,54 @@ import { sha256CanonicalEvidence } from "../core/json.js";
 import { TEXT_RECEIPT_GRACE_MS, type ManagedPurchases } from "../economy/managed-purchases.js";
 import type { ManagedOpenRouter, ManagedTextRequest, ManagedTextResult } from "./managed-openrouter.js";
 import type { ChatCompletionRequest } from "../contracts/types.js";
-import type { ManagedModel } from "../contracts/managed-provider.js";
+import { DIRECT_MUSE, DIRECT_WHISPER, type ManagedModel } from "../contracts/managed-provider.js";
 import { usdAtoms } from "../economy/managed-pricing.js";
 export interface GatewayQuote { authorize?:()=>Promise<void>; maximumUsd:string; maximumMicrounits:number; expiresAt:number; body:{max_tokens?:number};provider?:string;fundingCostBasisPoints?:number;billingContext?:unknown }
 export interface GatewayProvider<R,Q,C> {
  museAdmission?(request:R, hint:unknown): MuseAdmission | undefined;
- provider:string; ensureFresh(request?:R, phase?:"quote"|"dispatch"):Promise<void>; catalog():C[]; quote(request:R):Q; quoteForAccount?(request:R,accountId:string):Q;
- execute(quote:Q,onChunk?: (v:Record<string,unknown>)=>void,onSubmitted?: (job:unknown)=>Promise<void>,privatePayload?:unknown,client?:AbortSignal):Promise<ManagedTextResult>;
+ provider:string; ensureFresh(request?:R, phase?:"quote"|"dispatch"):Promise<void>; catalog():C[]; quote(request:R,accountId?:string):Q; quoteForAccount?(request:R,accountId:string):Q;
+ execute(quote:Q,onChunk?: (v:Record<string,unknown>)=>void,onSubmitted?: (job:unknown)=>Promise<void>,privatePayload?:unknown,client?:AbortSignal,bind?:(provider:string)=>Promise<void>):Promise<ManagedTextResult>;
   isConfiguredTextRoute?(id:string,backend:string):boolean;
   recover?(job:unknown, signal?:AbortSignal, onMissing?:()=>void,audit?:(usd:string,receiptId:string)=>void):Promise<ManagedTextResult|null>;
+}
+
+/** A refusal proven to have sent and charged nothing, so a client may use its own backup model. */
+export type SafeRefusal = "spending_limit" | "unavailable";
+export class SafeManagedRefusal extends Error {
+  constructor(error: Error, readonly kind: SafeRefusal) {
+    super(error.message, { cause: error });
+  }
+}
+const SAFE_BEFORE_SUBMISSION: Readonly<Record<string, SafeRefusal>> = {
+  managed_operator_budget_exceeded: "spending_limit",
+  managed_vast_queue_busy: "unavailable",
+  managed_model_unavailable: "unavailable",
+  managed_vast_catalog_unavailable: "unavailable",
+  managed_upstream_unavailable: "unavailable",
+  managed_provider_safety_stop: "unavailable",
+};
+// Only the gateway knows whether a code was raised before or after a submission.
+function markBeforeSubmission(error: unknown) {
+  if (error instanceof Error && Object.hasOwn(SAFE_BEFORE_SUBMISSION, error.message))
+    return new SafeManagedRefusal(error, SAFE_BEFORE_SUBMISSION[error.message]!);
+  return error;
+}
+/** For a claimed purchase, only after its hold and usage were released. 400, 402 and 413 keep their own error. */
+function markRefusedSubmission(error: Error) {
+  const { notSubmitted, status } = error as { notSubmitted?: unknown; status?: unknown };
+  if (notSubmitted === true && ((error.message === "managed_request_refused" && (status === 401 || status === 403 || status === 429))
+    || (error.message === "managed_model_unavailable" && status === undefined)))
+    return new SafeManagedRefusal(error, "unavailable");
+  return error;
+}
+
+// Check both the initial offer and the freshly resolved route before reservation.
+function checkDevOffer(account: string, model: string, quote: GatewayQuote) {
+  if (!account.startsWith("dev:")) return;
+  const route = (quote.body as { route?: { model?: string; backend?: string } }).route;
+  if (model !== FREE_ROUTE_ID || route?.model !== FREE_ROUTE_ID || (route.backend !== "antseed-gateway" && route.backend !== "antseed" && route.backend !== "free-native")
+    || quote.provider !== route.backend || quote.maximumMicrounits !== 0 || usdAtoms(quote.maximumUsd) !== 0n)
+    throw new Error("managed_model_unavailable");
 }
 
 function reportUncertain(id: string, error: unknown) {
@@ -32,12 +72,13 @@ function reportUncertain(id: string, error: unknown) {
 }
 
 interface UsageAccess {
-  beginUsage(account: string, key: string | null, request: ChatCompletionRequest, funded: true): Promise<{ id: string }>;
+  beginUsage(account: string, key: string | null, request: ChatCompletionRequest, funded: true, managedProvider?: string): Promise<{ id: string }>;
   completeUsage(id: string, input: number, output: number): unknown;
   failUsage(id: string, code: string): unknown;
 }
 /** Explicit quote acceptance, account binding and one durable submission. No implicit paid fallback. */
 export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extends GatewayQuote=ReturnType<ManagedOpenRouter["quote"]>,C=ManagedModel> {
+  private readonly whisperQueue = new DirectFreeQueue();
   private readonly vastQueue = new VastQueue();
   private readonly signingKey = randomBytes(32);
   constructor(private readonly db: MeshDatabase, private readonly purchases: ManagedPurchases,
@@ -45,18 +86,32 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
     private readonly requestLimitMicrounits: number) {
     if (!Number.isSafeInteger(requestLimitMicrounits) || requestLimitMicrounits < 1) throw new Error("managed_budget_invalid");
   }
-  async catalog() {
+  async catalog(waitForRefresh = false) {
+    if (waitForRefresh) {
+      await this.provider.ensureFresh();
+      return this.provider.catalog();
+    }
     // Metadata refresh must never delay the native catalog during an external outage.
     void this.provider.ensureFresh().catch(() => {});
     return this.provider.catalog();
   }
-  async quote(accountId: string, request: R) {
+  async quote(accountId: string, request: R, key?: string) {
+    try { return await this.offer(accountId, request); }
+    catch (error) {
+      // A concurrent call may have reserved the same key since the chat replay lookup.
+      if (key !== undefined && await this.purchaseStored(accountId, key)) throw error;
+      throw markBeforeSubmission(error);
+    }
+  }
+  private async offer(accountId: string, request: R) {
     await this.provider.ensureFresh(request, "quote");
     const quote = this.provider.quoteForAccount?.(request,accountId) ?? this.provider.quote(request);
+    checkDevOffer(accountId, request.model, quote);
     await quote.authorize?.();
-    await this.purchases.assertAdmitting(quote.provider??this.provider.provider);
+    const provider = quote.provider??this.provider.provider;
+    await this.purchases.assertAdmitting(provider);
     // Refuse before a stream opens, so the caller sees a clear daily-limit answer.
-    if (usdAtoms(quote.maximumUsd) === 0n) await this.purchases.assertFreeAllowance(accountId);
+    if (usdAtoms(quote.maximumUsd) === 0n) await this.purchases.assertFreeAllowance(accountId, provider);
     if (quote.maximumMicrounits > this.requestLimitMicrounits) throw new Error("managed_operator_budget_exceeded");
     const value = { accountId, digest: sha256CanonicalEvidence(request), maximum: quote.maximumMicrounits,
       expires: Math.min(quote.expiresAt, Date.now() + 60_000), executionDigest: sha256CanonicalEvidence({body:quote.body,fundingCostBasisPoints:quote.fundingCostBasisPoints??0,billingContext:quote.billingContext??null}) };
@@ -91,6 +146,19 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
   }
   async execute(accountId: string, apiKeyId: string | null, key: string, request: R, token: string,
     onChunk?: (value: Record<string, unknown>) => void, privatePayload?:unknown, signal?: AbortSignal) {
+    try {
+      return await this.admit(accountId, apiKeyId, key, request, token, onChunk, privatePayload, signal);
+    } catch (error) {
+      // A stored purchase (this attempt's or a concurrent one with the same key) is never proof of no submission.
+      throw await this.purchaseStored(accountId, key) ? error : markBeforeSubmission(error);
+    }
+  }
+  /** An unreadable store proves nothing, so it counts as stored. */
+  private async purchaseStored(accountId: string, key: string) {
+    try { return Boolean(await this.purchases.find(accountId, key)); } catch { return true; }
+  }
+  private async admit(accountId: string, apiKeyId: string | null, key: string, request: R, token: string,
+    onChunk?: (value: Record<string, unknown>) => void, privatePayload?:unknown, signal?: AbortSignal) {
     const digest = sha256CanonicalEvidence(request);
     if (key.length < 8 || key.length > 200) throw new Error("managed_idempotency_required");
     // A lost response can be recovered with the same account/key even after a quote expires.
@@ -99,14 +167,18 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
     const accepted = this.verify(accountId, request, token);
     // Accept the signed ceiling while valid. Rebuild the quote after admission
     // and require the exact same execution digest even after a long wait.
-    const deadline = isVast(request.model) ? Date.now() + vastAdmissionMs : undefined;
-    const muse = deadline === undefined ? undefined : this.provider.museAdmission?.(request, privatePayload);
-    const release = deadline === undefined ? undefined : await this.vastQueue.enter(accountId, signal, deadline, muse);
+    const vast = isVast(request.model);
+    const deadline = vast || request.model === DIRECT_MUSE ? Date.now() + vastAdmissionMs : undefined;
+    const muse = vast ? this.provider.museAdmission?.(request, privatePayload) : undefined;
+    // The native Muse worker admits independent calls against its shared GPU budget.
+    const release = vast
+      ? await this.vastQueue.enter(accountId, signal, deadline, muse)
+      : request.model === DIRECT_WHISPER ? await this.whisperQueue.enter(accountId, signal) : undefined;
     try {
       for (;;) {
-        if (deadline !== undefined) {
+        if (release || deadline !== undefined) {
           signal?.throwIfAborted();
-          remainingAdmission(deadline);
+          if (deadline !== undefined) remainingAdmission(deadline);
           const saved = await this.purchases.find(accountId, key);
           if (saved) return this.replay(saved, digest);
           if (sha256CanonicalEvidence(request) !== digest) throw new Error("managed_quote_expired_or_changed");
@@ -124,6 +196,7 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
     // A bridge downgrade must not turn an expanded admission into ordinary work.
     if (muse && !this.provider.museAdmission?.(request, privatePayload)) throw new Error("managed_model_unavailable");
     const quote = this.provider.quoteForAccount?.(request,accountId) ?? this.provider.quote(request);
+    checkDevOffer(accountId, request.model, quote);
     await quote.authorize?.();
     if (quote.maximumMicrounits > accepted.maximum || quote.maximumMicrounits > this.requestLimitMicrounits
       || sha256CanonicalEvidence({body:quote.body,fundingCostBasisPoints:quote.fundingCostBasisPoints??0,billingContext:quote.billingContext??null})!==accepted.executionDigest)
@@ -139,7 +212,8 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
       if (deadline !== undefined) remainingAdmission(deadline);
       const usage = await this.usage.beginUsage(accountId, apiKeyId, {
         // Credit-funded API admission counts requests/concurrency, not estimated prompt tokens.
-        model: request.model, messages: [], ...(quote.body.max_tokens===undefined?{}:{max_tokens:quote.body.max_tokens}) }, true)
+        model: request.model, messages: [], ...(quote.body.max_tokens===undefined?{}:{max_tokens:quote.body.max_tokens}) }, true,
+        quote.maximumUsd === "0" && quote.maximumMicrounits === 0 ? quote.provider : undefined)
         .catch(error => {
           if (deadline !== undefined && error instanceof ApiAccessError && error.code === "concurrency_limit_exceeded") occupied = error;
           throw error;
@@ -174,11 +248,19 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
         await this.usage.failUsage(reservation.id, "managed_free_tier_exhausted");
         throw error;
       }
+      // Publish the failed dispatch and the zero-cost release together for idempotent replay.
+      if (quote.provider === "direct-free" && quote.maximumUsd === "0" && error instanceof Error && error.message === "managed_direct_unavailable") {
+        await this.db.transaction(async () => {
+          await this.usage.failUsage(reservation.id, error.message);
+          await this.purchases.release(reservation.id, accountId, true);
+        });
+        throw error;
+      }
       // A provider that proved its service accepted nothing (a definitive refusal) did no billable work.
       if (error instanceof Error && (error as { notSubmitted?: unknown }).notSubmitted === true) {
         await this.purchases.release(reservation.id, accountId, true);
         await this.usage.failUsage(reservation.id, error.message.slice(0, 80));
-        throw error;
+        throw markRefusedSubmission(error);
       }
       // Timeout, rejected response or missing actual-cost receipt: retain the hold for reconciliation.
       // Never retry a paid POST, invent usage, or mark this account's pending purchase as refunded.
@@ -213,7 +295,7 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
     if (lease === null) return pending;
     try {
       // Reread after claiming. Another coordinator may have saved a receipt since selection.
-      const row = await this.db.raw.prepare(`SELECT pending_receipt_json,remote_job_json,provider,model,created_at,safety_stop FROM economic_managed_purchases
+      const row = await this.db.raw.prepare(`SELECT pending_receipt_json,remote_job_json,provider,model,created_at,safety_stop,maximum_usd FROM economic_managed_purchases
         WHERE usage_id=? AND account_id=? AND poll_until=? AND state IN ('submitted','uncertain')`).get(id,accountId,lease);
       if (!row) return pending;
       if (typeof row.pending_receipt_json === "string")
@@ -229,6 +311,9 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
           && (provider === "antseed" || provider === "antseed-gateway");
         const result = await this.provider.recover(saved, undefined, final && bound ? () => { missing = true; } : undefined);
         if (result) return await this.completeKnown(id,accountId,result);
+      } else if (final && remote === null && row.maximum_usd === "0" && model === FREE_ROUTE_ID
+        && ["free-pool","free-openrouter","free-groq","free-cloudflare","free-native"].includes(provider)) {
+        missing = true;
       } else if (final && remote === null && (provider === "vast-gguf" ? isVast(model)
         : (provider === "antseed" || provider === "antseed-gateway") && (model === FREE_ROUTE_ID || model.startsWith("mycellios/managed/antseed/") || this.provider.isConfiguredTextRoute?.(model,provider)))) {
         missing = true;
@@ -295,7 +380,9 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
           AND EXISTS (SELECT 1 FROM economic_credit_holds h WHERE h.id=economic_managed_purchases.usage_id
             AND h.account_id=economic_managed_purchases.account_id AND h.status='reserved')
           AND (state='uncertain' OR (state='submitted' AND created_at<?))
-          AND provider IN ('vast-gguf','antseed','antseed-gateway')
+          AND (provider IN ('vast-gguf','antseed','antseed-gateway')
+            OR (provider IN ('free-pool','free-openrouter','free-groq','free-cloudflare','free-native')
+              AND maximum_usd='0' AND model='mycellios/managed/free' AND remote_job_json IS NULL))
           AND (pending_receipt_json IS NOT NULL OR (provider IN ('antseed','antseed-gateway') AND remote_job_json IS NOT NULL) OR created_at<?)
         ORDER BY usage_id LIMIT 8`).all(this.recoveryCursor, now, now - 240_000, now - 4 * 3_600_000);
       for (const row of rows) {

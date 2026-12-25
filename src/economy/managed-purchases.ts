@@ -126,7 +126,7 @@ export class ManagedPurchases {
       }
       await this.assertAdmitting(input.provider);
       const now = Date.now();
-      if (usdAtoms(input.maximumUsd) === 0n) await this.assertFreeAllowance(input.accountId, now);
+      if (usdAtoms(input.maximumUsd) === 0n) await this.assertFreeAllowance(input.accountId, input.provider, now);
       const budget = await managedAdmissionBudget(this.db, input.accountId, now, this.dailyLimitMicrounits, this.eventBudget);
       if (budget.used + amount > budget.limit) throw new Error("managed_operator_budget_exceeded");
       if (this.totalLimitMicrounits !== undefined) {
@@ -156,13 +156,12 @@ export class ManagedPurchases {
       return { id: input.usageId, replay: false };
     });
   }
-  /**
-   * Zero-priced upstream allowances are shared by every account through one operator buyer.
-   * Bound each account per UTC day; refused (released) attempts do not count.
-   */
-  async assertFreeAllowance(accountId: string, now = Date.now()) {
-    const row = await this.db.raw.prepare(`SELECT COUNT(*) AS used FROM economic_managed_purchases
-      WHERE account_id=? AND maximum_usd='0' AND created_at>=? AND state<>'released'`).get(accountId, now - now % 86_400_000);
+  // Only external free offers share the operator buyer's daily allowance.
+  async assertFreeAllowance(accountId: string, provider: string, now = Date.now()) {
+    if (provider === "direct-free") return;
+    const row = await this.db.raw.prepare(`SELECT COUNT(*) AS used FROM economic_managed_purchases p
+      WHERE p.account_id=? AND p.maximum_usd='0' AND p.created_at>=?
+        AND p.provider<>'direct-free' AND p.state<>'released'`).get(accountId, now - now % 86_400_000);
     if (Number(row?.used ?? 0) >= this.freeDailyRequests) throw new Error("managed_free_daily_limit_reached");
   }
   async assertAdmitting(provider:string) {
@@ -245,7 +244,9 @@ export class ManagedPurchases {
           JOIN api_usage u ON u.id=p.usage_id AND u.user_id=p.account_id AND u.model=p.model
           JOIN api_contribution_funded_usage f ON f.usage_id=u.id
           WHERE p.usage_id=? AND p.account_id=? AND p.provider=? AND p.model=?
-            AND p.provider IN ('vast-gguf','antseed','antseed-gateway') AND p.model LIKE 'mycellios/managed/%'
+            AND ((p.provider IN ('vast-gguf','antseed','antseed-gateway') AND p.model LIKE 'mycellios/managed/%')
+              OR (p.provider IN ('free-pool','free-openrouter','free-groq','free-cloudflare','free-native')
+                AND p.model='mycellios/managed/free' AND p.maximum_usd='0' AND h.amount_microunits=0 AND p.remote_job_json IS NULL))
             AND p.state IN ('submitted','uncertain') AND p.created_at<=? AND p.poll_until=? AND p.poll_until>?
             AND p.remote_job_json IS NOT DISTINCT FROM ? AND NOT p.safety_stop
             AND p.provider_receipt_id IS NULL AND p.pending_receipt_json IS NULL AND p.response_json IS NULL
