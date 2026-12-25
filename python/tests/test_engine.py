@@ -26,6 +26,7 @@ from distributed_runtime.engine import (
     _PreparedPhysicalTreeWave,
     _PreparedRootWave,
     _prefill_frame_byte_reservation,
+    _reserve_ports,
     _resolve_verified_tokens,
     _speculation_load_profile,
 )
@@ -3536,6 +3537,29 @@ class EngineUnitTests(unittest.TestCase):
         self.assertEqual(prepared.frame_type, FrameType.ACTIVATION)
         self.assertEqual(runner.forks, [])
         self.assertEqual(engine._physical_tree.tree_by_parent, {})
+
+
+class ReservedPortsTests(unittest.TestCase):
+    def test_no_port_comes_twice_when_a_free_one_is_given_again(self) -> None:
+        held: set[int] = set()
+
+        class LowestFree:
+            def __init__(self, *_kind) -> None:
+                self.port = 0
+
+            def bind(self, _address) -> None:
+                self.port = min(set(range(1000, 1010)) - held)
+                held.add(self.port)
+
+            def getsockname(self) -> tuple[str, int]:
+                return "127.0.0.1", self.port
+
+            def close(self) -> None:
+                held.discard(self.port)
+
+        with mock.patch.object(socket, "socket", LowestFree):
+            self.assertEqual(_reserve_ports(3), [1000, 1001, 1002])
+        self.assertEqual(held, set())
 
 
 class DeadRootTests(unittest.TestCase):

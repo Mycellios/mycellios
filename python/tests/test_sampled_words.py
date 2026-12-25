@@ -216,8 +216,12 @@ class _Threads:
             super().__init__(target=target, args=args, name=name, daemon=True)
 
         def run(self) -> None:
-            super().run()
-            self.exitcode = 0
+            code = 1
+            try:
+                super().run()
+                code = 0
+            finally:
+                self.exitcode = code
 
         def terminate(self) -> None:
             pass

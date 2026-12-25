@@ -19,7 +19,7 @@ import torch
 
 from distributed_runtime import native_gguf as gguf, native_gguf_remote as remote
 from distributed_runtime.engine import (
-    DistributedPipelineEngine, GenerationInput, GenerationOutput, PipelineEngineConfig, _reserve_port,
+    DistributedPipelineEngine, GenerationInput, GenerationOutput, PipelineEngineConfig, _reserve_ports,
 )
 from distributed_runtime.executor_abi import validate_executor_chain
 from distributed_runtime.local_engine import LocalPipelineEngine
@@ -232,7 +232,7 @@ class MagnitudeLayerTests(unittest.TestCase):
         head, tail = gguf.build_native_gguf_fleet(
             self.source, self.root / "pair", ranges=[(0, 1), (1, 3)], **self.options,
         ).stages
-        port = _reserve_port()
+        port = _reserve_ports(1)[0]
         stage = StageProcessConfig(
             spec=_spec(tail), native_gguf=_binding(tail), pipeline_id=int(tail.artifact_identity[7:23], 16),
             listen_host="127.0.0.1", listen_port=port, return_host="127.0.0.1", return_port=0,

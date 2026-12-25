@@ -20,7 +20,7 @@ import torch
 from distributed_runtime import magnitude_route as route, native_gguf as gguf
 from distributed_runtime.device import resolve_torch_execution_device
 from distributed_runtime.engine import (
-    DistributedPipelineEngine, GenerationCancelledError, GenerationInput, GenerationOutput, _reserve_port,
+    DistributedPipelineEngine, GenerationCancelledError, GenerationInput, GenerationOutput, _reserve_ports,
 )
 from distributed_runtime.local_engine import LocalPipelineEngine
 from distributed_runtime.magnitude_disk import Lfm2DiskLayers, _Batch, _cache_batches, _decode_into
@@ -122,7 +122,7 @@ class MagnitudeRouteTests(unittest.TestCase):
         ).stages
         self.full = (str(self.package.root), self.package.package_id)
         self.head = (str(head.root), head.package_id)
-        self.peer = route.Peer("127.0.0.1", "127.0.0.1", _reserve_port(), self.tail.package_id)
+        self.peer = route.Peer("127.0.0.1", "127.0.0.1", _reserve_ports(1)[0], self.tail.package_id)
         self.ready = self.root / "ready.json"
         _, self.layout, _ = route._inspect(self.head, route.HEAD)
         self.cap = max(self.layout.memory(part).required for part in (route.HEAD, route.TAIL))
@@ -757,7 +757,7 @@ class MagnitudeRouteTests(unittest.TestCase):
         from distributed_runtime.magnitude_chat import ReadyTails
         from distributed_runtime.recovery import RecoveringPipelineEngine
 
-        standby = replace(self.peer, port=_reserve_port())
+        standby = replace(self.peer, port=_reserve_ports(1)[0])
         endpoints = [(self.peer, self.ready), (standby, self.root / "standby")]
         errors, listeners = [], []
 

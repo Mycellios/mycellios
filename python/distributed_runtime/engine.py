@@ -2451,7 +2451,7 @@ class DistributedPipelineEngine:
             assert listener is not None
             actual_return_port = int(listener.getsockname()[1])
             first_stage_host = "127.0.0.1"
-            listen_ports = [_reserve_port() for _ in range(self.stages - 1)]
+            listen_ports = _reserve_ports(self.stages - 1)
             first_stage_port = listen_ports[0]
             context = mp.get_context("spawn")
             self._metrics_queue = context.Queue()
@@ -7356,13 +7356,17 @@ def parse_boundaries(raw: str, total_layers: int) -> tuple[int, ...]:
     return boundaries
 
 
-def _reserve_port() -> int:
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+def _reserve_ports(count: int) -> list[int]:
+    """Free ports of this computer, all held at once so that none comes twice."""
+
+    held = [socket.socket(socket.AF_INET, socket.SOCK_STREAM) for _ in range(count)]
     try:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
+        for sock in held:
+            sock.bind(("127.0.0.1", 0))
+        return [int(sock.getsockname()[1]) for sock in held]
     finally:
-        sock.close()
+        for sock in held:
+            sock.close()
 
 
 def _wait_until_listening(process: Any, ready_event: Any, timeout_seconds: float) -> None:
