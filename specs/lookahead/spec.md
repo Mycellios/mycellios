@@ -70,6 +70,17 @@ Each word travels alone in the same frames as without guesses. Every node
 computes exactly what it would have computed later, on any backend, so the
 answer is the same, with or without sampling. Only the order in time changes.
 
+## One node or several
+
+Divide a model because it does not fit in one node, not to write one answer
+faster. A node with the complete model makes no trips. With as many threads in
+each node and Qwen3-14B, two nodes with guesses took as long as one node for free
+text, and 1.3 to 1.4 times less when a program was edited.
+
+The complete model gains little with its own guesses on a CPU, because a batch of
+two words takes 1.8 times as long as one. In a route, each guess uses a node that
+would be waiting.
+
 ## What it costs
 
 - **More total work.** With free text, about half of the guesses are useless.
@@ -101,7 +112,8 @@ answer is the same, with or without sampling. Only the order in time changes.
 ## Not done yet
 
 1. **A lighter root.** The planner could give fewer layers to a root that also
-   runs the small model.
+   runs the small model. In a test with two nodes and three threads in each one,
+   17 and 23 layers instead of 20 and 20 saved up to a tenth of the time.
 2. **A second alternative for the same word.** It would help on longer routes.
 3. **The small model in automatic routes.** The launcher only turns on the
    guesses of repeated text. The package of the small model has to reach the

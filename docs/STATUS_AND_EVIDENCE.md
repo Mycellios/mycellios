@@ -217,6 +217,20 @@ had two threads. Milliseconds per word:
 A third run with Qwen3-4B, while other jobs loaded one VM, needed 175, 433, 232
 and 456 ms.
 
+The same four answers with the complete Qwen3-14B on one node, and between both
+VMs in two stages, with three threads in each node. In the first of the two
+nodes, one of the three threads runs Qwen3-0.6B. Milliseconds per word in three
+runs on one node and two with each division:
+
+| Answer | One node | Two nodes, 20 and 20 layers | Two nodes, 17 and 23 layers |
+| --- | ---: | ---: | ---: |
+| Edit a program | 182–190 | 142–148 | 135–141 |
+| Tell a story | 184–189 | 190–194 | 171–179 |
+| Write an email | 184–189 | 169–176 | 161–183 |
+| Explain | 184–187 | 193–197 | 185–191 |
+
+A fourth run on one node, while other jobs loaded the VM, needed 204 to 229 ms.
+
 - **Slow networks gain more**, 1.5 to 3.3 times faster in this test, because a
   right guess avoids a complete trip.
 - **Repeated text alone** helps when a text or a program is edited. With free
@@ -226,6 +240,12 @@ and 456 ms.
   root instead of 0.6 GB. It made no difference when a program was edited.
 - **Two answers at once also end sooner.** With three or four, the four stages
   already have enough work, and the difference is small.
+- **A second node hardly makes one answer faster when the model fits in one.**
+  With as many threads in each node, two nodes gained 1.3 to 1.4 times when a
+  program was edited, and about nothing with free text. Each of them needs half
+  of the memory. In a separate program, one node that checked its own guesses in
+  batches needed 159 ms to edit the program and more than without guesses for
+  free text.
 
 The VMs also ran other jobs, so differences of a few milliseconds mean nothing.
 Between the two, the highest times without guesses are from the first run, when
