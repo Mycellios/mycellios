@@ -46,7 +46,9 @@ NATIVE_GGUF_STAGE_WEIGHTS = "native-stage.gguf"
 NATIVE_GGUF_STAGE_CONFIG = "config.json"
 NATIVE_GGUF_FLEET_SCHEMA = "gdlp-native-gguf-fleet/1"
 NATIVE_GGUF_FLEET_MANIFEST = "native-fleet.json"
-SUPPORTED_ARCHITECTURES = frozenset(("llama", "qwen3", "lfm2"))
+SUPPORTED_ARCHITECTURES = frozenset(("llama", "qwen3", "qwen3moe", "lfm2"))
+# The name of an architecture in config.json, when GGUF gives it another one.
+_CONFIG_MODEL_TYPES = {"qwen3moe": "qwen3_moe"}
 DEFAULT_ALIGNMENT = 32
 MAX_METADATA_ITEMS = 1_000_000
 MAX_TENSORS = 2_000_000
@@ -847,8 +849,7 @@ def materialize_native_gguf_stage(
     """Materialize only one verified stage as a temporary HF/SafeTensors snapshot."""
 
     package = verify_native_gguf_stage(package_root)
-    if package.architecture == "lfm2":
-        raise NativeGgufError("LFM2 requires the magnitude-lfm2 executor")
+    require_torch_architecture(package.architecture)
     target = Path(destination).expanduser().resolve()
     if target.exists():
         raise FileExistsError(target)
@@ -902,6 +903,15 @@ def materialize_native_gguf_stage(
     except BaseException:
         shutil.rmtree(temporary, ignore_errors=True)
         raise
+
+
+def require_torch_architecture(architecture: str) -> None:
+    """Refuse the families that only another executor can compute."""
+
+    if architecture == "lfm2":
+        raise NativeGgufError("LFM2 requires the magnitude-lfm2 executor")
+    if architecture == "qwen3moe":
+        raise NativeGgufError("Qwen3 with experts requires the llama-cpp executor")
 
 
 def dequantize_gguf_tensor(tensor: GgufTensor, raw: bytes) -> torch.Tensor:
@@ -1688,7 +1698,7 @@ def _validate_config_against_gguf(
         raise NativeGgufError("config num_hidden_layers differs from GGUF")
     if not isinstance(hidden_size, int) or hidden_size < 1 or hidden_size != gguf_hidden:
         raise NativeGgufError("config hidden_size differs from GGUF")
-    if config.get("model_type") != architecture:
+    if config.get("model_type") != _CONFIG_MODEL_TYPES.get(architecture, architecture):
         raise NativeGgufError("config model_type differs from GGUF architecture")
 
 

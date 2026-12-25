@@ -1,10 +1,11 @@
 """llama.cpp execution of sealed native GGUF stage packages.
 
 The view and executor tests use tiny synthetic GGUF files and a fake stage, so
-they need neither a llama.cpp binary nor a model. The physical test runs a
-two-stage split against a one-stage reference when ``MYCELLIOS_LLAMA_CPP_DIR``,
-``MYCELLIOS_LLAMA_CPP_MODEL`` (a complete Llama GGUF) and
-``MYCELLIOS_LLAMA_CPP_CONFIG`` (its Hugging Face ``config.json``) are set.
+they need neither a llama.cpp binary nor a model. The physical tests run a
+two-stage split against a one-stage reference when ``MYCELLIOS_LLAMA_CPP_DIR``
+is set: one with small random experts, and the others with the complete GGUF of
+``MYCELLIOS_LLAMA_CPP_MODEL`` and its Hugging Face ``config.json`` in
+``MYCELLIOS_LLAMA_CPP_CONFIG``.
 """
 
 from __future__ import annotations
@@ -26,8 +27,13 @@ import numpy as np
 from distributed_runtime import llama_cpp_executor as protocol
 from distributed_runtime.llama_cpp_runtime import BatchClassReport, StageOutput
 from distributed_runtime.llama_cpp_view import LLAMA_CPP_VIEW_VERSION, ensure_llama_cpp_view, llama_cpp_view_path
-from distributed_runtime.native_gguf import NativeGgufError, build_native_gguf_stage, parse_gguf
-from distributed_runtime.native_gguf_runtime import add_native_gguf_arguments, native_gguf_runtime_from_args
+from distributed_runtime.model import StageModelSpec
+from distributed_runtime.native_gguf import (
+    NativeGgufError, build_native_gguf_stage, materialize_native_gguf_stage, parse_gguf,
+)
+from distributed_runtime.native_gguf_runtime import (
+    NativeGgufRuntimeConfig, NativeGgufStageRunner, add_native_gguf_arguments, native_gguf_runtime_from_args,
+)
 from distributed_runtime.prefill import consume_prefill
 from tests.test_native_gguf import _write_config, _write_gguf
 
@@ -52,6 +58,50 @@ def _model_tensors(layers: int, *, tied: bool = False) -> dict[str, tuple[int, t
         tensors[f"blk.{layer}.attn_norm.weight"] = _tensor(100.0 * layer, (_HIDDEN,))
         tensors[f"blk.{layer}.attn_q.weight"] = _tensor(100.0 * layer + 50.0, (_HIDDEN, _HIDDEN))
     return tensors
+
+
+def write_expert_model(root: Path, *, layers: int) -> tuple[Path, Path]:
+    """A small Qwen3 with experts and random weights, which llama.cpp can compute, and its config."""
+
+    hidden, heads, kv_heads, head, experts, used, inner, vocabulary = 64, 4, 2, 32, 8, 2, 96, 11_200
+    generator = np.random.default_rng(7)
+
+    def noise(*dimensions: int) -> tuple[int, tuple[int, ...], bytes]:
+        values = generator.standard_normal(int(np.prod(dimensions)), dtype=np.float32)
+        return 0, dimensions, (values * np.float32(dimensions[0] ** -0.5)).tobytes()
+
+    def ones(size: int) -> tuple[int, tuple[int, ...], bytes]:
+        return 0, (size,), np.ones(size, dtype=np.float32).tobytes()
+
+    tensors = {
+        "token_embd.weight": noise(hidden, vocabulary), "output_norm.weight": ones(hidden),
+        "output.weight": noise(hidden, vocabulary),
+    }
+    for layer in range(layers):
+        tensors.update({f"blk.{layer}.{name}.weight": tensor for name, tensor in {
+            "attn_norm": ones(hidden), "ffn_norm": ones(hidden),
+            "attn_q_norm": ones(head), "attn_k_norm": ones(head),
+            "attn_q": noise(hidden, heads * head), "attn_output": noise(heads * head, hidden),
+            "attn_k": noise(hidden, kv_heads * head), "attn_v": noise(hidden, kv_heads * head),
+            "ffn_gate_inp": noise(hidden, experts), "ffn_gate_exps": noise(hidden, inner, experts),
+            "ffn_up_exps": noise(hidden, inner, experts), "ffn_down_exps": noise(inner, hidden, experts),
+        }.items()})
+    source, config = root / "experts.gguf", root / "experts.json"
+    _write_gguf(
+        source, layers=layers, hidden=hidden, tensors=tensors, architecture="qwen3moe",
+        extra_metadata=tuple((f"qwen3moe.{key}", 6 if isinstance(value, float) else 4, value) for key, value in {
+            "context_length": 4096, "feed_forward_length": 128, "attention.head_count": heads,
+            "attention.head_count_kv": kv_heads, "attention.key_length": head, "attention.value_length": head,
+            "attention.layer_norm_rms_epsilon": 1e-6, "rope.freq_base": 1e6, "expert_count": experts,
+            "expert_used_count": used, "expert_feed_forward_length": inner,
+        }.items()),
+    )
+    config.write_text(json.dumps({
+        "architectures": ["Qwen3MoeForCausalLM"], "model_type": "qwen3_moe", "num_hidden_layers": layers,
+        "hidden_size": hidden, "num_attention_heads": heads, "num_key_value_heads": kv_heads, "head_dim": head,
+        "vocab_size": vocabulary,
+    }), encoding="utf-8")
+    return source, config
 
 
 def read_chunks(runner, request_id: int, input_ids, *, chunk: int):
@@ -186,6 +236,38 @@ class LlamaCppViewTests(unittest.TestCase):
         self.assertEqual((view.block_count, view.output_block), (3, None))
         self.assertEqual(tensors["token_embd.weight"][2], fixture.payload("token_embd.weight"))
         self.assertEqual(tensors["output.weight"][2], fixture.payload("output.weight"))
+
+    def test_a_stage_with_experts_keeps_all_of_them_in_every_block(self) -> None:
+        source, config = write_expert_model(self.root, layers=3)
+        package = build_native_gguf_stage(
+            source, self.root / "experts", config_source=config, layer_start=1, layer_end=2,
+            model_source="hf://fixture/experts", model_revision=None,
+        )
+        view = ensure_llama_cpp_view(package, self.root / "views")
+        original, tensors = _view_tensors(source), _view_tensors(view.path)
+        self.assertEqual((view.block_count, view.output_block), (2, 1))
+        self.assertEqual(view.kv_bytes_per_token, 2 * 2 * (32 + 32))
+        for name in ("ffn_gate_inp", "ffn_gate_exps", "ffn_up_exps", "ffn_down_exps"):
+            for block in (0, 1):  # its own block, and the one whose input it returns
+                self.assertEqual(tensors[f"blk.{block}.{name}.weight"], original[f"blk.1.{name}.weight"])
+        self.assertEqual(tensors["blk.0.ffn_down_exps.weight"][0], (96, 64, 8))
+
+    def test_only_llama_cpp_computes_the_experts(self) -> None:
+        source, config = write_expert_model(self.root, layers=1)
+        values = dict(layer_start=0, layer_end=1, model_source="hf://fixture/experts", model_revision=None)
+        package = build_native_gguf_stage(source, self.root / "experts", config_source=config, **values)
+        with self.assertRaisesRegex(NativeGgufError, "requires the llama-cpp executor"):
+            materialize_native_gguf_stage(package.root, self.root / "materialized")
+        spec = StageModelSpec(
+            model_name="experts", layer_start=0, layer_end=1, total_layers=1, threads=1,
+            artifact_identity=package.artifact_identity, stage_package_identity=package.package_identity,
+            canonical_model_source=package.model_source, canonical_model_revision=None,
+        )
+        with self.assertRaisesRegex(NativeGgufError, "requires the llama-cpp executor"):
+            NativeGgufStageRunner(spec, NativeGgufRuntimeConfig(str(package.root), package.package_id), device="cpu")
+        config.write_text(config.read_text(encoding="utf-8").replace("qwen3_moe", "qwen3"), encoding="utf-8")
+        with self.assertRaisesRegex(NativeGgufError, "model_type differs"):
+            build_native_gguf_stage(source, self.root / "dense", config_source=config, **values)
 
     def test_profile_kv_rate_uses_verified_logical_layers_and_each_head_dimension(self) -> None:
         fixture = _Fixture(self.root)
@@ -637,27 +719,32 @@ _MODEL = os.environ.get("MYCELLIOS_LLAMA_CPP_MODEL")
 _CONFIG = os.environ.get("MYCELLIOS_LLAMA_CPP_CONFIG")
 
 
-@unittest.skipUnless(_BUILD_DIR and _MODEL and _CONFIG, "pinned llama.cpp build, GGUF model and config are not configured")
+@unittest.skipUnless(_BUILD_DIR, "pinned llama.cpp build is not configured")
 class PhysicalTwoStageTests(unittest.TestCase):
     """A two-stage split equals one stage, and waves equal one-token steps."""
 
+    @unittest.skipUnless(_MODEL and _CONFIG, "GGUF model and config are not configured")
     def test_split_and_waves_match_one_stage(self) -> None:
-        self._check_split(compact_cpu=False)
+        self._check_split(_MODEL, _CONFIG, compact_cpu=False)
 
+    @unittest.skipUnless(_MODEL and _CONFIG, "GGUF model and config are not configured")
     def test_compact_cpu_full_prefill_block_and_waves_match_one_stage(self) -> None:
         if int(os.environ.get("MYCELLIOS_LLAMA_CPP_GPU_LAYERS", "0")):
             self.skipTest("the compact CPU profile requires a CPU-only campaign")
-        self._check_split(compact_cpu=True)
+        self._check_split(_MODEL, _CONFIG, compact_cpu=True)
 
-    def _check_split(self, *, compact_cpu: bool) -> None:
+    def test_split_of_a_model_with_experts_matches_one_stage(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            self._check_split(*write_expert_model(Path(temporary), layers=5), compact_cpu=True)
+
+    def _check_split(self, model: str | Path, model_config: str | Path, *, compact_cpu: bool) -> None:
         import torch
 
         from distributed_runtime.llama_cpp_stage_runner import LlamaCppExecutorConfig
         from distributed_runtime.llama_cpp_install import select_build
-        from distributed_runtime.model import StageModelSpec
-        from distributed_runtime.native_gguf_runtime import NativeGgufRuntimeConfig, build_native_gguf_stage_runner
+        from distributed_runtime.native_gguf_runtime import build_native_gguf_stage_runner
 
-        total = int(json.loads(Path(_CONFIG).read_text(encoding="utf-8"))["num_hidden_layers"])
+        total = int(json.loads(Path(model_config).read_text(encoding="utf-8"))["num_hidden_layers"])
         cut = total // 2
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -671,7 +758,7 @@ class PhysicalTwoStageTests(unittest.TestCase):
             runners = []
             for start, end in ((0, total), (0, cut), (cut, total)):
                 package = build_native_gguf_stage(
-                    _MODEL, root / f"stage-{start}-{end}", config_source=_CONFIG,
+                    model, root / f"stage-{start}-{end}", config_source=model_config,
                     layer_start=start, layer_end=end, total_layers=total,
                     model_source="hf://physical/model", model_revision=None,
                 )

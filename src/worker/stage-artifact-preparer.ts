@@ -423,7 +423,7 @@ export async function verifyNativeGgufStagePackage(
       profile.sha256 === sourceHash && profile.identity === binding.modelIdentity
       && profile.source === binding.modelSource && profile.revision === binding.modelRevision);
   if (
-    (!pinnedLfm2 && document.model.architecture !== "llama" && document.model.architecture !== "qwen3")
+    (!pinnedLfm2 && !["llama", "qwen3", "qwen3moe"].includes(String(document.model.architecture)))
     || typeof document.model.sourceGgufSha256 !== "string"
     || !SHA256.test(document.model.sourceGgufSha256)
   ) {

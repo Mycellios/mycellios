@@ -38,7 +38,7 @@ const MIB = 1024 * 1024;
 const MODEL = "HuggingFaceTB/SmolLM2-1.7B-Instruct";
 const REVISION = "3".repeat(40);
 
-function manifest(options: { tied?: boolean; layers?: number; configText?: string } = {}): GgufTensorManifest {
+function manifest(options: { tied?: boolean; layers?: number; configText?: string; experts?: boolean } = {}): GgufTensorManifest {
   const layers = options.layers ?? 8;
   const configText = options.configText ?? `${JSON.stringify({
     model_type: "llama", num_hidden_layers: layers, hidden_size: 2048,
@@ -47,7 +47,7 @@ function manifest(options: { tied?: boolean; layers?: number; configText?: strin
   const tensors: Array<{ name: string; sizeBytes: number }> = [{ name: "token_embd.weight", sizeBytes: 80 * MIB }];
   for (let index = 0; index < layers; index += 1) {
     tensors.push({ name: `blk.${index}.attn_q.weight`, sizeBytes: 10 * MIB + index });
-    tensors.push({ name: `blk.${index}.ffn_down.weight`, sizeBytes: 20 * MIB });
+    tensors.push({ name: `blk.${index}.ffn_down${options.experts ? "_exps" : ""}.weight`, sizeBytes: 20 * MIB });
   }
   tensors.push({ name: "output_norm.weight", sizeBytes: 8_192 });
   if (options.tied === false) tensors.push({ name: "output.weight", sizeBytes: 90 * MIB });
@@ -56,7 +56,7 @@ function manifest(options: { tied?: boolean; layers?: number; configText?: strin
     schema: "gdlp-gguf-tensor-manifest/1" as const,
     source: { sha256: "a".repeat(64), sizeBytes: 0 },
     header: { sizeBytes: 4_096, sha256: "b".repeat(64) },
-    architecture: "llama",
+    architecture: options.experts ? "qwen3moe" : "llama",
     configText,
     tensors: tensors.map((tensor) => {
       const entry = { ...tensor, offset, sha256: "c".repeat(64) };
@@ -144,6 +144,15 @@ describe("GGUF model profiles from a tensor manifest", () => {
     const untied = compileGgufModelProfile(manifest({ tied: false }), { modelId: MODEL, canonicalSource: `hf://${MODEL}`, canonicalRevision: REVISION });
     expect(untied.model.tiedEmbeddingAndHead).toBe(false);
     expect(untied.model.lmHeadBytes).toBe(90 * MIB + 8_192);
+  });
+
+  it("budgets every expert of a layer, which are all in memory, and the cache of its own heads", () => {
+    const experts = manifest({ experts: true, configText: JSON.stringify({
+      model_type: "qwen3_moe", architectures: ["Qwen3MoeForCausalLM"], num_hidden_layers: 8, hidden_size: 2048,
+      num_attention_heads: 32, num_key_value_heads: 4, head_dim: 128, num_experts: 128, num_experts_per_tok: 8,
+    }) });
+    const { model } = compileGgufModelProfile(experts, { modelId: MODEL, canonicalSource: `hf://${MODEL}`, canonicalRevision: REVISION });
+    expect(model.layers[3]).toMatchObject({ weightBytes: 30 * MIB + 3, kvBytesPerToken: 2 * 4 * 128 * 2, activationElements: 2048 });
   });
 
   it("rejects a manifest whose blocks do not cover the configured layers", () => {

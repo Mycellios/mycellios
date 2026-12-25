@@ -194,6 +194,18 @@ describe("worker-local stage artifact preparation", () => {
     expect(compilerRunner).not.toHaveBeenCalled();
   });
 
+  it("accepts a package with experts and rejects families that no executor knows", async () => {
+    for (const [architecture, accepted] of [["qwen3moe", true], ["gemma3", false], ["lfm2", false]] as const) {
+      const native = nativeFixture(1, undefined, architecture);
+      const preparation = prepareNodeStageArtifacts(native.description, {
+        nodeId: native.nodeId, pythonExecutable: "python", cacheDirectory: temporaryDirectory(),
+        compilerRunner: async () => "",
+      });
+      if (accepted) await expect(preparation).resolves.toHaveLength(1);
+      else await expect(preparation).rejects.toThrow("native_stage_package_model_is_invalid");
+    }
+  });
+
   it("fails closed before verification when sealed native argv is tampered", async () => {
     const native = nativeFixture();
     const process = localNativeProcess(native.description, native.nodeId);
@@ -614,7 +626,9 @@ interface NativeFixture {
   weightsSize: number;
 }
 
-function nativeFixture(stageIndex = 1, weights = Buffer.from("sealed-native-gguf-stage-bytes")): NativeFixture {
+function nativeFixture(
+  stageIndex = 1, weights = Buffer.from("sealed-native-gguf-stage-bytes"), architecture = "llama",
+): NativeFixture {
   const base = fixture();
   const target = base.sourceManifest.plans.prefill.stages[stageIndex]!;
   const packageRoot = join(temporaryDirectory(), "native-stage-package");
@@ -637,7 +651,7 @@ function nativeFixture(stageIndex = 1, weights = Buffer.from("sealed-native-gguf
     model: {
       source: modelSource,
       revision: modelRevision,
-      architecture: "llama",
+      architecture,
       sourceGgufSha256,
     },
     stage: {
@@ -667,7 +681,7 @@ function nativeFixture(stageIndex = 1, weights = Buffer.from("sealed-native-gguf
       engine: "mycellios-native-gguf",
       externalRuntimeRequired: false,
       materialization: "stage-only-dequantize-to-torch",
-      tensorLayout: "llama-rope-qk-permuted",
+      tensorLayout: architecture === "llama" ? "llama-rope-qk-permuted" : "huggingface-row-major",
       executableGgmlTypes: [
         0, 1, 2, 3, 6, 7, 8, 10, 11, 12, 13, 14, 15, 24, 25, 26, 27, 28, 30,
       ],

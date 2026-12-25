@@ -1,5 +1,65 @@
 # Status and evidence
 
+## A model with experts on two VMs, 2026-12-25
+
+The [quantized routes](../specs/native-quantized-stages/spec.md#stage-packages) now
+accept `qwen3moe`, with llama.cpp only. To divide a model gives the memory of
+several nodes, but not faster words, since a word goes through all of them. A
+model with experts takes that memory and computes a small part of it for each
+word.
+
+Qwen3-30B-A3B Q4_K_M, 18.6 GB, ran with 24 layers in each of two VMs, which have
+eight cores each. Every start answered the same four questions, one at a time,
+with at most 96 words. These are the times of the last three:
+
+| Threads in each node | Starts | First word | Each word after it |
+| ---: | ---: | ---: | ---: |
+| 3 | 3 | 1.1–1.6 s | 60–77 ms |
+| 4 | 2 | 0.9–1.2 s | 53–63 ms |
+| 5 | 2 | 0.9–1.4 s | 51–78 ms |
+| 6 | 2 | 0.8–1.2 s | 108–218 ms |
+
+- **It writes 16 to 19 words per second**, with four threads. The complete
+  Qwen3-14B, which computes more for each word, needs 184 to 189 ms on one of
+  these nodes with three threads. The quality of the answers was not compared.
+- The first answer of each start was slower: 1.8 to 4.9 s until the first word
+  and 76 to 124 ms for each one after it. In the first start of all, right after
+  the files were written, the four needed 78 to 152 ms.
+- With six threads, the other programs of the VMs have no cores left.
+- The ten starts wrote the same four texts.
+- With experts, only inputs of one token give the same bits as any other
+  division, so a wave of guesses goes one token at a time.
+
+[Words in advance](../specs/lookahead/spec.md) help more when the model has more
+parts. These routes ran in one VM, so the numbers only compare ways to guess. The
+three ways wrote the same texts. Milliseconds for each word after the first, with
+two stages and three threads in each, in two runs. Another job used the VM in the
+second run:
+
+| Answer | Without guesses | Guessed from the text of the chat | Guessed by Qwen3-0.6B |
+| --- | ---: | ---: | ---: |
+| Edit a piece of code | 55 and 59 | 39 and 38 | 39 and 46 |
+| Story | 56 and 57 | 55 and 56 | 51 and 81 |
+| Email | 55 and 58 | 56 and 59 | 44 and 55 |
+| Explanation | 54 and 57 | 56 and 58 | 55 and 69 |
+
+With four stages, one thread in each and at most four guesses on the way, also in
+two runs. Each stage has 12 layers and 4.2 to 4.6 GiB of files:
+
+| Answer | Without guesses | Guessed from the text of the chat | Guessed by Qwen3-0.6B |
+| --- | ---: | ---: | ---: |
+| Edit a piece of code | 106 and 107 | 65 and 55 | 53 and 51 |
+| Story | 107 and 107 | 116 and 110 | 82 and 81 |
+| Email | 107 and 106 | 107 and 107 | 61 and 63 |
+| Explanation | 107 and 104 | 104 and 105 | 82 and 84 |
+
+With three or four chats at once in the two stages, the small model gave no
+advantage.
+
+A test with a tiny model compares two stages with the complete model. The VMs
+also ran other jobs. No GPU, public route or certified node was tested, and
+physical separation of the hosts was not established.
+
 ## Many chats on one route, 2026-12-24
 
 The long text of a chat no longer stops the others that use the
