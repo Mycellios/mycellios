@@ -1,5 +1,38 @@
 # Status and evidence
 
+## New messages in a full route, 2026-12-25
+
+With as many chats writing as nodes, there is always another word to compute, and a
+new prompt hardly advanced. Now it has
+[a share of the time](../specs/shared-route/spec.md#every-prompt-has-its-share-of-the-time)
+of each node.
+
+Qwen3-30B-A3B Q4_K_M ran in two stages of 24 layers on one VM, with three threads
+each. The previous code and the new one ran in turns, three times each. Every
+question got the same text in all of them. The answers of a group begin at the same
+time and have at most 96 words:
+
+| At once | First word of each one, before | Now | ms per word, before | Now | Until the last one ends, before | Now |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| One | 1.1–2.2 s | 1.0–2.2 s | 57–66 | 56–80 | 5.8–7.6 s | 5.7–7.4 s |
+| Two | 1.0–2.2 and 2.5–4.8 s | 1.0–2.1 and 2.2–4.5 s | 60–68 | 58–75 | 8.0–8.6 s | 7.8–8.6 s |
+| Three | 1.1, 2.3–2.5 and 6.4–6.6 s | 1.1, 2.2–2.6 and 3.4–3.5 s | 64–79 | 85–95 | 12.6–13.1 s | 11.5–12.0 s |
+| Four | 1.1–1.3, 2.3–2.4, 6.3–6.7 and 11.1–11.9 s | 1.1–1.2, 2.3–2.4, 3.4–3.7 and 6.7–7.7 s | 60–91 | 114–132 | 14.9–15.8 s | 14.6–15.4 s |
+
+- **The last chat of three or four waits about half as long**, and all of them end
+  at the same time or sooner.
+- **The others pay for it.** Their words take longer while somebody else's prompt
+  is read, and more chats write at the same time.
+- With only two chats nothing changes. A new message of about 30 tokens, while one
+  chat wrote and another one sent a text of 1,192 tokens, also waited the same: 1.5
+  to 1.9 s before and 1.5 to 1.7 s now. The words of the chat that wrote took 72 to
+  79 ms instead of 64 to 67.
+- **It could happen with any executor.** In a test with the real loops of the root
+  and the stages, a tiny model and no pauses, a prompt of 100 tokens waited 4.6 to
+  6.8 s, until the other chats ended. It takes 0.2 s now.
+
+The VM also ran other jobs. No GPU, public route or pair of hosts was tested.
+
 ## One copy of the weights in each node, 2026-12-25
 
 A node that prepares its layers for llama.cpp now downloads them as the

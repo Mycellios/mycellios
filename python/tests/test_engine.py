@@ -918,6 +918,7 @@ class EngineUnitTests(unittest.TestCase):
             job = SimpleNamespace(
                 cancel_requested=threading.Event(),
                 prefill_offset=prompt_tokens - int(incomplete_prefill),
+                rest=int(incomplete_prefill),
                 request=SimpleNamespace(input_ids=torch.tensor([[1, 2]])),
             )
             initial, deferred = object(), object()

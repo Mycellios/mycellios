@@ -22,7 +22,7 @@ import threading
 import time
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import numpy as np
 import torch
@@ -64,8 +64,20 @@ class LimitTests(unittest.TestCase):
         self.assertEqual(SHORT_INPUT_TOKENS, LlamaCppStage.LONG_INPUT_TOKENS)
 
 
+class _Clock:
+    """A clock that only moves when the test says so."""
+
+    def __init__(self, case: unittest.TestCase) -> None:
+        self.now = 100.0
+        clock = patch("distributed_runtime.give_way.time", SimpleNamespace(perf_counter=lambda: self.now))
+        clock.start()
+        case.addCleanup(clock.stop)
+
+
 class StageOrderTests(unittest.TestCase):
     def setUp(self) -> None:
+        self.clock = _Clock(self)
+        self.word = 0.0  # how long one takes
         self.upstream, self.sender = socket.socketpair()
         self.addCleanup(self.upstream.close)
         self.addCleanup(self.sender.close)
@@ -79,7 +91,10 @@ class StageOrderTests(unittest.TestCase):
         self.served.append(frame)
         depth = len(self.give_way._running)
         self.depths.append(depth)
+        if frame.token_count == 1:
+            self.clock.now += self.word
         for _ in range(self.during.pop(frame.request_id, 0)):
+            self.clock.now += 1
             before = len(self.depths)
             self.give_way(frame.request_id)
             self.assertLessEqual(self.depths[before:].count(depth + 1), 1)  # the long input also advances
@@ -190,6 +205,45 @@ class StageOrderTests(unittest.TestCase):
         self.assertEqual(self._pauses(100), [])
         self.assertLess(time.perf_counter() - started, 1)
 
+    def _writers(self, pauses: int, **reading) -> list[int]:
+        """Whose words go in some pauses, a third of a word apart, when two chats write a lot."""
+
+        self.setUp()
+        self.word = 3
+        for request_id in (2, 3) * 3:
+            self._send(FrameType.ACTIVATION, request_id, 1)
+        return [request_id for _kind, request_id in self._pauses(pauses, **reading)]
+
+    def test_a_text_goes_on_after_a_word_of_each_chat(self) -> None:
+        turns = [2, 3, None, None] * 2
+        for pauses in range(1, len(turns) + 1):
+            self.assertEqual(self._writers(pauses), [each for each in turns[:pauses] if each])
+
+    def test_a_message_goes_on_after_every_word(self) -> None:
+        turns = [2, None, None, 3, None, None, 2]
+        for pauses in range(1, len(turns) + 1):
+            served = self._writers(pauses, kind=FrameType.ACTIVATION, size=MESSAGE_TOKENS)
+            self.assertEqual(served, [each for each in turns[:pauses] if each])
+
+    def test_only_words_wait_for_the_share_of_an_input(self) -> None:
+        self.word = 3
+        self._send(FrameType.ACTIVATION, 2, 1)
+        self._send(FrameType.TRUNCATE, 2, 5)
+        self._send(FrameType.ACTIVATION, 2, 1)
+        self._send(FrameType.END, 2)
+        self._send(FrameType.BEGIN, 4)
+        served = self._pauses(4)
+        self.assertEqual(served, [("ACTIVATION", 2), ("TRUNCATE", 2), ("BEGIN", 4), ("ACTIVATION", 2)])
+        self.assertEqual(self._names(self.pending), [("END", 2)])
+
+    def test_a_message_in_a_pause_of_a_text_does_not_stop_the_words(self) -> None:
+        self.word = 3
+        for request_id, size in ((2, 1), (3, MESSAGE_TOKENS), (2, 1), (2, 1)):
+            self._send(FrameType.ACTIVATION, request_id, size)
+        self.during[3] = 1
+        self.assertEqual([request_id for _kind, request_id in self._pauses(3)], [2, 3, 2, 2])
+        self.assertEqual(self.depths, [1, 2, 2, 3, 2])  # the last word goes right after the message
+
 
 class RootOrderTests(unittest.TestCase):
     def test_only_the_answers_of_chats_that_write_go_first(self) -> None:
@@ -208,7 +262,8 @@ class RootOrderTests(unittest.TestCase):
             returned.put(value)
         served, admits = [], []
         # The third one still has a part of its prompt to send.
-        give_way = RootGivesWay(returned, {1, 2, 4}.__contains__, served.append, admits.append)
+        _Clock(self)
+        give_way = RootGivesWay(returned, {1: 0, 2: 0, 3: 1, 4: 0}.get, served.append, admits.append)
         for turn in range(1, 9):
             give_way(1)
             self.assertEqual(len(served), min(turn, 3))
@@ -226,9 +281,34 @@ class RootOrderTests(unittest.TestCase):
     def test_a_broken_connection_is_for_the_scheduler(self) -> None:
         returned: queue.Queue = queue.Queue()
         returned.put(ConnectionError("gone"))
-        give_way = RootGivesWay(returned, lambda _request: True, self.fail, self.fail)
+        give_way = RootGivesWay(returned, lambda _request: 0, self.fail, self.fail)
         give_way(1)
         self.assertEqual(returned.qsize(), 1)
+
+    def test_the_text_or_the_message_that_it_reads_has_its_share(self) -> None:
+        clock, returned, served, admits = _Clock(self), queue.Queue(), [], []
+
+        def serve(value) -> None:
+            served.append(value[0].request_id)
+            clock.now += 3  # as long as three pauses
+
+        def pauses(count: int, reading: int) -> list[int]:
+            served.clear()
+            for _ in range(count):
+                clock.now += 1
+                give_way(reading)
+            return list(served)
+
+        rest = {1: MESSAGE_TOKENS + 1, 2: 0, 3: 0, 5: MESSAGE_TOKENS}
+        give_way = RootGivesWay(returned, rest.get, serve, admits.append)
+        for request_id in (2, 3) * 5:
+            returned.put((SimpleNamespace(frame_type=FrameType.TOKEN, request_id=request_id), 0.0))
+        self.assertEqual(pauses(4, reading=1), [2, 3])
+        self.assertEqual(admits, [1, 1])  # who arrives does not wait
+        self.assertEqual(pauses(3, reading=1), [2, 3])
+        self.assertEqual(pauses(3, reading=5), [2])  # another input has its own share
+        self.assertEqual(pauses(3, reading=5), [3])
+        self.assertEqual(pauses(2, reading=1), [2, 3])
 
 
 class PauseTests(unittest.TestCase):
@@ -543,9 +623,12 @@ class _Gives(_LlamaCpp):
     def __init__(self, spec) -> None:
         super().__init__(spec)
         self.running: list[int] = []
+        self.word_seconds = 0.0
+        self.gave = 0  # words in a pause
+        self.went = 0.0  # seconds of the long inputs without them
         self.passed: Counter[int] = Counter()  # the inputs in a pause of one or two others
         self.log: list[tuple[int, int]] = []  # the request and the size of each input that ends
-        self.at_pause = lambda _request_id: None
+        self.at_pause = self.at_end = lambda _request_id: None
 
     def give_way_to(self, meanwhile) -> bool:
         self.meanwhile = meanwhile
@@ -560,6 +643,7 @@ class _Gives(_LlamaCpp):
         assert request_id not in self.running
         assert not paused or len(words) <= (MESSAGE_TOKENS if paused == 1 else SHORT_INPUT_TOKENS)
         self.passed[paused] += 1
+        started = time.perf_counter()
         if len(words) > SHORT_INPUT_TOKENS:
             self.running.append(request_id)
             try:
@@ -567,8 +651,15 @@ class _Gives(_LlamaCpp):
                 for _ in range(15):
                     self.meanwhile(request_id)
                     time.sleep(0.0005)
+                self.at_end(request_id)
             finally:
                 self.running.pop()
+                self.went += time.perf_counter() - started
+        elif self.word_seconds:
+            time.sleep(self.word_seconds)
+            if paused:
+                self.gave += 1
+                self.went -= time.perf_counter() - started
         self.log.append((request_id, len(words)))
         return super()._read(request_id, words, places)
 
@@ -672,6 +763,36 @@ class RouteTests(unittest.TestCase):
         # There is no place for a fifth request.
         ends = self._ends(text, [6], [7], [8], [9], count=40)
         self.assertLess(ends.index((1, 32)), ends.index((5, 1)))
+
+    def test_every_prompt_has_its_share_of_a_route_without_idle_moments(self) -> None:
+        # A message goes on after each word, and a text after one of each chat.
+        for size, chunks, words in ((30, 1, 1), (96, 3, 3)):
+            with self.subTest(size=size), self._route() as route:
+                root, begun = route.engine._runner, []
+
+                def an_answer_waits(_request_id: int) -> None:
+                    while not route.engine._received_frames.qsize():
+                        time.sleep(0.0005)
+
+                root.word_seconds = 0.004  # the others are faster, so an answer always waits for it
+                root.at_pause = lambda _request_id: begun.append(root.passed[0])
+                root.at_end = an_answer_waits
+                chats = [route.ask([index], 480, client=index) for index in (1, 2, 3)]
+                while len(root.log) < 30:
+                    time.sleep(0.001)
+                prompt = [index % VOCABULARY for index in range(size)]
+                self.assertEqual(route.answer(prompt, 1, client=4), expected(prompt, 1))
+                self.assertFalse(any(chat.done() for chat in chats))
+                # Each share is as long as a word. The one of the last words of a chunk may be outside it.
+                self.assertLessEqual(root.gave, words * (root.went / root.word_seconds + chunks))
+                # The next chunk goes after a word of each chat too. The root serves up to four answers together.
+                between = [after - before - 1 for before, after in zip(begun, begun[1:])]
+                self.assertEqual([1 <= served <= 2 + 4 for served in between], [True] * (chunks - 1), between)
+                for index, chat in enumerate(chats, 1):
+                    route.engine.cancel(index)
+                    with self.assertRaises(CancelledError):
+                        chat.result(20)
+                self._assert_clean(route)
 
     def test_a_chat_goes_on_with_what_it_had_read(self) -> None:
         with self._route(max_retained_sessions=4) as route:

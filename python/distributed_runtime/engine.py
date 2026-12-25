@@ -2757,7 +2757,7 @@ class DistributedPipelineEngine:
         if callable(give_way):
             give_way(RootGivesWay(
                 self._received_frames,
-                lambda request_id: request_id in active and not active[request_id].rest,
+                lambda request_id: active[request_id].rest if request_id in active else None,
                 lambda value: self._serve_returns((value,), active, runner, downstream, emulator),
                 lambda reading: self._admit_during(active[reading], active, runner, downstream, emulator),
             ))
@@ -2788,16 +2788,11 @@ class DistributedPipelineEngine:
                 self._send_requested_cancellations(active, runner, downstream)
                 if not active:
                     continue
+                everyone_wrote = decode_since_admission >= sum(not job.rest for job in active.values())
                 if (
                     getattr(self, "_pending_tree_reservation", None) is None
                     and len(active) < self.config.max_active_sequences
-                    and (
-                        decode_since_admission >= max(1, len(active))
-                        or any(
-                            job.rest and not job.cancel_requested.is_set()
-                            for job in active.values()
-                        )
-                    )
+                    and (everyone_wrote or any(job.rest and not job.cancel_requested.is_set() for job in active.values()))
                 ):
                     batch = self._next_submission(timeout=0.0)
                     if batch is not None:
@@ -2806,6 +2801,10 @@ class DistributedPipelineEngine:
                         continue
 
                 self._check_pipeline_timeouts(active)
+                # With enough chats there is always an answer to serve first.
+                if everyone_wrote and self._dispatch_prefill_credit_round(active, runner, downstream, emulator):
+                    decode_since_admission = 0
+                    continue
                 try:
                     value = self._received_frames.get_nowait()
                 except queue.Empty:

@@ -6,9 +6,9 @@ step of one of them. The rules are those of a route (``give_way`` and
 ``prompt_order``): the words go before the texts, a short message goes before a
 long text, and the texts go one after another.
 
-Between two words of a chat a route has time for the texts. One node has none, so
-a text also has its share here: after a word of each of the others, it goes on
-for as long as one word takes.
+Between two words of a chat a route usually has time for the prompts. One node
+never has, so a prompt always takes its share of the time here, as it does in a
+full route (``give_way.Share``).
 """
 
 from __future__ import annotations
@@ -82,8 +82,9 @@ class Turns:
         if time.perf_counter() - self._resumed < self._word_seconds:
             return
         self._begin()
-        self._words()
-        if self._running[-1].rest > MESSAGE_TOKENS:
+        reads_a_message = self._running[-1].rest <= MESSAGE_TOKENS
+        self._words(1 if reads_a_message else None)
+        if not reads_a_message:
             for message in self._texts():
                 if message.rest <= MESSAGE_TOKENS:
                     self._step(message)
@@ -123,10 +124,10 @@ class Turns:
     def _texts(self) -> list[_Request]:
         return one_text_at_a_time([each for each in self._under_way if each.rest], chunk=0, room=True)
 
-    def _words(self) -> None:
-        """A word of each request that has read its prompt."""
+    def _words(self, most: int | None = None) -> None:
+        """A word of each request that has read its prompt, or of those that have waited most."""
 
-        writers = [each for each in self._under_way if not each.rest]
+        writers = [each for each in self._under_way if not each.rest][:most]
         started = time.perf_counter()
         for request in writers:
             self._step(request)

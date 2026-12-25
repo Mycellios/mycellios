@@ -33,9 +33,9 @@ was. From the most to the least urgent:
 2. A message of up to 64 tokens, or the last ones of a longer prompt.
 3. The rest of a long text.
 
-A message that runs in a pause of a text gives way to the words in turn. Each
-pause serves one thing, so the text always advances. The frames of a request
-keep their order, and a chat that copies the text being read waits for it.
+A message that runs in a pause of a text gives way to the words in turn. The
+frames of a request keep their order, and a chat that copies the text being read
+waits for it.
 
 The root does the same with the answers of the route. It also begins the
 requests that arrive meanwhile, so a new message does not wait for the chunk
@@ -43,6 +43,21 @@ either.
 
 Each stage decides alone. A stage of an older version, or one that cannot stop,
 serves its frames in the order of arrival, and the route still works.
+
+## Every prompt has its share of the time
+
+Between two words of a chat a route usually has time for the prompts. With as many
+chats writing as nodes it has none, because there is always another word to
+compute. A prompt would then advance one operation for each word, so it also has a
+share of the time of each node:
+
+- A message goes on after every word, for as long as that word took. It is short,
+  and somebody waits for its answer.
+- A long text does the same after a word of each of the other chats, so all of
+  them advance at the same pace.
+
+The root also sends the next chunk of a prompt after a word of each chat, although
+it always has answers to serve.
 
 ## One text after another
 
@@ -76,10 +91,8 @@ one waited for the end of the whole answer to the first. Now up to
 each chat that writes, a message before the rest of a long text, and one text
 after another.
 
-A route has idle moments between two words of a chat, and the texts advance then.
-This node has none, so a text would wait until everybody had finished. It also has
-its share: after a word of each of the others, it goes on for as long as one word
-takes.
+It never has an idle moment between two words, so its prompts always take
+[their share of the time](#every-prompt-has-its-share-of-the-time).
 
 The node computes the same as before in the same total time. Two chats that write
 at once share its speed, and nobody waits for somebody else's whole answer.

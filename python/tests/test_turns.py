@@ -166,6 +166,13 @@ class TurnsTests(unittest.TestCase):
             self.assertEqual({name[0] for name in during[::2]} | {name[0] for name in during[1::2]}, {"a", "b"})
             self.assertTrue(all(one[0] != other[0] for one, other in zip(during, during[1:])))
 
+    def test_a_message_goes_on_after_every_word(self) -> None:
+        with _Node(4) as node:
+            node.go(*(node.ask(name, 5, 20) for name in "abc"), node.ask("message", 40, 1))
+            # It begins after a word of each, and takes the time of four words.
+            read = node.diary.index("message1")
+            self.assertEqual(node.diary[read - 7:read], ["a4", "b3", "c2", "a5", "b4", "c3", "a6"])
+
     def test_a_message_that_arrives_goes_before_the_rest_of_a_text(self) -> None:
         with _Node(4) as node:
             asked: list = []
