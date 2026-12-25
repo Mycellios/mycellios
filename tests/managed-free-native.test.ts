@@ -243,6 +243,57 @@ describe("native capacity for Mycellios Free", () => {
     expect(log.mock.calls[0]![0]).toContain(`model=a reason=${reason}`);
     expect(log.mock.calls[0]![0]).not.toContain("secreto");
   });
+  const sized = async (contextLimit: number) => {
+    const f = fixture(weather, "a");
+    f.models.mockResolvedValue([{ id: "a", replicas: 1, pipelines: 0, contextLimit }]);
+    await f.refresh();
+    return f;
+  };
+  it.each([
+    [4_096, 1_024, 2_560],
+    [16_384, 4_096, 11_264],
+    [32_768, 4_096, 27_648],
+  ])("serves a %i-token node with limits that fit its window", async (context, output, input) => {
+    const { backend, submit } = await sized(context);
+    expect(backend.catalog()).toMatchObject([
+      { context_length: input + output, max_input_tokens: input, max_output_tokens: output },
+    ]);
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(() => backend.quote({ ...request, max_tokens: output + 1 })).toThrow("managed_request_too_large");
+    expect(backend.quote({ ...request, max_tokens: output })).toMatchObject({
+      maximumUsd: "0",
+      maximumMicrounits: 0,
+    });
+  });
+  it.each([1_024, 2_048, 4_095])("leaves a %i-token node out without probing it", async (context) => {
+    const { backend, submit, log } = await sized(context);
+    expect(backend.catalog()).toEqual([]);
+    expect(submit).not.toHaveBeenCalled();
+    expect(log.mock.calls[0]![0]).toContain("reason=context_too_small");
+  });
+  it("refuses what does not fit a small window instead of trimming messages or tools", async () => {
+    const { backend, submit, answers } = await sized(4_096);
+    const long = { ...request, messages: [{ role: "user", content: "a".repeat(12_000) }] };
+    expect(() => backend.quote(long)).toThrow("managed_request_too_large");
+    const description = "d".repeat(12_000);
+    const heavy = { ...request, tools: [{ type: "function", function: { name: "ask_user", description } }] };
+    expect(() => backend.quote(heavy)).toThrow("managed_request_too_large");
+    expect(submit).toHaveBeenCalledTimes(1);
+    const content = "inicio " + "a".repeat(8_000) + " fin";
+    answers[0] = "Hola";
+    await backend.quote({ ...request, messages: [{ role: "user", content }] }).run();
+    expect(submit.mock.calls[1]![0]).toMatchObject({ messages: [{ role: "user", content }], max_tokens: 256 });
+  });
+  it("sends a turn that only fits the large window to the large node", async () => {
+    const f = fixture(weather, null);
+    const node = (id: string, contextLimit: number) => ({ id, replicas: 1, pipelines: 0, contextLimit });
+    f.answers[1] = weather;
+    f.models.mockResolvedValue([node("small", 4_096), node("large", 16_384)]);
+    await f.refresh();
+    f.answers.push("Hola");
+    await f.backend.quote({ ...request, messages: [{ role: "user", content: "a".repeat(20_000) }] }).run();
+    expect(f.submit.mock.calls.at(-1)![0].model).toBe("large");
+  });
   it("says once why connected capacity is not eligible", async () => {
     const { backend, models, refresh, log } = fixture();
     models.mockResolvedValue([{ id: "a", replicas: 1, pipelines: 0, contextLimit: 2_048 }]);

@@ -1031,8 +1031,9 @@ export class WorkerAgent {
         : [{
           deploymentId,
           model,
-          modelDigest:
-            this.config.deployment.modelDigest ?? sha256Text(`${adapter.kind}:${model}`),
+          ...(this.config.adapter.kind === "mycellios-pipeline" && this.config.adapter.voluntaryFree
+            ? { voluntaryFree: true as const } : {}),
+          modelDigest: this.config.deployment.modelDigest ?? sha256Text(`${adapter.kind}:${model}`),
           ...(this.config.deployment.activationId
             ? { activationId: this.config.deployment.activationId }
             : {}),

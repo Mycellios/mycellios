@@ -1101,8 +1101,11 @@ These rules apply to the complete repository.
   alias and probes (`guestFreeAlias`) and the router serves the automatic
   exact-zero AntSeed pool only to `guest:` accounts, never to registered ones and
   never from native job storage. Never add a fallback, free or paid. Admit every currently scheduled chat
-  model with a zero price on every available route, at least 32K context, signed
-  node identity and a passing tool probe, as nodes join; spread turns over them
+  model with a zero price on every available route, at least 4,096 tokens of context, signed
+  node identity and a passing tool probe. Voluntary replicas require both a
+  dedicated mycellios-free- alias in MYCELLIOS_VOLUNTARY_FREE_REPLICAS and
+  signed voluntaryFree consent. Keep paid names and guest pricing separate.
+  Check voluntary-free, economic-ledger and managed-free-native tests. Spread turns over models
   and move to another only when nothing was submitted. Keep the tool probe at
   temperature zero and require one valid get_weather call with Madrid as a string.
   Renew before expiry with a bounded grace for busy or late checks. Discard

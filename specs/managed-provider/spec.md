@@ -182,12 +182,27 @@ never create or redirect this entry, guests never reach native capacity, and
 registered accounts never reach the AntSeed pool.
 
 Every compatible chat model the network currently serves is admitted as nodes
-join: zero price on every available route, at least a 32,768-token window and a
+join: zero price on every available route, at least a 4,096-token window and a
 passing tool-call probe run outside startup. Workers need a signed identity.
 `MYCELLIOS_FREE_NATIVE_MODELS` optionally restricts the models; set but empty
 admits none. Turns go to the least recently used qualified model, and move to
 another only when nothing was submitted. Each result needs a signed execution
 receipt. Guests are excluded, because native jobs are stored.
+
+For small native replicas reserve one eighth of the window (up to 1,024
+tokens) for formatting and limit output to one quarter (up to 4,096
+tokens). Reject oversized turns intact. Input size is an estimate.
+
+To volunteer a whole native replica without compensation, serve it under a
+dedicated alias such as `mycellios-free-qwen`. Configure the worker's
+`mycellios-pipeline` adapter with that exact `model` and `voluntaryFree: true`.
+Keep the verified digest, activation and hardware limits. The coordinator
+operator must also list that alias in `MYCELLIOS_VOLUNTARY_FREE_REPLICAS`
+(comma-separated, empty by default) and restart. The zero tariff applies only
+to those remote replicas. Removing the alias and restarting disables its
+tariff even if its historical record remains. Stop the volunteer worker
+before switching back to its normal model name and removing the flag.
+The ordinary paid replica keeps its own tariff throughout.
 
 `MYCELLIOS_MANAGED_UPSTREAM=native` runs the managed provider with no third-party
 key. With `MYCELLIOS_MANAGED_TEXT_ROUTES`, registered Free exists only when the

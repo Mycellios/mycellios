@@ -11,13 +11,14 @@ import type { AvailableModel } from "../scheduler/scheduler.js";
 import type { MeshDatabase } from "../storage/database.js";
 import { parseChatRequest } from "./chat-admission.js";
 import {
+  FREE_NATIVE_MIN_CONTEXT,
   FREE_PROBE_REQUEST,
   FREE_ROUTE_ID,
+  freeNativeReserve,
   freeProbePassed,
   freeRequestFits,
   freeRouteModel,
   freeTextLimits,
-  FREE_RECOMMENDED_MIN_CONTEXT,
 } from "./managed-free-offers.js";
 import type { ManagedTextRequest, ManagedTextResult } from "./managed-openrouter.js";
 import type { ManagedTextBackend } from "./managed-text-router.js";
@@ -189,7 +190,7 @@ function prepare(request: ManagedTextRequest, model: Candidate, probe = false) {
   if (
     max_tokens > model.output ||
     bytes > MANAGED_FREE_TEXT_MAX_REQUEST_BYTES ||
-    !freeRequestFits(bytes, max_tokens, model.context)
+    !freeRequestFits(bytes, max_tokens, model.context, freeNativeReserve(model.context))
   )
     throw new Error("managed_request_too_large");
   return { chat, functions, required };
@@ -298,11 +299,13 @@ const isChatModel = (id: string) =>
 /** The candidate, or why connected capacity cannot serve Free (null when it never could). */
 async function eligible(host: NativeHost, model: AvailableModel): Promise<Candidate | string | null> {
   if (model.id.startsWith("mycellios/managed/") || !isChatModel(model.id)) return null;
-  if (!model.contextLimit || model.contextLimit < FREE_RECOMMENDED_MIN_CONTEXT) return "context_too_small";
+  if (!model.contextLimit || model.contextLimit < FREE_NATIVE_MIN_CONTEXT) return "context_too_small";
   const metadata = await nativeCreditMetadata(host.ledger, model);
   if (!metadata.creditEligible || metadata.pricing?.input !== "0" || metadata.pricing.output !== "0")
     return "price_not_zero";
-  return { id: model.id, context: model.contextLimit, output: Math.min(4096, model.maxOutputTokens ?? 4096) };
+  // At most a quarter of the window goes to the reply, so a small model keeps room for the conversation.
+  const output = Math.min(4096, model.maxOutputTokens ?? 4096, Math.floor(model.contextLimit / 4));
+  return { id: model.id, context: model.contextLimit, output };
 }
 
 /**
@@ -430,7 +433,9 @@ export function nativeFreeBackend(
     },
     catalog() {
       const [model] = current();
-      return model ? [{ ...freeRouteModel([model], 0)!, ...freeTextLimits(model.context, model.output) }] : [];
+      if (!model) return [];
+      const limits = freeTextLimits(model.context, model.output, freeNativeReserve(model.context));
+      return [{ ...freeRouteModel([model], 0)!, ...limits }];
     },
     quote(request, account) {
       // Guest traffic must never enter the native job store.

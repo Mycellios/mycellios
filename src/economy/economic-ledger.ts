@@ -1,3 +1,4 @@
+import { voluntaryModel, voluntaryPrefix } from "../contracts/voluntary-free.js";
 import { mapAsync } from "../core/async-collections.js";
 import { z } from "zod";
 import { createPublicKey, type KeyLike } from "node:crypto";
@@ -89,6 +90,7 @@ export interface EconomicNodeReputation {
 }
 
 export class EconomicLedger {
+  private readonly voluntaryReplicas = new Set<string>();
   constructor(
     private readonly database: MeshDatabase,
     private readonly options: { receiptSigning: { keyId: string; privateKey: KeyLike } },
@@ -96,6 +98,11 @@ export class EconomicLedger {
 
   async registerPricingPolicy(value: unknown): Promise<PricingPolicy> {
     const input = pricingPolicyInputSchema.parse(value);
+    if (input.modelId.startsWith(voluntaryPrefix) && (!voluntaryModel.test(input.modelId)
+      || input.routeClass !== "remote-replica" || input.inputMicrounitsPerToken !== 0
+      || input.outputMicrounitsPerToken !== 0 || input.platformFeeBps !== 0)) {
+      throw new Error("invalid_voluntary_pricing");
+    }
     const id = sha256CanonicalEvidence({ schema: "mycellios-pricing-policy/1", ...input });
     (await this.database.transaction(async () => {
       const existing = (await this.database.raw.prepare("SELECT * FROM pricing_policies WHERE id = ?").get(id));
@@ -119,16 +126,35 @@ export class EconomicLedger {
   }
 
   async resolvePricingPolicy(modelId: string, routeClass: PricingPolicy["routeClass"], at: number): Promise<PricingPolicy | null> {
+    // A historical policy alone cannot re-enable a removed alias. Never
+    // substitute the paid wildcard when a voluntary route is unavailable.
+    const voluntary = modelId.startsWith(voluntaryPrefix);
+    if (voluntary && (routeClass !== "remote-replica" || !this.voluntaryReplicas.has(modelId))) return null;
     const row = (await this.database.raw.prepare(`
       SELECT id FROM pricing_policies
       WHERE model_id IN (?, '*') AND route_class = ? AND effective_at <= ?
         AND (retired_at IS NULL OR retired_at > ?)
       ORDER BY CASE WHEN model_id = ? THEN 0 ELSE 1 END, version DESC LIMIT 1
     `).get(identifierSchema.parse(modelId), routeClass, at, at, modelId)) as { id: string } | undefined;
-    return row ? (await this.readPricingPolicy(row.id)) : null;
+    const policy = row ? await this.readPricingPolicy(row.id) : null;
+    if (voluntary && (policy?.modelId !== modelId || policy.inputMicrounitsPerToken !== 0
+      || policy.outputMicrounitsPerToken !== 0 || policy.platformFeeBps !== 0)) return null;
+    return policy;
   }
 
-  async registerDefaultInternalPricing(): Promise<PricingPolicy[]> {
+  async registerDefaultInternalPricing(aliases: readonly string[] = []): Promise<PricingPolicy[]> {
+    const allowed = new Set(aliases);
+    for (const modelId of allowed) {
+      if (!voluntaryModel.test(modelId)) throw new Error("invalid_voluntary_model");
+    }
+    for (const modelId of allowed) {
+      await this.registerPricingPolicy({
+        modelId, routeClass: "remote-replica", version: 1, inputMicrounitsPerToken: 0,
+        outputMicrounitsPerToken: 0, platformFeeBps: 0, effectiveAt: 0, retiredAt: null,
+      });
+    }
+    this.voluntaryReplicas.clear();
+    for (const modelId of allowed) this.voluntaryReplicas.add(modelId);
     return (await mapAsync((["remote-replica", "distributed-pipeline"] as const), async (routeClass) =>
       (await this.registerPricingPolicy({
         modelId: "*",

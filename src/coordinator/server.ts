@@ -696,7 +696,7 @@ export async function createCoordinator(
   const modelCertifications = config.modelCertificationPinnedKeys?.length
     ? new ModelCertificationRegistry(database, config.modelCertificationPinnedKeys) : null;
   const physicalContributionEvidence = new PhysicalContributionEvidenceAuthority(database);
-  (await economicLedger.registerDefaultInternalPricing());
+  (await economicLedger.registerDefaultInternalPricing(config.voluntaryFreeReplicas));
   const workerAdmission = new WorkerAdmissionAuthority(database);
   const nodeOwnerPolicy = NodeOwnerPolicy.fromEnvironment(database);
   const tripwires = Tripwires.fromEnvironment(process.env, app.log); tripwires?.register(app);
