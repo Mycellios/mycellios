@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.151.3] - 2026-12-25
+
+### Fixed
+
+- A Mico that works on your PC now moves to your pay-per-use backup model when Mycellios refuses a request before sending it. Before, it treated the refusal as a possible charge and could fail without an answer.
+
 ## [0.151.2] - 2026-12-25
 
 ### Fixed
