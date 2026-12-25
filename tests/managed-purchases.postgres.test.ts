@@ -67,6 +67,28 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
       .run(Date.now(), Date.now() + 600000);
   });
   afterAll(async () => { await db?.close(); await sql.unsafe(`DROP SCHEMA ${schema} CASCADE; DROP ROLE ${nativeRole}; DROP ROLE ${browserRole}`); await sql.end(); });
+  it("reports the lifetime operator limit as a safe refusal without a purchase, usage, hold or POST", async () => {
+    const limited = new ManagedPurchases(db, wallet, 10000000, 1); await limited.initialize();
+    let posts = 0;
+    const adapter = vastBackend({secret:"c".repeat(64),port:19130},{accepted: async () => true},async (_, init) => {
+      if (init.method) posts++;
+      return Response.json({data:[{id:"muse",context_length:573440}]});
+    });
+    const gateway = new ManagedGateway(db,limited,api,new ManagedTextRouter([adapter]),1000000);
+    const app = Fastify();
+    app.post("/", (request, reply) => handleManagedChat(request, reply, gateway, {userId:"alice",apiKeyId:null}));
+    try {
+      const response = await app.inject({method:"POST",url:"/",
+        payload:{...input,model:"mycellios/managed/vast/muse",stream:true},
+        headers:{"idempotency-key":"lifetime-limit","x-mycellios-funding":"contribution-credits"}});
+      expect(response.body).toContain('data: {"error":{"code":"managed_operator_budget_exceeded",'
+        + '"message":"Mycellios reached its spending limit. No request was submitted."}}');
+    } finally { await app.close(); }
+    expect(posts).toBe(0);
+    expect(await limited.find("alice","lifetime-limit")).toBeFalsy();
+    expect(await db.raw.prepare("SELECT 1 FROM api_usage WHERE user_id=?").get("alice")).toBeFalsy();
+    expect(await wallet.reserved("alice")).toBe(0);
+  });
   it("binds Vast permission to a signed-in account, settles once and blocks stale quotes on revocation", async () => {
     const consent = new VastConsent(db);
     const catalog = {data:[{id:"muse",context_length:573440,conversation_cache:true},{id:"qwen4-35b-a3b",context_length:262144}]};

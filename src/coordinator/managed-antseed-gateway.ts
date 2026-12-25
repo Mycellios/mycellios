@@ -379,7 +379,7 @@ export class ManagedAntseedGateway {
         if (!next || (next.billingContext as any).keyId !== auth.keyId) {
           if (error instanceof GatewayRejection && q.offer.public.modality !== "speech"
             && await this.confirmRejection(job, error, signal).catch(() => false))
-            throw Object.assign(new Error("managed_request_refused"), {notSubmitted: true});
+            throw Object.assign(new Error("managed_request_refused"), {notSubmitted: true, status: error.status});
           throw error;
         }
         q = next;

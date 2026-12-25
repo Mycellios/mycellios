@@ -214,6 +214,12 @@ reservation use the server-selected provider. Refused attempts do not count. The
 plain explanation, also inside a stream. A free request never falls back to a
 priced offer.
 
+Managed chat reports a confirmed operator spending limit or unavailable model
+before submission through the same public message in JSON and SSE. Installed
+Agent clients can use that message to evaluate the owner's backup choices.
+The gateway never selects or pays for a replacement model. A generic failure,
+partial response or uncertain charge cannot establish that nothing was sent.
+
 Persist an AntSeed attribution tag, request ID and feed position before the one
 inference POST; persist the compatible response before waiting for billing.
 Only signed spend matching the buyer identity, request, tag and pinned seller

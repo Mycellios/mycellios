@@ -20,6 +20,36 @@ export interface GatewayProvider<R,Q,C> {
   recover?(job:unknown, signal?:AbortSignal, onMissing?:()=>void,audit?:(usd:string,receiptId:string)=>void):Promise<ManagedTextResult|null>;
 }
 
+/** A refusal proven to have sent and charged nothing, so a client may use its own backup model. */
+export type SafeRefusal = "spending_limit" | "unavailable";
+export class SafeManagedRefusal extends Error {
+  constructor(error: Error, readonly kind: SafeRefusal) {
+    super(error.message, { cause: error });
+  }
+}
+const SAFE_BEFORE_SUBMISSION: Readonly<Record<string, SafeRefusal>> = {
+  managed_operator_budget_exceeded: "spending_limit",
+  managed_vast_queue_busy: "unavailable",
+  managed_model_unavailable: "unavailable",
+  managed_vast_catalog_unavailable: "unavailable",
+  managed_upstream_unavailable: "unavailable",
+  managed_provider_safety_stop: "unavailable",
+};
+// Only the gateway knows whether a code was raised before or after a submission.
+function markBeforeSubmission(error: unknown) {
+  if (error instanceof Error && Object.hasOwn(SAFE_BEFORE_SUBMISSION, error.message))
+    return new SafeManagedRefusal(error, SAFE_BEFORE_SUBMISSION[error.message]!);
+  return error;
+}
+/** For a claimed purchase, only after its hold and usage were released. 400, 402 and 413 keep their own error. */
+function markRefusedSubmission(error: Error) {
+  const { notSubmitted, status } = error as { notSubmitted?: unknown; status?: unknown };
+  if (notSubmitted === true && ((error.message === "managed_request_refused" && (status === 401 || status === 403 || status === 429))
+    || (error.message === "managed_model_unavailable" && status === undefined)))
+    return new SafeManagedRefusal(error, "unavailable");
+  return error;
+}
+
 // Check both the initial offer and the freshly resolved route before reservation.
 function checkDevOffer(account: string, model: string, quote: GatewayQuote) {
   if (!account.startsWith("dev:")) return;
@@ -65,7 +95,15 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
     void this.provider.ensureFresh().catch(() => {});
     return this.provider.catalog();
   }
-  async quote(accountId: string, request: R) {
+  async quote(accountId: string, request: R, key?: string) {
+    try { return await this.offer(accountId, request); }
+    catch (error) {
+      // A concurrent call may have reserved the same key since the chat replay lookup.
+      if (key !== undefined && await this.purchaseStored(accountId, key)) throw error;
+      throw markBeforeSubmission(error);
+    }
+  }
+  private async offer(accountId: string, request: R) {
     await this.provider.ensureFresh(request, "quote");
     const quote = this.provider.quoteForAccount?.(request,accountId) ?? this.provider.quote(request);
     checkDevOffer(accountId, request.model, quote);
@@ -107,6 +145,19 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
     return replay;
   }
   async execute(accountId: string, apiKeyId: string | null, key: string, request: R, token: string,
+    onChunk?: (value: Record<string, unknown>) => void, privatePayload?:unknown, signal?: AbortSignal) {
+    try {
+      return await this.admit(accountId, apiKeyId, key, request, token, onChunk, privatePayload, signal);
+    } catch (error) {
+      // A stored purchase (this attempt's or a concurrent one with the same key) is never proof of no submission.
+      throw await this.purchaseStored(accountId, key) ? error : markBeforeSubmission(error);
+    }
+  }
+  /** An unreadable store proves nothing, so it counts as stored. */
+  private async purchaseStored(accountId: string, key: string) {
+    try { return Boolean(await this.purchases.find(accountId, key)); } catch { return true; }
+  }
+  private async admit(accountId: string, apiKeyId: string | null, key: string, request: R, token: string,
     onChunk?: (value: Record<string, unknown>) => void, privatePayload?:unknown, signal?: AbortSignal) {
     const digest = sha256CanonicalEvidence(request);
     if (key.length < 8 || key.length > 200) throw new Error("managed_idempotency_required");
@@ -209,7 +260,7 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
       if (error instanceof Error && (error as { notSubmitted?: unknown }).notSubmitted === true) {
         await this.purchases.release(reservation.id, accountId, true);
         await this.usage.failUsage(reservation.id, error.message.slice(0, 80));
-        throw error;
+        throw markRefusedSubmission(error);
       }
       // Timeout, rejected response or missing actual-cost receipt: retain the hold for reconciliation.
       // Never retry a paid POST, invent usage, or mark this account's pending purchase as refunded.

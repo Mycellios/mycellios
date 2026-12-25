@@ -1324,6 +1324,10 @@ These rules apply to the complete repository.
   Exercise tests/managed-text-stream.test.ts when changing Muse tool calls.
   Reserve managed_vast_catalog_unavailable for transient discovery failures
   before the initial quote. Agent relies on this to retry before any charge.
+- Keep managed chat refusals consistent in JSON and SSE. Installed Agent clients
+  use the public error text to recognize an operator limit or unavailable model.
+  Preserve the distinction between a confirmed refusal before submission and
+  an unknown outcome. Never infer retry safety from a generic provider error.
 - Agent Settings → Models owns the Vast permission. The public account dialog links there.
   Accept only omitted or false `store` on Vast requests and keep it out of the GGUF payload.
   Optional managed Vast text uses the existing Credits gateway and versioned
