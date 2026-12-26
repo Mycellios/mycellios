@@ -312,6 +312,19 @@ test('release cover tests load the root image codec after the locked install', (
   assert.equal(tests.length, 1);
   assert.ok(install >= 0 && plan.indexOf(tests[0]) > install);
 });
+test('weekly review scripts resolve TypeScript through the locked Agent tsx dependency', () => {
+  const files = ['card', 'team'].map(name => `src/agent/scripts/rrhh/${name}.test.mjs`);
+  const plan = planChecks(files);
+  const install = plan.findIndex(c => c.label === 'Agent locked dependencies');
+  assert.ok(install >= 0);
+  for (const file of files) {
+    const matches = plan.filter(c => c.label === `test: ${file}`);
+    assert.equal(matches.length, 1);
+    assert.ok(plan.indexOf(matches[0]) > install);
+    assert.deepEqual(matches[0].args, ['src/agent/node_modules/tsx/dist/cli.mjs', '--test', file]);
+  }
+});
+
 test('Agent script tests run after their locked workspace dependencies', () => {
   const file='src/agent/apps/desktop/scripts/compact-resources.test.mjs';
   const plan=planChecks([file]);

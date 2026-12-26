@@ -333,7 +333,11 @@ with tempfile.TemporaryDirectory() as tmp:
       add('src/agent', 'npm', ['exec', '--', 'playwright', 'install', 'chromium', '--no-shell'], 'Managed routine browser Chromium');
       add('src/agent', 'env', ['MYCELLIOS_REQUIRE_CHROMIUM=1', 'python3', '-B', '-m', 'unittest', 'discover', '-s', 'infra/sandboxes/computer', '-p', 'test_page_browser.py', '-k', 'isolated_browser_real', '-k', 'test_routine_'], 'real Chromium routine cookies, storage and cleanup');
     }
-    for (const file of agentScriptTests) add('.', 'node', ['--test',file], `test: ${file}`);
+    for (const file of agentScriptTests) {
+      // The weekly review tests import Agent TypeScript with .js specifiers.
+      const runner = file.startsWith('src/agent/scripts/rrhh/') ? ['src/agent/node_modules/tsx/dist/cli.mjs'] : [];
+      add('.', 'node', [...runner, '--test', file], `test: ${file}`);
+    }
     add('src/agent', 'npm', ['run', 'generate', '--workspace', '@mycellios/db'], 'Prisma client generation (no database connection)');
     const shared = agentShared;
     for (const app of ['web', 'api', 'worker', 'desktop']) {
