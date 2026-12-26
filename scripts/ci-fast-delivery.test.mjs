@@ -316,11 +316,12 @@ test('weekly review scripts resolve TypeScript through the locked Agent tsx depe
   const files = ['card', 'team'].map(name => `src/agent/scripts/rrhh/${name}.test.mjs`);
   const plan = planChecks(files);
   const install = plan.findIndex(c => c.label === 'Agent locked dependencies');
-  assert.ok(install >= 0);
+  const generate = plan.findIndex(c => c.label === 'Prisma client generation (no database connection)');
+  assert.ok(install >= 0 && generate > install);
   for (const file of files) {
     const matches = plan.filter(c => c.label === `test: ${file}`);
     assert.equal(matches.length, 1);
-    assert.ok(plan.indexOf(matches[0]) > install);
+    assert.ok(plan.indexOf(matches[0]) > generate);
     assert.deepEqual(matches[0].args, ['src/agent/node_modules/tsx/dist/cli.mjs', '--test', file]);
   }
 });
