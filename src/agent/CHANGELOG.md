@@ -6,6 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.154.0] - 2026-12-26
+
+### Added
+
+- Private Mico routines on isolated Boat computers can now see and control a temporary desktop with a fresh browser profile.
+- Self-hosters can review weekly Mico costs and activity with a private, read-only report. Suggestions for model and routine changes stay separate from approvals.
+
+### Fixed
+
+- Sandboxed Windows commands wait for their helper to initialize, avoiding intermittent startup failures.
+- In Automatic mode, a Mico can try one more eligible route when both a subscription and
+  the PC's signed-in assistant reach their usage limits before doing any work. This requires
+  an updated Desktop. It stops if the previous request may have incurred a charge or
+  produced an effect.
+- If the PC disconnects while a Mico is resuming that last route, the saved turn waits for
+  reconnection. Restarting Desktop on the same PC and session no longer requires a 24-hour
+  wait. The Mico checks the project and permissions again before continuing.
+- Micos check for saved credentials with alternate separators before asking again. Managed PCs with password access enabled can also check the IA vault for matching command credentials. Using a password still requires approval.
+
 ## [0.153.0] - 2026-12-25
 
 ### Changed
