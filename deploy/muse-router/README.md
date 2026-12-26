@@ -1,0 +1,53 @@
+# Piloto de reparto de Muse
+
+Ejecutar con Python 3.12 y aiohttp desde una carpeta privada con permisos 0700.
+El proceso escucha en un socket Unix local. Requiere una clave de operador aleatoria
+de al menos 40 caracteres en `operator.key` con modo 0600. No exponerlo a clientes.
+El servidor necesita la ruta de un cliente de pruebas de la pasarela privada en
+`ENGINE_CLIENT`, el ejecutable autorizado de 1Password en `OP_BIN`, las muestras
+locales del grupo en `SALAD_SAMPLES` y el fin de la prueba como marca Unix en
+`SALAD_DEADLINE`. No pasar credenciales en esas variables.
+
+- GET /status devuelve la capacidad admitida, peticiones propias en curso, errores
+  y coste aproximado de las réplicas Salad en ejecución según las muestras a
+  0,09 USD/h. Los intervalos sin datos superiores a 90 s quedan truncados.
+- POST /probe acepta únicamente un objeto JSON con un entero `number` de 1 a 999.
+  Genera una suma de prueba sin transferir conversaciones. Ambos métodos requieren
+  la clave del operador en Authorization como Bearer.
+
+El piloto reserva como máximo una consulta en la pasarela de Engine para evitar
+competir con producción. La disponibilidad del catálogo no garantiza inferencia.
+Salad distribuye entre sus propias réplicas, cuatro plazas por réplica lista.
+El piloto no administra la facturación, no compra GPU y no sustituye al apagado
+del monitor. No habilitar tráfico de cuentas sin consentimiento específico,
+admisión de contexto y liquidación de créditos en el coordinador.
+
+El servicio de usuario muse-router se ejecuta junto a Engine. En su carpeta
+privada, current apunta a la revisión instalada y paths.conf contiene solo
+rutas y el límite temporal. Al terminar la prueba se excluye Salad y siguen
+disponibles el estado y las sondas de Vast. El servicio no reinicia las GPU.
+
+## Descargas de Salad durante la prueba
+
+El temporizador muse-downloads consulta los eventos de descarga y verificación
+de cada réplica de la versión 3 del ensayo hasta el 27 de diciembre de 2026
+a las 16:15 UTC. Registra en download-events.jsonl el tiempo y los MB/s efectivos
+(incluida la comprobación de integridad). Hasta entonces, estima el tiempo total
+suponiendo que los cuatro flujos de los dos archivos auxiliares y los cinco del
+modelo reciben el mismo ancho de banda. Esta aproximación puede fallar.
+
+Solo pide reasignar una réplica sin servicio con estimación superior a 15 minutos
+o que ya lleve 15 minutos sin verificar los pesos. Exige dos observaciones, otra
+réplica lista y una segunda lectura del estado. Nunca repite una orden incierta
+para la misma instancia. Limita las solicitudes a dos por hora, separadas por
+15 minutos, y evita cambios durante los últimos 15 minutos. Si faltan permisos
+o Salad limita las consultas de registros, la ejecución falla sin reasignar.
+Sin --live solo muestra la decisión. No interviene en el apagado ni en Vast.
+
+Los dos servicios leen también pilot.conf desde la carpeta privada del gestor.
+PILOT_SALAD es la URL HTTPS del gateway terminada en /v1, PILOT_ROOT es la URL
+de la API de la organización, PILOT_GROUP es la ruta relativa del grupo desde
+/projects y PILOT_GROUP_ID su UUID. PILOT_KEY_REF es la referencia de 1Password.
+Mantener ambos archivos de configuración con permisos 0600, fuera del repositorio.
+No incluir valores de claves. Las fechas, la versión y la huella de la imagen
+del piloto están fijadas para evitar actuaciones sobre otros despliegues.

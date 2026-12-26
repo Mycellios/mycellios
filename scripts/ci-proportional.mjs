@@ -94,11 +94,12 @@ const pageBrowserFile = file => /^src\/agent\/infra\/sandboxes\/computer\/(?:[^/
 // and the server bundler. Changing one builds the image (never pushed) and boots it.
 export const agentImageInputs = files => files.some(f => /^(?:\.dockerignore|package-lock\.json|src\/agent\/(?:\.dockerignore|package-lock\.json|scripts\/build-server\.mjs|infra\/compose\/(?:Dockerfile|docker-compose\.images\.yml|image-manifests\.mjs|check-runtime-externals\.mjs|check-image-boot\.sh|check-image\.sh|check-image-archive\.py)))$/.test(f));
 const zonosPython = new Set(['python/distributed_runtime/zonos_engine.py', 'python/distributed_runtime/replica_gpu_guard.py', 'python/tests/test_zonos_engine.py']);
+const museRouterPython = new Set(['deploy/muse-router/router.py', 'deploy/muse-router/downloads.py']);
 const museMediaPython = new Set(['scripts/antseed-muse/media.py', 'scripts/antseed-muse/check-media.py']);
 const antseedWhisperPython = new Set(['scripts/antseed-whisper/bridge.py', 'scripts/antseed-whisper/test_bridge.py']);
 const antseedKittenPython = new Set(['scripts/antseed-kitten/bridge.py', 'scripts/antseed-kitten/engine.py',
   'scripts/antseed-kitten/test_bridge.py']);
-export const uncoveredNativeFiles = files => files.filter(f => /\.(py|cpp|cc|c|h|hpp|rs)$/.test(f) && !museMediaPython.has(f) && !antseedWhisperPython.has(f) && !antseedKittenPython.has(f) && !transcriptionPython.has(f) && !turboFiles.has(f) && !installerPython.has(f) && !memoryEmbeddingPython.has(f) && !speculationPython.has(f) && !ggufStagePython.has(f) && !kokoroPython.has(f) && !checkpointControlPython.has(f) && !linkProbePython.has(f) && !speechServicePython.has(f) && !zonosPython.has(f) && !stageSeedPython.has(f) && !modelProfilePython.has(f) && !hostedAssetRotationPython.has(f) && !pageBrowserFile(f));
+export const uncoveredNativeFiles = files => files.filter(f => /\.(py|cpp|cc|c|h|hpp|rs)$/.test(f) && !museRouterPython.has(f) && !museMediaPython.has(f) && !antseedWhisperPython.has(f) && !antseedKittenPython.has(f) && !transcriptionPython.has(f) && !turboFiles.has(f) && !installerPython.has(f) && !memoryEmbeddingPython.has(f) && !speculationPython.has(f) && !ggufStagePython.has(f) && !kokoroPython.has(f) && !checkpointControlPython.has(f) && !linkProbePython.has(f) && !speechServicePython.has(f) && !zonosPython.has(f) && !stageSeedPython.has(f) && !modelProfilePython.has(f) && !hostedAssetRotationPython.has(f) && !pageBrowserFile(f));
 
 // Shared barrels must not expand a focused change into the complete Agent suite.
 // Keep executable tests in the source directory, including named regression siblings.
@@ -136,6 +137,54 @@ export function planChecks(files, availableAgentTests) {
   const agentScriptTests = [];
   const add = (cwd, bin, args, label) => commands.push({ cwd, bin, args, label });
   add('.', 'node', ['--test', 'scripts/ci-fast-delivery.test.mjs'], 'CI policy tests');
+  if (files.some(file => file.startsWith('deploy/muse-router/') || file === 'scripts/ci-proportional.mjs')) {
+    // Exercise both modules in isolation without provider credentials, GPU access or network calls.
+    add('deploy/muse-router', 'python3', ['-I', '-B', '-c', `
+import asyncio, json, os, runpy, sys, tempfile
+from pathlib import Path
+from unittest.mock import Mock
+
+root = Path.cwd()
+sys.modules.update(aiohttp=Mock(), requests=Mock())
+os.environ.update(PILOT_ROOT='https://api.salad.com/api/public/organizations/example',
+                  PILOT_GROUP='/projects/test/containers/test', PILOT_GROUP_ID='test',
+                  PILOT_SALAD='https://test.salad.cloud/v1', SALAD_DEADLINE='2000000000',
+                  SALAD_SAMPLES='samples')
+with tempfile.TemporaryDirectory() as tmp:
+    os.chdir(tmp)
+    try:
+        Path('operator.key').write_text('x' * 48)
+        d = runpy.run_path(str(root / 'downloads.py'))
+        r = runpy.run_path(str(root / 'router.py'))
+        node = dict(id='a', machine_id='m', version=3, state='running', started=True,
+                    ready=False, update_time='2026-12-26T17:00:00Z')
+        start = d['stamp'](node['update_time'])
+        now = start + 910
+        slow = d['measure'](node, [], now)
+        previous = [dict(slow, t=now-60)]
+        eligible = d['eligible']
+        assert not d['measure'](node, [], start + 800)['slow']
+        assert eligible(node, slow, previous, now)
+        assert not eligible(node, slow, [], now)
+        assert not eligible(dict(node, ready=True), slow, previous, now)
+        assert not eligible(node, slow, previous + [dict(event='intent', id='a', t=now-80)], now)
+        assert not eligible(node, slow, [dict(slow, t=d['END']-90)], d['END']-30)
+        sample = dict(t=now, status='running', instances=[['a','running',True,'m',3],['b','running',False,'n',3]])
+        Path('samples').write_text(json.dumps(sample))
+        assert r['capacity'](now) == 4 and r['capacity'](now+100) == 0
+        assert r['choose'](dict(vast=1, salad=0), now) == 'vast'
+        r['blocked']['vast'] = now + 60
+        assert r['choose'](dict(vast=1, salad=4), now) == 'salad'
+        req = Mock(headers={'Authorization':'Bearer ' + 'x'*48})
+        req.path = '/status'
+        from unittest.mock import AsyncMock, patch
+        with patch.dict(r['serve'].__globals__, DEADLINE=0, engine_ready=AsyncMock(return_value=True)):
+            asyncio.run(r['serve'](req))
+            assert r['web'].json_response.call_args.args[0]['limits'] == dict(vast=1, salad=0)
+    finally:
+        os.chdir(root)
+`], 'Muse private routing, expiry and slow download safeguards');
+  }
   if (files.some(file => file.startsWith('scripts/antseed-muse/'))) {
     if (!code.includes('scripts/antseed-muse/trial.test.mjs')) add('.', 'node', ['--test', 'scripts/antseed-muse/trial.test.mjs'], 'Muse free request bounds and daily quota');
     if (!code.includes('scripts/antseed-muse/bridge.test.mjs')) add('.', 'node', ['--test', 'scripts/antseed-muse/bridge.test.mjs'], 'Muse request validation and streaming');

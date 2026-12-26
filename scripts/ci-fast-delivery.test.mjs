@@ -818,3 +818,12 @@ test('the coordinator image alone receives the Dev free switch at runtime', () =
   assert.ok(runtime.includes('MYCELLIOS_DEV_FREE_ENABLED=${MYCELLIOS_DEV_FREE_ENABLED}'));
   assert.ok(readFileSync('src/core/config.ts', 'utf8').includes('environment.MYCELLIOS_DEV_FREE_ENABLED === "true"'));
 });
+
+test('Muse deploy checks cover only the two operator modules', () => {
+  for (const file of ['deploy/muse-router/router.py', 'deploy/muse-router/downloads.py']) {
+    const unknown = 'deploy/muse-router/other.py';
+    assert.deepEqual(uncoveredNativeFiles([file, unknown]), [unknown]);
+    assert.ok(planChecks([file]).some(c => c.cwd === 'deploy/muse-router' && c.bin === 'python3'
+      && c.args.includes('-I') && c.args.at(-1).includes('eligible(node')));
+  }
+});
