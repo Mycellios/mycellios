@@ -830,7 +830,7 @@ function PanelScreen({ mobileEntry = false, accountEntry = false, onLocationChan
       </Sidebar>
       {menuOpen && !authOpen && <UiButton className="panel-menu-backdrop" aria-label={t("shell.closeNavigationOverlay")} onClick={closeNavigation} />}
 
-      <div className="panel-main" inert={authOpen}>
+      <div className="panel-main" data-view={view} inert={authOpen}>
         <UiButton
           ref={menuButtonRef}
           className="panel-menu-button"

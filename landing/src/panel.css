@@ -11659,6 +11659,10 @@ body:has(.public-panel-viewport) {
 }
 
 @media (max-width: 1120px) {
+  .public-panel .panel-main[data-view="downloads"] > .panel-error {
+    margin-right: 74px;
+  }
+
   .public-panel .panel-page-title > div:first-child {
     padding-right: 48px;
   }
