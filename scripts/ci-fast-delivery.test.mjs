@@ -320,6 +320,18 @@ test('Agent script tests run after their locked workspace dependencies', () => {
   assert.ok(installed>=0 && tested>installed);
   assert.ok(plan.findIndex(c=>c.label===`syntax: ${file}`)<installed);
 });
+test('weekly review tests load TypeScript from the Agent workspace', () => {
+  const file = 'src/agent/scripts/rrhh/card.test.mjs';
+  const plain = 'src/agent/apps/desktop/scripts/compact-resources.test.mjs';
+  const plan = planChecks([file, plain]);
+  const checks = plan.filter(c => c.label === `test: ${file}`);
+  assert.equal(checks.length, 1);
+  assert.equal(checks[0].cwd, 'src/agent');
+  assert.deepEqual(checks[0].args, ['--import', 'tsx', '--test', 'scripts/rrhh/card.test.mjs']);
+  const install = plan.findIndex(c => c.label === 'Agent locked dependencies');
+  assert.ok(install >= 0 && install < plan.indexOf(checks[0]));
+  assert.deepEqual(plan.find(c => c.label === `test: ${plain}`).args, ['--test', plain]);
+});
 test('root and Agent dependency graphs remain isolated', () => {
   const plan = planChecks(['src/coordinator/main.ts', 'landing/src/App.tsx']);
   assert.ok(plan.some(c => c.label === 'typecheck'));
