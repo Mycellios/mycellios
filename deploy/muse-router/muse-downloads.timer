@@ -1,0 +1,11 @@
+[Unit]
+Description=Check Muse download times during the Salad pilot
+
+[Timer]
+OnCalendar=2026-12-26 17..23:*:05 UTC
+OnCalendar=2026-12-27 00..15:*:05 UTC
+OnCalendar=2026-12-27 16:00..14:05 UTC
+AccuracySec=2s
+
+[Install]
+WantedBy=timers.target

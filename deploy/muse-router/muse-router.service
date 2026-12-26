@@ -1,0 +1,17 @@
+[Unit]
+Description=Muse private operator routing (Vast and Salad)
+After=muse-local.service
+
+[Service]
+WorkingDirectory=%h/.local/share/muse-router
+EnvironmentFile=%h/.local/share/muse-router/pilot.conf
+EnvironmentFile=%h/.local/share/muse-router/paths.conf
+ExecStart=%h/.local/share/muse-gateway/.venv/bin/python -B current/router.py
+UMask=0077
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+LimitCORE=0
+
+[Install]
+WantedBy=default.target

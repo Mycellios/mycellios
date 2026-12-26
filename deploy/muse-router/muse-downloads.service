@@ -1,0 +1,14 @@
+[Unit]
+Description=Guard slow Muse downloads on Salad
+ConditionPathExists=!%h/.local/share/salad-12641/finished
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/.local/share/salad-12641
+EnvironmentFile=%h/.local/share/muse-router/pilot.conf
+EnvironmentFile=%h/.local/share/muse-router/paths.conf
+ExecStart=/usr/bin/python3 -B %h/.local/share/muse-router/downloads/downloads.py --live
+TimeoutStartSec=80
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=yes
