@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.155.1] - 2026-12-27
+
+### Fixed
+
+- On small screens, the menu button no longer covers the connection warning on the Downloads page.
+
 ## [0.155.0] - 2026-12-26
 
 ### Added
