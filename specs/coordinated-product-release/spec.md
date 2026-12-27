@@ -121,6 +121,26 @@ notes workflow prepares a new version with the fix. It still needs protected-bra
 installers, Jarvis admission and QA, and exact public readiness. Keep the
 already published version and artifacts immutable.
 
+The legacy deploy for 0.157.1 can keep polling after Jarvis has discarded
+the candidate. For that run alone (52130613128, first attempt), an operator
+may supply the matching `discarded_intent` ID alongside `failed_deploy_run`
+on main. This is an operator attestation. Before dispatch, use authenticated
+Jarvis state to confirm the exact revision, explicit discard of every staged
+candidate, and no retry or promotion in progress. An image alone is not a
+staged candidate. A paused intent alone is insufficient. Check that no
+replacement has started. Keep the original run intact during admission.
+The web must still serve 0.157.0 and the published installers must match
+0.157.1. Later deployments stop polling on operator intervention.
+
+After the replacement version PR merges, release the shared production
+queue. Recheck the original intent in Jarvis for confirmed discard with
+no retry or promotion, and confirm run 52130613128 is still on attempt 1
+with job 161197960373 polling Jarvis for the original revision. Only then
+cancel that GitHub run alone and confirm it has completed before relying
+on the queue being free. If it has already ended, leave it untouched.
+Stop on conflicting evidence. Never cancel the replacement or disable
+deployment serialization.
+
 The same `failed_deploy_run` dispatch also admits a deploy whose image build failed, so Jarvis
 was never asked. It requires a completed failed push run of the exact version commit, a failed
 `Publish ... image` job, the skipped Jarvis request job, no Windows tag for the version, and web,
