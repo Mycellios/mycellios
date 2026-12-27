@@ -1,3 +1,14 @@
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
+
+// The sealed CPU base has no RECORD. Remove its Torch files only in the isolated copy.
+export async function removeCopiedLinuxCpuTorch(staging: string): Promise<void> {
+  const site = join(staging, "lib", "python3.12", "site-packages");
+  for (const name of ["torch", "torchgen", "functorch", "torch-2.13.0+cpu.dist-info"]) {
+    await rm(join(site, name), { recursive: true, force: true });
+  }
+}
+
 // Linux x64, CPython 3.12. Generated from the reviewed pip --dry-run --report
 // for torch 2.13.0+cu126 against the sealed CPU runtime. Verify sizes and hashes
 // against the PyTorch wheel index and PyPI before regenerating. No online resolution

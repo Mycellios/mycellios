@@ -19,7 +19,7 @@ import {
   readAcceleratorRollout,
 } from "../src/node/accelerator-selection.js";
 import { rankDesktopHardwareGpus, selectDesktopHardwareGpu } from "../src/node/hardware-selection.js";
-import { LINUX_CUDA_PACK } from "../src/node/linux-cuda-runtime-pack.js";
+import { LINUX_CUDA_PACK, removeCopiedLinuxCpuTorch } from "../src/node/linux-cuda-runtime-pack.js";
 import { withLinuxAmdMemory, withoutDuplicateLinuxNvidia } from "../src/worker/hardware.js";
 
 const roots: string[] = [];
@@ -78,6 +78,16 @@ describe("accelerator backend candidates", () => {
     }
     expect(selectAcceleratorPack(gpu, "cuda")).toBe(LINUX_CUDA_PACK);
     expect(acceleratorRuntimeTargetPath(temporaryRoot(), "cuda", "linux")).toContain(LINUX_CUDA_PACK.id);
+  });
+
+  it("removes only the copied CPU Torch distribution before Linux CUDA installation", async () => {
+    const staging = temporaryRoot();
+    const site = join(staging, "lib", "python3.12", "site-packages");
+    const cpu = ["torch", "torchgen", "functorch", "torch-2.13.0+cpu.dist-info"];
+    for (const name of [...cpu, "transformers"]) mkdirSync(join(site, name), { recursive: true });
+    await removeCopiedLinuxCpuTorch(staging);
+    for (const name of cpu) expect(existsSync(join(site, name))).toBe(false);
+    expect(existsSync(join(site, "transformers"))).toBe(true);
   });
 
   it("pins the CUDA closure for offline installation before the Torch wheel", () => {

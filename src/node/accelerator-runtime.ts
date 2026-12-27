@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { cp, mkdir, open, readdir, readFile, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { PROBE_TIMING_LINES, probeMatmulMilliseconds } from "./accelerator-probe-timing.js";
-import { LINUX_CUDA_PACK } from "./linux-cuda-runtime-pack.js";
+import { LINUX_CUDA_PACK, removeCopiedLinuxCpuTorch } from "./linux-cuda-runtime-pack.js";
 import { createReadStream, existsSync, readdirSync } from "node:fs";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import {
@@ -720,13 +720,7 @@ export async function prepareAcceleratorRuntime(
     const python = runtimePythonExecutable(staging, baseManifest.executable);
     const initialEnvironment = runtimeEnvironmentAdditions(staging);
     if (pack.backend === "directml") await removeCopiedDirectmlTorch(staging);
-    if (pack.platform === "linux" && pack.backend === "cuda") {
-      // The sealed CPU base has no RECORD. Remove its namespaces only in the isolated copy.
-      const site = join(staging, "lib", "python3.12", "site-packages");
-      for (const name of ["torch", "torchgen", "functorch", "torch-2.13.0+cpu.dist-info"]) {
-        await rm(join(site, name), { recursive: true, force: true });
-      }
-    }
+    if (pack.platform === "linux" && pack.backend === "cuda") await removeCopiedLinuxCpuTorch(staging);
     failurePhase = "installing";
     // The certified portable base deliberately omits wheel RECORD files. A
     // regular uninstall fails without RECORD. Install into the isolated copy
