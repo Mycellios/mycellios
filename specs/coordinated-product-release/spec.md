@@ -132,6 +132,15 @@ replacement has started. Keep the original run intact during admission.
 The web must still serve 0.157.0 and the published installers must match
 0.157.1. Later deployments stop polling on operator intervention.
 
+After the replacement version PR merges, release the shared production
+queue. Recheck the original intent in Jarvis for confirmed discard with
+no retry or promotion, and confirm run 52130613128 is still on attempt 1
+with job 161197960373 polling Jarvis for the original revision. Only then
+cancel that GitHub run alone and confirm it has completed before relying
+on the queue being free. If it has already ended, leave it untouched.
+Stop on conflicting evidence. Never cancel the replacement or disable
+deployment serialization.
+
 The same `failed_deploy_run` dispatch also admits a deploy whose image build failed, so Jarvis
 was never asked. It requires a completed failed push run of the exact version commit, a failed
 `Publish ... image` job, the skipped Jarvis request job, no Windows tag for the version, and web,
