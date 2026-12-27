@@ -66,10 +66,14 @@ entre Salad y el nodo anterior. Las imágenes de entrada y el contexto largo
 siguen en el nodo anterior. Un fallo de Salad desvía las siguientes solicitudes
 durante 30 segundos. Nunca se reenvía una generación de resultado incierto.
 
-En el grupo multimedia de una réplica se carga media-worker.py con el manifiesto
-verificado de pesos (files), el grafo de Qwen (graph) y la llamada start().
+En la versión 16 del grupo multimedia se inserta media-worker.py antes de la última
+llamada a start() y se llama a prepare_shared() justo antes del arranque. Mantener
+el grafo, el manifiesto, los controladores anteriores y el bloqueo exclusivo de GPU.
 Comprobar /status antes de anunciar los modelos. El trabajador admite una tarea
 por vez y conserva las salidas 30 minutos para su recogida. El coordinador
 identifica la compra por cuenta y clave de idempotencia, guarda el vídeo antes
 de liquidar y solo lo descarga la cuenta que pagó. Si se pierde la réplica
 antes de recoger el resultado, revisar la reserva sin reenviar el encargo.
+Si la GPU rechaza la solicitud antes de aceptarla, se libera la reserva al
+momento. Si se pierde el resultado sin recibo, el coordinador libera la reserva
+a los 90 minutos sin reenvío. No se tocan las compras con recibo o en sondeo.

@@ -101,7 +101,7 @@ export class SharedMedia {
       inputTokens:0,outputTokens:0,usd });
     if (video && job.data?.mp4) return result({video:{jobId:job.id}});
     const r = await call(this.config,this.config.media+"/jobs/"+job.id,AbortSignal.timeout(60000));
-    if (r.status===202) { await r.body?.cancel(); return null; }
+    if (r.status===202 || r.status===404) { await r.body?.cancel(); return null; }
     if (r.headers.get("x-job-id") !== job.id) { await r.body?.cancel(); throw invalid(); }
     if (r.status===410) { await r.body?.cancel(); return {...result({status:"failed",error:"upstream_job_failed"}),usd:"0"}; }
     const size = Number(r.headers.get("content-length"));

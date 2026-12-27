@@ -17,6 +17,11 @@ export function mountManagedMediaRoutes<Q extends GatewayQuote>(app:FastifyInsta
  gateway:ManagedGateway<MediaRequest,Q,MediaCatalogModel>, purchases:ManagedPurchases,
  account:(req:FastifyRequest)=>{userId:string;apiKeyId:string|null},
  pool?:{provider:SharedMedia;gateway:ManagedGateway<MediaRequest,ReturnType<SharedMedia["quoteForAccount"]>,MediaCatalogModel>}) {
+ if(pool){
+  const timer=setInterval(()=>void purchases.expireSharedMedia().catch(()=>app.log.error("shared_media_expiry_failed")),60000);
+  timer.unref();
+  app.addHook("onClose",async()=>{clearInterval(timer);});
+ }
  function choose(model:string) {
   if(!sharedModel(model))return gateway;
   if(!pool)throw new Error("managed_model_unavailable");
@@ -39,6 +44,11 @@ export function mountManagedMediaRoutes<Q extends GatewayQuote>(app:FastifyInsta
    return reply.code(result.status==="completed"?200:202).send(result);
   }catch(error){
    const code=error instanceof Error?error.message:"";
+   if(pool){
+    const row=await purchases.find(owner.userId,key);
+    if(row?.provider===pool.provider.provider && row.state==="released")
+     return {status:"not_submitted",code:"managed_request_refused"};
+   }
    if(["insufficient_contribution_credits","managed_quote_expired_or_changed","managed_price_changed","managed_operator_budget_exceeded"].includes(code)
       &&!(await purchases.find(owner.userId,key)))return {status:"not_submitted",code};
    throw new Error("managed_media_request_unconfirmed");
@@ -51,6 +61,7 @@ export function mountManagedMediaRoutes<Q extends GatewayQuote>(app:FastifyInsta
   const backend=row && sharedModel(String(row.model))?pool?.provider:provider;
   if(!backend)return reply.code(404).send({error:{code:"managed_result_unavailable"}});
   if(!row||row.provider!==backend.provider||!String(row.model).startsWith("mycellios/media/"))return reply.code(404).send({error:{code:"managed_request_not_found"}});
+  if(pool && backend===pool.provider && row.state==="released")return {status:"not_submitted",code:"shared_gpu_no_charge"};
   if(row.state==="settled")return {status:"completed",response:JSON.parse(String(row.response_json))};
   if(row.pending_receipt_json)return await choose(String(row.model)).reconcile(owner.userId,key);
   if(typeof row.remote_job_json!=="string")return {status:"pending_reconciliation",requestId:row.usage_id};

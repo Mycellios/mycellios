@@ -270,6 +270,24 @@ export class ManagedPurchases {
     });
   }
   /** Single-flight asynchronous recovery across coordinator instances. No inference POST. */
+  // Shared media is only billable on delivery. Expire abandoned work without a
+  // receipt, under the same exclusion as polling, even if the client has left.
+  async expireSharedMedia(now = Date.now()) {
+    const rows = await this.db.raw.prepare(`SELECT usage_id,account_id FROM economic_managed_purchases
+      WHERE provider='shared-gpu' AND state IN ('submitted','uncertain') AND created_at<=?
+      AND COALESCE(poll_until,0)<=? AND pending_receipt_json IS NULL AND provider_receipt_id IS NULL
+      AND NOT safety_stop ORDER BY created_at LIMIT 32`).all(now-90*60000,now);
+    for (const row of rows) await this.db.transaction(async () => {
+      const id=String(row.usage_id);
+      const updated=await this.db.raw.prepare(`UPDATE economic_managed_purchases SET state='released'
+        WHERE usage_id=? AND account_id=? AND provider='shared-gpu' AND state IN ('submitted','uncertain')
+        AND COALESCE(poll_until,0)<=? AND pending_receipt_json IS NULL AND provider_receipt_id IS NULL
+        AND NOT safety_stop`).run(id,row.account_id,now);
+      if(Number(updated.changes)!==1)return;
+      await this.wallet.release(id);
+      await this.db.raw.prepare("UPDATE api_usage SET status='failed',error_code='shared_gpu_result_expired',completed_at=? WHERE id=? AND status='pending'").run(now,id);
+    });
+  }
   async claimPoll(id:string,accountId:string) {
     const now=Date.now(),lease=now+240000;
     const claim=await this.db.raw.prepare(`UPDATE economic_managed_purchases SET poll_until=? WHERE usage_id=? AND account_id=?
