@@ -1,4 +1,6 @@
-@import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,400;9..144,500;9..144,600&family=Geist:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap');
+@import './fraunces-light.css';
+@import './display-fonts.css';
+@import './geist-font.css';
 
 /* The observatory is a full-bleed stage: a warm near-black field, white at
    graded opacities, hairline rules, and a Newsreader display face over an Inter
