@@ -6,6 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.159.0] - 2026-12-27
+
+### Added
+
+- Choose Gmail and Google Calendar for each Mico in Proactive look settings. Set an optional filter and see when each source was last checked.
+- Review time-sensitive updates under Now and quieter ones under Today. Open an alert to jump to the matching reply in the chat.
+- Owners can link a compatible OAuth connection to a private scheduled routine. Each run reads the current daily summary without granting the Mico general access to the connection.
+
+### Changed
+
+- Routine notifications on mobile now show your Mico’s name as the sender when previews are on. Scheduled updates are prompted to lead with what happened, group related news and suggest a useful next step.
+- Micos now accompany you when you sign in. Type or paste the six digits to verify your email automatically, and see when you can request another code.
+- Choose a passkey where supported or request a code in your browser if the in-app security check fails. Enter the code in the original window to continue.
+- After verifying your email, you can save a passkey for next time or continue without one.
+
+### Fixed
+
+- Fixed a release check that could delay Agent updates when the language selection screen had no reference images for desktop, tablet, or mobile.
+
 ## [0.158.0] - 2026-12-27
 
 ### Security
