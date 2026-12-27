@@ -28,6 +28,13 @@ routes:
     expectVisible: "css=[data-qa=earn]"
     allowConsole: []
   - path: /network
+    networkScene:
+      version: 1
+      fixture: 4cf2bc7f090807fe7d7a88aa0854c99afb005c30ddcebf8803e5085e1250151e
+      images:
+        desktop: 369b16786ac26e72d5d91d46b29e17379681c979544f60a536c461e344944424
+        tablet: 584161451b21339bea4117900d57a8c50d8d97debf1a18655ba0ea7ad64d8d04
+        mobile: 8d5af3b74e59eaf1f482d079f32b3eb5597c111ea201421f9d895019350fefb7
     expectVisible: "css=[data-qa=network]"
     allowConsole: []
 visual:

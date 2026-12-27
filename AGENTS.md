@@ -399,6 +399,10 @@ These rules apply to the complete repository.
   Routes cover public, signed-out pages without writes. Agent signed-in checks use
   only the dedicated release QA account and its `/agent/qa-sign-in` password path;
   everyone else keeps emailed codes behind Turnstile (see src/agent/AGENTS.md).
+  The coordinator's `/network` scene requires Jarvis support for both live and
+  synthetic captures before release. Update the fixture and image digests only
+  with reviewed references from the pinned QA image. Keep the live checks,
+  the 0.005 visual limit and the separate globe comparison.
 
 - `.github/workflows/agent-release-artifact.yml` builds release branches or an
   explicitly dispatched revision into sealed coordinator/web/API/worker outputs.
