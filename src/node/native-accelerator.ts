@@ -25,6 +25,7 @@ export async function prepareInstalledNodeAccelerator(
 
 export async function prepareNativeNodeAccelerator(input: {
   configPath: string;
+  identityPath: string;
   installRoot: string;
   allowProvisioning: boolean;
   pythonProductPath?: string;
@@ -43,7 +44,8 @@ export async function prepareNativeNodeAccelerator(input: {
     rollout,
     baseRuntimeRoot: join(input.installRoot, "runtime"),
     pythonProductPath: input.pythonProductPath ?? join(input.installRoot, "python"),
-    userDataPath: join(dirname(dirname(input.configPath)), "Runtime"),
+    // Linux keeps executable dependencies outside the service-writable configuration and cache.
+    userDataPath: join(dirname(dirname(process.platform === "linux" ? input.identityPath : input.configPath)), "Runtime"),
     hardware: {
       platform: process.platform,
       arch: process.arch,

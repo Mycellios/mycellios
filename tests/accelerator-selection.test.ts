@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  acceleratorRuntimeTargetPath,
   probeAcceleratorRuntime,
   selectAcceleratorPack,
   type AcceleratorProgressEvent,
@@ -18,7 +19,7 @@ import {
   readAcceleratorRollout,
 } from "../src/node/accelerator-selection.js";
 import { rankDesktopHardwareGpus, selectDesktopHardwareGpu } from "../src/node/hardware-selection.js";
-import { linuxCudaPackPinned } from "../src/node/linux-cuda-runtime-pack.js";
+import { LINUX_CUDA_PACK, removeCopiedLinuxCpuTorch } from "../src/node/linux-cuda-runtime-pack.js";
 import { withLinuxAmdMemory, withoutDuplicateLinuxNvidia } from "../src/worker/hardware.js";
 
 const roots: string[] = [];
@@ -67,11 +68,40 @@ describe("accelerator backend candidates", () => {
     expect(acceleratorBackendCandidates({ ...windows, gpuVendor: "nvidia", gpuModel: "NVIDIA GeForce RTX 2060" }, "directml", all)).toEqual(["directml"]);
   });
 
-  it("keeps Linux NVIDIA on the CPU until the Linux CUDA pack is pinned", () => {
-    expect(linuxCudaPackPinned()).toBe(false);
-    const hardware = { platform: "linux" as const, arch: "x64", gpuVendor: "nvidia", gpuModel: "NVIDIA GeForce RTX 3060" };
-    expect(acceleratorBackendCandidates(hardware, "auto", all)).toEqual([]);
-    expect(selectAcceleratorPack(hardware, "cuda")).toBeNull();
+  it("only offers Linux CUDA on opted-in physical x64 NVIDIA adapters", () => {
+    const gpu = { platform: "linux" as const, arch: "x64", gpuVendor: "nvidia", gpuModel: "NVIDIA GeForce RTX 3090" };
+    for (const preference of ["auto", "cuda"] as const) {
+      expect(acceleratorBackendCandidates(gpu, preference)).toEqual([]);
+      expect(acceleratorBackendCandidates(gpu, preference, all)).toEqual(["cuda"]);
+      expect(acceleratorBackendCandidates({ ...gpu, arch: "arm64" }, preference, all)).toEqual([]);
+      expect(acceleratorBackendCandidates({ ...gpu, gpuModel: "Virtual Display Adapter" }, preference, all)).toEqual([]);
+    }
+    expect(selectAcceleratorPack(gpu, "cuda")).toBe(LINUX_CUDA_PACK);
+    expect(acceleratorRuntimeTargetPath(temporaryRoot(), "cuda", "linux")).toContain(LINUX_CUDA_PACK.id);
+  });
+
+  it("removes only the copied CPU Torch distribution before Linux CUDA installation", async () => {
+    const staging = temporaryRoot();
+    const site = join(staging, "lib", "python3.12", "site-packages");
+    const cpu = ["torch", "torchgen", "functorch", "torch-2.13.0+cpu.dist-info"];
+    for (const name of [...cpu, "transformers"]) mkdirSync(join(site, name), { recursive: true });
+    await removeCopiedLinuxCpuTorch(staging);
+    for (const name of cpu) expect(existsSync(join(site, name))).toBe(false);
+    expect(existsSync(join(site, "transformers"))).toBe(true);
+  });
+
+  it("pins the CUDA closure for offline installation before the Torch wheel", () => {
+    const wheels = LINUX_CUDA_PACK.installGroups.flat();
+    expect(new Set(wheels.map(w => w.label)).size).toBe(20);
+    expect(wheels.at(-1)?.label).toBe("torch");
+    expect(wheels.reduce((sum, w) => sum + w.sizeBytes, 0)).toBe(3_549_283_791);
+    for (const wheel of wheels) {
+      const url = new URL(wheel.url);
+      expect(url.origin).toBe(wheel.label === "torch" ? "https://download-r2.pytorch.org" : "https://files.pythonhosted.org");
+      expect(url.pathname).toMatch(/\.whl$/);
+      expect(wheel.sha256).toMatch(/^[a-f0-9]{64}$/);
+      expect(url.hash).toBe(`#sha256=${wheel.sha256}`);
+    }
   });
 
   it("recognizes virtual, remote and software display adapters", () => {
@@ -150,6 +180,16 @@ describe("best accelerator runtime", () => {
         precision: "float16", torchVersion: "test", probe: { matmulMilliseconds: timing } as never };
     });
   }
+
+  it("keeps an explicit Linux CUDA request on CPU without rollout", async () => {
+    const root = temporaryRoot();
+    const hardware = { platform: "linux" as const, arch: "x64", gpuVendor: "nvidia", gpuModel: "NVIDIA RTX 3090" };
+    const options = { hardware, baseRuntimeRoot: root, userDataPath: root, preferredBackend: "cuda" as const };
+    const prepare = fakePrepare(root, { cuda: 1 });
+    await prepareBestAcceleratorRuntime(options, prepare);
+    await prepareBestAcceleratorRuntime({ ...options, rollout: all }, prepare);
+    expect(prepare.mock.calls.map(([call]) => call.preferredBackend)).toEqual(["cpu", "cuda"]);
+  });
 
   it("measures ROCm and DirectML once, keeps the faster verified one and records the choice", async () => {
     const root = temporaryRoot();

@@ -110,7 +110,9 @@ These rules apply to the complete repository.
   virtual displays (`src/node/hardware-selection.ts`). The DirectML fallback, the
   ROCm/DirectML choice and Linux CUDA stay behind the administrator rollout
   (`MYCELLIOS_ACCELERATOR_ROLLOUT` or `accelerator-rollout.json`) until physically
-  qualified; Linux CUDA has no pinned artifacts. Every backend still passes the FP16
+  qualified. Linux CUDA uses the pinned cu126 pack. On an idle Linux GPU, use
+  the installed node entry point with `--prepare-linux-cuda` before requesting
+  enrollment. Keep rollout off by default. Every backend still passes the FP16
   probe. Check `tests/accelerator-selection.test.ts` with the accelerator-runtime tests.
 - Generated output, model caches and runtime state are not source.
 - Product demo videos come from the `sidecars/demo-video` engine (run through the
@@ -378,7 +380,10 @@ These rules apply to the complete repository.
   (landing) and `/downloads/` (308 to the installers); keep both under 400. Jarvis
   also deploys Agent (web, API and worker) from the agent image. Only the hosted
   image opts into idle summaries with MYCELLIOS_PROACTIVE_COMPACTION=muse.
-  Keep the self-host build opt-in. Its revision is the
+  Only the hosted Agent image enables MYCELLIOS_DEV_PAIRING_ENABLED=true.
+  Keep both features off by default for self-host. Verify the hosted API returns
+  enabled=true at /agent/api/auth/dev-pair/status before offering Mac pairing.
+  Its revision is the
   `revision` of `/ready` (`/agent/ready` behind the proxy), baked from `GIT_SHA`; its
   public `/health` stays a constant `{ ok: true }` by design. Agent migrations must
   stay compatible with the serving revision: Jarvis boots both revisions on a
@@ -793,9 +798,11 @@ These rules apply to the complete repository.
   `macos-arm64` opt-in and byte-identical legacy two-platform default catalog.
 - Coordinator schema statements (DDL) live only under the `schemaPaths` of
   `config/ddl-locations.json`. `config/coordinator-schema.lock.json` fingerprints
-  their schema SQL (DDL literals and `SCHEMA_VERSION`; whole files for `.sql`, `.py`,
-  interpolated or unparsed DDL) and is the coordinator `migrationPaths` entry in
-  Jarvis: it copies the database before a release only when the lock changes.
+  their schema SQL as sorted per-file hashes without paths, preserving duplicates.
+  Include DDL, standalone SQL privileges and `SCHEMA_VERSION`; hash whole files for `.sql`, `.py`,
+  unparsed or dynamic DDL except the self-contained managed purchase grants,
+  whose full function and role validation are included. This lock is watched by
+  Jarvis to decide when to copy the coordinator database before a release.
   Keep managed purchase DDL and role grants in `src/economy/managed-purchases-schema.ts`
   so billing logic changes leave the schema fingerprint unchanged.
   CI runs `scripts/verify-ddl-locations.mjs` on every change and fails on a stale

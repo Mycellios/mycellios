@@ -57,7 +57,7 @@ test('the lock covers only schema files that hold DDL', () => {
   };
   const lock = () => schemaLock(Object.keys(files), file => files[file], config);
   const before = lock();
-  assert.deepEqual(Object.keys(before.files), ['src/storage/database.ts']);
+  assert.equal(before.fingerprints.length, 1);
   files['src/storage/store.ts'] = 'export const x = 2';
   assert.equal(lock().digest, before.digest);
   files['src/storage/database.ts'] = 'const sql = `CREATE TABLE a (id int, b int)`';
@@ -71,8 +71,43 @@ test('managed purchase billing edits leave the lock stable but schema and grant 
   const policy = JSON.parse(read('config/ddl-locations.json'));
   const lock = (file, edit) => schemaLock([runtime, schema], path => path === file ? edit(read(path)) : read(path), policy);
   const base = lock();
-  assert.deepEqual(Object.keys(base.files), [schema]);
+  assert.equal(base.fingerprints.length, 1);
+  const moved = 'export const price = 1;\n' + read(schema) + '\nexport const limit = 10;';
+  assert.deepEqual(schemaLock([runtime], () => moved, policy), base);
+  assert.notDeepEqual(lock(schema, source => source.replace('0,62', '0,60')), base);
+  assert.notDeepEqual(lock(schema, source => source.replace('fee_microunits IS', 'fee_microunits  IS')), base);
   assert.deepEqual(lock(runtime, source => source + '\nexport const limit = 10;'), base);
   assert.notDeepEqual(lock(schema, source => source.replace('notice TEXT', 'notice VARCHAR')), base);
   assert.notDeepEqual(lock(schema, source => source.replace('GRANT SELECT,INSERT,UPDATE', 'GRANT SELECT')), base);
+});
+
+test('moves preserve the complete lock, including when path sort order changes', () => {
+  const first = 'const sql = `CREATE TABLE a (id int)`';
+  const second = 'CREATE INDEX b ON a(id);';
+  const lock = files => schemaLock(Object.keys(files), path => files[path], config);
+  const base = lock({ 'src/storage/a.ts': first, 'src/storage/b.sql': second });
+  const moved = { 'src/storage/z.ts': first, 'src/storage/b.sql': second };
+  assert.deepEqual(lock(moved), base);
+  assert.notDeepEqual(lock({ ...moved, 'src/storage/a.ts': first }), base);
+  assert.notDeepEqual(lock({ 'src/storage/z.ts': first }), base);
+  assert.notDeepEqual(lock({ ...moved, 'src/storage/z.ts': first.replace('int', 'bigint') }), base);
+  assert.notDeepEqual(lock({ ...moved, 'src/storage/z.ts': 'const SCHEMA_VERSION = 4; ' + first }), base);
+});
+
+test('unrecognised role interpolation keeps the full file in scope', () => {
+  const source = 'const runtimeRole = "guest"; const sql = `CREATE POLICY p ON t TO "${runtimeRole}"`;';
+  assert.equal(schemaText('x.ts', source), source);
+});
+
+test('standalone grants and revocations are fingerprinted even without table changes', () => {
+  const file = 'src/storage/access.ts';
+  const lock = source => schemaLock([file], () => source, config);
+  const schema = 'const sql = "CREATE TABLE jobs(id int)";';
+  for (const statement of ['GRANT SELECT ON jobs TO reader', 'REVOKE ALL ON jobs FROM reader']) {
+    const access = 'const access = "' + statement + '";';
+    assert.notDeepEqual(lock(schema + access), lock(schema));
+    assert.notDeepEqual(lock(access), lock(access.replace('reader', 'writer')));
+  }
+  const source = readFileSync(new URL('../src/storage/coordinator-instances.ts', import.meta.url), 'utf8');
+  assert.notDeepEqual(lock(source), lock(source.replace('GRANT SELECT, INSERT', 'GRANT SELECT')));
 });

@@ -122,12 +122,13 @@ Phase 2:
    none), dedicated memory, then shared memory; virtual, remote-display and software
    adapters are ignored (`src/node/hardware-selection.ts`). Linux detection now takes
    nvidia-smi's adapters over lspci's chip names and reads amdgpu VRAM from sysfs.
-4. Code path only: `linux-cuda` and the Linux CUDA pack exist
-   (`src/node/linux-cuda-runtime-pack.ts`) but the pack has no pinned artifacts, so it
-   is never selected. Missing: the PyTorch 2.13.0+cu126 manylinux x86_64 CPython 3.12
-   wheel and its full `nvidia-*`/`triton` dependency closure, each with URL, size and
-   SHA-256 generated from a reviewed pip report, plus Linux NVIDIA physical
-   qualification. Linux ROCm has no pack yet.
+4. Linux NVIDIA x64 uses the pinned PyTorch 2.13.0+cu126 CPython 3.12 pack
+   behind the administrator's `linux-cuda` opt-in. Before issuing a pairing bundle,
+   run the installed `bin/node app/node/install-main.js --prepare-linux-cuda`
+   from the installation root on an idle GPU with the same configuration as the
+   service. This installs the isolated pack and requires a physical FP16 probe.
+   It creates no identity and starts no service. Keep rollout off by default
+   pending physical qualification. Linux ROCm has no pack yet.
 5. Already done before this phase: `device { kind, name }` in the Agent API and sidebar.
 
 Phase 3:

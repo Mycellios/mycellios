@@ -174,7 +174,8 @@ try {
   const accelerator = seedOnly || config.runtime.executionBackend === "cpu" ? undefined : await prepareNativeNodeAccelerator({
     configPath,
     pythonProductPath: environment.pythonPath,
-    installRoot: dirname(dirname(config.runtime.pythonExecutable)),
+    identityPath: config.coordinator.identityPath,
+    installRoot: process.platform === "linux" ? bootstrapRoot : dirname(dirname(config.runtime.pythonExecutable)),
     allowProvisioning: false,
   });
   if (accelerator) environment = activateNativeNodeAccelerator(environment, accelerator);
@@ -377,7 +378,6 @@ try {
   );
   holdApplicator = commandApplicator;
   if (controlState.draining) await commandApplicator.restoreDrain();
-  await host.writeHealth("ready", config.revision);
   // A seed-only node has no physical runtime probe to describe.
   if (runtime.physicalProbe) {
     await writeNodeDiagnosticSnapshot(
@@ -390,6 +390,7 @@ try {
       }),
     );
   }
+  await host.writeHealth("ready", config.revision);
   snapshotResourceObserver.resetCpuBaseline();
   governor.start();
   memoryReplica?.start();
