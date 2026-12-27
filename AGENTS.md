@@ -635,7 +635,12 @@ These rules apply to the complete repository.
 
 - Desktop installer availability has a separate catalog at
   `/public/v1/desktop-downloads` and page `/downloads/desktop`; preserve the
-  headless runtime catalog and platform routes. Preview upgrades are manual
+  headless runtime catalog and platform routes. Direct coordinator QA reads only
+  the publisher's three Desktop JSON catalogs under `desktop/` and its Android
+  pointer under `android/latest.json` from a read-only mount at
+  `MYCELLIOS_DOWNLOADS_DIST`. Use real directories and regular files. Run
+  `tests/installer-catalog-routes.test.ts` for this route contract.
+  Preview upgrades are manual
   while Windows packages are unsigned; never enable unsigned automatic installs.
   Unsigned Windows packaging explicitly disables certificate discovery with
   `win.signExecutable:false`, retaining resource editing and manual update checks.
