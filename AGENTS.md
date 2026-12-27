@@ -1443,3 +1443,9 @@ These rules apply to the complete repository.
   a single bounded upstream completion. Check with node --test
   scripts/antseed-muse/bridge.test.mjs and bash scripts/antseed-muse/check-container.sh.
   See docs/DEVELOPMENT.md for deployment limits and buyer disclosure.
+
+- The experimental OpenCode adapter in `scripts/muse-t3` is opt-in. Keep it
+  separate from managed Muse. Validate each call against the offered schemas
+  after a complete, settled native reply. Only the client executes tools.
+  Preserve account funding, idempotency, caller approvals and node qualification.
+  Never enable it by default based on simulated responses.
