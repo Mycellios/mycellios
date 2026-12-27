@@ -243,6 +243,7 @@ export interface WorkerCapabilities {
          * Legacy v2 workers omit it and remain fail-closed on any disconnect.
          */
         streamRecovery?: "offset-ack-v1" | undefined;
+        exclusiveReplica?: true | undefined;
         nodeId: string;
         stageHost: string;
         stagePort: number;

@@ -137,6 +137,13 @@ object with absolute `binaryPath` and `ggufPath`, a free loopback `port` above
   version as three dotted integers, exact device name and measured memory.
   Set `modelDigest` to the GGUF SHA-256 with the `sha256:` prefix. Supply
   `binarySha256` as 64 lowercase hex digits for the reviewed llama-server.
+- Use a build supporting LLAMA_API_KEY that returns HTTP 401 for an anonymous
+  GET /v1/models and exposes authenticated /props, /apply-template and /tokenize.
+  Measure long-prompt prefill before advertising the context window. Set
+  GPU_MESH_MODEL_REQUEST_TIMEOUTS_JSON for mycellios-muse-glimmer-1.5-30b
+  to a measured total request budget in milliseconds. For at least 1024 input
+  tokens the configured first-token allowance can grow beyond 120 seconds to
+  half that remaining budget. Without that setting the cap is 120 seconds.
 - Qualify one text slot with all layers on CUDA. Record the exact response
   digest and number of generated tokens for the public deployment challenge
   on a trusted reference host with the same executable, template, weights,

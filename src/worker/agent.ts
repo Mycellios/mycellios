@@ -1066,7 +1066,8 @@ export class WorkerAgent {
         downlinkMbps: 100,
       },
       ...(this.options.distributedExecutor
-        ? { distributedExecutor: executorCapability(this.options.distributedExecutor, this.directTransportAdvertisement) }
+        ? { distributedExecutor: { ...executorCapability(this.options.distributedExecutor, this.directTransportAdvertisement),
+          ...(this.options.exclusiveReplica ? { exclusiveReplica: true as const } : {}) } }
         : {}),
     };
   }

@@ -97,3 +97,50 @@ it("requires complete matching Muse output and bounded measured usage", async ()
   await expect(parse(answer + usage + done, 1)).rejects.toThrow();
   await expect(parse(answer.replace("muse", "other") + usage + done)).rejects.toThrow();
 });
+
+it("gives long Muse prefill enough time but stays inside the request deadline", async () => {
+  const { musePrefillTimeout } = await import("../src/contracts/muse.js");
+  expect(musePrefillTimeout(1023, 900000, true)).toBeUndefined();
+  expect(musePrefillTimeout(1024, 900000, true)).toBe(450000);
+  expect(musePrefillTimeout(4096, 900000, false)).toBe(120000);
+  expect(musePrefillTimeout(4096, 60000, false)).toBe(59000);
+});
+
+it.skipIf(process.platform !== "linux")("launches a loopback process and validates authentication, CUDA diagnostic and prefill", async () => {
+  const { settings, launch } = await fixture();
+  launch.mockRestore();
+  const { createServer } = await import("node:net");
+  const socket = createServer();
+  await new Promise<void>(resolve => socket.listen(0, "127.0.0.1", resolve));
+  const port = (socket.address() as { port: number }).port;
+  await new Promise<void>(resolve => socket.close(() => resolve()));
+  const { chmod } = await import("node:fs/promises");
+  await writeFile(settings.binaryPath, `#!/usr/bin/env node
+const args = process.argv;
+const arg = key => args[args.indexOf(key)+1];
+if (arg("--device") !== "CUDA0" || arg("-ngl") !== "all" || arg("--host") !== "127.0.0.1") process.exit(1);
+require("node:http").createServer(async (req, res) => {
+  if (req.headers.authorization !== "Bearer " + process.env.LLAMA_API_KEY) return res.writeHead(401).end();
+  const send = data => res.end(JSON.stringify(data));
+  if (req.url === "/props") return send({total_slots:1,default_generation_settings:{n_ctx:Number(arg("-c"))}});
+  if (req.url === "/v1/models") return send({data:[{id:arg("--alias")}]});
+  if (req.url === "/apply-template") return send({prompt:"hello"});
+  if (req.url === "/tokenize") return send({tokens:[1,2,3]});
+  if (req.url === "/v1/chat/completions") {
+    res.writeHead(200,{"content-type":"text/event-stream"});
+    const event = {model:"muse",choices:[{index:0,delta:{content:"ok"},finish_reason:"stop"}],usage:{prompt_tokens:3,completion_tokens:1}};
+    return res.end("data: "+JSON.stringify(event)+"\\n\\ndata: [DONE]\\n\\n");
+  }
+  res.writeHead(404).end();
+}).listen(Number(arg("--port")),arg("--host"),()=>console.error("offloaded 49/49 layers to GPU"));
+`);
+  await chmod(settings.binaryPath, 0o700);
+  const { museProfile } = await import("../src/contracts/muse.js");
+  const server = local.launchMuse({ ...settings, port, profile: museProfile.parse(settings.profile) });
+  close.push(() => server.stop());
+  const signal = AbortSignal.timeout(6000);
+  await server.wait(signal);
+  const messages = [{ role: "user", content: "hello" }];
+  await expect(collect(server.generate({ messages, max_tokens: 32768 }, signal))).rejects.toThrow();
+  expect((await collect(server.generate({ messages, max_tokens: 5 }, signal))).at(-1)?.metrics?.outputTokens).toBe(1);
+}, 10000);

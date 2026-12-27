@@ -729,7 +729,7 @@ function connectedExecutors(
 ): ConnectedExecutor[] {
   return workers
     .filter((worker) => worker.status === "online" && connectedWorkerIds.has(worker.id)
-      && worker.capabilities.distributedExecutor)
+      && worker.capabilities.distributedExecutor && !worker.capabilities.distributedExecutor.exclusiveReplica)
     .filter((worker) => supportsCurrentNativeLaunch(worker.capabilities.agentVersion))
     .filter((worker) => executorCapacityIsEligible(worker))
     .map((worker) => ({ worker, executor: worker.capabilities.distributedExecutor! }))

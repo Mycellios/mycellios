@@ -394,6 +394,7 @@ export const workerCapabilitiesSchema = z.object({
     .object({
       protocol: z.enum(["gdlp-worker-tunnel/1", "gdlp-worker-tunnel/2"]),
       streamRecovery: z.literal("offset-ack-v1").optional(),
+      exclusiveReplica: z.literal(true).optional(),
       nodeId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/),
       stageHost: z.string().min(1).max(253),
       stagePort: z.number().int().min(1).max(65_535),

@@ -102,7 +102,7 @@ async function network(nodes: Array<{ nodeId: string; replica: NativeReplicaSlot
       adapter: { kind: "mycellios-native", model: "mycellios-native-control" },
     }), {
       coordinatorUrl: address, heartbeatIntervalMs: 100, reconnect: false, advertiseDeployment: false,
-      nativeReplica: replica, agentVersion: "test", identity: { kind: "device", id: nodeId },
+      nativeReplica: replica, exclusiveReplica: catalogModel === MUSE_MODEL, agentVersion: "test", identity: { kind: "device", id: nodeId },
       admissionSigner: signer,
       buildIdentity: { schema: "mycellios-native-build-provenance/1", version: "test", sourceId: buildSourceId },
       hardwareProbe: async () => ({ hostname: nodeId, platform: process.platform, ramMb: 8192, gpus: gpu
@@ -355,6 +355,7 @@ it.skipIf(!postgresUrl)("routes paid Muse to four individually approved simulate
   });
   const { runtime, advertised } = await network(nodes, MUSE_MODEL);
   await vi.waitFor(async () => expect(await advertised()).toBe(4), { timeout: 7000 });
+  expect((await runtime.store.listWorkers()).every(w => w.capabilities.distributedExecutor?.exclusiveReplica)).toBe(true);
   const chat = { ...request, model: MUSE_MODEL };
   await expect(runtime.service.submit(chat)).rejects.toMatchObject({ code: "contribution_funding_required" });
   const submit = () => runtime.service.submit(chat, undefined, undefined, undefined,

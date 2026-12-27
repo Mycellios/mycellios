@@ -1,4 +1,4 @@
-import { isMuseModel } from "../contracts/muse.js";
+import { isMuseModel, musePrefillTimeout } from "../contracts/muse.js";
 import { isWholeAdapter, verifiedReplica } from "../contracts/whole-model-replica.js";
 import { isTranscriptionModel, isTranscriptionDeployment, parseTranscriptionRequest, verifiedTranscriptionEnvelope } from "../contracts/transcription.js";
 import { isSpeechDeployment } from "../contracts/speech.js";
@@ -1083,10 +1083,10 @@ export class MeshService extends EventEmitter<MeshServiceEvents> {
     // apply the text decoder's 15-second first-token estimate to its full job.
     if (isDecisionDeployment(deployment)) return Math.max(1_000, Math.min(DECISION_DEADLINE_MS, remainingMs));
     if (isEmbeddingDeployment(deployment) || isMemoryEmbeddingDeployment(deployment)) return Math.max(1_000, Math.min(300_000, remainingMs));
-    // Count the estimated input, not the context size. The template and the
-    // output reservation can put a full 4K request below 4096 input tokens.
     const inputTokens = runtime.promptCheckpoint.inputTokens;
     const configured = modelRequestTimeout(runtime.request.model, this.options.modelRequestTimeoutsMs, 0) > 0;
+    const museWait = deployment?.adapter === "muse" ? musePrefillTimeout(inputTokens, deadlineAt - Date.now(), configured) : undefined;
+    if (museWait !== undefined) return museWait;
     if (configured || (deployment?.internalPipeline && inputTokens >= 4_096)) {
       // Only an operator budget can extend a slow native prefill. Leave half
       // the remaining request time for decoding when extending the 120s cap.
