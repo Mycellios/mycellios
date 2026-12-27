@@ -14,7 +14,8 @@ import { isVast, vastRoutes as routes } from "./managed-vast-queue.js";
 export { isVast };
 import { readManagedTextStream } from "./managed-text-stream.js";
 
-export const vastVersion = "vast-cn-text-v1-50-200";
+import { sharedNotice, type SharedMuse } from "./shared-gpu.js";
+export const vastVersion = sharedNotice;
 const names = { muse: "Muse Glimmer 1.5 30B", "qwen4-35b-a3b": "Qwen4 35B A3B" };
 
 
@@ -135,7 +136,7 @@ export function sponsoredVastAccount(path: string): string | undefined {
 }
 
 export function vastBackend(path: string | {secret:string;port:number}, consent: Pick<VastConsent,"accepted">, transport = privateRequest,
-  unpaidDeadlineMs?: number): ManagedTextBackend {
+  unpaidDeadlineMs?: number, pool?: SharedMuse): ManagedTextBackend {
   const { secret, port } = z.strictObject({
     secret: z.string().regex(/^[a-f0-9]{64}$/), port: z.int().min(1024).max(65535),
   }).parse(typeof path === "string" ? JSON.parse(readFileSync(path, "utf8")) : path);
@@ -249,7 +250,9 @@ export function vastBackend(path: string | {secret:string;port:number}, consent:
           // The private account bridge forwards JSON but strips custom headers.
           const payload = !images && cacheEnabled && route.model === "muse" && typeof hint === "string" && digest.safeParse(hint).success
             ? { ...body, prompt_cache_key: mac(JSON.stringify(["muse", account, hint])) } : body;
-          const r = await transport(base + "chat/completions", {
+          const shared = pool && !unpaidDeadlineMs && !images && route.model === "muse"
+            && pool.choose(estimated + 4096 + body.messages.length * 64 + body.max_tokens + contextMargin);
+          const r = shared ? await pool.run(body, signal) : await transport(base + "chat/completions", {
             method: "POST", headers: headers(account), signal, redirect: "error", body: JSON.stringify(payload),
           });
           if ([400,401,403,413,429].includes(r.status)) {
@@ -268,7 +271,7 @@ export function vastBackend(path: string | {secret:string;port:number}, consent:
           const inputTokens = usage.prompt_tokens, outputTokens = usage.completion_tokens;
           if (outputTokens > body.max_tokens || inputTokens + outputTokens > limit)
             throw new Error("managed_usage_invalid");
-          return { response, receiptId: "vast:" + response.id, inputTokens, outputTokens, usd: vastPrice(inputTokens, outputTokens) };
+          return { response, receiptId: (shared ? "salad:" : "vast:") + response.id, inputTokens, outputTokens, usd: vastPrice(inputTokens, outputTokens) };
         },
       };
     },

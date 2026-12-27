@@ -51,3 +51,29 @@ de la API de la organización, PILOT_GROUP es la ruta relativa del grupo desde
 Mantener ambos archivos de configuración con permisos 0600, fuera del repositorio.
 No incluir valores de claves. Las fechas, la versión y la huella de la imagen
 del piloto están fijadas para evitar actuaciones sobre otros despliegues.
+
+## GPU compartidas de Mycellios
+
+El piloto anterior sigue limitado a sondas. En producción, el coordinador admite
+MYCELLIOS_SHARED_GPU_CONFIG como ruta a un archivo privado con key y los orígenes
+HTTPS de SaladCloud muse y media. No incluir rutas ni credenciales en las URL.
+Activar únicamente con autenticación de red del grupo y el aviso nuevo publicado
+en Agent. Omitir el archivo desactiva los destinos nuevos. Drenar trabajos antes
+de retirar media para conservar el acceso a resultados ya pagados.
+
+Las solicitudes de texto de pago de hasta 32 768 tokens estimados se reparten
+entre Salad y el nodo anterior. Las imágenes de entrada y el contexto largo
+siguen en el nodo anterior. Un fallo de Salad desvía las siguientes solicitudes
+durante 30 segundos. Nunca se reenvía una generación de resultado incierto.
+
+En la versión 16 del grupo multimedia se inserta media-worker.py antes de la última
+llamada a start() y se llama a prepare_shared() justo antes del arranque. Mantener
+el grafo, el manifiesto, los controladores anteriores y el bloqueo exclusivo de GPU.
+Comprobar /status antes de anunciar los modelos. El trabajador admite una tarea
+por vez y conserva las salidas 30 minutos para su recogida. El coordinador
+identifica la compra por cuenta y clave de idempotencia, guarda el vídeo antes
+de liquidar y solo lo descarga la cuenta que pagó. Si se pierde la réplica
+antes de recoger el resultado, revisar la reserva sin reenviar el encargo.
+Si la GPU rechaza la solicitud antes de aceptarla, se libera la reserva al
+momento. Si se pierde el resultado sin recibo, el coordinador libera la reserva
+a los 90 minutos sin reenvío. No se tocan las compras con recibo o en sondeo.

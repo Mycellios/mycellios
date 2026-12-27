@@ -844,3 +844,13 @@ test('Muse deploy checks cover only the two operator modules', () => {
       && c.args.includes('-I') && c.args.at(-1).includes('eligible(node')));
   }
 });
+
+test('Shared media requires its own offline Python check and does not admit adjacent files', () => {
+  const file = 'deploy/muse-router/media-worker.py';
+  const unknown = 'deploy/muse-router/other.py';
+  assert.deepEqual(uncoveredNativeFiles([file, unknown]), [unknown]);
+  for (const changed of [file, 'scripts/ci-proportional.mjs']) {
+    assert.ok(planChecks([changed]).some(c => c.cwd === 'deploy/muse-router' && c.bin === 'python3'
+      && c.args.includes('-I') && c.args.at(-1).includes("Path('media-worker.py')")));
+  }
+});
