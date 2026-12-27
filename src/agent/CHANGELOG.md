@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.156.1] - 2026-12-27
+
+### Fixed
+
+- Boat computers can restore saved workspaces when Boat confirms a small file write with a home-relative path.
+
 ## [0.156.0] - 2026-12-27
 
 ### Added
