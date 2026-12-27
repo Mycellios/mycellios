@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.156.0] - 2026-12-27
+
+### Added
+
+- Let Jarvis verify which Mico handles a Dirección order when several Micos use one configured connection.
+
 ## [0.155.2] - 2026-12-27
 
 ### Fixed
