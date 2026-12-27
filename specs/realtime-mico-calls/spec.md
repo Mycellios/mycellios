@@ -1,6 +1,6 @@
 # Realtime calls with a Mico
 
-Status: OpenAI transport implemented behind an operator flag and a device switch; not yet
+Status: Managed Qwen and optional OpenAI live calls are implemented. Neither is
 qualified with a real provider session, microphone or measured latency. Gemini Live is not
 implemented. Live transcription for the turn-based call (Gemini Transcribe Live, the
 person's own key) is implemented behind its own operator flag and not yet qualified.
@@ -10,15 +10,40 @@ person's own key) is implemented behind its own operator flag and not yet qualif
 A call with a Mico feels like a phone call: replies start without waiting for a full
 transcription and synthesis turn, the person can interrupt naturally, and the Mico still
 does its real work with its own model, tools, memory and approvals. The turn-based call
-(endpoint silence, transcription, a full Mico turn, then speech synthesis) remains the
-default and the fallback.
+(endpoint silence, transcription, a full Mico turn, then speech synthesis) remains
+available separately. Switching away from a managed Qwen call requires an explicit choice.
+
+## Managed Mico voice
+
+Agent uses the configured Qwen relay for individual live conversations. The server keeps
+the model, credentials, wallet, authorization and metering outside the browser. The
+voice speaks ordinary replies directly and delegates private lookups and actions to
+the selected Mico in its original Space and conversation.
+
+- An opening reservation at `/v1/managed/omni` or `/v1/managed/voice` returns
+  `{ micros, maxMinutes: 30 }`. The amount is still capped by the available balance,
+  operator policy and route maximum. Exhausting it ends the call earlier. The API
+  retains the 15-minute maximum without a compatible reservation. It tells the client
+  the actual maximum on connection. Neither route opens a second reservation on resume.
+- Recover unreceipted voice holds after 35 minutes, including five minutes for setup
+  and receipt delivery. Keep Lens on its independent 20-minute recovery window.
+  Update the coordinator before enabling longer calls. On rollback, drain outstanding
+  long calls and settle their receipts before restoring a shorter recovery window.
+- A brief network interruption can reattach the original user, Space, Mico and link
+  for up to ten seconds. An uncertain write is never replayed. An interrupted answer
+  must not authorize an action. The work itself may continue in the chat.
+- Keep the live conversation visible while the Mico works. Open the original chat
+  to inspect results and handle requests requiring the screen. Only read confirmed
+  results at a pause, after playback drains. Do not store audio or tool arguments.
+
+## Optional WebRTC transport
 
 Behavior reference: the public MIT project `javiersgjavi/ade-call` (a voice line to
 coding agents). Its design is a reference only; our code and prompts are our own.
 
-## Shape
+### Shape
 
-The realtime speech model is the *voice* of the call, not the Mico's brain.
+The speech model handles the voice while the Mico performs the requested work.
 
 - `POST /api/voice/realtime/call` (`apps/api/src/voice-realtime.ts`) takes the browser's
   WebRTC offer and the Mico id, checks that the Mico belongs to the caller in the current
@@ -31,7 +56,7 @@ The realtime speech model is the *voice* of the call, not the Mico's brain.
   `RealtimeCallTools` (`apps/web/src/lib/realtime-call-tools.ts`) through the same RPCs
   a tap uses, with the call's client nonce:
   - `ask_mico(request)`: `threads.send`/`followUp` to the Mico on the call. Waits up to
-    40 s for the reply; otherwise returns "still working" and keeps watching, then the
+    900 ms for a saved reply after acceptance, then reports pending work and keeps watching. The
     result arrives as a notice.
   - `read_conversation()`: the latest messages and any request waiting for the person.
   - `answer_request(decision)`: `allow` or `deny` only.

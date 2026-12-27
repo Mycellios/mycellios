@@ -254,8 +254,10 @@ These rules apply to the complete repository.
   counting outstanding holds and at least 0.005 USD per settlement for budget
   purposes only. Verify managed-purchases.postgres.test.ts
   on an isolated database, including duplicate receipts and wrong payers.
-  At startup and every minute, the leader releases unreceipted voice holds after
-  20 minutes (15-minute Agent limit plus five minutes for setup and settlement).
+  Voice and Omni reservations advertise `maxMinutes` (30). Agent keeps its
+  15-minute ceiling when an older coordinator omits this field. At startup and
+  every minute, the leader releases unreceipted voice holds after the advertised
+  maximum plus five minutes for setup and settlement. Lens keeps 20 minutes.
   Keep the operator exposure uncertain, close the zero-token usage and reject late charges.
   Update this deadline together with the Agent call duration limit.
 
