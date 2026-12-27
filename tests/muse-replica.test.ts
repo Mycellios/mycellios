@@ -106,6 +106,7 @@ it("gives long Muse prefill enough time but stays inside the request deadline", 
   expect(musePrefillTimeout(4096, 60000, false)).toBe(59000);
 });
 
+const prefillDelay = process.env.MYCELLIOS_TEST_LONG_PREFILL === "1" ? 305_000 : 120;
 it.skipIf(process.platform !== "linux")("launches a loopback process and validates authentication, CUDA diagnostic and prefill", async () => {
   const { settings, launch } = await fixture();
   launch.mockRestore();
@@ -127,7 +128,12 @@ require("node:http").createServer(async (req, res) => {
   if (req.url === "/apply-template") return send({prompt:"hello"});
   if (req.url === "/tokenize") return send({tokens:[1,2,3]});
   if (req.url === "/v1/chat/completions") {
+    let raw = "";
+    for await (const chunk of req) raw += chunk;
+    const { seed } = JSON.parse(raw);
     res.writeHead(200,{"content-type":"text/event-stream"});
+    if (seed === 2) res.flushHeaders();
+    await new Promise(resolve => setTimeout(resolve, ${prefillDelay}));
     const event = {model:"muse",choices:[{index:0,delta:{content:"ok"},finish_reason:"stop"}],usage:{prompt_tokens:3,completion_tokens:1}};
     return res.end("data: "+JSON.stringify(event)+"\\n\\ndata: [DONE]\\n\\n");
   }
@@ -138,9 +144,17 @@ require("node:http").createServer(async (req, res) => {
   const { museProfile } = await import("../src/contracts/muse.js");
   const server = local.launchMuse({ ...settings, port, profile: museProfile.parse(settings.profile) });
   close.push(() => server.stop());
-  const signal = AbortSignal.timeout(6000);
+  const signal = AbortSignal.timeout(prefillDelay + 9000);
   await server.wait(signal);
   const messages = [{ role: "user", content: "hello" }];
   await expect(collect(server.generate({ messages, max_tokens: 32768 }, signal))).rejects.toThrow();
-  expect((await collect(server.generate({ messages, max_tokens: 5 }, signal))).at(-1)?.metrics?.outputTokens).toBe(1);
-}, 10000);
+  const transport = vi.spyOn(globalThis, "fetch");
+  const started = Date.now();
+  await Promise.all([1, 2].map(async seed => {
+    const result = await collect(server.generate({ messages, max_tokens: 5, seed }, signal));
+    expect(result.at(-1)?.metrics?.outputTokens).toBe(1);
+  }));
+  expect(Date.now() - started).toBeGreaterThanOrEqual(prefillDelay);
+  expect(transport.mock.calls.some(([url]) => String(url).endsWith("/v1/chat/completions"))).toBe(false);
+  await expect(collect(server.generate({ messages, max_tokens: 5 }, AbortSignal.timeout(50)))).rejects.toThrow();
+}, prefillDelay + 15000);

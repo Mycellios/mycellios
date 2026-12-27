@@ -1,3 +1,5 @@
+import { request as httpRequest } from "node:http";
+import { Readable } from "node:stream";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { dirname } from "node:path";
@@ -129,12 +131,25 @@ export function launchMuse(config: { profile: MuseProfile; binaryPath: string; g
       const { tokens } = z.object({ tokens: z.array(z.int()).min(1) }).parse(await (await request("/tokenize", signal,
         { content: prompt, parse_special: true, add_special: true })).json());
       if (tokens.length + body.max_tokens > profile.contextLimit) fail();
-      const response = await request("/v1/chat/completions", signal, body);
-      if (!response.body || response.headers.get("content-type")?.split(";")[0] !== "text/event-stream") {
-        await response.body?.cancel();
-        fail();
-      }
-      yield* museChunks(response.body, body.max_tokens);
+      // A cold prefill can exceed fetch's independent 300 s header and body
+      // timers. The node lease bounds both phases, including a stalled stream.
+      if (!alive || !offloaded) fail();
+      const response = await new Promise<ReadableStream<Uint8Array>>((resolve, reject) => {
+        const req = httpRequest(base + "/v1/chat/completions", {
+          method: "POST", signal, agent: false,
+          headers: { authorization: "Bearer " + key, "content-type": "application/json" },
+        }, res => {
+          if (!alive || res.statusCode !== 200 || res.headers["content-type"]?.split(";")[0] !== "text/event-stream") {
+            res.destroy();
+            reject(new Error("muse_local_unavailable"));
+            return;
+          }
+          resolve(Readable.toWeb(res) as ReadableStream<Uint8Array>);
+        });
+        req.on("error", reject);
+        req.end(JSON.stringify(body));
+      });
+      yield* museChunks(response, body.max_tokens);
     },
     async stop() {
       if (alive) child.kill();
