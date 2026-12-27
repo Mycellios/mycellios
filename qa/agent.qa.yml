@@ -4,14 +4,14 @@
 # the runner only accepts lowercase slugs as app ids. The coordinator uses qa/qa.yml.
 # Paths include the /agent prefix served by the Agent front. Probe the candidate front with
 # Host www.mycellios.com: the web server rejects other hosts with 403.
-# Routes are public, signed-out pages. The signed-in flow uses the dedicated release QA account
+# Routes are public, signed-out pages. The signed-in flows use the dedicated release QA account
 # (password sign-in that the API accepts for that one account only; everyone else keeps the
 # emailed code behind Turnstile). The runner reads QA_EMAIL and QA_PASSWORD from Infisical
-# /apps/mycellios-agent; the flow only reads pages, apart from the account's own first-use setup.
+# /apps/mycellios-agent. Sign-in creates a session and may initialize the test account.
 version: 1
 app: mycellios-agent
 budgetSeconds: 180
-viewports: [desktop, mobile]
+viewports: [desktop, tablet, mobile]
 health:
   # `revision` is baked from GIT_SHA; the public /health stays a constant { ok: true }.
   path: /agent/ready
@@ -45,10 +45,41 @@ flows:
       - click: "css=[data-qa=qa-sign-in-submit]"
       # A Mico-less account lands on setup; one with a Mico lands in the app shell.
       - expectVisible: "css=[data-qa=onboarding], [data-qa=app-shell]"
-      - expectUrl: "^/agent/(app|onboarding)"
+      - expectUrl: "^/agent/(app|onboarding)([/?#]|$)"
       # The session survives a full page load: sign-in now sends the account on to the app.
       - goto: /agent/sign-in
-      - expectUrl: "^/agent/(app|onboarding)"
+      - expectUrl: "^/agent/(app|onboarding)([/?#]|$)"
       # A signed-in read-only page outside the shell.
       - goto: /agent/app/artifacts
       - expectVisible: "css=[data-qa=file-library]"
+  - name: signed-in-entry-tablet
+    # The runner rejects YAML aliases. Keep these steps in sync across viewports.
+    viewport: tablet
+    steps:
+      - goto: /agent/qa-sign-in
+      - click: "css=[data-qa=language-continue]"
+      - fill: { selector: "css=[data-qa=qa-sign-in-email]", value: "${QA_EMAIL}" }
+      - fill: { selector: "css=[data-qa=qa-sign-in-password]", value: "${QA_PASSWORD}" }
+      - click: "css=[data-qa=qa-sign-in-submit]"
+      - expectVisible: "css=[data-qa=onboarding], [data-qa=app-shell]"
+      - expectUrl: "^/agent/(app|onboarding)([/?#]|$)"
+      - goto: /agent/sign-in
+      - expectUrl: "^/agent/(app|onboarding)([/?#]|$)"
+      - goto: /agent/app/artifacts
+      - expectVisible: "css=[data-qa=file-library]"
+  - name: signed-in-entry-mobile
+    viewport: mobile
+    steps:
+      - goto: /agent/qa-sign-in
+      - click: "css=[data-qa=language-continue]"
+      - fill: { selector: "css=[data-qa=qa-sign-in-email]", value: "${QA_EMAIL}" }
+      - fill: { selector: "css=[data-qa=qa-sign-in-password]", value: "${QA_PASSWORD}" }
+      - click: "css=[data-qa=qa-sign-in-submit]"
+      - expectVisible: "css=[data-qa=onboarding], [data-qa=app-shell]"
+      - expectUrl: "^/agent/(app|onboarding)([/?#]|$)"
+      - goto: /agent/sign-in
+      - expectUrl: "^/agent/(app|onboarding)([/?#]|$)"
+      - goto: /agent/app/artifacts
+      - expectVisible: "css=[data-qa=file-library]"
+visual:
+  baselineDir: qa/references/agent
