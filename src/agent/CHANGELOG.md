@@ -6,6 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.158.0] - 2026-12-27
+
+### Security
+
+- Add an approval rule for a specific tool in Settings. Requests from another Mico now wait for your approval even in Never ask mode. Existing rules are preserved.
+- Ask for fresh consent before sending messages or media to shared GPU hosts. Model settings list the hosts and prices for Muse, Qwen Image and MiniMax H3.
+
+### Added
+
+- Authorize Centinela to review Boat recovery requests for up to two hours in your private chat. Your next message in that chat cancels permission for future reviews.
+- Approved Linux GPU nodes can now serve Muse text requests and earn Credits for verified work. Each GPU pairs separately with its owner's account.
+
+### Fixed
+
+- Native agents now accept large replies that arrive together when each message fits within the size limit.
+- The Downloads and Network pages now load their fonts directly from Mycellios. Previously, they could show fallback fonts when Google Fonts was unavailable.
+- Downloads now shows one navigation menu on phones and tablets. Links from the panel keep its sidebar and installer options.
+- Account requests now report a missing sign-in when the linked account cannot refresh its access token.
+
 ## [0.157.1] - 2026-12-27
 
 ### Security
