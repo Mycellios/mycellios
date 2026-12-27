@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.156.2] - 2026-12-27
+
+### Fixed
+
+- Accept names with accents and other letters when a Mico calls a connected MCP tool. Before,
+  Mycellios rejected the call before sending it.
+
 ## [0.156.1] - 2026-12-27
 
 ### Fixed
