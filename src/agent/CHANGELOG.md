@@ -6,6 +6,76 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.155.0] - 2026-12-26
+
+### Added
+
+- Start a direct text chat with a connected model from New chat.
+  Each conversation has its own history, separate from Mico topics,
+  memory and tools. Choose a personal connection or a Mycellios model.
+  Paid Mycellios models use your Credits only when you select them.
+- Search conversations by status from the desktop sidebar and open development
+  tools beside the current chat without switching modes.
+- Resize development tools per conversation. In Desktop, choose a local Git repository
+  and base branch, edit text files with conflict checks, inspect diffs and history,
+  preview selected new text files alongside tracked changes and open GitHub comparison for a published branch.
+  Untracked symbolic links are listed separately. Repositories can open with Git LFS installed when no files use it.
+  Show the browser alongside the editor and terminal when space allows. The
+  isolated terminal keeps each conversation's session for 15 minutes without
+  input and requires Linux with bubblewrap and util-linux script and prlimit. GitHub review
+  checks the last known origin branch and leaves publication to you.
+- Find pinned Micos at the top of the sidebar. Expand a Mico to switch
+  between its main chat and topics, or start a new topic from the sidebar.
+
+### Changed
+
+- Live voice instructions now ask for the results of earlier orders during a director briefing and a separate confirmation before delegation.
+- You can now exclude one Mico from a shared connector and restore its access from MCP servers
+  or the app's page. Other Micos keep their access. Both screens show which Micos can use only
+  selected tools and warn that restoring access grants all tools.
+- Mycellios Dev now updates the local interface as you edit it while keeping your Desktop account signed in.
+- A free-only Dev connection can use Mycellios Free without requesting a wallet balance.
+- If a free model cannot connect, enter with your team and choose a model later. Automatic account setup leaves your model selection unchanged.
+- Dev with a linked Mycellios identity now opens the same sign-in flow as the hosted app.
+- Removed seasonal snow and frost from the message composer.
+- Chats show one date per day and keep memory notes with the message actions. Related routine runs share a summary that keeps failures visible and opens to show each result.
+- Open two conversations alongside your main chat in Desktop. Expand a pane to focus, switch between open chats or close a pane without deleting its conversation.
+- Find Micos and independent chats in a compact sidebar. Scroll through all Micos with pins first.
+- Search, create chats and navigate from a single compact row on Windows, Linux and desktop web.
+- Open sidebar search without redrawing the chat and clear outdated matches when the query changes.
+- Start a chat from the + beside Search, or press Ctrl/Cmd+N in Desktop. The same menu creates Micos and groups. Create folders from the Micos menu.
+- Switch between All and Unread under Search on desktop. Open a pending decision beside your chat and answer without leaving your draft.
+- Questions, approvals, handoffs and errors appear together. Expand repeated errors to reach each conversation. Mark as done stays separate.
+- Expand a single row in the chat to see delegated work and recent results. Micos show their latest message and a compact status.
+- Find pinned chats at the top of Micos on desktop. Pinned Micos show a larger avatar and the same message preview as other Micos. Click the pin to unpin.
+- Chat folders now appear under Micos.
+- Projects no longer appear in the app. Saved selections and links to a project open your personal space, and existing project data is not deleted.
+- Restore or delete archived chats in Settings → Archived chats. Profile and account data export are also in Settings, so the profile menu is gone from the desktop sidebar.
+- Conversations sit beneath their Mico in the sidebar. Only the current chat is highlighted, and timestamps stay on one line.
+- The main chat stays fixed while conversation tabs scroll horizontally. The + menu opens new conversations and lists existing ones.
+
+### Fixed
+
+- Spanish speakers can interrupt a turn-based voice reply with a short command such as “espera” or “cuelga”.
+- Mobile and web turn-based calls recognize Spanish farewells and wait for the spoken reply before hanging up.
+- Mobile calls stop their own speech on hang-up and ignore late microphone starts and replies from a previous call.
+- The mobile thread skips automatic narration of call replies, including late replies and typed follow-ups sharing the same run. A separate typed turn resumes narration.
+- Web calls wait for complete playback of a plain approval before accepting a spoken decision. Requests with additional details require on-screen review.
+- Live calls distinguish cancelled, pending and unavailable results, and skip internal drafts when recalling prior conversations.
+- Live voice releases the microphone at hang-up and waits for outstanding requests before filing the call summary.
+- Live calls discard duplicate orders and stale approvals if the caller interrupts or hangs up while a request is being checked.
+- Hanging up while the phone prepares dictation prevents the microphone from starting late. A cancelled turn can no longer interrupt a new one.
+- Jump directly to a message inside Background activity, even when it is the
+  first message in the group. Failed routines stay visible when the group is closed.
+- Your replies to questions line up with your other messages. Expand the question
+  on the left to read it again.
+- Sign in to the real account from the Mycellios Dev window with the same email code flow as Desktop.
+- A new conversation now appears under its Mico in the sidebar after the first message, even when the Mico is collapsed.
+- Message actions stay beside the question so long replies remain readable.
+- On small screens, the marketplace sections stay together and routine diagrams open at a readable size. You can still fit the full diagram.
+- Usage totals wrap to fit the page. Settings, chat tables and menus have clearer labels and more room for Spanish text.
+- The Mico dock folds against the edge of the window, leaving messages and controls visible. The attention panel fills the screen on phones.
+
 ## [0.154.0] - 2026-12-26
 
 ### Added
