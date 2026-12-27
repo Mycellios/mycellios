@@ -103,6 +103,16 @@ The web Agent bundles Geist Variable 5.3.0 from `@fontsource-variable/geist`.
 Copyright 2024 The Geist Project Authors. Its SIL Open Font License 1.1 is
 shipped at `src/agent/apps/web/public/licenses/geist-OFL.txt`.
 
+## Coordinator landing fonts
+
+The coordinator serves the official Google Fonts WOFF2 subsets for
+[Geist v5](https://github.com/google/fonts/tree/main/ofl/geist),
+[Fraunces v40](https://github.com/google/fonts/tree/main/ofl/fraunces) and
+[IBM Plex Mono v23](https://github.com/google/fonts/tree/main/ofl/ibmplexmono).
+These are Google Fonts CDN version numbers. The SIL Open Font License 1.1
+texts and copyright notices ship alongside the fonts in
+`landing/public/assets/fonts`.
+
 ## Demo-video recorder fonts
 
 `sidecars/demo-video` bundles Fraunces (latin subset) and Manrope
