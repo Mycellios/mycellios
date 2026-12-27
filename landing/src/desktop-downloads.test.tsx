@@ -23,6 +23,16 @@ describe("Desktop downloads", () => {
     expect(hasSeparateSources(split)).toBe(true);
   });
 
+  it("uses the panel landmarks when embedded and keeps the installer catalog", () => {
+    const embedded = renderToStaticMarkup(<DesktopDownloads embedded />);
+    const standalone = renderToStaticMarkup(<DesktopDownloads />);
+    expect(standalone).toContain('class="marketing-header"');
+    expect(standalone).toContain("marketing-footer--directory");
+    expect(embedded).not.toMatch(/<main|marketing-header|marketing-footer--directory/);
+    expect(embedded).toContain("Download Mycellios");
+    expect(embedded).toContain('href="/downloads?product=runtime"');
+  });
+
   it("offers Android inside its card instead of a second Android section", () => {
     const html = renderToStaticMarkup(<DesktopDownloads />);
     expect(html.match(/Download for Android/g)).toHaveLength(1);

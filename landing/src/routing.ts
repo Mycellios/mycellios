@@ -84,7 +84,7 @@ export function panelLocation(view: PanelView | "history" | "join", mobile = fal
   if (mobile) return view === "contribute" ? "/browser/" : `/browser/?view=${view}`;
   if (view === "overview") return "/engine";
   if (dashboard) return `/dashboard?view=${view}`;
-  if (view === "downloads") return "/downloads";
+  if (view === "downloads") return "/downloads?product=desktop";
   if (view === "admin") return "/admin";
   return `/network?view=${view}`;
 }
@@ -99,12 +99,13 @@ export function resolveLandingSurface(pathname: string, search: string, hostname
   if (isEnginePath(pathname)) return "engine";
   if (MARKETING_GUIDE_PATHS.includes(pathname)) return "guide";
   if (MARKETING_INTEGRATION_PATHS.includes(pathname)) return "integration";
-  const view = new URLSearchParams(search).get("view");
+  const params = new URLSearchParams(search);
+  const view = params.get("view");
   if ((["stats.mycellios.com", "stats.localhost"].includes(hostname) && pathname === "/") || pathname === "/stats" || (pathname === "/dashboard" && view === null)) return "stats";
   if (pathname === "/pricing") return "pricing";
   if (pathname === "/changelog") return "changelog";
   // The public Desktop downloads page, the same screen as the isolated /downloads/desktop build.
-  if (pathname === "/downloads/desktop") return "downloads";
+  if (pathname === "/downloads/desktop" || (pathname === "/downloads" && params.size === 0)) return "downloads";
   if (pathname === "/terms") return "terms";
   if (pathname === "/privacy") return "privacy";
   if (pathname === "/compare" || pathname.startsWith("/compare/")) return "compare";
