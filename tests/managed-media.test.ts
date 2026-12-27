@@ -88,3 +88,41 @@ describe("durable special-model results",()=>{
   await expect(p.execute(q)).rejects.toThrow("result_invalid");expect(transport.mock.calls.every(([v])=>v==="https://openrouter.ai/api/alpha/decisions")).toBe(true);
  });
 });
+
+import {SharedMedia,SharedMuse} from "../src/coordinator/shared-gpu.js";
+import {managedCharge} from "../src/economy/managed-pricing.js";
+describe("shared GPUs",()=>{
+ const config={key:"fixture",media:"https://media.salad.cloud",muse:"https://muse.salad.cloud"};
+ const image={model:"mycellios/media/qwen-image",kind:"image" as const,prompt:"sky"};
+ const video={model:"mycellios/media/minimax-h3",kind:"video" as const,prompt:"sky",duration:5};
+ it("quotes fixed fees, refuses invalid lengths and checks consent again before dispatch",async()=>{
+  const accepted=vi.fn(async(_id:string)=>true);
+  const provider=new SharedMedia(config,{accepted});
+  const q=provider.quoteForAccount(image,"a");
+  await q.authorize();
+  expect(managedCharge(q.maximumUsd).totalMicrounits).toBe(10000);
+  expect(managedCharge(provider.quoteForAccount(video,"a").maximumUsd).totalMicrounits).toBe(50000);
+  expect(()=>provider.quoteForAccount({...video,duration:6},"a")).toThrow();
+  accepted.mockResolvedValue(false);
+  await expect(provider.execute(q,undefined,async()=>{})).rejects.toMatchObject({notSubmitted:true});
+  expect(accepted.mock.calls).toEqual([["a"],["a"]]);
+ });
+ it("rejects another job's output before settlement",async()=>{
+  const provider=new SharedMedia(config,{accepted:async()=>true});
+  const mock=vi.spyOn(globalThis,"fetch").mockResolvedValue(new Response("wrong",{headers:{"x-job-id":"other"}}));
+  try {
+   await expect(provider.poll({...video,id:crypto.randomUUID()},async()=>{})).rejects.toThrow("managed_media_result_invalid");
+  } finally {mock.mockRestore();}
+ });
+ it("keeps long contexts off Salad and backs off after an unavailable response",async()=>{
+  const pool=new SharedMuse(config);
+  expect(pool.choose(32769)).toBe(false);
+  expect([1,2,3,4].map(()=>pool.choose(100))).toEqual([true,true,true,false]);
+  const mock=vi.spyOn(globalThis,"fetch").mockResolvedValue(new Response(null,{status:503}));
+  try {
+   await pool.run({},new AbortController().signal);
+   expect(mock).toHaveBeenCalledTimes(1);
+   expect(pool.choose(100)).toBe(false);
+  } finally {mock.mockRestore();}
+ });
+});

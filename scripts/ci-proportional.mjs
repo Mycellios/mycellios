@@ -94,12 +94,13 @@ const pageBrowserFile = file => /^src\/agent\/infra\/sandboxes\/computer\/(?:[^/
 // and the server bundler. Changing one builds the image (never pushed) and boots it.
 export const agentImageInputs = files => files.some(f => /^(?:\.dockerignore|package-lock\.json|src\/agent\/(?:\.dockerignore|package-lock\.json|scripts\/build-server\.mjs|infra\/compose\/(?:Dockerfile|docker-compose\.images\.yml|image-manifests\.mjs|check-runtime-externals\.mjs|check-image-boot\.sh|check-image\.sh|check-image-archive\.py)))$/.test(f));
 const zonosPython = new Set(['python/distributed_runtime/zonos_engine.py', 'python/distributed_runtime/replica_gpu_guard.py', 'python/tests/test_zonos_engine.py']);
+const mediaWorker = "deploy/muse-router/media-worker.py";
 const museRouterPython = new Set(['deploy/muse-router/router.py', 'deploy/muse-router/downloads.py']);
 const museMediaPython = new Set(['scripts/antseed-muse/media.py', 'scripts/antseed-muse/check-media.py']);
 const antseedWhisperPython = new Set(['scripts/antseed-whisper/bridge.py', 'scripts/antseed-whisper/test_bridge.py']);
 const antseedKittenPython = new Set(['scripts/antseed-kitten/bridge.py', 'scripts/antseed-kitten/engine.py',
   'scripts/antseed-kitten/test_bridge.py']);
-export const uncoveredNativeFiles = files => files.filter(f => /\.(py|cpp|cc|c|h|hpp|rs)$/.test(f) && !museRouterPython.has(f) && !museMediaPython.has(f) && !antseedWhisperPython.has(f) && !antseedKittenPython.has(f) && !transcriptionPython.has(f) && !turboFiles.has(f) && !installerPython.has(f) && !memoryEmbeddingPython.has(f) && !speculationPython.has(f) && !ggufStagePython.has(f) && !kokoroPython.has(f) && !checkpointControlPython.has(f) && !linkProbePython.has(f) && !speechServicePython.has(f) && !zonosPython.has(f) && !stageSeedPython.has(f) && !modelProfilePython.has(f) && !hostedAssetRotationPython.has(f) && !pageBrowserFile(f));
+export const uncoveredNativeFiles = files => files.filter(f => /\.(py|cpp|cc|c|h|hpp|rs)$/.test(f) && f !== mediaWorker && !museRouterPython.has(f) && !museMediaPython.has(f) && !antseedWhisperPython.has(f) && !antseedKittenPython.has(f) && !transcriptionPython.has(f) && !turboFiles.has(f) && !installerPython.has(f) && !memoryEmbeddingPython.has(f) && !speculationPython.has(f) && !ggufStagePython.has(f) && !kokoroPython.has(f) && !checkpointControlPython.has(f) && !linkProbePython.has(f) && !speechServicePython.has(f) && !zonosPython.has(f) && !stageSeedPython.has(f) && !modelProfilePython.has(f) && !hostedAssetRotationPython.has(f) && !pageBrowserFile(f));
 
 // Shared barrels must not expand a focused change into the complete Agent suite.
 // Keep executable tests in the source directory, including named regression siblings.
@@ -137,6 +138,62 @@ export function planChecks(files, availableAgentTests) {
   const agentScriptTests = [];
   const add = (cwd, bin, args, label) => commands.push({ cwd, bin, args, label });
   add('.', 'node', ['--test', 'scripts/ci-fast-delivery.test.mjs'], 'CI policy tests');
+  if (files.includes(mediaWorker) || files.includes('scripts/ci-proportional.mjs')) {
+    add('deploy/muse-router', 'python3', ['-I', '-B', '-c', `
+import io, json, os, tempfile, threading, uuid
+from pathlib import Path
+from unittest.mock import Mock
+
+class Legacy:
+    def do_GET(self):
+        return 'legacy'
+
+def render(prompt, motion, size, seed, image):
+    assert size == 'landscape'
+    Path('dog.png' if image else 'clip.mp4').write_bytes(prompt.encode() * 20)
+
+def trim(*args, **opts):
+    assert args[0] == 'ffmpeg' and args[args.index('-t') + 1] == '5'
+    Path('result.mp4').write_bytes(Path('clip.mp4').read_bytes())
+
+lock = threading.Lock()
+scope = dict(Handler=Legacy, render=render, run=trim, state={}, setphase=Mock(),
+             graph={'5': {'inputs': {}}}, default='fixture', lock=lock)
+source = Path('media-worker.py')
+exec(compile(source.read_bytes(), str(source), 'exec'), scope)
+handler = scope['Handler']()
+handler.shared_reply = Mock()
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path.cwd()
+    os.chdir(tmp)
+    try:
+        jobs = [(str(uuid.uuid4()), 'image', 'sky'), (str(uuid.uuid4()), 'video', 'waves')]
+        for key, kind, prompt in jobs:
+            assert lock.acquire(False)
+            scope['shared_job'](key, kind, prompt)
+            assert not lock.locked()
+        for key, kind, prompt in jobs:
+            handler.path = '/jobs/' + key
+            handler.do_GET()
+            mime = 'image/png' if kind == 'image' else 'video/mp4'
+            handler.shared_reply.assert_called_with(200, prompt.encode() * 20, mime, key)
+        handler.path = '/jobs/' + str(uuid.uuid4())
+        handler.do_GET()
+        handler.shared_reply.assert_called_with(404)
+        handler.path = '/legacy'
+        assert handler.do_GET() == 'legacy'
+        handler.path = '/jobs'
+        payload = json.dumps(dict(id=str(uuid.uuid4()), kind='image', prompt='busy')).encode()
+        handler.rfile = io.BytesIO(payload)
+        handler.headers = {'Content-Length': str(len(payload))}
+        with lock:
+            handler.do_POST()
+            handler.shared_reply.assert_called_with(409)
+        assert len(scope['results']) == 2
+    finally:
+        os.chdir(root)
+`], 'Shared media worker isolation and admission (offline)');
+  }
   if (files.some(file => file.startsWith('deploy/muse-router/') || file === 'scripts/ci-proportional.mjs')) {
     // Exercise both modules in isolation without provider credentials, GPU access or network calls.
     add('deploy/muse-router', 'python3', ['-I', '-B', '-c', `
