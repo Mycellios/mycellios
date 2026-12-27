@@ -45,38 +45,27 @@ place.
    both web and Desktop readiness before preparing the next version. A web
    rollback leaves the installer result visible as a separate stage.
 
-## Web and server changes during installer publication
+## Server changes during installer publication
 
-Agent web source and the landing can ship through Jarvis on a protected main
-push without building installers. The hosted images retain the current product
-version. Identify a web deployment by its exact revision, since two web builds
-may have the same version. Agent API, worker and the server executor retain
-their existing delivery path.
+A protected main push can deploy Agent API, worker and server executor changes
+while the current installers are still building. The hosted release keeps the
+product version and leaves installer jobs and artifacts alone. Its release
+notes wait for the next coordinated version.
 
-Review the cumulative diff from the version commit, including the actual files
-behind the Agent pin. Server-only changes can retain their notes. Web changes
-keep the normal path to the next Desktop release because the packaged client
-also consumes the UI. A web deployment never advances the installer catalog.
+Eligibility uses the cumulative product diff from the commit that introduced
+the version, including the actual files behind the Agent pin. The server entry
+points are Agent API and worker source and `packages/adapters/src/executor.ts`
+in Agent. Desktop imports other adapters. Keep those, client changes, shared
+contracts, dependencies, migrations and workflow changes on the coordinated
+path. Only the accompanying files explicitly listed in `isHostedOnlyChange`
+may travel with server changes. They cannot trigger a hosted release by themselves.
 
-When the pending tree also contains native or shared code, review compatibility
-with installed clients before recording a checkpoint in `config/web-release.json`.
-Pin the version commit and the exact reviewed snapshot on main. Check the API
-contract, migration history, dependencies, native fallbacks and QA references.
-The checkpoint covers only that snapshot for that product release. Subsequent
-changes must independently fit the hosted rules. A new mixed delta needs a new
-review or a coordinated release. Never move an existing tag or replace an
-installer to publish the web.
-
-Documentation-only pushes leave an already queued hosted deployment eligible.
-Changes to release inputs invalidate the queued candidate.
-The hosted job builds immutable images and requires the exact CI summary.
-Agent and coordinator must be healthy on the same known ancestor. Normally this
-is the product commit or an eligible hosted revision. A reviewed checkpoint
-may also pin an earlier public product commit as a starting point when web
-promotion has lagged behind the version commit. Check Jarvis for any operator
-hold before proceeding. The same deployment queue, candidate QA, approval,
-health and rollback checks apply. After promotion verify the exact revision
-on both services and the expected Agent version.
+The hosted job builds revision-pinned images alongside CI. Before requesting
+Jarvis promotion it checks the exact CI summary, protected history and a healthy
+Agent and coordinator serving the same revision of the current version. That
+revision must be the version commit or an eligible hosted ancestor of the
+candidate. Jarvis retains approval, health and rollback checks. After promotion,
+verify the candidate revision on both services and the product version on Agent.
 
 Neither hosted check depends on the installer catalog. For example, when the
 servers run 0.151.0 and Desktop still offers 0.150.1, a server fix can ship as
@@ -92,7 +81,7 @@ Jarvis rolled it back, rerunning the original workflow returns the existing
 intent. Wait for rollback to finish and confirm the restored revision on Agent,
 the worker and the coordinator. Correct the cause and verify it before submitting
 a new protected main revision. Check the cumulative product diff again and keep
-the current product version for an eligible hosted change. The new revision
+the current product version for an eligible server change. The new revision
 requires its own CI, immutable images and Jarvis promotion. Confirm the final
 Jarvis result as well as public readiness, since a healthy response during the
 switch can precede an automatic rollback.

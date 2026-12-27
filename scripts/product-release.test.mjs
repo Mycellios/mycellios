@@ -491,7 +491,7 @@ function deliveryFixture(t) {
   const hostedPrior = commit('src/agent/apps/api/src/ready.ts', 'one');
   const release = version('0.62.0');
   const hosted = commit('src/agent/packages/adapters/src/executor.ts', 'two');
-  const mixed = commit('src/agent/apps/desktop/src/app.tsx', 'three');
+  const mixed = commit('src/agent/apps/web/src/app.tsx', 'three');
 
   const preload = path.join(root, 'preload.mjs');
   writeFileSync(preload, `
@@ -541,7 +541,7 @@ function deliveryFixture(t) {
     }
     return { error, output: readFileSync(output, 'utf8'), requests: [...new Set(readFileSync(log, 'utf8').split('\n').filter(Boolean))].sort() };
   };
-  return { run, prior, hostedPrior, release, hosted, mixed, commit, git, cwd, version };
+  return { run, prior, hostedPrior, release, hosted, mixed };
 }
 
 function served(revision, version, desktop) {
@@ -551,106 +551,6 @@ function served(revision, version, desktop) {
     ...(desktop && { '/public/v1/desktop-downloads': { version: desktop, source: { sha256: 'c'.repeat(64) } } }),
   };
 }
-
-test('web delivery uses the cumulative product diff and leaves Desktop notes eligible', t => {
-  const { run, git, commit, release, mixed } = deliveryFixture(t);
-  git('checkout', '--quiet', '--detach', release);
-  const web = commit('src/agent/apps/web/src/app.tsx', 'login');
-  const landing = commit('landing/src/App.tsx', 'landing');
-  const docs = commit('docs/DEVELOPMENT.md', 'instructions');
-  const routes = served(release, '0.62.0');
-  const env = { HOSTED_PRODUCT_VERSION: '0.62.0' };
-  for (const head of [web, landing]) {
-    assert.equal(run('plan-hosted', { head, routes }).output, 'version=0.62.0\n');
-    const result = run('assert-hosted', { head, routes, env });
-    assert.equal(result.error, '');
-    assert.deepEqual(result.requests, ['/agent/ready', '/ready']);
-  }
-  assert.equal(run('plan-hosted', { head: docs, routes }).output, 'version=\n');
-  assert.equal(run('admit-next', { head: docs, routes: served(landing, '0.62.0', '0.62.0') }).output, 'ready=true\n');
-  git('checkout', '--quiet', '--detach', mixed);
-  const afterNative = commit('landing/src/App.tsx', 'landing');
-  assert.equal(run('plan-hosted', { head: afterNative, routes }).output, 'version=\n');
-});
-
-test('a reviewed mixed snapshot accepts only its healthy prior release and preserves recovery', t => {
-  const { run, commit, cwd, prior, hostedPrior, release, mixed, version } = deliveryFixture(t);
-  const snapshot = commit('src/agent/apps/web/src/login.tsx', 'login');
-  const checkpoint = { productRevision: release, snapshot, previousRevision: prior };
-  const head = commit('config/web-release.json', JSON.stringify(checkpoint));
-  const routes = served(prior, '0.61.0');
-  const env = { HOSTED_PRODUCT_VERSION: '0.62.0' };
-  assert.equal(run('plan-hosted', { head, routes }).output, 'version=0.62.0\n');
-  const result = run('assert-hosted', { head, routes, env });
-  assert.equal(result.error, '');
-  assert.deepEqual(result.requests, ['/agent/ready', '/ready']);
-  assert.equal(run('verify-hosted', { head, routes: served(head, '0.62.0') }).error, '');
-  for (const desktop of [undefined, '0.61.0', '0.62.0']) {
-    assert.equal(run('admit-next', { head, routes: served(head, '0.62.0', desktop) }).output,
-      'ready=' + (desktop === '0.62.0') + '\n');
-  }
-  const docs = commit('AGENTS.md', 'checkpoint');
-  const later = commit('landing/src/App.tsx', 'new landing');
-  const next = version('0.63.0');
-  const previous = process.cwd();
-  try {
-    process.chdir(cwd);
-    const state = revision => ({ agent: { ...routes['/agent/ready'], revision },
-      coordinator: { ...routes['/ready'], revision } });
-    for (const invalid of [
-      state(hostedPrior), { ...state(prior), agent: { ...state(prior).agent, version: '0.62.0' } },
-      { ...state(prior), coordinator: state(release).coordinator },
-      { ...state(prior), coordinator: { ...state(prior).coordinator, draining: true } },
-    ]) assert.equal(hostedReleaseVersion(head, head, invalid), '');
-    assert.equal(hostedReleaseVersion(head, docs, state(prior)), '0.62.0', 'documentation preserves queued delivery');
-    assert.equal(hostedReleaseVersion(head, later, state(prior)), '', 'new web input supersedes queued delivery');
-    assert.equal(hostedReleaseVersion(head, next, state(prior)), '', 'new version supersedes queued delivery');
-    assert.equal(hostedReleaseVersion(docs, docs, state(prior)), '', 'docs alone');
-    const healthy = revision => ({ ...state(revision), agent: { ...state(revision).agent, version: '0.62.0' } });
-    assert.equal(hostedReleaseVersion(later, later, healthy(head)), '0.62.0');
-    assert.equal(hostedReleaseVersion(head, head, healthy(later)), '', 'rollback');
-    for (const revision of [head, later]) assert.deepEqual(recoveryWebBaseline(next, revision),
-      { revision, version: '0.62.0', productRevision: release });
-    assert.throws(() => recoveryWebBaseline(next, mixed), /not a qualified/);
-  } finally {
-    process.chdir(previous);
-  }
-});
-
-test('the checkpoint cannot authorize unrelated history or later mixed changes', t => {
-  const { git, commit, cwd, prior, hostedPrior, release, mixed } = deliveryFixture(t);
-  const snapshot = commit('src/agent/apps/web/src/login.tsx', 'login');
-  const checkpoint = { productRevision: release, snapshot, previousRevision: prior };
-  const attest = data => commit('config/web-release.json', JSON.stringify({ ...checkpoint, ...data }));
-  const previous = process.cwd();
-  try {
-    process.chdir(cwd);
-    const state = { agent: { ok: true, revision: release, version: '0.62.0' },
-      coordinator: { status: 'ready', revision: release, draining: false } };
-    for (const invalid of [
-      { snapshot: mixed }, { snapshot: hostedPrior }, { productRevision: prior },
-      { previousRevision: hostedPrior }, { previousRevision: release }, { previousRevision: 'main' },
-    ]) {
-      git('checkout', '--quiet', '--detach', snapshot);
-      const head = attest(invalid);
-      assert.equal(hostedReleaseVersion(head, head, state), '');
-    }
-    git('checkout', '--quiet', '--detach', snapshot);
-    const reviewed = attest({});
-    for (const file of [
-      'src/agent/packages/contracts/src/login.ts', 'src/agent/packages/db/prisma/migrations/new/migration.sql',
-      'src/agent/apps/desktop/src/index.ts', 'src/agent/apps/android/build.gradle', '.github/workflows/deploy.yml',
-      'src/agent/package-lock.json', 'src/contracts/login.ts',
-    ]) {
-      git('checkout', '--quiet', '--detach', reviewed);
-      commit(file, 'unreviewed');
-      const head = commit('landing/src/App.tsx', 'landing');
-      assert.equal(hostedReleaseVersion(head, head, state), '', file);
-    }
-  } finally {
-    process.chdir(previous);
-  }
-});
 
 test('hosted admission and verification ship server changes without ever reading Desktop', t => {
   const { run, release, hosted, mixed, hostedPrior } = deliveryFixture(t);
