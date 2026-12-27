@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { DDL, misplacedDdl, schemaLock, schemaText, stringLiterals } from './verify-ddl-locations.mjs';
 
@@ -61,4 +62,17 @@ test('the lock covers only schema files that hold DDL', () => {
   assert.equal(lock().digest, before.digest);
   files['src/storage/database.ts'] = 'const sql = `CREATE TABLE a (id int, b int)`';
   assert.notEqual(lock().digest, before.digest);
+});
+
+test('managed purchase billing edits leave the lock stable but schema and grant edits change it', () => {
+  const runtime = 'src/economy/managed-purchases.ts';
+  const schema = 'src/economy/managed-purchases-schema.ts';
+  const read = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
+  const policy = JSON.parse(read('config/ddl-locations.json'));
+  const lock = (file, edit) => schemaLock([runtime, schema], path => path === file ? edit(read(path)) : read(path), policy);
+  const base = lock();
+  assert.deepEqual(Object.keys(base.files), [schema]);
+  assert.deepEqual(lock(runtime, source => source + '\nexport const limit = 10;'), base);
+  assert.notDeepEqual(lock(schema, source => source.replace('notice TEXT', 'notice VARCHAR')), base);
+  assert.notDeepEqual(lock(schema, source => source.replace('GRANT SELECT,INSERT,UPDATE', 'GRANT SELECT')), base);
 });

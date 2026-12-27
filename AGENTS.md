@@ -795,6 +795,8 @@ These rules apply to the complete repository.
   their schema SQL (DDL literals and `SCHEMA_VERSION`; whole files for `.sql`, `.py`,
   interpolated or unparsed DDL) and is the coordinator `migrationPaths` entry in
   Jarvis: it copies the database before a release only when the lock changes.
+  Keep managed purchase DDL and role grants in `src/economy/managed-purchases-schema.ts`
+  so billing logic changes leave the schema fingerprint unchanged.
   CI runs `scripts/verify-ddl-locations.mjs` on every change and fails on a stale
   lock; regenerate it with `--write-lock`. List test fixtures under `ignoredPaths`.
 - The coordinator's PostgreSQL schema is applied by the migration owner; its runtime
