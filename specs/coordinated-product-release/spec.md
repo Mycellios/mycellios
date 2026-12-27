@@ -121,6 +121,17 @@ notes workflow prepares a new version with the fix. It still needs protected-bra
 installers, Jarvis admission and QA, and exact public readiness. Keep the
 already published version and artifacts immutable.
 
+The legacy deploy for 0.157.1 can keep polling after Jarvis has discarded
+the candidate. For that run alone (52130613128, first attempt), an operator
+may supply the matching `discarded_intent` ID alongside `failed_deploy_run`
+on main. This is an operator attestation. Before dispatch, use authenticated
+Jarvis state to confirm the exact revision, explicit discard of every staged
+candidate, and no retry or promotion in progress. An image alone is not a
+staged candidate. A paused intent alone is insufficient. Check that no
+replacement has started. Keep the original run intact during admission.
+The web must still serve 0.157.0 and the published installers must match
+0.157.1. Later deployments stop polling on operator intervention.
+
 The same `failed_deploy_run` dispatch also admits a deploy whose image build failed, so Jarvis
 was never asked. It requires a completed failed push run of the exact version commit, a failed
 `Publish ... image` job, the skipped Jarvis request job, no Windows tag for the version, and web,
