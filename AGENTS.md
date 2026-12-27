@@ -424,6 +424,10 @@ These rules apply to the complete repository.
   native form behavior, refs, disabled states and accessible names.
   Focus must not add outlines, halos or border-color changes in pointer or keyboard
   mode. Keep this policy in both shared UI kits and standalone Desktop sheets; retain DOM focus.
+- Serve coordinator landing fonts from `landing/public/assets/fonts` with their
+  licenses. Keep the existing weights, optical sizing and Unicode coverage.
+  Verify public routes in isolated release QA without external font requests.
+
 - The default Agent profile uses Geist Variable and the Agent paper/stone palette
   through `landing/src/ui/agent-style.css`: warm off-white canvas, pale stone cards,
   subtle warm edges and deep moss actions, with a neutral gray dark mode. The previous
