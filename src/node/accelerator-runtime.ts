@@ -409,7 +409,7 @@ export function selectAcceleratorPack(
   const cpu = (hardware.cpuModel ?? "").toLowerCase();
   if (preferredBackend === "cpu") return null;
   if (preferredBackend !== "auto") {
-    // A downloaded pack without pinned artifacts (Linux CUDA today) is never selectable.
+    // A downloaded pack without pinned artifacts is never selectable.
     const selected = CERTIFIED_ACCELERATOR_PACKS.find((pack) => pack.backend === preferredBackend && pack.platform === platform &&
       pack.arch === arch && (pack.strategy === "bundled" || pack.installGroups.some((group) => group.length > 0))) ?? null;
     if (!selected) return null;
@@ -567,7 +567,7 @@ export async function prepareAcceleratorRuntime(
           })
         : downloadPinnedArtifact
     );
-  await mkdir(acceleratorRoot, { recursive: true });
+  if (options.allowProvisioning !== false) await mkdir(acceleratorRoot, { recursive: true });
 
   let cachedFailure: string | undefined;
   emit("checking-cache", 5, `Checking the cached ${pack.backend.toUpperCase()} runtime.`);
@@ -716,10 +716,17 @@ export async function prepareAcceleratorRuntime(
     emit("copying-base", 72, "Creating an isolated GPU runtime while CPU remains available.");
     if (existsSync(target)) await rm(target, { recursive: true, force: true });
     await rm(staging, { recursive: true, force: true });
-    await cp(baseRoot, staging, { recursive: true, force: false, errorOnExist: true });
+    await cp(baseRoot, staging, { recursive: true, force: false, errorOnExist: true, verbatimSymlinks: pack.platform === "linux" });
     const python = runtimePythonExecutable(staging, baseManifest.executable);
     const initialEnvironment = runtimeEnvironmentAdditions(staging);
     if (pack.backend === "directml") await removeCopiedDirectmlTorch(staging);
+    if (pack.platform === "linux" && pack.backend === "cuda") {
+      // The sealed CPU base has no RECORD. Remove its namespaces only in the isolated copy.
+      const site = join(staging, "lib", "python3.12", "site-packages");
+      for (const name of ["torch", "torchgen", "functorch", "torch-2.13.0+cpu.dist-info"]) {
+        await rm(join(site, name), { recursive: true, force: true });
+      }
+    }
     failurePhase = "installing";
     // The certified portable base deliberately omits wheel RECORD files. A
     // regular uninstall fails without RECORD. Install into the isolated copy
@@ -1037,7 +1044,8 @@ export function acceleratorRuntimeTargetPath(
   backend: AcceleratorBackend,
   platform = process.platform,
 ): string {
-  const pack = CERTIFIED_ACCELERATOR_PACKS.find((candidate) => candidate.backend === backend);
+  const pack = CERTIFIED_ACCELERATOR_PACKS.find((candidate) =>
+    candidate.backend === backend && (backend !== "cuda" || candidate.platform === platform));
   if (!pack) throw new Error(`No certified ${backend} runtime pack is registered`);
   return resolve(
     acceleratorRuntimeRootPath(userDataPath, pack, platform),
