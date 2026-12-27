@@ -12,6 +12,9 @@ version: 1
 app: mycellios-agent
 budgetSeconds: 180
 viewports: [desktop, tablet, mobile]
+visual:
+  baselineDir: qa/references/agent
+  maxDiffRatio: 0.005
 health:
   # `revision` is baked from GIT_SHA; the public /health stays a constant { ok: true }.
   path: /agent/ready
@@ -81,5 +84,15 @@ flows:
       - expectUrl: "^/agent/(app|onboarding)([/?#]|$)"
       - goto: /agent/app/artifacts
       - expectVisible: "css=[data-qa=file-library]"
-visual:
-  baselineDir: qa/references/agent
+  - name: language-picker-tablet
+    viewport: tablet
+    steps:
+      - goto: /agent/sign-in
+      - click: 'css=[data-qa="language-entry"] [role="combobox"]'
+      - expectVisible: 'css=[role="listbox"]'
+  - name: language-picker-mobile
+    viewport: mobile
+    steps:
+      - goto: /agent/sign-in
+      - click: 'css=[data-qa="language-entry"] [role="combobox"]'
+      - expectVisible: 'css=[role="listbox"]'
