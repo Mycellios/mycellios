@@ -282,7 +282,7 @@ export class ManagedPurchases {
       const updated=await this.db.raw.prepare(`UPDATE economic_managed_purchases SET state='released'
         WHERE usage_id=? AND account_id=? AND provider='shared-gpu' AND state IN ('submitted','uncertain')
         AND COALESCE(poll_until,0)<=? AND pending_receipt_json IS NULL AND provider_receipt_id IS NULL
-        AND NOT safety_stop`).run(id,row.account_id,now);
+        AND NOT safety_stop`).run(id,row.account_id!,now);
       if(Number(updated.changes)!==1)return;
       await this.wallet.release(id);
       await this.db.raw.prepare("UPDATE api_usage SET status='failed',error_code='shared_gpu_result_expired',completed_at=? WHERE id=? AND status='pending'").run(now,id);
