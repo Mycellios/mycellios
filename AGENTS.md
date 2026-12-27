@@ -110,7 +110,9 @@ These rules apply to the complete repository.
   virtual displays (`src/node/hardware-selection.ts`). The DirectML fallback, the
   ROCm/DirectML choice and Linux CUDA stay behind the administrator rollout
   (`MYCELLIOS_ACCELERATOR_ROLLOUT` or `accelerator-rollout.json`) until physically
-  qualified; Linux CUDA has no pinned artifacts. Every backend still passes the FP16
+  qualified. Linux CUDA uses the pinned cu126 pack. On an idle Linux GPU, use
+  the installed node entry point with `--prepare-linux-cuda` before requesting
+  enrollment. Keep rollout off by default. Every backend still passes the FP16
   probe. Check `tests/accelerator-selection.test.ts` with the accelerator-runtime tests.
 - Generated output, model caches and runtime state are not source.
 - Product demo videos come from the `sidecars/demo-video` engine (run through the

@@ -10,7 +10,6 @@ import {
   type EffectiveRuntimeBackend,
   type PrepareAcceleratorRuntimeOptions,
 } from "./accelerator-runtime.js";
-import { linuxCudaPackPinned } from "./linux-cuda-runtime-pack.js";
 
 /**
  * Phase 2 of specs/contribution-gpu-autosetup. Each newly enabled backend needs
@@ -22,7 +21,7 @@ import { linuxCudaPackPinned } from "./linux-cuda-runtime-pack.js";
  *   AMD GPUs), or whose CUDA/ROCm pack fails, tries the DirectML pack instead of the CPU.
  * - `backend-race`: where ROCm and DirectML both apply (the Radeon 890M), measure the
  *   same physical probe on both once and keep the faster verified one.
- * - `linux-cuda`: Linux NVIDIA through the Linux CUDA pack (no pinned artifacts yet).
+ * - `linux-cuda`: Linux NVIDIA through the Linux CUDA pack (administrator opt-in).
  *
  * Every candidate still passes the physical FP16 probe before it is used.
  */
@@ -78,15 +77,16 @@ export function acceleratorBackendCandidates(
   rollout: AcceleratorRollout = DEFAULT_ACCELERATOR_ROLLOUT,
 ): AcceleratorBackend[] {
   if (preferred === "cpu" || isVirtualDisplayAdapter(hardware.gpuModel)) return [];
-  if (preferred !== "auto") return selectAcceleratorPack(hardware, preferred) ? [preferred] : [];
   const platform = hardware.platform ?? process.platform;
+  if (platform === "linux" && !rollout["linux-cuda"]) return [];
+  if (preferred !== "auto") return selectAcceleratorPack(hardware, preferred) ? [preferred] : [];
   const arch = hardware.arch ?? process.arch;
   const vendor = (hardware.gpuVendor ?? "").trim().toLowerCase();
   const nvidia = vendor === "nvidia" || /nvidia|\b(?:rtx|gtx)\b/i.test(hardware.gpuModel ?? "");
   const candidates: AcceleratorBackend[] = [];
   const primary = selectAcceleratorPack(hardware)?.backend;
   if (primary) candidates.push(primary);
-  if (rollout["linux-cuda"] && !primary && platform === "linux" && arch === "x64" && nvidia && linuxCudaPackPinned() &&
+  if (rollout["linux-cuda"] && !primary && platform === "linux" && arch === "x64" && nvidia &&
       selectAcceleratorPack(hardware, "cuda")) {
     candidates.push("cuda");
   }
@@ -134,6 +134,9 @@ export async function prepareBestAcceleratorRuntime(
   const rollout = options.rollout ?? DEFAULT_ACCELERATOR_ROLLOUT;
   const preferred = options.preferredBackend ?? "auto";
   const candidates = acceleratorBackendCandidates(options.hardware, preferred, rollout);
+  if ((options.hardware.platform ?? process.platform) === "linux" && candidates.length === 0) {
+    return prepare({ ...options, preferredBackend: "cpu" });
+  }
   // The qualified single-pack path stays exactly as it was; a lone rollout candidate
   // (DirectML for an unlisted GPU, Linux CUDA) is asked for by name.
   if (preferred !== "auto" || candidates.length < 2) {
