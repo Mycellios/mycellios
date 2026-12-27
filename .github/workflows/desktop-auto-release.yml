@@ -15,7 +15,11 @@ on:
   workflow_dispatch:
     inputs:
       failed_deploy_run:
-        description: "Recovery only: ID of the failed hosted deploy for the current release"
+        description: "Recovery only: ID of the hosted deploy blocking the current release"
+        required: false
+        type: string
+      discarded_intent:
+        description: "0.157.1 only: operator-attested discarded Jarvis intent, with failed_deploy_run"
         required: false
         type: string
       failed_installer_run:
@@ -38,6 +42,7 @@ jobs:
     name: Release waiting notes
     if: >-
       github.repository == 'Mycellios/mycellios' && github.ref == 'refs/heads/main' &&
+      (inputs.discarded_intent == '' || vars.MYCELLIOS_UNIFIED_RELEASE == 'enabled') &&
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
        (vars.MYCELLIOS_UNIFIED_RELEASE == 'enabled' &&
         (github.event_name == 'push' ||
@@ -86,6 +91,7 @@ jobs:
         id: admit
         env:
           FAILED_DEPLOY_RUN: ${{ inputs.failed_deploy_run }}
+          DISCARDED_INTENT: ${{ inputs.discarded_intent }}
           STALLED_INSTALLER_RUN: ${{ inputs.stalled_installer_run }}
           FAILED_INSTALLER_RUN: ${{ inputs.failed_installer_run }}
         run: node scripts/product-release.mjs admit-next

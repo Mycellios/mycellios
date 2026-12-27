@@ -363,7 +363,9 @@ These rules apply to the complete repository.
   `specs/coordinated-product-release/spec.md`. Use the recovery dispatch documented
   there if the original push never starts, an image build fails before Jarvis and publication, a package build fails before
   publication after web promotion, or an immutable candidate is discarded
-  after installer publication. A replacement version passes the same release gates. For hosted deploy requests,
+  after installer publication. Before attesting a legacy discard, verify the
+  candidate discard and absence of active promotion in Jarvis. A replacement
+  version passes the same release gates. For hosted deploy requests,
   `.github/workflows/deploy.yml` builds the coordinator/agent images on GitHub-hosted
   runners into GHCR as `sha-<commit>` with the OCI revision label, waits for that
   commit's `CI summary`, then sends a GitHub OIDC token (no stored secret). Jarvis

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { assertProductReleaseOnMain, canReplaceBlockedProductRelease, canReplaceFailedInstallerRelease, canReplaceUnbuiltProductRelease, canReplaceStalledProductRelease, canStartNextProductRelease, currentProductRelease, hostedBaseline, hostedReleaseVersion, isHostedOnlyChange, nextProductVersion, productReleaseAt, publicProductMatches, recoveryWebBaseline } from './product-release.mjs';
+import { assertProductReleaseOnMain, canReplaceBlockedProductRelease, canReplaceDiscardedProductRelease, canReplaceFailedInstallerRelease, canReplaceUnbuiltProductRelease, canReplaceStalledProductRelease, canStartNextProductRelease, currentProductRelease, hostedBaseline, hostedReleaseVersion, isHostedOnlyChange, nextProductVersion, productReleaseAt, publicProductMatches, recoveryWebBaseline } from './product-release.mjs';
 
 test('only a version increase opens a coordinated delivery', () => {
   assert.equal(nextProductVersion('0.60.0', '0.60.0'), '');
@@ -211,6 +211,66 @@ test('replacement requires the exact failed deployment and verified split public
     { android: { ...evidence.android, revision: previous.revision } },
   ]) {
     assert.equal(canReplaceBlockedProductRelease({ ...evidence, ...changed }, release, previous), false);
+  }
+});
+
+test('operator-attested discard permits only the pinned 0.157.1 deployment while it polls Jarvis', () => {
+  const release = { version: '0.157.1', revision: 'b6ce3f1295f5f5db803e6c8360d3eca0f4ea312d' };
+  const baseline = { version: '0.157.0', revision: 'b1c516cc8efbcfbd60504b210f58d1626c7436db' };
+  const evidence = {
+    discardedIntent: '8db6067c-d3d2-4ac5-961c-baffd0b8e887',
+    run: {
+      id: 52130613128, run_attempt: 1, path: '.github/workflows/deploy.yml', event: 'push',
+      head_branch: 'main', head_repository: { full_name: 'Mycellios/mycellios' }, head_sha: release.revision,
+      status: 'in_progress', conclusion: null,
+    },
+    job: {
+      id: 161197960373, name: 'Request Jarvis deployment', status: 'in_progress', conclusion: null,
+      steps: [
+        { name: "Wait for this commit's CI summary", status: 'completed', conclusion: 'success' },
+        { name: 'Request the deployment of this revision', status: 'completed', conclusion: 'success' },
+        { name: 'Wait for Jarvis to finish the deployment', status: 'in_progress', conclusion: null },
+        { name: 'Verify the public web and coordinator revision', status: 'pending', conclusion: null },
+      ],
+    },
+    publicState: {
+      agent: { ok: true, ...baseline },
+      coordinator: { status: 'ready', draining: false, revision: baseline.revision },
+      desktop: { version: release.version },
+    },
+    android: { ...release, versionCode: 257001 },
+  };
+  assert.equal(canReplaceDiscardedProductRelease(evidence, release, baseline), true);
+  assert.equal(canReplaceBlockedProductRelease(evidence, release, baseline), false);
+  assert.equal(canReplaceDiscardedProductRelease(evidence, { ...release, version: '0.157.2' }, baseline), false);
+  assert.equal(canReplaceDiscardedProductRelease(evidence, { ...release, revision: baseline.revision }, baseline), false);
+  assert.equal(canReplaceDiscardedProductRelease(evidence, release, { ...baseline, version: '0.156.0' }), false);
+  assert.equal(canReplaceDiscardedProductRelease(evidence, release, { ...baseline, revision: 'c'.repeat(40) }), false);
+
+  const { run, job, publicState, android } = evidence;
+  for (const change of [
+    { discardedIntent: undefined }, { discardedIntent: 'another-intent' },
+    { run: { ...run, id: 123 } }, { run: { ...run, run_attempt: 2 } },
+    { run: { ...run, status: 'completed', conclusion: 'success' } }, { run: { ...run, conclusion: undefined } },
+    { run: { ...run, event: 'workflow_dispatch' } }, { run: { ...run, head_branch: 'test' } },
+    { run: { ...run, head_repository: { full_name: 'other/mycellios' } } },
+    { run: { ...run, path: '.github/workflows/installer-release.yml' } },
+    { job: undefined }, { job: { ...job, id: 456 } },
+    { job: { ...job, name: 'Request Nucleus deployment' } },
+    { job: { ...job, status: 'queued' } }, { job: { ...job, conclusion: 'failure' } },
+    { publicState: { ...publicState, agent: { ok: true, ...release } } },
+    { publicState: { ...publicState, coordinator: { ...publicState.coordinator, revision: release.revision } } },
+    { publicState: { ...publicState, desktop: { version: baseline.version } } },
+    { android: { ...android, revision: baseline.revision } }, { android: { ...android, versionCode: 257000 } },
+  ]) {
+    assert.equal(canReplaceDiscardedProductRelease({ ...evidence, ...change }, release, baseline), false);
+  }
+  for (const step of job.steps) {
+    const replaceStep = change => ({
+      ...evidence, job: { ...job, steps: job.steps.map(item => item === step ? { ...step, ...change } : item) },
+    });
+    assert.equal(canReplaceDiscardedProductRelease(replaceStep({ status: 'queued' }), release, baseline), false, step.name);
+    assert.equal(canReplaceDiscardedProductRelease(replaceStep({ conclusion: undefined }), release, baseline), false, step.name);
   }
 });
 
@@ -471,7 +531,7 @@ function deliveryFixture(t) {
         env: {
           ...process.env, PATH: bin + path.delimiter + process.env.PATH,
           GITHUB_SHA: head, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: output,
-          FAILED_DEPLOY_RUN: '', STALLED_INSTALLER_RUN: '', FAILED_INSTALLER_RUN: '',
+          FAILED_DEPLOY_RUN: '', DISCARDED_INTENT: '', STALLED_INSTALLER_RUN: '', FAILED_INSTALLER_RUN: '',
           FIXTURE_ROUTES: JSON.stringify(routes), FIXTURE_GH: JSON.stringify(github), FIXTURE_LOG: log,
           ...env,
         },
@@ -526,6 +586,21 @@ test('the next product version still waits for the installers after a server del
   assert.match(next(mixed, '0.62.0').output, /^ready=true$/m);
   // Server-only changes keep their notes queued for the next native release.
   assert.match(next(hosted, '0.62.0').output, /^ready=false$/m);
+});
+
+test('discard attestation requires a manual main dispatch paired with the deployment run', t => {
+  const { run, mixed, release } = deliveryFixture(t);
+  const env = {
+    GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REF: 'refs/heads/main',
+    FAILED_DEPLOY_RUN: '52130613128', DISCARDED_INTENT: '8db6067c-d3d2-4ac5-961c-baffd0b8e887',
+  };
+  for (const change of [
+    { FAILED_DEPLOY_RUN: '' }, { GITHUB_EVENT_NAME: 'push' }, { GITHUB_REF: 'refs/heads/other' },
+  ]) {
+    const result = run('admit-next', { head: mixed, routes: served(release, '0.62.0', '0.62.0'), env: { ...env, ...change } });
+    assert.match(result.error, /Discard recovery requires a manual main dispatch/);
+    assert.equal(result.output, '');
+  }
 });
 
 test('failed installer recovery accepts verified hosted revisions only', { skip: process.platform === 'win32' }, t => {
