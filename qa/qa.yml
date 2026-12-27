@@ -30,6 +30,9 @@ routes:
   - path: /network
     expectVisible: "css=[data-qa=network]"
     allowConsole: []
+visual:
+  baselineDir: qa/references/coordinator
+  maxDiffRatio: 0.005
 flows:
   # Public controls only. These flows stop before starting a download, opening
   # an Agent session, contributing compute or purchasing Credits.
