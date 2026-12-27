@@ -398,6 +398,8 @@ These rules apply to the complete repository.
   the coordinator and `qa/agent.qa.yml` for Agent. Failure or an inconclusive run
   blocks the release. Keep their `data-qa` page-root selectors when changing
   those pages, and add a route only after it passes three consecutive local runs.
+  Keep the Agent language picker checks and the signed-out references in
+  `qa/references/agent` aligned across desktop, tablet and mobile.
   Routes cover public, signed-out pages without writes. Agent signed-in checks use
   only the dedicated release QA account and its `/agent/qa-sign-in` password path;
   everyone else keeps emailed codes behind Turnstile (see src/agent/AGENTS.md).
