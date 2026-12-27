@@ -1,4 +1,4 @@
-import { verifiedMagnitude } from "../contracts/magnitude.js";
+import { isWholeAdapter, verifiedReplica } from "../contracts/whole-model-replica.js";
 import { DEPLOYMENT_CANARY_MAXIMUM_AGE_MS, validateDeploymentCanaryEvidence } from "../contracts/deployment-canary.js";
 import { nativeReplicaEvidenceSchema } from "../contracts/native-replica-evidence.js";
 import type { ModelDeployment } from "../contracts/types.js";
@@ -11,8 +11,8 @@ export function verifiedContributionCanary(input: {
 }): string {
   const { owner, deployment, modelDigest, observedUntil } = input;
   if (!owner || deployment?.verificationState !== "verified") throw new Error("economic_contribution_verified_canary_is_missing");
-  if (deployment.adapter === "magnitude" && (owner.identityId !== input.physicalNodeId
-    || !verifiedMagnitude(owner, deployment, input.currentSessionId, observedUntil, true))) {
+  if (isWholeAdapter(deployment.adapter) && (owner.identityId !== input.physicalNodeId
+    || !verifiedReplica(owner, deployment, input.currentSessionId, observedUntil, true))) {
     throw new Error("economic_contribution_canary_binding_is_invalid");
   }
   const native = deployment.nativeReplicaEvidence;

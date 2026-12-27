@@ -1,4 +1,5 @@
-import { isMagnitudeModel } from "../contracts/magnitude.js";
+import { isMuseModel } from "../contracts/muse.js";
+import { isWholeModel } from "../contracts/whole-model-replica.js";
 import type { FastifyBaseLogger } from "fastify";
 import type { JobStreamEvent } from "./mesh-service.js";
 import type { EconomicLedger } from "../economy/economic-ledger.js";
@@ -30,12 +31,15 @@ export function createInferenceSettlement(context: {
     recovery: NonNullable<Extract<JobStreamEvent, { type: "completed" }>["result"]["recovery"]>;
     executionReceiptId: string;
   }): Promise<void> => {
-    const magnitude = isMagnitudeModel(input.modelId);
-    if (magnitude && (!input.funded || !creditWallet || input.routeClass !== "replica")) return;
+    const wholeModel = isWholeModel(input.modelId);
+    if (wholeModel && (!input.funded || !creditWallet || input.routeClass !== "replica")) return;
     const pricingRoute = input.routeClass === "pipeline"
       ? "distributed-pipeline" as const
       : "remote-replica" as const;
-    const createdAt = Date.now();
+    // The coordinator's completion time is stable across retries of a Muse receipt.
+    const now = Date.now();
+    const createdAt = isMuseModel(input.modelId) ? input.networkTrace.observedUntil : now;
+    if (createdAt > now) return;
     const policy = (await economicLedger.resolvePricingPolicy(input.modelId, pricingRoute, createdAt));
     if (!policy) return;
     const weights = new Map<string, number>();
@@ -72,7 +76,7 @@ export function createInferenceSettlement(context: {
         contributors: [...weights].map(([nodeId, weight]) => ({ nodeId, weight })),
         createdAt,
       };
-      if (creditWallet) await creditWallet.settle(settlement, { requireHoldAndOwner: magnitude });
+      if (creditWallet) await creditWallet.settle(settlement, { requireHoldAndOwner: wholeModel });
       else await economicLedger.settle(settlement);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);

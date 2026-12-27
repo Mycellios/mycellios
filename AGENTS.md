@@ -1335,6 +1335,15 @@ These rules apply to the complete repository.
   the complete workspace suite. Shared contracts still typecheck web/API/worker/Desktop;
   keep executor sibling regressions and the dedicated PostgreSQL/native/browser gates.
 
+- Native Muse text (`mycellios-muse-glimmer-1.5-30b`) requires one paired
+  Linux CUDA device, exclusive `MYCELLIOS_MUSE_NODE` and independently qualified
+  `MYCELLIOS_MUSE_APPROVALS` per device. Preserve the binary and GGUF pins,
+  session canary, physical fingerprints, sealed lease and payer hold. Only the
+  current owner can earn the transfer. The v2 pricing policy uses denominator
+  20 for both reservations and receipts. See docs/DEVELOPMENT.md and check
+  muse-replica, muse-pricing and magnitude-network with isolated PostgreSQL.
+  Keep the managed route and private GGUF pilot separate from native receipts.
+
 - An enrolled Linux node can supervise a dedicated Muse process with
   MYCELLIOS_NODE_GGUF (docs/DEVELOPMENT.md). Keep runtime.residentModels
   observational, preserve owner pause/drain and never offer the same GPU for

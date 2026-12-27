@@ -32,7 +32,7 @@ import type { AdapterChunk, AdapterMetrics, InferenceAdapter } from "../adapters
 import { HeartbeatObservation } from "./heartbeat-observation.js";
 import { createAdapter } from "../adapters/factory.js";
 import { contentFreeFailure } from "./content-free-failure.js";
-import { isMagnitudeModel } from "../contracts/magnitude.js";
+import { isWholeAdapter, isWholeModel } from "../contracts/whole-model-replica.js";
 import { SEALED_LEASES_HEADER, sealedLeaseSchema } from "../contracts/sealed-lease.js";
 import { leaseOfferJob, sealingHello, type WorkerSealingKey } from "./sealed-lease-offer.js";
 import { sha256Text } from "../core/json.js";
@@ -168,17 +168,15 @@ export interface WorkerAgentOptions {
   agentVersion?: string | undefined;
   /** Exact sealed source identity reported to the coordinator. */
   buildIdentity?: import("../contracts/build-identity.js").NativeBuildIdentity | undefined;
-  /**
-   * Keeps the authenticated control channel alive while compute contribution
-   * is paused. Omit this for workers that cannot persist administrator
-   * commands.
-   */
+  /** Keep control alive while paused. Only for workers that persist administrator commands. */
   contributionControl?: {
     initialEnabled: boolean;
     onRemoteChange?: (enabled: boolean) => Promise<void> | void;
   };
   /** Local fail-closed admission policy for schedule and exact model allowlists. */
   workAdmissionPolicy?: (model: string | null, at: Date) => string | null;
+  /** Publish the physical identity for settlement but refuse all stage launches. */
+  exclusiveReplica?: boolean;
   distributedExecutor?: {
     nodeId: string;
     stageHost: string;
@@ -1068,7 +1066,8 @@ export class WorkerAgent {
         downlinkMbps: 100,
       },
       ...(this.options.distributedExecutor
-        ? { distributedExecutor: executorCapability(this.options.distributedExecutor, this.directTransportAdvertisement) }
+        ? { distributedExecutor: { ...executorCapability(this.options.distributedExecutor, this.directTransportAdvertisement),
+          ...(this.options.exclusiveReplica ? { exclusiveReplica: true as const } : {}) } }
         : {}),
     };
   }
@@ -1403,7 +1402,7 @@ export class WorkerAgent {
           this.sendMessage("lease.reject", { jobId: message.payload.jobId, leaseId: message.payload.leaseId, reason: "sealed_lease_invalid" });
           break;
         }
-        if (isMagnitudeModel(job.request.model) && !message.payload.sealed) {
+        if (isWholeModel(job.request.model) && !message.payload.sealed) {
           this.sendMessage("lease.reject", { jobId: job.jobId, leaseId: job.leaseId, reason: "sealed_lease_required" }); break;
         }
         void this.execute(job);
@@ -1981,13 +1980,13 @@ export class WorkerAgent {
         && candidate.modelDigest === challenge.modelDigest
         && candidate.activationId === challenge.activationId,
     );
-    const adapter = deployment?.adapter === "magnitude"
+    const adapter = isWholeAdapter(deployment?.adapter)
       ? this.options.nativeReplica?.adapterFor(challenge.model, challenge.modelDigest)
       : deployment && this.config.adapter.kind === "mycellios-pipeline" ? this.adapter : null;
     if (!adapter) throw new Error("deployment_canary_target_is_not_local");
     const deadlineAt = Date.parse(challenge.expiresAt);
     const runSample = async (sampleIndex: number, publish: boolean): Promise<void> => {
-      if (adapter.kind === "magnitude" && (!this.acceptsNewWork() || this.workPolicyRejection(challenge.model))) throw new Error("paused");
+      if (isWholeAdapter(adapter.kind) && (!this.acceptsNewWork() || this.workPolicyRejection(challenge.model))) throw new Error("paused");
       const remainingMs = deadlineAt - Date.now();
       if (remainingMs <= 0) throw new Error("evidence_challenge_expired");
       const controller = new AbortController();
@@ -2071,7 +2070,7 @@ export class WorkerAgent {
     for (let index = 0; index < challenge.samples; index += 1) {
       await runSample(index, true);
     }
-    if (adapter.kind === "magnitude") await this.sendHeartbeat();
+    if (isWholeAdapter(adapter.kind)) await this.sendHeartbeat();
   }
 
   private async prepareDistributedRuntime(
@@ -2083,7 +2082,7 @@ export class WorkerAgent {
     try {
       this.assertCurrentRuntimePreparation(generation);
       const executor = this.options.distributedExecutor;
-      if (!executor) throw new Error("distributed_executor_is_not_enabled");
+      if (!executor || this.options.exclusiveReplica) throw new Error("distributed_executor_is_not_enabled");
       validatePythonLaunchDescription(input);
       const description = input as PythonPipelineLaunchDescription;
       const policyRejection = this.workPolicyRejection(description.modelIdentity.id);
@@ -2138,7 +2137,7 @@ export class WorkerAgent {
     const executor = this.options.distributedExecutor;
     let controller: AbortController | undefined;
     try {
-      if (!executor) throw new Error("distributed_executor_is_not_enabled");
+      if (!executor || this.options.exclusiveReplica) throw new Error("distributed_executor_is_not_enabled");
       if (!isLaunchAgentStartRequest(input)) throw new Error("distributed_launch_request_is_invalid");
       if (input.nodeId !== executor.nodeId) throw new Error("distributed_launch_node_mismatch");
       const requestIdentity = JSON.stringify(input);
@@ -2411,7 +2410,7 @@ export class WorkerAgent {
       // sealed multi-sample activation canary. Keep production pipeline
       // scheduling metrics immutable until a new bound canary is published.
       if (
-        this.config.adapter.kind !== "mycellios-pipeline" && adapter.kind !== "magnitude"
+        this.config.adapter.kind !== "mycellios-pipeline" && !isWholeAdapter(adapter.kind)
         && this.capabilities
         && measuredTokensPerSecond > 0
       ) {
@@ -2430,7 +2429,7 @@ export class WorkerAgent {
         };
       }
       const estimatedLimit = !["kokoro", "transcription", "embedding", "decision"].includes(adapter.kind)
-        && (adapter.kind === "magnitude" ? metrics.outputTokens : outputTokens) >= (payload.request.max_tokens ?? Infinity);
+        && (isWholeAdapter(adapter.kind) ? metrics.outputTokens : outputTokens) >= (payload.request.max_tokens ?? Infinity);
       const result: CompletionResult = {
         jobId: payload.jobId,
         leaseId: payload.leaseId,
@@ -2564,7 +2563,7 @@ export class WorkerAgent {
       ...this.capabilities,
       deployments: this.capabilities.deployments.map((deployment) => ({
         ...deployment,
-        freeSlots: deployment.adapter === "magnitude" ? Math.min(deployment.freeSlots, freeSlots) : freeSlots,
+        freeSlots: isWholeAdapter(deployment.adapter) ? Math.min(deployment.freeSlots, freeSlots) : freeSlots,
       })),
     };
   }

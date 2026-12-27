@@ -1,9 +1,10 @@
+import { isMuseModel, MUSE_MODEL } from "../contracts/muse.js";
 import { isMagnitudeModel } from "../contracts/magnitude.js";
 import { VOICE_PROVIDER, OMNI_PROVIDER, LENS_PROVIDER } from "./managed-pricing.js";
 import { isTranscriptionModel, MAX_TRANSCRIPTION_TOKENS } from "../contracts/transcription.js";
 import { sha256CanonicalEvidence } from "../core/json.js";
 import type { MeshDatabase } from "../storage/database.js";
-import type { EconomicLedger, EconomicSettlementInput } from "./economic-ledger.js";
+import { musePricingId, nativeUsageMicrounits, type EconomicLedger, type EconomicSettlementInput } from "./economic-ledger.js";
 import { PromotionalCredits } from "./promotional-credits.js";
 
 /** Apply with the existing migration owner before enabling contribution funding. */
@@ -190,14 +191,13 @@ export class ContributionCreditWallet {
 
   async reserve(id: string, accountId: string, request: { model: string; messages: unknown[]; max_tokens?: number | undefined }, idempotencyKey?: string | null): Promise<void> {
     const now = Date.now();
-    const routes = isMagnitudeModel(request.model)
+    const routes = isMagnitudeModel(request.model) || isMuseModel(request.model)
       ? ["remote-replica"] as const : ["remote-replica", "distributed-pipeline"] as const;
     const policies = (await Promise.all(routes
       .map(route => this.ledger.resolvePricingPolicy(request.model, route, now)))).filter(policy => policy !== null);
     if (!policies.length) throw new Error("contribution_pricing_unavailable");
     const inputBound = isTranscriptionModel(request.model) ? MAX_TRANSCRIPTION_TOKENS : Buffer.byteLength(JSON.stringify(request.messages), "utf8") + request.messages.length * 64;
-    const maxima = policies.map(policy => BigInt(inputBound) * BigInt(policy.inputMicrounitsPerToken)
-      + BigInt(request.max_tokens ?? 256) * BigInt(policy.outputMicrounitsPerToken));
+    const maxima = policies.map(policy => nativeUsageMicrounits(policy, inputBound, request.max_tokens ?? 256));
     const maximum = Number(maxima.reduce((a, b) => a > b ? a : b));
     if (!Number.isSafeInteger(maximum) || maximum <= 0) throw new Error("contribution_quote_invalid");
     const digest = sha256CanonicalEvidence(request);
@@ -269,7 +269,14 @@ export class ContributionCreditWallet {
   async settle(input: EconomicSettlementInput, options: { requireHoldAndOwner?: boolean } = {}) {
     return await this.database.transaction(async () => {
       const hold = await this.database.raw.prepare("SELECT * FROM economic_credit_holds WHERE job_id=?").get(input.jobId);
-      if (options.requireHoldAndOwner && !hold) throw new Error("contribution_hold_missing");
+      const requireHoldAndOwner = options.requireHoldAndOwner || input.pricingPolicyId === musePricingId;
+      if (requireHoldAndOwner && !hold) throw new Error("contribution_hold_missing");
+      if (hold && input.pricingPolicyId === musePricingId) {
+        const usage = await this.database.raw.prepare(`SELECT u.id FROM api_usage u
+          JOIN api_contribution_funded_usage f ON f.usage_id=u.id
+          WHERE u.id=? AND u.model=? AND u.user_id=?`).get(String(hold.id), MUSE_MODEL, input.payerAccountId);
+        if (!usage || input.contributors.length !== 1) throw new Error("contribution_settlement_invalid");
+      }
       const result = await this.ledger.settle(input);
       if (hold) {
         if (hold.account_id !== result.payerAccountId || result.grossMicrounits > Number(hold.amount_microunits)
@@ -292,7 +299,7 @@ export class ContributionCreditWallet {
         if (credit.amountMicrounits <= 0) continue;
         const owner = await this.database.getNodeOwnership("device", credit.nodeId);
         if (!owner || owner.status !== "active" || owner.updatedAt > evidence.observedFrom) {
-          if (options.requireHoldAndOwner) throw new Error("contribution_owner_changed");
+          if (requireHoldAndOwner) throw new Error("contribution_owner_changed");
           continue;
         }
         const transfer = { settlementId: result.id, nodeId: credit.nodeId, accountId: owner.accountId,
