@@ -35,6 +35,9 @@ place.
    Jarvis owns promotion, approval, rollback and health checking. A manual image
    build cannot promote.
 4. The deployment run waits for Jarvis to report `deployed` for the exact commit.
+   When Jarvis reports `needs_human` for that commit, the polling step fails
+   immediately and leaves the decision with the operator. This releases the
+   deployment queue without approving, retrying or cancelling the intent.
    A full database restore can exceed the public probe window. Start that
    window after promotion, then confirm the exact revision at the coordinator
    and both the revision and shared version at Agent readiness. Installer
