@@ -592,6 +592,9 @@ test('all releases retain the common CI and Jarvis gates without waiting for ins
   const verifyHosted = request.indexOf('node scripts/product-release.mjs verify-hosted');
   assert.ok(ci >= 0 && ci < assertHosted && assertHosted < call && call < deployed);
   assert.ok(deployed < verifyWeb && deployed < verifyHosted, 'Readiness must start after Jarvis has finished its restore and promotion');
+  const poll = request.slice(request.indexOf('case "$code:$status" in'), request.indexOf('sleep 30', deployed));
+  assert.match(poll, /2\?\?:needs_human\)\s+echo "[^"]*"\s+exit 1 ;;/);
+  assert.match(poll, /2\?\?:deployed\).*break ;;/);
   assert.match(request, /2\?\?:failed\|2\?\?:rolled_back\|2\?\?:superseded\).*exit 1/);
   assert.match(request, /\.sha == \$sha/);
   assert.match(request, /group: jarvis-production-deployment\s+cancel-in-progress: false\s+queue: max/);

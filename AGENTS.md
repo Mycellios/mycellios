@@ -382,6 +382,8 @@ These rules apply to the complete repository.
   restored copy before promoting. `ci.yml` stays read-only. The
   `JARVIS_DEPLOY_URL` repository variable enables hosted releases through Jarvis. Never use
   self-hosted runners on this public repository or the retired server/Dokploy routes.
+  End the deployment wait on `needs_human` for the exact revision. Preserve
+  the full preparation and promotion budget while Jarvis is still working.
   Verify workflow changes with `node --test scripts/ci-fast-delivery.test.mjs`
   through the shared queue; do not re-enable the paused full suites implicitly.
   Self-host planning waits for a selected computer build to finish and checks GHCR
