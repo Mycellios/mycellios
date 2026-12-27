@@ -1,7 +1,7 @@
 import { createCoordinatorDeploymentCanaryEvidence } from "../contracts/deployment-canary.js";
 import type { DeploymentCanaryChallenge } from "../contracts/evidence-challenge.js";
 import type { ModelDeployment } from "../contracts/types.js";
-import { magnitudeApproval, magnitudeExecutorIdentity } from "../contracts/magnitude.js";
+import { replicaApproval, replicaExecutorIdentity } from "../contracts/whole-model-replica.js";
 import { sha256Text } from "../core/json.js";
 import type { StoredWorker } from "../storage/store.js";
 
@@ -22,9 +22,9 @@ export function observedCanary(worker: StoredWorker, deployment: ModelDeployment
   samples: Map<number, PendingCanarySample>;
 }, now: number) {
   const { challenge } = pending;
-  const approval = magnitudeApproval(worker, deployment);
+  const approval = replicaApproval(worker, deployment);
   if (pending.magnitudeIdentity !== null) {
-    if (!approval || magnitudeExecutorIdentity(worker.capabilities) !== pending.magnitudeIdentity) return null;
+    if (!approval || replicaExecutorIdentity(worker.capabilities) !== pending.magnitudeIdentity) return null;
   } else if (deployment.adapter !== "mycellios-pipeline") return null;
   const samples = [...pending.samples.entries()].sort(([a], [b]) => a - b).map(([index, sample]) => ({
     sampleId: `sample-${index}`,

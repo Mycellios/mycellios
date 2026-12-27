@@ -4,6 +4,8 @@ import { dirname, join, resolve } from "node:path";
 import { readNativeRuntimeBuildMetadata } from "../core/native-build-identity.js";
 import { readFileSync } from "node:fs";
 import { loadWorkerConfig } from "../core/config.js";
+import { MuseReplica } from "./muse-replica.js";
+import { safeVramBudget } from "../core/tiers.js";
 import { MagnitudeReplica } from "./magnitude-replica.js";
 import { combineReplicaSlots } from "../worker/native-replica-slot.js";
 import { WorkerAgent } from "../worker/agent.js";
@@ -147,6 +149,8 @@ let failure: unknown = null;
 let lastIncident: { code: string; occurredAt: string } | null = null;
 let componentInUseLease: ComponentInUseLease | null = null;
 let magnitude: MagnitudeReplica | null = null;
+let muse: MuseReplica | null = null;
+const museNode = process.env.MYCELLIOS_MUSE_NODE;
 let memoryReplica: MemoryEmbeddingNodeReplica | null = null;
 let reconciledGeneration: number | undefined;
 let controlDeadline = 0;
@@ -201,7 +205,10 @@ try {
   const detectedVramMiB = device
     ? Math.floor(Math.min(device.totalMemoryBytes, device.runtimeTotalMemoryBytes) / (1024 * 1024))
     : 0;
-  if (dedicated && (process.platform !== "linux" || runtime.verifiedGpuRuntime?.backend !== "cuda"
+  if (museNode !== undefined && (dedicated || seedOnly || process.env.MYCELLIOS_MAGNITUDE_NODE !== undefined)) {
+    throw new Error("muse_requires_exclusive_node");
+  }
+  if ((dedicated || museNode !== undefined) && (process.platform !== "linux" || runtime.verifiedGpuRuntime?.backend !== "cuda"
     || !device || runtime.physicalProbe?.devices.length !== 1 || (config.limits.maxVramMiB && config.limits.maxVramMiB < detectedVramMiB))) {
     throw new Error("resident_requires_dedicated_cuda_device");
   }
@@ -211,7 +218,7 @@ try {
     : cpuOffer?.sharedMemoryMb ?? Math.max(512, Math.floor(config.limits.maxRamMiB / 2));
   const workerConfig = loadWorkerConfig(environment.configPath);
   // Operator memory embeddings start here only on demand from this node's owner (specs/memory-embedding-qwen06).
-  memoryReplica = seedOnly || dedicated ? null : createNodeMemoryEmbeddingReplica({
+  memoryReplica = seedOnly || dedicated || museNode !== undefined ? null : createNodeMemoryEmbeddingReplica({
     nodeId: config.nodeId, coordinatorUrl: environment.coordinatorUrl, cachePath: config.runtime.cachePath,
     workspace: join(host.stateDirectory, "memory-embedding-replica"), pythonExecutable: environment.pythonExecutable,
     pythonPath: environment.pythonPath, windowsJobBrokerExecutable: environment.windowsJobBrokerExecutable,
@@ -236,6 +243,18 @@ try {
               && Math.min(detectedVramMiB, config.limits.maxVramMiB || detectedVramMiB) >= profile.memoryMiB),
       });
     } catch { console.warn("Invalid Magnitude configuration. Network replica disabled."); }
+  }
+  if (museNode !== undefined) {
+    if (!runtimeMetadata.buildIdentity) throw new Error("muse_requires_build_identity");
+    try {
+      muse = new MuseReplica(JSON.parse(museNode), {
+        nodeId: config.nodeId, buildSourceId: runtimeMetadata.buildIdentity.sourceId,
+        enabled: profile => Date.now() < controlDeadline && !!agent?.canServeResidentModel
+          && reconciledGeneration === agent.nodeControlSession?.generation
+          && !nodeWorkRejection(profile.model, new Date()) && profile.deviceName === device?.name
+          && profile.memoryMiB <= safeVramBudget(offeredMemoryMiB),
+      });
+    } catch { throw new Error("muse_invalid_configuration"); }
   }
   const admissionSigner = await new NodeIdentityStore(
     config.coordinator.identityPath,
@@ -263,7 +282,7 @@ try {
     beforeSignedAdmission: (input) => enrollmentBootstrap.redeem(input),
     reconnect: true,
     advertiseDeployment: false,
-    nativeReplica: combineReplicaSlots(memoryReplica, magnitude),
+    nativeReplica: combineReplicaSlots(memoryReplica, magnitude, muse),
     agentVersion: version,
     ...(runtimeMetadata.buildIdentity ? { buildIdentity: runtimeMetadata.buildIdentity } : {}),
     ...(runtime.verifiedGpuRuntime ? { verifiedGpuRuntime: runtime.verifiedGpuRuntime } : {}),
@@ -276,9 +295,11 @@ try {
       physicalVramMb: runtime.verifiedGpuRuntime?.backend === "directml" && runtime.preferredHardwareGpu.vendor === "intel" ? 0 : detectedVramMiB,
       ...(runtime.verifiedGpuRuntime?.backend === "directml" && runtime.preferredHardwareGpu.vendor === "intel" ? { sharedMemoryMb: detectedVramMiB, unifiedMemory: true } : {}),
     } } : {}),
+    // Keep physical identity for receipts while excluding distributed stages.
     distributedExecutor: runtime.executor,
+    exclusiveReplica: !!muse,
     // A seed-only node claims no runtime performance; its probes would start Python.
-    ...(seedOnly || dedicated ? {} : { runtimePerformanceProfileProbe: () => probeRuntimePerformanceProfile({
+    ...(seedOnly || dedicated || muse ? {} : { runtimePerformanceProfileProbe: () => probeRuntimePerformanceProfile({
       pythonExecutable: environment.pythonExecutable,
       pythonPath: [environment.pythonPath],
       backend: runtime.verifiedGpuRuntime?.backend ?? "cpu",
@@ -373,6 +394,7 @@ try {
   governor.start();
   memoryReplica?.start();
   magnitude?.start();
+  muse?.start();
   if (pendingComponentActivation && componentLifecycle) {
     await componentLifecycle.markActivationHealthy();
     pendingComponentActivation = false;
@@ -480,10 +502,10 @@ try {
             await agent?.stop();
             return;
           }
-          if (!dedicated || !resident) return;
           if (commandClientAbort?.signal.aborted) return;
           reconciledGeneration = snapshot.generation;
           controlDeadline = Date.now() + 30_000;
+          if (!dedicated || !resident) return;
           if (!resident.allowed("muse")) {
             if (!resident.active) service?.controller.abort();
             return;
@@ -535,6 +557,7 @@ try {
   if (memoryHoldRestart) clearTimeout(memoryHoldRestart);
   await artifactSeed?.stop().catch(() => undefined);
   magnitude?.stop();
+  await muse?.stop();
   await memoryReplica?.stop().catch(() => undefined);
   await agent?.stop().catch(() => undefined);
   await componentInUseLease?.release().catch(() => undefined);

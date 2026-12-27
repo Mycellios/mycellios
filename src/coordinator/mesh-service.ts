@@ -1,4 +1,5 @@
-import { verifiedMagnitude } from "../contracts/magnitude.js";
+import { isMuseModel } from "../contracts/muse.js";
+import { isWholeAdapter, verifiedReplica } from "../contracts/whole-model-replica.js";
 import { isTranscriptionModel, isTranscriptionDeployment, parseTranscriptionRequest, verifiedTranscriptionEnvelope } from "../contracts/transcription.js";
 import { isSpeechDeployment } from "../contracts/speech.js";
 import { DECISION_DEADLINE_MS, DECISION_MODEL, isDecisionDeployment, parseDecisionRequest, verifiedDecisionEnvelope } from "../contracts/decision.js";
@@ -218,6 +219,9 @@ export class MeshService extends EventEmitter<MeshServiceEvents> {
       ownerAccountId?: string | null;
     } = {},
   ): Promise<JobHandle> {
+    if (isMuseModel(request.model) && (!submitOptions.requireSettlementEvidence || !submitOptions.ownerAccountId)) {
+      throw new MeshServiceError("contribution_funding_required", "Muse requires account Credits.", 402);
+    }
     if (operatorReleaseRevision && !/^[a-f0-9]{40}$/.test(operatorReleaseRevision)) throw new Error("Invalid operator release revision");
     if (this.admissionClosed) {
       throw new MeshServiceError("coordinator_draining", "This coordinator is handing over to another instance; retry the request.", 503);
@@ -1106,10 +1110,10 @@ export class MeshService extends EventEmitter<MeshServiceEvents> {
     if (deployment.modelDigest !== job.modelDigest) {
       return { ok: false, reason: "Model digest mismatch" };
     }
-    if (deployment.adapter === "magnitude" && (!result.text.trim() || result.metrics.outputTokens < 1
+    if (isWholeAdapter(deployment.adapter) && (!result.text.trim() || result.metrics.outputTokens < 1
       || result.metrics.inputTokens + result.metrics.outputTokens > deployment.contextLimit
-      || !verifiedMagnitude(worker, deployment, this.hub.currentWorkerSessionId(worker.id), Date.now(), runtime.requireSettlementEvidence))) {
-      return { ok: false, reason: "Magnitude execution is unverified" };
+      || !verifiedReplica(worker, deployment, this.hub.currentWorkerSessionId(worker.id), Date.now(), runtime.requireSettlementEvidence))) {
+      return { ok: false, reason: "Whole-model execution is unverified" };
     }
     const expectedInput = runtime.promptCheckpoint.inputTokens;
     const promptBytes = runtime.promptCheckpoint.request.messages.reduce(

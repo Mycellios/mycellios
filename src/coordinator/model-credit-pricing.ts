@@ -1,4 +1,5 @@
-import type { EconomicLedger } from "../economy/economic-ledger.js";
+import { isMuseModel } from "../contracts/muse.js";
+import { museTokenPrices, type EconomicLedger } from "../economy/economic-ledger.js";
 import type { ManagedModel,ManagedCatalogDiscovery } from "../contracts/managed-provider.js";
 import { isTranscriptionModel } from "../contracts/transcription.js";
 import { ZONOS_MODEL } from "../contracts/speech.js";
@@ -23,8 +24,8 @@ export async function nativeCreditMetadata(ledger: EconomicLedger,
   const priced = policies.filter(policy => policy !== null);
   return { processing: "network" as const, creditEligible: true, pricing: {
     currency: "credits" as const, unit: "token" as const, serviceFeeBasisPoints: 0 as const, estimate: "maximum" as const,
-    input: credits(Math.max(...priced.map(p => p.inputMicrounitsPerToken))),
-    output: credits(Math.max(...priced.map(p => p.outputMicrounitsPerToken))) } };
+    input: isMuseModel(model.id) ? museTokenPrices.input : credits(Math.max(...priced.map(p => p.inputMicrounitsPerToken))),
+    output: isMuseModel(model.id) ? museTokenPrices.output : credits(Math.max(...priced.map(p => p.outputMicrounitsPerToken))) } };
 }
 
 export async function mycelliosModelCatalog(models: AvailableModel[],
@@ -37,6 +38,7 @@ export async function mycelliosModelCatalog(models: AvailableModel[],
     // whose window cannot hold their prompt instead of failing every request.
     ...(model.contextLimit ? { context_length: model.contextLimit } : {}),
     ...(model.maxOutputTokens ? { max_output_tokens: model.maxOutputTokens } : {}),
+    ...(isMuseModel(model.id) ? { task: "chat", supports_tools: false } : {}),
     ...(isTranscriptionModel(model.id) ? { task: "transcription", max_audio_seconds: 30 } : {}),
     ...(model.id === ZONOS_MODEL ? { task: "speech", modality: "speech", supports_tools: false } : {}),
     // The decision replica answers one bounded question (tiny window, no tools): it is

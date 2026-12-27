@@ -53,7 +53,7 @@ import {
   engineRuntimeExactnessMatches, engineRuntimeMeasurementSchema, sealEngineRuntimeProfile,
 } from "../contracts/engine-runtime-profile.js";
 import { observedCanary, type PendingCanarySample } from "./observed-canary.js";
-import { magnitudeApproval, magnitudeExecutorIdentity } from "../contracts/magnitude.js";
+import { isWholeAdapter, replicaApproval, replicaExecutorIdentity } from "../contracts/whole-model-replica.js";
 import { canonicalEvidenceJson, sha256Text } from "../core/json.js";
 import { engineHostFingerprint } from "../contracts/native-launch-compatibility.js";
 import {
@@ -1119,7 +1119,7 @@ export class WorkerHub extends EventEmitter<HubEvents> {
       .filter((deployment) => deployment.adapter === "mycellios-pipeline"
         || (deployment.freeSlots > 0 && state.sealingPublicKey && state.authorizedSession?.identityKind === "device"
           && state.authorizedSession.identityId === stored.identityId && state.authorizedSession.generation !== null
-          && magnitudeApproval(stored, deployment) !== null))
+          && replicaApproval(stored, deployment) !== null))
       .slice(0, 4)) {
       const current = stored.capabilities.deployments.find(
         (deployment) =>
@@ -1138,7 +1138,7 @@ export class WorkerHub extends EventEmitter<HubEvents> {
         continue;
       }
       this.startDeploymentCanaryChallenge(state, claim, now,
-        claim.adapter === "magnitude" ? magnitudeExecutorIdentity(stored.capabilities) : null);
+        isWholeAdapter(claim.adapter) ? replicaExecutorIdentity(stored.capabilities) : null);
     }
 
     const executor = claims.distributedExecutor;

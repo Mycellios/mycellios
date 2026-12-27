@@ -20,6 +20,9 @@ import { workerAdmissionPublicKeyFingerprint } from "../src/coordinator/worker-a
 import { createCoordinator } from "../src/coordinator/server.js";
 import { mergeCurrentSessionEvidence, stripWorkerDeclaredEvidence } from "../src/coordinator/evidence-authority.js";
 import { sha256Text } from "../src/core/json.js";
+import { MUSE_MODEL, museDeployment, museProfile } from "../src/contracts/muse.js";
+import type { InferenceAdapter } from "../src/adapters/base.js";
+import type { NativeReplicaSlot } from "../src/worker/native-replica-slot.js";
 import { MagnitudeReplica } from "../src/node/magnitude-replica.js";
 import { combineReplicaSlots } from "../src/worker/native-replica-slot.js";
 import { WorkerAgent } from "../src/worker/agent.js";
@@ -77,7 +80,8 @@ async function fixture(nodeId: string, wait = 5, response = reference, selected 
 
 const approve = (nodeId: string) => ({ nodeId, profile, buildSourceId, answerDigest: sha256Text(reference), outputTokens: 4 });
 function approvals(entries: unknown[]) { vi.stubEnv("MYCELLIOS_MAGNITUDE_APPROVALS", JSON.stringify(entries)); }
-async function network(nodes: Array<{ nodeId: string; replica: MagnitudeReplica; gpu?: boolean }>) {
+async function network(nodes: Array<{ nodeId: string; replica: NativeReplicaSlot & { start(): void; stop(): void };
+  gpu?: boolean; physical?: typeof credits }>, catalogModel = model) {
   const networkToken = "magnitude-local-test-only";
   const headers = { authorization: "Bearer " + networkToken };
   const runtime = await createCoordinator({
@@ -87,7 +91,7 @@ async function network(nodes: Array<{ nodeId: string; replica: MagnitudeReplica;
   });
   cleanup.push(() => runtime.close());
   const address = await runtime.app.listen({ host: "127.0.0.1", port: 0 });
-  for (const { nodeId, replica, gpu } of nodes) {
+  for (const { nodeId, replica, gpu, physical = credits } of nodes) {
     replica.start();
     const signer = workerAdmissionSigner(generateWorkerAdmissionCredential());
     await runtime.database.raw.prepare(`INSERT INTO node_ownership
@@ -108,8 +112,8 @@ async function network(nodes: Array<{ nodeId: string; replica: MagnitudeReplica;
         nodeId, stageHost: nodeId + ".relay", stagePort: 9800, computeMode: gpu ? "gpu-only" : "cpu-only", cpuEligible: !gpu,
         ...(gpu ? {
           physicalIdentity: { schema: "gdlp-worker-physical-identity/1" as const, provider: "generic" as const,
-            providerMachineFingerprintSha256: sha256Text("machine"), hostFingerprintSha256: credits.hostFingerprintSha256,
-            gpuFingerprintsSha256: [credits.gpuFingerprintSha256], attestedAt: new Date().toISOString() },
+            providerMachineFingerprintSha256: sha256Text("machine"), hostFingerprintSha256: physical.hostFingerprintSha256,
+            gpuFingerprintsSha256: [physical.gpuFingerprintSha256], attestedAt: new Date().toISOString() },
           acceleration: { schema: "mycellios-accelerator-diagnostics/1" as const, appVersion: "test",
             state: "gpu-ready" as const, backend: "cuda" as const, deviceName: gpuProfile.deviceName,
             gpuVendor: "nvidia", gpuModel: gpuProfile.deviceName, phase: "ready" as const, progressPct: 100,
@@ -125,7 +129,7 @@ async function network(nodes: Array<{ nodeId: string; replica: MagnitudeReplica;
   }
   async function advertised() {
     const catalog = await (await fetch(address + "/v1/models", { headers })).json() as { data: Array<{ id: string; x_replicas: number }> };
-    return catalog.data.find(d => d.id === model)?.x_replicas ?? 0;
+    return catalog.data.find(d => d.id === catalogModel)?.x_replicas ?? 0;
   }
   async function chat() {
     const res = await fetch(address + "/v1/chat/completions", { method: "POST",
@@ -323,3 +327,88 @@ it.skipIf(!postgresUrl)("settles a simulated approved GPU lease only once agains
   expect(await wallet.reserved("payer")).toBe(0);
   expect(await db.raw.prepare("SELECT COUNT(*) AS total FROM economic_settlement_receipts").get()).toMatchObject({ total: 1 });
 }, 20000);
+
+it.skipIf(!postgresUrl)("routes paid Muse to four individually approved simulated devices and settles each receipt once", async () => {
+  const profile = museProfile.parse({ ...gpuProfile, model: MUSE_MODEL, binarySha256: "b".repeat(64) });
+  const entries = ["salad-1", "salad-2", "salad-3", "vast-1"].map(nodeId => ({
+    ...approve(nodeId), profile, credits: {
+      hostFingerprintSha256: sha256Text("host-" + nodeId), gpuFingerprintSha256: sha256Text("gpu-" + nodeId),
+    },
+  }));
+  const configure = (value: typeof entries) => vi.stubEnv("MYCELLIOS_MUSE_APPROVALS", JSON.stringify(value));
+  configure(entries);
+  const nodes = entries.map(({ nodeId, credits: physical }) => {
+    const deployment = museDeployment(profile, nodeId, buildSourceId, sha256Text(nodeId));
+    const adapter: InferenceAdapter = {
+      kind: "muse", async cancel() {}, async warm() {},
+      async probe() { return { kind: "muse", models: [MUSE_MODEL], streaming: true, embeddings: false, reranking: false }; },
+      async metrics() { return { ready: true, activeJobs: 0, loadedModels: [MUSE_MODEL] }; },
+      async *generate(job) {
+        await delay(10);
+        yield { index: 0, text: job.lease ? nodeId : reference, finishReason: "stop" as const,
+          metrics: { inputTokens: 7, outputTokens: 4 } };
+      },
+    };
+    const replica = { start() {}, stop() {}, async cancel() {}, deployments: () => [deployment],
+      adapterFor: (id: string, digest: string) => id === MUSE_MODEL && digest === profile.modelDigest ? adapter : null };
+    return { nodeId, gpu: true, replica, physical };
+  });
+  const { runtime, advertised } = await network(nodes, MUSE_MODEL);
+  await vi.waitFor(async () => expect(await advertised()).toBe(4), { timeout: 7000 });
+  const chat = { ...request, model: MUSE_MODEL };
+  await expect(runtime.service.submit(chat)).rejects.toMatchObject({ code: "contribution_funding_required" });
+  const submit = () => runtime.service.submit(chat, undefined, undefined, undefined,
+    { requireSettlementEvidence: true, ownerAccountId: "payer" });
+  configure(entries.map(e => ({ ...e, credits })));
+  await expect(submit()).rejects.toThrow();
+  configure(entries);
+  const sql = postgres(postgresUrl!, { max: 1, onnotice: () => {} });
+  const schema = "muse_test_" + Math.random().toString(36).slice(2);
+  cleanup.push(async () => { await sql.unsafe(`DROP SCHEMA IF EXISTS ${schema} CASCADE`); await sql.end(); });
+  await createContributionSchema(sql, schema);
+  const db = await MeshDatabase.openPostgres(postgresUrl!, schema);
+  cleanup.push(() => db.close());
+  const ledger = new EconomicLedger(db, { receiptSigning: { keyId: "test", privateKey: generateKeyPairSync("ed25519").privateKey } });
+  await ledger.registerDefaultInternalPricing();
+  const wallet = new ContributionCreditWallet(db, ledger, true);
+  await wallet.initialize();
+  const api = new ApiAccessManager(db, { starterTokens: 0, requestsPerMinute: 100, maxConcurrent: 10, maxActiveKeys: 2 }, {}, true);
+  await api.getOrCreateAccount("payer");
+  await api.getOrCreateAccount("fixture");
+  await db.raw.prepare(`INSERT INTO economic_promotional_grants
+    (id,account_id,issued_by,reason,amount_microunits,created_at,expires_at) VALUES ('test','payer','test','test',2000,?,?)`)
+    .run(Date.now(), Date.now() + 600000);
+  const errors = vi.fn();
+  const settle = createInferenceSettlement({ store: runtime.store, hub: runtime.hub, economicLedger: ledger,
+    creditWallet: wallet, physicalContributionEvidence: new PhysicalContributionEvidenceAuthority(db),
+    logger: { error: errors, warn: errors } });
+  for (const entry of entries) {
+    const { nodeId } = entry;
+    const owner = await runtime.database.getNodeOwnership("device", nodeId);
+    await db.raw.prepare(`INSERT INTO node_ownership
+      (identity_kind,identity_id,account_id,credential_fingerprint,status,generation,created_at,updated_at)
+      VALUES ('device',?,'fixture',?,'active',1,?,?)`).run(nodeId, owner!.credentialFingerprint, Date.now(), Date.now());
+    configure([entry]);
+    const usage = await api.beginUsage("payer", null, chat, true);
+    await wallet.reserve(usage.id, "payer", chat);
+    const handle = await submit();
+    for await (const event of handle.events) {
+      if (event.type === "failed") throw new Error(event.code);
+      if (event.type !== "completed") continue;
+      const { jobId, metrics, networkTrace, recovery } = event.result;
+      expect(networkTrace?.stages[0]).toMatchObject({ deviceType: "gpu", nodeId });
+      await wallet.attach(usage.id, jobId);
+      const input = { userId: "payer", funded: true, jobId, modelId: MUSE_MODEL, routeClass: "replica" as const,
+        inputTokens: metrics.inputTokens, outputTokens: metrics.outputTokens, networkTrace: networkTrace!,
+        recovery: recovery!, executionReceiptId: sha256Text(jobId) };
+      await settle(input);
+      await settle(input);
+    }
+    expect(errors.mock.calls).toEqual([]);
+    await wallet.assertSettled(usage.id);
+  }
+  expect((await wallet.summary("account", "payer")).balanceMicrounits).toBe(1992);
+  expect((await wallet.summary("account", "fixture")).balanceMicrounits).toBe(4);
+  expect(await wallet.reserved("payer")).toBe(0);
+  expect(await db.raw.prepare("SELECT COUNT(DISTINCT node_id) AS total FROM economic_credit_transfers").get()).toMatchObject({ total: 4 });
+}, 30000);

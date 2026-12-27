@@ -1,3 +1,4 @@
+import { isMuseModel } from "../contracts/muse.js";
 import type { ChatCompletionRequest } from "../contracts/types.js";
 import type { ContributionCreditWallet } from "../economy/contribution-credit-wallet.js";
 import type { ApiAccessManager, ApiKeyPrincipal } from "./api-access.js";
@@ -14,6 +15,8 @@ export async function beginContributionUsage(input: {
   if (mode !== undefined && mode !== "contribution-credits")
     throw new MeshServiceError("unsupported_funding_mode", "Unsupported funding mode.", 400);
   const funded = mode === "contribution-credits";
+  if (isMuseModel(request.model) && !funded)
+    throw new MeshServiceError("contribution_funding_required", "Muse requires account Credits.", 402);
   if (funded && (!wallet || principal.kind === "system"))
     throw new MeshServiceError("account_session_required", "Account contribution funding is unavailable.", 403);
   if (funded && wallet && principal.kind !== "system") await wallet.recoverUsage(principal.userId, api);

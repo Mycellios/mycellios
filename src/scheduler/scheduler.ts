@@ -1,4 +1,4 @@
-import { isMagnitudeModel, magnitudeApproval, verifiedMagnitude } from "../contracts/magnitude.js";
+import { isWholeAdapter, isWholeModel, replicaApproval, verifiedReplica } from "../contracts/whole-model-replica.js";
 import { isFreshHostMemory } from "../contracts/host-memory.js";
 import { isSpeechDeployment, ZONOS_MODEL } from "../contracts/speech.js";
 import { randomInt } from "node:crypto";
@@ -343,7 +343,7 @@ export class Scheduler {
     for (const worker of workers) {
       for (const deployment of worker.capabilities.deployments) {
         if (!this.deploymentEvidenceIsEligible(worker, deployment, now)) continue;
-        if (deployment.adapter === "magnitude" && (deployment.freeSlots < 1 || !fitsMemory(worker, deployment, now))) continue;
+        if (isWholeAdapter(deployment.adapter) && (deployment.freeSlots < 1 || !fitsMemory(worker, deployment, now))) continue;
         if (!this.internalPipelineDependenciesConnected(deployment, workers)) continue;
         const entry = models.get(deployment.model) ?? {
           replicas: 0,
@@ -367,7 +367,7 @@ export class Scheduler {
             }
           } else {
             entry.replicas += 1;
-            if (deployment.adapter === "magnitude") {
+            if (isWholeAdapter(deployment.adapter)) {
               entry.maxOutputTokens = Math.min(entry.maxOutputTokens ?? 4096, deployment.contextLimit - 1);
             }
           }
@@ -385,7 +385,7 @@ export class Scheduler {
       replicas: value.replicas,
       pipelines: value.internalPipelines + this.countCompletePipelines(value.stages),
       ...(value.contextLimit ? { contextLimit: value.contextLimit } : {}),
-      ...((value.replicas === 0 || isMagnitudeModel(id)) && value.maxOutputTokens ? { maxOutputTokens: value.maxOutputTokens } : {}),
+      ...((value.replicas === 0 || isWholeModel(id)) && value.maxOutputTokens ? { maxOutputTokens: value.maxOutputTokens } : {}),
     }));
   }
 
@@ -737,8 +737,8 @@ export class Scheduler {
     deployment: ModelDeployment,
     now = Date.now(),
   ): boolean {
-    if (deployment.adapter === "magnitude") {
-      return verifiedMagnitude(worker, deployment, this.evidence.currentWorkerSessionId?.(worker.id), now);
+    if (isWholeAdapter(deployment.adapter)) {
+      return verifiedReplica(worker, deployment, this.evidence.currentWorkerSessionId?.(worker.id), now);
     }
     if (deployment.adapter !== "mycellios-pipeline") return true;
     if (
@@ -917,7 +917,7 @@ function fitsMemory(worker: StoredWorker, deployment: ModelDeployment, now: numb
     return worker.capabilities.gpus.some(gpu => gpu.id === "cell-aggregate" && gpu.vendor === "mycellios"
       && gpu.physicalVramMb === 0 && Math.min(gpu.offeredVramMb, gpu.freeOfferedVramMb) >= deployment.peakVramMb);
   }
-  if (deployment.adapter === "magnitude" && deployment.execution?.backend === "cpu") {
+  if (isWholeAdapter(deployment.adapter) && deployment.execution?.backend === "cpu") {
     const ram = worker.capabilities.hostMemory;
     return !!ram && isFreshHostMemory(ram, now / 1000)
       && Math.min(ram.offeredBytes ?? 0, ram.availableBytes) >= deployment.peakVramMb * 1024 ** 2;
@@ -935,7 +935,7 @@ function deploymentRunsOnGpu(deployment: ModelDeployment): boolean {
 }
 
 function nativeReplicaCanSettle(worker: StoredWorker, deployment: ModelDeployment, now: number): boolean {
-  if (deployment.adapter === "magnitude") return magnitudeApproval(worker, deployment, true) !== null;
+  if (isWholeAdapter(deployment.adapter)) return replicaApproval(worker, deployment, true) !== null;
   if (!NATIVE_REPLICA_ADAPTERS.has(deployment.adapter)) return true;
   const evidence = deployment.nativeReplicaEvidence;
   return deployment.verificationState === "verified" && evidence !== undefined
