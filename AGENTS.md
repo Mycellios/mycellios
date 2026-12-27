@@ -799,7 +799,7 @@ These rules apply to the complete repository.
 - Coordinator schema statements (DDL) live only under the `schemaPaths` of
   `config/ddl-locations.json`. `config/coordinator-schema.lock.json` fingerprints
   their schema SQL as sorted per-file hashes without paths, preserving duplicates.
-  Include DDL literals and `SCHEMA_VERSION`; hash whole files for `.sql`, `.py`,
+  Include DDL, standalone SQL privileges and `SCHEMA_VERSION`; hash whole files for `.sql`, `.py`,
   unparsed or dynamic DDL except the self-contained managed purchase grants,
   whose full function and role validation are included. This lock is watched by
   Jarvis to decide when to copy the coordinator database before a release.

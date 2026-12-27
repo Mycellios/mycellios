@@ -98,3 +98,16 @@ test('unrecognised role interpolation keeps the full file in scope', () => {
   const source = 'const runtimeRole = "guest"; const sql = `CREATE POLICY p ON t TO "${runtimeRole}"`;';
   assert.equal(schemaText('x.ts', source), source);
 });
+
+test('standalone grants and revocations are fingerprinted even without table changes', () => {
+  const file = 'src/storage/access.ts';
+  const lock = source => schemaLock([file], () => source, config);
+  const schema = 'const sql = "CREATE TABLE jobs(id int)";';
+  for (const statement of ['GRANT SELECT ON jobs TO reader', 'REVOKE ALL ON jobs FROM reader']) {
+    const access = 'const access = "' + statement + '";';
+    assert.notDeepEqual(lock(schema + access), lock(schema));
+    assert.notDeepEqual(lock(access), lock(access.replace('reader', 'writer')));
+  }
+  const source = readFileSync(new URL('../src/storage/coordinator-instances.ts', import.meta.url), 'utf8');
+  assert.notDeepEqual(lock(source), lock(source.replace('GRANT SELECT, INSERT', 'GRANT SELECT')));
+});

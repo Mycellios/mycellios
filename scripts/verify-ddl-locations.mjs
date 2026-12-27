@@ -73,7 +73,11 @@ export function stringLiterals(source) {
 }
 
 const sha256 = text => createHash('sha256').update(text).digest('hex');
-const ddlCount = text => (text.match(new RegExp(DDL.source, 'gi')) ?? []).length;
+// Include standalone privilege statements in schema files without matching
+// ordinary references to credit grants elsewhere in the repository.
+const privilege = /\b(?:grant|revoke)\s+(?:all|select|insert|update|delete|truncate|references|trigger|create|connect|temporary|temp|execute|usage|set|alter\s+system|maintain|grant\s+option\s+for)\b/i;
+const schemaStatement = new RegExp(DDL.source + '|' + privilege.source, 'i');
+const ddlCount = text => (text.match(new RegExp(schemaStatement.source, 'gi')) ?? []).length;
 
 // A role parameter validated inside the same function has no dependency on the
 // surrounding billing code. Fingerprint the entire function, including its guard.
@@ -106,7 +110,7 @@ export function schemaText(file, content) {
   if (total === 0) return null;
   if (!SCRIPT.test(file)) return text;
   const literals = stringLiterals(text);
-  const ddlLiterals = literals.filter(literal => DDL.test(literal));
+  const ddlLiterals = literals.filter(literal => schemaStatement.test(literal));
   const covered = ddlLiterals.reduce((sum, literal) => sum + ddlCount(literal), 0);
   if (literals.unparsed || covered !== total) return text;
   const dynamic = ddlLiterals.some(literal => literal.includes('${'));
