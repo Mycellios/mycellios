@@ -1,3 +1,4 @@
+import { isMuseModel } from "./muse.js";
 import { validVoluntaryReplica } from "./voluntary-free.js";
 import { isTranscriptionDeployment, isTranscriptionModel, transcriptionDigestFor, transcriptionWorkerAdapterSchema, parseTranscriptionRequest } from "./transcription.js";
 import { isMagnitudeModel } from "./magnitude.js";
@@ -32,9 +33,10 @@ const adapterKind = z.enum([
   "decision",
   "mycellios-pipeline",
   "magnitude",
+  "muse",
   "mock",
 ]);
-const deploymentAdapterKind = z.enum(["mycellios-pipeline", "magnitude", "transcription", "kokoro", "embedding", "decision", "mock"]);
+const deploymentAdapterKind = z.enum(["mycellios-pipeline", "magnitude", "muse", "transcription", "kokoro", "embedding", "decision", "mock"]);
 const executionBackend = z.enum(["cpu", "cuda", "rocm", "directml", "mps", "xpu", "vulkan", "webgpu"]);
 const sha256Digest = z.string().regex(/^sha256:[0-9a-f]{64}$/);
 
@@ -131,9 +133,9 @@ export const chatCompletionRequestSchema = z.object({
     }
   }).optional(),
 }).strict().superRefine((request, context) => {
-  if (isMagnitudeModel(request.model) && (request.max_tokens > 4096 || request.messages.length > 128
+  if ((isMagnitudeModel(request.model) || isMuseModel(request.model)) && (request.max_tokens > 4096 || request.messages.length > 128
     || request.messages.some(m => !["system", "user", "assistant"].includes(m.role) || m.content.length > 65536))) {
-    context.addIssue({ code: "custom", message: "Magnitude accepts bounded text chat only" });
+    context.addIssue({ code: "custom", message: "Whole-model replica accepts bounded text chat only" });
   }
   if (isTranscriptionModel(request.model)) {
     try { parseTranscriptionRequest(request); }
@@ -228,13 +230,15 @@ export const deploymentSchema = z
       }
     }
     const magnitude = deployment.adapter === "magnitude";
-    if (magnitude !== isMagnitudeModel(deployment.model) || (magnitude && (
+    const muse = deployment.adapter === "muse";
+    if (magnitude !== isMagnitudeModel(deployment.model) || muse !== isMuseModel(deployment.model)
+      || (muse && deployment.execution?.backend !== "cuda") || ((magnitude || muse) && (
       deployment.mode !== "replica" || deployment.stage || deployment.internalPipeline || deployment.nativeReplicaEvidence
       || deployment.maxConcurrency !== 1 || deployment.freeSlots > 1 || deployment.execution?.stages?.length !== 1
       || !sha256Digest.safeParse(deployment.modelDigest).success))) {
-      context.addIssue({ code: "custom", message: "Magnitude requires a dedicated whole-model replica" });
+      context.addIssue({ code: "custom", message: "This model requires a dedicated whole-model replica" });
     }
-    if (deployment.adapter === "mycellios-pipeline" || magnitude) {
+    if (deployment.adapter === "mycellios-pipeline" || magnitude || muse) {
       if (
         !deployment.activationId
         || !deployment.verificationState
@@ -390,6 +394,7 @@ export const workerCapabilitiesSchema = z.object({
     .object({
       protocol: z.enum(["gdlp-worker-tunnel/1", "gdlp-worker-tunnel/2"]),
       streamRecovery: z.literal("offset-ack-v1").optional(),
+      exclusiveReplica: z.literal(true).optional(),
       nodeId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/),
       stageHost: z.string().min(1).max(253),
       stagePort: z.number().int().min(1).max(65_535),

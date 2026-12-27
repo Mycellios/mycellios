@@ -6,6 +6,77 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.158.0] - 2026-12-27
+
+### Security
+
+- Add an approval rule for a specific tool in Settings. Requests from another Mico now wait for your approval even in Never ask mode. Existing rules are preserved.
+- Ask for fresh consent before sending messages or media to shared GPU hosts. Model settings list the hosts and prices for Muse, Qwen Image and MiniMax H3.
+
+### Added
+
+- Authorize Centinela to review Boat recovery requests for up to two hours in your private chat. Your next message in that chat cancels permission for future reviews.
+- Approved Linux GPU nodes can now serve Muse text requests and earn Credits for verified work. Each GPU pairs separately with its owner's account.
+
+### Fixed
+
+- Native agents now accept large replies that arrive together when each message fits within the size limit.
+- The Downloads and Network pages now load their fonts directly from Mycellios. Previously, they could show fallback fonts when Google Fonts was unavailable.
+- Downloads now shows one navigation menu on phones and tablets. Links from the panel keep its sidebar and installer options.
+- Account requests now report a missing sign-in when the linked account cannot refresh its access token.
+
+## [0.157.1] - 2026-12-27
+
+### Security
+
+- Wait for your approval when another Mico, a ticket or a connected agent asks for an action you
+  marked "ask first", even in Never ask mode. What you or your routines ask for still runs without
+  questions, and tools without that mark behave as before.
+
+## [0.157.0] - 2026-12-27
+
+### Changed
+
+- Dark mode on web and Desktop is near black, with clearer separation between the chat, sidebar and composer.
+- Chats are quieter: everything that happens between answers and needs nothing from you sits behind one
+  “In the background” line, with its files and failures counted. Nothing is removed; open the line to see it.
+- The Micos list highlights only what needs you. A stopped Mico shows a small mark instead of red text.
+- When a Mico pauses a request until later, a quiet line in the conversation says when it will continue. Open
+  it to read the details or cancel. The Micos list shows it too, and the card above the composer is gone.
+
+### Fixed
+
+- On narrow screens, replies take up less space and related background updates stay together.
+- The mobile inbox shows each Mico’s status or latest message in larger rows. Favorites scroll
+  in one row, and server settings and chat actions open from menus.
+- When the chat is narrow beside the sidebar, replies and questions use the available width, the
+  time and notes open from the message menu, and the new-messages notice no longer covers text.
+
+## [0.156.2] - 2026-12-27
+
+### Fixed
+
+- Accept names with accents and other letters when a Mico calls a connected MCP tool. Before,
+  Mycellios rejected the call before sending it.
+
+## [0.156.1] - 2026-12-27
+
+### Fixed
+
+- Boat computers can restore saved workspaces when Boat confirms a small file write with a home-relative path.
+
+## [0.156.0] - 2026-12-27
+
+### Added
+
+- Let Jarvis verify which Mico handles a Dirección order when several Micos use one configured connection.
+
+## [0.155.2] - 2026-12-27
+
+### Fixed
+
+- Boat computers restore small files in batches and preserve Linux file names, including backslashes. Names outside UTF-8 are skipped with a warning so the rest of the workspace can load. A stalled startup times out and releases the run, keeping the saved workspace available for another attempt.
+
 ## [0.155.1] - 2026-12-27
 
 ### Fixed

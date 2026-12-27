@@ -116,6 +116,60 @@ or response text is included in the report. Check the model IDs and record
 hardware, memory, quantization and cache settings separately. The client
 cannot establish weight equivalence or certify a distributed route.
 
+## Native Muse text replica
+
+Each GPU needs its own sealed Linux node with a verified CUDA runtime. Start
+with the coordinator version supporting the Muse adapter. Pair each device
+through the contributing account with its own one-use enrollment and protected
+device key. Confirm the device and check ownership in `GET /v1/nodes`. A
+load-balanced endpoint cannot be paired as multiple workers. For replaceable
+cloud machines, require separate secure enrollment delivery per device. Keep
+account credentials, enrollment bundles and node keys out of shared images.
+A replacement with a different physical identity requires fresh qualification.
+
+For an isolated trial, use one spare or drained host. Keep the previous service
+recoverable. Do not start the new node alongside the pilot or a private GGUF
+launcher on the same GPU. Set `MYCELLIOS_MUSE_NODE` in the node service to a JSON
+object with absolute `binaryPath` and `ggufPath`, a free loopback `port` above
+1023, and a `profile` matching the Magnitude fields below with these differences:
+
+- Use model `mycellios-muse-glimmer-1.5-30b`, backend `cuda`, the actual runtime
+  version as three dotted integers, exact device name and measured memory.
+  Set `modelDigest` to the GGUF SHA-256 with the `sha256:` prefix. Supply
+  `binarySha256` as 64 lowercase hex digits for the reviewed llama-server.
+- Use a build supporting LLAMA_API_KEY that returns HTTP 401 for an anonymous
+  GET /v1/models and exposes authenticated /props, /apply-template and /tokenize.
+  Measure long-prompt prefill before advertising the context window. Set
+  GPU_MESH_MODEL_REQUEST_TIMEOUTS_JSON for mycellios-muse-glimmer-1.5-30b
+  to a measured total request budget in milliseconds. For at least 1024 input
+  tokens the configured first-token allowance can grow beyond 120 seconds to
+  half that remaining budget. Without that setting the cap is 120 seconds.
+- Qualify one text slot with all layers on CUDA. Record the exact response
+  digest and number of generated tokens for the public deployment challenge
+  on a trusted reference host with the same executable, template, weights,
+  seed 20260725, temperature zero, thinking disabled and 64 output tokens.
+  Require repeatable results. The node starts its own private process.
+- Set coordinator `MYCELLIOS_MUSE_APPROVALS` to a JSON array. Each entry has
+  `nodeId`, sealed `buildSourceId`, the same `profile`, `answerDigest`,
+  `outputTokens` and mandatory `credits` with independently verified
+  `hostFingerprintSha256` and `gpuFingerprintSha256`. Use prefixed digests.
+  Missing or duplicate device approvals disable admission. Confirm the
+  authenticated session passes the live challenge before enabling user traffic.
+
+Use the native model ID with `x-mycellios-funding: contribution-credits` on
+the account chat API. This text route has one request per GPU, up to 4096
+output tokens and no tools or images. The managed identifier still uses its
+own budget. The native charge in millionths of a Credit is the ceiling of
+(input tokens + 4 × output tokens) / 20. The ordinary 15% platform fee applies
+with integer rounding, except that a one-unit payment goes fully to the node.
+Check a paid receipt, one owner transfer, unchanged balances after replay,
+and pause/resume for each physical device before switching clients. If any
+check fails, drain the native process and remove its approval before restoring
+the previous service. Preserve receipt history.
+
+Run the network and pricing tests with `MYCELLIOS_REFERRAL_TEST_POSTGRES_URL`
+pointing at isolated PostgreSQL. The four test devices use simulated hardware.
+
 ## Opt-in Magnitude network replica
 
 Use a sealed Engine node paired to an account on a coordinator with worker

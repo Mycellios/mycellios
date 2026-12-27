@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=IBM+Plex+Mono:wght@400;500&display=swap');
+@import '../display-fonts.css';
 
 body:has(.studio-page){margin:0;background:var(--dark-surface)}
 .studio-page{--studio-bg:#0b0d0b;--studio-panel:#111411;--studio-raised:#171a17;--studio-line:rgba(240,235,226,.13);--studio-line-strong:rgba(240,235,226,.28);--studio-text:#f2eee7;--studio-muted:#918f89;--studio-dim:#686a64;--studio-accent:#d78b5b;--studio-green:#a9c58f;min-height:100vh;color:var(--studio-text);background:var(--studio-bg);font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.studio-page *{box-sizing:border-box}.studio-page button,.studio-page input,.studio-page textarea{font:inherit}.studio-page button,.studio-page a{-webkit-tap-highlight-color:transparent}.studio-page button:focus-visible,.studio-page a:focus-visible,.studio-page input:focus-visible,.studio-page textarea:focus-visible{outline:2px solid var(--studio-accent);outline-offset:2px}

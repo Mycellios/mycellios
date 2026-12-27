@@ -1,4 +1,5 @@
-import { verifiedMagnitude } from "../contracts/magnitude.js";
+import { isMuseModel, musePrefillTimeout } from "../contracts/muse.js";
+import { isWholeAdapter, verifiedReplica } from "../contracts/whole-model-replica.js";
 import { isTranscriptionModel, isTranscriptionDeployment, parseTranscriptionRequest, verifiedTranscriptionEnvelope } from "../contracts/transcription.js";
 import { isSpeechDeployment } from "../contracts/speech.js";
 import { DECISION_DEADLINE_MS, DECISION_MODEL, isDecisionDeployment, parseDecisionRequest, verifiedDecisionEnvelope } from "../contracts/decision.js";
@@ -218,6 +219,9 @@ export class MeshService extends EventEmitter<MeshServiceEvents> {
       ownerAccountId?: string | null;
     } = {},
   ): Promise<JobHandle> {
+    if (isMuseModel(request.model) && (!submitOptions.requireSettlementEvidence || !submitOptions.ownerAccountId)) {
+      throw new MeshServiceError("contribution_funding_required", "Muse requires account Credits.", 402);
+    }
     if (operatorReleaseRevision && !/^[a-f0-9]{40}$/.test(operatorReleaseRevision)) throw new Error("Invalid operator release revision");
     if (this.admissionClosed) {
       throw new MeshServiceError("coordinator_draining", "This coordinator is handing over to another instance; retry the request.", 503);
@@ -1079,10 +1083,10 @@ export class MeshService extends EventEmitter<MeshServiceEvents> {
     // apply the text decoder's 15-second first-token estimate to its full job.
     if (isDecisionDeployment(deployment)) return Math.max(1_000, Math.min(DECISION_DEADLINE_MS, remainingMs));
     if (isEmbeddingDeployment(deployment) || isMemoryEmbeddingDeployment(deployment)) return Math.max(1_000, Math.min(300_000, remainingMs));
-    // Count the estimated input, not the context size. The template and the
-    // output reservation can put a full 4K request below 4096 input tokens.
     const inputTokens = runtime.promptCheckpoint.inputTokens;
     const configured = modelRequestTimeout(runtime.request.model, this.options.modelRequestTimeoutsMs, 0) > 0;
+    const museWait = deployment?.adapter === "muse" ? musePrefillTimeout(inputTokens, deadlineAt - Date.now(), configured) : undefined;
+    if (museWait !== undefined) return museWait;
     if (configured || (deployment?.internalPipeline && inputTokens >= 4_096)) {
       // Only an operator budget can extend a slow native prefill. Leave half
       // the remaining request time for decoding when extending the 120s cap.
@@ -1106,10 +1110,10 @@ export class MeshService extends EventEmitter<MeshServiceEvents> {
     if (deployment.modelDigest !== job.modelDigest) {
       return { ok: false, reason: "Model digest mismatch" };
     }
-    if (deployment.adapter === "magnitude" && (!result.text.trim() || result.metrics.outputTokens < 1
+    if (isWholeAdapter(deployment.adapter) && (!result.text.trim() || result.metrics.outputTokens < 1
       || result.metrics.inputTokens + result.metrics.outputTokens > deployment.contextLimit
-      || !verifiedMagnitude(worker, deployment, this.hub.currentWorkerSessionId(worker.id), Date.now(), runtime.requireSettlementEvidence))) {
-      return { ok: false, reason: "Magnitude execution is unverified" };
+      || !verifiedReplica(worker, deployment, this.hub.currentWorkerSessionId(worker.id), Date.now(), runtime.requireSettlementEvidence))) {
+      return { ok: false, reason: "Whole-model execution is unverified" };
     }
     const expectedInput = runtime.promptCheckpoint.inputTokens;
     const promptBytes = runtime.promptCheckpoint.request.messages.reduce(

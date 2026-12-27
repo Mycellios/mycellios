@@ -1,3 +1,4 @@
+import { isMuseModel, MUSE_MODEL } from "../contracts/muse.js";
 import { voluntaryModel, voluntaryPrefix } from "../contracts/voluntary-free.js";
 import { mapAsync } from "../core/async-collections.js";
 import { z } from "zod";
@@ -59,6 +60,32 @@ export type PricingPolicyInput = z.infer<typeof pricingPolicyInputSchema>;
 export type EconomicSettlementInput = z.infer<typeof settlementInputSchema>;
 
 export interface PricingPolicy extends PricingPolicyInput { id: string }
+// The persisted columns hold integer numerators. This versioned tariff binds
+// their denominator to the receipt's policy id without changing legacy rows.
+// One combined ceiling, never a rounding per token or per direction.
+const musePricing = {
+  modelId: MUSE_MODEL, routeClass: "remote-replica", version: 1,
+  inputMicrounitsPerToken: 1, outputMicrounitsPerToken: 4,
+  platformFeeBps: 1_500, effectiveAt: 0, retiredAt: null,
+} as const satisfies PricingPolicyInput;
+const museDenominator = 20;
+export const museTokenPrices = { input: "0.00000005", output: "0.0000002" } as const;
+function pricingId(input: PricingPolicyInput) {
+  return isMuseModel(input.modelId)
+    ? sha256CanonicalEvidence({ schema: "mycellios-pricing-policy/2", denominator: museDenominator, ...input })
+    : sha256CanonicalEvidence({ schema: "mycellios-pricing-policy/1", ...input });
+}
+export const musePricingId = pricingId(musePricing);
+
+export function nativeUsageMicrounits(policy: PricingPolicy, inputTokens: number, outputTokens: number): bigint {
+  const total = BigInt(inputTokens) * BigInt(policy.inputMicrounitsPerToken)
+    + BigInt(outputTokens) * BigInt(policy.outputMicrounitsPerToken);
+  if (!isMuseModel(policy.modelId)) return total;
+  if (policy.id !== musePricingId) throw new Error("invalid_muse_pricing");
+  const divisor = BigInt(museDenominator);
+  return (total + divisor - 1n) / divisor;
+}
+
 export interface EconomicSettlement {
   id: string;
   jobId: string;
@@ -103,7 +130,8 @@ export class EconomicLedger {
       || input.outputMicrounitsPerToken !== 0 || input.platformFeeBps !== 0)) {
       throw new Error("invalid_voluntary_pricing");
     }
-    const id = sha256CanonicalEvidence({ schema: "mycellios-pricing-policy/1", ...input });
+    const id = pricingId(input);
+    if (isMuseModel(input.modelId) && id !== musePricingId) throw new Error("invalid_muse_pricing");
     (await this.database.transaction(async () => {
       const existing = (await this.database.raw.prepare("SELECT * FROM pricing_policies WHERE id = ?").get(id));
       if (existing) return;
@@ -139,6 +167,7 @@ export class EconomicLedger {
     const policy = row ? await this.readPricingPolicy(row.id) : null;
     if (voluntary && (policy?.modelId !== modelId || policy.inputMicrounitsPerToken !== 0
       || policy.outputMicrounitsPerToken !== 0 || policy.platformFeeBps !== 0)) return null;
+    if (isMuseModel(modelId) && policy?.id !== musePricingId) return null;
     return policy;
   }
 
@@ -153,6 +182,7 @@ export class EconomicLedger {
         outputMicrounitsPerToken: 0, platformFeeBps: 0, effectiveAt: 0, retiredAt: null,
       });
     }
+    await this.registerPricingPolicy(musePricing);
     this.voluntaryReplicas.clear();
     for (const modelId of allowed) this.voluntaryReplicas.add(modelId);
     return (await mapAsync((["remote-replica", "distributed-pipeline"] as const), async (routeClass) =>
@@ -211,12 +241,13 @@ export class EconomicLedger {
         throw new Error("economic_pricing_policy_is_not_effective");
       }
       const gross = safeBigIntToNumber(
-        BigInt(input.inputTokens) * BigInt(policy.inputMicrounitsPerToken)
-        + BigInt(input.outputTokens) * BigInt(policy.outputMicrounitsPerToken),
+        nativeUsageMicrounits(policy, input.inputTokens, input.outputTokens),
         "economic_settlement_amount_is_unsafe",
       );
       if (gross <= 0) throw new Error("economic_settlement_amount_is_zero");
-      const provider = safeBigIntToNumber(
+      // At the smallest positive Muse charge the fee cannot consume the
+      // contributor's entire reward. All larger jobs use normal rounding.
+      const provider = policy.id === musePricingId && gross === 1 ? 1 : safeBigIntToNumber(
         BigInt(gross) * BigInt(10_000 - policy.platformFeeBps) / 10_000n,
         "economic_settlement_amount_is_unsafe",
       );
@@ -348,12 +379,16 @@ export class EconomicLedger {
   private async readPricingPolicy(id: string): Promise<PricingPolicy> {
     const row = (await this.database.raw.prepare("SELECT * FROM pricing_policies WHERE id = ?").get(sha256Schema.parse(id))) as Record<string, unknown> | undefined;
     if (!row) throw new Error("economic_pricing_policy_not_found");
-    return {
-      id: String(row.id), modelId: String(row.model_id), routeClass: String(row.route_class) as PricingPolicy["routeClass"],
+    const input = {
+      modelId: String(row.model_id), routeClass: String(row.route_class) as PricingPolicy["routeClass"],
       version: Number(row.version), inputMicrounitsPerToken: Number(row.input_microunits_per_token),
       outputMicrounitsPerToken: Number(row.output_microunits_per_token), platformFeeBps: Number(row.platform_fee_bps),
       effectiveAt: Number(row.effective_at), retiredAt: row.retired_at === null ? null : Number(row.retired_at),
     };
+    if ((id === musePricingId || isMuseModel(input.modelId)) && (id !== musePricingId || pricingId(input) !== id)) {
+      throw new Error("invalid_muse_pricing");
+    }
+    return { id, ...input };
   }
 
   private async readSettlement(id: string): Promise<EconomicSettlement> {

@@ -223,6 +223,9 @@ jobs:
             status="$(jq -r --arg sha "$GITHUB_SHA" 'if .sha == $sha then .status else "" end' response.json 2>/dev/null || true)"
             case "$code:$status" in
               2??:deployed) echo "Jarvis deployed $GITHUB_SHA"; break ;;
+              2??:needs_human)
+                echo "::error::Jarvis paused deployment of $GITHUB_SHA for operator review. Check the deployment in Jarvis before retrying."
+                exit 1 ;;
               2??:failed|2??:rolled_back|2??:superseded) cat response.json; echo; echo "Jarvis did not complete the deployment ($status)" >&2; exit 1 ;;
             esac
             if [ "$(date +%s)" -ge "$deadline" ]; then echo "Jarvis did not finish the deployment in time ($code ${status:-unknown})" >&2; exit 1; fi

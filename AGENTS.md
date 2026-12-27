@@ -363,7 +363,9 @@ These rules apply to the complete repository.
   `specs/coordinated-product-release/spec.md`. Use the recovery dispatch documented
   there if the original push never starts, an image build fails before Jarvis and publication, a package build fails before
   publication after web promotion, or an immutable candidate is discarded
-  after installer publication. A replacement version passes the same release gates. For hosted deploy requests,
+  after installer publication. Before attesting a legacy discard, verify the
+  candidate discard and absence of active promotion in Jarvis. A replacement
+  version passes the same release gates. For hosted deploy requests,
   `.github/workflows/deploy.yml` builds the coordinator/agent images on GitHub-hosted
   runners into GHCR as `sha-<commit>` with the OCI revision label, waits for that
   commit's `CI summary`, then sends a GitHub OIDC token (no stored secret). Jarvis
@@ -382,6 +384,8 @@ These rules apply to the complete repository.
   restored copy before promoting. `ci.yml` stays read-only. The
   `JARVIS_DEPLOY_URL` repository variable enables hosted releases through Jarvis. Never use
   self-hosted runners on this public repository or the retired server/Dokploy routes.
+  End the deployment wait on `needs_human` for the exact revision. Preserve
+  the full preparation and promotion budget while Jarvis is still working.
   Verify workflow changes with `node --test scripts/ci-fast-delivery.test.mjs`
   through the shared queue; do not re-enable the paused full suites implicitly.
   Self-host planning waits for a selected computer build to finish and checks GHCR
@@ -424,6 +428,10 @@ These rules apply to the complete repository.
   native form behavior, refs, disabled states and accessible names.
   Focus must not add outlines, halos or border-color changes in pointer or keyboard
   mode. Keep this policy in both shared UI kits and standalone Desktop sheets; retain DOM focus.
+- Serve coordinator landing fonts from `landing/public/assets/fonts` with their
+  licenses. Keep the existing weights, optical sizing and Unicode coverage.
+  Verify public routes in isolated release QA without external font requests.
+
 - The default Agent profile uses Geist Variable and the Agent paper/stone palette
   through `landing/src/ui/agent-style.css`: warm off-white canvas, pale stone cards,
   subtle warm edges and deep moss actions, with a neutral gray dark mode. The previous
@@ -631,7 +639,12 @@ These rules apply to the complete repository.
 
 - Desktop installer availability has a separate catalog at
   `/public/v1/desktop-downloads` and page `/downloads/desktop`; preserve the
-  headless runtime catalog and platform routes. Preview upgrades are manual
+  headless runtime catalog and platform routes. Direct coordinator QA reads only
+  the publisher's three Desktop JSON catalogs under `desktop/` and its Android
+  pointer under `android/latest.json` from a read-only mount at
+  `MYCELLIOS_DOWNLOADS_DIST`. Use real directories and regular files. Run
+  `tests/installer-catalog-routes.test.ts` for this route contract.
+  Preview upgrades are manual
   while Windows packages are unsigned; never enable unsigned automatic installs.
   Unsigned Windows packaging explicitly disables certificate discovery with
   `win.signExecutable:false`, retaining resource editing and manual update checks.
@@ -651,8 +664,9 @@ These rules apply to the complete repository.
   a bounded transfer and verify the pinned SHA-256 before extracting it.
   Its receipts do not replace physical-PC or Internet-origin prompt acceptance.
   The isolated page build uses `node scripts/build-desktop-downloads.mjs` and the
-  same `DesktopDownloads` component as the main downloads screen. The panel
-  loads Downloads on demand to keep it outside the mobile startup bundle. Publish the
+  same `DesktopDownloads` component as bare `/downloads`. Query links on
+  `/downloads` keep the panel and its runtime and platform views. The panel
+  loads Downloads on demand and embeds the Desktop catalog without marketing navigation. Publish the
   verified RPM builder's catalog entry as `fedora` in the `macos-all` response.
   Keep it separate from legacy package arrays and retain immutable release files.
   Installer catalog URLs may include exactly `?sha256=<matching package hash>`
@@ -1322,6 +1336,15 @@ These rules apply to the complete repository.
   without repeating changed tests or recursively expanding shared contract barrels into
   the complete workspace suite. Shared contracts still typecheck web/API/worker/Desktop;
   keep executor sibling regressions and the dedicated PostgreSQL/native/browser gates.
+
+- Native Muse text (`mycellios-muse-glimmer-1.5-30b`) requires one paired
+  Linux CUDA device, exclusive `MYCELLIOS_MUSE_NODE` and independently qualified
+  `MYCELLIOS_MUSE_APPROVALS` per device. Preserve the binary and GGUF pins,
+  session canary, physical fingerprints, sealed lease and payer hold. Only the
+  current owner can earn the transfer. The v2 pricing policy uses denominator
+  20 for both reservations and receipts. See docs/DEVELOPMENT.md and check
+  muse-replica, muse-pricing and magnitude-network with isolated PostgreSQL.
+  Keep the managed route and private GGUF pilot separate from native receipts.
 
 - An enrolled Linux node can supervise a dedicated Muse process with
   MYCELLIOS_NODE_GGUF (docs/DEVELOPMENT.md). Keep runtime.residentModels

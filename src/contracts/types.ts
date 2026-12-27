@@ -6,7 +6,7 @@ import type { HostMemoryObservation } from "./host-memory.js";
 import type { ArtifactSeedObservation } from "./artifact-seed.js";
 import type { EngineRuntimeProfile } from "./engine-runtime-profile.js";
 export type WorkloadClass = "interactive" | "batch" | "benchmark";
-export type AdapterKind = "mycellios-native" | "magnitude" | "kokoro" | "transcription" | "mycellios-pipeline" | "mock" | "embedding" | "decision";
+export type AdapterKind = "mycellios-native" | "magnitude" | "muse" | "kokoro" | "transcription" | "mycellios-pipeline" | "mock" | "embedding" | "decision";
 export type DeploymentAdapterKind = Exclude<AdapterKind, "mycellios-native">;
 export type ExecutionMode = "replica" | "pipeline";
 export type ExecutionDeviceType = "cpu" | "gpu" | "mixed";
@@ -243,6 +243,7 @@ export interface WorkerCapabilities {
          * Legacy v2 workers omit it and remain fail-closed on any disconnect.
          */
         streamRecovery?: "offset-ack-v1" | undefined;
+        exclusiveReplica?: true | undefined;
         nodeId: string;
         stageHost: string;
         stagePort: number;

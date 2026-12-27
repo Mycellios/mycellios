@@ -60,6 +60,18 @@ describe("panel information architecture", () => {
     expect(resolveLandingSurface("/network", "?view=overview")).toBe("panel");
   });
 
+  it("opens public Desktop downloads while preserving panel entries", () => {
+    expect(resolveLandingSurface("/downloads", "")).toBe("downloads");
+    expect(resolveLandingSurface("/downloads/desktop", "?from=agent")).toBe("downloads");
+    for (const search of ["?product=runtime", "?product=desktop", "?platform=linux-x64&availability=unavailable", "?view=downloads"]) {
+      expect(resolveLandingSurface("/downloads", search)).toBe("panel");
+      expect(panelViewFromLocation("/downloads", search)).toBe("downloads");
+    }
+    expect(panelLocation("downloads")).toBe("/downloads?product=desktop");
+    expect(panelLocation("downloads", false, true)).toBe("/dashboard?view=downloads");
+    expect(panelLocation("downloads", true)).toBe("/browser/?view=downloads");
+  });
+
   it("routes Stripe returns to the account surface", () => {
     expect(resolveLandingSurface("/account", "?checkout=success")).toBe("panel");
     expect(panelViewFromLocation("/account", "?checkout=success")).toBe("overview");

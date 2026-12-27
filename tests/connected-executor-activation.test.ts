@@ -933,3 +933,11 @@ function certifiedEngineProfile(
       runtimePerformanceEvidenceId: `sha256:${"0".repeat(64)}` },
   });
 }
+
+it("excludes an exclusive replica even before its local model is loaded", () => {
+  const device = worker("a", "node-a", "node-a.relay", 9850, 24576, 22000, 10);
+  device.capabilities.distributedExecutor!.exclusiveReplica = true;
+  const connected = new Set([device.id]);
+  expect(buildConnectedExecutorActivationSnapshot(baseConfig(), [device], connected).capacityNodes).toEqual([]);
+  expect(resolveConnectedExecutorAgent([device], connected, {} as never, "node-a", {} as never)).toBeUndefined();
+});

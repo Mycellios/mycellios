@@ -187,6 +187,7 @@ import {
   registerContentHubRoutes,
 } from "./content-hub.js";
 import { registerPublicDownloadRoutes } from "./public-download-routes.js";
+import { registerInstallerCatalogRoutes } from "./installer-catalog-routes.js";
 import { registerCanonicalLandingHostRedirect, registerLandingEntryRoutes } from "./landing-entry-routes.js";
 import { allowAgentFraming, ContentSecurityPolicyHeader, EMBEDDABLE_PUBLIC_PATHS } from "./content-security-policy.js";
 import { registerSiteAnalyticsRoutes, SiteAnalytics } from "./site-analytics.js";
@@ -1515,7 +1516,6 @@ export async function createCoordinator(
       ),
     ));
   });
-  app.get("/downloads/", async (_request, reply) => reply.redirect("/downloads"));
   app.get("/downloads/:fileName", async (request, reply) => {
     const { fileName } = z.object({
       fileName: z.string().min(1).max(160),
@@ -1531,6 +1531,7 @@ export async function createCoordinator(
       ),
     ));
   });
+  registerInstallerCatalogRoutes(app, config.releaseDownloadsPath);
   registerPublicDownloadRoutes(app, {
     version: publicAssetVersion,
     downloadsRoot: releaseDownloadsPath,

@@ -129,16 +129,44 @@ function blockedDeployment(stepConclusion) {
       stepConclusion('Wait for Jarvis to finish the deployment') === 'failure'));
 }
 
-export function canReplaceBlockedProductRelease({ publicState, android, run, job }, release, baseline) {
+function isProductDeployRun(run, release) {
+  return run?.path === '.github/workflows/deploy.yml' && run.event === 'push' &&
+    run.head_branch === 'main' && run.head_repository?.full_name?.toLowerCase() === repository.toLowerCase() &&
+    run.head_sha === release.revision;
+}
+
+function hasSplitPublicRelease(publicState, android, release, baseline) {
   const versions = platformVersions(release.version);
-  const stepConclusion = name => job?.steps?.find(step => step.name === name)?.conclusion;
-  return run.path === '.github/workflows/deploy.yml' && run.event === 'push' &&
-    run.head_branch === 'main' && run.head_repository?.full_name.toLowerCase() === 'mycellios/mycellios' &&
-    run.head_sha === release.revision && run.status === 'completed' && run.conclusion === 'failure' &&
-    job?.conclusion === 'failure' && blockedDeployment(stepConclusion) &&
-    publicProductMatches(publicState, baseline) && publicState.desktop?.version === release.version &&
+  return publicProductMatches(publicState, baseline) && publicState.desktop?.version === release.version &&
     android?.revision === release.revision && android.version === versions.android &&
     android.versionCode === versions.androidVersionCode;
+}
+
+export function canReplaceBlockedProductRelease({ publicState, android, run, job }, release, baseline) {
+  const stepConclusion = name => job?.steps?.find(step => step.name === name)?.conclusion;
+  return isProductDeployRun(run, release) && run.status === 'completed' && run.conclusion === 'failure' &&
+    job?.conclusion === 'failure' && blockedDeployment(stepConclusion) &&
+    hasSplitPublicRelease(publicState, android, release, baseline);
+}
+
+// One-off operator attestation for an acknowledged discard while Actions is still polling Jarvis.
+export function canReplaceDiscardedProductRelease({ discardedIntent, publicState, android, run, job }, release, baseline) {
+  const stepMatches = (name, status, conclusion) => {
+    const step = job.steps?.find(candidate => candidate.name === name);
+    return step?.status === status && step.conclusion === conclusion;
+  };
+  return discardedIntent === '8db6067c-d3d2-4ac5-961c-baffd0b8e887' &&
+    release.version === '0.157.1' && release.revision === 'b6ce3f1295f5f5db803e6c8360d3eca0f4ea312d' &&
+    baseline.version === '0.157.0' && baseline.revision === 'b1c516cc8efbcfbd60504b210f58d1626c7436db' &&
+    isProductDeployRun(run, release) && run.id === 52130613128 && run.run_attempt === 1 &&
+    run.status === 'in_progress' && run.conclusion === null &&
+    job?.id === 161197960373 && job.name === 'Request Jarvis deployment' &&
+    job.status === 'in_progress' && job.conclusion === null &&
+    stepMatches("Wait for this commit's CI summary", 'completed', 'success') &&
+    stepMatches('Request the deployment of this revision', 'completed', 'success') &&
+    stepMatches('Wait for Jarvis to finish the deployment', 'in_progress', null) &&
+    stepMatches('Verify the public web and coordinator revision', 'pending', null) &&
+    hasSplitPublicRelease(publicState, android, release, baseline);
 }
 
 // The coordinator, agent or computer image failed to build, so Jarvis was never asked and
@@ -263,7 +291,7 @@ async function readPublic(path) {
   return response.json();
 }
 
-async function verifyBlockedProductRelease(runId, release, publicState) {
+async function verifyBlockedProductRelease(runId, release, publicState, discardedIntent) {
   if (process.env.GITHUB_EVENT_NAME !== 'workflow_dispatch' || !/^[1-9][0-9]{0,15}$/.test(runId)) {
     throw Error('Recovery requires a manual dispatch with a GitHub deployment run ID');
   }
@@ -275,6 +303,17 @@ async function verifyBlockedProductRelease(runId, release, publicState) {
     .find(candidate => ['Request Jarvis deployment', 'Request Nucleus deployment'].includes(candidate.name));
   const android = await readPublic('/downloads/android/latest.json');
   const baseline = recoveryWebBaseline(release.revision, publicState.agent?.revision);
+  if (discardedIntent) {
+    if (String(run.id) !== runId || !canReplaceDiscardedProductRelease({
+      discardedIntent, publicState, android, run, job: requestJob(1),
+    }, release, baseline)) {
+      throw Error('Discard recovery requires the attested Jarvis intent, exact release, active deployment evidence and verified public web and installers');
+    }
+    const receipt = `Replacing product release ${release.version} (${release.revision}). The operator attested that Jarvis discarded the candidate for intent ${discardedIntent}. GitHub deploy run ${runId} is still polling Jarvis. Web is healthy on ${baseline.version} (${baseline.revision}), and Desktop and Android publish ${release.version}. The replacement must pass normal release gates.\n`;
+    console.log(receipt.trim());
+    await appendFile(process.env.GITHUB_STEP_SUMMARY, receipt);
+    return;
+  }
   // A rerun of a rolled-back release gets the same terminal intent back and fails at the
   // request, so the attempt that sent the deployment is the one showing the failed verification.
   let eligible = false;
@@ -341,13 +380,18 @@ async function admitNextProductRelease(main) {
   const release = currentProductRelease(main);
   const publicState = await readPublicState();
   const failedRun = process.env.FAILED_DEPLOY_RUN;
+  const discardedIntent = process.env.DISCARDED_INTENT;
   const stalledRun = process.env.STALLED_INSTALLER_RUN;
   const failedInstaller = process.env.FAILED_INSTALLER_RUN;
   const baseline = hostedBaseline(publicState, release, main);
   let ready = canStartNextProductRelease(publicState, baseline);
   if ([failedRun, stalledRun, failedInstaller].filter(Boolean).length > 1) throw Error('Choose a single release recovery mode');
+  if (discardedIntent && (!failedRun || process.env.GITHUB_EVENT_NAME !== 'workflow_dispatch' ||
+      process.env.GITHUB_REF !== 'refs/heads/main')) {
+    throw Error('Discard recovery requires a manual main dispatch with failed_deploy_run and discarded_intent');
+  }
   if (failedRun) {
-    await verifyBlockedProductRelease(failedRun, release, publicState);
+    await verifyBlockedProductRelease(failedRun, release, publicState, discardedIntent);
     ready = true;
   } else if (failedInstaller) {
     await verifyFailedInstallerRelease(failedInstaller, release, publicState, main);
