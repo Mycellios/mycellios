@@ -1,3 +1,4 @@
+import { SharedMedia } from "../src/coordinator/shared-gpu.js";
 import { FREE_ROUTE_ID, freeRouteModel } from "../src/coordinator/managed-free-offers.js";
 import type { ManagedTextBackend } from "../src/coordinator/managed-text-router.js";
 import { GgufAdmission } from "../src/scheduler/gguf-admission.js";
@@ -975,6 +976,29 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
       ...(kind==="decisions"?{state:"The service is down."}:{}),...(kind==="speech"?{voice:"alloy"}:{}),...(kind==="video"?{duration:5}:{}),...(kind==="rerank"?{documents:["hola"]}:{})};
     return {provider,make,request,transport,offer};
   }
+  it.each([409,202])("releases shared media on refusal or lost output (%s) without replay",async status=>{
+    const {provider,make}=mediaFixture("image"),app=Fastify();
+    const shared=new SharedMedia({key:"fixture",media:"https://media.salad.cloud"},{accepted:async()=>true});
+    const gateway=new ManagedGateway<MediaRequest,ReturnType<SharedMedia["quoteForAccount"]>,ReturnType<ManagedMedia["catalog"]>[number]>(db,purchases,api,shared,1040000);
+    mountManagedMediaRoutes(app,provider,make(),purchases,()=>({userId:"alice",apiKeyId:null}),{provider:shared,gateway});
+    const request={model:"mycellios/media/qwen-image",kind:"image",prompt:"sky"};
+    const key="shared-media-"+status;
+    const mock=vi.spyOn(globalThis,"fetch").mockImplementation(async(_,init)=>new Response(null,{status:init?.method==="POST"?status:404}));
+    try{
+      const q=await app.inject({method:"POST",url:"/v1/managed/media/quote",payload:request});
+      expect(q.json().maximumMicrounits).toBe(10000);
+      const created=await app.inject({method:"POST",url:"/v1/managed/media/execute",headers:{"idempotency-key":key},payload:{request,quoteToken:q.json().token}});
+      const poll=async()=> (await app.inject({method:"POST",url:"/v1/managed/media/status",payload:{idempotencyKey:key}})).json();
+      if(status===409)expect(created.json().status).toBe("not_submitted");
+      else {
+        expect((await poll()).status).toBe("running");
+        await purchases.expireSharedMedia(Date.now()+91*60000);
+      }
+      expect((await poll()).status).toBe("not_submitted");
+      expect((await purchases.find("alice",key))?.state).toBe("released");
+      expect(mock.mock.calls.filter(([,init])=>init?.method==="POST")).toHaveLength(1);
+    }finally{mock.mockRestore();await app.close();}
+  });
   it.each(["image","speech","transcription","video","embeddings","rerank","batch","decisions"] as const)("settles %s against the same wallet with full supplier funding cost +4 percent and no paid replay",async kind=>{
     const {provider,make,request,transport}=mediaFixture(kind);let owner="alice",app=Fastify();
     mountManagedMediaRoutes(app,provider,make(),purchases,()=>({userId:owner,apiKeyId:null}));

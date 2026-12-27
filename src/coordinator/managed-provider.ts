@@ -15,6 +15,7 @@ import { ManagedOpenRouter, MANAGED_MODEL_PREFIX } from "./managed-openrouter.js
 import { ManagedGateway } from "./managed-gateway.js";
 import { mountManagedProviderRoutes, handleManagedChat } from "./managed-provider-routes.js";
 import { ManagedMedia,type MediaRequest,type MediaQuote } from "./managed-media.js";
+import { sharedConfig, SharedMedia, SharedMuse } from "./shared-gpu.js";
 import { mountManagedMediaRoutes } from "./managed-media-routes.js";
 import { WalletTopups } from "../economy/wallet-topups.js";
 import { mountWalletTopups } from "./wallet-topup-routes.js";
@@ -71,14 +72,15 @@ export async function initializeManagedProvider(config: CoordinatorConfig, datab
   const backend = !text ? null : text instanceof ManagedAntseedText ? managedTextBackend("antseed",text)
     : text instanceof ManagedAntseedGateway ? managedTextBackend("antseed-gateway",text) : managedTextBackend("openrouter",text);
   const directPath = process.env.MYCELLIOS_MANAGED_DIRECT_FREE_CONFIG;
-  const consent = path || directPath ? new VastConsent(database) : null;
+  const gpu = sharedConfig(process.env.MYCELLIOS_SHARED_GPU_CONFIG);
+  const consent = path || directPath || gpu ? new VastConsent(database) : null;
   if (settings.textRoutes?.some(route => isVast(route.id) || route.backend==="vast-gguf"))
     throw new Error("managed_routes_invalid");
   // Mycellios Free is native-only for registered accounts (guests keep the
   // AntSeed pool exception above); direct-free is a separate, consent-gated
   // upstream added only when its own config exists. Neither falls back to the other.
   const backends = [...(backend ? [backend] : []), nativeFreeBackend(database)];
-  if (path && consent) backends.push(vastBackend(path,consent));
+  if (path && consent) backends.push(vastBackend(path,consent,undefined,undefined,gpu?.muse ? new SharedMuse(gpu) : undefined));
   if (directPath && consent) backends.push(directFreeBackend(directPath,consent,fetch,
     path ? vastBackend(path,consent,undefined,24 * 60_000) : undefined));
   const provider = new ManagedTextRouter(backends,settings.textRoutes);
@@ -90,6 +92,9 @@ export async function initializeManagedProvider(config: CoordinatorConfig, datab
   const media=new ManagedMedia(upstream === "openrouter" ? settings.openRouterKey! : "",[],fetch,settings.fundingCostBasisPoints??null,
     mediaCatalog?()=>mediaCatalog.load():undefined);
   const mediaGateway=new ManagedGateway<MediaRequest,MediaQuote,ReturnType<ManagedMedia["catalog"]>[number]>(database,purchases,api,media,config.managedProvider.requestLimitMicrounits);
+  const shared = gpu?.media && consent ? new SharedMedia(gpu, consent) : null;
+  const pool = shared ? {provider:shared, gateway:new ManagedGateway<MediaRequest,ReturnType<SharedMedia["quoteForAccount"]>,
+    ReturnType<ManagedMedia["catalog"]>[number]>(database,purchases,api,shared,settings.requestLimitMicrounits)} : undefined;
   const videoSettings = settings.antseedVideo;
   const textVideo = videoSettings && upstream === "antseed-gateway"
     ? new ManagedAntseedVideo(settings.antseedGatewayBaseUrl!, videoSettings.key, videoSettings.model,
@@ -142,7 +147,7 @@ export async function initializeManagedProvider(config: CoordinatorConfig, datab
           ...model, provider:"Mycellios", available:true, outputModalities:["text"],
           inputModalities:[model.modality === "transcription" ? "audio" : "text"],
         }))];
-        return {provider:"Mycellios",data,applications:(video??media).catalog(),unqualifiedApplications:mediaCatalog?.inventory()??[]};
+        return {provider:"Mycellios",data,applications:[...(video??media).catalog(),...(shared && await shared.consent.accepted(userId) ? shared.catalog() : [])],unqualifiedApplications:mediaCatalog?.inventory()??[]};
       });
       consent?.mount(app, request => {
         const principal = principalFor(request);
@@ -151,8 +156,8 @@ export async function initializeManagedProvider(config: CoordinatorConfig, datab
       mountVoiceWallet(app, database, wallet, purchases, api, account,
         process.env.MYCELLIOS_VOICE_WALLET_SECRET ?? "", settings.requestLimitMicrounits, undefined, settings.omniCallLimitMicrounits);
       mountManagedProviderRoutes(app, { gateway, account, vastConsent: consent });
-      if (video && videoGateway) mountManagedMediaRoutes(app,video,videoGateway,purchases,account);
-      else mountManagedMediaRoutes(app,media,mediaGateway,purchases,account);
+      if (video && videoGateway) mountManagedMediaRoutes(app,video,videoGateway,purchases,account,pool);
+      else mountManagedMediaRoutes(app,media,mediaGateway,purchases,account,pool);
       if(edit&&editGateway)mountManagedVideoEdit(app,edit,editGateway,purchases,database,wallet,account);
       if(demo&&demoGateway)mountManagedDemoVideo(app,demo,demoGateway,purchases,account);
       if(topups && config.stripeCheckout)mountWalletTopups(app,topups,{...config.stripeCheckout,
