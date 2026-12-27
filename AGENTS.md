@@ -798,9 +798,11 @@ These rules apply to the complete repository.
   `macos-arm64` opt-in and byte-identical legacy two-platform default catalog.
 - Coordinator schema statements (DDL) live only under the `schemaPaths` of
   `config/ddl-locations.json`. `config/coordinator-schema.lock.json` fingerprints
-  their schema SQL (DDL literals and `SCHEMA_VERSION`; whole files for `.sql`, `.py`,
-  interpolated or unparsed DDL) and is the coordinator `migrationPaths` entry in
-  Jarvis: it copies the database before a release only when the lock changes.
+  their schema SQL as sorted per-file hashes without paths, preserving duplicates.
+  Include DDL literals and `SCHEMA_VERSION`; hash whole files for `.sql`, `.py`,
+  unparsed or dynamic DDL except the self-contained managed purchase grants,
+  whose full function and role validation are included. This lock is watched by
+  Jarvis to decide when to copy the coordinator database before a release.
   Keep managed purchase DDL and role grants in `src/economy/managed-purchases-schema.ts`
   so billing logic changes leave the schema fingerprint unchanged.
   CI runs `scripts/verify-ddl-locations.mjs` on every change and fails on a stale
