@@ -8,7 +8,7 @@
 version: 1
 app: mycellios-coordinator
 budgetSeconds: 180
-viewports: [desktop, mobile]
+viewports: [desktop, tablet, mobile]
 health:
   # 200 only while serving with a reachable database; `revision` is baked from DEPLOY_REVISION.
   path: /ready
@@ -30,3 +30,135 @@ routes:
   - path: /network
     expectVisible: "css=[data-qa=network]"
     allowConsole: []
+flows:
+  # Public controls only. These flows stop before starting a download, opening
+  # an Agent session, contributing compute or purchasing Credits.
+  - name: Home download picker desktop
+    viewport: desktop
+    steps:
+      - goto: /
+      - click: 'role=button[name="Choose a download platform"]'
+      - expectVisible: 'role=menu[name="Download platforms"]'
+      - press: Escape
+      - expectHidden: 'role=menu[name="Download platforms"]'
+      - expectVisible: 'css=button[aria-label="Choose a download platform"]:focus'
+  - name: Desktop installation requirements desktop
+    viewport: desktop
+    steps:
+      - goto: /downloads/
+      - expectHidden: 'css=[aria-labelledby="desktop-macos"] .ui-disclosure-body'
+      - click: 'css=[aria-labelledby="desktop-macos"] summary'
+      - expectText:
+          selector: 'css=[aria-labelledby="desktop-macos"] details[open] .ui-disclosure-body'
+          text: 'Open the DMG and drag Mycellios to Applications.'
+  - name: Pricing credit example desktop
+    viewport: desktop
+    steps:
+      - goto: /pricing
+      - expectText: {selector: 'css=.pricing-conversion strong', text: '10 Credits'}
+      - click: 'role=button[name="$20"]'
+      - expectText: {selector: 'css=.pricing-conversion strong', text: '20 Credits'}
+  - name: Earn app download link desktop
+    viewport: desktop
+    steps:
+      - goto: /earn
+      - click: 'role=link[name="Download app"]'
+      - expectUrl: '^/downloads/desktop/?$'
+      - expectVisible: 'css=[data-qa=downloads]'
+  - name: Network view switch desktop
+    viewport: desktop
+    steps:
+      - goto: /network
+      - expectVisible: 'css=[aria-label="Live network overview"]'
+      - click: 'role=button[name="Globe"]'
+      - expectUrl: '^/network[?]view=globe$'
+      - expectVisible: 'css=.net-view-globe canvas.net-globe'
+      - click: 'role=button[name="Overview"]'
+      - expectUrl: '^/network$'
+      - expectVisible: 'css=[aria-label="Live network overview"]'
+  - name: Home download picker tablet
+    viewport: tablet
+    steps:
+      - goto: /
+      - click: 'role=button[name="Choose a download platform"]'
+      - expectVisible: 'role=menu[name="Download platforms"]'
+      - press: Escape
+      - expectHidden: 'role=menu[name="Download platforms"]'
+      - expectVisible: 'css=button[aria-label="Choose a download platform"]:focus'
+  - name: Desktop installation requirements tablet
+    viewport: tablet
+    steps:
+      - goto: /downloads/
+      - expectHidden: 'css=[aria-labelledby="desktop-macos"] .ui-disclosure-body'
+      - click: 'css=[aria-labelledby="desktop-macos"] summary'
+      - expectText:
+          selector: 'css=[aria-labelledby="desktop-macos"] details[open] .ui-disclosure-body'
+          text: 'Open the DMG and drag Mycellios to Applications.'
+  - name: Pricing credit example tablet
+    viewport: tablet
+    steps:
+      - goto: /pricing
+      - expectText: {selector: 'css=.pricing-conversion strong', text: '10 Credits'}
+      - click: 'role=button[name="$20"]'
+      - expectText: {selector: 'css=.pricing-conversion strong', text: '20 Credits'}
+  - name: Earn app download link tablet
+    viewport: tablet
+    steps:
+      - goto: /earn
+      - click: 'role=link[name="Download app"]'
+      - expectUrl: '^/downloads/desktop/?$'
+      - expectVisible: 'css=[data-qa=downloads]'
+  - name: Network view switch tablet
+    viewport: tablet
+    steps:
+      - goto: /network
+      - expectVisible: 'css=[aria-label="Live network overview"]'
+      - click: 'role=button[name="Globe"]'
+      - expectUrl: '^/network[?]view=globe$'
+      - expectVisible: 'css=.net-view-globe canvas.net-globe'
+      - click: 'role=button[name="Overview"]'
+      - expectUrl: '^/network$'
+      - expectVisible: 'css=[aria-label="Live network overview"]'
+  - name: Home download picker mobile
+    viewport: mobile
+    steps:
+      - goto: /
+      - click: 'role=button[name="Choose a download platform"]'
+      - expectVisible: 'role=menu[name="Download platforms"]'
+      - press: Escape
+      - expectHidden: 'role=menu[name="Download platforms"]'
+      - expectVisible: 'css=button[aria-label="Choose a download platform"]:focus'
+  - name: Desktop installation requirements mobile
+    viewport: mobile
+    steps:
+      - goto: /downloads/
+      - expectHidden: 'css=[aria-labelledby="desktop-macos"] .ui-disclosure-body'
+      - click: 'css=[aria-labelledby="desktop-macos"] summary'
+      - expectText:
+          selector: 'css=[aria-labelledby="desktop-macos"] details[open] .ui-disclosure-body'
+          text: 'Open the DMG and drag Mycellios to Applications.'
+  - name: Pricing credit example mobile
+    viewport: mobile
+    steps:
+      - goto: /pricing
+      - expectText: {selector: 'css=.pricing-conversion strong', text: '10 Credits'}
+      - click: 'role=button[name="$20"]'
+      - expectText: {selector: 'css=.pricing-conversion strong', text: '20 Credits'}
+  - name: Earn app download link mobile
+    viewport: mobile
+    steps:
+      - goto: /earn
+      - click: 'role=link[name="Download app"]'
+      - expectUrl: '^/downloads/desktop/?$'
+      - expectVisible: 'css=[data-qa=downloads]'
+  - name: Network view switch mobile
+    viewport: mobile
+    steps:
+      - goto: /network
+      - expectVisible: 'css=[aria-label="Live network overview"]'
+      - click: 'role=button[name="Globe"]'
+      - expectUrl: '^/network[?]view=globe$'
+      - expectVisible: 'css=.net-view-globe canvas.net-globe'
+      - click: 'role=button[name="Overview"]'
+      - expectUrl: '^/network$'
+      - expectVisible: 'css=[aria-label="Live network overview"]'
