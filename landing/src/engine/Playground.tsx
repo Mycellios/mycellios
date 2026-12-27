@@ -26,7 +26,7 @@ interface Consent { notice: string; accepted: boolean }
 
 export const DIRECT_MUSE = "mycellios/managed/direct/muse-glimmer-1.5-free";
 export const DIRECT_WHISPER = "mycellios/managed/direct/whisper-base-free";
-export const VAST_CONSENT_NOTICE = "vast-cn-text-v1-50-200";
+export const VAST_CONSENT_NOTICE = "shared-gpu-v2-50-200-10000-50000";
 const MUSE_MAX_INPUT_BYTES = 1000;
 const MAX_AUDIO_BYTES = 1_448_192;
 
