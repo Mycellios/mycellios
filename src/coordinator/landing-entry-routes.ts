@@ -137,7 +137,7 @@ export function registerLandingEntryRoutes(app: FastifyInstance, assetsRoot: str
   for (const [path, destination] of redirects) {
     app.get(path, async (_request, reply) => reply.redirect(destination));
   }
-  for (const path of [...ENGINE_PATHS, "/dashboard", "/account", "/spore", "/stats", "/pricing", "/compare", "/changelog", "/terms", "/privacy"]) {
+  for (const path of [...ENGINE_PATHS, "/dashboard", "/account", "/spore", "/stats", "/pricing", "/compare", "/changelog", "/terms", "/privacy", "/downloads"]) {
     app.get(`${path}/`, async (request, reply) => {
       const queryIndex = request.url.indexOf("?");
       return reply.redirect(`${path}${queryIndex === -1 ? "" : request.url.slice(queryIndex)}`);

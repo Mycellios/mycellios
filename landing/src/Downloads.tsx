@@ -69,7 +69,7 @@ export function DownloadsPage({
   const [route, setRoute] = useState<"native" | "browser">("native");
 
   // Desktop is a distinct product: never serve a headless runtime as its installer.
-  if (params.get("product") === "desktop" || !params.toString()) return <DesktopDownloads />;
+  if (params.get("product") === "desktop" || !params.toString()) return <DesktopDownloads embedded />;
 
   return <section className="connect-studio minimal-screen">
     {title}

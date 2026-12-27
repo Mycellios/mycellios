@@ -662,8 +662,9 @@ These rules apply to the complete repository.
   a bounded transfer and verify the pinned SHA-256 before extracting it.
   Its receipts do not replace physical-PC or Internet-origin prompt acceptance.
   The isolated page build uses `node scripts/build-desktop-downloads.mjs` and the
-  same `DesktopDownloads` component as the main downloads screen. The panel
-  loads Downloads on demand to keep it outside the mobile startup bundle. Publish the
+  same `DesktopDownloads` component as bare `/downloads`. Query links on
+  `/downloads` keep the panel and its runtime and platform views. The panel
+  loads Downloads on demand and embeds the Desktop catalog without marketing navigation. Publish the
   verified RPM builder's catalog entry as `fedora` in the `macos-all` response.
   Keep it separate from legacy package arrays and retain immutable release files.
   Installer catalog URLs may include exactly `?sha256=<matching package hash>`

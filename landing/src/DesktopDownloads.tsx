@@ -44,7 +44,7 @@ export function hasSeparateSources(catalog: DesktopDownloadCatalog): boolean {
   return new Set(catalog.packages.map(p => (p.source ?? catalog.source).path)).size > 1;
 }
 
-export function DesktopDownloads() {
+export function DesktopDownloads({ embedded = false }: { embedded?: boolean } = {}) {
   const [recommended, setRecommended] = useState<InstallerId | "">("");
   useEffect(() => { let active = true; void detectInstaller().then(id => { if (active) setRecommended(id); }).catch(() => {}); return () => { active = false; }; }, []);
   const [catalog, setCatalog] = useState<DesktopDownloadCatalog | null>(null);
@@ -71,7 +71,8 @@ export function DesktopDownloads() {
   const separateSources = catalog ? hasSeparateSources(catalog) : false;
   const suggested = recommended ? packageFor(recommended) : undefined;
   const recommendedSystem = recommended ? (recommended.startsWith("macos-") ? "macos" : recommended === "windows-x64" ? "windows" : "linux") : undefined;
-  return <main className="marketing-page desktop-download-page" data-qa="downloads"><MarketingHeader /><div className="desktop-downloads">
+  const Container = embedded ? "div" : "main";
+  return <Container className="marketing-page desktop-download-page" data-qa="downloads">{!embedded && <MarketingHeader />}<div className="desktop-downloads">
     <FieldHero cover={downloadCover}>
       <Heading as="h1" id="desktop-title">Download Mycellios</Heading>
       <Text>Your agents and projects, in one app. Free for Mac, Windows and Linux, with an app for Android. Get the installer for this computer, or choose a system below.</Text>
@@ -118,5 +119,5 @@ export function DesktopDownloads() {
       {fedoraPackage ? <div className="desktop-checksums"><Text><strong>Fedora</strong> · RPM · Version {fedoraPackage.version} · {Math.ceil(fedoraPackage.bytes / 1_000_000)} MB<code>{fedoraPackage.sha256}</code></Text>{fedoraPackage.source.path !== catalog?.source.path ? <Link href={fedoraPackage.source.path}>Fedora source code and build information</Link> : null}</div> : null}
       <footer><Link href="/downloads?product=runtime">Standalone runtime</Link><Link href="https://github.com/Mycellios/mycellios/releases">All releases on GitHub</Link></footer>
     </div></Disclosure>
-  </div><MarketingFooter /></main>;
+  </div>{!embedded && <MarketingFooter />}</Container>;
 }
