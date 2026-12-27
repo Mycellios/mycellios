@@ -14,13 +14,26 @@ import { acceleratorSetupStage, createInstallProgressReporter } from "./install-
 
 const enrollmentPath = argument("--enrollment");
 const resumeInstalled = process.argv.includes("--resume-installed");
-if (!enrollmentPath && !resumeInstalled) throw new Error("usage: install-main --enrollment <path> [--resume-installed] [--manifest <path>]");
+const prepareCuda = process.argv.includes("--prepare-linux-cuda");
+if (prepareCuda && (enrollmentPath || resumeInstalled)) throw new Error("cuda_preparation_requires_separate_pairing");
+if (!prepareCuda && !enrollmentPath && !resumeInstalled) throw new Error("usage: install-main --enrollment <path> [--resume-installed] [--manifest <path>] or --prepare-linux-cuda");
 const manifestPath = argument("--manifest");
 // The content-free stage file of the Desktop that started this setup (optional).
 const progress = createInstallProgressReporter(argument("--progress"));
 const manifest = manifestPath
   ? nodeInstallationManifestSchema.parse(JSON.parse(await readFile(manifestPath, "utf8")) as unknown)
   : defaultNodeInstallationManifest({ platform: supportedPlatform(), installRoot: argument("--install-root") ?? resolve(import.meta.dirname, "../..") });
+// Resolve and probe CUDA before issuing a short-lived enrollment. Never start the service here.
+if (prepareCuda) {
+  if (process.platform !== "linux" || manifest.platform !== "linux") throw new Error("linux_cuda_requires_linux");
+  const result = await prepareInstalledNodeAccelerator({
+    configPath: manifest.configPath, identityPath: manifest.identityPath,
+    installRoot: manifest.installRoot, allowProvisioning: true,
+  });
+  if (result.status !== "gpu-ready" || result.effectiveBackend !== "cuda") throw new Error("linux_cuda_not_verified");
+  process.stdout.write(JSON.stringify({ status: "gpu-ready", backend: result.effectiveBackend }) + "\n");
+  process.exit(0);
+}
 if (manifest.platform === "win32") await progress.stage("preparing-system");
 await ensureWindowsCppPrerequisite({ platform: manifest.platform, installRoot: manifest.installRoot });
 await progress.stage("pairing");
@@ -44,8 +57,11 @@ if (registration?.inboundFirewall === "unavailable") {
 }
 if (enrollmentPath && resolve(enrollmentPath) !== resolve(result.enrollmentPath)) await rm(resolve(enrollmentPath), { force: true });
 const firstPid = await waitForReady(result.configPath, result.enrollmentPath, previousPid);
-const accelerator = await prepareInstalledNodeAccelerator({
+// Linux provisioning is a separate preflight. The service verifies the cached pack
+// at startup. Do not run a second probe or install packages after consuming the bundle.
+const accelerator = manifest.platform === "linux" ? undefined : await prepareInstalledNodeAccelerator({
   configPath: result.configPath,
+  identityPath: manifest.identityPath,
   installRoot: manifest.installRoot,
   allowProvisioning: true,
   onProgress: (event) => {
@@ -56,12 +72,16 @@ const accelerator = await prepareInstalledNodeAccelerator({
 });
 let backend = "cpu";
 await progress.stage("finishing");
-if (accelerator.status === "gpu-ready") {
+if (manifest.platform === "linux" || accelerator?.status === "gpu-ready") {
   if (manifest.platform === "win32") {
     await restartService(manifest.serviceName);
     await waitForReady(result.configPath, result.enrollmentPath, firstPid);
   }
-  const diagnostics = JSON.parse(await readFile(join(dirname(result.configPath), "state", "diagnostics.json"), "utf8")) as {
+  const text = await readFile(join(dirname(result.configPath), "state", "diagnostics.json"), "utf8").catch((error: NodeJS.ErrnoException) => {
+    if (manifest.platform === "linux" && error.code === "ENOENT") return "{}";
+    throw error;
+  });
+  const diagnostics = JSON.parse(text) as {
     runtime?: { backend?: string };
   };
   backend = diagnostics.runtime?.backend ?? "cpu";
