@@ -128,7 +128,7 @@ account credentials, enrollment bundles and node keys out of shared images.
 A replacement with a different physical identity requires fresh qualification.
 
 For a three-replica Salad group, run the read-only placement check on the
-operator machine before creating enrollments. Supply `SALAD_API_KEY` only to
+Linux operator machine before creating enrollments. Supply `SALAD_API_KEY` only to
 the local command via the secret manager. Use the private key corresponding
 to the public key registered in Salad.
 
@@ -140,7 +140,12 @@ Exit 1 means the inventory, host verification or probe failed. Exit 2 lists
 blockers against the default 60% CPU and 8192 MiB policy. Exit 0 only permits
 further qualification. Each result contains a distinct `salad` object for
 the matching node's `isolation.salad` alongside `mode: "linux-cgroup-v2"`.
-Keep it outside the shared image. The node checks the local group, instance
+Keep it outside the shared image. Start the node directly in the container
+with the Salad-provided group, instance and machine variables intact. The
+standard host systemd unit changes the cgroup and does not inherit them.
+On rollback, stop the node and remove this field before loading the config
+with an older client. Do not reuse its enrollment on a different machine.
+The node checks the local group, instance
 and machine before admission, then verifies the actual kernel limits.
 The resource request in the group configuration cannot prove those limits.
 After a replacement, retire the previous enrollment and qualify the new
