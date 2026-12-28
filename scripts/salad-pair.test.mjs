@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
+import { mkdtemp, readFile, readdir, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
-import { inspect, parseBundles, placementId, redeem } from "./salad-pair.mjs";
+import { inspect, pairVerified, parseBundles, placementId, redeem } from "./salad-pair.mjs";
 import { canonical, digest, nonce, verifyProof } from "./salad-pair-transport.mjs";
 
 const pair = generateKeyPairSync("ed25519");
@@ -54,7 +57,7 @@ test("only accepts a complete fresh set of unrelated grants for production", () 
   assert.throws(() => parse(all.slice(1)), /count/);
   for (const patch of [{coordinatorUrl:"https://other.example.org"}, {expiresAt:"not-a-date"},
     {expiresAt:new Date(0).toISOString()}, {nonce:all[1].nonce}, {enrollmentId:all[1].enrollmentId},
-    {enrollmentToken:all[1].enrollmentToken}]) {
+    {enrollmentToken:all[1].enrollmentToken}, {unexpected:"field"}, {enrollmentId:[all[0].enrollmentId]}]) {
     assert.throws(() => parse([{...all[0],...patch},...all.slice(1)]), /bundle/);
   }
 });
@@ -82,4 +85,54 @@ test("redeems only to the coordinator, checks the receipt and never retries ambi
   await assert.rejects(redeem(device,b,async () => Response.json({credentialFingerprint:"different"})), /mismatch/);
   await assert.rejects(redeem(device,b,async () => { calls++; return new Response(null,{status:409}); }), /http_409/);
   assert.equal(calls,2);
+});
+
+async function batch(t, failAt = 0, changeOwner = false) {
+  const path = await mkdtemp(join(tmpdir(), "salad-receipt-test-"));
+  t.after(() => rm(path, {recursive:true, force:true}));
+  const devices = Array.from({length:3}, () => {
+    const der = generateKeyPairSync("ed25519").publicKey.export({format:"der",type:"spki"});
+    return {id:digest(nonce()), publicKey:der.toString("base64url"), fingerprint:"sha256:" + digest(der)};
+  });
+  const grants = devices.map(bundle);
+  const sent = [];
+  const submit = async (_, options) => {
+    const {identity, publicKey, enrollmentToken} = JSON.parse(options.body);
+    const grant = grants.find(g => g.enrollmentToken === enrollmentToken);
+    const device = devices.find(d => d.publicKey === publicKey.spki);
+    sent.push(device.id);
+    if (failAt === sent.length) throw Error("response_lost");
+    return Response.json({identity, enrollmentId:grant.enrollmentId, credentialFingerprint:device.fingerprint,
+      accountId: changeOwner && sent.length === 2 ? "other" : "owner"});
+  };
+  return {sent, devices, grants, path, run: (input, stable = async () => {}) =>
+    pairVerified(devices, path, JSON.stringify(input), stable, submit)};
+}
+
+test("resumes after a placement check stops a batch without resending a consumed grant", async t => {
+  const b = await batch(t);
+  let checks = 0;
+  await assert.rejects(b.run(b.grants, async () => {
+    if (++checks === 2) throw Error("replica_changed");
+  }), /replica_changed/);
+  assert.equal(b.sent.length,1);
+  await assert.rejects(b.run(b.grants.slice(0,2)), /duplicate_enrollment/);
+  const receipts = await b.run(b.grants.slice(1));
+  assert.deepEqual(b.sent, b.devices.map(d => d.id));
+  assert.deepEqual(receipts.map(r => r.owner), b.devices.map(() => digest("owner")));
+  for (const file of await readdir(b.path)) {
+    const path = join(b.path, file);
+    assert.equal((await stat(path)).mode & 0o777, 0o600);
+    const text = await readFile(path, "utf8");
+    for (const grant of b.grants) assert(!text.includes(grant.enrollmentToken) && !text.includes(grant.nonce));
+  }
+});
+
+test("a lost reply or different account stops the batch without additional writes", async t => {
+  for (const lost of [true, false]) {
+    const b = await batch(t, lost ? 2 : 0, !lost);
+    await assert.rejects(b.run(b.grants), lost ? /response_lost/ : /owner_mismatch/);
+    await assert.rejects(b.run(b.grants), lost ? /pending_receipt/ : /owner_mismatch/);
+    assert.equal(b.sent.length,2);
+  }
 });

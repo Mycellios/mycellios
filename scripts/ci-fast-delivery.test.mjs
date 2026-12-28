@@ -866,7 +866,8 @@ test('Salad pairing changes exercise both sides without admitting untested nativ
     const plan = planChecks([file]);
     assert.ok(plan.some(c => c.args.includes('--require-hashes') && c.args.includes('scripts/salad-pair-requirements.txt')));
     for (const test of [python[1], 'scripts/salad-node-preflight.test.mjs', 'scripts/salad-pair.test.mjs']) {
-      assert.equal(plan.filter(c => c.args.includes(test)).length, 1);
+      // Changing a JS test also schedules a separate syntax check.
+      assert.equal(plan.filter(c => c.args.includes(test) && !c.args.includes('--check')).length, 1, file);
     }
   }
 });

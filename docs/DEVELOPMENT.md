@@ -193,7 +193,11 @@ the verified public keys to the coordinator. No account session, enrollment
 bundle or Salad API key is sent to the containers. Each grant is redeemed
 independently. If an operation stops, inspect the private receipts and
 compare the node IDs and fingerprints against the account's `GET /v1/nodes`
-before further action. An outstanding pending record prevents blind retries.
+before further action. An outstanding pending record without a matching
+receipt prevents blind retries. After verifying a partial batch, supply
+only fresh bundles for the remaining unpaired devices in the same group.
+The coordinator identifies the owner on redemption. A mismatched owner
+stops subsequent submissions but does not reverse earlier redemptions.
 A receipt establishes ownership only. No worker is registered and no
 contribution credits are due until the native qualification below succeeds.
 Retire stale records through normal account controls on replacement.

@@ -2,8 +2,8 @@
 // models, enables contribution, or submits the owner's bundle to a GPU.
 import { execFile } from "node:child_process";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, readFile, link, unlink } from "node:fs/promises";
-import { join, isAbsolute } from "node:path";
+import { lstat, mkdir, open, link, unlink } from "node:fs/promises";
+import { dirname, join, isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { assess, observe, saladSnapshot } from "./salad-node-preflight.mjs";
@@ -46,6 +46,9 @@ async function saveOnce(path, value) {
     await handle.close();
     await unlink(temporary);
   }
+  // A pending marker must survive a power loss after the coordinator commits.
+  const parent = await open(dirname(path), constants.O_DIRECTORY | constants.O_NOFOLLOW);
+  try { await parent.sync(); } finally { await parent.close(); }
 }
 
 async function scopedKey(directory, id, create) {
@@ -93,7 +96,12 @@ async function deviceProof(device, identity, packet, directory, mode) {
   try { pinned = await privateRead(path); }
   catch (e) {
     if (e.code !== "ENOENT" || mode !== "prepare") throw e;
-    const prepared = await request("prepare", key);
+    // A lost response can leave a sealed key on the same GPU without a local
+    // pin. Read it back with this placement's existing secret, never replace it.
+    const prepared = await request("prepare", key).catch(error => {
+      if (error.message !== "salad_remote_probe_failed") throw error;
+      return request("prove", key);
+    });
     pinned = prepared.publicKey;
     await saveOnce(path, pinned);
   }
@@ -107,8 +115,9 @@ export function parseBundles(raw, count, now = Date.now()) {
   const rows = JSON.parse(raw);
   ensure(Array.isArray(rows) && rows.length === count, "bundle_count");
   for (const b of rows) {
-    ensure(b?.schema === "mycellios-node-enrollment-bundle/1" &&
-      [origin, origin + "/"].includes(b.coordinatorUrl) && uuid.test(b.enrollmentId) &&
+    ensure(b?.schema === "mycellios-node-enrollment-bundle/1" && Object.keys(b).length === 6 &&
+      [origin, origin + "/"].includes(b.coordinatorUrl) &&
+      typeof b.enrollmentId === "string" && uuid.test(b.enrollmentId) &&
       typeof b.enrollmentToken === "string" && /^[A-Za-z0-9_-]{43}$/.test(b.enrollmentToken) &&
       typeof b.nonce === "string" && /^[A-Za-z0-9_-]{32}$/.test(b.nonce) &&
       typeof b.expiresAt === "string" && Date.parse(b.expiresAt) > now + 15000 &&
@@ -136,11 +145,53 @@ export async function redeem(device, bundle, request = fetch) {
       publicKey: {algorithm: "ed25519", spki: publicKey}}),
   });
   ensure(response.status === 200, "redemption_http_" + response.status);
-  const result = await response.json();
+  const text = await response.text();
+  ensure(Buffer.byteLength(text) <= 16384, "redemption_size");
+  const result = JSON.parse(text);
   ensure(result.enrollmentId === bundle.enrollmentId && result.identity?.kind === "device" &&
     result.identity.id === identity.id && result.credentialFingerprint === fingerprint &&
     typeof result.accountId === "string" && result.accountId.length > 0, "redemption_mismatch");
   return { id, fingerprint, nodeId: identity.id, owner: digest(result.accountId) };
+}
+
+// Check the entire batch before consuming any new grants. Keep only receipts
+// and identifiers on disk. A timeout never implies that a grant is reusable.
+export async function pairVerified(checked, directory, raw, stable, request = fetch) {
+  const receipts = [];
+  const unpaired = [];
+  for (const device of checked) {
+    const path = join(directory, device.id + ".receipt");
+    let receipt;
+    try { receipt = JSON.parse(await privateRead(path)); }
+    catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      try { await lstat(path + ".pending"); throw Error("salad_pending_receipt"); }
+      catch (pending) { if (pending.code !== "ENOENT") throw pending; }
+      unpaired.push({device, path});
+      continue;
+    }
+    ensure(receipt.id === device.id && receipt.fingerprint === device.fingerprint &&
+      /^node-[a-f0-9]{32}$/.test(receipt.nodeId) && /^[a-f0-9]{64}$/.test(receipt.owner),
+      "receipt_mismatch");
+    receipts.push(receipt);
+    ensure(receipt.owner === receipts[0].owner, "owner_mismatch");
+  }
+  const bundles = parseBundles(raw, unpaired.length);
+  const ids = [...receipts.map(r => r.nodeId), ...bundles.map(b => "node-" + b.enrollmentId.replaceAll("-", ""))];
+  ensure(new Set(ids).size === checked.length, "duplicate_enrollment");
+  for (const [i, {device, path}] of unpaired.entries()) {
+    const bundle = bundles[i];
+    await stable();
+    ensure(Date.parse(bundle.expiresAt) > Date.now() + 10000, "bundle_expired");
+    const nodeId = "node-" + bundle.enrollmentId.replaceAll("-", "");
+    await saveOnce(path + ".pending", JSON.stringify({nodeId, fingerprint:device.fingerprint}));
+    const receipt = await redeem(device, bundle, request);
+    await saveOnce(path, JSON.stringify(receipt));
+    receipts.push(receipt);
+    ensure(receipt.owner === receipts[0].owner, "owner_mismatch");
+  }
+  await stable();
+  return receipts;
 }
 
 async function execute() {
@@ -170,21 +221,7 @@ async function execute() {
     raw += chunk;
     ensure(raw.length <= 16384, "bundle_size");
   }
-  const bundles = parseBundles(raw, checked.length);
-  const receipts = [];
-  for (const [i, device] of checked.entries()) {
-    const path = join(directory, device.id + ".receipt");
-    const bundle = bundles[i];
-    await stable();
-    ensure(Date.parse(bundle.expiresAt) > Date.now() + 10000, "bundle_expired");
-    const nodeId = "node-" + bundle.enrollmentId.replaceAll("-", "");
-    await saveOnce(path + ".pending", JSON.stringify({nodeId, fingerprint:device.fingerprint}));
-    const receipt = await redeem(device, bundle);
-    await saveOnce(path, JSON.stringify(receipt));
-    receipts.push(receipt);
-    ensure(receipt.owner === receipts[0].owner, "owner_mismatch");
-  }
-  await stable();
+  const receipts = await pairVerified(checked, directory, raw, stable);
   console.log(JSON.stringify(receipts.map(({nodeId, fingerprint}) => ({nodeId, fingerprint}))));
 }
 
