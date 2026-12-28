@@ -856,3 +856,18 @@ test('Shared media requires its own offline Python check and does not admit adja
       && c.args.includes('-I') && c.args.at(-1).includes("Path('media-worker.py')")));
   }
 });
+
+test('Salad pairing changes exercise both sides without admitting untested native files', () => {
+  const python = ['scripts/salad-pair-receiver.py', 'scripts/salad-pair-receiver.test.py'];
+  const other = 'scripts/salad-pair-other.py';
+  assert.deepEqual(uncoveredNativeFiles([...python,other]), [other]);
+  for (const file of [...python, 'scripts/salad-pair-requirements.txt', 'scripts/salad-pair.mjs',
+    'scripts/salad-pair-transport.mjs', 'scripts/salad-node-preflight.mjs', 'scripts/salad-pair.test.mjs']) {
+    const plan = planChecks([file]);
+    assert.ok(plan.some(c => c.args.includes('--require-hashes') && c.args.includes('scripts/salad-pair-requirements.txt')));
+    for (const test of [python[1], 'scripts/salad-node-preflight.test.mjs', 'scripts/salad-pair.test.mjs']) {
+      // Changing a JS test also schedules a separate syntax check.
+      assert.equal(plan.filter(c => c.args.includes(test) && !c.args.includes('--check')).length, 1, file);
+    }
+  }
+});

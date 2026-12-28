@@ -1034,6 +1034,10 @@ These rules apply to the complete repository.
   before issuing a bundle. Bind each node to its own `isolation.salad` values.
   Keep kernel limits mandatory. Check `scripts/salad-node-preflight.test.mjs`
   and `tests/node-os-isolation.test.ts` when changing admission.
+- Offline Salad ownership uses `scripts/salad-pair.mjs` and the isolated
+  one-shot receiver. Verify per-device signatures and account receipts.
+  Keep the SSH-side identity process separate from compute admission and
+  rewards. Check the Salad pairing tests in Node and Python on changes.
 - Standalone replicas redeem account-confirmed bundles through MYCELLIOS_WORKER_ENROLLMENT_PATH.
 - The worker owns the shared enrollment bootstrap; the native node keeps a compatibility re-export.
 

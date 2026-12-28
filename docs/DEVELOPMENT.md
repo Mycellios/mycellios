@@ -151,6 +151,59 @@ The resource request in the group configuration cannot prove those limits.
 After a replacement, retire the previous enrollment and qualify the new
 device separately. Never copy identity material to a replacement.
 
+### Pair a Salad device without advertising compute
+
+The separate ownership tool runs a short identity receiver on each of three
+ready x86-64 Salad containers over individually pinned SSH connections. The
+receiver requires CPython 3.12, libseccomp, the Salad placement variables and
+one NVIDIA GPU. The operator needs Node.js and working user-scoped
+`systemd-creds`. Keep the provider key on that machine. Dependencies are
+verified against `scripts/salad-pair-requirements.txt` and extracted into a
+temporary directory, leaving the container's Python installation untouched.
+
+```sh
+node scripts/salad-pair.mjs probe ORG PROJECT GROUP /absolute/ssh-key
+node scripts/salad-pair.mjs prepare ORG PROJECT GROUP /absolute/ssh-key /private/state
+node scripts/salad-pair.mjs prove ORG PROJECT GROUP /absolute/ssh-key /private/state
+```
+
+Probe checks the placement, runs an ephemeral signing test and reports the
+native blockers separately. The signing process drops root, restricts CPU
+affinity to one processor, sets a five-second CPU budget and a 256 MiB address
+space limit, disables core dumps and uses a syscall filter to forbid new
+threads, processes, executable launches and network connections. These
+kernel limits apply only to the short signing process. The existing pilot
+and any future native worker have separate resource requirements.
+
+Prepare stores an encrypted PKCS#8 Ed25519 key under `/var/lib/mycellios-pair`
+on each replica and seals its unique wrapping key to the operator's user
+and host. Keep the operator state directory private (0700) and use the same
+host and user for the rest of the operation. Prove reopens each key and
+checks fresh signatures against the pinned public keys. This verifies key
+possession on the observed placement and assumes an honest host. It cannot
+attest the host OS. Stop on any mismatch or replacement.
+
+After proof succeeds for all three, use **Contribute** on the production web
+dashboard while signed in to the intended personal account. Generate three
+separate one-use pairing bundles from that same account. Pass a JSON array of
+the three bundles on a private pipe to
+`node scripts/salad-pair.mjs pair ORG PROJECT GROUP /absolute/ssh-key /private/state`.
+Keep bundles out of command arguments, logs and chat. The operator submits
+the verified public keys to the coordinator. No account session, enrollment
+bundle or Salad API key is sent to the containers. Each grant is redeemed
+independently. If an operation stops, inspect the private receipts and
+compare the node IDs and fingerprints against the account's `GET /v1/nodes`
+before further action. An outstanding pending record without a matching
+receipt prevents blind retries. After verifying a partial batch, supply
+only fresh bundles for the remaining unpaired devices in the same group.
+The coordinator identifies the owner on redemption. A mismatched owner
+stops subsequent submissions but does not reverse earlier redemptions.
+A receipt establishes ownership only. No worker is registered and no
+contribution credits are due until the native qualification below succeeds.
+Retire stale records through normal account controls on replacement.
+
+### Activate native Muse on an isolated device
+
 For an isolated trial, use one spare or drained host. Keep the previous service
 recoverable. Do not start the new node alongside the pilot or a private GGUF
 launcher on the same GPU. Set `MYCELLIOS_MUSE_NODE` in the node service to a JSON
