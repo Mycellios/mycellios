@@ -1,6 +1,6 @@
 import { isMuseModel, MUSE_MODEL } from "../contracts/muse.js";
 import { isMagnitudeModel } from "../contracts/magnitude.js";
-import { VOICE_PROVIDER, OMNI_PROVIDER, LENS_PROVIDER } from "./managed-pricing.js";
+import { VOICE_PROVIDER, OMNI_PROVIDER, LENS_PROVIDER, VOICE_CALL_MAX_MINUTES } from "./managed-pricing.js";
 import { isTranscriptionModel, MAX_TRANSCRIPTION_TOKENS } from "../contracts/transcription.js";
 import { sha256CanonicalEvidence } from "../core/json.js";
 import type { MeshDatabase } from "../storage/database.js";
@@ -81,7 +81,7 @@ export class ContributionCreditWallet {
       ${this.managedPurchases ? "AND NOT EXISTS (SELECT 1 FROM economic_managed_purchases p WHERE p.usage_id=economic_credit_holds.id)" : ""}`).run();
   }
 
-  /** Agent limits calls to 15 minutes. Allow five more for setup and final delivery.
+  /** Allow five minutes for call setup and final delivery. Lens keeps its own window.
    * Only the payer's hold expires. Keep the possible supplier cost in the operator
    * budget as uncertain, without inventing a zero receipt or retrying inference. */
   async expireVoiceHolds(now = Date.now()): Promise<number> {
@@ -93,7 +93,8 @@ export class ContributionCreditWallet {
           SELECT p.usage_id FROM economic_managed_purchases p
           JOIN economic_credit_holds h ON h.id=p.usage_id AND h.account_id=p.account_id
           JOIN api_usage u ON u.id=p.usage_id AND u.user_id=p.account_id
-          WHERE p.provider IN (?,?,?) AND p.state IN ('submitted','uncertain') AND p.created_at<=?
+          WHERE ((p.provider IN (?,?) AND p.created_at<=?) OR (p.provider=? AND p.created_at<=?))
+            AND p.state IN ('submitted','uncertain')
             AND p.provider_receipt_id IS NULL AND p.pending_receipt_json IS NULL
             AND p.receipt_digest IS NULL AND p.upstream_usd IS NULL AND p.total_microunits IS NULL
             AND NOT p.safety_stop AND h.status='reserved' AND h.job_id IS NULL
@@ -109,7 +110,10 @@ export class ContributionCreditWallet {
           UPDATE api_usage SET status='failed',error_code='voice_receipt_timeout',completed_at=?
           WHERE id IN (SELECT id FROM unlocked) RETURNING id
         )
-        SELECT count(*) AS expired FROM closed`).get(VOICE_PROVIDER, OMNI_PROVIDER, LENS_PROVIDER, now - 20 * 60_000, now);
+        SELECT count(*) AS expired FROM closed`).get(
+          VOICE_PROVIDER, OMNI_PROVIDER, now - (VOICE_CALL_MAX_MINUTES + 5) * 60_000,
+          LENS_PROVIDER, now - 20 * 60_000, now,
+        );
       return Number(row?.expired);
     });
   }

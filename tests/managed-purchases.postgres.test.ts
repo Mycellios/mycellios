@@ -315,11 +315,14 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
     try {
       expect((await send(undefined,"")).statusCode).toBe(403);
       expect((await send(undefined,"omni-v1\n","voice")).statusCode).toBe(403);
-      expect((await send()).json()).toEqual({micros:192307});
+      expect((await send()).json()).toEqual({micros:192307, maxMinutes:30});
       expect(await wallet.reserved("alice")).toBe(200000);
       userId="bob";
       expect((await send("0.12")).statusCode).toBe(409);
       userId="alice";
+      const call = (await purchases.find("alice", "omni:" + id))!;
+      // The minute-by-minute recovery job must still accept a receipt at hang-up.
+      expect(await wallet.expireVoiceHolds(Number(call.created_at) + 30 * 60_000)).toBe(0);
       expect((await send("0.12")).json()).toEqual({micros:124800});
       expect((await send("0.12")).json()).toEqual({micros:124800});
       expect((await wallet.summary("account","alice")).availableMicrounits).toBe(1875200);
@@ -337,7 +340,7 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
     };
     try {
       expect((await request(undefined,"wrong")).statusCode).toBe(403);
-      expect((await request()).json()).toEqual({micros:100000});
+      expect((await request()).json()).toEqual({micros:100000, maxMinutes:30});
       expect((await request()).statusCode).toBe(409);
       userId = "bob";
       expect((await request("0")).statusCode).toBe(409);
@@ -347,21 +350,22 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
       expect((await wallet.summary("account","alice")).availableMicrounits).toBe(1999444);
     } finally { await app.close(); }
   });
-  it.each(["voice", "omni"])("recovers lost %s receipts once across restarts without charging a late retry", async route => {
-    const omni = route === "omni";
+  it.each(["voice", "omni", "lens"])("recovers lost %s receipts once across restarts without charging a late retry", async route => {
+    const prefix = route === "voice" ? "" : route + "-v1\n";
     const app = Fastify(), secret = "x".repeat(64), authorization = "Bearer fixture";
     mountVoiceWallet(app, db, wallet, purchases, api, () => ({userId:"alice", apiKeyId:null}), secret, 100000);
     const id = crypto.randomUUID();
     const request = (usd?: string) => {
       const payload = JSON.stringify({id, time: Date.now(), usd});
       return app.inject({method:"POST", url:"/v1/managed/" + route, payload, headers:{authorization,
-        "content-type":"application/json", "x-voice-signature":createHmac("sha256",secret).update((omni ? "omni-v1\n" : "") + authorization+"\n"+payload).digest("hex")}});
+        "content-type":"application/json", "x-voice-signature":createHmac("sha256",secret).update(prefix + authorization+"\n"+payload).digest("hex")}});
     };
     const second = await MeshDatabase.openPostgres(url!, schema);
     try {
-      expect((await request()).json()).toEqual({micros:omni ? 96153 : 100000});
+      expect((await request()).json()).toEqual(route === "lens" ? { micros: 96153 } :
+        { micros: route === "omni" ? 96153 : 100000, maxMinutes: 30 });
       const row = (await purchases.find("alice", route + ":" + id))!;
-      const deadline = Number(row.created_at) + 20 * 60_000;
+      const deadline = Number(row.created_at) + (route === "lens" ? 20 : 35) * 60_000;
       const restarted = new ContributionCreditWallet(second, ledger);
       await restarted.initialize();
       expect(await restarted.expireVoiceHolds(deadline - 1)).toBe(0);
