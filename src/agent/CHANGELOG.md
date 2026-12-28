@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.162.0] - 2026-12-28
+
+### Added
+
+- Create a passkey from Settings → Profile → Sign-in methods on the Mycellios website. Verify your email and confirm on your device without signing out.
+
+### Changed
+
+- Linux nodes on Salad now check that the configured instance and machine still match before using a device identity. If Salad replaces the replica, the node stops before enrollment.
+- Paid Muse text chats can now run entirely on Salad when the operator enables this option. This mode supports text only, with a 32,768-token context window and up to 4,096 output tokens per reply.
+
 ## [0.161.1] - 2026-12-28
 
 ### Fixed
