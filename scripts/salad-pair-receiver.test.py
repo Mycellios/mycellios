@@ -81,6 +81,27 @@ class ReceiverTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 receiver.check_placement(row, env, path, output)
 
+    def test_hybrid_placement(self):
+        row = request("probe")
+        env = dict(SALAD_CONTAINER_GROUP_ID=row["group"], SALAD_INSTANCE_ID=row["instance"],
+                   SALAD_MACHINE_ID=row["machine"])
+        path = "/default/" + row["group"]
+        unified = f"0::{path}\n"
+        names = ("name=systemd", "misc", "rdma", "pids", "hugetlb", "net_prio", "perf_event",
+                 "net_cls", "freezer", "devices", "memory", "blkio", "cpuacct", "cpu", "cpuset")
+        legacy = "".join(f"{105-i}:{name}:{path}\n" for i, name in enumerate(names))
+        for valid in (legacy + unified, unified + legacy, unified + f"12:cpu,cpuacct:{path}"):
+            receiver.check_placement(row, env, valid, row["gpu"])
+        for invalid in (
+            legacy, legacy + unified + unified, legacy + "0::/\n", "0:cpu:" + path,
+            unified + f"4:cpu:/default/{row['machine']}", unified + "2:cpu:/",
+            unified + f"3::{path}", unified + f"00:cpu:{path}", unified + "\n",
+            unified + f"4:cpu,:{path}", legacy + unified + f"1:cpu:{path}",
+            legacy + unified + f"105:extra:{path}", unified + "garbage",
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                receiver.check_placement(row, env, invalid, row["gpu"])
+
     def test_probe(self):
         row = request("probe")
         first = verify(row, receiver.respond(row, None))
