@@ -157,7 +157,7 @@
     "mammoth": "1.13.1",
     "onnxruntime-web": "1.31.1",
     "pdfjs-dist": "6.5.438",
-    "postgres": "3.4.7",
+    "postgres": "4.3.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "remotion": "^4.0.498",
