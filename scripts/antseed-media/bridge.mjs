@@ -1,6 +1,7 @@
 // Private seller handler. The host authenticates the peer and supplies a stable
 // saleId across retries, never from buyer JSON. No listener or registration.
 // https://antseed.com/docs/provide/media/
+import { initializeMediaSales } from "../../src/storage/antseed-media-schema.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -51,12 +52,7 @@ export function createMediaBridge({ enabled, database, origin, token, authorizeC
   if (!database?.startsWith("/") || new URL(origin).origin !== origin || !origin.startsWith("https://") ||
       !token?.trim() || typeof authorizeCapacity !== "function") throw Error("invalid_media_config");
   const db = new DatabaseSync(database);
-  db.exec(`PRAGMA synchronous=FULL;
-    CREATE TABLE IF NOT EXISTS sales (
-      sale TEXT PRIMARY KEY, owner TEXT NOT NULL, fingerprint TEXT NOT NULL,
-      id TEXT UNIQUE NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','completed','failed'))
-    );
-    CREATE UNIQUE INDEX IF NOT EXISTS one_pending ON sales(state) WHERE state='pending';`);
+  initializeMediaSales(db);
   const finish = (id, state) => db.prepare("UPDATE sales SET state=? WHERE id=? AND state='pending'").run(state, id);
 
   async function post(action, body, key) {
