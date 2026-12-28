@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.163.0] - 2026-12-28
+
+### Added
+
+- Micos connected to Jarvis can check JMail and JChat for new replies. Choose each source separately in Proactive look and get a private alert when a reply needs a decision.
+
 ## [0.162.0] - 2026-12-28
 
 ### Added
