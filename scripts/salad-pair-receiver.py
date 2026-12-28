@@ -76,7 +76,23 @@ def parse(raw):
 def check_placement(row, env, membership, gpu):
     for field, name in zip(IDENTITY, ("CONTAINER_GROUP", "INSTANCE", "MACHINE")):
         require(env.get("SALAD_" + name + "_ID") == row[field])
-    require(membership.splitlines() == ["0::/default/" + row["group"]])
+    # Hybrid Linux hosts report v1 controllers alongside their unified v2
+    # entry. Every hierarchy must identify the same Salad placement.
+    expected = "/default/" + row["group"]
+    hierarchies = set()
+    controllers = set()
+    for line in membership.removesuffix("\n").split("\n"):
+        hierarchy, names, path = line.split(":", 2)
+        require(path == expected and hierarchy not in hierarchies)
+        hierarchies.add(hierarchy)
+        if hierarchy == "0":
+            require(names == "")
+            continue
+        require(re.fullmatch(r"[1-9][0-9]*", hierarchy))
+        for name in names.split(","):
+            require(re.fullmatch(r"(?:name=)?[a-zA-Z0-9_.-]+", name) and name not in controllers)
+            controllers.add(name)
+    require("0" in hierarchies)
     require(gpu.splitlines() == [row["gpu"]])
 
 
