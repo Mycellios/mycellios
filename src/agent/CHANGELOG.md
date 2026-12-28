@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.161.1] - 2026-12-28
+
+### Fixed
+
+- Resuming a long Codex conversation no longer requests the entire history in a single reply.
+
 ## [0.161.0] - 2026-12-28
 
 ### Added
