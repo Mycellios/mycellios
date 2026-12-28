@@ -6,6 +6,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.161.0] - 2026-12-28
+
+### Added
+
+- Ask a Mico for charts, notes or live counts on your personal Dashboard. Move and resize cards, switch charts to tables and open reports directly from chat.
+- Drag the handles on a chart to see the change, average and peak for a period. Expand the chart to inspect the same selection in detail.
+- Comment on individual sections of a report and send your choices together. Your draft and card layout follow you across devices in the same Space.
+- Share a specific report version with an optional password. You can change the password or revoke the link later.
+- Schedule updates from eligible read-only connections. If an update fails, the card keeps its last successful result.
+- Link a report to a private recurring routine so the Mico can update it on future scheduled runs. Unlinking keeps the report and leaves the routine’s schedule unchanged.
+- Paste an HTTPS address or a single HTTP server’s MCP JSON into Server URL.
+  Review the name and which Micos can use it, then choose Add and connect.
+  Mycellios masks an included access token and checks the connection after saving.
+
+### Changed
+
+- A live Mico call stays open while you switch conversations. Minimize it, review the transcript or open a task in its original chat, then return to the same call.
+- You can keep talking while a Mico works. It reports the result at a pause, asks for input when needed and can look up earlier exchanges from the current call.
+- Ask the Mico to continue a long answer to hear the next part without starting the task again.
+- Supported hosted calls can last up to 30 minutes within the same spending limits. A warning appears when the call uses 80% of its budget.
+
+### Fixed
+
+- Micos can use a typical set of tools with a 32k context again. Dashboard examples load only when requested.
+- After a rollback, owners can create public links again. Password-protected links stay private and use a separate address.
+- Brief network interruptions can resume the same live call without repeating requests. Replacing a disconnected microphone keeps mute on.
+- The call distinguishes finished, cancelled and unconfirmed work. Interrupting a reply or switching chats cannot approve a pending action.
+
 ## [0.160.0] - 2026-12-28
 
 ### Added
