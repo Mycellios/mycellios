@@ -1391,6 +1391,11 @@ These rules apply to the complete repository.
   conversation. Preserve full token admission, consent and billing. Keep cache
   metadata outside quotes and the model payload. Upgrade private node and
   bridge before enabling conversation affinity on the public route.
+- In MYCELLIOS_SHARED_GPU_CONFIG, museOnly: true serves paid Muse text from
+  Salad alone, even if the Vast config is retained for sponsorship. Check
+  muse-3090 and 32768 context before advertising it. Never infer ownership
+  or issue contribution credits from the shared endpoint. Keep consent,
+  admission, holds and receipts. Exercise managed-text-router and managed-media.
 - Keep managed Vast admission ahead of reservation and shared by Muse and Qwen
   for each paying account. A waiting request must not hold Credits or send an
   inference. Keep replay available and recheck consent and pricing on dispatch.

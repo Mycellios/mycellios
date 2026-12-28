@@ -80,7 +80,11 @@ export async function initializeManagedProvider(config: CoordinatorConfig, datab
   // AntSeed pool exception above); direct-free is a separate, consent-gated
   // upstream added only when its own config exists. Neither falls back to the other.
   const backends = [...(backend ? [backend] : []), nativeFreeBackend(database)];
-  if (path && consent) backends.push(vastBackend(path,consent,undefined,undefined,gpu?.muse ? new SharedMuse(gpu) : undefined));
+  if ((path || gpu?.muse) && consent) {
+    // Retain the sponsorship source above even after paid text leaves the bridge.
+    backends.push(vastBackend(gpu?.museOnly ? undefined : path, consent, undefined, undefined,
+      gpu?.muse ? new SharedMuse(gpu) : undefined));
+  }
   if (directPath && consent) backends.push(directFreeBackend(directPath,consent,fetch,
     path ? vastBackend(path,consent,undefined,24 * 60_000) : undefined));
   const provider = new ManagedTextRouter(backends,settings.textRoutes);
