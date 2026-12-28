@@ -1455,3 +1455,8 @@ These rules apply to the complete repository.
   after a complete, settled native reply. Only the client executes tools.
   Preserve account funding, idempotency, caller approvals and node qualification.
   Never enable it by default based on simulated responses.
+
+- The private handler in scripts/antseed-media is disabled by default. Only a
+  trusted seller host may supply authenticated peer and stable sale IDs, fresh
+  spare capacity and a persistent SQLite file. Reconcile uncertain submissions
+  using status alone. Never expose reconciliation or credentials to buyers.
