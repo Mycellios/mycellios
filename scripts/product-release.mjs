@@ -91,44 +91,13 @@ function changedPaths(base, revision) {
   return productChanges(process.cwd(), base, revision, { includeMetadata: false });
 }
 
-const webReleasePath = 'config/web-release.json';
-const webSource = path => /^(src\/agent\/apps\/web|landing)\/src\/[A-Za-z0-9._/-]+$/.test(path);
-const hostedSource = path => serverSource(path) || webSource(path);
-const hostedPath = path => hostedSource(path) || accompaniesServer(path) ||
-  path === webReleasePath || path === 'docs/DEVELOPMENT.md';
-
-// A merged side branch can be an ancestor without ever having been a main release.
-function onMainLine(ancestor, revision) {
-  return typeof ancestor === 'string' && contains(ancestor, revision) &&
-    git('rev-list', '--first-parent', revision, '^' + ancestor + '^1').split('\n').includes(ancestor);
-}
-
-// Read the attestation from the exact candidate, including during historical recovery.
-// It covers only the named snapshot. All subsequent product changes remain subject
-// to the ordinary hosted allowlist. A new product version retires the attestation.
-function hostedDelta(release, revision) {
-  if (!contains(release.revision, revision) || versionAt(revision) !== release.version) return null;
-  if (git('ls-tree', revision, '--', webReleasePath)) {
-    const { productRevision, snapshot, previousRevision } = JSON.parse(git('show', revision + ':' + webReleasePath));
-    if (productRevision === release.revision) {
-      if (!onMainLine(snapshot, revision) || !contains(productRevision, snapshot) ||
-          versionAt(snapshot) !== release.version || !onMainLine(previousRevision, productRevision) ||
-          previousRevision === productRevision || productReleaseAt(productRevision) !== release.version) return null;
-      const previousVersion = productReleaseAt(previousRevision);
-      if (!previousVersion || !nextProductVersion(release.version, previousVersion) ||
-          !changedPaths(snapshot, revision).every(hostedPath) ||
-          !changedPaths(productRevision, snapshot).some(webSource)) return null;
-      return { previous: { revision: previousRevision, version: previousVersion } };
-    }
-  }
-  const paths = changedPaths(release.revision, revision);
-  return paths.some(hostedSource) && paths.every(hostedPath) ? {} : null;
-}
-
+// Hosting may be ahead of the version commit only if its exact protected-main revision
+// kept the same product version and the entire delta was confined to the server.
 export function hostedBaseline(publicState, release, main) {
   const revision = publicState.agent?.revision;
   if (revision === release.revision) return release;
-  if (!contains(revision, main) || !hostedDelta(release, revision)) return release;
+  if (!contains(release.revision, revision) || !contains(revision, main)) return release;
+  if (versionAt(revision) !== release.version || !isHostedOnlyChange(changedPaths(release.revision, revision))) return release;
   return { ...release, revision, productRevision: release.revision };
 }
 
@@ -443,49 +412,30 @@ async function admitNextProductRelease(main) {
   await appendFile(process.env.GITHUB_OUTPUT, `ready=${ready}\n`);
 }
 
-// A documentation push does not start another delivery. Keep the queued candidate
-// only while it is on main's first-parent line and no release input has changed.
-function admitsQueuedRevision(revision, main) {
-  if (!shaPattern.test(revision) || !shaPattern.test(main)) return false;
-  if (revision === main) return true;
-  return onMainLine(revision, main) && git('diff', '--name-only', '--no-renames', '-z', revision, main, '--')
-    .split('\0').filter(Boolean).every(file => file === 'AGENTS.md' || file === 'README.md' ||
-      /^(docs|specs)\/[A-Za-z0-9._/-]+\.md$/.test(file));
-}
-
 function hostedCandidate(revision, main) {
-  if (!admitsQueuedRevision(revision, main) || productReleaseAt(revision)) return null;
+  if (!contains(revision, main) || productReleaseAt(revision)) return null;
   const release = currentProductRelease(main);
-  const changes = changedPaths(git('rev-parse', revision + '^1'), revision);
-  // A cumulative web diff must not retrigger deployment on every documentation push.
-  const sourceChanged = changes.some(hostedSource);
-  if (!sourceChanged && !changes.includes(webReleasePath)) return null;
-  const delta = hostedDelta(release, revision);
-  if (!delta || (!sourceChanged && !delta.previous)) return null;
-  return { ...release, ...delta };
-}
-
-function matchesHostedBaseline(revision, candidate, publicState) {
-  if (candidate.previous && publicProductMatches(publicState, candidate.previous)) return true;
-  const baseline = hostedBaseline(publicState, candidate, revision);
-  return publicProductMatches(publicState, baseline) && contains(baseline.revision, revision);
+  if (versionAt(revision) !== release.version || !contains(release.revision, revision) ||
+    !isHostedOnlyChange(changedPaths(release.revision, revision))) return null;
+  return release;
 }
 
 export function hostedReleaseVersion(revision, main, publicState) {
-  const candidate = hostedCandidate(revision, main);
-  return candidate && matchesHostedBaseline(revision, candidate, publicState) ? candidate.version : '';
+  const release = hostedCandidate(revision, main);
+  if (!release) return '';
+  const baseline = hostedBaseline(publicState, release, main);
+  // Server delivery never waits for installers; only the next product version does.
+  if (!publicProductMatches(publicState, baseline) || !contains(baseline.revision, revision)) return '';
+  return release.version;
 }
 
 async function assertHostedRelease(revision, expected) {
-  let candidate;
   for (let attempt = 0; attempt < 90; attempt++) {
     git('fetch', 'origin', 'main:refs/remotes/origin/main', '--no-tags');
     const main = git('rev-parse', 'origin/main');
-    if (!expected || !admitsQueuedRevision(revision, main)) break;
-    candidate ??= hostedCandidate(revision, main);
-    if (candidate?.version !== expected) break;
+    if (!expected || hostedCandidate(revision, main)?.version !== expected) break;
     const publicState = await readServerState();
-    if (matchesHostedBaseline(revision, candidate, publicState)) return;
+    if (hostedReleaseVersion(revision, main, publicState) === expected) return;
     const served = publicState.agent?.revision;
     if (served !== revision && contains(revision, served)) break;
     await sleep(20_000);
