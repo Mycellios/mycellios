@@ -8,13 +8,13 @@ import type { ManagedTextResult } from "./managed-openrouter.js";
 export const sharedNotice = "shared-gpu-v2-50-200-10000-50000";
 const endpoint = z.string().regex(/^https:\/\/[a-z0-9-]+\.salad\.cloud$/);
 const settings = z.strictObject({
-  muse: endpoint.optional(), media: endpoint.optional(),
+  muse: endpoint.optional(), media: endpoint.optional(), museOnly: z.literal(true).optional(),
   key: z.string().trim().min(16).regex(/^[!-~]+$/),
 });
 export function sharedConfig(path?: string) {
   if (!path) return;
   const parsed = settings.safeParse(JSON.parse(readFileSync(path, "utf8")));
-  if (!parsed.success) throw new Error("invalid_shared_gpu_settings");
+  if (!parsed.success || (parsed.data.museOnly && !parsed.data.muse)) throw new Error("invalid_shared_gpu_settings");
   return parsed.data;
 }
 type Config = z.infer<typeof settings>;
@@ -26,13 +26,28 @@ function call(config: Config, url: string, signal: AbortSignal, body?: unknown) 
 
 // Choose once, before dispatch. Never replay an inference after a network error.
 export class SharedMuse {
+  static readonly context = 32768;
+  async ready(): Promise<boolean> {
+    if (!this.config.muse || Date.now() < this.pauseUntil) return false;
+    const r = await call(this.config, this.config.muse + "/v1/models", AbortSignal.timeout(2500));
+    if (!r.ok) {
+      await r.body?.cancel();
+      return false;
+    }
+    const catalog = z.object({ data: z.array(z.object({
+      id: z.string(), meta: z.object({ n_ctx: z.int() }).optional(),
+    })) }).safeParse(await r.json());
+    return catalog.success && catalog.data.data.some(m =>
+      m.id === "muse-3090" && m.meta?.n_ctx === SharedMuse.context);
+  }
   private next = 0;
   private pauseUntil = 0;
   constructor(private readonly config: Config) {}
   choose(tokens: number) {
-    return !!this.config.muse && tokens <= 32768 && Date.now() >= this.pauseUntil && ++this.next % 4 !== 0;
+    return !!this.config.muse && tokens <= SharedMuse.context && Date.now() >= this.pauseUntil && ++this.next % 4 !== 0;
   }
   async run(body: object, signal: AbortSignal) {
+    if (Date.now() < this.pauseUntil) throw Object.assign(new Error("managed_request_refused"), { notSubmitted: true });
     try {
       const response = await call(this.config, this.config.muse + "/v1/chat/completions",
         AbortSignal.any([signal, AbortSignal.timeout(600_000)]),

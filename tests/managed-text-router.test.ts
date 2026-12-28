@@ -190,3 +190,36 @@ describe("direct free bridges", () => {
   expect(()=>router.quoteForAccount(chat,"owner")).toThrow("managed_model_unavailable");
  });
 });
+
+import { SharedMuse } from "../src/coordinator/shared-gpu.js";
+it("discovers Salad Muse without Vast and enforces context and consent before sending", async () => {
+  const accepted = vi.fn(async () => true);
+  const bridge = vi.fn<typeof fetch>();
+  const pool = new SharedMuse({ muse: "https://muse.salad.cloud", key: "fixture" });
+  const backend = vastBackend(undefined, { accepted }, bridge, undefined, pool);
+  const model = "mycellios/managed/vast/muse";
+  const request = { model, messages: [{ role: "user" as const, content: "Hello" }] };
+  const mock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({
+    data: [{ id: "muse-3090", meta: { n_ctx: 32768 } }],
+  }));
+  try {
+    await backend.ensureFresh(request);
+    expect(backend.catalog().map(m => m.id)).toEqual([model]);
+    expect(() => backend.quote({ ...request, max_tokens: 4097 }, "a")).toThrow("managed_request_invalid");
+    expect(() => backend.quote({ ...request, messages: [{ role: "user", content: "x".repeat(30000) }] }, "a"))
+      .toThrow("managed_request_invalid");
+    accepted.mockResolvedValueOnce(false);
+    await expect(backend.quote(request, "a").run()).rejects.toMatchObject({ notSubmitted: true });
+    expect(mock).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 4; i++) {
+      mock.mockResolvedValueOnce(new Response("data: " + JSON.stringify({ id: "m" + i,
+        choices: [{ index: 0, delta: { content: "Hello" }, finish_reason: "stop" }],
+        usage: { prompt_tokens: 5, completion_tokens: 2 } }) + "\n\ndata: [DONE]\n\n"));
+      await expect(backend.quote(request, "a").run()).resolves.toMatchObject({ receiptId: "salad:m" + i });
+    }
+    mock.mockRejectedValueOnce(new Error("connection lost"));
+    await expect(backend.quote(request, "a").run()).rejects.toThrow();
+    expect(mock).toHaveBeenCalledTimes(6);
+    expect(bridge).not.toHaveBeenCalled();
+  } finally { mock.mockRestore(); }
+});

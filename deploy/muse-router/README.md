@@ -61,10 +61,20 @@ Activar únicamente con autenticación de red del grupo y el aviso nuevo publica
 en Agent. Omitir el archivo desactiva los destinos nuevos. Drenar trabajos antes
 de retirar media para conservar el acceso a resultados ya pagados.
 
-Las solicitudes de texto de pago de hasta 32 768 tokens estimados se reparten
+Con ambos destinos activos, las solicitudes de texto de pago de hasta 32 768 tokens estimados se reparten
 entre Salad y el nodo anterior. Las imágenes de entrada y el contexto largo
 siguen en el nodo anterior. Un fallo de Salad desvía las siguientes solicitudes
 durante 30 segundos. Nunca se reenvía una generación de resultado incierto.
+
+Para usar solo Salad en texto de pago, incluir `museOnly: true` junto a
+`muse` en el archivo privado. Conservar la configuración de Vast si proporciona
+cobertura de cuenta. Sin configuración de Vast, el origen `muse` también
+funciona por separado. El catálogo exige que /v1/models anuncie muse-3090
+con 32 768 tokens. Solo se acepta texto con hasta 4096 tokens de salida y
+se comprueba el tamaño antes de reservar saldo. Si Salad falla, se retira
+la oferta hasta recuperar el servicio. Para volver al reparto original,
+retirar museOnly con la pasarela anterior disponible. Este modo mantiene
+el presupuesto gestionado y no acredita aportaciones de nodos personales.
 
 En la versión 16 del grupo multimedia se inserta media-worker.py antes de la última
 llamada a start() y se llama a prepare_shared() justo antes del arranque. Mantener

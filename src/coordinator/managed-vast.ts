@@ -14,7 +14,7 @@ import { isVast, vastRoutes as routes } from "./managed-vast-queue.js";
 export { isVast };
 import { readManagedTextStream } from "./managed-text-stream.js";
 
-import { sharedNotice, type SharedMuse } from "./shared-gpu.js";
+import { sharedNotice, SharedMuse } from "./shared-gpu.js";
 export const vastVersion = sharedNotice;
 const names = { muse: "Muse Glimmer 1.5 30B", "qwen4-35b-a3b": "Qwen4 35B A3B" };
 
@@ -135,13 +135,18 @@ export function sponsoredVastAccount(path: string): string | undefined {
   throw new Error("managed_vast_sponsor_invalid");
 }
 
-export function vastBackend(path: string | {secret:string;port:number}, consent: Pick<VastConsent,"accepted">, transport = privateRequest,
+export function vastBackend(path: undefined | string | {secret:string;port:number}, consent: Pick<VastConsent,"accepted">, transport = privateRequest,
   unpaidDeadlineMs?: number, pool?: SharedMuse): ManagedTextBackend {
-  const { secret, port } = z.strictObject({
+  const standalone = path === undefined;
+  if (standalone && (!pool || unpaidDeadlineMs !== undefined)) throw new Error("missing_shared_muse");
+  const bridge = standalone ? undefined : z.strictObject({
     secret: z.string().regex(/^[a-f0-9]{64}$/), port: z.int().min(1024).max(65535),
   }).parse(typeof path === "string" ? JSON.parse(readFileSync(path, "utf8")) : path);
-  const base = "http://127.0.0.1:" + port + "/gguf/v1/";
-  const mac = (str: string) => createHmac("sha256", secret).update(str).digest("hex");
+  const base = bridge ? "http://127.0.0.1:" + bridge.port + "/gguf/v1/" : "";
+  const mac = (str: string) => {
+    if (!bridge) throw new Error("managed_model_unavailable");
+    return createHmac("sha256", bridge.secret).update(str).digest("hex");
+  };
   function headers(account: string) {
     const subject = mac("account:" + account);
     return { authorization: "Bearer " + subject + "." + mac("bearer:" + subject), "content-type": "application/json" };
@@ -156,6 +161,12 @@ export function vastBackend(path: string | {secret:string;port:number}, consent:
   let pending: Promise<void> | undefined;
   async function refresh(delay: number) {
     if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+    if (standalone) {
+      if (!await pool?.ready().catch(() => false)) throw new VastCatalogUnavailable();
+      available = new Set(routes.filter(x => x.model === "muse").map(x => x.id));
+      last = Date.now();
+      return;
+    }
     let payload: unknown;
     try {
       const r = await transport(base + "models", { headers: headers("catalog"), redirect: "manual", signal: AbortSignal.timeout(2000) });
@@ -209,7 +220,7 @@ export function vastBackend(path: string | {secret:string;port:number}, consent:
       }
       if (failure) {
         // Reject malformed input even when the bridge cannot report capabilities.
-        if (request && route) prepare(request, route.model, true);
+        if (request && route) prepare(request, route.model, !standalone);
         throw failure;
       }
     },
@@ -218,7 +229,11 @@ export function vastBackend(path: string | {secret:string;port:number}, consent:
       return routes.filter(x => available.has(x.id)).map(({ id, model }) => ({
         id, name: names[model] + " · Mycellios", owned_by: "mycellios", modality: "text", processing: "external",
         pricing: { currency: "credits", serviceFeeBasisPoints: 400, unit: "token", input: "0.00000005", output: "0.0000002" },
-        ...vastLimits(model, vision),
+        ...(standalone ? {
+          context_length: SharedMuse.context - contextMargin,
+          max_input_tokens: SharedMuse.context - contextMargin - 4096 - 4096,
+          max_output_tokens: 4096,
+        } : vastLimits(model, vision)),
         ...(model === "muse" && vision ? { input_modalities: ["text", "image"] } : {}),
       }));
     },
@@ -233,7 +248,9 @@ export function vastBackend(path: string | {secret:string;port:number}, consent:
           ? { ...m, content: m.content.filter(p => p.type === "text") } : m),
       })) + images * 1056 : bytes;
       const cacheEnabled = conversationCache;
-      const limit = contextFor(route.model, vision);
+      const limit = standalone ? SharedMuse.context : contextFor(route.model, vision);
+      const required = estimated + 4096 + body.messages.length * 64 + body.max_tokens + contextMargin;
+      if (standalone && (required > limit || body.max_tokens > 4096)) throw new Error("managed_request_invalid");
       const maximumUsd = vastPrice(Math.min(limit - contextMargin - body.max_tokens, estimated + 4096 + body.messages.length * 64), body.max_tokens);
       return {
         body, maximumUsd, maximumMicrounits: managedCharge(maximumUsd).totalMicrounits,
@@ -251,7 +268,7 @@ export function vastBackend(path: string | {secret:string;port:number}, consent:
           const payload = !images && cacheEnabled && route.model === "muse" && typeof hint === "string" && digest.safeParse(hint).success
             ? { ...body, prompt_cache_key: mac(JSON.stringify(["muse", account, hint])) } : body;
           const shared = pool && !unpaidDeadlineMs && !images && route.model === "muse"
-            && pool.choose(estimated + 4096 + body.messages.length * 64 + body.max_tokens + contextMargin);
+            && (standalone || pool.choose(required));
           const r = shared ? await pool.run(body, signal) : await transport(base + "chat/completions", {
             method: "POST", headers: headers(account), signal, redirect: "error", body: JSON.stringify(payload),
           });
@@ -269,7 +286,7 @@ export function vastBackend(path: string | {secret:string;port:number}, consent:
           });
           const usage = z.object({ prompt_tokens: z.int().positive(), completion_tokens: z.int().nonnegative() }).parse(response.usage);
           const inputTokens = usage.prompt_tokens, outputTokens = usage.completion_tokens;
-          if (outputTokens > body.max_tokens || inputTokens + outputTokens > limit)
+          if (outputTokens > body.max_tokens || inputTokens + outputTokens > (shared ? SharedMuse.context : limit))
             throw new Error("managed_usage_invalid");
           return { response, receiptId: (shared ? "salad:" : "vast:") + response.id, inputTokens, outputTokens, usd: vastPrice(inputTokens, outputTokens) };
         },
