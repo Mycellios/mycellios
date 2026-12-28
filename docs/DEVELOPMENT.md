@@ -127,6 +127,25 @@ cloud machines, require separate secure enrollment delivery per device. Keep
 account credentials, enrollment bundles and node keys out of shared images.
 A replacement with a different physical identity requires fresh qualification.
 
+For a three-replica Salad group, run the read-only placement check on the
+operator machine before creating enrollments. Supply `SALAD_API_KEY` only to
+the local command via the secret manager. Use the private key corresponding
+to the public key registered in Salad.
+
+```sh
+node scripts/salad-node-preflight.mjs ORG PROJECT GROUP /path/to/ssh-key
+```
+
+Exit 1 means the inventory, host verification or probe failed. Exit 2 lists
+blockers against the default 60% CPU and 8192 MiB policy. Exit 0 only permits
+further qualification. Each result contains a distinct `salad` object for
+the matching node's `isolation.salad` alongside `mode: "linux-cgroup-v2"`.
+Keep it outside the shared image. The node checks the local group, instance
+and machine before admission, then verifies the actual kernel limits.
+The resource request in the group configuration cannot prove those limits.
+After a replacement, retire the previous enrollment and qualify the new
+device separately. Never copy identity material to a replacement.
+
 For an isolated trial, use one spare or drained host. Keep the previous service
 recoverable. Do not start the new node alongside the pilot or a private GGUF
 launcher on the same GPU. Set `MYCELLIOS_MUSE_NODE` in the node service to a JSON
