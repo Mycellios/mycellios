@@ -5,7 +5,7 @@ import type { ContributionCreditWallet } from "../economy/contribution-credit-wa
 import { VOICE_PROVIDER, type ManagedPurchases } from "../economy/managed-purchases.js";
 import type { ApiAccessManager } from "./api-access.js";
 
-import { LENS_PROVIDER, OMNI_PROVIDER } from "../economy/managed-pricing.js";
+import { LENS_PROVIDER, OMNI_PROVIDER, VOICE_CALL_MAX_MINUTES } from "../economy/managed-pricing.js";
 
 // Require the caller's own account AND an Agent signature. Only the trusted
 // relay can report a cost. Never accept a payer or provider from the body.
@@ -52,7 +52,7 @@ export function mountVoiceWallet(app: FastifyInstance, db: MeshDatabase, wallet:
           await purchases.reserve({ usageId: usage.id, accountId: userId, key, digest: body.id,
             provider, model, maximumUsd: (micros / 1e6).toFixed(6) });
           if (!await purchases.claim(usage.id, userId)) throw new Error("voice_claim_failed");
-          return { micros };
+          return lens ? { micros } : { micros, maxMinutes: VOICE_CALL_MAX_MINUTES };
         }
         if (typeof body.usd !== "string" || previous?.provider !== provider ||
             previous.state === "uncertain" || previous.state === "released" ||
