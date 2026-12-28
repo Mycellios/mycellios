@@ -81,6 +81,11 @@ export const nodeConfigurationSchema = z.object({
     }).strict(),
     z.object({
       mode: z.literal("linux-cgroup-v2"),
+      salad: z.object({
+        group: z.string().uuid(),
+        instance: z.string().uuid(),
+        machine: z.string().uuid(),
+      }).strict().optional(),
     }).strict(),
     z.object({
       mode: z.literal("macos-launchd-limits"),

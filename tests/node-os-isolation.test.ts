@@ -29,6 +29,39 @@ describe("node OS isolation", () => {
     }))).rejects.toThrow("node_linux_memory_limit_is_unbounded");
   });
 
+  it("binds a Salad node to its placement without substituting metadata for limits", async () => {
+    const salad = {
+      group: "a3000000-0000-4000-8000-000000000001",
+      instance: "a3000000-0000-4000-8000-000000000002",
+      machine: "a3000000-0000-4000-8000-000000000003",
+    };
+    const environment = {
+      SALAD_CONTAINER_GROUP_ID: salad.group,
+      SALAD_INSTANCE_ID: salad.instance,
+      SALAD_MACHINE_ID: salad.machine,
+    };
+    const path = "/default/" + salad.group;
+    const files = {
+      "/proc/self/cgroup": "0::" + path,
+      ["/sys/fs/cgroup" + path + "/cpu.max"]: "60000 100000",
+      ["/sys/fs/cgroup" + path + "/memory.max"]: "4294967296",
+      ["/sys/fs/cgroup" + path + "/pids.max"]: "256",
+    };
+    const config = configuration({ mode: "linux-cgroup-v2", salad });
+    const current = { ...probe("linux", files), environment };
+    await expect(assertNodeOsIsolation(config, current)).resolves.toBeUndefined();
+    for (const key of Object.keys(environment)) {
+      await expect(assertNodeOsIsolation(config, {
+        ...current, environment: { ...environment, [key]: "replacement" },
+      })).rejects.toThrow("node_salad_placement_mismatch");
+    }
+    await expect(assertNodeOsIsolation(configuration({ mode: "linux-cgroup-v2" }), current))
+      .rejects.toThrow("node_salad_placement_mismatch");
+    await expect(assertNodeOsIsolation(config, {
+      ...probe("linux", { "/proc/self/cgroup": "0::" + path }), environment,
+    })).rejects.toThrow("missing fixture");
+  });
+
   it("requires macOS to be owned by launchd", async () => {
     await expect(assertNodeOsIsolation(configuration({ mode: "macos-launchd-limits" }), {
       ...probe("darwin", {}), parentPid: 200,
