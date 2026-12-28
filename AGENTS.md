@@ -1030,6 +1030,10 @@ These rules apply to the complete repository.
   account Credit settlement.
 - Input usage is the cl100k_base count of the synthesized text. Set AntSeed speech pricing explicitly; never bill audio bytes as output tokens.
 - Test with tests/kokoro.test.ts and tests/kokoro-network.test.ts; real model tests are opt-in.
+- For Salad Muse placement, run the read-only check in `docs/DEVELOPMENT.md`
+  before issuing a bundle. Bind each node to its own `isolation.salad` values.
+  Keep kernel limits mandatory. Check `scripts/salad-node-preflight.test.mjs`
+  and `tests/node-os-isolation.test.ts` when changing admission.
 - Standalone replicas redeem account-confirmed bundles through MYCELLIOS_WORKER_ENROLLMENT_PATH.
 - The worker owns the shared enrollment bootstrap; the native node keeps a compatibility re-export.
 

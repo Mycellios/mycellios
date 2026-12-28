@@ -6,6 +6,7 @@ import type { NodeConfiguration } from "../contracts/node-configuration.js";
 export interface NodeIsolationProbe {
   platform: NodeJS.Platform;
   parentPid: number;
+  environment?: NodeJS.ProcessEnv;
   readText(path: string): Promise<string>;
   executable(path: string): Promise<boolean>;
 }
@@ -44,6 +45,18 @@ async function assertLinuxCgroup(
     .map((line) => line.match(/^0::(.+)$/)?.[1])
     .find((value): value is string => Boolean(value));
   if (!relative || relative === "/") throw new Error("node_linux_dedicated_cgroup_is_missing");
+  // The group is shared by replicas. Never reuse a device identity on replacement.
+  // Provider metadata adds a placement check, it cannot prove kernel resource limits.
+  const salad = config.isolation.mode === "linux-cgroup-v2" ? config.isolation.salad : undefined;
+  const env = probe.environment;
+  if (salad || env?.SALAD_CONTAINER_GROUP_ID || env?.SALAD_INSTANCE_ID || env?.SALAD_MACHINE_ID) {
+    if (!salad || relative !== "/default/" + salad.group ||
+        env?.SALAD_CONTAINER_GROUP_ID !== salad.group ||
+        env?.SALAD_INSTANCE_ID !== salad.instance ||
+        env?.SALAD_MACHINE_ID !== salad.machine) {
+      throw new Error("node_salad_placement_mismatch");
+    }
+  }
   const root = posix.join("/sys/fs/cgroup", relative);
   const [memoryText, cpuText, pidsText] = await Promise.all([
     probe.readText(posix.join(root, "memory.max")),
@@ -74,6 +87,7 @@ function systemIsolationProbe(): NodeIsolationProbe {
   return {
     platform: process.platform,
     parentPid: process.ppid,
+    environment: process.env,
     readText: (path) => readFile(path, "utf8"),
     executable: async (path) => {
       try { await access(path, constants.X_OK); return true; } catch { return false; }
