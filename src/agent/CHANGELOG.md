@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.160.0] - 2026-12-28
+
+### Added
+
+- When enabled, the Mac web preview can request a new session from Mycellios. Enter the pairing code on the official site and confirm access to your account. Passkeys stay on the official site.
+- Allow a separate personal consent for Centinela to review an Ataula API recovery or a joint API and web registration in Boat.
+
+### Changed
+
+- Hosted live calls can last up to 30 minutes with a compatible app. Existing Credit limits still apply.
+
+### Fixed
+
+- Mycellios Dev waits until you request a sign-in code before starting verification. You can retry without retyping your email address.
+- Opening the app with a local account no longer reports an authorization error for an unlinked Credits wallet.
+
 ## [0.159.0] - 2026-12-27
 
 ### Added
