@@ -68,18 +68,22 @@ export function assess(before, observations, after) {
   });
 }
 
-async function observe(row, identity) {
+// Only fixed, operator-supplied commands. Secret inputs are passed via stdin, never argv.
+export async function saladSsh(row, identity, command, input, timeout = 20000) {
   const dir = await mkdtemp(join(tmpdir(), "salad-node-"));
   try {
     const confirm = join(dir, "confirm");
     await writeFile(confirm, '#!/bin/sh\ncase "$1" in *"$EXPECTED"*) echo yes;; *) echo no;; esac\n', { mode: 0o700 });
-    const {stdout} = await run("ssh", ["-F", "/dev/null", "-T", "-o", "IdentitiesOnly=yes",
+    const pending = run("ssh", ["-F", "/dev/null", "-T", "-o", "IdentitiesOnly=yes",
       "-o", "PreferredAuthentications=publickey", "-o", "HostKeyAlgorithms=ssh-ed25519",
       "-o", "StrictHostKeyChecking=ask", "-o", "GlobalKnownHostsFile=/dev/null",
       "-o", "UserKnownHostsFile=" + join(dir, "hosts"), "-o", "ConnectTimeout=8",
-      "-i", identity, "-p", String(row.port), "root@" + row.host, "python3 -c '" + probe + "'"],
-    {timeout: 20000, env: {PATH:process.env.PATH, SSH_ASKPASS:confirm, SSH_ASKPASS_REQUIRE:"force",
-      EXPECTED:row.fingerprint}}).catch(error => {
+      "-i", identity, "-p", String(row.port), "root@" + row.host, command],
+    {timeout, maxBuffer: 32 * 1024, env: {PATH:process.env.PATH, SSH_ASKPASS:confirm, SSH_ASKPASS_REQUIRE:"force",
+      EXPECTED:row.fingerprint}});
+    pending.child.stdin.on("error", () => {});
+    pending.child.stdin.end(input);
+    const {stdout} = await pending.catch(error => {
         if (error.code === 1 && !error.killed && error.stdout?.trim().endsWith("}")) return error;
         throw Error(error.code === 255 ? "salad_ssh_failed" : "salad_remote_probe_failed");
       });
@@ -90,8 +94,11 @@ async function observe(row, identity) {
   }
 }
 
-async function main() {
-  const [org, project, group, identity] = process.argv.slice(2);
+export function observe(row, identity) {
+  return saladSsh(row, identity, "python3 -I -B -c '" + probe + "'");
+}
+
+export function saladSnapshot(org, project, group, identity) {
   if (![org,project,group].every(x => x && /^[a-z0-9-]+$/.test(x)) || !identity || !process.env.SALAD_API_KEY)
     throw Error("salad_preflight_arguments");
   const url = "https://api.salad.com/api/public/organizations/" + org + "/projects/" + project + "/containers/" + group;
@@ -101,7 +108,12 @@ async function main() {
     if (!response.ok) throw Error("salad_api_" + response.status);
     return response.json();
   }
-  const snapshot = async () => inventory(await get(""), (await get("/instances")).instances, 3);
+  return async () => inventory(await get(""), (await get("/instances")).instances, 3);
+}
+
+async function main() {
+  const [org, project, group, identity] = process.argv.slice(2);
+  const snapshot = saladSnapshot(org, project, group, identity);
   const before = await snapshot();
   const seen = await Promise.all(before.map(row => observe(row, identity)));
   const result = assess(before, seen, await snapshot());
