@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.166.1] - 2026-12-29
+
+### Fixed
+
+- The web app still showed the old light theme at sign-in. The language picker now matches the desktop app, with a white background and a dark Continue button.
+- Check the time left on the shared cloud account before starting or resuming a computer.
+
 ## [0.166.0] - 2026-12-29
 
 ### Changed
