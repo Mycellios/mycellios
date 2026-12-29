@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.165.1] - 2026-12-29
+
+### Fixed
+
+- Regular session checks from several devices sharing a connection no longer build up
+  over minutes and interrupt sign-in. The limit still applies to bursts of requests.
+
 ## [0.165.0] - 2026-12-29
 
 ### Added
