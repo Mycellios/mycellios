@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.165.2] - 2026-12-29
+
+### Fixed
+
+- Show Create passkey in Profile for verified accounts on the Mycellios website when the sign-in proxy only exposes OAuth routes.
+
 ## [0.165.1] - 2026-12-29
 
 ### Fixed
