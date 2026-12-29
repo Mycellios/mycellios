@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - You can authorize one Salad group to link up to three personal devices. Each replacement needs a new key and verified identity. Revoke the group from the same panel to retire its devices. Linking leaves native compute off.
+- Chat with a Mico beside your Dashboard. Pick a conversation or open the one behind a card, then fold the chat away to give your board more room.
 
 ## [0.163.0] - 2026-12-28
 
