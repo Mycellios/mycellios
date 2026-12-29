@@ -6,15 +6,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-## [0.165.0] - 2026-12-29
-
-### Added
-
-- Micos can finish pending steps without asking you to confirm routine choices. Required
-  approvals still apply. Turn this off for your account or for one Mico in Settings under Micos.
-- Choose Persistent in the effort menu when your Codex model offers it. Codex can then work
-  for hours on a turn and may use more of your quota.
-
 ## [0.164.0] - 2026-12-29
 
 ### Added
