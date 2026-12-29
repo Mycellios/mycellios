@@ -382,7 +382,10 @@ These rules apply to the complete repository.
   also deploys Agent (web, API and worker) from the agent image. Only the hosted
   image opts into idle summaries with MYCELLIOS_PROACTIVE_COMPACTION=muse.
   Only the hosted Agent image enables MYCELLIOS_DEV_PAIRING_ENABLED=true.
-  Keep both features off by default for self-host. Verify the hosted API returns
+  Keep both features off by default for self-host.
+  Select the `hosted-boat` Docker stage only for this repository's hosted Agent
+  build on main. The default self-host image must omit BOAT_BUDGET_POLICY.
+  Verify the hosted API returns
   enabled=true at /agent/api/auth/dev-pair/status before offering Mac pairing.
   Its revision is the
   `revision` of `/ready` (`/agent/ready` behind the proxy), baked from `GIT_SHA`; its

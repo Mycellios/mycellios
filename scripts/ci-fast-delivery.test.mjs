@@ -542,6 +542,10 @@ test('the coordinated release uses the version push for images, installers and p
   assert.ok(deploy.includes('vars.JARVIS_AGENT_OTLP_ENDPOINT'));
   assert.ok(deploy.includes("matrix.image == 'agent' && 'MYCELLIOS_PROACTIVE_COMPACTION=muse' || ''"));
   assert.ok(deploy.includes("matrix.image == 'agent' && 'MYCELLIOS_DEV_PAIRING_ENABLED=true' || ''"));
+  assert.deepEqual(deploy.match(/^ +target: .*$/gm), [
+    "          target: ${{ matrix.image == 'agent' && github.repository == 'Mycellios/mycellios' && github.ref == 'refs/heads/main' && 'hosted-boat' || '' }}",
+  ]);
+  assert.doesNotMatch(readFileSync('.github/workflows/self-host-images.yml', 'utf8'), /hosted-boat|BOAT_BUDGET_POLICY/);
   assert.doesNotMatch(readFileSync('.github/workflows/self-host-images.yml', 'utf8'), /MYCELLIOS_PROACTIVE_COMPACTION/);
   assert.doesNotMatch(readFileSync('.github/workflows/self-host-images.yml', 'utf8'), /MYCELLIOS_DEV_PAIRING_ENABLED/);
   assert.ok(deploy.includes("vars.JARVIS_DEPLOY_AUDIENCE || 'nucleus-deployments'"));
