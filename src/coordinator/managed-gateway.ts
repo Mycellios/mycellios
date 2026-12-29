@@ -314,7 +314,7 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
       } else if (final && remote === null && row.maximum_usd === "0" && model === FREE_ROUTE_ID
         && ["free-pool","free-openrouter","free-groq","free-cloudflare","free-native"].includes(provider)) {
         missing = true;
-      } else if (final && remote === null && (provider === "vast-gguf" ? isVast(model)
+      } else if (final && remote === null && ((provider === "vast-gguf" || provider === "salad-muse") ? isVast(model)
         : (provider === "antseed" || provider === "antseed-gateway") && (model === FREE_ROUTE_ID || model.startsWith("mycellios/managed/antseed/") || this.provider.isConfiguredTextRoute?.(model,provider)))) {
         missing = true;
       } else throw new Error("managed_receipt_missing");
@@ -380,7 +380,7 @@ export class ManagedGateway<R extends {model:string}=ManagedTextRequest,Q extend
           AND EXISTS (SELECT 1 FROM economic_credit_holds h WHERE h.id=economic_managed_purchases.usage_id
             AND h.account_id=economic_managed_purchases.account_id AND h.status='reserved')
           AND (state='uncertain' OR (state='submitted' AND created_at<?))
-          AND (provider IN ('vast-gguf','antseed','antseed-gateway')
+          AND (provider IN ('vast-gguf','salad-muse','antseed','antseed-gateway')
             OR (provider IN ('free-pool','free-openrouter','free-groq','free-cloudflare','free-native')
               AND maximum_usd='0' AND model='mycellios/managed/free' AND remote_job_json IS NULL))
           AND (pending_receipt_json IS NOT NULL OR (provider IN ('antseed','antseed-gateway') AND remote_job_json IS NOT NULL) OR created_at<?)

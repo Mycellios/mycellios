@@ -1,4 +1,4 @@
-import { SharedMedia } from "../src/coordinator/shared-gpu.js";
+import { SharedMedia, SharedMuse } from "../src/coordinator/shared-gpu.js";
 import { FREE_ROUTE_ID, freeRouteModel } from "../src/coordinator/managed-free-offers.js";
 import type { ManagedTextBackend } from "../src/coordinator/managed-text-router.js";
 import { GgufAdmission } from "../src/scheduler/gguf-admission.js";
@@ -148,6 +148,40 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
     await store.initialize();
     return store;
   }
+  it("separates only dedicated Salad text from prepaid suppliers and keeps daily limits and replay", async () => {
+    const store = await sponsoredFor("bob", 1000000, 1);
+    const model = "mycellios/managed/vast/muse";
+    const body = { ...input, model };
+    const consent = new VastConsent(db);
+    const pool = new SharedMuse({ key: "fixture", muse: "https://muse.salad.cloud", museOnly: true });
+    vi.spyOn(pool, "ready").mockResolvedValue(true);
+    const send = vi.spyOn(pool, "run").mockImplementation(async () => {
+      const reply = { id: "dedicated", choices: [{ index: 0, delta: { content: "ok" }, finish_reason: "stop" }],
+        usage: { prompt_tokens: 100, completion_tokens: 10 } };
+      return new Response("data: " + JSON.stringify(reply) + "\n\ndata: [DONE]\n\n");
+    });
+    const router = new ManagedTextRouter([vastBackend(undefined, consent, undefined, undefined, pool)]);
+    const service = new ManagedGateway(db, store, api, router, 100000);
+    await expect(service.quote("bob", body)).rejects.toThrow("consent_required");
+    await db.raw.prepare("INSERT INTO economic_vast_consent(account_id,notice,accepted,updated_at) VALUES(?,?,true,?)")
+      .run("bob", vastVersion, Date.now());
+    const quote = await service.quote("bob", body);
+    for (let i = 0; i < 2; i++)
+      expect(await service.execute("bob", null, "salad-test", body, quote.token)).toMatchObject({ status: "completed" });
+    expect(send).toHaveBeenCalledTimes(1);
+    const row = await store.find("bob", "salad-test");
+    expect(row).toMatchObject({ provider: "salad-muse", state: "settled", total_microunits: 7, operator_sponsored: true });
+    const next = { usageId: "unused", accountId: "bob", key: "salad-next", digest: "test", model,
+      provider: "salad-muse", maximumUsd: "0.00001" };
+    await expect((await sponsoredFor("bob", 10, 1)).reserve(next)).rejects.toThrow("managed_operator_budget_exceeded");
+    await expect(store.reserve({ ...next, provider: "vast-gguf" })).rejects.toThrow("managed_operator_budget_exceeded");
+    await expect(store.reserve({ ...next, model: model + "-other" })).rejects.toThrow("managed_reservation_invalid");
+    await expect((await sponsoredFor("alice", 1000000, 1)).reserve(next)).rejects.toThrow("insufficient_contribution_credits");
+    const { id } = await api.beginUsage("alice", null, { model, messages: [] }, true);
+    await (await sponsoredFor("alice", 1000000, 11)).reserve({ ...next, accountId: "alice", usageId: id, provider: "vast-gguf" });
+    await db.raw.prepare("UPDATE economic_managed_purchases SET safety_stop=true WHERE usage_id=?").run(id);
+    await expect(service.quote("bob", body)).rejects.toThrow("managed_provider_safety_stop");
+  });
   it.each(["muse", "qwen4-35b-a3b"])("sponsors %s at zero balance with consent, usage and a single receipt", async model => {
     const store = await sponsoredFor("bob");
     const consent = new VastConsent(db);

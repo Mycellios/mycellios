@@ -254,7 +254,11 @@ export function vastBackend(path: undefined | string | {secret:string;port:numbe
       const maximumUsd = vastPrice(Math.min(limit - contextMargin - body.max_tokens, estimated + 4096 + body.messages.length * 64), body.max_tokens);
       return {
         body, maximumUsd, maximumMicrounits: managedCharge(maximumUsd).totalMicrounits,
-        expiresAt: Date.now() + 60_000, billingContext: { notice: vastVersion },
+        expiresAt: Date.now() + 60_000,
+        // Only a pinned, operator-selected pool can quote without supplier funding.
+        ...(standalone && pool?.dedicated
+          ? { provider: "salad-muse", billingContext: { notice: vastVersion, pool: "salad-muse" } }
+          : { billingContext: { notice: vastVersion } }),
         authorize: () => requireConsent(account),
         async run(chunk, _submitted, hint, client) {
           try { await requireConsent(account); }
