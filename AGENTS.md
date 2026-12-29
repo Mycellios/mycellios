@@ -1421,7 +1421,7 @@ These rules apply to the complete repository.
   these dedicated salad-muse purchases are outside the prepaid supplier
   lifetime limit. Keep daily and request caps, user charges, receipt recovery
   and shared safety stops. Never reclassify historical or mixed routes. Check
-  muse-3090 and 32768 context before advertising it. Never infer ownership
+  muse-3090 and 32768 context (also 131072 for dedicated Salad) before advertising it. Never infer ownership
   or issue contribution credits from the shared endpoint. Keep consent,
   admission, holds and receipts. Exercise managed-text-router and managed-media.
 - Keep managed Vast admission ahead of reservation and shared by Muse and Qwen

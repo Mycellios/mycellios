@@ -27,6 +27,9 @@ function call(config: Config, url: string, signal: AbortSignal, body?: unknown) 
 // Choose once, before dispatch. Never replay an inference after a network error.
 export class SharedMuse {
   static readonly context = 32768;
+  static readonly longContext = 131072;
+  private capacity: number = SharedMuse.context;
+  get context() { return this.capacity; }
   get dedicated() { return this.config.museOnly === true; }
   async ready(): Promise<boolean> {
     if (!this.config.muse || Date.now() < this.pauseUntil) return false;
@@ -38,14 +41,37 @@ export class SharedMuse {
     const catalog = z.object({ data: z.array(z.object({
       id: z.string(), meta: z.object({ n_ctx: z.int() }).optional(),
     })) }).safeParse(await r.json());
-    return catalog.success && catalog.data.data.some(m =>
-      m.id === "muse-3090" && m.meta?.n_ctx === SharedMuse.context);
+    if (!catalog.success) return false;
+    const size = catalog.data.data.find(m => m.id === "muse-3090")?.meta?.n_ctx;
+    if (size !== SharedMuse.context && !(this.dedicated && size === SharedMuse.longContext)) return false;
+    this.capacity = size;
+    return true;
   }
   private next = 0;
   private pauseUntil = 0;
   constructor(private readonly config: Config) {}
   choose(tokens: number) {
     return !!this.config.muse && tokens <= SharedMuse.context && Date.now() >= this.pauseUntil && ++this.next % 4 !== 0;
+  }
+  // Only after authorization. Never send a completion if template sizing fails.
+  async checkLongPrompt(body: object, output: number, signal: AbortSignal) {
+    try {
+      if (!this.dedicated || this.context !== SharedMuse.longContext) throw new Error();
+      const deadline = AbortSignal.any([signal, AbortSignal.timeout(30000)]);
+      const post = async (path: string, input: object) => {
+        const r = await call(this.config, this.config.muse + path, deadline, input);
+        if (!r.ok) { await r.body?.cancel(); throw new Error(); }
+        return r.json();
+      };
+      const { prompt } = z.object({ prompt: z.string().min(1) }).parse(
+        await post("/apply-template", { ...body, model: "muse-3090" }));
+      const { tokens } = z.object({ tokens: z.array(z.number()).min(1) }).parse(
+        await post("/tokenize", { content: prompt, add_special: true, parse_special: true }));
+      if (tokens.length + output + 1024 <= this.context) return;
+    } catch {
+      throw Object.assign(new Error("managed_request_refused"), { notSubmitted: true });
+    }
+    throw Object.assign(new Error("managed_request_invalid"), { notSubmitted: true });
   }
   async run(body: object, signal: AbortSignal) {
     if (Date.now() < this.pauseUntil) throw Object.assign(new Error("managed_request_refused"), { notSubmitted: true });
