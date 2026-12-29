@@ -387,6 +387,20 @@ test('the assembled Agent image boot check cannot publish', {
   assert.doesNotMatch(readFileSync('src/agent/infra/compose/check-image-boot.sh', 'utf8'), /docker (?:push|login)|--push/);
 });
 
+test('only the hosted Agent target sets the shared Boat reserve', {
+  skip: !existsSync('src/agent/package-lock.json') && !process.env.CI,
+}, () => {
+  const instructions = readFileSync('src/agent/infra/compose/Dockerfile', 'utf8')
+    .split(/\r?\n/).map(line => line.trim()).filter(line => line && !line.startsWith('#'));
+  // A default Docker build uses the final stage. Even an empty policy would opt in.
+  assert.deepEqual(instructions.slice(-3), [
+    'FROM runtime AS hosted-boat',
+    'ENV BOAT_BUDGET_POLICY=box_20',
+    'FROM runtime AS self-host',
+  ]);
+  assert.ok(!instructions.slice(0, -3).some(line => line.includes('BOAT_BUDGET_POLICY')));
+});
+
 test('Agent changes verify the exact upstream tree before builds, including release overlays', () => {
   const verifies = check => check.args[0] === 'scripts/agent-source.mjs';
   for (const file of ['src/agent/CHANGELOG.md', 'src/agent/apps/web/src/App.tsx', 'src/agent/package-lock.json',
