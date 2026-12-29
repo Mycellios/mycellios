@@ -5,19 +5,22 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {createHash} from 'node:crypto';
-import {assertMainStillAdmits,publishInstallerAssets,resolveFirstPartyRelease} from './release-publication.mjs';
+import {assertMainStillAdmits,publishAndroidSigningAssets,publishInstallerAssets,resolveFirstPartyRelease} from './release-publication.mjs';
 
 const revision='a'.repeat(40),tag='desktop-v0.3.56-windows-preview';
-async function fixture(run){
+async function fixture(run,android=false){
+ const tag=android?'android-signing-v0.3.56':'desktop-v0.3.56-windows-preview';
+ const publisher=android?publishAndroidSigningAssets:publishInstallerAssets;
  const out=await mkdtemp(path.join(os.tmpdir(),'installer-publication-'));
  try{
   const artifacts=[];
-  for(const [fileName,body] of [['setup.exe','qualified fixture'],['installer-release.json','qualified metadata']]){
+  const files=android?[['android-build-input.apk','apk'],['android-build.json','receipt'],['android-signing.json','manifest']]:[['setup.exe','qualified fixture'],['installer-release.json','qualified metadata']];
+  for(const [fileName,body] of files){
    const bytes=Buffer.from(body);await writeFile(path.join(out,fileName),bytes);
    artifacts.push({fileName,bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')});
   }
   const state={release:null,tagged:null,creates:0,uploads:[],edits:0,refs:0,reads:[],mainChecks:0,failUpload:false,corruptUpload:false,mainAdvances:false};
-  const identity=()=>({id:42,tag_name:tag,target_commitish:revision,draft:true,assets:[]});
+  const identity=()=>({author:{login:'github-actions[bot]'},prerelease:true,id:42,tag_name:tag,target_commitish:revision,draft:true,assets:[]});
   const source=()=>({ref:`refs/tags/${tag}`,object:{type:'commit',sha:revision}});
   const asset=a=>({name:a.fileName,size:a.bytes,digest:`sha256:${a.sha256}`});
   const api=async resource=>{
@@ -34,6 +37,7 @@ async function fixture(run){
     state.refs++;state.tagged=source();return '';
    }
    assert.equal(args[0],'release');assert.equal(args[2],tag);
+   if(['create','edit'].includes(args[1]))assert(args.includes('--latest=false')&&args.includes('--prerelease'));
    if(args[1]==='view'){
     if(!state.release)throw Object.assign(Error('Missing release'),{stderr:'release not found'});
     return JSON.stringify({apiUrl:'https://api.github.com/repos/Mycellios/mycellios/releases/42',isDraft:state.release.draft});
@@ -54,7 +58,7 @@ async function fixture(run){
    if(args[1]==='edit'){state.edits++;state.release.draft=false;return '';}
    throw Error('Unexpected CLI operation');
   };
-  const publish=(patch={})=>publishInstallerAssets({out,tag,revision,artifacts,notesFile:path.join(out,'notes.md'),gh,api,
+  const publish=(patch={})=>publisher({out,tag,revision,artifacts,notesFile:path.join(out,'notes.md'),gh,api,
    assertCurrentMain:async()=>{state.mainChecks++;if(state.mainAdvances&&state.mainChecks===2)throw Error('Main advanced');},...patch});
   await run({state,publish,identity,source,asset,artifacts,api,gh});
  }finally{await rm(out,{recursive:true,force:true});}
@@ -125,3 +129,23 @@ test('a qualified revision publishes after main advances only while main keeps i
  assert.throws(()=>assertMainStillAdmits({...base,main:'b'.repeat(40),mainVersion:'0.10.1'}),/another Desktop version; draft retained/);
  assert.throws(()=>assertMainStillAdmits({...base,main:'b'.repeat(40),mainContainsRevision:false}),/no longer contains the qualified revision/);
 });
+
+test('Android resumes only matching bot prereleases and never replaces published bytes',()=>fixture(async({state,publish,identity,source})=>{
+ state.tagged=source();
+ for(const patch of [{author:{login:'other'}},{prerelease:false},{assets:[{name:'extra'}]}]){
+  state.release={...identity(),...patch};
+  await assert.rejects(publish(),/Untrusted Android/);
+ }
+ assert.deepEqual(state.uploads,[]);
+ state.release=null;
+ state.failUpload=true;
+ await assert.rejects(publish(),/interrupted upload/);
+ await publish();
+ await publish();
+ assert.deepEqual(state.uploads,[['android-build-input.apk','android-build.json','android-signing.json'],['android-build.json','android-signing.json']]);
+ assert.equal(state.creates,1);
+ assert.equal(state.edits,1);
+ state.release.assets[2].digest='sha256:'+'0'.repeat(64);
+ await assert.rejects(publish(),/different bytes/);
+ assert.equal(state.uploads.length,2);
+},true));

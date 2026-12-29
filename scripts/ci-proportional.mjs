@@ -19,7 +19,7 @@ const linuxInstallerTest = `${desktopScripts}/linux-installer.test.mjs`;
 const turboFiles = new Set([...turboPython, ...turboTests, 'turbo-prerm', 'turbo-requirements.txt',
   'mycellios-turbo.service', 'linux-installer.mjs', 'linux-installer.test.mjs'].map(name => `${desktopScripts}/${name}`));
 const saladPython = new Set(['scripts/salad-pair-receiver.py', 'scripts/salad-pair-receiver.test.py']);
-const installerPython = new Set(['deploy/installers/publisher.py', 'deploy/installers/test_publisher.py']);
+const installerPython = new Set(['deploy/installers/publisher.py', 'deploy/installers/test_publisher.py', 'deploy/installers/test_early_android.py']);
 // The private memory-embedding replica and forwarder tests use only the standard library.
 const memoryEmbeddingPython = new Set(['python/distributed_runtime/qwen06_embedding_service.py',
   'python/distributed_runtime/qwen06_embedding_forwarder.py', 'python/tests/test_qwen06_embedding_service.py',

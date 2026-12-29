@@ -189,7 +189,7 @@ test('llama.cpp stage runtime changes run its locked tests without the speculati
 });
 
 test('installer publishing changes execute real signing, catalog and recovery boundaries', () => {
- const files=['deploy/installers/publisher.py','deploy/installers/test_publisher.py'];
+ const files=['deploy/installers/publisher.py','deploy/installers/test_publisher.py', 'deploy/installers/test_early_android.py'];
  const plan=planChecks(files);
  assert.ok(plan.some(c=>c.bin==='python3'&&c.args.includes('unittest')&&c.args.includes('deploy/installers')));
  assert.deepEqual(uncoveredNativeFiles(files),[]);

@@ -1,6 +1,6 @@
 import path from 'node:path';
 
-const tagPatterns={runtime:/^desktop-runtime-[a-f0-9]{64}$/,desktop:/^desktop-v\d+\.\d+\.\d+-windows-preview$/};
+const tagPatterns={android:/^android-signing-v\d+\.\d+\.\d+$/,runtime:/^desktop-runtime-[a-f0-9]{64}$/,desktop:/^desktop-v\d+\.\d+\.\d+-windows-preview$/};
 function allowedTag(kind,tag){
  if(!tagPatterns[kind]?.test(tag))throw Error('Invalid first-party release tag');
 }
@@ -65,8 +65,16 @@ export function assertMainStillAdmits({revision,version,main,mainContainsRevisio
  if(mainVersion!==version)throw Error('Main advanced to another Desktop version; draft retained');
 }
 
-export async function publishInstallerAssets({out,tag,revision,artifacts,notesFile,gh,api,assertCurrentMain}){
- allowedTag('desktop',tag);
+export function publishInstallerAssets(options){
+ return publishQualifiedAssets('desktop',options);
+}
+
+export function publishAndroidSigningAssets(options){
+ return publishQualifiedAssets('android',options);
+}
+
+async function publishQualifiedAssets(kind,{out,tag,revision,artifacts,notesFile,gh,api,assertCurrentMain}){
+ allowedTag(kind,tag);
  if(!/^[a-f0-9]{40}$/.test(revision)||!Array.isArray(artifacts)||!artifacts.length||typeof assertCurrentMain!=='function')
   throw Error('Exact Desktop publication identity required');
  const names=new Set();
@@ -76,8 +84,16 @@ export async function publishInstallerAssets({out,tag,revision,artifacts,notesFi
    throw Error('Invalid qualified Desktop asset');
   names.add(artifact.fileName);
  }
+ const android=kind==='android';
+ if(android&&(names.size!==3||!['android-build-input.apk','android-build.json','android-signing.json'].every(name=>names.has(name))))
+  throw Error('Unexpected Android signing asset set');
+ function pending(release){
+  if(android&&(release.author?.login!=='github-actions[bot]'||release.prerelease!==true||release.assets.some(asset=>!names.has(asset.name))))
+   throw Error('Untrusted Android signing release');
+  return missingAssets(release,artifacts);
+ }
  await assertCurrentMain();
- let existing=await resolveFirstPartyRelease('desktop',tag,{gh,api});
+ let existing=await resolveFirstPartyRelease(kind,tag,{gh,api});
  let tagged=await api('git/ref/tags/'+tag);
  checkedDesktopSource(existing,tagged,tag,revision);
  if(!tagged){
@@ -87,24 +103,24 @@ export async function publishInstallerAssets({out,tag,revision,artifacts,notesFi
  }
  if(!existing){
   gh('release','create',tag,'--verify-tag','--target',revision,'--draft','--prerelease','--latest=false',
-   '--title',`Mycellios Desktop ${tag.slice('desktop-v'.length,-'-windows-preview'.length)}`,'--notes-file',notesFile);
-  existing=await resolveFirstPartyRelease('desktop',tag,{gh,api});
+   '--title',android?`Android signing input ${tag.slice('android-signing-v'.length)}`:`Mycellios Desktop ${tag.slice('desktop-v'.length,-'-windows-preview'.length)}`,'--notes-file',notesFile);
+  existing=await resolveFirstPartyRelease(kind,tag,{gh,api});
  }
  if(!existing)throw Error('Desktop release draft unavailable');
  checkedDesktopSource(existing,tagged,tag,revision);
- const missing=missingAssets(existing,artifacts);
+ const missing=pending(existing);
  if(missing.length)gh('release','upload',tag,...missing.map(name=>path.join(out,name)));
- let staged=checkedFirstPartyRelease('desktop',await api('releases/'+existing.id),tag,existing.id);
- if(missingAssets(staged,artifacts).length)throw Error('Desktop release upload failed verification');
+ let staged=checkedFirstPartyRelease(kind,await api('releases/'+existing.id),tag,existing.id);
+ if(pending(staged).length)throw Error('Desktop release upload failed verification');
  await assertCurrentMain();
  // Recheck both mutable source selectors after uploading and before publication.
  tagged=await api('git/ref/tags/'+tag);checkedDesktopSource(staged,tagged,tag,revision);
- staged=checkedFirstPartyRelease('desktop',await api('releases/'+existing.id),tag,existing.id);
+ staged=checkedFirstPartyRelease(kind,await api('releases/'+existing.id),tag,existing.id);
  checkedDesktopSource(staged,tagged,tag,revision);
- if(missingAssets(staged,artifacts).length)throw Error('Desktop release changed before publication');
+ if(pending(staged).length)throw Error('Desktop release changed before publication');
  if(staged.draft)gh('release','edit',tag,'--draft=false','--prerelease','--latest=false');
- const published=checkedFirstPartyRelease('desktop',await api('releases/tags/'+tag),tag,existing.id);
+ const published=checkedFirstPartyRelease(kind,await api('releases/tags/'+tag),tag,existing.id);
  checkedDesktopSource(published,await api('git/ref/tags/'+tag),tag,revision);
- if(published.draft||missingAssets(published,artifacts).length)throw Error('Desktop release publication failed verification');
+ if(published.draft||pending(published).length)throw Error('Desktop release publication failed verification');
  return published;
 }

@@ -93,6 +93,69 @@ jobs:
     uses: ./.github/workflows/android-release.yml
     with:
       revision: ${{ needs.admit.outputs.revision }}
+  android-signing-input:
+    name: android-signing-input
+    needs: [admit, ci, android]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.admit.outputs.ready == 'true' && needs.admit.outputs.revision == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ needs.admit.outputs.revision }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24.22.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: desktop-android-${{ needs.admit.outputs.revision }}
+          path: android-input
+      - name: Verify the downloaded APK against the build metadata
+        working-directory: android-input
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging android-build-input.apk > verified-badging.txt
+          cmp apk-badging.txt verified-badging.txt
+      - name: Require images built from this version commit
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: &verify-release-images |
+          set -euo pipefail
+          for attempt in $(seq 1 60); do
+            run="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy.yml/runs?head_sha=$GITHUB_SHA&branch=main&event=push" \
+              --jq '.workflow_runs | first | .id // empty')"
+            if [ -n "$run" ]; then
+              jobs="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?filter=all&per_page=100")"
+              images="$(jq -c '[.[].jobs[] | select(.name | test("^Publish (agent|coordinator|computer|supervisor) image$"))] | group_by(.name) | map(max_by(.id))' <<<"$jobs")"
+              if jq -e 'any(.[]; .status == "completed" and .conclusion != "success")' <<<"$images" >/dev/null; then
+                echo "Image publication failed for $GITHUB_SHA (run $run)." >&2
+                exit 1
+              fi
+              if jq -e 'length == 4 and all(.[]; .conclusion == "success")' <<<"$images" >/dev/null; then exit 0; fi
+            fi
+            sleep 60
+          done
+          echo "Version images were not verified for $GITHUB_SHA." >&2
+          exit 1
+      - name: Publish unsigned input for the original signing host
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/publish-android-signing.mjs android-input
+      - id: proof
+        working-directory: android-input
+        run: echo "identity=$(sha256sum android-build-input.apk android-build.json | cut -d' ' -f1 | paste -sd-)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: android-signing-proof-${{ github.run_attempt }}-${{ steps.proof.outputs.identity }}
+          path: android-input/android-signing.json
+          if-no-files-found: error
+          retention-days: 14
   # The release revision's self-host images. A version merge made with the workflow token starts
   # no push run, so nothing else builds them; images that a push run already wrote are kept.
   self-host-images:
@@ -135,24 +198,7 @@ jobs:
           path: release-inputs
       - name: Require images built from this version commit
         if: github.event_name == 'push'
-        run: |
-          set -euo pipefail
-          for attempt in $(seq 1 60); do
-            run="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy.yml/runs?head_sha=$GITHUB_SHA&branch=main&event=push" \
-              --jq '.workflow_runs | first | .id // empty')"
-            if [ -n "$run" ]; then
-              jobs="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?filter=all&per_page=100")"
-              images="$(jq -c '[.[].jobs[] | select(.name | test("^Publish (agent|coordinator|computer|supervisor) image$"))] | group_by(.name) | map(max_by(.id))' <<<"$jobs")"
-              if jq -e 'any(.[]; .status == "completed" and .conclusion != "success")' <<<"$images" >/dev/null; then
-                echo "Image publication failed for $GITHUB_SHA (run $run)." >&2
-                exit 1
-              fi
-              if jq -e 'length == 4 and all(.[]; .conclusion == "success")' <<<"$images" >/dev/null; then exit 0; fi
-            fi
-            sleep 60
-          done
-          echo "Version images were not verified for $GITHUB_SHA." >&2
-          exit 1
+        run: *verify-release-images
       - name: Publish only the exact qualified platform set
         env:
           WINDOWS_SIGNING_ENABLED: ${{ vars.WINDOWS_SIGNING_ENABLED }}
