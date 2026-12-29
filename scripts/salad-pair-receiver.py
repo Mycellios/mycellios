@@ -105,10 +105,21 @@ def inventory_timeout(*_):
     raise TimeoutError("inventory")
 
 
-def observe(row):
-    with open("/proc/self/cgroup", encoding="ascii") as stream:
+def read_membership(path):
+    with open(path, encoding="ascii", newline="") as stream:
         membership = stream.read(4097)
     require(len(membership) <= 4096)
+    return membership
+
+
+def observe(row):
+    membership = read_membership("/proc/self/cgroup")
+    first, _, rest = membership.partition("\n")
+    # This standalone systemd hierarchy has no resource controllers. Ignore
+    # it only when PID 1 confirms the entire two-line placement verbatim.
+    if re.fullmatch(r"[1-9][0-9]*:name=systemd:/", first) and rest == f"0::/default/{row['group']}\n":
+        require(read_membership("/proc/1/cgroup") == membership)
+        membership = rest
     # Only this fixed local inventory command runs before confinement.
     with subprocess.Popen(
         ["/usr/bin/nvidia-smi", "--query-gpu=uuid", "--format=csv,noheader"],

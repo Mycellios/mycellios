@@ -168,7 +168,14 @@ node scripts/salad-pair.mjs prove ORG PROJECT GROUP /absolute/ssh-key /private/s
 ```
 
 Probe checks the placement, runs an ephemeral signing test and reports the
-native blockers separately. The signing process drops root, restricts CPU
+native blockers separately. The receiver requires the expected Salad group
+in cgroup v2 and in every resource hierarchy. Some hosts also list
+`name=systemd` at the root. This entry tracks processes without controlling
+resources. The identity check accepts it only as the first of two entries,
+followed by the expected v2 group. The receiver and PID 1 must report
+identical cgroup membership in that case.
+
+The signing process drops root, restricts CPU
 affinity to one processor, sets a five-second CPU budget and a 256 MiB address
 space limit, disables core dumps and uses a syscall filter to forbid new
 threads, processes, executable launches and network connections. These
