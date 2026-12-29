@@ -116,6 +116,7 @@ jobs:
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
+          target: ${{ matrix.image == 'agent' && github.repository == 'Mycellios/mycellios' && github.ref == 'refs/heads/main' && 'hosted-boat' || '' }}
           platforms: linux/amd64
           push: true
           tags: ${{ steps.name.outputs.repository }}:sha-${{ github.sha }}
