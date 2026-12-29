@@ -3,9 +3,17 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { SaladGroupPreview, SaladGroupView } from "../../src/contracts/salad-group";
 import { ApiResponseError, apiRequest } from "./api-access";
 import type { AuthSession } from "./auth";
-import { usePanelI18n } from "./i18n/panel-i18n";
+import { formatPanelMessage, type PanelMessageValues, usePanelI18n } from "./i18n/panel-i18n";
+import * as messages from "./i18n/messages/salad";
 import { PanelDisclosure } from "./ui/patterns";
 import { Button, Field, Form, Input, Text } from "./ui/primitives";
+
+function useSaladI18n() {
+  const { locale } = usePanelI18n();
+  const t = (key: keyof typeof messages.en, values?: PanelMessageValues) =>
+    formatPanelMessage(messages[locale][key], values);
+  return { t, locale };
+}
 
 const base = "/v1/nodes/salad-group";
 const validCode = /^[A-Za-z0-9_-]{128,2400}$/;
@@ -40,7 +48,7 @@ export async function changeGroup(op: "approve" | "revoke", token: string,
 
 // The parent keys this component by the authenticated owner so a change drops all private state.
 export function SaladGroupPanel({ session, onSignIn }: { session: AuthSession | null; onSignIn(): void }) {
-  const { t, locale } = usePanelI18n();
+  const { t, locale } = useSaladI18n();
   const id = useId();
   const disclosure = useRef<HTMLDetailsElement>(null);
   const entry = useRef<HTMLInputElement>(null);
@@ -168,7 +176,7 @@ export function SaladGroupPanel({ session, onSignIn }: { session: AuthSession | 
 
   const granted = view?.status === "approved";
   const group = preview ?? view;
-  return <PanelDisclosure icon={Layers} title={t("contribute.salad.title")} disclosureRef={disclosure}
+  return <PanelDisclosure icon={Layers} title={t("salad.title")} disclosureRef={disclosure}
     onToggle={(event) => { if (event.target === event.currentTarget && event.currentTarget.open) setOpened(true); }}>
     <div className="salad-group-content" onKeyDown={(event) => {
       if (event.key === "Escape" && !busy && (preview || revoking)) {
@@ -177,62 +185,62 @@ export function SaladGroupPanel({ session, onSignIn }: { session: AuthSession | 
         cancel();
       }
     }}>
-      {!session ? <Button type="button" onClick={onSignIn}>{t("contribute.salad.signIn")}</Button> : <>
-        {busy && <Text role="status">{t(`contribute.salad.busy.${busy}`)}</Text>}
-        {problem && <Text role="alert">{t(`contribute.salad.${problem}`)}</Text>}
-        {problem === "sessionError" && <Button type="button" onClick={onSignIn}>{t("contribute.salad.signIn")}</Button>}
-        {view !== undefined && !preview && <Text role="status">{t(granted ? "contribute.salad.active" : view ? "contribute.salad.revoked" : "contribute.salad.none")}</Text>}
+      {!session ? <Button type="button" onClick={onSignIn}>{t("salad.signIn")}</Button> : <>
+        {busy && <Text role="status">{t(`salad.busy.${busy}`)}</Text>}
+        {problem && <Text role="alert">{t(`salad.${problem}`)}</Text>}
+        {problem === "sessionError" && <Button type="button" onClick={onSignIn}>{t("salad.signIn")}</Button>}
+        {view !== undefined && !preview && <Text role="status">{t(granted ? "salad.active" : view ? "salad.revoked" : "salad.none")}</Text>}
         {group && <SaladGroupFacts group={group} />}
         {granted && view && <>
-          <Text>{t("contribute.salad.count", { count: view.members.length, max: view.maxNodes })}</Text>
+          <Text>{t("salad.count", { count: view.members.length, max: view.maxNodes })}</Text>
           {view.members.length > 0 && <ul>{view.members.map(({ nodeId, ready }) =>
-            <li key={nodeId}><code>{nodeId}</code>{" "}{t(ready ? "contribute.salad.verified" : "contribute.salad.pending")}</li>)}</ul>}
+            <li key={nodeId}><code>{nodeId}</code>{" "}{t(ready ? "salad.verified" : "salad.pending")}</li>)}</ul>}
           {revoking ? <>
-            <Text id={id + "-revoke"}>{t("contribute.salad.revokeWarning")}</Text>
+            <Text id={id + "-revoke"}>{t("salad.revokeWarning")}</Text>
             <div className="page-actions">
-              <Button ref={cancelButton} type="button" disabled={!!busy} onClick={cancel}>{t("contribute.salad.cancel")}</Button>
+              <Button ref={cancelButton} type="button" disabled={!!busy} onClick={cancel}>{t("salad.cancel")}</Button>
               <Button type="button" variant="danger" disabled={!!busy} aria-describedby={id + "-revoke"}
-                onClick={() => void run("revoke", { grantId: view.grantId, confirmation: "REVOKE" }, view.grantId)}>{t("contribute.salad.confirmRevoke")}</Button>
+                onClick={() => void run("revoke", { grantId: view.grantId, confirmation: "REVOKE" }, view.grantId)}>{t("salad.confirmRevoke")}</Button>
             </div>
-          </> : <Button ref={revokeButton} type="button" disabled={!!busy} onClick={() => setRevoking(true)}>{t("contribute.salad.revoke")}</Button>}
+          </> : <Button ref={revokeButton} type="button" disabled={!!busy} onClick={() => setRevoking(true)}>{t("salad.revoke")}</Button>}
         </>}
         {!granted && view !== undefined && (preview ? <Form onSubmit={(event) => {
           event.preventDefault();
           if (canApprove(preview, confirmation, Date.now())) void run("approve", { code, confirmation }, preview.grantId);
         }}>
-          <Text id={id + "-consent"}>{t("contribute.salad.scope")}</Text>
-          <Text>{t("contribute.salad.expires", { time: new Date(preview.expiresAt).toLocaleString(locale) })}</Text>
-          {expired && <Text role="alert">{t("contribute.salad.expired")}</Text>}
-          <Field htmlFor={id + "-verify"} label={t("contribute.salad.verify")} hint={t("contribute.salad.verifyHint")}>
+          <Text id={id + "-consent"}>{t("salad.scope")}</Text>
+          <Text>{t("salad.expires", { time: new Date(preview.expiresAt).toLocaleString(locale) })}</Text>
+          {expired && <Text role="alert">{t("salad.expired")}</Text>}
+          <Field htmlFor={id + "-verify"} label={t("salad.verify")} hint={t("salad.verifyHint")}>
             <Input ref={verify} id={id + "-verify"} autoComplete="off" spellCheck={false} maxLength={8}
               disabled={!!busy || expired} value={confirmation} aria-describedby={id + "-verify-hint"}
               onChange={(event) => setConfirmation(event.target.value)} />
           </Field>
           <div className="page-actions">
             <Button type="submit" variant="primary" aria-describedby={id + "-consent"}
-              disabled={!!busy || expired || !canApprove(preview, confirmation, Date.now())}>{t("contribute.salad.approve")}</Button>
-            <Button type="button" disabled={!!busy} onClick={cancel}>{t("contribute.salad.cancel")}</Button>
+              disabled={!!busy || expired || !canApprove(preview, confirmation, Date.now())}>{t("salad.approve")}</Button>
+            <Button type="button" disabled={!!busy} onClick={cancel}>{t("salad.cancel")}</Button>
           </div>
         </Form> : <Form onSubmit={(event) => {
           event.preventDefault();
           if (validCode.test(code)) void run("review", { code });
         }}>
-          <Field htmlFor={id + "-code"} label={t("contribute.salad.code")}>
+          <Field htmlFor={id + "-code"} label={t("salad.code")}>
             <Input ref={entry} id={id + "-code"} value={code} maxLength={2400} autoComplete="off" spellCheck={false}
               disabled={!!busy} onChange={(event) => setCode(event.target.value.trim())} />
           </Field>
-          <Button type="submit" variant="secondary" disabled={!!busy || !validCode.test(code)}>{t("contribute.salad.review")}</Button>
+          <Button type="submit" variant="secondary" disabled={!!busy || !validCode.test(code)}>{t("salad.review")}</Button>
         </Form>)}
-        {!preview && !revoking && <Button type="button" disabled={!!busy} onClick={() => void run("load")}>{t("contribute.salad.refresh")}</Button>}
+        {!preview && !revoking && <Button type="button" disabled={!!busy} onClick={() => void run("load")}>{t("salad.refresh")}</Button>}
       </>}
     </div>
   </PanelDisclosure>;
 }
 
 export function SaladGroupFacts({ group }: { group: SaladGroupPreview | SaladGroupView }) {
-  const { t } = usePanelI18n();
+  const { t } = useSaladI18n();
   return <dl className="salad-group-facts">
     {(["organization", "project", "name", "operatorFingerprint"] as const).map((field) =>
-      <div key={field}><dt>{t(`contribute.salad.${field}`)}</dt><dd><bdi>{group[field]}</bdi></dd></div>)}
+      <div key={field}><dt>{t(`salad.${field}`)}</dt><dd><bdi>{group[field]}</bdi></dd></div>)}
   </dl>;
 }

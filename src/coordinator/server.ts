@@ -4446,6 +4446,10 @@ export async function createCoordinator(
 
   app.post("/internal/v1/workers/register", async (request, reply) => {
     const registration = workerRegistrationSchema.parse(request.body);
+    // Also cover the local legacy path, which does not request an admission challenge.
+    if (registration.identity && isSaladGroupNode(registration.identity.id)) {
+      return reply.code(403).send({ error: { code: "node_group_managed" } });
+    }
     if (
       !config.allowDevelopmentAdapters
       && registration.capabilities.deployments.some(

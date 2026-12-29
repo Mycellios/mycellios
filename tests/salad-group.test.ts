@@ -215,6 +215,18 @@ describe("revocable, offline Salad membership", () => {
     const status = (await signedPost(client + "/status", req.status())).json<SaladOperatorView>();
     const sync = await signedPost(client + "/sync", req.sync(status.revision, [replica(), replica(), replica()]));
     expect(sync.json().members).toHaveLength(3);
+    const registration = await signedPost("/internal/v1/workers/register", {
+      identity: { kind: "device", id: sync.json().members[0].nodeId },
+      capabilities: {
+        region: "test", agentVersion: "test", deployments: [],
+        limits: { maxConcurrency: 1, pauseWhenForeground: false },
+        network: { coordinatorRttMs: 1, uplinkMbps: 10, downlinkMbps: 10 },
+        gpus: [{ id: "gpu-0", vendor: "test", model: "Test",
+          physicalVramMb: 4096, offeredVramMb: 4096, freeOfferedVramMb: 4096 }],
+      },
+    });
+    expect(registration.statusCode).toBe(403);
+    expect(registration.json().error.code).toBe("node_group_managed");
     const devices = () => runtime.app.inject({ method: "GET", url: "/v1/nodes", headers });
     expect((await devices()).json().data).toHaveLength(4);
     expect((await post("/v1/nodes/" + sync.json().members[0].nodeId + "/commands", {})).statusCode).toBe(409);

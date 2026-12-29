@@ -1,4 +1,3 @@
-import { SaladGroupPanel } from "./SaladGroupPanel";
 import { isSaladGroupNode } from "../../src/contracts/salad-group";
 import { PanelDisclosure } from "./ui/patterns";
 import { Badge as UiBadge } from "./ui/primitives";
@@ -17,7 +16,7 @@ import {
   ShieldCheck,
   Zap,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { NodeCommand } from "../../src/contracts/node-control";
 import { desktopRuntimeBridge } from "./desktop-runtime";
 import {
@@ -46,6 +45,8 @@ import { verifyTotpStepUp } from "./auth";
 import { panelTranslator, usePanelI18n, type PanelLocale, type PanelTranslate } from "./i18n/panel-i18n";
 
 const english = panelTranslator("en");
+
+const SaladGroupPanel = lazy(async () => ({ default: (await import("./SaladGroupPanel")).SaladGroupPanel }));
 
 interface ContributeProps {
   accessToken: string | null;
@@ -373,8 +374,10 @@ function NativeNodeSetup(
           )}
         </div>
       </UiCard>
-      <SaladGroupPanel key={props.authSession?.user.id ?? "signed-out"} session={props.authSession}
-        onSignIn={props.onSignIn} />
+      <Suspense fallback={<UiText role="status">{t("shell.contributeLoading.title")}</UiText>}>
+        <SaladGroupPanel key={props.authSession?.user.id ?? "signed-out"} session={props.authSession}
+          onSignIn={props.onSignIn} />
+      </Suspense>
       {props.accessToken && <NodeAutoUpdateCard accessToken={props.accessToken} onError={props.onError} onNotice={props.onNotice} />}
       <UiCard className="contribute-activity-card">
         <div className="contribute-card-head">
