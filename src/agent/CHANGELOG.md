@@ -6,28 +6,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-## [0.166.0] - 2026-12-29
-
-### Changed
-
-- Find account settings by section or field name. On phones, open one section at a
-  time and return to the same place in the list. Jump between headings in General,
-  Micos and Profile without leaving the form.
-- Open Appearance to change the theme, fonts, colors and interface size. Settings
-  now opens in a centered window on larger screens, with a shortcut to your profile.
-- Preview the theme and chat colors, filter model providers and find a Mico in long
-  notification lists. Settings warn before leaving a connection draft or a newly
-  created API key.
-- Light mode now uses white cards and a pale gray sidebar in chat and settings.
-  Your custom chat colors stay the same.
-
-### Fixed
-
-- Muse text chats on dedicated Salad GPUs can continue when the prepaid budget for other providers runs out. Daily limits and account credit checks still apply.
-- Keep your cloud computer intact when the shared account is too low on time to start a replacement.
-- Android and browser notifications now match your Mico’s shape and color when previews are on. If the avatar is unavailable, the notification shows the Mycellios icon.
-- Connecting an MCP server now respects the permissions you chose for its OAuth client, even when the server advertises additional permissions.
-
 ## [0.165.2] - 2026-12-29
 
 ### Fixed
