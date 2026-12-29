@@ -708,6 +708,8 @@ These rules apply to the complete repository.
   on the signing host before retiring the Desktop manifest in Engine. Keep
   the current catalog while that tag is pending and recheck the version before
   switching catalogs. GitHub's release list order does not determine eligibility.
+  Keep the credential association at /.well-known/assetlinks.json limited to the
+  original Android signer and the production Mycellios domains. Check public-auth-config.test.ts.
   The publisher promotes the verified release with the original host-side Android signer, a shared
   promotion lock, a recoverable pointer journal and real public download probes.
   Keep publisher staging on the mounted data volume; the legacy state path may

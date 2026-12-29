@@ -190,6 +190,7 @@ import {
   ContentHubClient,
   registerContentHubRoutes,
 } from "./content-hub.js";
+import { registerAndroidAssetLinks } from "./android-asset-links.js";
 import { registerPublicDownloadRoutes } from "./public-download-routes.js";
 import { registerInstallerCatalogRoutes } from "./installer-catalog-routes.js";
 import { registerCanonicalLandingHostRedirect, registerLandingEntryRoutes } from "./landing-entry-routes.js";
@@ -2505,6 +2506,8 @@ export async function createCoordinator(
       },
     };
   });
+
+  registerAndroidAssetLinks(app);
 
   app.get("/public/v1/auth-config", async () => ({
     enabled: Boolean(config.supabaseUrl && config.supabaseAnonKey),
