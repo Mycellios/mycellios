@@ -200,6 +200,53 @@ The coordinator identifies the owner on redemption. A mismatched owner
 stops subsequent submissions but does not reverse earlier redemptions.
 A receipt establishes ownership only. No worker is registered and no
 contribution credits are due until the native qualification below succeeds.
+
+### Authorize one personal Salad group
+
+Use this alternative for a group with changing placements. It requires an
+existing personal pairing receipt and a fresh approval in the same account.
+The original device remains independent. The operator host must have Node.js
+24, locked root dependencies, the same user-scoped credential service and
+the private state directory described above. Keep `SALAD_API_KEY` on that
+host. The group must use a digest-pinned image and at most three replicas.
+
+```sh
+node scripts/salad-pair-group.mjs invite ORG PROJECT GROUP /private/state ANCHOR_NODE_ID
+node scripts/salad-pair-group.mjs status /private/state GRANT_ID
+node scripts/salad-pair-group.mjs sync /private/state GRANT_ID /absolute/ssh-key
+node scripts/salad-pair-group.mjs watch /private/state GRANT_ID /absolute/ssh-key
+```
+
+Give the owner the review link privately. The signed description contains a
+pseudonymous account reference and the original device fingerprint. The
+owner checks the operator fingerprint independently, then explicitly approves
+the group under **Contribute → Personal Salad group**. Opening the link only
+reviews the request. An unused invitation expires after 23 hours. The
+approved permission lasts until revoked. Do not issue a second invitation
+to recover a lost response. Check the account panel and signed status first.
+
+After approval use `sync` once or run one foreground `watch` client. The
+client checks the signed grant state and Salad inventory at one-minute
+intervals. It checks each new placement through pinned SSH and verifies a
+fresh signature, then confirms the provider inventory again before submitting
+the changes. Unchanged placements refresh their proofs hourly. A temporary
+failure leaves an existing placement pending verification. A successful
+inventory that drops a placement retires its key. A missing provider response
+cannot retire devices. A denied request, changed group scope or inconsistent
+identity stops the client. Resolve the cause before restarting. Only the
+owner can revoke the permission and retire all group members in the panel.
+Changing operator, group version or image requires revocation and a new
+invitation. Stopping the client pauses synchronization while preserving the
+last recorded state.
+
+These devices are offline ownership records. The signatures do not attest
+the host OS, authorize inference or generate Credits. See
+`specs/salad-group-pairing/spec.md` for the trust boundary. Run the Node and
+Python pairing tests, `tests/salad-group.test.ts` and
+`node scripts/test-referrals-postgres.mjs tests/salad-group.postgres.test.ts`
+on a disposable database. After building the landing, run
+`node --import tsx scripts/verify-salad-group-ui.mjs` for a local browser
+check with synthetic account and hardware.
 Retire stale records through normal account controls on replacement.
 
 ### Activate native Muse on an isolated device

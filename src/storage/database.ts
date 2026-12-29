@@ -1,9 +1,10 @@
 import { mkdirSync } from "node:fs";
-import { createHash } from "node:crypto";
+import { nodeIdentityEventDigest, readIdentityEvents } from "./node-identity-events.js";
 import { dirname, resolve } from "node:path";
 import type { SqlDriver } from "./sql-driver.js";
 import { SqliteDriver } from "./sqlite-driver.js";
 import { PostgresDriver } from "./postgres-driver.js";
+import { isSaladGroupNode } from "../contracts/salad-group.js";
 
 const SCHEMA_VERSION = 33;
 
@@ -58,6 +59,7 @@ export interface NodeOwnershipRow {
 }
 
 export type WorkerAdmissionResult =
+  | { state: "group_managed" }
   | { state: "enrolled" | "accepted"; credential: WorkerAdmissionCredentialRow }
   | { state: "revoked" | "key_mismatch" | "fingerprint_in_use" | "identity_kind_conflict"; credential: WorkerAdmissionCredentialRow };
 
@@ -2165,6 +2167,13 @@ export class MeshDatabase {
     (await this.raw.prepare("UPDATE schema_meta SET version = ?").run(SCHEMA_VERSION));
   }
 
+  // Keep group keys reserved across replacement, even under other device and cell ids.
+  private async groupCredential(id: string, fingerprint: string): Promise<boolean> {
+    if (isSaladGroupNode(id)) return true;
+    const owner = await this.getNodeOwnershipByCredentialFingerprint(fingerprint);
+    return owner !== null && isSaladGroupNode(owner.identityId);
+  }
+
   async admitWorkerCredential(input: {
     identityKind: WorkerAdmissionCredentialRow["identityKind"];
     identityId: string;
@@ -2174,6 +2183,7 @@ export class MeshDatabase {
     protocolVersion: number;
   }): Promise<WorkerAdmissionResult> {
     return (await this.transaction(async () => {
+      if (await this.groupCredential(input.identityId, input.fingerprint)) return { state: "group_managed" };
       const existing = this.readWorkerAdmissionCredential(
         (await this.raw.prepare(
           `SELECT identity_kind, identity_id, algorithm, public_key, fingerprint,
@@ -2359,30 +2369,8 @@ export class MeshDatabase {
     return eventDigest;
   }
 
-  async nodeIdentityEvents(identityKind: NodeOwnershipRow["identityKind"], identityId: string): Promise<Array<{
-    sequence: number; generation: number; actorKind: string; actorId: string; eventType: string;
-    details: Record<string, unknown>; previousEventDigest: string | null; eventDigest: string; occurredAt: string;
-  }>> {
-    const rows = (await this.raw.prepare(
-      `SELECT sequence, identity_kind, identity_id, generation, actor_kind, actor_id,
-              event_type, details_json, previous_event_digest, event_digest, occurred_at
-       FROM node_identity_events WHERE identity_kind = ? AND identity_id = ? ORDER BY sequence`,
-    ).all(identityKind, identityId)) as Array<Record<string, unknown>>;
-    let previous: string | null = null;
-    return rows.map((row) => {
-      const previousEventDigest = row.previous_event_digest === null ? null : String(row.previous_event_digest);
-      if (previousEventDigest !== previous) throw new Error("node_identity_event_chain_broken");
-      const expected = nodeIdentityEventDigest({ identityKind: String(row.identity_kind), identityId: String(row.identity_id),
-        generation: Number(row.generation), actorKind: String(row.actor_kind), actorId: String(row.actor_id),
-        eventType: String(row.event_type), detailsJson: String(row.details_json), previousEventDigest,
-        occurredAt: Number(row.occurred_at) });
-      if (expected !== String(row.event_digest)) throw new Error("node_identity_event_digest_mismatch");
-      previous = expected;
-      return { sequence: Number(row.sequence), generation: Number(row.generation), actorKind: String(row.actor_kind),
-        actorId: String(row.actor_id), eventType: String(row.event_type),
-        details: JSON.parse(String(row.details_json)) as Record<string, unknown>, previousEventDigest,
-        eventDigest: expected, occurredAt: new Date(Number(row.occurred_at)).toISOString() };
-    });
+  async nodeIdentityEvents(identityKind: NodeOwnershipRow["identityKind"], identityId: string) {
+    return readIdentityEvents(this.raw, identityKind, identityId);
   }
 
   async revokeWorkerAdmissionCredential(input: {
@@ -2451,6 +2439,7 @@ export class MeshDatabase {
     protocolVersion: number;
   }): Promise<WorkerCredentialRotationResult> {
     return (await this.transaction(async () => {
+      if (await this.groupCredential(input.identityId, input.fingerprint)) return { state: "fingerprint_in_use" };
       const existing = (await this.getWorkerAdmissionCredential(input.identityKind, input.identityId));
       if (!existing) return { state: "not_found" };
       if (existing.status === "revoked") return { state: "revoked", credential: existing };
@@ -2534,6 +2523,7 @@ export class MeshDatabase {
     protocolVersion: number;
   }): Promise<WorkerCredentialRecoveryResult> {
     return (await this.transaction(async () => {
+      if (await this.groupCredential(input.identityId, input.fingerprint)) return { state: "fingerprint_in_use" };
       const ownership = (await this.getNodeOwnership(input.identityKind, input.identityId));
       const existing = (await this.getWorkerAdmissionCredential(input.identityKind, input.identityId));
       if (!ownership || !existing) return { state: "not_found" };
@@ -2863,15 +2853,4 @@ function workerMigrationPriority(row: { status: string; deregistered: number }):
   if (row.status === "online") return 3;
   if (row.status === "suspect" || row.status === "draining") return 2;
   return 1;
-}
-
-function nodeIdentityEventDigest(input: {
-  identityKind: string; identityId: string; generation: number; actorKind: string; actorId: string;
-  eventType: string; detailsJson: string; previousEventDigest: string | null; occurredAt: number;
-}): string {
-  return `sha256:${createHash("sha256").update(JSON.stringify({
-    schema: "mycellios-node-identity-event/1", identityKind: input.identityKind, identityId: input.identityId,
-    generation: input.generation, actorKind: input.actorKind, actorId: input.actorId, eventType: input.eventType,
-    detailsJson: input.detailsJson, previousEventDigest: input.previousEventDigest, occurredAt: input.occurredAt,
-  })).digest("hex")}`;
 }

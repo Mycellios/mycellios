@@ -85,6 +85,9 @@ export async function saladSsh(row, identity, command, input, timeout = 20000) {
     pending.child.stdin.end(input);
     const {stdout} = await pending.catch(error => {
         if (error.code === 1 && !error.killed && error.stdout?.trim().endsWith("}")) return error;
+        if (error.code === 255 && /Permission denied|Host key verification failed|IDENTIFICATION HAS CHANGED/i.test(error.stderr ?? "")) {
+          throw Error("salad_ssh_denied");
+        }
         throw Error(error.code === 255 ? "salad_ssh_failed" : "salad_remote_probe_failed");
       });
     try { return JSON.parse(stdout.trim().split("\n").at(-1)); }
@@ -94,20 +97,25 @@ export async function saladSsh(row, identity, command, input, timeout = 20000) {
   }
 }
 
-export function observe(row, identity) {
-  return saladSsh(row, identity, "python3 -I -B -c '" + probe + "'");
+export function observe(row, identity, ssh = saladSsh) {
+  return ssh(row, identity, "python3 -I -B -c '" + probe + "'");
 }
 
-export function saladSnapshot(org, project, group, identity) {
-  if (![org,project,group].every(x => x && /^[a-z0-9-]+$/.test(x)) || !identity || !process.env.SALAD_API_KEY)
-    throw Error("salad_preflight_arguments");
+// Read-only access to one container group. The provider key never leaves this host.
+export function saladReader(org, project, group, key = process.env.SALAD_API_KEY, request = fetch) {
+  if (![org,project,group].every(x => x && /^[a-z0-9-]+$/.test(x)) || !key) throw Error("salad_preflight_arguments");
   const url = "https://api.salad.com/api/public/organizations/" + org + "/projects/" + project + "/containers/" + group;
-  async function get(suffix) {
-    const response = await fetch(url + suffix, { headers: {"Salad-Api-Key": process.env.SALAD_API_KEY},
+  return async suffix => {
+    const response = await request(url + suffix, { headers: {"Salad-Api-Key": key},
       signal: AbortSignal.timeout(15000), redirect: "error" });
     if (!response.ok) throw Error("salad_api_" + response.status);
     return response.json();
-  }
+  };
+}
+
+export function saladSnapshot(org, project, group, identity) {
+  if (!identity) throw Error("salad_preflight_arguments");
+  const get = saladReader(org, project, group);
   return async () => inventory(await get(""), (await get("/instances")).instances, 3);
 }
 

@@ -122,6 +122,8 @@ export function agentAffectedTestFiles(sources, available) {
 }
 export function planChecks(files, availableAgentTests) {
   const code = files.filter(f => /\.[cm]?[jt]sx?$/.test(f) && !f.endsWith('.d.ts'));
+  const saladPairing = files.some(f => f.startsWith('scripts/salad-pair') || f === 'scripts/salad-node-preflight.mjs'
+    || f === 'src/contracts/salad-group.ts' || f.startsWith('src/coordinator/salad-group-'));
   const visual = f => /\.(md|png|svg|jpg|webp|css|po)$/.test(f);
   const parity = files.some(f => ['config/agent-source.json', 'scripts/agent-source.mjs',
     'src/agent/packages/core/src/compact-mico-avatar.ts', 'src/agent/apps/web/public/mycellios/loader.svg',
@@ -281,7 +283,7 @@ with tempfile.TemporaryDirectory() as tmp:
     add(desktopScripts, 'sh', ['-n', 'turbo-prerm'], 'Desktop Turbo removal script syntax');
     add('.', 'node', ['--test', linuxInstallerTest], 'Desktop Turbo Linux installer');
   }
-  if (files.some(f => f.startsWith('scripts/salad-pair') || f === 'scripts/salad-node-preflight.mjs')) {
+  if (saladPairing) {
     const venv = '.ci/salad-pair-venv';
     add('.', 'python3', ['-m', 'venv', venv], 'Salad identity receiver environment');
     add('.', `${venv}/bin/python`, ['-m', 'pip', 'install', '--no-index', '--require-hashes', '--no-deps', '--only-binary=:all:', '-r', 'scripts/salad-pair-requirements.txt'], 'Pinned Salad pairing dependencies');
@@ -360,7 +362,8 @@ with tempfile.TemporaryDirectory() as tmp:
     add('sidecars/demo-video', 'env', [...(process.env.CI === 'true' ? ['DEMO_VIDEO_CHROMIUM_SANDBOX=0'] : []), 'npm', 'test'], 'demo-video recorder tests');
   }
   // Agent's browser contribution imports the root-owned mobile runtime and its WebGPU types.
-  if (root || agentWeb) add('.', 'npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], 'root locked dependencies');
+  if (root || agentWeb || saladPairing) add('.', 'npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], 'root locked dependencies');
+  if (saladPairing && !rootScriptTests.includes('scripts/salad-pair-group.test.mjs')) rootScriptTests.push('scripts/salad-pair-group.test.mjs');
   for (const file of rootScriptTests) add('.', 'node', ['--test', file], `test: ${file}`);
   if (root) {
     for (const script of ['verify:structure', 'verify:architecture', 'verify:component-boundaries']) add('.', 'npm', ['run', script], script);
@@ -374,6 +377,9 @@ with tempfile.TemporaryDirectory() as tmp:
       'landing/src/rebrand/forest-bootstrap.test.ts']) if (!tests.includes(file)) tests.push(file);
     if (tests.length) add('.', 'node', ['node_modules/vitest/vitest.mjs', 'run', ...tests, '--maxWorkers', '2', '--no-file-parallelism'], 'root changed tests');
     if (related.length) add('.', 'node', ['node_modules/vitest/vitest.mjs', 'related', ...related, '--run', '--passWithNoTests', '--maxWorkers', '2', '--no-file-parallelism'], 'root affected tests');
+    if (files.some(f => /^(src\/(coordinator|contracts)\/salad-group|tests\/(fixtures\/)?salad-group)/.test(f))) {
+      add('.', 'node', ['scripts/test-referrals-postgres.mjs', 'tests/salad-group.postgres.test.ts'], 'isolated PostgreSQL group authorization and replacements');
+    }
     if (files.some(f => /^(src\/economy\/(managed-|promotional-credits|referrals|wallet-topups|contribution-credit-wallet)|src\/coordinator\/(managed-|referral-routes|wallet-topup-routes)|src\/core\/managed-provider-config|tests\/(managed-|referrals\.)|scripts\/test-referrals-postgres)/.test(f))) {
       add('.', 'node', ['scripts/test-referrals-postgres.mjs', 'tests/managed-purchases.postgres.test.ts', 'tests/referrals.postgres.test.ts'], 'isolated managed wallet and referral PostgreSQL');
     }

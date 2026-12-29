@@ -66,8 +66,17 @@ export function PageTitle({ eyebrow, title, copy, actions }: { eyebrow?: string;
   return <div className="panel-page-title"><div><UiHeading as="h1">{title}</UiHeading></div>{actions && <div className="page-actions">{actions}</div>}</div>;
 }
 
-export function PanelDisclosure({ icon: Icon, title, children, defaultOpen = false }: { icon: typeof Activity; eyebrow?: string; title: string; summary?: string; children: React.ReactNode; defaultOpen?: boolean }) {
-  return <UiDisclosure className="panel-disclosure minimal-disclosure" open={defaultOpen}>
+export function PanelDisclosure({ icon: Icon, title, children, defaultOpen = false, disclosureRef, onToggle }: {
+  icon: typeof Activity;
+  eyebrow?: string;
+  title: string;
+  summary?: string;
+  children: React.ReactNode;
+  defaultOpen?: boolean;
+  disclosureRef?: React.Ref<HTMLDetailsElement>;
+  onToggle?: React.ComponentProps<"details">["onToggle"];
+}) {
+  return <UiDisclosure ref={disclosureRef} onToggle={onToggle} className="panel-disclosure minimal-disclosure" open={defaultOpen}>
     <UiDisclosureSummary>
       <i className="panel-disclosure-icon"><Icon size={18} /></i>
       <span><strong>{title}</strong></span>

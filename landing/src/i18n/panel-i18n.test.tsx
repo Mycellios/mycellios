@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { panelCatalogs, panelMessageAreas } from "./messages";
+import * as salad from "./messages/salad";
 import {
   detectPanelLocale,
   formatPanelMessage,
@@ -12,6 +13,8 @@ import {
   usePanelI18n,
 } from "./panel-i18n";
 
+// Include independently loaded panel areas in the same translation checks.
+const areas = { ...panelMessageAreas, salad };
 const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).sort();
 
 describe("panel message catalogs", () => {
@@ -20,13 +23,13 @@ describe("panel message catalogs", () => {
     const spanish = Object.keys(panelCatalogs.es).sort();
     expect(english.filter((key) => !spanish.includes(key)), "missing in Spanish").toEqual([]);
     expect(spanish.filter((key) => !english.includes(key)), "missing in English").toEqual([]);
-    for (const [area, messages] of Object.entries(panelMessageAreas)) {
+    for (const [area, messages] of Object.entries(areas)) {
       expect(Object.keys(messages.es).sort(), area).toEqual(Object.keys(messages.en).sort());
     }
   });
 
   it("keep keys inside their area and never empty", () => {
-    for (const [area, messages] of Object.entries(panelMessageAreas)) {
+    for (const [area, messages] of Object.entries(areas)) {
       for (const [key, text] of [...Object.entries(messages.en), ...Object.entries(messages.es)]) {
         expect(key.startsWith(`${area}.`), key).toBe(true);
         expect(String(text).trim(), key).not.toBe("");
@@ -35,8 +38,11 @@ describe("panel message catalogs", () => {
   });
 
   it("use the same placeholders in every language", () => {
-    for (const key of Object.keys(panelCatalogs.en) as Array<keyof typeof panelCatalogs.en>) {
-      expect(placeholders(panelCatalogs.es[key]), key).toEqual(placeholders(panelCatalogs.en[key]));
+    for (const messages of Object.values(areas)) {
+      const spanish: Record<string, string> = messages.es;
+      for (const [key, english] of Object.entries(messages.en)) {
+        expect(placeholders(spanish[key]!), key).toEqual(placeholders(english));
+      }
     }
   });
 });
