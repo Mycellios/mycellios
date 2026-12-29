@@ -209,6 +209,12 @@ export class SaladGroupStore {
        WHERE identity_kind = 'device' AND identity_id = ? AND account_id = ? AND generation = 1
          AND credential_fingerprint = ? AND status = 'active'`,
     ).run(this.now(), member.nodeId, state.accountId, member.fingerprint);
+    // An independently retired row must never prevent withdrawing the operator's authority.
+    // Do not change an already retired, absent or transferred device, or claim a second retirement.
+    if (byOwner && changed.changes === 0) {
+      const row = await this.db.getNodeOwnership("device", member.nodeId);
+      if (!row || row.status === "revoked" || row.accountId !== state.accountId) return;
+    }
     requireSalad(changed.changes === 1, "ownership_changed", 409);
     await this.db.appendNodeIdentityEvent({
       identityKind: "device", identityId: member.nodeId, generation: 2,

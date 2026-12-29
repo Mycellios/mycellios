@@ -28,7 +28,7 @@
 .public-panel .minimal-screen .connect-route-picker > button { min-height: 64px; }
 .public-panel .minimal-screen .contribute-browser-card > .panel-disclosure { margin: 0 20px; }
 .public-panel .minimal-screen .contribute-browser-facts { flex-wrap: wrap; gap: 28px; padding: 6px 8px; }
-.public-panel .minimal-screen .contribute-detail-grid { display: grid; grid-template-columns: 1fr; }
+.public-panel .minimal-screen .contribute-detail-grid { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
 .public-panel .minimal-screen .benchmark-chart-grid { margin-bottom: 24px; }
 .public-panel .minimal-screen .benchmark-toolbar { margin-block: 20px; }
 @media (max-width: 600px) {
@@ -80,10 +80,17 @@
 
 .public-panel .salad-group-content,
 .public-panel .salad-group-content .ui-form,
-.public-panel .salad-group-facts { display: grid; gap: 12px; min-width: 0; }
+.public-panel .salad-group-facts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
 .public-panel .salad-group-content { overflow-wrap: anywhere; }
 .public-panel .salad-group-content .ui-input { width: 100%; min-width: 0; }
-.public-panel .salad-group-content .ui-button { justify-self: start; }
+.public-panel .salad-group-content .ui-button { justify-self: start; max-width: 100%; white-space: normal; }
+.public-panel .salad-group-content .page-actions { flex-wrap: wrap; }
+.public-panel .salad-group-content :is(code, bdi) { white-space: normal; overflow-wrap: anywhere; }
+.public-panel .salad-group-content :is(p, ul) { margin-block: 0; }
+@media (max-width: 600px) {
+  .public-panel .salad-group-content .page-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .public-panel .salad-group-content .page-actions .ui-button { width: 100%; }
+}
 .public-panel .salad-group-facts { margin: 0; }
 .public-panel .salad-group-facts dt { font-size: 0.85em; }
 .public-panel .salad-group-facts dd { margin: 0; }

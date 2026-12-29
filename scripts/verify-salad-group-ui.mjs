@@ -92,8 +92,9 @@ async function exercise(browser, mobile) {
       if (pathName === "/auth/v1/settings") return route.fulfill({ json: {} });
       if (pathName === "/v1/auth/me") return route.fulfill({ json: { user: { ...user, role: "viewer" } } });
       if (pathName === "/public/v1/snapshot" || pathName.startsWith("/v1/nodes")) {
-        const response = await runtime.app.inject({ method: request.method(), url: pathName,
-          headers: { authorization: request.headers().authorization, "content-type": "application/json" },
+        const headers = Object.fromEntries(Object.entries(request.headers())
+          .filter(([name]) => name === "authorization" || name === "content-type"));
+        const response = await runtime.app.inject({ method: request.method(), url: pathName, headers,
           payload: request.postData() ?? undefined });
         if (/\/(approve|revoke)$/.test(pathName)) {
           writes.push(pathName.split("/").at(-1));
@@ -110,11 +111,24 @@ async function exercise(browser, mobile) {
     const group = page.locator(".salad-group-content");
     const action = locator => mobile ? locator.tap() : locator.press("Enter");
     const capture = async phase => {
-      assert.equal(await group.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true, "group overflows " + name);
-      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true, "page overflows " + name);
       if (process.env.SALAD_QA_DIR) await group.locator("xpath=ancestor::details[1]").screenshot({
         path: path.join(process.env.SALAD_QA_DIR, name + "-" + phase + ".png"), animations: "disabled",
       });
+      const overflow = await group.evaluate(el => {
+        const invalid = [];
+        for (const item of [el, ...el.querySelectorAll("button, input, label, dd, p, li")]) {
+          const box = item.getBoundingClientRect();
+          if (box.left < -1 || box.right > innerWidth + 1 || item.scrollWidth > item.clientWidth + 1)
+            invalid.push([item.tagName, item.className, box.left, box.right, item.scrollWidth, item.clientWidth]);
+        }
+        if (invalid.length) {
+          for (let node = el.parentElement; node; node = node.parentElement)
+            invalid.push([node.className, node.clientWidth, getComputedStyle(node).gridTemplateColumns]);
+        }
+        return invalid;
+      });
+      assert.deepEqual(overflow, [], "group clipped " + name + " " + JSON.stringify(overflow));
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true, "page overflows " + name);
     };
     await page.goto(invite.reviewUrl.replace("https://www.mycellios.com", origin));
     const confirm = group.locator("input[maxlength='8']");
@@ -157,7 +171,8 @@ async function exercise(browser, mobile) {
     assert.deepEqual(errors, []);
     console.log(name + " verified review, deliberate approval, 3 devices, 1 replacement, focus and revocation");
   } catch (error) {
-    console.error(name, errors, (await page.locator("body").innerText()).slice(0, 700));
+    console.error(name, errors, (await page.locator("body").innerText()).slice(0, 1000));
+    if (process.env.SALAD_QA_DIR) await page.screenshot({ path: path.join(process.env.SALAD_QA_DIR, name + "-failure.png") });
     throw error;
   } finally {
     await page.close();

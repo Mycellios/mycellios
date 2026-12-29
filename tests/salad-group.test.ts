@@ -131,6 +131,17 @@ describe("revocable, offline Salad membership", () => {
     expect((await store.sync(req.sync(accepted.revision, []))).members).toEqual([]);
   });
 
+  it("withdraws the entire grant even after one member was independently retired", async () => {
+    const { req, store, db, approve } = await setup();
+    const { members } = await store.sync(req.sync(await approve(), [replica(), replica()]));
+    await db.raw.prepare("UPDATE node_ownership SET status = 'revoked', generation = 2 WHERE identity_id = ?")
+      .run(members[0]!.nodeId);
+    expect((await store.revoke(account, req.grant.grantId)).status).toBe("revoked");
+    expect((await db.getNodeOwnership("device", members[0]!.nodeId))?.generation).toBe(2);
+    expect((await db.getNodeOwnership("device", members[1]!.nodeId))?.status).toBe("revoked");
+    await expect(store.status(req.status())).rejects.toMatchObject({ status: 403 });
+  });
+
   it("applies an expulsion immediately while still letting the owner revoke", async () => {
     const { req, store, db, anchor, originalKey, approve } = await setup();
     const active = await store.sync(req.sync(await approve(), [replica()]));
