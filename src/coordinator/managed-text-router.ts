@@ -120,7 +120,9 @@ export class ManagedTextRouter {
   if(request.model===FREE_ROUTE_ID && (inner.maximumMicrounits!==0 || !zero(inner.maximumUsd)))
    throw new Error("managed_model_unavailable");
   return {...(inner.authorize ? {authorize:inner.authorize} : {}),maximumUsd:inner.maximumUsd,maximumMicrounits:inner.maximumMicrounits,expiresAt:inner.expiresAt,
-   provider:entry.backend.id,publicModel:request.model,inner,fundingCostBasisPoints:inner.fundingCostBasisPoints??0,
+   provider:entry.backend.id === "vast-gguf" && inner.provider === "salad-muse"
+     && request.model === "mycellios/managed/vast/muse" ? "salad-muse" : entry.backend.id,
+   publicModel:request.model,inner,fundingCostBasisPoints:inner.fundingCostBasisPoints??0,
    ...(inner.billingContext===undefined?{}:{billingContext:inner.billingContext}),
    body:{...(inner.body.max_tokens===undefined?{}:{max_tokens:inner.body.max_tokens}),route:{backend:entry.backend.id,model:entry.route.model,publicModel:request.model},request:inner.body}};
  }

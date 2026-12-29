@@ -27,6 +27,7 @@ function call(config: Config, url: string, signal: AbortSignal, body?: unknown) 
 // Choose once, before dispatch. Never replay an inference after a network error.
 export class SharedMuse {
   static readonly context = 32768;
+  get dedicated() { return this.config.museOnly === true; }
   async ready(): Promise<boolean> {
     if (!this.config.muse || Date.now() < this.pauseUntil) return false;
     const r = await call(this.config, this.config.muse + "/v1/models", AbortSignal.timeout(2500));

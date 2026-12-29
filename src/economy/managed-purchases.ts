@@ -73,15 +73,20 @@ export class ManagedPurchases {
       if (usdAtoms(input.maximumUsd) === 0n) await this.assertFreeAllowance(input.accountId, input.provider, now);
       const budget = await managedAdmissionBudget(this.db, input.accountId, now, this.dailyLimitMicrounits, this.eventBudget);
       if (budget.used + amount > budget.limit) throw new Error("managed_operator_budget_exceeded");
-      if (this.totalLimitMicrounits !== undefined) {
+      // Dedicated rentals are paid by uptime. Keep their daily holds and user charges,
+      // but do not spend the prepaid supplier envelope. Never reclassify old receipts.
+      const rental = input.provider === "salad-muse" && input.model === "mycellios/managed/vast/muse";
+      if (input.provider === "salad-muse" && (!rental || funding !== 0)) throw new Error("managed_reservation_invalid");
+      if (!rental && this.totalLimitMicrounits !== undefined) {
         const lifetime = await this.db.raw.prepare(`SELECT COALESCE(SUM(CASE WHEN p.state='settled' THEN p.total_microunits
           ELSE h.amount_microunits END),0) AS total FROM economic_managed_purchases p
           JOIN economic_credit_holds h ON h.id=p.usage_id
-          WHERE p.state IN ('settled','reserved','submitted','uncertain')`).get();
+          WHERE p.state IN ('settled','reserved','submitted','uncertain')
+            AND NOT (p.provider='salad-muse' AND p.model='mycellios/managed/vast/muse')`).get();
         if (Number(lifetime?.total ?? 0) + amount > this.totalLimitMicrounits) throw new Error("managed_operator_budget_exceeded");
       }
       // Pin coverage at admission. The full hold still bounds receipts and operator exposure.
-      const sponsored = this.sponsoredAccountSha256 !== undefined && input.provider === "vast-gguf"
+      const sponsored = this.sponsoredAccountSha256 !== undefined && (input.provider === "vast-gguf" || rental)
         && (input.model === "mycellios/managed/vast/muse" || input.model === "mycellios/managed/vast/qwen4-35b-a3b")
         && input.accountId.length > 0 && !/^(guest|demo):/.test(input.accountId)
         && createHash("sha256").update(input.accountId).digest("hex") === this.sponsoredAccountSha256();
@@ -109,7 +114,8 @@ export class ManagedPurchases {
     if (Number(row?.used ?? 0) >= this.freeDailyRequests) throw new Error("managed_free_daily_limit_reached");
   }
   async assertAdmitting(provider:string) {
-    if(await this.db.raw.prepare("SELECT 1 FROM economic_managed_purchases WHERE provider=? AND safety_stop=true LIMIT 1").get(provider))
+    const peer = provider === "salad-muse" ? "vast-gguf" : provider === "vast-gguf" ? "salad-muse" : provider;
+    if(await this.db.raw.prepare("SELECT 1 FROM economic_managed_purchases WHERE provider IN (?,?) AND safety_stop=true LIMIT 1").get(provider,peer))
       throw new Error("managed_provider_safety_stop");
   }
   /** Durable claim precedes any paid side effect. A crash/timeout is never retried as a new purchase. */
@@ -188,7 +194,7 @@ export class ManagedPurchases {
           JOIN api_usage u ON u.id=p.usage_id AND u.user_id=p.account_id AND u.model=p.model
           JOIN api_contribution_funded_usage f ON f.usage_id=u.id
           WHERE p.usage_id=? AND p.account_id=? AND p.provider=? AND p.model=?
-            AND ((p.provider IN ('vast-gguf','antseed','antseed-gateway') AND p.model LIKE 'mycellios/managed/%')
+            AND ((p.provider IN ('vast-gguf','salad-muse','antseed','antseed-gateway') AND p.model LIKE 'mycellios/managed/%')
               OR (p.provider IN ('free-pool','free-openrouter','free-groq','free-cloudflare','free-native')
                 AND p.model='mycellios/managed/free' AND p.maximum_usd='0' AND h.amount_microunits=0 AND p.remote_job_json IS NULL))
             AND p.state IN ('submitted','uncertain') AND p.created_at<=? AND p.poll_until=? AND p.poll_until>?

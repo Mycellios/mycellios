@@ -73,8 +73,10 @@ funciona por separado. El catálogo exige que /v1/models anuncie muse-3090
 con 32 768 tokens. Solo se acepta texto con hasta 4096 tokens de salida y
 se comprueba el tamaño antes de reservar saldo. Si Salad falla, se retira
 la oferta hasta recuperar el servicio. Para volver al reparto original,
-retirar museOnly con la pasarela anterior disponible. Este modo mantiene
-el presupuesto gestionado y no acredita aportaciones de nodos personales.
+retirar museOnly con la pasarela anterior disponible. Las compras nuevas con museOnly explícito usan el límite diario y el
+límite por petición. El alquiler se paga por tiempo, por lo que no consume
+el saldo acumulado de proveedores. Se conservan los cobros al usuario y
+las reservas pendientes. No se acreditan aportaciones de nodos personales.
 
 En la versión 16 del grupo multimedia se inserta media-worker.py antes de la última
 llamada a start() y se llama a prepare_shared() justo antes del arranque. Mantener

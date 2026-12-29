@@ -1407,7 +1407,10 @@ These rules apply to the complete repository.
   metadata outside quotes and the model payload. Upgrade private node and
   bridge before enabling conversation affinity on the public route.
 - In MYCELLIOS_SHARED_GPU_CONFIG, museOnly: true serves paid Muse text from
-  Salad alone, even if the Vast config is retained for sponsorship. Check
+  Salad alone, even if the Vast config is retained for sponsorship. Only
+  these dedicated salad-muse purchases are outside the prepaid supplier
+  lifetime limit. Keep daily and request caps, user charges, receipt recovery
+  and shared safety stops. Never reclassify historical or mixed routes. Check
   muse-3090 and 32768 context before advertising it. Never infer ownership
   or issue contribution credits from the shared endpoint. Keep consent,
   admission, holds and receipts. Exercise managed-text-router and managed-media.

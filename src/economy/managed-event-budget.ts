@@ -3,7 +3,7 @@ export interface ManagedEventBudget {
   campaignId: string; maximumMicrounits: number; startsAt: number; endsAt: number;
 }
 /** Called inside the normal serialized reservation transaction. The global funded
- * lifetime ceiling still includes both event and ordinary purchases. */
+ * lifetime ceiling includes both groups except dedicated Salad Muse rentals. */
 export async function managedAdmissionBudget(db: MeshDatabase, accountId: string, now: number,
   normalDailyLimit: number, event?: ManagedEventBudget) {
   const guest = event ? await db.raw.prepare("SELECT 1 FROM economic_demo_guests WHERE campaign_id=? AND account_id=?")
