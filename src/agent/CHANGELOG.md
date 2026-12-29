@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.167.0] - 2026-12-29
+
+### Changed
+
+- Use longer text conversations with Muse on dedicated Salad GPUs configured for 131,072 tokens.
+
+### Fixed
+
+- Centinela can now review screenshots from Jarvis as images. Previously, it received truncated text.
+- Jarvis now receives Centinela’s final QA report separately from progress updates that could make the report unreadable.
+
 ## [0.166.2] - 2026-12-29
 
 ### Fixed
