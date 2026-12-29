@@ -2,6 +2,7 @@
 
 import base64
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -9,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from contextlib import ExitStack
 
 from cryptography.hazmat.primitives.serialization import load_der_public_key
@@ -101,6 +103,59 @@ class ReceiverTests(unittest.TestCase):
         ):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 receiver.check_placement(row, env, invalid, row["gpu"])
+
+    def observe_membership(self, row, membership, init=None):
+        env = dict(SALAD_CONTAINER_GROUP_ID=row["group"], SALAD_INSTANCE_ID=row["instance"],
+                   SALAD_MACHINE_ID=row["machine"])
+        reads = []
+
+        def open_proc(path, **kwargs):
+            reads.append(path)
+            if path == "/proc/self/cgroup":
+                return io.StringIO(membership)
+            self.assertEqual(path, "/proc/1/cgroup")
+            if init is None:
+                raise FileNotFoundError(path)
+            return io.StringIO(init)
+
+        with mock.patch.dict(os.environ, env), mock.patch("builtins.open", open_proc), \
+                mock.patch.object(receiver, "signal") as signals, mock.patch.object(subprocess, "Popen") as popen:
+            signals.alarm.return_value = 10
+            proc = popen.return_value.__enter__.return_value
+            proc.stdout = io.BytesIO((row["gpu"] + "\n").encode())
+            proc.wait.return_value = 0
+            receiver.observe(row)
+        return reads
+
+    def test_systemd_root_observation(self):
+        row = request("probe")
+        membership = f"14:name=systemd:/\n0::/default/{row['group']}\n"
+        self.assertEqual(self.observe_membership(row, membership, membership),
+                         ["/proc/self/cgroup", "/proc/1/cgroup"])
+
+    def test_systemd_root_limits(self):
+        row = request("probe")
+        path = "/default/" + row["group"]
+        unified = f"0::{path}\n"
+        root = "1:name=systemd:/\n"
+        valid = root + unified
+        self.observe_membership(row, valid, valid)
+        for ordinary in (unified, f"12:cpu:{path}\n" + unified):
+            self.assertEqual(self.observe_membership(row, ordinary), ["/proc/self/cgroup"])
+        with self.assertRaises(FileNotFoundError):
+            self.observe_membership(row, valid)
+        for init in (unified, "2" + valid, valid.rstrip(), valid + "x" * 4096):
+            with self.assertRaises(ValueError):
+                self.observe_membership(row, valid, init)
+        for invalid in (
+            root + f"0::/default/{row['machine']}\n", "1:cpu:/\n" + unified,
+            "1:name=systemd,cpu:/\n" + unified, "1:name=other:/\n" + unified,
+            root + f"2:memory:{path}\n" + unified, root + valid, valid + unified,
+            unified + root, valid.rstrip(), valid + "\n", "0" + valid, "+" + valid,
+            "0:name=systemd:/\n" + unified, "1" * 4096 + valid,
+        ):
+            with self.subTest(invalid=invalid[:100]), self.assertRaises(ValueError):
+                self.observe_membership(row, invalid, invalid)
 
     def test_probe(self):
         row = request("probe")

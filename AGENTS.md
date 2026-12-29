@@ -1036,6 +1036,8 @@ These rules apply to the complete repository.
   and `tests/node-os-isolation.test.ts` when changing admission.
 - Offline Salad ownership uses `scripts/salad-pair.mjs` and the isolated
   one-shot receiver. Verify per-device signatures and account receipts.
+  Require the expected v2 group. A root `name=systemd` entry is valid only
+  as the sole companion to v2 with identical membership for PID 1.
   Keep the SSH-side identity process separate from compute admission and
   rewards. Check the Salad pairing tests in Node and Python on changes.
 - Personal Salad groups use `scripts/salad-pair-group.mjs` and explicit,
