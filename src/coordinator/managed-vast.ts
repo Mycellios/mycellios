@@ -230,8 +230,8 @@ export function vastBackend(path: undefined | string | {secret:string;port:numbe
         id, name: names[model] + " · Mycellios", owned_by: "mycellios", modality: "text", processing: "external",
         pricing: { currency: "credits", serviceFeeBasisPoints: 400, unit: "token", input: "0.00000005", output: "0.0000002" },
         ...(standalone ? {
-          context_length: SharedMuse.context - contextMargin,
-          max_input_tokens: SharedMuse.context - contextMargin - 4096 - 4096,
+          context_length: pool!.context - contextMargin,
+          max_input_tokens: pool!.context - contextMargin - 4096 - 4096,
           max_output_tokens: 4096,
         } : vastLimits(model, vision)),
         ...(model === "muse" && vision ? { input_modalities: ["text", "image"] } : {}),
@@ -248,10 +248,11 @@ export function vastBackend(path: undefined | string | {secret:string;port:numbe
           ? { ...m, content: m.content.filter(p => p.type === "text") } : m),
       })) + images * 1056 : bytes;
       const cacheEnabled = conversationCache;
-      const limit = standalone ? SharedMuse.context : contextFor(route.model, vision);
+      const limit = standalone ? pool!.context : contextFor(route.model, vision);
       const required = estimated + 4096 + body.messages.length * 64 + body.max_tokens + contextMargin;
-      if (standalone && (required > limit || body.max_tokens > 4096)) throw new Error("managed_request_invalid");
-      const maximumUsd = vastPrice(Math.min(limit - contextMargin - body.max_tokens, estimated + 4096 + body.messages.length * 64), body.max_tokens);
+      const measure = standalone && required > limit && limit === SharedMuse.longContext;
+      if (standalone && ((required > limit && !measure) || body.max_tokens > 4096)) throw new Error("managed_request_invalid");
+      const maximumUsd = vastPrice(measure ? limit - body.max_tokens : Math.min(limit - contextMargin - body.max_tokens, estimated + 4096 + body.messages.length * 64), body.max_tokens);
       return {
         body, maximumUsd, maximumMicrounits: managedCharge(maximumUsd).totalMicrounits,
         expiresAt: Date.now() + 60_000,
@@ -273,6 +274,12 @@ export function vastBackend(path: undefined | string | {secret:string;port:numbe
             ? { ...body, prompt_cache_key: mac(JSON.stringify(["muse", account, hint])) } : body;
           const shared = pool && !unpaidDeadlineMs && !images && route.model === "muse"
             && (standalone || pool.choose(required));
+          if (measure) {
+            await pool!.checkLongPrompt(body, body.max_tokens, signal);
+            if (client?.aborted) throw Object.assign(new Error("managed_client_disconnected"), { notSubmitted: true });
+            try { await requireConsent(account); }
+            catch { throw Object.assign(new Error("managed_vast_consent_required"), { notSubmitted: true }); }
+          }
           const r = shared ? await pool.run(body, signal) : await transport(base + "chat/completions", {
             method: "POST", headers: headers(account), signal, redirect: "error", body: JSON.stringify(payload),
           });
@@ -290,7 +297,7 @@ export function vastBackend(path: undefined | string | {secret:string;port:numbe
           });
           const usage = z.object({ prompt_tokens: z.int().positive(), completion_tokens: z.int().nonnegative() }).parse(response.usage);
           const inputTokens = usage.prompt_tokens, outputTokens = usage.completion_tokens;
-          if (outputTokens > body.max_tokens || inputTokens + outputTokens > (shared ? SharedMuse.context : limit))
+          if (outputTokens > body.max_tokens || inputTokens + outputTokens > (shared && !standalone ? SharedMuse.context : limit))
             throw new Error("managed_usage_invalid");
           return { response, receiptId: (shared ? "salad:" : "vast:") + response.id, inputTokens, outputTokens, usd: vastPrice(inputTokens, outputTokens) };
         },
