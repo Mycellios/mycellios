@@ -19,13 +19,13 @@ export function placementId(row, gpu) {
     gpu, version: row.version, fingerprint: row.fingerprint}));
 }
 
-async function checkDir(path, create) {
+export async function checkDir(path, create) {
   if (create) await mkdir(path, {mode: 0o700, recursive: true});
   const stat = await lstat(path);
   ensure(stat.isDirectory() && stat.uid === process.getuid() && !(stat.mode & 0o077), "unsafe_state");
 }
 
-async function privateRead(path) {
+export async function privateRead(path) {
   const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const s = await handle.stat();
@@ -35,7 +35,7 @@ async function privateRead(path) {
   } finally { await handle.close(); }
 }
 
-async function saveOnce(path, value) {
+export async function saveOnce(path, value) {
   const temporary = path + "." + nonce();
   const handle = await open(temporary, "wx", 0o600);
   try {
@@ -51,26 +51,26 @@ async function saveOnce(path, value) {
   try { await parent.sync(); } finally { await parent.close(); }
 }
 
-async function scopedKey(directory, id, create) {
+export async function systemdCreds(operation, name, input) {
+  const pending = run("systemd-creds", ["--user", operation, "--name=" + name, "-", "-"], {
+    timeout: 10000, maxBuffer: 16384,
+    env: {PATH: "/usr/bin:/bin", XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR, HOME: process.env.HOME},
+  });
+  pending.child.stdin.on("error", () => {});
+  pending.child.stdin.end(input);
+  return (await pending).stdout;
+}
+
+async function scopedKey(directory, id, create, creds) {
   const path = join(directory, id + ".cred");
-  const name = "--name=salad-" + id;
-  async function creds(operation, input) {
-    const pending = run("systemd-creds", ["--user", operation, name, "-", "-"], {
-      timeout: 10000, maxBuffer: 16384,
-      env: {PATH: "/usr/bin:/bin", XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR, HOME: process.env.HOME},
-    });
-    pending.child.stdin.on("error", () => {});
-    pending.child.stdin.end(input);
-    return (await pending).stdout;
-  }
   let ciphertext;
   try { ciphertext = await privateRead(path); }
   catch (e) {
     if (e.code !== "ENOENT" || !create) throw e;
-    ciphertext = await creds("encrypt", nonce());
+    ciphertext = await creds("encrypt", "salad-" + id, nonce());
     await saveOnce(path, ciphertext);
   }
-  const secret = await creds("decrypt", ciphertext);
+  const secret = await creds("decrypt", "salad-" + id, ciphertext);
   ensure(/^[A-Za-z0-9_-]{43}$/.test(secret), "invalid_wrapping_key");
   return secret;
 }
@@ -86,25 +86,29 @@ export async function inspect(snapshot, identity, inspectOne = observe) {
   });
 }
 
+// One wrapping key and one pinned public key per placement.
+export async function pinDevice(id, directory, create, request, creds = systemdCreds) {
+  const key = await scopedKey(directory, id, create, creds);
+  const path = join(directory, id + ".public");
+  try { return { key, pinned: await privateRead(path) }; }
+  catch (e) {
+    if (e.code !== "ENOENT" || !create) throw e;
+  }
+  // A lost response can leave a sealed key on the same GPU without a local
+  // pin. Read it back with this placement's existing secret, never replace it.
+  const prepared = await request("prepare", key).catch(error => {
+    if (error.message !== "salad_remote_probe_failed") throw error;
+    return request("prove", key);
+  });
+  await saveOnce(path, prepared.publicKey);
+  return { key, pinned: prepared.publicKey };
+}
+
 async function deviceProof(device, identity, packet, directory, mode) {
   const { row, placement, id } = device;
   const request = (operation, key) => proof(row, identity, packet, placement, operation, key);
   if (mode === "probe") return request("probe");
-  const key = await scopedKey(directory, id, mode === "prepare");
-  const path = join(directory, id + ".public");
-  let pinned;
-  try { pinned = await privateRead(path); }
-  catch (e) {
-    if (e.code !== "ENOENT" || mode !== "prepare") throw e;
-    // A lost response can leave a sealed key on the same GPU without a local
-    // pin. Read it back with this placement's existing secret, never replace it.
-    const prepared = await request("prepare", key).catch(error => {
-      if (error.message !== "salad_remote_probe_failed") throw error;
-      return request("prove", key);
-    });
-    pinned = prepared.publicKey;
-    await saveOnce(path, pinned);
-  }
+  const { key, pinned } = await pinDevice(id, directory, mode === "prepare", request);
   const checked = await request("prove", key);
   ensure(checked.publicKey === pinned, "device_key_changed");
   return checked;

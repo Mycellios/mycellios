@@ -862,10 +862,13 @@ test('Salad pairing changes exercise both sides without admitting untested nativ
   const other = 'scripts/salad-pair-other.py';
   assert.deepEqual(uncoveredNativeFiles([...python,other]), [other]);
   for (const file of [...python, 'scripts/salad-pair-requirements.txt', 'scripts/salad-pair.mjs',
-    'scripts/salad-pair-transport.mjs', 'scripts/salad-node-preflight.mjs', 'scripts/salad-pair.test.mjs']) {
+    'scripts/salad-pair-transport.mjs', 'scripts/salad-node-preflight.mjs', 'scripts/salad-pair.test.mjs',
+    'scripts/salad-pair-group.mjs', 'scripts/salad-pair-group.test.mjs', 'src/contracts/salad-group.ts']) {
     const plan = planChecks([file]);
     assert.ok(plan.some(c => c.args.includes('--require-hashes') && c.args.includes('scripts/salad-pair-requirements.txt')));
-    for (const test of [python[1], 'scripts/salad-node-preflight.test.mjs', 'scripts/salad-pair.test.mjs']) {
+    const install = plan.findIndex(c => c.label === 'root locked dependencies');
+    assert.ok(install >= 0 && plan.findIndex(c => c.args.includes('--test') && c.args.includes('scripts/salad-pair-group.test.mjs')) > install);
+    for (const test of [python[1], 'scripts/salad-node-preflight.test.mjs', 'scripts/salad-pair.test.mjs', 'scripts/salad-pair-group.test.mjs']) {
       // Changing a JS test also schedules a separate syntax check.
       assert.equal(plan.filter(c => c.args.includes(test) && !c.args.includes('--check')).length, 1, file);
     }

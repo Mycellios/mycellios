@@ -16,6 +16,14 @@ machine and GPU at the receiver. The operator is trusted to report these
 observations. Device signatures prove key possession, not hardware attestation
 or the integrity of a rented operating system.
 
+The receiver scopes encrypted storage to the authorization UUID and physical
+placement. An individual pairing and another authorization use separate keys.
+The signed nonce binds the proof to the grant. A change in physical GPU UUID
+under the same provider placement requires a new key. The client refreshes
+proofs hourly even if the provider reports no changes. It keeps the last
+ownership record marked unverified on a transient probe failure and checks
+again after ten minutes. A changed pinned key never silently replaces one.
+
 The operator generates a separate sealed Ed25519 signing key for this grant.
 An invitation is a signed public description, restricted to the account hash
 of an existing personal enrollment receipt. The account must still own the

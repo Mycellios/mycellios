@@ -77,3 +77,13 @@
 .public-panel .account-agent-link strong { font-size: 14px; font-weight: 500; }
 .public-panel .account-agent-link small { color: var(--agent-muted, inherit); font-size: 12px; line-height: 1.5; }
 .public-panel .account-agent-link:hover { background: var(--agent-hover, transparent); }
+
+.public-panel .salad-group-content,
+.public-panel .salad-group-content .ui-form,
+.public-panel .salad-group-facts { display: grid; gap: 12px; min-width: 0; }
+.public-panel .salad-group-content { overflow-wrap: anywhere; }
+.public-panel .salad-group-content .ui-input { width: 100%; min-width: 0; }
+.public-panel .salad-group-content .ui-button { justify-self: start; }
+.public-panel .salad-group-facts { margin: 0; }
+.public-panel .salad-group-facts dt { font-size: 0.85em; }
+.public-panel .salad-group-facts dd { margin: 0; }

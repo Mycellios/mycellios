@@ -1038,6 +1038,11 @@ These rules apply to the complete repository.
   one-shot receiver. Verify per-device signatures and account receipts.
   Keep the SSH-side identity process separate from compute admission and
   rewards. Check the Salad pairing tests in Node and Python on changes.
+- Personal Salad groups use `scripts/salad-pair-group.mjs` and explicit,
+  revocable account consent. Keep the cap of three, per-placement keys, signed
+  inventory revisions and offline-only admission boundary. Check
+  `tests/salad-group.test.ts`, the isolated Salad PostgreSQL suite and the
+  compiled panel exercise in `docs/DEVELOPMENT.md`.
 - Standalone replicas redeem account-confirmed bundles through MYCELLIOS_WORKER_ENROLLMENT_PATH.
 - The worker owns the shared enrollment bootstrap; the native node keeps a compatibility re-export.
 

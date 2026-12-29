@@ -1,3 +1,5 @@
+import { SaladGroupPanel } from "./SaladGroupPanel";
+import { isSaladGroupNode } from "../../src/contracts/salad-group";
 import { PanelDisclosure } from "./ui/patterns";
 import { Badge as UiBadge } from "./ui/primitives";
 import { Button as UiButton, Card as UiCard, Disclosure as UiDisclosure, DisclosureSummary as UiDisclosureSummary, FieldLabel as UiFieldLabel, Heading as UiHeading, Input as UiInput, Link as UiLink, Text as UiText, Textarea as UiTextarea } from "./ui/primitives";
@@ -178,7 +180,7 @@ export function Contribute(props: ContributeProps) {
       <BrowserContribution worker={worker} startButtonRef={startButtonRef} />
       <NativeNodeSetup
         {...props}
-        nodes={nodes}
+        nodes={nodes.filter((node) => !isSaladGroupNode(node.nodeId))}
         loading={loadingNodes}
         onRefresh={() => refreshNodes(true)}
         onNotice={setNotice}
@@ -310,8 +312,13 @@ function NativeNodeSetup(
     const transferId = window.prompt(t("contribute.native.prompt.transferId"))?.trim();
     const transferToken = window.prompt(t("contribute.native.prompt.transferToken"))?.trim();
     const nodeId = window.prompt(t("contribute.native.prompt.acceptNodeId"))?.trim();
+    if (!transferId || !transferToken || !nodeId) return;
+    if (isSaladGroupNode(nodeId)) {
+      props.onError(t("contribute.salad.managed"));
+      return;
+    }
     const code = window.prompt(t("contribute.native.prompt.acceptCode"))?.trim();
-    if (!transferId || !transferToken || !nodeId || !code) return;
+    if (!code) return;
     setBusy("accept-transfer");
     props.onError(null);
     try {
@@ -366,6 +373,8 @@ function NativeNodeSetup(
           )}
         </div>
       </UiCard>
+      <SaladGroupPanel key={props.authSession?.user.id ?? "signed-out"} session={props.authSession}
+        onSignIn={props.onSignIn} />
       {props.accessToken && <NodeAutoUpdateCard accessToken={props.accessToken} onError={props.onError} onNotice={props.onNotice} />}
       <UiCard className="contribute-activity-card">
         <div className="contribute-card-head">

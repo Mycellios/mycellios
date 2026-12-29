@@ -64,10 +64,15 @@ def parse(raw):
     fields = {*IDENTITY, "mode", "nonce"}
     if row["mode"] != "probe":
         fields.add("wrapKey")
+        # A group authorization keeps its own key, apart from individual pairing.
+        if "grant" in row:
+            fields.add("grant")
     require(row.keys() == fields)
     for field in IDENTITY:
         require(re.fullmatch(("GPU-" if field == "gpu" else "") + UUID, row[field]))
     decode(row["nonce"])
+    if "grant" in row:
+        require(re.fullmatch(UUID, row["grant"]))
     if "wrapKey" in row:
         decode(row["wrapKey"])
     return row
@@ -145,7 +150,7 @@ def directory(stack, parent, name, create=False, owner=0):
 
 
 def binding(row):
-    return canonical({key: row[key] for key in IDENTITY})
+    return canonical({key: row[key] for key in (*IDENTITY, "grant") if key in row})
 
 
 def storage(stack, row):

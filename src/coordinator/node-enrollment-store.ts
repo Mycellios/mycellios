@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
+import { isSaladGroupNode } from "../contracts/salad-group.js";
 import type { MeshDatabase } from "../storage/database.js";
 import { NODE_ENROLLMENT_MAX_TTL_SECONDS, nodeControlActorSchema } from "../contracts/node-control.js";
 import type { NodeOwnerPolicy } from "./node-owner-policy.js";
@@ -87,6 +88,7 @@ export class NodeEnrollmentStore {
     identityId: string;
     publicKeyFingerprint: `sha256:${string}`;
   }): Promise<NodeEnrollmentConsumeResult> {
+    if (isSaladGroupNode(input.identityId)) return { state: "ownership-conflict" };
     return (await this.database.transaction(async () => {
       const row = (await this.readByTokenHash(sha256(input.enrollmentToken)));
       if (!row) return { state: "unknown" };
