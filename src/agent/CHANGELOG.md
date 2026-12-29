@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.164.0] - 2026-12-29
+
+### Added
+
+- You can authorize one Salad group to link up to three personal devices. Each replacement needs a new key and verified identity. Revoke the group from the same panel to retire its devices. Linking leaves native compute off.
+
 ## [0.163.0] - 2026-12-28
 
 ### Added
