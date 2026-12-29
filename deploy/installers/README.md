@@ -29,3 +29,33 @@ systemctl daemon-reload
 Comprobación: `systemctl show -p OnFailure mycellios-installer-publisher.service` debe devolver
 `mycellios-installer-publisher-alert.service`. El aviso aparece como `mycellios-installer-publisher-alert` en
 SigNoz (prioridad `err` el resumen, `info` el detalle).
+
+## Firma de Android antes de los instaladores de escritorio
+
+El trabajo `android-signing-input` de un push admitido a main espera a Android,
+a la CI de la revisión y a sus cuatro imágenes. Publica la etiqueta preliminar
+`android-signing-v<VERSIÓN>` con el APK sin firmar y sus dos manifiestos.
+No instales ese archivo de GitHub. El trabajo registra también las huellas del
+APK y del comprobante web en un artefacto de Actions del mismo intento.
+
+El temporizador habitual del firmante busca esa etiqueta si aún falta el conjunto
+de escritorio. Comprueba el origen, los trabajos, las huellas, la versión y la
+continuidad de la instalación anterior bajo el bloqueo de promoción. La clave
+no sale del firmante. Una vez verificadas las firmas v2 y v3 y la descarga,
+el comprobante público queda en
+`https://www.mycellios.com/downloads/android/releases/<VERSIÓN>/android-signed.json`.
+Comprueba la revisión, el certificado habitual, el tamaño y el SHA-256 del APK
+antes de una instalación manual. La disponibilidad del APK no acredita que
+Jarvis haya promovido esa versión del servidor.
+
+La publicación conjunta vuelve a comprobar los mismos archivos y reutiliza
+el APK firmado. Solo ella actualiza los catálogos y publica el archivo fuente.
+Si falla la vía anticipada, el conjunto completo sigue teniendo su vía habitual.
+No sobrescribas archivos si cambia una huella. Conserva la versión y prepara
+una nueva siguiendo el procedimiento de recuperación. Si falla la comprobación
+de descarga, el siguiente ciclo la reintenta con los mismos bytes.
+
+Para activar el cambio, instala primero el publicador actualizado como se indica
+arriba. Comprueba el servicio y conserva el bloqueo, las rutas y los permisos
+actuales. Para revertirlo, restaura la copia anterior del publicador y conserva
+los archivos versionados y los comprobantes. No modifiques los catálogos a mano.

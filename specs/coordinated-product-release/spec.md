@@ -29,6 +29,13 @@ place.
    requires successful CI on the same revision and successful image publication.
    Existing package receipts, immutable version artifacts, main/version checks
    and host-side Android signing apply.
+   Once the admitted Android package, CI and version images pass, Android may
+   be signed without waiting for desktop builds. A separate GitHub prerelease
+   carries unsigned inputs only. The signing host checks the exact workflow
+   run and its input hashes (including retained successful attempts), then exposes the versioned APK and signed-build
+   receipt. This neither advances the Android catalog nor qualifies the server.
+   Full promotion verifies and reuses those bytes under the same lock. A release
+   without an early input can still use the original combined path.
 3. The registered deployment workflow requests Jarvis promotion with its existing
    main-push GitHub OIDC claim after CI and image publication. Installer
    publication and verification continue in parallel in their own workflow.
@@ -144,7 +151,7 @@ deployment serialization.
 The same `failed_deploy_run` dispatch also admits a deploy whose image build failed, so Jarvis
 was never asked. It requires a completed failed push run of the exact version commit, a failed
 `Publish ... image` job, the skipped Jarvis request job, no Windows tag for the version, and web,
-catalogs and Android still serving the preceding release. Nothing of the failed version is public,
+catalogs and Android still serving the preceding release. No installer catalog has advanced,
 so a replacement version is safe and passes the normal gates.
 
 If GitHub leaves the current version's installer push queued for at least an

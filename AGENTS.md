@@ -713,6 +713,11 @@ These rules apply to the complete repository.
   switching catalogs. GitHub's release list order does not determine eligibility.
   Keep the credential association at /.well-known/assetlinks.json limited to the
   original Android signer and the production Mycellios domains. Check public-auth-config.test.ts.
+  The android-signing-input job can stage the exact unsigned Android input after
+  CI and image qualification, without desktop packages. The original signing host
+  checks the Actions proof and exposes only the versioned APK and android-signed.json
+  early. Only full promotion updates latest.json. Keep both paths on the same lock
+  and staged bytes. Run the installer Python tests and publish-android-signing.test.mjs.
   The publisher promotes the verified release with the original host-side Android signer, a shared
   promotion lock, a recoverable pointer journal and real public download probes.
   Keep publisher staging on the mounted data volume; the legacy state path may

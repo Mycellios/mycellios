@@ -27,26 +27,14 @@ def asset(value):
         raise ValueError('Invalid immutable asset')
     return value
 
-def validate_manifest(m):
-    if m.get('schema') != 'mycellios-installer-release/1' or m.get('automaticUpdates') is not False \
+def validate_identity(m, schema):
+    if m.get('schema') != schema or m.get('automaticUpdates') is not False \
        or not re.fullmatch('[a-f0-9]{40}', m.get('revision', '')) \
        or not re.fullmatch('[a-f0-9]{40}', m.get('tree', '')) or type(m.get('workflowRun')) is not int or m['workflowRun'] < 1:
         raise ValueError('Unqualified release manifest')
     major, minor, patch = version(m.get('version'))
     if major > 1999 or minor > 999 or patch > 999:
         raise ValueError('Android version bounds exceeded')
-    packages = m.get('platforms', [])
-    if len(packages) != len(IDS) or {p.get('id') for p in packages} != set(IDS):
-        raise ValueError('Incomplete native platform set')
-    for p in packages:
-        asset(p)
-        fmt, suffix = IDS[p['id']]
-        if p.get('version') != m['version'] or p.get('format') != fmt \
-           or p['fileName'] != f"Mycellios-Desktop-{m['version']}-{suffix}":
-            raise ValueError('Native installer substituted')
-    source = asset(m.get('source'))
-    if source['fileName'] != f"Mycellios-Desktop-{m['version']}-source-{m['revision'][:8]}.tar.gz":
-        raise ValueError('Source archive differs')
     a = m.get('android', {})
     asset(a.get('input'))
     if a['input']['bytes'] >= 499_000_000:
@@ -59,6 +47,22 @@ def validate_manifest(m):
        or a.get('versionCode') != 100_000 + major * 1_000_000 + minor * 1000 + patch \
        or a.get('signerSha256') != SIGNER or a['input']['fileName'] != 'android-build-input.apk':
         raise ValueError('Android identity or signing continuity differs')
+    return m
+
+def validate_manifest(m):
+    validate_identity(m, 'mycellios-installer-release/1')
+    packages = m.get('platforms', [])
+    if len(packages) != len(IDS) or {p.get('id') for p in packages} != set(IDS):
+        raise ValueError('Incomplete native platform set')
+    for p in packages:
+        asset(p)
+        fmt, suffix = IDS[p['id']]
+        if p.get('version') != m['version'] or p.get('format') != fmt \
+           or p['fileName'] != f"Mycellios-Desktop-{m['version']}-{suffix}":
+            raise ValueError('Native installer substituted')
+    source = asset(m.get('source'))
+    if source['fileName'] != f"Mycellios-Desktop-{m['version']}-source-{m['revision'][:8]}.tar.gz":
+        raise ValueError('Source archive differs')
     return m
 
 def catalog_plan(m, originals):
@@ -170,9 +174,9 @@ def current_desktop_version():
     version(value)
     return value
 
-def current_release():
+def current_release(product_version=None):
     # The release list can put 0.99.0 ahead of 0.101.1, even across pages.
-    tag = f'desktop-v{current_desktop_version()}-windows-preview'
+    tag = f'desktop-v{product_version or current_desktop_version()}-windows-preview'
     try:
         release = json_url(f'https://api.github.com/repos/{REPO}/releases/tags/{tag}')
     except HTTPError as error:
@@ -298,6 +302,114 @@ def verify_android_web(apk, receipt, manifest):
         if index.file_size > 4_000_000 or json.loads(z.read(index)) != sorted(files):
             raise ValueError('APK asset index differs')
 
+def check_android_lineage(m, old_android):
+    a = m['android']
+    if old_android['signerSha256'] != SIGNER:
+        raise ValueError('Android current signing authority changed')
+    old_source = old_android.get('integratedMain', old_android.get('revision', ''))
+    if not re.fullmatch('[a-f0-9]{40}', old_source):
+        raise ValueError('Current Android source provenance is unavailable')
+    lineage = json_url(f"https://api.github.com/repos/{REPO}/compare/{old_source}...{m['revision']}")
+    if lineage.get('status') not in ['ahead', 'identical'] or lineage.get('base_commit', {}).get('commit', {}).get('tree', {}).get('sha') != old_android.get('tree'):
+        raise ValueError('Current Android contains another source; do not lose its changes')
+    if a['versionCode'] < old_android['versionCode'] or a['versionCode'] == old_android['versionCode'] and (a['version'] != old_android['version'] or old_android.get('revision') != m['revision']):
+        raise ValueError('Current Android version must not be replaced or downgraded')
+
+def stage_inputs(state, release, base, m, inputs):
+    for p in inputs:
+        remote = [a for a in release['assets'] if a['name']==p['fileName']]
+        if len(remote)!=1 or remote[0].get('size')!=p['bytes'] or remote[0].get('digest')!='sha256:'+p['sha256']:
+            raise ValueError('GitHub artifact receipt differs')
+    stage = state/m['revision']; stage.mkdir(mode=0o700, exist_ok=True)
+    missing = sum(p['bytes'] for p in inputs if not (stage/p['fileName']).exists())
+    if shutil.disk_usage(state).free < missing*2+536_870_912:
+        raise ValueError('Insufficient space for staging and retained rollback')
+    for p in inputs:
+        download(base+p['fileName'], stage/p['fileName'], p)
+    return stage
+
+def qualified_apk(config, stage, m):
+    web_receipt = json.loads((stage/'android-build.json').read_text())
+    verify_android_web(stage/'android-build-input.apk', web_receipt, m)
+    apk = sign_android(config, stage, m['android'])
+    if apk.stat().st_size >= 500_000_000:
+        raise ValueError('Signed APK exceeds its public download contract')
+    verify_android_web(apk, web_receipt, m)
+    return apk
+
+def early_android(config, state, android, product_version):
+    # The same lock, revision directory and immutable inputs are used by full promotion.
+    tag = f'android-signing-v{product_version}'
+    api = f'https://api.github.com/repos/{REPO}'
+    try:
+        release = json_url(f'{api}/releases/tags/{tag}')
+    except HTTPError as error:
+        if error.code != 404:
+            raise
+        error.close()
+        return
+    if release.get('tag_name') != tag or release.get('draft') is not False \
+       or release.get('prerelease') is not True or release.get('author', {}).get('login') != 'github-actions[bot]':
+        raise ValueError('Untrusted Android signing release')
+    base = f'https://github.com/{REPO}/releases/download/{tag}/'
+    m = validate_identity(json_url(base+'android-signing.json'), 'mycellios-android-signing/1')
+    if m['version'] != product_version:
+        raise ValueError('Android signing version differs')
+    revision, a = m['revision'], m['android']
+    completed = state/(revision+'.android.json')
+    if completed.exists():
+        return
+    run_url = f"{api}/actions/runs/{m['workflowRun']}"
+    run = json_url(run_url)
+    if run.get('head_sha') != revision or run.get('path') != '.github/workflows/installer-release.yml' \
+       or run.get('event') != 'push' or run.get('head_branch') != 'main' \
+       or run.get('head_repository', {}).get('full_name') != REPO:
+        raise ValueError('Only the main installer workflow may request Android signing')
+    # A failed desktop build does not invalidate successful Android and image checks.
+    if run.get('conclusion') not in (None, 'success', 'failure'):
+        return
+    jobs = json_url(run_url+'/jobs?per_page=100')['jobs']
+    for name in ('admit', 'ci', 'android / package', 'android-signing-input'):
+        if [job.get('conclusion') for job in jobs if job.get('name') == name] != ['success']:
+            return
+    # A release asset alone cannot authorize signing. Require the exact pair of
+    # hashes recorded independently in the trusted Actions run, even on retry.
+    # A retry of only failed desktop jobs retains the earlier Android job.
+    proof = re.compile(r"android-signing-proof-([1-9][0-9]{0,9})-" +
+                       a['input']['sha256'] + '-' + a['buildReceipt']['sha256'])
+    artifacts = json_url(run_url+'/artifacts?per_page=100')['artifacts']
+    if not any(item.get('expired') is False and (match := proof.fullmatch(item['name']))
+               and int(match[1]) <= run['run_attempt'] for item in artifacts):
+        raise ValueError('Android signing input lacks a matching workflow receipt')
+    ref = json_url(f'{api}/git/ref/tags/{tag}')['object']
+    if ref.get('type') != 'commit' or ref.get('sha') != revision:
+        raise ValueError('Android signing tag moved')
+    comparison = json_url(f'{api}/compare/{revision}...main')
+    if comparison.get('status') not in ('identical', 'ahead') or \
+       comparison['base_commit']['commit']['tree']['sha'] != m['tree']:
+        raise ValueError('Android source is not integrated')
+    previous = (android/'latest.json').read_bytes()
+    old = json.loads(previous)
+    check_android_lineage(m, old)
+    if a['versionCode'] == old['versionCode']:
+        return
+    stage = stage_inputs(state, release, base, m, [a['input'], a['buildReceipt']])
+    apk = qualified_apk(config, stage, m)
+    if current_desktop_version() != product_version or (android/'latest.json').read_bytes() != previous:
+        raise ValueError('Release changed during Android signing')
+    directory = android/'releases'/product_version
+    public_file(apk, directory/apk.name)
+    url = f'https://www.mycellios.com/downloads/android/releases/{product_version}/{apk.name}'
+    probe_public(url, apk)
+    receipt = {'schema':'mycellios-android-signed/1', 'revision':revision, 'tree':m['tree'],
+               'workflowRun':m['workflowRun'], 'version':product_version, 'versionCode':a['versionCode'],
+               'signerSha256':SIGNER, 'sha256':digest(apk), 'bytes':apk.stat().st_size,
+               'inputSha256':a['input']['sha256'], 'url':url, 'automaticUpdates':False}
+    atomic_json(stage/'android-signed.json', receipt)
+    public_file(stage/'android-signed.json', directory/'android-signed.json')
+    atomic_json(completed, receipt)
+    print(f'Android {product_version} signed; coordinated catalogs unchanged')
+
 def once(config):
     state, desktop, android = (Path(config[k]) for k in ['state', 'desktopRoot', 'androidRoot'])
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -306,9 +418,10 @@ def once(config):
         names = ['catalog.json', 'catalog-macos.json', 'catalog-macos-all.json']
         allowed = {str(desktop/n) for n in names}|{str(android/'latest.json')}
         recover_journal(state/'promotion.json', allowed)
-        release = current_release()
+        product_version = current_desktop_version()
+        release = current_release(product_version)
         if release is None:
-            print('No new qualified installer set')
+            early_android(config, state, android, product_version)
             return
         tag = release['tag_name']
         base = f'https://github.com/{REPO}/releases/download/{tag}/'
@@ -338,34 +451,11 @@ def once(config):
         originals = {n:json.loads(raw) for n,raw in original_bytes.items()}
         android_before = (android/'latest.json').read_bytes()
         old_android = json.loads(android_before); a = m['android']
-        if old_android['signerSha256'] != SIGNER:
-            raise ValueError('Android current signing authority changed')
-        old_source = old_android.get('integratedMain', old_android.get('revision', ''))
-        if not re.fullmatch('[a-f0-9]{40}', old_source):
-            raise ValueError('Current Android source provenance is unavailable')
-        lineage = json_url(f"https://api.github.com/repos/{REPO}/compare/{old_source}...{m['revision']}")
-        if lineage.get('status') not in ['ahead', 'identical'] or lineage.get('base_commit', {}).get('commit', {}).get('tree', {}).get('sha') != old_android.get('tree'):
-            raise ValueError('Current Android contains another source; do not lose its changes')
-        if a['versionCode'] < old_android['versionCode'] or a['versionCode'] == old_android['versionCode'] and (a['version'] != old_android['version'] or old_android.get('revision') != m['revision']):
-            raise ValueError('Current Android version must not be replaced or downgraded')
+        check_android_lineage(m, old_android)
         plan = catalog_plan(m, originals)
         inputs = m['platforms']+[m['source'], m['android']['input'], m['android']['buildReceipt']]
-        for p in inputs:
-            remote = [a for a in release['assets'] if a['name']==p['fileName']]
-            if len(remote)!=1 or remote[0].get('size')!=p['bytes'] or remote[0].get('digest')!='sha256:'+p['sha256']:
-                raise ValueError('GitHub artifact receipt differs')
-        stage = state/m['revision']; stage.mkdir(mode=0o700, exist_ok=True)
-        missing = sum(p['bytes'] for p in inputs if not (stage/p['fileName']).exists())
-        if shutil.disk_usage(state).free < missing*2+536_870_912:
-            raise ValueError('Insufficient space for staging and retained rollback')
-        for p in inputs:
-            download(base+p['fileName'], stage/p['fileName'], p)
-        web_receipt = json.loads((stage/'android-build.json').read_text())
-        verify_android_web(stage/'android-build-input.apk', web_receipt, m)
-        apk = sign_android(config, stage, m['android'])
-        if apk.stat().st_size >= 500_000_000:
-            raise ValueError('Signed APK exceeds its public download contract')
-        verify_android_web(apk, web_receipt, m)
+        stage = stage_inputs(state, release, base, m, inputs)
+        apk = qualified_apk(config, stage, m)
         for p in m['platforms']+[m['source']]:
             public_file(stage/p['fileName'], desktop/'releases'/m['version']/p['fileName'])
         for p in m['platforms']:
