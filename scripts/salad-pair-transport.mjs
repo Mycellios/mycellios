@@ -17,7 +17,8 @@ function decode(value, size) {
 }
 
 export function verifyProof(input, response) {
-  const { wrapKey, ...expected } = input;
+  // Neither the wrapping key nor the storage scope is part of the signed response.
+  const { wrapKey, grant, ...expected } = input;
   const { signature, publicKey, ...actual } = response;
   if (canonical(actual) !== canonical(expected)) throw Error("salad_proof_mismatch");
   const der = decode(publicKey, 44);
@@ -67,9 +68,16 @@ with tempfile.TemporaryDirectory(dir="/tmp",prefix="mycellios-pair-") as root:
     result=subprocess.run([sys.executable,"-I","-B","-c",child],input=request,env=env,timeout=25)
     sys.exit(result.returncode)`;
 
-export async function proof(row, identity, packet, placement, mode, wrapKey) {
-  const input = { ...placement, mode, nonce: nonce(), ...(wrapKey ? {wrapKey} : {}) };
-  const result = await saladSsh(row, identity, "python3 -I -B -c '" + loader + "'",
+// Also returns the verified flat response, so it can be relayed under a given challenge.
+export async function signedProof(row, identity, packet, placement, mode, wrapKey,
+  { challenge = nonce(), ssh = saladSsh } = {}) {
+  const input = { ...placement, mode, nonce: challenge, ...(wrapKey ? {wrapKey} : {}) };
+  const response = await ssh(row, identity, "python3 -I -B -c '" + loader + "'",
     packet + "\n" + JSON.stringify(input), 90000);
-  return verifyProof(input, result);
+  return { ...verifyProof(input, response), response };
+}
+
+export async function proof(row, identity, packet, placement, mode, wrapKey) {
+  const { publicKey, fingerprint } = await signedProof(row, identity, packet, placement, mode, wrapKey);
+  return { publicKey, fingerprint };
 }

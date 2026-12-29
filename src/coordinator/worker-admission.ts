@@ -1,4 +1,5 @@
 import { isPrivacyViolationRevocation } from "./node-owner-policy.js";
+import { isSaladGroupNode } from "../contracts/salad-group.js";
 import {
   createHash,
   createPublicKey,
@@ -77,6 +78,10 @@ export class WorkerAdmissionError extends Error {
   }
 }
 
+function rejectManagedIdentity(id: string) {
+  if (isSaladGroupNode(id)) throw new WorkerAdmissionError("node_group_managed", "Group membership does not authorize computing.", 403);
+}
+
 export class WorkerAdmissionAuthority {
   private readonly challenges = new Map<string, PendingChallenge>();
   private readonly rotationChallenges = new Map<string, PendingRotationChallenge>();
@@ -90,6 +95,7 @@ export class WorkerAdmissionAuthority {
   issue(
     input: WorkerAdmissionChallengeRequest,
   ): WorkerAdmissionChallengeResponse {
+    rejectManagedIdentity(input.identity.id);
     this.pruneExpired();
     if (
       this.challenges.size + this.rotationChallenges.size
@@ -137,6 +143,7 @@ export class WorkerAdmissionAuthority {
   async issueRotation(
     input: WorkerCredentialRotationChallengeRequest,
   ): Promise<WorkerAdmissionChallengeResponse> {
+    rejectManagedIdentity(input.identity.id);
     this.pruneExpired();
     if (
       this.challenges.size + this.rotationChallenges.size
@@ -223,6 +230,7 @@ export class WorkerAdmissionAuthority {
   }
 
   async issueRecovery(input: WorkerCredentialRecoveryChallengeRequest, accountId: string): Promise<WorkerAdmissionChallengeResponse> {
+    rejectManagedIdentity(input.identity.id);
     this.pruneExpired();
     if (this.challenges.size + this.rotationChallenges.size + this.recoveryChallenges.size >= MAX_PENDING_WORKER_ADMISSION_CHALLENGES) {
       throw new WorkerAdmissionError("worker_admission_busy", "The coordinator has too many pending worker admission challenges.", 429);
@@ -472,6 +480,9 @@ export class WorkerAdmissionAuthority {
       fingerprint: challenge.fingerprint,
       protocolVersion: challenge.protocolVersion,
     }));
+    if (admission.state === "group_managed") {
+      throw new WorkerAdmissionError("node_group_managed", "Group membership does not authorize computing.", 403);
+    }
     if (admission.state === "revoked") {
       throw new WorkerAdmissionError(
         "worker_credential_revoked",

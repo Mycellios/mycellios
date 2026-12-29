@@ -5,6 +5,9 @@ import { registerGguf } from "./standalone-gguf.js";
 import { Tripwires } from "./tripwires.js";
 import { CoordinatorHandoff } from "./coordinator-handoff.js";
 import { NodeOwnerPolicy } from "./node-owner-policy.js";
+import { isSaladGroupNode } from "../contracts/salad-group.js";
+import { registerSaladGroupRoutes, signedGroupPaths } from "./salad-group-routes.js";
+import { SaladGroupStore } from "./salad-group-store.js";
 import { SEALED_LEASES_HEADER } from "../contracts/sealed-lease.js";
 import { rateLimitClientKey, rateLimitKeyGenerator } from "./rate-limit-key.js";
 import {
@@ -32,7 +35,8 @@ import { Referrals } from "../economy/referrals.js";
 import { grantWelcomeCredits } from "../economy/welcome-credits.js";
 import { mountReferralRoutes } from "./referral-routes.js";
 import { AsyncTaskScope, coalesceAsync } from "../core/async-task-scope.js";
-import { flatMapAsync, mapAsync } from "../core/async-collections.js";
+import { accountNodes } from "./account-nodes.js";
+import { flatMapAsync } from "../core/async-collections.js";
 import { InferenceRouteRecovery } from "./inference-route-recovery.js";
 import { networkInventory } from "../contracts/network-inventory.js";
 import {
@@ -315,6 +319,7 @@ function safeSporeQuote(quote: SporeConversionQuote) {
 
 export { NETWORK_TELEMETRY_INTERVAL_MS, NETWORK_TELEMETRY_RETENTION_DAYS };
 const SIGNED_WORKER_ADMISSION_PATHS = new Set([
+  ...signedGroupPaths,
   "/internal/v1/nodes/enrollments/redeem",
   "/internal/v1/workers/admission-challenge",
   "/internal/v1/workers/credential-rotation-challenge",
@@ -1062,6 +1067,10 @@ export async function createCoordinator(
           },
         })
       : null;
+  registerSaladGroupRoutes(app, new SaladGroupStore(database, nodeOwnerPolicy), (request) => {
+    const principal = principalFor(request);
+    return principal.kind === "user" ? principal.userId : null;
+  });
   // Snapshot reconciliation and owner-consented verified runtime updates (specs/node-runtime-auto-update).
   await registerNodeRuntimeUpdateRoutes(app, { database, commands: nodeCommands, reconciliation: nodeReconciliation, releases: componentReleases,
     workerSessionNode: (request) => workerSessionPrincipals.get(request), accountId: (request) => { const principal = principalFor(request); return principal.kind === "user" ? principal.userId : null; },
@@ -3294,6 +3303,7 @@ export async function createCoordinator(
       confirmation: z.string().min(1).max(128),
     }).strict().parse(request.body);
     if (body.confirmation !== identityId) return reply.code(400).send({ error: { code: "node_revocation_confirmation_mismatch" } });
+    if (isSaladGroupNode(identityId)) return reply.code(409).send({ error: { code: "node_group_managed" } });
     const ownership = (await database.getNodeOwnership("device", identityId));
     if (!ownership || ownership.accountId !== principal.userId) return reply.code(404).send({ error: { code: "node_not_found" } });
     const result = (await database.revokeWorkerAdmissionCredential({ identityKind: "device", identityId,
@@ -3363,6 +3373,7 @@ export async function createCoordinator(
     const principal = principalFor(request);
     if (principal.kind !== "user") return reply.code(403).send({ error: { code: "account_session_required" } });
     const { identityId } = z.object({ identityId: z.string().min(1).max(256) }).strict().parse(request.params);
+    if (isSaladGroupNode(identityId)) return reply.code(409).send({ error: { code: "node_group_managed" } });
     const ownership = (await database.getNodeOwnership("device", identityId));
     if (!ownership || ownership.accountId !== principal.userId || ownership.status !== "active") {
       return reply.code(404).send({ error: { code: "node_not_found" } });
@@ -3398,30 +3409,7 @@ export async function createCoordinator(
   app.get("/v1/nodes", async (request, reply) => {
     const principal = principalFor(request);
     if (principal.kind !== "user") return reply.code(403).send({ error: { code: "account_session_required" } });
-    const ownershipRows = (await database.raw.prepare(
-      `SELECT identity_id FROM node_ownership
-       WHERE identity_kind = 'device' AND account_id = ? ORDER BY updated_at DESC`,
-    ).all(principal.userId)) as Array<{ identity_id: string }>;
-    const workers = (await store.listWorkers());
-    return { object: "list", data: (await mapAsync(ownershipRows, async ({ identity_id: nodeId }) => {
-      const ownership = (await database.getNodeOwnership("device", nodeId))!;
-      const worker = workers.find((candidate) => candidate.identityKind === "device" && candidate.identityId === nodeId);
-      return {
-        nodeId, status: ownership.status, generation: ownership.generation,
-        credentialFingerprint: ownership.credentialFingerprint,
-        connected: worker ? hub.isConnected(worker.id) : false,
-        workerId: worker?.id ?? null,
-        observed: (await nodeReconciliation.latestSnapshot(nodeId)),
-        desired: (await nodeReconciliation.desiredState(nodeId)),
-        commands: ((await database.raw.prepare(
-          `SELECT id, command_json, state, created_at, completed_at FROM node_commands
-           WHERE node_id = ? ORDER BY created_at DESC, id DESC LIMIT 20`,
-        ).all(nodeId)) as Array<{ id: string; command_json: string; state: string; created_at: number; completed_at: number | null }>)
-          .map((row) => ({ id: row.id, type: nodeCommandSchema.parse(JSON.parse(row.command_json)).type,
-            state: row.state, createdAt: new Date(row.created_at).toISOString(),
-            completedAt: row.completed_at === null ? null : new Date(row.completed_at).toISOString() })),
-      };
-    })) };
+    return accountNodes(principal.userId, database, store, hub, nodeReconciliation);
   });
 
   app.get("/v1/nodes/:identityId/identity-events", async (request, reply) => {
@@ -4458,6 +4446,10 @@ export async function createCoordinator(
 
   app.post("/internal/v1/workers/register", async (request, reply) => {
     const registration = workerRegistrationSchema.parse(request.body);
+    // Also cover the local legacy path, which does not request an admission challenge.
+    if (registration.identity && isSaladGroupNode(registration.identity.id)) {
+      return reply.code(403).send({ error: { code: "node_group_managed" } });
+    }
     if (
       !config.allowDevelopmentAdapters
       && registration.capabilities.deployments.some(

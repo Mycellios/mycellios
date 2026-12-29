@@ -126,6 +126,21 @@ class ReceiverTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 receiver.respond(prove | patch, self.fd)
 
+    def test_group_scope(self):
+        row = request()
+        grant = "50000000-0000-4000-8000-000000000005"
+        scoped = row | dict(grant=grant)
+        self.assertEqual(receiver.parse(json.dumps(scoped).encode()), scoped)
+        for invalid in (scoped | dict(grant="../"), request("probe") | dict(grant=grant)):
+            with self.assertRaises(ValueError):
+                receiver.parse(json.dumps(invalid).encode())
+        self.assertNotEqual(receiver.binding(row), receiver.binding(scoped))
+        self.assertNotIn(b"grant", receiver.binding(row))
+        # The signed response never carries the storage scope.
+        verify({k: v for k, v in scoped.items() if k != "grant"}, receiver.respond(scoped, self.fd))
+        with self.assertRaises(ValueError):
+            receiver.respond(row | dict(mode="prove"), self.fd)
+
     def test_unsafe_paths(self):
         row = request()
         receiver.respond(row, self.fd)
