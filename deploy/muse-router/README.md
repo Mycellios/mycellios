@@ -70,8 +70,11 @@ Para usar solo Salad en texto de pago, incluir `museOnly: true` junto a
 `muse` en el archivo privado. Conservar la configuración de Vast si proporciona
 cobertura de cuenta. Sin configuración de Vast, el origen `muse` también
 funciona por separado. El catálogo exige que /v1/models anuncie muse-3090
-con 32 768 tokens. Solo se acepta texto con hasta 4096 tokens de salida y
-se comprueba el tamaño antes de reservar saldo. Si Salad falla, se retira
+con 32 768 tokens o, solo en modo dedicado, 131 072. Para el perfil largo, configura una sesión por GPU.
+En el perfil largo, si la estimación en bytes supera la ventana, el coordinador
+reserva el máximo y verifica la plantilla y los tokens en Salad tras autorizar
+la petición y antes de generar. La liquidación usa el consumo real. Solo se acepta texto con hasta 4096 tokens de salida y
+se comprueba la disponibilidad antes de reservar saldo. Si Salad falla, se retira
 la oferta hasta recuperar el servicio. Para volver al reparto original,
 retirar museOnly con la pasarela anterior disponible. Las compras nuevas con museOnly explícito usan el límite diario y el
 límite por petición. El alquiler se paga por tiempo, por lo que no consume

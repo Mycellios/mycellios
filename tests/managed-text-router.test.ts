@@ -223,3 +223,34 @@ it("discovers Salad Muse without Vast and enforces context and consent before se
     expect(bridge).not.toHaveBeenCalled();
   } finally { mock.mockRestore(); }
 });
+
+it("measures long dedicated Muse prompts after consent and before inference", async () => {
+  const muse = "https://muse.salad.cloud";
+  const pool = new SharedMuse({ muse, museOnly: true, key: "fixture" });
+  const accepted = vi.fn(async () => true);
+  const backend = vastBackend(undefined, { accepted }, undefined, undefined, pool);
+  const request = { model: "mycellios/managed/vast/muse", messages: [{ role: "user" as const, content: "x".repeat(180000) }] };
+  const catalog = () => Response.json({ data: [{ id: "muse-3090", meta: { n_ctx: 131072 } }] });
+  const mock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(catalog()).mockResolvedValueOnce(catalog());
+  try {
+    expect(await new SharedMuse({ muse, key: "fixture" }).ready()).toBe(false);
+    await backend.ensureFresh(request);
+    expect(backend.catalog()[0]).toMatchObject({ context_length: 130048, max_input_tokens: 121856 });
+    const quote = backend.quote(request, "a");
+    accepted.mockResolvedValueOnce(false);
+    await expect(quote.run()).rejects.toMatchObject({ notSubmitted: true });
+    expect(mock).toHaveBeenCalledTimes(2);
+    mock.mockResolvedValueOnce(Response.json({prompt:"large"}))
+      .mockResolvedValueOnce(Response.json({tokens:Array(125953).fill(1)}));
+    await expect(quote.run()).rejects.toMatchObject({ notSubmitted: true });
+    expect(mock).toHaveBeenCalledTimes(4);
+    mock.mockResolvedValueOnce(Response.json({prompt:"fits"}))
+      .mockResolvedValueOnce(Response.json({tokens:Array(50000).fill(1)}))
+      .mockResolvedValueOnce(new Response("data: " + JSON.stringify({id:"long",
+        choices:[{index:0,delta:{content:"OK"},finish_reason:"stop"}],
+        usage:{prompt_tokens:50000,completion_tokens:2}}) + "\n\ndata: [DONE]\n\n"));
+    await expect(quote.run()).resolves.toMatchObject({receiptId:"salad:long",inputTokens:50000});
+    expect(mock.mock.calls.slice(-3).map(([url]) => url)).toEqual(
+      [muse+"/apply-template",muse+"/tokenize",muse+"/v1/chat/completions"]);
+  } finally { mock.mockRestore(); }
+});
