@@ -65,6 +65,18 @@ export function assertMainStillAdmits({revision,version,main,mainContainsRevisio
  if(mainVersion!==version)throw Error('Main advanced to another Desktop version; draft retained');
 }
 
+// Rebuilt APKs may differ. Never tag a desktop set that cannot reuse the signed bytes.
+export async function checkEarlyAndroid({api,version,revision,apk,androidReceipt}){
+ const tag='android-signing-v'+version;
+ const release=await api('releases/tags/'+tag);
+ if(release===null)return; // Legacy versions or early signing has not published.
+ checkedFirstPartyRelease('android',release,tag);
+ checkedDesktopSource(release,await api('git/ref/tags/'+tag),tag,revision);
+ if(release.draft||!release.prerelease||release.author?.login!=='github-actions[bot]')
+  throw Error('Untrusted Android signing release');
+ missingAssets(release,[apk,androidReceipt]);
+}
+
 export function publishInstallerAssets(options){
  return publishQualifiedAssets('desktop',options);
 }

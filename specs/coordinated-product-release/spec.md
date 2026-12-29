@@ -32,7 +32,7 @@ place.
    Once the admitted Android package, CI and version images pass, Android may
    be signed without waiting for desktop builds. A separate GitHub prerelease
    carries unsigned inputs only. The signing host checks the exact workflow
-   attempt and its input hashes, then exposes the versioned APK and signed-build
+   run and its input hashes (including retained successful attempts), then exposes the versioned APK and signed-build
    receipt. This neither advances the Android catalog nor qualifies the server.
    Full promotion verifies and reuses those bytes under the same lock. A release
    without an early input can still use the original combined path.

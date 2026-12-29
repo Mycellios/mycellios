@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {createHash} from 'node:crypto';
-import {assertMainStillAdmits,publishAndroidSigningAssets,publishInstallerAssets,resolveFirstPartyRelease} from './release-publication.mjs';
+import {assertMainStillAdmits,checkEarlyAndroid,publishAndroidSigningAssets,publishInstallerAssets,resolveFirstPartyRelease} from './release-publication.mjs';
 
 const revision='a'.repeat(40),tag='desktop-v0.3.56-windows-preview';
 async function fixture(run,android=false){
@@ -148,4 +148,20 @@ test('Android resumes only matching bot prereleases and never replaces published
  state.release.assets[2].digest='sha256:'+'0'.repeat(64);
  await assert.rejects(publish(),/different bytes/);
  assert.equal(state.uploads.length,2);
+},true));
+
+test('desktop retries must match both early Android assets before creating a tag',()=>fixture(async({api,publish,state,artifacts})=>{
+ const [apk,androidReceipt]=artifacts;
+ const check=()=>checkEarlyAndroid({api,version:'0.3.56',revision,apk,androidReceipt});
+ await check();
+ await publish();
+ await check();
+ for(const item of state.release.assets.slice(0,2)){
+  const original=item.digest;
+  item.digest='sha256:'+'0'.repeat(64);
+  await assert.rejects(check(),/different bytes/);
+  item.digest=original;
+ }
+ state.release.assets.shift();
+ await assert.rejects(check(),/incomplete/);
 },true));

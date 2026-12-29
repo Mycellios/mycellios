@@ -374,9 +374,12 @@ def early_android(config, state, android, product_version):
             return
     # A release asset alone cannot authorize signing. Require the exact pair of
     # hashes recorded independently in the trusted Actions run, even on retry.
-    proof = f"android-signing-proof-{run['run_attempt']}-{a['input']['sha256']}-{a['buildReceipt']['sha256']}"
+    # A retry of only failed desktop jobs retains the earlier Android job.
+    proof = re.compile(r"android-signing-proof-([1-9][0-9]{0,9})-" +
+                       a['input']['sha256'] + '-' + a['buildReceipt']['sha256'])
     artifacts = json_url(run_url+'/artifacts?per_page=100')['artifacts']
-    if not any(item.get('name') == proof and item.get('expired') is False for item in artifacts):
+    if not any(item.get('expired') is False and (match := proof.fullmatch(item['name']))
+               and int(match[1]) <= run['run_attempt'] for item in artifacts):
         raise ValueError('Android signing input lacks a matching workflow receipt')
     ref = json_url(f'{api}/git/ref/tags/{tag}')['object']
     if ref.get('type') != 'commit' or ref.get('sha') != revision:

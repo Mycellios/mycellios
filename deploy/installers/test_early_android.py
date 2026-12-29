@@ -98,6 +98,11 @@ class EarlyAndroidTests(unittest.TestCase):
         self.assertEqual(self.verify.call_count, 2)
         self.sign.assert_called_once()
 
+    def test_mac_retry_keeps_the_successful_android_proof(self):
+        self.run['run_attempt'] = 2
+        p.once(self.config)
+        self.sign.assert_called_once()
+
     def test_failed_mac_does_not_block_a_qualified_android_job(self):
         self.jobs[-1]['conclusion'] = 'failure'
         self.run['conclusion'] = 'failure'
@@ -124,7 +129,7 @@ class EarlyAndroidTests(unittest.TestCase):
         self.sign.assert_not_called()
 
     def test_rejects_wrong_provenance_and_changed_inputs(self):
-        for obj, key, value in [(self.run,'run_attempt',2),(self.proof,'expired',True),
+        for obj, key, value in [(self.proof,'name',self.proof['name'].replace('proof-1-', 'proof-2-')),(self.proof,'expired',True),
                                 (self.run,'head_branch','feature'),(self.ref,'sha','f'*40),
                                 (self.m,'tree','b'*40),(self.m['android'],'versionCode',1),
                                 (self.release['assets'][0],'digest','sha256:'+'f'*64)]:
