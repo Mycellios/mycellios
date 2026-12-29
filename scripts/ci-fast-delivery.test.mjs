@@ -16,6 +16,23 @@ test('isolated native revisions do not block newer builds and common publication
  }
 });
 
+test('PRE launcher runs once after Agent verification and only covers its two Python files', () => {
+  const files = ['src/agent/scripts/qa_pre_owner_launcher.py', 'src/agent/scripts/qa_pre_owner_launcher_test.py'];
+  const other = ['src/agent/scripts/other.py', 'scripts/qa_pre_owner_launcher.py'];
+  const script = 'scripts/check-pre-owner-launcher.sh';
+  assert.deepEqual(uncoveredNativeFiles([...files, ...other]), other);
+  for (const changed of [[files[0]], [files[1]], files, [script]]) {
+    const plan = planChecks(changed);
+    const runs = plan.filter(c => c.bin === 'bash' && c.args[0] === script);
+    assert.equal(runs.length, 1);
+    if (changed[0] !== script) {
+      const verify = plan.findIndex(c => c.args[0] === 'scripts/agent-source.mjs');
+      assert.ok(verify >= 0 && verify < plan.indexOf(runs[0]));
+    }
+  }
+  assert.ok(!planChecks(other).some(c => c.args[0] === script));
+});
+
 test('Muse conversion requires container checks and admits only its tested Python files', () => {
   const files = ['media.py', 'check-media.py'].map(name => 'scripts/antseed-muse/' + name);
   const unknown = 'scripts/antseed-muse/other.py';
