@@ -340,6 +340,9 @@ These rules apply to the complete repository.
   Full suites remain paused. The receipt lists actual checks and NOT RUN items;
   related-test discovery is not proof of complete behavioral coverage. Security,
   auth, billing, migrations, dependencies and native changes retain focused gates.
+  Validate the two PRE owner launcher Python files with
+  `bash scripts/check-pre-owner-launcher.sh` after preparing Agent. Keep the
+  synthetic identities inside its offline container and fail on skipped tests.
   For Desktop Turbo, keep the exact Agent helper paths in the proportional
   gate. Run the offline Python tests, Python and removal script syntax checks
   and Linux packaging test. These do not qualify physical GPU activation.

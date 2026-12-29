@@ -101,7 +101,10 @@ const museMediaPython = new Set(['scripts/antseed-muse/media.py', 'scripts/antse
 const antseedWhisperPython = new Set(['scripts/antseed-whisper/bridge.py', 'scripts/antseed-whisper/test_bridge.py']);
 const antseedKittenPython = new Set(['scripts/antseed-kitten/bridge.py', 'scripts/antseed-kitten/engine.py',
   'scripts/antseed-kitten/test_bridge.py']);
-export const uncoveredNativeFiles = files => files.filter(f => /\.(py|cpp|cc|c|h|hpp|rs)$/.test(f) && f !== mediaWorker && !museRouterPython.has(f) && !museMediaPython.has(f) && !antseedWhisperPython.has(f) && !antseedKittenPython.has(f) && !transcriptionPython.has(f) && !turboFiles.has(f) && !saladPython.has(f) && !installerPython.has(f) && !memoryEmbeddingPython.has(f) && !speculationPython.has(f) && !ggufStagePython.has(f) && !kokoroPython.has(f) && !checkpointControlPython.has(f) && !linkProbePython.has(f) && !speechServicePython.has(f) && !zonosPython.has(f) && !stageSeedPython.has(f) && !modelProfilePython.has(f) && !hostedAssetRotationPython.has(f) && !pageBrowserFile(f));
+const preOwnerLauncher = new Set([
+  'src/agent/scripts/qa_pre_owner_launcher.py', 'src/agent/scripts/qa_pre_owner_launcher_test.py',
+]);
+export const uncoveredNativeFiles = files => files.filter(f => /\.(py|cpp|cc|c|h|hpp|rs)$/.test(f) && f !== mediaWorker && !museRouterPython.has(f) && !museMediaPython.has(f) && !antseedWhisperPython.has(f) && !preOwnerLauncher.has(f) && !antseedKittenPython.has(f) && !transcriptionPython.has(f) && !turboFiles.has(f) && !saladPython.has(f) && !installerPython.has(f) && !memoryEmbeddingPython.has(f) && !speculationPython.has(f) && !ggufStagePython.has(f) && !kokoroPython.has(f) && !checkpointControlPython.has(f) && !linkProbePython.has(f) && !speechServicePython.has(f) && !zonosPython.has(f) && !stageSeedPython.has(f) && !modelProfilePython.has(f) && !hostedAssetRotationPython.has(f) && !pageBrowserFile(f));
 
 // Shared barrels must not expand a focused change into the complete Agent suite.
 // Keep executable tests in the source directory, including named regression siblings.
@@ -266,6 +269,8 @@ with tempfile.TemporaryDirectory() as tmp:
   // Verify the pinned release copy before running any build scripts from it.
   if (files.some(f => f.startsWith('src/agent/') || f === 'config/agent-source.json' || f === 'config/agent-release.json' || f === 'scripts/agent-source.mjs'))
     add('.', 'node', ['scripts/agent-source.mjs'], 'Agent source matches reviewed main revision');
+  if (files.some(f => preOwnerLauncher.has(f) || f === 'scripts/check-pre-owner-launcher.sh'))
+    add('.', 'bash', ['scripts/check-pre-owner-launcher.sh'], 'PRE owner launcher in an offline container');
   // Private names (people, companies, retired products) never return; see the script.
   add('.', 'node', ['scripts/verify-private-terms.mjs'], 'private terms');
   // Nucleus skips the pre-deploy database copy unless these paths change; DDL elsewhere would bypass it.
