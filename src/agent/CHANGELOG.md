@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.169.0] - 2026-12-30
+
+### Added
+
+- Use your existing private coach chat to review and edit JGym data. For requests started in JGym, answer follow-up questions on the card or with a text-only reply in your private chat. Preview the changes, then approve the save once.
+
 ## [0.168.0] - 2026-12-30
 
 ### Changed
