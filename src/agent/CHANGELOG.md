@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.170.0] - 2026-12-30
+
+### Added
+
+- Give Rubén a private connection to JGym so you can change or revoke his training permissions without interrupting other Micos.
+
 ## [0.169.0] - 2026-12-30
 
 ### Added
