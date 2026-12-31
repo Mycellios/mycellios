@@ -1,3 +1,7 @@
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
+
 // Microsoft Store (MSIX) variant of the Windows Desktop package. The NSIS
 // installer keeps its own configuration; this only derives from it.
 
@@ -22,6 +26,11 @@ export function storeIdentity(env) {
     applicationId: 'Mycellios',
     reserved,
   };
+}
+
+/** What receipts and logs may say: not the names that identify the account holder. */
+export function publicIdentity({ identityName: _identityName, publisherDisplayName: _publisherDisplayName, ...rest }) {
+  return rest;
 }
 
 export function storeFileName(version) {
@@ -52,11 +61,23 @@ export function storeConfig(installer, { version, buildResources, identity }) {
   };
 }
 
+/** Names the PostgreSQL copy after its bytes, so changed binaries are always copied again. */
+export function directoryDigest(root) {
+  const digest = createHash('sha256');
+  for (const name of readdirSync(root, { recursive: true }).sort()) {
+    const file = path.join(root, name);
+    if (!statSync(file).isFile()) continue;
+    digest.update(`${name.replaceAll('\\', '/')}\0`).update(createHash('sha256').update(readFileSync(file)).digest());
+  }
+  return digest.digest('hex').slice(0, 16);
+}
+
 /** Runs `patch` after the packaged resolver of the local server entry and before the server loads. */
-export function storeServerEntry(entry, patch) {
+export function storeServerEntry(entry, patch, postgresKey) {
   const resolver = /^require\('\.\/compact-resource-preload\.cjs'\);\r?\n/.exec(entry)?.[0];
   if (!resolver) throw new Error('Unexpected local server entry');
-  return resolver + patch + entry.slice(resolver.length);
+  if (!patch.includes("'__POSTGRES_KEY__'")) throw new Error('The server patch has no PostgreSQL key');
+  return resolver + patch.replace("'__POSTGRES_KEY__'", JSON.stringify(postgresKey)) + entry.slice(resolver.length);
 }
 
 /**

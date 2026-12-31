@@ -2130,14 +2130,25 @@ That release must also omit the contribution Windows service in the Store build.
 
 Windows protects the MSIX install directory: `chmod` is refused there and
 PostgreSQL's tools cannot start from it. Only in this package, the local server
-copies its PostgreSQL package to `LocalCache\pg\<package version>` inside the
-app's own package folder and runs it from there
+copies its PostgreSQL package to `LocalCache\pg\<digest of its files>` inside
+the app's own package folder and runs it from there
 (`scripts/windows-store/store-postgres.cjs`); Windows removes it with the app.
 
+Local data: on a PC without the Windows installer version, a Store install starts
+with its own empty data, kept in the package folder and removed on uninstall.
+Windows does not isolate data that already exists: if the installer version left
+`%APPDATA%\Mycellios Agent`, the Store app reads it, changes those files in place
+and keeps only new files private. Using both on one PC is not supported and has
+not been tested. Both default to local port 45173; the app takes a free port when
+it is busy (from the code; two installs running together are not tested).
+
 The package identity name and publisher display name contain the account
-holder's name, which this tree does not carry, so they are repository variables.
-Without them the workflow builds and tests a placeholder identity that is never
-submitted.
+holder's name, which this tree does not carry. They are repository secrets (not
+variables, so GitHub masks them in logs), the receipt omits them, and an MSIX
+with that identity is not uploaded as a workflow artifact, which anyone can
+download from this public repository: the submission run builds, tests and
+submits in one job. Without both secrets the workflow builds and tests a
+placeholder identity that is never submitted.
 
 Submission is off unless the repository variable
 `MICROSOFT_STORE_SUBMISSION_ENABLED` is `true`. It runs
@@ -2147,14 +2158,14 @@ that is still pending certification. Microsoft supports this automation for
 
 Pasos del propietario, una sola vez:
 
-1. Crea en GitHub las variables del repositorio `MICROSOFT_STORE_IDENTITY_NAME` y
+1. Crea en GitHub los secretos del repositorio `MICROSOFT_STORE_IDENTITY_NAME` y
    `MICROSOFT_STORE_PUBLISHER_DISPLAY_NAME` con los valores «Package/Identity/Name»
    y «PublisherDisplayName» de Partner Center → identidad del producto. Después
-   ejecuta `Desktop Windows Store package` en `main`.
+   ejecuta `Desktop Windows Store package` en `main` marcando `exportPackage`.
 2. Envía la primera versión a mano en Partner Center, con el `.msix` del artefacto
-   `desktop-windows-store-<commit>`, y espera a que la app esté publicada. Declara
-   en la ficha la IA generativa, las compras externas y, en las notas de
-   certificación, el servicio de Windows que instala «Contribuir potencia».
+   `desktop-windows-store-msix-<commit>`. Es público y dura un día: descárgalo y
+   bórralo. Espera a que la app esté publicada y declara en la ficha la IA
+   generativa y las compras externas.
 3. En Partner Center, asocia un inquilino de Microsoft Entra a la cuenta.
 4. En [entra.microsoft.com](https://entra.microsoft.com/), registra una aplicación
    y crea un secreto de cliente. Copia el valor en ese momento y apunta cuándo caduca.

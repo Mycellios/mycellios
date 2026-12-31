@@ -17,6 +17,10 @@ on:
         description: Submit to Partner Center (main only, needs MICROSOFT_STORE_SUBMISSION_ENABLED)
         type: boolean
         default: false
+      exportPackage:
+        description: Keep the reserved-identity MSIX for one day, for the manual first submission (public)
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -26,14 +30,19 @@ concurrency:
 jobs:
   package:
     runs-on: windows-2025
-    timeout-minutes: 60
-    outputs:
-      revision: ${{ steps.identity.outputs.revision }}
+    timeout-minutes: 90
+    # Only a submission run enters the protected environment with the Partner Center application.
+    # It builds, qualifies and submits in this one job: a reserved-identity MSIX carries the
+    # account holder's name, so it is never handed over through a (public) workflow artifact.
+    environment: ${{ inputs.submit == true && github.ref == 'refs/heads/main' && vars.MICROSOFT_STORE_SUBMISSION_ENABLED == 'true' && 'microsoft-store' || '' }}
+    concurrency:
+      group: ${{ inputs.submit == true && 'microsoft-store-submission' || format('desktop-windows-store-run-{0}', github.run_id) }}
+      cancel-in-progress: false
+      queue: max
     env:
       MYCELLIOS_PROJECT_LOCAL: '1'
-      MICROSOFT_STORE_IDENTITY_NAME: ${{ vars.MICROSOFT_STORE_IDENTITY_NAME }}
-      MICROSOFT_STORE_PUBLISHER_DISPLAY_NAME: ${{ vars.MICROSOFT_STORE_PUBLISHER_DISPLAY_NAME }}
       NODE_OPTIONS: --max-old-space-size=4096
+      SUBMIT: ${{ inputs.submit == true && github.repository == 'Mycellios/mycellios' && github.ref == 'refs/heads/main' && vars.MICROSOFT_STORE_SUBMISSION_ENABLED == 'true' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -116,10 +125,19 @@ jobs:
       - name: Verify Agent inputs before packaging
         run: node scripts/agent-source.mjs --verify
       - name: Package the unsigned Store upload
+        id: package
         shell: pwsh
+        env:
+          # Secrets, not variables: they carry the account holder's name, and GitHub masks only secrets.
+          MICROSOFT_STORE_IDENTITY_NAME: ${{ secrets.MICROSOFT_STORE_IDENTITY_NAME }}
+          MICROSOFT_STORE_PUBLISHER_DISPLAY_NAME: ${{ secrets.MICROSOFT_STORE_PUBLISHER_DISPLAY_NAME }}
         run: |
           node scripts/windows-store/package-store.mjs --runtime $env:DESKTOP_RUNTIME_MSI --sha256 97ccce7e39ed25a82920353217c6fb05b27b218937b46278c95685d2ffbf4fb2 --out $env:DESKTOP_STORE_OUT
-          exit $LASTEXITCODE
+          if($LASTEXITCODE){exit $LASTEXITCODE}
+          $receipt=Get-Content -Raw (Join-Path $env:DESKTOP_STORE_OUT store-receipt.json) | ConvertFrom-Json
+          "storeReady=$("$($receipt.storeReady)".ToLowerInvariant())" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "reserved=$("$($receipt.reserved)".ToLowerInvariant())" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "file=$(Join-Path $env:DESKTOP_STORE_OUT $receipt.fileName)" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
       - name: Install, start and uninstall a test-signed copy
         # Windows PowerShell: the Appx cmdlets are native there.
         shell: powershell
@@ -135,44 +153,25 @@ jobs:
         with:
           name: desktop-windows-store-${{ steps.identity.outputs.revision }}
           path: |
-            ${{ env.DESKTOP_STORE_OUT }}/*.msix
             ${{ env.DESKTOP_STORE_OUT }}/store-receipt.json
             ${{ env.DESKTOP_STORE_OUT }}/store-qualification.json
           if-no-files-found: error
           retention-days: 30
-
-  submit:
-    needs: package
-    if: >-
-      github.event_name == 'workflow_dispatch' && inputs.submit == true &&
-      github.repository == 'Mycellios/mycellios' && github.ref == 'refs/heads/main' &&
-      vars.MICROSOFT_STORE_SUBMISSION_ENABLED == 'true'
-    runs-on: windows-2025
-    timeout-minutes: 45
-    # Holds the Partner Center Entra application; restrict it to main.
-    environment: microsoft-store
-    concurrency:
-      group: microsoft-store-submission
-      cancel-in-progress: false
-      queue: max
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      # Artifacts of this public repository are downloadable: only a placeholder identity, or an
+      # explicit export, leaves the runner.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: steps.package.outputs.reserved != 'true' || inputs.exportPackage == true
         with:
-          name: desktop-windows-store-${{ needs.package.outputs.revision }}
-          path: store
-      - name: Require the qualified package
-        id: package
-        shell: pwsh
-        run: |
-          $receipt=Get-Content -Raw store/store-receipt.json | ConvertFrom-Json
-          $evidence=Get-Content -Raw store/store-qualification.json | ConvertFrom-Json
-          $file=Join-Path store $receipt.fileName
-          if((Get-FileHash $file).Hash.ToLowerInvariant() -ne $receipt.sha256 -or $evidence.sha256 -ne $receipt.sha256 -or -not $evidence.passed){throw 'The package is not the one that passed installation'}
-          if($receipt.revision -ne '${{ needs.package.outputs.revision }}'){throw 'The package belongs to another commit'}
-          if(-not $receipt.storeReady){throw 'Not submittable: set the MICROSOFT_STORE_* identity variables and pin an Agent release that leaves updates to the Store'}
-          "file=$file" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+          name: desktop-windows-store-msix-${{ steps.identity.outputs.revision }}
+          path: ${{ steps.package.outputs.file }}
+          if-no-files-found: error
+          retention-days: ${{ steps.package.outputs.reserved == 'true' && 1 || 7 }}
       - uses: microsoft/microsoft-store-apppublisher@cc9910a8d59f2eb55cbb83df0a3800cf3b5300e0 # v1.4
-      - name: Submit the package to Partner Center
+        if: env.SUBMIT == 'true'
+        with:
+          version: v0.4.5
+      - name: Submit the qualified package to Partner Center
+        if: env.SUBMIT == 'true'
         shell: pwsh
         env:
           TENANT_ID: ${{ secrets.PARTNER_CENTER_TENANT_ID }}
@@ -180,7 +179,11 @@ jobs:
           CLIENT_ID: ${{ secrets.PARTNER_CENTER_CLIENT_ID }}
           CLIENT_SECRET: ${{ secrets.PARTNER_CENTER_CLIENT_SECRET }}
           PACKAGE: ${{ steps.package.outputs.file }}
+          STORE_READY: ${{ steps.package.outputs.storeReady }}
         run: |
+          if($env:STORE_READY -ne 'true'){throw 'Not submittable: set the MICROSOFT_STORE_* identity secrets and pin an Agent release that leaves updates to the Store'}
+          $evidence=Get-Content -Raw (Join-Path $env:DESKTOP_STORE_OUT store-qualification.json) | ConvertFrom-Json
+          if(-not $evidence.passed -or (Get-FileHash $env:PACKAGE).Hash.ToLowerInvariant() -ne $evidence.sha256){throw 'The package is not the one that passed installation'}
           foreach($name in 'TENANT_ID','SELLER_ID','CLIENT_ID','CLIENT_SECRET'){
             if(-not [Environment]::GetEnvironmentVariable($name)){throw "Missing PARTNER_CENTER_$name"}
           }

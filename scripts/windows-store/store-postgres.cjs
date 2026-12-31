@@ -8,14 +8,16 @@
   const { registerHooks } = require('node:module');
   const { pathToFileURL } = require('node:url');
   // <drive>\WindowsApps\<name>_<version>_<arch>_<resource>_<publisher>\...
-  const installed = /[\\/]WindowsApps[\\/]([^\\/_]+)_([^\\/_]+)_[^\\/]*_([^\\/_]+)[\\/]/.exec(__dirname);
+  const installed = /[\\/]WindowsApps[\\/]([^\\/_]+)_[^\\/]*_([^\\/_]+)[\\/]/.exec(__dirname);
   if (!installed) return;
-  const [, name, version, publisher] = installed;
+  const [, name, publisher] = installed;
+  // A digest of the packaged PostgreSQL, written by package-store.mjs.
+  const key = '__POSTGRES_KEY__';
   const source = path.join(__dirname, 'node_modules', '@embedded-postgres', 'windows-x64');
   // The physical package folder, not a redirected AppData path: processes that do not carry the
   // package identity see it too. Windows removes it with the app.
   const cache = path.join(process.env.LOCALAPPDATA, 'Packages', `${name}_${publisher}`, 'LocalCache', 'pg');
-  const target = path.join(cache, version);
+  const target = path.join(cache, key);
   if (!fs.existsSync(target)) {
     // Copied aside and renamed, so an interrupted copy is never used.
     const staging = `${target}.partial`;
@@ -24,7 +26,7 @@
     fs.renameSync(staging, target);
   }
   for (const old of fs.readdirSync(cache)) {
-    if (old === version) continue;
+    if (old === key) continue;
     // A still-running PostgreSQL keeps its files; the next start retries.
     try { fs.rmSync(path.join(cache, old), { recursive: true, force: true }); } catch {}
   }

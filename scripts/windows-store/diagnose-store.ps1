@@ -10,15 +10,25 @@ $ErrorActionPreference = 'Continue'
 $install = $Package.InstallLocation
 New-Item -ItemType Directory -Force $Out | Out-Null
 
+# The identity is part of every package path and carries the account holder's name.
+$privateNames = @($Package.Name, (Get-AppxPackageManifest -Package $Package.PackageFullName).Package.Properties.PublisherDisplayName) |
+  Where-Object { $_ -and $_ -ne 'Mycellios' }
+
 function Write-Evidence([string]$Name, $Content) {
   $text = $Content | Out-String -Width 400
+  foreach ($private in $privateNames) { $text = $text.Replace($private, '***') }
   Set-Content -LiteralPath (Join-Path $Out $Name) -Value $text -Encoding utf8
   Write-Host "===== $Name"
   Write-Host $text
 }
 
+# Everything running from the install directory or from the PostgreSQL copy outside it.
 function Get-InstalledProcesses {
-  Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($install + '\', [StringComparison]::OrdinalIgnoreCase) }
+  $roots = @("$install\", (Join-Path $env:LOCALAPPDATA "Packages\$($Package.PackageFamilyName)\LocalCache\pg\"))
+  Get-CimInstance Win32_Process | Where-Object {
+    $path = $_.ExecutablePath
+    $path -and @($roots | Where-Object { $path.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) }).Count
+  }
 }
 
 Write-Evidence 'processes.txt' (Get-InstalledProcesses | Format-List ProcessId, ParentProcessId, CommandLine)
@@ -38,6 +48,8 @@ foreach ($data in $DataDirectories | Where-Object { $_ -and (Test-Path -LiteralP
 function Stop-Installed {
   Get-InstalledProcesses | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
   Start-Sleep -Seconds 3
+  $left = @(Get-InstalledProcesses)
+  if ($left.Count) { throw "Processes survived: $(($left.Name | Sort-Object) -join ', ')" }
 }
 
 function Test-InstalledServer([string]$Label) {

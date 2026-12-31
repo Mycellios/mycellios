@@ -9,7 +9,21 @@ $receipt = Get-Content -Raw (Join-Path $Directory 'store-receipt.json') | Conver
 $upload = Join-Path $Directory $receipt.fileName
 if ((Get-FileHash $upload).Hash.ToLowerInvariant() -ne $receipt.sha256) { throw 'Package differs from its receipt' }
 if ((Get-AuthenticodeSignature $upload).SignerCertificate) { throw 'The upload package must stay unsigned' }
-if (Get-AppxPackage -Name $receipt.identityName) { throw 'A package with this identity is already installed' }
+# The identity carries the account holder's name, so it is read from the package and never written out.
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$archive = [IO.Compression.ZipFile]::OpenRead($upload)
+try {
+  $reader = [IO.StreamReader]::new($archive.GetEntry('AppxManifest.xml').Open())
+  [xml]$manifest = $reader.ReadToEnd()
+  $reader.Dispose()
+} finally { $archive.Dispose() }
+$identityName = $manifest.Package.Identity.Name
+$privateNames = @($identityName, $manifest.Package.Properties.PublisherDisplayName) | Where-Object { $_ -and $_ -ne $receipt.displayName }
+function Hide-Identity([string]$Text) {
+  foreach ($name in $privateNames) { $Text = $Text.Replace($name, '***') }
+  $Text
+}
+if (Get-AppxPackage -Name $identityName) { throw 'A package with this identity is already installed' }
 $userData = Join-Path $env:APPDATA 'Mycellios Agent'
 if (Test-Path -LiteralPath $userData) { throw 'This machine already has Mycellios data; use a clean runner' }
 
@@ -40,9 +54,23 @@ public static class PackagedApp {
 }
 '@
 
+# Everything running from the install directory or from the PostgreSQL copy outside it.
 function Get-PackageProcesses {
-  Get-Process -ErrorAction SilentlyContinue |
-    Where-Object { $_.Path -and $_.Path.StartsWith($package.InstallLocation + '\', [StringComparison]::OrdinalIgnoreCase) }
+  $roots = @("$($package.InstallLocation)\", "$postgresCopy\")
+  Get-CimInstance Win32_Process | Where-Object {
+    $path = $_.ExecutablePath
+    $path -and @($roots | Where-Object { $path.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) }).Count
+  } | ForEach-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue }
+}
+
+function Stop-PackageProcesses {
+  $deadline = (Get-Date).AddSeconds(30)
+  do {
+    Get-PackageProcesses | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 2
+    $left = @(Get-PackageProcesses)
+  } while ($left.Count -and (Get-Date) -lt $deadline)
+  if ($left.Count) { throw "Processes survived: $(($left.ProcessName | Sort-Object) -join ', ')" }
 }
 
 try {
@@ -58,17 +86,20 @@ try {
   if ($LASTEXITCODE) { throw 'Test signing failed' }
 
   Add-AppxPackage -Path $copy
-  $package = Get-AppxPackage -Name $receipt.identityName
+  $package = Get-AppxPackage -Name $identityName
   if (-not $package) { throw 'The package did not install' }
+  # Set before anything else can fail: the process filters below depend on it.
+  $localCache = Join-Path $env:LOCALAPPDATA "Packages\$($package.PackageFamilyName)\LocalCache"
+  $postgresCopy = Join-Path $localCache 'pg'
   if ($package.Version -ne $receipt.packageVersion -or $package.Publisher -ne $receipt.publisher) {
-    throw "Unexpected installed identity $($package.PackageFullName)"
+    throw "Unexpected installed version or publisher: $($package.Version) $($package.Publisher)"
   }
 
   # A saved "this PC" setup makes the real app start its bundled local server at launch,
   # from the read-only install directory. 45173 is the Desktop's default local address.
   # It is saved in the package's private AppData, so the app runs like a first Store install:
   # Windows redirects what a packaged app writes under AppData to that folder.
-  $privateData = Join-Path $env:LOCALAPPDATA "Packages\$($package.PackageFamilyName)\LocalCache\Roaming\Mycellios Agent"
+  $privateData = Join-Path $localCache 'Roaming\Mycellios Agent'
   New-Item -ItemType Directory -Force $privateData | Out-Null
   '{"mode":"new","serverUrl":"http://127.0.0.1:45173"}' | Set-Content -LiteralPath (Join-Path $privateData 'setup.json') -Encoding ascii
 
@@ -100,18 +131,25 @@ try {
     throw 'Local server data was not found'
   }
 
-  Get-PackageProcesses | Stop-Process -Force -ErrorAction SilentlyContinue
+  if (-not (Get-PackageProcesses | Where-Object { $_.ProcessName -eq 'postgres' })) {
+    throw 'PostgreSQL is not running from the package'
+  }
+  Stop-PackageProcesses
   Remove-AppxPackage -Package $package.PackageFullName
-  if (Get-AppxPackage -Name $receipt.identityName) { throw 'The package did not uninstall' }
+  if (Get-AppxPackage -Name $identityName) { throw 'The package did not uninstall' }
+  if (@(Get-PackageProcesses).Count) { throw 'A package process survived the uninstall' }
+  $deadline = (Get-Date).AddSeconds(30)
+  while ((Test-Path -LiteralPath $localCache) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
+  if (Test-Path -LiteralPath $localCache) { throw 'The uninstall left the package data behind' }
 
   @{ passed = $true; version = $receipt.version; revision = $receipt.revision; sha256 = $receipt.sha256
-     packageFullName = $package.PackageFullName; installed = $true; window = $true; localServer = $true
+     installed = $true; window = $true; localServer = $true
      dataRedirected = $redirected; uninstalled = $true } |
     ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Directory 'store-qualification.json')
   Get-Content -Raw (Join-Path $Directory 'store-qualification.json')
 } catch {
   if ($package) {
-    Get-PackageProcesses | Format-Table Id, ProcessName, MainWindowHandle | Out-String | Write-Host
+    Get-PackageProcesses | Format-Table Id, ProcessName, MainWindowHandle | Out-String | ForEach-Object { Write-Host (Hide-Identity $_) }
     try {
       & (Join-Path $PSScriptRoot 'diagnose-store.ps1') -Package $package -ApplicationId $receipt.applicationId `
         -DataDirectories $userData, $privateData -Out (Join-Path $Directory 'diagnostics')
@@ -120,15 +158,15 @@ try {
     }
   }
   Get-WinEvent -LogName 'Microsoft-Windows-AppXDeploymentServer/Operational' -MaxEvents 200 -ErrorAction SilentlyContinue |
-    Where-Object { $_.LevelDisplayName -ne 'Information' -and $_.Message -match [regex]::Escape($receipt.identityName) } |
-    Select-Object -First 10 | Format-List TimeCreated, Message | Out-String | Write-Host
+    Where-Object { $_.LevelDisplayName -ne 'Information' -and $_.Message -match [regex]::Escape($identityName) } |
+    Select-Object -First 10 | Format-List TimeCreated, Message | Out-String | ForEach-Object { Write-Host (Hide-Identity $_) }
   Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1000, 1001 } -MaxEvents 5 -ErrorAction SilentlyContinue |
-    Format-List TimeCreated, Message | Out-String | Write-Host
-  throw
+    Format-List TimeCreated, Message | Out-String | ForEach-Object { Write-Host (Hide-Identity $_) }
+  throw (Hide-Identity "$_`n$($_.InvocationInfo.PositionMessage)")
 } finally {
   if ($package) {
-    Get-PackageProcesses | Stop-Process -Force -ErrorAction SilentlyContinue
-    Get-AppxPackage -Name $receipt.identityName | Remove-AppxPackage -ErrorAction SilentlyContinue
+    try { Stop-PackageProcesses } catch { Write-Host (Hide-Identity "$_") }
+    Get-AppxPackage -Name $identityName | Remove-AppxPackage -ErrorAction SilentlyContinue
   }
   Remove-Item -Recurse -Force -LiteralPath $userData -ErrorAction SilentlyContinue
   if ($certificate) {

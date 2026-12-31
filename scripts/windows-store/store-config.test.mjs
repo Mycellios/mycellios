@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { STORE_ID, storeAware, storeConfig, storeIdentity, storeServerEntry } from './store-config.mjs';
+import { STORE_ID, directoryDigest, publicIdentity, storeAware, storeConfig, storeIdentity, storeServerEntry } from './store-config.mjs';
 
 const workflow = name => readFileSync(new URL(`../../.github/workflows/${name}.yml`, import.meta.url), 'utf8');
 
@@ -40,6 +40,7 @@ test('without the reserved names the package is only good for qualification', ()
   const identity = storeIdentity({ MICROSOFT_STORE_IDENTITY_NAME: 'Example.App' });
   assert.equal(identity.reserved, false);
   assert.equal(identity.identityName, 'Mycellios.Qualification');
+  assert.doesNotMatch(JSON.stringify(publicIdentity({ ...identity, identityName: 'Private.Name', publisherDisplayName: 'Private Name' })), /Private/);
 });
 
 test('the packaged server runs PostgreSQL from a copy outside the protected install', t => {
@@ -54,9 +55,8 @@ test('the packaged server runs PostgreSQL from a copy outside the protected inst
     Promise.all([import('@embedded-postgres/windows-x64'), import(pathToFileURL(resolved).href)])
       .then(loaded => console.log(JSON.stringify(loaded.map(module => module.pg_ctl))));
   `;
-  const entry = storeServerEntry("require('./compact-resource-preload.cjs');\n" + probe, patch);
-  assert.throws(() => storeServerEntry(probe, patch), /Unexpected local server entry/);
-  const run = version => {
+  assert.throws(() => storeServerEntry(probe, patch, 'key'), /Unexpected local server entry/);
+  const run = (version, binary) => {
     const server = path.join(root, 'WindowsApps', `Example.App_${version}_x64__hash`, 'app', 'resources', 'local-server');
     const postgres = path.join(server, 'node_modules', '@embedded-postgres', 'windows-x64');
     mkdirSync(path.join(postgres, 'dist'), { recursive: true });
@@ -64,19 +64,22 @@ test('the packaged server runs PostgreSQL from a copy outside the protected inst
     writeFileSync(path.join(postgres, 'dist', 'index.js'),
       "import { fileURLToPath } from 'node:url';\nexport const pg_ctl = fileURLToPath(new URL('../native/pg_ctl.exe', import.meta.url));\n");
     mkdirSync(path.join(postgres, 'native'), { recursive: true });
-    writeFileSync(path.join(postgres, 'native', 'pg_ctl.exe'), version);
+    writeFileSync(path.join(postgres, 'native', 'pg_ctl.exe'), binary);
     writeFileSync(path.join(server, 'compact-resource-preload.cjs'), '');
-    writeFileSync(path.join(server, 'compact-server-entry.cjs'), entry);
+    const key = directoryDigest(postgres);
+    writeFileSync(path.join(server, 'compact-server-entry.cjs'),
+      storeServerEntry("require('./compact-resource-preload.cjs');\n" + probe, patch, key));
     const loaded = JSON.parse(execFileSync(process.execPath, [path.join(server, 'compact-server-entry.cjs')],
       { env: { ...process.env, LOCALAPPDATA: root }, encoding: 'utf8' }));
-    const copy = path.join(root, 'Packages', 'Example.App_hash', 'LocalCache', 'pg', version, 'native', 'pg_ctl.exe');
+    const copy = path.join(root, 'Packages', 'Example.App_hash', 'LocalCache', 'pg', key, 'native', 'pg_ctl.exe');
     assert.deepEqual(loaded, [copy, copy]);
-    assert.equal(readFileSync(copy, 'utf8'), version);
+    assert.equal(readFileSync(copy, 'utf8'), binary);
     return copy;
   };
-  const first = run('1.0.0.0');
-  assert.equal(run('1.0.0.0'), first);
-  run('1.0.1.0');
+  const first = run('1.0.0.0', 'one');
+  assert.equal(run('1.0.1.0', 'one'), first);
+  // Same application version, different binaries.
+  assert.notEqual(run('1.0.1.0', 'two'), first);
   assert.equal(existsSync(first), false);
 });
 
@@ -93,15 +96,21 @@ test('the Store package uses the released runtime, stays unsigned and submits on
   assert.deepEqual(runtimes(store), runtimes(release));
   assert.equal(runtimes(store).size, 1);
   assert.doesNotMatch(store, /WINDOWS_SIGNING|azure\/login|id-token/);
-  const packaging = store.slice(0, store.indexOf('\n  submit:\n'));
-  assert.doesNotMatch(packaging, /secrets\./);
-  assert.match(packaging, /branches-ignore: \[main\]\n    paths:\n      - \.github\/workflows\/desktop-windows-store\.yml\n      - scripts\/windows-store\/\*\*/);
-  assert.match(packaging, /qualify-store\.ps1/);
-  const submit = store.slice(store.indexOf('\n  submit:\n'));
-  for (const gate of ["vars.MICROSOFT_STORE_SUBMISSION_ENABLED == 'true'", "github.ref == 'refs/heads/main'", 'inputs.submit == true',
-    'environment: microsoft-store', 'if(-not $receipt.storeReady)', `msstore publish $env:PACKAGE --appId ${STORE_ID}`])
+  assert.match(store, /branches-ignore: \[main\]\n    paths:\n      - \.github\/workflows\/desktop-windows-store\.yml\n      - scripts\/windows-store\/\*\*/);
+  assert.match(store, /qualify-store\.ps1/);
+  // Partner Center credentials exist only in the submission step, inside the protected environment.
+  const submit = store.slice(store.indexOf('      - name: Submit the qualified package'));
+  assert.doesNotMatch(store.slice(0, -submit.length), /secrets\.PARTNER_CENTER/);
+  for (const gate of ["vars.MICROSOFT_STORE_SUBMISSION_ENABLED == 'true' && 'microsoft-store' || ''",
+    "github.ref == 'refs/heads/main'", 'inputs.submit == true']) assert.ok(store.includes(gate), gate);
+  for (const gate of ["if: env.SUBMIT == 'true'", "if($env:STORE_READY -ne 'true')", `msstore publish $env:PACKAGE --appId ${STORE_ID}`])
     assert.ok(submit.includes(gate), gate);
-  assert.match(submit, /microsoft\/microsoft-store-apppublisher@[a-f0-9]{40}/);
+  assert.match(store, /microsoft\/microsoft-store-apppublisher@[a-f0-9]{40}[^\n]*\n        if: env\.SUBMIT == 'true'\n        with:\n          version: v\d+\.\d+\.\d+\n/);
+  // The names are masked secrets, and a package that carries them is not published as an artifact.
+  assert.doesNotMatch(store, /vars\.MICROSOFT_STORE_(IDENTITY|PUBLISHER)/);
+  assert.match(store, /if: steps\.package\.outputs\.reserved != 'true' \|\| inputs\.exportPackage == true/);
+  assert.doesNotMatch(store, /\*\.msix/);
+  assert.equal(store.split('path: ${{ steps.package.outputs.file }}').length, 2);
 });
 
 test('a Store failure cannot fail or delay the coordinated installer release', () => {

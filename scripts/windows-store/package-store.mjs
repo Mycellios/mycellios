@@ -4,7 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { STORE_ID, storeAware, storeConfig, storeFileName, storeIdentity, storeServerEntry } from './store-config.mjs';
+import { STORE_ID, directoryDigest, publicIdentity, storeAware, storeConfig, storeFileName, storeIdentity, storeServerEntry } from './store-config.mjs';
 import { writeBuildIdentity, hashes } from '../../src/agent/apps/desktop/scripts/desktop-release.mjs';
 import { stageDevelopmentResources } from '../../src/agent/apps/desktop/scripts/development-resources.mjs';
 import { stageCompactResources } from '../../src/agent/apps/desktop/scripts/compact-resources.mjs';
@@ -30,7 +30,8 @@ const development = await stageDevelopmentResources(desktopRoot);
 const compact = await stageCompactResources(desktopRoot, development, output);
 // Only this package's copy of the server changes; see store-postgres.cjs.
 const serverEntry = path.join(compact.server, 'compact-server-entry.cjs');
-await writeFile(serverEntry, storeServerEntry(await readFile(serverEntry, 'utf8'), await readFile(path.join(here, 'store-postgres.cjs'), 'utf8')));
+await writeFile(serverEntry, storeServerEntry(await readFile(serverEntry, 'utf8'), await readFile(path.join(here, 'store-postgres.cjs'), 'utf8'),
+  directoryDigest(path.join(compact.server, 'node_modules/@embedded-postgres/windows-x64'))));
 const installer = await prepareWindowsInstaller({
   separateRuntime: true, desktopRoot, runtimeMsi, runtimeSha256, output, version, development, compact, buildIdentity,
   appControlBinary: path.resolve(desktopRoot, '../../node_modules/agent-desktop/bin/agent-desktop-win32-x64.exe'),
@@ -55,7 +56,7 @@ const receipt = {
   bytes,
   sha256,
   storeId: STORE_ID,
-  ...identity,
+  ...publicIdentity(identity),
   storeReady: identity.reserved && storeAware({
     main: await readFile(path.join(desktopRoot, 'src/main.ts'), 'utf8'),
     autoUpdate: await readFile(path.join(desktopRoot, 'src/auto-update.ts'), 'utf8'),
