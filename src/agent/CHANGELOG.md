@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.171.1] - 2026-12-31
+
+### Fixed
+
+- Mico notifications now show the right avatar in Spaces with more than 32 Micos.
+
 ## [0.171.0] - 2026-12-31
 
 ### Added
