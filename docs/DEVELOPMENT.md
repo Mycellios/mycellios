@@ -2134,13 +2134,16 @@ copies its PostgreSQL package to `LocalCache\pg\<digest of its files>` inside
 the app's own package folder and runs it from there
 (`scripts/windows-store/store-postgres.cjs`); Windows removes it with the app.
 
-Local data: on a PC without the Windows installer version, a Store install starts
-with its own empty data, kept in the package folder and removed on uninstall.
-Windows does not isolate data that already exists: if the installer version left
-`%APPDATA%\Mycellios Agent`, the Store app reads it, changes those files in place
-and keeps only new files private. Using both on one PC is not supported and has
-not been tested. Both default to local port 45173; the app takes a free port when
-it is busy (from the code; two installs running together are not tested).
+Local data: the Store app keeps its own folder, `%APPDATA%\Mycellios Store`,
+which Windows stores in the package folder and removes on uninstall. It starts
+empty and never uses the installer version's `%APPDATA%\Mycellios Agent`:
+Windows would let it change those files in place while keeping new ones private,
+splitting the local database. The pinned Agent release is covered in this
+package by `scripts/windows-store/store-entry.mjs`; Agent releases that choose
+the folder themselves need no change there. Folders the user sees under their
+home (`Mycellios\Micos`) are shared. Both default to local port 45173 and the app
+takes a free one when it is busy (from the code; two installs running together
+are not tested).
 
 The package identity name and publisher display name contain the account
 holder's name, which this tree does not carry. They are repository secrets (not

@@ -14,6 +14,7 @@ test('the Store configuration is an unsigned MSIX with the reserved identity', (
     directories: { output: 'out', buildResources: 'assets' }, extraResources: [{ from: 'web', to: 'web' }],
     forceCodeSigning: false, win: { target: [{ target: 'nsis' }], icon: 'icon.ico', verifyUpdateCodeSignature: true },
     nsis: { oneClick: false }, publish: [{ provider: 'generic' }],
+    files: ['dist/**/*'], extraMetadata: { version: '1.2.3', main: 'dist/main.js' },
   };
   const before = structuredClone(installer);
   const identity = storeIdentity({ MICROSOFT_STORE_IDENTITY_NAME: 'Example.App', MICROSOFT_STORE_PUBLISHER_DISPLAY_NAME: 'Example Publisher' });
@@ -24,6 +25,10 @@ test('the Store configuration is an unsigned MSIX with the reserved identity', (
   assert.deepEqual(config.directories, { output: 'out', buildResources: 'store-resources' });
   assert.deepEqual(config.extraResources, installer.extraResources);
   assert.equal(config.beforePack, installer.beforePack);
+  assert.deepEqual(config.extraMetadata, { version: '1.2.3', main: 'store-entry.mjs' });
+  assert.equal(config.files[0], 'dist/**/*');
+  assert.deepEqual(config.files[1].filter, ['store-entry.mjs']);
+  assert.ok(existsSync(path.join(config.files[1].from, 'store-entry.mjs')));
   assert.deepEqual(config.publish, []);
   for (const key of ['nsis', 'afterPack', 'artifactName']) assert.ok(!(key in config), key);
   assert.equal(config.appx.artifactName, 'Mycellios-Desktop-1.2.3-windows-x64-store.msix');
@@ -81,6 +86,25 @@ test('the packaged server runs PostgreSQL from a copy outside the protected inst
   // Same application version, different binaries.
   assert.notEqual(run('1.0.1.0', 'two'), first);
   assert.equal(existsSync(first), false);
+});
+
+test("the Store app never uses the installer's data folder", t => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'store-entry-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const electron = path.join(root, 'node_modules', 'electron');
+  mkdirSync(electron, { recursive: true });
+  mkdirSync(path.join(root, 'dist'));
+  writeFileSync(path.join(electron, 'index.js'), 'exports.app = { setPath: (name, value) => console.log(JSON.stringify([name, value])) };');
+  writeFileSync(path.join(root, 'package.json'), '{"type":"module"}');
+  writeFileSync(path.join(electron, 'package.json'), '{"type":"commonjs"}');
+  writeFileSync(path.join(root, 'store-entry.mjs'), readFileSync(new URL('./store-entry.mjs', import.meta.url)));
+  const folders = [['userData', path.join(root, 'Mycellios Agent')], ['userData', path.join(root, 'Mycellios Store')],
+    ['sessionData', path.join(root, 'Mycellios Agent')]];
+  writeFileSync(path.join(root, 'dist', 'main.js'),
+    `import { app } from 'electron';\nfor (const call of ${JSON.stringify(folders)}) app.setPath(...call);\n`);
+  const used = execFileSync(process.execPath, [path.join(root, 'store-entry.mjs')], { encoding: 'utf8' })
+    .trim().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(used, [['userData', path.join(root, 'Mycellios Store')], folders[1], folders[2]]);
 });
 
 test('only an Agent release that leaves updates to the Store can be submitted', () => {

@@ -24,8 +24,16 @@ function Hide-Identity([string]$Text) {
   $Text
 }
 if (Get-AppxPackage -Name $identityName) { throw 'A package with this identity is already installed' }
-$userData = Join-Path $env:APPDATA 'Mycellios Agent'
-if (Test-Path -LiteralPath $userData) { throw 'This machine already has Mycellios data; use a clean runner' }
+$installerData = Join-Path $env:APPDATA 'Mycellios Agent'
+$storeData = Join-Path $env:APPDATA 'Mycellios Store'
+if ((Test-Path -LiteralPath $installerData) -or (Test-Path -LiteralPath $storeData)) {
+  throw 'This machine already has Mycellios data; use a clean runner'
+}
+function Get-Fingerprint([string]$Root) {
+  (Get-ChildItem -LiteralPath $Root -Recurse -Force | Sort-Object FullName | ForEach-Object {
+    if ($_.PSIsContainer) { $_.FullName } else { "$($_.FullName) $((Get-FileHash -LiteralPath $_.FullName).Hash)" }
+  }) -join "`n"
+}
 
 $work = Join-Path $env:RUNNER_TEMP "mycellios-store-$([guid]::NewGuid())"
 New-Item -ItemType Directory -Force $work | Out-Null
@@ -95,11 +103,18 @@ try {
     throw "Unexpected installed version or publisher: $($package.Version) $($package.Publisher)"
   }
 
+  # Stands for the data of an installer version on the same PC. The Store app must neither use
+  # nor change it: its setup points at a server that does not exist, so reading it fails startup.
+  New-Item -ItemType Directory -Force (Join-Path $installerData 'local-data\postgres') | Out-Null
+  '{"mode":"existing","serverUrl":"http://127.0.0.1:9"}' | Set-Content -LiteralPath (Join-Path $installerData 'setup.json') -Encoding ascii
+  '18' | Set-Content -LiteralPath (Join-Path $installerData 'local-data\postgres\PG_VERSION') -Encoding ascii
+  $installerFingerprint = Get-Fingerprint $installerData
+
   # A saved "this PC" setup makes the real app start its bundled local server at launch,
   # from the read-only install directory. 45173 is the Desktop's default local address.
   # It is saved in the package's private AppData, so the app runs like a first Store install:
   # Windows redirects what a packaged app writes under AppData to that folder.
-  $privateData = Join-Path $localCache 'Roaming\Mycellios Agent'
+  $privateData = Join-Path $localCache 'Roaming\Mycellios Store'
   New-Item -ItemType Directory -Force $privateData | Out-Null
   '{"mode":"new","serverUrl":"http://127.0.0.1:45173"}' | Set-Content -LiteralPath (Join-Path $privateData 'setup.json') -Encoding ascii
 
@@ -112,7 +127,7 @@ try {
     if (-not (Get-Process -Id $processId -ErrorAction SilentlyContinue)) { throw 'The app exited during startup' }
     if (Get-PackageProcesses | Where-Object { $_.MainWindowHandle -ne 0 }) { $window = $true }
     $url = 'http://127.0.0.1:45173'
-    foreach ($data in $privateData, $userData) {
+    foreach ($data in $privateData, $storeData) {
       $saved = Join-Path $data 'stack\.desktop-web-url'
       if (Test-Path -LiteralPath $saved) { $url = (Get-Content -Raw -LiteralPath $saved).Trim(); break }
     }
@@ -127,7 +142,7 @@ try {
   if (-not $window) { throw 'The app never showed a window' }
   if (-not $server) { throw 'The bundled local server did not become ready inside the package' }
   $redirected = Test-Path -LiteralPath (Join-Path $privateData 'local-data')
-  if (-not $redirected -and -not (Test-Path -LiteralPath (Join-Path $userData 'local-data'))) {
+  if (-not $redirected -and -not (Test-Path -LiteralPath (Join-Path $storeData 'local-data'))) {
     throw 'Local server data was not found'
   }
 
@@ -135,6 +150,9 @@ try {
     throw 'PostgreSQL is not running from the package'
   }
   Stop-PackageProcesses
+  # Changes to existing files would land here; new files would land in the package folder.
+  if ((Get-Fingerprint $installerData) -ne $installerFingerprint) { throw 'The Store app changed the installer data' }
+  if (Test-Path -LiteralPath (Join-Path $localCache 'Roaming\Mycellios Agent')) { throw 'The Store app wrote into the installer data folder' }
   Remove-AppxPackage -Package $package.PackageFullName
   if (Get-AppxPackage -Name $identityName) { throw 'The package did not uninstall' }
   if (@(Get-PackageProcesses).Count) { throw 'A package process survived the uninstall' }
@@ -144,7 +162,7 @@ try {
 
   @{ passed = $true; version = $receipt.version; revision = $receipt.revision; sha256 = $receipt.sha256
      installed = $true; window = $true; localServer = $true
-     dataRedirected = $redirected; uninstalled = $true } |
+     dataRedirected = $redirected; installerDataUntouched = $true; uninstalled = $true } |
     ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Directory 'store-qualification.json')
   Get-Content -Raw (Join-Path $Directory 'store-qualification.json')
 } catch {
@@ -152,7 +170,7 @@ try {
     Get-PackageProcesses | Format-Table Id, ProcessName, MainWindowHandle | Out-String | ForEach-Object { Write-Host (Hide-Identity $_) }
     try {
       & (Join-Path $PSScriptRoot 'diagnose-store.ps1') -Package $package -ApplicationId $receipt.applicationId `
-        -DataDirectories $userData, $privateData -Out (Join-Path $Directory 'diagnostics')
+        -DataDirectories $installerData, $storeData, $privateData -Out (Join-Path $Directory 'diagnostics')
     } catch {
       Write-Host "Diagnostics failed: $_"
     }
@@ -168,7 +186,7 @@ try {
     try { Stop-PackageProcesses } catch { Write-Host (Hide-Identity "$_") }
     Get-AppxPackage -Name $identityName | Remove-AppxPackage -ErrorAction SilentlyContinue
   }
-  Remove-Item -Recurse -Force -LiteralPath $userData -ErrorAction SilentlyContinue
+  Remove-Item -Recurse -Force -LiteralPath $installerData, $storeData -ErrorAction SilentlyContinue
   if ($certificate) {
     Remove-Item -Force "Cert:\LocalMachine\TrustedPeople\$($certificate.Thumbprint)" -ErrorAction SilentlyContinue
     Remove-Item -Force "Cert:\CurrentUser\My\$($certificate.Thumbprint)" -ErrorAction SilentlyContinue

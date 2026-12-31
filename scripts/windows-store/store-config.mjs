@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 // Microsoft Store (MSIX) variant of the Windows Desktop package. The NSIS
 // installer keeps its own configuration; this only derives from it.
@@ -47,6 +48,9 @@ export function storeConfig(installer, { version, buildResources, identity }) {
   return {
     ...shared,
     directories: { ...shared.directories, buildResources },
+    // store-entry.mjs keeps the app out of the installer's data folder before the app loads.
+    files: [...installer.files, { from: fileURLToPath(new URL('.', import.meta.url)), to: '.', filter: ['store-entry.mjs'] }],
+    extraMetadata: { ...installer.extraMetadata, main: 'store-entry.mjs' },
     // The Store signs the package after certification; CI never signs the upload.
     forceCodeSigning: false,
     publish: [],
