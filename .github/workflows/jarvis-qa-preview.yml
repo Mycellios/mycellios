@@ -1,0 +1,56 @@
+name: Jarvis QA preview
+on:
+  workflow_dispatch:
+    inputs:
+      number: { required: true, type: number }
+      target: { required: true, type: string }
+      sha: { required: true, type: string }
+      origin: { required: true, type: string }
+permissions:
+  id-token: write
+concurrency:
+  group: qa-preview-${{ inputs.target }}-${{ inputs.number }}
+  cancel-in-progress: true
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Probar la versión temporal sin ejecutar código de la PR en CI
+        env:
+          JARVIS_DEPLOY_URL: ${{ vars.JARVIS_DEPLOY_URL }}
+          PAYLOAD: ${{ toJSON(inputs) }}
+          AUDIENCE: ${{ vars.JARVIS_DEPLOY_OIDC_AUDIENCE || vars.JARVIS_DEPLOY_AUDIENCE || 'nucleus-deployments' }}
+        run: |
+          node --input-type=module <<'JS'
+          const {PAYLOAD, AUDIENCE, ACTIONS_ID_TOKEN_REQUEST_URL, ACTIONS_ID_TOKEN_REQUEST_TOKEN}=process.env;
+          if(!AUDIENCE) throw Error('Falta la audiencia configurada en Jarvis');
+          const endpoint = new URL(process.env.JARVIS_DEPLOY_URL);
+          if (endpoint.protocol !== 'https:' || endpoint.href !== endpoint.origin + '/') {
+            throw Error('Configura un origen HTTPS de Jarvis sin credenciales, ruta ni parámetros');
+          }
+          endpoint.pathname = '/api/v1/deployments/github';
+          const url=new URL(ACTIONS_ID_TOKEN_REQUEST_URL);
+          url.searchParams.set('audience',AUDIENCE);
+          const payload=JSON.parse(PAYLOAD);
+          payload.number=Number(payload.number);
+          for (;;) {
+            const auth=await fetch(url,{redirect:'error',headers:{Authorization:'Bearer '+ACTIONS_ID_TOKEN_REQUEST_TOKEN}});
+            if(!auth.ok) throw Error('No se pudo acreditar el workflow');
+            const {value}=await auth.json();
+            const response=await fetch(endpoint,{
+              method:'POST',redirect:'error',signal:AbortSignal.timeout(60000),
+              headers:{Authorization:'Bearer '+value,'Content-Type':'application/json'},
+              body:JSON.stringify(payload)
+            });
+            if(!response.ok) throw Error('Jarvis HTTP '+response.status);
+            const result=await response.json();
+            if(!result.runnerRunId || (payload.runnerRunId && payload.runnerRunId!==result.runnerRunId)) throw Error('Ejecución inesperada');
+            if(!payload.runnerRunId) console.log('QA',result.runnerRunId);
+            payload.runnerRunId=result.runnerRunId;
+            if(result.status==='passed') break;
+            if(result.status!=='running') throw Error('QA sin aprobar');
+            await new Promise(resolve=>setTimeout(resolve,15000));
+          }
+          JS

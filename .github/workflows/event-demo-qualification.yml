@@ -11,6 +11,7 @@ on:
       - "src/economy/event-demo-schema.ts"
       - "src/economy/managed-event-budget.ts"
       - "src/economy/managed-purchases.ts"
+      - "src/economy/managed-purchases-schema.ts"
       - "src/agent/apps/web/src/pages/demo/**"
       - "scripts/qualify-event-demo-browser.mts"
       - "tests/event-demo*.ts"

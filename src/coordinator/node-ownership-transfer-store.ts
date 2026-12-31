@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { isSaladGroupNode } from "../contracts/salad-group.js";
 import type { MeshDatabase } from "../storage/database.js";
 import type { NodeOwnerPolicy } from "./node-owner-policy.js";
 
@@ -7,6 +8,7 @@ export class NodeOwnershipTransferStore {
     private readonly ownerPolicy?: NodeOwnerPolicy) {}
 
   async create(input: { nodeId: string; sourceAccountId: string; targetAccountId: string; expectedGeneration: number; expiresInSeconds: number }) {
+    if (isSaladGroupNode(input.nodeId)) throw new Error("node_group_managed");
     if (input.sourceAccountId === input.targetAccountId) throw new Error("node_transfer_target_is_current_owner");
     const ownership = (await this.database.getNodeOwnership("device", input.nodeId));
     if (!ownership || ownership.status !== "active" || ownership.accountId !== input.sourceAccountId) throw new Error("node_transfer_source_mismatch");
@@ -29,6 +31,7 @@ export class NodeOwnershipTransferStore {
   }
 
   async accept(input: { transferId: string; transferToken: string; targetAccountId: string; nodeId: string }) {
+    if (isSaladGroupNode(input.nodeId)) throw new Error("node_group_managed");
     return (await this.database.transaction(async () => {
       const row = (await this.database.raw.prepare(
         `SELECT identity_id, source_account_id, target_account_id, token_hash, expected_generation, expires_at, accepted_at

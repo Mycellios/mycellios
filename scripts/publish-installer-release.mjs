@@ -1,6 +1,6 @@
 import {agentSource} from './agent-source.mjs';
 import {publishRuntimeComponents} from './publish-runtime-components.mjs';
-import {assertMainStillAdmits,publishInstallerAssets} from './release-publication.mjs';
+import {assertMainStillAdmits,checkEarlyAndroid,publishInstallerAssets} from './release-publication.mjs';
 import fs from 'node:fs/promises';
 import {createReadStream} from 'node:fs';
 import {createHash} from 'node:crypto';
@@ -78,5 +78,5 @@ await fs.writeFile(path.join(out,'notes.md'),`One qualified source revision for 
 const sums=path.join(out,'SHA256SUMS-all.txt');
 const complete=[...artifacts,{fileName:'SHA256SUMS-all.txt',sha256:await digest(sums),bytes:(await fs.stat(sums)).size}];
 await publishInstallerAssets({out,tag,revision,artifacts:complete,notesFile:path.join(out,'notes.md'),gh,api,
- assertCurrentMain:checkMain});
+ assertCurrentMain:async()=>{checkMain();await checkEarlyAndroid({api,version,revision,apk,androidReceipt});}});
 console.log(JSON.stringify({published:true,tag,revision,platforms:platforms.map(p=>p.id),androidSigning:'original-host-required'}));

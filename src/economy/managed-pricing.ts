@@ -3,6 +3,8 @@ import type { ManagedCharge } from "../contracts/managed-provider.js";
 export const VOICE_PROVIDER = "openrouter-realtime";
 export const OMNI_PROVIDER = "dashscope-voice";
 export const LENS_PROVIDER = "dashscope-lens";
+/** The coordinator offers this duration only when its recovery window covers it. */
+export const VOICE_CALL_MAX_MINUTES = 30;
 const SCALE = 10n ** 18n;
 /** Provider money is parsed as decimal text, never multiplied using binary floating point. */
 export function usdAtoms(value: string): bigint {

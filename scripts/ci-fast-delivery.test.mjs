@@ -16,6 +16,23 @@ test('isolated native revisions do not block newer builds and common publication
  }
 });
 
+test('PRE launcher runs once after Agent verification and only covers its two Python files', () => {
+  const files = ['src/agent/scripts/qa_pre_owner_launcher.py', 'src/agent/scripts/qa_pre_owner_launcher_test.py'];
+  const other = ['src/agent/scripts/other.py', 'scripts/qa_pre_owner_launcher.py'];
+  const script = 'scripts/check-pre-owner-launcher.sh';
+  assert.deepEqual(uncoveredNativeFiles([...files, ...other]), other);
+  for (const changed of [[files[0]], [files[1]], files, [script]]) {
+    const plan = planChecks(changed);
+    const runs = plan.filter(c => c.bin === 'bash' && c.args[0] === script);
+    assert.equal(runs.length, 1);
+    if (changed[0] !== script) {
+      const verify = plan.findIndex(c => c.args[0] === 'scripts/agent-source.mjs');
+      assert.ok(verify >= 0 && verify < plan.indexOf(runs[0]));
+    }
+  }
+  assert.ok(!planChecks(other).some(c => c.args[0] === script));
+});
+
 test('Muse conversion requires container checks and admits only its tested Python files', () => {
   const files = ['media.py', 'check-media.py'].map(name => 'scripts/antseed-muse/' + name);
   const unknown = 'scripts/antseed-muse/other.py';
@@ -189,7 +206,7 @@ test('llama.cpp stage runtime changes run its locked tests without the speculati
 });
 
 test('installer publishing changes execute real signing, catalog and recovery boundaries', () => {
- const files=['deploy/installers/publisher.py','deploy/installers/test_publisher.py'];
+ const files=['deploy/installers/publisher.py','deploy/installers/test_publisher.py', 'deploy/installers/test_early_android.py'];
  const plan=planChecks(files);
  assert.ok(plan.some(c=>c.bin==='python3'&&c.args.includes('unittest')&&c.args.includes('deploy/installers')));
  assert.deepEqual(uncoveredNativeFiles(files),[]);
@@ -387,6 +404,20 @@ test('the assembled Agent image boot check cannot publish', {
   assert.doesNotMatch(readFileSync('src/agent/infra/compose/check-image-boot.sh', 'utf8'), /docker (?:push|login)|--push/);
 });
 
+test('only the hosted Agent target sets the shared Boat reserve', {
+  skip: !existsSync('src/agent/package-lock.json') && !process.env.CI,
+}, () => {
+  const instructions = readFileSync('src/agent/infra/compose/Dockerfile', 'utf8')
+    .split(/\r?\n/).map(line => line.trim()).filter(line => line && !line.startsWith('#'));
+  // A default Docker build uses the final stage. Even an empty policy would opt in.
+  assert.deepEqual(instructions.slice(-3), [
+    'FROM runtime AS hosted-boat',
+    'ENV BOAT_BUDGET_POLICY=box_20',
+    'FROM runtime AS self-host',
+  ]);
+  assert.ok(!instructions.slice(0, -3).some(line => line.includes('BOAT_BUDGET_POLICY')));
+});
+
 test('Agent changes verify the exact upstream tree before builds, including release overlays', () => {
   const verifies = check => check.args[0] === 'scripts/agent-source.mjs';
   for (const file of ['src/agent/CHANGELOG.md', 'src/agent/apps/web/src/App.tsx', 'src/agent/package-lock.json',
@@ -541,7 +572,13 @@ test('the coordinated release uses the version push for images, installers and p
   }
   assert.ok(deploy.includes('vars.JARVIS_AGENT_OTLP_ENDPOINT'));
   assert.ok(deploy.includes("matrix.image == 'agent' && 'MYCELLIOS_PROACTIVE_COMPACTION=muse' || ''"));
+  assert.ok(deploy.includes("matrix.image == 'agent' && 'MYCELLIOS_DEV_PAIRING_ENABLED=true' || ''"));
+  assert.deepEqual(deploy.match(/^ +target: .*$/gm), [
+    "          target: ${{ matrix.image == 'agent' && github.repository == 'Mycellios/mycellios' && github.ref == 'refs/heads/main' && 'hosted-boat' || '' }}",
+  ]);
+  assert.doesNotMatch(readFileSync('.github/workflows/self-host-images.yml', 'utf8'), /hosted-boat|BOAT_BUDGET_POLICY/);
   assert.doesNotMatch(readFileSync('.github/workflows/self-host-images.yml', 'utf8'), /MYCELLIOS_PROACTIVE_COMPACTION/);
+  assert.doesNotMatch(readFileSync('.github/workflows/self-host-images.yml', 'utf8'), /MYCELLIOS_DEV_PAIRING_ENABLED/);
   assert.ok(deploy.includes("vars.JARVIS_DEPLOY_AUDIENCE || 'nucleus-deployments'"));
   assert.ok(deploy.includes('${JARVIS_DEPLOY_URL%/}/api/v1/deployments/github'));
   assert.ok(deploy.includes('node scripts/product-release.mjs plan'));
@@ -852,5 +889,23 @@ test('Shared media requires its own offline Python check and does not admit adja
   for (const changed of [file, 'scripts/ci-proportional.mjs']) {
     assert.ok(planChecks([changed]).some(c => c.cwd === 'deploy/muse-router' && c.bin === 'python3'
       && c.args.includes('-I') && c.args.at(-1).includes("Path('media-worker.py')")));
+  }
+});
+
+test('Salad pairing changes exercise both sides without admitting untested native files', () => {
+  const python = ['scripts/salad-pair-receiver.py', 'scripts/salad-pair-receiver.test.py'];
+  const other = 'scripts/salad-pair-other.py';
+  assert.deepEqual(uncoveredNativeFiles([...python,other]), [other]);
+  for (const file of [...python, 'scripts/salad-pair-requirements.txt', 'scripts/salad-pair.mjs',
+    'scripts/salad-pair-transport.mjs', 'scripts/salad-node-preflight.mjs', 'scripts/salad-pair.test.mjs',
+    'scripts/salad-pair-group.mjs', 'scripts/salad-pair-group.test.mjs', 'src/contracts/salad-group.ts']) {
+    const plan = planChecks([file]);
+    assert.ok(plan.some(c => c.args.includes('--require-hashes') && c.args.includes('scripts/salad-pair-requirements.txt')));
+    const install = plan.findIndex(c => c.label === 'root locked dependencies');
+    assert.ok(install >= 0 && plan.findIndex(c => c.args.includes('--test') && c.args.includes('scripts/salad-pair-group.test.mjs')) > install);
+    for (const test of [python[1], 'scripts/salad-node-preflight.test.mjs', 'scripts/salad-pair.test.mjs', 'scripts/salad-pair-group.test.mjs']) {
+      // Changing a JS test also schedules a separate syntax check.
+      assert.equal(plan.filter(c => c.args.includes(test) && !c.args.includes('--check')).length, 1, file);
+    }
   }
 });

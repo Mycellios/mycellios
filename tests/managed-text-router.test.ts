@@ -190,3 +190,67 @@ describe("direct free bridges", () => {
   expect(()=>router.quoteForAccount(chat,"owner")).toThrow("managed_model_unavailable");
  });
 });
+
+import { SharedMuse } from "../src/coordinator/shared-gpu.js";
+it("discovers Salad Muse without Vast and enforces context and consent before sending", async () => {
+  const accepted = vi.fn(async () => true);
+  const bridge = vi.fn<typeof fetch>();
+  const pool = new SharedMuse({ muse: "https://muse.salad.cloud", key: "fixture" });
+  const backend = vastBackend(undefined, { accepted }, bridge, undefined, pool);
+  const model = "mycellios/managed/vast/muse";
+  const request = { model, messages: [{ role: "user" as const, content: "Hello" }] };
+  const mock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({
+    data: [{ id: "muse-3090", meta: { n_ctx: 32768 } }],
+  }));
+  try {
+    await backend.ensureFresh(request);
+    expect(backend.catalog().map(m => m.id)).toEqual([model]);
+    expect(() => backend.quote({ ...request, max_tokens: 4097 }, "a")).toThrow("managed_request_invalid");
+    expect(() => backend.quote({ ...request, messages: [{ role: "user", content: "x".repeat(30000) }] }, "a"))
+      .toThrow("managed_request_invalid");
+    accepted.mockResolvedValueOnce(false);
+    await expect(backend.quote(request, "a").run()).rejects.toMatchObject({ notSubmitted: true });
+    expect(mock).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 4; i++) {
+      mock.mockResolvedValueOnce(new Response("data: " + JSON.stringify({ id: "m" + i,
+        choices: [{ index: 0, delta: { content: "Hello" }, finish_reason: "stop" }],
+        usage: { prompt_tokens: 5, completion_tokens: 2 } }) + "\n\ndata: [DONE]\n\n"));
+      await expect(backend.quote(request, "a").run()).resolves.toMatchObject({ receiptId: "salad:m" + i });
+    }
+    mock.mockRejectedValueOnce(new Error("connection lost"));
+    await expect(backend.quote(request, "a").run()).rejects.toThrow();
+    expect(mock).toHaveBeenCalledTimes(6);
+    expect(bridge).not.toHaveBeenCalled();
+  } finally { mock.mockRestore(); }
+});
+
+it("measures long dedicated Muse prompts after consent and before inference", async () => {
+  const muse = "https://muse.salad.cloud";
+  const pool = new SharedMuse({ muse, museOnly: true, key: "fixture" });
+  const accepted = vi.fn(async () => true);
+  const backend = vastBackend(undefined, { accepted }, undefined, undefined, pool);
+  const request = { model: "mycellios/managed/vast/muse", messages: [{ role: "user" as const, content: "x".repeat(180000) }] };
+  const catalog = () => Response.json({ data: [{ id: "muse-3090", meta: { n_ctx: 131072 } }] });
+  const mock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(catalog()).mockResolvedValueOnce(catalog());
+  try {
+    expect(await new SharedMuse({ muse, key: "fixture" }).ready()).toBe(false);
+    await backend.ensureFresh(request);
+    expect(backend.catalog()[0]).toMatchObject({ context_length: 130048, max_input_tokens: 121856 });
+    const quote = backend.quote(request, "a");
+    accepted.mockResolvedValueOnce(false);
+    await expect(quote.run()).rejects.toMatchObject({ notSubmitted: true });
+    expect(mock).toHaveBeenCalledTimes(2);
+    mock.mockResolvedValueOnce(Response.json({prompt:"large"}))
+      .mockResolvedValueOnce(Response.json({tokens:Array(125953).fill(1)}));
+    await expect(quote.run()).rejects.toMatchObject({ notSubmitted: true });
+    expect(mock).toHaveBeenCalledTimes(4);
+    mock.mockResolvedValueOnce(Response.json({prompt:"fits"}))
+      .mockResolvedValueOnce(Response.json({tokens:Array(50000).fill(1)}))
+      .mockResolvedValueOnce(new Response("data: " + JSON.stringify({id:"long",
+        choices:[{index:0,delta:{content:"OK"},finish_reason:"stop"}],
+        usage:{prompt_tokens:50000,completion_tokens:2}}) + "\n\ndata: [DONE]\n\n"));
+    await expect(quote.run()).resolves.toMatchObject({receiptId:"salad:long",inputTokens:50000});
+    expect(mock.mock.calls.slice(-3).map(([url]) => url)).toEqual(
+      [muse+"/apply-template",muse+"/tokenize",muse+"/v1/chat/completions"]);
+  } finally { mock.mockRestore(); }
+});

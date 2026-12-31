@@ -116,6 +116,7 @@ jobs:
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
+          target: ${{ matrix.image == 'agent' && github.repository == 'Mycellios/mycellios' && github.ref == 'refs/heads/main' && 'hosted-boat' || '' }}
           platforms: linux/amd64
           push: true
           tags: ${{ steps.name.outputs.repository }}:sha-${{ github.sha }}
@@ -128,6 +129,7 @@ jobs:
             ${{ matrix.image == 'coordinator' && format('VITE_PRIVACY_CONTACT={0}', vars.MYCELLIOS_PRIVACY_CONTACT) || '' }}
             ${{ matrix.image == 'coordinator' && 'MYCELLIOS_DEV_FREE_ENABLED=true' || '' }}
             ${{ matrix.image == 'agent' && 'MYCELLIOS_PROACTIVE_COMPACTION=muse' || '' }}
+            ${{ matrix.image == 'agent' && 'MYCELLIOS_DEV_PAIRING_ENABLED=true' || '' }}
           labels: |
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}

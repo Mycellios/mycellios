@@ -110,7 +110,9 @@ These rules apply to the complete repository.
   virtual displays (`src/node/hardware-selection.ts`). The DirectML fallback, the
   ROCm/DirectML choice and Linux CUDA stay behind the administrator rollout
   (`MYCELLIOS_ACCELERATOR_ROLLOUT` or `accelerator-rollout.json`) until physically
-  qualified; Linux CUDA has no pinned artifacts. Every backend still passes the FP16
+  qualified. Linux CUDA uses the pinned cu126 pack. On an idle Linux GPU, use
+  the installed node entry point with `--prepare-linux-cuda` before requesting
+  enrollment. Keep rollout off by default. Every backend still passes the FP16
   probe. Check `tests/accelerator-selection.test.ts` with the accelerator-runtime tests.
 - Generated output, model caches and runtime state are not source.
 - Product demo videos come from the `sidecars/demo-video` engine (run through the
@@ -252,8 +254,10 @@ These rules apply to the complete repository.
   counting outstanding holds and at least 0.005 USD per settlement for budget
   purposes only. Verify managed-purchases.postgres.test.ts
   on an isolated database, including duplicate receipts and wrong payers.
-  At startup and every minute, the leader releases unreceipted voice holds after
-  20 minutes (15-minute Agent limit plus five minutes for setup and settlement).
+  Voice and Omni reservations advertise `maxMinutes` (30). Agent keeps its
+  15-minute ceiling when an older coordinator omits this field. At startup and
+  every minute, the leader releases unreceipted voice holds after the advertised
+  maximum plus five minutes for setup and settlement. Lens keeps 20 minutes.
   Keep the operator exposure uncertain, close the zero-token usage and reject late charges.
   Update this deadline together with the Agent call duration limit.
 
@@ -336,6 +340,9 @@ These rules apply to the complete repository.
   Full suites remain paused. The receipt lists actual checks and NOT RUN items;
   related-test discovery is not proof of complete behavioral coverage. Security,
   auth, billing, migrations, dependencies and native changes retain focused gates.
+  Validate the two PRE owner launcher Python files with
+  `bash scripts/check-pre-owner-launcher.sh` after preparing Agent. Keep the
+  synthetic identities inside its offline container and fail on skipped tests.
   For Desktop Turbo, keep the exact Agent helper paths in the proportional
   gate. Run the offline Python tests, Python and removal script syntax checks
   and Linux packaging test. These do not qualify physical GPU activation.
@@ -377,7 +384,13 @@ These rules apply to the complete repository.
   (landing) and `/downloads/` (308 to the installers); keep both under 400. Jarvis
   also deploys Agent (web, API and worker) from the agent image. Only the hosted
   image opts into idle summaries with MYCELLIOS_PROACTIVE_COMPACTION=muse.
-  Keep the self-host build opt-in. Its revision is the
+  Only the hosted Agent image enables MYCELLIOS_DEV_PAIRING_ENABLED=true.
+  Keep both features off by default for self-host.
+  Select the `hosted-boat` Docker stage only for this repository's hosted Agent
+  build on main. The default self-host image must omit BOAT_BUDGET_POLICY.
+  Verify the hosted API returns
+  enabled=true at /agent/api/auth/dev-pair/status before offering Mac pairing.
+  Its revision is the
   `revision` of `/ready` (`/agent/ready` behind the proxy), baked from `GIT_SHA`; its
   public `/health` stays a constant `{ ok: true }` by design. Agent migrations must
   stay compatible with the serving revision: Jarvis boots both revisions on a
@@ -403,6 +416,10 @@ These rules apply to the complete repository.
   Routes cover public, signed-out pages without writes. Agent signed-in checks use
   only the dedicated release QA account and its `/agent/qa-sign-in` password path;
   everyone else keeps emailed codes behind Turnstile (see src/agent/AGENTS.md).
+  The coordinator's `/network` scene requires Jarvis support for both live and
+  synthetic captures before release. Update the fixture and image digests only
+  with reviewed references from the pinned QA image. Keep the live checks,
+  the 0.005 visual limit and the separate globe comparison.
 
 - `.github/workflows/agent-release-artifact.yml` builds release branches or an
   explicitly dispatched revision into sealed coordinator/web/API/worker outputs.
@@ -694,6 +711,13 @@ These rules apply to the complete repository.
   on the signing host before retiring the Desktop manifest in Engine. Keep
   the current catalog while that tag is pending and recheck the version before
   switching catalogs. GitHub's release list order does not determine eligibility.
+  Keep the credential association at /.well-known/assetlinks.json limited to the
+  original Android signer and the production Mycellios domains. Check public-auth-config.test.ts.
+  The android-signing-input job can stage the exact unsigned Android input after
+  CI and image qualification, without desktop packages. The original signing host
+  checks the Actions proof and exposes only the versioned APK and android-signed.json
+  early. Only full promotion updates latest.json. Keep both paths on the same lock
+  and staged bytes. Run the installer Python tests and publish-android-signing.test.mjs.
   The publisher promotes the verified release with the original host-side Android signer, a shared
   promotion lock, a recoverable pointer journal and real public download probes.
   Keep publisher staging on the mounted data volume; the legacy state path may
@@ -788,9 +812,13 @@ These rules apply to the complete repository.
   `macos-arm64` opt-in and byte-identical legacy two-platform default catalog.
 - Coordinator schema statements (DDL) live only under the `schemaPaths` of
   `config/ddl-locations.json`. `config/coordinator-schema.lock.json` fingerprints
-  their schema SQL (DDL literals and `SCHEMA_VERSION`; whole files for `.sql`, `.py`,
-  interpolated or unparsed DDL) and is the coordinator `migrationPaths` entry in
-  Jarvis: it copies the database before a release only when the lock changes.
+  their schema SQL as sorted per-file hashes without paths, preserving duplicates.
+  Include DDL, standalone SQL privileges and `SCHEMA_VERSION`; hash whole files for `.sql`, `.py`,
+  unparsed or dynamic DDL except the self-contained managed purchase grants,
+  whose full function and role validation are included. This lock is watched by
+  Jarvis to decide when to copy the coordinator database before a release.
+  Keep managed purchase DDL and role grants in `src/economy/managed-purchases-schema.ts`
+  so billing logic changes leave the schema fingerprint unchanged.
   CI runs `scripts/verify-ddl-locations.mjs` on every change and fails on a stale
   lock; regenerate it with `--write-lock`. List test fixtures under `ignoredPaths`.
 - The coordinator's PostgreSQL schema is applied by the migration owner; its runtime
@@ -1015,6 +1043,21 @@ These rules apply to the complete repository.
   account Credit settlement.
 - Input usage is the cl100k_base count of the synthesized text. Set AntSeed speech pricing explicitly; never bill audio bytes as output tokens.
 - Test with tests/kokoro.test.ts and tests/kokoro-network.test.ts; real model tests are opt-in.
+- For Salad Muse placement, run the read-only check in `docs/DEVELOPMENT.md`
+  before issuing a bundle. Bind each node to its own `isolation.salad` values.
+  Keep kernel limits mandatory. Check `scripts/salad-node-preflight.test.mjs`
+  and `tests/node-os-isolation.test.ts` when changing admission.
+- Offline Salad ownership uses `scripts/salad-pair.mjs` and the isolated
+  one-shot receiver. Verify per-device signatures and account receipts.
+  Require the expected v2 group. A root `name=systemd` entry is valid only
+  as the sole companion to v2 with identical membership for PID 1.
+  Keep the SSH-side identity process separate from compute admission and
+  rewards. Check the Salad pairing tests in Node and Python on changes.
+- Personal Salad groups use `scripts/salad-pair-group.mjs` and explicit,
+  revocable account consent. Keep the cap of three, per-placement keys, signed
+  inventory revisions and offline-only admission boundary. Check
+  `tests/salad-group.test.ts`, the isolated Salad PostgreSQL suite and the
+  compiled panel exercise in `docs/DEVELOPMENT.md`.
 - Standalone replicas redeem account-confirmed bundles through MYCELLIOS_WORKER_ENROLLMENT_PATH.
 - The worker owns the shared enrollment bootstrap; the native node keeps a compatibility re-export.
 
@@ -1376,6 +1419,14 @@ These rules apply to the complete repository.
   conversation. Preserve full token admission, consent and billing. Keep cache
   metadata outside quotes and the model payload. Upgrade private node and
   bridge before enabling conversation affinity on the public route.
+- In MYCELLIOS_SHARED_GPU_CONFIG, museOnly: true serves paid Muse text from
+  Salad alone, even if the Vast config is retained for sponsorship. Only
+  these dedicated salad-muse purchases are outside the prepaid supplier
+  lifetime limit. Keep daily and request caps, user charges, receipt recovery
+  and shared safety stops. Never reclassify historical or mixed routes. Check
+  muse-3090 and 32768 context (also 131072 for dedicated Salad) before advertising it. Never infer ownership
+  or issue contribution credits from the shared endpoint. Keep consent,
+  admission, holds and receipts. Exercise managed-text-router and managed-media.
 - Keep managed Vast admission ahead of reservation and shared by Muse and Qwen
   for each paying account. A waiting request must not hold Credits or send an
   inference. Keep replay available and recheck consent and pricing on dispatch.
@@ -1436,3 +1487,14 @@ These rules apply to the complete repository.
   a single bounded upstream completion. Check with node --test
   scripts/antseed-muse/bridge.test.mjs and bash scripts/antseed-muse/check-container.sh.
   See docs/DEVELOPMENT.md for deployment limits and buyer disclosure.
+
+- The experimental OpenCode adapter in `scripts/muse-t3` is opt-in. Keep it
+  separate from managed Muse. Validate each call against the offered schemas
+  after a complete, settled native reply. Only the client executes tools.
+  Preserve account funding, idempotency, caller approvals and node qualification.
+  Never enable it by default based on simulated responses.
+
+- The private handler in scripts/antseed-media is disabled by default. Only a
+  trusted seller host may supply authenticated peer and stable sale IDs, fresh
+  spare capacity and a persistent SQLite file. Reconcile uncertain submissions
+  using status alone. Never expose reconciliation or credentials to buyers.

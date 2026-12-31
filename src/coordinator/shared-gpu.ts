@@ -8,13 +8,13 @@ import type { ManagedTextResult } from "./managed-openrouter.js";
 export const sharedNotice = "shared-gpu-v2-50-200-10000-50000";
 const endpoint = z.string().regex(/^https:\/\/[a-z0-9-]+\.salad\.cloud$/);
 const settings = z.strictObject({
-  muse: endpoint.optional(), media: endpoint.optional(),
+  muse: endpoint.optional(), media: endpoint.optional(), museOnly: z.literal(true).optional(),
   key: z.string().trim().min(16).regex(/^[!-~]+$/),
 });
 export function sharedConfig(path?: string) {
   if (!path) return;
   const parsed = settings.safeParse(JSON.parse(readFileSync(path, "utf8")));
-  if (!parsed.success) throw new Error("invalid_shared_gpu_settings");
+  if (!parsed.success || (parsed.data.museOnly && !parsed.data.muse)) throw new Error("invalid_shared_gpu_settings");
   return parsed.data;
 }
 type Config = z.infer<typeof settings>;
@@ -26,13 +26,55 @@ function call(config: Config, url: string, signal: AbortSignal, body?: unknown) 
 
 // Choose once, before dispatch. Never replay an inference after a network error.
 export class SharedMuse {
+  static readonly context = 32768;
+  static readonly longContext = 131072;
+  private capacity: number = SharedMuse.context;
+  get context() { return this.capacity; }
+  get dedicated() { return this.config.museOnly === true; }
+  async ready(): Promise<boolean> {
+    if (!this.config.muse || Date.now() < this.pauseUntil) return false;
+    const r = await call(this.config, this.config.muse + "/v1/models", AbortSignal.timeout(2500));
+    if (!r.ok) {
+      await r.body?.cancel();
+      return false;
+    }
+    const catalog = z.object({ data: z.array(z.object({
+      id: z.string(), meta: z.object({ n_ctx: z.int() }).optional(),
+    })) }).safeParse(await r.json());
+    if (!catalog.success) return false;
+    const size = catalog.data.data.find(m => m.id === "muse-3090")?.meta?.n_ctx;
+    if (size !== SharedMuse.context && !(this.dedicated && size === SharedMuse.longContext)) return false;
+    this.capacity = size;
+    return true;
+  }
   private next = 0;
   private pauseUntil = 0;
   constructor(private readonly config: Config) {}
   choose(tokens: number) {
-    return !!this.config.muse && tokens <= 32768 && Date.now() >= this.pauseUntil && ++this.next % 4 !== 0;
+    return !!this.config.muse && tokens <= SharedMuse.context && Date.now() >= this.pauseUntil && ++this.next % 4 !== 0;
+  }
+  // Only after authorization. Never send a completion if template sizing fails.
+  async checkLongPrompt(body: object, output: number, signal: AbortSignal) {
+    try {
+      if (!this.dedicated || this.context !== SharedMuse.longContext) throw new Error();
+      const deadline = AbortSignal.any([signal, AbortSignal.timeout(30000)]);
+      const post = async (path: string, input: object) => {
+        const r = await call(this.config, this.config.muse + path, deadline, input);
+        if (!r.ok) { await r.body?.cancel(); throw new Error(); }
+        return r.json();
+      };
+      const { prompt } = z.object({ prompt: z.string().min(1) }).parse(
+        await post("/apply-template", { ...body, model: "muse-3090" }));
+      const { tokens } = z.object({ tokens: z.array(z.number()).min(1) }).parse(
+        await post("/tokenize", { content: prompt, add_special: true, parse_special: true }));
+      if (tokens.length + output + 1024 <= this.context) return;
+    } catch {
+      throw Object.assign(new Error("managed_request_refused"), { notSubmitted: true });
+    }
+    throw Object.assign(new Error("managed_request_invalid"), { notSubmitted: true });
   }
   async run(body: object, signal: AbortSignal) {
+    if (Date.now() < this.pauseUntil) throw Object.assign(new Error("managed_request_refused"), { notSubmitted: true });
     try {
       const response = await call(this.config, this.config.muse + "/v1/chat/completions",
         AbortSignal.any([signal, AbortSignal.timeout(600_000)]),

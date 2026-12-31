@@ -6,6 +6,231 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.171.1] - 2026-12-31
+
+### Fixed
+
+- Mico notifications now show the right avatar in Spaces with more than 32 Micos.
+
+## [0.171.0] - 2026-12-31
+
+### Added
+
+- Attach files to a new task with the paperclip button. You can review or remove them before sending.
+- A cloud Mico can now use the apps on its owner's Windows x64 PC from the private chat. Choose the PC, allow control there once and follow the work in the chat. The Mico can open programs, read windows, press buttons, use shortcuts and type. Actions follow your approval settings. A visible notice on the PC lets you stop at any time, and access ends with the request or after 30 minutes. Mycellios, password managers, terminals and Windows security prompts stay out of reach.
+
+### Fixed
+
+- Mico notifications now show the right avatar in Spaces with more than 32 Micos.
+- When you pick several files, chat and Tasks keep the ones they can use and explain which files need attention.
+- Open a Mico from your personal Dashboard and take your draft and attachments with you when you switch between chat and the Dashboard. Retrying an unchanged upload after visiting Tasks reuses the saved file.
+- Drafts keep their mentions and selected skill when you leave a conversation. Open a draft from split view to review its recipients in the full chat.
+- If one of several routines fails, your text stays in the chat and you can retry the unfinished work. A group message with no files can be retried after a lost receipt and reload without posting the text twice.
+- In narrow windows, the navigation, Mico settings and chat tools stay within reach when you enlarge the interface. New chats show the start of the welcome message.
+- On touch screens, tapping a Mico or account name to edit it keeps the field open for typing.
+- If the connection drops while a new conversation opens, retrying from the other view reuses that conversation. You can also leave Tasks during an upload and return to the same pending files.
+- The buttons for removing mentions, skills and attachments are easier to reach by touch and keyboard. Removing one with the keyboard returns you to your draft.
+- Task examples, controls, results, reminders and integration descriptions follow the language you chose.
+- Find a matching integration before unrelated X setup steps. Marketplace sections stay readable and accessible by keyboard when you enlarge the interface. If the logo is unavailable, the app shows its initial.
+- Review which accounts you are disconnecting before you confirm. If the accounts change, review the new selection before disconnecting. Repeated taps no longer disconnect the same account twice.
+- Tasks now distinguishes waiting, sending and confirmed delivery. Returning during a slow send follows the same request. If confirmation never arrives, you can retry without creating another task.
+- Reloading an unconfirmed task shows the attachments that will be sent again. If a task is refused while you’re away, you can see the notice and edit the text and attachments when you return.
+- Keyboard focus stays visible during sign-in, account creation and password recovery. The button to show or hide a password is easier to tap.
+- Account setup can recover from a stalled request. Repeated taps on sign-in and connection buttons no longer start duplicate requests.
+- You can cancel a slow connection attempt. When two tools ask for access, each waits for its own approval in the browser and desktop app.
+- Composio gives the Mico access only to the account you just verified, even if other accounts move in the list.
+- All six digits of an email code fit on small screens when you increase the interface size.
+- Screen readers can distinguish the subscription quota preview from the Usage page in the sidebar.
+- If the app takes too long to open, you can reload the start screen without losing a form you have already opened.
+- Read a finished Mico reply aloud from its menu and stop it while it loads or plays. In a group, each reply uses the voice of the Mico who wrote it.
+- Start a voice conversation from a group chat. Only finished replies to your current message are read aloud. Interrupted replies stay on screen.
+- Pressing Stop twice while the first request is pending no longer sends a second cancellation. You can retry if the connection fails.
+- A call follows the reply to your current request. If microphone access is denied or dictation stops unexpectedly, you can recover without sending unfinished speech.
+- A spoken decision requires the final words for the request the call finished reading. You can review an interrupted request on screen.
+- Server colors are easier to choose by touch and keyboard. Settings shows where to change the language, send shortcut, theme and interface size.
+- You can see which button has keyboard focus in the Chrome side panel and its microphone prompt.
+- Find the Mycellios community on Telegram from Help, including on narrow screens.
+
+## [0.170.0] - 2026-12-30
+
+### Added
+
+- Give Rubén a private connection to JGym so you can change or revoke his training permissions without interrupting other Micos.
+
+## [0.169.0] - 2026-12-30
+
+### Added
+
+- Use your existing private coach chat to review and edit JGym data. For requests started in JGym, answer follow-up questions on the card or with a text-only reply in your private chat. Preview the changes, then approve the save once.
+
+## [0.168.0] - 2026-12-30
+
+### Changed
+
+- The sign-in page brings back the warm cream palette, with the three Micos larger on a soft hill, a clearer title and taller buttons on computers and phones.
+- The Micos on the sign-in page now have black eyes. They breathe, blink and glance sideways at each other on every step. They stay still when your device asks for reduced motion.
+
+## [0.167.0] - 2026-12-29
+
+### Changed
+
+- Use longer text conversations with Muse on dedicated Salad GPUs configured for 131,072 tokens.
+
+### Fixed
+
+- Centinela can now review screenshots from Jarvis as images. Previously, it received truncated text.
+- Jarvis now receives Centinela’s final QA report separately from progress updates that could make the report unreadable.
+
+## [0.166.2] - 2026-12-29
+
+### Fixed
+
+- Sign in with a passkey in the Android app on supported devices. You can still use email.
+
+## [0.166.1] - 2026-12-29
+
+### Fixed
+
+- The web app still showed the old light theme at sign-in. The language picker now matches the desktop app, with a white background and a dark Continue button.
+- Check the time left on the shared cloud account before starting or resuming a computer.
+
+## [0.166.0] - 2026-12-29
+
+### Changed
+
+- Find account settings by section or field name. On phones, open one section at a
+  time and return to the same place in the list. Jump between headings in General,
+  Micos and Profile without leaving the form.
+- Open Appearance to change the theme, fonts, colors and interface size. Settings
+  now opens in a centered window on larger screens, with a shortcut to your profile.
+- Preview the theme and chat colors, filter model providers and find a Mico in long
+  notification lists. Settings warn before leaving a connection draft or a newly
+  created API key.
+- Light mode now uses white cards and a pale gray sidebar in chat and settings.
+  Your custom chat colors stay the same.
+
+### Fixed
+
+- Muse text chats on dedicated Salad GPUs can continue when the prepaid budget for other providers runs out. Daily limits and account credit checks still apply.
+- Keep your cloud computer intact when the shared account is too low on time to start a replacement.
+- Android and browser notifications now match your Mico’s shape and color when previews are on. If the avatar is unavailable, the notification shows the Mycellios icon.
+- Connecting an MCP server now respects the permissions you chose for its OAuth client, even when the server advertises additional permissions.
+
+## [0.165.2] - 2026-12-29
+
+### Fixed
+
+- Show Create passkey in Profile for verified accounts on the Mycellios website when the sign-in proxy only exposes OAuth routes.
+
+## [0.165.1] - 2026-12-29
+
+### Fixed
+
+- Regular session checks from several devices sharing a connection no longer build up
+  over minutes and interrupt sign-in. The limit still applies to bursts of requests.
+
+## [0.165.0] - 2026-12-29
+
+### Added
+
+- Micos can finish pending steps without asking you to confirm routine choices. Required
+  approvals still apply. Turn this off for your account or for one Mico in Settings under Micos.
+- Choose Persistent in the effort menu when your Codex model offers it. Codex can then work
+  for hours on a turn and may use more of your quota.
+
+## [0.164.0] - 2026-12-29
+
+### Added
+
+- You can authorize one Salad group to link up to three personal devices. Each replacement needs a new key and verified identity. Revoke the group from the same panel to retire its devices. Linking leaves native compute off.
+- Chat with a Mico beside your Dashboard. Pick a conversation or open the one behind a card, then fold the chat away to give your board more room.
+
+## [0.163.0] - 2026-12-28
+
+### Added
+
+- Micos connected to Jarvis can check JMail and JChat for new replies. Choose each source separately in Proactive look and get a private alert when a reply needs a decision.
+
+## [0.162.0] - 2026-12-28
+
+### Added
+
+- Create a passkey from Settings → Profile → Sign-in methods on the Mycellios website. Verify your email and confirm on your device without signing out.
+
+### Changed
+
+- Linux nodes on Salad now check that the configured instance and machine still match before using a device identity. If Salad replaces the replica, the node stops before enrollment.
+- Paid Muse text chats can now run entirely on Salad when the operator enables this option. This mode supports text only, with a 32,768-token context window and up to 4,096 output tokens per reply.
+
+## [0.161.1] - 2026-12-28
+
+### Fixed
+
+- Resuming a long Codex conversation no longer requests the entire history in a single reply.
+
+## [0.161.0] - 2026-12-28
+
+### Added
+
+- Ask a Mico for charts, notes or live counts on your personal Dashboard. Move and resize cards, switch charts to tables and open reports directly from chat.
+- Drag the handles on a chart to see the change, average and peak for a period. Expand the chart to inspect the same selection in detail.
+- Comment on individual sections of a report and send your choices together. Your draft and card layout follow you across devices in the same Space.
+- Share a specific report version with an optional password. You can change the password or revoke the link later.
+- Schedule updates from eligible read-only connections. If an update fails, the card keeps its last successful result.
+- Link a report to a private recurring routine so the Mico can update it on future scheduled runs. Unlinking keeps the report and leaves the routine’s schedule unchanged.
+- Paste an HTTPS address or a single HTTP server’s MCP JSON into Server URL.
+  Review the name and which Micos can use it, then choose Add and connect.
+  Mycellios masks an included access token and checks the connection after saving.
+
+### Changed
+
+- A live Mico call stays open while you switch conversations. Minimize it, review the transcript or open a task in its original chat, then return to the same call.
+- You can keep talking while a Mico works. It reports the result at a pause, asks for input when needed and can look up earlier exchanges from the current call.
+- Ask the Mico to continue a long answer to hear the next part without starting the task again.
+- Supported hosted calls can last up to 30 minutes within the same spending limits. A warning appears when the call uses 80% of its budget.
+
+### Fixed
+
+- Micos can use a typical set of tools with a 32k context again. Dashboard examples load only when requested.
+- After a rollback, owners can create public links again. Password-protected links stay private and use a separate address.
+- Brief network interruptions can resume the same live call without repeating requests. Replacing a disconnected microphone keeps mute on.
+- The call distinguishes finished, cancelled and unconfirmed work. Interrupting a reply or switching chats cannot approve a pending action.
+
+## [0.160.0] - 2026-12-28
+
+### Added
+
+- When enabled, the Mac web preview can request a new session from Mycellios. Enter the pairing code on the official site and confirm access to your account. Passkeys stay on the official site.
+- Allow a separate personal consent for Centinela to review an Ataula API recovery or a joint API and web registration in Boat.
+
+### Changed
+
+- Hosted live calls can last up to 30 minutes with a compatible app. Existing Credit limits still apply.
+
+### Fixed
+
+- Mycellios Dev waits until you request a sign-in code before starting verification. You can retry without retyping your email address.
+- Opening the app with a local account no longer reports an authorization error for an unlinked Credits wallet.
+
+## [0.159.0] - 2026-12-27
+
+### Added
+
+- Choose Gmail and Google Calendar for each Mico in Proactive look settings. Set an optional filter and see when each source was last checked.
+- Review time-sensitive updates under Now and quieter ones under Today. Open an alert to jump to the matching reply in the chat.
+- Owners can link a compatible OAuth connection to a private scheduled routine. Each run reads the current daily summary without granting the Mico general access to the connection.
+
+### Changed
+
+- Routine notifications on mobile now show your Mico’s name as the sender when previews are on. Scheduled updates are prompted to lead with what happened, group related news and suggest a useful next step.
+- Micos now accompany you when you sign in. Type or paste the six digits to verify your email automatically, and see when you can request another code.
+- Choose a passkey where supported or request a code in your browser if the in-app security check fails. Enter the code in the original window to continue.
+- After verifying your email, you can save a passkey for next time or continue without one.
+
+### Fixed
+
+- Fixed a release check that could delay Agent updates when the language selection screen had no reference images for desktop, tablet, or mobile.
+
 ## [0.158.0] - 2026-12-27
 
 ### Security

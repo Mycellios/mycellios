@@ -1,5 +1,6 @@
 /** Run screen: browser contribution and owned native nodes. */
 export const en = {
+  "contribute.salad.managed": "Manage this device through its Salad group.",
   "contribute.title": "Your devices",
   "contribute.browser.title": "This browser",
   "contribute.browser.connected": "Connected",
@@ -152,6 +153,7 @@ export const en = {
 } as const;
 
 export const es: Record<keyof typeof en, string> = {
+  "contribute.salad.managed": "Gestiona este dispositivo desde su grupo de Salad.",
   "contribute.title": "Tus dispositivos",
   "contribute.browser.title": "Este navegador",
   "contribute.browser.connected": "Conectado",

@@ -18,7 +18,8 @@ const turboTests = ['turbo_test.py', 'turbo_python_test.py'];
 const linuxInstallerTest = `${desktopScripts}/linux-installer.test.mjs`;
 const turboFiles = new Set([...turboPython, ...turboTests, 'turbo-prerm', 'turbo-requirements.txt',
   'mycellios-turbo.service', 'linux-installer.mjs', 'linux-installer.test.mjs'].map(name => `${desktopScripts}/${name}`));
-const installerPython = new Set(['deploy/installers/publisher.py', 'deploy/installers/test_publisher.py']);
+const saladPython = new Set(['scripts/salad-pair-receiver.py', 'scripts/salad-pair-receiver.test.py']);
+const installerPython = new Set(['deploy/installers/publisher.py', 'deploy/installers/test_publisher.py', 'deploy/installers/test_early_android.py']);
 // The private memory-embedding replica and forwarder tests use only the standard library.
 const memoryEmbeddingPython = new Set(['python/distributed_runtime/qwen06_embedding_service.py',
   'python/distributed_runtime/qwen06_embedding_forwarder.py', 'python/tests/test_qwen06_embedding_service.py',
@@ -100,7 +101,10 @@ const museMediaPython = new Set(['scripts/antseed-muse/media.py', 'scripts/antse
 const antseedWhisperPython = new Set(['scripts/antseed-whisper/bridge.py', 'scripts/antseed-whisper/test_bridge.py']);
 const antseedKittenPython = new Set(['scripts/antseed-kitten/bridge.py', 'scripts/antseed-kitten/engine.py',
   'scripts/antseed-kitten/test_bridge.py']);
-export const uncoveredNativeFiles = files => files.filter(f => /\.(py|cpp|cc|c|h|hpp|rs)$/.test(f) && f !== mediaWorker && !museRouterPython.has(f) && !museMediaPython.has(f) && !antseedWhisperPython.has(f) && !antseedKittenPython.has(f) && !transcriptionPython.has(f) && !turboFiles.has(f) && !installerPython.has(f) && !memoryEmbeddingPython.has(f) && !speculationPython.has(f) && !ggufStagePython.has(f) && !kokoroPython.has(f) && !checkpointControlPython.has(f) && !linkProbePython.has(f) && !speechServicePython.has(f) && !zonosPython.has(f) && !stageSeedPython.has(f) && !modelProfilePython.has(f) && !hostedAssetRotationPython.has(f) && !pageBrowserFile(f));
+const preOwnerLauncher = new Set([
+  'src/agent/scripts/qa_pre_owner_launcher.py', 'src/agent/scripts/qa_pre_owner_launcher_test.py',
+]);
+export const uncoveredNativeFiles = files => files.filter(f => /\.(py|cpp|cc|c|h|hpp|rs)$/.test(f) && f !== mediaWorker && !museRouterPython.has(f) && !museMediaPython.has(f) && !antseedWhisperPython.has(f) && !preOwnerLauncher.has(f) && !antseedKittenPython.has(f) && !transcriptionPython.has(f) && !turboFiles.has(f) && !saladPython.has(f) && !installerPython.has(f) && !memoryEmbeddingPython.has(f) && !speculationPython.has(f) && !ggufStagePython.has(f) && !kokoroPython.has(f) && !checkpointControlPython.has(f) && !linkProbePython.has(f) && !speechServicePython.has(f) && !zonosPython.has(f) && !stageSeedPython.has(f) && !modelProfilePython.has(f) && !hostedAssetRotationPython.has(f) && !pageBrowserFile(f));
 
 // Shared barrels must not expand a focused change into the complete Agent suite.
 // Keep executable tests in the source directory, including named regression siblings.
@@ -121,6 +125,8 @@ export function agentAffectedTestFiles(sources, available) {
 }
 export function planChecks(files, availableAgentTests) {
   const code = files.filter(f => /\.[cm]?[jt]sx?$/.test(f) && !f.endsWith('.d.ts'));
+  const saladPairing = files.some(f => f.startsWith('scripts/salad-pair') || f === 'scripts/salad-node-preflight.mjs'
+    || f === 'src/contracts/salad-group.ts' || f.startsWith('src/coordinator/salad-group-'));
   const visual = f => /\.(md|png|svg|jpg|webp|css|po)$/.test(f);
   const parity = files.some(f => ['config/agent-source.json', 'scripts/agent-source.mjs',
     'src/agent/packages/core/src/compact-mico-avatar.ts', 'src/agent/apps/web/public/mycellios/loader.svg',
@@ -263,6 +269,8 @@ with tempfile.TemporaryDirectory() as tmp:
   // Verify the pinned release copy before running any build scripts from it.
   if (files.some(f => f.startsWith('src/agent/') || f === 'config/agent-source.json' || f === 'config/agent-release.json' || f === 'scripts/agent-source.mjs'))
     add('.', 'node', ['scripts/agent-source.mjs'], 'Agent source matches reviewed main revision');
+  if (files.some(f => preOwnerLauncher.has(f) || f === 'scripts/check-pre-owner-launcher.sh'))
+    add('.', 'bash', ['scripts/check-pre-owner-launcher.sh'], 'PRE owner launcher in an offline container');
   // Private names (people, companies, retired products) never return; see the script.
   add('.', 'node', ['scripts/verify-private-terms.mjs'], 'private terms');
   // Nucleus skips the pre-deploy database copy unless these paths change; DDL elsewhere would bypass it.
@@ -279,6 +287,15 @@ with tempfile.TemporaryDirectory() as tmp:
     for (const test of turboTests) add(desktopScripts, 'python3', ['-I', '-B', test], `Desktop Turbo ${test}`);
     add(desktopScripts, 'sh', ['-n', 'turbo-prerm'], 'Desktop Turbo removal script syntax');
     add('.', 'node', ['--test', linuxInstallerTest], 'Desktop Turbo Linux installer');
+  }
+  if (saladPairing) {
+    const venv = '.ci/salad-pair-venv';
+    add('.', 'python3', ['-m', 'venv', venv], 'Salad identity receiver environment');
+    add('.', `${venv}/bin/python`, ['-m', 'pip', 'install', '--no-index', '--require-hashes', '--no-deps', '--only-binary=:all:', '-r', 'scripts/salad-pair-requirements.txt'], 'Pinned Salad pairing dependencies');
+    add('.', `${venv}/bin/python`, ['-I', '-B', 'scripts/salad-pair-receiver.test.py'], 'Salad identity, isolation and signing');
+    for (const test of ['scripts/salad-pair.test.mjs', 'scripts/salad-node-preflight.test.mjs']) {
+      if (!code.includes(test)) add('.', 'node', ['--test', test], 'Salad placement and ownership');
+    }
   }
   if (files.some(f => installerPython.has(f))) {
     add('.', 'python3', ['-B', '-m', 'unittest', 'discover', '-s', 'deploy/installers', '-p', 'test_*.py'], 'installer promotion ownership, signing and recovery boundaries');
@@ -350,7 +367,8 @@ with tempfile.TemporaryDirectory() as tmp:
     add('sidecars/demo-video', 'env', [...(process.env.CI === 'true' ? ['DEMO_VIDEO_CHROMIUM_SANDBOX=0'] : []), 'npm', 'test'], 'demo-video recorder tests');
   }
   // Agent's browser contribution imports the root-owned mobile runtime and its WebGPU types.
-  if (root || agentWeb) add('.', 'npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], 'root locked dependencies');
+  if (root || agentWeb || saladPairing) add('.', 'npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], 'root locked dependencies');
+  if (saladPairing && !rootScriptTests.includes('scripts/salad-pair-group.test.mjs')) rootScriptTests.push('scripts/salad-pair-group.test.mjs');
   for (const file of rootScriptTests) add('.', 'node', ['--test', file], `test: ${file}`);
   if (root) {
     for (const script of ['verify:structure', 'verify:architecture', 'verify:component-boundaries']) add('.', 'npm', ['run', script], script);
@@ -364,6 +382,9 @@ with tempfile.TemporaryDirectory() as tmp:
       'landing/src/rebrand/forest-bootstrap.test.ts']) if (!tests.includes(file)) tests.push(file);
     if (tests.length) add('.', 'node', ['node_modules/vitest/vitest.mjs', 'run', ...tests, '--maxWorkers', '2', '--no-file-parallelism'], 'root changed tests');
     if (related.length) add('.', 'node', ['node_modules/vitest/vitest.mjs', 'related', ...related, '--run', '--passWithNoTests', '--maxWorkers', '2', '--no-file-parallelism'], 'root affected tests');
+    if (files.some(f => /^(src\/(coordinator|contracts)\/salad-group|tests\/(fixtures\/)?salad-group)/.test(f))) {
+      add('.', 'node', ['scripts/test-referrals-postgres.mjs', 'tests/salad-group.postgres.test.ts'], 'isolated PostgreSQL group authorization and replacements');
+    }
     if (files.some(f => /^(src\/economy\/(managed-|promotional-credits|referrals|wallet-topups|contribution-credit-wallet)|src\/coordinator\/(managed-|referral-routes|wallet-topup-routes)|src\/core\/managed-provider-config|tests\/(managed-|referrals\.)|scripts\/test-referrals-postgres)/.test(f))) {
       add('.', 'node', ['scripts/test-referrals-postgres.mjs', 'tests/managed-purchases.postgres.test.ts', 'tests/referrals.postgres.test.ts'], 'isolated managed wallet and referral PostgreSQL');
     }

@@ -6,63 +6,7 @@ import { PromotionalCredits } from "./promotional-credits.js";
 import { managedCharge, usdAtoms, VOICE_PROVIDER } from "./managed-pricing.js";
 import { sha256CanonicalEvidence } from "../core/json.js";
 
-/** Apply separately as migration owner. No runtime DDL and no native inference evidence. */
-export const managedPurchasesSchemaSql = `
-CREATE TABLE IF NOT EXISTS economic_vast_consent (
-  account_id TEXT PRIMARY KEY, notice TEXT NOT NULL, accepted BOOLEAN NOT NULL, updated_at BIGINT NOT NULL
-);
-ALTER TABLE economic_vast_consent ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON economic_vast_consent FROM PUBLIC;
-CREATE TABLE IF NOT EXISTS economic_managed_purchases (
-  usage_id TEXT PRIMARY KEY REFERENCES economic_credit_holds(id),
-  account_id TEXT NOT NULL, key_digest TEXT NOT NULL, request_digest TEXT NOT NULL,
-  provider TEXT NOT NULL, model TEXT NOT NULL, maximum_usd TEXT NOT NULL,
-  state TEXT NOT NULL CHECK(state IN ('reserved','submitted','uncertain','settled','released')),
-  provider_receipt_id TEXT, upstream_usd TEXT, upstream_microunits BIGINT,
-  fee_microunits BIGINT, total_microunits BIGINT,
-  receipt_digest TEXT, response_json TEXT, pending_receipt_json TEXT, remote_job_json TEXT, created_at BIGINT NOT NULL,
-  UNIQUE(account_id,key_digest),
-  CHECK(state <> 'settled' OR (provider_receipt_id IS NOT NULL AND receipt_digest IS NOT NULL
-    AND upstream_microunits >= 0 AND fee_microunits >= 0
-    AND total_microunits = upstream_microunits + fee_microunits))
-);
-CREATE UNIQUE INDEX IF NOT EXISTS economic_managed_receipt_identity
-  ON economic_managed_purchases(provider,provider_receipt_id) WHERE provider_receipt_id IS NOT NULL;
-REVOKE ALL ON economic_managed_purchases FROM PUBLIC;
-ALTER TABLE economic_managed_purchases ENABLE ROW LEVEL SECURITY;
-ALTER TABLE economic_managed_purchases ADD COLUMN IF NOT EXISTS remote_job_json TEXT;
-ALTER TABLE economic_managed_purchases ADD COLUMN IF NOT EXISTS poll_until BIGINT NOT NULL DEFAULT 0;
-ALTER TABLE economic_managed_purchases ADD COLUMN IF NOT EXISTS settled_at BIGINT;
-ALTER TABLE economic_managed_purchases ADD COLUMN IF NOT EXISTS operator_sponsored BOOLEAN NOT NULL DEFAULT false;
-ALTER TABLE economic_managed_purchases ADD COLUMN IF NOT EXISTS safety_stop BOOLEAN NOT NULL DEFAULT false;
-CREATE INDEX IF NOT EXISTS economic_managed_safety_stop ON economic_managed_purchases(provider) WHERE safety_stop=true;
-ALTER TABLE economic_managed_purchases ADD COLUMN IF NOT EXISTS funding_cost_basis_points BIGINT NOT NULL DEFAULT 0 CHECK(funding_cost_basis_points BETWEEN 0 AND 100000);
-ALTER TABLE economic_managed_purchases ADD COLUMN IF NOT EXISTS funding_cost_microunits BIGINT NOT NULL DEFAULT 0 CHECK(funding_cost_microunits >= 0);
-ALTER TABLE economic_managed_purchases DROP CONSTRAINT IF EXISTS economic_managed_purchases_check;
-ALTER TABLE economic_managed_purchases DROP CONSTRAINT IF EXISTS managed_purchase_total;
-ALTER TABLE economic_managed_purchases ADD CONSTRAINT managed_purchase_total CHECK(state <> 'settled' OR
- (provider_receipt_id IS NOT NULL AND receipt_digest IS NOT NULL AND upstream_microunits IS NOT NULL AND upstream_microunits >= 0
-  AND fee_microunits IS NOT NULL AND fee_microunits >= 0 AND total_microunits IS NOT NULL
-  AND total_microunits = upstream_microunits + funding_cost_microunits + fee_microunits));
-ALTER TABLE economic_credit_holds DROP CONSTRAINT IF EXISTS economic_credit_holds_amount_microunits_check;
-ALTER TABLE economic_credit_holds ADD CONSTRAINT economic_credit_holds_amount_microunits_check CHECK(amount_microunits >= 0);
-`;
-
-/** The migration owner names the coordinator's existing native DB role; no browser grants. */
-export function managedPurchasesAccessSchemaSql(runtimeRole: string): string {
-  if (!/^[a-z_][a-z_0-9]{0,62}$/.test(runtimeRole)) throw new Error("managed_runtime_role_invalid");
-  return `DO $access$ DECLARE role_name text; BEGIN
-    FOR role_name IN SELECT rolname FROM pg_catalog.pg_roles WHERE rolname IN ('anon','authenticated','service_role') LOOP
-      EXECUTE format('REVOKE ALL ON economic_managed_purchases,economic_vast_consent FROM %I',role_name);
-    END LOOP;
-  END;$access$;
-  DROP POLICY IF EXISTS managed_native_access ON economic_vast_consent;
-  CREATE POLICY managed_native_access ON economic_vast_consent TO "${runtimeRole}" USING (true) WITH CHECK (true);
-  GRANT SELECT,INSERT,UPDATE ON economic_vast_consent TO "${runtimeRole}";
-  DROP POLICY IF EXISTS managed_native_access ON economic_managed_purchases;
-  CREATE POLICY managed_native_access ON economic_managed_purchases TO "${runtimeRole}" USING (true) WITH CHECK (true);
-  GRANT SELECT,INSERT,UPDATE ON economic_managed_purchases TO "${runtimeRole}";`;
-}
+export { managedPurchasesAccessSchemaSql, managedPurchasesSchemaSql } from "./managed-purchases-schema.js";
 
 /** Free managed requests one account may start per UTC day unless the operator configures another limit. */
 export const DEFAULT_FREE_DAILY_REQUESTS = 50;
@@ -129,15 +73,20 @@ export class ManagedPurchases {
       if (usdAtoms(input.maximumUsd) === 0n) await this.assertFreeAllowance(input.accountId, input.provider, now);
       const budget = await managedAdmissionBudget(this.db, input.accountId, now, this.dailyLimitMicrounits, this.eventBudget);
       if (budget.used + amount > budget.limit) throw new Error("managed_operator_budget_exceeded");
-      if (this.totalLimitMicrounits !== undefined) {
+      // Dedicated rentals are paid by uptime. Keep their daily holds and user charges,
+      // but do not spend the prepaid supplier envelope. Never reclassify old receipts.
+      const rental = input.provider === "salad-muse" && input.model === "mycellios/managed/vast/muse";
+      if (input.provider === "salad-muse" && (!rental || funding !== 0)) throw new Error("managed_reservation_invalid");
+      if (!rental && this.totalLimitMicrounits !== undefined) {
         const lifetime = await this.db.raw.prepare(`SELECT COALESCE(SUM(CASE WHEN p.state='settled' THEN p.total_microunits
           ELSE h.amount_microunits END),0) AS total FROM economic_managed_purchases p
           JOIN economic_credit_holds h ON h.id=p.usage_id
-          WHERE p.state IN ('settled','reserved','submitted','uncertain')`).get();
+          WHERE p.state IN ('settled','reserved','submitted','uncertain')
+            AND NOT (p.provider='salad-muse' AND p.model='mycellios/managed/vast/muse')`).get();
         if (Number(lifetime?.total ?? 0) + amount > this.totalLimitMicrounits) throw new Error("managed_operator_budget_exceeded");
       }
       // Pin coverage at admission. The full hold still bounds receipts and operator exposure.
-      const sponsored = this.sponsoredAccountSha256 !== undefined && input.provider === "vast-gguf"
+      const sponsored = this.sponsoredAccountSha256 !== undefined && (input.provider === "vast-gguf" || rental)
         && (input.model === "mycellios/managed/vast/muse" || input.model === "mycellios/managed/vast/qwen4-35b-a3b")
         && input.accountId.length > 0 && !/^(guest|demo):/.test(input.accountId)
         && createHash("sha256").update(input.accountId).digest("hex") === this.sponsoredAccountSha256();
@@ -165,7 +114,8 @@ export class ManagedPurchases {
     if (Number(row?.used ?? 0) >= this.freeDailyRequests) throw new Error("managed_free_daily_limit_reached");
   }
   async assertAdmitting(provider:string) {
-    if(await this.db.raw.prepare("SELECT 1 FROM economic_managed_purchases WHERE provider=? AND safety_stop=true LIMIT 1").get(provider))
+    const peer = provider === "salad-muse" ? "vast-gguf" : provider === "vast-gguf" ? "salad-muse" : provider;
+    if(await this.db.raw.prepare("SELECT 1 FROM economic_managed_purchases WHERE provider IN (?,?) AND safety_stop=true LIMIT 1").get(provider,peer))
       throw new Error("managed_provider_safety_stop");
   }
   /** Durable claim precedes any paid side effect. A crash/timeout is never retried as a new purchase. */
@@ -244,7 +194,7 @@ export class ManagedPurchases {
           JOIN api_usage u ON u.id=p.usage_id AND u.user_id=p.account_id AND u.model=p.model
           JOIN api_contribution_funded_usage f ON f.usage_id=u.id
           WHERE p.usage_id=? AND p.account_id=? AND p.provider=? AND p.model=?
-            AND ((p.provider IN ('vast-gguf','antseed','antseed-gateway') AND p.model LIKE 'mycellios/managed/%')
+            AND ((p.provider IN ('vast-gguf','salad-muse','antseed','antseed-gateway') AND p.model LIKE 'mycellios/managed/%')
               OR (p.provider IN ('free-pool','free-openrouter','free-groq','free-cloudflare','free-native')
                 AND p.model='mycellios/managed/free' AND p.maximum_usd='0' AND h.amount_microunits=0 AND p.remote_job_json IS NULL))
             AND p.state IN ('submitted','uncertain') AND p.created_at<=? AND p.poll_until=? AND p.poll_until>?

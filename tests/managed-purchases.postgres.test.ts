@@ -1,4 +1,4 @@
-import { SharedMedia } from "../src/coordinator/shared-gpu.js";
+import { SharedMedia, SharedMuse } from "../src/coordinator/shared-gpu.js";
 import { FREE_ROUTE_ID, freeRouteModel } from "../src/coordinator/managed-free-offers.js";
 import type { ManagedTextBackend } from "../src/coordinator/managed-text-router.js";
 import { GgufAdmission } from "../src/scheduler/gguf-admission.js";
@@ -148,6 +148,40 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
     await store.initialize();
     return store;
   }
+  it("separates only dedicated Salad text from prepaid suppliers and keeps daily limits and replay", async () => {
+    const store = await sponsoredFor("bob", 1000000, 1);
+    const model = "mycellios/managed/vast/muse";
+    const body = { ...input, model };
+    const consent = new VastConsent(db);
+    const pool = new SharedMuse({ key: "fixture", muse: "https://muse.salad.cloud", museOnly: true });
+    vi.spyOn(pool, "ready").mockResolvedValue(true);
+    const send = vi.spyOn(pool, "run").mockImplementation(async () => {
+      const reply = { id: "dedicated", choices: [{ index: 0, delta: { content: "ok" }, finish_reason: "stop" }],
+        usage: { prompt_tokens: 100, completion_tokens: 10 } };
+      return new Response("data: " + JSON.stringify(reply) + "\n\ndata: [DONE]\n\n");
+    });
+    const router = new ManagedTextRouter([vastBackend(undefined, consent, undefined, undefined, pool)]);
+    const service = new ManagedGateway(db, store, api, router, 100000);
+    await expect(service.quote("bob", body)).rejects.toThrow("consent_required");
+    await db.raw.prepare("INSERT INTO economic_vast_consent(account_id,notice,accepted,updated_at) VALUES(?,?,true,?)")
+      .run("bob", vastVersion, Date.now());
+    const quote = await service.quote("bob", body);
+    for (let i = 0; i < 2; i++)
+      expect(await service.execute("bob", null, "salad-test", body, quote.token)).toMatchObject({ status: "completed" });
+    expect(send).toHaveBeenCalledTimes(1);
+    const row = await store.find("bob", "salad-test");
+    expect(row).toMatchObject({ provider: "salad-muse", state: "settled", total_microunits: 7, operator_sponsored: true });
+    const next = { usageId: "unused", accountId: "bob", key: "salad-next", digest: "test", model,
+      provider: "salad-muse", maximumUsd: "0.00001" };
+    await expect((await sponsoredFor("bob", 10, 1)).reserve(next)).rejects.toThrow("managed_operator_budget_exceeded");
+    await expect(store.reserve({ ...next, provider: "vast-gguf" })).rejects.toThrow("managed_operator_budget_exceeded");
+    await expect(store.reserve({ ...next, model: model + "-other" })).rejects.toThrow("managed_reservation_invalid");
+    await expect((await sponsoredFor("alice", 1000000, 1)).reserve(next)).rejects.toThrow("insufficient_contribution_credits");
+    const { id } = await api.beginUsage("alice", null, { model, messages: [] }, true);
+    await (await sponsoredFor("alice", 1000000, 11)).reserve({ ...next, accountId: "alice", usageId: id, provider: "vast-gguf" });
+    await db.raw.prepare("UPDATE economic_managed_purchases SET safety_stop=true WHERE usage_id=?").run(id);
+    await expect(service.quote("bob", body)).rejects.toThrow("managed_provider_safety_stop");
+  });
   it.each(["muse", "qwen4-35b-a3b"])("sponsors %s at zero balance with consent, usage and a single receipt", async model => {
     const store = await sponsoredFor("bob");
     const consent = new VastConsent(db);
@@ -315,11 +349,14 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
     try {
       expect((await send(undefined,"")).statusCode).toBe(403);
       expect((await send(undefined,"omni-v1\n","voice")).statusCode).toBe(403);
-      expect((await send()).json()).toEqual({micros:192307});
+      expect((await send()).json()).toEqual({micros:192307, maxMinutes:30});
       expect(await wallet.reserved("alice")).toBe(200000);
       userId="bob";
       expect((await send("0.12")).statusCode).toBe(409);
       userId="alice";
+      const call = (await purchases.find("alice", "omni:" + id))!;
+      // The minute-by-minute recovery job must still accept a receipt at hang-up.
+      expect(await wallet.expireVoiceHolds(Number(call.created_at) + 30 * 60_000)).toBe(0);
       expect((await send("0.12")).json()).toEqual({micros:124800});
       expect((await send("0.12")).json()).toEqual({micros:124800});
       expect((await wallet.summary("account","alice")).availableMicrounits).toBe(1875200);
@@ -337,7 +374,7 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
     };
     try {
       expect((await request(undefined,"wrong")).statusCode).toBe(403);
-      expect((await request()).json()).toEqual({micros:100000});
+      expect((await request()).json()).toEqual({micros:100000, maxMinutes:30});
       expect((await request()).statusCode).toBe(409);
       userId = "bob";
       expect((await request("0")).statusCode).toBe(409);
@@ -347,21 +384,22 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
       expect((await wallet.summary("account","alice")).availableMicrounits).toBe(1999444);
     } finally { await app.close(); }
   });
-  it.each(["voice", "omni"])("recovers lost %s receipts once across restarts without charging a late retry", async route => {
-    const omni = route === "omni";
+  it.each(["voice", "omni", "lens"])("recovers lost %s receipts once across restarts without charging a late retry", async route => {
+    const prefix = route === "voice" ? "" : route + "-v1\n";
     const app = Fastify(), secret = "x".repeat(64), authorization = "Bearer fixture";
     mountVoiceWallet(app, db, wallet, purchases, api, () => ({userId:"alice", apiKeyId:null}), secret, 100000);
     const id = crypto.randomUUID();
     const request = (usd?: string) => {
       const payload = JSON.stringify({id, time: Date.now(), usd});
       return app.inject({method:"POST", url:"/v1/managed/" + route, payload, headers:{authorization,
-        "content-type":"application/json", "x-voice-signature":createHmac("sha256",secret).update((omni ? "omni-v1\n" : "") + authorization+"\n"+payload).digest("hex")}});
+        "content-type":"application/json", "x-voice-signature":createHmac("sha256",secret).update(prefix + authorization+"\n"+payload).digest("hex")}});
     };
     const second = await MeshDatabase.openPostgres(url!, schema);
     try {
-      expect((await request()).json()).toEqual({micros:omni ? 96153 : 100000});
+      expect((await request()).json()).toEqual(route === "lens" ? { micros: 96153 } :
+        { micros: route === "omni" ? 96153 : 100000, maxMinutes: 30 });
       const row = (await purchases.find("alice", route + ":" + id))!;
-      const deadline = Number(row.created_at) + 20 * 60_000;
+      const deadline = Number(row.created_at) + (route === "lens" ? 20 : 35) * 60_000;
       const restarted = new ContributionCreditWallet(second, ledger);
       await restarted.initialize();
       expect(await restarted.expireVoiceHolds(deadline - 1)).toBe(0);

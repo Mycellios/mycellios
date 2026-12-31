@@ -127,6 +127,137 @@ cloud machines, require separate secure enrollment delivery per device. Keep
 account credentials, enrollment bundles and node keys out of shared images.
 A replacement with a different physical identity requires fresh qualification.
 
+For a three-replica Salad group, run the read-only placement check on the
+Linux operator machine before creating enrollments. Supply `SALAD_API_KEY` only to
+the local command via the secret manager. Use the private key corresponding
+to the public key registered in Salad.
+
+```sh
+node scripts/salad-node-preflight.mjs ORG PROJECT GROUP /path/to/ssh-key
+```
+
+Exit 1 means the inventory, host verification or probe failed. Exit 2 lists
+blockers against the default 60% CPU and 8192 MiB policy. Exit 0 only permits
+further qualification. Each result contains a distinct `salad` object for
+the matching node's `isolation.salad` alongside `mode: "linux-cgroup-v2"`.
+Keep it outside the shared image. Start the node directly in the container
+with the Salad-provided group, instance and machine variables intact. The
+standard host systemd unit changes the cgroup and does not inherit them.
+On rollback, stop the node and remove this field before loading the config
+with an older client. Do not reuse its enrollment on a different machine.
+The node checks the local group, instance
+and machine before admission, then verifies the actual kernel limits.
+The resource request in the group configuration cannot prove those limits.
+After a replacement, retire the previous enrollment and qualify the new
+device separately. Never copy identity material to a replacement.
+
+### Pair a Salad device without advertising compute
+
+The separate ownership tool runs a short identity receiver on each of three
+ready x86-64 Salad containers over individually pinned SSH connections. The
+receiver requires CPython 3.12, libseccomp, the Salad placement variables and
+one NVIDIA GPU. The operator needs Node.js and working user-scoped
+`systemd-creds`. Keep the provider key on that machine. Dependencies are
+verified against `scripts/salad-pair-requirements.txt` and extracted into a
+temporary directory, leaving the container's Python installation untouched.
+
+```sh
+node scripts/salad-pair.mjs probe ORG PROJECT GROUP /absolute/ssh-key
+node scripts/salad-pair.mjs prepare ORG PROJECT GROUP /absolute/ssh-key /private/state
+node scripts/salad-pair.mjs prove ORG PROJECT GROUP /absolute/ssh-key /private/state
+```
+
+Probe checks the placement, runs an ephemeral signing test and reports the
+native blockers separately. The receiver requires the expected Salad group
+in cgroup v2 and in every resource hierarchy. Some hosts also list
+`name=systemd` at the root. This entry tracks processes without controlling
+resources. The identity check accepts it only as the first of two entries,
+followed by the expected v2 group. The receiver and PID 1 must report
+identical cgroup membership in that case.
+
+The signing process drops root, restricts CPU
+affinity to one processor, sets a five-second CPU budget and a 256 MiB address
+space limit, disables core dumps and uses a syscall filter to forbid new
+threads, processes, executable launches and network connections. These
+kernel limits apply only to the short signing process. The existing pilot
+and any future native worker have separate resource requirements.
+
+Prepare stores an encrypted PKCS#8 Ed25519 key under `/var/lib/mycellios-pair`
+on each replica and seals its unique wrapping key to the operator's user
+and host. Keep the operator state directory private (0700) and use the same
+host and user for the rest of the operation. Prove reopens each key and
+checks fresh signatures against the pinned public keys. This verifies key
+possession on the observed placement and assumes an honest host. It cannot
+attest the host OS. Stop on any mismatch or replacement.
+
+After proof succeeds for all three, use **Contribute** on the production web
+dashboard while signed in to the intended personal account. Generate three
+separate one-use pairing bundles from that same account. Pass a JSON array of
+the three bundles on a private pipe to
+`node scripts/salad-pair.mjs pair ORG PROJECT GROUP /absolute/ssh-key /private/state`.
+Keep bundles out of command arguments, logs and chat. The operator submits
+the verified public keys to the coordinator. No account session, enrollment
+bundle or Salad API key is sent to the containers. Each grant is redeemed
+independently. If an operation stops, inspect the private receipts and
+compare the node IDs and fingerprints against the account's `GET /v1/nodes`
+before further action. An outstanding pending record without a matching
+receipt prevents blind retries. After verifying a partial batch, supply
+only fresh bundles for the remaining unpaired devices in the same group.
+The coordinator identifies the owner on redemption. A mismatched owner
+stops subsequent submissions but does not reverse earlier redemptions.
+A receipt establishes ownership only. No worker is registered and no
+contribution credits are due until the native qualification below succeeds.
+
+### Authorize one personal Salad group
+
+Use this alternative for a group with changing placements. It requires an
+existing personal pairing receipt and a fresh approval in the same account.
+The original device remains independent. The operator host must have Node.js
+24, locked root dependencies, the same user-scoped credential service and
+the private state directory described above. Keep `SALAD_API_KEY` on that
+host. The group must use a digest-pinned image and at most three replicas.
+
+```sh
+node scripts/salad-pair-group.mjs invite ORG PROJECT GROUP /private/state ANCHOR_NODE_ID
+node scripts/salad-pair-group.mjs status /private/state GRANT_ID
+node scripts/salad-pair-group.mjs sync /private/state GRANT_ID /absolute/ssh-key
+node scripts/salad-pair-group.mjs watch /private/state GRANT_ID /absolute/ssh-key
+```
+
+Give the owner the review link privately. The signed description contains a
+pseudonymous account reference and the original device fingerprint. The
+owner checks the operator fingerprint independently, then explicitly approves
+the group under **Contribute → Personal Salad group**. Opening the link only
+reviews the request. An unused invitation expires after 23 hours. The
+approved permission lasts until revoked. Do not issue a second invitation
+to recover a lost response. Check the account panel and signed status first.
+
+After approval use `sync` once or run one foreground `watch` client. The
+client checks the signed grant state and Salad inventory at one-minute
+intervals. It checks each new placement through pinned SSH and verifies a
+fresh signature, then confirms the provider inventory again before submitting
+the changes. Unchanged placements refresh their proofs hourly. A temporary
+failure leaves an existing placement pending verification. A successful
+inventory that drops a placement retires its key. A missing provider response
+cannot retire devices. A denied request, changed group scope or inconsistent
+identity stops the client. Resolve the cause before restarting. Only the
+owner can revoke the permission and retire all group members in the panel.
+Changing operator, group version or image requires revocation and a new
+invitation. Stopping the client pauses synchronization while preserving the
+last recorded state.
+
+These devices are offline ownership records. The signatures do not attest
+the host OS, authorize inference or generate Credits. See
+`specs/salad-group-pairing/spec.md` for the trust boundary. Run the Node and
+Python pairing tests, `tests/salad-group.test.ts` and
+`node scripts/test-referrals-postgres.mjs tests/salad-group.postgres.test.ts`
+on a disposable database. After building the landing, run
+`node --import tsx scripts/verify-salad-group-ui.mjs` for a local browser
+check with synthetic account and hardware.
+Retire stale records through normal account controls on replacement.
+
+### Activate native Muse on an isolated device
+
 For an isolated trial, use one spare or drained host. Keep the previous service
 recoverable. Do not start the new node alongside the pilot or a private GGUF
 launcher on the same GPU. Set `MYCELLIOS_MUSE_NODE` in the node service to a JSON
