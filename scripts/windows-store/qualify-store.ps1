@@ -66,10 +66,11 @@ try {
 
   # A saved "this PC" setup makes the real app start its bundled local server at launch,
   # from the read-only install directory. 45173 is the Desktop's default local address.
-  New-Item -ItemType Directory -Force $userData | Out-Null
-  '{"mode":"new","serverUrl":"http://127.0.0.1:45173"}' | Set-Content -LiteralPath (Join-Path $userData 'setup.json') -Encoding ascii
-  # Windows may redirect what a packaged app writes under AppData to its own package folder.
+  # It is saved in the package's private AppData, so the app runs like a first Store install:
+  # Windows redirects what a packaged app writes under AppData to that folder.
   $privateData = Join-Path $env:LOCALAPPDATA "Packages\$($package.PackageFamilyName)\LocalCache\Roaming\Mycellios Agent"
+  New-Item -ItemType Directory -Force $privateData | Out-Null
+  '{"mode":"new","serverUrl":"http://127.0.0.1:45173"}' | Set-Content -LiteralPath (Join-Path $privateData 'setup.json') -Encoding ascii
 
   $processId = [PackagedApp]::Start("$($package.PackageFamilyName)!$($receipt.applicationId)")
   $window = $false

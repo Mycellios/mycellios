@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
-import { STORE_ID, storeAware, storeConfig, storeIdentity } from './store-config.mjs';
+import { STORE_ID, storeAware, storeConfig, storeIdentity, storeServerEntry } from './store-config.mjs';
 
 const workflow = name => readFileSync(new URL(`../../.github/workflows/${name}.yml`, import.meta.url), 'utf8');
 
@@ -37,6 +40,44 @@ test('without the reserved names the package is only good for qualification', ()
   const identity = storeIdentity({ MICROSOFT_STORE_IDENTITY_NAME: 'Example.App' });
   assert.equal(identity.reserved, false);
   assert.equal(identity.identityName, 'Mycellios.Qualification');
+});
+
+test('the packaged server runs PostgreSQL from a copy outside the protected install', t => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'store-postgres-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const patch = readFileSync(new URL('./store-postgres.cjs', import.meta.url), 'utf8');
+  // Stands for the two ways the server loads its PostgreSQL package: by name and by resolved file.
+  const probe = `
+    const { createRequire } = require('node:module');
+    const { pathToFileURL } = require('node:url');
+    const resolved = createRequire(__filename).resolve('@embedded-postgres/windows-x64');
+    Promise.all([import('@embedded-postgres/windows-x64'), import(pathToFileURL(resolved).href)])
+      .then(loaded => console.log(JSON.stringify(loaded.map(module => module.pg_ctl))));
+  `;
+  const entry = storeServerEntry("require('./compact-resource-preload.cjs');\n" + probe, patch);
+  assert.throws(() => storeServerEntry(probe, patch), /Unexpected local server entry/);
+  const run = version => {
+    const server = path.join(root, 'WindowsApps', `Example.App_${version}_x64__hash`, 'app', 'resources', 'local-server');
+    const postgres = path.join(server, 'node_modules', '@embedded-postgres', 'windows-x64');
+    mkdirSync(path.join(postgres, 'dist'), { recursive: true });
+    writeFileSync(path.join(postgres, 'package.json'), '{"name":"@embedded-postgres/windows-x64","type":"module","exports":"./dist/index.js"}');
+    writeFileSync(path.join(postgres, 'dist', 'index.js'),
+      "import { fileURLToPath } from 'node:url';\nexport const pg_ctl = fileURLToPath(new URL('../native/pg_ctl.exe', import.meta.url));\n");
+    mkdirSync(path.join(postgres, 'native'), { recursive: true });
+    writeFileSync(path.join(postgres, 'native', 'pg_ctl.exe'), version);
+    writeFileSync(path.join(server, 'compact-resource-preload.cjs'), '');
+    writeFileSync(path.join(server, 'compact-server-entry.cjs'), entry);
+    const loaded = JSON.parse(execFileSync(process.execPath, [path.join(server, 'compact-server-entry.cjs')],
+      { env: { ...process.env, LOCALAPPDATA: root }, encoding: 'utf8' }));
+    const copy = path.join(root, 'Packages', 'Example.App_hash', 'LocalCache', 'pg', version, 'native', 'pg_ctl.exe');
+    assert.deepEqual(loaded, [copy, copy]);
+    assert.equal(readFileSync(copy, 'utf8'), version);
+    return copy;
+  };
+  const first = run('1.0.0.0');
+  assert.equal(run('1.0.0.0'), first);
+  run('1.0.1.0');
+  assert.equal(existsSync(first), false);
 });
 
 test('only an Agent release that leaves updates to the Store can be submitted', () => {

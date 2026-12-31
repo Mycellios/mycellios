@@ -52,6 +52,13 @@ export function storeConfig(installer, { version, buildResources, identity }) {
   };
 }
 
+/** Runs `patch` after the packaged resolver of the local server entry and before the server loads. */
+export function storeServerEntry(entry, patch) {
+  const resolver = /^require\('\.\/compact-resource-preload\.cjs'\);\r?\n/.exec(entry)?.[0];
+  if (!resolver) throw new Error('Unexpected local server entry');
+  return resolver + patch + entry.slice(resolver.length);
+}
+
 /**
  * The Store updates its own installs. A pinned Agent release that still runs the
  * app's updater inside the package is built and tested, but never submitted.

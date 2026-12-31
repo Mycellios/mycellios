@@ -2126,6 +2126,13 @@ separate workflow, so a Store failure never blocks or fails the other platforms.
 The Store updates its own installs, so the app turns its updater off when
 `process.windowsStore` is true. A pinned Agent release without that behaviour is
 still built and tested, but never submitted (`storeReady` in the receipt).
+That release must also omit the contribution Windows service in the Store build.
+
+Windows protects the MSIX install directory: `chmod` is refused there and
+PostgreSQL's tools cannot start from it. Only in this package, the local server
+copies its PostgreSQL package to `LocalCache\pg\<package version>` inside the
+app's own package folder and runs it from there
+(`scripts/windows-store/store-postgres.cjs`); Windows removes it with the app.
 
 The package identity name and publisher display name contain the account
 holder's name, which this tree does not carry, so they are repository variables.

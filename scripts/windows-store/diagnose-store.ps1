@@ -40,7 +40,7 @@ function Stop-Installed {
   Start-Sleep -Seconds 3
 }
 
-function Test-InstalledServer([string]$Label, [string]$Preload) {
+function Test-InstalledServer([string]$Label) {
   # Outside AppData so the log is not redirected; data under the user's Temp, as PostgreSQL needs.
   $log = Join-Path $env:RUNNER_TEMP "mycellios-store-probe-$Label.log"
   $root = Join-Path $env:LOCALAPPDATA "Temp\mycellios-store-probe-$Label"
@@ -52,12 +52,6 @@ function Test-InstalledServer([string]$Label, [string]$Preload) {
   @{ dataDir = (Join-Path $root 'data'); webRoot = "$install\app\resources\web"
      migrationsRoot = "$install\app\resources\local-server"; port = $port; token = ('0' * 64); build = 'probe' } |
     ConvertTo-Json | Set-Content -LiteralPath $config -Encoding ascii
-  $require = ''
-  if ($Preload) {
-    $shim = Join-Path $root 'preload.cjs'
-    Set-Content -LiteralPath $shim -Value $Preload -Encoding ascii
-    $require = "--require `"$shim`""
-  }
   $command = Join-Path $root 'run.cmd'
   @(
     '@echo off'
@@ -65,14 +59,14 @@ function Test-InstalledServer([string]$Label, [string]$Preload) {
     'set NODE_ENV=production'
     'set MYCELLIOS_LOCAL_SERVER_DIAGNOSTICS=1'
     "set MYCELLIOS_LOCAL_SERVER_CONFIG=$config"
-    "`"$install\app\Mycellios Desktop.exe`" $require `"$install\app\resources\local-server\compact-server-entry.cjs`" > `"$log`" 2>&1"
+    "`"$install\app\Mycellios Desktop.exe`" `"$install\app\resources\local-server\compact-server-entry.cjs`" > `"$log`" 2>&1"
     "echo exit %errorlevel% >> `"$log`""
   ) | Set-Content -LiteralPath $command -Encoding ascii
 
   $context = 'inside the package'
   try {
     Invoke-CommandInDesktopPackage -PackageFamilyName $Package.PackageFamilyName -AppId $ApplicationId `
-      -Command $env:ComSpec -Args "/d /c `"$command`"" -ErrorAction Stop
+      -Command $env:ComSpec -Args "/d /c `"$command`"" -PreventBreakaway -ErrorAction Stop
   } catch {
     $context = "outside the package ($($_.Exception.Message))"
     Start-Process -FilePath $env:ComSpec -ArgumentList "/d /c `"$command`"" -WindowStyle Hidden
@@ -103,18 +97,4 @@ function Test-InstalledServer([string]$Label, [string]$Preload) {
 }
 
 Stop-Installed
-if (-not (Test-InstalledServer 'as-shipped' '')) {
-  # Tells a refused write into the read-only install apart from anything that would fail after it.
-  $tolerant = @'
-const fs = require('node:fs/promises');
-const chmod = fs.chmod;
-fs.chmod = async (file, mode) => {
-  try { await chmod(file, mode); }
-  catch (error) {
-    console.error('chmod refused', error.code, file);
-    if (!['EPERM', 'EACCES', 'EROFS'].includes(error.code)) throw error;
-  }
-};
-'@
-  Test-InstalledServer 'tolerating-chmod' $tolerant | Out-Null
-}
+Test-InstalledServer 'as-shipped' | Out-Null
