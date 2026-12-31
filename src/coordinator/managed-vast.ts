@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import type { FastifyInstance, FastifyRequest, RouteShorthandOptions } from "fastify";
 import { z } from "zod";
 import type { MeshDatabase } from "../storage/database.js";
-import { chat, digest, museCapacity, contextMargin, maxResponseTokens, contextFor, imageCount, type Model } from "../contracts/standalone-gguf.js";
+import { chat, qwenVisionChat, digest, museCapacity, contextMargin, maxResponseTokens, contextFor, imageCount, type Model } from "../contracts/standalone-gguf.js";
 import { managedCharge, tokenCost } from "../economy/managed-pricing.js";
 import type { ManagedTextRequest } from "./managed-openrouter.js";
 import { VastCatalogUnavailable, type ManagedTextBackend } from "./managed-text-router.js";
@@ -106,7 +106,7 @@ function privateRequest(url: string, init: {
   });
 }
 
-function prepare(request: ManagedTextRequest, model: Model, vision: boolean) {
+function prepare(request: ManagedTextRequest, model: Model, vision: boolean, schema = chat) {
   const messages = request.messages.map(message => {
     if (!message || typeof message !== "object" || !("content" in message) || !Array.isArray(message.content)) return message;
     const parts = z.array(z.strictObject({ type: z.literal("text"), text: z.string() })).safeParse(message.content);
@@ -116,7 +116,7 @@ function prepare(request: ManagedTextRequest, model: Model, vision: boolean) {
   // Agent sends the OpenAI storage opt-out. GGUF has no stored completions API.
   const { store, ...options } = request;
   if (store !== undefined && store !== false) throw new Error("managed_request_invalid");
-  const parsed = chat.safeParse({ ...options, messages, model });
+  const parsed = schema.safeParse({ ...options, messages, model });
   if (!parsed.success || (!vision && imageCount(parsed.data.messages))) throw new Error("managed_request_invalid");
   const body = { ...parsed.data, stream: true, stream_options: { include_usage: true } };
   const bytes = Buffer.byteLength(JSON.stringify(body));
@@ -142,6 +142,7 @@ export function vastBackend(path: undefined | string | {secret:string;port:numbe
   const bridge = standalone ? undefined : z.strictObject({
     secret: z.string().regex(/^[a-f0-9]{64}$/), port: z.int().min(1024).max(65535),
   }).parse(typeof path === "string" ? JSON.parse(readFileSync(path, "utf8")) : path);
+  const schema = pool?.vision ? qwenVisionChat : chat;
   const base = bridge ? "http://127.0.0.1:" + bridge.port + "/gguf/v1/" : "";
   const mac = (str: string) => {
     if (!bridge) throw new Error("managed_model_unavailable");
@@ -163,8 +164,8 @@ export function vastBackend(path: undefined | string | {secret:string;port:numbe
     if (delay) await new Promise(resolve => setTimeout(resolve, delay));
     if (standalone) {
       if (!await pool?.ready().catch(() => false)) throw new VastCatalogUnavailable();
-      vision = pool.vision;
-      available = new Set(routes.filter(x => x.model === pool.model).map(x => x.id));
+      vision = pool!.vision;
+      available = new Set(routes.filter(x => x.model === pool!.model).map(x => x.id));
       last = Date.now();
       return;
     }
@@ -221,7 +222,7 @@ export function vastBackend(path: undefined | string | {secret:string;port:numbe
       }
       if (failure) {
         // Reject malformed input even when the bridge cannot report capabilities.
-        if (request && route) prepare(request, route.model, !standalone || pool!.vision);
+        if (request && route) prepare(request, route.model, !standalone || pool!.vision, schema);
         throw failure;
       }
     },
@@ -241,7 +242,7 @@ export function vastBackend(path: undefined | string | {secret:string;port:numbe
     quote(request, account) {
       const route = routes.find(x => x.id === request.model);
       if (!route || !available.has(route.id) || Date.now() - last >= 5000 || !account) throw new Error("managed_model_unavailable");
-      const { body, bytes } = prepare(request, route.model, vision);
+      const { body, bytes } = prepare(request, route.model, vision, schema);
       // Reserve for visual tokens rather than the base64 transport size.
       const images = imageCount(body.messages);
       const estimated = images ? Buffer.byteLength(JSON.stringify({
