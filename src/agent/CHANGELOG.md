@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.172.0] - 2026-12-31
+
+### Changed
+
+- A Mico that looks on its own keeps telling you what needs you even when you don't reply.
+  Before, it paused after two notices without an answer. If it was already paused for that
+  reason, turn it on again once in Settings.
+- Personal messages from JMail and JChat reach you right away more often instead of waiting
+  in today's list.
+
 ## [0.171.1] - 2026-12-31
 
 ### Fixed
