@@ -81,6 +81,13 @@ límite por petición. El alquiler se paga por tiempo, por lo que no consume
 el saldo acumulado de proveedores. Se conservan los cobros al usuario y
 las reservas pendientes. No se acreditan aportaciones de nodos personales.
 
+Para servir Qwen4 en lugar de Muse, indicar el origen `qwen` y omitir `muse` y
+`museOnly`. Es siempre un grupo dedicado: /v1/models debe anunciar qwen4-3090 con
+131 072 tokens. Admite texto e imágenes incrustadas con hasta 4096 tokens de salida. El catálogo
+publica mycellios/managed/vast/qwen4-35b-a3b y deja de publicar el de Muse, sin
+redirigir un nombre al otro. El proveedor contable conserva el nombre histórico
+salad-muse. Para volver atrás, restaurar el archivo privado anterior.
+
 En la versión 16 del grupo multimedia se inserta media-worker.py antes de la última
 llamada a start() y se llama a prepare_shared() justo antes del arranque. Mantener
 el grafo, el manifiesto, los controladores anteriores y el bloqueo exclusivo de GPU.

@@ -2545,6 +2545,12 @@ no installer or automatic announcement. Run `node --test bridge.test.mjs` and
 `bash check-container.sh` there. The container check uses disposable credentials
 and makes no inference purchase.
 
+Set ANTSEED_OFFER=qwen4 to sell Qwen4 35B A3B instead, with text and inline
+images. One bridge sells one model. The coordinator must publish the dedicated
+Salad route first. Its hosts are community GPUs in any country, so disclose
+Mycellios and Salad.com to buyers instead of the notice below. Replace the Muse
+provider with `mycellios-qwen4` only after open buyer channels settle.
+
 Before activation, disclose processing by Mycellios and Vast.ai in China to
 buyers. The rented host can read prompts and the managed gateway retains
 responses for settlement and replay. Do not promise confidential computing,

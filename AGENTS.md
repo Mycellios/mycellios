@@ -1478,6 +1478,7 @@ These rules apply to the complete repository.
   authenticated managed chat with inline PNG/JPEG and UTF-8 text attachments.
   PDF, audio and video require the offline media.yaml converter. Run bash
   scripts/antseed-muse/check-media.sh before advertising these inputs.
+  ANTSEED_OFFER pins one model per bridge: muse (default) or qwen4, never by request.
   Never fetch buyer URLs or read attachment paths. Keep the GGUF listener private, credentials
   separate and provider activation manual. Map managed_model_unavailable to HTTP 503
   so AntSeed probes detect downtime. Never retry a purchase in the bridge.

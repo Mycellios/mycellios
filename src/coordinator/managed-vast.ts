@@ -163,7 +163,8 @@ export function vastBackend(path: undefined | string | {secret:string;port:numbe
     if (delay) await new Promise(resolve => setTimeout(resolve, delay));
     if (standalone) {
       if (!await pool?.ready().catch(() => false)) throw new VastCatalogUnavailable();
-      available = new Set(routes.filter(x => x.model === "muse").map(x => x.id));
+      vision = pool.vision;
+      available = new Set(routes.filter(x => x.model === pool.model).map(x => x.id));
       last = Date.now();
       return;
     }
@@ -220,7 +221,7 @@ export function vastBackend(path: undefined | string | {secret:string;port:numbe
       }
       if (failure) {
         // Reject malformed input even when the bridge cannot report capabilities.
-        if (request && route) prepare(request, route.model, !standalone);
+        if (request && route) prepare(request, route.model, !standalone || pool!.vision);
         throw failure;
       }
     },
@@ -234,7 +235,7 @@ export function vastBackend(path: undefined | string | {secret:string;port:numbe
           max_input_tokens: pool!.context - contextMargin - 4096 - 4096,
           max_output_tokens: 4096,
         } : vastLimits(model, vision)),
-        ...(model === "muse" && vision ? { input_modalities: ["text", "image"] } : {}),
+        ...((standalone || model === "muse") && vision ? { input_modalities: ["text", "image"] } : {}),
       }));
     },
     quote(request, account) {
@@ -250,7 +251,7 @@ export function vastBackend(path: undefined | string | {secret:string;port:numbe
       const cacheEnabled = conversationCache;
       const limit = standalone ? pool!.context : contextFor(route.model, vision);
       const required = estimated + 4096 + body.messages.length * 64 + body.max_tokens + contextMargin;
-      const measure = standalone && required > limit && limit === SharedMuse.longContext;
+      const measure = standalone && !images && required > limit && limit === SharedMuse.longContext;
       if (standalone && ((required > limit && !measure) || body.max_tokens > 4096)) throw new Error("managed_request_invalid");
       const maximumUsd = vastPrice(measure ? limit - body.max_tokens : Math.min(limit - contextMargin - body.max_tokens, estimated + 4096 + body.messages.length * 64), body.max_tokens);
       return {
@@ -272,7 +273,7 @@ export function vastBackend(path: undefined | string | {secret:string;port:numbe
           // The private account bridge forwards JSON but strips custom headers.
           const payload = !images && cacheEnabled && route.model === "muse" && typeof hint === "string" && digest.safeParse(hint).success
             ? { ...body, prompt_cache_key: mac(JSON.stringify(["muse", account, hint])) } : body;
-          const shared = pool && !unpaidDeadlineMs && !images && route.model === "muse"
+          const shared = pool && !unpaidDeadlineMs && (!images || pool.vision) && route.model === pool.model
             && (standalone || pool.choose(required));
           if (measure) {
             await pool!.checkLongPrompt(body, body.max_tokens, signal);

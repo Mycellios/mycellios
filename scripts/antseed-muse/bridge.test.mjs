@@ -2,6 +2,7 @@ import { generateKeyPairSync, verify } from "node:crypto";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { test } from "node:test";
+import { spawnSync } from "node:child_process";
 import { bridge, usageAdmission } from "./bridge.mjs";
 import config from "./provider.json" with { type: "json" };
 
@@ -558,4 +559,25 @@ test("free chat uses one bounded private bridge call and returns only public SSE
   assert.equal(sent.length, 1);
   assert.equal(sent[0].max_tokens, 256);
   assert.equal(sent[0].temperature, 0);
+});
+
+test("a Qwen4 bridge sells only Qwen4 and rejects unknown offers", async () => {
+  const run = offer => spawnSync(process.execPath, ["--input-type=module", "-e", `
+    import { bridge } from ${JSON.stringify(new URL("./bridge.mjs", import.meta.url).href)};
+    let sent = [];
+    const server = bridge("a".repeat(64), "b".repeat(64), async (_, options) => {
+      const { model } = JSON.parse(options.body); sent.push(model);
+      return Response.json({ model, id: "x", choices: [{ finish_reason: "stop", message: { role: "assistant", content: "Hi" } }],
+        usage: { prompt_tokens: 3, completion_tokens: 1 } });
+    }).listen(0, "127.0.0.1", async () => {
+      const post = model => fetch("http://127.0.0.1:" + server.address().port + "/v1/chat/completions", { method: "POST",
+        headers: { authorization: "Bearer " + "a".repeat(64), "content-type": "application/json" },
+        body: JSON.stringify({ model, messages: [{ role: "user", content: "Hello" }], max_tokens: 8 }) });
+      const ok = await post("qwen4-35b-a3b"), body = await ok.json(), old = await post("muse-glimmer-1.5");
+      console.log(JSON.stringify([ok.status, body.model, old.status, sent])); process.exit();
+    });`], { env: { ...process.env, ANTSEED_OFFER: offer }, encoding: "utf8" });
+  const good = run("qwen4");
+  assert.deepEqual(JSON.parse(good.stdout), [200, "qwen4-35b-a3b", 400, ["mycellios/managed/vast/qwen4-35b-a3b"]], good.stderr);
+  assert.notEqual(run("other").status, 0);
+  assert.deepEqual(Object.keys(config["mycellios-qwen4"].services), ["qwen4-35b-a3b"]);
 });

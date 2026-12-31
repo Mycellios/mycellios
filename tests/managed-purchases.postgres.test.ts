@@ -148,12 +148,13 @@ describe.skipIf(!url)("managed purchases on isolated PostgreSQL", () => {
     await store.initialize();
     return store;
   }
-  it("separates only dedicated Salad text from prepaid suppliers and keeps daily limits and replay", async () => {
+  it.each(["muse", "qwen4-35b-a3b"])("separates only dedicated Salad %s from prepaid suppliers and keeps daily limits and replay", async served => {
     const store = await sponsoredFor("bob", 1000000, 1);
-    const model = "mycellios/managed/vast/muse";
+    const model = "mycellios/managed/vast/" + served;
     const body = { ...input, model };
     const consent = new VastConsent(db);
-    const pool = new SharedMuse({ key: "fixture", muse: "https://muse.salad.cloud", museOnly: true });
+    const pool = new SharedMuse(served === "muse" ? { key: "fixture", muse: "https://muse.salad.cloud", museOnly: true }
+      : { key: "fixture", qwen: "https://qwen.salad.cloud" });
     vi.spyOn(pool, "ready").mockResolvedValue(true);
     const send = vi.spyOn(pool, "run").mockImplementation(async () => {
       const reply = { id: "dedicated", choices: [{ index: 0, delta: { content: "ok" }, finish_reason: "stop" }],
