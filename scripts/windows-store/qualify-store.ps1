@@ -111,9 +111,16 @@ try {
 } catch {
   if ($package) {
     Get-PackageProcesses | Format-Table Id, ProcessName, MainWindowHandle | Out-String | Write-Host
+    try {
+      & (Join-Path $PSScriptRoot 'diagnose-store.ps1') -Package $package -ApplicationId $receipt.applicationId `
+        -DataDirectories $userData, $privateData -Out (Join-Path $Directory 'diagnostics')
+    } catch {
+      Write-Host "Diagnostics failed: $_"
+    }
   }
-  Get-WinEvent -LogName 'Microsoft-Windows-AppXDeploymentServer/Operational' -MaxEvents 30 -ErrorAction SilentlyContinue |
-    Format-List TimeCreated, Message | Out-String | Write-Host
+  Get-WinEvent -LogName 'Microsoft-Windows-AppXDeploymentServer/Operational' -MaxEvents 200 -ErrorAction SilentlyContinue |
+    Where-Object { $_.LevelDisplayName -ne 'Information' -and $_.Message -match [regex]::Escape($receipt.identityName) } |
+    Select-Object -First 10 | Format-List TimeCreated, Message | Out-String | Write-Host
   Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1000, 1001 } -MaxEvents 5 -ErrorAction SilentlyContinue |
     Format-List TimeCreated, Message | Out-String | Write-Host
   throw

@@ -125,6 +125,13 @@ jobs:
         shell: powershell
         run: ./scripts/windows-store/qualify-store.ps1 -Directory $env:DESKTOP_STORE_OUT
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: failure()
+        with:
+          name: desktop-windows-store-diagnostics-${{ steps.identity.outputs.revision }}
+          path: ${{ env.DESKTOP_STORE_OUT }}/diagnostics
+          if-no-files-found: ignore
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: desktop-windows-store-${{ steps.identity.outputs.revision }}
           path: |
