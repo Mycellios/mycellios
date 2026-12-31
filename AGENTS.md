@@ -682,6 +682,10 @@ These rules apply to the complete repository.
   Download the legacy upgrade fixture from its versioned GitHub release with
   a bounded transfer and verify the pinned SHA-256 before extracting it.
   Its receipts do not replace physical-PC or Internet-origin prompt acceptance.
+  The Microsoft Store MSIX (`desktop-windows-store.yml`, `scripts/windows-store/`)
+  is a separate unsigned upload with its own updater turned off; it must never
+  change the NSIS package or block the other installers, and it submits only with
+  `MICROSOFT_STORE_SUBMISSION_ENABLED=true` (docs/DEVELOPMENT.md).
   The isolated page build uses `node scripts/build-desktop-downloads.mjs` and the
   same `DesktopDownloads` component as bare `/downloads`. Query links on
   `/downloads` keep the panel and its runtime and platform views. The panel

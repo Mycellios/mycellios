@@ -1,0 +1,183 @@
+name: Desktop Windows Store package
+# Builds the MSIX for Microsoft Store, installs and starts a test-signed copy, and optionally
+# submits the unsigned original. It never touches the NSIS installer or its release: the
+# coordinated release dispatches it afterwards. See docs/DEVELOPMENT.md (Microsoft Store).
+on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - .github/workflows/desktop-windows-store.yml
+      - scripts/windows-store/**
+  workflow_dispatch:
+    inputs:
+      revision:
+        type: string
+        default: ""
+      submit:
+        description: Submit to Partner Center (main only, needs MICROSOFT_STORE_SUBMISSION_ENABLED)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: desktop-windows-store-${{ inputs.revision || github.sha }}
+  cancel-in-progress: false
+  queue: max
+jobs:
+  package:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    outputs:
+      revision: ${{ steps.identity.outputs.revision }}
+    env:
+      MYCELLIOS_PROJECT_LOCAL: '1'
+      MICROSOFT_STORE_IDENTITY_NAME: ${{ vars.MICROSOFT_STORE_IDENTITY_NAME }}
+      MICROSOFT_STORE_PUBLISHER_DISPLAY_NAME: ${{ vars.MICROSOFT_STORE_PUBLISHER_DISPLAY_NAME }}
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          ref: ${{ inputs.revision || github.sha }}
+          persist-credentials: false
+      - name: Assemble the pinned Agent workspace
+        working-directory: .
+        run: node scripts/agent-source.mjs --prepare
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24.22.2
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            src/agent/package-lock.json
+      - name: Cache Electron binaries
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/AppData/Local/electron/Cache
+            ~/AppData/Local/electron-builder/Cache
+          key: desktop-windows-electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/agent/apps/desktop/package.json', 'src/agent/package-lock.json') }}
+          restore-keys: |
+            desktop-windows-electron-${{ runner.os }}-${{ runner.arch }}-
+      - name: Bind the package to its source
+        id: identity
+        shell: pwsh
+        run: |
+          $revision=git rev-parse HEAD
+          if($LASTEXITCODE){exit $LASTEXITCODE}
+          if('${{ inputs.submit }}' -eq 'true'){
+            git merge-base --is-ancestor $revision origin/main
+            if($LASTEXITCODE){throw 'Only a commit integrated in main can be submitted'}
+          }
+          "revision=$revision" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+          $out=Join-Path $env:RUNNER_TEMP desktop-store
+          $temp=Join-Path $env:RUNNER_TEMP mycellios-desktop-store-temp
+          New-Item -ItemType Directory -Force $out,$temp | Out-Null
+          "DESKTOP_STORE_OUT=$out" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "TEMP=$temp" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "TMP=$temp" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Install the locked build inputs
+        shell: pwsh
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund --prefer-offline
+          if($LASTEXITCODE){exit $LASTEXITCODE}
+          Set-Location src/agent
+          npm ci --ignore-scripts --no-audit --no-fund --prefer-offline
+          if($LASTEXITCODE){exit $LASTEXITCODE}
+          npm run db:generate
+          exit $LASTEXITCODE
+      - name: Restore the pinned published native runtime
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/desktop-runtime/mycellios-runtime.msi
+          key: desktop-runtime-windows-x64-97ccce7e39ed25a82920353217c6fb05b27b218937b46278c95685d2ffbf4fb2
+      - name: Retrieve the pinned published native runtime
+        shell: pwsh
+        run: |
+          $runtime=Join-Path $env:RUNNER_TEMP desktop-runtime
+          New-Item -ItemType Directory -Force $runtime | Out-Null
+          $msi=Join-Path $runtime mycellios-runtime.msi
+          if(-not (Test-Path $msi)){
+            curl.exe --fail --silent --show-error --location --retry 2 --output $msi https://github.com/Mycellios/mycellios/releases/download/desktop-runtime-97ccce7e39ed25a82920353217c6fb05b27b218937b46278c95685d2ffbf4fb2/mycellios-runtime.msi
+            if($LASTEXITCODE){throw 'Pinned runtime component download failed'}
+          }
+          if((Get-FileHash $msi).Hash.ToLowerInvariant() -ne '97ccce7e39ed25a82920353217c6fb05b27b218937b46278c95685d2ffbf4fb2'){throw 'Runtime hash differs from the approved native release'}
+          "DESKTOP_RUNTIME_MSI=$msi" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Compile all surfaces from this candidate
+        working-directory: src/agent
+        shell: pwsh
+        run: |
+          npm run build --workspace @mycellios/web -- --desktop
+          if($LASTEXITCODE){exit $LASTEXITCODE}
+          npm run build --workspace @mycellios/desktop
+          if($LASTEXITCODE){exit $LASTEXITCODE}
+          npm run build:local-server --workspace @mycellios/desktop
+          exit $LASTEXITCODE
+      - name: Verify Agent inputs before packaging
+        run: node scripts/agent-source.mjs --verify
+      - name: Package the unsigned Store upload
+        shell: pwsh
+        run: |
+          node scripts/windows-store/package-store.mjs --runtime $env:DESKTOP_RUNTIME_MSI --sha256 97ccce7e39ed25a82920353217c6fb05b27b218937b46278c95685d2ffbf4fb2 --out $env:DESKTOP_STORE_OUT
+          exit $LASTEXITCODE
+      - name: Install, start and uninstall a test-signed copy
+        # Windows PowerShell: the Appx cmdlets are native there.
+        shell: powershell
+        run: ./scripts/windows-store/qualify-store.ps1 -Directory $env:DESKTOP_STORE_OUT
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: desktop-windows-store-${{ steps.identity.outputs.revision }}
+          path: |
+            ${{ env.DESKTOP_STORE_OUT }}/*.msix
+            ${{ env.DESKTOP_STORE_OUT }}/store-receipt.json
+            ${{ env.DESKTOP_STORE_OUT }}/store-qualification.json
+          if-no-files-found: error
+          retention-days: 30
+
+  submit:
+    needs: package
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.submit == true &&
+      github.repository == 'Mycellios/mycellios' && github.ref == 'refs/heads/main' &&
+      vars.MICROSOFT_STORE_SUBMISSION_ENABLED == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    # Holds the Partner Center Entra application; restrict it to main.
+    environment: microsoft-store
+    concurrency:
+      group: microsoft-store-submission
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: desktop-windows-store-${{ needs.package.outputs.revision }}
+          path: store
+      - name: Require the qualified package
+        id: package
+        shell: pwsh
+        run: |
+          $receipt=Get-Content -Raw store/store-receipt.json | ConvertFrom-Json
+          $evidence=Get-Content -Raw store/store-qualification.json | ConvertFrom-Json
+          $file=Join-Path store $receipt.fileName
+          if((Get-FileHash $file).Hash.ToLowerInvariant() -ne $receipt.sha256 -or $evidence.sha256 -ne $receipt.sha256 -or -not $evidence.passed){throw 'The package is not the one that passed installation'}
+          if($receipt.revision -ne '${{ needs.package.outputs.revision }}'){throw 'The package belongs to another commit'}
+          if(-not $receipt.storeReady){throw 'Not submittable: set the MICROSOFT_STORE_* identity variables and pin an Agent release that leaves updates to the Store'}
+          "file=$file" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+      - uses: microsoft/microsoft-store-apppublisher@cc9910a8d59f2eb55cbb83df0a3800cf3b5300e0 # v1.4
+      - name: Submit the package to Partner Center
+        shell: pwsh
+        env:
+          TENANT_ID: ${{ secrets.PARTNER_CENTER_TENANT_ID }}
+          SELLER_ID: ${{ secrets.PARTNER_CENTER_SELLER_ID }}
+          CLIENT_ID: ${{ secrets.PARTNER_CENTER_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.PARTNER_CENTER_CLIENT_SECRET }}
+          PACKAGE: ${{ steps.package.outputs.file }}
+        run: |
+          foreach($name in 'TENANT_ID','SELLER_ID','CLIENT_ID','CLIENT_SECRET'){
+            if(-not [Environment]::GetEnvironmentVariable($name)){throw "Missing PARTNER_CENTER_$name"}
+          }
+          msstore reconfigure --tenantId $env:TENANT_ID --sellerId $env:SELLER_ID --clientId $env:CLIENT_ID --clientSecret $env:CLIENT_SECRET
+          if($LASTEXITCODE){throw 'Partner Center sign-in failed'}
+          msstore publish $env:PACKAGE --appId 9NDDS8G2VWHD
+          exit $LASTEXITCODE

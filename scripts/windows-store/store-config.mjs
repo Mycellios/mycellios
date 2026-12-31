@@ -1,0 +1,61 @@
+// Microsoft Store (MSIX) variant of the Windows Desktop package. The NSIS
+// installer keeps its own configuration; this only derives from it.
+
+/** Public values of the product reserved in Partner Center. */
+export const STORE_ID = '9NDDS8G2VWHD';
+const PUBLISHER = 'CN=96953356-D80D-4777-86DF-D34BF74D3F90';
+
+/**
+ * The package identity name and publisher display name carry the account holder's name, so
+ * they come from repository variables. Without both, a placeholder identity still builds and
+ * installs for qualification, and is never submitted.
+ */
+export function storeIdentity(env) {
+  const identityName = env.MICROSOFT_STORE_IDENTITY_NAME?.trim();
+  const publisherDisplayName = env.MICROSOFT_STORE_PUBLISHER_DISPLAY_NAME?.trim();
+  const reserved = Boolean(identityName && publisherDisplayName);
+  return {
+    identityName: reserved ? identityName : 'Mycellios.Qualification',
+    publisher: PUBLISHER,
+    publisherDisplayName: reserved ? publisherDisplayName : 'Mycellios',
+    displayName: 'Mycellios',
+    applicationId: 'Mycellios',
+    reserved,
+  };
+}
+
+export function storeFileName(version) {
+  // msstore only accepts .msix, so the builder's default .appx extension is not used.
+  return `Mycellios-Desktop-${version}-windows-x64-store.msix`;
+}
+
+/** `installer` is the NSIS configuration of the same candidate (prepareWindowsInstaller). */
+export function storeConfig(installer, { version, buildResources, identity }) {
+  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Invalid Desktop version');
+  // NSIS, its ZIP32 bound, its update feed and publisher signing do not apply to MSIX.
+  const { nsis: _nsis, publish: _publish, afterPack: _afterPack, artifactName: _artifactName, win, ...shared } = installer;
+  const { reserved: _reserved, ...appx } = identity;
+  return {
+    ...shared,
+    directories: { ...shared.directories, buildResources },
+    // The Store signs the package after certification; CI never signs the upload.
+    forceCodeSigning: false,
+    publish: [],
+    win: { icon: win.icon, target: [{ target: 'appx', arch: ['x64'] }], signExecutable: false },
+    appx: {
+      ...appx,
+      artifactName: storeFileName(version),
+      backgroundColor: 'transparent',
+      languages: ['en-US', 'es-ES'],
+      capabilities: ['runFullTrust', 'microphone'],
+    },
+  };
+}
+
+/**
+ * The Store updates its own installs. A pinned Agent release that still runs the
+ * app's updater inside the package is built and tested, but never submitted.
+ */
+export function storeAware({ main, autoUpdate }) {
+  return main.includes('process.windowsStore') && autoUpdate.includes('managedByStore');
+}

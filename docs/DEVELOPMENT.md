@@ -2113,6 +2113,52 @@ and development resources stay bundled for offline startup and project work.
 Qualify native release packages separately from offline fixture tests. Do not
 claim reduced build/download times until a real package and upgrade are measured.
 
+### Microsoft Store package
+
+`.github/workflows/desktop-windows-store.yml` builds an MSIX of the same
+candidate as the Windows installer (`scripts/windows-store/`), installs a copy
+signed with a throwaway certificate, starts it with the bundled local server and
+uninstalls it. The upload itself stays unsigned: the Store signs it. It runs on
+branch pushes that change that workflow or `scripts/windows-store/**`, and the
+coordinated installer release dispatches it for each published revision. It is a
+separate workflow, so a Store failure never blocks or fails the other platforms.
+
+The Store updates its own installs, so the app turns its updater off when
+`process.windowsStore` is true. A pinned Agent release without that behaviour is
+still built and tested, but never submitted (`storeReady` in the receipt).
+
+The package identity name and publisher display name contain the account
+holder's name, which this tree does not carry, so they are repository variables.
+Without them the workflow builds and tests a placeholder identity that is never
+submitted.
+
+Submission is off unless the repository variable
+`MICROSOFT_STORE_SUBMISSION_ENABLED` is `true`. It runs
+`msstore publish` for the product `9NDDS8G2VWHD`, which replaces a submission
+that is still pending certification. Microsoft supports this automation for
+[free apps already live](https://learn.microsoft.com/en-us/windows/apps/publish/msstore-dev-cli/github-actions).
+
+Pasos del propietario, una sola vez:
+
+1. Crea en GitHub las variables del repositorio `MICROSOFT_STORE_IDENTITY_NAME` y
+   `MICROSOFT_STORE_PUBLISHER_DISPLAY_NAME` con los valores «Package/Identity/Name»
+   y «PublisherDisplayName» de Partner Center → identidad del producto. Después
+   ejecuta `Desktop Windows Store package` en `main`.
+2. Envía la primera versión a mano en Partner Center, con el `.msix` del artefacto
+   `desktop-windows-store-<commit>`, y espera a que la app esté publicada. Declara
+   en la ficha la IA generativa, las compras externas y, en las notas de
+   certificación, el servicio de Windows que instala «Contribuir potencia».
+3. En Partner Center, asocia un inquilino de Microsoft Entra a la cuenta.
+4. En [entra.microsoft.com](https://entra.microsoft.com/), registra una aplicación
+   y crea un secreto de cliente. Copia el valor en ese momento y apunta cuándo caduca.
+5. En Partner Center, en la configuración de la cuenta → gestión de usuarios →
+   aplicaciones de Microsoft Entra, añade esa aplicación con el rol **Manager**.
+6. En GitHub crea el entorno `microsoft-store`, limitado a la rama `main`, con los
+   secretos `PARTNER_CENTER_TENANT_ID`, `PARTNER_CENTER_CLIENT_ID`,
+   `PARTNER_CENTER_CLIENT_SECRET` y `PARTNER_CENTER_SELLER_ID` (el identificador de
+   vendedor de Partner Center).
+7. Crea la variable del repositorio `MICROSOFT_STORE_SUBMISSION_ENABLED` con `true`.
+
 ## Headless Linux server execution host
 
 Mycellios Agent can run as a headless execution host on Linux servers (Debian 13
