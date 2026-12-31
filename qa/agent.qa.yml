@@ -55,23 +55,11 @@ flows:
       # A signed-in read-only page outside the shell.
       - goto: /agent/app/artifacts
       - expectVisible: "css=[data-qa=file-library]"
-  - name: signed-in-entry-tablet
-    # The runner rejects YAML aliases. Keep these steps in sync across viewports.
-    viewport: tablet
-    steps:
-      - goto: /agent/qa-sign-in
-      - click: "css=[data-qa=language-continue]"
-      - fill: { selector: "css=[data-qa=qa-sign-in-email]", value: "${QA_EMAIL}" }
-      - fill: { selector: "css=[data-qa=qa-sign-in-password]", value: "${QA_PASSWORD}" }
-      - click: "css=[data-qa=qa-sign-in-submit]"
-      - expectVisible: "css=[data-qa=onboarding], [data-qa=app-shell]"
-      - expectUrl: "^/agent/(app|onboarding)([/?#]|$)"
-      - goto: /agent/sign-in
-      - expectUrl: "^/agent/(app|onboarding)([/?#]|$)"
-      - goto: /agent/app/artifacts
-      - expectVisible: "css=[data-qa=file-library]"
+  # Each signed-in flow is one sign-in and the API allows six per 15 minutes: two flows fit the
+  # checks before and after switching traffic plus a rollback. Tablet stays on the public flows.
   - name: signed-in-entry-mobile
     viewport: mobile
+    # The runner rejects YAML aliases. Keep these steps in sync with signed-in-entry.
     steps:
       - goto: /agent/qa-sign-in
       - click: "css=[data-qa=language-continue]"
