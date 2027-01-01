@@ -101,10 +101,12 @@ const museMediaPython = new Set(['scripts/antseed-muse/media.py', 'scripts/antse
 const antseedWhisperPython = new Set(['scripts/antseed-whisper/bridge.py', 'scripts/antseed-whisper/test_bridge.py']);
 const antseedKittenPython = new Set(['scripts/antseed-kitten/bridge.py', 'scripts/antseed-kitten/engine.py',
   'scripts/antseed-kitten/test_bridge.py']);
+const preIdentityTest = 'src/agent/scripts/qa_pre_identity_test.py';
+const preIdentityFiles = new Set(['src/agent/scripts/qa_pre_identity.py', preIdentityTest]);
 const preOwnerLauncher = new Set([
   'src/agent/scripts/qa_pre_owner_launcher.py', 'src/agent/scripts/qa_pre_owner_launcher_test.py',
 ]);
-export const uncoveredNativeFiles = files => files.filter(f => /\.(py|cpp|cc|c|h|hpp|rs)$/.test(f) && f !== mediaWorker && !museRouterPython.has(f) && !museMediaPython.has(f) && !antseedWhisperPython.has(f) && !preOwnerLauncher.has(f) && !antseedKittenPython.has(f) && !transcriptionPython.has(f) && !turboFiles.has(f) && !saladPython.has(f) && !installerPython.has(f) && !memoryEmbeddingPython.has(f) && !speculationPython.has(f) && !ggufStagePython.has(f) && !kokoroPython.has(f) && !checkpointControlPython.has(f) && !linkProbePython.has(f) && !speechServicePython.has(f) && !zonosPython.has(f) && !stageSeedPython.has(f) && !modelProfilePython.has(f) && !hostedAssetRotationPython.has(f) && !pageBrowserFile(f));
+export const uncoveredNativeFiles = files => files.filter(f => /\.(py|cpp|cc|c|h|hpp|rs)$/.test(f) && f !== mediaWorker && !museRouterPython.has(f) && !museMediaPython.has(f) && !antseedWhisperPython.has(f) && !preOwnerLauncher.has(f) && !preIdentityFiles.has(f) && !antseedKittenPython.has(f) && !transcriptionPython.has(f) && !turboFiles.has(f) && !saladPython.has(f) && !installerPython.has(f) && !memoryEmbeddingPython.has(f) && !speculationPython.has(f) && !ggufStagePython.has(f) && !kokoroPython.has(f) && !checkpointControlPython.has(f) && !linkProbePython.has(f) && !speechServicePython.has(f) && !zonosPython.has(f) && !stageSeedPython.has(f) && !modelProfilePython.has(f) && !hostedAssetRotationPython.has(f) && !pageBrowserFile(f));
 
 // Shared barrels must not expand a focused change into the complete Agent suite.
 // Keep executable tests in the source directory, including named regression siblings.
@@ -288,11 +290,16 @@ with tempfile.TemporaryDirectory() as tmp:
     add(desktopScripts, 'sh', ['-n', 'turbo-prerm'], 'Desktop Turbo removal script syntax');
     add('.', 'node', ['--test', linuxInstallerTest], 'Desktop Turbo Linux installer');
   }
-  if (saladPairing) {
+  // Both identity suites use the same hash-locked cryptography wheels.
+  const preIdentity = files.some(f => preIdentityFiles.has(f));
+  if (saladPairing || preIdentity) {
     const venv = '.ci/salad-pair-venv';
-    add('.', 'python3', ['-m', 'venv', venv], 'Salad identity receiver environment');
-    add('.', `${venv}/bin/python`, ['-m', 'pip', 'install', '--no-index', '--require-hashes', '--no-deps', '--only-binary=:all:', '-r', 'scripts/salad-pair-requirements.txt'], 'Pinned Salad pairing dependencies');
-    add('.', `${venv}/bin/python`, ['-I', '-B', 'scripts/salad-pair-receiver.test.py'], 'Salad identity, isolation and signing');
+    add('.', 'python3', ['-m', 'venv', venv], 'Identity test environment');
+    add('.', `${venv}/bin/python`, ['-m', 'pip', 'install', '--no-index', '--require-hashes', '--no-deps', '--only-binary=:all:', '-r', 'scripts/salad-pair-requirements.txt'], 'Pinned identity test dependencies');
+    if (preIdentity) add('.', `${venv}/bin/python`, ['-E', '-s', '-B', preIdentityTest], 'PRE identity with disposable keys');
+    if (saladPairing) add('.', `${venv}/bin/python`, ['-I', '-B', 'scripts/salad-pair-receiver.test.py'], 'Salad identity, isolation and signing');
+  }
+  if (saladPairing) {
     for (const test of ['scripts/salad-pair.test.mjs', 'scripts/salad-node-preflight.test.mjs']) {
       if (!code.includes(test)) add('.', 'node', ['--test', test], 'Salad placement and ownership');
     }
