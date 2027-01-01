@@ -334,6 +334,28 @@ jobs:
           path: .codex-runtime/component-updates/releases/stable/${{ needs.admit.outputs.revision }}
           if-no-files-found: ignore
           retention-days: 90
+  store-package:
+    # Microsoft Store variant of this revision, in its own workflow so that building, testing
+    # or submitting it can never fail or delay the other installers. It only submits when the
+    # MICROSOFT_STORE_SUBMISSION_ENABLED variable is on.
+    needs: [admit, publish]
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.admit.outputs.ready == 'true' && needs.publish.result == 'success' }}
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      REVISION: ${{ needs.admit.outputs.revision }}
+    steps:
+      - name: Dispatch the Store package for this revision
+        run: |
+          set -euo pipefail
+          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
+          gh workflow run desktop-windows-store.yml --ref main -f revision="$REVISION" -f submit=true
   server-package:
     # Asks for the signed headless server package as soon as the Desktop release is public and
     # verified. The package never depends on node-components: its signing approval can wait for

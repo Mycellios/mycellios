@@ -2113,6 +2113,73 @@ and development resources stay bundled for offline startup and project work.
 Qualify native release packages separately from offline fixture tests. Do not
 claim reduced build/download times until a real package and upgrade are measured.
 
+### Microsoft Store package
+
+`.github/workflows/desktop-windows-store.yml` builds an MSIX of the same
+candidate as the Windows installer (`scripts/windows-store/`), installs a copy
+signed with a throwaway certificate, starts it with the bundled local server and
+uninstalls it. The upload itself stays unsigned: the Store signs it. It runs on
+branch pushes that change that workflow or `scripts/windows-store/**`, and the
+coordinated installer release dispatches it for each published revision. It is a
+separate workflow, so a Store failure never blocks or fails the other platforms.
+
+The Store updates its own installs, so the app turns its updater off when
+`process.windowsStore` is true. A pinned Agent release without that behaviour is
+still built and tested, but never submitted (`storeReady` in the receipt).
+That release must also omit the contribution Windows service in the Store build.
+
+Windows protects the MSIX install directory: `chmod` is refused there and
+PostgreSQL's tools cannot start from it. Only in this package, the local server
+copies its PostgreSQL package to `LocalCache\pg\<digest of its files>` inside
+the app's own package folder and runs it from there
+(`scripts/windows-store/store-postgres.cjs`); Windows removes it with the app.
+
+Local data: the Store app keeps its own folder, `%APPDATA%\Mycellios Store`,
+which Windows stores in the package folder and removes on uninstall. It starts
+empty and never uses the installer version's `%APPDATA%\Mycellios Agent`:
+Windows would let it change those files in place while keeping new ones private,
+splitting the local database. The pinned Agent release is covered in this
+package by `scripts/windows-store/store-entry.mjs`; Agent releases that choose
+the folder themselves need no change there. Folders the user sees under their
+home (`Mycellios\Micos`) are shared. Both default to local port 45173 and the app
+takes a free one when it is busy (from the code; two installs running together
+are not tested).
+
+The package identity name and publisher display name contain the account
+holder's name, which this tree does not carry. They are repository secrets (not
+variables, so GitHub masks them in logs), the receipt omits them, and an MSIX
+with that identity is not uploaded as a workflow artifact, which anyone can
+download from this public repository: the submission run builds, tests and
+submits in one job. Without both secrets the workflow builds and tests a
+placeholder identity that is never submitted.
+
+Submission is off unless the repository variable
+`MICROSOFT_STORE_SUBMISSION_ENABLED` is `true`. It runs
+`msstore publish` for the product `9NDDS8G2VWHD`, which replaces a submission
+that is still pending certification. Microsoft supports this automation for
+[free apps already live](https://learn.microsoft.com/en-us/windows/apps/publish/msstore-dev-cli/github-actions).
+
+Pasos del propietario, una sola vez:
+
+1. Crea en GitHub los secretos del repositorio `MICROSOFT_STORE_IDENTITY_NAME` y
+   `MICROSOFT_STORE_PUBLISHER_DISPLAY_NAME` con los valores «Package/Identity/Name»
+   y «PublisherDisplayName» de Partner Center → identidad del producto. Después
+   ejecuta `Desktop Windows Store package` en `main` marcando `exportPackage`.
+2. Envía la primera versión a mano en Partner Center, con el `.msix` del artefacto
+   `desktop-windows-store-msix-<commit>`. Es público y dura un día: descárgalo y
+   bórralo. Espera a que la app esté publicada y declara en la ficha la IA
+   generativa y las compras externas.
+3. En Partner Center, asocia un inquilino de Microsoft Entra a la cuenta.
+4. En [entra.microsoft.com](https://entra.microsoft.com/), registra una aplicación
+   y crea un secreto de cliente. Copia el valor en ese momento y apunta cuándo caduca.
+5. En Partner Center, en la configuración de la cuenta → gestión de usuarios →
+   aplicaciones de Microsoft Entra, añade esa aplicación con el rol **Manager**.
+6. En GitHub crea el entorno `microsoft-store`, limitado a la rama `main`, con los
+   secretos `PARTNER_CENTER_TENANT_ID`, `PARTNER_CENTER_CLIENT_ID`,
+   `PARTNER_CENTER_CLIENT_SECRET` y `PARTNER_CENTER_SELLER_ID` (el identificador de
+   vendedor de Partner Center).
+7. Crea la variable del repositorio `MICROSOFT_STORE_SUBMISSION_ENABLED` con `true`.
+
 ## Headless Linux server execution host
 
 Mycellios Agent can run as a headless execution host on Linux servers (Debian 13

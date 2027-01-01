@@ -30,6 +30,17 @@ Build on the coordinator API, contribute a compute node or explore how one model
 can run across multiple devices. For Micos, personal AI agents and the desktop
 app, visit [Mycellios Agent](https://github.com/Mycellios/agent).
 
+### Try a task in the browser
+
+Open [Mycellios Agent](https://www.mycellios.com/agent/) and paste this made-up note:
+
+> Lina will send the deck on Monday. Correction, Thursday. The venue is still
+> undecided. List the current commitment and what is still open. Take no action.
+
+A good answer says Thursday and leaves the venue undecided. You can stop if it
+asks you to sign in or shows a price. If you create an account and the form asks
+how you heard about us, `GH-A` tells us it was this README.
+
 ## One model. Shared compute.
 
 Mycellios is designed around a network of contributing devices: phones,
