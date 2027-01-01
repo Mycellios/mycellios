@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.173.0] - 2027-01-01
+
+### Changed
+
+- "Create account" now opens a page made for new accounts: it asks for your email first and links to sign-in if you already have an account.
+
 ## [0.172.0] - 2026-12-31
 
 ### Changed
