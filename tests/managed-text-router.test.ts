@@ -254,3 +254,36 @@ it("measures long dedicated Muse prompts after consent and before inference", as
       [muse+"/apply-template",muse+"/tokenize",muse+"/v1/chat/completions"]);
   } finally { mock.mockRestore(); }
 });
+
+it("serves dedicated Salad Qwen4 with images, its own identity and no Muse route", async () => {
+  const qwen = "https://qwen.salad.cloud", model = "mycellios/managed/vast/qwen4-35b-a3b";
+  const accepted = vi.fn(async () => true);
+  const pool = new SharedMuse({ qwen, key: "fixture" });
+  const router = new ManagedTextRouter([vastBackend(undefined, { accepted }, undefined, undefined, pool)]);
+  const png = Buffer.alloc(24);
+  png.write("89504e470d0a1a0a0000000d49484452", "hex");
+  png.writeUInt32BE(640, 16); png.writeUInt32BE(480, 20);
+  const request = { model, max_tokens: 100, messages: [{ role: "user" as const, content: [
+    { type: "text", text: "What is this?" },
+    { type: "image_url", image_url: { url: "data:image/png;base64," + png.toString("base64") } }] }] };
+  const catalog = (id: string, n_ctx = 131072) => Response.json({ data: [{ id, meta: { n_ctx } }] });
+  const mock = vi.spyOn(globalThis, "fetch");
+  try {
+    mock.mockResolvedValueOnce(catalog("muse-3090")).mockResolvedValueOnce(catalog("qwen4-3090", 32768))
+      .mockResolvedValueOnce(catalog("qwen4-3090"));
+    expect(await pool.ready()).toBe(false);
+    expect(await pool.ready()).toBe(false);
+    await router.ensureFresh(request);
+    expect(router.catalog()).toMatchObject([{ id: model, context_length: 130048, input_modalities: ["text", "image"] }]);
+    expect(() => router.quoteForAccount({ ...request, model: "mycellios/managed/vast/muse" }, "a")).toThrow("managed_model_unavailable");
+    const quote = router.quoteForAccount(request, "a");
+    expect(quote.provider).toBe("salad-muse");
+    mock.mockResolvedValueOnce(new Response("data: " + JSON.stringify({ id: "q1",
+      choices: [{ index: 0, delta: { content: "A square" }, finish_reason: "stop" }],
+      usage: { prompt_tokens: 300, completion_tokens: 3 } }) + "\n\ndata: [DONE]\n\n"));
+    await expect(router.execute(quote)).resolves.toMatchObject({ receiptId: "salad:q1", inputTokens: 300 });
+    const [url, init] = mock.mock.calls.at(-1)!;
+    expect(url).toBe(qwen + "/v1/chat/completions");
+    expect(JSON.parse(String(init!.body))).toMatchObject({ model: "qwen4-3090", messages: request.messages });
+  } finally { mock.mockRestore(); }
+});

@@ -9,13 +9,15 @@ services:
     pids_limit: 32
     mem_limit: 128m
     cpus: 0.5
+    environment:
+      ANTSEED_OFFER: ${ANTSEED_OFFER:-muse}
     volumes:
       - ./bridge.mjs:/app/bridge.mjs:ro
     secrets: [seller, account]
     init: true
     networks:
       inference:
-        aliases: [muse-ingress]
+        aliases: ["${ANTSEED_OFFER:-muse}-ingress"]
       outbound: {}
 networks:
   inference:

@@ -4,8 +4,14 @@ import { createServer, request as httpRequest } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
-const service = "muse-glimmer-1.5";
-const model = "mycellios/managed/vast/muse";
+// The operator pins one catalogue pair per bridge. Never route by request.
+const offers = {
+  muse: ["muse-glimmer-1.5", "mycellios/managed/vast/muse"],
+  qwen4: ["qwen4-35b-a3b", "mycellios/managed/vast/qwen4-35b-a3b"],
+};
+const offer = process.env.ANTSEED_OFFER ?? "muse";
+if (!Object.hasOwn(offers, offer)) throw new Error("invalid_antseed_offer");
+const [service, model] = offers[offer];
 const maxText = 32 * 1024;
 const maxBytes = 4 * 1024 * 1024 - 8192;
 const socketTimeoutMs = 180000;
@@ -543,5 +549,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (path && !/^\/run\/secrets\/[A-Za-z0-9_-]+$/.test(path)) throw new Error("invalid priority secret path");
   const priorityKey = path ? createPrivateKey(readFileSync(path)) : undefined;
   bridge(secret("seller"), account, fetch, undefined, priorityKey ? undefined : usageAdmission(account),
-    undefined, priorityKey, process.env.MUSE_EXTENDED === "1").listen(8080, "muse-ingress");
+    undefined, priorityKey, process.env.MUSE_EXTENDED === "1").listen(8080, offer + "-ingress");
 }

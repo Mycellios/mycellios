@@ -22,6 +22,8 @@ function purchaseCharge(provider: unknown, usd: string, funding: number) {
 }
 
 /** One budget shared with native inference, but external purchases have distinct accounting. */
+const rentalModels = new Set(["mycellios/managed/vast/muse", "mycellios/managed/vast/qwen4-35b-a3b"]);
+
 export class ManagedPurchases {
   private promotions: PromotionalCredits | null = null;
   constructor(private readonly db: MeshDatabase, private readonly wallet: ContributionCreditWallet,
@@ -75,19 +77,20 @@ export class ManagedPurchases {
       if (budget.used + amount > budget.limit) throw new Error("managed_operator_budget_exceeded");
       // Dedicated rentals are paid by uptime. Keep their daily holds and user charges,
       // but do not spend the prepaid supplier envelope. Never reclassify old receipts.
-      const rental = input.provider === "salad-muse" && input.model === "mycellios/managed/vast/muse";
+      // "salad-muse" is the historical ledger id of this pool, whichever model it serves.
+      const rental = input.provider === "salad-muse" && rentalModels.has(input.model);
       if (input.provider === "salad-muse" && (!rental || funding !== 0)) throw new Error("managed_reservation_invalid");
       if (!rental && this.totalLimitMicrounits !== undefined) {
         const lifetime = await this.db.raw.prepare(`SELECT COALESCE(SUM(CASE WHEN p.state='settled' THEN p.total_microunits
           ELSE h.amount_microunits END),0) AS total FROM economic_managed_purchases p
           JOIN economic_credit_holds h ON h.id=p.usage_id
           WHERE p.state IN ('settled','reserved','submitted','uncertain')
-            AND NOT (p.provider='salad-muse' AND p.model='mycellios/managed/vast/muse')`).get();
+            AND NOT (p.provider='salad-muse' AND p.model IN ('mycellios/managed/vast/muse','mycellios/managed/vast/qwen4-35b-a3b'))`).get();
         if (Number(lifetime?.total ?? 0) + amount > this.totalLimitMicrounits) throw new Error("managed_operator_budget_exceeded");
       }
       // Pin coverage at admission. The full hold still bounds receipts and operator exposure.
       const sponsored = this.sponsoredAccountSha256 !== undefined && (input.provider === "vast-gguf" || rental)
-        && (input.model === "mycellios/managed/vast/muse" || input.model === "mycellios/managed/vast/qwen4-35b-a3b")
+        && rentalModels.has(input.model)
         && input.accountId.length > 0 && !/^(guest|demo):/.test(input.accountId)
         && createHash("sha256").update(input.accountId).digest("hex") === this.sponsoredAccountSha256();
       if (sponsored && !this.wallet.supportsSponsorship) throw new Error("managed_sponsorship_schema_required");

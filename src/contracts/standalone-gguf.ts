@@ -60,7 +60,7 @@ export function imageCount(messages: { content?: string | null | undefined | z.i
   return messages.reduce((sum, m) => sum + (Array.isArray(m.content)
     ? m.content.filter(p => p.type === "image_url").length : 0), 0);
 }
-export const chat = z.strictObject({
+const chatWith = (visual: Model) => z.strictObject({
   model: modelId, messages: z.array(z.object({
     role: z.enum(["system", "developer", "user", "assistant", "tool"]),
     content: z.union([z.string(), z.array(part).min(1)]).nullable().optional(),
@@ -72,10 +72,13 @@ export const chat = z.strictObject({
   temperature: z.number().optional(), top_p: z.number().optional(), top_k: z.int().optional(),
   reasoning_effort: z.string().optional(), stop: z.union([z.string(), z.array(z.string())]).optional(),
 }).refine(body => imageCount(body.messages) <= 4 && body.messages.every(m => !Array.isArray(m.content)
-  || (body.model === "muse" && m.role === "user" && imageCount([m]) > 0)))
+  || (body.model === visual && m.role === "user" && imageCount([m]) > 0)))
 .transform(({ max_completion_tokens, ...body }) => ({
   ...body, max_tokens: max_completion_tokens ?? body.max_tokens ?? 4096, cache_prompt: false,
 }));
+export const chat = chatWith("muse");
+// Only the dedicated Salad server loads the Qwen4 projector.
+export const qwenVisionChat = chatWith("qwen4-35b-a3b");
 export const operation = z.enum(["chat", "apply-template", "tokenize", "props"]);
 export const command = z.discriminatedUnion("type", [
   z.object({ type: z.literal("challenge"), nonce: digest, resume: z.literal(true).optional() }),
