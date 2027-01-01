@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.176.0] - 2027-01-01
+
+### Added
+
+- Mycellios can now serve Qwen4 35B A3B, with text and image input, as its hosted model in place of Muse. It may be unavailable for a few minutes while its machine changes.
+
 ## [0.175.0] - 2027-01-01
 
 ### Added
