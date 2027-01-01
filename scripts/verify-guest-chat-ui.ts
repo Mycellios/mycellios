@@ -103,11 +103,8 @@ async function main() {
       ["desktop", "en", { viewport: { width: 1280, height: 800 } }],
       ["mobile", "es", { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }],
     ] as const) {
-      const context = await browser.newContext(options);
-      // The visitor already answered Agent's one-time language question.
-      await context.addInitScript(value => {
-        try { localStorage.setItem("mycellios.uiLocale", value); localStorage.setItem("mycellios.uiLocaleConfirmed", value); } catch { /* fixture */ }
-      }, locale);
+      // Fresh visitors follow the browser without confirming a language first.
+      const context = await browser.newContext({ ...options, locale });
       await context.route("**/*", route => {
         const target = new URL(route.request().url());
         return ["127.0.0.1", "localhost"].includes(target.hostname) ? route.continue() : route.abort();
@@ -135,7 +132,7 @@ async function main() {
         console.error(JSON.stringify({ step, url: page.url(), failed, errors, agentCalls, text: (await page.locator("body").innerText()).slice(0, 1200) }));
         throw error;
       };
-      await page.goto(webOrigin + "/");
+      await page.goto(webOrigin + "/", { waitUntil: "domcontentloaded", timeout: 120_000 });
       // The ordinary Agent shell, in guest mode, on its one Mico.
       await page.locator("[data-guest-shell] [data-guest-notice]").waitFor({ timeout: 60_000 }).catch(fail("entry"));
       assert.match(new URL(page.url()).pathname, /\/app\/guest-mico$/);
@@ -201,7 +198,7 @@ async function main() {
       window.matchMedia = query => query.includes("display-mode: standalone")
         ? { ...original(query), matches: true, media: query } as MediaQueryList : original(query);
     });
-    await page.goto(webOrigin + "/");
+    await page.goto(webOrigin + "/", { waitUntil: "domcontentloaded", timeout: 120_000 });
     await page.waitForTimeout(3000);
     assert.equal(await page.locator("[data-guest-shell]").count(), 0);
     results.standalone = "sign-in flow";

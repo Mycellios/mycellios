@@ -16,6 +16,24 @@ test('isolated native revisions do not block newer builds and common publication
  }
 });
 
+test('PRE identity verifies Agent and installs pinned dependencies before running only its own tests', () => {
+  const files = ['src/agent/scripts/qa_pre_identity.py', 'src/agent/scripts/qa_pre_identity_test.py'];
+  const other = ['src/agent/scripts/qa_pre_identity_other.py', 'scripts/qa_pre_identity.py'];
+  assert.deepEqual(uncoveredNativeFiles([...files, ...other]), other);
+  for (const changed of [[files[0]], [files[1]], files, [...files, 'scripts/salad-pair-receiver.py']]) {
+    const plan = planChecks(changed);
+    const runs = plan.filter(c => c.args.includes(files[1]));
+    assert.equal(runs.length, 1);
+    const verify = plan.findIndex(c => c.args[0] === 'scripts/agent-source.mjs');
+    const installs = plan.filter(c => c.args.includes('scripts/salad-pair-requirements.txt'));
+    assert.equal(installs.length, 1);
+    assert.ok(installs[0].args.includes('--require-hashes'));
+    assert.equal(runs[0].bin, installs[0].bin);
+    assert.ok(verify >= 0 && verify < plan.indexOf(installs[0]) && plan.indexOf(installs[0]) < plan.indexOf(runs[0]));
+  }
+  assert.ok(!planChecks(other).some(c => c.args.includes(files[1])));
+});
+
 test('PRE launcher runs once after Agent verification and only covers its two Python files', () => {
   const files = ['src/agent/scripts/qa_pre_owner_launcher.py', 'src/agent/scripts/qa_pre_owner_launcher_test.py'];
   const other = ['src/agent/scripts/other.py', 'scripts/qa_pre_owner_launcher.py'];

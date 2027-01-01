@@ -6,6 +6,50 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.174.0] - 2027-01-01
+
+### Added
+
+- Ask a Mico for a complete dashboard in one report. Compare periods and categories across multiple chart series, track individual targets, filter and sort the underlying rows, and export the current view as CSV.
+- Print the filtered dashboard or save it as a PDF from the report menu. The print view includes every page of the filtered tables and keeps your chat and drafts private.
+- Ask for a forest or indigo palette and display currencies, percentages and compact numbers. Shared links show the saved report without your personal filters.
+- Say whether a finished task helped you. New accounts see the question above the message box, can close it, and are no longer asked after a yes.
+- Server operators can set a separate limit of up to 96 proactive reviews per Mico in a rolling 24-hour period.
+
+### Changed
+
+- For personal Gmail and GitHub checks, you can select a single active account without copying its connection ID. Drafts remain private.
+- The Skills shortcut shows two editable guides for pending replies and meeting preparation. Preview them before saving and choose the version for your Mico.
+- Micos follow up on their own private chats automatically. In Settings → Proactivity you can pause follow-ups, manage connections or mute alerts. Pending suggestions appear when there is something to review. Existing pauses and schedules are preserved.
+- In Connections, choose which accounts each Mico can check for changes in Gmail, Google Calendar and personal Outlook (inbox and default calendar). Connecting a source does not start scheduled AI reviews.
+- Micos can review more than twelve batches of private chat messages per day within the existing Credit budget. They wait longer after quiet reviews and prioritize deadlines, corrections and replies.
+- Micos group nearby deadlines and space reminders around your replies and quiet hours. A verified result from another Mico can close a matching pending task.
+- A short reply can refer to the Mico's previous message. Enable Gmail, Google Calendar, Outlook mail and Outlook calendar individually to check for related updates.
+- Choose several Gmail or Outlook accounts for a Mico and see upcoming meetings and schedule conflicts in private follow-ups.
+- Review pending items across your own Spaces together. Micos can recognize more ways a teammate confirms that a task is complete in Spanish or English.
+- Micos can follow a rescheduled deadline or a handoff, suggest a next step in private chat, and show the messages behind a change. Undo a change or reopen a recently closed plan in Follow-ups.
+- Pin a follow-up across devices. Web and Desktop share alert hours and notification preferences with compatible connected servers for the same account.
+- The empty dashboard now opens on a living 3D scene. Thousands of spores grow a mushroom, react to your pointer and regroup into a chat, tasks, goals or a report as you move through the suggestions. Choose one to start an editable draft with your Mico. You can pause the scene, and it respects reduced motion.
+- Choose JMail and JChat alongside individual Gmail, Google Calendar and Outlook accounts in each Mico’s connections. Changing one permission keeps the others in place.
+- Pause or resume automatic follow-ups across compatible servers signed in with the same email. Your topics, alert hours, time zone and mute preference travel with you. Each server keeps its own permissions.
+- Ask a Mico in private chat to list your follow-ups, mark one done, dismiss it or snooze it for two hours.
+- See the latest private reminder first for an hour. Pinned items and upcoming deadlines fill the remaining places.
+- Open the web app directly in your saved language or the language of your browser. You can still change it in Settings.
+
+### Fixed
+
+- The Dashboard chat now opens in your personal Space even when no Space is pinned. The welcome graphic stays sharp on larger screens and the toolbar is simpler.
+- You can now choose a model for your Mico in the dashboard chat. When you need to connect one, the chat tells you before you send and keeps your draft and attachments ready.
+- Boat computers can run commands with saved environment variables when the system lacks /dev/fd.
+- Micos using GPT-6.2 or later through ChatGPT now put repeated instructions at the start
+  of each cacheable request so the provider can reuse them as the conversation grows.
+
+## [0.173.0] - 2027-01-01
+
+### Changed
+
+- "Create account" now opens a page made for new accounts: it asks for your email first and links to sign-in if you already have an account.
+
 ## [0.172.0] - 2026-12-31
 
 ### Changed
