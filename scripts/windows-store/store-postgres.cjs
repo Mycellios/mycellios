@@ -20,6 +20,7 @@
   const target = path.join(cache, key);
   if (!fs.existsSync(target)) {
     // Copied aside and renamed, so an interrupted copy is never used.
+    fs.mkdirSync(cache, { recursive: true });
     const staging = `${target}.partial`;
     fs.rmSync(staging, { recursive: true, force: true });
     fs.cpSync(source, staging, { recursive: true });
